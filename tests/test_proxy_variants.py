@@ -1132,6 +1132,9 @@ def test_actual_ffmpeg_long_source_complete_chunks_and_boundary(workspace, monke
         output.writeframes(np.round(10000 * np.sin(t * 2 * np.pi * 440)).astype("<i2").tobytes())
     with ws.transaction():
         ws.project.tracks[0].media = MediaAsset(path="raw/long.wav")
+        ws.project.tracks.append(
+            Track(id="peer", label="Peer", media=MediaAsset(path="raw/long.wav"))
+        )
         ws.save()
     from podcast_mcp.engines.timeline_render import render_source_with_chain
     from podcast_mcp.util.wav import open_wav
@@ -1143,7 +1146,11 @@ def test_actual_ffmpeg_long_source_complete_chunks_and_boundary(workspace, monke
         result = render(project, inputs, out, **kwargs)
         baseline = out.with_name("long-baseline.wav")
         render_source_with_chain(
-            project, project.tracks[0], baseline, engine=kwargs["engine"], defaults=load_defaults()
+            project,
+            project.track_by_id(inputs.context_track_id),
+            baseline,
+            engine=kwargs["engine"],
+            defaults=load_defaults(),
         )
         with open_wav(out) as actual, open_wav(baseline) as expected:
             assert actual.getparams() == expected.getparams()
@@ -1155,13 +1162,16 @@ def test_actual_ffmpeg_long_source_complete_chunks_and_boundary(workspace, monke
 
     monkeypatch.setattr(pv, "render_source_proxy_inputs", verify_pcm)
     generation = pv.ensure_proxy_manifest(ws)
-    assert pcm_checked == [True]
+    assert pcm_checked == [True, True]
     artifact = generation.tracks["host"]
     assert artifact.chunk_count == 2
     assert artifact.duration_sec == pytest.approx(61, abs=0.01)
     assert artifact.chunk_sha256 == [sha256_file(_chunk(ws, artifact, index)) for index in range(2)]
+    peer = generation.tracks["peer"]
+    assert peer.chunk_sha256 == artifact.chunk_sha256
     engine = FFmpegEngine()
     for index in range(2):
+        assert os.path.samefile(_chunk(ws, artifact, index), _chunk(ws, peer, index))
         start, duration = pm.chunk_window(index, artifact.duration_sec)
         assert engine.probe(_chunk(ws, artifact, index)).duration_sec == pytest.approx(
             duration, abs=0.2
@@ -1170,8 +1180,9 @@ def test_actual_ffmpeg_long_source_complete_chunks_and_boundary(workspace, monke
     assert pv.accepted_proxy_chunk_path(ws, "host", 1, expected_hash=artifact.hash).is_file()
 
 
+@pytest.mark.parametrize("removal_order", [("host", "peer"), ("peer", "host")])
 def test_manifest_reuses_encodes_and_keeps_distinct_recording_bindings(
-    workspace, monkeypatch, gentle_wav, fast_encode
+    workspace, monkeypatch, gentle_wav, fast_encode, removal_order
 ):
     ws = workspace
     ws.project.tracks.extend(
@@ -1222,10 +1233,31 @@ def test_manifest_reuses_encodes_and_keeps_distinct_recording_bindings(
         digests[clip_id] = sha256_file(path)
         assert [digests[clip_id]] == artifact.chunk_sha256
     assert len(set(paths)) == len(clips)
-    assert not os.path.samefile(paths[0], paths[1])
+    assert all(os.path.samefile(paths[0], path) for path in paths[1:3])
+    assert not os.path.samefile(paths[0], paths[3])
     assert digests["take"] == digests["alias"] == digests["peer-take"]
     assert digests["take"] != digests["fx-take"]
     assert len(encodes) == len(set(encodes)) == 4
+
+    by_context = {"host": paths[:2], "peer": paths[2:3]}
+    first, survivor = removal_order
+    for context in removal_order:
+        with ws.transaction() as project:
+            accepted = project.render.proxy_manifests[-1]
+            accepted.tracks.pop(context, None)
+            for artifact_id, artifact in list(accepted.artifacts.items()):
+                if artifact.context_track_id == context:
+                    del accepted.artifacts[artifact_id]
+            for clip_id, binding in list(accepted.occurrences.items()):
+                if binding.output_track_id == context:
+                    del accepted.occurrences[clip_id]
+            project.track_by_id(context).proxy = None
+        pv._sweep_evicted(ws)
+        assert all(not path.exists() for path in by_context[context])
+        assert sha256_file(paths[3]) == digests["fx-take"]
+        if context == first:
+            assert all(sha256_file(path) == digests["take"] for path in by_context[survivor])
+    assert all(not path.exists() for path in paths[:3])
 
 
 def test_proxy_manifest_releases_pcm_before_rendering_the_next_recording(
