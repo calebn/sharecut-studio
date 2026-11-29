@@ -563,7 +563,11 @@ def _prepare(
                 with output.open("rb") as handle:
                     os.fsync(handle.fileno())
             else:
-                copy_file_atomic(donor.directory / output.name, output)
+                source = donor.directory / output.name
+                try:
+                    os.link(source, output)
+                except OSError:
+                    copy_file_atomic(source, output)
         wav.unlink()
         digests = _measure(private, descriptor)
         if donor is not None and tuple(digests) != donor.digests:
