@@ -195,6 +195,17 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
   short phone in every phase. [recording-session.md](recording-session.md)
   describes the shipped behavior.
 
+- [#2312](https://github.com/calebn/sharecut-studio/issues/2312) found shell prose
+  in the [stage inventory](design/stages/inventory.md) that the stage shell
+  replaced. The inventory still names `layout/` files and stories, which no
+  longer exist. Section 8 describes the phone bottom nav (Listen, Timeline,
+  Text, More), and the `SCR-SHELL-*` rows describe the four-pane
+  `StudioShellView`. The shell is now `stage/frame/StageFrameView.tsx`, with
+  roots `.stage-frame--phone`, `--tablet` and `--desktop`, and its stories are
+  `Stages/Edit/Frame`. The tablet band ends at 1194 px, not 1180, so iPad Pro
+  11″ landscape keeps the tablet shell (`hooks/useViewportClass.ts`). The Counts
+  table and the coverage figures date from the 2026-10-25 snapshot.
+
 - [#3543](https://github.com/calebn/sharecut-studio/issues/3543) tracks a Fix text
   shortcut mismatch in the [Edit stage spec](design/stages/spec-edit.md).
   Typing with a Script word selected leaves the selection in place. To open
