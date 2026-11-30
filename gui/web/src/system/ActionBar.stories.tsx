@@ -423,6 +423,7 @@ export const ReadOnly: Story = {
 
 // The dock folds by its measured width; jsdom measures 0 and keeps the five-slot
 // budget, and only the Storybook UI reaches the 390 branch (e2e covers that fold).
+// The lists hold at 360 and at 390 or wider; Comment fits from about 364 px.
 const dockWidth = (root: HTMLElement) =>
   root.querySelector("main")?.clientWidth ?? 0;
 const roomy = (root: HTMLElement) => {
