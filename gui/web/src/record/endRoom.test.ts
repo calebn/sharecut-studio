@@ -22,6 +22,7 @@ const take = (ids: string[], extra: Partial<TakeState> = {}): TakeState => ({
   session_start_iso: "",
   pauses: [],
   consented_participant_ids: ids,
+  segment_reports: ids.includes("p_host") ? { p_host: 1 } : {},
   ...extra,
 });
 
@@ -216,11 +217,40 @@ describe("endRoomReadiness", () => {
       status(room(), both, { hostKeeper: { settled: false, error: null } }),
     ).toBe("waiting");
     expect(
-      endRoomReadiness(room(), both, {
+      endRoomReadiness(room(), [row("g1")], {
         ...ok,
         hostKeeper: { settled: true, error: "disk full" },
       }),
     ).toMatchObject({ status: "failed", code: "keeper_error" });
+  });
+
+  it("ignores a leftover keeper error once the host's recording has landed", () => {
+    expect(
+      status(room(), both, {
+        hostKeeper: { settled: true, error: "disk full" },
+      }),
+    ).toBe("ready");
+  });
+
+  it("does not owe a segment the server does not expect", () => {
+    const noReport = room({
+      takes: [take(["p_host", "g1"], { segment_reports: {} })],
+    });
+    expect(status(noReport, [row("g1")])).toBe("ready");
+    const zero = room({
+      takes: [
+        take(["p_host", "g1"], { segment_reports: { p_host: 1, g1: 0 } }),
+      ],
+    });
+    expect(status(zero, [row("p_host")])).toBe("ready");
+  });
+
+  it("owes a person who is only in the take's segment reports, not its consented list", () => {
+    const reportOnly = room({
+      takes: [take(["p_host"], { segment_reports: { p_host: 1, g1: 1 } })],
+    });
+    expect(status(reportOnly, [row("p_host")])).toBe("waiting");
+    expect(status(reportOnly, both)).toBe("ready");
   });
 
   it("ignores a keeper error when the host's mic was not in the take", () => {

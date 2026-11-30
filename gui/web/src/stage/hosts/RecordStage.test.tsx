@@ -2579,9 +2579,71 @@ describe("Record stage End room", () => {
     );
     await userEvent.keyboard("{Escape}");
     expect(endRoomAsync).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Cancel ending the room" }),
+    );
     await waitFor(() => expect(endRoomButton()).toBeEnabled());
     expect(endRoomAsync).not.toHaveBeenCalled();
+  });
+
+  it("asks a second time by name when a guest left before their recording saved, and ends on yes", async () => {
+    setRoom({
+      state: "stopped",
+      take_index: 0,
+      participants: [hostPerson(), { ...avaGuest(), connected: false }],
+      takes: [take],
+    });
+    uploadStatus.mockResolvedValue({ segments: [landedRows[0]] });
+    vi.mocked(loadHostRecordState).mockImplementation(async () =>
+      recordSnapshot({
+        ...useRecordHostStore.getState().snapshot,
+        unlanded_takes: 1,
+        unlanded_stalled: 1,
+      }),
+    );
+    mountWithFlow();
+    await userEvent.click(endRoomButton());
+    await waitFor(
+      () =>
+        expect(useAskStore.getState().pending?.question.title).toBe(
+          "End room without Ava's audio?",
+        ),
+      { timeout: 10000 },
+    );
+    expect(endRoomAsync).not.toHaveBeenCalled();
+    answer(true);
+    await waitFor(() => expect(endRoomAsync).toHaveBeenCalledWith("room1"));
+  }, 15000);
+
+  it("shows More > End session as under way while the header's End room is saving", async () => {
+    setRoom({
+      state: "stopped",
+      take_index: 0,
+      participants: [hostPerson(), avaGuest()],
+      takes: [take],
+    });
+    uploadStatus.mockResolvedValue({ segments: [landedRows[0]] });
+    vi.mocked(loadHostRecordState).mockImplementation(async () =>
+      recordSnapshot({
+        ...useRecordHostStore.getState().snapshot,
+        unlanded_takes: 1,
+      }),
+    );
+    mountWithFlow();
+    await userEvent.click(endRoomButton());
+    await asked();
+    answer(true);
+    await screen.findByText("Saving the take...");
+    const more = await openMore();
+    expect(
+      within(more).getByRole("button", { name: "End session" }),
+    ).toHaveAccessibleDescription(
+      "End room in the header is already under way.",
+    );
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Cancel ending the room" }),
+    );
   });
 
   it("leaves End room unusable once the room has ended", async () => {

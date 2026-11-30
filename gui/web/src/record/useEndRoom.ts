@@ -52,7 +52,14 @@ export type EndRoomOptions = {
   /** The restorable revoke with its Undo toast; null where the room has no way to end. */
   endRoom: ((sessionId: string) => Promise<EndResult>) | null;
   ask?: typeof askConfirm;
+  /** How long a guest must stay gone before the lose-audio question; a dropped socket often returns. */
+  lostGraceMs?: number;
+  /** How long a state read may take before the end fails and the room stays open. */
+  readTimeoutMs?: number;
 };
+
+const LOST_GRACE_MS = 5000;
+const READ_TIMEOUT_MS = 20000;
 
 export const END_ROOM_COPY = {
   keep: "Keep room",
@@ -105,6 +112,14 @@ type Resume = {
 };
 
 type Step = "go" | "done";
+
+/** Closes the dialog this run has open, answering No. */
+function closeAsk(current: Run) {
+  const open = useAskStore.getState().pending;
+  if (open && open.question.title === current.asking) {
+    answerQuestion(open.id, false);
+  }
+}
 
 /**
  * End room: ask when a take is live or anyone is in the room, stop the take, wait until everything
@@ -178,10 +193,23 @@ export function useEndRoom(options: EndRoomOptions) {
 
   /** One state read for this run; a failed call leaves the last counts and is tried again on the next poll. */
   const readUnsaved = useCallback(async (current: Run) => {
-    const read = await opts.current
-      .fetchUnsaved(current.sessionId)
-      .catch(() => null);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<"timeout">((resolve) => {
+      timer = setTimeout(
+        () => resolve("timeout"),
+        opts.current.readTimeoutMs ?? READ_TIMEOUT_MS,
+      );
+    });
+    const read = await Promise.race([
+      opts.current.fetchUnsaved(current.sessionId).catch(() => null),
+      timeout,
+    ]);
+    clearTimeout(timer);
     if (current.cancelled || !read) return;
+    if (read === "timeout") {
+      current.unreadable = true;
+      return;
+    }
     if (read.kind === "gone") current.unreadable = true;
     else current.unsaved = read.unsaved;
   }, []);
@@ -230,10 +258,22 @@ export function useEndRoom(options: EndRoomOptions) {
     mounted.current = true;
     return () => {
       mounted.current = false;
-      if (run.current) run.current.cancelled = true;
-      run.current?.wake?.();
+      const current = run.current;
+      if (current) {
+        current.cancelled = true;
+        closeAsk(current);
+      }
+      current?.wake?.();
     };
   }, []);
+
+  // An ended room that is live again (Undo) can be ended again.
+  useEffect(() => {
+    if (phase !== "ended") return;
+    return useRecordHostStore.subscribe((state) => {
+      if (state.snapshot && state.endedSessionId === null) setPhase("idle");
+    });
+  }, [phase]);
 
   useEffect(() => {
     if (phase !== "stopping" && phase !== "saving") return;
@@ -355,6 +395,34 @@ export function useEndRoom(options: EndRoomOptions) {
     [back, fail, finish, readUnsaved, show, verdictOf],
   );
 
+  /** True when the same people are still gone after a grace, so a socket drop that comes back asks nothing. */
+  const stillLost = useCallback(
+    async (current: Run, mark: number, people: EndRoomOwed[]) => {
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          current.wake = null;
+          resolve();
+        };
+        const timer = setTimeout(
+          done,
+          opts.current.lostGraceMs ?? LOST_GRACE_MS,
+        );
+        current.wake = () => {
+          if (current.cancelled) done();
+        };
+      });
+      const again = verdictOf(current, mark);
+      if (again?.kind === "cancelled") return false;
+      return (
+        again?.kind === "lost" &&
+        again.people.map((p) => p.participant_id).join() ===
+          people.map((p) => p.participant_id).join()
+      );
+    },
+    [verdictOf],
+  );
+
   const saveStep = useCallback(
     async (current: Run): Promise<Step> => {
       show(() => setPhase("saving"));
@@ -367,6 +435,7 @@ export function useEndRoom(options: EndRoomOptions) {
         if (verdict.kind === "cancelled") return back();
         if (verdict.kind === "failed") return fail(verdict.reason);
         if (verdict.kind === "lost") {
+          if (!(await stillLost(current, mark, verdict.people))) continue;
           if ((await loseAudioStep(current, verdict.people)) === "done") {
             return "done";
           }
@@ -381,6 +450,7 @@ export function useEndRoom(options: EndRoomOptions) {
       fail,
       loseAudioStep,
       refetchUnsaved,
+      stillLost,
       revokeStep,
       show,
       waitForVerdict,
@@ -425,10 +495,7 @@ export function useEndRoom(options: EndRoomOptions) {
     const current = run.current;
     if (!current || phase === "stopping" || phase === "revoking") return;
     current.cancelled = true;
-    const open = useAskStore.getState().pending;
-    if (open && open.question.title === current.asking) {
-      answerQuestion(open.id, false);
-    }
+    closeAsk(current);
     current.wake?.();
   }, [phase]);
 

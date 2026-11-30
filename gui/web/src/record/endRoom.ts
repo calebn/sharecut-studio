@@ -92,18 +92,21 @@ function owedIn(snapshot: RecordSnapshot, rows: Rows, index: number): string[] {
   );
 }
 
-/** How many segments `person` uploads for `take`: the server's rule, with a resume counted for a guest who reported nothing. */
+/**
+ * How many segments `person` owes for `take`, as the server counts them: a report is the count (and
+ * can be 0), a guest with none owes one plus a real resume since consent, and the host with none is
+ * not expected, though a row they have started is. Without a take list, everyone consented owes one.
+ */
 function segmentsOwed(
   take: TakeState | undefined,
   person: RecordParticipant | undefined,
   mine: Rows,
 ): number {
+  const have = Math.max(-1, ...mine.map((row) => row.segment_index));
   const reported = take?.segment_reports?.[person?.participant_id ?? ""];
-  if (reported !== undefined) {
-    const have = Math.max(-1, ...mine.map((row) => row.segment_index));
-    return Math.max(reported, have + 1, 1);
-  }
-  if (person?.role !== "guest" || !take) return 1;
+  if (reported !== undefined) return Math.max(reported, have + 1);
+  if (!take) return Math.max(1, have + 1);
+  if (person?.role !== "guest") return have + 1;
   const since = person.consented_wall_ms ?? person.joined_wall_ms ?? 0;
   const resumes = take.pauses.filter(
     (entry) =>
@@ -159,9 +162,9 @@ export function endRoomReadiness(
     reason,
   });
   const excused = new Set(options.excuse ?? []);
-  const hostOwed =
-    take >= 0 && owedIn(snapshot, all, take).includes(HOST_PARTICIPANT_ID);
-  if (hostOwed && options.hostKeeper.error !== null) {
+  const hostShort =
+    take >= 0 && shortfall(snapshot, all, take, HOST_PARTICIPANT_ID) > 0;
+  if (hostShort && options.hostKeeper.error !== null) {
     return {
       status: "failed",
       code: "keeper_error",
