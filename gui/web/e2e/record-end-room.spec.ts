@@ -179,7 +179,7 @@ test.describe("End room from the Record header", () => {
     });
   });
 
-  test("Create record links is held while a take is live with a guest, and works once the room is saved and ended", async ({
+  test("Create record links is held while a take is live with a guest, then creates after the guest leaves and the take has saved, which revokes the old room", async ({
     browser,
   }: {
     browser: Browser;
@@ -203,7 +203,8 @@ test.describe("End room from the Record header", () => {
         await expect(sheet).toContainText(
           "A take is running. Stop it, then use End room in the Record header before creating new links.",
         );
-        // A click forced through the disabled button still sends nothing.
+        // The disabled attribute stops this click before any handler runs; it
+        // proves the attribute only. The click-time guard is in the unit tests.
         await create.click({ force: true });
         await expect(create).toBeDisabled();
         expect(created).toBe(0);
@@ -225,6 +226,7 @@ test.describe("End room from the Record header", () => {
         await expect(sheet).toBeVisible();
         await expect(create).toBeDisabled();
         await expect(sheet).toContainText("Someone is in this room.");
+        expect(created).toBe(0);
         await host.keyboard.press("Escape");
         await expect(sheet).toBeHidden();
 
@@ -232,13 +234,9 @@ test.describe("End room from the Record header", () => {
         // but a click checks the server's room afresh and holds (saying why in
         // the sheet) while anything is still saving, so click until the real
         // condition, the room saved with nobody in it, lets the POST through.
-        // End room's own Undo window is separate (the server's, at most 30 s).
         await guest.close();
         await openProjectDialog(host, "share");
         await expect(sheet).toBeVisible();
-        await expect
-          .poll(async () => create.isEnabled(), { timeout: 60_000 })
-          .toBe(true);
         await expect
           .poll(
             async () => {
