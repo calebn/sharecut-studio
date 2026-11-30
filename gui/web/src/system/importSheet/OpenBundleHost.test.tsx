@@ -15,6 +15,11 @@ import {
 } from "../../desktop/useDesktopCloseGuard";
 import { KitLibrary } from "../../kits/KitLibrary";
 import { useKitLibrary } from "../../kits/useKitLibrary";
+import { KIT_FILE, KIT_TOKEN, waitingKit } from "../../kits/fixtures";
+import {
+  LIBRARY_CHANGED_EVENT,
+  segmentIdOf,
+} from "../../segments/libraryChanged";
 import { SEGMENT_FILE, waiting } from "../../segments/fixtures";
 import { SegmentLibrary } from "../../segments/SegmentLibrary";
 import { useSegmentLibrary } from "../../segments/useSegmentLibrary";
@@ -53,12 +58,15 @@ vi.mock("../../api/kits", async (importOriginal) => ({
   loadKits: vi.fn(),
   previewKitImport: vi.fn(),
   cancelKitImport: vi.fn(),
+  commitKitImport: vi.fn(),
 }));
 
 const fetchInbox = vi.mocked(inboxApi.fetchInboxFile);
 const dropInbox = vi.mocked(inboxApi.dropInboxFile);
 const loadSegments = vi.mocked(segmentsApi.loadSegments);
 const loadKits = vi.mocked(kitsApi.loadKits);
+const previewKit = vi.mocked(kitsApi.previewKitImport);
+const commitKit = vi.mocked(kitsApi.commitKitImport);
 const previewSegment = vi.mocked(segmentsApi.previewSegmentImport);
 const commitSegment = vi.mocked(segmentsApi.commitSegmentImport);
 const cancelSegment = vi.mocked(segmentsApi.cancelSegmentImport);
@@ -105,6 +113,11 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue({ status: "added", id: "cold-open-1", version: 1 });
   cancelSegment.mockReset().mockResolvedValue(undefined);
+  previewKit.mockReset().mockResolvedValue(waitingKit());
+  commitKit.mockReset().mockResolvedValue({
+    kit: { status: "added", id: "show-kit-1a2b3c4d", version: 1 },
+    segments: [],
+  });
   vi.mocked(kitsApi.cancelKitImport).mockResolvedValue(undefined);
   _resetOpenBundleQueueForTests();
   _resetOpenImportForTests();
@@ -199,6 +212,19 @@ describe("OpenBundleHost", () => {
     render(<OpenBundleHost />);
     await waitFor(() => expect(said()).toBe(OPEN_FILE_TOO_LARGE));
     expect(fetchInbox).not.toHaveBeenCalled();
+    expect(dropInbox).toHaveBeenCalledExactlyOnceWith(ID);
+  });
+
+  it("opens a file of exactly the ceiling: only one byte over is refused", async () => {
+    push(ID, NAME, MAX_RECEIVED_BYTES);
+    render(<OpenBundleHost />);
+    await sheet();
+    expect(fetchInbox).toHaveBeenCalledExactlyOnceWith(
+      ID,
+      NAME,
+      expect.any(AbortSignal),
+    );
+    expect(said()).not.toBe(OPEN_FILE_TOO_LARGE);
     expect(dropInbox).toHaveBeenCalledExactlyOnceWith(ID);
   });
 
@@ -394,6 +420,80 @@ describe("OpenBundleHost", () => {
     await waitFor(() => expect(loadSegments).toHaveBeenCalledTimes(4));
     expect(loadKits.mock.calls.length).toBeGreaterThan(kitReads);
   });
+
+  it("with a kit opened and added, reads the Kits and Segments lists again", async () => {
+    fetchInbox.mockResolvedValue(KIT_FILE());
+    loadKits
+      .mockReset()
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([
+        {
+          id: "show-kit-1a2b3c4d",
+          name: "Show Kit",
+          version: 1,
+          versions: [1],
+          entries: [],
+        } as never,
+      ]);
+    render(
+      <>
+        <ListHost label="Home" />
+        <OpenBundleHost />
+      </>,
+    );
+    await waitFor(() => expect(loadKits).toHaveBeenCalledTimes(1));
+    const segmentReads = loadSegments.mock.calls.length;
+    push(ID, "show-kit.sharecutkit");
+    const dialog = await screen.findByRole(
+      "dialog",
+      { name: "Import a kit" },
+      { timeout: 1000 },
+    );
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Add to library" }),
+    );
+    await waitFor(() => expect(commitKit).toHaveBeenCalledWith(KIT_TOKEN));
+    await waitFor(() => expect(loadKits.mock.calls.length).toBeGreaterThan(1));
+    expect(loadSegments.mock.calls.length).toBeGreaterThan(segmentReads);
+  });
+
+  it.each([
+    [
+      "a new segment in it",
+      [{ status: "added", id: "intro-new", version: 1 }],
+      [undefined, "intro-new"],
+    ],
+    ["nothing new in it", [], [undefined, undefined]],
+  ])(
+    "announces a kit added with %s once for the Kits list and once for the Segments list",
+    async (_label, segments, expected) => {
+      fetchInbox.mockResolvedValue(KIT_FILE());
+      commitKit.mockResolvedValue({
+        kit: { status: "added", id: "show-kit-1a2b3c4d", version: 1 },
+        segments,
+      } as never);
+      const heard: (string | undefined)[] = [];
+      const listen = (event: Event) => heard.push(segmentIdOf(event));
+      window.addEventListener(LIBRARY_CHANGED_EVENT, listen);
+      try {
+        render(<OpenBundleHost />);
+        push(ID, "show-kit.sharecutkit");
+        const dialog = await screen.findByRole(
+          "dialog",
+          { name: "Import a kit" },
+          { timeout: 1000 },
+        );
+        await userEvent.click(
+          within(dialog).getByRole("button", { name: "Add to library" }),
+        );
+        await waitFor(() => expect(commitKit).toHaveBeenCalled());
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      } finally {
+        window.removeEventListener(LIBRARY_CHANGED_EVENT, listen);
+      }
+      expect(heard).toEqual(expected);
+    },
+  );
 
   it("returns focus to the main region when nothing had focus to go back to", async () => {
     const main = document.createElement("main");
