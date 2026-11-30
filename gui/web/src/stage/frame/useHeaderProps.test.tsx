@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { clearRegisteredCommands } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
 import { useDawStore } from "../../state/dawStore";
@@ -98,6 +98,17 @@ describe("useHeaderProps role hint", () => {
     useDawStore.getState().announceStatus("");
   });
 
+  afterEach(() => {
+    useDawStore.setState({ frozenReview: false });
+  });
+
+  const PUBLISHED = "You can comment on this published copy. The host decides.";
+
+  const asPublishedCommenter = () => {
+    asCommenter(["view"]);
+    useDawStore.setState({ frozenReview: true });
+  };
+
   const asCommenter = (shareCapabilities: string[] | null) =>
     useDawStore.setState({
       projectPath: "share:tok",
@@ -131,6 +142,44 @@ describe("useHeaderProps role hint", () => {
     expect(result.current.guest?.hint).toBeUndefined();
     act(() => asCommenter(["view"]));
     expect(result.current.guest?.role).toBe("commenter");
+    expect(result.current.guest?.hint?.shown).toBe(true);
+    expect(result.current.guest?.hint?.text).toBe(SENTENCE);
+  });
+
+  it("says the published sentence, in the hint and its explanation, on a published copy", () => {
+    asPublishedCommenter();
+    const { result } = renderHook(() => useHeaderProps());
+    const hint = result.current.guest?.hint;
+    expect(hint?.text).toBe(PUBLISHED);
+    expect(hint?.explanation).toBe(PUBLISHED);
+    act(() => hint?.onShown?.());
+    expect(useDawStore.getState().statusAnnouncement).toBe(PUBLISHED);
+  });
+
+  it("still shows the published sentence when the live Commenter tip was dismissed", () => {
+    localStorage.setItem("sharecut.roleHintSeen.commenter", "1");
+    asPublishedCommenter();
+    const { result } = renderHook(() => useHeaderProps());
+    expect(result.current.guest?.hint?.shown).toBe(true);
+    expect(result.current.guest?.hint?.text).toBe(PUBLISHED);
+  });
+
+  it("remembers a dismissed published tip under its own key and keeps its explanation", () => {
+    asPublishedCommenter();
+    const { result } = renderHook(() => useHeaderProps());
+    act(() => result.current.guest?.hint?.onDismiss());
+    expect(
+      localStorage.getItem("sharecut.roleHintSeen.publishedCommenter"),
+    ).toBe("1");
+    expect(localStorage.getItem("sharecut.roleHintSeen.commenter")).toBeNull();
+    expect(result.current.guest?.hint?.shown).toBe(false);
+    expect(result.current.guest?.hint?.explanation).toBe(PUBLISHED);
+  });
+
+  it("shows the live sentence on a live link whose published tip was seen", () => {
+    localStorage.setItem("sharecut.roleHintSeen.publishedCommenter", "1");
+    asCommenter(["view"]);
+    const { result } = renderHook(() => useHeaderProps());
     expect(result.current.guest?.hint?.shown).toBe(true);
     expect(result.current.guest?.hint?.text).toBe(SENTENCE);
   });
