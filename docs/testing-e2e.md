@@ -151,6 +151,8 @@ It covers normal and doubled CSS root text, fine and coarse pointers, repeated
 opening, and phone-to-wide transitions. Its pan and keyboard checks set synthetic
 viewport metadata; they do not validate a physical keyboard or Safari device.
 
+`gui/web/e2e/prepare-large-text.spec.ts` measures the phone Prepare stage at 390×844 with touch emulation and a 32px CSS root (the 200% text simulation; it is not browser zoom, a physical iPhone or Safari). Four cases at 32px: a loaded project keeps at least 422px (half the screen) for the list above the pinned hand-off, which stays `position: sticky` and wholly in view; the tab labels on Deliver, where the tab bar stays, are at least 8px apart; the missing-model card's Manage and Get, scrolled to the nearest edge, sit inside the window above the bar and are the top element at their centre (`elementFromPoint`); and an empty Prepare (a new episode from Home) shows the whole Import tile. A fifth case at 16px proves nothing moved: no `data-frame-short`, header 45px, tab bar 56px, Player 56px, list 614px, labels 40px or more apart. The cases are written out, not looped over text sizes, and wait on `expect.poll` and web-first assertions. The Vitest cases for the Prepare list floor are in `gui/web/src/stage/frame/useShortFrame.test.ts`. Run it after the E2E build with `npm run test:e2e -- e2e/prepare-large-text.spec.ts`.
+
 Touch and pending-inspector layout regressions measure the actual scroll owner
 and use native wheel input to reach complete controls. The inner
 `.modifier-body` no longer owns scrolling; desktop modifier inspectors use

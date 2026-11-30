@@ -12,6 +12,7 @@ const fits: FrameFitSizes = {
   tabsHeight: 56,
   rowsHeight: 0,
   lanesMin: 200,
+  bodyMin: 0,
   laneAreaHeight: 0,
   cornerHeight: 0,
 };
@@ -64,6 +65,7 @@ describe("frameFolds", () => {
       playerHeight: 56,
       tabsHeight: 0,
       lanesMin: 192,
+      bodyMin: 0,
       laneAreaHeight: 192,
       cornerHeight: 54,
     };
@@ -77,6 +79,56 @@ describe("frameFolds", () => {
   });
 });
 
+describe("frameFolds with a Prepare list floor", () => {
+  const rem = (px: number) => 22 * px;
+  const phone = (root: number, header: number, bar: number): FrameFitSizes => ({
+    frameHeight: 844,
+    headerHeight: header,
+    playerHeight: bar,
+    tabsHeight: bar,
+    rowsHeight: 0,
+    lanesMin: 0,
+    bodyMin: rem(root),
+    laneAreaHeight: 0,
+    cornerHeight: 0,
+  });
+
+  it("keeps the 390 x 844 phone whole at 100% and 150% text", () => {
+    expect(frameFolds(phone(16, 45, 56))).toBe(false);
+    expect(frameFolds(phone(24, 139, 84))).toBe(false);
+  });
+
+  it("folds it at 175% and 200% text", () => {
+    expect(frameFolds(phone(28, 162, 98))).toBe(true);
+    expect(frameFolds(phone(32, 185, 112))).toBe(true);
+  });
+
+  it("folds one pixel below the chrome plus the floor", () => {
+    const sizes = phone(16, 45, 56);
+    const total = 45 + 56 + 56 + sizes.bodyMin;
+    expect(frameFolds({ ...sizes, frameHeight: total })).toBe(false);
+    expect(frameFolds({ ...sizes, frameHeight: total - 1 })).toBe(true);
+  });
+
+  it("is the larger of the lanes' floor and the list floor, not their sum", () => {
+    expect(frameFolds({ ...fits, frameHeight: 396, bodyMin: 100 })).toBe(false);
+    expect(frameFolds({ ...fits, frameHeight: 395, bodyMin: 100 })).toBe(true);
+    expect(frameFolds({ ...fits, frameHeight: 395, bodyMin: 300 })).toBe(true);
+    expect(frameFolds({ ...fits, frameHeight: 496, bodyMin: 300 })).toBe(false);
+    expect(frameFolds({ ...fits, frameHeight: 495, bodyMin: 300 })).toBe(true);
+  });
+
+  it("changes nothing when the stage has no list floor", () => {
+    expect(frameFolds({ ...phone(32, 185, 112), bodyMin: 0 })).toBe(false);
+  });
+
+  it("never folds on a floor that did not measure", () => {
+    expect(frameFolds({ ...phone(32, 185, 112), bodyMin: Number.NaN })).toBe(
+      false,
+    );
+  });
+});
+
 describe("frameFolds on a frame with no Player", () => {
   it("fits a Record-like frame whose tab bar is measured at its natural height", () => {
     const record = {
@@ -86,6 +138,7 @@ describe("frameFolds on a frame with no Player", () => {
       tabsHeight: 56,
       rowsHeight: 0,
       lanesMin: 192,
+      bodyMin: 0,
       laneAreaHeight: 0,
       cornerHeight: 0,
     };
@@ -102,6 +155,7 @@ describe("reserveEditRows", () => {
     tabsHeight: 56,
     rowsHeight: 0,
     lanesMin: 192,
+    bodyMin: 0,
     laneAreaHeight: 0,
     cornerHeight: 0,
   });

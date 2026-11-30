@@ -155,6 +155,7 @@
     2 *
     var(--lane-height)
   );
+  --prepare-list-min: 22rem;
   /* Where the height allows, the stacked timeline keeps a third lane (a phone
      held sideways), and the Script pane keeps its toolbar and a few lines of
      reading under it. */
