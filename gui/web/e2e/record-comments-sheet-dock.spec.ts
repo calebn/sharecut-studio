@@ -269,6 +269,55 @@ test.describe("host phone", () => {
     );
   });
 
+  test("the Room ended toast sits clear of the stage tabs, its Undo is tappable, and Undo brings the dock back", async ({
+    browser,
+  }: {
+    browser: Browser;
+  }) => {
+    test.slow();
+    await inRoom(
+      browser,
+      { host: phoneAt(390), guest: LAPTOP },
+      async ({ host, guest, room }) => {
+        await joinAsGuest(guest, room.guest.token, "Ava");
+        await expect(panel(host)).toBeVisible();
+        await expect(dock(host)).toBeVisible();
+        await host.getByRole("button", { name: "End room", exact: true }).tap();
+        const question = host.getByRole("dialog", { name: /^End room for/ });
+        await question
+          .getByRole("button", { name: "End room", exact: true })
+          .tap();
+        const toast = host.locator(".ui-toast-region--app .ui-toast");
+        await expect(toast).toContainText("Room ended.");
+        // The ended room takes the Room dock and the Comments sheet with it, so
+        // there is no dock to measure the toast against; the tabs are what it must clear.
+        await expect(dock(host)).toHaveCount(0);
+        await expect(panel(host)).toHaveCount(0);
+        const tabs = host.locator(".stage-frame-tabs");
+        await expect
+          .poll(async () => {
+            const [t, bar] = [await rectOf(toast), await rectOf(tabs)];
+            return bar.top - t.bottom;
+          })
+          .toBeGreaterThanOrEqual(0);
+        const undo = toast.getByRole("button", { name: "Undo" });
+        expect(
+          await undo.evaluate((button) => {
+            const { left, right, top, bottom } = button.getBoundingClientRect();
+            const hit = document.elementFromPoint(
+              (left + right) / 2,
+              (top + bottom) / 2,
+            );
+            return hit !== null && button.contains(hit);
+          }),
+          "Undo hit-tests to itself",
+        ).toBe(true);
+        await undo.tap();
+        await expect(dock(host)).toBeVisible();
+      },
+    );
+  });
+
   test("a Devices sheet opened over Comments keeps its own rest", async ({
     browser,
   }: {
