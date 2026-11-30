@@ -16,6 +16,8 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal
 
+from typing_extensions import TypedDict
+
 from podcast_mcp.engines.models.whisper import DEFAULT_WHISPER_MODEL
 from podcast_mcp.services.jobs.events import (
     TERMINAL_JOB_STATUSES,
@@ -280,6 +282,15 @@ class StepTiming:
         }
 
 
+class StepProgress(TypedDict):
+    step: str
+    unit: Literal["tracks", "items", "seconds"]
+    current: int
+    total: int
+    fraction: float
+    eta_sec: int | None
+
+
 @dataclass
 class Job:
     """One background job; ``kind`` selects the snapshot shape and the fields that apply."""
@@ -407,7 +418,7 @@ class Job:
         if total is not None and total > 0:
             self._step_live[task_id] = (max(0, min(current, total)), total)
 
-    def _step_progress_view(self, now: float) -> dict[str, Any] | None:
+    def _step_progress_view(self, now: float) -> StepProgress | None:
         if (
             self.kind != "pipeline"
             or self.cancel_requested
@@ -416,6 +427,7 @@ class Job:
         ):
             return None
         step = self.steps[-1]
+        unit: Literal["tracks", "items", "seconds"]
         if self._step_own is not None:
             current, total = self._step_own
             unit = "tracks" if step.name in TRACK_COUNT_STEPS else "items"
@@ -431,14 +443,14 @@ class Job:
         self._step_floor = (fraction, total)
         sole = unit == "seconds" and len(self._step_live) == 1
         elapsed = max(0.0, now - step.started_at) if step.finished_at is None else 0.0
-        return {
-            "step": step.name,
-            "unit": unit,
-            "current": current,
-            "total": total,
-            "fraction": round(fraction, 3),
-            "eta_sec": step_eta_sec(unit, fraction, elapsed) if sole else None,
-        }
+        return StepProgress(
+            step=step.name,
+            unit=unit,
+            current=current,
+            total=total,
+            fraction=round(fraction, 3),
+            eta_sec=step_eta_sec(unit, fraction, elapsed) if sole else None,
+        )
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
