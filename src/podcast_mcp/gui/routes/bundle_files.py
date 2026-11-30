@@ -95,8 +95,14 @@ async def stage_upload(
 
 
 def export_stem(item_id: str, fallback: str) -> str:
-    """The id without its trailing hash, limited to file-name-safe characters."""
-    stem = re.sub(r"-[0-9a-f]{8}$", "", item_id)
+    """The id without its trailing hash, limited to file-name-safe characters.
+
+    A fallback id (``segment-`` or ``kit-`` and eight hex digits, for a name with no Latin
+    letter) is all hash, so it stays whole: two such names must not share a file name.
+    """
+    stem = item_id
+    if not re.fullmatch(rf"{re.escape(fallback)}-[0-9a-f]{{8}}", item_id):
+        stem = re.sub(r"-[0-9a-f]{8}$", "", item_id)
     return re.sub(r"[^A-Za-z0-9._-]+", "-", stem).strip("-.") or fallback
 
 

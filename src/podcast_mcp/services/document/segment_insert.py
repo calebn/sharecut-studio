@@ -199,7 +199,8 @@ def preview_segment_insert_on(
     Nothing is written. ``at`` is read as for an insert. The library audio is hash-checked and
     probed in place, so audio shorter than its layout is refused as an insert refuses it. The
     report holds the new duration and what would move; same errors as an insert, bar the
-    copy failing.
+    copy failing. The preview decides from this unlocked project, and an apply decides again
+    under the project lock, so a writer in between can make the two differ (a chapter added).
     """
     library = store or SegmentStore()
     segment = library.get(segment_id, version)

@@ -43,6 +43,31 @@ describe("kitNameProblem", () => {
   });
 });
 
+// The server's kit_id_for answers the same list (tests/test_kits.py, SHARED_NAMES).
+const SHARED_NAMES: readonly [string, boolean][] = [
+  ["Show", true],
+  ["\u65e5\u672c", true],
+  ["\uff72\uff9d\uff84\uff9b", true],
+  ["\ud83c\udfb5", true],
+  ["\u00df", true],
+  ["\u3164", true],
+  ["$", true],
+  ["\u3002\u3002\u3002", false],
+  ["\u200b", false],
+  ["\u0301", false],
+  ["\u00a0", false],
+  ["\u2028", false],
+  ["\ue000", false],
+  ["\u0378", false],
+  ["...", false],
+];
+
+describe("kitNameProblem against the shared list", () => {
+  it.each(SHARED_NAMES)("%j accepted: %s", (name, accepted) => {
+    expect(kitNameProblem(name) === null).toBe(accepted);
+  });
+});
+
 describe("matchKitName", () => {
   const rows = [HEALTHY, MULTI_VERSION];
 
@@ -64,6 +89,13 @@ describe("matchKitName", () => {
     expect(nameHint(match)).toBe(
       "A kit called Show Kit exists. This saves a separate kit.",
     );
+  });
+
+  it("treats the same name typed two ways as the same kit", () => {
+    const row = { ...HEALTHY, name: "\u30ac\u30a4\u30c9" };
+    const match = matchKitName("\uff76\uff9e\uff72\uff84\uff9e", [row]);
+    expect(match).toEqual({ kind: "version", name: "\u30ac\u30a4\u30c9" });
+    expect(nameHint(match)).toContain("Saves to the existing kit");
   });
 
   it("says what each match does", () => {

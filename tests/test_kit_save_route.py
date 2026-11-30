@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -268,3 +269,34 @@ def test_the_save_route_keeps_its_own_host_gate() -> None:
         if getattr(r, "path", "") == "/api/kits" and "POST" in getattr(r, "methods", set())
     )
     assert any(dep.call is host_gate for dep in route.dependant.dependencies)  # type: ignore[attr-defined]
+
+
+def test_the_second_spelling_of_a_kit_name_saves_a_new_version(
+    client: TestClient, ids: list[str]
+) -> None:
+    first = client.post("/api/kits", json=_body(ids, name="\u30ac\u30a4\u30c9"))
+    second = client.post(
+        "/api/kits",
+        json=_body(
+            ids,
+            name="\uff76\uff9e\uff72\uff84\uff9e",
+            entries=[{"segment_id": ids[0], "at": 30}],
+        ),
+    )
+
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    assert second.json()["id"] == first.json()["id"]
+    assert (second.json()["status"], second.json()["version"]) == ("new_version", 2)
+
+
+def test_a_name_with_a_lone_surrogate_is_a_422_with_the_name_code(
+    client: TestClient, ids: list[str]
+) -> None:
+    # httpx cannot encode a lone surrogate, so the body is written with JSON escapes.
+    raw = json.dumps(_body(ids, name="\u65e5\ud800"), ensure_ascii=True)
+    res = client.post(
+        "/api/kits", content=raw.encode(), headers={"Content-Type": "application/json"}
+    )
+    assert res.status_code == 422, res.text
+    assert res.headers[CODE] == "kit_name_invalid"

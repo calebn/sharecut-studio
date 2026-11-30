@@ -42,6 +42,12 @@ def slug_id_for(name: str, *, code: str, what: str, fallback: str) -> str:
     change, so the two hash inputs differ on purpose. Do not unify them.
     """
     stripped = name.strip()
+    try:
+        stripped.encode("utf-8")
+    except UnicodeEncodeError:
+        raise CodedValueError(
+            f"A {what} name cannot hold a lone surrogate code point; retype the name.", code=code
+        ) from None
     folded = unicodedata.normalize("NFKD", stripped).encode("ascii", "ignore").decode("ascii")
     slug = re.sub(r"[^a-z0-9]+", "-", folded.lower()).strip("-")[:_SLUG_MAX].strip("-")
     if slug:

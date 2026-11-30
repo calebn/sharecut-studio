@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from starlette.requests import Request
 
 from podcast_mcp.gui.routes import segment_import
+from podcast_mcp.gui.routes.bundle_files import export_stem
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.segments import bundle, import_staging
 from podcast_mcp.segments.bundle import MANIFEST, export_segments
@@ -569,3 +570,19 @@ def test_a_full_staging_folder_of_uploads_in_progress_answers_429(
         staging.begin(None)
     assert raised.value.code == "segment_staging_full"
     assert len(held) == import_staging.MAX_STAGED
+
+
+@pytest.mark.parametrize(
+    ("item_id", "fallback", "stem"),
+    [
+        ("warm-intro-1a2b3c4d", "segment", "warm-intro"),
+        ("segment-0b528ed0", "segment", "segment-0b528ed0"),
+        ("segment-77710aed", "segment", "segment-77710aed"),
+        ("kit-0b528ed0", "kit", "kit-0b528ed0"),
+        ("show-kit-0b528ed0", "kit", "show-kit"),
+    ],
+)
+def test_a_fallback_id_keeps_its_hash_in_the_download_name(
+    item_id: str, fallback: str, stem: str
+) -> None:
+    assert export_stem(item_id, fallback) == stem

@@ -1714,3 +1714,16 @@ def test_export_qc_reports_stale_reconciliation_after_a_dialogue_insert(
     qc = write_export_qc(load_project(Path(project)), defaults=load_defaults())
 
     assert any("reconciliation is stale" in issue for issue in qc["issues"])
+
+
+def test_an_own_lane_insert_at_another_time_adds_its_own_chapter(
+    tmp_path: Path, project: str
+) -> None:
+    segment = _save(tmp_path, "Jingle", role="music", chapter_title="Jingle")
+
+    assert _insert(project, segment.id, 2.0, "--own-lane").exit_code == 0
+    assert _insert(project, segment.id, 4.0, "--own-lane").exit_code == 0
+
+    titles = [(c.time, c.title) for c in load_project(Path(project)).chapters]
+    assert (2.0, "Jingle") in titles
+    assert (4.0, "Jingle") in titles

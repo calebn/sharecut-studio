@@ -18,6 +18,7 @@ from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.mcp.tools import kits as kit_tools
 from podcast_mcp.models import load_project
 from podcast_mcp.project.io import RETIRED_PROJECT_FILENAME
+from podcast_mcp.segments import kit as kit_module
 from podcast_mcp.segments.kit import (
     MAX_KIT_ENTRIES,
     KitEntry,
@@ -1364,3 +1365,70 @@ def test_the_apply_route_keeps_its_own_host_gate() -> None:
 
     route = next(r for r in router.routes if getattr(r, "path", "") == "/api/kits/apply")
     assert any(dep.call is host_gate for dep in route.dependant.dependencies)  # type: ignore[attr-defined]
+
+
+def test_two_spellings_of_one_kit_name_are_one_kit_and_the_newest_spelling_wins(
+    library: tuple[str, str],
+) -> None:
+    intro, outro = library
+    store = KitStore()
+    full = _kit("\u30ac\u30a4\u30c9", (intro, "start"))
+    half = _kit("\uff76\uff9e\uff72\uff84\uff9e", (outro, "end"))
+    assert full.id == half.id
+    assert store.add(full).status == "added"
+
+    saved = store.add(half)
+
+    assert (saved.status, saved.version) == ("new_version", 2)
+    assert store.get(full.id).name == "\uff76\uff9e\uff72\uff84\uff9e"
+    assert store.get(full.id, 1).name == "\u30ac\u30a4\u30c9"
+
+
+def test_two_different_names_on_one_id_are_still_refused(
+    library: tuple[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    intro, outro = library
+    monkeypatch.setattr(kit_module, "kit_id_for", lambda name: "kit-00000000")
+    first = KitFile(id="kit-00000000", name="One", entries=[KitEntry(segment_id=intro, at="start")])
+    other = KitFile(id="kit-00000000", name="Two", entries=[KitEntry(segment_id=outro, at="end")])
+    KitStore().add(first)
+    with pytest.raises(CodedValueError) as err:
+        KitStore().add(other)
+    assert err.value.code == "kit_invalid"
+
+
+@pytest.mark.parametrize("name", ["\u65e5\ud800", "a\ud800", "\ud800 b"])
+def test_a_kit_name_with_a_lone_surrogate_is_refused_with_a_code(name: str) -> None:
+    with pytest.raises(CodedValueError) as err:
+        kit_id_for(name)
+    assert err.value.code == "kit_name_invalid"
+
+
+# gui/web/src/kits/kitName.test.ts holds the same list; change both together.
+SHARED_NAMES = [
+    ("Show", True),
+    ("\u65e5\u672c", True),
+    ("\uff72\uff9d\uff84\uff9b", True),
+    ("\U0001f3b5", True),
+    ("\u00df", True),
+    ("\u3164", True),
+    ("$", True),
+    ("\u3002\u3002\u3002", False),
+    ("\u200b", False),
+    ("\u0301", False),
+    ("\u00a0", False),
+    ("\u2028", False),
+    ("\ue000", False),
+    ("\u0378", False),
+    ("...", False),
+]
+
+
+@pytest.mark.parametrize(("name", "accepted"), SHARED_NAMES)
+def test_the_kit_name_rule_answers_the_list_the_web_sheet_checks(name: str, accepted: bool) -> None:
+    try:
+        kit_id_for(name)
+        got = True
+    except CodedValueError:
+        got = False
+    assert got is accepted

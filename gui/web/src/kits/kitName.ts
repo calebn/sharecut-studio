@@ -28,7 +28,7 @@ export type NameMatch =
   | { kind: "lookalike"; name: string };
 
 /**
- * What saving under `name` does to the library: the same trimmed text is the next version
+ * What saving under `name` does to the library: the same trimmed, composed (NFKC) text is the next version
  * of that kit, unless nothing differs from its newest version (the studio says so); a name that differs only in case is a second kit, which is usually a slip.
  */
 export function matchKitName(
@@ -36,10 +36,11 @@ export function matchKitName(
   rows: readonly KitListRow[] | null,
 ): NameMatch {
   const trimmed = name.trim();
+  const key = nameKey(trimmed);
   let lookalike: string | null = null;
   for (const row of rows ?? []) {
     if (isDamagedKit(row)) continue;
-    if (row.name === trimmed) {
+    if (nameKey(row.name) === key) {
       return { kind: "version", name: row.name };
     }
     if (row.name.toLowerCase() === trimmed.toLowerCase()) lookalike = row.name;
@@ -47,6 +48,11 @@ export function matchKitName(
   return lookalike === null
     ? { kind: "new" }
     : { kind: "lookalike", name: lookalike };
+}
+
+/** The name as the server compares kit names: NFKC composed (the caller trims). */
+function nameKey(name: string): string {
+  return name.normalize("NFKC");
 }
 
 export function nameHint(match: NameMatch): string {
