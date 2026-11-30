@@ -380,7 +380,7 @@ export const focusWhenSeen = (page: Page) =>
 
 export async function seeEveryHint(page: Page) {
   await page.addInitScript(() => {
-    for (const role of ["viewer", "commenter", "editor"])
+    for (const role of ["viewer", "commenter", "editor", "publishedCommenter"])
       localStorage.setItem(`sharecut.roleHintSeen.${role}`, "1");
   });
 }

@@ -32,6 +32,10 @@ const SIZES: { name: string; options: BrowserContextOptions }[] = [
 const PUBLISHED_COPY =
   "This version is a published copy. Ask the host for the latest version to do that.";
 
+const PUBLISHED_HINT =
+  "You can comment on this published copy. The host decides.";
+const LIVE_HINT = "You can comment and suggest cuts. The host decides.";
+
 const script = (page: Page) => page.getByRole("region", { name: "Script" });
 const word = (page: Page, text: string) =>
   script(page).getByRole("button", { name: text, exact: true });
@@ -77,6 +81,16 @@ for (const { name, options } of SIZES) {
               sent.push(request.postDataJSON()?.type);
           });
           await openGuestShare(guest, token);
+          await expect(guest.locator(".sys-role-hint [role=note]")).toHaveText(
+            PUBLISHED_HINT,
+          );
+          await guest.getByRole("button", { name: "Dismiss hint" }).click();
+          expect(
+            await guest.evaluate(() => [
+              localStorage.getItem("sharecut.roleHintSeen.publishedCommenter"),
+              localStorage.getItem("sharecut.roleHintSeen.commenter"),
+            ]),
+          ).toEqual(["1", null]);
           await word(guest, "uncle").first().click();
           await expect(
             bar(guest).getByRole("button", { name: "Comment" }),
@@ -145,6 +159,9 @@ for (const { name, options } of SIZES) {
         false,
         async (guest, token) => {
           await openGuestShare(guest, token);
+          await expect(guest.locator(".sys-role-hint [role=note]")).toHaveText(
+            LIVE_HINT,
+          );
           await word(guest, "uncle").first().click();
           await expect(
             bar(guest).getByRole("button", { name: "Suggest a cut" }),

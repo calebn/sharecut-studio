@@ -28,6 +28,7 @@ import { setRoleBubbleUp } from "../../utils/roleBubble";
 import {
   markRoleHintSeen,
   ROLE_HINT_TEXT,
+  roleHintOf,
   roleHintSeen,
 } from "../../utils/roleHint";
 import { announceAfterNextStatus } from "./announceAfterNextStatus";
@@ -64,9 +65,10 @@ export function useHeaderProps(): Omit<
   "peopleSlot" | "menuPeople"
 > {
   const shareName = useShareName();
-  const { name, guestMode, shell } = useDaw((s) => ({
+  const { name, guestMode, frozenReview, shell } = useDaw((s) => ({
     name: s.project?.meta.name ?? null,
     guestMode: s.guestMode,
+    frozenReview: s.frozenReview,
     shell: s.shellBreakpoint,
   }));
   const onRename = useRenameProject();
@@ -85,16 +87,12 @@ export function useHeaderProps(): Omit<
   const showRole = !savedCopy;
   const token = useDawStore((s) => shareTokenFromKey(s.projectPath));
   const stakesRaised = useSyncExternalStore(subscribeEditStakes, editStakesUp);
-  const hintRole = host ? null : role;
+  const hint = host ? null : roleHintOf(role, frozenReview);
   const roleHintUp =
-    hintRole !== null &&
-    !dismissed.includes(hintRole) &&
-    !roleHintSeen(hintRole);
+    hint !== null && !dismissed.includes(hint) && !roleHintSeen(hint);
   const hintKind = roleHintUp ? "role" : "stakes";
   const hintText =
-    hintRole !== null && roleHintUp
-      ? ROLE_HINT_TEXT[hintRole]
-      : EDIT_STAKES_TEXT;
+    hint !== null && roleHintUp ? ROLE_HINT_TEXT[hint] : EDIT_STAKES_TEXT;
   const hintShown = showRole && (roleHintUp || stakesRaised);
   useEffect(() => {
     setRoleBubbleUp(hintShown);
@@ -118,13 +116,12 @@ export function useHeaderProps(): Omit<
           ? {
               kind: hintKind,
               text: hintText,
-              explanation:
-                hintRole === null ? undefined : ROLE_HINT_TEXT[hintRole],
+              explanation: hint === null ? undefined : ROLE_HINT_TEXT[hint],
               shown: hintShown,
               onDismiss: () => {
-                if (hintKind === "role") {
-                  keepSettingsOrSay(markRoleHintSeen(role));
-                  setDismissed((current) => [...current, role]);
+                if (hintKind === "role" && hint !== null) {
+                  keepSettingsOrSay(markRoleHintSeen(hint));
+                  setDismissed((current) => [...current, hint]);
                 } else {
                   markEditStakesSeen(token);
                   dismissEditStakes();
