@@ -353,6 +353,11 @@ export const GuestConflictsLargeText320: Story = {
 
 export const GuestConflictsLargeText390: Story = {
   args: GuestConflicts.args,
+  tags: ["wide-only"],
+  parameters: {
+    wideOnlyReason:
+      "The story forces a 390 px frame (12.1875 rem at the 32 px root), wider than the 360 px sweep viewport; its play function checks the fit, and the 320 story covers the 360 px phone.",
+  },
   beforeEach: largeText,
   decorators: largeTextFrame("12.1875rem"),
   play: headFitsFrame,
