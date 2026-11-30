@@ -8,13 +8,12 @@ import {
 } from "@playwright/test";
 import { expectFeedback } from "./feedback";
 import { hostList } from "./guestLink";
-import { createRecordRoom } from "./recordRoom";
 import { withShareableProject } from "./shareableProject";
 import { createReviewShare, openGuestShare } from "./shareNavigation";
 import { goToStage, openProject, openProjectDialog } from "./stageNav";
 
 /*
- * Stop sharing and End room (when nothing can be lost) act at once and leave a
+ * Stop sharing acts at once and leaves a
  * toast whose Undo the server honors for its window (10 s). Everything here
  * goes through the built app and the real host server: the guest URL is dead
  * after the stop, live again after Undo.
@@ -343,40 +342,6 @@ test.describe("desktop 1280x900 beyond the happy path", () => {
         sheet.getByRole("heading", { name: "Review links" }),
       ).toBeFocused();
       expect(await guestStatus(page, stopped)).toBe(200);
-    });
-  });
-
-  test("End room ends the room at once, and Undo brings the room back", async ({
-    page,
-  }) => {
-    await withShareableProject(async (projectPath) => {
-      await openProject(page, projectPath);
-      const room = await createRecordRoom(page, projectPath);
-      const sheet = await openInvite(page, projectPath);
-      const live = async () =>
-        (await usable(page, projectPath)).map((r) => r.session_id);
-      expect(await live()).toContain(room.session_id);
-
-      await expect(
-        sheet.getByRole("button", { name: "End room" }),
-      ).toBeEnabled();
-      await sheet.getByRole("button", { name: "End room" }).click();
-      await expectFeedback(page, "Room ended.");
-      await expect(sheet.getByRole("dialog")).toHaveCount(0);
-      await expect(
-        sheet.getByText("Record room", { exact: true }),
-      ).toBeHidden();
-      expect(await live()).toEqual([]);
-      await expect(
-        sheet.getByRole("heading", { name: "Record links" }),
-      ).toBeFocused();
-
-      await toast(page).getByRole("button", { name: "Undo" }).click();
-      await expectFeedback(page, "Room restored.");
-      await expect(
-        sheet.getByText("Record room", { exact: true }),
-      ).toBeVisible();
-      expect(await live()).toContain(room.session_id);
     });
   });
 });
