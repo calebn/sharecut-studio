@@ -41,7 +41,7 @@ import {
 import { useKeeperRecoveryActions } from "./upload/useKeeperRecoveryActions";
 import {
   keeperCaptureSettled,
-  useHostUploadSegments,
+  useHostUploadPoll,
   useRecordUpload,
 } from "./upload/useRecordUpload";
 import { useEndSession } from "./useEndSession";
@@ -63,6 +63,20 @@ const SHOWN_RESULTS = new Set(["record.createRoom", "record.copyGuestLink"]);
 const SHOWN_REFUSALS = new Set(["record.setTarget"]);
 
 const NO_DEVICES: MediaDeviceInfo[] = [];
+
+const BUSY_REASON = "Another change to the room is still running.";
+
+/** What a host command did, for a caller that must act on it. `busy` marks a call dropped because another was running. */
+export type HostCommandOutcome =
+  | { status: "ok" }
+  | { status: "disabled"; reason: string; busy?: true }
+  | { status: "error"; message: string };
+
+/** Read at the moment of asking, not from a render: the store holds the latest snapshot. */
+function alreadyStopped(): boolean {
+  const state = useRecordHostStore.getState().snapshot?.state;
+  return state === "stopped";
+}
 
 export type HostRoomCapture = {
   recordingLocally?: boolean;
@@ -245,7 +259,8 @@ export function useHostRoom(
     sink,
     transport: uploadTransport,
   });
-  const hostSegments = useHostUploadSegments(uploadTransport, !!snapshot);
+  const hostPoll = useHostUploadPoll(uploadTransport, !!snapshot);
+  const hostSegments = hostPoll.segments;
   const control = snapshot ? TAKE_CONTROL[snapshot.state] : null;
   const blockers = snapshot
     ? startBlockerItems(snapshot, {
@@ -261,27 +276,47 @@ export function useHostRoom(
     void retryHostKeeperStorage().catch(() => undefined);
   }, []);
 
+  const busyNow = useRef(false);
+  const runCommandAsync = async (
+    commandId: string,
+    args: Record<string, unknown> = {},
+  ): Promise<HostCommandOutcome> => {
+    if (transportBusy || busyNow.current) {
+      return { status: "disabled", reason: BUSY_REASON, busy: true };
+    }
+    busyNow.current = true;
+    setTransportBusy(true);
+    setDoneNotice(null);
+    try {
+      const result = await executePointerCommand(commandId, args);
+      if (result.status === "ok" && SHOWN_RESULTS.has(commandId)) {
+        setDoneNotice(useDawStore.getState().statusAnnouncement);
+      }
+      if (result.status === "disabled" && SHOWN_REFUSALS.has(commandId)) {
+        setTransportError(result.reason);
+      }
+      if (result.status === "ok") return { status: "ok" };
+      if (result.status === "disabled") {
+        // A stop that finds the take already stopped has done its job: a retry after a half-finished end must not fail on it.
+        if (commandId === "record.stop" && alreadyStopped()) {
+          return { status: "ok" };
+        }
+        return { status: "disabled", reason: result.reason };
+      }
+      return { status: "error", message: `${commandId} is not available.` };
+    } catch (err) {
+      return { status: "error", message: errorMessage(err) };
+    } finally {
+      busyNow.current = false;
+      setTransportBusy(false);
+    }
+  };
+
   const runCommand = (
     commandId: string,
     args: Record<string, unknown> = {},
   ) => {
-    if (transportBusy) {
-      return;
-    }
-    setTransportBusy(true);
-    setDoneNotice(null);
-    void executePointerCommand(commandId, args)
-      .then((result) => {
-        if (result.status === "ok" && SHOWN_RESULTS.has(commandId)) {
-          setDoneNotice(useDawStore.getState().statusAnnouncement);
-        }
-        if (result.status === "disabled" && SHOWN_REFUSALS.has(commandId)) {
-          setTransportError(result.reason);
-        }
-      })
-      .finally(() => {
-        setTransportBusy(false);
-      });
+    void runCommandAsync(commandId, args);
   };
 
   const setMicOn = (on: boolean) => {
@@ -468,12 +503,15 @@ export function useHostRoom(
     micOn,
     setMicOn,
     runCommand,
+    runCommandAsync,
     sink,
     sinkError,
     upload,
     keeperActions,
     roomTone,
     hostSegments,
+    hostSegmentsSeq: hostPoll.answeredSeq,
+    refreshHostSegments: hostPoll.refresh,
     control,
     blockers,
     startBlocked,

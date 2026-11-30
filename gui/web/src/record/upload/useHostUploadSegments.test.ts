@@ -6,7 +6,7 @@ import {
   type RecordUploadStatus,
   type RecordUploadTransport,
 } from "./transport";
-import { useHostUploadSegments } from "./useRecordUpload";
+import { useHostUploadPoll, useHostUploadSegments } from "./useRecordUpload";
 
 function status(participant: string): RecordUploadStatus {
   return {
@@ -141,4 +141,27 @@ it("clears for a missing transport and releases its polling interval on unmount"
     vi.advanceTimersByTime(6000);
   });
   expect(read).toHaveBeenCalledTimes(2);
+});
+
+it("numbers its polls so a caller can tell rows that postdate an event", async () => {
+  const transport = memoryUploadTransport();
+  const first = deferred<RecordUploadStatus>();
+  const second = deferred<RecordUploadStatus>();
+  vi.spyOn(transport, "status")
+    .mockReturnValueOnce(first.promise)
+    .mockReturnValueOnce(second.promise);
+  const { result } = renderHook(() => useHostUploadPoll(transport, true));
+  expect(result.current.answeredSeq).toBe(0);
+  let asked = 0;
+  act(() => {
+    asked = result.current.refresh();
+  });
+  expect(asked).toBe(2);
+  // The newer poll answers first; the older one's late answer must not replace it.
+  await act(async () => second.resolve(status("newer")));
+  expect(result.current.answeredSeq).toBe(2);
+  expect(result.current.segments).toEqual(status("newer").segments);
+  await act(async () => first.resolve(status("older")));
+  expect(result.current.answeredSeq).toBe(2);
+  expect(result.current.segments).toEqual(status("newer").segments);
 });
