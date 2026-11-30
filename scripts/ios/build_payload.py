@@ -630,6 +630,9 @@ def build_engine_wheel(out_dir: Path) -> Path:
 
     build_sidecar.ensure_web_dist(rebuild=False)
     out_dir.mkdir(parents=True, exist_ok=True)
+    # The cache outlives version bumps; an old wheel would fail the single-wheel check below.
+    for stale in out_dir.glob("podcast_mcp-*.whl"):
+        stale.unlink(missing_ok=True)
     run(["uv", "build", "--wheel", "--out-dir", out_dir], cwd=ROOT)
     wheels = sorted(out_dir.glob("podcast_mcp-*.whl"))
     if len(wheels) != 1:
