@@ -129,7 +129,10 @@ def test_two_start_entries_are_saved_in_the_order_sent(client: TestClient, ids: 
     ("name", "status", "code"),
     [
         ("!!! ???", 422, "kit_name_invalid"),
-        ("日本", 422, "kit_name_invalid"),
+        ("\u200b", 422, "kit_name_invalid"),
+        ("日本", 200, None),
+        ("\u30a4\u30f3\u30c8\u30ed", 200, None),
+        ("\U0001f3b5", 200, None),
         ("", 422, "kit_name_invalid"),
         ("   ", 422, "kit_name_invalid"),
         ("7", 200, None),
@@ -170,7 +173,7 @@ def test_a_damaged_segment_is_not_checked_so_the_kit_saves(
 @pytest.mark.parametrize(
     ("body", "status", "code"),
     [
-        ({"name": "日本"}, 422, "kit_name_invalid"),
+        ({"name": "!!!"}, 422, "kit_name_invalid"),
         ({"name": "   "}, 422, "kit_name_invalid"),
         ({"name": "x" * 201}, 422, "kit_invalid"),
         ({"entries": []}, 422, "kit_invalid"),

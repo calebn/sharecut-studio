@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -191,6 +192,21 @@ def test_a_bad_name_is_refused_before_any_audio_is_cut(
         capture_segment(workspace, name="!!!", directory=out, clip_ids=["c1"])
     assert raised.value.code == "segment_name_invalid"
     assert not out.exists()
+
+
+def test_a_japanese_name_is_saved_under_a_fallback_id(
+    workspace: ProjectWorkspace, tmp_path: Path
+) -> None:
+    out = tmp_path / "cut"
+    segment = capture_segment(
+        workspace, name="\u30a4\u30f3\u30c8\u30ed", directory=out, clip_ids=["c1"]
+    )
+    assert (segment.name, segment.id) == ("\u30a4\u30f3\u30c8\u30ed", "segment-0b528ed0")
+    saved = json.loads((out / "segment.json").read_text(encoding="utf-8"))
+    assert (saved["name"], saved["id"]) == ("\u30a4\u30f3\u30c8\u30ed", "segment-0b528ed0")
+    result = SegmentStore().add(out)
+    assert result.id == "segment-0b528ed0"
+    assert [s.name for s in SegmentStore().list()] == ["\u30a4\u30f3\u30c8\u30ed"]
 
 
 def test_overlapping_clips_on_one_track_get_separate_lanes(

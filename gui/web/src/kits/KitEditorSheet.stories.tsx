@@ -117,10 +117,10 @@ export const NameError: Story = {
   tags: ["storybook-only"],
   play: async () => {
     await addSegments("Cold open");
-    await userEvent.type(await sheet().findByLabelText("Name"), "日本");
+    await userEvent.type(await sheet().findByLabelText("Name"), "!!!");
     await userEvent.click(sheet().getByRole("button", { name: "Save kit" }));
     await expect(
-      await sheet().findByText("Use at least one letter or digit from a to z."),
+      await sheet().findByText("Use at least one letter, digit or symbol."),
     ).toBeVisible();
   },
 };

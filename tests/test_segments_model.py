@@ -9,6 +9,7 @@ from pydantic import ValidationError
 
 from podcast_mcp.segments.model import (
     SegmentFile,
+    is_segment_id,
     parse_segment,
     segment_id_for,
     segment_json,
@@ -42,10 +43,49 @@ def test_id_is_a_slug_plus_a_short_hash_of_the_exact_name() -> None:
     assert segment_id_for("  Warm Intro ") == first
 
 
-def test_a_name_without_letters_or_digits_is_refused() -> None:
+def test_ids_of_names_that_have_a_slug_are_pinned() -> None:
+    assert segment_id_for("Warm Intro") == "warm-intro-24d48cba"
+    # The slug branch hashes the exact text: composed and decomposed "Café" stay two ids.
+    assert segment_id_for("Caf\u00e9") == "cafe-73473dcc"
+    assert segment_id_for("Cafe\u0301") == "cafe-c42cc7a1"
+    assert segment_id_for("\u30a4\u30f3\u30c8\u30ed Intro") == "intro-f3ea0f07"
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("\u30a4\u30f3\u30c8\u30ed", "segment-0b528ed0"),
+        ("\U0001f3b5", "segment-bd51e4b3"),
+        ("\u0645\u0642\u062f\u0645\u0629", "segment-82b13cbf"),
+        ("\u041f\u0440\u0438\u0432\u0435\u0442", "segment-dd679c0b"),
+        ("\u65e5\u672c\u8a9e", "segment-77710aed"),
+    ],
+)
+def test_a_name_with_no_latin_letter_gets_a_fallback_id(name: str, expected: str) -> None:
+    assert segment_id_for(name) == expected
+    assert segment_id_for(f"  {name} ") == expected
+    assert is_segment_id(expected)
+
+
+def test_one_non_latin_name_typed_two_ways_is_one_id() -> None:
+    assert segment_id_for("\u304c") == segment_id_for("\u304b\u3099") == "segment-e3b21956"
+    assert segment_id_for("\uff72\uff9d\uff84\uff9b") == segment_id_for("\u30a4\u30f3\u30c8\u30ed")
+
+
+def test_a_fallback_id_differs_from_the_id_of_the_word_segment() -> None:
+    assert segment_id_for("segment") == "segment-03e71c6d"
+    assert segment_id_for("\u65e5\u672c\u8a9e") != segment_id_for("segment")
+
+
+@pytest.mark.parametrize(
+    "name", ["", "   ", "\u3000", "!!!", "\u200b", "\u3002\u3002\u3002", "\x00\x01", "\u200d"]
+)
+def test_a_name_with_no_letter_digit_or_symbol_is_refused(name: str) -> None:
     with pytest.raises(CodedValueError) as raised:
-        segment_id_for("!!!")
+        segment_id_for(name)
     assert raised.value.code == "segment_name_invalid"
+    assert "from a to z" not in str(raised.value)
+    assert "letter, digit or symbol" in str(raised.value)
 
 
 def test_a_valid_segment_round_trips_through_json() -> None:

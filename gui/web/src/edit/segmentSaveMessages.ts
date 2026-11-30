@@ -14,7 +14,7 @@ const REFUSALS: Record<SegmentSaveRefusal, string> = {
   segment_write_failed:
     "Your library could not be written to. Check that there is room on the disk, then try again.",
   segment_name_invalid:
-    "Use a name with at least one letter or digit from a to z, so the library can file it.",
+    "Use a name with at least one letter, digit or symbol, so the library can file it.",
   segment_invalid:
     "That selection cannot be saved as a segment. Pick a different clip or range.",
 };

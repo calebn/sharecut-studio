@@ -386,14 +386,14 @@ describe("KitEditorSheet", () => {
     const { user, dialog } = await openSheet();
     await add(user, "Cold open");
     const name = within(dialog).getByLabelText("Name");
-    await user.type(name, "日本");
+    await user.type(name, "!!!");
     expect(
-      within(dialog).queryByText(/at least one letter or digit/),
+      within(dialog).queryByText(/at least one letter, digit or symbol/),
     ).toBeNull();
     await user.tab();
     expect(
       await within(dialog).findByText(
-        "Use at least one letter or digit from a to z.",
+        "Use at least one letter, digit or symbol.",
       ),
     ).toBeVisible();
     expect(name).toHaveAttribute("aria-invalid", "true");
@@ -437,7 +437,7 @@ describe("KitEditorSheet", () => {
     await user.type(within(dialog).getByLabelText("Name"), "Weekly");
     await user.click(screen.getByRole("button", { name: "Save kit" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "A kit name needs at least one letter or digit from a to z.",
+      "A kit name needs at least one letter, digit or symbol.",
     );
     await waitFor(() =>
       expect(within(dialog).getByLabelText("Name")).toHaveFocus(),
