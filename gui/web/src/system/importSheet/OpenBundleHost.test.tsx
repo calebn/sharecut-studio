@@ -13,14 +13,14 @@ import {
   _resetPageCloseRiskForTests,
   CLOSE_GUARD_PARAM,
 } from "../../desktop/useDesktopCloseGuard";
+import { KIT_FILE, KIT_TOKEN, waitingKit } from "../../kits/fixtures";
 import { KitLibrary } from "../../kits/KitLibrary";
 import { useKitLibrary } from "../../kits/useKitLibrary";
-import { KIT_FILE, KIT_TOKEN, waitingKit } from "../../kits/fixtures";
+import { SEGMENT_FILE, waiting } from "../../segments/fixtures";
 import {
   LIBRARY_CHANGED_EVENT,
   segmentIdOf,
 } from "../../segments/libraryChanged";
-import { SEGMENT_FILE, waiting } from "../../segments/fixtures";
 import { SegmentLibrary } from "../../segments/SegmentLibrary";
 import { useSegmentLibrary } from "../../segments/useSegmentLibrary";
 import { useDawStore } from "../../state/dawStore";
