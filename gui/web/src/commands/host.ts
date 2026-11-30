@@ -39,6 +39,7 @@ import { useDawStore } from "../state/dawStore";
 import { type RoomKeyHandlers, roomKeys } from "../state/roomKeys";
 import { seedStudioJob } from "../state/seedStudioJob";
 import { isRangeSelection } from "../state/selection";
+import { shareUndoOpen, UNDO_STILL_OPEN } from "../state/shareUndoOpen";
 import { errorMessage } from "../utils/apiError";
 import { startBounce } from "./bounceRunnerHandle";
 import { type CommandContext, evaluateWhen } from "./context";
@@ -296,6 +297,9 @@ export function registerHostCommands(): void {
     const blocked = hostProjectGate(ctx) ?? shareFeatureGate("Record rooms");
     if (blocked) {
       return blocked;
+    }
+    if (shareUndoOpen()) {
+      return { status: "disabled", reason: UNDO_STILL_OPEN };
     }
     if (useRecordHostStore.getState().snapshot) {
       return {

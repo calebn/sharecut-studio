@@ -2575,7 +2575,7 @@ describe("Record stage End room", () => {
     expect(
       within(more).getByRole("button", { name: "End session" }),
     ).toHaveAccessibleDescription(
-      "End room in the header is already under way.",
+      "End room in the Record header is already under way.",
     );
     await userEvent.keyboard("{Escape}");
     expect(endRoomAsync).not.toHaveBeenCalled();
@@ -2638,7 +2638,7 @@ describe("Record stage End room", () => {
     expect(
       within(more).getByRole("button", { name: "End session" }),
     ).toHaveAccessibleDescription(
-      "End room in the header is already under way.",
+      "End room in the Record header is already under way.",
     );
     await userEvent.keyboard("{Escape}");
     await userEvent.click(

@@ -31,6 +31,7 @@ import {
   copyText,
   END_ROOM_UNCHECKED_REASON,
   earlierRoomEndable,
+  freshHostRows,
   RECORD_END_RUNNING,
   STALE_ROOM_LINKS_WARNING,
   useHostRoomReader,
@@ -49,6 +50,7 @@ import {
   shareWarning,
 } from "../../stages/deliver/shareLogic";
 import { useDawStore } from "../../state/dawStore";
+import { shareUndoOpen, UNDO_STILL_OPEN } from "../../state/shareUndoOpen";
 import type { ReverseAction } from "../../state/types";
 import type { HostShareRow } from "../../types/shares";
 import { isValidFocusTarget } from "../../ui/focusTarget";
@@ -66,10 +68,9 @@ import {
 import { useTunnelStatus } from "./useTunnelStatus";
 
 const COPIED_MS = 2000;
-const UNDO_STILL_OPEN = "Undo is still available.";
 const ANOTHER_CHANGE = "Another change to the links is still running.";
 const OTHER_ROOM_ONLY =
-  "Invite ends an earlier room. End the current room from the Record header.";
+  "Invite ends an earlier room. End the current room with End room in the Record header.";
 const NOTHING_TO_UNDO: HostRevoked = { restorableUntil: null, restoreMs: null };
 
 /** The project and visit a result belongs to; anything else is dropped. */
@@ -92,17 +93,6 @@ type Ending =
 
 function isRoomGone(err: unknown): boolean {
   return err instanceof ApiError && err.status === 404;
-}
-
-function shareUndoOpen() {
-  const state = useDawStore.getState();
-  const share = state.feedbackToast?.reverse?.share;
-  return (
-    share !== undefined &&
-    share.projectPath === state.projectPath &&
-    share.projectEpoch === state.projectEpoch &&
-    Date.now() < share.deadline
-  );
 }
 
 const NO_ADDRESS = new Error("The link has no address to copy yet.");
@@ -523,12 +513,13 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
   }, [announceStatus]);
 
   const holdCreate = useStableCallback(async (projectPath: string) => {
+    const rows = await freshHostRows(readHostRoom);
     const room = readHostRoom();
     await assertCreateAllowed(
       projectPath,
       room
         ? {
-            rows: room.hostSegmentsSeq > 0 ? room.hostSegments : null,
+            rows,
             hostKeeper: {
               settled: room.captureSettled ?? true,
               error: room.capture?.keeperError ?? null,

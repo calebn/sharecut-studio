@@ -746,7 +746,7 @@ function RecordStageBody({
       }
       endReason={
         endingRoom || endRoomLocked
-          ? "End room in the header is already under way."
+          ? "End room in the Record header is already under way."
           : room.endSession.gate.enabled
             ? undefined
             : room.endSession.gate.reason

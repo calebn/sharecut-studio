@@ -37,8 +37,9 @@ export function disabledAttrs(reason: string | undefined) {
  * A visible note for a disabled control's reason, wired to the control with
  * `aria-describedby`. Place `note` beside the control and spread
  * `describedBy` onto it. Both are absent when there is no reason. Pass
- * `live` for a reason that can appear or change while the page is open, so it
- * is announced; the note is then rendered after the control's row, not in it.
+ * `live` for a reason that can appear or change while the page is open: the
+ * note then sits in an always-mounted `role="status"` container, so a reason
+ * that appears is announced, and is rendered after the control's row, not in it.
  */
 export function useDisabledReasonNote(
   reason: string | null | undefined,
@@ -50,13 +51,16 @@ export function useDisabledReasonNote(
 } {
   const id = useId();
   const text = unavailableReason(reason ?? undefined);
-  if (text === undefined) return { note: null, describedBy: {} };
-  return {
-    note: (
-      <p id={id} className={className} {...(live ? { role: "status" } : {})}>
+  const note =
+    text === undefined ? null : (
+      <p id={id} className={className}>
         {text}
       </p>
-    ),
-    describedBy: { "aria-describedby": id },
+    );
+  return {
+    // A live region has to exist before its text does, or a screen reader
+    // misses the first reason: keep the empty container mounted and fill it.
+    note: live ? <div role="status">{note}</div> : note,
+    describedBy: text === undefined ? {} : { "aria-describedby": id },
   };
 }
