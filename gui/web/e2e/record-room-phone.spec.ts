@@ -8,8 +8,10 @@ import {
 import { CHROMIUM_FAKE_MEDIA_ARGS } from "./launchOptions";
 import {
   ensureHostRecordCommand,
+  fillDisplayNameField,
   joinAsGuest,
   joinAsProducer,
+  openRecordLink,
   roomPill,
   roomTile,
 } from "./recordRoom";
@@ -374,6 +376,61 @@ test.describe("record room on a phone", () => {
             Math.abs(disc.y + disc.height - (mute.y + mute.height)),
             "the Record disc and Mute share the first row",
           ).toBeLessThanOrEqual(1);
+        },
+      );
+    });
+  }
+
+  for (const [width, height, name] of [
+    [360, 844, "Ava"],
+    [667, 375, "Ava"],
+    [667, 375, "Alexandria Bartholomew-Featherstonehaugh"],
+    [812, 375, "Ava"],
+    [812, 375, "Alexandria Bartholomew-Featherstonehaugh"],
+  ] as const) {
+    test(`${width}x${height}: Record's reason for ${name.length > 10 ? "a long name" : "a short name"} is printed, linked, and leaves every control reachable`, async ({
+      browser,
+    }: {
+      browser: Browser;
+    }) => {
+      await inRoom(
+        browser,
+        { host: phoneAt(width, height) },
+        async ({ host, guest, room }) => {
+          await openRecordLink(guest, room.guest.token);
+          await fillDisplayNameField(guest, name);
+          await guest.getByRole("button", { name: "Allow microphone" }).click();
+          const view = host.locator(".sys-room-view[data-embedded]");
+          // The embedded host never takes the landscape column: a phone is the row dock, from 768 px it is the desktop one.
+          await expect(view).toHaveAttribute(
+            "data-width",
+            width < 768 ? "phone" : "desktop",
+          );
+          const note = view.locator(".sys-dock-reason");
+          await expect(note).toBeVisible();
+          await expect(note).toContainText(name);
+          const record = view.getByRole("button", { name: "Record" });
+          await expect(record).toBeDisabled();
+          const id = await note.getAttribute("id");
+          expect(id).toBeTruthy();
+          await expect(record).toHaveAttribute(
+            "aria-describedby",
+            id as string,
+          );
+          await expect(host.locator(`[id="${id}"]`)).toHaveCount(1);
+          const targets = [
+            note,
+            record,
+            view.getByRole("button", { name: "Mute" }),
+            view.getByRole("button", { name: "More" }),
+          ];
+          for (const target of targets) {
+            const found = await box(target);
+            expect(found.x).toBeGreaterThanOrEqual(0);
+            expect(found.y).toBeGreaterThanOrEqual(0);
+            expect(found.x + found.width).toBeLessThanOrEqual(width);
+            expect(found.y + found.height).toBeLessThanOrEqual(height);
+          }
         },
       );
     });

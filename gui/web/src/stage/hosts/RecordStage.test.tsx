@@ -1636,7 +1636,6 @@ describe("Record stage capture and storage", () => {
     expect(
       await screen.findByText("This device couldn't save the recording."),
     ).toBeVisible();
-    // Record's reason is printed beside the dock, not only held in its title.
     expect(document.querySelector(".sys-dock-reason")).toHaveTextContent(
       /private file storage/,
     );

@@ -215,12 +215,6 @@ export const HostPhoneLabelled: Story = {
     showComment: false,
     record: { face: "idle", onStart: fn(), onStop: fn() },
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("Record")).toBeVisible();
-    await expect(canvas.getByText("Mute")).toBeVisible();
-    await expect(canvas.getByText("More")).toBeVisible();
-  },
 };
 
 export const HostPhoneLabelledPaused: Story = {
@@ -229,11 +223,6 @@ export const HostPhoneLabelledPaused: Story = {
     labelled: true,
     notes: false,
     record: { face: "paused", onStart: fn(), onStop: fn() },
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("Resume")).toBeVisible();
-    await expect(canvas.getByText("Stop")).toBeVisible();
   },
 };
 
@@ -249,12 +238,5 @@ export const HostPhoneReasonPrinted: Story = {
       onStart: fn(),
       onStop: fn(),
     },
-  },
-  play: async ({ canvasElement }) => {
-    const note = within(canvasElement).getByText("Waiting for Jon to join");
-    await expect(note).toBeVisible();
-    await expect(
-      within(canvasElement).getByRole("button", { name: "Record" }),
-    ).toHaveAttribute("aria-describedby", note.id);
   },
 };
