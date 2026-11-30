@@ -881,6 +881,7 @@ export const HostPhone: Story = {
       within(canvasElement).getAllByRole("button", { name: "Invite" }),
     ).toHaveLength(2);
     await expect(hostDock(canvasElement)).toEqual(["Mute", "Record", "More"]);
+    await expect(within(canvasElement).getByText("Record")).toBeVisible();
   },
 };
 

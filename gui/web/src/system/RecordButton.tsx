@@ -35,6 +35,10 @@ export type RecordButtonProps = {
   /** Idle: start. Paused: resume. */
   onStart: () => void;
   onStop: () => void;
+  /** Prints "Record" or "Resume" under the idle and paused disc, for a dock with no tooltips to hover. */
+  words?: boolean;
+  /** Id of a visible note that explains the reason. Joined to the button's own description. */
+  describedBy?: string;
 };
 
 const RING_RADIUS = 30;
@@ -53,6 +57,8 @@ export function RecordButton({
   disabledReason,
   onStart,
   onStop,
+  words = false,
+  describedBy,
 }: RecordButtonProps) {
   const [holding, setHolding] = useState(false);
   const hint = usePressHint();
@@ -69,6 +75,9 @@ export function RecordButton({
   const descId = useId();
   const reason = disabledReason ?? (busy ? BUSY_REASON : undefined);
   const caption = face === "live" && reason === undefined;
+  const described =
+    [caption ? descId : undefined, describedBy].filter(Boolean).join(" ") ||
+    undefined;
   const nudge = hint.shown && caption;
   const hideHint = hint.hide;
 
@@ -164,7 +173,7 @@ export function RecordButton({
         data-face={face}
         data-holding={holding || undefined}
         aria-label={NAMES[face]}
-        aria-describedby={caption ? descId : undefined}
+        aria-describedby={described}
         onClick={face === "live" ? undefined : onStart}
         onPointerDown={press}
         onPointerUp={release}
@@ -218,6 +227,10 @@ export function RecordButton({
             {nudge ? "Hold to stop" : ""}
           </span>
         </>
+      ) : words ? (
+        <span className="sys-record-hint" aria-hidden="true">
+          {face === "paused" ? "Resume" : "Record"}
+        </span>
       ) : null}
       {caption ? (
         <span id={descId} className="sr-only">

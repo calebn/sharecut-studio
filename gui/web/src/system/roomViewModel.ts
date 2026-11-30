@@ -87,6 +87,8 @@ type RoomViewModel = {
   dockSeat: DockSeat;
   /** A guest or producer on the portrait phone layout: the peek is their one door to Comments and the dock words its buttons. */
   phoneDock: boolean;
+  /** Every phone dock, the host's included, prints a word under each round control. */
+  labelledDock: boolean;
   showComment: boolean;
   railOpen: boolean;
   sheetOpen: boolean;
@@ -356,6 +358,7 @@ export function roomViewModel(input: RoomViewInput): RoomViewModel {
     listeners,
     dockSeat: role,
     phoneDock: viewerWidth === "phone" && role !== "host",
+    labelledDock: viewerWidth === "phone",
     showComment:
       phase.kind === "live" ||
       phase.kind === "paused" ||

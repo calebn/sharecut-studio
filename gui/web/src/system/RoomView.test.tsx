@@ -1342,7 +1342,7 @@ describe("RoomView phone layout (3834 PR 7)", () => {
     expect(names()).toEqual(["Comment", "Leave room"]);
   });
 
-  it("an embedded host on a phone keeps the dock's Comments toggle, unlabelled", () => {
+  it("an embedded host on a phone keeps the dock's Comments toggle and prints words under its controls", () => {
     renderRoom({
       seat: "host",
       people: [HOST_YOU],
@@ -1356,7 +1356,14 @@ describe("RoomView phone layout (3834 PR 7)", () => {
         { name: "Comments" },
       ),
     ).toBeInTheDocument();
-    expect(document.querySelector(".sys-dock-label")).toBeNull();
+    expect(document.querySelector(".sys-dock")).toHaveAttribute(
+      "data-labelled",
+    );
+    const words = [...document.querySelectorAll(".sys-dock-label")].map(
+      (label) => label.textContent,
+    );
+    expect(words).toContain("Mute");
+    expect(words).toContain("More");
   });
 
   it("a desktop guest keeps the dock's Comments toggle", () => {

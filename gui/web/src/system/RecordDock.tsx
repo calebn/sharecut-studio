@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useId, useRef } from "react";
 import { Button } from "../ui";
+import { useDisabledReasonNote } from "../ui/disabledReason";
 import { RecordButton, type RecordButtonProps } from "./RecordButton";
 import { SystemIcon } from "./SystemIcon";
 import { usePressHint } from "./usePressHint";
@@ -111,6 +112,11 @@ export function RecordDock({
         ? () => (hint.shown ? onExit?.() : hint.show())
         : onExit,
   });
+  // The explicit reason only: a busy press clears itself and is not worth printing.
+  const reasonNote = useDisabledReasonNote(
+    seat === "host" ? record?.disabledReason : undefined,
+    "sys-dock-reason",
+  );
   const word = (text: string) =>
     labelled ? <DockLabel>{text}</DockLabel> : null;
   const mute = (
@@ -176,12 +182,19 @@ export function RecordDock({
       <>
         {mute}
         {comment}
-        {record ? <RecordButton {...record} /> : null}
+        {record ? (
+          <RecordButton
+            {...record}
+            words={labelled}
+            describedBy={reasonNote.describedBy["aria-describedby"]}
+          />
+        ) : null}
         {record?.face === "live" ? (
           <VerbButton
             verb="pauseTake"
             className="sys-dock-btn"
             size={20}
+            caption={labelled ? "Pause" : undefined}
             onClick={onPause}
           />
         ) : null}
@@ -190,6 +203,7 @@ export function RecordDock({
             verb="stopTake"
             className="sys-dock-btn"
             size={20}
+            caption={labelled ? "Stop" : undefined}
             disabled={record.busy}
             onClick={onStop}
           />
@@ -222,6 +236,7 @@ export function RecordDock({
       role="group"
       aria-label="Recording controls"
     >
+      {dock.kind === "controls" ? reasonNote.note : null}
       <div className="sys-dock-center">{center}</div>
       <div className="sys-dock-far">
         {seat === "host" ? (
@@ -229,6 +244,7 @@ export function RecordDock({
             verb="more"
             className="sys-dock-btn"
             size={20}
+            caption={labelled ? "More" : undefined}
             onClick={onMore}
           />
         ) : dock.kind === "done" ? (
