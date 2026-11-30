@@ -7,15 +7,18 @@ import {
 } from "@playwright/test";
 import { hostList } from "./guestLink";
 import { CHROMIUM_FAKE_MEDIA_ARGS } from "./launchOptions";
-import { LAPTOP, withLiveTake } from "./recordLiveTake";
+import { LAPTOP, LIVE_PILL, withLiveTake } from "./recordLiveTake";
 import {
   createRecordRoom,
   joinAsGuest,
   markSharecutE2e,
   recordParticipantId,
+  roomPill,
+  stopHostTake,
+  waitForTakeLanded,
 } from "./recordRoom";
 import { withShareableProject } from "./shareableProject";
-import { goToStage, openProject } from "./stageNav";
+import { goToStage, openProject, openProjectDialog } from "./stageNav";
 import { withBrowserPages } from "./twoBrowserPages";
 
 test.use({
@@ -29,6 +32,11 @@ async function liveRooms(page: Page, projectPath: string) {
   return (await hostList(page, projectPath))
     .filter((row) => row.usable)
     .map((row) => row.session_id);
+}
+
+/** One entry per live room: a room has a guest and a producer link. */
+async function distinctRooms(page: Page, projectPath: string) {
+  return [...new Set(await liveRooms(page, projectPath))];
 }
 
 function headerEnd(host: Page): Locator {
@@ -169,6 +177,80 @@ test.describe("End room from the Record header", () => {
       expect(landedAtRevoke).toHaveLength(2);
       expect(landedAtRevoke[1]!.every(Boolean)).toBe(true);
     });
+  });
+
+  test("Create record links is held while a take is live with a guest, and works once the room is saved and ended", async ({
+    browser,
+  }: {
+    browser: Browser;
+  }) => {
+    await withLiveTake(
+      browser,
+      LAPTOP,
+      async ({ host, guest, projectPath, room, roomDlg }) => {
+        let created = 0;
+        await host.route("**/api/shares/record", async (route) => {
+          if (route.request().method() === "POST") created += 1;
+          await route.continue();
+        });
+        await openProjectDialog(host, "share");
+        const sheet = host.getByRole("dialog", { name: "Invite" });
+        await expect(sheet).toBeVisible();
+        const create = sheet.getByRole("button", {
+          name: "Create record links",
+        });
+        await expect(create).toBeDisabled();
+        await expect(sheet).toContainText(
+          "A take is running. Stop it and end the room from the Record header before creating new links.",
+        );
+        expect(created).toBe(0);
+        expect(await distinctRooms(host, projectPath)).toEqual([
+          room.session_id,
+        ]);
+        await expect(roomPill(guest)).toHaveText(LIVE_PILL);
+        await host.keyboard.press("Escape");
+        await expect(sheet).toBeHidden();
+
+        await stopHostTake(host, roomDlg, projectPath);
+        await waitForTakeLanded(host, projectPath);
+        const rows = await takeRows(host, projectPath);
+        expect(rows.length).toBeGreaterThan(0);
+        expect(rows.every((row) => row.landed === true)).toBe(true);
+
+        // A guest is still in the room, so it is still held.
+        await openProjectDialog(host, "share");
+        await expect(sheet).toBeVisible();
+        await expect(create).toBeDisabled();
+        await expect(sheet).toContainText("Someone is in this room.");
+        await host.keyboard.press("Escape");
+        await expect(sheet).toBeHidden();
+
+        await headerEnd(host).click();
+        const ask = host.getByRole("dialog", { name: "End room for 1 guest?" });
+        await ask
+          .getByRole("button", { name: "End room", exact: true })
+          .click();
+        await expect(toast(host)).toContainText("Room ended.");
+        expect(await distinctRooms(host, projectPath)).toEqual([]);
+        // The Undo window must close first: a new room would make Undo a lie.
+        await expect(toast(host)).toBeHidden({ timeout: 30_000 });
+
+        await openProjectDialog(host, "share");
+        await expect(sheet).toBeVisible();
+        await expect(create).toBeEnabled();
+        await create.click();
+        await expect.poll(() => created).toBe(1);
+        await expect
+          .poll(async () => (await distinctRooms(host, projectPath)).length)
+          .toBe(1);
+        expect(await distinctRooms(host, projectPath)).not.toContain(
+          room.session_id,
+        );
+        expect((await takeRows(host, projectPath)).every((r) => r.landed)).toBe(
+          true,
+        );
+      },
+    );
   });
 
   test("a refused stop keeps the room and the take, says why, and ends nothing", async ({

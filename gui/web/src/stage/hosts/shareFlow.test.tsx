@@ -1,7 +1,14 @@
 import { act, render, waitFor } from "@testing-library/react";
 import { StrictMode, useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { END_ROOM_UNCHECKED_REASON } from "../../record/hostControls";
+import {
+  CREATE_HELD_LIVE,
+  CREATE_HELD_OPEN_RECORD,
+  CREATE_HELD_PRESENT,
+  CREATE_HELD_UNCHECKED,
+  createHeldSaving,
+  END_ROOM_UNCHECKED_REASON,
+} from "../../record/hostControls";
 import { HostRoomProvider } from "../../record/hostRoomContext";
 import { useRecordHostStore } from "../../record/hostStore";
 import type { HostRoom } from "../../record/useHostRoom";
@@ -10,7 +17,7 @@ import {
   SHARE_DEFAULTS,
 } from "../../stages/deliver/shareLogic";
 import { useDawStore } from "../../state/dawStore";
-import { recordSnapshot } from "../../test/fixtures";
+import { recordParticipant, recordSnapshot } from "../../test/fixtures";
 import type { HostShareRow } from "../../types/shares";
 import { ApiError } from "../../utils/apiError";
 import { ShareFlowProvider } from "./shareFlow";
@@ -24,6 +31,7 @@ const revokeHostRoom = vi.fn();
 const restoreHostShare = vi.fn();
 const restoreHostRoom = vi.fn();
 const replaceHostRecordInvite = vi.fn();
+const loadHostRecordState = vi.fn();
 const execute = vi.fn();
 
 vi.mock("../../commands/execute", async (importOriginal) => {
@@ -50,6 +58,7 @@ vi.mock("../../api", async () => ({
   createHostShare: (...args: unknown[]) => createHostShare(...args),
   revokeHostShare: (...args: unknown[]) => revokeHostShare(...args),
   createHostRecordRoom: (...args: unknown[]) => createHostRecordRoom(...args),
+  loadHostRecordState: (...args: unknown[]) => loadHostRecordState(...args),
   revokeHostRoom: (...args: unknown[]) => revokeHostRoom(...args),
   replaceHostRecordInvite: (...args: unknown[]) =>
     replaceHostRecordInvite(...args),
@@ -152,6 +161,7 @@ beforeEach(() => {
   createHostShare.mockReset();
   revokeHostShare.mockReset();
   createHostRecordRoom.mockReset();
+  loadHostRecordState.mockReset().mockResolvedValue(null);
   revokeHostRoom.mockReset();
   restoreHostShare.mockReset().mockResolvedValue(undefined);
   restoreHostRoom.mockReset().mockResolvedValue(undefined);
@@ -1132,12 +1142,19 @@ describe("record rooms", () => {
     linksStale: false,
   };
 
+  /** Create waits for the room list: until it answers, the current room may still have links to revoke. */
+  async function mountLoaded() {
+    mount();
+    act(() => flow.reload());
+    await waitFor(() => expect(flow.loaded).toBe(true));
+  }
+
   it("creates the room, copies the guest link and lists it", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     setClipboard({ writeText });
     createHostRecordRoom.mockResolvedValue(room);
     listHostShares.mockResolvedValue(listed([guestRow, producerRow]));
-    mount();
+    await mountLoaded();
     act(() => flow.createRecord());
     await waitFor(() => expect(flow.copiedKey).toBe(`link:${guestRow.token}`));
     expect(createHostRecordRoom).toHaveBeenCalledWith(PATH);
@@ -1154,7 +1171,7 @@ describe("record rooms", () => {
       linksStale: true,
     });
     listHostShares.mockResolvedValue(listed([guestRow, producerRow]));
-    mount();
+    await mountLoaded();
     act(() => flow.createRecord());
     await waitFor(() => expect(flow.copiedKey).toBe(`link:${guestRow.token}`));
     await waitFor(() => expect(flow.rows).toHaveLength(2));
@@ -1176,7 +1193,7 @@ describe("record rooms", () => {
       },
     });
     listHostShares.mockResolvedValue(listed([guestRow, producerRow]));
-    mount();
+    await mountLoaded();
     act(() => flow.createRecord());
     await waitFor(() => expect(flow.error).toBe(NOT_SET_UP_COPY));
   });
@@ -1192,7 +1209,7 @@ describe("record rooms", () => {
       },
     });
     listHostShares.mockResolvedValue(listed([guestRow, producerRow]));
-    mount();
+    await mountLoaded();
     act(() => flow.createRecord());
     await waitFor(() =>
       expect(flow.error).toBe(
@@ -1206,7 +1223,7 @@ describe("record rooms", () => {
       writeText: vi.fn().mockRejectedValue(new Error("NotAllowedError")),
     });
     createHostRecordRoom.mockResolvedValue(room);
-    mount();
+    await mountLoaded();
     act(() => flow.createRecord());
     await waitFor(() => expect(announcement()).toBe("Record links created"));
     expect(flow.error).toBe(
@@ -1216,7 +1233,7 @@ describe("record rooms", () => {
 
   it("shows a refused room", async () => {
     createHostRecordRoom.mockRejectedValue(new Error("No room"));
-    mount();
+    await mountLoaded();
     act(() => flow.createRecord());
     await waitFor(() => expect(flow.error).toBe("No room"));
   });
@@ -1290,12 +1307,15 @@ describe("record rooms", () => {
           }),
       )
       .mockResolvedValueOnce(room);
-    mount();
+    await mountLoaded();
     act(() => flow.createRecord());
     expect(flow.busy).toBe(true);
+    await waitFor(() => expect(createHostRecordRoom).toHaveBeenCalledTimes(1));
     act(() => useDawStore.setState({ projectEpoch: 2 }));
     expect(flow.busy).toBe(false);
     await act(async () => finishFirst(room));
+    act(() => flow.reload());
+    await waitFor(() => expect(flow.loaded).toBe(true));
     act(() => flow.createRecord());
     await waitFor(() => expect(createHostRecordRoom).toHaveBeenCalledTimes(2));
     await waitFor(() =>
@@ -1389,6 +1409,345 @@ describe("record rooms", () => {
     });
     expect(flow.copiedKey).toBeNull();
     expect(announcement()).not.toContain("replaced and copied");
+  });
+});
+
+describe("creating record links with a current room", () => {
+  const recheck = vi.fn();
+  const minted = {
+    session_id: "sess2",
+    guest: { ...guestRow, token: "new-guest", session_id: "sess2" },
+    producer: { ...producerRow, token: "new-prod", session_id: "sess2" },
+    linksStale: false,
+  };
+  const landedHost = {
+    take_index: 0,
+    participant_id: "p_host",
+    segment_index: 0,
+    acked_parts: [0],
+    file_ack: true,
+    landed: true,
+  };
+  const host = recordParticipant({
+    participant_id: "p_host",
+    role: "host",
+    display_name: "Hana",
+  });
+  const take = {
+    take_index: 0,
+    session_start_wall_ms: 0,
+    session_start_iso: "",
+    pauses: [],
+    consented_participant_ids: ["p_host"],
+    segment_reports: { p_host: 1 },
+  };
+
+  /** The room the server reports now (all saved unless the fields say otherwise); the store shows it too. */
+  const stageRoom = (fields: Parameters<typeof recordSnapshot>[0] = {}) => {
+    const snapshot = recordSnapshot({
+      session_id: "sess1",
+      state: "lobby",
+      take_index: -1,
+      participants: [host],
+      unlanded_takes: 0,
+      unlanded_saving: 0,
+      unlanded_stalled: 0,
+      ...fields,
+    });
+    loadHostRecordState.mockResolvedValue(snapshot);
+    useRecordHostStore.setState({ snapshot });
+  };
+  const savedTake = {
+    state: "stopped" as const,
+    take_index: 0,
+    takes: [take],
+  };
+
+  async function mountRoom(over: Partial<HostRoom> = {}) {
+    const value = {
+      recheck,
+      roomLookup: "found",
+      hostSegments: [landedHost],
+      hostSegmentsSeq: 1,
+      captureSettled: true,
+      keeperRanTake: false,
+      capture: { keeperError: null },
+      ...over,
+    } as unknown as HostRoom;
+    const view = render(
+      <HostRoomProvider value={value}>
+        <ShareFlowProvider>
+          <Probe />
+        </ShareFlowProvider>
+      </HostRoomProvider>,
+    );
+    act(() => flow.reload());
+    await waitFor(() => expect(flow.loaded).toBe(true));
+    return view;
+  }
+
+  const held = async (reason: string) => {
+    await waitFor(() => expect(flow.error).toBe(reason));
+    expect(createHostRecordRoom).not.toHaveBeenCalled();
+    expect(flow.busy).toBe(false);
+  };
+
+  beforeEach(() => {
+    recheck.mockReset();
+    createHostRecordRoom.mockReset().mockResolvedValue(minted);
+    listHostShares
+      .mockReset()
+      .mockResolvedValue(listed([guestRow, producerRow]));
+    stageRoom();
+  });
+
+  it("creates for an empty room with no take, copies the guest link and reads the new room", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    setClipboard({ writeText });
+    await mountRoom();
+    act(() => flow.createRecord());
+    await waitFor(() => expect(flow.copiedKey).toBe("link:new-guest"));
+    expect(createHostRecordRoom).toHaveBeenCalledWith(PATH);
+    expect(writeText).toHaveBeenCalledWith(minted.guest.url);
+    expect(recheck).toHaveBeenCalled();
+  });
+
+  it("creates for a saved room nobody is in, after one state read", async () => {
+    stageRoom(savedTake);
+    await mountRoom();
+    act(() => flow.createRecord());
+    await waitFor(() => expect(createHostRecordRoom).toHaveBeenCalled());
+    expect(loadHostRecordState).toHaveBeenCalledWith(PATH);
+  });
+
+  it.each([
+    ["recording", "recording"],
+    ["paused", "paused"],
+  ] as const)(
+    "holds while a take is %s and copies nothing",
+    async (_n, state) => {
+      stageRoom({ state, take_index: 0, takes: [take] });
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      setClipboard({ writeText });
+      await mountRoom();
+      act(() => flow.createRecord());
+      await held(CREATE_HELD_LIVE);
+      expect(writeText).not.toHaveBeenCalled();
+      expect(announcement()).not.toContain("created");
+    },
+  );
+
+  it.each([
+    ["a guest", { role: "guest" as const }],
+    ["a producer", { role: "producer" as const }],
+    [
+      "a guest still in the lobby",
+      { role: "guest" as const, consented: false },
+    ],
+  ])("holds while %s is in the room", async (_n, person) => {
+    stageRoom({
+      participants: [
+        host,
+        recordParticipant({ participant_id: "g1", ...person }),
+      ],
+    });
+    await mountRoom();
+    act(() => flow.createRecord());
+    await held(CREATE_HELD_PRESENT);
+  });
+
+  it("holds while a stopped take is still being saved", async () => {
+    stageRoom({ ...savedTake, unlanded_takes: 1, unlanded_saving: 1 });
+    await mountRoom();
+    act(() => flow.createRecord());
+    await held(createHeldSaving("The server is still saving a take."));
+  });
+
+  it("holds when the host's own recording has not landed", async () => {
+    stageRoom(savedTake);
+    await mountRoom({ hostSegments: [] });
+    act(() => flow.createRecord());
+    await held(createHeldSaving("Saving your own recording."));
+  });
+
+  it("holds while the host's recording is still finishing", async () => {
+    stageRoom(savedTake);
+    await mountRoom({ captureSettled: false });
+    act(() => flow.createRecord());
+    await held(createHeldSaving("Finishing your own recording."));
+  });
+
+  it("holds when the state read fails, or carries no counts", async () => {
+    stageRoom(savedTake);
+    loadHostRecordState.mockRejectedValue(new Error("offline"));
+    await mountRoom();
+    act(() => flow.createRecord());
+    await held(CREATE_HELD_UNCHECKED);
+    loadHostRecordState.mockResolvedValue(
+      recordSnapshot({ session_id: "sess1", ...savedTake }),
+    );
+    act(() => flow.createRecord());
+    await waitFor(() => expect(flow.error).toBe(CREATE_HELD_OPEN_RECORD));
+    expect(createHostRecordRoom).not.toHaveBeenCalled();
+  });
+
+  it("holds with Open Record when no status poll has answered for a room with a take", async () => {
+    stageRoom(savedTake);
+    await mountRoom({ hostSegments: [], hostSegmentsSeq: 0 });
+    act(() => flow.createRecord());
+    await held(CREATE_HELD_OPEN_RECORD);
+    expect(createHostRecordRoom).not.toHaveBeenCalled();
+  });
+
+  it("holds when a recording did not reach the timeline", async () => {
+    stageRoom(savedTake);
+    await mountRoom({ hostSegments: [{ ...landedHost, land_failed: true }] });
+    act(() => flow.createRecord());
+    await held(createHeldSaving("A recording did not reach the timeline."));
+  });
+
+  it("creates when the server says there is no room, whatever Record last saw", async () => {
+    useRecordHostStore.setState({ snapshot: null });
+    loadHostRecordState.mockResolvedValue(null);
+    await mountRoom({ roomLookup: "checking" });
+    act(() => flow.createRecord());
+    await waitFor(() => expect(createHostRecordRoom).toHaveBeenCalled());
+  });
+
+  it("holds on the server's room, not on a stale snapshot that says idle", async () => {
+    stageRoom();
+    loadHostRecordState.mockResolvedValue(
+      recordSnapshot({
+        session_id: "sess1",
+        state: "recording",
+        take_index: 0,
+        participants: [host],
+      }),
+    );
+    await mountRoom();
+    act(() => flow.createRecord());
+    await held(CREATE_HELD_LIVE);
+  });
+
+  it("creates when the snapshot names a room that is already ended", async () => {
+    stageRoom({ state: "recording", take_index: 0 });
+    useRecordHostStore.setState({ endedSessionId: "sess1" });
+    await mountRoom();
+    act(() => flow.createRecord());
+    await waitFor(() => expect(createHostRecordRoom).toHaveBeenCalled());
+    useRecordHostStore.setState({ endedSessionId: null });
+  });
+
+  it("holds before the room list has answered, whatever the snapshot says", async () => {
+    stageRoom({ state: "recording", take_index: 0 });
+    listHostShares.mockReturnValue(new Promise(() => undefined));
+    render(
+      <HostRoomProvider value={{ recheck } as unknown as HostRoom}>
+        <ShareFlowProvider>
+          <Probe />
+        </ShareFlowProvider>
+      </HostRoomProvider>,
+    );
+    act(() => flow.createRecord());
+    await held(CREATE_HELD_LIVE);
+  });
+
+  it("holds while Record's End room is under way", async () => {
+    await mountRoom();
+    act(() => useRecordHostStore.setState({ endingRoom: true }));
+    act(() => flow.createRecord());
+    expect(flow.error).toContain("already under way");
+    expect(createHostRecordRoom).not.toHaveBeenCalled();
+    expect(flow.busy).toBe(false);
+    act(() => useRecordHostStore.setState({ endingRoom: false }));
+  });
+
+  it("holds when End room starts during the state read", async () => {
+    stageRoom(savedTake);
+    const read = loadHostRecordState.getMockImplementation();
+    loadHostRecordState.mockImplementation(async (...args: unknown[]) => {
+      useRecordHostStore.setState({ endingRoom: true });
+      return read?.(...args) ?? (await Promise.resolve(null));
+    });
+    await mountRoom();
+    act(() => flow.createRecord());
+    await waitFor(() => expect(flow.error).toContain("already under way"));
+    expect(createHostRecordRoom).not.toHaveBeenCalled();
+    act(() => useRecordHostStore.setState({ endingRoom: false }));
+  });
+
+  it("is ignored while an earlier end's Undo is still open", async () => {
+    await mountRoom();
+    act(() =>
+      useDawStore.setState({
+        feedbackToast: {
+          message: "Room ended",
+          reverse: {
+            share: {
+              projectPath: PATH,
+              projectEpoch: 1,
+              deadline: Date.now() + 10_000,
+            },
+          },
+        } as never,
+      }),
+    );
+    act(() => flow.createRecord());
+    expect(flow.status).toBe("Undo is still available.");
+    expect(createHostRecordRoom).not.toHaveBeenCalled();
+    expect(flow.busy).toBe(false);
+  });
+
+  it("says what the server left behind when the mint reports it", async () => {
+    createHostRecordRoom.mockResolvedValue({
+      ...minted,
+      warning: "1 take could not be saved.",
+      left_behind_message:
+        "A recording never finished uploading and was left behind.",
+    });
+    await mountRoom();
+    act(() => flow.createRecord());
+    await waitFor(() =>
+      expect(flow.error).toBe(
+        "1 take could not be saved. A recording never finished uploading and was left behind.",
+      ),
+    );
+  });
+
+  describe("the clipboard gesture", () => {
+    class FakeItem {
+      readonly items: Record<string, Promise<Blob>>;
+      constructor(items: Record<string, Promise<Blob>>) {
+        this.items = items;
+      }
+    }
+
+    it("still starts the copy inside the click when the room is clean, and writes the new link", async () => {
+      vi.stubGlobal("ClipboardItem", FakeItem);
+      const write = vi.fn().mockResolvedValue(undefined);
+      setClipboard({ write, writeText: vi.fn() });
+      await mountRoom();
+      act(() => flow.createRecord());
+      expect(write).toHaveBeenCalledOnce();
+      await waitFor(() => expect(createHostRecordRoom).toHaveBeenCalledOnce());
+      const item = write.mock.calls[0][0][0] as FakeItem;
+      expect(await (await item.items["text/plain"]).text()).toBe(
+        minted.guest.url,
+      );
+    });
+
+    it("starts the copy in the click and gives it nothing to write when held", async () => {
+      vi.stubGlobal("ClipboardItem", FakeItem);
+      const write = vi.fn().mockResolvedValue(undefined);
+      setClipboard({ write, writeText: vi.fn() });
+      stageRoom({ state: "recording", take_index: 0, takes: [take] });
+      await mountRoom();
+      act(() => flow.createRecord());
+      expect(write).toHaveBeenCalledOnce();
+      const item = write.mock.calls[0][0][0] as FakeItem;
+      await expect(item.items["text/plain"]).rejects.toThrow(CREATE_HELD_LIVE);
+      await held(CREATE_HELD_LIVE);
+    });
   });
 });
 
