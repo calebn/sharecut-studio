@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 import { partial, rule } from "../../test/cssRules";
 
 function coarseBlock(css: string): string {
-  const start = css.indexOf(
-    "@media (pointer: coarse) {\n  .sys-adv-switch::after",
-  );
-  expect(start).toBeGreaterThan(-1);
-  const end = css.indexOf("\n}\n", start);
-  return css.slice(start, end);
+  const match =
+    /@media\s*\(pointer:\s*coarse\)\s*\{(?:(?!@media)[\s\S])*?\.sys-adv-switch::after[\s\S]*?\n\}/.exec(
+      css,
+    );
+  expect(match).not.toBeNull();
+  return match?.[0] ?? "";
 }
 
 describe("advanced steps touch styles", () => {

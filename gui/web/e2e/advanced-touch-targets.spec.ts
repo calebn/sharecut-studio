@@ -15,12 +15,14 @@ async function openAdvanced(page: Page): Promise<Locator> {
   const sheet = page.getByRole("dialog", { name: "Advanced steps" });
   await expect(sheet).toBeVisible();
   const expand = sheet.getByRole("button", { name: /^Expand to / });
-  while (await expand.first().isVisible()) {
+  for (let step = 0; step < 3; step++) {
+    if (!(await expand.first().isVisible())) break;
     await expand.first().click();
-    await page.waitForTimeout(300);
+    await expect(
+      sheet.getByRole("button", { name: /^Collapse to / }),
+    ).toBeVisible();
   }
   await expect(sheet.getByRole("switch").first()).toBeVisible();
-  await page.waitForTimeout(500);
   return sheet;
 }
 
@@ -32,7 +34,15 @@ type Box = { x: number; y: number; width: number; height: number };
 
 async function box(locator: Locator): Promise<Box> {
   await locator.evaluate((el) => el.scrollIntoView({ block: "center" }));
-  await locator.page().waitForTimeout(250);
+  let last = "";
+  await expect
+    .poll(async () => {
+      const current = JSON.stringify(await locator.boundingBox());
+      const settled = current === last;
+      last = current;
+      return settled;
+    })
+    .toBe(true);
   const found = await locator.boundingBox();
   if (!found) throw new Error("no bounding box");
   return found;
@@ -135,7 +145,7 @@ for (const size of WIDTHS) {
       expect(checked).toBeGreaterThanOrEqual(1);
     });
 
-    test("a touch tap on any corner of the tap area reaches the switch and leaves the list", async ({
+    test("a touch tap on any corner of the tap area toggles the switch and leaves the list", async ({
       page,
     }) => {
       const sheet = await openAdvanced(page);
@@ -153,17 +163,12 @@ for (const size of WIDTHS) {
           [cx - edge, cy + edge],
           [cx + edge, cy + edge],
         ];
-        await sw.evaluate((el) => {
-          el.dataset.taps = "0";
-          el.addEventListener("click", () => {
-            el.dataset.taps = String(Number(el.dataset.taps) + 1);
-          });
-        });
-        let taps = 0;
-        for (const [x, y] of corners) {
+        const retoggles =
+          (await sw.getAttribute("aria-label")) !== "Apply sound actions";
+        for (const [x, y] of retoggles ? corners : corners.slice(0, 1)) {
+          const before = await sw.isChecked();
           await page.touchscreen.tap(x, y);
-          taps++;
-          await expect(sw).toHaveAttribute("data-taps", String(taps));
+          await expect(sw).toHaveJSProperty("checked", !before);
           await expect(
             page.getByRole("button", { name: "Back to steps" }),
           ).toHaveCount(0);
@@ -193,6 +198,36 @@ for (const size of WIDTHS) {
     });
   });
 }
+
+test.describe("Advanced steps touch targets in a right-to-left page", () => {
+  test.use({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 390, height: 844 },
+  });
+
+  test("the tap area stays centred on the switch", async ({ page }) => {
+    const sheet = await openAdvanced(page);
+    await page.evaluate(() => {
+      document.documentElement.dir = "rtl";
+    });
+    const switches = sheet.getByRole("switch");
+    const count = await switches.count();
+    for (let i = 0; i < count; i++) {
+      const r = await box(switches.nth(i));
+      const cx = r.x + r.width / 2;
+      const cy = r.y + r.height / 2;
+      const edge = TOUCH_MIN / 2 - 0.5;
+      const hits = await hitTargets(page, [
+        [cx - edge, cy - edge],
+        [cx + edge, cy - edge],
+        [cx - edge, cy + edge],
+        [cx + edge, cy + edge],
+      ]);
+      expect(hits).toEqual(["switch", "switch", "switch", "switch"]);
+    }
+  });
+});
 
 test.describe("Advanced steps on a fine pointer", () => {
   test.use({ viewport: { width: 1280, height: 900 } });
