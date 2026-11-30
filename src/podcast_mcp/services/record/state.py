@@ -25,6 +25,8 @@ TAKE_OPEN_REMINT_MSG = "A take is open (REC/PAUSED). Stop it before minting a ne
 #: One minute of quiet; the web client's ROOM_TONE_DURATION_SEC must match.
 ROOM_TONE_DURATION_SEC = 60
 ROOM_TONE_COUNTDOWN_MS = ROOM_TONE_DURATION_SEC * 1000
+#: The first take's "Quiet please" countdown; the web client's PRE_ROLL_MS must match.
+PRE_ROLL_MS = 3_000
 #: Host land is refused while a take is open; ShareCut Studio words the same reason in `landGate`.
 LAND_TAKE_OPEN_MSG = "Stop the take to land it on the timeline."
 
@@ -137,6 +139,15 @@ class RoomToneRound(BaseModel):
     participant_ids: list[str] = Field(default_factory=list)
 
 
+class PreRollRound(BaseModel):
+    """The announced "Quiet please" countdown; the issuing client sends the Start at its end."""
+
+    model_config = ConfigDict(extra="ignore")
+    round: int
+    requested_wall_ms: int
+    duration_ms: int = PRE_ROLL_MS
+
+
 class ParticipantState(BaseModel):
     model_config = ConfigDict(extra="ignore")
     participant_id: str
@@ -173,6 +184,9 @@ class RecordSnapshot(BaseModel):
     room_tone: RoomToneRound | None = None
     target: SessionTarget = Field(default_factory=EndTarget)
     guests_see_notes: bool = False
+    #: Optional on read: an older build ignores both fields and drops them on its next write.
+    pre_roll: PreRollRound | None = None
+    pre_roll_enabled: bool = True
 
 
 def empty_record_snapshot(session_id: str, target: SessionTarget | None = None) -> RecordSnapshot:
@@ -244,6 +258,14 @@ def room_tone_countdown_left_ms(snap: RecordSnapshot, *, now_wall_ms: int) -> in
         return 0
     end = snap.room_tone.requested_wall_ms + snap.room_tone.duration_ms
     return min(snap.room_tone.duration_ms, max(0, end - now_wall_ms))
+
+
+def pre_roll_left_ms(snap: RecordSnapshot, *, now_wall_ms: int) -> int:
+    """Milliseconds until the announced pre-roll ends; 0 outside the lobby or with no round."""
+    if snap.state != "lobby" or snap.pre_roll is None:
+        return 0
+    end = snap.pre_roll.requested_wall_ms + snap.pre_roll.duration_ms
+    return min(snap.pre_roll.duration_ms, max(0, end - now_wall_ms))
 
 
 def _live(p: ParticipantState) -> bool:

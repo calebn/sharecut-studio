@@ -44,6 +44,8 @@ RecordCommandType = Literal[
     "Resume",
     "Stop",
     "RoomToneCountdown",
+    "PreRoll",
+    "SetPreRoll",
     "SetTarget",
     "SetGuestsSeeNotes",
     "RemoveParticipant",
@@ -65,6 +67,8 @@ COMMAND_TYPES: frozenset[str] = frozenset(
         "Resume",
         "Stop",
         "RoomToneCountdown",
+        "PreRoll",
+        "SetPreRoll",
         "SetTarget",
         "SetGuestsSeeNotes",
         "RemoveParticipant",
@@ -81,6 +85,8 @@ HOST_ONLY: frozenset[str] = frozenset(
         "Resume",
         "Stop",
         "RoomToneCountdown",
+        "PreRoll",
+        "SetPreRoll",
         "SetTarget",
         "SetGuestsSeeNotes",
         "RemoveParticipant",
@@ -147,6 +153,17 @@ class SetTargetPayload(BaseModel):
 
 
 class SetGuestsSeeNotesPayload(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    enabled: StrictBool
+
+
+class StartPayload(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    #: Compare-and-set: the take index the sender saw (-1 before the first take).
+    expected_take_index: StrictInt | None = Field(default=None, ge=-1)
+
+
+class SetPreRollPayload(BaseModel):
     model_config = ConfigDict(extra="ignore")
     enabled: StrictBool
 
@@ -219,6 +236,8 @@ _PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
     "SetMuted": SetMutedPayload,
     "HeadphonesAck": HeadphonesAckPayload,
     "SetTarget": SetTargetPayload,
+    "Start": StartPayload,
+    "SetPreRoll": SetPreRollPayload,
     "SetGuestsSeeNotes": SetGuestsSeeNotesPayload,
     "RemoveParticipant": RemoveParticipantPayload,
     "UpdateName": UpdateNamePayload,
