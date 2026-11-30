@@ -205,7 +205,7 @@ test.describe("End room from the Record header", () => {
         );
         // A click forced through the disabled button still sends nothing.
         await create.click({ force: true });
-        await host.waitForTimeout(300);
+        await expect(create).toBeDisabled();
         expect(created).toBe(0);
         expect(await distinctRooms(host, projectPath)).toEqual([
           room.session_id,
