@@ -203,8 +203,8 @@ Escape closes the newest toast and nothing else the Escape would not already
 close (a selection and Follow end first). With focus on the toast's Dismiss
 button, Escape closes it. A dismissed Undo toast loses its button; for an edit,
 Undo in the header still takes the step back, but for the host's Stop sharing
-and End room the toast is the only Undo (End room waits until no take can be
-lost, so a guest is never cut mid-take by it).
+and End room the toast is the only Undo (Invite's End room waits until no take can be
+lost, so a guest is never cut mid-take by it; the Record header's End room stops and saves the take first, then ends the room).
 
 **Playback speed on a review link:** a Viewer or Commenter link to a Review version has the speed button, kept on this device. Any link to the live episode (Viewer, Commenter or Editor) shows it disabled with "Speed isn't available on live-episode links yet." and plays at normal speed.
 
