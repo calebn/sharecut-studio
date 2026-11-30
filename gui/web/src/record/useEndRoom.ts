@@ -54,6 +54,8 @@ export type EndRoomOptions = {
   fetchUnsaved: (sessionId: string) => Promise<EndUnsavedRead>;
   /** The restorable revoke with its Undo toast; null where the room has no way to end. */
   endRoom: ((sessionId: string) => Promise<EndResult>) | null;
+  /** Why the room cannot be ended right now (an Undo is open, a link change is running), read as End is tapped: the take is not stopped for an end the revoke would refuse. */
+  blocked?: () => string | null;
   ask?: typeof askConfirm;
   /** How long a guest must stay gone before the lose-audio question; a dropped socket often returns. */
   lostGraceMs?: number;
@@ -473,6 +475,11 @@ export function useEndRoom(options: EndRoomOptions) {
   const end = useCallback(async () => {
     const endRoom = opts.current.endRoom;
     if (run.current || !endRoom) return;
+    const blocked = opts.current.blocked?.() ?? null;
+    if (blocked) {
+      fail(blocked);
+      return;
+    }
     const first = useRecordHostStore.getState().snapshot;
     if (!first) {
       fail(END_ROOM_UNCHECKED_REASON);

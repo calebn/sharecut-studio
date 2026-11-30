@@ -51,6 +51,7 @@ import {
 import { sessionItemId } from "../../review/reviewItems";
 import { useDawStore } from "../../state/dawStore";
 import { setRoomKeys } from "../../state/roomKeys";
+import { shareUndoOpen, UNDO_STILL_OPEN } from "../../state/shareUndoOpen";
 import { DeviceSheet } from "../../system/DeviceSheet";
 import { STOP_DETAIL, STOP_TITLE } from "../../system/RecordButton";
 import {
@@ -85,12 +86,18 @@ import {
   trayTakes,
   viewerWidthOf,
 } from "./recordStageModel";
-import { Flow } from "./shareFlowContext";
+import { ANOTHER_CHANGE, Flow, type ShareFlow } from "./shareFlowContext";
 import { usePendingRecordTarget } from "./usePendingRecordTarget";
 
 export type RecordStageProps = {
   loadFailure?: LoadFailure | null;
 };
+
+/** An end the revoke would refuse: an earlier Stop sharing or End room still has its Undo open, or a link change holds the flow. */
+function endRoomBlockedReason(flow: ShareFlow | null): string | null {
+  if (shareUndoOpen()) return UNDO_STILL_OPEN;
+  return flow?.busy ? ANOTHER_CHANGE : null;
+}
 
 const SPEAKING_FRACTION = 0.2;
 const TAKE_START = { segmentIndex: 0, segmentStartMs: 0, startMs: 0, endMs: 0 };
@@ -128,7 +135,10 @@ function RecordStageBody({
     refreshSegments: room.refreshHostSegments,
     fetchUnsaved: room.fetchUnsaved,
     endRoom: shareFlow?.endRoomAsync ?? null,
+    blocked: () => endRoomBlockedReason(shareFlow),
   });
+  // Reactive for the button's reason; `blocked` reads the same thing fresh as End is tapped.
+  const endBlocked = useDawStore(() => endRoomBlockedReason(shareFlow));
   const endingRoom =
     endRoom.phase === "stopping" ||
     endRoom.phase === "saving" ||
@@ -593,7 +603,9 @@ function RecordStageBody({
                     ? END_ROOM_UNCHECKED_REASON
                     : endRoom.phase === "confirming"
                       ? "Ending the room is already under way."
-                      : undefined,
+                      : endingRoom
+                        ? undefined
+                        : (endBlocked ?? undefined),
             }
           : undefined,
         recordDisabledReason:
