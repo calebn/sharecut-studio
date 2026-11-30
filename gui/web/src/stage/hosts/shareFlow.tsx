@@ -75,7 +75,6 @@ const OTHER_ROOM_ONLY =
   "Invite ends an earlier room. End the current room from the Record header.";
 const RECORD_END_RUNNING =
   "End room in Record is already under way. Wait for it to finish or cancel it.";
-/** Create record links was held; the reason is the copy to show. Nothing was minted or copied. */
 class CreateHeld extends Error {}
 const NOTHING_TO_UNDO: HostRevoked = { restorableUntil: null, restoreMs: null };
 
@@ -531,13 +530,6 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
 
   const loadedNow = useStableCallback(() => loaded && !listFailed);
 
-  /**
-   * Holds Create record links while it would end the current room under a take, someone in it, or an
-   * unsaved recording. It reads the room from the server in the click (the Record stage need not be
-   * open, and a stored snapshot can be old) and decides on that, with the host's own keeper and
-   * status poll when the Record stage has them. A take can still start between this and the request;
-   * the server refuses only a take that is open by then.
-   */
   const holdCreate = useStableCallback(async (projectPath: string) => {
     let found: RecordSnapshot | null;
     try {
@@ -549,7 +541,6 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       throw new CreateHeld(RECORD_END_RUNNING);
     }
     const room = readHostRoom();
-    // A list that has not answered cannot say the current room has no links to revoke.
     const listedLiveRoomIds = loadedNow()
       ? shareRowsOf(currentRows()).rooms.map((r) => r.sessionId)
       : found
@@ -583,8 +574,6 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
     }
     const owner = begin(scope);
     if (!owner) return;
-    // The check and the mint start here, in the click, so the copy keeps its gesture; a held create
-    // rejects the text the clipboard is waiting for and nothing is written.
     const made = (async () => {
       await holdCreate(scope.projectPath);
       return createHostRecordRoom(scope.projectPath);
@@ -600,7 +589,6 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
     void (async () => {
       try {
         const room = await made;
-        // The snapshot still names the room just ended; read the new one.
         readHostRoom()?.recheck();
         if (!isCurrent(scope)) {
           relist(scope);

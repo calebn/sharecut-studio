@@ -131,11 +131,6 @@ export function endGate(
 export const END_ROOM_UNCHECKED_REASON =
   "Open Record to check this room before ending it.";
 
-/**
- * Why Create record links is held. It mints a new room and ends every earlier room, the current one
- * included, with no Undo, so it waits for the one door that stops takes and waits for saves: End room
- * in the Record header.
- */
 export const CREATE_HELD_LIVE =
   "A take is running. Stop it and end the room from the Record header before creating new links.";
 export const CREATE_HELD_PRESENT =
