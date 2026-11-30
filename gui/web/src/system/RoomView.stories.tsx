@@ -874,6 +874,29 @@ export const HostEndRoomPhone: Story = {
   },
 };
 
+export const HostEndRoomShortPhone: Story = {
+  args: {
+    ...phone,
+    ...hostEndRoom,
+    endRoom: { busy: false, onEnd: fn() },
+    collapseNotesInTake: true,
+    defaultNotesOpen: true,
+  },
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "At 667 x 375 (a phone 30rem tall or less) the host's Comments sheet starts closed in every phase, so End room in the header stays reachable. The peek bar opens it. The short-height rule is a media query on the real window, so this canvas only shows it when the window is that short; the unit and e2e tests guard it.",
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByRole("button", { name: "End room" }),
+    ).toBeVisible();
+  },
+};
+
 export const HostEmbeddedPhoneWideTarget: Story = {
   args: {
     ...phone,

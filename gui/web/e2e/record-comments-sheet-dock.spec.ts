@@ -379,6 +379,8 @@ test.describe("host phone", () => {
         browser,
         { host: phoneAt(width, height), guest: LAPTOP },
         async ({ host }) => {
+          // A short phone starts with the sheet closed (peek bar only).
+          if (height <= 480) await peek(host).tap();
           await expect(panel(host)).toBeVisible();
           for (const detent of DETENTS) {
             await setDetent(host, detent);

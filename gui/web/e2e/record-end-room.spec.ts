@@ -360,4 +360,67 @@ test.describe("End room from the Record header", () => {
       });
     });
   }
+  const hitsEndRoom = (host: Page) =>
+    headerEnd(host).evaluate((button) => {
+      const r = button.getBoundingClientRect();
+      const hit = document.elementFromPoint(
+        r.left + r.width / 2,
+        r.top + r.height / 2,
+      );
+      return hit !== null && button.contains(hit);
+    });
+
+  for (const size of [
+    { width: 667, height: 375 },
+    { width: 568, height: 320 },
+    { width: 700, height: 320 },
+    { width: 375, height: 667 },
+    { width: 360, height: 640 },
+    { width: 320, height: 568 },
+    { width: 844, height: 390 },
+  ]) {
+    test(`End room is reachable at ${size.width}x${size.height} with an idle room`, async ({
+      browser,
+    }: {
+      browser: Browser;
+    }) => {
+      await withShareableProject(async (projectPath) => {
+        await withBrowserPages(browser, [LAPTOP], async ([host]) => {
+          await markSharecutE2e(host!);
+          await openProject(host!, projectPath, { query: "&e2e=1" });
+          await createRecordRoom(host!, projectPath);
+          await goToStage(host!, "record");
+          await host!.setViewportSize(size);
+          await expect(headerEnd(host!)).toBeVisible();
+          expect(await hitsEndRoom(host!)).toBe(true);
+        });
+      });
+    });
+  }
+
+  test("closing the Comments sheet on a short phone returns End room", async ({
+    browser,
+  }: {
+    browser: Browser;
+  }) => {
+    await withShareableProject(async (projectPath) => {
+      await withBrowserPages(browser, [LAPTOP], async ([host]) => {
+        await markSharecutE2e(host!);
+        await openProject(host!, projectPath, { query: "&e2e=1" });
+        await createRecordRoom(host!, projectPath);
+        await goToStage(host!, "record");
+        await host!.setViewportSize({ width: 667, height: 375 });
+        await expect(headerEnd(host!)).toBeVisible();
+        expect(await hitsEndRoom(host!)).toBe(true);
+        await host!.locator(".sys-room-view-peek").click();
+        const sheet = host!.getByRole("dialog", { name: "Comments and takes" });
+        await expect(sheet).toBeVisible();
+        // An explicit open covers the header again; Close hands it back.
+        expect(await hitsEndRoom(host!)).toBe(false);
+        await sheet.getByRole("button", { name: "Close" }).click();
+        await expect(sheet).toHaveCount(0);
+        expect(await hitsEndRoom(host!)).toBe(true);
+      });
+    });
+  });
 });

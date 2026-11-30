@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
 import { notesNaming, readableText } from "../test/readableText";
 import { SRC_ROOT } from "../test/sourceFiles";
+import { stubViewportShell } from "../test/viewportShell";
 import type { NoteItem } from "./notesRailModel";
 import { RoomView, type RoomViewProps } from "./RoomView";
 import type { RoomPerson } from "./roomViewModel";
@@ -1635,6 +1636,61 @@ describe("RoomView, host phone Comments sheet during a take (#4660)", () => {
       expect(peek()).toHaveAttribute("aria-expanded", "true");
     },
   );
+
+  describe("on a short phone (30rem tall or less)", () => {
+    afterEach(() => vi.unstubAllGlobals());
+    const shortPhone = () => stubViewportShell("phone", { short: true });
+
+    it.each([
+      ["waiting", WAITING],
+      ["saved", SAVED],
+    ] as const)("starts closed when the room is %s", (_name, phase) => {
+      shortPhone();
+      hostPhone({
+        phase,
+        embedded: true,
+        endRoom: { busy: false, onEnd: vi.fn() },
+      });
+      expect(sheet()).toBeNull();
+      expect(peek()).toHaveAttribute("aria-expanded", "false");
+      expect(screen.getByRole("button", { name: "End room" })).toBeVisible();
+    });
+
+    it("opens on one tap of the peek and stays open", async () => {
+      shortPhone();
+      const view = hostPhone({ phase: WAITING });
+      await userEvent.click(peek());
+      expect(sheet()).toBeVisible();
+      view.update({ phase: SAVED });
+      expect(sheet()).toBeVisible();
+    });
+
+    it("stays closed after the host closes it", async () => {
+      shortPhone();
+      const view = hostPhone({ phase: WAITING });
+      await userEvent.click(peek());
+      await userEvent.click(screen.getByRole("button", { name: "Close" }));
+      expect(sheet()).toBeNull();
+      view.update({ phase: SAVED });
+      expect(sheet()).toBeNull();
+    });
+
+    it("leaves a tall phone open while waiting", () => {
+      stubViewportShell("phone");
+      hostPhone({ phase: WAITING });
+      expect(sheet()).toBeVisible();
+    });
+
+    it("leaves a guest or producer unchanged", () => {
+      shortPhone();
+      hostPhone({
+        seat: "guest",
+        phase: WAITING,
+        collapseNotesInTake: false,
+      });
+      expect(sheet()).toBeVisible();
+    });
+  });
 
   it("stays collapsed through a mid-take reconnect, paused or not", () => {
     const view = hostPhone();

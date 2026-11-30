@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useShortLayoutViewport } from "../hooks/useShortLayoutViewport";
 import { BrandLockup, BrandSymbol, Button } from "../ui";
 import type { DrawerDetent } from "../ui/BottomSheet";
 import { Tab, TabList } from "../ui/Tabs";
@@ -76,7 +77,7 @@ export type RoomViewProps = {
   alerts?: RoomAlertInput[];
   /** Whether the Comments rail starts open. The Comments button flips it after that. */
   defaultNotesOpen?: boolean;
-  /** On a phone, a live take starts the Comments sheet collapsed unless the host opened it. */
+  /** On a phone, a live take, or a short screen (30rem tall or less) in any phase, starts the Comments sheet collapsed unless the host opened it. */
   collapseNotesInTake?: boolean;
   /** Owned by the caller so a remount keeps what the host has seen. Phone only; absent counts nothing. */
   unreadStore?: UnreadStore;
@@ -267,10 +268,12 @@ export function RoomView({
   const [railTab, setRailTab] = useState<RailTab>("comments");
   const [notesChoice, setNotesChoice] = useState<boolean | undefined>();
   const phone = viewerWidth === "phone";
+  const short = useShortLayoutViewport();
   const collapsed =
     collapseNotesInTake &&
     phone &&
-    (phase.kind === "live" ||
+    (short ||
+      phase.kind === "live" ||
       phase.kind === "paused" ||
       phase.kind === "reconnecting");
   const notesOpen = notesChoice ?? (collapsed ? false : defaultNotesOpen);
