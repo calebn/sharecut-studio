@@ -126,9 +126,10 @@ press over the same size; their areas grow toward the start of the line, so they
 never reach the Role button's area.
 
 The automatic role hint is eligible on visits until it is dismissed for that
-browser role (a Commenter on a published copy is remembered apart); its appearance is not persisted. If the hint is still visible on
-the first activation, that activation dismisses it. The next activation opens
-the explanation dialog beside the control. After a remembered dismissal, the
+browser role (a Commenter on a published copy is remembered apart); its
+appearance is not persisted. If the hint is still visible on the first
+activation, that activation dismisses it. The next activation opens the
+explanation dialog beside the control. After a remembered dismissal, the
 first activation opens the dialog directly. Close and Escape close the dialog
 and return focus to its trigger. An outside pointer press closes the dialog and
 leaves the outside control's pointer behavior and click intact, including an
