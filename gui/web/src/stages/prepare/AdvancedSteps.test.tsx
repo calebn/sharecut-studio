@@ -392,7 +392,9 @@ describe("AdvancedSteps", () => {
     const onParam = vi.fn();
     render(<Host selected="transcribe" spy={{ onParam }} />);
     const language = screen.getByRole("combobox", { name: "Language" });
-    expect(language).toHaveAccessibleDescription(/Detect automatically works/);
+    expect(language).toHaveAccessibleDescription(
+      "What the speakers talk in. English is the default. For another language or a mix, choose Detect automatically.",
+    );
     expect(language).toHaveValue("Detect automatically");
     language.focus();
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();

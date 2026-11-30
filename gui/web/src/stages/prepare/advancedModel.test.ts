@@ -70,6 +70,13 @@ describe("advancedGroups", () => {
     expect(language).toMatchObject({ value: "auto", defaultValue: "en" });
   });
 
+  it("words the language help for an English default", () => {
+    const language = advancedGroups(cfg, null)[0].steps[0].params[0];
+    expect(language.help).toBe(
+      "What the speakers talk in. English is the default. For another language or a mix, choose Detect automatically.",
+    );
+  });
+
   describe("the language note", () => {
     const stale = (id: string, recorded = "en") => ({
       track_id: id,
