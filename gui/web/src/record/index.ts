@@ -10,10 +10,9 @@ export {
 } from "./deviceSheet";
 export {
   END_ROOM_UNCHECKED_REASON,
-  endRoomCheck,
-  endRoomPrompt,
   landGate,
   moreRoomToneReason,
+  otherRoomEndable,
   roomToneRoundLeftMs,
   type StartBlockerItem,
 } from "./hostControls";

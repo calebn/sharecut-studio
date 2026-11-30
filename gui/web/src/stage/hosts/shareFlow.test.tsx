@@ -9,7 +9,7 @@ import {
   SHARE_DEFAULTS,
 } from "../../stages/deliver/shareLogic";
 import { useDawStore } from "../../state/dawStore";
-import { recordParticipant, recordSnapshot } from "../../test/fixtures";
+import { recordSnapshot } from "../../test/fixtures";
 import type { HostShareRow } from "../../types/shares";
 import { ApiError } from "../../utils/apiError";
 import { ShareFlowProvider } from "./shareFlow";
@@ -1078,13 +1078,15 @@ describe("stopping a link", () => {
   it("ignores a second End room while the first Undo is open", async () => {
     revokeHostRoom.mockResolvedValue(WINDOW);
     mount();
-    act(() => {
-      flow.endRoom("sess1");
+    await act(async () => {
+      await flow.endRoomAsync("sess1");
     });
     await waitFor(() => expect(toast()?.reverse).not.toBeNull());
     await waitFor(() => expect(flow.busy).toBe(false));
-    act(() => {
-      flow.endRoom("sess2");
+    await act(async () => {
+      expect(await flow.endRoomAsync("sess2")).toMatchObject({
+        status: "refused",
+      });
     });
     expect(revokeHostRoom).toHaveBeenCalledExactlyOnceWith(PATH, "sess1", {
       restorable: true,
@@ -1226,8 +1228,8 @@ describe("record rooms", () => {
     mount();
     act(() => flow.reload());
     await waitFor(() => expect(flow.rows).toHaveLength(2));
-    act(() => {
-      flow.endRoom("sess1");
+    await act(async () => {
+      await flow.endRoomAsync("sess1");
     });
     await waitFor(() =>
       expect(revokeHostRoom).toHaveBeenCalledWith(PATH, "sess1", {
@@ -1242,8 +1244,8 @@ describe("record rooms", () => {
   it("restores the room on Undo", async () => {
     revokeHostRoom.mockResolvedValue(WINDOW);
     mount();
-    act(() => {
-      flow.endRoom("sess1");
+    await act(async () => {
+      await flow.endRoomAsync("sess1");
     });
     await waitFor(() => expect(toast()?.reverse).not.toBeNull());
     await expect(toast()?.reverse?.run()).resolves.toBe(true);
@@ -1269,8 +1271,8 @@ describe("record rooms", () => {
       revokeHostRoom.mockResolvedValue(WINDOW);
       restoreHostRoom.mockRejectedValue(refusal(status, code));
       mount();
-      act(() => {
-        flow.endRoom("sess1");
+      await act(async () => {
+        await flow.endRoomAsync("sess1");
       });
       await waitFor(() => expect(toast()?.reverse).not.toBeNull());
       await expect(toast()?.reverse?.run()).resolves.toBe(message);
@@ -1435,10 +1437,12 @@ describe("End room gate and the Record stage", () => {
 
   it.each([
     ["no snapshot", () => useRecordHostStore.setState({ snapshot: null })],
-    ["a running take", () => stageRoom({ state: "recording" })],
-    ["a paused take", () => stageRoom({ state: "paused" })],
-    ["a take not on the timeline", () => stageRoom({ take_index: 0 })],
-  ])("refuses to end the room with %s", async (_name, arrange) => {
+    ["the Record stage's own room", () => stageRoom({ state: "lobby" })],
+    [
+      "a running take in the stage's room",
+      () => stageRoom({ state: "recording" }),
+    ],
+  ])("refuses Invite's End room for %s", async (_name, arrange) => {
     arrange();
     mountWithRoom([]);
     let started = true;
@@ -1452,47 +1456,47 @@ describe("End room gate and the Record stage", () => {
   });
 
   it("reads the store at call time, not the snapshot it rendered with", async () => {
-    stageRoom({ state: "stopped" });
+    stageRoom({ session_id: "stage-room" });
     revokeHostRoom.mockResolvedValue(WINDOW);
     mountWithRoom();
-    act(() => stageRoom({ state: "recording" }));
+    act(() => stageRoom({ session_id: "sess1" }));
     act(() => {
       expect(flow.endRoom("sess1")).toBe(false);
     });
-    expect(flow.error).toBe("Stop the take first.");
+    expect(flow.error).toContain("current room");
     expect(revokeHostRoom).not.toHaveBeenCalled();
   });
 
-  it("ends an idle room, forgets it, and rechecks the stage", async () => {
-    stageRoom({ state: "lobby", take_index: -1 });
+  it("ends an earlier room at once with the snapshot known, forgets it, and rechecks", async () => {
+    stageRoom({ session_id: "stage-room", state: "recording" });
     revokeHostRoom.mockResolvedValue(WINDOW);
-    mountWithRoom();
+    mountWithRoom([]);
     act(() => {
-      flow.endRoom("sess1");
+      expect(flow.endRoom("sess1")).toBe(true);
     });
     await waitFor(() => expect(toast()?.reverse).not.toBeNull());
     expect(forgetRoom).toHaveBeenCalledExactlyOnceWith("sess1");
     expect(recheck).toHaveBeenCalledTimes(1);
   });
 
-  it("lets a guest-confirmed end through when the gate is open", async () => {
-    stageRoom({
-      participants: [recordParticipant({ display_name: "Ava" })],
-    });
+  it("forgets an ended room and rechecks the stage", async () => {
+    stageRoom({ state: "lobby", take_index: -1 });
     revokeHostRoom.mockResolvedValue(WINDOW);
     mountWithRoom();
-    act(() => {
-      expect(flow.endRoom("sess1")).toBe(true);
+    await act(async () => {
+      await flow.endRoomAsync("sess1");
     });
-    await waitFor(() => expect(forgetRoom).toHaveBeenCalled());
+    await waitFor(() => expect(toast()?.reverse).not.toBeNull());
+    expect(forgetRoom).toHaveBeenCalledExactlyOnceWith("sess1");
+    expect(recheck).toHaveBeenCalledTimes(1);
   });
 
   it("lifts the tombstone and rechecks when Undo restores the room", async () => {
     stageRoom({ state: "lobby", take_index: -1 });
     revokeHostRoom.mockResolvedValue(WINDOW);
     mountWithRoom();
-    act(() => {
-      flow.endRoom("sess1");
+    await act(async () => {
+      await flow.endRoomAsync("sess1");
     });
     await waitFor(() => expect(toast()?.reverse).not.toBeNull());
     useRecordHostStore.setState({ endedSessionId: "sess1" });
@@ -1507,8 +1511,8 @@ describe("End room gate and the Record stage", () => {
     revokeHostRoom.mockResolvedValue(WINDOW);
     restoreHostRoom.mockRejectedValue(refusal(404, "record_room_not_found"));
     mountWithRoom();
-    act(() => {
-      flow.endRoom("sess1");
+    await act(async () => {
+      await flow.endRoomAsync("sess1");
     });
     await waitFor(() => expect(toast()?.reverse).not.toBeNull());
     useRecordHostStore.setState({ endedSessionId: "sess1" });
@@ -1523,8 +1527,8 @@ describe("End room gate and the Record stage", () => {
     revokeHostRoom.mockResolvedValue(WINDOW);
     restoreHostRoom.mockRejectedValue(new Error("offline"));
     mountWithRoom();
-    act(() => {
-      flow.endRoom("sess1");
+    await act(async () => {
+      await flow.endRoomAsync("sess1");
     });
     await waitFor(() => expect(toast()?.reverse).not.toBeNull());
     recheck.mockClear();
@@ -1536,8 +1540,8 @@ describe("End room gate and the Record stage", () => {
     stageRoom({ state: "lobby", take_index: -1 });
     revokeHostRoom.mockRejectedValue(new Error("No such room"));
     mountWithRoom();
-    act(() => {
-      flow.endRoom("sess1");
+    await act(async () => {
+      await flow.endRoomAsync("sess1");
     });
     await waitFor(() => expect(flow.error).toBe("No such room"));
     expect(forgetRoom).not.toHaveBeenCalled();
@@ -1548,8 +1552,8 @@ describe("End room gate and the Record stage", () => {
     stageRoom({ state: "lobby", take_index: -1 });
     revokeHostRoom.mockResolvedValue(WINDOW);
     mount();
-    act(() => {
-      flow.endRoom("sess1");
+    await act(async () => {
+      await flow.endRoomAsync("sess1");
     });
     await waitFor(() => expect(toast()?.reverse).not.toBeNull());
     expect(useRecordHostStore.getState().endedSessionId).toBe("sess1");
@@ -1580,7 +1584,7 @@ describe("End room gate and the Record stage", () => {
       expect(flow.busy).toBe(false);
     });
 
-    it("does not apply the Invite gate: the caller has already waited for the save", async () => {
+    it("does not apply the earlier-room gate: the caller has already waited for the save", async () => {
       onRecordStage();
       stageRoom({ state: "stopped", take_index: 0 });
       revokeHostRoom.mockResolvedValue(WINDOW);
@@ -1600,7 +1604,7 @@ describe("End room gate and the Record stage", () => {
       expect(result).toEqual({ status: "ended" });
     });
 
-    it("holds the flow's busy lock while it revokes, so Invite's End room cannot start", async () => {
+    it("holds the flow's busy lock while it revokes, so a link stop cannot start", async () => {
       onRecordStage();
       stageRoom({ state: "lobby", take_index: -1 });
       const pending = deferred<typeof WINDOW>();
@@ -1611,12 +1615,16 @@ describe("End room gate and the Record stage", () => {
         first = flow.endRoomAsync("sess1");
       });
       expect(flow.busy).toBe(true);
+      act(() => {
+        expect(flow.stop("a-link")).toBe(false);
+      });
       let second: unknown;
       await act(async () => {
         second = await flow.endRoomAsync("sess1");
       });
       expect(second).toMatchObject({ status: "refused" });
       expect(revokeHostRoom).toHaveBeenCalledTimes(1);
+      expect(revokeHostShare).not.toHaveBeenCalled();
       await act(async () => {
         pending.resolve(WINDOW);
         await first;
@@ -1625,7 +1633,7 @@ describe("End room gate and the Record stage", () => {
     });
 
     it("makes Invite's End room refuse while the Record stage's End room is working", async () => {
-      stageRoom({ state: "lobby", take_index: -1 });
+      stageRoom({ session_id: "stage-room", state: "lobby", take_index: -1 });
       mountWithRoom();
       act(() => useRecordHostStore.setState({ endingRoom: true }));
       act(() => {
@@ -1688,7 +1696,7 @@ describe("End room gate and the Record stage", () => {
     });
 
     it("still reports any other error from the Invite end as an error, not as ended", async () => {
-      stageRoom({ state: "lobby", take_index: -1 });
+      stageRoom({ session_id: "stage-room", state: "lobby", take_index: -1 });
       revokeHostRoom.mockRejectedValue(refusal(404, "record_room_not_found"));
       mountWithRoom();
       act(() => {

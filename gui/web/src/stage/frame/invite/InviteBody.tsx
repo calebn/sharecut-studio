@@ -139,8 +139,9 @@ export function InviteBody({ options, at = null }: Props) {
         <p className="inv-note">
           A guest link records the person who joins. A producer link lets your
           producer listen and comment without being recorded. Record links don't
-          expire. End room waits until the take is saved, then turns them off.
-          Undo brings them back for a few seconds.
+          expire. End room in the Record stage header turns them off. An earlier
+          room that is not the Record stage's can be ended here; Undo brings it
+          back for a few seconds.
         </p>
         <RecordLinks
           labelledBy={recordId}

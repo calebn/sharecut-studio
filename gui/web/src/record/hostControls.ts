@@ -1,6 +1,5 @@
 import { TAKE_REASON } from "./deviceSheet";
 import { someoneAccepted } from "./hostRecording";
-import { HOST_PARTICIPANT_ID } from "./roomPeople";
 import {
   LOCAL_KEEPER_PENDING_COPY,
   type RecordRoomState,
@@ -133,55 +132,21 @@ export function endGate(
 export const END_ROOM_UNCHECKED_REASON =
   "Open Record to check this room before ending it.";
 
-type EndRoomCheck =
-  | { kind: "blocked"; reason: string }
-  | { kind: "ask"; names: string[] }
-  | { kind: "now" };
-
 /**
- * Invite's End room reads the host's snapshot. Without one, or with a state it
- * does not know, nothing is known about any room, so none can be ended. The
- * stage's own room follows the same gate as End session; another room has no
- * snapshot here and, like an idle one, ends at once with Undo.
+ * Invite's End room is only for an earlier room: one that is not the Record
+ * stage's current room, with the host's snapshot known. It has no take to
+ * save, so it ends at once with Undo. The current room, and every room while
+ * the snapshot is unknown, end only from the Record header.
  */
-export function endRoomCheck(
+export function otherRoomEndable(
   snapshot: RecordSnapshot | null,
-  segments: RecordUploadStatus["segments"] | null,
   sessionId: string,
-): EndRoomCheck {
-  if (!snapshot || !(snapshot.state in TAKE_CONTROL)) {
-    return { kind: "blocked", reason: END_ROOM_UNCHECKED_REASON };
-  }
-  if (snapshot.session_id !== sessionId) {
-    return { kind: "now" };
-  }
-  const gate = endGate(snapshot, segments, "room");
-  if (!gate.enabled) {
-    return { kind: "blocked", reason: gate.reason };
-  }
-  const names = snapshot.participants
-    .filter(
-      (person) =>
-        person.participant_id !== HOST_PARTICIPANT_ID &&
-        person.connected &&
-        !person.removed,
-    )
-    .map((person) => person.display_name);
-  return names.length > 0 ? { kind: "ask", names } : { kind: "now" };
-}
-
-export function endRoomPrompt(names: readonly string[]): string {
-  const named = names.filter((name) => name.trim() !== "");
-  const shown = named.slice(0, 2);
-  if (shown.length === 0) {
-    return "End the room? Everyone in it is sent out.";
-  }
-  const list =
-    named.length > shown.length
-      ? `${shown.join(", ")} and others`
-      : shown.join(" and ");
-  const verb = named.length === 1 ? "is" : "are";
-  return `End the room? ${list} ${verb} sent out.`;
+): boolean {
+  return (
+    !!snapshot &&
+    snapshot.state in TAKE_CONTROL &&
+    snapshot.session_id !== sessionId
+  );
 }
 
 type MoreRoomToneState = {
