@@ -185,6 +185,17 @@ def test_the_source_is_read_and_copied_under_the_project_commit_lock(
     assert not list((tmp_path / "out").rglob("*.lock"))
 
 
+def test_an_upgrade_copies_no_export_marker_even_while_an_export_holds_one() -> None:
+    from podcast_mcp.project import upgrade
+
+    assert upgrade._skip_lock_files("ws/artifacts", ["render.lock", "tracks"]) == ["render.lock"]
+    assert upgrade._skip_lock_files("ws/artifacts/exporting", ["1-a.lock", "2-b.lock"]) == [
+        "1-a.lock",
+        "2-b.lock",
+    ]
+    assert upgrade._skip_lock_files("ws/raw/exporting", ["take.lock"]) == []
+
+
 @pytest.mark.parametrize(
     ("version", "code"),
     [("2.5", "upgrade_not_needed"), ("1.0", "upgrade_unsupported_version")],

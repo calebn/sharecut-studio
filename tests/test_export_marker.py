@@ -103,6 +103,19 @@ def test_an_export_in_another_process_is_seen_and_its_leftover_marker_is_swept(p
         assert not marker.exists()
 
 
+def test_an_export_still_runs_when_its_marker_cannot_be_made(project, monkeypatch) -> None:
+    def refuse(_path):
+        raise PermissionError("read-only artifacts")
+
+    monkeypatch.setattr(marker_module, "exclusive_file_lock", refuse)
+    ran = []
+    with export_marker(project):
+        ran.append(True)
+
+    assert ran == [True]
+    assert export_in_progress(project.workspace_path()) is False
+
+
 class _Marked(Exception):
     pass
 
