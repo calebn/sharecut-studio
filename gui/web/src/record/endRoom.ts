@@ -51,10 +51,8 @@ export type EndRoomReadinessOptions = {
   excuse?: readonly string[];
 };
 
-/** Who the host agreed to lose, and the server's connect stamp when they said so. */
 export type Excused = { id: string; connectedAtMs: number | null };
 
-/** Stamps each id with the moment its person last connected, read from `snapshot`. */
 export function excuseOf(
   snapshot: RecordSnapshot,
   ids: readonly string[],
@@ -67,11 +65,6 @@ export function excuseOf(
   }));
 }
 
-/**
- * The agreement to lose someone's audio ends once they come back: connected now, or a later connect
- * stamp (the server stamps every reconnect), which also catches a rejoin and drop between two polls.
- * A second loss is a new question. Unknown people stay: they cannot return.
- */
 export function pruneExcuse(
   snapshot: RecordSnapshot,
   excuse: readonly Excused[],

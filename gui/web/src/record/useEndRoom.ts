@@ -168,7 +168,6 @@ export function useEndRoom(options: EndRoomOptions) {
       if (store.snapshot?.session_id !== current.sessionId) {
         return { kind: "failed", reason: END_ROOM_COPY.changed };
       }
-      // A rejoin voids the agreement even while the socket is down, so it goes before that wait.
       current.excuse = pruneExcuse(store.snapshot, current.excuse);
       if (store.dropped) return null;
       const { live } = opts.current;
@@ -361,7 +360,6 @@ export function useEndRoom(options: EndRoomOptions) {
   const loseAudioStep = useCallback(
     async (current: Run, people: EndRoomOwed[]): Promise<Step> => {
       const names = people.map((p) => p.name).join(" and ");
-      // Stamped as the question opens: a rejoin while it is open is not part of what the host agreed to.
       const asked = useRecordHostStore.getState().snapshot;
       const ids = people.map((p) => p.participant_id);
       const lose = await askYesNo(current, {
