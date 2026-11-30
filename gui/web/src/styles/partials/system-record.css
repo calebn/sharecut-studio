@@ -410,6 +410,7 @@
 /* Room tile: the live form of the person tile. */
 
 .sys-room-tile {
+  container: sys-room-tile / inline-size;
   position: relative;
   display: grid;
   grid-template-rows: 1fr auto;
@@ -593,6 +594,18 @@
   font-weight: 600;
   line-height: 1.125rem;
   text-align: center;
+}
+
+/* The word shows only where the tile has room; a narrow tile keeps the numeral
+   (the tile's name says "clipped N times" either way). */
+.sys-room-clip-word {
+  display: none;
+}
+
+@container sys-room-tile (min-width: 9rem) {
+  .sys-room-clip-word {
+    display: inline;
+  }
 }
 
 .sys-room-alert {

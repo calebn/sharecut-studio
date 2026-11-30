@@ -40,10 +40,10 @@ describe("RoomTile states in words", () => {
       live({ muted: true, connection: "weak", clipped: 3, alert: true }),
     );
     expect(label).toBe(
-      "Maya Okafor, muted, Weak signal, 3 clips, needs attention",
+      "Maya Okafor, muted, Weak signal, clipped 3 times, needs attention",
     );
     expect(roomTileLabel(live({ speaking: true }))).toContain("speaking");
-    expect(roomTileLabel(live({ clipped: 1 }))).toContain("1 clip");
+    expect(roomTileLabel(live({ clipped: 1 }))).toContain("clipped 1 time");
   });
 
   it("names a guest who is not wearing headphones, and draws the glyph", () => {
@@ -150,8 +150,8 @@ describe("RoomTile states in words", () => {
     expect(clipCount(Number.NaN)).toBe(0);
     expect(clipCount(undefined)).toBe(0);
     const { container } = render(<RoomTile {...live({ clipped: 2.9 })} />);
-    expect(container.querySelector(".sys-room-clip")).toHaveTextContent("2");
-    expect(roomTileLabel(live({ clipped: 2.9 }))).toContain("2 clips");
+    expect(container.querySelector(".sys-room-clip")).toHaveTextContent("Clipped 2");
+    expect(roomTileLabel(live({ clipped: 2.9 }))).toContain("clipped 2 times");
     expect(roomTileLabel(live({ clipped: Number.NaN }))).toBe("Maya Okafor");
   });
 
@@ -168,6 +168,14 @@ describe("RoomTile states in words", () => {
   it("shows the clip count as a badge", () => {
     render(<RoomTile {...live({ clipped: 3 })} />);
     expect(screen.getByText("3")).toBeInTheDocument();
+    expect(screen.getByText("Clipped")).toBeInTheDocument();
+  });
+
+  it("names the clips as times in the tile's accessible name", () => {
+    render(<RoomTile {...live({ clipped: 3 })} />);
+    expect(
+      screen.getByRole("group", { name: /clipped 3 times/ }),
+    ).toBeInTheDocument();
   });
 
   it("is an Invite button only as a placeholder", async () => {

@@ -199,6 +199,7 @@ function LiveTile(props: LiveProps) {
             ) : null}
             {clips ? (
               <span className="sys-room-clip" aria-hidden="true">
+                <span className="sys-room-clip-word">Clipped </span>
                 {clips}
               </span>
             ) : null}

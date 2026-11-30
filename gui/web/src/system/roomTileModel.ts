@@ -59,6 +59,11 @@ export function savingFraction(done: number, total: number): number {
 }
 
 /** Whole clips only; anything negative, fractional or not a number is tidied. */
+/** What a count of clips means to a listener: "clipped 1 time". Shared by the tile's name and the takes tray. */
+export function clippedTimes(count: number): string {
+  return `clipped ${count} ${count === 1 ? "time" : "times"}`;
+}
+
 export function clipCount(clipped: number | undefined): number {
   return Number.isFinite(clipped) ? Math.max(0, Math.floor(clipped ?? 0)) : 0;
 }
@@ -134,7 +139,7 @@ export function roomTileLabel(props: RoomTileProps): string {
   }
   if (speaking) parts.push("speaking");
   if (props.connection === "weak") parts.push(ROOM_TILE_TEXT.weak);
-  if (clips) parts.push(`${clips} ${clips === 1 ? "clip" : "clips"}`);
+  if (clips) parts.push(clippedTimes(clips));
   if (props.alert) parts.push("needs attention");
   return parts.filter(Boolean).join(", ");
 }
