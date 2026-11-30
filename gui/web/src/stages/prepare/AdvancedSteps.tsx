@@ -294,8 +294,9 @@ function StepSwitch({
 
 /**
  * The full step list behind "Advanced", and one step's settings in the same
- * panel. Choosing a step moves focus to its heading; Back to steps returns it
- * to the row that opened it. Settings commit on change, with no Apply. Only
+ * panel. The list has no heading of its own: the sheet's title names it.
+ * Choosing a step moves focus to its heading; Back to steps returns it to the
+ * row that opened it. Settings commit on change, with no Apply. Only
  * the steps the Getting ready rows stand for are listed.
  */
 export function AdvancedSteps({
@@ -312,7 +313,7 @@ export function AdvancedSteps({
   runDisabledReason,
   onCancel,
 }: AdvancedStepsProps) {
-  const titleId = useId();
+  const idPrefix = useId();
   const reasonId = useId();
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const rows = useRef(new Map<string, HTMLButtonElement>());
@@ -332,7 +333,12 @@ export function AdvancedSteps({
   }, [selectedId]);
 
   useFocusRescue(root, (target) =>
-    target.closest(".sys-adv-running") ? () => heading.current : () => null,
+    target.closest(".sys-adv-running")
+      ? () =>
+          heading.current ??
+          root.current?.querySelector<HTMLElement>(".sys-adv-open") ??
+          null
+      : () => null,
   );
 
   const status = running ? (
@@ -414,18 +420,15 @@ export function AdvancedSteps({
 
   return (
     <div ref={root} className="sys-adv">
-      <h2 ref={heading} tabIndex={-1} id={titleId} className="sys-adv-title">
-        Advanced steps
-      </h2>
       <p className="sys-adv-result">{SESSION_SCOPE}</p>
       {status}
       {groups.map((group) => (
         <section
           key={group.id}
           className="sys-adv-group"
-          aria-labelledby={`${titleId}-${group.id}`}
+          aria-labelledby={`${idPrefix}-${group.id}`}
         >
-          <h3 id={`${titleId}-${group.id}`} className="sys-adv-group-title">
+          <h3 id={`${idPrefix}-${group.id}`} className="sys-adv-group-title">
             {group.title}
           </h3>
           <ul className="sys-adv-list">

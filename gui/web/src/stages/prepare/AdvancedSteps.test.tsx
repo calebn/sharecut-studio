@@ -33,6 +33,21 @@ function Host({
 }
 
 describe("AdvancedSteps", () => {
+  it("has no heading of its own above the groups, so the dialog title names the list", () => {
+    render(<Host />);
+    expect(screen.queryAllByRole("heading", { level: 2 })).toHaveLength(0);
+    expect(
+      screen.queryByRole("heading", { name: "Advanced steps" }),
+    ).toBeNull();
+    const groups = screen.getAllByRole("heading", { level: 3 });
+    expect(groups.map((heading) => heading.textContent)).toEqual(
+      GROUPS.map((group) => group.title),
+    );
+    for (const group of GROUPS) {
+      expect(screen.getByRole("region", { name: group.title })).toBeVisible();
+    }
+  });
+
   it("names the session lifetime and restart reset, and points to Skip", () => {
     render(<Host />);
     expect(
@@ -194,11 +209,11 @@ describe("AdvancedSteps", () => {
   });
 
   it.each([
-    ["list", undefined],
-    ["detail", "align"],
+    ["list", undefined, /^Transcribe each track/],
+    ["detail", "align", /^Line up tracks$/],
   ])(
     "keeps focus off the page when Cancel goes away in the %s view",
-    async (_, selected) => {
+    async (_, selected, landing) => {
       const user = userEvent.setup();
       function Cancelable() {
         const [running, setRunning] =
@@ -218,7 +233,9 @@ describe("AdvancedSteps", () => {
       expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
       expect(document.activeElement).not.toBe(document.body);
       expect(document.activeElement).toBe(
-        screen.getByRole("heading", { level: 2 }),
+        selected
+          ? screen.getByRole("heading", { level: 2, name: landing })
+          : screen.getByRole("button", { name: landing }),
       );
     },
   );

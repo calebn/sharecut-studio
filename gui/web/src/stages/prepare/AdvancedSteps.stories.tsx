@@ -69,8 +69,9 @@ export const List: Story = {
   render: live(),
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
+    await expect(canvas.queryByRole("heading", { level: 2 })).toBeNull();
     await expect(
-      canvas.getByRole("heading", { level: 2, name: "Advanced steps" }),
+      canvas.getByRole("heading", { level: 3, name: "Clean and level" }),
     ).toBeVisible();
     const gaps = canvas.getByRole("switch", {
       name: "Fill gaps from the recorder's noise gate",
