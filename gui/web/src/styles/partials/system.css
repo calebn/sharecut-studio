@@ -4821,8 +4821,13 @@ button.sys-picker-option:focus-visible {
   .sys-adv-switch::after {
     content: "";
     position: absolute;
-    inset-block: calc((var(--touch-min) - 1.25rem) / -2);
-    inset-inline: calc((var(--touch-min) - 2.25rem) / -2);
+    box-sizing: border-box;
+    inset-block-start: 50%;
+    inset-inline-start: 50%;
+    inline-size: var(--touch-min);
+    block-size: var(--touch-min);
+    margin-block-start: calc(var(--touch-min) / -2);
+    margin-inline-start: calc(var(--touch-min) / -2);
   }
 
   .sys-adv-reset {
@@ -4832,7 +4837,8 @@ button.sys-picker-option:focus-visible {
 
   .sys-prepare-field .ui-segmented > .ui-control,
   .sys-source-name input,
-  .sys-chips .sys-chips-input {
+  .sys-chips .sys-chips-input,
+  .sys-adv-select {
     min-block-size: var(--touch-min);
   }
 }
