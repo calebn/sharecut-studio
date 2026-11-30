@@ -14,7 +14,7 @@ import {
   STALE,
   TOTAL,
 } from "./deliverFixture";
-import type { EpisodeSettings } from "./deliverLogic";
+import type { EpisodeSettings, ExportState } from "./deliverLogic";
 import { EpisodeFile } from "./EpisodeFile";
 
 it.each([{ remaining: [] }, { remaining: ["mp3"] }])(
@@ -66,7 +66,7 @@ it.each([{ remaining: [] }, { remaining: ["mp3"] }])(
 );
 
 const renderAfter = (
-  state: typeof DONE | typeof STALE | typeof RUNNING | typeof FAILED,
+  state: ExportState,
   access: "reveal" | "download",
   extra: {
     onReveal?: () => void;
