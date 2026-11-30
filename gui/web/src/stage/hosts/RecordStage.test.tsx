@@ -2615,6 +2615,51 @@ describe("Record stage End room", () => {
     );
   });
 
+  it("disables End room with a visible reason while a share Undo is open or the links flow is busy", async () => {
+    setRoom({ participants: [hostPerson()] });
+    const share = {
+      projectPath: useDawStore.getState().projectPath,
+      projectEpoch: useDawStore.getState().projectEpoch,
+      deadline: Date.now() + 10_000,
+    };
+    act(() =>
+      useDawStore.setState({
+        feedbackToast: {
+          message: "Room ended.",
+          reverse: { share },
+        } as never,
+      }),
+    );
+    mountWithFlow();
+    expect(endRoomButton()).toHaveAccessibleDescription(
+      "Undo is still available.",
+    );
+    await userEvent.click(endRoomButton());
+    expect(endRoomAsync).not.toHaveBeenCalled();
+    act(() => useDawStore.setState({ feedbackToast: null }));
+    await waitFor(() =>
+      expect(endRoomButton()).not.toHaveAccessibleDescription(
+        "Undo is still available.",
+      ),
+    );
+  });
+
+  it("disables End room while the links flow holds its busy lock", async () => {
+    setRoom({ participants: [hostPerson()] });
+    render(
+      <Flow.Provider
+        value={{ endRoomAsync, busy: true } as unknown as ShareFlow}
+      >
+        <Harness />
+      </Flow.Provider>,
+    );
+    expect(endRoomButton()).toHaveAccessibleDescription(
+      "Another change to the links is still running.",
+    );
+    await userEvent.click(endRoomButton());
+    expect(endRoomAsync).not.toHaveBeenCalled();
+  });
+
   it("leaves End room unusable once the room has ended", async () => {
     setRoom({ participants: [hostPerson()] });
     mountWithFlow();

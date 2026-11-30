@@ -56,6 +56,9 @@ export type EndResult =
   | { status: "refused"; reason: string }
   | { status: "failed"; message: string };
 
+/** Why a second change to the links is refused while one runs. */
+export const ANOTHER_CHANGE = "Another change to the links is still running.";
+
 export const Flow = createContext<ShareFlow | null>(null);
 
 export function useShareFlow(): ShareFlow {

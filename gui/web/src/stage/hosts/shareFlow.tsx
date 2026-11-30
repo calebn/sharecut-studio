@@ -57,7 +57,12 @@ import { isValidFocusTarget } from "../../ui/focusTarget";
 import { ApiError, errorMessage } from "../../utils/apiError";
 import { useStableCallback } from "../../utils/useStableCallback";
 import { copyWhenReady } from "./copyWhenReady";
-import { type EndResult, Flow, type ShareFlow } from "./shareFlowContext";
+import {
+  ANOTHER_CHANGE,
+  type EndResult,
+  Flow,
+  type ShareFlow,
+} from "./shareFlowContext";
 import {
   LINK_UNDO,
   ROOM_UNDO,
@@ -68,7 +73,6 @@ import {
 import { useTunnelStatus } from "./useTunnelStatus";
 
 const COPIED_MS = 2000;
-const ANOTHER_CHANGE = "Another change to the links is still running.";
 const OTHER_ROOM_ONLY =
   "Invite ends an earlier room. End the current room with End room in the Record header.";
 const NOTHING_TO_UNDO: HostRevoked = { restorableUntil: null, restoreMs: null };

@@ -75,7 +75,11 @@ const read = async (id: string): Promise<EndUnsavedRead> => {
 function mount(
   live: EndRoomLive = liveOf(),
   withAsk = true,
-  extra: { lostGraceMs?: number; readTimeoutMs?: number } = {},
+  extra: {
+    lostGraceMs?: number;
+    readTimeoutMs?: number;
+    blocked?: () => string | null;
+  } = {},
 ) {
   return renderHook(
     (props: { live: EndRoomLive }) =>
@@ -147,6 +151,36 @@ const startEnd = (result: { current: { end: () => Promise<void> } }) =>
   });
 
 describe("useEndRoom", () => {
+  describe("a change the revoke would refuse", () => {
+    it("stops nothing and asks nothing while an Undo is open or a link change runs", async () => {
+      setSnapshot(snap());
+      const blocked = vi.fn(() => "Undo is still available.");
+      const { result } = mount(liveOf(), true, { blocked });
+      await endNow(result);
+      expect(blocked).toHaveBeenCalled();
+      expect(ask).not.toHaveBeenCalled();
+      expect(stop).not.toHaveBeenCalled();
+      expect(endRoom).not.toHaveBeenCalled();
+      expect(result.current.phase).toBe("failed");
+      expect(result.current.error).toBe("Undo is still available.");
+      expect(useRecordHostStore.getState().endingRoom).toBe(false);
+    });
+
+    it("goes ahead once nothing blocks it", async () => {
+      setSnapshot(snap({ state: "lobby", take_index: -1 }));
+      let reason: string | null =
+        "Another change to the links is still running.";
+      const { result } = mount(liveOf(), true, { blocked: () => reason });
+      await endNow(result);
+      expect(result.current.phase).toBe("failed");
+      reason = null;
+      ask.mockResolvedValueOnce(false);
+      await endNow(result);
+      expect(ask).toHaveBeenCalledTimes(1);
+      expect(result.current.phase).toBe("idle");
+    });
+  });
+
   describe("asking", () => {
     it("ends an idle empty room on one tap, with no question", async () => {
       setSnapshot(
