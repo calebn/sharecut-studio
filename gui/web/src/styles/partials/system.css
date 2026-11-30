@@ -332,7 +332,9 @@
   /* The bar's own top hairline is part of the token's height. */
   min-block-size: calc(var(--tab-bar-height) - 1px);
   border-radius: 0;
-  font-size: var(--font-size-caption);
+  --stage-tab-label-size: min(var(--font-size-caption), 5cqi);
+
+  font-size: var(--stage-tab-label-size);
   box-shadow: none;
 }
 
@@ -823,6 +825,10 @@ button.sys-version-line {
   .sys-header-left > .sys-header-menu,
   .sys-header-left > .sys-header-guest {
     flex: 1 1 6rem;
+  }
+
+  html[data-frame-short] .sys-header-left > .sys-header-menu {
+    flex: 0 1 auto;
   }
 
   .sys-header-right {

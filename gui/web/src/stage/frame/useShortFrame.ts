@@ -13,6 +13,7 @@ export interface FrameFitSizes {
   rowsHeight: number;
   /** The lanes' own floor (`--stage-stacked-lanes-min`). */
   lanesMin: number;
+  bodyMin: number;
   /** The Edit lanes' column and the corner floating over its foot; 0 off Edit. */
   laneAreaHeight: number;
   cornerHeight: number;
@@ -23,7 +24,8 @@ const PLAYER_SHARE_LIMIT = 0.4;
 
 /**
  * Whether the frame folds: it cannot hold its full header, the full Player,
- * the tab bar, the Edit rows and the lanes' floor together, the Player has grown past
+ * the tab bar, the Edit rows and the larger of the lanes' floor and a stage's list floor
+ * (Prepare's `--prepare-list-min`) together, the Player has grown past
  * 40% of the frame, or (on Edit) the
  * corner would leave the lanes less than their floor, so it covers a lane. A size that did not measure (NaN, or a
  * frame not laid out yet) never folds.
@@ -36,10 +38,16 @@ export function frameFolds(sizes: FrameFitSizes): boolean {
     tabsHeight,
     rowsHeight,
     lanesMin,
+    bodyMin,
     laneAreaHeight,
     cornerHeight,
   } = sizes;
-  const need = headerHeight + playerHeight + tabsHeight + rowsHeight + lanesMin;
+  const need =
+    headerHeight +
+    playerHeight +
+    tabsHeight +
+    rowsHeight +
+    Math.max(lanesMin, bodyMin);
   if (!(frameHeight > 0) || Number.isNaN(need)) {
     return false;
   }
@@ -105,6 +113,8 @@ function measureFit(frame: HTMLElement): FrameFitSizes {
     tabsHeight: height(".stage-frame-tabs"),
     rowsHeight: height(".phone-edit-bar") + height(".edit-dock"),
     lanesMin: tokenHeightPx(frame, "--stage-stacked-lanes-min"),
+    bodyMin:
+      stage === "prepare" ? tokenHeightPx(frame, "--prepare-list-min") : 0,
     laneAreaHeight: height(
       ".edit-workspace .edit-timeline-col, .phone-edit-lanes",
     ),

@@ -18,7 +18,15 @@
 
 /* The Prepare view pads itself, so its scroller adds nothing. */
 .stage-host--prepare {
+  --prepare-handoff-height: calc(
+    3rem +
+    var(--space-4) +
+    max(var(--space-4), env(safe-area-inset-bottom)) +
+    1px
+  );
+
   padding: 0;
+  scroll-padding-block-end: var(--prepare-handoff-height);
 }
 
 /* Preferred column width: a section shrinks and wraps to its own row. */

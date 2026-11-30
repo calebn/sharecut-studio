@@ -109,6 +109,8 @@ const STACKED_EDIT_TOKENS = [
   "--stage-stacked-script-floor",
 ];
 
+const PREPARE_TOKENS = ["--prepare-list-min"];
+
 const PHONE_EDIT_TOKENS = [
   "--phone-edit-bar-stacked-height",
   "--phone-edit-rows-height",
@@ -151,6 +153,7 @@ describe("theme tokens.css", () => {
       ...SHEET_CLEARANCE_TOKENS,
       ...STACKED_EDIT_TOKENS,
       ...PHONE_EDIT_TOKENS,
+      ...PREPARE_TOKENS,
     ]);
     expect([...current.keys()].filter((name) => !known.has(name))).toEqual([]);
   });
@@ -174,6 +177,10 @@ describe("theme tokens.css", () => {
     expect(value.replace(/\s+/g, " ")).toMatch(
       /2 \* var\(--ruler-height\) \+ 2 \* var\(--lane-height\)/,
     );
+  });
+
+  it("keeps Prepare's list floor in rem, so it grows with the text", () => {
+    expect(current.get("--prepare-list-min")).toEqual(["22rem"]);
   });
 
   it("sums the phone chrome budget to 176px at a 16px root", () => {
