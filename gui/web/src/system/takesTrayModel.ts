@@ -1,6 +1,10 @@
 import type { PersonData } from "./Person";
 import { clockText } from "./roomPhase";
-import { savingFraction, savingPercentText } from "./roomTileModel";
+import {
+  clippedTimes,
+  savingFraction,
+  savingPercentText,
+} from "./roomTileModel";
 import type { StatusRowState } from "./StatusRow";
 
 export type TakeLineInput =
@@ -48,10 +52,14 @@ function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
+function sentenceCase(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 function clipText(entry: TakePersonInput): string | null {
   const times = entry.clipTimes;
   if (!times || times.length === 0) return null;
-  const text = `Clipped ${plural(times.length, "time", "times")} · ${times.join(", ")}`;
+  const text = `${sentenceCase(clippedTimes(times.length))} · ${times.join(", ")}`;
   return entry.clipTruncated ? `${text} · later clipping not recorded` : text;
 }
 
@@ -60,7 +68,7 @@ function clipSummary(people: readonly TakePersonInput[]): string | null {
     .filter((entry) => (entry.clipTimes?.length ?? 0) > 0)
     .map(
       (entry) =>
-        `${entry.person.name} clipped ${plural(entry.clipTimes?.length ?? 0, "time", "times")}`,
+        `${entry.person.name} ${clippedTimes(entry.clipTimes?.length ?? 0)}`,
     );
   return names.length > 0 ? names.join(", ") : null;
 }
