@@ -107,6 +107,19 @@ export const Exported: Story = {
   },
 };
 
+export const ExportedWithPendingCuts: Story = {
+  args: {
+    exportState: DONE,
+    files: { ...exportedFilesOf(REQUEST, "reveal"), onReveal: fn() },
+    pendingCuts: 2,
+  },
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByText("2 pending cuts are not in this export"),
+    ).toBeVisible();
+  },
+};
+
 export const ExportedInBrowser: Story = {
   args: {
     exportState: DONE,

@@ -21,6 +21,7 @@ import {
   NEVER,
   OPEN_FACTS,
   PEAKS,
+  PENDING_FACTS,
   REQUEST,
   SETTINGS,
   STALE,
@@ -368,6 +369,22 @@ describe("stale after an export", () => {
     expect(screen.getByText("Edited since export")).toBeInTheDocument();
     await setScrub("In of Cold open", "0");
     expect(screen.queryByText("Edited since export")).toBeNull();
+  });
+
+  it("says how many pending cuts the export does not contain", () => {
+    setup({
+      exportState: DONE,
+      files: exportedFilesOf(REQUEST, "reveal"),
+      facts: PENDING_FACTS,
+    });
+    expect(
+      screen.getAllByText("2 pending cuts are not in this export"),
+    ).toHaveLength(1);
+  });
+
+  it("says nothing about pending cuts when none are pending", () => {
+    setup({ exportState: DONE, files: exportedFilesOf(REQUEST, "reveal") });
+    expect(screen.queryByText(/not in this export/)).toBeNull();
   });
 
   it("lists the clips an export did include", () => {

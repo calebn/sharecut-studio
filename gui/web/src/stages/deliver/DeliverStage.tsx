@@ -382,6 +382,7 @@ export function DeliverStage({
               exportState={shownState}
               files={files}
               namedFiles={namedFiles}
+              pendingCuts={facts.suggestions.total - facts.suggestions.decided}
               state={sharedState}
               dock={phone}
               hasTranscriptSection={Boolean(transcript)}
