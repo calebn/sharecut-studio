@@ -76,6 +76,7 @@ const HOST_ONLY_AND_RECORD = [
   "record.pause",
   "record.resume",
   "record.roomTone",
+  "record.setPreRoll",
   "record.setTarget",
   "record.start",
   "record.stop",

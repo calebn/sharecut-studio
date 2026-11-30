@@ -946,3 +946,71 @@ describe("lookingInCount", () => {
     expect(lookingInLine(Number.NaN)).toBeNull();
   });
 });
+
+describe("roomViewModel during Quiet please", () => {
+  const PRE: RoomPhase = { kind: "preroll", secondsLeft: 2 };
+  const people = [host({ you: true }), guest(JON), producer()];
+
+  it("puts the numeral on every recorded tile for every role", () => {
+    for (const role of ["host", "guest", "producer"] as const) {
+      const model = roomViewModel({
+        role,
+        people,
+        phase: PRE,
+        viewerWidth: "desktop",
+        invite: false,
+      });
+      const numerals = model.tiles.map((tile) =>
+        tile.kind === "person" && "numeral" in tile.props
+          ? tile.props.numeral
+          : undefined,
+      );
+      expect(numerals).toEqual([2, 2]);
+    }
+  });
+
+  it("shows no numeral in the hold after 1", () => {
+    const model = roomViewModel({
+      role: "guest",
+      people,
+      phase: { kind: "preroll", secondsLeft: null },
+      viewerWidth: "desktop",
+    });
+    for (const tile of model.tiles) {
+      if (tile.kind === "person" && "numeral" in tile.props) {
+        expect(tile.props.numeral).toBeUndefined();
+      }
+    }
+  });
+
+  it("gives the host the countdown face with its numeral, and others no Record", () => {
+    const hostModel = roomViewModel({
+      role: "host",
+      people,
+      phase: PRE,
+      viewerWidth: "desktop",
+      canRecord: true,
+    });
+    expect(hostModel.record).toEqual({ face: "countdown", numeral: 2 });
+    expect(
+      roomViewModel({
+        role: "guest",
+        people,
+        phase: PRE,
+        viewerWidth: "desktop",
+      }).record,
+    ).toBeNull();
+  });
+
+  it("frees a place for a guest who left, as the room-tone countdown does", () => {
+    const model = roomViewModel({
+      role: "host",
+      people: [host({ you: true }), guest(JON, { presence: "left" })],
+      phase: PRE,
+      viewerWidth: "desktop",
+    });
+    expect(model.tiles.filter((tile) => tile.kind === "person")).toHaveLength(
+      1,
+    );
+  });
+});

@@ -200,6 +200,16 @@ describe("moreRoomToneReason", () => {
     expect(moreRoomToneReason({ ...open, state: "stopped" })).toBeUndefined();
   });
 
+  it("holds while the Quiet please countdown runs, ahead of a round or the host's capture", () => {
+    expect(moreRoomToneReason({ ...open, preRollLeftMs: 1200 })).toBe(
+      "Quiet please is counting down.",
+    );
+    expect(
+      moreRoomToneReason({ ...open, preRollLeftMs: 1200, roundLeftMs: 5 }),
+    ).toBe("Quiet please is counting down.");
+    expect(moreRoomToneReason({ ...open, preRollLeftMs: 0 })).toBeUndefined();
+  });
+
   it("holds a running or paused take first", () => {
     const all = {
       noRecorder: true,

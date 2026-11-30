@@ -1,0 +1,242 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useDawStore } from "../state/dawStore";
+import { minimalProject } from "../test/fixtures";
+import { ApiError } from "../utils/apiError";
+import { useRecordHostStore } from "./hostStore";
+import {
+  cancelPreRollTimer,
+  recordOrSkipPreRoll,
+  shouldPreRoll,
+} from "./preRoll";
+import { PRE_ROLL_ANNOUNCEMENT, PRE_ROLL_SKIP_GUARD_MS } from "./preRollClock";
+import type { RecordSnapshot } from "./types";
+
+const postHost = vi.fn();
+const loadState = vi.fn();
+const prepareStorage = vi.hoisted(() => vi.fn());
+
+vi.mock("../desktop/useDesktopCloseGuard", () => ({
+  publishDesktopCloseGuard: vi.fn(),
+}));
+vi.mock("./hostKeeperStorage", () => ({
+  prepareHostKeeperStorage: () => prepareStorage(),
+}));
+vi.mock("../api", () => ({
+  postHostRecordCommand: (...args: unknown[]) => postHost(...args),
+  loadHostRecordState: (...args: unknown[]) => loadState(...args),
+}));
+
+const lobby = (extra: Partial<RecordSnapshot> = {}): RecordSnapshot => ({
+  session_id: "room1",
+  state: "lobby",
+  take_index: -1,
+  recording_ms: 0,
+  start_blockers: [],
+  participants: [],
+  caps: { recorded: 4, producers: 2 },
+  ...extra,
+});
+
+const counting = (): RecordSnapshot =>
+  lobby({
+    pre_roll: { round: 1, requested_wall_ms: 0, duration_ms: 3000 },
+    pre_roll_left_ms: 3000,
+  });
+
+const recording = (): RecordSnapshot =>
+  lobby({ state: "recording", take_index: 0, takes: [] });
+
+const commands = () => postHost.mock.calls.map((call) => call[1]);
+const startCalls = () =>
+  postHost.mock.calls.filter((call) => call[1] === "Start");
+
+describe("recordOrSkipPreRoll", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    postHost.mockReset();
+    loadState.mockReset();
+    prepareStorage.mockReset();
+    prepareStorage.mockResolvedValue(undefined);
+    useDawStore.getState().hydrate("/tmp/p.json", minimalProject());
+    cancelPreRollTimer();
+    useRecordHostStore.getState().setSnapshot(null);
+    useRecordHostStore.setState({ startPending: false, transportError: null });
+    useRecordHostStore.getState().setSnapshot(lobby());
+  });
+
+  afterEach(() => {
+    cancelPreRollTimer();
+    vi.useRealTimers();
+  });
+
+  it("announces the countdown without waiting it out, then Starts once at due", async () => {
+    postHost.mockResolvedValueOnce(counting());
+    const announce = vi.spyOn(useDawStore.getState(), "announceStatus");
+    await recordOrSkipPreRoll();
+    expect(commands()).toEqual(["PreRoll"]);
+    expect(announce).toHaveBeenCalledWith(PRE_ROLL_ANNOUNCEMENT);
+    expect(useRecordHostStore.getState().preRoll?.round).toBe(1);
+
+    postHost.mockResolvedValueOnce(recording());
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(startCalls()).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(2);
+    expect(startCalls()).toEqual([
+      ["/tmp/p.json", "Start", { expected_take_index: -1 }],
+    ]);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(startCalls()).toHaveLength(1);
+    expect(useRecordHostStore.getState().preRoll).toBeNull();
+  });
+
+  it("prepares keeper storage when the host's mic is on", async () => {
+    useRecordHostStore.getState().setSnapshot(
+      lobby({
+        participants: [
+          {
+            participant_id: "p_host",
+            role: "host",
+            display_name: "Host",
+            connected: true,
+            consented: true,
+            muted: false,
+            headphones_ack: false,
+            joined_wall_ms: 0,
+            removed: false,
+          },
+        ],
+      }),
+    );
+    postHost.mockResolvedValueOnce(counting());
+    await recordOrSkipPreRoll();
+    expect(prepareStorage).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a second tap inside the guard, then a later tap starts now", async () => {
+    postHost.mockResolvedValueOnce(counting());
+    await recordOrSkipPreRoll();
+    await vi.advanceTimersByTimeAsync(PRE_ROLL_SKIP_GUARD_MS - 100);
+    await recordOrSkipPreRoll();
+    expect(startCalls()).toHaveLength(0);
+
+    postHost.mockResolvedValueOnce(recording());
+    await vi.advanceTimersByTimeAsync(200);
+    await recordOrSkipPreRoll();
+    expect(startCalls()).toEqual([
+      ["/tmp/p.json", "Start", { expected_take_index: -1 }],
+    ]);
+    // the cleared timer never sends a second Start
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(startCalls()).toHaveLength(1);
+    expect(useRecordHostStore.getState().preRoll).toBeNull();
+  });
+
+  it("skips a countdown another tab opened, without holding a timer", async () => {
+    useRecordHostStore.getState().setSnapshot(counting());
+    postHost.mockResolvedValueOnce(recording());
+    await recordOrSkipPreRoll();
+    expect(commands()).toEqual(["Start"]);
+  });
+
+  it("swallows a superseded Start silently", async () => {
+    postHost.mockResolvedValueOnce(counting());
+    await recordOrSkipPreRoll();
+    postHost.mockRejectedValueOnce(
+      new ApiError("start superseded: the take already changed", null, 400),
+    );
+    loadState.mockResolvedValueOnce(recording());
+    await vi.advanceTimersByTimeAsync(3001);
+    expect(useRecordHostStore.getState().transportError).toBeNull();
+    expect(useRecordHostStore.getState().preRoll).toBeNull();
+  });
+
+  it("surfaces a blocker refusal at 0 and clears the countdown", async () => {
+    postHost.mockResolvedValueOnce(counting());
+    await recordOrSkipPreRoll();
+    postHost.mockRejectedValueOnce(
+      new ApiError("cannot start: Ava has not accepted recording", null, 400),
+    );
+    loadState.mockResolvedValueOnce(lobby());
+    await vi.advanceTimersByTimeAsync(3001);
+    expect(useRecordHostStore.getState().transportError).toBe(
+      "cannot start: Ava has not accepted recording",
+    );
+    expect(useRecordHostStore.getState().preRoll).toBeNull();
+  });
+
+  it("sends one plain Start to an older server that refuses PreRoll", async () => {
+    postHost.mockRejectedValueOnce(
+      new ApiError(
+        "unknown record command type",
+        "invalid_record_request",
+        400,
+      ),
+    );
+    postHost.mockResolvedValueOnce(recording());
+    await recordOrSkipPreRoll();
+    expect(postHost.mock.calls.map((call) => [call[1], call[2]])).toEqual([
+      ["PreRoll", {}],
+      ["Start", {}],
+    ]);
+    expect(useRecordHostStore.getState().preRoll).toBeNull();
+  });
+
+  it("surfaces any other refusal of PreRoll and starts nothing", async () => {
+    postHost.mockRejectedValueOnce(
+      new ApiError("cannot start: Ava has not accepted recording", null, 400),
+    );
+    await expect(recordOrSkipPreRoll()).rejects.toThrow(/Ava/);
+    expect(startCalls()).toHaveLength(0);
+  });
+
+  it("starts at once with the setting off, on a later take, or with a room-tone round live", async () => {
+    postHost.mockResolvedValue(recording());
+    const cases: Partial<RecordSnapshot>[] = [
+      { pre_roll_enabled: false },
+      { state: "stopped", take_index: 0, takes: [] },
+      {
+        room_tone: {
+          round: 1,
+          requested_wall_ms: 0,
+          duration_ms: 60000,
+          participant_ids: [],
+        },
+        countdown_left_ms: 20000,
+      },
+    ];
+    for (const extra of cases) {
+      postHost.mockClear();
+      useRecordHostStore.getState().setSnapshot(null);
+      useRecordHostStore.getState().setSnapshot(lobby(extra));
+      await recordOrSkipPreRoll();
+      expect(commands()).toEqual(["Start"]);
+    }
+  });
+
+  it("still fires after the Record stage unmounts, and not after the room is replaced", async () => {
+    postHost.mockResolvedValueOnce(counting());
+    await recordOrSkipPreRoll();
+    // no component holds the timer: only the store does
+    postHost.mockResolvedValueOnce(recording());
+    await vi.advanceTimersByTimeAsync(3001);
+    expect(startCalls()).toHaveLength(1);
+
+    postHost.mockClear();
+    useRecordHostStore.getState().setSnapshot(lobby({ session_id: "room2" }));
+    postHost.mockResolvedValueOnce(counting());
+    await recordOrSkipPreRoll();
+    useRecordHostStore.getState().setSnapshot(lobby({ session_id: "room3" }));
+    expect(useRecordHostStore.getState().preRoll).toBeNull();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(startCalls()).toHaveLength(0);
+  });
+
+  it("shouldPreRoll needs a first take, the setting, no blockers", () => {
+    expect(shouldPreRoll(lobby(), 0)).toBe(true);
+    expect(shouldPreRoll(lobby({ pre_roll_enabled: false }), 0)).toBe(false);
+    expect(
+      shouldPreRoll(lobby({ start_blockers: [{ code: "no_recorder" }] }), 0),
+    ).toBe(false);
+    expect(shouldPreRoll(counting(), 0)).toBe(false);
+  });
+});

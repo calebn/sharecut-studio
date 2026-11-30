@@ -304,3 +304,26 @@ describe("listener row", () => {
     );
   });
 });
+
+describe("RoomTile countdown numeral", () => {
+  it("draws the numeral hidden from assistive tech and leaves the tile's name alone", () => {
+    const { container } = render(<RoomTile {...live({ numeral: 3 })} />);
+    const numeral = container.querySelector(".sys-room-numeral");
+    expect(numeral?.textContent).toBe("3");
+    expect(numeral).toHaveAttribute("aria-hidden", "true");
+    expect(
+      screen.getByRole("group", { name: roomTileLabel(live({})) }),
+    ).toBeInTheDocument();
+  });
+
+  it("draws it on a person who has not joined too, and nothing without a numeral", () => {
+    const away = render(
+      <RoomTile presence="joining" person={MAYA} numeral={1} />,
+    );
+    expect(away.container.querySelector(".sys-room-numeral")?.textContent).toBe(
+      "1",
+    );
+    const plain = render(<RoomTile {...live({})} />);
+    expect(plain.container.querySelector(".sys-room-numeral")).toBeNull();
+  });
+});

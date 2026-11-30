@@ -139,3 +139,18 @@ describe("guestTabTitle", () => {
     expect(guestTabTitle({ ...room, ...over })).toBe(expected);
   });
 });
+
+describe("guestTabTitle during Quiet please", () => {
+  it("names the countdown", () => {
+    expect(
+      guestTabTitle({
+        cover: null,
+        bootstrapped: true,
+        seat: "guest",
+        stance: "in",
+        phase: { kind: "preroll", secondsLeft: 2 },
+        episode: "Ep 4",
+      }),
+    ).toBe("Quiet please | Ep 4");
+  });
+});

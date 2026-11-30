@@ -8,6 +8,7 @@ import {
 import { openDialogByLauncher } from "../test/storyDialog";
 import type { NoteItem } from "./notesRailModel";
 import { RoomView, type RoomViewProps } from "./RoomView";
+import type { RoomPhase } from "./roomPhase";
 import type { RoomPerson } from "./roomViewModel";
 import { SessionTargetChip } from "./SessionTargetChip";
 import { UnreadStore } from "./useUnreadNotes";
@@ -688,6 +689,69 @@ export const HostCountdown: Story = {
       within(canvasElement).getByText("Stay quiet · 0:42"),
     ).toBeInTheDocument();
   },
+};
+
+const PRE_ROLL: Extract<RoomPhase, { kind: "preroll" }> = {
+  kind: "preroll",
+  secondsLeft: 3,
+};
+
+/** The numeral over every tile and the pill read the same in every seat. */
+const preRollPlay: Story["play"] = async ({ canvasElement }) => {
+  await expect(
+    within(canvasElement).getByText("Quiet please · 3"),
+  ).toBeInTheDocument();
+  const numerals = [...canvasElement.querySelectorAll(".sys-room-numeral")];
+  await expect(numerals.length).toBe(
+    tileCount(canvasElement) - inviteSlots(canvasElement),
+  );
+  for (const numeral of numerals) {
+    await expect(numeral).toHaveAttribute("aria-hidden", "true");
+  }
+};
+
+const inviteSlots = (root: HTMLElement) =>
+  root.querySelectorAll(".sys-room-tile--placeholder").length;
+
+export const HostPreRoll: Story = {
+  args: {
+    seat: "host",
+    people: [MAYA_YOU, JON_YOU, ANNEKE_GUEST],
+    phase: PRE_ROLL,
+    selfName: "Maya Okafor",
+  },
+  play: async (context) => {
+    await preRollPlay?.(context);
+    await expect(
+      within(context.canvasElement).getByRole("button", { name: "Start now" }),
+    ).toBeInTheDocument();
+  },
+};
+
+export const GuestPreRoll: Story = {
+  args: { people: [HOST, JON_YOU], phase: PRE_ROLL },
+  play: preRollPlay,
+};
+
+export const ProducerPreRoll: Story = {
+  args: {
+    seat: "producer",
+    people: [HOST, JON_YOU, ANNEKE_GUEST, ROSA_YOU],
+    phase: PRE_ROLL,
+    selfName: "Rosa Diaz",
+  },
+  play: preRollPlay,
+};
+
+export const HostPreRollPhone: Story = {
+  args: {
+    seat: "host",
+    viewerWidth: "phone",
+    people: [MAYA_YOU, JON_YOU, ANNEKE_GUEST],
+    phase: PRE_ROLL,
+    selfName: "Maya Okafor",
+  },
+  play: preRollPlay,
 };
 
 export const HostLive: Story = {
