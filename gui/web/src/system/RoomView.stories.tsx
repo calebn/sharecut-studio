@@ -809,7 +809,9 @@ export const HostEndRoomSaving: Story = {
     await expect(
       canvas.queryByRole("button", { name: "End room" }),
     ).not.toBeInTheDocument();
-    await userEvent.click(canvas.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Cancel ending the room" }),
+    );
     await expect(args.endRoom?.onCancel).toHaveBeenCalledTimes(1);
   },
 };

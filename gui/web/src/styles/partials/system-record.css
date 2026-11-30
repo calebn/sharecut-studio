@@ -940,16 +940,15 @@
   color: var(--color-text-secondary);
 }
 
-/* A portrait phone has no room for a fourth item in the row: End room takes its own right-aligned row,
-   at least 44 px tall. */
+.sys-room-view-end .ui-control {
+  min-block-size: 2.75rem;
+}
+
+/* A portrait phone has no room for a fourth item in the row: End room takes its own right-aligned row. */
 .sys-room-view[data-width="phone"] .sys-room-view-end {
   flex-basis: 100%;
   justify-content: flex-end;
   margin-inline-start: 0;
-}
-
-.sys-room-view[data-width="phone"] .sys-room-view-end .ui-control {
-  min-block-size: 2.75rem;
 }
 
 .sys-room-view-session {

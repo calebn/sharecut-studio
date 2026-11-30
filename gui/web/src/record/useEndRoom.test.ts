@@ -24,6 +24,9 @@ const take = (ids: string[]) => ({
   session_start_iso: "",
   pauses: [],
   consented_participant_ids: ids,
+  segment_reports: ids.includes("p_host")
+    ? { p_host: 1 }
+    : ({} as Record<string, number>),
 });
 
 const row = (
@@ -69,7 +72,11 @@ const read = async (id: string): Promise<EndUnsavedRead> => {
   return "kind" in answer ? answer : { kind: "counts", unsaved: answer };
 };
 
-function mount(live: EndRoomLive = liveOf(), withAsk = true) {
+function mount(
+  live: EndRoomLive = liveOf(),
+  withAsk = true,
+  extra: { lostGraceMs?: number; readTimeoutMs?: number } = {},
+) {
   return renderHook(
     (props: { live: EndRoomLive }) =>
       useEndRoom({
@@ -79,6 +86,8 @@ function mount(live: EndRoomLive = liveOf(), withAsk = true) {
         fetchUnsaved: read,
         endRoom,
         ask: withAsk ? ask : undefined,
+        lostGraceMs: 0,
+        ...extra,
       }),
     { initialProps: { live } },
   );
@@ -336,6 +345,26 @@ describe("useEndRoom", () => {
       expect(endRoom).not.toHaveBeenCalled();
     });
 
+    it("fails visibly and keeps the room when the state read never answers", async () => {
+      setSnapshot(snap({ state: "stopped" }));
+      fetchUnsaved.mockReturnValue(new Promise(() => undefined));
+      const { result } = mount(liveOf(), true, { readTimeoutMs: 30 });
+      await startEnd(result);
+      await waitFor(() => expect(result.current.phase).toBe("failed"));
+      expect(result.current.error).toBe(END_ROOM_COPY.unchecked);
+      expect(endRoom).not.toHaveBeenCalled();
+    });
+
+    it("closes the dialog when the stage is left while it is open", async () => {
+      setSnapshot(snap({ state: "lobby", take_index: -1 }));
+      const { result, unmount } = mount(liveOf(), false);
+      await startEnd(result);
+      expect(useAskStore.getState().pending).not.toBeNull();
+      act(() => unmount());
+      expect(useAskStore.getState().pending).toBeNull();
+      expect(endRoom).not.toHaveBeenCalled();
+    });
+
     it("reads the state of this run's session", async () => {
       setSnapshot(snap({ state: "stopped" }));
       const { result } = mount();
@@ -524,8 +553,24 @@ describe("useEndRoom", () => {
       await startEnd(result);
       expect(result.current.phase).toBe("revoking");
       act(() => result.current.cancel());
+      act(() => useRecordHostStore.getState().markEnded(snap().session_id));
       await act(async () => pending.resolve({ status: "ended" }));
       expect(result.current.phase).toBe("ended");
+    });
+
+    it("can end the room again after Undo brings it back", async () => {
+      setSnapshot(snap({ state: "stopped" }));
+      const { result } = mount();
+      await endNow(result);
+      act(() => useRecordHostStore.getState().markEnded(snap().session_id));
+      expect(result.current.phase).toBe("ended");
+      act(() => {
+        useRecordHostStore.getState().liftEnded(snap().session_id);
+        useRecordHostStore.getState().setSnapshot(snap({ state: "stopped" }));
+      });
+      expect(result.current.phase).toBe("idle");
+      await endNow(result);
+      expect(endRoom).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -625,7 +670,10 @@ describe("useEndRoom", () => {
     it("names the host's own recording when the keeper failed, though it counts as settled", async () => {
       setSnapshot(snap({ state: "stopped" }));
       const { result } = mount(
-        liveOf({ keeper: { settled: true, error: "disk full" } }),
+        liveOf({
+          segments: [row("g1")],
+          keeper: { settled: true, error: "disk full" },
+        }),
       );
       await endNow(result);
       expect(result.current.error).toBe(
@@ -738,6 +786,28 @@ describe("useEndRoom", () => {
       await endNow(result);
       expect(endRoom).not.toHaveBeenCalled();
       expect(result.current.phase).toBe("failed");
+    });
+
+    it("does not ask when the guest's socket drops and comes back within the grace", async () => {
+      setSnapshot(left());
+      const { result } = mount(live, true, { lostGraceMs: 80 });
+      await startEnd(result);
+      setSnapshot(snap({ state: "stopped" }));
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      expect(ask).not.toHaveBeenCalled();
+      expect(result.current.phase).toBe("saving");
+      act(() => result.current.cancel());
+    });
+
+    it("asks once the guest has stayed gone through the grace", async () => {
+      setSnapshot(left());
+      const { result } = mount(live, true, { lostGraceMs: 30 });
+      await startEnd(result);
+      await waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
+      expect(ask.mock.calls[0]?.[0]).toMatchObject({
+        title: "End room without Ava's audio?",
+      });
+      await waitFor(() => expect(endRoom).toHaveBeenCalledTimes(1));
     });
 
     it("does not ask while a connected guest's audio is still coming", async () => {

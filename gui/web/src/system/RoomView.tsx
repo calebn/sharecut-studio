@@ -232,6 +232,22 @@ export function RoomView({
   useEffect(() => {
     if (focusTitle) titleRef.current?.focus();
   }, [focusTitle]);
+  const endButtonRef = useRef<HTMLButtonElement>(null);
+  const endCancelRef = useRef<HTMLButtonElement>(null);
+  const endStatusRef = useRef<HTMLSpanElement>(null);
+  const endBusy = endRoom?.busy ?? false;
+  const wasEndBusy = useRef(false);
+  useEffect(() => {
+    const was = wasEndBusy.current;
+    wasEndBusy.current = endBusy;
+    if (was === endBusy) return;
+    const lost =
+      !document.activeElement || document.activeElement === document.body;
+    const inside = document.activeElement?.closest(".sys-room-view-end");
+    if (!lost && !inside) return;
+    if (endBusy) (endCancelRef.current ?? endStatusRef.current)?.focus();
+    else endButtonRef.current?.focus();
+  }, [endBusy]);
   const tabId = useId();
   const [railTab, setRailTab] = useState<RailTab>("comments");
   const [notesChoice, setNotesChoice] = useState<boolean | undefined>();
@@ -376,6 +392,8 @@ export function RoomView({
               {endRoom.busy ? (
                 <>
                   <span
+                    ref={endStatusRef}
+                    tabIndex={-1}
                     className="sys-room-view-end-status"
                     role="status"
                     aria-live="polite"
@@ -384,7 +402,9 @@ export function RoomView({
                   </span>
                   {endRoom.onCancel ? (
                     <Button
+                      ref={endCancelRef}
                       className="sys-room-view-end-cancel"
+                      aria-label="Cancel ending the room"
                       onClick={endRoom.onCancel}
                     >
                       Cancel
@@ -393,6 +413,7 @@ export function RoomView({
                 </>
               ) : (
                 <Button
+                  ref={endButtonRef}
                   variant="danger"
                   className="sys-room-view-end-button"
                   onClick={endRoom.onEnd}

@@ -231,6 +231,10 @@ test.describe("End room from the Record header", () => {
         await toast(host!).getByRole("button", { name: "Undo" }).click();
         await expect(toast(host!)).toContainText("Room restored.");
         expect(await liveRooms(host!, projectPath)).toContain(room.session_id);
+        await expect(headerEnd(host!)).toBeEnabled();
+        await headerEnd(host!).click();
+        await expect(toast(host!)).toContainText("Room ended.");
+        expect(await liveRooms(host!, projectPath)).toEqual([]);
       });
     });
   });

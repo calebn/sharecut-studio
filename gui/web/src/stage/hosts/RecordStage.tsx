@@ -55,7 +55,10 @@ import { useDawStore } from "../../state/dawStore";
 import { setRoomKeys } from "../../state/roomKeys";
 import { DeviceSheet } from "../../system/DeviceSheet";
 import { STOP_DETAIL, STOP_TITLE } from "../../system/RecordButton";
-import type { RoomViewProps } from "../../system/RoomView";
+import {
+  END_ROOM_SAVING_LABEL,
+  type RoomViewProps,
+} from "../../system/RoomView";
 import { lookingInCount } from "../../system/roomViewModel";
 import { TakesTray } from "../../system/TakesTray";
 import { UnreadStore } from "../../system/useUnreadNotes";
@@ -136,6 +139,11 @@ function RecordStageBody({
     endRoom.phase === "stopping" ||
     endRoom.phase === "saving" ||
     endRoom.phase === "revoking";
+  useEffect(() => {
+    if (endRoom.phase === "saving" || endRoom.phase === "stopping") {
+      announceStatus(END_ROOM_SAVING_LABEL, { toast: false });
+    }
+  }, [endRoom.phase, announceStatus]);
   useEffect(() => {
     if (endPending) announceStatus(END_SESSION_PENDING_COPY, { toast: false });
   }, [endPending, announceStatus]);
