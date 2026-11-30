@@ -192,7 +192,7 @@ export const PhoneStep: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const language = canvas.getByRole("combobox", { name: "Language" });
-    await expect(language).toHaveValue("Detect automatically");
+    await expect(language).toHaveValue("English");
     await userEvent.click(language);
     await userEvent.keyboard("span");
     await userEvent.click(canvas.getByRole("option", { name: "Spanish" }));
