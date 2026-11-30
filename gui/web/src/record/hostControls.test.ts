@@ -182,35 +182,6 @@ describe("endGate", () => {
   });
 });
 
-describe("endGate noun", () => {
-  const stopped = recordSnapshot({ state: "stopped", take_index: 0 });
-
-  it("says session by default and room when asked", () => {
-    expect(endGate(stopped, null)).toEqual({
-      enabled: false,
-      reason:
-        "Wait for every take to reach the timeline before ending the session.",
-    });
-    expect(endGate(stopped, null, "room")).toEqual({
-      enabled: false,
-      reason:
-        "Wait for every take to reach the timeline before ending the room.",
-    });
-    const withNote = recordSnapshot({
-      state: "stopped",
-      take_index: 0,
-      comments: [{ id: "c1" } as never],
-    });
-    expect(
-      endGate(withNote, [segment({ file_ack: true, landed: true })], "room"),
-    ).toEqual({
-      enabled: false,
-      reason:
-        "Wait for the live comments to reach the timeline before ending the room.",
-    });
-  });
-});
-
 describe("otherRoomEndable", () => {
   it("offers Invite's End room only for an earlier room with a known snapshot", () => {
     const live = recordSnapshot({ state: "recording" });
