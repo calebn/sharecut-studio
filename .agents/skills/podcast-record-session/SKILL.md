@@ -34,7 +34,8 @@ use the same path). Comments land as ordinary `review.comments[]` at
 |------|------|
 | `create_record_room_tool` | Mint guest + producer links; revokes the previous room's links. Optional `target` (default `end`). If the current room has a stopped take not yet landed, the result carries `unlanded_take`, `unlanded_takes`, `unlanded_saving` (takes), `unlanded_stalled` (recordings), `land_first_possible` (false in a decided session) and a `warning` and still mints; pass `land_first` to land it first (adds `landed_first`; every mint that leaves audio the server detected as never finished uploading reports `left_behind` (a count) and `left_behind_message`; refused, nothing minted, while uploads are still saving, after the session was accepted or skipped and something is landable or saving, or if the land leaves a finished recording unsaved) |
 | `record_state_tool` | Roster, take clock, `start_blockers`, consent, `unlanded_take` / `unlanded_takes` / `unlanded_saving` / `unlanded_stalled` / `land_first_possible` (stopped takes not yet landed, how many takes are still uploading or not started, how many recordings never finished, and whether a land can save something now: false once the session was accepted or skipped) |
-| `record_start_tool` | Host Start (a solo take works; blocked while a joined guest has not consented) |
+| `record_start_tool` | Host Start (a solo take works; blocked while a joined guest has not consented). Immediate; `quiet_please=true` first runs the 3-second "Quiet please" countdown the whole room sees (first take, setting on) and returns after it |
+| `record_pre_roll_tool` | Turn the "Quiet please" countdown on or off for this room (`enabled`; new rooms in the project inherit it; `pre_roll_enabled` in `record_state_tool`) |
 | `record_pause_tool` / `record_resume_tool` | Freeze / unfreeze the recording clock (and full-quality recording segments) |
 | `record_stop_tool` | End the current take |
 | `record_room_tone_tool` | Ask every recorded device to capture one minute of room tone now (lobby or stopped; refused while a take is open or when nobody has joined). Sets `room_tone` and `countdown_left_ms` in the snapshot; Start stays legal during the countdown |
@@ -58,7 +59,8 @@ use the same path). Comments land as ordinary `review.comments[]` at
 podcast review share --kind record --project episode.sharecut   # optional: --target end, --land-first
 podcast record state --project episode.sharecut
 podcast record roster --project episode.sharecut
-podcast record start --project episode.sharecut
+podcast record start --project episode.sharecut          # add --quiet-please for the 3 s countdown on the first take
+podcast record pre-roll --on --project episode.sharecut  # or --off
 podcast record pause --project episode.sharecut
 podcast record resume --project episode.sharecut
 podcast record stop --project episode.sharecut
