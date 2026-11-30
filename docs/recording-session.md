@@ -1086,6 +1086,64 @@ should show a countdown only while the state is `lobby` or `stopped`; this comma
 
 Rollback note: a build older than this command cannot replay a `RoomToneCountdown` ledger row.
 
+## Quiet please pre-roll
+
+The host's first Record of a room runs a 3 second "Quiet please" countdown that every
+participant sees (the status pill and a large numeral over every tile), then starts the
+take. A second tap on Record starts it sooner. The host can turn it off. Later takes
+start at once. Nothing is captured during the count (room tone in the pre-roll is not
+shipped; the 60 s round and the Device sheet stay the bed sources).
+
+**Who times it.** The server announces, the issuing client times. There is no server
+timer, no new `RecordState` and no scheduled or backdated Start. The take clock
+(`session_start_wall_ms`) is the Start's apply time, so every keeper, `join_offset` and
+`timeline_start_sec` is as before.
+
+| Command | Behavior |
+|---------|----------|
+| `PreRoll` (host-only, `{}`) | Sets `pre_roll` `{round, requested_wall_ms, duration_ms: 3000}` and touches nothing else. Refused, in this order: not `lobby` or any take exists ("Quiet please only runs before the first take"; a discarded first take still counts as a take, so its retake has no countdown), setting off ("Quiet please is off for this room"), a Start blocker (the words Start uses), nobody accepted, a room-tone round live ("Room tone is still recording"), a countdown already running ("Quiet please is already counting down"). |
+| `SetPreRoll` (host-only, `{enabled}`, a real boolean) | Sets `pre_roll_enabled` (default `true`, absent counts as on). Accepted in every state; it does not touch a round in progress, so it governs the next first Record. `begin_record_session` carries the previous room's value into the new room, so the choice is sticky per project. |
+| `Start` `{expected_take_index?}` | Compare-and-set: refused with "start superseded: the take already changed" when the field is present and differs from the snapshot's `take_index` (`-1` before the first take). A stale or duplicate Start, from a second host tab or a CLI call, is harmless. A successful Start clears `pre_roll`. |
+| `RoomToneCountdown` | Refused with "Quiet please is counting down" while the count runs. |
+
+`pre_roll_left_ms` (0 to 3000) is derived per `RecordSessionService.snapshot()` and never
+stored; `pre_roll` reaches guests and producers. The room never shows a 0 or a "Go": the
+pill reads `Quiet please · 3`, `· 2`, `· 1`, then `Quiet please` with no numeral until the
+snapshot says `recording`, or for 1.5 s and then Waiting. The live clock is the cue to
+speak. Clients measure the count on the server's clock (`server_time_ns` against the
+round's due time), so a re-sent snapshot never reopens an ended round.
+
+**The GUI.** Only the tab that sent `PreRoll` times it (`record/preRoll.ts`, state in
+`useRecordHostStore`, a module timer that survives a Stage switch); it sends
+`Start {expected_take_index: -1}` at the end and swallows "start superseded". A tap on
+Record (face "Start now", `R`, the palette) while a count runs sends a plain Start with
+the compare-and-set; a tap within 500 ms of the count opening is the end of a
+double-click and is ignored. A reloaded or second tab never starts a take on its own: a
+page that has just loaded must not. A refusal at 0 (someone joined and has not accepted)
+shows in the room alert with the usual "Waiting for X to accept recording." words and
+starts nothing. The host's keeper storage is prepared when the count starts. If the host
+tab closes mid-count no take starts; guests see the hold, then Waiting.
+One announcement speaks for every role: "Quiet please. Recording starts in 3 seconds."
+(the host's tab through the status line, guests and producers through the room's live
+region, once per round and not for a round already open when the page arrived). The
+numerals are `aria-hidden`; reduced motion swaps the numeral with no scale and keeps the
+Record ring still. **More** has the toggle "Quiet please countdown" (disabled once a take
+exists: "Only the first take counts down."), palette command `record.setPreRoll`.
+
+**CLI and MCP.** `RecordControlService.start(quiet_please=False)` is immediate by
+default; `podcast record start --quiet-please` and `record_start_tool(quiet_please=true)`
+announce `PreRoll`, sleep the remaining time and send `Start {expected_take_index: -1}`
+when the room is in the lobby with no take, the setting is on and no room-tone round is
+live, otherwise they start at once. `podcast record pre-roll --on/--off` and
+`record_pre_roll_tool(enabled)` (`daw.record.preRoll`, command `record.setPreRoll`)
+change the setting; `record_state_tool` shows `pre_roll_enabled`. A process killed during
+the sleep leaves an expired `pre_roll` and no take.
+
+Rollback note: both snapshot fields are optional, so an older build ignores them and
+drops them on its next write (the setting then falls back to on). An older server refuses
+`PreRoll` as an unknown command and the GUI sends one immediate Start; it also strips
+`expected_take_index`. An old cached guest tab shows Waiting for 3 s.
+
 ## Session target
 
 In Edit and Record, replacement ranges are bounded by the project’s canonical
@@ -1489,7 +1547,7 @@ can still resume saving or download the previous full-quality recording from the
 alternate local sink path.
 
 **In the room** a guest sees the status pill (`Waiting for {host} to start`,
-`Stay quiet · m:ss`, `m:ss · Take N`, `Paused · m:ss`, `Saving · N%`, `Saved`,
+`Stay quiet · m:ss`, `Quiet please · 3`, `m:ss · Take N`, `Paused · m:ss`, `Saving · N%`, `Saved`,
 `m:ss · Reconnecting…` while this page's own room connection is down on a live take,
 `Paused · Reconnecting…` on a paused one), a tile per person, the Comments rail (a composer
 enabled while a take runs; the `M` key adds a marker), Mute and Leave, and alerts in one
@@ -1844,7 +1902,9 @@ cannot. Every button runs the same `record.*` command as the palette.
   It mints the guest and producer links in place, copies the guest link and
   loads the room; the same mint as the Invite sheet's **Create record links**, CLI
   `podcast review share --kind record` and MCP `create_record_room_tool`.
-- **One Record button.** The dock's Record button starts a take, shows **Stop take**
+- **One Record button.** The dock's Record button starts a take (on the first take
+  it runs the [Quiet please countdown](#quiet-please-pre-roll) and reads **Start now**
+  until the take starts), shows **Stop take**
   while one is open (hold it to stop) and **Resume recording** while paused;
   **Pause** sits beside it while a take runs; a paused take shows **Stop take**
   beside Resume instead, so the row stays as wide (it is disabled while a
