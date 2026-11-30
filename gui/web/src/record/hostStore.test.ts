@@ -166,3 +166,36 @@ describe("ended room tombstone", () => {
     expect(store().endedSessionId).toBe("s9");
   });
 });
+
+describe("the held Quiet please countdown", () => {
+  const lobby = (sessionId = "room1", state = "lobby" as const) => ({
+    session_id: sessionId,
+    state,
+    take_index: -1,
+    participants: [],
+    caps: { recorded: 4, producers: 2 },
+  });
+  const held = { round: 1, sessionId: "room1", dueAtMs: 10, armedAtMs: 0 };
+
+  it("survives a snapshot of the same lobby and clears when the room changes, starts or ends", () => {
+    const store = useRecordHostStore;
+    store.getState().setSnapshot(null);
+    store.getState().setSnapshot({ ...lobby(), server_time_ns: 1 });
+    store.getState().setPreRoll(held);
+    store.getState().setSnapshot({ ...lobby(), server_time_ns: 2 });
+    expect(store.getState().preRoll).toEqual(held);
+    store.getState().setSnapshot({ ...lobby("room2"), server_time_ns: 3 });
+    expect(store.getState().preRoll).toBeNull();
+
+    store.getState().setPreRoll({ ...held, sessionId: "room2" });
+    store.getState().setSnapshot({
+      ...lobby("room2", "recording" as never),
+      server_time_ns: 4,
+    });
+    expect(store.getState().preRoll).toBeNull();
+
+    store.getState().setPreRoll({ ...held, sessionId: "room2" });
+    store.getState().markEnded("room2");
+    expect(store.getState().preRoll).toBeNull();
+  });
+});

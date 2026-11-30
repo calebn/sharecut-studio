@@ -610,3 +610,86 @@ describe("RecordButton hold and a page interrupt", () => {
     expect(tracked.live()).toBe(idle);
   });
 });
+
+describe("RecordButton countdown face", () => {
+  it("is Start now, described as skipping the countdown, with a caption and the numeral hidden", () => {
+    const onStart = vi.fn();
+    const { container } = render(
+      <RecordButton
+        face="countdown"
+        numeral={2}
+        onStart={onStart}
+        onStop={vi.fn()}
+      />,
+    );
+    const button = screen.getByRole("button", { name: "Start now" });
+    expect(button).toHaveAccessibleDescription("Skips the countdown");
+    expect(caption(container)?.textContent).toBe("Tap to start now");
+    const numeral = container.querySelector(".sys-record-numeral");
+    expect(numeral?.textContent).toBe("2");
+    expect(numeral?.closest("[aria-hidden=true]")).not.toBeNull();
+    fireEvent.click(button);
+    expect(onStart).toHaveBeenCalledTimes(1);
+  });
+
+  it("acts on a plain Enter or Space press with no popover or hold", async () => {
+    const onStart = vi.fn();
+    const onStop = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <RecordButton
+        face="countdown"
+        numeral={1}
+        onStart={onStart}
+        onStop={onStop}
+      />,
+    );
+    const button = screen.getByRole("button", { name: "Start now" });
+    button.focus();
+    await user.keyboard("{Enter}");
+    await user.keyboard(" ");
+    expect(onStart).toHaveBeenCalledTimes(2);
+    expect(onStop).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(button).toHaveFocus();
+  });
+
+  it("drops the numeral in the hold after 1 and keeps the button", () => {
+    const { container } = render(
+      <RecordButton
+        face="countdown"
+        numeral={null}
+        onStart={vi.fn()}
+        onStop={vi.fn()}
+      />,
+    );
+    expect(container.querySelector(".sys-record-numeral")?.textContent).toBe(
+      "",
+    );
+    screen.getByRole("button", { name: "Start now" });
+  });
+
+  it("drains the ring only when the system allows motion, so reduced motion keeps it still", () => {
+    const { container } = render(
+      <RecordButton
+        face="countdown"
+        numeral={1}
+        onStart={vi.fn()}
+        onStop={vi.fn()}
+      />,
+    );
+    expect(container.querySelector(".sys-record-drain")).not.toBeNull();
+    const css = readFileSync(
+      join(
+        dirname(fileURLToPath(import.meta.url)),
+        "../styles/partials/system-record.css",
+      ),
+      "utf8",
+    );
+    const animated = css.match(
+      /@media \(prefers-reduced-motion: no-preference\) \{\s*\.sys-record-drain \{[^}]*animation:/,
+    );
+    expect(animated).not.toBeNull();
+    expect(css).not.toMatch(/^\.sys-record-drain \{[^}]*animation:/m);
+  });
+});

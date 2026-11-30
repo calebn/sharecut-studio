@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { notesNaming } from "../../test/readableText";
 import { RecordMoreSheet, type RecordMoreSheetProps } from "./RecordMoreSheet";
@@ -30,6 +30,8 @@ function sheet(overrides: Partial<RecordMoreSheetProps> = {}) {
       onInvite={vi.fn()}
       guestsSeeNotes
       onGuestsSeeNotesChange={vi.fn()}
+      preRollEnabled
+      onPreRollChange={vi.fn()}
       onDevices={vi.fn()}
       onRoomTone={vi.fn()}
       micOn
@@ -49,5 +51,42 @@ describe("RecordMoreSheet Guests see comments", () => {
       ),
     ).toBeInTheDocument();
     expect(notesNaming(document.body)).toEqual([]);
+  });
+});
+
+describe("RecordMoreSheet Quiet please countdown", () => {
+  it("toggles the setting and explains it", () => {
+    const onPreRollChange = vi.fn();
+    sheet({ onPreRollChange });
+    const toggle = screen.getByRole("button", {
+      name: "Quiet please countdown",
+    });
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.getByText(
+        "Counts down 3 seconds in everyone’s room before the first take. Tap Record again to start sooner.",
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(onPreRollChange).toHaveBeenCalledWith(false);
+  });
+
+  it("shows off, and holds once a take exists with its reason", () => {
+    const onPreRollChange = vi.fn();
+    sheet({
+      preRollEnabled: false,
+      preRollReason: "Only the first take counts down.",
+      onPreRollChange,
+    });
+    const toggle = screen.getByRole("button", {
+      name: "Quiet please countdown",
+    });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(toggle).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(toggle);
+    expect(onPreRollChange).not.toHaveBeenCalled();
+    expect(
+      screen.getAllByText("Only the first take counts down.").length,
+    ).toBeGreaterThan(0);
   });
 });

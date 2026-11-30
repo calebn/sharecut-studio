@@ -44,6 +44,24 @@ export const Idle: Story = {
 
 export const Live: Story = { args: { face: "live" } };
 
+/** The "Quiet please" countdown: tapping starts the take now. */
+export const Countdown: Story = {
+  args: { face: "countdown", numeral: 2 },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole("button", { name: "Start now" }),
+    ).toHaveAccessibleDescription("Skips the countdown");
+    await expect(canvas.getByText("Tap to start now")).toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("button", { name: "Start now" }));
+    await expect(args.onStart).toHaveBeenCalledTimes(1);
+  },
+};
+
+export const CountdownHold: Story = {
+  args: { face: "countdown", numeral: null },
+};
+
 export const Paused: Story = {
   args: { face: "paused" },
   play: async ({ args, canvasElement }) => {
