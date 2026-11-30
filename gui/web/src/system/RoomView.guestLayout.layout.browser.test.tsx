@@ -238,8 +238,10 @@ describe("the labelled dock on a portrait phone", () => {
 });
 
 // Labelled host dock (guest-record.md departure 4). The saving line stacks under
-// the Leave button at every width now that the dock is labelled; the container
-// query only changes the gap (16 / 24 px) and the saving height (109.8 / 101).
+// the last dock button (More for the host; the guest has Leave) at every width
+// now that the dock is labelled; the container query only changes the gap
+// (16 / 24 px) and the saving height (109.8 / 101). The single-row 101 px saving
+// dock at 680-767 is develop-preserved container-query behaviour, not a spec claim.
 describe("the host studio's phone dock is labelled like the guest's", () => {
   const HOST: RoomPerson = {
     role: "host",
@@ -298,17 +300,30 @@ describe("the host studio's phone dock is labelled like the guest's", () => {
           ).toBe(true);
           return;
         }
+        // Each dock button prints its own caption (VerbButton and DockLabel put
+        // it inside the button); only the record disc prints its word beside it.
+        const WORDS: Record<string, string> = {
+          Mute: "Mute",
+          Unmute: "Unmute",
+          Comment: "Comment",
+          "Pause take": "Pause",
+          "Stop take": "Stop",
+          More: "More",
+        };
         for (const button of buttons) {
           if (button.matches(".sys-dock-notes")) continue; // icon-only by design
-          expect(
-            // The record disc prints its word in the hint beside it.
-            (
-              button.textContent ||
-              button.nextElementSibling?.textContent ||
-              ""
-            ).trim(),
-            `${button.getAttribute("aria-label") ?? "button"} carries a word`,
-          ).toBeTruthy();
+          const label = button.getAttribute("aria-label") ?? "";
+          if (!button.matches(".sys-record-btn")) {
+            expect(label in WORDS, `${label} has an expected word`).toBe(true);
+            expect((button.textContent ?? "").trim(), `${label} caption`).toBe(
+              WORDS[label],
+            );
+          } else {
+            expect(
+              (button.nextElementSibling?.textContent ?? "").trim(),
+              `${label} carries a word beside it`,
+            ).toBeTruthy();
+          }
         }
         // At 320 live More wraps to a second row (guest-record.md departure 4).
         const wrapped = width === 320 && name === "live";

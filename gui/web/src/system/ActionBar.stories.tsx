@@ -421,11 +421,18 @@ export const ReadOnly: Story = {
   },
 };
 
-// The sweep renders phone-named stories clamped at 360 (the 390 fold is covered
-// by e2e/edit-clear-selection.spec.ts); jsdom (allStories.test) has no layout, so
-// the dock is unmeasured and keeps the five-slot budget.
-const unmeasured = (root: HTMLElement) =>
-  (root.querySelector("main")?.clientWidth ?? 0) === 0;
+// The dock folds by its measured width. jsdom (allStories.test) has no layout, so
+// the width is 0 and the dock keeps the five-slot budget; the sweep renders
+// phone-named stories clamped at 360; the 390 branch runs in the Storybook UI,
+// not in CI (e2e/edit-clear-selection.spec.ts covers the 390 fold). The Words
+// dock at 360 fits with a 4 px margin (284 of 288), so a drift fails with a list
+// mismatch, never vacuously.
+const dockWidth = (root: HTMLElement) =>
+  root.querySelector("main")?.clientWidth ?? 0;
+const roomy = (root: HTMLElement) => {
+  const w = dockWidth(root);
+  return w === 0 || w >= 390;
+};
 const playDock = async ({
   args,
   canvasElement,
@@ -435,7 +442,7 @@ const playDock = async ({
 }) => {
   const canvas = within(canvasElement);
   await expect(barNames(canvasElement)).toEqual(
-    unmeasured(canvasElement)
+    roomy(canvasElement)
       ? ["Inspect", "Hear", "Keep", "Split", "Comment", "More", "Cut"]
       : ["Inspect", "Hear", "Keep", "Split", "More", "Cut"],
   );
@@ -454,15 +461,19 @@ export const PhoneDock390: Story = {
   play: playDock,
 };
 
+const playheadNames = (w: number) =>
+  w === 0
+    ? ["Split", "Add chapter", "Record", "Paste", "Export", "More"]
+    : w < 390
+      ? ["Split", "Add chapter", "Record", "Paste", "More"]
+      : ["Split", "Add chapter", "Record", "Paste", "Export", "Insert segment"];
 const playPlayhead = async ({
   canvasElement,
 }: {
   canvasElement: HTMLElement;
 }) => {
   await expect(barNames(canvasElement)).toEqual(
-    unmeasured(canvasElement)
-      ? ["Split", "Add chapter", "Record", "Paste", "Export", "More"]
-      : ["Split", "Add chapter", "Record", "Paste", "More"],
+    playheadNames(dockWidth(canvasElement)),
   );
 };
 
