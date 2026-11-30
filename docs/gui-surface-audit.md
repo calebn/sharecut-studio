@@ -202,7 +202,7 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
   Text, More), and the `SCR-SHELL-*` rows describe the four-pane
   `StudioShellView`. The shell is now `stage/frame/StageFrameView.tsx`, with
   roots `.stage-frame--phone`, `--tablet` and `--desktop`, and its stories are
-  `Stages/Edit/Frame`. The tablet band ends at 1194 px, not 1180, so iPad Pro
+  `Stages/Edit/Frame`. The tablet band ends at 1194px, not 1180px, so iPad Pro
   11″ landscape keeps the tablet shell (`hooks/useViewportClass.ts`). The Counts
   table and the coverage figures date from the 2026-10-25 snapshot.
 
