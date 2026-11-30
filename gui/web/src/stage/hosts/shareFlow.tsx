@@ -47,10 +47,10 @@ import { useDawStore } from "../../state/dawStore";
 import type { ReverseAction } from "../../state/types";
 import type { HostShareRow } from "../../types/shares";
 import { isValidFocusTarget } from "../../ui/focusTarget";
-import { errorMessage } from "../../utils/apiError";
+import { ApiError, errorMessage } from "../../utils/apiError";
 import { useStableCallback } from "../../utils/useStableCallback";
 import { copyWhenReady } from "./copyWhenReady";
-import { Flow, type ShareFlow } from "./shareFlowContext";
+import { type EndResult, Flow, type ShareFlow } from "./shareFlowContext";
 import {
   LINK_UNDO,
   ROOM_UNDO,
@@ -62,6 +62,7 @@ import { useTunnelStatus } from "./useTunnelStatus";
 
 const COPIED_MS = 2000;
 const UNDO_STILL_OPEN = "Undo is still available.";
+const ANOTHER_CHANGE = "Another change to the links is still running.";
 
 /** The project and visit a result belongs to; anything else is dropped. */
 type Scope = {
@@ -80,6 +81,10 @@ type Owner = { scope: Scope; kind: "visit" | "end" };
 type Ending =
   | { kind: "link"; token: string }
   | { kind: "room"; sessionId: string };
+
+function isRoomGone(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 404;
+}
 
 function shareUndoOpen() {
   const state = useDawStore.getState();
@@ -702,6 +707,81 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       setStatus((now) => (now === UNDO_STILL_OPEN ? null : now));
   }, [shownReverse]);
 
+  /**
+   * Revokes a link or room as restorable, forgets the room, and offers Undo. Settles with what happened:
+   * with `goneIsEnded`, a room the server no longer has (404) counts as ended, since nothing is left to turn off.
+   */
+  const revokeAndAnnounce = useCallback(
+    async (
+      target: Ending,
+      scope: Scope,
+      focus?: () => HTMLElement | null,
+      surface: { heading: HTMLElement | null; trigger: Element | null } = {
+        heading: null,
+        trigger: null,
+      },
+      goneIsEnded = false,
+    ): Promise<EndResult> => {
+      const room = target.kind === "room" ? target.sessionId : null;
+      const recheck = () => readHostRoom()?.recheck();
+      const { heading, trigger } = surface;
+      const path = scope.projectPath;
+      try {
+        let ended: HostRevoked;
+        try {
+          ended = await (target.kind === "link"
+            ? revokeHostShare(path, target.token, { restorable: true })
+            : revokeHostRoom(path, target.sessionId, { restorable: true }));
+        } catch (err) {
+          if (room === null || !goneIsEnded || !isRoomGone(err)) throw err;
+          // Already ended elsewhere: forget it here, with nothing to undo.
+          ended = { restorableUntil: null, restoreMs: null };
+        }
+        if (!isSameProject(scope)) return { status: "ended" };
+        if (room !== null) {
+          const hostRoom = readHostRoom();
+          if (hostRoom) hostRoom.forgetRoom(room);
+          else useRecordHostStore.getState().markEnded(room);
+          recheck();
+        }
+        if (heading && isCurrent(scope)) {
+          // Deliver may put focus on its root when the menu closes.
+          const fallback =
+            heading.parentElement?.closest<HTMLElement>('[tabindex="-1"]') ??
+            null;
+          endFocus.current = { target, heading, trigger, fallback };
+        }
+        announceEnded(
+          target.kind === "link" ? LINK_UNDO : ROOM_UNDO,
+          target.kind,
+          ended,
+          async () => {
+            if (target.kind === "link") {
+              await restoreHostShare(path, target.token);
+              return;
+            }
+            await restoreHostRoom(path, target.sessionId);
+            useRecordHostStore.getState().liftEnded(target.sessionId);
+          },
+          scope,
+          () => {
+            if (!isSameProject(scope)) return null;
+            const origin = focus?.() ?? heading;
+            return isValidFocusTarget(origin) ? origin : null;
+          },
+          room !== null ? recheck : undefined,
+        );
+        await load(scopeNow());
+        return { status: "ended" };
+      } catch (err) {
+        if (room !== null) recheck();
+        if (isCurrent(scope)) setError(errorMessage(err));
+        return { status: "failed", message: errorMessage(err) };
+      }
+    },
+    [announceEnded, isCurrent, isSameProject, load, readHostRoom, scopeNow],
+  );
+
   const end = useCallback(
     (target: Ending, focus?: () => HTMLElement | null) => {
       if (shareUndoOpen()) {
@@ -728,49 +808,8 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       const heading = focus?.() ?? null;
       const trigger = document.activeElement;
       void (async () => {
-        const path = scope.projectPath;
         try {
-          const ended = await (target.kind === "link"
-            ? revokeHostShare(path, target.token, { restorable: true })
-            : revokeHostRoom(path, target.sessionId, { restorable: true }));
-          if (!isSameProject(scope)) return;
-          if (room !== null) {
-            const hostRoom = readHostRoom();
-            if (hostRoom) hostRoom.forgetRoom(room);
-            else useRecordHostStore.getState().markEnded(room);
-            recheck();
-          }
-          if (heading && isCurrent(scope)) {
-            // Deliver may put focus on its root when the menu closes.
-            const fallback =
-              heading.parentElement?.closest<HTMLElement>('[tabindex="-1"]') ??
-              null;
-            endFocus.current = { target, heading, trigger, fallback };
-          }
-          announceEnded(
-            target.kind === "link" ? LINK_UNDO : ROOM_UNDO,
-            target.kind,
-            ended,
-            async () => {
-              if (target.kind === "link") {
-                await restoreHostShare(path, target.token);
-                return;
-              }
-              await restoreHostRoom(path, target.sessionId);
-              useRecordHostStore.getState().liftEnded(target.sessionId);
-            },
-            scope,
-            () => {
-              if (!isSameProject(scope)) return null;
-              const origin = focus?.() ?? heading;
-              return isValidFocusTarget(origin) ? origin : null;
-            },
-            room !== null ? recheck : undefined,
-          );
-          await load(scopeNow());
-        } catch (err) {
-          if (room !== null) recheck();
-          if (isCurrent(scope)) setError(errorMessage(err));
+          await revokeAndAnnounce(target, scope, focus, { heading, trigger });
         } finally {
           finish(owner);
         }
@@ -778,16 +817,51 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       return true;
     },
     [
-      announceEnded,
       begin,
       finish,
       ignoreEnd,
       isCurrent,
-      isSameProject,
-      load,
       readHostRoom,
+      revokeAndAnnounce,
       scopeNow,
     ],
+  );
+
+  /**
+   * End a record room from anywhere, and say how it went. The Record stage's End room button is not on
+   * a surface that shows the links, so unlike `endRoom` this needs no visit; it keeps the same Undo
+   * toast and the same re-gate, and refuses while an earlier end's Undo is open or another change runs.
+   */
+  const endRoomAsync = useCallback(
+    async (
+      sessionId: string,
+      focus?: () => HTMLElement | null,
+    ): Promise<EndResult> => {
+      if (shareUndoOpen()) {
+        ignoreEnd();
+        return { status: "refused", reason: UNDO_STILL_OPEN };
+      }
+      const check = endRoomCheck(
+        useRecordHostStore.getState().snapshot,
+        readHostRoom()?.hostSegments ?? null,
+        sessionId,
+      );
+      if (check.kind === "blocked") {
+        readHostRoom()?.recheck();
+        return { status: "refused", reason: check.reason };
+      }
+      if (busyOwner.current !== null) {
+        return { status: "refused", reason: ANOTHER_CHANGE };
+      }
+      return revokeAndAnnounce(
+        { kind: "room", sessionId },
+        scopeNow(),
+        focus,
+        undefined,
+        true,
+      );
+    },
+    [ignoreEnd, readHostRoom, revokeAndAnnounce, scopeNow],
   );
 
   const stop = useCallback(
@@ -826,6 +900,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       createRecord,
       replaceInvite,
       endRoom,
+      endRoomAsync,
     }),
     [
       rows,
@@ -849,6 +924,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       createRecord,
       replaceInvite,
       endRoom,
+      endRoomAsync,
     ],
   );
   return <Flow.Provider value={value}>{children}</Flow.Provider>;

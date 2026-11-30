@@ -46,7 +46,18 @@ export type ShareFlow = {
   createRecord: () => void;
   replaceInvite: (sourceToken: string) => void;
   endRoom: (sessionId: string, focus?: () => HTMLElement | null) => boolean;
+  /** Ends a record room and settles with the outcome; it needs no visit to the links. */
+  endRoomAsync: (
+    sessionId: string,
+    focus?: () => HTMLElement | null,
+  ) => Promise<EndResult>;
 };
+
+/** How ending a room went. A refusal changed nothing; a failure left the room as it was or mid-way, with its message. */
+export type EndResult =
+  | { status: "ended" }
+  | { status: "refused"; reason: string }
+  | { status: "failed"; message: string };
 
 export const Flow = createContext<ShareFlow | null>(null);
 

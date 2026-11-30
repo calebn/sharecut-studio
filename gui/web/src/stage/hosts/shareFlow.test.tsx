@@ -1558,6 +1558,107 @@ describe("End room gate and the Record stage", () => {
     expect(useRecordHostStore.getState().endedSessionId).toBeNull();
   });
 
+  describe("endRoomAsync, the promise the Record stage's End room awaits", () => {
+    const onRecordStage = () =>
+      useDawStore.setState({ stage: "record", openSheet: null });
+
+    it("ends the room from a stage that shows no links, with the same Undo toast", async () => {
+      onRecordStage();
+      stageRoom({ state: "lobby", take_index: -1 });
+      revokeHostRoom.mockResolvedValue(WINDOW);
+      mountWithRoom();
+      let result: unknown;
+      await act(async () => {
+        result = await flow.endRoomAsync("sess1");
+      });
+      expect(result).toEqual({ status: "ended" });
+      expect(revokeHostRoom).toHaveBeenCalledWith(PATH, "sess1", {
+        restorable: true,
+      });
+      expect(forgetRoom).toHaveBeenCalledExactlyOnceWith("sess1");
+      expect(toast()?.reverse).not.toBeNull();
+      expect(flow.busy).toBe(false);
+    });
+
+    it("refuses with the gate's reason and revokes nothing", async () => {
+      onRecordStage();
+      stageRoom({ state: "recording" });
+      mountWithRoom();
+      let result: unknown;
+      await act(async () => {
+        result = await flow.endRoomAsync("sess1");
+      });
+      expect(result).toEqual({
+        status: "refused",
+        reason: "Stop the take first.",
+      });
+      expect(revokeHostRoom).not.toHaveBeenCalled();
+      expect(recheck).toHaveBeenCalled();
+    });
+
+    it("refuses while an earlier end's Undo is still open", async () => {
+      onRecordStage();
+      stageRoom({ state: "lobby", take_index: -1 });
+      revokeHostRoom.mockResolvedValue(WINDOW);
+      mountWithRoom();
+      await act(async () => {
+        await flow.endRoomAsync("sess1");
+      });
+      revokeHostRoom.mockClear();
+      let result: unknown;
+      await act(async () => {
+        result = await flow.endRoomAsync("sess1");
+      });
+      expect(result).toEqual({
+        status: "refused",
+        reason: "Undo is still available.",
+      });
+      expect(revokeHostRoom).not.toHaveBeenCalled();
+    });
+
+    it("reports a failed revoke with its message and keeps the room", async () => {
+      onRecordStage();
+      stageRoom({ state: "lobby", take_index: -1 });
+      revokeHostRoom.mockRejectedValue(new Error("Server unavailable"));
+      mountWithRoom();
+      let result: unknown;
+      await act(async () => {
+        result = await flow.endRoomAsync("sess1");
+      });
+      expect(result).toEqual({
+        status: "failed",
+        message: "Server unavailable",
+      });
+      expect(forgetRoom).not.toHaveBeenCalled();
+      expect(recheck).toHaveBeenCalledTimes(1);
+    });
+
+    it("counts a room the server no longer has as ended, with nothing to undo", async () => {
+      onRecordStage();
+      stageRoom({ state: "lobby", take_index: -1 });
+      revokeHostRoom.mockRejectedValue(refusal(404, "record_room_not_found"));
+      mountWithRoom();
+      let result: unknown;
+      await act(async () => {
+        result = await flow.endRoomAsync("sess1");
+      });
+      expect(result).toEqual({ status: "ended" });
+      expect(forgetRoom).toHaveBeenCalledExactlyOnceWith("sess1");
+      expect(toast()?.reverse ?? null).toBeNull();
+    });
+
+    it("still reports any other error from the Invite end as an error, not as ended", async () => {
+      stageRoom({ state: "lobby", take_index: -1 });
+      revokeHostRoom.mockRejectedValue(refusal(404, "record_room_not_found"));
+      mountWithRoom();
+      act(() => {
+        flow.endRoom("sess1");
+      });
+      await waitFor(() => expect(flow.error).not.toBeNull());
+      expect(forgetRoom).not.toHaveBeenCalled();
+    });
+  });
+
   it("ends a link without touching the host room", async () => {
     revokeHostShare.mockResolvedValue(WINDOW);
     mountWithRoom();

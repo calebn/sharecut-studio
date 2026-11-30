@@ -29,6 +29,7 @@ function flow(over: Partial<ShareFlow> = {}): ShareFlow {
     createRecord: vi.fn(),
     replaceInvite: vi.fn(),
     endRoom: vi.fn(),
+    endRoomAsync: vi.fn(),
     ...over,
   };
 }
