@@ -55,6 +55,7 @@ export {
   assertCreateAllowed,
   CreateHeld,
   copyText,
+  createdRoomNotes,
   createRecordRoomAndCopyGuestLink,
   freshHostRows,
   STALE_ROOM_LINKS_WARNING,

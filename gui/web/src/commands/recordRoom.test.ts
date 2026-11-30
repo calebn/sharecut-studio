@@ -107,6 +107,22 @@ describe("record room commands", () => {
     );
   });
 
+  it("tells the host what the server said about the room and who was left behind", async () => {
+    api.createRoom.mockResolvedValue({
+      session_id: "room1",
+      guest: guestRow({}),
+      producer: guestRow({ record_role: "producer", token: "p" }),
+      linksStale: false,
+      warning: "Server warning.",
+      left_behind_message: "Two guests were still in the old room.",
+    });
+    api.loadState.mockResolvedValue(room);
+    expect(await execute("record.createRoom")).toEqual({ status: "ok" });
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "Record room created and guest link copied. Server warning. Two guests were still in the old room.",
+    );
+  });
+
   it("refuses while an earlier Stop sharing or End room still has its Undo open", async () => {
     const state = useDawStore.getState();
     useDawStore.setState({

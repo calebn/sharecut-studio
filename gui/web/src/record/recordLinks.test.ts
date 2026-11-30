@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CREATE_HELD_SLOW } from "./hostControls";
-import { CreateHeld, freshHostRows } from "./recordLinks";
+import { freshHostRows } from "./recordLinks";
 import type { HostRoom } from "./useHostRoom";
 
 const row = { take_index: 0, participant_id: "p_host" };
@@ -17,41 +16,68 @@ function room(fields: Partial<HostRoom>): HostRoom {
 describe("freshHostRows", () => {
   afterEach(() => vi.useRealTimers());
 
-  it("is null with no room, and with no poll that ever answered", async () => {
-    expect(await freshHostRows(() => null)).toBeNull();
-    expect(await freshHostRows(() => room({ hostSegmentsSeq: 0 }))).toBeNull();
-  });
-
-  it("uses the last answer when no poll can run here", async () => {
-    const rows = [row] as unknown as HostRoom["hostSegments"];
-    expect(await freshHostRows(() => room({ hostSegments: rows }))).toBe(rows);
+  it("has no rows with no room, or with no poll running (stale cached rows are not fresh)", async () => {
+    expect(await freshHostRows(() => null)).toEqual({
+      rows: null,
+      slow: false,
+    });
+    const stale = [row] as unknown as HostRoom["hostSegments"];
+    expect(await freshHostRows(() => room({ hostSegments: stale }))).toEqual({
+      rows: null,
+      slow: false,
+    });
   });
 
   it("waits for a poll that began at the click, not the older answer", async () => {
     vi.useFakeTimers();
     const fresh = [row] as unknown as HostRoom["hostSegments"];
+    const owner = {};
     let current = room({
       hostSegments: [],
       hostSegmentsSeq: 3,
+      hostPollOwner: owner,
       refreshHostSegments: () => 4,
     });
     const pending = freshHostRows(() => current);
     await vi.advanceTimersByTimeAsync(200);
-    current = room({ hostSegments: fresh, hostSegmentsSeq: 4 });
+    current = room({
+      hostSegments: fresh,
+      hostSegmentsSeq: 4,
+      hostPollOwner: owner,
+    });
     await vi.advanceTimersByTimeAsync(100);
-    expect(await pending).toBe(fresh);
+    expect(await pending).toEqual({ rows: fresh, slow: false });
   });
 
-  it("holds when the new poll does not answer in time", async () => {
+  it("reports unknown rows, not a throw, when the new poll does not answer in time", async () => {
     vi.useFakeTimers();
     const pending = freshHostRows(
       () => room({ hostSegmentsSeq: 3, refreshHostSegments: () => 4 }),
       1000,
     );
-    const caught = pending.catch((err: unknown) => err);
     await vi.advanceTimersByTimeAsync(1200);
-    const err = await caught;
-    expect(err).toBeInstanceOf(CreateHeld);
-    expect((err as Error).message).toBe(CREATE_HELD_SLOW);
+    expect(await pending).toEqual({ rows: null, slow: true });
+  });
+
+  it("gives up at once when the poll goes away or moves to another project", async () => {
+    vi.useFakeTimers();
+    let current: HostRoom | null = room({
+      hostSegmentsSeq: 3,
+      hostPollOwner: {},
+      refreshHostSegments: () => 4,
+    });
+    const first = freshHostRows(() => current);
+    current = room({ hostSegmentsSeq: 9, hostPollOwner: {} });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await first).toEqual({ rows: null, slow: true });
+    current = room({
+      hostSegmentsSeq: 3,
+      hostPollOwner: {},
+      refreshHostSegments: () => 4,
+    });
+    const second = freshHostRows(() => current);
+    current = null;
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await second).toEqual({ rows: null, slow: true });
   });
 });

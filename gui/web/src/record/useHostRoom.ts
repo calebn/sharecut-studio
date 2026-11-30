@@ -540,6 +540,7 @@ export function useHostRoom(
     hostSegments,
     hostSegmentsSeq: hostPoll.answeredSeq,
     refreshHostSegments: hostPoll.refresh,
+    hostPollOwner: hostPoll.owner,
     fetchUnsaved,
     captureSettled,
     keeperRanTake,

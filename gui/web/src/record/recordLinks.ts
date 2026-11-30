@@ -3,6 +3,7 @@ import type { HostShareRow, MintedRecordRoom } from "../types/shares";
 import { errorMessage } from "../utils/apiError";
 import { createRoomHold, type EndRoomKeeper, unsavedOf } from "./endRoom";
 import {
+  CREATE_HELD_OPEN_RECORD,
   CREATE_HELD_SLOW,
   CREATE_HELD_UNCHECKED,
   RECORD_END_RUNNING,
@@ -40,6 +41,19 @@ export function activeGuestLink(
 export const STALE_ROOM_LINKS_WARNING =
   "Your new room is ready. Earlier links may still work. End earlier rooms in Invite to turn them off. Creating another room may end this one.";
 
+/** What to tell a host about a room just made: link warnings, the server's notes, earlier links that may still work. */
+export function createdRoomNotes(
+  room: MintedRecordRoom,
+  guestLinkWarning: string | null = null,
+): string[] {
+  return [
+    guestLinkWarning,
+    room.warning ?? null,
+    room.left_behind_message ?? null,
+    room.linksStale ? STALE_ROOM_LINKS_WARNING : null,
+  ].filter((note): note is string => note !== null);
+}
+
 export type CreatedRecordRoom = {
   room: MintedRecordRoom;
   copied: boolean;
@@ -69,6 +83,8 @@ export class CreateHeld extends Error {}
 /** What the Record stage knows about the host's own upload; absent off Record. */
 export type CreateHoldRoom = {
   rows: RecordUploadStatus["segments"] | null;
+  /** The rows are unknown because the fresh poll did not answer, not because none runs. */
+  rowsSlow?: boolean;
   hostKeeper: EndRoomKeeper;
 };
 
@@ -98,34 +114,47 @@ export async function assertCreateAllowed(
     rows: room?.rows ?? null,
     hostKeeper: room?.hostKeeper ?? { settled: true, error: null, ran: false },
   });
-  if (hold.kind === "hold") throw new CreateHeld(hold.reason);
+  if (hold.kind === "hold") {
+    // Only a room that has a take and rows nobody could read is "slow".
+    const slow = room?.rowsSlow && hold.reason === CREATE_HELD_OPEN_RECORD;
+    throw new CreateHeld(slow ? CREATE_HELD_SLOW : hold.reason);
+  }
 }
 
 /** How long a click waits for the host's own upload status before it holds. */
 export const FRESH_ROWS_TIMEOUT_MS = 8000;
 
+/** The host's own upload rows, or why there are none: `slow` means a poll was asked for and did not answer. */
+export type FreshRows = {
+  rows: RecordUploadStatus["segments"] | null;
+  slow: boolean;
+};
+
 /**
  * The host's upload rows as the server reports them now. The 2 s poll's last
  * answer can be older than the moment the take landed (a slow server answers
- * late), so a click asks for a new poll and waits for that one. Null when no
- * poll runs here (off Record), and CreateHeld(CREATE_HELD_SLOW) when the
- * answer does not come in time.
+ * late), so a click asks for a new poll and waits for that one. Rows are null
+ * when no poll runs here, and null with `slow` when the poll does not answer
+ * in time, goes away, or moves to another project: the caller then decides
+ * from the server's room (a 404 there means there is nothing to hold for).
  */
 export async function freshHostRows(
   read: () => HostRoom | null,
   timeoutMs = FRESH_ROWS_TIMEOUT_MS,
-): Promise<RecordUploadStatus["segments"] | null> {
+): Promise<FreshRows> {
   const room = read();
-  if (!room) return null;
+  if (!room) return { rows: null, slow: false };
   const seq = room.refreshHostSegments();
-  if (seq === null) {
-    return room.hostSegmentsSeq > 0 ? room.hostSegments : null;
-  }
+  if (seq === null) return { rows: null, slow: false };
+  const owner = room.hostPollOwner;
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const now = read();
-    if (now && now.hostSegmentsSeq >= seq) return now.hostSegments;
-    if (Date.now() >= deadline) throw new CreateHeld(CREATE_HELD_SLOW);
+    if (!now || now.hostPollOwner !== owner) return { rows: null, slow: true };
+    if (now.hostSegmentsSeq >= seq) {
+      return { rows: now.hostSegments, slow: false };
+    }
+    if (Date.now() >= deadline) return { rows: null, slow: true };
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
 }

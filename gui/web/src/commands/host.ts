@@ -23,13 +23,13 @@ import {
   assertCreateAllowed,
   CreateHeld,
   copyText,
+  createdRoomNotes,
   createRecordRoomAndCopyGuestLink,
   HOST_COMMENT_QUEUE_TOKEN,
   landGate,
   liveTakeOpen,
   MARKER_BODY,
   postLiveComment,
-  STALE_ROOM_LINKS_WARNING,
   sendRecordHostCommand,
   submitHostRecordTransport,
   useRecordHostStore,
@@ -328,10 +328,9 @@ export function registerHostCommands(): void {
       const base = copied
         ? "Record room created and guest link copied"
         : "Record room created";
-      if (room.linksStale) {
-        s.announceStatus(`${base}. ${STALE_ROOM_LINKS_WARNING}`, {
-          tone: "error",
-        });
+      const notes = createdRoomNotes(room);
+      if (notes.length > 0) {
+        s.announceStatus(`${base}. ${notes.join(" ")}`, { tone: "error" });
       } else {
         s.announceStatus(base);
       }
