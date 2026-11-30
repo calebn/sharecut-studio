@@ -13,7 +13,7 @@ const TRANSCRIBE: AdvancedStep = {
       kind: "language",
       id: "language",
       label: "Language",
-      help: "What the speakers talk in. Detect automatically works for most shows.",
+      help: "What the speakers talk in. English is the default. For another language or a mix, choose Detect automatically.",
       value: "auto",
       defaultValue: "auto",
       options: LANGUAGES,
