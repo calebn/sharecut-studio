@@ -111,8 +111,6 @@ class _FakeBackend:
         return "fake"
 
     def embed(self, samples: np.ndarray, sample_rate: int) -> np.ndarray:
-        import time
-
         self.calls += 1
         self.threads.append(self._threading.get_ident())
         value = float(samples[0])
@@ -120,7 +118,6 @@ class _FakeBackend:
             from podcast_mcp.util.coded_error import CodedValueError
 
             raise CodedValueError("too short", code="audio_too_short")
-        time.sleep(max(0.0, 0.02 - value * 0.001))
         return np.array([value + 1.0, 1.0, 0.5], dtype=np.float32)
 
 
@@ -203,7 +200,6 @@ def test_embed_cancel_from_after_window_cancels_queued_windows(monkeypatch) -> N
 @pytest.mark.parametrize(("cpus", "expected"), [(2, 2), (32, 8)])
 def test_embed_pool_is_capped_at_min_8_and_cpu_budget(monkeypatch, cpus, expected) -> None:
     import threading
-    import time
 
     from podcast_mcp.engines import speaker_split
     from podcast_mcp.engines.speaker_split import _embed
@@ -211,15 +207,20 @@ def test_embed_pool_is_capped_at_min_8_and_cpu_budget(monkeypatch, cpus, expecte
     monkeypatch.setattr(speaker_split, "cpu_budget", lambda: cpus)
     samples, centers = _embed_inputs()
     lock = threading.Lock()
-    live = peak = 0
+    live = peak = arrived = 0
+    # The first `expected` windows wait for each other, so the pool shows its real width.
+    meet = threading.Barrier(expected)
 
     class Counting(_FakeBackend):
         def embed(self, window: np.ndarray, sample_rate: int) -> np.ndarray:
-            nonlocal live, peak
+            nonlocal live, peak, arrived
             with lock:
                 live += 1
                 peak = max(peak, live)
-            time.sleep(0.05)
+                arrived += 1
+                joins = arrived <= expected
+            if joins:
+                meet.wait(timeout=10)
             with lock:
                 live -= 1
             return np.array([float(window[0]) + 1.0, 1.0, 0.5], dtype=np.float32)
