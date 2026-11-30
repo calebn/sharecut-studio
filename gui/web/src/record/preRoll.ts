@@ -8,8 +8,8 @@ import { submitHostRecordTransport } from "./hostTransport";
 import {
   PRE_ROLL_ANNOUNCEMENT,
   PRE_ROLL_SKIP_GUARD_MS,
+  preRollActive,
   preRollLeftMs,
-  preRollOpen,
 } from "./preRollClock";
 import type { RecordSnapshot } from "./types";
 
@@ -23,6 +23,7 @@ import type { RecordSnapshot } from "./types";
 
 const SUPERSEDED = "start superseded";
 const UNKNOWN_COMMAND = "unknown record command type";
+const OFF_FOR_ROOM = "Quiet please is off";
 
 let timer: ReturnType<typeof setTimeout> | null = null;
 let opening = false;
@@ -43,6 +44,11 @@ function refusedAsUnknown(err: unknown): boolean {
   );
 }
 
+/** This tab's snapshot was stale: the setting is off now, so Record starts at once. */
+function refusedAsOff(err: unknown): boolean {
+  return err instanceof Error && err.message.includes(OFF_FOR_ROOM);
+}
+
 function superseded(err: unknown): boolean {
   return err instanceof Error && err.message.includes(SUPERSEDED);
 }
@@ -58,7 +64,7 @@ export function shouldPreRoll(
     snapshot.pre_roll_enabled !== false &&
     (snapshot.start_blockers ?? []).length === 0 &&
     roomToneRoundLeftMs(snapshot, elapsedSinceSnapshotMs) === 0 &&
-    !preRollOpen(snapshot, elapsedSinceSnapshotMs)
+    !preRollActive(snapshot, elapsedSinceSnapshotMs)
   );
 }
 
@@ -71,7 +77,13 @@ async function fire(round: number): Promise<void> {
     return;
   }
   try {
-    if (!snapshot || snapshot.state !== "lobby") {
+    // Only the countdown this timer was armed for: a later round (another surface re-opened
+    // it) or a closed one is not ours to end.
+    if (
+      !snapshot ||
+      snapshot.state !== "lobby" ||
+      snapshot.pre_roll?.round !== round
+    ) {
       return;
     }
     await submitHostRecordTransport("Start", { expected_take_index: -1 });
@@ -139,7 +151,7 @@ export async function recordOrSkipPreRoll(): Promise<void> {
   const snapshot = store.snapshot;
   const now = performance.now();
   const elapsed = store.receivedAtMs === null ? 0 : now - store.receivedAtMs;
-  if (snapshot && preRollOpen(snapshot, elapsed)) {
+  if (snapshot && preRollActive(snapshot, elapsed)) {
     // The end of a double-click on the idle face is not a request to skip.
     if (
       store.preRoll &&
@@ -147,12 +159,19 @@ export async function recordOrSkipPreRoll(): Promise<void> {
     ) {
       return;
     }
-    clearTimer();
     try {
       await submitHostRecordTransport("Start", {
         expected_take_index: snapshot.take_index,
       });
-    } finally {
+    } catch (err) {
+      // Another surface started first: the take is open, nothing to show. Any other
+      // refusal leaves the countdown and its timer as they were, so the Start still comes.
+      if (!superseded(err)) {
+        throw err;
+      }
+    }
+    if (useRecordHostStore.getState().snapshot?.state !== "lobby") {
+      clearTimer();
       useRecordHostStore.getState().setPreRoll(null);
     }
     return;
@@ -173,7 +192,7 @@ export async function recordOrSkipPreRoll(): Promise<void> {
     try {
       await submitHostRecordTransport("PreRoll");
     } catch (err) {
-      if (refusedAsUnknown(err)) {
+      if (refusedAsUnknown(err) || refusedAsOff(err)) {
         await submitHostRecordTransport("Start");
         return;
       }
@@ -182,7 +201,10 @@ export async function recordOrSkipPreRoll(): Promise<void> {
     const after = useRecordHostStore.getState();
     if (after.snapshot?.pre_roll && after.receivedAtMs !== null) {
       arm(after.snapshot, after.receivedAtMs);
-      useDawStore.getState().announceStatus(PRE_ROLL_ANNOUNCEMENT);
+      // Spoken, never a toast: the toast covered the Record button and went stale at 2 and 1.
+      useDawStore
+        .getState()
+        .announceStatus(PRE_ROLL_ANNOUNCEMENT, { toast: false });
     }
   } finally {
     opening = false;

@@ -74,7 +74,9 @@ describe("recordOrSkipPreRoll", () => {
     const announce = vi.spyOn(useDawStore.getState(), "announceStatus");
     await recordOrSkipPreRoll();
     expect(commands()).toEqual(["PreRoll"]);
-    expect(announce).toHaveBeenCalledWith(PRE_ROLL_ANNOUNCEMENT);
+    expect(announce).toHaveBeenCalledWith(PRE_ROLL_ANNOUNCEMENT, {
+      toast: false,
+    });
     expect(useRecordHostStore.getState().preRoll?.round).toBe(1);
 
     postHost.mockResolvedValueOnce(recording());
@@ -229,6 +231,84 @@ describe("recordOrSkipPreRoll", () => {
     expect(useRecordHostStore.getState().preRoll).toBeNull();
     await vi.advanceTimersByTimeAsync(5000);
     expect(startCalls()).toHaveLength(0);
+  });
+
+  it("keeps the timer when the skip's Start is refused, so the countdown still ends in a Start", async () => {
+    postHost.mockResolvedValueOnce(counting());
+    await recordOrSkipPreRoll();
+    await vi.advanceTimersByTimeAsync(PRE_ROLL_SKIP_GUARD_MS + 100);
+    postHost.mockRejectedValueOnce(
+      new ApiError("cannot start: Ava has not accepted recording", null, 400),
+    );
+    loadState.mockResolvedValueOnce(counting());
+    await expect(recordOrSkipPreRoll()).rejects.toThrow(/Ava/);
+    expect(useRecordHostStore.getState().preRoll?.round).toBe(1);
+    postHost.mockResolvedValueOnce(recording());
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(startCalls().length).toBe(2);
+    expect(startCalls().at(-1)).toEqual([
+      "/tmp/p.json",
+      "Start",
+      { expected_take_index: -1 },
+    ]);
+  });
+
+  it("swallows a superseded skip the way the timer path does", async () => {
+    postHost.mockResolvedValueOnce(counting());
+    await recordOrSkipPreRoll();
+    await vi.advanceTimersByTimeAsync(PRE_ROLL_SKIP_GUARD_MS + 100);
+    postHost.mockRejectedValueOnce(
+      new ApiError("start superseded: the take already changed", null, 400),
+    );
+    await expect(recordOrSkipPreRoll()).resolves.toBeUndefined();
+    expect(useRecordHostStore.getState().transportError).toBeNull();
+    // the verified refusal also ends the close-guard risk
+    expect(useRecordHostStore.getState().startPending).toBe(false);
+  });
+
+  it("a tap in the hold after the 1 is a Start, never a second countdown", async () => {
+    postHost.mockResolvedValueOnce(counting());
+    await recordOrSkipPreRoll();
+    // the timer Start was refused and the hold is showing: 3.5 s after the round opened
+    postHost.mockRejectedValueOnce(
+      new ApiError("cannot start: Ava has not accepted recording", null, 400),
+    );
+    loadState.mockResolvedValueOnce(counting());
+    await vi.advanceTimersByTimeAsync(3500);
+    postHost.mockClear();
+    postHost.mockResolvedValueOnce(recording());
+    useRecordHostStore.getState().setSnapshot({
+      ...counting(),
+      server_time_ns: 3500 * 1e6,
+    });
+    await recordOrSkipPreRoll();
+    expect(commands()).toEqual(["Start"]);
+  });
+
+  it("a timer armed for an earlier round does not Start a later one", async () => {
+    postHost.mockResolvedValueOnce(counting());
+    await recordOrSkipPreRoll();
+    useRecordHostStore.getState().setSnapshot({
+      ...counting(),
+      pre_roll: { round: 2, requested_wall_ms: 100, duration_ms: 3000 },
+      server_time_ns: 200 * 1e6,
+    });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(startCalls()).toHaveLength(0);
+    expect(useRecordHostStore.getState().preRoll).toBeNull();
+  });
+
+  it("falls back to one plain Start when a stale tab finds the setting off", async () => {
+    postHost.mockRejectedValueOnce(
+      new ApiError("Quiet please is off for this room", null, 400),
+    );
+    postHost.mockResolvedValueOnce(recording());
+    await recordOrSkipPreRoll();
+    expect(postHost.mock.calls.map((call) => [call[1], call[2]])).toEqual([
+      ["PreRoll", {}],
+      ["Start", {}],
+    ]);
+    expect(useRecordHostStore.getState().transportError).toBeNull();
   });
 
   it("shouldPreRoll needs a first take, the setting, no blockers", () => {
