@@ -1469,6 +1469,7 @@ describe("creating record links with a current room", () => {
       roomLookup: "found",
       hostSegments: [landedHost],
       hostSegmentsSeq: 1,
+      refreshHostSegments: () => null,
       captureSettled: true,
       keeperRanTake: false,
       capture: { keeperError: null },
@@ -1518,6 +1519,15 @@ describe("creating record links with a current room", () => {
     act(() => flow.createRecord());
     await waitFor(() => expect(createHostRecordRoom).toHaveBeenCalled());
     expect(loadHostRecordState).toHaveBeenCalledWith(PATH);
+  });
+
+  it("asks the host's upload poll for new rows at the click, not the cached ones", async () => {
+    stageRoom(savedTake);
+    const refreshHostSegments = vi.fn(() => 1);
+    await mountRoom({ refreshHostSegments });
+    act(() => flow.createRecord());
+    await waitFor(() => expect(createHostRecordRoom).toHaveBeenCalled());
+    expect(refreshHostSegments).toHaveBeenCalledOnce();
   });
 
   it.each([
@@ -1670,7 +1680,11 @@ describe("creating record links with a current room", () => {
     stageRoom({ state: "recording", take_index: 0 });
     listHostShares.mockReturnValue(new Promise(() => undefined));
     render(
-      <HostRoomProvider value={{ recheck } as unknown as HostRoom}>
+      <HostRoomProvider
+        value={
+          { recheck, refreshHostSegments: () => null } as unknown as HostRoom
+        }
+      >
         <ShareFlowProvider>
           <Probe />
         </ShareFlowProvider>
@@ -1861,25 +1875,25 @@ describe("End room gate and the Record stage", () => {
       "the Record stage's own room",
       () => stageRoom({ session_id: "sess1", state: "lobby" }),
       "sess1",
-      "Invite ends an earlier room. End the current room from the Record header.",
+      "Invite ends an earlier room. End the current room with End room in the Record header.",
     ],
     [
       "a running take in the stage's room",
       () => stageRoom({ session_id: "sess1", state: "recording" }),
       "sess1",
-      "Invite ends an earlier room. End the current room from the Record header.",
+      "Invite ends an earlier room. End the current room with End room in the Record header.",
     ],
     [
       "the newest room while the snapshot still names the old one",
       () => stageRoom({ session_id: "sess1", state: "lobby" }),
       "sess-new",
-      "Invite ends an earlier room. End the current room from the Record header.",
+      "Invite ends an earlier room. End the current room with End room in the Record header.",
     ],
     [
       "the newest room with the snapshot on a third room",
       () => stageRoom({ session_id: "third", state: "stopped" }),
       "sess-new",
-      "Invite ends an earlier room. End the current room from the Record header.",
+      "Invite ends an earlier room. End the current room with End room in the Record header.",
     ],
   ])(
     "refuses Invite's End room for %s",

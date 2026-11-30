@@ -201,8 +201,11 @@ test.describe("End room from the Record header", () => {
         });
         await expect(create).toBeDisabled();
         await expect(sheet).toContainText(
-          "A take is running. Stop it and end the room from the Record header before creating new links.",
+          "A take is running. Stop it, then use End room in the Record header before creating new links.",
         );
+        // A click forced through the disabled button still sends nothing.
+        await create.click({ force: true });
+        await host.waitForTimeout(300);
         expect(created).toBe(0);
         expect(await distinctRooms(host, projectPath)).toEqual([
           room.session_id,
@@ -225,17 +228,28 @@ test.describe("End room from the Record header", () => {
         await host.keyboard.press("Escape");
         await expect(sheet).toBeHidden();
 
-        // The guest leaves. Create waits on the real condition, the room being
-        // saved with nobody in it, not on a timer. (End room's own Undo window
-        // is the server's 30 s and is covered by the other tests.)
+        // The guest leaves. The button opens as soon as nobody is in the room,
+        // but a click checks the server's room afresh and holds (saying why in
+        // the sheet) while anything is still saving, so click until the real
+        // condition, the room saved with nobody in it, lets the POST through.
+        // End room's own Undo window is separate (the server's, at most 30 s).
         await guest.close();
         await openProjectDialog(host, "share");
         await expect(sheet).toBeVisible();
         await expect
           .poll(async () => create.isEnabled(), { timeout: 60_000 })
           .toBe(true);
-        await create.click();
-        await expect.poll(() => created).toBe(1);
+        await expect
+          .poll(
+            async () => {
+              if (created === 0 && (await create.isEnabled())) {
+                await create.click();
+              }
+              return created;
+            },
+            { timeout: 60_000, intervals: [1_000, 2_000] },
+          )
+          .toBe(1);
         await expect
           .poll(async () => (await distinctRooms(host, projectPath)).length)
           .toBe(1);

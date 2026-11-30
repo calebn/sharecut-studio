@@ -2,9 +2,14 @@ import { createHostRecordRoom, loadHostRecordState } from "../api";
 import type { HostShareRow, MintedRecordRoom } from "../types/shares";
 import { errorMessage } from "../utils/apiError";
 import { createRoomHold, type EndRoomKeeper, unsavedOf } from "./endRoom";
-import { CREATE_HELD_UNCHECKED, RECORD_END_RUNNING } from "./hostControls";
+import {
+  CREATE_HELD_SLOW,
+  CREATE_HELD_UNCHECKED,
+  RECORD_END_RUNNING,
+} from "./hostControls";
 import { useRecordHostStore } from "./hostStore";
 import type { RecordUploadStatus } from "./upload/transport";
+import type { HostRoom } from "./useHostRoom";
 
 export async function copyText(text: string): Promise<void> {
   if (!navigator.clipboard?.writeText) {
@@ -94,4 +99,33 @@ export async function assertCreateAllowed(
     hostKeeper: room?.hostKeeper ?? { settled: true, error: null, ran: false },
   });
   if (hold.kind === "hold") throw new CreateHeld(hold.reason);
+}
+
+/** How long a click waits for the host's own upload status before it holds. */
+export const FRESH_ROWS_TIMEOUT_MS = 8000;
+
+/**
+ * The host's upload rows as the server reports them now. The 2 s poll's last
+ * answer can be older than the moment the take landed (a slow server answers
+ * late), so a click asks for a new poll and waits for that one. Null when no
+ * poll runs here (off Record), and CreateHeld(CREATE_HELD_SLOW) when the
+ * answer does not come in time.
+ */
+export async function freshHostRows(
+  read: () => HostRoom | null,
+  timeoutMs = FRESH_ROWS_TIMEOUT_MS,
+): Promise<RecordUploadStatus["segments"] | null> {
+  const room = read();
+  if (!room) return null;
+  const seq = room.refreshHostSegments();
+  if (seq === null) {
+    return room.hostSegmentsSeq > 0 ? room.hostSegments : null;
+  }
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const now = read();
+    if (now && now.hostSegmentsSeq >= seq) return now.hostSegments;
+    if (Date.now() >= deadline) throw new CreateHeld(CREATE_HELD_SLOW);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
 }

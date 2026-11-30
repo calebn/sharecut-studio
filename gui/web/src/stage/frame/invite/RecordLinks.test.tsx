@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -272,6 +272,15 @@ describe("Create record links with a current room", () => {
     expect(onCreateRecord).not.toHaveBeenCalled();
   });
 
+  it("is held while the take is paused", async () => {
+    const onCreateRecord = withRoom({ state: "paused", take_index: 0 });
+    expect(create()).toBeDisabled();
+    expect(create()).toHaveAttribute("title", CREATE_HELD_LIVE);
+    expect(screen.getByText(CREATE_HELD_LIVE)).toBeVisible();
+    await userEvent.click(create());
+    expect(onCreateRecord).not.toHaveBeenCalled();
+  });
+
   it("is held while someone is in the room", () => {
     withRoom({
       state: "lobby",
@@ -309,5 +318,19 @@ describe("Create record links with a current room", () => {
   it("announces the held reason politely", () => {
     withRoom({ state: "recording", take_index: 0 });
     expect(screen.getByRole("status")).toHaveTextContent(CREATE_HELD_LIVE);
+  });
+
+  it("keeps an empty status region mounted, so a hold that appears is announced", () => {
+    withRoom({ state: "lobby", take_index: -1 });
+    const region = screen.getByRole("status");
+    expect(region).toBeEmptyDOMElement();
+    expect(create()).not.toHaveAccessibleDescription();
+    act(() => {
+      useRecordHostStore.setState({
+        snapshot: recordSnapshot({ session_id: "room-1", state: "recording" }),
+      });
+    });
+    expect(screen.getByRole("status")).toBe(region);
+    expect(region).toHaveTextContent(CREATE_HELD_LIVE);
   });
 });

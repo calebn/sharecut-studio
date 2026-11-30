@@ -107,6 +107,28 @@ describe("record room commands", () => {
     );
   });
 
+  it("refuses while an earlier Stop sharing or End room still has its Undo open", async () => {
+    const state = useDawStore.getState();
+    useDawStore.setState({
+      feedbackToast: {
+        reverse: {
+          share: {
+            projectPath: state.projectPath,
+            projectEpoch: state.projectEpoch,
+            deadline: Date.now() + 30_000,
+          },
+        },
+      } as never,
+    });
+    expect(await execute("record.createRoom")).toEqual({
+      status: "disabled",
+      reason: "Undo is still available.",
+    });
+    expect(api.loadState).not.toHaveBeenCalled();
+    expect(api.createRoom).not.toHaveBeenCalled();
+    useDawStore.setState({ feedbackToast: null });
+  });
+
   it("refuses to mint over an open room", async () => {
     useRecordHostStore.getState().setSnapshot(room);
     expect(await execute("record.createRoom")).toEqual({
