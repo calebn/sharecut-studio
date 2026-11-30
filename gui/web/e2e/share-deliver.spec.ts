@@ -1,12 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { expectPageAxeClean } from "./axe";
 import { hostList } from "./guestLink";
-import {
-  createRecordRoom,
-  hostRecordSnapshot,
-  joinAsProducer,
-  markSharecutE2e,
-} from "./recordRoom";
+import { createRecordRoom } from "./recordRoom";
 import { withShareableProject } from "./shareableProject";
 import { createReviewShare } from "./shareNavigation";
 import {
@@ -281,9 +276,7 @@ test.describe("Invite sheet", () => {
     });
   });
 
-  test("record links: create, copy the guest link, and end the room at once", async ({
-    page,
-  }) => {
+  test("record links: create and copy the guest link", async ({ page }) => {
     await withShareableProject(async (projectPath) => {
       const sheet = await openInvite(page, projectPath);
       await sheet.getByRole("button", { name: "Create record links" }).click();
@@ -297,12 +290,6 @@ test.describe("Invite sheet", () => {
         (r) => r.session_id && r.docs_role === null,
       );
       expect(room).toBeTruthy();
-
-      await sheet.getByRole("button", { name: "End room" }).click();
-      await expect(sheet.getByText("No record rooms yet.")).toBeVisible();
-      expect(
-        (await hostList(page, projectPath)).filter((r) => r.usable),
-      ).toEqual([]);
     });
   });
 
@@ -317,90 +304,8 @@ test.describe("Invite sheet", () => {
         sheet.getByRole("heading", { name: "Record links" }),
       ).toBeVisible();
       await expect(
-        sheet.getByRole("button", { name: "End room" }),
+        sheet.getByText("Record room", { exact: true }),
       ).toBeVisible();
-    });
-  });
-
-  test.describe("with a synthetic participant", () => {
-    test("Escape keeps the room, then closes Invite and restores header focus", async ({
-      page,
-      browser,
-      baseURL,
-    }) => {
-      await withShareableProject(async (projectPath) => {
-        await openProject(page, projectPath);
-        const room = await createRecordRoom(page, projectPath);
-        const guestContext = await browser.newContext({ baseURL });
-        try {
-          const guest = await guestContext.newPage();
-          await markSharecutE2e(guest);
-          await test.step("Join the synthetic producer", async () => {
-            await joinAsProducer(
-              guest,
-              room.producer.token,
-              "Synthetic producer",
-            );
-          });
-          await expect
-            .poll(async () =>
-              (await hostRecordSnapshot(page, projectPath)).participants.some(
-                (person) =>
-                  person.display_name === "Synthetic producer" &&
-                  person.connected,
-              ),
-            )
-            .toBe(true);
-
-          await goToStage(page, "deliver");
-          const invite = page
-            .locator(".stage-frame-header")
-            .getByRole("button", { name: "Invite", exact: true });
-          const sheet = page.getByRole("dialog", { name: "Invite" });
-          const end = sheet.getByRole("button", {
-            name: "End room",
-            exact: true,
-          });
-          const keep = sheet.getByRole("button", {
-            name: "Keep room",
-            exact: true,
-          });
-          const revokes: string[] = [];
-          page.on("request", (request) => {
-            if (
-              request.method() === "POST" &&
-              /\/api\/shares\/(?:rooms\/)?[^/]+\/revoke$/.test(
-                new URL(request.url()).pathname,
-              )
-            )
-              revokes.push(request.method());
-          });
-
-          await invite.click();
-          await expect(sheet).toBeVisible();
-          await end.click();
-          await expect(keep).toBeFocused();
-          await page.keyboard.press("Escape");
-          await expect(keep).toHaveCount(0);
-          await expect(sheet).toBeVisible();
-          await expect(end).toBeFocused();
-
-          await page.keyboard.press("Escape");
-          await expect(sheet).toBeHidden();
-          await expect(invite).toBeFocused();
-
-          await invite.click();
-          await expect(end).toBeVisible();
-          expect(
-            (await hostList(page, projectPath)).some(
-              (link) => link.session_id === room.session_id && link.usable,
-            ),
-          ).toBe(true);
-          expect(revokes).toEqual([]);
-        } finally {
-          await guestContext.close();
-        }
-      });
     });
   });
 
