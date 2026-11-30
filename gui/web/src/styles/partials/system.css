@@ -2403,7 +2403,7 @@ html:not([data-shell="phone"])
   margin-inline: auto;
 }
 
-/* On a phone the End session toast clears the Room dock, as the app toast does. */
+/* On a phone a toast in this dock clears the Room dock, as the app toast does. */
 html[data-shell="phone"] .sys-toast-dock {
   inset-block-end: var(
     --toast-dock-bottom,

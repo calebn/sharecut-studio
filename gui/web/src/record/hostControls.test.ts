@@ -3,7 +3,6 @@ import { recordParticipant, recordSnapshot } from "../test/fixtures";
 import { TAKE_REASON } from "./deviceSheet";
 import {
   earlierRoomEndable,
-  endGate,
   landGate,
   moreRoomToneReason,
   otherRoomEndable,
@@ -16,18 +15,6 @@ const ready = {
   storageError: null,
   capturingRoomTone: false,
 };
-
-const segment = (fields: {
-  file_ack?: boolean;
-  landed?: boolean;
-  land_failed?: boolean;
-}) => ({
-  take_index: 0,
-  participant_id: "p_g",
-  segment_index: 0,
-  acked_parts: [0],
-  ...fields,
-});
 
 describe("startBlockerItems", () => {
   it("has no room blocker when only the host is in the room", () => {
@@ -123,62 +110,6 @@ describe("landGate", () => {
   it("leaves the rest to the server once a take has stopped", () => {
     expect(
       landGate(recordSnapshot({ state: "stopped", take_index: 0 })),
-    ).toEqual({ enabled: true });
-  });
-});
-
-describe("endGate", () => {
-  const stopped = recordSnapshot({ state: "stopped", take_index: 0 });
-
-  it("allows ending a room with nothing recorded", () => {
-    expect(
-      endGate(recordSnapshot({ state: "lobby", take_index: -1 }), []),
-    ).toEqual({
-      enabled: true,
-    });
-  });
-
-  it("waits for a running take", () => {
-    expect(
-      endGate(recordSnapshot({ state: "recording", take_index: 0 }), []),
-    ).toEqual({ enabled: false, reason: "Stop the take first." });
-  });
-
-  it("blocks while any recording is unsaved or not on the timeline", () => {
-    for (const segments of [
-      null,
-      [segment({ file_ack: false })],
-      [segment({ file_ack: true, landed: false })],
-      [
-        segment({ file_ack: true, landed: true }),
-        { ...segment({ file_ack: true, landed: false }), segment_index: 1 },
-      ],
-    ]) {
-      expect(endGate(stopped, segments).enabled).toBe(false);
-    }
-  });
-
-  it("blocks while no recording has reached the project yet", () => {
-    expect(endGate(stopped, []).enabled).toBe(false);
-  });
-
-  it("blocks while live comments are waiting to land", () => {
-    const withNote = recordSnapshot({
-      state: "stopped",
-      take_index: 0,
-      comments: [{ id: "c1" } as never],
-    });
-    const gate = endGate(withNote, [segment({ file_ack: true, landed: true })]);
-    expect(gate).toEqual({
-      enabled: false,
-      reason:
-        "Wait for the live comments to reach the timeline before ending the session.",
-    });
-  });
-
-  it("allows ending once every take has landed", () => {
-    expect(
-      endGate(stopped, [segment({ file_ack: true, landed: true })]),
     ).toEqual({ enabled: true });
   });
 });

@@ -69,7 +69,6 @@ export { clippingFromRows } from "./takeClippingRows";
 export { type TakeInput, takeInputs } from "./takeInputs";
 export {
   type CaptureHealth,
-  END_SESSION_PENDING_COPY,
   HEARING_COPY,
   LOCAL_KEEPER_COPY,
   RECORD_ROOM_RECONNECTING_COPY,

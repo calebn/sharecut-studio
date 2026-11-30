@@ -32,7 +32,6 @@ import {
 } from "../../record/keeper/store";
 import { MIC_DENIED_COPY, MIC_RETRY_LABEL } from "../../record/micPermission";
 import {
-  END_SESSION_PENDING_COPY,
   RECORD_ROOM_RECONNECTING_COPY,
   ROOM_TONE_PROMPT_COPY,
   storageLowCopy,
@@ -119,14 +118,12 @@ vi.mock("../../record/keeper/store", async (importOriginal) => {
 
 const uploadStatus = vi.fn(async () => ({ segments: [] as Array<unknown> }));
 
-const revokeHostRoom = vi.fn(async () => undefined);
-
 vi.mock("../../api", () => ({
   loadHostRecordState: vi.fn(async () => null),
   addTrackCommand: vi.fn(),
   setRecordSessionNameCommand: vi.fn(),
   loadHostRecordSessions: vi.fn(async () => []),
-  revokeHostRoom: (...args: unknown[]) => revokeHostRoom(...(args as [])),
+  revokeHostRoom: vi.fn(async () => undefined),
   hostRecordUploadTransport: () => ({
     status: () => uploadStatus(),
     put: async () => ({
@@ -2359,54 +2356,6 @@ describe("Record stage Guests see comments", () => {
   });
 });
 
-describe("Record stage End session", () => {
-  beforeEach(() => revokeHostRoom.mockClear());
-
-  it("announces the pending end and Undo cancels it", async () => {
-    setRoom();
-    mount();
-    const dialog = await openMore();
-    await userEvent.click(
-      within(dialog).getByRole("button", { name: "End session" }),
-    );
-    const pending = await screen.findByText(END_SESSION_PENDING_COPY);
-    expect(pending).toBeVisible();
-    expect(pending.closest(".ui-toast")).not.toBeNull();
-    expect(screen.getByRole("button", { name: "Undo" })).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
-    await waitFor(() =>
-      expect(screen.queryByText(END_SESSION_PENDING_COPY)).toBeNull(),
-    );
-    expect(revokeHostRoom).not.toHaveBeenCalled();
-  });
-
-  it("keeps End session unavailable while a take is running", async () => {
-    setRoom({ state: "recording", take_index: 0, participants: [avaGuest()] });
-    mount();
-    const dialog = await openMore();
-    const end = within(dialog).getByRole("button", { name: "End session" });
-    expect(end).toHaveAccessibleDescription("Stop the take first.");
-    await userEvent.click(end);
-    expect(dialog).toBeInTheDocument();
-    expect(screen.queryByText(END_SESSION_PENDING_COPY)).toBeNull();
-    expect(revokeHostRoom).not.toHaveBeenCalled();
-  });
-
-  it("keeps End session unavailable while a take is not on the timeline", async () => {
-    setRoom({ state: "stopped", take_index: 0, participants: [avaGuest()] });
-    mount();
-    const dialog = await openMore();
-    const end = within(dialog).getByRole("button", { name: "End session" });
-    expect(end).toHaveAccessibleDescription(
-      "Wait for every take to reach the timeline before ending the session.",
-    );
-    await userEvent.click(end);
-    expect(dialog).toBeInTheDocument();
-    expect(screen.queryByText(END_SESSION_PENDING_COPY)).toBeNull();
-    expect(revokeHostRoom).not.toHaveBeenCalled();
-  });
-});
-
 describe("Record stage End room", () => {
   const endRoomAsync = vi.fn();
   const mountWithFlow = () =>
@@ -2571,13 +2520,6 @@ describe("Record stage End room", () => {
     expect(question?.title).toBe("End room for 1 guest?");
     answer(true);
     expect(await screen.findByText("Saving the take...")).toBeVisible();
-    const more = await openMore();
-    expect(
-      within(more).getByRole("button", { name: "End session" }),
-    ).toHaveAccessibleDescription(
-      "End room in the Record header is already under way.",
-    );
-    await userEvent.keyboard("{Escape}");
     expect(endRoomAsync).not.toHaveBeenCalled();
     await userEvent.click(
       screen.getByRole("button", { name: "Cancel ending the room" }),
@@ -2614,37 +2556,6 @@ describe("Record stage End room", () => {
     answer(true);
     await waitFor(() => expect(endRoomAsync).toHaveBeenCalledWith("room1"));
   }, 15000);
-
-  it("shows More > End session as under way while the header's End room is saving", async () => {
-    setRoom({
-      state: "stopped",
-      take_index: 0,
-      participants: [hostPerson(), avaGuest()],
-      takes: [take],
-    });
-    uploadStatus.mockResolvedValue({ segments: [landedRows[0]] });
-    vi.mocked(loadHostRecordState).mockImplementation(async () =>
-      recordSnapshot({
-        ...useRecordHostStore.getState().snapshot,
-        unlanded_takes: 1,
-      }),
-    );
-    mountWithFlow();
-    await userEvent.click(endRoomButton());
-    await asked();
-    answer(true);
-    await screen.findByText("Saving the take...");
-    const more = await openMore();
-    expect(
-      within(more).getByRole("button", { name: "End session" }),
-    ).toHaveAccessibleDescription(
-      "End room in the Record header is already under way.",
-    );
-    await userEvent.keyboard("{Escape}");
-    await userEvent.click(
-      screen.getByRole("button", { name: "Cancel ending the room" }),
-    );
-  });
 
   it("announces Saving the take..., offers Cancel only while saving, and disables End room while the question is open", async () => {
     const announce = vi.fn();

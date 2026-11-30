@@ -5,7 +5,6 @@ import {
   runPointerCommand,
 } from "../../commands/pointer";
 import { askConfirm } from "../../feedback/ask";
-import { useToastDock } from "../../feedback/toastDock";
 import { useElapsedSince } from "../../hooks/useElapsedSince";
 import { useViewportClass } from "../../hooks/useViewportClass";
 import { slugText, uniqueTrackId } from "../../ingest/ingestFiles";
@@ -17,7 +16,6 @@ import {
   deviceMic,
   deviceTone,
   END_ROOM_UNCHECKED_REASON,
-  END_SESSION_PENDING_COPY,
   HEARING_COPY,
   HOST_MIC_STILL_WAITING_COPY,
   HOST_PARTICIPANT_ID,
@@ -62,7 +60,6 @@ import {
 import { lookingInCount } from "../../system/roomViewModel";
 import { TakesTray } from "../../system/TakesTray";
 import { UnreadStore } from "../../system/useUnreadNotes";
-import { Toast } from "../../ui";
 import { BUSY_REASON } from "../../ui/disabledReason";
 import { dbToFraction } from "../../ui/metering";
 import { takeAutoRoom } from "../../utils/openIntent";
@@ -105,9 +102,6 @@ function lookupOf(room: HostRoom): RecordLookup {
   return room.roomLookup;
 }
 
-/** The pending end clears itself (Undo, or the window running out); the toast just follows it. */
-function keepEndToast() {}
-
 function RecordStageBody({
   room,
   loadFailure,
@@ -118,7 +112,6 @@ function RecordStageBody({
   const receivedAtMs = useRecordHostStore((s) => s.receivedAtMs);
   const captureHealth = useRecordHostStore((s) => s.captureHealth);
   const toneAnnouncement = useRoomToneAnnouncement(room.roomTone.status);
-  const endPending = room.endSession.ending;
   // The share flow sits above every stage; a bare RecordStage (stories, tests) has none and shows no End room.
   const shareFlow = useContext(Flow);
   const endRoom = useEndRoom({
@@ -136,7 +129,6 @@ function RecordStageBody({
     fetchUnsaved: room.fetchUnsaved,
     endRoom: shareFlow?.endRoomAsync ?? null,
   });
-  const endRoomLocked = useRecordHostStore((s) => s.endingRoom);
   const endingRoom =
     endRoom.phase === "stopping" ||
     endRoom.phase === "saving" ||
@@ -146,9 +138,6 @@ function RecordStageBody({
       announceStatus(END_ROOM_SAVING_LABEL, { toast: false });
     }
   }, [endRoom.phase, announceStatus]);
-  useEffect(() => {
-    if (endPending) announceStatus(END_SESSION_PENDING_COPY, { toast: false });
-  }, [endPending, announceStatus]);
   useEffect(() => {
     if (toneAnnouncement) {
       announceStatus(toneAnnouncement.text);
@@ -161,8 +150,6 @@ function RecordStageBody({
   const lookingInAnnouncement = useLookingInAnnouncer(snapshot);
   const lookup = lookupOf(room);
   const autoRoomChecked = useRef(false);
-  const endToastRef = useRef<HTMLDivElement>(null);
-  useToastDock(endToastRef, endPending);
   useEffect(() => {
     if (autoRoomChecked.current || !projectPath || lookup === "checking") {
       return;
@@ -604,9 +591,7 @@ function RecordStageBody({
                   ? "The room has ended."
                   : !snapshot
                     ? END_ROOM_UNCHECKED_REASON
-                    : endRoom.phase === "confirming" ||
-                        room.endSession.ending ||
-                        room.endSession.busy
+                    : endRoom.phase === "confirming"
                       ? "Ending the room is already under way."
                       : undefined,
             }
@@ -739,18 +724,6 @@ function RecordStageBody({
       }}
       onRoomTone={() => room.runCommand("record.roomTone")}
       roomToneReason={roomToneReason}
-      onEndSession={
-        room.endSession.ending || room.endSession.busy
-          ? undefined
-          : room.endSession.end
-      }
-      endReason={
-        endingRoom || endRoomLocked
-          ? "End room in the Record header is already under way."
-          : room.endSession.gate.enabled
-            ? undefined
-            : room.endSession.gate.reason
-      }
     />
   ) : undefined;
   const micNotes = [
@@ -814,19 +787,6 @@ function RecordStageBody({
       }
       notices={notices}
       srNotes={srNotes}
-      toast={
-        <Toast
-          className="sys-toast-dock"
-          regionRef={endToastRef}
-          toast={
-            room.endSession.ending
-              ? { id: 1, message: END_SESSION_PENDING_COPY }
-              : null
-          }
-          onUndo={room.endSession.undo}
-          onDismiss={keepEndToast}
-        />
-      }
       more={
         <>
           {more}

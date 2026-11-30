@@ -882,7 +882,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
 
   /**
    * Ends a record room from the Record stage's own End room, which has already waited until everything
-   * is saved: the gate here is its readiness check, not `endGate`. Needs no visit to the links, keeps the
+   * is saved: the gate here is its readiness check. Needs no visit to the links, keeps the
    * Undo toast, and holds the flow's busy lock like any other end.
    */
   const endRoomAsync = useCallback(

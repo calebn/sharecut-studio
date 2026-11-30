@@ -387,22 +387,6 @@ export const MoreSheetRoomToneNobodyJoined: Story = {
   },
 };
 
-export const EndSessionDisabled: Story = {
-  parameters: withRoom(
-    room({ state: "recording", take_index: 0, recording_ms: 5_000 }),
-  ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole("button", { name: "More" }));
-    const dialog = await within(document.body).findByRole("dialog", {
-      name: "More",
-    });
-    await expect(
-      within(dialog).getByRole("button", { name: "End session" }),
-    ).toHaveAccessibleDescription("Stop the take first.");
-  },
-};
-
 export const Loading: Story = {
   parameters: { episode: { state: { stage: "record", project: null } } },
   play: async ({ canvasElement }) => {

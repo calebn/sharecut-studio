@@ -269,40 +269,6 @@ test.describe("host phone", () => {
     );
   });
 
-  test("the End session toast stays above the dock at closed, half and full", async ({
-    browser,
-  }: {
-    browser: Browser;
-  }) => {
-    test.slow();
-    await inRoom(
-      browser,
-      { host: phoneAt(390), guest: LAPTOP },
-      async ({ host, guest, room }) => {
-        await joinAsGuest(guest, room.guest.token, "Ava");
-        await expect(panel(host)).toBeVisible();
-        const more = await openHostMore(host);
-        await more.getByRole("button", { name: "End session" }).tap();
-        const toast = host.locator(".sys-toast-dock .ui-toast");
-        await expect(toast).toBeVisible();
-        const clearOfDock = () =>
-          expect
-            .poll(async () => {
-              const [t, d] = [await rectOf(toast), await rectOf(dock(host))];
-              return d.top - t.bottom;
-            })
-            .toBeGreaterThanOrEqual(0);
-        for (const detent of ["half", "full"] as const) {
-          await setDetent(host, detent);
-          await clearOfDock();
-        }
-        await panel(host).getByRole("button", { name: "Close" }).tap();
-        await expect(panel(host)).toHaveCount(0);
-        await clearOfDock();
-      },
-    );
-  });
-
   test("a Devices sheet opened over Comments keeps its own rest", async ({
     browser,
   }: {
