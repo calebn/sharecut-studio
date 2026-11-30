@@ -6,11 +6,7 @@ import { shareOptionsFixture } from "../../stages/deliver/shareFixture";
 import { LISTEN_CHOICES } from "../../stages/deliver/shareLogic";
 import { isolatedStoryParameters } from "../../storybook/storyLayout";
 import { DialogLauncher } from "../../test/DialogLauncher";
-import {
-  hostShareRow,
-  recordParticipant,
-  recordSnapshot,
-} from "../../test/fixtures";
+import { hostShareRow, recordSnapshot } from "../../test/fixtures";
 import { openDialogByLauncher } from "../../test/storyDialog";
 import type { TunnelStatus } from "../../types/tunnel";
 import { InviteSheetView } from "./InviteSheet";
@@ -251,14 +247,18 @@ export const StopSharing: Story = {
   }),
 };
 
-export const EndRoom: Story = {
+export const EndRoomOnAnEarlierRoom: Story = {
   args: {
     options: shareOptionsFixture({
       rows: [GUEST, PRODUCER],
       onEndRoom: fn(),
     }),
   },
-  beforeEach: IDLE_ROOM,
+  beforeEach: stageRoom({
+    session_id: "stage-room",
+    state: "recording",
+    take_index: 0,
+  }),
   ...launched(openInvite, async (dialog, args) => {
     const view = within(dialog);
     await userEvent.click(view.getByRole("button", { name: "End room" }));
@@ -267,66 +267,15 @@ export const EndRoom: Story = {
   }),
 };
 
-export const EndRoomAsksForALobbyGuest: Story = {
-  args: {
-    options: shareOptionsFixture({
-      rows: [GUEST, PRODUCER],
-      onEndRoom: fn(),
-    }),
-  },
-  beforeEach: stageRoom({
-    state: "lobby",
-    take_index: -1,
-    participants: [recordParticipant({ display_name: "Ava" })],
-  }),
-  ...launched(openInvite, async (dialog, args) => {
-    const view = within(dialog);
-    await userEvent.click(view.getByRole("button", { name: "End room" }));
-    await expect(args?.options?.onEndRoom).not.toHaveBeenCalled();
-    await expect(
-      view.getByText("End the room? Ava is sent out."),
-    ).toBeVisible();
-    await waitFor(() =>
-      expect(view.getByRole("button", { name: "Keep room" })).toHaveFocus(),
-    );
-    await userEvent.click(view.getByRole("button", { name: "End room" }));
-    await expect(args?.options?.onEndRoom).toHaveBeenCalledOnce();
-  }),
-};
-
-export const EndRoomWaitsForALiveTake: Story = {
-  args: {
-    options: shareOptionsFixture({
-      rows: [GUEST, PRODUCER],
-      onEndRoom: fn(),
-    }),
-  },
-  beforeEach: stageRoom({
-    state: "recording",
-    participants: [recordParticipant({ display_name: "Ava" })],
-  }),
-  ...launched(openInvite, async (dialog, args) => {
-    const view = within(dialog);
-    const end = view.getByRole("button", { name: "End room" });
-    await expect(end).toBeDisabled();
-    await expect(end).toHaveAccessibleDescription(
-      expect.stringContaining("Stop the take first."),
-    );
-    await expect(view.getByText("Stop the take first.")).toBeVisible();
-    await expect(args?.options?.onEndRoom).not.toHaveBeenCalled();
-  }),
-};
-
-export const EndRoomNeedsTheRecordStage: Story = {
+export const EndRoomIsInTheHeaderForTheCurrentRoom: Story = {
   args: {
     options: shareOptionsFixture({ rows: [GUEST, PRODUCER] }),
   },
+  beforeEach: IDLE_ROOM,
   ...launched(openInvite, async (dialog) => {
-    const view = within(dialog);
-    await expect(view.getByRole("button", { name: "End room" })).toBeDisabled();
     await expect(
-      view.getByText("Open Record to check this room before ending it."),
-    ).toBeVisible();
+      within(dialog).queryByRole("button", { name: "End room" }),
+    ).toBeNull();
   }),
 };
 

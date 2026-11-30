@@ -1,11 +1,5 @@
-import { useEffect, useId, useRef, useState } from "react";
-import {
-  endRoomCheck,
-  endRoomPrompt,
-  useHostRoomReader,
-  useHostRoomSelector,
-  useRecordHostStore,
-} from "../../../record";
+import { useId } from "react";
+import { otherRoomEndable, useRecordHostStore } from "../../../record";
 import {
   formatWhen,
   type RecordRoomGroup,
@@ -16,13 +10,8 @@ import {
 } from "../../../stages/deliver/shareLogic";
 import { ONLINE_SHARING_GUIDE_URL } from "../../../stages/deliver/tunnelStatusCopy";
 import type { HostShareRow } from "../../../types/shares";
-import {
-  Button,
-  EmptyState,
-  InlineConfirm,
-  registerInlineConfirm,
-} from "../../../ui";
-import { BUSY_REASON, useDisabledReasonNote } from "../../../ui/disabledReason";
+import { Button, EmptyState } from "../../../ui";
+import { BUSY_REASON } from "../../../ui/disabledReason";
 import {
   copyReasonOf,
   localOnlyNoteOf,
@@ -32,11 +21,11 @@ import {
 
 type EndProps = {
   options: ShareOptions;
-  /** Ends one room at once; the toast the flow raises carries the Undo. */
+  /** Ends an earlier room at once; the toast the flow raises carries the Undo. */
   onEndRoom: (sessionId: string) => void;
 };
 
-/** The record rooms of the project, each with its guest and producer links and End room, and Create record links. */
+/** The record rooms of the project, each with its guest and producer links, an End room for an earlier room, and Create record links. */
 export function RecordLinks({
   labelledBy,
   ...props
@@ -90,59 +79,9 @@ function RoomCard({
   const noteId = useId();
   const localOnly =
     !options.tunnelPending && roomIsLocalOnly(room, options.tunnel);
-  const endButton = useRef<HTMLButtonElement>(null);
-  const [asking, setAsking] = useState(false);
-  const snapshot = useRecordHostStore((s) => s.snapshot);
-  const segments = useHostRoomSelector(
-    (r) => r?.hostSegments ?? null,
-    Object.is,
+  const endable = useRecordHostStore((s) =>
+    otherRoomEndable(s.snapshot, room.sessionId),
   );
-  const readHostRoom = useHostRoomReader();
-  const check = endRoomCheck(snapshot, segments, room.sessionId);
-  const busyReason = busy ? BUSY_REASON : undefined;
-  const endReason = check.kind === "blocked" ? check.reason : busyReason;
-  const endNote = useDisabledReasonNote(endReason, "inv-note");
-  const checkNow = () =>
-    endRoomCheck(
-      useRecordHostStore.getState().snapshot,
-      readHostRoom()?.hostSegments ?? null,
-      room.sessionId,
-    );
-  const refocus = useRef(false);
-  const closeAsk = () => {
-    refocus.current = true;
-    setAsking(false);
-  };
-  useEffect(() => {
-    if (asking || !refocus.current) return;
-    const button = endButton.current;
-    if (!button || button.disabled) return;
-    refocus.current = false;
-    if (document.activeElement && document.activeElement !== document.body) {
-      return;
-    }
-    button.focus({ preventScroll: true });
-  }, [asking, endReason]);
-  useEffect(() => {
-    if (asking && check.kind !== "ask") closeAsk();
-  }, [asking, check.kind]);
-  useEffect(() => {
-    if (!asking || !busy) return;
-    return registerInlineConfirm(closeAsk);
-  }, [asking, busy]);
-  const ask = asking && check.kind === "ask";
-  const end = () => {
-    if (checkNow().kind !== "blocked") onEndRoom(room.sessionId);
-    closeAsk();
-  };
-  const onEndClick = () => {
-    const now = checkNow();
-    if (now.kind === "ask") {
-      setAsking(true);
-      return;
-    }
-    if (now.kind === "now") onEndRoom(room.sessionId);
-  };
   const created = room.guests[0]?.created_at ?? room.producers[0]?.created_at;
   return (
     <li className="inv-item inv-room">
@@ -186,33 +125,19 @@ function RoomCard({
           </a>
         </p>
       ) : null}
-      {ask ? (
-        <InlineConfirm
-          prompt={endRoomPrompt(check.names)}
-          keepLabel="Keep room"
-          actionLabel="End room"
-          disabledReason={busyReason}
-          describedBy={endNote.describedBy}
-          onKeep={closeAsk}
-          onConfirm={end}
-        />
-      ) : (
+      {endable ? (
         <div className="inv-actions">
           <Button
-            ref={endButton}
             variant="danger"
             className="inv-danger"
-            disabledReason={endReason}
-            aria-describedby={
-              endNote.describedBy["aria-describedby"] ?? labelId
-            }
-            onClick={onEndClick}
+            disabledReason={busy ? BUSY_REASON : undefined}
+            aria-describedby={labelId}
+            onClick={() => onEndRoom(room.sessionId)}
           >
             End room
           </Button>
         </div>
-      )}
-      {endNote.note}
+      ) : null}
     </li>
   );
 }
@@ -249,9 +174,7 @@ function RoomLink({
           {link?.invite_closed ? copy.closed : copy.title}
         </span>
         <span className="inv-address sys-mono">
-          {link
-            ? link.token
-            : "Missing. End this room and create new record links."}
+          {link ? link.token : "Missing. Create new record links."}
         </span>
       </div>
       <div className="inv-actions">

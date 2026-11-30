@@ -46,7 +46,6 @@ import { fakeExportServer } from "../../test/fakeExportServer";
 import {
   hostShareRow,
   minimalProject,
-  recordParticipant,
   recordSnapshot,
   sampleTrack,
 } from "../../test/fixtures";
@@ -662,7 +661,7 @@ describe("the Invite sheet over any stage", () => {
     await waitFor(() => expect(heading).toHaveFocus());
   });
 
-  describe("End room and its Undo", () => {
+  describe("End room on an earlier room and its Undo", () => {
     beforeEach(stubVisibleToast);
     afterEach(() =>
       useRecordHostStore.setState({ endedSessionId: null, snapshot: null }),
@@ -671,7 +670,7 @@ describe("the Invite sheet over any stage", () => {
       useRecordHostStore.setState({
         endedSessionId: null,
         snapshot: recordSnapshot({
-          session_id: "room-1",
+          session_id: "stage-room",
           state: "lobby",
           take_index: -1,
           ...fields,
@@ -688,42 +687,21 @@ describe("the Invite sheet over any stage", () => {
       ];
     };
 
-    it("clears the stage's room on end and brings it back on Undo", async () => {
-      room();
+    it("offers no End room for the stage's own room", async () => {
+      room({ session_id: "room-1" });
       render(<ToastedHost />);
       openInvite("record");
-      await userEvent.click(
-        await screen.findByRole("button", { name: "End room" }),
-      );
-      await waitFor(() => expect(server.revokeRequests).toEqual(["room-1"]));
-      expect(useRecordHostStore.getState().snapshot).toBeNull();
-      expect(useRecordHostStore.getState().endedSessionId).toBe("room-1");
-      await userEvent.click(
-        await screen.findByRole("button", { name: "Undo" }),
-      );
-      await waitFor(() =>
-        expect(useRecordHostStore.getState().endedSessionId).toBeNull(),
-      );
+      expect(await screen.findByText("Record room")).toBeVisible();
+      expect(screen.queryByRole("button", { name: "End room" })).toBeNull();
     });
 
-    it("confirms ending a lobby with a guest, then Undo brings it back", async () => {
-      room({ participants: [recordParticipant({ display_name: "Ava" })] });
+    it("offers no End room for any room while the stage is unknown", async () => {
+      room();
+      useRecordHostStore.setState({ snapshot: null });
       render(<ToastedHost />);
       openInvite("record");
-      await userEvent.click(
-        await screen.findByRole("button", { name: "End room" }),
-      );
-      expect(screen.getByText("End the room? Ava is sent out.")).toBeVisible();
-      expect(server.revokeRequests).toEqual([]);
-      await userEvent.click(screen.getByRole("button", { name: "End room" }));
-      await waitFor(() => expect(server.revokeRequests).toEqual(["room-1"]));
-      expect(useRecordHostStore.getState().endedSessionId).toBe("room-1");
-      await userEvent.click(
-        await screen.findByRole("button", { name: "Undo" }),
-      );
-      await waitFor(() =>
-        expect(useRecordHostStore.getState().endedSessionId).toBeNull(),
-      );
+      expect(await screen.findByText("Record room")).toBeVisible();
+      expect(screen.queryByRole("button", { name: "End room" })).toBeNull();
     });
 
     it("offers Create record links beside the room", async () => {
@@ -740,7 +718,7 @@ describe("the Invite sheet over any stage", () => {
       ).toBeEnabled();
     });
 
-    it("ends the room at once with no confirm and offers Undo", async () => {
+    it("ends an earlier room at once with no confirm and offers Undo", async () => {
       room();
       render(<ToastedHost />);
       openInvite("record");

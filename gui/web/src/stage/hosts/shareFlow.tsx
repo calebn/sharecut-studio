@@ -28,7 +28,7 @@ import {
 } from "../../extensions/features";
 import {
   copyText,
-  endRoomCheck,
+  otherRoomEndable,
   STALE_ROOM_LINKS_WARNING,
   useHostRoomReader,
   useRecordHostStore,
@@ -63,6 +63,8 @@ import { useTunnelStatus } from "./useTunnelStatus";
 const COPIED_MS = 2000;
 const UNDO_STILL_OPEN = "Undo is still available.";
 const ANOTHER_CHANGE = "Another change to the links is still running.";
+const OTHER_ROOM_ONLY =
+  "Invite ends an earlier room. End the current room from the Record header.";
 const RECORD_END_RUNNING =
   "End room in Record is already under way. Wait for it to finish or cancel it.";
 const NOTHING_TO_UNDO: HostRevoked = { restorableUntil: null, restoreMs: null };
@@ -803,13 +805,8 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
           if (isCurrent(scope)) setError(RECORD_END_RUNNING);
           return false;
         }
-        const check = endRoomCheck(
-          useRecordHostStore.getState().snapshot,
-          readHostRoom()?.hostSegments ?? null,
-          room,
-        );
-        if (check.kind === "blocked") {
-          if (isCurrent(scope)) setError(check.reason);
+        if (!otherRoomEndable(useRecordHostStore.getState().snapshot, room)) {
+          if (isCurrent(scope)) setError(OTHER_ROOM_ONLY);
           recheck();
           return false;
         }
