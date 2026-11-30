@@ -109,11 +109,7 @@ export function SessionGroup({
                   ? "failed"
                   : "not-yet"
           }
-          progress={
-            status === "running" && progress !== undefined
-              ? clampUnit(progress)
-              : undefined
-          }
+          progress={status === "running" ? clampUnit(progress) : undefined}
         />
         <span className="sys-group-status-text">{statusText}</span>
       </>
