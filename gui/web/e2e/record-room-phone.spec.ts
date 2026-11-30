@@ -302,33 +302,82 @@ test.describe("record room on a phone", () => {
     );
   });
 
-  test("the host studio on a phone keeps its own header, dock and centred tiles", async ({
-    browser,
-  }: {
-    browser: Browser;
-  }) => {
-    await inRoom(
+  for (const width of [360, 320]) {
+    test(`${width}: the host studio on a phone keeps its own header and centred tiles, and words its dock`, async ({
       browser,
-      { host: phoneAt(390) },
-      async ({ host, guest, room }) => {
-        await joinAsGuest(guest, room.guest.token, "Ava");
-        const view = host.locator(".sys-room-view[data-embedded]");
-        await expect(view).toBeVisible();
-        await expect(view.locator(".sys-dock-label")).toHaveCount(0);
-        await expect(view.locator(".sys-room-view-symbol")).toHaveCount(0);
-        await expect(view.locator(".sys-room-devices")).toHaveCount(0);
-        const gap = await view
-          .locator(".sys-room-view-grid")
-          .evaluate((grid) =>
-            Number.parseFloat(getComputedStyle(grid).marginTop),
+    }: {
+      browser: Browser;
+    }) => {
+      await inRoom(
+        browser,
+        { host: phoneAt(width) },
+        async ({ host, guest, room }) => {
+          await joinAsGuest(guest, room.guest.token, "Ava");
+          const view = host.locator(".sys-room-view[data-embedded]");
+          await expect(view).toBeVisible();
+          await expect(view.locator(".sys-room-view-symbol")).toHaveCount(0);
+          await expect(view.locator(".sys-room-devices")).toHaveCount(0);
+          const gap = await view
+            .locator(".sys-room-view-grid")
+            .evaluate((grid) =>
+              Number.parseFloat(getComputedStyle(grid).marginTop),
+            );
+          expect(
+            gap,
+            "the host grid keeps its vertical centring",
+          ).toBeGreaterThan(0);
+
+          const labels = view.locator(".sys-dock .sys-dock-label");
+          await expect(labels.first()).toBeVisible();
+          await expect(labels).toContainText(["Mute", "More"]);
+          const hint = view.locator(".sys-dock .sys-record-hint");
+          await expect(hint).toHaveText("Record");
+
+          const overflow = await host.evaluate(
+            () => document.documentElement.scrollWidth - innerWidth,
           );
-        expect(
-          gap,
-          "the host grid keeps its vertical centring",
-        ).toBeGreaterThan(0);
-      },
-    );
-  });
+          expect(overflow, "no horizontal page overflow").toBeLessThanOrEqual(
+            0,
+          );
+          const boxes = [];
+          const count = await labels.count();
+          for (let i = 0; i < count; i += 1) {
+            boxes.push(await box(labels.nth(i)));
+          }
+          boxes.push(await box(hint));
+          for (const [i, item] of boxes.entries()) {
+            expect(
+              item.x,
+              `word ${i} starts inside the viewport`,
+            ).toBeGreaterThanOrEqual(0);
+            expect(
+              item.x + item.width,
+              `word ${i} ends inside the viewport`,
+            ).toBeLessThanOrEqual(width);
+            for (const other of boxes.slice(i + 1)) {
+              const apart =
+                item.x + item.width <= other.x + 0.5 ||
+                other.x + other.width <= item.x + 0.5 ||
+                item.y + item.height <= other.y + 0.5 ||
+                other.y + other.height <= item.y + 0.5;
+              expect(apart, "dock words do not overlap").toBe(true);
+            }
+          }
+          const disc = await box(view.getByRole("button", { name: "Record" }));
+          const mute = await box(view.getByRole("button", { name: "Mute" }));
+          const word = await box(hint);
+          expect(
+            word.y,
+            "the Record word sits under its disc",
+          ).toBeGreaterThanOrEqual(disc.y + disc.height - 1);
+          expect(
+            Math.abs(disc.y + disc.height - (mute.y + mute.height)),
+            "the Record disc and Mute share the first row",
+          ).toBeLessThanOrEqual(1);
+        },
+      );
+    });
+  }
 
   test("1280: the guest keeps the wordmark and the Comments toggle, tiles stay centred, own tile reads you", async ({
     browser,
