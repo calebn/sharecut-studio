@@ -95,8 +95,9 @@ class _PlayHeadroom(_PlayStems):
         measured renders its stale stems and measures their true peak over the whole episode,
         a pass that scales with episode length; it is recorded for the next preview.
 
-        ``lock_timeout`` bounds the render-lock wait of each stem render. The true-peak pass
-        only reads the stems, which are replaced atomically, so it runs without the lock.
+        ``lock_timeout`` bounds the one render-lock wait of the stale stems' parallel render. The
+        true-peak pass only reads the stems, which are replaced atomically, so it runs without
+        the lock.
         """
         gains = mix_gains(self.project)
         if not gains:
@@ -112,9 +113,13 @@ class _PlayHeadroom(_PlayStems):
         cached = _read_mix_trim_record(record)
         if cached is not None:
             return cached
-        for track_id in gains:
-            if not stem_is_fresh(self.project, track_id, defaults=self._defaults):
-                self.ensure_stem(track_id, lock_timeout=lock_timeout)
+        stale = [
+            track_id
+            for track_id in gains
+            if not stem_is_fresh(self.project, track_id, defaults=self._defaults)
+        ]
+        if stale:
+            self.ensure_stems(stale, lock_timeout=lock_timeout)
         stems = tuple(
             (
                 stem_path(self.project, track_id),

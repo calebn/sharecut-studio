@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from pathlib import Path
 
 from filelock import Timeout
@@ -23,11 +24,13 @@ from podcast_mcp.engines.play_audit import (
 )
 from podcast_mcp.engines.timeline_render import render_track_segment
 from podcast_mcp.engines.timemap import timeline_range_to_source
+from podcast_mcp.models import EpisodeProject, Track
 from podcast_mcp.services.media import schedule_stem_waveforms
 from podcast_mcp.services.pipeline import rerender_preview
 from podcast_mcp.services.session_sync import publish_agent_play
 from podcast_mcp.util.atomic_render import render_atomic
 from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedKeyError, CodedValueError
+from podcast_mcp.util.parallel import map_in_order
 from podcast_mcp.util.project_state import (
     RENDER_LOCK_TIMEOUT_SEC,
     RenderBusyError,
@@ -431,35 +434,71 @@ class _PlayStems(_PlayCache):
                     p.unlink(missing_ok=True)
 
     def ensure_stem(self, track_id: str, *, lock_timeout: float = RENDER_LOCK_TIMEOUT_SEC) -> Path:
-        """Render full processed stem (assemble_timeline for one track).
+        """Render full processed stem (assemble_timeline for one track)."""
+        return self.ensure_stems([track_id], lock_timeout=lock_timeout)[track_id]
 
-        ``lock_timeout`` bounds the render-lock wait (playback passes 2 s).
+    def ensure_stems(
+        self, track_ids: Sequence[str], *, lock_timeout: float = RENDER_LOCK_TIMEOUT_SEC
+    ) -> dict[str, Path]:
+        """Render the full processed stems of ``track_ids`` in parallel under one render-lock hold.
+
+        ``lock_timeout`` bounds the one render-lock wait (playback passes 2 s). An unknown id
+        raises before any render. Stems that finished before a failure stay published.
         """
-        from podcast_mcp.engines.ffmpeg import FFmpegEngine
-
+        wanted = list(dict.fromkeys(track_ids))
+        rendered: list[tuple[str, Path]] = []
         with render_lock(self.project, timeout=lock_timeout):
             render_project = snapshot_project(self.project)
-            track = render_project.track_by_id(track_id)
-            if not track:
-                raise unknown_track(track_id)
-            out = publish_stem(
-                render_project,
-                track_id,
-                lambda tmp: FFmpegEngine().render_dialogue_track(
-                    render_project, track, tmp, self._defaults
-                ),
-                clear_invalidations=False,
-                defaults=self._defaults,
-            )
-            # The transaction takes project_state_lock first, so the clear is serialized
-            # with snapshots and pipeline step publishes.
-            with self.ws.transaction() as project:
-                if clear_invalidations_if_current(
+            tracks = []
+            for track_id in wanted:
+                track = render_project.track_by_id(track_id)
+                if not track:
+                    raise unknown_track(track_id)
+                tracks.append(track)
+
+            def render_one(track: Track) -> tuple[str, Path]:
+                # Runs on a pool worker: never take render_lock here (the file lock is
+                # thread-local, so it would wait on this hold).
+                out = publish_stem(
+                    render_project,
+                    track.id,
+                    lambda tmp: FFmpegEngine().render_dialogue_track(
+                        render_project, track, tmp, self._defaults
+                    ),
+                    clear_invalidations=False,
+                    defaults=self._defaults,
+                )
+                return track.id, out
+
+            try:
+                map_in_order(
+                    tracks,
+                    render_one,
+                    max_workers=self._defaults.get("performance", {}).get("max_workers"),
+                    on_result=rendered.append,
+                )
+            finally:
+                if rendered:
+                    self._clear_stem_invalidations(render_project, [tid for tid, _out in rendered])
+        schedule_stem_waveforms(
+            self.project, [track_id for track_id, _out in rendered], defaults=self._defaults
+        )
+        return dict(rendered)
+
+    def _clear_stem_invalidations(
+        self, render_project: EpisodeProject, track_ids: list[str]
+    ) -> None:
+        # The transaction takes project_state_lock first, so the clear is serialized
+        # with snapshots and pipeline step publishes.
+        with self.ws.transaction() as project:
+            cleared = [
+                clear_invalidations_if_current(
                     project, render_project, track_id, defaults=self._defaults
-                ):
-                    self.ws.save()
-        schedule_stem_waveforms(self.project, [track_id], defaults=self._defaults)
-        return out
+                )
+                for track_id in track_ids
+            ]
+            if any(cleared):
+                self.ws.save()
 
     def _follow_transcript_audio(
         self,
