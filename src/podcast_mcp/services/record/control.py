@@ -11,6 +11,7 @@ from podcast_mcp.services.record.commands import RecordCommand
 from podcast_mcp.services.record.landing import RecordLandingService, RecordTakeOpenError
 from podcast_mcp.services.record.live_comments import LIVE_COMMENT_ID_PREFIX
 from podcast_mcp.services.record.preflight import with_unsaved_takes
+from podcast_mcp.services.record.reducer import START_SUPERSEDED_MSG, RecordStateError
 from podcast_mcp.services.record.service import RecordSessionService
 from podcast_mcp.services.record.state import HOST_PARTICIPANT_ID, parse_session_target
 from podcast_mcp.services.record.track_choice import RecordTrackService
@@ -40,20 +41,38 @@ class RecordControlService:
         """Start the take; with ``quiet_please`` the first take waits out the announced pre-roll.
 
         Any other case (not the first take, setting off, a live room-tone round) starts at once.
+        When a countdown is already open (a GUI host started it) this joins it: it waits out the
+        rest, then starts. A Start another surface got in first is not an error.
         """
-        if quiet_please and self._pre_roll_applies():
+        snap = self._svc.snapshot() if quiet_please else {}
+        if quiet_please and self._pre_roll_applies(snap):
             snap = self._host("PreRoll")
-            time.sleep(max(0, int(snap.get("pre_roll_left_ms") or 0)) / 1000)
+        elif not (quiet_please and self._pre_roll_open(snap)):
+            return self._host("Start")
+        time.sleep(max(0, int(snap.get("pre_roll_left_ms") or 0)) / 1000)
+        try:
             return self._host("Start", {"expected_take_index": -1})
-        return self._host("Start")
+        except RecordStateError as exc:
+            if START_SUPERSEDED_MSG not in str(exc):
+                raise
+            return self.snapshot()
 
-    def _pre_roll_applies(self) -> bool:
-        snap = self._svc.snapshot()
+    @staticmethod
+    def _pre_roll_open(snap: dict[str, Any]) -> bool:
+        return (
+            snap.get("state") == "lobby"
+            and not snap.get("takes")
+            and int(snap.get("pre_roll_left_ms") or 0) > 0
+        )
+
+    @staticmethod
+    def _pre_roll_applies(snap: dict[str, Any]) -> bool:
         return (
             snap.get("state") == "lobby"
             and not snap.get("takes")
             and snap.get("pre_roll_enabled") is not False
             and not snap.get("countdown_left_ms")
+            and not snap.get("pre_roll_left_ms")
         )
 
     def pause(self) -> dict[str, Any]:

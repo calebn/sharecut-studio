@@ -425,3 +425,35 @@ def test_http_command_route_runs_pre_roll_then_a_cas_start(
     assert started.json()["state"] == "recording" and started.json()["pre_roll"] is None
     duplicate = post("Start", {"expected_take_index": -1})
     assert duplicate.status_code == 400
+
+
+def test_control_quiet_please_joins_a_countdown_another_surface_opened(
+    minimal_project, sample_wav, tmp_workspace, sleeps
+):
+    reset_record_runtime_for_tests()
+    ws = _seed(minimal_project, sample_wav)
+    _live_room(ws)
+    ctrl = RecordControlService(ws)
+    ctrl.submit_host("PreRoll")  # a GUI host's countdown
+    out = ctrl.start(quiet_please=True)
+    assert out["state"] == "recording" and out["take_index"] == 0
+    assert len(sleeps) == 1 and 0 < sleeps[0] <= PRE_ROLL_MS / 1000
+
+
+def test_control_quiet_please_start_that_lost_the_race_is_not_an_error(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    reset_record_runtime_for_tests()
+    ws = _seed(minimal_project, sample_wav)
+    _live_room(ws)
+    ctrl = RecordControlService(ws)
+    # the GUI host taps "Start now" while this process sleeps
+    monkeypatch.setattr(
+        control_module.time,
+        "sleep",
+        lambda _s: ctrl.submit_host("Start", {"expected_take_index": -1}),
+    )
+    out = ctrl.start(quiet_please=True)
+    assert out["state"] == "recording" and out["take_index"] == 0
+    assert RecordControlService(ws).snapshot()["takes"][0]["take_index"] == 0
+    assert len(RecordControlService(ws).snapshot()["takes"]) == 1
