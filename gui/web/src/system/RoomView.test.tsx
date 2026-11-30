@@ -1675,6 +1675,14 @@ describe("RoomView, host phone Comments sheet during a take (#4660)", () => {
       expect(sheet()).toBeNull();
     });
 
+    it("keeps a sheet the host opened open through a live take", async () => {
+      shortPhone();
+      const view = hostPhone({ phase: WAITING });
+      await userEvent.click(peek());
+      view.update({ phase: LIVE });
+      expect(sheet()).toBeVisible();
+    });
+
     it("leaves a tall phone open while waiting", () => {
       stubViewportShell("phone");
       hostPhone({ phase: WAITING });
