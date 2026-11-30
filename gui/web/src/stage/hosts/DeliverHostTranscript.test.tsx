@@ -97,7 +97,7 @@ beforeEach(() => {
   vi.mocked(api.exportTranscript).mockReset().mockResolvedValue(dryRun);
   vi.mocked(api.listExportedFiles)
     .mockReset()
-    .mockResolvedValue({ files: [], archive: null });
+    .mockResolvedValue({ files: [], archive: null, folder: null });
 });
 
 afterEach(() => {

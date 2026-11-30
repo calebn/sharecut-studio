@@ -19,6 +19,8 @@ export type ExportedFilesData = {
   files: readonly ExportedFile[];
   /** The download for every current file; null when there is none or access is not `download`. */
   archive: ExportArchive | null;
+  /** The export folder by name; null unless access is `reveal` and the listing names it. */
+  folder: string | null;
   /** An export of the project is running; only a guest listing reports it. */
   exporting: boolean;
   /** The host allows exports from this share link; null while unknown or for the host's own listing. */
@@ -160,9 +162,11 @@ export function useExportedFiles(
         : null,
     [current, projectPath, access],
   );
+  const folder = access === "reveal" && current ? current.folder : null;
   return {
     files,
     archive,
+    folder,
     exporting: exporting?.path === projectPath && exporting.running,
     guestRender: guestRender?.path === projectPath ? guestRender.allowed : null,
     load: projectPath === null ? "loading" : (settled?.load ?? "loading"),

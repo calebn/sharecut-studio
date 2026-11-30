@@ -25,10 +25,10 @@ const ARCHIVE = {
   ticket: "1700000000.abc-1.sig",
 };
 
-function stubFetch(archive: unknown = undefined) {
+function stubFetch(archive: unknown = undefined, folder: unknown = undefined) {
   const fetchMock = vi.fn(
     async (_url: RequestInfo | URL, _init?: RequestInit) =>
-      new Response(JSON.stringify({ files: [ENTRY], archive }), {
+      new Response(JSON.stringify({ files: [ENTRY], archive, folder }), {
         headers: { "Content-Type": "application/json" },
       }),
   );
@@ -106,6 +106,7 @@ describe("listExportedFiles", () => {
     expect(await listExportedFiles("/tmp/ep/episode.sharecut")).toEqual({
       files: [ENTRY],
       archive: null,
+      folder: null,
     });
     expect(urlOf(fetchMock)).toContain("/api/export/files?path=");
     expect(urlOf(fetchMock)).toContain(
@@ -118,6 +119,20 @@ describe("listExportedFiles", () => {
     expect(
       (await listExportedFiles("/tmp/ep/episode.sharecut")).archive,
     ).toEqual(ARCHIVE);
+  });
+
+  it("reads the export folder's name from the host listing", async () => {
+    stubFetch(undefined, "Field Notes/export");
+    expect((await listExportedFiles("/tmp/ep/episode.sharecut")).folder).toBe(
+      "Field Notes/export",
+    );
+  });
+
+  it("reads no folder from an Editor listing that has none", async () => {
+    stubFetch();
+    expect(
+      (await listExportedFiles(shareProjectKey("tok123"))).folder,
+    ).toBeNull();
   });
 
   it("reads the Editor listing for a share key, with no host path", async () => {

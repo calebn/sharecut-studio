@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Generator, Mapping
 from dataclasses import asdict
+from pathlib import PurePath
 from typing import Any
 from urllib.parse import quote
 
@@ -45,6 +46,12 @@ def _open_listed(ws: ProjectWorkspace, file_id: str, *, host_files: bool) -> Ser
 
 def _plan(ws: ProjectWorkspace, listed: ListedFiles) -> ArchivePlan | None:
     return plan_archive(listed, stem=sanitize_export_stem(ws.project.name))
+
+
+def export_folder_label(ws: ProjectWorkspace) -> str:
+    """The export folder as people know it: its parent folder's name, then its own. Never a full path."""
+    folder = ws.project.export_dir()
+    return str(PurePath(folder.parent.name, folder.name))
 
 
 def list_exported_files(

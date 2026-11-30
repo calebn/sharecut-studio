@@ -32,7 +32,11 @@ const PATH = "/tmp/ep/episode.sharecut";
 
 beforeEach(() => {
   listed.list.mockReset();
-  listed.list.mockResolvedValue({ files: [ENTRY], archive: ARCHIVE });
+  listed.list.mockResolvedValue({
+    files: [ENTRY],
+    archive: ARCHIVE,
+    folder: "Field Notes/export",
+  });
   listed.guest
     .mockReset()
     .mockResolvedValue({ ...inventory([ENTRY]), revision: "first" });
@@ -82,6 +86,19 @@ describe("useExportedFiles", () => {
     );
     await waitFor(() => expect(reveal.result.current.load).toBe("ready"));
     expect(reveal.result.current.archive).toBeNull();
+  });
+
+  it("names the export folder for a reveal and for nothing else", async () => {
+    const reveal = renderHook(() =>
+      useExportedFiles(PATH, { access: "reveal" }),
+    );
+    await waitFor(() => expect(reveal.result.current.load).toBe("ready"));
+    expect(reveal.result.current.folder).toBe("Field Notes/export");
+    const download = renderHook(() =>
+      useExportedFiles(PATH, { access: "download" }),
+    );
+    await waitFor(() => expect(download.result.current.load).toBe("ready"));
+    expect(download.result.current.folder).toBeNull();
   });
 
   it("gives a guest the archive link with no ticket", async () => {
