@@ -184,6 +184,12 @@ def test_a_failing_stem_leaves_the_others_published_and_the_lock_free(
         record_invalidation(ws.project, track_ids=[tid])
     ws.save()
     gate = threading.Barrier(3, timeout=20)
+    queued: list[str] = []
+    monkeypatch.setattr(
+        stems_module,
+        "schedule_stem_waveforms",
+        lambda _project, track_ids, **_kw: queued.extend(track_ids),
+    )
 
     def fail_t1(tid: str) -> None:
         gate.wait()
@@ -200,8 +206,10 @@ def test_a_failing_stem_leaves_the_others_published_and_the_lock_free(
     assert read_stem_hash(ws.project, "t1") is None
     tracks_dir = stem_path(ws.project, "t1").parent
     assert not [p for p in tracks_dir.iterdir() if p.suffix not in {".wav", ".hash"}]
-    assert stem_is_fresh(ws.project, "t0", defaults=play._defaults)
-    assert "t1" in {t for inv in ws.project.render.invalidations for t in inv.track_ids}
+    for tid in ("t0", "t2"):
+        assert stem_is_fresh(ws.project, tid, defaults=play._defaults)
+    assert {t for inv in ws.project.render.invalidations for t in inv.track_ids} == {"t1"}
+    assert sorted(queued) == ["t0", "t2"]
     assert _trim_records(ws) == []
     free: list[bool] = []
 
@@ -267,3 +275,19 @@ def test_the_lock_timeout_reaches_the_one_wait(minimal_project, monkeypatch) -> 
         holder.join(10)
 
     assert rendered == []
+
+
+def test_mix_trim_db_passes_its_lock_timeout_to_the_one_batch(minimal_project, monkeypatch) -> None:
+    ws = _batch_workspace(minimal_project, 2)
+    seen: list[tuple[list[str], float]] = []
+    real = PlayService.ensure_stems
+
+    def spy(self, track_ids, *, lock_timeout):
+        seen.append((list(track_ids), lock_timeout))
+        return real(self, track_ids, lock_timeout=lock_timeout)
+
+    monkeypatch.setattr(PlayService, "ensure_stems", spy)
+
+    _play(ws, 2).mix_trim_db(lock_timeout=2.5)
+
+    assert seen == [(["t0", "t1"], 2.5)]

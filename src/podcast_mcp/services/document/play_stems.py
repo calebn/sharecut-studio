@@ -443,47 +443,56 @@ class _PlayStems(_PlayCache):
         """Render the full processed stems of ``track_ids`` in parallel under one render-lock hold.
 
         ``lock_timeout`` bounds the one render-lock wait (playback passes 2 s). An unknown id
-        raises before any render. Stems that finished before a failure stay published.
+        raises before any render. Every stem that finished stays published, has its invalidations cleared and its waveform queued, even when another stem fails.
         """
-        wanted = list(dict.fromkeys(track_ids))
-        rendered: list[tuple[str, Path]] = []
-        with render_lock(self.project, timeout=lock_timeout):
-            render_project = snapshot_project(self.project)
-            tracks = []
-            for track_id in wanted:
-                track = render_project.track_by_id(track_id)
-                if not track:
-                    raise unknown_track(track_id)
-                tracks.append(track)
+        from podcast_mcp.engines.ffmpeg import FFmpegEngine
 
-            def render_one(track: Track) -> tuple[str, Path]:
-                # Runs on a pool worker: never take render_lock here (the file lock is
-                # thread-local, so it would wait on this hold).
-                out = publish_stem(
-                    render_project,
-                    track.id,
-                    lambda tmp: FFmpegEngine().render_dialogue_track(
-                        render_project, track, tmp, self._defaults
-                    ),
-                    clear_invalidations=False,
+        wanted = list(dict.fromkeys(track_ids))
+        published: list[tuple[str, Path]] = []
+        try:
+            with render_lock(self.project, timeout=lock_timeout):
+                render_project = snapshot_project(self.project)
+                tracks = []
+                for track_id in wanted:
+                    track = render_project.track_by_id(track_id)
+                    if not track:
+                        raise unknown_track(track_id)
+                    tracks.append(track)
+
+                def render_one(track: Track) -> None:
+                    # Runs on a pool worker: never take render_lock here (the file lock is
+                    # thread-local, so it would wait on this hold).
+                    out = publish_stem(
+                        render_project,
+                        track.id,
+                        lambda tmp: FFmpegEngine().render_dialogue_track(
+                            render_project, track, tmp, self._defaults
+                        ),
+                        clear_invalidations=False,
+                        defaults=self._defaults,
+                    )
+                    published.append((track.id, out))
+
+                try:
+                    map_in_order(
+                        tracks,
+                        render_one,
+                        max_workers=self._defaults.get("performance", {}).get("max_workers"),
+                    )
+                finally:
+                    if published:
+                        self._clear_stem_invalidations(
+                            render_project, [tid for tid, _out in published]
+                        )
+        finally:
+            if published:
+                schedule_stem_waveforms(
+                    self.project,
+                    [track_id for track_id, _out in published],
                     defaults=self._defaults,
                 )
-                return track.id, out
-
-            try:
-                map_in_order(
-                    tracks,
-                    render_one,
-                    max_workers=self._defaults.get("performance", {}).get("max_workers"),
-                    on_result=rendered.append,
-                )
-            finally:
-                if rendered:
-                    self._clear_stem_invalidations(render_project, [tid for tid, _out in rendered])
-        schedule_stem_waveforms(
-            self.project, [track_id for track_id, _out in rendered], defaults=self._defaults
-        )
-        return dict(rendered)
+        done = dict(published)
+        return {track_id: done[track_id] for track_id in wanted if track_id in done}
 
     def _clear_stem_invalidations(
         self, render_project: EpisodeProject, track_ids: list[str]
