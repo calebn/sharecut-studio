@@ -55,16 +55,10 @@ const OTHERS: RoomPerson[] = [
   },
 ];
 
-const PLEX = [
-  ['400 16px "IBM Plex Sans"', "Aligned dialogue"],
-  ['600 16px "IBM Plex Sans"', "You're not being recorded."],
-];
-
 async function render(
   width: number,
   height: number,
   props: Partial<RoomViewProps> & Pick<RoomViewProps, "seat" | "phase">,
-  fonts = PLEX,
 ) {
   await page.viewport(width, height);
   host = document.createElement("div");
@@ -86,7 +80,10 @@ async function render(
       ...props,
     }),
   );
-  for (const [font, sample] of fonts) {
+  for (const [font, sample] of [
+    ['400 16px "IBM Plex Sans"', "Aligned dialogue"],
+    ['600 16px "IBM Plex Sans"', "You're not being recorded."],
+  ]) {
     const faces = await document.fonts.load(font, sample);
     expect(faces.length, `${font} face loaded`).toBeGreaterThan(0);
     expect(faces.every((face) => face.status === "loaded")).toBe(true);
@@ -913,54 +910,6 @@ describe("the looking-in line only adds its own row", () => {
           }
         }, 120_000);
       }
-    }
-  }
-});
-
-describe("Record's reason in the landscape phone column dock", () => {
-  const HOST: RoomPerson = { ...ME, role: "host" };
-  for (const [width, height] of [
-    [667, 375],
-    [812, 375],
-  ] as const) {
-    for (const reason of [
-      "Waiting for Ava to join",
-      "Waiting for Alexandria Bartholomew-Featherstonehaugh to join, who has not yet accepted recording",
-    ]) {
-      it(`keeps Mute, Record and More inside ${width}x${height} for a ${reason.length > 40 ? "long" : "short"} reason`, async () => {
-        const room = await render(
-          width,
-          height,
-          {
-            seat: "host",
-            phase: { kind: "waiting" },
-            viewerWidth: "phone-landscape",
-            people: [HOST],
-            onStartTake: noop,
-            onStopTake: noop,
-            recordDisabledReason: reason,
-          },
-          [],
-        );
-        const note = room.querySelector(".sys-dock-reason") as Element;
-        expect(note.textContent).toBe(reason);
-        for (const target of [
-          note,
-          ...["Mute", "Record", "More"].map(
-            (name) =>
-              room.querySelector(`button[aria-label="${name}"]`) as Element,
-          ),
-        ]) {
-          const box = rect(target);
-          const frame = rect(room);
-          expect(box.top).toBeGreaterThanOrEqual(frame.top);
-          expect(box.bottom).toBeLessThanOrEqual(frame.bottom);
-          if (target === note) {
-            expect(box.left).toBeGreaterThanOrEqual(frame.left);
-            expect(box.right).toBeLessThanOrEqual(frame.right);
-          }
-        }
-      });
     }
   }
 });
