@@ -32,6 +32,29 @@ const SIZES: { name: string; options: BrowserContextOptions }[] = [
 const PUBLISHED_COPY =
   "This version is a published copy. Ask the host for the latest version to do that.";
 
+const FROZEN_HINT = "You can comment on this published copy. The host decides.";
+const LIVE_HINT = "You can comment and suggest cuts. The host decides.";
+const NOTE = ".sys-role-hint [role=note]";
+
+/** The first-visit bubble fits: nothing of it is clipped, it stays in the window and above the first transcript line. */
+const hintFit = (page: Page) =>
+  page.evaluate((selector) => {
+    const note = document.querySelector<HTMLElement>(selector);
+    const sentence = note?.querySelector<HTMLElement>(":scope > span");
+    if (!note || !sentence) throw new Error("the hint is not on the page");
+    const n = note.getBoundingClientRect();
+    const first = document.querySelector(".sys-script-word");
+    return {
+      clipped:
+        note.scrollWidth > note.clientWidth + 1 ||
+        note.scrollHeight > note.clientHeight + 1 ||
+        sentence.scrollWidth > sentence.clientWidth + 1,
+      inWindow: n.left >= 0 && n.right <= window.innerWidth,
+      firstLineTop: first?.getBoundingClientRect().top ?? null,
+      noteBottom: n.bottom,
+    };
+  }, NOTE);
+
 const script = (page: Page) => page.getByRole("region", { name: "Script" });
 const word = (page: Page, text: string) =>
   script(page).getByRole("button", { name: text, exact: true });
@@ -149,6 +172,79 @@ for (const { name, options } of SIZES) {
           await expect(
             bar(guest).getByRole("button", { name: "Suggest a cut" }),
           ).toBeVisible();
+        },
+      );
+    });
+
+    test("a first-visit Commenter is told the copy takes comments", async ({
+      browser,
+    }) => {
+      await withLink(
+        browser,
+        options,
+        "commenter",
+        true,
+        async (guest, token) => {
+          await openGuestShare(guest, token);
+          await expect(guest.locator(NOTE)).toHaveText(
+            new RegExp(FROZEN_HINT.replace(/\./g, "\\.")),
+          );
+          await expect(guest.locator(NOTE)).not.toContainText("suggest");
+          await expect(guest.locator(".sys-script-word").first()).toBeVisible();
+          const fit = await hintFit(guest);
+          expect(fit.clipped).toBe(false);
+          expect(fit.inWindow).toBe(true);
+          const spoken = (text: string) =>
+            guest.getByRole("status").filter({ hasText: text });
+          await expect(spoken(FROZEN_HINT)).toHaveCount(1);
+          await expect(spoken(LIVE_HINT)).toHaveCount(0);
+          expect(fit.firstLineTop).not.toBeNull();
+          expect(fit.noteBottom).toBeLessThanOrEqual(fit.firstLineTop ?? 0);
+        },
+      );
+    });
+
+    test("the first-visit hint fits at 320 px and at 200% text", async ({
+      browser,
+    }) => {
+      test.skip(name !== "phone", "the 320 px window is its own size");
+      await withLink(
+        browser,
+        { viewport: { width: 320, height: 568 }, hasTouch: true },
+        "commenter",
+        true,
+        async (guest, token) => {
+          await openGuestShare(guest, token);
+          await expect(guest.locator(NOTE)).toContainText(FROZEN_HINT);
+          for (const rootPx of [16, 32]) {
+            await guest.evaluate((px) => {
+              document.documentElement.style.fontSize = `${px}px`;
+            }, rootPx);
+            await guest.evaluate(
+              () =>
+                new Promise((done) =>
+                  requestAnimationFrame(() => requestAnimationFrame(done)),
+                ),
+            );
+            const fit = await hintFit(guest);
+            expect(fit.clipped, `root ${rootPx}px`).toBe(false);
+            expect(fit.inWindow, `root ${rootPx}px`).toBe(true);
+          }
+        },
+      );
+    });
+
+    test("a first-visit live Commenter keeps the live sentence", async ({
+      browser,
+    }) => {
+      await withLink(
+        browser,
+        options,
+        "commenter",
+        false,
+        async (guest, token) => {
+          await openGuestShare(guest, token);
+          await expect(guest.locator(NOTE)).toContainText(LIVE_HINT);
         },
       );
     });

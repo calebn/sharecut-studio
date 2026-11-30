@@ -10,6 +10,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearRegisteredCommands } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
+import { rememberFrozenReview } from "../../frozenReview";
 import { useDawStore } from "../../state/dawStore";
 import { blockStorage } from "../../test/blockStorage";
 import { minimalProject, sessionRoster } from "../../test/fixtures";
@@ -382,6 +383,75 @@ describe("StageFrame roles", () => {
     mount();
     expect(screen.queryByRole("note")).toBeNull();
     localStorage.removeItem("sharecut.roleHintSeen.commenter");
+  });
+
+  describe("a Commenter on a published copy", () => {
+    const FROZEN = "You can comment on this published copy. The host decides.";
+    const LIVE = "You can comment and suggest cuts. The host decides.";
+
+    afterEach(() => rememberFrozenReview("tok", false));
+
+    const asGuest = (guestMode: string, frozen: boolean) => {
+      rememberFrozenReview("tok", frozen);
+      useDawStore.setState({
+        projectPath: "share:tok",
+        guestMode,
+        shareCapabilities: [guestMode === "edit" ? "edit" : "view"],
+        stage: "review",
+      });
+    };
+
+    it("is told the copy takes comments, in the bubble and in the role dialog", async () => {
+      localStorage.removeItem("sharecut.roleHintSeen.commenter");
+      asGuest("comment", true);
+      mount();
+      expect(screen.getByRole("note")).toHaveTextContent(FROZEN);
+      await userEvent.click(screen.getByRole("button", { name: /dismiss/i }));
+      await userEvent.click(
+        screen.getByRole("button", { name: "Explain Commenter role" }),
+      );
+      const dialog = screen.getByRole("dialog");
+      expect(dialog).toHaveTextContent(FROZEN);
+      expect(dialog).not.toHaveTextContent(/suggest cuts/);
+    });
+
+    it("says the published-copy sentence once through the status region", () => {
+      localStorage.removeItem("sharecut.roleHintSeen.commenter");
+      useDawStore.getState().announceStatus("");
+      asGuest("comment", true);
+      mount();
+      const spoken = (text: string) =>
+        screen
+          .getAllByRole("status")
+          .filter((region) => region.textContent === text);
+      expect(spoken(FROZEN)).toHaveLength(1);
+      expect(spoken(LIVE)).toHaveLength(0);
+    });
+
+    it("leaves a live Commenter the live sentence", () => {
+      localStorage.removeItem("sharecut.roleHintSeen.commenter");
+      asGuest("comment", false);
+      mount();
+      expect(screen.getByRole("note")).toHaveTextContent(LIVE);
+    });
+
+    it("leaves a frozen Viewer the Viewer's sentence", () => {
+      localStorage.removeItem("sharecut.roleHintSeen.viewer");
+      asGuest("view", true);
+      mount();
+      expect(screen.getByRole("note")).toHaveTextContent(
+        "You can listen along. The host decides.",
+      );
+    });
+
+    it("leaves an Editor the Editor's sentence", () => {
+      localStorage.removeItem("sharecut.roleHintSeen.editor");
+      asGuest("edit", true);
+      mount();
+      expect(screen.getByRole("note")).toHaveTextContent(
+        "Edit and comment. The host publishes.",
+      );
+    });
   });
 
   it("says the first-visit sentence once through the status region, and not to a returning guest", () => {

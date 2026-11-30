@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { runPointerCommand } from "../../commands/pointer";
+import { isFrozenReviewKey } from "../../frozenReview";
 import { useRenameProject } from "../../hooks/useRenameProject";
 import { useReviewPeaks } from "../../hooks/useReviewPeaks";
 import { useReviewVersion } from "../../hooks/useReviewVersion";
@@ -27,8 +28,8 @@ import {
 import { setRoleBubbleUp } from "../../utils/roleBubble";
 import {
   markRoleHintSeen,
-  ROLE_HINT_TEXT,
   roleHintSeen,
+  roleHintTextOf,
 } from "../../utils/roleHint";
 import { announceAfterNextStatus } from "./announceAfterNextStatus";
 import { useHistoryControls } from "./useHistoryControls";
@@ -84,6 +85,7 @@ export function useHeaderProps(): Omit<
   // known to name or to explain.
   const showRole = !savedCopy;
   const token = useDawStore((s) => shareTokenFromKey(s.projectPath));
+  const frozenReview = useDawStore((s) => isFrozenReviewKey(s.projectPath));
   const stakesRaised = useSyncExternalStore(subscribeEditStakes, editStakesUp);
   const hintRole = host ? null : role;
   const roleHintUp =
@@ -93,7 +95,7 @@ export function useHeaderProps(): Omit<
   const hintKind = roleHintUp ? "role" : "stakes";
   const hintText =
     hintRole !== null && roleHintUp
-      ? ROLE_HINT_TEXT[hintRole]
+      ? roleHintTextOf(hintRole, frozenReview)
       : EDIT_STAKES_TEXT;
   const hintShown = showRole && (roleHintUp || stakesRaised);
   useEffect(() => {
@@ -119,7 +121,9 @@ export function useHeaderProps(): Omit<
               kind: hintKind,
               text: hintText,
               explanation:
-                hintRole === null ? undefined : ROLE_HINT_TEXT[hintRole],
+                hintRole === null
+                  ? undefined
+                  : roleHintTextOf(hintRole, frozenReview),
               shown: hintShown,
               onDismiss: () => {
                 if (hintKind === "role") {

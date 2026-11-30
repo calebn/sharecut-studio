@@ -16,6 +16,18 @@ export const ROLE_HINT_TEXT: Record<RoleHintRole, string> = {
   editor: "Edit and comment. The host publishes.",
 };
 
+const FROZEN_COMMENTER_HINT_TEXT =
+  "You can comment on this published copy. The host decides.";
+
+/** A published copy refuses a Commenter every suggestion, so its sentence says comments only. */
+export function roleHintTextOf(
+  role: RoleHintRole,
+  frozenReview: boolean,
+): string {
+  if (role === "commenter" && frozenReview) return FROZEN_COMMENTER_HINT_TEXT;
+  return ROLE_HINT_TEXT[role];
+}
+
 const key = (role: RoleHintRole) => `sharecut.roleHintSeen.${role}`;
 
 export function roleHintSeen(role: RoleHintRole): boolean {
