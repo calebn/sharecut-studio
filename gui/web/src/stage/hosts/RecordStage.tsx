@@ -128,6 +128,7 @@ function RecordStageBody({
       keeper: {
         settled: room.captureSettled,
         error: room.capture.keeperError ?? null,
+        ran: room.keeperRanTake,
       },
     },
     stop: () => room.runCommandAsync("record.stop"),
@@ -135,6 +136,7 @@ function RecordStageBody({
     fetchUnsaved: room.fetchUnsaved,
     endRoom: shareFlow?.endRoomAsync ?? null,
   });
+  const endRoomLocked = useRecordHostStore((s) => s.endingRoom);
   const endingRoom =
     endRoom.phase === "stopping" ||
     endRoom.phase === "saving" ||
@@ -743,7 +745,7 @@ function RecordStageBody({
           : room.endSession.end
       }
       endReason={
-        endingRoom
+        endingRoom || endRoomLocked
           ? "End room in the header is already under way."
           : room.endSession.gate.enabled
             ? undefined

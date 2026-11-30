@@ -245,6 +245,66 @@ describe("endRoomReadiness", () => {
     expect(status(zero, [row("p_host")])).toBe("ready");
   });
 
+  describe("the host's own recording", () => {
+    const unreported = () =>
+      room({ takes: [take(["p_host", "g1"], { segment_reports: { g1: 1 } })] });
+
+    it("is owed once the host's keeper recorded the take, before any report or row", () => {
+      expect(
+        status(unreported(), [row("g1")], {
+          hostKeeper: { settled: true, error: null, ran: true },
+        }),
+      ).toBe("waiting");
+      expect(
+        status(unreported(), [row("g1"), row("p_host")], {
+          hostKeeper: { settled: true, error: null, ran: true },
+        }),
+      ).toBe("ready");
+    });
+
+    it("is not owed when no keeper of this device recorded it, as the server expects", () => {
+      expect(status(unreported(), [row("g1")])).toBe("ready");
+    });
+
+    it("fails on a keeper error without a landed host row, whatever the report says", () => {
+      expect(
+        status(unreported(), [row("g1")], {
+          hostKeeper: { settled: true, error: "disk full" },
+        }),
+      ).toBe("failed");
+    });
+  });
+
+  describe("someone the host chose to end without", () => {
+    it("is waited for again once they are connected and uploading", () => {
+      const back = room({ participants: [host, { ...ava, connected: true }] });
+      const uploading = { ...row("g1"), landed: false, file_ack: false };
+      expect(
+        status(back, [row("p_host"), uploading], {
+          excuse: ["g1"],
+          unsaved: { takes: 1, saving: 1, stalled: 0 },
+        }),
+      ).toBe("waiting");
+    });
+  });
+
+  it("counts a guest's resumes from consent at 0 when the server has no consent time", () => {
+    const resumed = room({
+      takes: [
+        take(["p_host", "g1"], {
+          segment_reports: { p_host: 1 },
+          stopped_wall_ms: 900,
+          pauses: [{ pause_wall_ms: 100, resume_wall_ms: 200 } as never],
+        }),
+      ],
+      participants: [
+        host,
+        { ...ava, joined_wall_ms: 500, consented_wall_ms: null },
+      ],
+    });
+    expect(status(resumed, [row("p_host"), row("g1")])).toBe("waiting");
+  });
+
   it("owes a person who is only in the take's segment reports, not its consented list", () => {
     const reportOnly = room({
       takes: [take(["p_host"], { segment_reports: { p_host: 1, g1: 1 } })],

@@ -6,6 +6,7 @@ vi.mock("../api", () => ({
   revokeHostRoom: (...args: unknown[]) => revokeHostRoom(...args),
 }));
 
+import { useRecordHostStore } from "./hostStore";
 import { END_SESSION_UNDO_MS } from "./types";
 import { useEndSession } from "./useEndSession";
 
@@ -51,6 +52,14 @@ describe("useEndSession", () => {
     expect(revokeHostRoom).toHaveBeenCalledWith("/p", "room1");
     expect(onEnded).toHaveBeenCalledTimes(1);
     expect(result.current.ending).toBe(false);
+  });
+
+  it("does not start while the header's End room is running", () => {
+    useRecordHostStore.setState({ endingRoom: true });
+    const { result } = mountHook();
+    act(() => result.current.end());
+    expect(result.current.ending).toBe(false);
+    useRecordHostStore.setState({ endingRoom: false });
   });
 
   it("leaves the room untouched when undone", async () => {

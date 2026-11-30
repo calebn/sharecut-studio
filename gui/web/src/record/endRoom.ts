@@ -8,7 +8,12 @@ type Rows = RecordUploadStatus["segments"];
 type Row = Rows[number];
 
 /** The host keeper as ending sees it: nothing more can be written, and finalizing did not fail. */
-export type EndRoomKeeper = { settled: boolean; error: string | null };
+export type EndRoomKeeper = {
+  settled: boolean;
+  error: string | null;
+  /** This device's keeper recorded the current take, so its file is owed whether or not it has been reported yet. */
+  ran?: boolean;
+};
 
 /** The server's own count of recordings not yet on the timeline, from a fresh state read. */
 export type EndUnsaved = { takes: number; saving: number; stalled: number };
@@ -101,13 +106,14 @@ function segmentsOwed(
   take: TakeState | undefined,
   person: RecordParticipant | undefined,
   mine: Rows,
+  hostRan: boolean,
 ): number {
   const have = Math.max(-1, ...mine.map((row) => row.segment_index));
   const reported = take?.segment_reports?.[person?.participant_id ?? ""];
   if (reported !== undefined) return Math.max(reported, have + 1);
   if (!take) return Math.max(1, have + 1);
-  if (person?.role !== "guest") return have + 1;
-  const since = person.consented_wall_ms ?? person.joined_wall_ms ?? 0;
+  if (person?.role !== "guest") return Math.max(hostRan ? 1 : 0, have + 1);
+  const since = person.consented_wall_ms ?? 0;
   const resumes = take.pauses.filter(
     (entry) =>
       entry.resume_wall_ms != null &&
@@ -122,6 +128,7 @@ function shortfall(
   rows: Rows,
   index: number,
   id: string,
+  hostRan = false,
 ): number {
   const take = snapshot.takes?.find((row) => row.take_index === index);
   const person = snapshot.participants.find((p) => p.participant_id === id);
@@ -130,7 +137,12 @@ function shortfall(
   );
   return Math.max(
     0,
-    segmentsOwed(take, person, mine) - mine.filter(landed).length,
+    segmentsOwed(
+      take,
+      person,
+      mine,
+      hostRan && id === HOST_PARTICIPANT_ID && index === snapshot.take_index,
+    ) - mine.filter(landed).length,
   );
 }
 
@@ -161,10 +173,23 @@ export function endRoomReadiness(
     status: "waiting",
     reason,
   });
-  const excused = new Set(options.excuse ?? []);
-  const hostShort =
-    take >= 0 && shortfall(snapshot, all, take, HOST_PARTICIPANT_ID) > 0;
-  if (hostShort && options.hostKeeper.error !== null) {
+  const connected = (id: string) =>
+    snapshot.participants.find((p) => p.participant_id === id)?.connected ===
+    true;
+  // Choosing to end without someone holds only while they stay gone.
+  const excused = new Set(
+    (options.excuse ?? []).filter((id) => !connected(id)),
+  );
+  const hostRan = options.hostKeeper.ran === true;
+  const hostRecorded =
+    take >= 0 && owedIn(snapshot, all, take).includes(HOST_PARTICIPANT_ID);
+  const hostLanded = all.some(
+    (row) =>
+      row.take_index === take &&
+      row.participant_id === HOST_PARTICIPANT_ID &&
+      landed(row),
+  );
+  if (hostRecorded && !hostLanded && options.hostKeeper.error !== null) {
     return {
       status: "failed",
       code: "keeper_error",
@@ -192,16 +217,14 @@ export function endRoomReadiness(
   const lacking = indexes.flatMap((index) =>
     owedIn(snapshot, all, index)
       .filter(
-        (id) => !excused.has(id) && shortfall(snapshot, all, index, id) > 0,
+        (id) =>
+          !excused.has(id) && shortfall(snapshot, all, index, id, hostRan) > 0,
       )
       .map((id) => ({ index, id })),
   );
   if (lacking.some((entry) => entry.id === HOST_PARTICIPANT_ID)) {
     return waiting("Saving your own recording.");
   }
-  const connected = (id: string) =>
-    snapshot.participants.find((p) => p.participant_id === id)?.connected ===
-    true;
   if (lacking.some((entry) => connected(entry.id))) {
     return waiting("Saving everyone's recordings.");
   }
@@ -228,7 +251,8 @@ export function endRoomReadiness(
   // somebody else's and holds the end.
   const excusedTakes = indexes.filter((index) =>
     owedIn(snapshot, all, index).some(
-      (id) => excused.has(id) && shortfall(snapshot, all, index, id) > 0,
+      (id) =>
+        excused.has(id) && shortfall(snapshot, all, index, id, hostRan) > 0,
     ),
   ).length;
   const excusedSegments = indexes.reduce(
@@ -236,7 +260,10 @@ export function endRoomReadiness(
       sum +
       owedIn(snapshot, all, index)
         .filter((id) => excused.has(id))
-        .reduce((own, id) => own + shortfall(snapshot, all, index, id), 0),
+        .reduce(
+          (own, id) => own + shortfall(snapshot, all, index, id, hostRan),
+          0,
+        ),
     0,
   );
   if (stalled > excusedSegments) {

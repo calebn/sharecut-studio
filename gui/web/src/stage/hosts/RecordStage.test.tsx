@@ -2646,6 +2646,64 @@ describe("Record stage End room", () => {
     );
   });
 
+  it("announces Saving the take..., offers Cancel only while saving, and disables End room while the question is open", async () => {
+    const announce = vi.fn();
+    const original = useDawStore.getState().announceStatus;
+    useDawStore.setState({ announceStatus: announce });
+    onTestFinished(() => useDawStore.setState({ announceStatus: original }));
+    setRoom({
+      state: "recording",
+      take_index: 0,
+      participants: [hostPerson(), avaGuest()],
+      takes: [take],
+    });
+    uploadStatus.mockResolvedValue({ segments: [landedRows[0]] });
+    vi.mocked(loadHostRecordState).mockImplementation(async () =>
+      recordSnapshot({
+        ...useRecordHostStore.getState().snapshot,
+        unlanded_takes: 1,
+      }),
+    );
+    let finishStop!: () => void;
+    exec.mockImplementation(async (...args: unknown[]) => {
+      if (args[0] === "record.stop") {
+        await new Promise<void>((resolve) => {
+          finishStop = resolve;
+        });
+        act(() =>
+          setRoom({
+            state: "stopped",
+            take_index: 0,
+            participants: [hostPerson(), avaGuest()],
+            takes: [take],
+          }),
+        );
+      }
+      return { status: "ok" as const };
+    });
+    mountWithFlow();
+    await userEvent.click(endRoomButton());
+    await asked();
+    expect(endRoomButton()).toHaveAccessibleDescription(
+      "Ending the room is already under way.",
+    );
+    answer(true);
+    await screen.findByText("Saving the take...");
+    expect(
+      screen.queryByRole("button", { name: "Cancel ending the room" }),
+    ).toBeNull();
+    act(() => finishStop());
+    expect(
+      await screen.findByRole("button", { name: "Cancel ending the room" }),
+    ).toBeVisible();
+    expect(announce).toHaveBeenCalledWith("Saving the take...", {
+      toast: false,
+    });
+    await userEvent.click(
+      screen.getByRole("button", { name: "Cancel ending the room" }),
+    );
+  });
+
   it("leaves End room unusable once the room has ended", async () => {
     setRoom({ participants: [hostPerson()] });
     mountWithFlow();

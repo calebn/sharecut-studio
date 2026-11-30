@@ -299,12 +299,15 @@ unless another room went live in the meantime (409 `record_room_conflict`; see
 Record stage's own End session keeps its client-side 10 s delay. The Record
 stage header's **End room** (#4660) is the path that stops a running take:
 after the host confirms it stops the take, waits until the host's own keeper
-has finished, every participant owed audio for the take (the take's
-`consented_participant_ids` and anyone who reported segments) has a landed row
-newer than the stop, earlier takes have landed and no live comment is pending
-(`endRoomReadiness`; the snapshot's `unlanded_*` fields count too), re-checks
-that in the tick that calls the same restorable revoke, and offers the same
-Undo. The server still does not enforce any of this.
+has finished, a status poll that began after the stop has answered, every
+participant owed audio for the take (the take's `consented_participant_ids`,
+anyone who reported segments, anyone with a row; the host too when this
+device's keeper recorded the take) has all the segments they owe landed,
+earlier takes the server still counts have landed and no live comment is
+pending (`endRoomReadiness`). The server's unsaved counts (`unlanded_takes`,
+`unlanded_saving`, `unlanded_stalled`) come from a state read made after the
+stop and again in the tick that calls the same restorable revoke, and offers
+the same Undo; if that read cannot be made the room stays open. The server still does not enforce any of this.
 
 Capture, ingest, host lobby, mix-minus graph: FOSS core. Public `/rec/` guest
 routes: collaboration extension + relay allowlist, exactly like `/r/`.

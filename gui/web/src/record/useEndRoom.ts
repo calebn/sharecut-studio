@@ -210,8 +210,12 @@ export function useEndRoom(options: EndRoomOptions) {
       current.unreadable = true;
       return;
     }
-    if (read.kind === "gone") current.unreadable = true;
-    else current.unsaved = read.unsaved;
+    if (read.kind === "gone") {
+      current.unreadable = true;
+    } else {
+      current.unreadable = false;
+      current.unsaved = read.unsaved;
+    }
   }, []);
 
   const refetchUnsaved = useCallback(

@@ -365,6 +365,55 @@ describe("useEndRoom", () => {
       expect(endRoom).not.toHaveBeenCalled();
     });
 
+    it("does not revoke before the host's own file is reported when this device recorded it", async () => {
+      setSnapshot(
+        snap({
+          state: "stopped",
+          takes: [{ ...take(["p_host", "g1"]), segment_reports: { g1: 1 } }],
+        }),
+      );
+      const { result } = mount(
+        liveOf({
+          segments: [row("g1")],
+          keeper: { settled: true, error: null, ran: true },
+        }),
+      );
+      await startEnd(result);
+      expect(endRoom).not.toHaveBeenCalled();
+      expect(result.current.phase).toBe("saving");
+      act(() => result.current.cancel());
+    });
+
+    it("fails on a keeper error with no host report and no host row", async () => {
+      setSnapshot(
+        snap({
+          state: "stopped",
+          takes: [{ ...take(["p_host", "g1"]), segment_reports: { g1: 1 } }],
+        }),
+      );
+      const { result } = mount(
+        liveOf({
+          segments: [row("g1")],
+          keeper: { settled: true, error: "disk full" },
+        }),
+      );
+      await endNow(result);
+      expect(result.current.phase).toBe("failed");
+      expect(endRoom).not.toHaveBeenCalled();
+    });
+
+    it("ends on the next tap after a state read that timed out", async () => {
+      setSnapshot(snap({ state: "stopped" }));
+      fetchUnsaved
+        .mockReturnValueOnce(new Promise(() => undefined))
+        .mockResolvedValue(SAVED);
+      const { result } = mount(liveOf(), true, { readTimeoutMs: 20 });
+      await startEnd(result);
+      await waitFor(() => expect(result.current.phase).toBe("failed"));
+      await endNow(result);
+      expect(endRoom).toHaveBeenCalledTimes(1);
+    });
+
     it("reads the state of this run's session", async () => {
       setSnapshot(snap({ state: "stopped" }));
       const { result } = mount();
@@ -788,14 +837,80 @@ describe("useEndRoom", () => {
       expect(result.current.phase).toBe("failed");
     });
 
-    it("does not ask when the guest's socket drops and comes back within the grace", async () => {
+    const tick = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+
+    it("asks only after the guest has stayed gone for the whole 5 s", async () => {
+      vi.useFakeTimers();
       setSnapshot(left());
-      const { result } = mount(live, true, { lostGraceMs: 80 });
+      const { result } = mount(live, true, { lostGraceMs: undefined });
       await startEnd(result);
+      await tick(4900);
+      expect(ask).not.toHaveBeenCalled();
+      await tick(200);
+      expect(ask).toHaveBeenCalledTimes(1);
+      act(() => result.current.cancel());
+    });
+
+    it("does not ask when the guest's socket drops and comes back within the grace", async () => {
+      vi.useFakeTimers();
+      setSnapshot(left());
+      const { result } = mount(live, true, { lostGraceMs: undefined });
+      await startEnd(result);
+      await tick(1000);
       setSnapshot(snap({ state: "stopped" }));
-      await new Promise((resolve) => setTimeout(resolve, 150));
+      await tick(10_000);
       expect(ask).not.toHaveBeenCalled();
       expect(result.current.phase).toBe("saving");
+      act(() => result.current.cancel());
+    });
+
+    it("starts the grace over when someone else leaves during it", async () => {
+      vi.useFakeTimers();
+      const bea = recordParticipant({
+        participant_id: "g2",
+        display_name: "Bea",
+        connected: false,
+      });
+      const twoGuests = (people: (typeof bea)[]) =>
+        snap({
+          state: "stopped",
+          participants: [host, { ...ava, connected: false }, ...people],
+          takes: [take(["p_host", "g1", "g2"])],
+        });
+      setSnapshot(twoGuests([]));
+      const { result } = mount(live, true, { lostGraceMs: undefined });
+      await startEnd(result);
+      await tick(3000);
+      setSnapshot(twoGuests([bea]));
+      await tick(2500);
+      expect(ask).not.toHaveBeenCalled();
+      await tick(5000);
+      expect(ask.mock.calls[0]?.[0]).toMatchObject({
+        title: "End room without Ava and Bea's audio?",
+      });
+      act(() => result.current.cancel());
+    });
+
+    it("does not end without a guest who came back while the question was open", async () => {
+      setSnapshot(left());
+      const open = deferred<boolean>();
+      ask.mockImplementationOnce(() => open.promise);
+      const { result } = mount(live);
+      let run!: Promise<void>;
+      act(() => {
+        run = result.current.end();
+      });
+      await waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
+      setSnapshot(snap({ state: "stopped" }));
+      fetchUnsaved.mockResolvedValue({ takes: 1, saving: 1, stalled: 0 });
+      open.resolve(true);
+      await act(async () => {
+        await Promise.race([run, new Promise((r) => setTimeout(r, 50))]);
+      });
+      expect(endRoom).not.toHaveBeenCalled();
       act(() => result.current.cancel());
     });
 
