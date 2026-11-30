@@ -237,10 +237,16 @@ describe("the labelled dock on a portrait phone", () => {
   });
 });
 
-// What develop measured for the embedded host studio at a phone container width:
-// below 673 px the dock container is narrow, so the host's dock closes its gap
-// to 16 px and stacks the saving line under the button; above it, 24 px and one row.
-describe("the host studio's phone dock stays as develop had it", () => {
+// The embedded host studio's phone dock is labelled like the guest's (101 px
+// waiting, live; 177 px with More wrapped at 320 live), per
+// ux/pages/screens/guest-record.md lines 57-58. The host keeps the dock's
+// container query (system-record.css: sys-dock, max-width 40rem = 640 px of
+// content box, i.e. a 672 px dock with its 16 px side padding): in a narrow
+// container the gap closes to 16 px and the saving dock is 109.8 px; above it
+// (24 px gap, 101 px saving dock) is measured develop behaviour, not a spec
+// claim. The saving line stacks under the one Leave button at every width, as on
+// the guest page (guest-record.md line 57).
+describe("the host studio's phone dock is labelled like the guest's", () => {
   const HOST: RoomPerson = {
     role: "host",
     person: { name: "Maya", colorIndex: 1 },
@@ -253,10 +259,9 @@ describe("the host studio's phone dock stays as develop had it", () => {
     live: LIVE,
     saving: { kind: "saving", savedPeople: 0, totalPeople: 2, percent: 10 },
   } as const;
-  const height = { waiting: 88, live: 101, saving: 88 } as const;
+  const height = { waiting: 101, live: 101, saving: 101 } as const;
 
-  for (const width of [560, 650, 680, 700, 767]) {
-    const narrow = width <= 672;
+  for (const width of [320, 560, 650, 680, 700, 767]) {
     for (const name of ["waiting", "live", "saving"] as const) {
       it(`at ${width} while ${name}`, async () => {
         const room = await render(width, 844, {
@@ -274,15 +279,22 @@ describe("the host studio's phone dock stays as develop had it", () => {
           (b) => getComputedStyle(b).display !== "none",
         );
         const status = dock.querySelector(".sys-dock-status");
+        const dockStyle = getComputedStyle(dock);
+        // The container the query sees is the dock's content box.
+        const container =
+          dock.clientWidth -
+          Number.parseFloat(dockStyle.paddingLeft) -
+          Number.parseFloat(dockStyle.paddingRight);
+        const narrow = container <= 640;
+        expect(narrow, "container query side").toBe(width <= 672);
         if (name === "saving") {
           expect(dock.getBoundingClientRect().height).toBeCloseTo(
-            narrow ? 90 : 88,
+            narrow ? 109.8 : 101,
             0,
           );
           const last = buttons[buttons.length - 1] as Element;
           const dockBox = rect(dock);
           const statusBox = rect(status as Element);
-          const dockStyle = getComputedStyle(dock);
           expect(statusBox.top).toBeGreaterThanOrEqual(dockBox.top);
           expect(statusBox.bottom).toBeLessThanOrEqual(
             dockBox.bottom - Number.parseFloat(dockStyle.paddingBottom) + 0.5,
@@ -290,13 +302,14 @@ describe("the host studio's phone dock stays as develop had it", () => {
           expect(
             statusBox.top >= rect(last).bottom,
             "saving line stacked under the button",
-          ).toBe(narrow);
+          ).toBe(true);
           return;
         }
         expect(dock.getBoundingClientRect().height).toBeCloseTo(
-          height[name],
+          width === 320 && name === "live" ? 177 : height[name],
           0,
         );
+        if (width === 320 && name === "live") return; // More wraps to a second row
         const [a, b] = buttons
           .slice(-2)
           .map((el) => el.getBoundingClientRect());
