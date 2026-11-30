@@ -93,8 +93,6 @@ export function landGate(snapshot: RecordSnapshot): LandGate {
 
 export type EndGate = { enabled: true } | { enabled: false; reason: string };
 
-type EndNoun = "room" | "session";
-
 /**
  * Ending revokes the guests' links for good, so unsaved recordings and takes
  * not yet on the timeline would be stranded: End waits until each is landed.
@@ -102,7 +100,6 @@ type EndNoun = "room" | "session";
 export function endGate(
   snapshot: RecordSnapshot,
   segments: RecordUploadStatus["segments"] | null,
-  noun: EndNoun = "session",
 ): EndGate {
   if (snapshot.state === "recording" || snapshot.state === "paused") {
     return { enabled: false, reason: "Stop the take first." };
@@ -117,13 +114,15 @@ export function endGate(
   ) {
     return {
       enabled: false,
-      reason: `Wait for every take to reach the timeline before ending the ${noun}.`,
+      reason:
+        "Wait for every take to reach the timeline before ending the session.",
     };
   }
   if ((snapshot.comments?.length ?? 0) > 0) {
     return {
       enabled: false,
-      reason: `Wait for the live comments to reach the timeline before ending the ${noun}.`,
+      reason:
+        "Wait for the live comments to reach the timeline before ending the session.",
     };
   }
   return { enabled: true };
