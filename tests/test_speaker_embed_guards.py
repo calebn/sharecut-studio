@@ -158,25 +158,74 @@ def test_embed_without_the_concurrent_flag_stays_on_the_calling_thread(flag) -> 
     assert set(backend.threads) == {threading.get_ident()}
 
 
-def test_embed_cancel_from_after_window_propagates_and_bounds_extra_windows() -> None:
+def test_embed_cancel_from_after_window_cancels_queued_windows(monkeypatch) -> None:
+    import threading
+
+    from podcast_mcp.engines import speaker_split
     from podcast_mcp.engines.speaker_split import _embed
 
     class Cancelled(Exception):
         pass
 
+    workers = 3
+    monkeypatch.setattr(speaker_split, "cpu_budget", lambda: workers)
     samples, centers = _embed_inputs()
-    backend = _FakeBackend(True)
-    done = []
+    release = threading.Event()
+    all_running = threading.Event()
+    lock = threading.Lock()
+    started: list[float] = []
+    first = float(samples[round((centers[0] - 0.5) * 16000)])
+
+    class Gated(_FakeBackend):
+        def embed(self, window: np.ndarray, sample_rate: int) -> np.ndarray:
+            value = float(window[0])
+            with lock:
+                started.append(value)
+                if len(started) == workers + 1:
+                    all_running.set()
+            if value != first:
+                release.wait(5)
+            return np.array([value + 1.0, 1.0, 0.5], dtype=np.float32)
 
     def after() -> None:
-        done.append(1)
-        if len(done) == 3:
-            raise Cancelled
+        assert all_running.wait(5)
+        raise Cancelled
 
+    releaser = threading.Timer(0.3, release.set)
+    releaser.start()
     with pytest.raises(Cancelled):
-        _embed(samples, centers, 1.0, backend, after)
-    assert len(done) == 3
-    assert backend.calls < len(centers)
+        _embed(samples, centers, 1.0, Gated(True), after)
+    releaser.join()
+    # The first window raised; the other busy workers finished; queued windows never started.
+    assert sorted(started) == [float(c) - 0.5 for c in centers[: workers + 1]]
+
+
+@pytest.mark.parametrize(("cpus", "expected"), [(2, 2), (32, 8)])
+def test_embed_pool_is_capped_at_min_8_and_cpu_budget(monkeypatch, cpus, expected) -> None:
+    import threading
+    import time
+
+    from podcast_mcp.engines import speaker_split
+    from podcast_mcp.engines.speaker_split import _embed
+
+    monkeypatch.setattr(speaker_split, "cpu_budget", lambda: cpus)
+    samples, centers = _embed_inputs()
+    lock = threading.Lock()
+    live = peak = 0
+
+    class Counting(_FakeBackend):
+        def embed(self, window: np.ndarray, sample_rate: int) -> np.ndarray:
+            nonlocal live, peak
+            with lock:
+                live += 1
+                peak = max(peak, live)
+            time.sleep(0.05)
+            with lock:
+                live -= 1
+            return np.array([float(window[0]) + 1.0, 1.0, 0.5], dtype=np.float32)
+
+    _embed(samples, centers, 1.0, Counting(True))
+    assert peak == expected
 
 
 def test_embed_failing_window_propagates_its_coded_error_when_concurrent() -> None:

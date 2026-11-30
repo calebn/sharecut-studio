@@ -213,30 +213,47 @@ def test_map_in_order_propagates_the_first_task_error():
         map_in_order(list(range(20)), boom, max_workers=3)
 
 
-def test_map_in_order_stops_dispatch_after_a_callback_error_and_reraises_it():
-    import time
+class _Cancelled(Exception):
+    pass
+
+
+@pytest.mark.parametrize("error", [_Cancelled, KeyboardInterrupt])
+def test_map_in_order_a_raising_callback_cancels_queued_tasks_and_leaks_no_threads(error):
+    import threading
 
     from podcast_mcp.util.parallel import map_in_order
 
-    class Cancelled(Exception):
-        pass
-
-    ran: list[int] = []
+    workers = 3
+    release = threading.Event()
+    lock = threading.Lock()
+    started: list[int] = []
+    all_running = threading.Event()
 
     def work(i: int) -> int:
-        ran.append(i)
-        time.sleep(0.01)
+        with lock:
+            started.append(i)
+            if len(started) == workers + 1:  # item 0 plus the workers blocked behind it
+                all_running.set()
+        if i:
+            release.wait(5)
         return i
 
-    def cancel(result: int) -> None:
-        if result == 2:
-            raise Cancelled
+    def on_result(result: int) -> None:
+        # Raise only once every worker is busy, so exactly the queued tasks are left to cancel.
+        assert all_running.wait(5)
+        raise error
 
-    with pytest.raises(Cancelled):
-        map_in_order(list(range(200)), work, max_workers=3, on_result=cancel)
-    # Window 2 was seen; at most 2x workers were ever in flight, the rest never started.
-    assert len(ran) <= 3 + 2 * 3
-    assert len(ran) >= 3
+    # The blocked workers are let go after the raise; a cancelled task must then never start.
+    releaser = threading.Timer(0.3, release.set)
+    before = threading.active_count()
+    releaser.start()
+    with pytest.raises(error):
+        map_in_order(list(range(200)), work, max_workers=workers, on_result=on_result)
+    releaser.join()
+    # Item 0 raised the error and the `workers` running tasks finished; items 4 and 5 were
+    # queued (2x workers are in flight at the raise) and were cancelled before they started.
+    assert sorted(started) == [0, 1, 2, 3]
+    assert threading.active_count() == before
 
 
 def test_map_in_order_workers_keep_the_callers_niceness_and_batch_scope():

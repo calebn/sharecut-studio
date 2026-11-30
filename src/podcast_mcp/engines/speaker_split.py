@@ -40,6 +40,7 @@ from podcast_mcp.engines.speaker_hand_overs import frame_levels, settle_hand_ove
 from podcast_mcp.engines.speaker_id import SpeakerBackend
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.dsp import bool_runs
+from podcast_mcp.util.hardware import cpu_budget
 from podcast_mcp.util.parallel import map_in_order
 from podcast_mcp.util.progress import (
     ProgressReporter,
@@ -145,7 +146,7 @@ def _embed(
         if after_window is not None:
             after_window()
 
-    workers = None if getattr(backend, "concurrent_embed", False) else 1
+    workers = min(8, cpu_budget()) if getattr(backend, "concurrent_embed", False) else 1
     embeddings = map_in_order(
         [int(start) for start in starts], embed_window, max_workers=workers, on_result=done
     )
