@@ -130,37 +130,59 @@ The Studio host socket waits for the room snapshot to start before joining its r
 The Invite sheet's **Create record links** holds that mint in the GUI while the
 host's current room has a running or paused take, anyone besides the host
 connected (a guest, a producer or a guest still in the lobby), or a recording
-not yet saved: the button is disabled with the reason, and the click checks
-again before it asks the server. The held copy names the Record header's **End
-room**, the one door that stops the take and waits for the saves ("A take is
-running. Stop it and end the room from the Record header before creating new
-links."; "Someone is in this room. End it from the Record header before
-creating new links."; "<what is still saving> End the room from the Record
-header before creating new links."). The check is `createRoomHold` in
-`record/endRoom.ts`, built on `endRoomReadiness`; it runs in the click on a fresh
-read of the room from the server (`GET /api/record/state`, with the unsaved
-counts), so it works from any stage and does not trust an old snapshot, plus the
-host's own keeper and status poll when the Record stage has them. The command
-palette's **Create record room** (`record.createRoom`, and the Record stage's
-own buttons, which run it) passes the same check (`assertCreateAllowed` in
-`record/recordLinks.ts`) before it asks the server. A room this host just ended
-has nothing left to revoke and does not hold; a cached room list is never
-trusted, so a live room the list does not show (made in another tab, the CLI or
-an agent) still holds; no room on the server (the first room) does not hold; a
-read that fails holds with "Open Record to check the current room before
-creating new links."; a room with a take whose status poll has not answered
-(it runs only on the Record stage) holds with "Open Record so it can check that
-everything has saved. Then end the room from the Record header before creating
-new links." Only the current room is checked: an earlier live room with people
-in it is **not** checked, and the server revokes it. It is also held while Record's End room is under way or an earlier end's
-Undo is open. Nothing is copied when it is held. The check is one moment in
-time: a take can start, or a guest upload, between it and the request, and the
-server refuses only a take that is open by then; a guest can also join in that
-window, and an End room that began in it loses the revoke race to the new
-mint. The GUI hold is a guard, not a guarantee (a server refusal of unsaved takes is a follow-up). After a
-successful mint the GUI shows the server's `warning` and `left_behind_message`
-beside the other notes and rereads the room so the Record stage names the new
-room.
+not yet saved. The button is disabled with the reason (from what the store
+knows: a live take, or people present), and a click checks again against the
+server before it asks for a room, so a recording still saving holds the click
+and says why in the sheet. The held copy names End room in the Record header,
+the one door that stops the take and waits for the saves:
+
+- "A take is running. Stop it, then use End room in the Record header before
+  creating new links."
+- "Someone is in this room. Use End room in the Record header before creating
+  new links."
+- "<what is still saving> Use End room in the Record header before creating
+  new links."
+
+The check is `createRoomHold` in `record/endRoom.ts`, built on
+`endRoomReadiness`. The click reads the room from the server
+(`GET /api/record/state`, with the unsaved counts), so it works from any stage
+and does not trust an old snapshot. When the Record stage is mounted it also
+asks the host's upload poll for new rows and waits for that answer (a late
+answer from before the take landed must not hold a saved room); if none comes
+within 8 s it holds with "Checking what has saved is taking too long. Try again
+in a moment." The host's own keeper state is read as well. The command
+palette's **Create record room** (`record.createRoom`, which the Record
+stage's own buttons also run) passes the same check (`assertCreateAllowed` in
+`record/recordLinks.ts`) before it asks the server; the palette has no Record
+stage rows (it passes `room = null`), so a take there holds with the Open
+Record copy below.
+
+What does not hold:
+
+- A room this host just ended, which has nothing left to revoke.
+- No room on the server (the first room).
+- A live room the cached list does not show (made in another tab, the CLI or an
+  agent) still holds, because the cached list is never trusted.
+
+What holds besides the cases above:
+
+- A read that fails: "Open Record to check the current room before creating
+  new links."
+- A room with a take whose status poll has not answered (it runs only on the
+  Record stage): "Open Record so it can check that everything has saved. Then
+  use End room in the Record header before creating new links."
+- Record's End room under way, or an earlier end's Undo still open (the palette
+  refuses with "Undo is still available." as Invite does).
+
+Only the current room is checked: an earlier live room with people in it is
+**not** checked, and the server revokes it. Nothing is copied when it is held.
+The check is one moment in time: a take can start, or a guest upload, between
+it and the request, and the server refuses only a take that is open by then; a
+guest can also join in that window, and an End room that began in it loses the
+revoke race to the new mint. The GUI hold is a guard, not a guarantee (a server
+refusal of unsaved takes is a follow-up). After a successful mint the GUI shows
+the server's `warning` and `left_behind_message` beside the other notes and
+rereads the room so the Record stage names the new room.
 
 Minting a new room **ends the previous one** when it can: after the new room and
 its `begin_record_session` succeed, every guest and producer token of earlier rooms
