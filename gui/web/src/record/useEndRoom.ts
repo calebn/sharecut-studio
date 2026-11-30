@@ -318,7 +318,8 @@ export function useEndRoom(options: EndRoomOptions) {
         !isLive(first) &&
         presentIds(first).every((id) => before.agreed.includes(id));
       if (unchanged) {
-        current.excuse = pruneExcuse(first, before.excuse);
+        // The first verdict of the wait prunes it against the room as it is then.
+        current.excuse = before.excuse;
         current.agreed = before.agreed;
         current.takeIndex = before.takeIndex;
         return "go";
