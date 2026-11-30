@@ -101,9 +101,11 @@ class JobProgressReporter(ElapsedProgressMixin):
                     self._job.total = total
             if task_id == DOWNLOAD_TASK_ID and self._job.download is not None:
                 self._job.download = {**self._job.download, "bytes": current, "total": total}
+            self._job.note_step_task(task_id, current, total)
             if message is not None:
                 self._job.message = message
             if message and message.startswith("Completed ") and self._job.steps:
+                self._job.clear_step_progress()
                 last = self._job.steps[-1]
                 if last.status == "running":
                     last.finished_at = now
@@ -141,6 +143,7 @@ class JobProgressReporter(ElapsedProgressMixin):
             if text.startswith("Running "):
                 step_name = text.removeprefix("Running ").strip()
                 self._job.steps.append(StepTiming(name=step_name, started_at=now, status="running"))
+                self._job.clear_step_progress()
             elapsed = self._elapsed(now)
         self._emit(
             ProgressEvent(
@@ -166,6 +169,7 @@ class JobProgressReporter(ElapsedProgressMixin):
                 self._job.message = message
             if self._job.kind == "agent" and self._owns_units(task_id):
                 self._job.status = "ok"
+            self._job.note_step_task(task_id, 0, None, ended=True)
             elapsed = self._elapsed(now)
         self._emit(
             ProgressEvent(
@@ -204,6 +208,8 @@ class JobProgressReporter(ElapsedProgressMixin):
                 self._job.steps[-1].status = "error"
                 self._job.steps[-1].error = short
                 self._job.steps[-1].finished_at = now
+                self._job.clear_step_progress()
+            self._job.note_step_task(task_id, 0, None, ended=True)
             elapsed = self._elapsed(now)
         self._emit(
             ProgressEvent(
@@ -230,6 +236,10 @@ class JobProgressReporter(ElapsedProgressMixin):
                 self._job.message = message
             if self._job.kind == "agent" and self._owns_units(task_id):
                 self._job.status = "cancelled"
+            if self._owns_units(task_id):
+                self._job.clear_step_progress()
+            else:
+                self._job.note_step_task(task_id, 0, None, ended=True)
             elapsed = self._elapsed(now)
         self._emit(
             ProgressEvent(
