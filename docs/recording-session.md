@@ -140,17 +140,24 @@ header before creating new links."). The check is `createRoomHold` in
 `record/endRoom.ts`, built on `endRoomReadiness`; it runs in the click on a fresh
 read of the room from the server (`GET /api/record/state`, with the unsaved
 counts), so it works from any stage and does not trust an old snapshot, plus the
-host's own keeper and status poll when the Record stage has them. A room that
-was ended, or has no live links listed, has nothing left to revoke and does not
-hold; no room on the server (the first room) does not hold; a read that fails
-holds with "Open Record to check the current room before creating new links.";
-a room with a take whose status poll has not answered (it runs only on the
-Record stage) holds with "Open Record to check what has saved before creating
-new links." It is also held while Record's End room is under way or an earlier end's
+host's own keeper and status poll when the Record stage has them. The command
+palette's **Create record room** (`record.createRoom`, and the Record stage's
+own buttons, which run it) passes the same check (`assertCreateAllowed` in
+`record/recordLinks.ts`) before it asks the server. A room this host just ended
+has nothing left to revoke and does not hold; a cached room list is never
+trusted, so a live room the list does not show (made in another tab, the CLI or
+an agent) still holds; no room on the server (the first room) does not hold; a
+read that fails holds with "Open Record to check the current room before
+creating new links."; a room with a take whose status poll has not answered
+(it runs only on the Record stage) holds with "Open Record so it can check that
+everything has saved. Then end the room from the Record header before creating
+new links." Only the current room is checked: an earlier live room with people
+in it is **not** checked, and the server revokes it. It is also held while Record's End room is under way or an earlier end's
 Undo is open. Nothing is copied when it is held. The check is one moment in
 time: a take can start, or a guest upload, between it and the request, and the
-server refuses only a take that is open by then, so the GUI hold is a guard,
-not a guarantee (a server refusal of unsaved takes is a follow-up). After a
+server refuses only a take that is open by then; a guest can also join in that
+window, and an End room that began in it loses the revoke race to the new
+mint. The GUI hold is a guard, not a guarantee (a server refusal of unsaved takes is a follow-up). After a
 successful mint the GUI shows the server's `warning` and `left_behind_message`
 beside the other notes and rereads the room so the Record stage names the new
 room.
