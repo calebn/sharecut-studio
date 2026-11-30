@@ -240,6 +240,32 @@ describe("AdvancedSteps", () => {
     },
   );
 
+  it("keeps focus inside the panel when Cancel goes away and no step is listed", async () => {
+    const user = userEvent.setup();
+    function Empty() {
+      const [running, setRunning] =
+        useState<AdvancedStepsProps["running"]>(RUNNING);
+      return (
+        <AdvancedSteps
+          groups={[]}
+          selectedId="gone"
+          running={running}
+          onSelect={vi.fn()}
+          onBack={vi.fn()}
+          onToggle={vi.fn()}
+          onParam={vi.fn()}
+          onReset={vi.fn()}
+          onRunFromHere={vi.fn()}
+          onCancel={() => setRunning(undefined)}
+        />
+      );
+    }
+    const { container } = render(<Empty />);
+    screen.getByRole("button", { name: "Cancel" }).focus();
+    await user.keyboard("{Enter}");
+    expect(document.activeElement).toBe(container.querySelector(".sys-adv"));
+  });
+
   it("reads a fractional value without float noise", () => {
     const groups = GROUPS.map((group) => ({
       ...group,

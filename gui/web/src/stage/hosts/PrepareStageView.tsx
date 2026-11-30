@@ -45,6 +45,11 @@ export function PrepareStageView({
   const inStep = groups.some((group) =>
     group.steps.some((step) => step.id === selectedId),
   );
+  const [wasInStep, setWasInStep] = useState(inStep);
+  if (inStep !== wasInStep) {
+    setWasInStep(inStep);
+    if (chosen === "peek") setChosen(null);
+  }
   const detent = chosen ?? (inStep ? "half" : "full");
   return (
     <HostBody

@@ -92,9 +92,7 @@ test("the step list has one heading, named for the dialog", async ({
   await expect(
     sheet.getByRole("heading", { name: "Advanced steps" }),
   ).toHaveCount(1);
-  expect(
-    await sheet.getByRole("heading", { level: 3 }).count(),
-  ).toBeGreaterThanOrEqual(2);
+  await expect(sheet.getByRole("heading", { level: 3 }).nth(1)).toBeVisible();
   await expect(
     sheet.getByRole("button", { name: "Close", exact: true }),
   ).toBeFocused();
@@ -185,6 +183,19 @@ test("choosing a step right after a drag leaves no drag styles behind", async ({
   await expect(sheet).not.toHaveAttribute("data-drawer-motion", /.+/);
   expect(await sheet.evaluate((node) => node.style.height)).toBe("");
   expect(await sheet.evaluate((node) => node.style.transform)).toBe("");
+});
+
+test("a strip choice does not hide the settings of the step chosen next", async ({
+  page,
+}) => {
+  const sheet = await openAdvanced(page);
+  await sheet.getByRole("button", { name: "Collapse to strip" }).tap();
+  await expect(grip(sheet)).toHaveAttribute("aria-valuetext", "Strip");
+  await row(sheet, FIRST_STEP).press("Enter");
+  await expect(
+    sheet.getByRole("heading", { level: 2, name: FIRST_STEP }),
+  ).toBeAttached();
+  await expectDetent(sheet, "half");
 });
 
 test.describe("a 320 wide phone", () => {

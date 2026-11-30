@@ -337,7 +337,7 @@ export function AdvancedSteps({
       ? () =>
           heading.current ??
           root.current?.querySelector<HTMLElement>(".sys-adv-open") ??
-          null
+          root.current
       : () => null,
   );
 
@@ -359,7 +359,7 @@ export function AdvancedSteps({
   if (selected) {
     const off = selected.optional && !selected.enabled;
     return (
-      <div ref={root} className="sys-adv">
+      <div ref={root} className="sys-adv" tabIndex={-1}>
         <div className="sys-adv-bar">
           <Button onClick={onBack}>
             <SystemIcon name="chevron-left" size={16} />
@@ -419,7 +419,7 @@ export function AdvancedSteps({
   }
 
   return (
-    <div ref={root} className="sys-adv">
+    <div ref={root} className="sys-adv" tabIndex={-1}>
       <p className="sys-adv-result">{SESSION_SCOPE}</p>
       {status}
       {groups.map((group) => (

@@ -94,6 +94,19 @@ describe("PrepareStageView phone detents", () => {
     expect(panel()).toHaveClass("bottom-sheet--half");
   });
 
+  it("does not carry a strip choice from the list onto a step or back", () => {
+    const { rerender } = render(stage());
+    const slider = () => screen.getByRole("slider", { name: "Sheet height" });
+    fireEvent.change(slider(), { target: { value: "0" } });
+    expect(panel()).toHaveClass("bottom-sheet--peek");
+    rerender(stage({ selectedId: "align" }));
+    expect(panel()).toHaveClass("bottom-sheet--half");
+    fireEvent.change(slider(), { target: { value: "0" } });
+    expect(panel()).toHaveClass("bottom-sheet--peek");
+    rerender(stage());
+    expect(panel()).toHaveClass("bottom-sheet--full");
+  });
+
   it("opens at full again after the sheet closes", async () => {
     const user = userEvent.setup();
     const { rerender } = render(stage({ selectedId: "align" }));
