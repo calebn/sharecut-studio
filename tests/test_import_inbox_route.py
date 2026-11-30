@@ -145,6 +145,49 @@ def test_an_id_that_is_not_exactly_a_lowercase_v4_is_never_served(
     assert (inbox / folder / "My Clip.sharecutseg").exists()
 
 
+@pytest.mark.parametrize(
+    "folder",
+    [
+        "4de57c6a-98b3-4ee0-c203-5b8829a60452",
+        "4de57c6a-98b3-4ee0-0203-5b8829a60452",
+        "4de57c6a-98b3-4ee0-f203-5b8829a60452",
+        "4de57c6a-98b3-0ee0-a203-5b8829a60452",
+        "4de57c6a-98b3-5ee0-a203-5b8829a60452",
+        "4de57c6a-98b3-fee0-a203-5b8829a60452",
+    ],
+    ids=["variant-c", "variant-0", "variant-f", "version-0", "version-5", "version-f"],
+)
+def test_an_id_with_a_version_or_variant_nibble_out_of_range_is_never_served(
+    inbox: Path, client: TestClient, folder: str
+) -> None:
+    _receive_as(inbox, folder)
+
+    assert client.get(f"/api/import/inbox/{folder}").status_code == 404
+    assert client.delete(f"/api/import/inbox/{folder}").status_code == 404
+    assert (inbox / folder / "My Clip.sharecutseg").exists()
+
+
+@pytest.mark.parametrize(
+    "folder",
+    [
+        "4de57c6a-98b3-4ee0-8203-5b8829a60452",
+        "4de57c6a-98b3-4ee0-9203-5b8829a60452",
+        "4de57c6a-98b3-4ee0-a203-5b8829a60452",
+        "4de57c6a-98b3-4ee0-b203-5b8829a60452",
+    ],
+    ids=["variant-8", "variant-9", "variant-a", "variant-b"],
+)
+def test_each_rfc_4122_variant_nibble_is_served(
+    inbox: Path, client: TestClient, folder: str
+) -> None:
+    _receive_as(inbox, folder)
+
+    res = client.get(f"/api/import/inbox/{folder}")
+
+    assert res.status_code == 200
+    assert res.content == b"PK-bytes"
+
+
 def test_a_directory_as_the_only_member_is_not_served(inbox: Path, client: TestClient) -> None:
     inbox_id = "4de57c6a-98b3-4ee0-a203-5b8829a60452"
     (inbox / inbox_id / "nested.sharecutseg").mkdir(parents=True)
