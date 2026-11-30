@@ -6,6 +6,8 @@ import time
 from typing import Any
 from uuid import uuid4
 
+from pydantic import BaseModel
+
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.record.commands import RecordCommand
 from podcast_mcp.services.record.landing import RecordLandingService, RecordTakeOpenError
@@ -15,6 +17,14 @@ from podcast_mcp.services.record.reducer import START_SUPERSEDED_MSG, RecordStat
 from podcast_mcp.services.record.service import RecordSessionService
 from podcast_mcp.services.record.state import HOST_PARTICIPANT_ID, parse_session_target
 from podcast_mcp.services.record.track_choice import RecordTrackService
+
+
+class PreRollSetting(BaseModel):
+    """What ``SetPreRoll`` settled: the room's Quiet please switch and any round still open."""
+
+    pre_roll_enabled: bool
+    state: str
+    pre_roll_left_ms: int = 0
 
 
 class RecordControlService:
@@ -90,8 +100,13 @@ class RecordControlService:
     def set_target(self, target: str | dict[str, Any] | None = None) -> dict[str, Any]:
         return self._host("SetTarget", {"target": parse_session_target(target).model_dump()})
 
-    def set_pre_roll(self, enabled: bool) -> dict[str, Any]:
-        return self._host("SetPreRoll", {"enabled": enabled})
+    def set_pre_roll(self, enabled: bool) -> PreRollSetting:
+        snap = self._host("SetPreRoll", {"enabled": enabled})
+        return PreRollSetting(
+            pre_roll_enabled=snap.get("pre_roll_enabled") is not False,
+            state=str(snap.get("state") or ""),
+            pre_roll_left_ms=int(snap.get("pre_roll_left_ms") or 0),
+        )
 
     def set_guests_see_notes(self, enabled: bool) -> dict[str, Any]:
         return self._host("SetGuestsSeeNotes", {"enabled": enabled})

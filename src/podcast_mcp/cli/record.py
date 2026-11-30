@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import typer
+from pydantic import BaseModel
 
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.record import RecordControlService, RecordLandingError, RecordStateError
@@ -27,7 +28,8 @@ def _invoke(project: Path, op: Callable[[RecordControlService], Any]) -> None:
     except (RecordStateError, RecordLandingError, CodedValueError) as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc
-    typer.echo(json.dumps(out, indent=2))
+    shown = out.model_dump(mode="json") if isinstance(out, BaseModel) else out
+    typer.echo(json.dumps(shown, indent=2))
 
 
 def _run(project: Path, op: str, *, quiet_please: bool = False) -> None:
