@@ -11,7 +11,7 @@ Reading-room actions and Invite sheet actions/checkbox labels use the shared
 any stage, and the Deliver page carries only the Listen link row, after the
 Episode file and above the sticky Export bar. Stop sharing, and End room on an
 earlier room, act at once and leave an Undo toast for the server's restore
-window of up to 30 s (`feedback/FeedbackToast`), so there is no second sheet.
+window of 10 s (`feedback/FeedbackToast`; the server caps any window at 30 s), so there is no second sheet.
 While the current room still has a take, people or unsaved audio, **Create record
 links** is disabled and a status note under the buttons says why (the Invite
 sheet's held Create note). Dialog and sheet close buttons use the same
