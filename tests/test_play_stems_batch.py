@@ -291,3 +291,46 @@ def test_mix_trim_db_passes_its_lock_timeout_to_the_one_batch(minimal_project, m
     _play(ws, 2).mix_trim_db(lock_timeout=2.5)
 
     assert seen == [(["t0", "t1"], 2.5)]
+
+
+def test_a_repeated_id_renders_once(minimal_project, monkeypatch) -> None:
+    ws = _batch_workspace(minimal_project, 2)
+    rendered: list[str] = []
+    _render_hook(monkeypatch, rendered.append)
+
+    out = _play(ws, 2).ensure_stems(["t0", "t0", "t1"])
+
+    assert sorted(rendered) == ["t0", "t1"]
+    assert list(out) == ["t0", "t1"]
+
+
+def test_waveforms_are_queued_after_the_lock_is_released(minimal_project, monkeypatch) -> None:
+    ws = _batch_workspace(minimal_project, 2)
+    held: list[bool] = []
+    monkeypatch.setattr(
+        stems_module,
+        "schedule_stem_waveforms",
+        lambda project, _ids, **_kw: held.append(render_lock_held(project)),
+    )
+
+    _play(ws, 2).ensure_stems(["t0", "t1"])
+
+    assert held == [False]
+
+
+def test_mix_trim_db_renders_only_the_stale_stems(minimal_project, monkeypatch) -> None:
+    ws = _batch_workspace(minimal_project, 2)
+    play = _play(ws, 2)
+    play.ensure_stem("t0")
+    seen: list[list[str]] = []
+    real = PlayService.ensure_stems
+
+    def spy(self, track_ids, *, lock_timeout):
+        seen.append(list(track_ids))
+        return real(self, track_ids, lock_timeout=lock_timeout)
+
+    monkeypatch.setattr(PlayService, "ensure_stems", spy)
+
+    play.mix_trim_db()
+
+    assert seen == [["t1"]]
