@@ -187,3 +187,173 @@ test.describe("End room from Invite", () => {
     });
   });
 });
+
+function headerEnd(host: Page): Locator {
+  return host
+    .locator(".sys-room-view-header--embedded")
+    .getByRole("button", { name: "End room", exact: true });
+}
+
+async function answerEnd(host: Page, title: string) {
+  const dialog = host.getByRole("dialog", { name: title });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("Recording stops and saves.");
+  await dialog.getByRole("button", { name: "End room", exact: true }).click();
+}
+
+/** The take's rows on the host's upload status, as the server reports them now. */
+async function takeRows(host: Page, projectPath: string) {
+  const res = await host.request.get("/api/record/upload", {
+    params: { path: projectPath },
+  });
+  const body = (await res.json()) as {
+    segments?: Array<{ take_index?: number; landed?: boolean }>;
+  };
+  return (body.segments ?? []).filter((row) => row.take_index === 0);
+}
+
+test.describe("End room from the Record header", () => {
+  test("an idle empty room ends on one tap, and Undo brings it back", async ({
+    browser,
+  }: {
+    browser: Browser;
+  }) => {
+    await withShareableProject(async (projectPath) => {
+      await withBrowserPages(browser, [LAPTOP], async ([host]) => {
+        await markSharecutE2e(host!);
+        await openProject(host!, projectPath, { query: "&e2e=1" });
+        const room = await createRecordRoom(host!, projectPath);
+        await goToStage(host!, "record");
+        await headerEnd(host!).click();
+        await expect(toast(host!)).toContainText("Room ended.");
+        expect(await liveRooms(host!, projectPath)).toEqual([]);
+        await expect(host!.getByText("No record room yet")).toBeVisible();
+        await toast(host!).getByRole("button", { name: "Undo" }).click();
+        await expect(toast(host!)).toContainText("Room restored.");
+        expect(await liveRooms(host!, projectPath)).toContain(room.session_id);
+      });
+    });
+  });
+
+  test("a live take is stopped and landed before the room is revoked, and a failed revoke retries in one tap", async ({
+    browser,
+  }: {
+    browser: Browser;
+  }) => {
+    await withLiveTake(browser, LAPTOP, async ({ host, projectPath, room }) => {
+      const landedAtRevoke: boolean[][] = [];
+      let failNext = true;
+      await host.route("**/api/shares/rooms/*/revoke", async (route) => {
+        const rows = await takeRows(host, projectPath);
+        landedAtRevoke.push(rows.map((row) => row.landed === true));
+        if (failNext) {
+          failNext = false;
+          await route.fulfill({
+            status: 500,
+            contentType: "application/json",
+            body: JSON.stringify({ detail: "Server unavailable" }),
+          });
+          return;
+        }
+        await route.continue();
+      });
+      await headerEnd(host).click();
+      await answerEnd(host, "End room for 1 guest?");
+      await expect(host.getByText("Couldn't end the room.")).toBeVisible();
+      expect(await liveRooms(host, projectPath)).toContain(room.session_id);
+      expect(landedAtRevoke).toHaveLength(1);
+      expect(landedAtRevoke[0]!.length).toBeGreaterThan(0);
+      expect(landedAtRevoke[0]!.every(Boolean)).toBe(true);
+
+      // One tap: no dialog, no second stop.
+      await headerEnd(host).click();
+      await expect(toast(host)).toContainText("Room ended.");
+      expect(await liveRooms(host, projectPath)).toEqual([]);
+      expect(landedAtRevoke).toHaveLength(2);
+      expect(landedAtRevoke[1]!.every(Boolean)).toBe(true);
+    });
+  });
+
+  test("a refused stop keeps the room and the take, says why, and ends nothing", async ({
+    browser,
+  }: {
+    browser: Browser;
+  }) => {
+    await withLiveTake(browser, LAPTOP, async ({ host, projectPath, room }) => {
+      let revoked = false;
+      await host.route("**/api/shares/rooms/*/revoke", async (route) => {
+        revoked = true;
+        await route.continue();
+      });
+      await host.route("**/api/record/command", async (route) => {
+        const sent = route.request().postData() ?? "";
+        if (sent.includes('"command_type":"Stop"')) {
+          await route.fulfill({
+            status: 500,
+            contentType: "application/json",
+            body: JSON.stringify({ detail: "Stop failed" }),
+          });
+          return;
+        }
+        await route.continue();
+      });
+      await headerEnd(host).click();
+      await answerEnd(host, "End room for 1 guest?");
+      await expect(
+        host.getByText(/Couldn't stop the take\. The room is still open\./),
+      ).toBeVisible();
+      await expect(headerEnd(host)).toBeEnabled();
+      expect(revoked).toBe(false);
+      expect(await liveRooms(host, projectPath)).toContain(room.session_id);
+      await expect(
+        host.getByRole("button", { name: "Stop take", exact: true }),
+      ).toBeVisible();
+    });
+  });
+
+  for (const size of [
+    { width: 320, height: 568 },
+    { width: 360, height: 640 },
+  ]) {
+    test(`at ${size.width} px End room has its own 44 px row and nothing overflows`, async ({
+      browser,
+    }: {
+      browser: Browser;
+    }) => {
+      await withShareableProject(async (projectPath) => {
+        await withBrowserPages(browser, [LAPTOP], async ([host]) => {
+          await markSharecutE2e(host!);
+          await openProject(host!, projectPath, { query: "&e2e=1" });
+          await createRecordRoom(host!, projectPath);
+          await goToStage(host!, "record");
+          await host!.setViewportSize(size);
+          const end = headerEnd(host!);
+          await expect(end).toBeVisible();
+          const box = (await end.boundingBox())!;
+          expect(box.height).toBeGreaterThanOrEqual(TOUCH_MIN);
+          expect(box.x).toBeGreaterThanOrEqual(0);
+          expect(box.x + box.width).toBeLessThanOrEqual(size.width);
+          const overflow = await host!.evaluate(
+            () =>
+              document.documentElement.scrollWidth -
+              document.documentElement.clientWidth,
+          );
+          expect(overflow).toBeLessThanOrEqual(0);
+          for (const sibling of [
+            ".sys-room-view-session",
+            ".sys-room-view-header--embedded .sys-pill",
+          ]) {
+            const other = await host!.locator(sibling).first().boundingBox();
+            if (!other) continue;
+            const apart =
+              box.y >= other.y + other.height ||
+              other.y >= box.y + box.height ||
+              box.x >= other.x + other.width ||
+              other.x >= box.x + box.width;
+            expect(apart, `${sibling} overlaps End room`).toBe(true);
+          }
+        });
+      });
+    });
+  }
+});
