@@ -5,6 +5,7 @@ import {
   CREATE_HELD_LIVE,
   CREATE_HELD_OPEN_RECORD,
   CREATE_HELD_PRESENT,
+  CREATE_HELD_SLOW,
   CREATE_HELD_UNCHECKED,
   createHeldSaving,
   END_ROOM_UNCHECKED_REASON,
@@ -1469,7 +1470,7 @@ describe("creating record links with a current room", () => {
       roomLookup: "found",
       hostSegments: [landedHost],
       hostSegmentsSeq: 1,
-      refreshHostSegments: () => null,
+      refreshHostSegments: () => 1,
       captureSettled: true,
       keeperRanTake: false,
       capture: { keeperError: null },
@@ -1603,9 +1604,76 @@ describe("creating record links with a current room", () => {
 
   it("holds with Open Record when no status poll has answered for a room with a take", async () => {
     stageRoom(savedTake);
-    await mountRoom({ hostSegments: [], hostSegmentsSeq: 0 });
+    await mountRoom({
+      hostSegments: [],
+      hostSegmentsSeq: 0,
+      refreshHostSegments: () => null,
+    });
     act(() => flow.createRecord());
     await held(CREATE_HELD_OPEN_RECORD);
+    expect(createHostRecordRoom).not.toHaveBeenCalled();
+  });
+
+  it("does not trust cached rows when no poll runs", async () => {
+    stageRoom(savedTake);
+    await mountRoom({
+      hostSegments: [landedHost],
+      refreshHostSegments: () => null,
+    });
+    act(() => flow.createRecord());
+    await held(CREATE_HELD_OPEN_RECORD);
+  });
+
+  describe("when the host's upload poll never answers", () => {
+    beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
+    afterEach(() => vi.useRealTimers());
+
+    it("creates when the server has no room, instead of waiting out a 404ing poll", async () => {
+      useRecordHostStore.setState({
+        snapshot: recordSnapshot({ session_id: "gone" }),
+      });
+      loadHostRecordState.mockResolvedValue(null);
+      await mountRoom({ hostSegmentsSeq: 0, refreshHostSegments: () => 7 });
+      act(() => flow.createRecord());
+      await act(() => vi.advanceTimersByTimeAsync(8500));
+      await waitFor(() => expect(createHostRecordRoom).toHaveBeenCalled());
+    });
+
+    it("holds as slow only when the server's room has a take", async () => {
+      stageRoom(savedTake);
+      await mountRoom({ hostSegmentsSeq: 0, refreshHostSegments: () => 7 });
+      act(() => flow.createRecord());
+      await act(() => vi.advanceTimersByTimeAsync(8500));
+      await held(CREATE_HELD_SLOW);
+    });
+  });
+
+  it("creates nothing when the sheet closes during the hold", async () => {
+    stageRoom(savedTake);
+    let release: () => void = () => undefined;
+    loadHostRecordState.mockReturnValue(
+      new Promise((resolve) => {
+        release = () =>
+          resolve(
+            recordSnapshot({
+              session_id: "sess1",
+              ...savedTake,
+              unlanded_takes: 0,
+              unlanded_saving: 0,
+              unlanded_stalled: 0,
+              participants: [host],
+            }),
+          );
+      }),
+    );
+    await mountRoom();
+    act(() => flow.createRecord());
+    leaveDeliver();
+    release();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(flow.busy).toBe(false));
     expect(createHostRecordRoom).not.toHaveBeenCalled();
   });
 

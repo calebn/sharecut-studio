@@ -29,11 +29,11 @@ import {
 import {
   assertCreateAllowed,
   copyText,
+  createdRoomNotes,
   END_ROOM_UNCHECKED_REASON,
   earlierRoomEndable,
   freshHostRows,
   RECORD_END_RUNNING,
-  STALE_ROOM_LINKS_WARNING,
   useHostRoomReader,
   useRecordHostStore,
 } from "../../record";
@@ -513,13 +513,14 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
   }, [announceStatus]);
 
   const holdCreate = useStableCallback(async (projectPath: string) => {
-    const rows = await freshHostRows(readHostRoom);
+    const { rows, slow } = await freshHostRows(readHostRoom);
     const room = readHostRoom();
     await assertCreateAllowed(
       projectPath,
       room
         ? {
             rows,
+            rowsSlow: slow,
             hostKeeper: {
               settled: room.captureSettled ?? true,
               error: room.capture?.keeperError ?? null,
@@ -544,6 +545,8 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
     if (!owner) return;
     const made = (async () => {
       await holdCreate(scope.projectPath);
+      // The hold can take seconds; a closed sheet or another project owns nothing now.
+      if (!isCurrent(scope) || busyOwner.current !== owner) throw ABANDONED;
       return createHostRecordRoom(scope.projectPath);
     })();
     const copying = copyWhenReady(
@@ -579,12 +582,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
           announce("Record links created");
         }
         await load(scope);
-        const notes = [
-          shareWarning(room.guest),
-          room.warning ?? null,
-          room.left_behind_message ?? null,
-          room.linksStale ? STALE_ROOM_LINKS_WARNING : null,
-        ].filter((note) => note !== null);
+        const notes = createdRoomNotes(room, shareWarning(room.guest));
         if (notes.length > 0 && isCurrent(scope)) {
           setError((now) => [now, ...notes].filter(Boolean).join(" "));
         }

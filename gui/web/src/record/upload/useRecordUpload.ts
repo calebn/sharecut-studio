@@ -557,6 +557,8 @@ export type HostUploadPoll = {
   answeredSeq: number;
   /** Starts a poll now and returns its number: once `answeredSeq` reaches it, the rows are no older than this call. Null when no poll can run. */
   refresh: () => number | null;
+  /** Changes when the poll stops, starts or moves to another transport, so a wait can tell its poll is gone. */
+  owner: object;
 };
 
 /** The host's status rows, polled every 2 s, with a way to ask for a poll that postdates an event. */
@@ -613,5 +615,10 @@ export function useHostUploadPoll(
     };
   }, [enabled, transport, owner]);
   const refresh = useCallback(() => pollNow.current?.() ?? null, []);
-  return { segments: view.segments, answeredSeq: view.answeredSeq, refresh };
+  return {
+    segments: view.segments,
+    answeredSeq: view.answeredSeq,
+    refresh,
+    owner,
+  };
 }
