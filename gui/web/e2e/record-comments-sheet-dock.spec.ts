@@ -16,6 +16,7 @@ import {
   roomTile,
 } from "./recordRoom";
 import { inRoom, LAPTOP, phoneAt } from "./recordRoomPages";
+import { settleSheet } from "./sheetSettle";
 import { setTheme } from "./theme";
 
 /**
@@ -41,6 +42,7 @@ async function setDetent(page: Page, detent: Detent) {
     .locator(".bottom-sheet-detent")
     .fill(String(DETENTS.indexOf(detent)));
   await expect(panel(page)).toHaveClass(new RegExp(`bottom-sheet--${detent}`));
+  await settleSheet(panel(page));
 }
 
 async function settledBottom(locator: Locator) {

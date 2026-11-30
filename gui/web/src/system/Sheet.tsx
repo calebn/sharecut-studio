@@ -211,6 +211,7 @@ export function Sheet({
             : undefined
         }
         className={panelClassName}
+        animateDetent
         size={detent === "fit" ? "fit" : shown}
         drawer={
           detent === "fit"

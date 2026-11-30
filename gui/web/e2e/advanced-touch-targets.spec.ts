@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { e2eProjectPath } from "./env";
+import { settleSheet } from "./sheetSettle";
 import { openProject } from "./stageNav";
 
 const TOUCH_MIN = 44;
@@ -22,6 +23,7 @@ async function openAdvanced(page: Page): Promise<Locator> {
       sheet.getByRole("button", { name: /^Collapse to / }),
     ).toBeVisible();
   }
+  await settleSheet(sheet);
   await expect(sheet.getByRole("switch").first()).toBeVisible();
   return sheet;
 }

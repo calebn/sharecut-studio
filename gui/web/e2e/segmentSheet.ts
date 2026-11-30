@@ -1,4 +1,5 @@
 import { expect, type Locator } from "@playwright/test";
+import { settleSheet } from "./sheetSettle";
 
 const box = async (locator: Locator) => {
   const found = await locator.boundingBox();
@@ -64,11 +65,7 @@ export async function expectResizes(
   const start = await detentOf(sheet);
   const settle = async (want: string) => {
     await expect.poll(() => detentOf(sheet)).toBe(want);
-    await sheet.evaluate(async (element) => {
-      await Promise.all(
-        element.getAnimations({ subtree: true }).map((a) => a.finished),
-      );
-    });
+    await settleSheet(sheet);
   };
   if (start === "half") {
     await expect(slider).toHaveAttribute("aria-valuetext", "Half height");

@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
 } from "react";
 import { createPortal } from "react-dom";
@@ -14,7 +15,11 @@ import { revealBelowChrome } from "./focusAndReveal";
 import { Icon } from "./Icon";
 import { SheetHostPlacement } from "./sheetHost";
 import { useDialogModal } from "./useDialogModal";
-import { useDrawerSwipe } from "./useDrawerSwipe";
+import {
+  DETENT_MOTION_ATTR,
+  DRAWER_MOTION_ATTR,
+  useDrawerSwipe,
+} from "./useDrawerSwipe";
 import { useKeepFocusInView } from "./useKeepFocusInView";
 import { useSheetHost } from "./useSheetHost";
 
@@ -88,6 +93,7 @@ type Props = {
   /** Extra class on the panel. */
   className?: string;
   placement?: SheetPlacement;
+  animateDetent?: boolean;
 };
 
 /**
@@ -114,6 +120,7 @@ export function BottomSheet({
   back,
   className,
   placement = "sheet",
+  animateDetent = false,
 }: Props) {
   const column = placement === "column";
   const drawer = column ? undefined : requestedDrawer;
@@ -163,6 +170,45 @@ export function BottomSheet({
   }, [open, detent]);
   const isExpanded = expanded ?? size === expandedSize;
   const current = drawer ? drawer.detent : isExpanded ? expandedSize : size;
+
+  const motionFrom = useRef<DrawerDetent | undefined>(undefined);
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    const from = motionFrom.current;
+    const rests = current === "half" || current === "full";
+    motionFrom.current =
+      open && panel && !column && rests ? current : undefined;
+    if (!panel) return;
+    if (
+      !animateDetent ||
+      column ||
+      !rests ||
+      (from !== "half" && from !== "full") ||
+      from === current ||
+      panel.hasAttribute(DRAWER_MOTION_ATTR)
+    ) {
+      panel.removeAttribute(DETENT_MOTION_ATTR);
+      return;
+    }
+    panel.setAttribute(DETENT_MOTION_ATTR, "");
+    let alive = true;
+    const frame = requestAnimationFrame(() => {
+      const running = (panel.getAnimations?.() ?? []).filter(
+        (animation) =>
+          "transitionProperty" in animation &&
+          animation.transitionProperty === "height",
+      );
+      void Promise.allSettled(
+        running.map((animation) => animation.finished),
+      ).then(() => {
+        if (alive) panel.removeAttribute(DETENT_MOTION_ATTR);
+      });
+    });
+    return () => {
+      alive = false;
+      cancelAnimationFrame(frame);
+    };
+  }, [open, current, animateDetent, column]);
 
   const dismiss = useCallback(() => {
     onClose();
