@@ -494,7 +494,7 @@ One icon per verb, everywhere (principle 10, 11). Labels stay as accessible name
 
 ### Readiness check
 
-- **Today:** the export result says how many pending cuts the export leaves out ("2 pending cuts are not in this export", desktop F11), and files from an older mix read "Export is out of date".
+- **Today:** the Episode file section says under the exported files how many pending cuts the export leaves out ("2 pending cuts are not in this export", desktop F11); an audio file from an older export reads "Export is out of date" and other files read "Edited since export".
 - **Fate:** new.
 - **Spec:** a list of Check rows, 48 px each, in two columns on desktop (one on phone): "Suggestions decided 14 of 14", "Comments resolved 2 of 3", "Unsure words checked 0 left", "Mix up to date", "Loudness −16.0 LUFS" (after export: measured; before: target with "will be checked"), "Peaks under −1.5 dBTP", "Chapters 5", "Edits saved 24 s shorter" ("No cuts yet" when nothing was cut). Each open row has a fix button that opens the right stage with the item selected ("Resolve" opens Review on that comment). The section title is a sentence that summarizes: "Ready to export" or "2 things left. You can still export." Nothing here blocks Export.
 - **Shared elements used:** Readiness check list, Check row.
