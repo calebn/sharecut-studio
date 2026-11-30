@@ -1,5 +1,9 @@
 import { useId } from "react";
-import { earlierRoomEndable, useRecordHostStore } from "../../../record";
+import {
+  earlierRoomEndable,
+  liveRoomHold,
+  useRecordHostStore,
+} from "../../../record";
 import {
   formatWhen,
   type RecordRoomGroup,
@@ -33,6 +37,18 @@ export function RecordLinks({
 }: EndProps & { labelledBy: string }) {
   const { options } = props;
   const { rooms } = shareRowsOf(options.rows);
+  // Create ends every earlier room, so it waits for the Record header's End room while the current
+  // room has a take or someone in it. The click checks what has saved.
+  const held = useRecordHostStore((s) =>
+    s.snapshot
+      ? liveRoomHold({
+          snapshot: s.snapshot,
+          endedSessionId: s.endedSessionId,
+          listedLiveRoomIds: rooms.map((room) => room.sessionId),
+        })
+      : null,
+  );
+  const heldNote = useDisabledReasonNote(held, "inv-note");
   return (
     <>
       {rooms.length === 0 ? (
@@ -57,11 +73,13 @@ export function RecordLinks({
       )}
       <div className="inv-actions">
         <Button
-          disabledReason={copyReasonOf(options)}
+          disabledReason={copyReasonOf(options) ?? held ?? undefined}
+          {...heldNote.describedBy}
           onClick={options.onCreateRecord}
         >
           Create record links
         </Button>
+        {heldNote.note}
         {rooms.length > 0 && options.onOpenRecord ? (
           <Button
             disabledReason={options.busy ? BUSY_REASON : undefined}
