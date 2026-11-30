@@ -1638,6 +1638,34 @@ describe("creating record links with a current room", () => {
     useRecordHostStore.setState({ endedSessionId: null });
   });
 
+  it("holds a live server room that the loaded room list does not show", async () => {
+    stageRoom({ state: "recording", take_index: 0 });
+    listHostShares.mockResolvedValue(
+      listed([{ ...guestRow, session_id: "older-room" }]),
+    );
+    await mountRoom();
+    act(() => flow.createRecord());
+    await held(CREATE_HELD_LIVE);
+    expect(recheck).not.toHaveBeenCalled();
+  });
+
+  it("does not recheck the room when the create is held", async () => {
+    stageRoom({
+      participants: [
+        host,
+        recordParticipant({
+          participant_id: "g1",
+          role: "guest",
+          connected: true,
+        }),
+      ],
+    });
+    await mountRoom();
+    act(() => flow.createRecord());
+    await held(CREATE_HELD_PRESENT);
+    expect(recheck).not.toHaveBeenCalled();
+  });
+
   it("holds before the room list has answered, whatever the snapshot says", async () => {
     stageRoom({ state: "recording", take_index: 0 });
     listHostShares.mockReturnValue(new Promise(() => undefined));

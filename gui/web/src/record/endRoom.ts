@@ -339,14 +339,15 @@ export type CreateRoomHold = { kind: "go" } | { kind: "hold"; reason: string };
 export type LiveRoomHoldInput = {
   snapshot: RecordSnapshot;
   endedSessionId: string | null;
-  listedLiveRoomIds: readonly string[];
 };
 
+/**
+ * Only a room this host has just ended is safe to create over. A cached room
+ * list is never trusted here: it can lag a room made in another tab, the CLI
+ * or an agent, so the server's own answer stands.
+ */
 function hasNothingToRevoke(input: LiveRoomHoldInput): boolean {
-  return (
-    input.snapshot.session_id === input.endedSessionId ||
-    !input.listedLiveRoomIds.includes(input.snapshot.session_id)
-  );
+  return input.snapshot.session_id === input.endedSessionId;
 }
 
 export function liveRoomHold(input: LiveRoomHoldInput): string | null {
@@ -361,7 +362,6 @@ export type CreateRoomHoldInput = {
   snapshot: RecordSnapshot | null;
   lookup: string | null;
   endedSessionId: string | null;
-  listedLiveRoomIds: readonly string[];
   unsaved: EndUnsaved | null;
   rows: Rows | null;
   hostKeeper: EndRoomKeeper;

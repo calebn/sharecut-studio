@@ -567,7 +567,6 @@ describe("createRoomHold", () => {
     snapshot: room({ participants: [host, gone] }),
     lookup: "found",
     endedSessionId: null,
-    listedLiveRoomIds: ["sess-1"],
     unsaved: SAVED,
     rows: both,
     hostKeeper: { settled: true, error: null },
@@ -579,7 +578,7 @@ describe("createRoomHold", () => {
     expect(createRoomHold(input(over))).toEqual({ kind: "go" });
 
   it("goes for the first room: no snapshot and the server confirms none", () => {
-    goes({ snapshot: null, lookup: "none", listedLiveRoomIds: [] });
+    goes({ snapshot: null, lookup: "none" });
   });
 
   it.each(["checking", "failed", "found", null])(
@@ -587,12 +586,15 @@ describe("createRoomHold", () => {
     (lookup) => holds({ snapshot: null, lookup }, CREATE_HELD_UNCHECKED),
   );
 
-  it("goes when the snapshot room was ended or has no live links left", () => {
+  it("goes only when the snapshot room was just ended", () => {
     goes({
       snapshot: room({ state: "recording" }),
       endedSessionId: "sess-1",
     });
-    goes({ snapshot: room({ state: "recording" }), listedLiveRoomIds: [] });
+  });
+
+  it("holds a live room whatever a cached room list says", () => {
+    holds({ snapshot: room({ state: "recording" }) }, CREATE_HELD_LIVE);
   });
 
   it.each(["recording", "paused"] as const)(

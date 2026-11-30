@@ -21,6 +21,7 @@ export {
   landGate,
   moreRoomToneReason,
   otherRoomEndable,
+  RECORD_END_RUNNING,
   roomToneRoundLeftMs,
   type StartBlockerItem,
 } from "./hostControls";
@@ -51,6 +52,8 @@ export { emitRecordSignal, isRecordSignal } from "./monitor/signalBus";
 export { noteItems } from "./noteItems";
 export {
   activeGuestLink,
+  assertCreateAllowed,
+  CreateHeld,
   copyText,
   createRecordRoomAndCopyGuestLink,
   STALE_ROOM_LINKS_WARNING,
