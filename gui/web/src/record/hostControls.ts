@@ -132,6 +132,22 @@ export const END_ROOM_UNCHECKED_REASON =
   "Open Record to check this room before ending it.";
 
 /**
+ * Why Create record links is held. It mints a new room and ends every earlier room, the current one
+ * included, with no Undo, so it waits for the one door that stops takes and waits for saves: End room
+ * in the Record header.
+ */
+export const CREATE_HELD_LIVE =
+  "A take is running. Stop it and end the room from the Record header before creating new links.";
+export const CREATE_HELD_PRESENT =
+  "Someone is in this room. End it from the Record header before creating new links.";
+export const CREATE_HELD_OPEN_RECORD =
+  "Open Record to check what has saved before creating new links.";
+export const CREATE_HELD_UNCHECKED =
+  "Open Record to check the current room before creating new links.";
+export const createHeldSaving = (reason: string) =>
+  `${reason} End the room from the Record header before creating new links.`;
+
+/**
  * Invite's End room is only for an earlier room: one that is not the Record
  * stage's current room, with the host's snapshot known. It ends at once with
  * Undo and does not check that room for connected guests or unsaved takes.

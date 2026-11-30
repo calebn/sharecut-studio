@@ -1,5 +1,13 @@
 import { plural } from "../utils/format";
-import { END_ROOM_UNCHECKED_REASON, TAKE_CONTROL } from "./hostControls";
+import {
+  CREATE_HELD_LIVE,
+  CREATE_HELD_OPEN_RECORD,
+  CREATE_HELD_PRESENT,
+  CREATE_HELD_UNCHECKED,
+  createHeldSaving,
+  END_ROOM_UNCHECKED_REASON,
+  TAKE_CONTROL,
+} from "./hostControls";
 import { HOST_PARTICIPANT_ID } from "./roomPeople";
 import type { RecordParticipant, RecordSnapshot, TakeState } from "./types";
 import type { RecordUploadStatus } from "./upload/transport";
@@ -324,4 +332,91 @@ export function endRoomAsk(snapshot: RecordSnapshot): EndRoomAsk {
         ? "Everyone in it is sent out."
         : "The room's links stop working.",
   };
+}
+
+export type CreateRoomHold = { kind: "go" } | { kind: "hold"; reason: string };
+
+export type LiveRoomHoldInput = {
+  /** The host's snapshot of the current room; known and not null here. */
+  snapshot: RecordSnapshot;
+  /** The room the host ended, if any; it has nothing left to revoke. */
+  endedSessionId: string | null;
+  /** The sessions of the usable record rooms listed now: the ones Create would revoke. */
+  listedLiveRoomIds: readonly string[];
+};
+
+/**
+ * The part of the Create hold that needs no fresh read, for a button that explains itself: the reason
+ * Create would end the current room under a take or someone in it, or null. A room that is not listed
+ * live (ended, or never made links) has nothing left to revoke.
+ */
+export function liveRoomHold(input: LiveRoomHoldInput): string | null {
+  const { snapshot } = input;
+  if (
+    snapshot.session_id === input.endedSessionId ||
+    !input.listedLiveRoomIds.includes(snapshot.session_id)
+  ) {
+    return null;
+  }
+  if (isLive(snapshot)) return CREATE_HELD_LIVE;
+  if (presentIds(snapshot).length > 0) return CREATE_HELD_PRESENT;
+  return null;
+}
+
+export type CreateRoomHoldInput = {
+  snapshot: RecordSnapshot | null;
+  /** What the host room's lookup says; "none" is the server confirming there is no current room. */
+  lookup: string | null;
+  endedSessionId: string | null;
+  listedLiveRoomIds: readonly string[];
+  /** From a state read made for this check; null when it could not be made. */
+  unsaved: EndUnsaved | null;
+  /** The host's status poll; null when none has answered (it is polled only on the Record stage). */
+  rows: Rows | null;
+  hostKeeper: EndRoomKeeper;
+};
+
+/**
+ * Whether Create record links may run now. Creating revokes every earlier room, the current one too,
+ * and cuts what is still uploading, so the current room must be ended and saved first, from the
+ * Record header. Unknown is not clean: with no snapshot, only a confirmed "no current room" passes.
+ * This is a check at one moment; a take can still begin between it and the request.
+ */
+export function createRoomHold(input: CreateRoomHoldInput): CreateRoomHold {
+  const { snapshot } = input;
+  if (!snapshot) {
+    return input.lookup === "none"
+      ? { kind: "go" }
+      : { kind: "hold", reason: CREATE_HELD_UNCHECKED };
+  }
+  const cheap = liveRoomHold({ ...input, snapshot });
+  if (cheap !== null) return { kind: "hold", reason: cheap };
+  if (
+    snapshot.session_id === input.endedSessionId ||
+    !input.listedLiveRoomIds.includes(snapshot.session_id)
+  ) {
+    return { kind: "go" };
+  }
+  const now = endRoomReadiness(snapshot, input.rows, {
+    // A poll that has answered is the best this check has; the fresh counts and the keeper cover the rest.
+    fetchedAfterStop: input.rows !== null,
+    hostKeeper: input.hostKeeper,
+    unsaved: input.unsaved,
+  });
+  switch (now.status) {
+    case "ready":
+      return { kind: "go" };
+    case "unknown":
+      return { kind: "hold", reason: CREATE_HELD_UNCHECKED };
+    case "waiting":
+      return {
+        kind: "hold",
+        reason:
+          input.rows === null || input.unsaved === null
+            ? CREATE_HELD_OPEN_RECORD
+            : createHeldSaving(now.reason),
+      };
+    default:
+      return { kind: "hold", reason: createHeldSaving(now.reason) };
+  }
 }

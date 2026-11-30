@@ -65,6 +65,10 @@ export type HostRecordRoom = {
   session_id: string;
   guest: HostShareRow;
   producer: HostShareRow;
+  /** Set when the mint left a finished take unsaved behind; the server's words. */
+  warning?: string;
+  /** Set when the mint left behind a recording that never finished uploading; the server's words. */
+  left_behind_message?: string;
 };
 
 /** A room the server made. */

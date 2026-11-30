@@ -9,6 +9,13 @@ export {
   useSheetMic,
 } from "./deviceSheet";
 export {
+  type CreateRoomHold,
+  createRoomHold,
+  liveRoomHold,
+  unsavedOf,
+} from "./endRoom";
+export {
+  CREATE_HELD_UNCHECKED,
   END_ROOM_UNCHECKED_REASON,
   earlierRoomEndable,
   landGate,
