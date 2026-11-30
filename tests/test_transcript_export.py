@@ -273,6 +273,50 @@ def test_moving_words_in_time_makes_captions_stale(ws):
     assert _current(ws, shift) == [False, False]
 
 
+def _export_with(ws, limits, edit=None) -> list[bool]:
+    TranscriptService(ws).export(["srt", "vtt"], limits=limits)
+    ws2 = ProjectWorkspace.open(ws.path)
+    if edit:
+        edit(ws2.project)
+    return [e.current for e in TranscriptService(ws2).exported()]
+
+
+def test_retiming_a_word_across_a_cue_boundary_makes_captions_stale(ws):
+    """#2736 item 2: no cue's first word changes, but a fresh export would move "c"."""
+    _set_words(ws.project, ["a", "b", "c", "d", "e", "f"])
+    save_project(ws.project, ws.path)
+    ws = ProjectWorkspace.open(ws.path)
+    limits = CaptionLimits(max_duration_sec=1.5)
+
+    def retime(proj):
+        word = proj.transcripts[0].words[2]
+        word.start, word.end = 4.45, 4.6
+
+    assert _export_with(ws, limits) == [True, True]
+    assert _export_with(ws, limits, retime) == [False, False]
+
+
+def test_word_retimed_out_of_order_stays_current_after_export(ws):
+    _set_words(ws.project, ["a", "b", "c", "d", "e", "f"])
+    word = ws.project.transcripts[0].words[1]
+    word.start, word.end = 10.0, 10.2
+    save_project(ws.project, ws.path)
+    ws = ProjectWorkspace.open(ws.path)
+    assert _export_with(ws, CaptionLimits(max_duration_sec=1.5)) == [True, True]
+    assert _export_with(ws, CaptionLimits()) == [True, True]
+
+
+def test_blank_and_multiline_words_give_valid_captions_that_stay_current(ws):
+    """#2736 item 3: a blank line inside a word would end its cue early, and an empty
+    word starting a cue never matched, so such files never read as current."""
+    _set_words(ws.project, ["", "two\n\nlines", "  ", "fine.", "x\ty"])
+    save_project(ws.project, ws.path)
+    ws = ProjectWorkspace.open(ws.path)
+    assert _export_with(ws, CaptionLimits()) == [True, True]
+    srt = (_export_dir(ws) / f"{ws.project.name}.srt").read_text(encoding="utf-8")
+    assert srt == "1\n00:00:03,500 --> 00:00:05,400\ntwo lines fine. x y\n"
+
+
 def test_exported_current_stale_and_scope(ws):
     svc = TranscriptService(ws)
     assert svc.exported() == []

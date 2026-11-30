@@ -648,7 +648,15 @@ cue (`"Anyway,"` alone) — the break must leave at least two words behind it. T
 list across every track is sorted by start, so a shorter run on one track that starts
 partway through a longer run on another interleaves correctly instead of trailing it. The
 markdown transcript (`combined_transcript_markdown`) is unaffected: it stays whole
-utterances.
+utterances. Whitespace inside a word (a line break or a blank line) becomes one space in
+its cue, and a word with no text gets no place in any cue (#2736).
+
+**`current` for SRT and VTT.** The file does not record the limits its cues were cut with,
+so `exported()` does not rebuild it to compare (`captions_match`). Each cue must instead
+be consecutive words of one track, the same words in order, starting where its first word
+starts and not ending before its last word ends, and the cues together must hold every
+caption word once. An edited word, or a word moved in time (also across a cue boundary
+without changing any cue's first word), makes the file stale at any limits.
 
 **Minimum on-screen time (#790, cross-track guards #816).** A cue under
 `min_duration_sec` first tries to merge into its nearest same-track neighbour (smaller
