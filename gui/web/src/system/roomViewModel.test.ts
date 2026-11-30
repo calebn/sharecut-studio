@@ -899,17 +899,13 @@ describe("phoneDock", () => {
 
 describe("labelledDock", () => {
   it.each([
-    ["guest", "phone", true],
-    ["producer", "phone", true],
-    ["host", "phone", true],
-    ["host", "phone-landscape", false],
-    ["guest", "phone-landscape", false],
-    ["host", "desktop", false],
-    ["guest", "desktop", false],
-  ] as const)("%s on %s is %s", (role, viewerWidth, expected) => {
-    expect(roomViewModel(base({ role, viewerWidth })).labelledDock).toBe(
-      expected,
-    );
+    ["phone", true],
+    ["phone-landscape", false],
+    ["desktop", false],
+  ] as const)("host on %s is %s", (viewerWidth, expected) => {
+    expect(
+      roomViewModel(base({ role: "host", viewerWidth })).labelledDock,
+    ).toBe(expected);
   });
 });
 

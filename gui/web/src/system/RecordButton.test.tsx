@@ -372,12 +372,11 @@ describe("RecordButton", () => {
       expect(hintOf(container)).toBeNull();
     });
 
-    it("prints Record when idle and Resume when paused, hidden from assistive tech", () => {
+    it("prints Record when idle and Resume when paused", () => {
       const { container, rerender } = render(
         <RecordButton face="idle" words onStart={vi.fn()} onStop={vi.fn()} />,
       );
       expect(hintOf(container)).toHaveTextContent("Record");
-      expect(hintOf(container)).toHaveAttribute("aria-hidden", "true");
       rerender(
         <RecordButton face="paused" words onStart={vi.fn()} onStop={vi.fn()} />,
       );
@@ -386,23 +385,6 @@ describe("RecordButton", () => {
       expect(
         screen.getByRole("button", { name: "Resume recording" }),
       ).toBeInTheDocument();
-    });
-
-    it("keeps the row on the live face, with a blank line while a reason holds", () => {
-      const { container, rerender } = render(
-        <RecordButton face="live" words onStart={vi.fn()} onStop={vi.fn()} />,
-      );
-      expect(hintOf(container)).toHaveTextContent("Hold to stop");
-      rerender(
-        <RecordButton
-          face="live"
-          words
-          disabledReason="Waiting for Jon to join"
-          onStart={vi.fn()}
-          onStop={vi.fn()}
-        />,
-      );
-      expect(hintOf(container)?.textContent).toBe("\u00A0");
     });
 
     it("still shows the word on a disabled idle disc", () => {

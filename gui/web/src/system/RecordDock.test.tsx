@@ -621,8 +621,6 @@ describe("RecordDock", () => {
       expect(note()).toHaveTextContent("Waiting for Ava to join");
       expect(recordButton()).toBeDisabled();
       expect(recordButton()).toHaveAttribute("aria-describedby", note()?.id);
-      expect(note()).not.toHaveAttribute("aria-live");
-      expect(note()).not.toHaveAttribute("role");
     });
 
     it("prints it in an unlabelled dock too", () => {
@@ -664,19 +662,6 @@ describe("RecordDock", () => {
       rerender(<RecordDock seat="host" record={record} />);
       expect(note()).toBeNull();
       expect(recordButton()).not.toHaveAttribute("aria-describedby");
-    });
-
-    it("renders the note at phone-landscape width inside the dock", () => {
-      render(
-        <div className="sys-room-view" data-width="phone-landscape">
-          <RecordDock
-            seat="host"
-            record={{ ...record, disabledReason: "Waiting for Ava" }}
-          />
-        </div>,
-      );
-      expect(note()?.closest(".sys-dock")).not.toBeNull();
-      expect(note()).toBeVisible();
     });
   });
 

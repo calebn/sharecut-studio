@@ -35,9 +35,9 @@ export type RecordButtonProps = {
   /** Idle: start. Paused: resume. */
   onStart: () => void;
   onStop: () => void;
-  /** Prints "Record" or "Resume" under the idle and paused disc, for a dock with no tooltips to hover. */
+  /** For a dock with no tooltips to hover. */
   words?: boolean;
-  /** Id of a visible note that explains the reason. Joined to the button's own description. */
+  /** Id of the visible note for `disabledReason`. */
   describedBy?: string;
 };
 

@@ -152,8 +152,7 @@
   text-align: center;
 }
 
-/* Why Record cannot be pressed, printed above the controls: touch has no tooltip.
-   It wraps, so the dock grows by a line or two while the reason stands. */
+/* Why Record cannot be pressed, printed above the controls: touch has no tooltip. */
 .sys-dock-reason {
   order: -1;
   flex: 1 0 100%;
@@ -1240,6 +1239,25 @@
   flex: none;
   inline-size: max-content;
   max-inline-size: 16rem;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  background: var(--color-bg-elevated);
+  box-shadow: var(--shadow-floating);
+  text-align: start;
+  z-index: 1;
+}
+
+/* The landscape dock is a narrow column: float the note beside it so it never pushes a control away. */
+.sys-room-view[data-width="phone-landscape"] .sys-dock-reason {
+  position: fixed;
+  inset-block-end: var(--space-4);
+  inset-inline-end: 6rem;
+  flex: none;
+  inline-size: max-content;
+  max-inline-size: 16rem;
+  max-block-size: calc(100dvh - 2 * var(--space-4));
+  overflow-y: auto;
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-xl);
