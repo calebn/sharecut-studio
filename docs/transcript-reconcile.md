@@ -141,7 +141,8 @@ Regenerate and validate: `python3 scripts/build_synthetic_bleed_fixture.py` (fai
 Reconciliation pass 2 runs after `assemble_timeline`, the last step that changes dialogue
 audio. `mix_with_music` is not in `PipelineRunner.AUDIO_AFFECTING_STEPS`: it only writes
 music/intro/outro envelopes and stems and mixes (#621). A clean full run therefore
-exports with `reconciliation.stale: false`. `export_qc.json` still reports staleness if
+exports with `reconciliation.stale: false`. A
+`render_dialogue_stems` or `assemble_timeline` run that rendered nothing (all stems cached) leaves the flag alone while the fingerprint still matches; a fingerprint change such as a pan envelope still marks it stale. `export_qc.json` still reports staleness if
 anything changed dialogue audio after pass 2 (an edit, FX, a partial `--from` run).
 Inline re-assembles outside the runner (`ensure_current_premix` before mastering,
 `mix_with_music` when `track_outputs.json` is missing) do not set the flag: they
