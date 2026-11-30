@@ -385,7 +385,7 @@ into it; there is no sidecar process.
   clears both in every build and sets them only under `cfg!(debug_assertions)`
   (`ios_engine_environment`), and Python ignores the request without the marker.
 - **Received files.** The iOS app takes `.sharecutseg`, `.sharecutkit` and `.zip` files from `RunEvent::Opened`
-  (`file:` URLs only; `project.yml` declares the two own extensions as one document type, Viewer with rank Owner, which is what lets Files, Mail and AirDrop offer ShareCut for them). A `.zip` still arrives only through the Import button, never through Open in. `src/open_bundle.rs` holds the
+  (`file:` URLs only; `project.yml` declares the two own extensions as one document type, Viewer with rank Owner, which is what lets Files, Mail and AirDrop offer ShareCut for them). `BUNDLE_EXTENSIONS` and `bundle_from_file_url` still accept a `.zip` if iOS ever hands one over, but `project.yml` claims only the two own types, so Open in never offers ShareCut for a plain `.zip`. The Import button is a page-side file input that never touches the inbox route. `src/open_bundle.rs` holds the
   logic and compiles off-device. `src/ios/mod.rs` runs the copy on its own thread inside
   `startAccessingSecurityScopedResource` (`src/ios/scope.rs`) and refuses a symlink, a non-file or more than
   1 GiB. The copy goes to `<temporary directory>/sharecut-inbox/<uuid>/<sanitised name>`, and the host removes entries over an hour old at launch. The
