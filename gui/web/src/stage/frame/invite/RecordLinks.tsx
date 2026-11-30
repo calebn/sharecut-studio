@@ -37,8 +37,6 @@ export function RecordLinks({
 }: EndProps & { labelledBy: string }) {
   const { options } = props;
   const { rooms } = shareRowsOf(options.rows);
-  // Create ends every earlier room, so it waits for the Record header's End room while the current
-  // room has a take or someone in it. The click checks what has saved.
   const held = useRecordHostStore((s) =>
     s.snapshot
       ? liveRoomHold({
