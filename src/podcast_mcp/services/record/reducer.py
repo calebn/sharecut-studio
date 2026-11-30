@@ -12,18 +12,24 @@ from podcast_mcp.services.record.state import (
     ParticipantState,
     PauseEntry,
     PauseReason,
+    PreRollRound,
     RecordSnapshot,
     RoomToneRound,
     TakeState,
     describe_start_blockers,
     find_participant,
     parse_session_target,
+    pre_roll_left_ms,
     producer_count,
     recorded_count,
+    room_tone_countdown_left_ms,
     start_blockers,
     take_consented_participant_ids,
 )
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
+
+PRE_ROLL_FIRST_TAKE_MSG = "Quiet please only runs before the first take"
+START_SUPERSEDED_MSG = "start superseded: the take already changed"
 
 
 class RecordStateError(CodedError, ValueError):
@@ -257,6 +263,9 @@ def apply_record_command(
         )
         return out
     if ctype == "Start":
+        expected = cmd.payload.get("expected_take_index")
+        if expected is not None and expected != out.take_index:
+            raise RecordStateError(START_SUPERSEDED_MSG)
         if out.state not in ("lobby", "stopped"):
             raise RecordStateError(f"cannot start from {out.state}")
         blockers = start_blockers(out)
@@ -275,13 +284,38 @@ def apply_record_command(
             )
         )
         out.state = "recording"
+        out.pre_roll = None
         out.host_offline_since_wall_ms = None
         out.host_last_beat_wall_ms = now_wall_ms
         _clear_live_pause_reason(out)
         return out
+    if ctype == "PreRoll":
+        if out.state != "lobby" or out.takes:
+            raise RecordStateError(PRE_ROLL_FIRST_TAKE_MSG)
+        if not out.pre_roll_enabled:
+            raise RecordStateError("Quiet please is off for this room")
+        blockers = start_blockers(out)
+        if blockers:
+            raise RecordStateError(describe_start_blockers(blockers))
+        if not take_consented_participant_ids(out):
+            raise RecordStateError("cannot start: nobody has accepted recording")
+        if room_tone_countdown_left_ms(out, now_wall_ms=now_wall_ms) > 0:
+            raise RecordStateError("Room tone is still recording")
+        if pre_roll_left_ms(out, now_wall_ms=now_wall_ms) > 0:
+            raise RecordStateError("Quiet please is already counting down")
+        out.pre_roll = PreRollRound(
+            round=(out.pre_roll.round if out.pre_roll else 0) + 1,
+            requested_wall_ms=now_wall_ms,
+        )
+        return out
+    if ctype == "SetPreRoll":
+        out.pre_roll_enabled = cmd.payload["enabled"]
+        return out
     if ctype == "RoomToneCountdown":
         if out.state not in ("lobby", "stopped"):
             raise RecordStateError("Stop the take first")
+        if pre_roll_left_ms(out, now_wall_ms=now_wall_ms) > 0:
+            raise RecordStateError("Quiet please is counting down")
         if any(row["code"] == "no_recorder" for row in start_blockers(out)):
             raise RecordStateError("cannot capture room tone: nobody has joined the room")
         out.room_tone = RoomToneRound(

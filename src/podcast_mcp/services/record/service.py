@@ -55,6 +55,7 @@ from podcast_mcp.services.record.state import (
     find_participant,
     guest_upload_consented,
     parse_session_target,
+    pre_roll_left_ms,
     recording_ms,
     recording_ms_at,
     room_tone_countdown_left_ms,
@@ -440,14 +441,18 @@ def begin_record_session(
         if snap.state in ("recording", "paused"):
             raise RecordStateError(TAKE_OPEN_REMINT_MSG)
 
-    outgoing = (store.get_snapshot() or {}).get("session_id")
+    previous = store.get_snapshot() or {}
+    outgoing = previous.get("session_id")
     if outgoing and outgoing != session_id:
         from podcast_mcp.services.record.sessions import persist_session_summary
 
         persist_session_summary(project, str(outgoing))
     authority, _removed_ids = _authority_for(project)
     with authority:
-        store.reset(empty_record_snapshot(session_id, room_target).model_dump(), guard=guard)
+        fresh = empty_record_snapshot(session_id, room_target)
+        # The Quiet please setting is sticky per project: the next room inherits it.
+        fresh.pre_roll_enabled = previous.get("pre_roll_enabled") is not False
+        store.reset(fresh.model_dump(), guard=guard)
         _participants_for(project).clear_except(session_id)
         live_comment_store_for(project).clear_all()
         clear_connections_for_hub(hub)
@@ -621,6 +626,7 @@ class RecordSessionService:
         out = snap.model_dump()
         out["recording_ms"] = recording_ms(snap, now_wall_ms=now_ms)
         out["countdown_left_ms"] = room_tone_countdown_left_ms(snap, now_wall_ms=now_ms)
+        out["pre_roll_left_ms"] = pre_roll_left_ms(snap, now_wall_ms=now_ms)
         out["start_blockers"] = start_blockers(snap)
         out["server_time_ns"] = now_ns
         out["watchers"] = watcher_count(self._hub_key, snap.session_id)

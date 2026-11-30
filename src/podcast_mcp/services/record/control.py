@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 from uuid import uuid4
 
@@ -35,8 +36,25 @@ class RecordControlService:
     def roster(self) -> list[dict[str, Any]]:
         return list(self._svc.snapshot().get("participants") or [])
 
-    def start(self) -> dict[str, Any]:
+    def start(self, *, quiet_please: bool = False) -> dict[str, Any]:
+        """Start the take; with ``quiet_please`` the first take waits out the announced pre-roll.
+
+        Any other case (not the first take, setting off, a live room-tone round) starts at once.
+        """
+        if quiet_please and self._pre_roll_applies():
+            snap = self._host("PreRoll")
+            time.sleep(max(0, int(snap.get("pre_roll_left_ms") or 0)) / 1000)
+            return self._host("Start", {"expected_take_index": -1})
         return self._host("Start")
+
+    def _pre_roll_applies(self) -> bool:
+        snap = self._svc.snapshot()
+        return (
+            snap.get("state") == "lobby"
+            and not snap.get("takes")
+            and snap.get("pre_roll_enabled") is not False
+            and not snap.get("countdown_left_ms")
+        )
 
     def pause(self) -> dict[str, Any]:
         return self._host("Pause")
@@ -52,6 +70,9 @@ class RecordControlService:
 
     def set_target(self, target: str | dict[str, Any] | None = None) -> dict[str, Any]:
         return self._host("SetTarget", {"target": parse_session_target(target).model_dump()})
+
+    def set_pre_roll(self, enabled: bool) -> dict[str, Any]:
+        return self._host("SetPreRoll", {"enabled": enabled})
 
     def set_guests_see_notes(self, enabled: bool) -> dict[str, Any]:
         return self._host("SetGuestsSeeNotes", {"enabled": enabled})
