@@ -17,7 +17,7 @@ import asyncio
 import contextlib
 import logging
 import threading
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -58,14 +58,14 @@ class _Plane:
     name: str
     hub_key: str
     read_seq: Callable[[], int | None]
-    publish_head: Callable[[int | None], dict[str, Any] | None]
+    publish_head: Callable[[int | None], Mapping[str, Any] | None]
     seen: int | None = None
     failures: int = 0
 
     def baseline(self) -> None:
         self.seen = self.read_seq()
 
-    def poll(self) -> dict[str, Any] | None:
+    def poll(self) -> Mapping[str, Any] | None:
         current = self.read_seq()
         if current is None:  # unreadable this tick; best_effort_meta logged it
             return None
@@ -155,7 +155,7 @@ class CrossProcessWatcher:
                     exc_info=True,
                 )
 
-    def _publish_document_head(self, after: int | None) -> dict[str, Any] | None:
+    def _publish_document_head(self, after: int | None) -> Mapping[str, Any] | None:
         if self._document is None:
             self._document = DocumentSyncService.open(self._project_path)
         return self._document.publish_cross_process_head(after)
