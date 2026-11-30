@@ -237,6 +237,24 @@ it("says it beside files that are out of date too", () => {
   ).toBeVisible();
 });
 
+it("says it beside exported files found on disk when no export ran this session", () => {
+  render(
+    <EpisodeFile
+      settings={SETTINGS}
+      total={TOTAL}
+      exportState={NEVER}
+      files={exportedFilesOf(REQUEST, "reveal")}
+      pendingCuts={2}
+      hasTranscriptSection={false}
+      onSettings={() => {}}
+      onExport={() => {}}
+    />,
+  );
+  expect(
+    screen.getByText("2 pending cuts are not in this export"),
+  ).toBeVisible();
+});
+
 it.each([
   ["running", RUNNING],
   ["failed", FAILED],
