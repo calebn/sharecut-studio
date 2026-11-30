@@ -414,8 +414,10 @@ const NEXT_SPEED: Record<number, number> = { 1: 1.25, 1.25: 1.5, 1.5: 2, 2: 1 };
  * the app passes it (`usePlayerProps`); the covering sweeps leave it out. The speed has no
  * `onCycle` here: a function does not cross the story channel.
  */
-function storyArgs(args: BarArgs): BarArgs {
+function storyArgs(args: BarArgs, withSpeed = true): BarArgs {
   const { rate, speedReason, ...rest } = args;
+  // A phone's bar passes no speed prop (`usePlayerProps`), so it draws no speed button.
+  if (!withSpeed) return { ...rest, speed: null };
   const speed = typeof rate === "number" ? rate : 1;
   const following = args.following as { name: string } | undefined;
   return {
@@ -1152,73 +1154,97 @@ test("System/Player caps the Following label at 18ch when the bar has room", asy
   expect(measured.clipped).toBe(true);
 });
 
-test("System/Player each fit level gives up one more thing, in order (#2576)", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1400, height: 400 });
-  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
-  const story = "system-player--following-partial";
-  await page.goto(storyUrl(story, { theme: "light" }));
-  await expect(page.locator(".sys-player")).toBeVisible();
-  const args = BAR_STATES.followmixstale;
-  await emit(page, "updateStoryArgs", {
-    storyId: story,
-    updatedArgs: storyArgs(args),
+for (const withSpeed of [true, false]) {
+  test(`System/Player each fit level gives up one more thing, in order, in a bar ${withSpeed ? "with" : "without"} a speed button (#2576)`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1400, height: 400 });
+    await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+    const story = "system-player--following-partial";
+    await page.goto(storyUrl(story, { theme: "light" }));
+    await expect(page.locator(".sys-player")).toBeVisible();
+    // With a speed button the fixture also draws its reason (the app's following
+    // bar does), so both halves of the speed check are exercised.
+    const args = withSpeed
+      ? { ...BAR_STATES.followmixstale, speedReason: true }
+      : BAR_STATES.followmixstale;
+    await emit(page, "updateStoryArgs", {
+      storyId: story,
+      updatedArgs: storyArgs(args, withSpeed),
+    });
+    await expect(page.locator(".sys-player-mix")).toBeVisible();
+    await expect(page.locator(".sys-player-speed-reason")).toHaveCount(
+      withSpeed ? 1 : 0,
+    );
+    await expect(page.locator(".sys-player-speed")).toHaveCount(
+      withSpeed ? 1 : 0,
+    );
+    // At 1400 px no container rule hides anything, so the levels alone decide.
+    // [what goes, the level that gives it up]. With a speed button the speed
+    // button and its reason go at 6, then the hear chevron with the other pills
+    // and the status at 7; without one (so no speed button to go) the chevron
+    // goes at 6, the other pills and the status at 7.
+    const gives: [string, number][] = [
+      ["the total", 1],
+      ["Following detail", 2],
+      ["pill text", 3],
+      ["skip buttons", 4],
+      ["cuts", 5],
+      ["speed button and reason", withSpeed ? 6 : Number.POSITIVE_INFINITY],
+      ["hear chevron", withSpeed ? 7 : 6],
+      ["other pills and the status", 7],
+    ];
+    for (let level = 0; level <= 8; level++) {
+      const hidden = await page.evaluate((fit) => {
+        const host = document.querySelector<HTMLElement>(".sys-player-host");
+        if (!host) throw new Error("no host");
+        host.dataset.fit = String(fit);
+        const gone = (selector: string) => {
+          const els = [...host.querySelectorAll<HTMLElement>(selector)];
+          return (
+            els.length > 0 &&
+            els.every((el) => {
+              const r = el.getBoundingClientRect();
+              return r.width <= 1.5 || r.height <= 1.5;
+            })
+          );
+        };
+        return [
+          gone(".sys-player-time .sys-player-total"),
+          gone(".sys-player-pill-detail"),
+          gone(".sys-player-pill-text"),
+          gone(".sys-player-skip"),
+          gone(".sys-player-cuts"),
+          gone(".sys-player-speed, .sys-player-speed-reason"),
+          gone(".sys-player-hear-more"),
+          gone(
+            ".sys-player-following, .sys-player-mix, .sys-player-status, .sys-pill-x",
+          ),
+        ];
+      }, level);
+      expect(
+        hidden
+          .map((gone, index) => (gone ? gives[index][0] : null))
+          .filter(Boolean),
+        `at level ${level}`,
+      ).toEqual(gives.filter(([, at]) => at <= level).map(([name]) => name));
+    }
   });
-  await expect(page.locator(".sys-player-mix")).toBeVisible();
-  // At 1400 px no container rule hides anything, so the levels alone decide.
-  const gives = [
-    "the total",
-    "Following detail",
-    "pill text",
-    "skip buttons",
-    "cuts",
-    "hear chevron",
-    "other pills and the status",
-  ];
-  for (let level = 0; level <= 8; level++) {
-    const hidden = await page.evaluate((fit) => {
-      const host = document.querySelector<HTMLElement>(".sys-player-host");
-      if (!host) throw new Error("no host");
-      host.dataset.fit = String(fit);
-      const gone = (selector: string) => {
-        const els = [...host.querySelectorAll<HTMLElement>(selector)];
-        return (
-          els.length > 0 &&
-          els.every((el) => {
-            const r = el.getBoundingClientRect();
-            return r.width <= 1.5 || r.height <= 1.5;
-          })
-        );
-      };
-      return [
-        gone(".sys-player-time .sys-player-total"),
-        gone(".sys-player-pill-detail"),
-        gone(".sys-player-pill-text"),
-        gone(".sys-player-skip"),
-        gone(".sys-player-cuts"),
-        gone(".sys-player-hear-more"),
-        gone(
-          ".sys-player-following, .sys-player-mix, .sys-player-status, .sys-pill-x",
-        ),
-      ];
-    }, level);
-    expect(
-      hidden.map((gone, index) => (gone ? gives[index] : null)).filter(Boolean),
-      `at level ${level}`,
-    ).toEqual(gives.slice(0, Math.min(level, gives.length)));
-  }
-});
+}
 
-/** Opens a bar of `args` in a 380 px host, for a phone's bar, and returns its host. */
-async function phoneBar(page: PlayerPage, args: BarArgs) {
+/**
+ * Opens a bar of `args` in a 380 px host and returns its host. With `withSpeed` (the
+ * default) the bar draws a speed button, as the tablet and desktop bars do; with
+ * `withSpeed` false it passes no speed, so it draws none, as a phone's bar does.
+ */
+async function phoneBar(page: PlayerPage, args: BarArgs, withSpeed = true) {
   await page.setViewportSize({ width: 1400, height: 400 });
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
   await page.goto(storyUrl(pillStory(args), { theme: "light" }));
   await expect(page.locator(".sys-player")).toBeVisible();
   await emit(page, "updateStoryArgs", {
     storyId: pillStory(args),
-    updatedArgs: storyArgs(args),
+    updatedArgs: storyArgs(args, withSpeed),
   });
   const host = page.locator(".sys-player-host");
   await host.evaluate((el, w) => {
@@ -1366,7 +1392,7 @@ test("System/Player at the fold the pills and the Audio error pill keep their na
 test("System/Player a folded frame draws the hear chevron at level 6 above 22 rem, where an open one hides it (#2576)", async ({
   page,
 }) => {
-  const host = await phoneBar(page, BAR_STATES.followcuts);
+  const host = await phoneBar(page, BAR_STATES.followcuts, false);
   const widths = await host.evaluate((el) => {
     const more = el.querySelector<HTMLElement>(".sys-player-hear-more");
     if (!more) throw new Error("no chevron");
@@ -1573,7 +1599,7 @@ test("System/Player the expanded Player keeps the skip buttons and A and B in a 
 test("System/Player shows the compact Hear trigger on keyboard focus (#3998)", async ({
   page,
 }) => {
-  const host = await phoneBar(page, BAR_STATES.followcuts);
+  const host = await phoneBar(page, BAR_STATES.followcuts, false);
   await expect(host).toHaveAttribute("data-fit", /^[678]$/);
   const trigger = host.getByRole("button", { name: "Hear options" });
   const hearEdit = host.getByRole("button", { name: "B", exact: true });
@@ -1600,7 +1626,7 @@ for (const triggerShape of ["visually hidden", "narrow and tall"] as const) {
   test(`System/Player the Hear menu opens beside the bar with a ${triggerShape} chevron (#2576)`, async ({
     page,
   }) => {
-    const host = await phoneBar(page, BAR_STATES.followcuts);
+    const host = await phoneBar(page, BAR_STATES.followcuts, false);
     await expect(host).toHaveAttribute("data-fit", /^[678]$/);
     const chevron = host.locator(".sys-player-hear-more");
     const hearGroup = host.locator(".sys-player-hear");
