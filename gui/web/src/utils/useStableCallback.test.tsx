@@ -396,6 +396,7 @@ describe("stable callback source governance", () => {
       "stage/edit/script/useScriptSpeaker.ts:onSpeaker",
       "stage/hosts/shareFlow.tsx:create",
       "stage/hosts/shareFlow.tsx:currentRows",
+      "stage/hosts/shareFlow.tsx:holdCreate",
       "stage/hosts/shareFlow.tsx:refreshMix",
       "stage/hosts/useReviewComments.tsx:readFlipped",
       "stage/hosts/useReviewQueue.ts:land",
