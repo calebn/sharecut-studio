@@ -1116,15 +1116,17 @@ round's due time), so a re-sent snapshot never reopens an ended round.
 **The GUI.** Only the tab that sent `PreRoll` times it (`record/preRoll.ts`, state in
 `useRecordHostStore`, a module timer that survives a Stage switch); it sends
 `Start {expected_take_index: -1}` at the end and swallows "start superseded". A tap on
-Record (face "Start now", `R`, the palette) while a count runs sends a plain Start with
-the compare-and-set; a tap within 500 ms of the count opening is the end of a
+Record (face "Start now", `R`, the palette) while a count runs, or in the 1.5 s hold after
+the 1, sends a plain Start with the compare-and-set (a refused skip leaves the timer
+running; a stale timer checks its round before it sends; a stale tab that finds the setting
+off sends one plain Start); a tap within 500 ms of the count opening is the end of a
 double-click and is ignored. A reloaded or second tab never starts a take on its own: a
 page that has just loaded must not. A refusal at 0 (someone joined and has not accepted)
 shows in the room alert with the usual "Waiting for X to accept recording." words and
 starts nothing. The host's keeper storage is prepared when the count starts. If the host
 tab closes mid-count no take starts; guests see the hold, then Waiting.
 One announcement speaks for every role: "Quiet please. Recording starts in 3 seconds."
-(the host's tab through the status line, guests and producers through the room's live
+(the host's tab through the status line, spoken only and never as a toast, guests and producers through the room's live
 region, once per round and not for a round already open when the page arrived). The
 numerals are `aria-hidden`; reduced motion swaps the numeral with no scale and keeps the
 Record ring still. **More** has the toggle "Quiet please countdown" (disabled once a take
@@ -1134,7 +1136,8 @@ exists: "Only the first take counts down."), palette command `record.setPreRoll`
 default; `podcast record start --quiet-please` and `record_start_tool(quiet_please=true)`
 announce `PreRoll`, sleep the remaining time and send `Start {expected_take_index: -1}`
 when the room is in the lobby with no take, the setting is on and no room-tone round is
-live, otherwise they start at once. `podcast record pre-roll --on/--off` and
+live, otherwise they start at once. When a countdown is already open (the GUI host's) they
+join it: wait out the rest, then start; a Start another surface got in first is not an error. `podcast record pre-roll --on/--off` and
 `record_pre_roll_tool(enabled)` (`daw.record.preRoll`, command `record.setPreRoll`)
 change the setting; `record_state_tool` shows `pre_roll_enabled`. A process killed during
 the sleep leaves an expired `pre_roll` and no take.
