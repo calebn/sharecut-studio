@@ -382,10 +382,14 @@ def _timeline_word_runs(project: EpisodeProject) -> list[tuple[str, list[_CueWor
             mapped = st.map_word_spans(run.track_id, word_bounds)
         else:
             mapped = st.map_placements_word_spans(run.track_id, source_ids, word_bounds)
+        # Whitespace inside a word (a blank line would end the cue early) collapses to one
+        # space, and a word with no text gets no cue of its own (#2736).
         words = [
-            _CueWord(text=w.text, start=float(spans[0][0]), end=float(spans[-1][1]))
+            _CueWord(
+                text=" ".join(w.text.split()), start=float(spans[0][0]), end=float(spans[-1][1])
+            )
             for w, spans in zip(run.words, mapped, strict=True)
-            if spans
+            if spans and w.text.split()
         ]
         if words:
             out.append((words[0].start, run.track_id, words))
@@ -585,42 +589,100 @@ def _timeline_cues(project: EpisodeProject, limits: CaptionLimits) -> list[_Cue]
     return cues
 
 
-_CAPTION_TIMING = re.compile(r"^(?:\d+:)?\d{2}:\d{2}[,.]\d{3} --> ")
+_CAPTION_TIMING = re.compile(r"^(?:\d+:)?\d{2}:\d{2}[,.]\d{3} --> (?:\d+:)?\d{2}:\d{2}[,.]\d{3}")
 
 
-def _parse_captions(text: str) -> list[tuple[str, list[str]]]:
-    """``(start, words)`` per cue of an SRT or VTT body, start as ``hh:mm:ss.mmm``."""
-    cues: list[tuple[str, list[str]]] = []
+@dataclass(frozen=True)
+class _FileCue:
+    """One cue read back from an SRT or VTT body, times in whole milliseconds."""
+
+    start_ms: int
+    end_ms: int
+    tokens: tuple[str, ...]
+
+
+def _stamp_ms(stamp: str) -> int:
+    """``hh:mm:ss,mmm`` or ``[hh:]mm:ss.mmm`` to whole milliseconds."""
+    clock, ms = re.split(r"[,.]", stamp)
+    seconds = 0
+    for part in clock.split(":"):
+        seconds = seconds * 60 + int(part)
+    return seconds * 1000 + int(ms)
+
+
+def _time_ms(sec: float) -> int:
+    """A word time as the whole milliseconds its cue stamp would carry."""
+    return _stamp_ms(_format_srt_time(sec))
+
+
+def _parse_captions(text: str) -> list[_FileCue]:
+    """The cues of an SRT or VTT body, in file order."""
+    cues: list[_FileCue] = []
     for block in re.split(r"\n\s*\n", text.replace("\r\n", "\n")):
         lines = block.strip("\n").split("\n")
         for i, line in enumerate(lines):
             if _CAPTION_TIMING.match(line):
-                start = line.split(" --> ", 1)[0].replace(",", ".")
-                if start.count(":") == 1:
-                    start = f"00:{start}"
-                cues.append((start, " ".join(lines[i + 1 :]).split()))
+                start, rest = line.split(" --> ", 1)
+                cues.append(
+                    _FileCue(
+                        start_ms=_stamp_ms(start),
+                        end_ms=_stamp_ms(rest.split()[0]),
+                        tokens=tuple(" ".join(lines[i + 1 :]).split()),
+                    )
+                )
                 break
     return cues
+
+
+def _cue_slice_end(
+    words: list[_CueWord], used: list[bool], first: int, cue: _FileCue
+) -> int | None:
+    """Where ``cue`` ends if it is ``words[first:end]``: the same tokens in order, whole
+    words only, none already claimed by another cue, and the last word ending inside it."""
+    at, i = 0, first
+    while at < len(cue.tokens):
+        if i >= len(words) or used[i]:
+            return None
+        tokens = words[i].text.split()
+        if tuple(tokens) != cue.tokens[at : at + len(tokens)]:
+            return None
+        at += len(tokens)
+        i += 1
+    return i if _time_ms(words[i - 1].end) <= cue.end_ms else None
 
 
 def captions_match(text: str, project: EpisodeProject) -> bool:
     """Whether an SRT or VTT body still says what ``project`` says, at any cue limits.
 
-    The file does not record the limits it was cut with, so cue boundaries are not
-    compared. The words must be the same (cues interleave overlapping tracks, so order is not compared), and each cue must start where its first
-    word starts, which catches an edit that moves words in time.
+    The file does not record the limits it was cut with, so it is not rebuilt and
+    compared. Instead every cue must be a run of consecutive words from one track (the
+    words a fresh export would give one cue, whatever the limits): the same words in
+    order, starting where its first word starts and not ending before its last word
+    ends. Together the cues must hold every word once. Cues interleave overlapping
+    tracks, so the order of cues is not compared. A word moved in time, also one
+    moved across a cue boundary without changing any cue's first word, fails (#2736).
     """
-    expected = [w for _, words in _timeline_word_runs(project) for w in words]
-    cues = _parse_captions(text)
-    spoken = Counter(t for w in expected for t in w.text.split())
-    if Counter(w for _, words in cues for w in words) != spoken:
-        return False
-    starts = Counter(
-        (_format_srt_time(w.start).replace(",", "."), w.text.split()[0])
-        for w in expected
-        if w.text.split()
-    )
-    return all(not words or (start, words[0]) in starts for start, words in cues)
+    streams: dict[str, list[_CueWord]] = {}
+    for track_id, words in _timeline_word_runs(project):
+        streams.setdefault(track_id, []).extend(words)
+    used = {track_id: [False] * len(words) for track_id, words in streams.items()}
+    starts: dict[tuple[int, str], list[tuple[str, int]]] = {}
+    for track_id, words in streams.items():
+        for i, word in enumerate(words):
+            starts.setdefault((_time_ms(word.start), word.text.split()[0]), []).append(
+                (track_id, i)
+            )
+    for cue in _parse_captions(text):
+        if not cue.tokens:
+            return False
+        for track_id, first in starts.get((cue.start_ms, cue.tokens[0]), ()):
+            end = _cue_slice_end(streams[track_id], used[track_id], first, cue)
+            if end is not None:
+                used[track_id][first:end] = [True] * (end - first)
+                break
+        else:
+            return False
+    return all(all(flags) for flags in used.values())
 
 
 def utterances_to_srt(project: EpisodeProject, limits: CaptionLimits | None = None) -> str:
