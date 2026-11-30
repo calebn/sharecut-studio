@@ -115,6 +115,12 @@ def graph_file(graph: str, scratch: ExitStack | Path) -> Path | None:
     return path
 
 
+def filter_complex_args(graph: str, scratch: ExitStack | Path) -> list[str]:
+    """ffmpeg's ``-filter_complex`` option for ``graph``, from a file when it is too long."""
+    file = graph_file(graph, scratch)
+    return ["-filter_complex", graph] if file is None else ["-/filter_complex", str(file)]
+
+
 def validate_format(audio: ObservedAudio) -> None:
     if (
         not isinstance(audio.sample_rate, int)

@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import shutil
 import tempfile
+from contextlib import ExitStack
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from podcast_mcp.engines.audition_plot import annotate_plot, png_dimensions
 from podcast_mcp.engines.ffmpeg import runtime
+from podcast_mcp.engines.render_clock import filter_complex_args, spawn_or_too_long
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.process import CalledProcessError, TimeoutExpired
@@ -205,22 +207,21 @@ class DiagnosticsMixin:
             parts.append(f"[{i}:a]showwavespic=s={size}:colors={color}[w{i}]")
         labels = "".join(f"[w{i}]" for i in range(len(input_paths)))
         parts.append(f"{labels}vstack=inputs={len(input_paths)}[out]")
-        fc = ";".join(parts)
         cmd = [self.ffmpeg, "-y", *_VISUAL_DIAGNOSTIC_THREAD_ARGS]
         for p in input_paths:
             cmd.extend(["-i", str(p)])
-        cmd.extend(
-            [
-                "-filter_complex",
-                fc,
-                "-map",
-                "[out]",
-                "-frames:v",
-                "1",
-                str(output_png),
-            ]
-        )
-        runtime.run(cmd, check=True, capture_output=True)
+        with ExitStack() as stack:
+            cmd.extend(
+                [
+                    *filter_complex_args(";".join(parts), stack),
+                    "-map",
+                    "[out]",
+                    "-frames:v",
+                    "1",
+                    str(output_png),
+                ]
+            )
+            spawn_or_too_long(runtime.run, cmd, check=True, capture_output=True)
         return output_png
 
     def _listed_names(self: FFmpegSelf, flag: str) -> set[str] | None:

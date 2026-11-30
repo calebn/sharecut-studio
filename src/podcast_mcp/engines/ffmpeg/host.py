@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
     from collections.abc import Generator
+    from contextlib import ExitStack
 
     import numpy as np
 
@@ -85,6 +86,7 @@ class FFmpegSelf(Protocol):
     def _sum_graph(
         track_wavs: list[tuple[Path, float]],
         tail: str | None,
+        scratch: ExitStack,
         span: tuple[float, float | None] = (0.0, None),
     ) -> list[str]: ...
 

@@ -44,8 +44,8 @@ from podcast_mcp.engines.render_clock import (
     ClockBinding,
     clock_error,
     configure_observers,
+    filter_complex_args,
     format_filter,
-    graph_file,
     negotiated_rates,
     observed_clock,
     spawn_or_too_long,
@@ -435,11 +435,7 @@ class RenderMixin:
         )
 
         def render_command(scratch: ExitStack | Path) -> list[str]:
-            graph = ";".join(filters)
-            file = graph_file(graph, scratch)
-            graph_args = (
-                ["-filter_complex", graph] if file is None else ["-/filter_complex", str(file)]
-            )
+            graph_args = filter_complex_args(";".join(filters), scratch)
             return [self.ffmpeg, "-y", *input_args, *graph_args, "-map", "[out]", str(output_path)]
 
         if delays:
