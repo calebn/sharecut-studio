@@ -379,7 +379,7 @@ test.describe("End room from the Record header", () => {
     { width: 320, height: 568 },
     { width: 844, height: 390 },
   ]) {
-    test(`End room is reachable at ${size.width}x${size.height} with an idle room`, async ({
+    test(`End room is reachable at ${size.width}x${size.height}${size.width >= 800 ? " (tablet control)" : ""} with an idle room`, async ({
       browser,
     }: {
       browser: Browser;
@@ -392,7 +392,7 @@ test.describe("End room from the Record header", () => {
           await goToStage(host!, "record");
           await host!.setViewportSize(size);
           await expect(headerEnd(host!)).toBeVisible();
-          expect(await hitsEndRoom(host!)).toBe(true);
+          await expect.poll(() => hitsEndRoom(host!)).toBe(true);
         });
       });
     });
@@ -411,14 +411,14 @@ test.describe("End room from the Record header", () => {
         await goToStage(host!, "record");
         await host!.setViewportSize({ width: 667, height: 375 });
         await expect(headerEnd(host!)).toBeVisible();
-        expect(await hitsEndRoom(host!)).toBe(true);
+        await expect.poll(() => hitsEndRoom(host!)).toBe(true);
         await host!.locator(".sys-room-view-peek").click();
         const sheet = host!.getByRole("dialog", { name: "Comments and takes" });
         await expect(sheet).toBeVisible();
-        expect(await hitsEndRoom(host!)).toBe(false);
+        await expect.poll(() => hitsEndRoom(host!)).toBe(false);
         await sheet.getByRole("button", { name: "Close" }).click();
         await expect(sheet).toHaveCount(0);
-        expect(await hitsEndRoom(host!)).toBe(true);
+        await expect.poll(() => hitsEndRoom(host!)).toBe(true);
       });
     });
   });
