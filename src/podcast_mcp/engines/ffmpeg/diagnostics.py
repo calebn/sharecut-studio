@@ -6,9 +6,9 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from podcast_mcp.engines import render_clock
 from podcast_mcp.engines.audition_plot import annotate_plot, png_dimensions
 from podcast_mcp.engines.ffmpeg import runtime
-from podcast_mcp.engines.render_clock import filter_complex_args, spawn_or_too_long
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.process import CalledProcessError, TimeoutExpired
@@ -213,7 +213,7 @@ class DiagnosticsMixin:
         with ExitStack() as stack:
             cmd.extend(
                 [
-                    *filter_complex_args(";".join(parts), stack),
+                    *render_clock.filter_complex_args(";".join(parts), stack),
                     "-map",
                     "[out]",
                     "-frames:v",
@@ -221,7 +221,7 @@ class DiagnosticsMixin:
                     str(output_png),
                 ]
             )
-            spawn_or_too_long(runtime.run, cmd, check=True, capture_output=True)
+            render_clock.spawn_or_too_long(runtime.run, cmd, check=True, capture_output=True)
         return output_png
 
     def _listed_names(self: FFmpegSelf, flag: str) -> set[str] | None:
