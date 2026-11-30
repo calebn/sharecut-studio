@@ -6,8 +6,10 @@ import copy
 import io
 import os
 import struct
+import sys
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -523,3 +525,53 @@ def test_the_toolchain_bin_mode_prints_the_directory_for_the_shell_script(
     toolchain = _fake_rustup(tmp_path, monkeypatch, targets=["aarch64-apple-ios-sim"])
     assert payload.main(["--toolchain-bin", "--sdk", "iphonesimulator"]) == 0
     assert capsys.readouterr().out == f"{toolchain}\n"
+
+
+def _fake_sidecar(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(
+        sys.modules, "build_sidecar", SimpleNamespace(ensure_web_dist=lambda rebuild: None)
+    )
+    monkeypatch.setattr(sys, "path", list(sys.path))
+
+
+def test_a_stale_engine_wheel_is_cleared_before_the_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fake_sidecar(monkeypatch)
+    old = tmp_path / "podcast_mcp-0.1.4-py3-none-any.whl"
+    old.write_bytes(b"old")
+    sdist = tmp_path / "podcast_mcp-0.1.4.tar.gz"
+    sdist.write_bytes(b"sdist")
+    other = tmp_path / "other_pkg-1.0-py3-none-any.whl"
+    other.write_bytes(b"other")
+
+    def fake_run(command, **_kwargs):
+        assert not old.exists(), "the stale wheel must go before uv builds"
+        (tmp_path / "podcast_mcp-0.1.5-py3-none-any.whl").write_bytes(b"new")
+        return ""
+
+    monkeypatch.setattr(payload, "run", fake_run)
+
+    wheel = payload.build_engine_wheel(tmp_path)
+
+    assert wheel == tmp_path / "podcast_mcp-0.1.5-py3-none-any.whl"
+    assert not old.exists()
+    assert sdist.read_bytes() == b"sdist"
+    assert other.read_bytes() == b"other"
+
+
+def test_a_failed_engine_build_leaves_no_old_wheel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fake_sidecar(monkeypatch)
+    old = tmp_path / "podcast_mcp-0.1.4-py3-none-any.whl"
+    old.write_bytes(b"old")
+
+    def failing_run(command, **_kwargs):
+        raise payload.PayloadError("uv build failed")
+
+    monkeypatch.setattr(payload, "run", failing_run)
+
+    with pytest.raises(payload.PayloadError, match="uv build failed"):
+        payload.build_engine_wheel(tmp_path)
+    assert not list(tmp_path.glob("podcast_mcp-*.whl"))
