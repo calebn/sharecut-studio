@@ -75,7 +75,7 @@ targets:
         LSSupportsOpeningDocumentsInPlace: true
         CFBundleDocumentTypes:
           - CFBundleTypeName: ShareCut bundle
-            CFBundleTypeRole: Editor
+            CFBundleTypeRole: Viewer
             LSHandlerRank: Owner
             LSItemContentTypes:
               - studio.sharecut.bundle.segment

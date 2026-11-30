@@ -588,7 +588,7 @@ def test_the_plist_declares_one_document_type_for_the_two_own_extensions() -> No
     props = _ios_props()
     docs = props["CFBundleDocumentTypes"]
     assert len(docs) == 1
-    assert docs[0]["CFBundleTypeRole"] == "Editor"
+    assert docs[0]["CFBundleTypeRole"] == "Viewer"
     assert docs[0]["LSHandlerRank"] == "Owner"
     declared = [d["UTTypeIdentifier"] for d in props["UTExportedTypeDeclarations"]]
     assert len(declared) == len(set(declared)) == 2
@@ -600,12 +600,21 @@ def test_the_plist_declares_one_document_type_for_the_two_own_extensions() -> No
 
 def test_each_exported_type_is_a_zip_with_its_own_extension_and_mime() -> None:
     decls = _ios_props()["UTExportedTypeDeclarations"]
+    by_id = {d["UTTypeIdentifier"]: d for d in decls}
     for d in decls:
         assert d["UTTypeConformsTo"] == ["public.data", "public.zip-archive"]
-        (mime,) = d["UTTypeTagSpecification"]["public.mime-type"]
-        assert mime.startswith("application/vnd.sharecut.") and mime.endswith("+zip")
-    exts = {e for d in decls for e in d["UTTypeTagSpecification"]["public.filename-extension"]}
-    assert exts == {"sharecutseg", "sharecutkit"}
+        assert d["UTTypeDescription"].strip()
+    assert by_id[SEG_ID]["UTTypeDescription"] != by_id[KIT_ID]["UTTypeDescription"]
+    tags = {i: d["UTTypeTagSpecification"] for i, d in by_id.items()}
+    assert {i: t["public.filename-extension"] for i, t in tags.items()} == {
+        SEG_ID: ["sharecutseg"],
+        KIT_ID: ["sharecutkit"],
+    }
+    assert {i: t["public.mime-type"] for i, t in tags.items()} == {
+        SEG_ID: ["application/vnd.sharecut.segment+zip"],
+        KIT_ID: ["application/vnd.sharecut.kit+zip"],
+    }
+    exts = {e for t in tags.values() for e in t["public.filename-extension"]}
     rust = (TAURI / "src/open_bundle.rs").read_text(encoding="utf-8")
     match = re.search(r"const BUNDLE_EXTENSIONS: \[&str; \d+\] = \[([^\]]*)\]", rust)
     assert match
@@ -615,8 +624,12 @@ def test_each_exported_type_is_a_zip_with_its_own_extension_and_mime() -> None:
 
 def test_the_exporters_still_build_the_declared_extensions() -> None:
     routes = ROOT / "src/podcast_mcp/gui/routes"
-    assert ".sharecutseg" in (routes / "segments.py").read_text(encoding="utf-8")
-    assert ".sharecutkit" in (routes / "kits.py").read_text(encoding="utf-8")
+    seg = (routes / "segments.py").read_text(encoding="utf-8")
+    kit = (routes / "kits.py").read_text(encoding="utf-8")
+    assert re.search(r"""f"\{export_stem\([^)]*\)\}\.sharecutseg",""", seg)
+    assert re.search(r"""f"\{export_stem\([^)]*\)\}\.sharecutkit",""", kit)
+    assert ".sharecutkit" not in re.sub(r'"""[^"]*"""', "", seg)
+    assert ".sharecutseg" not in re.sub(r'"""[^"]*"""', "", kit)
 
 
 def test_the_document_type_blocks_use_no_handlebars() -> None:

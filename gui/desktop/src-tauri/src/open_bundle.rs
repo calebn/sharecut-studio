@@ -17,6 +17,7 @@ pub const MAX_BUNDLE_BYTES: u64 = 1 << 30;
 pub const INBOX_MAX_AGE: Duration = Duration::from_secs(60 * 60);
 const MAX_PENDING: usize = 16;
 const MAX_NAME_BYTES: usize = 120;
+// `zip` is accepted for the Import and Share paths but is deliberately not claimed in the iOS plist.
 const BUNDLE_EXTENSIONS: [&str; 3] = ["sharecutseg", "sharecutkit", "zip"];
 
 /// One received file: its inbox id (the engine route's path segment), display name and size.
