@@ -148,6 +148,7 @@ from podcast_mcp.mcp.tools.record import (  # noqa: E402, F401
     record_discard_take_tool,
     record_land_tool,
     record_pause_tool,
+    record_pre_roll_tool,
     record_resume_tool,
     record_room_tone_tool,
     record_start_tool,

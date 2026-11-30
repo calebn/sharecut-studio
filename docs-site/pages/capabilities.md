@@ -19,7 +19,7 @@ documentation annotation, not the runtime share gate.
 
 > **Auto-generated** from [`contracts/capabilities.manifest.json`](https://github.com/calebn/sharecut-studio/blob/main/contracts/capabilities.manifest.json). Do not edit by hand — run `make schema-export`.
 
-**163** capabilities · **128** ShareCut Studio commands · **67** keyed · **221** MCP tools · **18** skills on rows (+ **19** hub skills).
+**164** capabilities · **129** ShareCut Studio commands · **67** keyed · **222** MCP tools · **18** skills on rows (+ **19** hub skills).
 
 Keyboard chords: [UX shortcuts](https://ux.sharecut.studio/#/shortcuts). Document plane: [Document commands](#/document-commands). Guest MCP allowlist: [Remote MCP](#/remote-mcp).
 
@@ -100,6 +100,7 @@ Effect `project` changes the saved project, review state, transcripts or artifac
 | Copy guest link | session | `record.copyGuestLink` | — (Palette command; the Invite sheet also has a Copy guest link button) | — | — | — | — | — | yes | none · none |
 | Start recording | project | `record.start` | — (chords in a later PR) | — | `RecordStage` | `record_start_tool` | `podcast record start` | `podcast-record-session` | yes | none · none |
 | Capture room tone | project | `record.roomTone` | — (chords in a later PR) | — | `RecordStage` | `record_room_tone_tool` | `podcast record room-tone` | `podcast-record-session` | yes | none · none |
+| Quiet please countdown | project | `record.setPreRoll` | — (chords in a later PR) | — | `RecordStage` | `record_pre_roll_tool` | `podcast record pre-roll` | `podcast-record-session` | yes | none · none |
 | Set session target | project | `record.setTarget` | — (Reached from the command palette and the session target chip in the Record room) | — | — | `record_target_tool` | `podcast record target` | `podcast-record-session` | yes | none · none |
 | Pause recording | project | `record.pause` | — (chords in a later PR) | — | `RecordStage` | `record_pause_tool` | `podcast record pause` | `podcast-record-session` | yes | none · none |
 | Resume recording | project | `record.resume` | — (chords in a later PR) | — | `RecordStage` | `record_resume_tool` | `podcast record resume` | `podcast-record-session` | yes | none · none |

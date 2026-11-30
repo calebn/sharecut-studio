@@ -1782,6 +1782,36 @@
       }
     },
     {
+      "id": "daw.record.preRoll",
+      "label": "Quiet please countdown",
+      "effect": "project",
+      "service": "RecordSessionService",
+      "industry_standard_key": false,
+      "gates": [
+        "canManageProjects"
+      ],
+      "surfaces": {
+        "command": "record.setPreRoll",
+        "gui": [
+          "RecordStage"
+        ],
+        "cli": "podcast record pre-roll",
+        "mcp": [
+          "record_pre_roll_tool"
+        ],
+        "skill": "podcast-record-session"
+      },
+      "omit": {
+        "keyboard_reason": "chords in a later PR",
+        "guest": true
+      },
+      "tooltip": "Quiet please countdown",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
       "id": "daw.record.setTarget",
       "label": "Set session target",
       "effect": "project",

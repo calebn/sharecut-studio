@@ -30,14 +30,14 @@ def _invoke(project: Path, op: Callable[[RecordControlService], Any]) -> None:
     typer.echo(json.dumps(out, indent=2))
 
 
-def _run(project: Path, op: str) -> None:
+def _run(project: Path, op: str, *, quiet_please: bool = False) -> None:
     def call(ctrl: RecordControlService) -> Any:
         if op == "state":
             return ctrl.snapshot()
         if op == "roster":
             return {"participants": ctrl.roster()}
         if op == "start":
-            return ctrl.start()
+            return ctrl.start(quiet_please=quiet_please)
         if op == "pause":
             return ctrl.pause()
         if op == "resume":
@@ -62,9 +62,16 @@ def record_roster(project: Path = typer.Option(..., "--project")) -> None:
 
 
 @record_app.command("start")
-def record_start(project: Path = typer.Option(..., "--project")) -> None:
-    """Start a take (host only)."""
-    _run(project, "start")
+def record_start(
+    project: Path = typer.Option(..., "--project"),
+    quiet_please: bool = typer.Option(
+        False,
+        "--quiet-please",
+        help="Run the 3-second Quiet please countdown first (first take, when the room setting is on).",
+    ),
+) -> None:
+    """Start a take (host only); immediate unless --quiet-please."""
+    _run(project, "start", quiet_please=quiet_please)
 
 
 @record_app.command("pause")
@@ -89,6 +96,19 @@ def record_stop(project: Path = typer.Option(..., "--project")) -> None:
 def record_room_tone(project: Path = typer.Option(..., "--project")) -> None:
     """Ask every recorded device to capture one minute of room tone now (lobby or stopped)."""
     _invoke(project, lambda ctrl: ctrl.room_tone_countdown())
+
+
+@record_app.command("pre-roll")
+def record_pre_roll(
+    project: Path = typer.Option(..., "--project"),
+    on: bool = typer.Option(
+        ...,
+        "--on/--off",
+        help="Turn the 3-second Quiet please countdown before the first take on or off.",
+    ),
+) -> None:
+    """Set the Quiet please countdown for this room (new rooms inherit it)."""
+    _invoke(project, lambda ctrl: ctrl.set_pre_roll(on))
 
 
 @record_app.command("target")
