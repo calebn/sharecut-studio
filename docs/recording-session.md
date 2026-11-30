@@ -296,7 +296,15 @@ calls the host route `POST /api/shares/rooms/{session_id}/revoke` with
 /api/shares/rooms/{session_id}/restore` brings the same links back until then,
 unless another room went live in the meantime (409 `record_room_conflict`; see
 [share-tokens.md § Restorable revoke](share-tokens.md#restorable-revoke)). The
-Record stage's own End session keeps its client-side 10 s delay.
+Record stage's own End session keeps its client-side 10 s delay. The Record
+stage header's **End room** (#4660) is the path that stops a running take:
+after the host confirms it stops the take, waits until the host's own keeper
+has finished, every participant owed audio for the take (the take's
+`consented_participant_ids` and anyone who reported segments) has a landed row
+newer than the stop, earlier takes have landed and no live comment is pending
+(`endRoomReadiness`; the snapshot's `unlanded_*` fields count too), re-checks
+that in the tick that calls the same restorable revoke, and offers the same
+Undo. The server still does not enforce any of this.
 
 Capture, ingest, host lobby, mix-minus graph: FOSS core. Public `/rec/` guest
 routes: collaboration extension + relay allowlist, exactly like `/r/`.
