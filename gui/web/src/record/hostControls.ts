@@ -5,7 +5,6 @@ import {
   type RecordRoomState,
   type RecordSnapshot,
 } from "./types";
-import type { RecordUploadStatus } from "./upload/transport";
 
 /** The one take control each room state offers. */
 export const TAKE_CONTROL = {
@@ -86,43 +85,6 @@ export function landGate(snapshot: RecordSnapshot): LandGate {
     return {
       enabled: false,
       reason: "Stop the take to land it on the timeline.",
-    };
-  }
-  return { enabled: true };
-}
-
-export type EndGate = { enabled: true } | { enabled: false; reason: string };
-
-/**
- * Ending revokes the guests' links for good, so unsaved recordings and takes
- * not yet on the timeline would be stranded: End waits until each is landed.
- */
-export function endGate(
-  snapshot: RecordSnapshot,
-  segments: RecordUploadStatus["segments"] | null,
-): EndGate {
-  if (snapshot.state === "recording" || snapshot.state === "paused") {
-    return { enabled: false, reason: "Stop the take first." };
-  }
-  if (snapshot.take_index < 0) {
-    return { enabled: true };
-  }
-  if (
-    segments === null ||
-    segments.length === 0 ||
-    segments.some((row) => !row.landed)
-  ) {
-    return {
-      enabled: false,
-      reason:
-        "Wait for every take to reach the timeline before ending the session.",
-    };
-  }
-  if ((snapshot.comments?.length ?? 0) > 0) {
-    return {
-      enabled: false,
-      reason:
-        "Wait for the live comments to reach the timeline before ending the session.",
     };
   }
   return { enabled: true };

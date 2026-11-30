@@ -45,7 +45,6 @@ export type RecordStageViewProps = {
   notices: readonly RecordNotice[];
   srNotes: readonly SrNote[];
   storage?: ReactNode;
-  toast?: ReactNode;
   more?: ReactNode;
   scrollRef?: Ref<HTMLDivElement>;
   onCreateRoom: () => void;
@@ -201,7 +200,6 @@ export function RecordStageView({
   notices,
   srNotes,
   storage,
-  toast,
   more,
   scrollRef,
   onCreateRoom,
@@ -236,7 +234,6 @@ export function RecordStageView({
           </div>
           <RoomView {...room} embedded alertsInFrame />
           {more}
-          {toast}
         </>
       ) : (
         <EmptyRoom

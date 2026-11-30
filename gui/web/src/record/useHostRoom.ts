@@ -14,7 +14,7 @@ import { useDaw } from "../state/useDaw";
 import { errorMessage } from "../utils/apiError";
 import { sourceIdPointToTimeline } from "../utils/timebase";
 import { type EndUnsavedRead, unsavedOf } from "./endRoom";
-import { endGate, startBlockerItems, TAKE_CONTROL } from "./hostControls";
+import { startBlockerItems, TAKE_CONTROL } from "./hostControls";
 import {
   prepareHostKeeperStorage,
   retryHostKeeperStorage,
@@ -45,7 +45,6 @@ import {
   useHostUploadPoll,
   useRecordUpload,
 } from "./upload/useRecordUpload";
-import { useEndSession } from "./useEndSession";
 import { NO_OUTPUT, type OutputDevice } from "./useOutputDevice";
 import { useRecordLiveComments } from "./useRecordLiveComments";
 import { useRoomToneCapture } from "./useRoomToneCapture";
@@ -430,21 +429,6 @@ export function useHostRoom(
       setLookup((current) => ({ ...current, status: "none" }));
     }
   }, []);
-  const announceStatus = useDawStore((s) => s.announceStatus);
-  const end = snapshot
-    ? endGate(snapshot, hostSegments)
-    : { enabled: false as const, reason: "" };
-  const endSession = useEndSession({
-    projectPath,
-    sessionId: snapshot?.session_id ?? null,
-    canEnd: end.enabled,
-    onEnded: () => {
-      setSnapshot(null);
-      setLookup((current) => ({ ...current, status: "none" }));
-      announceStatus("Session ended");
-    },
-    onFailed: setTransportError,
-  });
   const resumeUpload = useCallback(
     () => setUploadRetryNonce((value) => value + 1),
     [],
@@ -523,7 +507,6 @@ export function useHostRoom(
     roomLookup,
     recheck,
     forgetRoom,
-    endSession: { ...endSession, gate: end },
     doneNotice,
     transportBusy,
     guestsSeeNotesError,

@@ -2,7 +2,7 @@ import { type ComponentProps, useId } from "react";
 import { UploadStatus } from "../../record";
 import { Sheet } from "../../system/Sheet";
 import { Button, ToggleButton } from "../../ui";
-import { BUSY_REASON, useDisabledReasonNote } from "../../ui/disabledReason";
+import { BUSY_REASON } from "../../ui/disabledReason";
 
 export type RecordMoreSheetProps = {
   open: boolean;
@@ -26,10 +26,6 @@ export type RecordMoreSheetProps = {
   onMicChange: (on: boolean) => void;
   /** Why the mic switch cannot change now, such as a running take. */
   micReason?: string;
-  /** Absent once the end is pending or being sent. */
-  onEndSession?: () => void;
-  /** Why End session cannot start yet. */
-  endReason?: string;
 };
 
 export function RecordMoreSheet({
@@ -51,14 +47,10 @@ export function RecordMoreSheet({
   micOn,
   onMicChange,
   micReason,
-  onEndSession,
-  endReason,
 }: RecordMoreSheetProps) {
   const helpId = useId();
   const micHelpId = useId();
   const toneHelpId = useId();
-  const end = useDisabledReasonNote(endReason, "stage-host-note");
-  const endGated = endReason !== undefined;
   return (
     <Sheet form="centered" title="More" open={open} onClose={onClose}>
       <div className="stack">
@@ -134,23 +126,6 @@ export function RecordMoreSheet({
             "Asks guests for 1 minute of quiet. Record your own in Devices."}
         </p>
         <Button onClick={onInvite}>Invite and links…</Button>
-        {onEndSession ? (
-          <>
-            <Button
-              variant="danger"
-              aria-disabled={endGated || undefined}
-              {...end.describedBy}
-              onClick={() => {
-                if (endGated) return;
-                onClose();
-                onEndSession();
-              }}
-            >
-              End session
-            </Button>
-            {end.note}
-          </>
-        ) : null}
       </div>
     </Sheet>
   );
