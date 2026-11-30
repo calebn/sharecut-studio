@@ -886,7 +886,7 @@ export const HostEndRoomShortPhone: Story = {
     docs: {
       description: {
         story:
-          "At 667 x 375 (a phone 30rem tall or less) the host's Comments sheet starts closed in every phase, so End room in the header stays reachable. The peek bar opens it. The short-height rule is a media query on the real window, so this canvas only shows it when the window is that short; the unit and e2e tests guard it.",
+          "On a phone 30rem tall or less the host's Comments sheet starts closed in every phase, so End room stays reachable. The rule reads the real window height, so this canvas shows it only in a short window.",
       },
     },
   },

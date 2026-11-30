@@ -415,7 +415,6 @@ test.describe("End room from the Record header", () => {
         await host!.locator(".sys-room-view-peek").click();
         const sheet = host!.getByRole("dialog", { name: "Comments and takes" });
         await expect(sheet).toBeVisible();
-        // An explicit open covers the header again; Close hands it back.
         expect(await hitsEndRoom(host!)).toBe(false);
         await sheet.getByRole("button", { name: "Close" }).click();
         await expect(sheet).toHaveCount(0);
