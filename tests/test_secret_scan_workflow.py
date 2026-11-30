@@ -158,7 +158,7 @@ def test_secret_scan_covers_changes_and_scheduled_history() -> None:
 def test_gitleaksignore_holds_only_exact_fingerprints() -> None:
     lines = (ROOT / ".gitleaksignore").read_text(encoding="utf-8").splitlines()
     entries = [ln for ln in lines if ln.strip() and not ln.startswith("#")]
-    assert len(entries) == 14
+    assert len(entries) == 17
     assert frozenset(entries) == frozenset(
         {
             "0c5d8a26d75ad65cf4485665431a5f4104715a56:tests/test_promote.py:generic-api-key:864",
@@ -175,6 +175,9 @@ def test_gitleaksignore_holds_only_exact_fingerprints() -> None:
             "23c03edcc985ba980dc9e94ed085129f4d76b58c:src/podcast_mcp/whisper_models.py:generic-api-key:95",
             "23c03edcc985ba980dc9e94ed085129f4d76b58c:src/podcast_mcp/whisper_models.py:generic-api-key:152",
             "23c03edcc985ba980dc9e94ed085129f4d76b58c:src/podcast_mcp/whisper_models.py:generic-api-key:163",
+            "5a86d66674cf36b4c16d005ccddce4de647eba02:tests/test_transcript_replace_preview_wire.py:generic-api-key:84",
+            "a5196409e638910e42d2e5d77cfcb085b8418881:tests/test_transcript_replace_preview_wire.py:generic-api-key:372",
+            "9439c6ab49f40e4f6b1ead4e973cdc4cb5761bd3:tests/test_diagnostics.py:generic-api-key:182",
         }
     )
     for entry in entries:
