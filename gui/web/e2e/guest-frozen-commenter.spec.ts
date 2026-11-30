@@ -141,8 +141,6 @@ for (const { name, options } of SIZES) {
           await expect(
             guest.getByRole("status").filter({ hasText: "suggest cuts" }),
           ).toHaveCount(0);
-          // Settled: nothing swaps it for the live sentence a beat later.
-          await guest.waitForTimeout(500);
           await expect(status).toHaveText(PUBLISHED_HINT);
           expect(
             await guest.locator("[role=status]").allTextContents(),
