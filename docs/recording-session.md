@@ -361,8 +361,7 @@ checklist). Ending a room calls the host route `POST /api/shares/rooms/{session_
 /api/shares/rooms/{session_id}/restore` brings the same links back until then,
 unless another room went live in the meantime (409 `record_room_conflict`; see
 [share-tokens.md § Restorable revoke](share-tokens.md#restorable-revoke)). The
-Record stage's own End session keeps its client-side 10 s delay. The Record
-stage header's **End room** (#4660) is the path that stops a running take:
+Record stage header's **End room** (#4660) is the only path from the Record stage that stops a running take:
 after the host confirms it stops the take, waits until the host's own keeper
 has finished, a status poll that began after the stop has answered, every
 participant owed audio for the take (the take's `consented_participant_ids`,
@@ -1850,10 +1849,6 @@ cannot. Every button runs the same `record.*` command as the palette.
   **Keep recording** focused and **Stop take**). **More** has no Stop. A paused
   take shows its own **Stop take** button beside Resume; it asks the same
   question in a dialog. The palette's **Stop recording** runs without the question.
-- **End session.** **More** > End session shows the shared toast "Ending this
-  session in 10 seconds. Guest links stop working when it ends." with **Undo**
-  (`useEndSession`); the end waits out the 10 s client-side, so Undo touches nothing.
-  Leaving the stage inside the window still ends the room.
 - **Saving status.** After Stop, a list names each recorded participant (never
   a producer) with "Saving to project…" or "Saved to project", one line per
   segment when a participant has several (`saveStatus.ts`).
@@ -1875,7 +1870,7 @@ cannot. Every button runs the same `record.*` command as the palette.
 - Mute, the Record button and **More** sit in the dock under the room, so they
   stay in reach on a phone; Comment joins them once a take is live. **More**
   holds the upload status, a note when a removed participant's invite is closed, **Devices…**,
-  **Room tone** and, last before End session, **Invite and links…** (opens
+  **Room tone** and, last, **Invite and links…** (opens
   Share). **Room tone** runs `record.roomTone` and closes the sheet. Its help
   line reads "Asks guests for 1 minute of quiet. Record your own in Devices."
   because only guests react to a round. It is disabled, with the reason in
@@ -2040,7 +2035,7 @@ the lost span. A stopped, incomplete local `.wav` remains in OPFS for recovery
 with only its pending `complete: false` `.json`; it is never given a file ACK,
 landed, or reclaimed until **Recover partial take** finalizes it. Once all
 complete segments are acknowledged, that retained partial no longer traps the
-guest Leave button, and the host's End session waits only for every take to land.
+guest Leave button, and the host's End room waits only for every take to land.
 Repeated errors remain visible and do not silently discard or count queued
 samples.
 Host and guest upload polling treats capture as unsettled while a keeper Stop
