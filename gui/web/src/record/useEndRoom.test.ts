@@ -831,6 +831,44 @@ describe("useEndRoom", () => {
     });
   });
 
+  describe("a discarded take", () => {
+    it("waits for the next take, then ends without asking about the guest who left it", async () => {
+      const discarded = (index: number, ids: string[], extra = {}) => ({
+        ...take(ids),
+        take_index: index,
+        ...extra,
+      });
+      setSnapshot(
+        snap({
+          state: "stopped",
+          take_index: 1,
+          participants: [host, { ...ava, connected: false }],
+          takes: [
+            discarded(0, ["p_host", "g1"], { discarded: true }),
+            discarded(1, ["p_host"]),
+          ],
+        }),
+      );
+      fetchUnsaved.mockResolvedValue({ takes: 1, saving: 1, stalled: 0 });
+      const segments = [row("p_host"), { ...row("p_host"), take_index: 1 }];
+      const { result, rerender } = mount(liveOf({ segments, segmentsSeq: 1 }));
+      let ended!: Promise<void>;
+      await act(async () => {
+        ended = result.current.end();
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      });
+      expect(endRoom).not.toHaveBeenCalled();
+      expect(ask).not.toHaveBeenCalled();
+      fetchUnsaved.mockResolvedValue(SAVED);
+      act(() => rerender({ live: liveOf({ segments, segmentsSeq: 5 }) }));
+      await act(async () => ended);
+      expect(ask).not.toHaveBeenCalled();
+      expect(endRoom).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe("a participant who left before their recording saved", () => {
     const left = () =>
       snap({

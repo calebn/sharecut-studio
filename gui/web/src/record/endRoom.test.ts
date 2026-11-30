@@ -416,6 +416,144 @@ describe("endRoomReadiness", () => {
     ).toBe("waiting");
   });
 
+  describe("a discarded take", () => {
+    const rows1 = [
+      row("p_host", { take_index: 1, landed: true, file_ack: true }),
+      row("g1", { take_index: 1, landed: true, file_ack: true }),
+    ];
+    // Take 0 was thrown away (its rows are gone); take 1 is the current, stopped take.
+    const after = (
+      flag: boolean | undefined,
+      over: Partial<RecordSnapshot> = {},
+    ) =>
+      room({
+        take_index: 1,
+        takes: [
+          take(["p_host", "g1"], { take_index: 0, discarded: flag }),
+          take(["p_host", "g1"], { take_index: 1 }),
+        ],
+        ...over,
+      });
+    const saving = { takes: 1, saving: 1, stalled: 0 };
+
+    it("is not owed while the next take saves: waiting, then ready", () => {
+      const partial = [rows1[0]];
+      expect(status(after(true), partial, { unsaved: saving })).toBe("waiting");
+      expect(status(after(true), rows1, { unsaved: saving })).toBe("waiting");
+      expect(status(after(true), rows1)).toBe("ready");
+    });
+
+    it("never turns into lost for a guest who left, which the same room without the flag does", () => {
+      // g1 only took part in take 0; the host's take 1 is the one the server still counts.
+      const solo = (flag: boolean | undefined) =>
+        after(flag, {
+          participants: [host, gone],
+          takes: [
+            take(["p_host", "g1"], { take_index: 0, discarded: flag }),
+            take(["p_host"], { take_index: 1 }),
+          ],
+        });
+      const rows = [row("p_host"), rows1[0]];
+      const counted = { takes: 1, saving: 0, stalled: 0 };
+      expect(status(solo(true), rows, { unsaved: counted })).toBe("waiting");
+      expect(status(solo(true), rows)).toBe("ready");
+      expect(status(solo(false), rows, { unsaved: counted })).toBe("lost");
+      expect(status(solo(undefined), rows, { unsaved: counted })).toBe("lost");
+    });
+
+    it("treats an absent flag as the old behavior", () => {
+      expect(status(after(undefined), rows1)).toBe(status(after(false), rows1));
+      expect(status(after(undefined), [rows1[0]], { unsaved: saving })).toBe(
+        "waiting",
+      );
+    });
+
+    it("leaves a discarded current take out, with no unsaved takes", () => {
+      const only = room({
+        takes: [take(["p_host", "g1"], { discarded: true })],
+        participants: [host, gone],
+      });
+      expect(status(only, [])).toBe("ready");
+    });
+
+    it("does not raise keeper_error for a discarded current take", () => {
+      const only = room({
+        takes: [take(["p_host", "g1"], { discarded: true })],
+      });
+      expect(
+        endRoomReadiness(only, [], {
+          ...ok,
+          hostKeeper: { settled: true, error: "boom" },
+        }).status,
+      ).toBe("ready");
+      expect(
+        endRoomReadiness(room(), [], {
+          ...ok,
+          hostKeeper: { settled: true, error: "boom" },
+        }),
+      ).toMatchObject({ status: "failed", code: "keeper_error" });
+    });
+
+    it("ignores a land_failed row of a discarded take", () => {
+      const stale = [row("g1", { take_index: 0, land_failed: true }), ...rows1];
+      expect(status(after(true), stale)).toBe("ready");
+      expect(status(after(false), stale)).toBe("failed");
+    });
+
+    it("still owes a partial recording in a take that was kept", () => {
+      const kept = room({
+        take_index: 1,
+        participants: [host, gone],
+        takes: [
+          take(["p_host", "g1"], {
+            take_index: 0,
+            segment_reports: { p_host: 1, g1: 2 },
+          }),
+          take(["p_host", "g1"], { take_index: 1 }),
+        ],
+      });
+      const partial = [
+        row("p_host"),
+        row("g1", { segment_index: 0, landed: true }),
+        ...rows1,
+      ];
+      expect(status(kept, partial, { unsaved: saving })).toBe("lost");
+      expect(
+        status({ ...kept, participants: [host, ava] }, partial, {
+          unsaved: saving,
+        }),
+      ).toBe("waiting");
+    });
+
+    it("still names the guest of a stalled current take", () => {
+      expect(
+        endRoomReadiness(after(true), rows1, {
+          ...ok,
+          unsaved: { takes: 1, saving: 0, stalled: 1 },
+        }),
+      ).toMatchObject({ status: "failed", code: "stalled" });
+    });
+
+    it("does not let a discarded take inflate what an excused guest accounts for", () => {
+      // Guest g1 is gone and excused; only take 1 is short for them. The discarded take 0 must not
+      // count a second excused take that would hide a real saving take.
+      const left = after(true, { participants: [host, gone] });
+      const rows = [row("p_host"), rows1[0]];
+      expect(
+        status(left, rows, {
+          excuse: ["g1"],
+          unsaved: { takes: 2, saving: 2, stalled: 0 },
+        }),
+      ).toBe("waiting");
+      expect(
+        status(after(false, { participants: [host, gone] }), rows, {
+          excuse: ["g1"],
+          unsaved: { takes: 2, saving: 2, stalled: 0 },
+        }),
+      ).toBe("ready");
+    });
+  });
+
   describe("what the server counts beyond the rows", () => {
     const twoTakes = () =>
       room({
@@ -587,6 +725,18 @@ describe("createRoomHold", () => {
     "holds with no snapshot while the lookup is %s",
     (lookup) => holds({ snapshot: null, lookup }, CREATE_HELD_UNCHECKED),
   );
+
+  it("goes when the only take was discarded, though a guest left before it saved", () => {
+    const only = (flag: boolean) =>
+      room({
+        participants: [host, gone],
+        takes: [take(["p_host", "g1"], { discarded: flag })],
+      });
+    goes({ snapshot: only(true), rows: [] });
+    expect(
+      createRoomHold(input({ snapshot: only(false), rows: [] })).kind,
+    ).toBe("hold");
+  });
 
   it("goes only when the snapshot room was just ended", () => {
     goes({
