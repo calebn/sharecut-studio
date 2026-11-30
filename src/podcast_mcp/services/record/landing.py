@@ -1150,6 +1150,9 @@ class RecordLandingService:
             )
         self._upload.tombstone_take(self.session_id, take)
         self._comments.delete_take(self.session_id, take)
+        # Tell the room now: a host that holds a frame from before the tombstone would
+        # read ``discarded: false`` for this take until the next frame.
+        self._room.publish_snapshot()
         # The discard mutation just re-read and committed the project under the land lock.
         landed = self._land_locked(
             align=None, drift_ms=None, reload=False, session_closed=was_closed[0]

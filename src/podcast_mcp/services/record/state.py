@@ -46,6 +46,10 @@ class TakeState(BaseModel):
     pauses: list[PauseEntry] = Field(default_factory=list)
     consented_participant_ids: list[str]
     segment_reports: dict[str, int] = Field(default_factory=dict)
+    # Read-time only: ``RecordSessionService.snapshot()`` overlays it from the upload
+    # tombstones (the single authority). ``exclude`` keeps every ``model_dump()``
+    # write-back from storing it, so the stored snapshot never gains the key.
+    discarded: bool = Field(default=False, exclude=True)
 
 
 class EndTarget(BaseModel):
