@@ -406,7 +406,10 @@ old room pending, so restoring it answers `record_room_conflict`). Remint is ref
 `recording` or `paused` (`RecordStateError`, HTTP 409, CLI non-zero, MCP error:
 "A take is open (REC/PAUSED). Stop it before minting a new room."). Stop the
 take first. A successful remint revokes every guest and producer token of the
-earlier rooms (land rollbacks survive; an unlanded stopped take the server can see only warns, and
+earlier rooms, the host's current room included, with no Undo (the GUI therefore holds
+Create record links while the current room has a running take, anyone in it or an unsaved
+recording, and points to the Record header's End room; the server does not, see
+[recording-session.md](recording-session.md#session-kind-and-urls) and the race noted there) (land rollbacks survive; an unlanded stopped take the server can see only warns, and
 `--land-first` lands it first); a revoke
 that fails raises `record_stale_links` with the new room and the old session ids (when neither
 listing of the earlier rooms succeeds, it carries `unverified: true` and no ids; the next mint
