@@ -4,6 +4,7 @@ import functools
 import json
 import logging
 import math
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import asdict
 from pathlib import Path
@@ -836,6 +837,23 @@ def _saved_stem_inputs_changed(
     return _stem_inputs_changed(saved, expected, render_roles, defaults)
 
 
+STEM_RENDER_STEPS = frozenset({"render_dialogue_stems", "assemble_timeline"})
+_NOOP_STEM_SUMMARY = re.compile(r"0 rendered, \d+ cached \(\d+ total\)")
+
+
+def _stem_render_summary(rendered: int, cached: int, total: int) -> str:
+    return f"{rendered} rendered, {cached} cached ({total} total)"
+
+
+def stem_render_was_noop(step: str, summary: StepSummary) -> bool:
+    """True when a stem step rendered nothing; relies on stem_matches equalling stem_is_fresh (#2359)."""
+    return (
+        step in STEM_RENDER_STEPS
+        and isinstance(summary, str)
+        and _NOOP_STEM_SUMMARY.fullmatch(summary) is not None
+    )
+
+
 @with_render_lock
 def _render_track_stems(
     project: EpisodeProject,
@@ -957,7 +975,7 @@ def _render_track_stems(
     if waveforms:
         schedule_stem_waveforms(project, list(rendered), defaults=defaults)
     cached = len(rendered) - len(to_render)
-    return f"{len(to_render)} rendered, {cached} cached ({len(rendered)} total)"
+    return _stem_render_summary(len(to_render), cached, len(rendered))
 
 
 def render_dialogue_stems(project: EpisodeProject, defaults: dict[str, Any]) -> StepSummary:
