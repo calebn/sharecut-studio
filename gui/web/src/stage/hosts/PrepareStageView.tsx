@@ -67,6 +67,7 @@ export function PrepareStageView({
         onClose={advanced.onClose}
         detent={detent}
         onDetentChange={setChosen}
+        animateDetent
       >
         <AdvancedSteps {...advanced.props} />
       </Sheet>

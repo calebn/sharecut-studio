@@ -54,6 +54,8 @@ export type SheetProps = {
   /** Centered, end and bottom forms: the control that takes focus on open, instead of Close. Wins over `focusTitleOnOpen`. */
   initialFocusRef?: RefObject<HTMLElement | null>;
   focusTitleOnOpen?: boolean;
+  /** Bottom form: a swap between half and full eases the height; off, it lands at once. */
+  animateDetent?: boolean;
 };
 
 function BackButton({
@@ -119,6 +121,7 @@ export function Sheet({
   panelClassName,
   initialFocusRef,
   focusTitleOnOpen,
+  animateDetent = false,
 }: SheetProps) {
   const heading = step ? step.title : title;
   const initial: DrawerDetent = detent === "fit" ? "half" : detent;
@@ -211,7 +214,7 @@ export function Sheet({
             : undefined
         }
         className={panelClassName}
-        animateDetent
+        animateDetent={animateDetent}
         size={detent === "fit" ? "fit" : shown}
         drawer={
           detent === "fit"

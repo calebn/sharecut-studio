@@ -183,7 +183,7 @@ export function BottomSheet({
       !animateDetent ||
       column ||
       !rests ||
-      (from !== "half" && from !== "full") ||
+      !from ||
       from === current ||
       panel.hasAttribute(DRAWER_MOTION_ATTR)
     ) {
