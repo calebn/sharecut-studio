@@ -185,15 +185,15 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
   `system/TrackHeader.stories.tsx`.
 
 - [#4660](https://github.com/calebn/sharecut-studio/issues/4660) removed
-  More > End session; the Record header's End room is the only end. The frozen
-  [Record spec](design/stages/spec-record.md) still names it at line 10 ("End
-  session stays an undo toast (10 s) until it is retired"), line 197 (the
-  overflow list) and line 330 (INT-REC-END, "End session is unchanged for
-  now"), and the [design system](design/stages/design-system.md) lists it at
-  line 345 (session-level undo), line 729 (L8, 10 s) and line 730 (L9). These
-  lines need a Caleb-approved amendment (a `Stage-Spec-Approved` commit); until
-  then the code and [recording-session.md](recording-session.md) are the
-  source.
+  More > End session; the Record header's End room replaces it. Done: the
+  frozen [Record spec](design/stages/spec-record.md) (lines 10, 197, 205 and
+  330), the [inventory](design/stages/inventory.md) (CMP-INLINE-CONFIRM and
+  DLG-SHARE: no End room in Share, Invite's End room only for an earlier room)
+  and the [design system](design/stages/design-system.md) (line 345 and L9)
+  were amended to match, with a Caleb-approved
+  `Stage-Spec-Approved` commit. The Comments sheet also starts closed on a
+  short phone in every phase. [recording-session.md](recording-session.md)
+  describes the shipped behavior.
 
 - [#3543](https://github.com/calebn/sharecut-studio/issues/3543) tracks a Fix text
   shortcut mismatch in the [Edit stage spec](design/stages/spec-edit.md).
