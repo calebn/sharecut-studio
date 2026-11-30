@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from collections import deque
+from collections.abc import Callable, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import nullcontext
 from typing import TypeVar
 
@@ -57,6 +58,56 @@ def run_parallel(
         shared = snapshot()
         futures = [pool.submit(_at_niceness, niceness, shared, fn, item) for item in items]
         return [f.result() for f in futures]
+
+
+def map_in_order(
+    items: Sequence[T],
+    fn: Callable[[T], R],
+    *,
+    max_workers: int | None = None,
+    on_result: Callable[[R], None] | None = None,
+) -> list[R]:
+    """``fn`` over ``items`` on a pool, results in input order, at most ~2x workers in flight.
+
+    ``on_result`` runs on the CALLING thread, once per result, in input order, as results become
+    available (progress and cancel checks live there). Niceness and batch scope reach the workers
+    as in ``run_parallel``. The first exception (a task's, or one raised by ``on_result``, such as
+    a cancel) cancels the tasks not yet started, waits for the running ones, then re-raises.
+    max_workers<=1 after resolution, or a single item, runs serially in-process with no pool.
+    """
+    workers = resolve_worker_count(max_workers, len(items))
+    results: list[R] = []
+    if workers <= 1:
+        for item in items:
+            result = fn(item)
+            results.append(result)
+            if on_result is not None:
+                on_result(result)
+        return results
+    niceness = current_niceness()
+    shared = snapshot()
+    in_flight: deque[Future[R]] = deque()
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        try:
+            for item in items:
+                in_flight.append(pool.submit(_at_niceness, niceness, shared, fn, item))
+                if len(in_flight) >= 2 * workers:
+                    _collect(in_flight.popleft(), results, on_result)
+            while in_flight:
+                _collect(in_flight.popleft(), results, on_result)
+        except BaseException:
+            for future in in_flight:
+                future.cancel()
+            wait(in_flight)
+            raise
+    return results
+
+
+def _collect(future: Future[R], results: list[R], on_result: Callable[[R], None] | None) -> None:
+    result = future.result()
+    results.append(result)
+    if on_result is not None:
+        on_result(result)
 
 
 def _at_niceness(niceness: int, shared: BatchState, fn: Callable[[T], R], item: T) -> R:

@@ -40,6 +40,7 @@ from podcast_mcp.engines.speaker_hand_overs import frame_levels, settle_hand_ove
 from podcast_mcp.engines.speaker_id import SpeakerBackend
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.dsp import bool_runs
+from podcast_mcp.util.parallel import map_in_order
 from podcast_mcp.util.progress import (
     ProgressReporter,
     raise_if_cancel_requested,
@@ -129,14 +130,25 @@ def _embed(
     backend: SpeakerBackend,
     after_window: Callable[[], None] | None = None,
 ) -> np.ndarray:
-    """Unit embeddings of the window around each centre; ``after_window`` runs after each."""
+    """Unit embeddings of the window around each centre; ``after_window`` runs after each.
+
+    A backend that says it is thread-safe (``concurrent_embed``) embeds windows concurrently; the
+    result and the calling-thread, in-order ``after_window`` calls match the serial loop.
+    """
     width = round(window_sec * RATE)
     starts = np.clip(np.round((centers - window_sec / 2) * RATE).astype(int), 0, None)
-    embeddings = []
-    for start in starts:
-        embeddings.append(backend.embed(samples[start : start + width], RATE))
+
+    def embed_window(start: int) -> np.ndarray:
+        return backend.embed(samples[start : start + width], RATE)
+
+    def done(_: np.ndarray) -> None:
         if after_window is not None:
             after_window()
+
+    workers = None if getattr(backend, "concurrent_embed", False) else 1
+    embeddings = map_in_order(
+        [int(start) for start in starts], embed_window, max_workers=workers, on_result=done
+    )
     return _unit(np.stack(embeddings))
 
 
