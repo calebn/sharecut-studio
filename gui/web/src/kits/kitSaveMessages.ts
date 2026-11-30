@@ -4,8 +4,7 @@ import { errorMessage } from "../utils/apiError";
 export const KIT_SAVE_FAILED = "The kit didn't save. Try again.";
 
 const REFUSALS = {
-  kit_name_invalid:
-    "A kit name needs at least one letter or digit from a to z.",
+  kit_name_invalid: "A kit name needs at least one letter, digit or symbol.",
   kit_segment_missing:
     "A segment in this kit was removed from the library. Remove it from the list, then save again.",
   kit_busy: "Another action is using the kit library. Try again.",

@@ -45,8 +45,8 @@ KitAddStatus = Literal["added", "unchanged", "new_version", "skipped"]
 
 
 def kit_id_for(name: str) -> str:
-    """The id of a kit called ``name`` (same rule as a segment id)."""
-    return slug_id_for(name, code="kit_name_invalid", what="kit")
+    """The id of a kit called ``name``: the segment rule, with ``kit-<hash>`` for a name with no slug."""
+    return slug_id_for(name, code="kit_name_invalid", what="kit", fallback="kit")
 
 
 def is_kit_id(value: str) -> bool:

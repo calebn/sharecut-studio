@@ -1090,6 +1090,24 @@ def test_own_lane_moves_nothing_and_does_not_split_a_straddling_clip(
     assert after.timeline.duration_sec == pytest.approx(8.0)
 
 
+def test_a_japanese_named_segment_gets_a_labelled_track_with_an_id_that_stays_free(
+    tmp_path: Path, project: str
+) -> None:
+    segment = _save(tmp_path, "\u30a4\u30f3\u30c8\u30ed", role="music")
+    assert segment.id == "segment-0b528ed0"
+
+    assert _insert(project, segment.id, 2.0, "--own-lane").exit_code == 0
+    assert _insert(project, segment.id, 2.0, "--own-lane").exit_code == 0
+
+    tracks = load_project(Path(project)).tracks
+    new = [t for t in tracks if t.label.startswith(segment.name)]
+    assert [(t.id, t.label) for t in new] == [
+        ("track", "\u30a4\u30f3\u30c8\u30ed"),
+        ("segment", "\u30a4\u30f3\u30c8\u30ed (segment)"),
+    ]
+    assert len({t.id for t in tracks}) == len(tracks)
+
+
 def test_own_lane_never_reuses_the_track_of_the_same_role(tmp_path: Path, project: str) -> None:
     # The project's intro track would take lane 0 of an intro segment when it ripples.
     segment = _save(tmp_path, "Warm Intro")

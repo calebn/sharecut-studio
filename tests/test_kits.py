@@ -33,6 +33,7 @@ from podcast_mcp.segments.store import SegmentStore, sha256_file
 from podcast_mcp.services.document import submit_kit_apply
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.util.coded_error import CodedValueError
+from segment_helpers import make_segment_dir
 from test_segments_insert import _flac, _layout, _save, project  # noqa: F401
 
 runner = CliRunner()
@@ -74,6 +75,17 @@ def test_kit_id_is_derived_from_the_name_like_a_segment() -> None:
     with pytest.raises(CodedValueError) as err:
         kit_id_for("!!!")
     assert err.value.code == "kit_name_invalid"
+
+
+def test_a_kit_name_with_no_latin_letter_gets_a_kit_prefixed_id() -> None:
+    assert kit_id_for("\u30a4\u30f3\u30c8\u30ed") == "kit-0b528ed0"
+    assert kit_id_for("\uff72\uff9d\uff84\uff9b") == "kit-0b528ed0"
+    assert kit_id_for("Show Kit") == "show-kit-" + kit_id_for("Show Kit")[-8:]
+    for blank in ("", "\u3000", "\u200b", "\u3002"):
+        with pytest.raises(CodedValueError) as err:
+            kit_id_for(blank)
+        assert err.value.code == "kit_name_invalid"
+        assert "letter, digit or symbol" in str(err.value)
 
 
 def test_kit_json_refuses_unknown_fields_and_bad_values() -> None:
@@ -190,6 +202,24 @@ def _export(tmp_path: Path, library: tuple[str, str]) -> tuple[KitFile, Path]:
 
 def _fresh(tmp_path: Path, name: str) -> tuple[KitStore, SegmentStore]:
     return KitStore(tmp_path / name / "kits"), SegmentStore(tmp_path / name / "segments")
+
+
+def test_a_kit_and_a_segment_with_japanese_names_round_trip_through_a_bundle(
+    tmp_path: Path,
+) -> None:
+    segment_dir = make_segment_dir(tmp_path / "jp-in", name="\u30a4\u30f3\u30c8\u30ed")
+    segment_id = SegmentStore().add(segment_dir).id
+    kit = _kit("\u756a\u7d44", (segment_id, "start"))
+    KitStore().add(kit)
+    assert (segment_id, kit.id) == ("segment-0b528ed0", "kit-" + kit.id[-8:])
+    bundle = export_kit(KitStore(), SegmentStore(), kit.id, tmp_path / "jp.sharecutkit")
+    kits, segments = _fresh(tmp_path, "jp-other")
+
+    first = import_kit_bundle(kits, segments, bundle)
+
+    assert (first.kit.status, [s.status for s in first.segments]) == ("added", ["added"])
+    assert kits.get(kit.id).name == "\u756a\u7d44"
+    assert segments.get(segment_id).name == "\u30a4\u30f3\u30c8\u30ed"
 
 
 def test_export_import_round_trip_and_reimport_is_a_no_op(

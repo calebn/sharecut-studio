@@ -6,20 +6,20 @@ export const KIT_NAME_MAX = 200;
 
 export const KIT_NAME_REQUIRED = "Enter a name for the kit.";
 export const KIT_NAME_TOO_LONG = `Use ${KIT_NAME_MAX} characters or fewer.`;
-export const KIT_NAME_NO_LETTER =
-  "Use at least one letter or digit from a to z.";
+export const KIT_NAME_NO_LETTER = "Use at least one letter, digit or symbol.";
 
 /**
  * Why the studio would refuse `name`, or null. Mirrors `kit_id_for`: the name is trimmed,
- * folded to ASCII (NFKD, then anything outside ASCII dropped) and needs one letter or
- * digit left. The studio stays the authority on exotic text; this only saves a round trip.
+ * composed (NFKC) and needs one letter, digit or symbol in any script left. The studio
+ * stays the authority on exotic text; this only saves a round trip.
  */
 export function kitNameProblem(name: string): string | null {
   const trimmed = name.trim();
   if (trimmed === "") return KIT_NAME_REQUIRED;
   if ([...trimmed].length > KIT_NAME_MAX) return KIT_NAME_TOO_LONG;
-  const folded = trimmed.normalize("NFKD").replace(/\P{ASCII}/gu, "");
-  return /[a-z0-9]/i.test(folded) ? null : KIT_NAME_NO_LETTER;
+  return /[\p{L}\p{N}\p{S}]/u.test(trimmed.normalize("NFKC"))
+    ? null
+    : KIT_NAME_NO_LETTER;
 }
 
 export type NameMatch =

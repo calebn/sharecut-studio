@@ -26,19 +26,37 @@ _SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
-def slug_id_for(name: str, *, code: str, what: str) -> str:
-    """A file-safe id for ``name``: its ASCII slug plus a short hash of the exact name."""
+def _has_visible_text(text: str) -> bool:
+    """A letter, a digit or a symbol (an emoji, a note) in any script."""
+    return any(unicodedata.category(ch)[0] in "LNS" for ch in text)
+
+
+def slug_id_for(name: str, *, code: str, what: str, fallback: str) -> str:
+    """A file-safe id for ``name``: its ASCII slug plus a short hash of the exact name.
+
+    A name with no ASCII letter or digit (Japanese, Arabic, an emoji) has no slug. Its id is
+    ``fallback`` plus a short hash of its NFKC form, so one name typed two ways (composed or
+    not, half or full width) is one id. The name, not the id, is what people see.
+
+    A name that has a slug keeps hashing its exact stripped text: ids already saved must not
+    change, so the two hash inputs differ on purpose. Do not unify them.
+    """
     stripped = name.strip()
     folded = unicodedata.normalize("NFKD", stripped).encode("ascii", "ignore").decode("ascii")
     slug = re.sub(r"[^a-z0-9]+", "-", folded.lower()).strip("-")[:_SLUG_MAX].strip("-")
-    if not slug:
-        raise CodedValueError(f"A {what} needs a name with letters or digits in it.", code=code)
-    return f"{slug}-{hashlib.sha256(stripped.encode('utf-8')).hexdigest()[:8]}"
+    if slug:
+        return f"{slug}-{hashlib.sha256(stripped.encode('utf-8')).hexdigest()[:8]}"
+    composed = unicodedata.normalize("NFKC", stripped).strip()
+    if not _has_visible_text(composed):
+        raise CodedValueError(
+            f"A {what} needs a name with at least one letter, digit or symbol in it.", code=code
+        )
+    return f"{fallback}-{hashlib.sha256(composed.encode('utf-8')).hexdigest()[:8]}"
 
 
 def segment_id_for(name: str) -> str:
     """The id of a segment called ``name``."""
-    return slug_id_for(name, code="segment_name_invalid", what="segment")
+    return slug_id_for(name, code="segment_name_invalid", what="segment", fallback="segment")
 
 
 def segment_kind(value: str) -> SegmentKind:

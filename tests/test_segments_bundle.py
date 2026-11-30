@@ -67,6 +67,23 @@ def test_a_bundle_round_trips_into_another_library(
     assert (target.path(result.id) / "clip-01.flac").read_bytes() == b"fLaC-one"
 
 
+def test_a_segment_with_a_japanese_name_round_trips_through_a_bundle(
+    tmp_path: Path,
+) -> None:
+    name = "\u30a4\u30f3\u30c8\u30ed"
+    source = SegmentStore(tmp_path / "jp-source")
+    added = source.add(make_segment_dir(tmp_path / "jp-in", name=name))
+    assert added.id == "segment-0b528ed0"
+    path = export_segments(source, [added.id], tmp_path / "jp.sharecutseg")
+
+    target = SegmentStore(tmp_path / "jp-target")
+    result = import_bundle(target, path)
+
+    assert (result.status, result.id) == ("added", "segment-0b528ed0")
+    assert target.get(result.id).name == name
+    assert import_bundle(target, path).status == "unchanged"
+
+
 def test_importing_the_same_bundle_again_changes_nothing(
     bundle_path: Path, target: SegmentStore
 ) -> None:
