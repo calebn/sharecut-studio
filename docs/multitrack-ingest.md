@@ -479,8 +479,10 @@ attribution. The result includes `lanes[{track_id, name, muted_sec}]`,
 `LOW_CONFIDENCE` (0.5).
 
 **Attribution.** Silero frames (20 ms) → 1 s windows every 0.25 s that are at least 30%
-voiced → embeddings (the ONNX model embeds windows on several threads, in order, with the same
-result as one at a time; progress and cancel are checked per window) → spherical k-means seeded from the enrollment spans (or k-means++)
+voiced → embeddings (the ONNX model embeds windows on a few threads at once; the results are
+used in window order and are identical to the one-at-a-time result; progress and cancel are
+checked per window, and a cancel can let up to 2x the thread count of windows finish) →
+spherical k-means seeded from the enrollment spans (or k-means++)
 → each frame scores each speaker by the mean cosine of the windows covering it → a
 Viterbi pass picks one speaker per frame, with a switch costing 8 (log-odds at cosine /
 0.05) inside voiced frames and 1 in a pause → hand-overs settle into pauses (below).
