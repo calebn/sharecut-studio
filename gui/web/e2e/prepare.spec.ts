@@ -129,7 +129,6 @@ test("Prepare: Advanced opens the step sheet and Escape returns to the stage", a
   await openProject(page, e2eProjectPath, { stage: "prepare" });
   const advanced = page.getByRole("button", { name: /^Advanced/ });
   await advanced.click();
-  // The sheet's title and the step list's own heading share the name.
   const sheet = page.getByRole("dialog", { name: "Advanced steps" });
   await expect(sheet).toBeVisible();
   await page.keyboard.press("Escape");

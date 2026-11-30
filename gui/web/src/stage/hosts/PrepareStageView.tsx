@@ -1,4 +1,4 @@
-import type { Ref } from "react";
+import { type Ref, useState } from "react";
 import {
   AdvancedSteps,
   type AdvancedStepsProps,
@@ -9,6 +9,7 @@ import {
 } from "../../stages/prepare/PrepareView";
 import type { ShellBreakpoint } from "../../state/types";
 import { Sheet } from "../../system/Sheet";
+import type { DrawerDetent } from "../../ui/BottomSheet";
 import { HostBody } from "./HostBody";
 import type { HostState, LoadFailure } from "./hostModels";
 
@@ -34,6 +35,17 @@ export function PrepareStageView({
   view,
   advanced,
 }: PrepareStageViewProps) {
+  const [chosen, setChosen] = useState<DrawerDetent | null>(null);
+  const [wasOpen, setWasOpen] = useState(advanced.open);
+  if (advanced.open !== wasOpen) {
+    setWasOpen(advanced.open);
+    setChosen(null);
+  }
+  const { groups, selectedId } = advanced.props;
+  const inStep = groups.some((group) =>
+    group.steps.some((step) => step.id === selectedId),
+  );
+  const detent = chosen ?? (inStep ? "half" : "full");
   return (
     <HostBody
       stage="prepare"
@@ -48,6 +60,8 @@ export function PrepareStageView({
         title="Advanced steps"
         open={advanced.open}
         onClose={advanced.onClose}
+        detent={detent}
+        onDetentChange={setChosen}
       >
         <AdvancedSteps {...advanced.props} />
       </Sheet>
