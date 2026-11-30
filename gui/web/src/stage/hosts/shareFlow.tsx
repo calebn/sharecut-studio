@@ -28,19 +28,22 @@ import {
 } from "../../extensions/features";
 import {
   copyText,
-  otherRoomEndable,
+  END_ROOM_UNCHECKED_REASON,
+  earlierRoomEndable,
   STALE_ROOM_LINKS_WARNING,
   useHostRoomReader,
   useRecordHostStore,
 } from "../../record";
 import {
   createRecoveryOf,
+  roomCreatedAt,
   SHARE_DEFAULTS,
   type ShareChoices,
   type ShareCopiedKey,
   type ShareCopyKind,
   type ShareCreateRecovery,
   shareCopyKey,
+  shareRowsOf,
   shareWarning,
 } from "../../stages/deliver/shareLogic";
 import { useDawStore } from "../../state/dawStore";
@@ -805,8 +808,17 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
           if (isCurrent(scope)) setError(RECORD_END_RUNNING);
           return false;
         }
-        if (!otherRoomEndable(useRecordHostStore.getState().snapshot, room)) {
-          if (isCurrent(scope)) setError(OTHER_ROOM_ONLY);
+        const snapshot = useRecordHostStore.getState().snapshot;
+        const listed = shareRowsOf(currentRows()).rooms.map((r) => ({
+          sessionId: r.sessionId,
+          createdAt: roomCreatedAt(r),
+        }));
+        if (!earlierRoomEndable(snapshot, room, listed)) {
+          if (isCurrent(scope)) {
+            setError(
+              snapshot === null ? END_ROOM_UNCHECKED_REASON : OTHER_ROOM_ONLY,
+            );
+          }
           recheck();
           return false;
         }
@@ -826,6 +838,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
     },
     [
       begin,
+      currentRows,
       finish,
       ignoreEnd,
       isCurrent,

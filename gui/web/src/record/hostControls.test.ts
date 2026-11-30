@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { recordParticipant, recordSnapshot } from "../test/fixtures";
 import { TAKE_REASON } from "./deviceSheet";
 import {
+  earlierRoomEndable,
   endGate,
   landGate,
   moreRoomToneReason,
@@ -183,16 +184,74 @@ describe("endGate", () => {
 });
 
 describe("otherRoomEndable", () => {
-  it("offers Invite's End room only for an earlier room with a known snapshot", () => {
-    const live = recordSnapshot({ state: "recording" });
-    expect(otherRoomEndable(live, "other")).toBe(true);
-    expect(otherRoomEndable(live, "sess-1")).toBe(false);
-  });
+  it.each(["lobby", "recording", "paused", "stopped"] as const)(
+    "offers an earlier room while the stage room is %s",
+    (state) => {
+      const snap = recordSnapshot({ state });
+      expect(otherRoomEndable(snap, "other")).toBe(true);
+      expect(otherRoomEndable(snap, "sess-1")).toBe(false);
+    },
+  );
 
   it("offers nothing without a known snapshot", () => {
     expect(otherRoomEndable(null, "other")).toBe(false);
-    const odd = recordSnapshot({ state: "weird" as never });
-    expect(otherRoomEndable(odd, "other")).toBe(false);
+  });
+
+  it("offers nothing for an unknown or inherited state", () => {
+    for (const state of ["weird", "constructor", "toString"]) {
+      const odd = recordSnapshot({ state: state as never });
+      expect(otherRoomEndable(odd, "other")).toBe(false);
+    }
+  });
+});
+
+describe("earlierRoomEndable", () => {
+  const older = { sessionId: "old", createdAt: "2026-11-01T10:00:00Z" };
+  const newer = { sessionId: "new", createdAt: "2026-11-02T10:00:00Z" };
+  const stageIsOld = recordSnapshot({ session_id: "old", state: "lobby" });
+
+  it.each(["lobby", "recording", "paused", "stopped"] as const)(
+    "offers the older of two rooms while the stage room is %s",
+    (state) => {
+      const snap = recordSnapshot({ session_id: "new", state });
+      expect(earlierRoomEndable(snap, "old", [older, newer])).toBe(true);
+    },
+  );
+
+  it("refuses the newest room even when the snapshot still names the old one", () => {
+    expect(earlierRoomEndable(stageIsOld, "new", [older, newer])).toBe(false);
+    expect(earlierRoomEndable(stageIsOld, "new", [newer, older])).toBe(false);
+  });
+
+  it("refuses the stage room and a null snapshot", () => {
+    expect(earlierRoomEndable(stageIsOld, "old", [older, newer])).toBe(false);
+    expect(earlierRoomEndable(null, "old", [older, newer])).toBe(false);
+  });
+
+  it("refuses a lone room, tied rooms and undated rooms", () => {
+    const snap = recordSnapshot({ session_id: "other", state: "lobby" });
+    expect(earlierRoomEndable(snap, "old", [older])).toBe(false);
+    expect(
+      earlierRoomEndable(snap, "old", [
+        older,
+        { sessionId: "tie", createdAt: older.createdAt },
+      ]),
+    ).toBe(false);
+    expect(earlierRoomEndable(snap, "old", [older, { sessionId: "x" }])).toBe(
+      false,
+    );
+    expect(earlierRoomEndable(snap, "old", [{ sessionId: "old" }, newer])).toBe(
+      false,
+    );
+  });
+
+  it("offers every room older than the newest", () => {
+    const oldest = { sessionId: "oldest", createdAt: "2026-10-01T10:00:00Z" };
+    const snap = recordSnapshot({ session_id: "new", state: "recording" });
+    const rooms = [oldest, older, newer];
+    expect(earlierRoomEndable(snap, "oldest", rooms)).toBe(true);
+    expect(earlierRoomEndable(snap, "old", rooms)).toBe(true);
+    expect(earlierRoomEndable(snap, "new", rooms)).toBe(false);
   });
 });
 

@@ -6,19 +6,21 @@ import { shareOptionsFixture } from "../../../stages/deliver/shareFixture";
 import { hostShareRow, recordSnapshot } from "../../../test/fixtures";
 import { InviteBody } from "./InviteBody";
 
-const roomRow = () =>
-  hostShareRow({
-    token: "record-guest",
-    kind: "record",
-    session_id: "record-session",
-    usable: true,
-  });
-
 const earlierRow = () =>
   hostShareRow({
     token: "earlier-guest",
     kind: "record",
     session_id: "earlier-session",
+    created_at: "2026-11-01T10:00:00Z",
+    usable: true,
+  });
+
+const newerRow = () =>
+  hostShareRow({
+    token: "newer-guest",
+    kind: "record",
+    session_id: "newer-session",
+    created_at: "2026-11-02T10:00:00Z",
     usable: true,
   });
 
@@ -102,12 +104,15 @@ describe("Invite stop focus", () => {
     const onEndRoom = vi.fn();
     render(
       <InviteBody
-        options={shareOptionsFixture({ rows: [earlierRow()], onEndRoom })}
+        options={shareOptionsFixture({
+          rows: [earlierRow(), newerRow()],
+          onEndRoom,
+        })}
       />,
     );
     const heading = screen.getByRole("heading", { name: "Record links" });
 
-    await user.click(screen.getByRole("button", { name: "End room" }));
+    await user.click(screen.getByRole("button", { name: /^End room created/ }));
     expect(onEndRoom).toHaveBeenCalledExactlyOnceWith(
       "earlier-session",
       expect.any(Function),
@@ -135,33 +140,65 @@ describe("Invite stop focus", () => {
 });
 
 describe("Invite End room", () => {
-  const mount = (rows = [earlierRow()]) =>
+  const mount = (rows = [earlierRow(), newerRow()]) =>
     render(<InviteBody options={shareOptionsFixture({ rows })} />);
+  const endRoom = () => screen.queryAllByRole("button", { name: /^End room/ });
 
   it("is offered for an earlier room that is not the stage's", () => {
     stageRoom({ state: "recording", take_index: 0 });
     mount();
-    expect(screen.getByRole("button", { name: "End room" })).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: /^End room created/ }),
+    ).toBeEnabled();
+  });
+
+  it("is named by its room, so two earlier rooms differ", () => {
+    stageRoom({ session_id: "newer-session" });
+    const oldest = hostShareRow({
+      token: "oldest-guest",
+      kind: "record",
+      session_id: "oldest-session",
+      created_at: "2025-01-15T10:00:00Z",
+      usable: true,
+    });
+    mount([oldest, earlierRow(), newerRow()]);
+    const names = endRoom().map((b) => b.getAttribute("aria-label"));
+    expect(names).toHaveLength(2);
+    expect(new Set(names).size).toBe(2);
+    for (const name of names) expect(name).toMatch(/^End room created .+/);
+  });
+
+  it("is never offered for the newest room, even when the snapshot still names an older one", () => {
+    stageRoom({ session_id: "earlier-session" });
+    mount();
+    expect(endRoom()).toHaveLength(0);
   });
 
   it("is absent for the stage's current room", () => {
-    mount([roomRow()]);
-    expect(screen.queryByRole("button", { name: "End room" })).toBeNull();
+    stageRoom({ session_id: "newer-session" });
+    mount([newerRow()]);
+    expect(endRoom()).toHaveLength(0);
   });
 
   it("is absent for every room without a known snapshot", () => {
     act(() => useRecordHostStore.setState({ snapshot: null }));
     mount();
-    expect(screen.queryByRole("button", { name: "End room" })).toBeNull();
+    expect(endRoom()).toHaveLength(0);
   });
 
-  it("is disabled while another change runs", () => {
+  it("is disabled while another change runs, and says why to a screen reader", () => {
     render(
       <InviteBody
-        options={shareOptionsFixture({ rows: [earlierRow()], busy: true })}
+        options={shareOptionsFixture({
+          rows: [earlierRow(), newerRow()],
+          busy: true,
+        })}
       />,
     );
-    const end = screen.getByRole("button", { name: "End room" });
+    const end = screen.getByRole("button", { name: /^End room created/ });
     expect(end).toBeDisabled();
+    expect(end).toHaveAccessibleDescription(
+      "Wait for the current action to finish.",
+    );
   });
 });
