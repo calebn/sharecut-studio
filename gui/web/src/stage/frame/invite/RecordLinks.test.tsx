@@ -1,9 +1,18 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  CREATE_HELD_LIVE,
+  CREATE_HELD_PRESENT,
+} from "../../../record/hostControls";
+import { useRecordHostStore } from "../../../record/hostStore";
 import { shareOptionsFixture } from "../../../stages/deliver/shareFixture";
 import { ONLINE_SHARING_GUIDE_URL } from "../../../stages/deliver/tunnelStatusCopy";
-import { hostShareRow } from "../../../test/fixtures";
+import {
+  hostShareRow,
+  recordParticipant,
+  recordSnapshot,
+} from "../../../test/fixtures";
 import type { TunnelStatus } from "../../../types/tunnel";
 import { InviteBody } from "./InviteBody";
 
@@ -235,3 +244,56 @@ function expectDescribedIdsExist() {
     for (const id of ids) expect(document.getElementById(id)).not.toBeNull();
   }
 }
+
+describe("Create record links with a current room", () => {
+  afterEach(() =>
+    useRecordHostStore.setState({ snapshot: null, endedSessionId: null }),
+  );
+  const create = () =>
+    screen.getByRole("button", { name: "Create record links" });
+  const withRoom = (
+    fields: Parameters<typeof recordSnapshot>[0],
+    onCreateRecord = vi.fn(),
+  ) => {
+    useRecordHostStore.setState({
+      snapshot: recordSnapshot({ session_id: "room-1", ...fields }),
+    });
+    renderRooms({ onCreateRecord }, { rows: rows(PUBLIC) });
+    return onCreateRecord;
+  };
+
+  it("is held with its reason while a take is running", async () => {
+    const onCreateRecord = withRoom({ state: "recording" });
+    expect(create()).toBeDisabled();
+    expect(create()).toHaveAttribute("title", CREATE_HELD_LIVE);
+    expect(screen.getByText(CREATE_HELD_LIVE)).toBeVisible();
+    expect(create()).toHaveAccessibleDescription(CREATE_HELD_LIVE);
+    await userEvent.click(create());
+    expect(onCreateRecord).not.toHaveBeenCalled();
+  });
+
+  it("is held while someone is in the room", () => {
+    withRoom({
+      state: "lobby",
+      take_index: -1,
+      participants: [recordParticipant({ connected: true })],
+    });
+    expect(create()).toBeDisabled();
+    expect(screen.getByText(CREATE_HELD_PRESENT)).toBeVisible();
+  });
+
+  it("is open for an empty idle room and creates on click", async () => {
+    const onCreateRecord = withRoom({ state: "lobby", take_index: -1 });
+    expect(create()).toBeEnabled();
+    await userEvent.click(create());
+    expect(onCreateRecord).toHaveBeenCalledOnce();
+  });
+
+  it("is open when the live room is not one of the listed rooms or was ended", () => {
+    useRecordHostStore.setState({
+      snapshot: recordSnapshot({ session_id: "elsewhere", state: "recording" }),
+    });
+    renderRooms({}, { rows: rows(PUBLIC) });
+    expect(create()).toBeEnabled();
+  });
+});

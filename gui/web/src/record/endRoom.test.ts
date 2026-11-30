@@ -1,11 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { recordParticipant, recordSnapshot } from "../test/fixtures";
 import {
+  type CreateRoomHoldInput,
+  createRoomHold,
   type EndUnsaved,
   endRoomAsk,
   endRoomReadiness,
   unsavedOf,
 } from "./endRoom";
+import {
+  CREATE_HELD_LIVE,
+  CREATE_HELD_OPEN_RECORD,
+  CREATE_HELD_PRESENT,
+  CREATE_HELD_UNCHECKED,
+  createHeldSaving,
+} from "./hostControls";
 import type { RecordSnapshot, TakeState } from "./types";
 
 const host = recordParticipant({
@@ -547,6 +556,140 @@ describe("endRoomAsk", () => {
     });
     expect(endRoomAsk(lobby([guest("p", { role: "producer" })]))).toMatchObject(
       { needsConfirm: true, guests: 0, title: "End room?" },
+    );
+  });
+});
+
+describe("createRoomHold", () => {
+  const input = (
+    over: Partial<CreateRoomHoldInput> = {},
+  ): CreateRoomHoldInput => ({
+    snapshot: room({ participants: [host, gone] }),
+    lookup: "found",
+    endedSessionId: null,
+    listedLiveRoomIds: ["sess-1"],
+    unsaved: SAVED,
+    rows: both,
+    hostKeeper: { settled: true, error: null },
+    ...over,
+  });
+  const holds = (over: Partial<CreateRoomHoldInput>, reason: string) =>
+    expect(createRoomHold(input(over))).toEqual({ kind: "hold", reason });
+  const goes = (over: Partial<CreateRoomHoldInput> = {}) =>
+    expect(createRoomHold(input(over))).toEqual({ kind: "go" });
+
+  it("goes for the first room: no snapshot and the server confirms none", () => {
+    goes({ snapshot: null, lookup: "none", listedLiveRoomIds: [] });
+  });
+
+  it.each(["checking", "failed", "found", null])(
+    "holds with no snapshot while the lookup is %s",
+    (lookup) => holds({ snapshot: null, lookup }, CREATE_HELD_UNCHECKED),
+  );
+
+  it("goes when the snapshot room was ended or has no live links left", () => {
+    goes({
+      snapshot: room({ state: "recording" }),
+      endedSessionId: "sess-1",
+    });
+    goes({ snapshot: room({ state: "recording" }), listedLiveRoomIds: [] });
+  });
+
+  it.each(["recording", "paused"] as const)(
+    "holds while the take is %s",
+    (state) =>
+      holds(
+        { snapshot: room({ state, participants: [host] }) },
+        CREATE_HELD_LIVE,
+      ),
+  );
+
+  it.each([
+    ["a connected guest", ava],
+    ["a lobby guest who has not consented", { ...ava, consented: false }],
+    [
+      "a producer",
+      recordParticipant({ participant_id: "pr", role: "producer" }),
+    ],
+  ])("holds with %s in the room", (_name, person) =>
+    holds(
+      { snapshot: room({ participants: [host, person] }) },
+      CREATE_HELD_PRESENT,
+    ),
+  );
+
+  it("goes for an idle empty room with no take", () => {
+    goes({
+      snapshot: room({ state: "lobby", take_index: -1, participants: [host] }),
+      rows: null,
+      unsaved: null,
+    });
+  });
+
+  it("goes for a saved room nobody is in", () => {
+    goes();
+  });
+
+  it("holds while the server counts a take still saving", () => {
+    holds(
+      { unsaved: { takes: 1, saving: 1, stalled: 0 } },
+      createHeldSaving("The server is still saving a take."),
+    );
+  });
+
+  it("holds while a take is not on the timeline yet", () => {
+    holds(
+      { unsaved: { takes: 1, saving: 0, stalled: 0 } },
+      createHeldSaving("A take is not on the timeline yet."),
+    );
+  });
+
+  it("holds while the host's own keeper is unsettled or the file is not reported", () => {
+    holds(
+      { hostKeeper: { settled: false, error: null } },
+      createHeldSaving("Finishing your own recording."),
+    );
+    holds(
+      {
+        rows: [row("g1")],
+        hostKeeper: { settled: true, error: null, ran: true },
+      },
+      createHeldSaving("Saving your own recording."),
+    );
+  });
+
+  it("holds on a failed landing and on a keeper error", () => {
+    holds(
+      { rows: [row("p_host"), row("g1", { land_failed: true })] },
+      createHeldSaving("A recording did not reach the timeline."),
+    );
+    holds(
+      { rows: [row("g1")], hostKeeper: { settled: true, error: "disk" } },
+      createHeldSaving("Your own recording did not finish saving."),
+    );
+  });
+
+  it("holds when a guest left before their recording saved, and never excuses them", () => {
+    holds(
+      { rows: [row("p_host")] },
+      createHeldSaving("Ava left before their recording saved."),
+    );
+  });
+
+  it("holds with Open Record when the status poll or the state read is missing", () => {
+    holds({ rows: null }, CREATE_HELD_OPEN_RECORD);
+    holds({ unsaved: null }, CREATE_HELD_OPEN_RECORD);
+  });
+
+  it("holds when comments have not reached the timeline", () => {
+    holds(
+      {
+        snapshot: room({
+          participants: [host, gone],
+          comments: [{ id: "c1" }] as never,
+        }),
+      },
+      createHeldSaving("Wait for the live comments to reach the timeline."),
     );
   });
 });
