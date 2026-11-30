@@ -127,6 +127,34 @@ the cover shipped in PR 2322).
 
 The Studio host socket waits for the room snapshot to start before joining its roster.
 
+The Invite sheet's **Create record links** holds that mint in the GUI while the
+host's current room has a running or paused take, anyone besides the host
+connected (a guest, a producer or a guest still in the lobby), or a recording
+not yet saved: the button is disabled with the reason, and the click checks
+again before it asks the server. The held copy names the Record header's **End
+room**, the one door that stops the take and waits for the saves ("A take is
+running. Stop it and end the room from the Record header before creating new
+links."; "Someone is in this room. End it from the Record header before
+creating new links."; "<what is still saving> End the room from the Record
+header before creating new links."). The check is `createRoomHold` in
+`record/endRoom.ts`, built on `endRoomReadiness`; it runs in the click on a fresh
+read of the room from the server (`GET /api/record/state`, with the unsaved
+counts), so it works from any stage and does not trust an old snapshot, plus the
+host's own keeper and status poll when the Record stage has them. A room that
+was ended, or has no live links listed, has nothing left to revoke and does not
+hold; no room on the server (the first room) does not hold; a read that fails
+holds with "Open Record to check the current room before creating new links.";
+a room with a take whose status poll has not answered (it runs only on the
+Record stage) holds with "Open Record to check what has saved before creating
+new links." It is also held while Record's End room is under way or an earlier end's
+Undo is open. Nothing is copied when it is held. The check is one moment in
+time: a take can start, or a guest upload, between it and the request, and the
+server refuses only a take that is open by then, so the GUI hold is a guard,
+not a guarantee (a server refusal of unsaved takes is a follow-up). After a
+successful mint the GUI shows the server's `warning` and `left_behind_message`
+beside the other notes and rereads the room so the Record stage names the new
+room.
+
 Minting a new room **ends the previous one** when it can: after the new room and
 its `begin_record_session` succeed, every guest and producer token of earlier rooms
 is revoked, so an old link cannot admit anyone into today's room and shows the same
