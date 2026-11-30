@@ -6,6 +6,7 @@ import { expectNoA11yViolations } from "../../test/a11y";
 import {
   DONE,
   exportedFilesOf,
+  FAILED,
   NEVER,
   REQUEST,
   RUNNING,
@@ -65,7 +66,7 @@ it.each([{ remaining: [] }, { remaining: ["mp3"] }])(
 );
 
 const renderAfter = (
-  state: typeof DONE | typeof STALE | typeof RUNNING,
+  state: typeof DONE | typeof STALE | typeof RUNNING | typeof FAILED,
   access: "reveal" | "download",
   extra: {
     onReveal?: () => void;
@@ -78,7 +79,11 @@ const renderAfter = (
       settings={SETTINGS}
       total={TOTAL}
       exportState={state}
-      files={{ ...exportedFilesOf(REQUEST, access), ...extra }}
+      files={{
+        ...exportedFilesOf(REQUEST, access),
+        onReveal: extra.onReveal,
+        onStarted: extra.onStarted,
+      }}
       pendingCuts={extra.pendingCuts}
       hasTranscriptSection={false}
       onSettings={() => {}}
@@ -220,6 +225,14 @@ it("says it for browser downloads too", () => {
   expect(
     screen.getByText("2 pending cuts are not in this export"),
   ).toBeVisible();
+});
+
+it.each([
+  ["running", RUNNING],
+  ["failed", FAILED],
+])("stays quiet while the export is %s", (_name, state) => {
+  renderAfter(state, "reveal", { pendingCuts: 2 });
+  expect(screen.queryByText(/not in this export/)).toBeNull();
 });
 
 it("stays quiet with no pending cuts or no exported files", () => {

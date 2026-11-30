@@ -78,6 +78,15 @@ export function EpisodeFile({
   const wavNote = useId();
   const runningBlock = useRef<HTMLDivElement>(null);
   const running = exportState.phase === "running";
+  const hasEpisodeFiles = Boolean(
+    files?.files.some(
+      (file) => file.kind === "audio" || file.kind === "chapters",
+    ),
+  );
+  const showingPreviousFiles =
+    hasEpisodeFiles &&
+    (exportState.phase === "failed" ||
+      (exportState.phase === "cancelled" && !exportState.when));
   const wasRunning = useRef(running);
   useEffect(() => {
     if (dock && running && !wasRunning.current)
@@ -445,20 +454,16 @@ export function EpisodeFile({
         <NamedFiles result={namedFiles} />
       ) : files ? (
         <>
-          {files.files.some(
-            (file) => file.kind === "audio" || file.kind === "chapters",
-          ) &&
-          (exportState.phase === "failed" ||
-            (exportState.phase === "cancelled" && !exportState.when)) ? (
+          {showingPreviousFiles ? (
             <h3 className="dv-file-group-title">Previously exported files</h3>
           ) : null}
           <ExportedFiles
             {...filesOfKinds(files, ["audio", "chapters"], running)}
           />
           {pendingCuts > 0 &&
-          files.files.some(
-            (file) => file.kind === "audio" || file.kind === "chapters",
-          ) ? (
+          hasEpisodeFiles &&
+          !showingPreviousFiles &&
+          !running ? (
             <p className="dv-note">
               {plural(pendingCuts, "pending cut")}{" "}
               {pendingCuts === 1 ? "is" : "are"} not in this export
