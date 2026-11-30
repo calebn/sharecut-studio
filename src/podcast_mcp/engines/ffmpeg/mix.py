@@ -7,10 +7,10 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from podcast_mcp.engines import render_clock
 from podcast_mcp.engines.ffmpeg import runtime
 from podcast_mcp.engines.media_seek import MediaSeek
 from podcast_mcp.engines.mix_spans import quiet_spans
-from podcast_mcp.engines.render_clock import filter_complex_args, spawn_or_too_long
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.parallel import run_parallel
 
@@ -206,7 +206,12 @@ class MixMixin:
         if n > 1:
             mix_inputs = "".join(f"[a{i}]" for i in range(n))
             filters.append(f"{mix_inputs}amix=inputs={n}:duration=longest:normalize=0{suffix}[out]")
-        return [*inputs, *filter_complex_args(";".join(filters), scratch), "-map", "[out]"]
+        return [
+            *inputs,
+            *render_clock.filter_complex_args(";".join(filters), scratch),
+            "-map",
+            "[out]",
+        ]
 
     def _sum_tracks(
         self: FFmpegSelf,
@@ -218,7 +223,7 @@ class MixMixin:
         tail = f"volume={trim_db}dB" if trim_db else None
         with ExitStack() as stack:
             cmd = [self.ffmpeg, "-y", *self._sum_graph(track_wavs, tail, stack), str(output_path)]
-            spawn_or_too_long(runtime.run, cmd, check=True, capture_output=True)
+            render_clock.spawn_or_too_long(runtime.run, cmd, check=True, capture_output=True)
 
     def _sum_true_peak_db(
         self: FFmpegSelf, track_wavs: list[tuple[Path, float]], span: tuple[float, float | None]
@@ -234,7 +239,9 @@ class MixMixin:
                 "null",
                 "-",
             ]
-            r = spawn_or_too_long(runtime.run, cmd, check=True, capture_output=True, text=True)
+            r = render_clock.spawn_or_too_long(
+                runtime.run, cmd, check=True, capture_output=True, text=True
+            )
         # FFmpeg may emit an empty summary while initializing the graph.
         peaks = _SUMMARY_TRUE_PEAK_RE.findall(r.stderr or "")
         return float(peaks[-1]) if peaks else None
