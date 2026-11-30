@@ -73,6 +73,14 @@ const PRODUCER = hostShareRow({
   session_id: "room-1",
 });
 
+const NEWER_GUEST = hostShareRow({
+  ...GUEST,
+  token: "rec-g2",
+  url: "https://share.example.app/rec/guest-2",
+  session_id: "room-2",
+  created_at: "2026-09-02T10:00:00Z",
+});
+
 function stageRoom(fields: Parameters<typeof recordSnapshot>[0]) {
   return () => {
     useRecordHostStore.setState({
@@ -250,7 +258,7 @@ export const StopSharing: Story = {
 export const EndRoomOnAnEarlierRoom: Story = {
   args: {
     options: shareOptionsFixture({
-      rows: [GUEST, PRODUCER],
+      rows: [GUEST, PRODUCER, NEWER_GUEST],
       onEndRoom: fn(),
     }),
   },
@@ -261,7 +269,12 @@ export const EndRoomOnAnEarlierRoom: Story = {
   }),
   ...launched(openInvite, async (dialog, args) => {
     const view = within(dialog);
-    await userEvent.click(view.getByRole("button", { name: "End room" }));
+    await expect(
+      view.getAllByRole("button", { name: /^End room/ }),
+    ).toHaveLength(1);
+    await userEvent.click(
+      view.getByRole("button", { name: /^End room created/ }),
+    );
     await expect(args?.options?.onEndRoom).toHaveBeenCalledOnce();
     await expect(view.queryByRole("button", { name: "Keep room" })).toBeNull();
   }),

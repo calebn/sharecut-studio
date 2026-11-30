@@ -287,8 +287,8 @@ A crash after the guest mint and before the producer mint can leave a one-token
 room. `revoke_room` / End room / `podcast review revoke-share --session-id`
 still clear it. **End room** lives in the Record stage header, which stops and saves the take
 before it ends the room. The Invite sheet has an **End room** only for an
-earlier room that is not the Record stage's current room, once the host's
-Record state is known; it has no take to save, so it acts at once and the toast
+earlier room that is not the Record stage's current room and not the newest listed room, once the host's
+Record state is known; it ends that room at once without checking it for connected guests or unsaved takes, and the toast
 offers Undo for 10 s. The server does not enforce the save gate; the GUI does,
 and MCP and CLI revoke are unchanged (the server guard is a follow-up, #4660
 checklist). Ending a room calls the host route `POST /api/shares/rooms/{session_id}/revoke` with

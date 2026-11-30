@@ -133,9 +133,10 @@ export const END_ROOM_UNCHECKED_REASON =
 
 /**
  * Invite's End room is only for an earlier room: one that is not the Record
- * stage's current room, with the host's snapshot known. It has no take to
- * save, so it ends at once with Undo. The current room, and every room while
- * the snapshot is unknown, end only from the Record header.
+ * stage's current room, with the host's snapshot known. It ends at once with
+ * Undo and does not check that room for connected guests or unsaved takes.
+ * The current room, and every room while the snapshot is unknown, end only
+ * from the Record header.
  */
 export function otherRoomEndable(
   snapshot: RecordSnapshot | null,
@@ -143,9 +144,34 @@ export function otherRoomEndable(
 ): boolean {
   return (
     !!snapshot &&
-    snapshot.state in TAKE_CONTROL &&
+    Object.hasOwn(TAKE_CONTROL, snapshot.state) &&
     snapshot.session_id !== sessionId
   );
+}
+
+/** A listed record room: its session and when it was made. */
+export type ListedRoom = { sessionId: string; createdAt?: string | null };
+
+function timeOf(iso: string | null | undefined): number {
+  const t = iso ? Date.parse(iso) : Number.NaN;
+  return Number.isNaN(t) ? Number.NaN : t;
+}
+
+/**
+ * Whether Invite may end this room. Right after Create record links the
+ * snapshot still names the old room, so the newest room would look earlier:
+ * a room is offered only when some listed room was made after it, so the newest
+ * (latest created_at, ties and undated rooms included) is never offered. It, like the current room, ends from the Record header.
+ */
+export function earlierRoomEndable(
+  snapshot: RecordSnapshot | null,
+  sessionId: string,
+  rooms: readonly ListedRoom[],
+): boolean {
+  if (!otherRoomEndable(snapshot, sessionId)) return false;
+  const mine = timeOf(rooms.find((r) => r.sessionId === sessionId)?.createdAt);
+  if (Number.isNaN(mine)) return false;
+  return rooms.some((r) => timeOf(r.createdAt) > mine);
 }
 
 type MoreRoomToneState = {

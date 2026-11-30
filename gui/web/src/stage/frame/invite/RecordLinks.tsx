@@ -1,9 +1,10 @@
 import { useId } from "react";
-import { otherRoomEndable, useRecordHostStore } from "../../../record";
+import { earlierRoomEndable, useRecordHostStore } from "../../../record";
 import {
   formatWhen,
   type RecordRoomGroup,
   ROOM_LINK_COPY,
+  roomCreatedAt,
   type ShareOptions,
   shareCopyKey,
   shareRowsOf,
@@ -11,7 +12,7 @@ import {
 import { ONLINE_SHARING_GUIDE_URL } from "../../../stages/deliver/tunnelStatusCopy";
 import type { HostShareRow } from "../../../types/shares";
 import { Button, EmptyState } from "../../../ui";
-import { BUSY_REASON } from "../../../ui/disabledReason";
+import { BUSY_REASON, useDisabledReasonNote } from "../../../ui/disabledReason";
 import {
   copyReasonOf,
   localOnlyNoteOf,
@@ -45,7 +46,12 @@ export function RecordLinks({
       ) : (
         <ul className="inv-list" aria-labelledby={labelledBy}>
           {rooms.map((room) => (
-            <RoomCard key={room.sessionId} room={room} {...props} />
+            <RoomCard
+              key={room.sessionId}
+              room={room}
+              rooms={rooms}
+              {...props}
+            />
           ))}
         </ul>
       )}
@@ -71,18 +77,30 @@ export function RecordLinks({
 
 function RoomCard({
   room,
+  rooms,
   options,
   onEndRoom,
-}: EndProps & { room: RecordRoomGroup }) {
+}: EndProps & {
+  room: RecordRoomGroup;
+  rooms: readonly RecordRoomGroup[];
+}) {
   const { busy } = options;
   const labelId = useId();
   const noteId = useId();
   const localOnly =
     !options.tunnelPending && roomIsLocalOnly(room, options.tunnel);
   const endable = useRecordHostStore((s) =>
-    otherRoomEndable(s.snapshot, room.sessionId),
+    earlierRoomEndable(
+      s.snapshot,
+      room.sessionId,
+      rooms.map((r) => ({
+        sessionId: r.sessionId,
+        createdAt: roomCreatedAt(r),
+      })),
+    ),
   );
-  const created = room.guests[0]?.created_at ?? room.producers[0]?.created_at;
+  const created = roomCreatedAt(room);
+  const busyNote = useDisabledReasonNote(busy ? BUSY_REASON : null, "inv-note");
   return (
     <li className="inv-item inv-room">
       <div className="inv-room-main">
@@ -131,11 +149,15 @@ function RoomCard({
             variant="danger"
             className="inv-danger"
             disabledReason={busy ? BUSY_REASON : undefined}
-            aria-describedby={labelId}
+            aria-label={
+              created ? `End room created ${formatWhen(created)}` : "End room"
+            }
+            {...busyNote.describedBy}
             onClick={() => onEndRoom(room.sessionId)}
           >
             End room
           </Button>
+          {busyNote.note}
         </div>
       ) : null}
     </li>

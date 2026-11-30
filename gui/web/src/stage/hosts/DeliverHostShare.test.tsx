@@ -676,23 +676,26 @@ describe("the Invite sheet over any stage", () => {
           ...fields,
         }),
       });
-      server.shares = [
+      server.shares = ["room-1", "room-2"].map((session_id, index) =>
         hostShareRow({
-          token: "g1",
+          token: `g${index + 1}`,
           kind: "record",
           docs_role: null,
           record_role: "guest",
-          session_id: "room-1",
+          session_id,
+          created_at: `2026-11-0${index + 1}T10:00:00Z`,
         }),
-      ];
+      );
     };
 
     it("offers no End room for the stage's own room", async () => {
       room({ session_id: "room-1" });
       render(<ToastedHost />);
       openInvite("record");
-      expect(await screen.findByText("Record room")).toBeVisible();
-      expect(screen.queryByRole("button", { name: "End room" })).toBeNull();
+      expect(await screen.findAllByText("Record room")).toHaveLength(2);
+      expect(
+        screen.queryByRole("button", { name: /^End room created/ }),
+      ).toBeNull();
     });
 
     it("offers no End room for any room while the stage is unknown", async () => {
@@ -700,15 +703,17 @@ describe("the Invite sheet over any stage", () => {
       useRecordHostStore.setState({ snapshot: null });
       render(<ToastedHost />);
       openInvite("record");
-      expect(await screen.findByText("Record room")).toBeVisible();
-      expect(screen.queryByRole("button", { name: "End room" })).toBeNull();
+      expect(await screen.findAllByText("Record room")).toHaveLength(2);
+      expect(
+        screen.queryByRole("button", { name: /^End room created/ }),
+      ).toBeNull();
     });
 
     it("offers Create record links beside the room", async () => {
       room();
       render(<ToastedHost />);
       openInvite("record");
-      expect(await screen.findByText("Record room")).toBeVisible();
+      expect(await screen.findAllByText("Record room")).toHaveLength(2);
       expect(
         within(
           screen
@@ -723,14 +728,16 @@ describe("the Invite sheet over any stage", () => {
       render(<ToastedHost />);
       openInvite("record");
       await userEvent.click(
-        await screen.findByRole("button", { name: "End room" }),
+        await screen.findByRole("button", { name: /^End room created/ }),
       );
       await waitFor(() => expect(server.revokeRequests).toEqual(["room-1"]));
       expect(server.revokeBodies).toEqual([{ path: PATH, restorable: true }]);
       expect(screen.queryByRole("button", { name: "Keep room" })).toBeNull();
       expect(await screen.findByText("Room ended.")).toBeVisible();
       expect(useDawStore.getState().feedbackToast?.dwellMs).toBe(9500);
-      await waitFor(() => expect(screen.queryByText("Record room")).toBeNull());
+      await waitFor(() =>
+        expect(screen.queryAllByText("Record room")).toHaveLength(1),
+      );
       await waitFor(() =>
         expect(
           screen.getByRole("heading", { name: "Record links" }),
@@ -743,14 +750,14 @@ describe("the Invite sheet over any stage", () => {
       render(<ToastedHost />);
       openInvite("record");
       await userEvent.click(
-        await screen.findByRole("button", { name: "End room" }),
+        await screen.findByRole("button", { name: /^End room created/ }),
       );
       await userEvent.click(
         await screen.findByRole("button", { name: "Undo" }),
       );
       await waitFor(() => expect(server.restoreRequests).toEqual(["room-1"]));
       expect(await screen.findByText("Room restored.")).toBeVisible();
-      expect(await screen.findByText("Record room")).toBeVisible();
+      expect(await screen.findAllByText("Record room")).toHaveLength(2);
     });
 
     it("says another room is live when the restore conflicts", async () => {
@@ -758,7 +765,7 @@ describe("the Invite sheet over any stage", () => {
       render(<ToastedHost />);
       openInvite("record");
       await userEvent.click(
-        await screen.findByRole("button", { name: "End room" }),
+        await screen.findByRole("button", { name: /^End room created/ }),
       );
       server.restoreAnswer = {
         status: 409,
@@ -773,7 +780,7 @@ describe("the Invite sheet over any stage", () => {
           "Another room is live, so this one stays ended.",
         ),
       ).toBeVisible();
-      expect(screen.queryByText("Record room")).toBeNull();
+      expect(screen.queryAllByText("Record room")).toHaveLength(1);
     });
   });
 

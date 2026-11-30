@@ -81,6 +81,11 @@ export type RecordRoomGroup = {
   producers: HostShareRow[];
 };
 
+/** When a room was made: its first link's creation time. */
+export function roomCreatedAt(room: RecordRoomGroup): string | undefined {
+  return room.guests[0]?.created_at ?? room.producers[0]?.created_at;
+}
+
 function groupRecordRooms(rows: readonly HostShareRow[]): RecordRoomGroup[] {
   const map = new Map<string, RecordRoomGroup>();
   for (const row of rows) {

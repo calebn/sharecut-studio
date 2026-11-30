@@ -10,6 +10,7 @@ export {
 } from "./deviceSheet";
 export {
   END_ROOM_UNCHECKED_REASON,
+  earlierRoomEndable,
   landGate,
   moreRoomToneReason,
   otherRoomEndable,
