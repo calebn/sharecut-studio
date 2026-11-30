@@ -237,9 +237,9 @@ describe("the labelled dock on a portrait phone", () => {
   });
 });
 
-// The saving line sits under the last dock button at every width: stacked by the
-// container query up to 40rem (gap 28 px, height 109.8), and wrapped by flex above
-// it (gap 3.2 px, height 101).
+// The saving line starts at or below the last dock button's bottom edge at every
+// width: stacked by the container query up to 40rem (gap 28 px, dock 109.8 px), and
+// by flex wrap above it (gap 3.2 px, dock 101 px). The heights are what guard it.
 describe("the host studio's phone dock is labelled like the guest's", () => {
   const HOST: RoomPerson = {
     role: "host",
