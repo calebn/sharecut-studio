@@ -293,6 +293,15 @@ flowchart TD
    While this device is not yet in the session or cannot store audio, Record room
    tone stays focusable and says so: "Room tone starts once this device has joined
    the session and can store audio. Wait a moment, then try again; if it stays like this, reload the page."
+   **Quiet please.** The host's first Record counts the room in for 3 seconds: every
+   pill reads "Quiet please · 3", "· 2", "· 1" and a large numeral sits over every
+   tile (hidden from screen readers; one line is spoken, "Quiet please. Recording
+   starts in 3 seconds."). The pill then reads "Quiet please" with no numeral until
+   the live clock appears, so the room never shows 0. The host can tap Record again
+   ("Start now") to start sooner, or turn it off in More ("Quiet please countdown").
+   Nothing is recorded for the countdown, and later takes start at once. A guest who
+   joins during it and has not accepted holds the start: the host sees "Waiting for
+   Ava to accept recording."
 4. **Join and record is the consent.** The sheet says "You'll be recorded in full
    quality on this device. It saves to Ava's project when the take ends." and its
    **Details** explain that joining means you agree to be recorded. **Not now**
