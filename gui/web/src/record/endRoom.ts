@@ -51,6 +51,46 @@ export type EndRoomReadinessOptions = {
   excuse?: readonly string[];
 };
 
+/** Who the host agreed to lose, and the server's connect stamp when they said so. */
+export type Excused = { id: string; connectedAtMs: number | null };
+
+/** Stamps each id with the moment its person last connected, read from `snapshot`. */
+export function excuseOf(
+  snapshot: RecordSnapshot,
+  ids: readonly string[],
+): Excused[] {
+  return ids.map((id) => ({
+    id,
+    connectedAtMs:
+      snapshot.participants.find((p) => p.participant_id === id)
+        ?.connected_wall_ms ?? null,
+  }));
+}
+
+/**
+ * The agreement to lose someone's audio ends once they come back: connected now, or a later connect
+ * stamp (the server stamps every reconnect), which also catches a rejoin and drop between two polls.
+ * A second loss is a new question. Unknown people stay: they cannot return.
+ */
+export function pruneExcuse(
+  snapshot: RecordSnapshot,
+  excuse: readonly Excused[],
+): Excused[] {
+  return excuse.filter((entry) => {
+    const person = snapshot.participants.find(
+      (p) => p.participant_id === entry.id,
+    );
+    if (!person) return true;
+    if (person.connected === true) return false;
+    const now = person.connected_wall_ms ?? null;
+    return !(
+      entry.connectedAtMs !== null &&
+      now !== null &&
+      now !== entry.connectedAtMs
+    );
+  });
+}
+
 export type EndRoomOwed = { participant_id: string; name: string };
 
 export type EndRoomFailureCode = "land_failed" | "keeper_error" | "stalled";

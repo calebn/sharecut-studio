@@ -13,10 +13,13 @@ import {
   type EndRoomOwed,
   type EndUnsaved,
   type EndUnsavedRead,
+  type Excused,
   endRoomAsk,
   endRoomReadiness,
+  excuseOf,
   isLive,
   presentIds,
+  pruneExcuse,
 } from "./endRoom";
 import { END_ROOM_UNCHECKED_REASON } from "./hostControls";
 import { useRecordHostStore } from "./hostStore";
@@ -83,7 +86,7 @@ type Run = {
   cancelled: boolean;
   /** The title of the dialog this run has open, so Cancel can close it. */
   asking: string | null;
-  excuse: string[];
+  excuse: Excused[];
   agreed: string[];
   takeIndex: number;
   /** From a state read that began after the stop; null until one answers. */
@@ -105,7 +108,7 @@ type Verdict =
 /** Where a failed revoke left things, so the next tap goes straight to it unless the room has changed. */
 type Resume = {
   sessionId: string;
-  excuse: string[];
+  excuse: Excused[];
   /** Who was in the room when the host agreed to end it. */
   agreed: string[];
   takeIndex: number;
@@ -165,13 +168,15 @@ export function useEndRoom(options: EndRoomOptions) {
       if (store.snapshot?.session_id !== current.sessionId) {
         return { kind: "failed", reason: END_ROOM_COPY.changed };
       }
+      // A rejoin voids the agreement even while the socket is down, so it goes before that wait.
+      current.excuse = pruneExcuse(store.snapshot, current.excuse);
       if (store.dropped) return null;
       const { live } = opts.current;
       const now = endRoomReadiness(store.snapshot, live.segments, {
         fetchedAfterStop: live.segmentsSeq >= mark,
         hostKeeper: live.keeper,
         unsaved: current.unsaved,
-        excuse: current.excuse,
+        excuse: current.excuse.map((entry) => entry.id),
       });
       switch (now.status) {
         case "ready":
@@ -314,7 +319,7 @@ export function useEndRoom(options: EndRoomOptions) {
         !isLive(first) &&
         presentIds(first).every((id) => before.agreed.includes(id));
       if (unchanged) {
-        current.excuse = before.excuse;
+        current.excuse = pruneExcuse(first, before.excuse);
         current.agreed = before.agreed;
         current.takeIndex = before.takeIndex;
         return "go";
@@ -356,6 +361,9 @@ export function useEndRoom(options: EndRoomOptions) {
   const loseAudioStep = useCallback(
     async (current: Run, people: EndRoomOwed[]): Promise<Step> => {
       const names = people.map((p) => p.name).join(" and ");
+      // Stamped as the question opens: a rejoin while it is open is not part of what the host agreed to.
+      const asked = useRecordHostStore.getState().snapshot;
+      const ids = people.map((p) => p.participant_id);
       const lose = await askYesNo(current, {
         title: `End room without ${names}'s audio?`,
         message: `${names} left before their recording saved. Ending the room cannot bring it back.`,
@@ -366,7 +374,9 @@ export function useEndRoom(options: EndRoomOptions) {
       if (!lose) return back();
       current.excuse = [
         ...current.excuse,
-        ...people.map((p) => p.participant_id),
+        ...(asked
+          ? excuseOf(asked, ids)
+          : ids.map((id) => ({ id, connectedAtMs: null }))),
       ];
       show(() => setPhase("saving"));
       return "go";

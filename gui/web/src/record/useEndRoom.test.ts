@@ -925,6 +925,115 @@ describe("useEndRoom", () => {
       await waitFor(() => expect(endRoom).toHaveBeenCalledTimes(1));
     });
 
+    describe("a guest the host agreed to lose who comes back", () => {
+      const away = (stamp: number, connected = false) =>
+        snap({
+          state: "stopped",
+          participants: [host, { ...ava, connected, connected_wall_ms: stamp }],
+        });
+      const unlanded = liveOf({
+        segments: [row("p_host"), row("g1", { file_ack: false })],
+      });
+      const secondAsk = () => {
+        expect(ask).toHaveBeenCalledTimes(2);
+        expect(ask.mock.calls[1]?.[0]).toMatchObject({
+          title: "End room without Ava's audio?",
+        });
+      };
+
+      it("asks again when they rejoin, upload and drop again (live path)", async () => {
+        setSnapshot(away(1000));
+        ask.mockImplementationOnce(async () => {
+          log.push("ask");
+          setSnapshot(away(2000, true));
+          return true;
+        });
+        ask.mockResolvedValueOnce(false);
+        const { result } = mount(live);
+        await startEnd(result);
+        await waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
+        expect(endRoom).not.toHaveBeenCalled();
+        setSnapshot(away(3000));
+        await waitFor(() => expect(ask).toHaveBeenCalledTimes(2));
+        secondAsk();
+        expect(endRoom).not.toHaveBeenCalled();
+        await waitFor(() => expect(result.current.phase).toBe("idle"));
+      });
+
+      it("asks again for a rejoin and drop no tick saw, from the connect stamp", async () => {
+        setSnapshot(away(1000));
+        ask.mockImplementationOnce(async () => {
+          setSnapshot(away(2500));
+          return true;
+        });
+        ask.mockResolvedValueOnce(false);
+        const { result } = mount(unlanded);
+        await startEnd(result);
+        await waitFor(() => expect(ask).toHaveBeenCalledTimes(2));
+        secondAsk();
+        expect(endRoom).not.toHaveBeenCalled();
+      });
+
+      it("prunes a rejoin seen while the host socket is down, with no stamp to go by", async () => {
+        const plain = (connected: boolean) =>
+          snap({
+            state: "stopped",
+            participants: [host, { ...ava, connected }],
+          });
+        setSnapshot(plain(false));
+        ask.mockImplementationOnce(async () => {
+          act(() => {
+            useRecordHostStore.setState({
+              snapshot: plain(true),
+              dropped: true,
+            });
+          });
+          return true;
+        });
+        ask.mockResolvedValueOnce(false);
+        const { result } = mount(unlanded);
+        await startEnd(result);
+        await waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
+        act(() => {
+          useRecordHostStore.setState({
+            snapshot: plain(false),
+            dropped: false,
+          });
+        });
+        await waitFor(() => expect(ask).toHaveBeenCalledTimes(2));
+        secondAsk();
+        expect(endRoom).not.toHaveBeenCalled();
+      });
+
+      it("asks again on the retry after a failed revoke when they rejoined and dropped meanwhile (resume path)", async () => {
+        setSnapshot(away(1000));
+        endRoom.mockResolvedValueOnce({ status: "failed", message: "500" });
+        ask.mockResolvedValueOnce(true);
+        ask.mockResolvedValueOnce(false);
+        const { result } = mount(live);
+        await endNow(result);
+        expect(result.current.phase).toBe("failed");
+        expect(ask).toHaveBeenCalledTimes(1);
+        setSnapshot(away(4000));
+        await endNow(result);
+        secondAsk();
+        expect(endRoom).toHaveBeenCalledTimes(1);
+        expect(result.current.phase).toBe("idle");
+      });
+
+      it("control: a guest who never returns is asked once and the retry reuses the answer", async () => {
+        setSnapshot(away(1000));
+        endRoom.mockResolvedValueOnce({ status: "failed", message: "500" });
+        const { result } = mount(live);
+        await endNow(result);
+        expect(result.current.phase).toBe("failed");
+        await endNow(result);
+        expect(ask).toHaveBeenCalledTimes(1);
+        expect(endRoom).toHaveBeenCalledTimes(2);
+        expect(result.current.phase).toBe("ended");
+      });
+    });
+
     it("does not ask while a connected guest's audio is still coming", async () => {
       setSnapshot(snap({ state: "stopped" }));
       const { result } = mount(live);
