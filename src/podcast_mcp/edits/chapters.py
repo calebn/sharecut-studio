@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import unicodedata
+
 from podcast_mcp.models import ChapterMarker, EpisodeProject
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -12,6 +14,23 @@ def add_chapter(project: EpisodeProject, at_time: float, title: str) -> ChapterM
     project.chapters.append(ch)
     project.chapters.sort(key=lambda c: c.time)
     return ch
+
+
+# Two chapter times this close are one point: chapter times are written to the millisecond.
+_SAME_CHAPTER_SEC = 0.001
+
+
+def _title_key(title: str) -> str:
+    return unicodedata.normalize("NFC", title).strip().casefold()
+
+
+def has_chapter_at(project: EpisodeProject, title: str, at: float) -> bool:
+    """True when a chapter with this title (ignoring case and edge spaces) is within 1 ms of ``at``."""
+    key = _title_key(title)
+    return any(
+        _title_key(chapter.title) == key and abs(chapter.time - at) <= _SAME_CHAPTER_SEC
+        for chapter in project.chapters
+    )
 
 
 def list_chapters(project: EpisodeProject) -> list[ChapterMarker]:

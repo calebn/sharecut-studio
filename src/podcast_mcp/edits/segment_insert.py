@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from podcast_mcp.config.defaults import EffectiveConfig
+from podcast_mcp.edits.chapters import has_chapter_at
 from podcast_mcp.edits.comment_remap import (
     shift_pending_decisions_for_insert,
     shift_review_anchors_for_insert,
@@ -154,6 +155,20 @@ def map_lanes(
     return mapping
 
 
+def adds_chapter(
+    project: EpisodeProject, segment: SegmentFile, at: float, placement: Placement
+) -> bool:
+    """Whether inserting ``segment`` at ``at`` puts its chapter on the list. Ask before the insert.
+
+    A ripple insert always adds it: it moves a chapter already at ``at`` later, so the new one
+    is not a copy. An own-lane insert moves nothing, so it adds nothing when a chapter with the
+    same title already sits at that point.
+    """
+    if not segment.chapter_title:
+        return False
+    return placement == "ripple" or not has_chapter_at(project, segment.chapter_title, at)
+
+
 def check_layout(segment: SegmentFile) -> None:
     """Refuse a layout no real segment has, before any audio is copied.
 
@@ -190,7 +205,8 @@ def insert_segment(
     """Insert ``segment`` at timeline second ``at``, moving later content by its length.
 
     With ``placement="own_lane"`` nothing moves: no ripple, no split clip, no shifted chapter,
-    comment or pending edit, and every lane goes on a new track.
+    comment or pending edit, and every lane goes on a new track. The segment's chapter is
+    added unless an own-lane insert finds one with the same title already at ``at``.
 
     ``audio`` maps each media name of the segment to its copy in the project. Raises
     ``segment_position_out_of_range`` before anything changes.
@@ -198,6 +214,7 @@ def insert_segment(
     check_placement(segment, placement)
     check_position(project, at)
     check_layout(segment)
+    add_chapter_marker = adds_chapter(project, segment, at, placement)
     for clip in segment.clips:
         copy = audio[clip.audio]
         if clip.duration_sec > copy.duration_sec + _DURATION_SLACK_SEC:
@@ -252,7 +269,7 @@ def insert_segment(
         set_track_clips(
             project, track_id, place_clips_at(clips_for_track(project, track_id), placed, at)
         )
-    if segment.chapter_title:
+    if add_chapter_marker and segment.chapter_title:
         project.chapters.append(ChapterMarker(time=at, title=segment.chapter_title))
         project.chapters.sort(key=lambda chapter: chapter.time)
     update_timeline_duration(project)

@@ -11,6 +11,7 @@ from pathlib import Path
 from podcast_mcp.edits.segment_insert import (
     Placement,
     SegmentAudio,
+    adds_chapter,
     check_layout,
     check_placement,
     check_position,
@@ -148,11 +149,14 @@ def insert_saved_segment(
 
 
 def _chapters_moved(
-    project: EpisodeProject, trial: EpisodeProject, segment: SegmentFile, at: float
+    project: EpisodeProject, trial: EpisodeProject, added_title: str | None, at: float
 ) -> list[ChapterMove]:
+    """Chapters the insert shifted. ``added_title`` is the chapter the insert put on the list, or
+    None when it added none: then no chapter of ``trial`` is the insert's own, and one that
+    sits at ``at`` is an existing chapter that must stay in the comparison."""
     after = sorted(trial.editorial.chapters, key=lambda chapter: chapter.time)
-    if segment.chapter_title:
-        added = next((c for c in after if c.title == segment.chapter_title and c.time == at), None)
+    if added_title is not None:
+        added = next((c for c in after if c.title == added_title and c.time == at), None)
         if added is not None:
             after.remove(added)
     before = sorted(project.editorial.chapters, key=lambda chapter: chapter.time)
@@ -223,6 +227,7 @@ def preview_segment_insert_on(
             sample_rate=int(asset.sample_rate or 0),
             channels=int(asset.channels or 0),
         )
+    added_title = segment.chapter_title if adds_chapter(project, segment, at, placement) else None
     trial = project.model_copy(deep=True)
     summary = insert_segment(
         trial, segment, audio, at, defaults=ws.effective_config(), placement=placement
@@ -243,8 +248,8 @@ def preview_segment_insert_on(
         clips_moved=sum(1 for clip in kept if clip.timeline_start != before[clip.id]),
         clips_added=len(trial.clips) - len(before),
         clips_from_segment=len(segment.clips),
-        chapters_moved=_chapters_moved(project, trial, segment, at),
-        chapter_added=segment.chapter_title,
+        chapters_moved=_chapters_moved(project, trial, added_title, at),
+        chapter_added=added_title,
         comments_moved=[
             CommentMove(id=c.id, from_sec=old_comments[c.id], to=c.timeline_start)
             for c in trial.review.comments
