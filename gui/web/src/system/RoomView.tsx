@@ -514,7 +514,7 @@ export function RoomView({
           showComment={model.showComment}
           unreadNotes={unreadNotes}
           notes={!model.phoneDock}
-          labelled={model.phoneDock}
+          labelled={model.labelledDock}
           notesOpen={commentsShowing}
           dock={dock}
           onDone={onDone}

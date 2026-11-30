@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -532,6 +532,151 @@ describe("RecordDock", () => {
       );
       expect(toggle()).toBeNull();
       expect(screen.getByRole("button", { name: "Done" })).toBeVisible();
+    });
+  });
+
+  describe("labelled host dock", () => {
+    const visibleWords = () =>
+      [...document.querySelectorAll(".sys-dock-label")].map(
+        (label) => label.textContent,
+      );
+    const hintText = () =>
+      document.querySelector(".sys-record-hint")?.textContent;
+
+    it("idle: Mute, More under their discs and Record under the Record disc", () => {
+      render(
+        <RecordDock
+          seat="host"
+          record={record}
+          labelled
+          showComment={false}
+          notes={false}
+        />,
+      );
+      expect(visibleWords()).toEqual(["Mute", "More"]);
+      expect(hintText()).toBe("Record");
+    });
+
+    it("live: Mute, Comment, Pause, More, with Hold to stop under the disc", () => {
+      render(
+        <RecordDock
+          seat="host"
+          record={{ ...record, face: "live" }}
+          labelled
+          notes={false}
+        />,
+      );
+      expect(visibleWords()).toEqual(["Mute", "Comment", "Pause", "More"]);
+      expect(hintText()).toBe("Hold to stop");
+    });
+
+    it("paused: Stop and Resume are worded, and Stop dims with its disc when busy", () => {
+      render(
+        <RecordDock
+          seat="host"
+          record={{ ...record, face: "paused", busy: true }}
+          labelled
+          notes={false}
+        />,
+      );
+      expect(visibleWords()).toEqual(["Mute", "Comment", "Stop", "More"]);
+      expect(hintText()).toBe("Resume");
+      expect(screen.getByRole("button", { name: "Stop take" })).toBeDisabled();
+    });
+
+    it("keeps names unchanged and prints no Comments word", () => {
+      render(<RecordDock seat="host" record={record} labelled />);
+      expect(names()).toEqual([
+        "Mute",
+        "Comment",
+        "Record",
+        "Comments",
+        "More",
+      ]);
+      expect(visibleWords()).not.toContain("Comments");
+    });
+
+    it("an unlabelled host dock prints no Record word and no Pause or More word", () => {
+      render(<RecordDock seat="host" record={{ ...record, face: "live" }} />);
+      expect(visibleWords()).toEqual([]);
+      expect(hintText()).toBe("Hold to stop");
+      cleanup();
+      render(<RecordDock seat="host" record={record} />);
+      expect(document.querySelector(".sys-record-hint")).toBeNull();
+    });
+  });
+
+  describe("Record's visible reason", () => {
+    const note = () => document.querySelector(".sys-dock-reason");
+    const recordButton = () => screen.getByRole("button", { name: "Record" });
+
+    it("prints an explicit reason and links the button to it", () => {
+      render(
+        <RecordDock
+          seat="host"
+          record={{ ...record, disabledReason: "Waiting for Ava to join" }}
+          labelled
+        />,
+      );
+      expect(note()).toHaveTextContent("Waiting for Ava to join");
+      expect(recordButton()).toBeDisabled();
+      expect(recordButton()).toHaveAttribute("aria-describedby", note()?.id);
+      expect(note()).not.toHaveAttribute("aria-live");
+      expect(note()).not.toHaveAttribute("role");
+    });
+
+    it("prints it in an unlabelled dock too", () => {
+      render(
+        <RecordDock
+          seat="host"
+          record={{ ...record, disabledReason: "Waiting for Ava to join" }}
+        />,
+      );
+      expect(note()).toHaveTextContent("Waiting for Ava to join");
+    });
+
+    it("prints nothing for a busy-only reason, with no dangling id", () => {
+      render(
+        <RecordDock seat="host" record={{ ...record, busy: true }} labelled />,
+      );
+      expect(note()).toBeNull();
+      expect(recordButton()).toBeDisabled();
+      expect(recordButton()).not.toHaveAttribute("aria-describedby");
+    });
+
+    it("shows the explicit reason when busy too", () => {
+      render(
+        <RecordDock
+          seat="host"
+          record={{ ...record, busy: true, disabledReason: "Waiting for Ava" }}
+        />,
+      );
+      expect(note()).toHaveTextContent("Waiting for Ava");
+    });
+
+    it("drops the note and the id when the reason clears", () => {
+      const { rerender } = render(
+        <RecordDock
+          seat="host"
+          record={{ ...record, disabledReason: "Waiting for Ava" }}
+        />,
+      );
+      rerender(<RecordDock seat="host" record={record} />);
+      expect(note()).toBeNull();
+      expect(recordButton()).not.toHaveAttribute("aria-describedby");
+    });
+
+    it("renders the note at phone-landscape width inside the dock", () => {
+      render(
+        <div className="sys-room-view" data-width="phone-landscape">
+          <RecordDock
+            seat="host"
+            record={{ ...record, disabledReason: "Waiting for Ava" }}
+          />
+        </div>,
+      );
+      expect(note()?.closest(".sys-dock")).not.toBeNull();
+      expect(note()).toBeVisible();
     });
   });
 

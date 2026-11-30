@@ -287,6 +287,36 @@ describe("Record stage host phone Comments sheet (#4660)", () => {
     expect(peek()).toHaveAttribute("aria-expanded", "false");
   });
 
+  it("labels the host's dock on a phone, and leaves the desktop dock bare", async () => {
+    stubViewportShell("phone");
+    setRoom(recording());
+    const { unmount } = mount();
+    await waitFor(() => expect(peek()).toBeInTheDocument());
+    const dock = document.querySelector(".sys-dock") as HTMLElement;
+    expect(dock).toHaveAttribute("data-labelled");
+    const words = [...dock.querySelectorAll(".sys-dock-label")].map(
+      (label) => label.textContent,
+    );
+    expect(words).toEqual(["Mute", "Comment", "Pause", "More"]);
+    expect(dock.querySelector(".sys-record-hint")).toHaveTextContent(
+      "Hold to stop",
+    );
+    unmount();
+  });
+
+  it("guard: the desktop host's dock stays unlabelled", async () => {
+    setRoom(recording());
+    mount();
+    await waitFor(() =>
+      expect(
+        screen.getByRole("complementary", { name: "Comments and takes" }),
+      ).toBeVisible(),
+    );
+    const dock = document.querySelector(".sys-dock") as HTMLElement;
+    expect(dock).not.toHaveAttribute("data-labelled");
+    expect(dock.querySelector(".sys-dock-label")).toBeNull();
+  });
+
   it("guard: keeps the open Comments rail on a desktop host during a take", async () => {
     setRoom(recording());
     mount();
@@ -1606,7 +1636,11 @@ describe("Record stage capture and storage", () => {
     expect(
       await screen.findByText("This device couldn't save the recording."),
     ).toBeVisible();
-    expect(screen.queryByText(/private file storage/)).toBeNull();
+    // Record's reason is printed beside the dock, not only held in its title.
+    expect(document.querySelector(".sys-dock-reason")).toHaveTextContent(
+      /private file storage/,
+    );
+    expect(record()).toHaveAccessibleDescription(/private file storage/);
   });
 
   it("warns about low storage without disabling Record", async () => {

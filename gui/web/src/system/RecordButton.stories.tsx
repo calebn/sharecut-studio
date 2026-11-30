@@ -132,3 +132,18 @@ export const DisabledWithReason: Story = {
     ).toHaveAttribute("title", "Waiting for Jon to join");
   },
 };
+
+/** On a phone dock there is no tooltip, so the word is printed under the disc. */
+export const IdleWithWord: Story = {
+  args: { face: "idle", words: true },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByText("Record")).toBeVisible();
+  },
+};
+
+export const PausedWithWord: Story = {
+  args: { face: "paused", words: true },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByText("Resume")).toBeVisible();
+  },
+};

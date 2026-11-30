@@ -357,6 +357,111 @@ describe("RecordButton", () => {
     }
   });
 
+  describe("words", () => {
+    const hintOf = (container: HTMLElement) =>
+      container.querySelector(".sys-record-hint");
+
+    it("is off by default: idle and paused print nothing", () => {
+      const { container, rerender } = render(
+        <RecordButton face="idle" onStart={vi.fn()} onStop={vi.fn()} />,
+      );
+      expect(hintOf(container)).toBeNull();
+      rerender(
+        <RecordButton face="paused" onStart={vi.fn()} onStop={vi.fn()} />,
+      );
+      expect(hintOf(container)).toBeNull();
+    });
+
+    it("prints Record when idle and Resume when paused, hidden from assistive tech", () => {
+      const { container, rerender } = render(
+        <RecordButton face="idle" words onStart={vi.fn()} onStop={vi.fn()} />,
+      );
+      expect(hintOf(container)).toHaveTextContent("Record");
+      expect(hintOf(container)).toHaveAttribute("aria-hidden", "true");
+      rerender(
+        <RecordButton face="paused" words onStart={vi.fn()} onStop={vi.fn()} />,
+      );
+      expect(hintOf(container)).toHaveTextContent("Resume");
+      expect(screen.queryByRole("status")).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Resume recording" }),
+      ).toBeInTheDocument();
+    });
+
+    it("keeps the row on the live face, with a blank line while a reason holds", () => {
+      const { container, rerender } = render(
+        <RecordButton face="live" words onStart={vi.fn()} onStop={vi.fn()} />,
+      );
+      expect(hintOf(container)).toHaveTextContent("Hold to stop");
+      rerender(
+        <RecordButton
+          face="live"
+          words
+          disabledReason="Waiting for Jon to join"
+          onStart={vi.fn()}
+          onStop={vi.fn()}
+        />,
+      );
+      expect(hintOf(container)?.textContent).toBe("\u00A0");
+    });
+
+    it("still shows the word on a disabled idle disc", () => {
+      const { container } = render(
+        <RecordButton
+          face="idle"
+          words
+          disabledReason="Waiting for Jon to join"
+          onStart={vi.fn()}
+          onStop={vi.fn()}
+        />,
+      );
+      expect(hintOf(container)).toHaveTextContent("Record");
+    });
+  });
+
+  describe("describedBy", () => {
+    it("points the button at the visible note", () => {
+      render(
+        <RecordButton
+          face="idle"
+          disabledReason="Waiting for Jon to join"
+          describedBy="note-1"
+          onStart={vi.fn()}
+          onStop={vi.fn()}
+        />,
+      );
+      expect(screen.getByRole("button", { name: "Record" })).toHaveAttribute(
+        "aria-describedby",
+        "note-1",
+      );
+    });
+
+    it("joins the note with its own live caption description", () => {
+      render(
+        <RecordButton
+          face="live"
+          describedBy="note-1"
+          onStart={vi.fn()}
+          onStop={vi.fn()}
+        />,
+      );
+      const ids = (
+        screen
+          .getByRole("button", { name: "Stop take" })
+          .getAttribute("aria-describedby") ?? ""
+      ).split(" ");
+      expect(ids).toHaveLength(2);
+      expect(ids).toContain("note-1");
+    });
+
+    it("sets nothing when there is no note", () => {
+      render(<RecordButton face="idle" onStart={vi.fn()} onStop={vi.fn()} />);
+      expect(
+        screen.getByRole("button", { name: "Record" }),
+      ).not.toHaveAttribute("aria-describedby");
+    });
+  });
+
   it("asks first on Enter, focusing Keep recording", async () => {
     vi.useRealTimers();
     const onStop = vi.fn();

@@ -206,3 +206,55 @@ export const ProducerPhoneLabelled: Story = {
     await expect(buttonNames(canvasElement)).toEqual(["Comment", "Leave room"]);
   },
 };
+
+export const HostPhoneLabelled: Story = {
+  args: {
+    seat: "host",
+    labelled: true,
+    notes: false,
+    showComment: false,
+    record: { face: "idle", onStart: fn(), onStop: fn() },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("Record")).toBeVisible();
+    await expect(canvas.getByText("Mute")).toBeVisible();
+    await expect(canvas.getByText("More")).toBeVisible();
+  },
+};
+
+export const HostPhoneLabelledPaused: Story = {
+  args: {
+    seat: "host",
+    labelled: true,
+    notes: false,
+    record: { face: "paused", onStart: fn(), onStop: fn() },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("Resume")).toBeVisible();
+    await expect(canvas.getByText("Stop")).toBeVisible();
+  },
+};
+
+export const HostPhoneReasonPrinted: Story = {
+  args: {
+    seat: "host",
+    labelled: true,
+    notes: false,
+    showComment: false,
+    record: {
+      face: "idle",
+      disabledReason: "Waiting for Jon to join",
+      onStart: fn(),
+      onStop: fn(),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const note = within(canvasElement).getByText("Waiting for Jon to join");
+    await expect(note).toBeVisible();
+    await expect(
+      within(canvasElement).getByRole("button", { name: "Record" }),
+    ).toHaveAttribute("aria-describedby", note.id);
+  },
+};
