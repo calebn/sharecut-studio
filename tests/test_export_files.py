@@ -13,7 +13,7 @@ import subprocess
 import threading
 import time
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePath
 from types import SimpleNamespace
 
 import pytest
@@ -297,6 +297,14 @@ def test_the_host_lists_and_downloads_with_no_host_path(ws, folder, client) -> N
         "format",
         "ticket",
     }
+    assert str(ws.path.parent) not in res.text
+
+
+def test_the_host_listing_names_the_export_folder_by_name(ws, folder, client) -> None:
+    res = client.get("/api/export/files", params={"path": str(ws.path)})
+
+    assert res.status_code == 200
+    assert res.json()["folder"] == str(PurePath(ws.project.export_dir().parent.name, "export"))
     assert str(ws.path.parent) not in res.text
 
 
@@ -732,6 +740,7 @@ def test_an_editor_lists_and_downloads_without_the_render_opt_in(world, monkeypa
 
     assert listed.status_code == 200 and f"{stem}.mp3" in _ids(listed.json()["files"])
     assert all("ticket" not in f for f in listed.json()["files"])
+    assert "folder" not in listed.json()
     assert str(world.ws.path.parent) not in listed.text
     assert (file.status_code, file.content) == (206, MP3[:10])
     assert file.headers["content-disposition"].startswith("attachment;")
@@ -748,6 +757,7 @@ def test_a_guest_refresh_lists_only_after_export_publication(world, container, m
     revision = listed.json()["revision"]
     assert len(revision) == 64
     assert listed.json()["files"]
+    assert "folder" not in listed.json()
 
     calls = 0
     original = ExportFilesService.listed
@@ -1275,7 +1285,7 @@ def test_the_listing_offers_the_archive_only_when_something_current_exists(
         if path.is_file():
             path.unlink()
     nothing = client.get("/api/export/files", params={"path": str(ws.path)}).json()
-    assert nothing == {"files": [], "archive": None}
+    assert nothing == {"files": [], "archive": None, "folder": "episode_ws/export"}
 
 
 def test_download_all_head_answers_the_length_with_no_body(ws, folder, remote) -> None:

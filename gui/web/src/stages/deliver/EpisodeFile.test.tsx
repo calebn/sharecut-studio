@@ -72,6 +72,7 @@ const renderAfter = (
     onReveal?: () => void;
     onStarted?: () => void;
     pendingCuts?: number;
+    folder?: string | null;
   } = {},
 ) =>
   render(
@@ -83,6 +84,7 @@ const renderAfter = (
         ...exportedFilesOf(REQUEST, access),
         onReveal: extra.onReveal,
         onStarted: extra.onStarted,
+        folder: extra.folder,
       }}
       pendingCuts={extra.pendingCuts}
       hasTranscriptSection={false}
@@ -279,4 +281,65 @@ it("stays quiet with no pending cuts or no exported files", () => {
     />,
   );
   expect(screen.queryByText(/not in this export/)).toBeNull();
+});
+
+const FOLDER = "Field Notes/export";
+
+it("says where the files are under the exported files in the desktop app", () => {
+  renderAfter(DONE, "reveal", { folder: FOLDER });
+  const line = screen.getByText(/^Saved in/);
+  expect(line).toHaveTextContent(`Saved in ${FOLDER}`);
+  const lastFile = screen.getAllByText(/field-notes\.|\.wav/).at(-1) as Node;
+  expect(
+    lastFile.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+});
+
+it("says where the files are under Previously exported files after a failed export", () => {
+  renderAfter(FAILED, "reveal", { folder: FOLDER });
+  const heading = screen.getByRole("heading", {
+    name: "Previously exported files",
+  });
+  const line = screen.getByText(/^Saved in/);
+  expect(line).toHaveTextContent(`Saved in ${FOLDER}`);
+  expect(
+    heading.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+});
+
+it("names no folder in a browser", () => {
+  renderAfter(DONE, "download", { folder: null });
+  expect(screen.queryByText(/Saved in/)).toBeNull();
+});
+
+it("names no folder when no episode files are listed", () => {
+  render(
+    <EpisodeFile
+      settings={SETTINGS}
+      total={TOTAL}
+      exportState={NEVER}
+      files={{ access: "reveal", files: [], archive: null, folder: FOLDER }}
+      hasTranscriptSection={false}
+      onSettings={() => {}}
+      onExport={() => {}}
+    />,
+  );
+  expect(screen.queryByText(/Saved in/)).toBeNull();
+});
+
+it("names no folder beside a named target export's files", () => {
+  const rows = { ...exportedFilesOf(REQUEST, "reveal"), folder: FOLDER };
+  render(
+    <EpisodeFile
+      settings={SETTINGS}
+      total={TOTAL}
+      exportState={DONE}
+      files={rows}
+      namedFiles={{ label: "Spotify files", state: "ready", rows }}
+      hasTranscriptSection={false}
+      onSettings={() => {}}
+      onExport={() => {}}
+    />,
+  );
+  expect(screen.queryByText(/Saved in/)).toBeNull();
 });

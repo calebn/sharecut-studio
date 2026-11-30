@@ -460,6 +460,11 @@ export function EpisodeFile({
           <ExportedFiles
             {...filesOfKinds(files, ["audio", "chapters"], running)}
           />
+          {files.folder && hasEpisodeFiles ? (
+            <p className="dv-note">
+              Saved in <span className="sys-mono">{files.folder}</span>
+            </p>
+          ) : null}
           {pendingCuts > 0 &&
           hasEpisodeFiles &&
           !showingPreviousFiles &&

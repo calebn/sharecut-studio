@@ -42,6 +42,8 @@ export type ExportArchiveEntry = {
 export type ExportedInventory = {
   files: ExportedFileEntry[];
   archive: ExportArchiveEntry | null;
+  /** Host listing only: the export folder by name, such as `Field Notes/export`; never a path. */
+  folder: string | null;
 };
 
 /** A share key reaches the files through the review routes; a project path through the host's. */
@@ -57,9 +59,17 @@ const UNREADABLE = "The exported files list was not readable.";
 function inventoryOf(body: {
   files?: ExportedFileEntry[];
   archive?: ExportArchiveEntry | null;
+  folder?: unknown;
 }): ExportedInventory | null {
   if (!Array.isArray(body.files)) return null;
-  return { files: body.files, archive: body.archive ?? null };
+  return {
+    files: body.files,
+    archive: body.archive ?? null,
+    folder:
+      typeof body.folder === "string" && body.folder !== ""
+        ? body.folder
+        : null,
+  };
 }
 
 export async function listExportedFiles(

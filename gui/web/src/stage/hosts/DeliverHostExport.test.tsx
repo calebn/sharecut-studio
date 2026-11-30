@@ -2,6 +2,12 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const desktop = vi.hoisted(() => ({ tauri: false }));
+vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tauri-apps/api/core")>()),
+  isTauri: () => desktop.tauri,
+}));
+
 vi.mock("../../services/offlineQueue/offlineStore", async (importOriginal) => ({
   ...(await importOriginal<
     typeof import("../../services/offlineQueue/offlineStore")
@@ -91,6 +97,7 @@ const realAnnounceStatus = useDawStore.getState().announceStatus;
 
 beforeEach(() => {
   useDawStore.setState({ announceStatus: realAnnounceStatus });
+  desktop.tauri = false;
   server = fakeExportServer();
   stubViewportShell("desktop");
   clearRegisteredCommands();
@@ -567,6 +574,35 @@ describe("Export on the Deliver stage", () => {
     expect(all.getAttribute("href")).not.toContain("token");
     expect(all).toHaveClass("primary");
     expect(server.fileRequests).toContain(PATH);
+    expect(screen.queryByText(/Saved in/)).toBeNull();
+  });
+
+  it.each([
+    [true, "Saved in Field Notes/export"],
+    [false, null],
+  ])("with the desktop app %s, the files line is %s", async (tauri, line) => {
+    desktop.tauri = tauri;
+    server.folder = "Field Notes/export";
+    server.files = [
+      {
+        id: "ep.mp3",
+        name: "ep.mp3",
+        kind: "audio",
+        label: "Listening file",
+        bytes: 5_000_000,
+        current: true,
+      },
+    ];
+    render(<Host />);
+    await pressExport();
+    await act(async () => server.settle(EXPORT_FINISHED));
+    await screen.findByText("Exported");
+    if (line === null) {
+      await screen.findByRole("link", { name: /^Download ep\.mp3/ });
+      expect(screen.queryByText(/Saved in/)).toBeNull();
+    } else {
+      expect(await screen.findByText(/^Saved in/)).toHaveTextContent(line);
+    }
   });
 
   it("asks again with the target the page has now, not the failed attempt's", async () => {

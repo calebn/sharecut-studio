@@ -21,6 +21,7 @@ from podcast_mcp.gui.routes.deps import (
 from podcast_mcp.gui.routes.export_files import (
     download_export_archive,
     download_exported_file,
+    export_folder_label,
     list_exported_files,
     reveal_exported_file,
 )
@@ -160,12 +161,16 @@ def list_export_files(
     request: Request,
     path: str = Query(...),
 ) -> dict[str, Any]:
-    """Every file the export folder holds that an export wrote, by id; no host paths."""
-    return list_exported_files(
-        ProjectWorkspace.open(resolve_project(path, request), adopt=False),
-        ticketed=True,
-        host_files=True,
-    )
+    """Every file the export folder holds that an export wrote, by id; no host paths.
+
+    ``folder`` names the export folder by its parent's name (``Field Notes/export``), never a
+    full path; the Editor listing has none.
+    """
+    ws = ProjectWorkspace.open(resolve_project(path, request), adopt=False)
+    return {
+        **list_exported_files(ws, ticketed=True, host_files=True),
+        "folder": export_folder_label(ws),
+    }
 
 
 def _ticket_or_host(request: Request, path: str, ticket: str | None, subject: str) -> str | None:

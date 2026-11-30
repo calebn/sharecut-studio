@@ -49,12 +49,21 @@ export function useDeliverFiles(
   reload: () => void;
 } {
   const { access } = options;
-  const { files, archive, exporting, guestRender, load, currentLoad, reload } =
-    useExportedFiles(projectPath, options);
+  const {
+    files,
+    archive,
+    folder,
+    exporting,
+    guestRender,
+    load,
+    currentLoad,
+    reload,
+  } = useExportedFiles(projectPath, options);
   return useMemo(
     () => ({
       files,
       archive,
+      folder,
       exporting,
       guestRender,
       load,
@@ -98,6 +107,7 @@ export function useDeliverFiles(
     [
       files,
       archive,
+      folder,
       exporting,
       guestRender,
       load,

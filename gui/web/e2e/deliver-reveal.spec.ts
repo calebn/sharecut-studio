@@ -1,6 +1,7 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
+import { expectFitsViewport } from "./overlayReachability";
 import { silenceWav, withShareableProject } from "./shareableProject";
 import { deliverPage, openProject } from "./stageNav";
 
@@ -50,3 +51,71 @@ test("desktop Deliver shows recovery when a listed file disappears before Reveal
     );
   });
 });
+
+const VIEWPORTS = [
+  { name: "desktop", width: 1280, height: 800 },
+  { name: "phone", width: 390, height: 844 },
+];
+
+for (const viewport of VIEWPORTS) {
+  test(`desktop Deliver names the export folder under the files at ${viewport.name} size`, async ({
+    page,
+  }, testInfo) => {
+    await page.addInitScript(() => {
+      Object.assign(window, { isTauri: true });
+    });
+    await page.setViewportSize(viewport);
+    await withShareableProject(async (projectPath) => {
+      const exportDir = path.join(path.dirname(projectPath), "export");
+      await mkdir(exportDir, { recursive: true });
+      await writeFile(
+        path.join(exportDir, "aligned_dialogue.wav"),
+        silenceWav(),
+      );
+      await openProject(page, projectPath, { stage: "deliver" });
+
+      const deliver = deliverPage(page);
+      await expect(
+        deliver.getByRole("button", { name: "Reveal aligned_dialogue.wav" }),
+      ).toBeVisible();
+      const line = deliver.getByText(/^Saved in/);
+      await expect(line).toHaveText(
+        `Saved in ${path.basename(path.dirname(projectPath))}/export`,
+      );
+      await line.scrollIntoViewIfNeeded();
+      await expectFitsViewport(page, line);
+      const box = await line.boundingBox();
+      expect(box?.x).toBeGreaterThanOrEqual(0);
+      expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(
+        viewport.width,
+      );
+      await page.screenshot({
+        path: testInfo.outputPath(`saved-in-desktop-app-${viewport.width}.png`),
+      });
+    });
+  });
+
+  test(`a browser names no folder at ${viewport.name} size`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize(viewport);
+    await withShareableProject(async (projectPath) => {
+      const exportDir = path.join(path.dirname(projectPath), "export");
+      await mkdir(exportDir, { recursive: true });
+      await writeFile(
+        path.join(exportDir, "aligned_dialogue.wav"),
+        silenceWav(),
+      );
+      await openProject(page, projectPath, { stage: "deliver" });
+
+      const deliver = deliverPage(page);
+      await expect(
+        deliver.getByRole("link", { name: /^Download aligned_dialogue\.wav/ }),
+      ).toBeVisible();
+      await expect(deliver.getByText(/Saved in/)).toHaveCount(0);
+      await page.screenshot({
+        path: testInfo.outputPath(`browser-no-folder-${viewport.width}.png`),
+      });
+    });
+  });
+}
