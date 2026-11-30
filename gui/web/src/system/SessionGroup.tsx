@@ -60,7 +60,7 @@ export function SessionGroup({
   onTarget,
   targetFor,
   status,
-  progress = 0,
+  progress,
   children,
   onRename,
   name = "",
@@ -82,10 +82,12 @@ export function SessionGroup({
     }
   }, [refocusRename, renaming, renameShut]);
   const Heading = headingLevel === 2 ? "h2" : "h3";
-  const percent = percentOf(progress);
+  const percent = progress === undefined ? undefined : percentOf(progress);
   const statusText =
     status === "running"
-      ? `Transcribing, ${percent}%`
+      ? percent === undefined
+        ? "Transcribing"
+        : `Transcribing, ${percent}%`
       : status === "done"
         ? "Transcribed"
         : status === "failed"
@@ -107,7 +109,11 @@ export function SessionGroup({
                   ? "failed"
                   : "not-yet"
           }
-          progress={status === "running" ? clampUnit(progress) : undefined}
+          progress={
+            status === "running" && progress !== undefined
+              ? clampUnit(progress)
+              : undefined
+          }
         />
         <span className="sys-group-status-text">{statusText}</span>
       </>

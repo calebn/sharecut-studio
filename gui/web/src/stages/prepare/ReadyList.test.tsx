@@ -205,6 +205,32 @@ describe("ReadyList", () => {
     expect(bar).toHaveAttribute("aria-valuetext", "30 percent");
   });
 
+  it("draws the running row's bar from its own figure, and none without one", () => {
+    const row: ReadyRowData = {
+      id: "transcribe",
+      state: "running",
+      title: "Transcribe",
+      detail: "Listening to 2 tracks, 1 of 2 done",
+      progress: 0.5,
+    };
+    const { rerender } = render(<ReadyList rows={[row]} onAction={vi.fn()} />);
+    const bar = screen.getByRole("progressbar", { name: "Transcribe" });
+    expect(bar).toHaveAttribute("aria-valuenow", "50");
+    expect(bar).toHaveAttribute(
+      "aria-valuetext",
+      "Listening to 2 tracks, 1 of 2 done",
+    );
+    rerender(
+      <ReadyList
+        rows={[
+          { ...row, progress: undefined, detail: "Listening to 2 tracks" },
+        ]}
+        onAction={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("progressbar")).toBeNull();
+  });
+
   it("holds the Model need row inside the Transcribe row, for the model and for word timing", () => {
     const { rerender } = render(
       <ReadyList rows={ROWS.needsModel} onAction={vi.fn()} />,

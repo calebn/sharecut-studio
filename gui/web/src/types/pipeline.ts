@@ -20,6 +20,16 @@ export interface PipelineStepTiming {
   reuse?: PipelineStepReuse | null;
 }
 
+/** The running step's own figure; absent unless the step reports a determinate total. */
+export interface PipelineStepProgress {
+  step: string;
+  unit: "tracks" | "seconds" | "items" | (string & {});
+  current: number;
+  total: number;
+  fraction: number;
+  eta_sec: number | null;
+}
+
 export interface PipelineJobSnapshot {
   id: string;
   retry_of?: string;
@@ -50,6 +60,7 @@ export interface PipelineJobSnapshot {
   unattended?: boolean;
   skip_steps?: string[];
   steps: PipelineStepTiming[];
+  step_progress?: PipelineStepProgress;
 }
 
 export interface PipelineStatusResponse {

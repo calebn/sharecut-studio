@@ -1,5 +1,6 @@
 import type { StaleTrack } from "../../api";
 import { capabilityOf, type NeedTarget } from "../../models";
+import { clampUnit } from "../../system/progress";
 import type { SourceCardProps } from "../../system/SourceCard";
 import type {
   PipelineConfigResponse,
@@ -17,6 +18,7 @@ import {
   RUN_WINDOW_ROW,
 } from "../../utils/prepareRows";
 import { formatTimeShort } from "../../utils/time";
+import { timeLeftText } from "../../utils/timeLeft";
 import type { CleanupSettings } from "./PrepareView";
 import type { PreparePhase } from "./prepareAnnouncement";
 import type { PrepareSession, PrepareSource } from "./prepareTypes";
@@ -287,11 +289,11 @@ function sessionStatus(
   sources: readonly TrackView[],
 ): Pick<PrepareSession, "status" | "progress"> {
   const job = input.job;
-  if (job && (job.status === "running" || job.status === "queued")) {
+  const live = isLive(job);
+  if (live && rowOutcome(job, "transcribe")?.state === "running") {
     return {
       status: "running",
-      progress:
-        job.total && job.current != null ? job.current / job.total : undefined,
+      progress: rowProgress(job, "transcribe")?.value,
     };
   }
   if (job?.status === "error") return { status: "failed" };
@@ -714,6 +716,40 @@ function isLive(job: PipelineJobSnapshot | null): boolean {
   return job?.status === "running" || job?.status === "queued";
 }
 
+export type RowProgress = { value: number; detail?: string; etaSec?: number };
+
+/** The running row's own bar, read from the step it owns; never the step counter. */
+export function rowProgress(
+  job: PipelineJobSnapshot | null,
+  row: ReadyRowId,
+): RowProgress | undefined {
+  const figure = job?.step_progress;
+  if (!job || !figure || !isLive(job)) return undefined;
+  if (rowOutcome(job, row)?.state !== "running") return undefined;
+  if (windowRow(job, figure.step) !== row) return undefined;
+  const reporting = job.steps.find((step) => step.name === figure.step);
+  if (reporting?.status !== "running") return undefined;
+  return {
+    value: clampUnit(figure.fraction),
+    ...(figure.unit === "tracks" && figure.total > 1
+      ? { detail: `${figure.current} of ${figure.total} done` }
+      : {}),
+    ...(figure.eta_sec != null ? { etaSec: figure.eta_sec } : {}),
+  };
+}
+
+function withProgress(
+  detail: string,
+  progress: RowProgress | undefined,
+): Pick<ReadyRowData, "detail" | "progress"> {
+  if (!progress) return { detail };
+  const words = [detail, progress.detail, timeLeftText(progress.etaSec)];
+  return {
+    detail: words.filter(Boolean).join(", "),
+    progress: progress.value,
+  };
+}
+
 export function rowOutcome(
   job: PipelineJobSnapshot | null,
   row: ReadyRowId,
@@ -885,7 +921,10 @@ export function readyRows(input: ReadyInput): ReadyRowData[] {
       id: "transcribe",
       state: "running",
       title: ROW_TITLE.transcribe,
-      detail: `Listening to ${plural(input.sourceCount, "track", "tracks")}`,
+      ...withProgress(
+        `Listening to ${plural(input.sourceCount, "track", "tracks")}`,
+        rowProgress(job, "transcribe"),
+      ),
     });
   } else if (
     transcribe?.state === "done" ||
@@ -982,7 +1021,7 @@ export function readyRows(input: ReadyInput): ReadyRowData[] {
         id,
         state: "running",
         title: ROW_TITLE[id],
-        detail: ROW_ACTIVITY[id],
+        ...withProgress(ROW_ACTIVITY[id], rowProgress(job, id)),
       });
     } else if (outcome?.skipped) {
       rows.push({

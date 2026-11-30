@@ -19,6 +19,7 @@ import {
   readySummary,
   reuseNote,
   rowOutcome,
+  rowProgress,
   STILL_GETTING_READY,
   sourceTracks,
   transcriptIndex,
@@ -107,6 +108,15 @@ describe("transcriptIndex", () => {
     expect([...transcribed].sort()).toEqual(["a", "c", "e"]);
   });
 });
+
+const TRANSCRIBE_HALF = {
+  step: "transcribe_tracks",
+  unit: "tracks",
+  current: 1,
+  total: 2,
+  fraction: 0.5,
+  eta_sec: null,
+};
 
 describe("prepareSessions", () => {
   const tracks = [
@@ -241,9 +251,15 @@ describe("prepareSessions", () => {
     const running = prepareSessions({
       ...sessionBase,
       tracks,
-      job: pipelineJobSnapshot({ status: "running", current: 1, total: 4 }),
+      job: pipelineJobSnapshot({
+        status: "running",
+        current: 1,
+        total: 4,
+        steps: [step("transcribe_tracks", "running")],
+        step_progress: TRANSCRIBE_HALF,
+      }),
     })[0];
-    expect(running).toMatchObject({ status: "running", progress: 0.25 });
+    expect(running).toMatchObject({ status: "running", progress: 0.5 });
     const failed = prepareSessions({
       ...sessionBase,
       tracks,
@@ -256,6 +272,136 @@ describe("prepareSessions", () => {
       transcribed: new Set(["maya", "t2"]),
     })[0];
     expect(done.status).toBe("done");
+  });
+
+  it("takes the header percent from the transcribe step, not the step counter", () => {
+    const [session] = prepareSessions({
+      ...sessionBase,
+      tracks,
+      job: pipelineJobSnapshot({
+        status: "running",
+        current: 3,
+        total: 4,
+        steps: [step("transcribe_tracks", "running")],
+        step_progress: { ...TRANSCRIBE_HALF, fraction: 0.25, current: 1 },
+      }),
+    });
+    expect(session.progress).toBe(0.25);
+  });
+
+  it("shows no percent while the transcribe step reports no figure", () => {
+    const [session] = prepareSessions({
+      ...sessionBase,
+      tracks,
+      job: pipelineJobSnapshot({
+        status: "running",
+        current: 1,
+        total: 4,
+        steps: [step("transcribe_tracks", "running")],
+      }),
+    });
+    expect(session).toMatchObject({ status: "running" });
+    expect(session.progress).toBeUndefined();
+  });
+
+  it("says Transcribed once the transcribe row is done while the run goes on", () => {
+    const [session] = prepareSessions({
+      ...sessionBase,
+      tracks,
+      transcribed: new Set(["maya", "t2"]),
+      job: pipelineJobSnapshot({
+        status: "running",
+        current: 3,
+        total: 4,
+        steps: [
+          step("transcribe_tracks", "ok"),
+          step("align_tracks", "running"),
+        ],
+        step_progress: {
+          ...TRANSCRIBE_HALF,
+          step: "align_tracks",
+          unit: "items",
+        },
+      }),
+    });
+    expect(session.status).toBe("done");
+    expect(session.progress).toBeUndefined();
+  });
+});
+
+describe("rowProgress", () => {
+  const running = (over = {}) =>
+    pipelineJobSnapshot({
+      status: "running",
+      steps: [step("transcribe_tracks", "running")],
+      step_progress: TRANSCRIBE_HALF,
+      ...over,
+    });
+
+  it("is null-safe without a job", () => {
+    expect(rowProgress(null, "transcribe")).toBeUndefined();
+  });
+
+  it("gives the running row the step's own fraction", () => {
+    expect(rowProgress(running(), "transcribe")).toEqual({
+      value: 0.5,
+      detail: "1 of 2 done",
+    });
+  });
+
+  it("does not read the step counter", () => {
+    const job = running({ current: 3, total: 4, step_progress: undefined });
+    expect(rowProgress(job, "transcribe")).toBeUndefined();
+  });
+
+  it("gives a row whose step is not the reporting step no bar", () => {
+    const job = running({
+      steps: [step("transcribe_tracks", "running")],
+      step_progress: {
+        ...TRANSCRIBE_HALF,
+        step: "balance_tracks",
+      },
+    });
+    expect(rowProgress(job, "transcribe")).toBeUndefined();
+    expect(rowProgress(job, "clean")).toBeUndefined();
+  });
+
+  it("gives a row that is not running no bar", () => {
+    const job = running({ steps: [step("transcribe_tracks", "ok")] });
+    expect(rowProgress(job, "transcribe")).toBeUndefined();
+  });
+
+  it("leaves out the count words for a single track", () => {
+    const job = running({
+      step_progress: { ...TRANSCRIBE_HALF, current: 0, total: 1, fraction: 0 },
+    });
+    expect(rowProgress(job, "transcribe")).toEqual({ value: 0 });
+  });
+
+  it("passes a time left only when the server gave one", () => {
+    const seconds = {
+      ...TRANSCRIBE_HALF,
+      unit: "seconds",
+      current: 30,
+      total: 120,
+      fraction: 0.25,
+    };
+    expect(
+      rowProgress(
+        running({ step_progress: { ...seconds, eta_sec: 92 } }),
+        "transcribe",
+      ),
+    ).toMatchObject({ etaSec: 92 });
+    expect(
+      rowProgress(running({ step_progress: seconds }), "transcribe"),
+    ).not.toHaveProperty("etaSec");
+  });
+
+  it("holds the value to 0..1", () => {
+    const job = running({
+      step_progress: { ...TRANSCRIBE_HALF, fraction: 1.4 },
+    });
+    expect(rowProgress(job, "transcribe")?.value).toBe(1);
   });
 });
 
@@ -712,6 +858,66 @@ describe("readyRows", () => {
     expect(rows[1].action).toEqual({ label: "Try again", run: "try-again" });
     expect(rows[1].details).toContain("transcribe_tracks");
     expect(rows[1].detail).not.toContain("/var/tmp");
+  });
+});
+
+describe("the running row's bar", () => {
+  const job = (over = {}) =>
+    pipelineJobSnapshot({
+      status: "running",
+      steps: [step("transcribe_tracks", "running")],
+      step_progress: TRANSCRIBE_HALF,
+      ...over,
+    });
+
+  it("draws a determinate bar with the count in words", () => {
+    const row = readyRows({ ...base, sourceCount: 2, job: job() })[1];
+    expect(row).toMatchObject({
+      id: "transcribe",
+      state: "running",
+      progress: 0.5,
+      detail: "Listening to 2 tracks, 1 of 2 done",
+    });
+  });
+
+  it("keeps the spinner and the plain words when the step reports nothing", () => {
+    const row = readyRows({
+      ...base,
+      sourceCount: 2,
+      job: job({ step_progress: undefined }),
+    })[1];
+    expect(row.detail).toBe("Listening to 2 tracks");
+    expect(row).not.toHaveProperty("progress");
+  });
+
+  it("adds a time left only when the server gave one", () => {
+    const seconds = {
+      ...TRANSCRIBE_HALF,
+      unit: "seconds",
+      current: 30,
+      total: 120,
+      fraction: 0.25,
+      eta_sec: 92,
+    };
+    const row = readyRows({
+      ...base,
+      sourceCount: 2,
+      job: job({ step_progress: seconds }),
+    })[1];
+    expect(row.detail).toBe("Listening to 2 tracks, about 2 min left");
+  });
+
+  it("gives the running clean row no bar for another row's figure", () => {
+    const rows = readyRows({
+      ...base,
+      job: job({
+        steps: [
+          step("transcribe_tracks", "ok"),
+          step("clean_audio", "running"),
+        ],
+      }),
+    });
+    expect(rows.find((r) => r.id === "clean")).not.toHaveProperty("progress");
   });
 });
 
