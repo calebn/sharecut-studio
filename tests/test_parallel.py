@@ -169,21 +169,26 @@ def test_run_parallel_workers_share_the_callers_batch_scope():
 
 def test_map_in_order_keeps_input_order_and_calls_back_in_order_on_the_caller():
     import threading
-    import time
 
     from podcast_mcp.util.parallel import map_in_order
 
     caller = threading.get_ident()
     seen: list[tuple[int, int]] = []
+    chained = 4
+    done = [threading.Event() for _ in range(chained + 1)]
+    done[chained].set()
 
-    def slow_first(i: int) -> int:
-        time.sleep(0.02 * (9 - i))
+    def finishes_in_reverse(i: int) -> int:
+        # The first four tasks run together and finish last-to-first; the rest finish at once.
+        if i < chained:
+            assert done[i + 1].wait(timeout=10)
+            done[i].set()
         return i * 10
 
     out = map_in_order(
         list(range(10)),
-        slow_first,
-        max_workers=4,
+        finishes_in_reverse,
+        max_workers=chained,
         on_result=lambda r: seen.append((r, threading.get_ident())),
     )
     assert out == [i * 10 for i in range(10)]
