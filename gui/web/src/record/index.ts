@@ -9,8 +9,10 @@ export {
   useSheetMic,
 } from "./deviceSheet";
 export {
+  endRoomAsk,
   endRoomCheck,
   endRoomPrompt,
+  endRoomReadiness,
   landGate,
   moreRoomToneReason,
   roomToneRoundLeftMs,
@@ -72,6 +74,7 @@ export {
   type SessionTarget,
 } from "./types";
 export { UploadStatus } from "./UploadStatus";
+export { useEndRoom } from "./useEndRoom";
 export {
   type HostRoom,
   type RecordRoomLookup,
