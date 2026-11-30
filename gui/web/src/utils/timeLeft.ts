@@ -1,4 +1,3 @@
-/** A time left in words that hold still: seconds to the nearest 5, then whole minutes. */
 export function timeLeftText(
   seconds: number | null | undefined,
 ): string | undefined {

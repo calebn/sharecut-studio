@@ -724,7 +724,6 @@ function isLive(job: PipelineJobSnapshot | null): boolean {
 
 export type RowProgress = { value: number; detail?: string; etaSec?: number };
 
-/** The running row's own bar, read from the step it owns; never the step counter. */
 export function rowProgress(
   job: PipelineJobSnapshot | null,
   row: ReadyRowId,
