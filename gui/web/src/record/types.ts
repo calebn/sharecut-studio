@@ -59,6 +59,11 @@ export type TakeState = {
   consented_participant_ids: string[];
   /** Segment counts each participant reported for this take, by participant id. */
   segment_reports?: Record<string, number>;
+  /**
+   * The host threw this take away: its recordings are gone and nothing is owed for it. The server
+   * derives it from its tombstones on every read; absent from an older server, which means false.
+   */
+  discarded?: boolean;
 };
 
 export type SessionTarget =
