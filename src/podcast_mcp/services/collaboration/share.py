@@ -12,7 +12,7 @@ from contextlib import contextmanager, nullcontext
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, NotRequired
 
 from filelock import Timeout
 from typing_extensions import TypedDict
@@ -317,7 +317,7 @@ class ParkedShare(TypedDict):
 class ParkedRoom(TypedDict):
     session_id: str
     revoked: list[str]
-    restorable_until: str
+    restorable_until: NotRequired[str]
 
 
 class RestoredShare(TypedDict):
@@ -823,20 +823,29 @@ class ShareService:
                 log.exception("failed to roll back record share %s", share_log_id(row))
         invalidate_record_session_cache(self.ws.project)
 
-    def _revoke_room_tokens(self, session_id: str) -> Sequence[str]:
-        """Revoke the room's links. A link with no ``shares.json`` row (#2329) is ended too,
-        since no host listing shows it and nothing else would end it."""
-        rows = list_room_shares(self.ws.project, session_id)
+    def _end_registry_only_room_links(self, session_id: str) -> Sequence[str]:
+        """End the room's links that have no ``shares.json`` row; the tokens ended.
+
+        No host listing shows such a link and it has no sidecar row to restore it from, so
+        it is ended for good, even by a restorable revoke (#2329).
+        """
         workspace = self.ws.project.workspace_path()
-        revoked: list[str] = []
+        ended: list[str] = []
         for sid, token in self._registry_only_record_links():
             if sid != session_id:
                 continue
             try:
                 if end_registry_only_share(workspace, token):
-                    revoked.append(token)
+                    ended.append(token)
             except Exception:
                 log.exception("failed to end a record link of room %s", session_id)
+        return ended
+
+    def _revoke_room_tokens(self, session_id: str) -> Sequence[str]:
+        """Revoke the room's links. A link with no ``shares.json`` row (#2329) is ended too,
+        since no host listing shows it and nothing else would end it."""
+        rows = list_room_shares(self.ws.project, session_id)
+        revoked = [*self._end_registry_only_room_links(session_id)]
         if not rows and not revoked:
             raise KeyError(f"record room not found: {session_id}")
         for row in rows:
@@ -895,9 +904,10 @@ class ShareService:
                     raise
                 return {"session_id": session_id, "revoked": finalized}
             share_pending.end_room(self.ws, session_id)
-            return {"session_id": session_id, "revoked": revoked}
+            return {"session_id": session_id, "revoked": [*finalized, *revoked]}
 
     def _park_room(self, session_id: str, window: float, now: datetime | None) -> ParkedRoom:
+        ended = self._end_registry_only_room_links(session_id)
         tokens = [
             str(row["token"])
             for row in list_room_shares(self.ws.project, session_id)
@@ -907,12 +917,17 @@ class ShareService:
             self.ws, tokens, group_id=session_id, window_sec=window, now=now
         )
         if not pending:
+            if ended:
+                # Only links with no sidecar row were live: ended for good, nothing to undo.
+                share_pending.end_room(self.ws, session_id)
+                self._invalidate_record_cache()
+                return {"session_id": session_id, "revoked": sorted(ended)}
             raise KeyError(f"record room not found: {session_id}")
         self._invalidate_record_cache()
         self._arm_sweep_timer(window)
         return {
             "session_id": session_id,
-            "revoked": sorted(str(p["token"]) for p in pending),
+            "revoked": sorted([*ended, *(str(p["token"]) for p in pending)]),
             "restorable_until": pending[0]["restorable_until"],
         }
 

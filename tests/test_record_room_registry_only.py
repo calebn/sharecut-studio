@@ -172,3 +172,56 @@ def test_a_lone_record_token_mint_waits_for_the_room_guard(
 
 def test_the_room_guard_waits_thirty_seconds_by_default():
     assert share_module.RECORD_ROOM_LOCK_TIMEOUT_SEC == 30.0
+
+
+@pytest.mark.usefixtures("effects")
+@pytest.mark.parametrize("restorable_for", [None, 60.0])
+def test_ending_a_room_ends_its_link_that_only_the_registry_holds(
+    minimal_project, sample_wav, tmp_workspace, restorable_for
+):
+    ws = _seed(minimal_project, sample_wav)
+    room = _room(ws)
+    _drop_sidecar_rows(ws, room["guest"]["token"])
+
+    out = ShareService(ws).revoke_room(room["session_id"], restorable_for=restorable_for)
+
+    assert set(out["revoked"]) == {room["guest"]["token"], room["producer"]["token"]}
+    assert not _opens(room["guest"]["token"], "record")
+    assert not _opens(room["producer"]["token"], "record")
+    if restorable_for is not None:
+        # The producer link comes back; the guest link had no row to restore it from.
+        back = ShareService(ws).restore_room(room["session_id"])
+        assert back["restored"] == [room["producer"]["token"]]
+        assert _opens(room["producer"]["token"], "record")
+        assert not _opens(room["guest"]["token"], "record")
+
+
+@pytest.mark.parametrize("restorable_for", [None, 60.0])
+def test_ending_a_room_whose_links_only_the_registry_holds(
+    minimal_project,
+    sample_wav,
+    tmp_workspace,
+    request,
+    restorable_for,
+):
+    mocks = request.getfixturevalue("effects")
+    ws = _seed(minimal_project, sample_wav)
+    room = _room(ws)
+    _drop_sidecar_rows(ws, room["guest"]["token"], room["producer"]["token"])
+
+    out = ShareService(ws).revoke_room(room["session_id"], restorable_for=restorable_for)
+
+    assert set(out["revoked"]) == {room["guest"]["token"], room["producer"]["token"]}
+    assert "restorable_until" not in out
+    assert not _opens(room["guest"]["token"], "record")
+    assert not _opens(room["producer"]["token"], "record")
+    mocks["summary"].assert_called_once()
+
+
+@pytest.mark.usefixtures("effects")
+def test_ending_an_unknown_room_still_raises(minimal_project, sample_wav, tmp_workspace):
+    ws = _seed(minimal_project, sample_wav)
+    _room(ws)
+    for restorable_for in (None, 60.0):
+        with pytest.raises(KeyError):
+            ShareService(ws).revoke_room("000000000000", restorable_for=restorable_for)

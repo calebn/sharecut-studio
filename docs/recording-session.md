@@ -204,7 +204,7 @@ like any unknown token. Ending a room waits behind a land-first mint for up to 3
 then answers `project_busy`, so the host retries. A record link that the share registry
 still holds with no row in `shares.json` (a mint stopped between the two writes, or a
 row lost since) opens but shows in no listing; minting a new room and ending its room
-end it too (#2329). If an old token cannot be revoked,
+end it too, for good even when the room is ended with undo, since it has no row to restore it from (#2329). If an old token cannot be revoked,
 the new room stays usable and the call fails with `record_stale_links` (GUI 409, CLI
 and MCP refusal), carrying the new session id and links and the old session ids still
 live; minting again retries the revoke, or revoke those session ids. When neither
