@@ -227,6 +227,13 @@ it("says it for browser downloads too", () => {
   ).toBeVisible();
 });
 
+it("says it beside files that are out of date too", () => {
+  renderAfter(STALE, "reveal", { pendingCuts: 3 });
+  expect(
+    screen.getByText("3 pending cuts are not in this export"),
+  ).toBeVisible();
+});
+
 it.each([
   ["running", RUNNING],
   ["failed", FAILED],
