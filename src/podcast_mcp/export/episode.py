@@ -25,6 +25,7 @@ from podcast_mcp.export.transcript import (
 )
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.atomic_render import render_atomic_all
+from podcast_mcp.util.export_marker import with_export_marker
 from podcast_mcp.util.progress import raise_if_cancel_requested
 
 
@@ -34,6 +35,7 @@ def resolve_episode_audio_plan(export_cfg: dict[str, Any]) -> tuple[ExportFormat
     return tuple(specs)
 
 
+@with_export_marker
 def export_episode_deliverables(
     project: EpisodeProject,
     eng: FFmpegEngine,

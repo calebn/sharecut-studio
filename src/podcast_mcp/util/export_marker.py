@@ -1,0 +1,103 @@
+"""A sign, seen by every process, that an export is writing a workspace's export folder (#2806).
+
+The GUI refuses downloads and shows "Exporting now." while an export runs. Its own export jobs
+it can see in memory, but an export started from the CLI or the stdio MCP runs in another
+process. So each export holds a lock file of its own under ``artifacts/exporting/`` for as long
+as it writes, and :func:`export_in_progress` asks whether anyone holds one. Exports never wait
+on each other: every one has its own file.
+"""
+
+from __future__ import annotations
+
+import functools
+import os
+import time
+import uuid
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
+from pathlib import Path
+from typing import Concatenate, ParamSpec, TypeVar
+
+from filelock import Timeout
+
+from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models.episode import workspace_artifacts_dir
+from podcast_mcp.util.file_locks import exclusive_file_lock
+
+EXPORT_MARKER_ACQUIRE_SEC = 5.0
+"""How long an export waits for its own new marker. Only a probe can hold it meanwhile, and a
+probe lets go at once."""
+
+STALE_MARKER_SEC = 60.0
+"""A marker nobody holds is swept once it is this old. A younger one may belong to an export
+that has created its file and not yet locked it."""
+
+_P = ParamSpec("_P")
+_R = TypeVar("_R")
+
+
+def export_markers_dir(workspace: Path) -> Path:
+    """Where exports of *workspace* keep their markers; the files store nothing."""
+    return workspace_artifacts_dir(workspace) / "exporting"
+
+
+@contextmanager
+def export_marker(project: EpisodeProject) -> Iterator[None]:
+    """Hold a marker for *project*'s workspace while the block writes its export folder."""
+    folder = export_markers_dir(project.workspace_path().resolve())
+    marker = folder / f"{os.getpid()}-{uuid.uuid4().hex}.lock"
+    lock = exclusive_file_lock(marker)
+    lock.acquire(timeout=EXPORT_MARKER_ACQUIRE_SEC)
+    try:
+        yield
+    finally:
+        lock.release()
+        with suppress(OSError):
+            marker.unlink(missing_ok=True)
+
+
+def with_export_marker(
+    fn: Callable[Concatenate[EpisodeProject, _P], _R],
+) -> Callable[Concatenate[EpisodeProject, _P], _R]:
+    """Decorator: hold :func:`export_marker` of the first argument (the project) around ``fn``."""
+
+    @functools.wraps(fn)
+    def wrapper(project: EpisodeProject, /, *args: _P.args, **kwargs: _P.kwargs) -> _R:
+        with export_marker(project):
+            return fn(project, *args, **kwargs)
+
+    return wrapper
+
+
+def _marker_held(marker: Path, now: float) -> bool:
+    try:
+        old = now - marker.stat().st_mtime >= STALE_MARKER_SEC
+    except OSError:
+        return False
+    probe = exclusive_file_lock(marker)
+    try:
+        probe.acquire(timeout=0)
+    except Timeout:
+        return True
+    except OSError:
+        return False
+    try:
+        if old:
+            with suppress(OSError):
+                marker.unlink()
+    finally:
+        probe.release()
+    return False
+
+
+def export_in_progress(workspace: Path) -> bool:
+    """Whether an export of *workspace* is writing now, in this process or another.
+
+    Markers left by a killed export are swept here once they are old.
+    """
+    try:
+        markers = sorted(export_markers_dir(workspace.resolve()).glob("*.lock"))
+    except OSError:
+        return False
+    now = time.time()
+    return any(_marker_held(marker, now) for marker in markers)

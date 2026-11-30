@@ -361,7 +361,7 @@ def get_daw_export_files(
 ) -> dict[str, Any]:
     """List exports, whether one is running and whether this link may start one, or only a revision."""
     with guest_boundary(log, "review export files"):
-        exporting = request.app.state.jobs.export_running(ws.path)
+        exporting = request.app.state.jobs.export_running(ws)
         guest_render = guest_render_enabled()
         flags = {"exporting": exporting, "guest_render": guest_render}
         if after is None:

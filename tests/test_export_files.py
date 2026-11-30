@@ -53,6 +53,7 @@ from podcast_mcp.services.document.export_files import ExportedFileKind
 from podcast_mcp.services.jobs import Job
 from podcast_mcp.services.remote_mcp.limits import reset_host_limiters_for_tests
 from podcast_mcp.util.coded_error import CodedFileNotFoundError
+from podcast_mcp.util.export_marker import export_marker
 from podcast_mcp.util.host_platform import GENERIC_POSIX, IOS, LINUX, MACOS, WINDOWS
 from podcast_mcp.util.zip_stream import ZipMemberChanged, stored_zip_length
 
@@ -691,6 +692,20 @@ def test_a_download_is_a_409_while_an_export_runs_and_the_list_still_loads(
     )
 
 
+def test_an_export_this_server_did_not_start_still_holds_downloads(ws, folder, client) -> None:
+    """The CLI or the stdio MCP exports in another process; its marker is what the server sees."""
+    stem = sanitize_export_stem(ws.project.name)
+    url = f"/api/export/files/{stem}.mp3"
+
+    with export_marker(ws.project):
+        res = client.get(url, params={"path": str(ws.path)})
+        archive = client.get("/api/export/archive", params={"path": str(ws.path)})
+
+    assert (res.status_code, res.headers[CODE]) == (409, "export_running")
+    assert (archive.status_code, archive.headers[CODE]) == (409, "export_running")
+    assert client.get(url, params={"path": str(ws.path)}).status_code == 200
+
+
 @pytest.fixture
 def world(ws, folder):
     review = "files-version"
@@ -857,6 +872,23 @@ def test_an_editor_listing_says_whether_an_export_runs_and_the_poll_sees_it_flip
     finished = world.client.get(base, params={"after": flipped["revision"]}).json()
     assert finished["exporting"] is False
     assert finished["revision"] == rest_revision
+
+
+def test_an_editor_sees_exporting_now_for_an_export_from_another_process(world) -> None:
+    base = GUEST.format(token=world.tokens["editor"])
+    stem = sanitize_export_stem(world.ws.project.name)
+
+    with export_marker(world.ws.project):
+        listed = world.client.get(base).json()
+        download = world.client.get(f"{base}/{stem}.mp3")
+
+    assert listed["exporting"] is True
+    assert (download.status_code, download.headers[CODE], download.json()["detail"]) == (
+        409,
+        "export_running",
+        RUNNING,
+    )
+    assert world.client.get(base).json()["exporting"] is False
 
 
 def test_an_editor_listing_says_whether_the_host_allows_exports_and_the_poll_sees_it_flip(

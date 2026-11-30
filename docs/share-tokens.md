@@ -746,10 +746,11 @@ current file at once as one zip from `…/daw/export/archive`. The archive holds
 already download one by one and takes the same per-share audio stream slot, so it widens no access. A host's
 archive ticket covers the same files for 30 minutes, like the listing's per-file tickets together.
 The Editor’s Deliver Files section shows when the listing is loading and offers a retry if it fails.
-The listing also carries `exporting`, true while an export of the project runs in this server process (the state
+The listing also carries `exporting`, true while an export of the project is queued or writing (the state
 that makes a download answer 409 `export_running`). An export started from the CLI or the stdio MCP in
-another process is not seen: `exporting` stays false, the rows stay enabled, and a download then answers
-whatever the server answers. The poll revision includes it, so a visible Files page
+another process counts too, while it writes: each export of the deliverables, a variant or the social clips
+holds its own lock file under `artifacts/exporting/` and the server asks whether anyone holds one. A file
+left by a killed export is swept a minute later. The poll revision includes it, so a visible Files page
 sees the flip without a file change. The listing also carries `guest_render`, whether the host has turned on
 `PODCAST_GUEST_RENDER` (the check behind the 403 on the start), read on every request and part of the poll revision.
 The Files section offers an Export button for an Editor, also with an empty list: it posts an empty body so the
