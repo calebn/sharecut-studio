@@ -47,4 +47,18 @@ export function preRollOpen(
   return snapshot.state === "lobby" && left !== null && left > 0;
 }
 
+/**
+ * The countdown is open or in the hold after the 1: the room still reads "Quiet please"
+ * and the host's Record still says "Start now", so a tap there is a skip, never a new count.
+ */
+export function preRollActive(
+  snapshot: RecordSnapshot,
+  elapsedSinceSnapshotMs = 0,
+): boolean {
+  const left = preRollLeftMs(snapshot, elapsedSinceSnapshotMs);
+  return (
+    snapshot.state === "lobby" && left !== null && left > -PRE_ROLL_HOLD_MS
+  );
+}
+
 export { PRE_ROLL_MS };

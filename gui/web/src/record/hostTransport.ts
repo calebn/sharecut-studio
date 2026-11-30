@@ -14,6 +14,11 @@ const EXPECTED: Record<string, string> = {
 
 let transportEpoch = 0;
 
+/** The server's definite refusal of a Start whose `expected_take_index` was stale. */
+function isSupersededStart(err: unknown): boolean {
+  return err instanceof Error && err.message.includes("start superseded");
+}
+
 export async function submitHostRecordTransport(
   commandType: string,
   payload: Record<string, unknown> = {},
@@ -59,6 +64,11 @@ export async function submitHostRecordTransport(
   } catch (err) {
     if (token !== transportEpoch) {
       return;
+    }
+    if (commandType === "Start" && isSupersededStart(err)) {
+      // The server answered: another surface changed the take first. The risk is over.
+      outcomeVerified = true;
+      throw err;
     }
     const current = await loadHostRecordState(path);
     if (token !== transportEpoch) {
