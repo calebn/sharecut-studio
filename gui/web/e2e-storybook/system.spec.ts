@@ -355,7 +355,7 @@ test("System/Player dock keeps its status pill and transport at 801 to 960 (#257
     await expect(dock.getByRole("button", { name: "Retry" })).toBeVisible();
     for (const name of ["Back 15 seconds", "Play", "Forward 15 seconds"]) {
       await expect(
-        dock.getByRole("button", { name }),
+        dock.getByRole("button", { name, exact: true }),
         `${name} at ${width}`,
       ).toBeVisible();
     }
@@ -405,12 +405,36 @@ const BAR_STATES: Record<string, BarArgs> = {
   guesterrhours: { ...HOURS, guest: true, state: "error" },
 };
 
-/** The Status pills the bar draws for these props, to know when the story has caught up. */
+/** The next preset after each speed the bar's speed button steps through. */
+const NEXT_SPEED: Record<number, number> = { 1: 1.25, 1.25: 1.5, 1.5: 2, 2: 1 };
+
+/**
+ * The story's args for a bar's `args`. `rate` is the speed button's rate (1 when
+ * absent); `speedReason` adds, while following, the aria-disabled button's reason text as
+ * the app passes it (`usePlayerProps`); the covering sweeps leave it out. The speed has no
+ * `onCycle` here: a function does not cross the story channel.
+ */
+function storyArgs(args: BarArgs): BarArgs {
+  const { rate, speedReason, ...rest } = args;
+  const speed = typeof rate === "number" ? rate : 1;
+  const following = args.following as { name: string } | undefined;
+  return {
+    ...rest,
+    speed: {
+      rate: speed,
+      next: NEXT_SPEED[speed],
+      ...(following && speedReason
+        ? { disabledReason: `Following ${following.name}. Speed follows them.` }
+        : {}),
+    },
+  };
+}
+
+/** The Status pills the bar draws for these props, to know when the story has caught up. The speed button is a button, not a pill. */
 function pillCount(args: BarArgs) {
   return (
-    (["cuts", "rate", "following", "status"] as const).filter(
-      (key) => key in args,
-    ).length + (args.state ? 1 : 0)
+    (["cuts", "following", "status"] as const).filter((key) => key in args)
+      .length + (args.state ? 1 : 0)
   );
 }
 
@@ -467,7 +491,7 @@ const measureBar = () => {
   };
   const controls = [
     ...bar.querySelectorAll(
-      ".sys-player-time, .sys-player-skip, .sys-play, .sys-player-ab, .sys-player-hear-more, .sys-player-comment, .sys-player-left > .pill, .sys-player-right > .pill, .sys-player-right > .sys-player-status, .sys-player-right > button",
+      ".sys-player-time, .sys-player-skip, .sys-play, .sys-player-ab, .sys-player-hear-more, .sys-player-comment, .sys-player-left > .pill, .sys-player-left > .sys-player-speed, .sys-player-right > .pill, .sys-player-right > .sys-player-status, .sys-player-right > button",
     ),
   ].filter(shown);
   const problems: string[] = [];
@@ -735,7 +759,10 @@ async function showArgs(
     await page.evaluate(`window.measureBarInPage = ${measureBar.toString()}`);
   }
   await emit(page, "resetStoryArgs", { storyId: story });
-  await emit(page, "updateStoryArgs", { storyId: story, updatedArgs: args });
+  await emit(page, "updateStoryArgs", {
+    storyId: story,
+    updatedArgs: storyArgs(args),
+  });
   await page.waitForFunction(
     ([mode, pills, guest]) =>
       (document.querySelector(".sys-player-host")?.getAttribute("data-state") ??
@@ -776,8 +803,8 @@ const FACTORS: [string, BarArgs][][] = [
     ["longstale", { status: "Mix out of date: 3 edits are not in it yet" }],
   ],
   [
-    ["norate", {}],
-    ["rate", { rate: 2 }],
+    ["speed1", {}],
+    ["speed2", { rate: 2 }],
   ],
   [
     ["ms", MS],
@@ -786,7 +813,7 @@ const FACTORS: [string, BarArgs][][] = [
   ],
 ];
 
-/** Every combination the app can produce (it shows a rate only while it is not following), as `[name, args]`. */
+/** Every combination the app can produce (while following, the speed button shows the leader's rate), as `[name, args]`. */
 function allCombos(): [string, BarArgs][] {
   let combos: [string, BarArgs][] = [["", {}]];
   for (const values of FACTORS)
@@ -796,7 +823,7 @@ function allCombos(): [string, BarArgs][] {
         { ...args, ...more },
       ]),
     );
-  return combos.filter(([, args]) => !(args.rate && args.following));
+  return combos;
 }
 
 /** A small set of combinations in which every pair of values of two factors meets at least once (greedy all-pairs), then the named states. */
@@ -1028,20 +1055,28 @@ const FULL = [
   "play",
   "skip back",
   "skip forward",
+  "speed",
   "time",
 ];
 
 /** At these widths a bar shows exactly these controls: `[state, pointer, root, width, kinds]`. */
 const SHOWN: [string, "fine" | "coarse", number, number, string[]][] = [
   ["followcuts", "fine", 16, 1400, FULL],
-  ["followmixstale", "fine", 16, 641, [...FULL, "status", "updating mix"]],
+  // The speed button takes the room the skip buttons had.
+  [
+    "followmixstale",
+    "fine",
+    16,
+    641,
+    [...FULL.filter((k) => !k.startsWith("skip")), "status", "updating mix"],
+  ],
   ["followmixstale", "coarse", 16, 390, ["A/B", "comment", "play", "time"]],
   [
     "followerrstale",
     "fine",
     16,
     360,
-    ["A/B", "audio error", "following", "play", "retry", "time"],
+    ["A/B", "audio error", "play", "retry", "time"],
   ],
   [
     "guesterrhours",
@@ -1126,7 +1161,10 @@ test("System/Player each fit level gives up one more thing, in order (#2576)", a
   await page.goto(storyUrl(story, { theme: "light" }));
   await expect(page.locator(".sys-player")).toBeVisible();
   const args = BAR_STATES.followmixstale;
-  await emit(page, "updateStoryArgs", { storyId: story, updatedArgs: args });
+  await emit(page, "updateStoryArgs", {
+    storyId: story,
+    updatedArgs: storyArgs(args),
+  });
   await expect(page.locator(".sys-player-mix")).toBeVisible();
   // At 1400 px no container rule hides anything, so the levels alone decide.
   const gives = [
@@ -1180,7 +1218,7 @@ async function phoneBar(page: PlayerPage, args: BarArgs) {
   await expect(page.locator(".sys-player")).toBeVisible();
   await emit(page, "updateStoryArgs", {
     storyId: pillStory(args),
-    updatedArgs: args,
+    updatedArgs: storyArgs(args),
   });
   const host = page.locator(".sys-player-host");
   await host.evaluate((el, w) => {
@@ -1216,10 +1254,18 @@ for (const name of ["Back 15 seconds", "Stop following Rosa"]) {
 test("System/Player the pills a phone's bar hides stay in the accessibility tree (#2576)", async ({
   page,
 }) => {
-  const host = await phoneBar(page, BAR_STATES.followmixstale);
+  const host = await phoneBar(page, {
+    ...BAR_STATES.followmixstale,
+    speedReason: true,
+  });
   await expect(host).toHaveAttribute("data-fit", "7");
   const tree = await host.ariaSnapshot();
-  for (const name of ["Following Rosa", "Updating mix", "Mix out of date"])
+  for (const name of [
+    "Following Rosa",
+    "Updating mix",
+    "Mix out of date",
+    "Following Rosa. Speed follows them.",
+  ])
     expect(tree, name).toContain(name);
   await expect(page.getByRole("button", { name: "Hear options" })).toHaveCount(
     1,
@@ -1227,11 +1273,16 @@ test("System/Player the pills a phone's bar hides stay in the accessibility tree
   await expect(
     page.getByRole("button", { name: /^Stop following/ }),
   ).toHaveCount(0);
+  // The speed button itself is not in a phone's bar (fit 7 removes it); only
+  // the reason beside it stays, for assistive tech.
+  await expect(
+    page.getByRole("button", { name: /^Playback speed/ }),
+  ).toHaveCount(0);
   const rated = await phoneBar(page, BAR_STATES.ratemixstale);
   await expect(rated).toHaveAttribute("data-fit", "7");
   await expect(
-    page.getByRole("button", { name: "Playback speed, 2×" }),
-  ).toHaveCount(1);
+    page.getByRole("button", { name: /^Playback speed/ }),
+  ).toHaveCount(0);
 });
 
 /** A bar of `args` in a frame tall enough to hold it, at `root` px text and `width` px wide. */
@@ -1256,33 +1307,40 @@ async function tallBar(
   return host;
 }
 
-test("System/Player under 22 rem at 150% text the pills, the cuts and the rate stay in the accessibility tree, and the controls whose home is the expanded Player do not (#2576)", async ({
+test("System/Player under 22 rem at 150% text the pills, the cuts and the speed reason stay in the accessibility tree, and the controls whose home is the expanded Player do not (#2576)", async ({
   page,
 }) => {
   const host = await tallBar(
     page,
-    { ...BAR_STATES.followmixstale, rate: 2 },
+    { ...BAR_STATES.followmixstale, speedReason: true },
     24,
     360,
   );
   await expect(host.locator(".sys-player-mix")).toHaveCount(1);
-  await expect(host.locator(".sys-player-speed")).toHaveCount(1);
+  await expect(host.locator(".sys-player-speed-reason")).toHaveCount(1);
   const tree = await host.ariaSnapshot();
   for (const name of [
     "Following Rosa",
     "Updating mix",
     "Mix out of date",
-    "Playback speed, 2×",
+    "Following Rosa. Speed follows them.",
     "−4 min 10 s",
   ])
     expect(tree, name).toContain(name);
+  // Under 22 rem the speed button goes with A and B, Comment and Stop following.
+  expect(tree).not.toContain("Playback speed");
   const gone = await host.evaluate((el) =>
-    [".sys-player-ab", ".sys-player-comment", ".sys-pill-x"].map((selector) => {
+    [
+      ".sys-player-ab",
+      ".sys-player-comment",
+      ".sys-pill-x",
+      ".sys-player-speed",
+    ].map((selector) => {
       const found = el.querySelector(selector);
       return found ? getComputedStyle(found).display : "absent";
     }),
   );
-  expect(gone).toEqual(["none", "none", "none"]);
+  expect(gone).toEqual(["none", "none", "none", "none"]);
   await open(page, "system-player--expanded", 360);
   await expect(page.getByRole("button", { name: "Comment" })).toBeVisible();
 });
@@ -1454,15 +1512,24 @@ test("System/Player in a short frame the Following and Updating mix pills, the c
   );
 });
 
-test("System/Player in a short frame the rate keeps its name and takes no room (#2576)", async ({
+test("System/Player in a short frame the speed button is removed and its reason keeps its name and takes no room (#2576)", async ({
   page,
 }) => {
   await foldedPills(
     page,
-    BAR_STATES.ratemixstale,
-    ["Playback speed, 2×", "Updating mix", "Mix out of date"],
-    [".sys-player-speed", ".sys-player-mix", ".sys-player-status"],
+    { ...BAR_STATES.followmixstale, speedReason: true },
+    ["Following Rosa. Speed follows them.", "Updating mix", "Mix out of date"],
+    [
+      ".sys-player-speed",
+      ".sys-player-speed-reason",
+      ".sys-player-mix",
+      ".sys-player-status",
+    ],
   );
+  await expect(
+    page.getByRole("button", { name: /^Playback speed/ }),
+  ).toHaveCount(0);
+  await expect(page.locator(".sys-player-speed")).toBeHidden();
 });
 
 test("System/Player in a short frame an Audio error keeps its pill and Retry, and a guest on the phone shell keeps Comment, each drawn and named (#2576)", async ({
