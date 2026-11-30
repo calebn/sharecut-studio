@@ -6,7 +6,7 @@ store under its lock. ``write`` publishes ``<stem>.feed.xml`` beside the exporte
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import replace
 from typing import Any, Literal
@@ -123,7 +123,7 @@ class FeedService:
             shown.social_clip_candidates = []
         return resolve(self._inputs(shown), project.feed.pins)
 
-    def present(self, kind: FeedViewKind = "facts") -> dict[str, Any] | str:
+    def present(self, kind: FeedViewKind = "facts") -> Mapping[str, Any] | str:
         """One read in the shape a surface asked for: the wire view, the XML or the notes."""
         view = self.read()
         match kind:
@@ -186,7 +186,9 @@ class FeedService:
         self.ws.reload()
         return self._read()
 
-    def _pins_after(self, project: EpisodeProject, edit: FeedEdit, by: PinAuthor) -> dict[str, Pin]:
+    def _pins_after(
+        self, project: EpisodeProject, edit: FeedEdit, by: PinAuthor
+    ) -> Mapping[str, Pin]:
         inputs, pins = self._inputs(project), project.feed.pins
         if clears(edit):
             return cleared_pins(inputs, pins, edit.key)
@@ -271,7 +273,7 @@ class FeedService:
 
     def set_field(self, key: str, value: FieldValue, by: PinAuthor) -> FeedFieldPinResult:
         def pin(project: EpisodeProject) -> FeedFieldPinResult:
-            project.feed.pins = self._pins_after(project, SetEdit(key=key, value=value), by)
+            project.feed.pins = dict(self._pins_after(project, SetEdit(key=key, value=value), by))
             return FeedFieldPinResult(key=key, pinned=key in project.feed.pins)
 
         return self.ws.mutate("before set listing field", "after set listing field", pin)
