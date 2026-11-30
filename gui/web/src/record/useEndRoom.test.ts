@@ -926,9 +926,10 @@ describe("useEndRoom", () => {
     });
 
     describe("a guest the host agreed to lose who comes back", () => {
-      const away = (stamp: number, connected = false) =>
+      const away = (stamp: number, connected = false, ns?: number) =>
         snap({
           state: "stopped",
+          server_time_ns: ns,
           participants: [host, { ...ava, connected, connected_wall_ms: stamp }],
         });
       const unlanded = liveOf({
@@ -1021,12 +1022,39 @@ describe("useEndRoom", () => {
         expect(result.current.phase).toBe("idle");
       });
 
-      it("control: a guest who never returns is asked once and the retry reuses the answer", async () => {
-        setSnapshot(away(1000));
+      it("keeps the answer when a snapshot older than the question shows a different stamp while the socket is down", async () => {
+        setSnapshot(away(1000, false, 500));
+        ask.mockImplementationOnce(async () => {
+          act(() => {
+            useRecordHostStore.setState({
+              snapshot: away(2500, true, 100),
+              dropped: true,
+            });
+          });
+          return true;
+        });
+        const { result } = mount(unlanded);
+        await startEnd(result);
+        await waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
+        act(() => {
+          useRecordHostStore.setState({
+            snapshot: away(1000, false, 600),
+            dropped: false,
+          });
+        });
+        await waitFor(() => expect(endRoom).toHaveBeenCalledTimes(1));
+        expect(ask).toHaveBeenCalledTimes(1);
+      });
+
+      it("control: a guest who stays gone through fresh snapshots is asked once and the retry reuses the answer", async () => {
+        setSnapshot(away(1000, false, 500));
         endRoom.mockResolvedValueOnce({ status: "failed", message: "500" });
-        const { result } = mount(live);
-        await endNow(result);
-        expect(result.current.phase).toBe("failed");
+        const { result } = mount(unlanded);
+        await startEnd(result);
+        await waitFor(() => expect(endRoom).toHaveBeenCalledTimes(1));
+        setSnapshot(away(1000, false, 700));
+        await waitFor(() => expect(result.current.phase).toBe("failed"));
+        setSnapshot(away(1000, false, 900));
         await endNow(result);
         expect(ask).toHaveBeenCalledTimes(1);
         expect(endRoom).toHaveBeenCalledTimes(2);

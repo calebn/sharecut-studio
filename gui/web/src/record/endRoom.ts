@@ -51,7 +51,12 @@ export type EndRoomReadinessOptions = {
   excuse?: readonly string[];
 };
 
-export type Excused = { id: string; connectedAtMs: number | null };
+/** `asOfNs` is the server clock of the snapshot the question was asked from, so an older one can never undo the answer. */
+export type Excused = {
+  id: string;
+  connectedAtMs: number | null;
+  asOfNs?: number | null;
+};
 
 export function excuseOf(
   snapshot: RecordSnapshot,
@@ -62,6 +67,7 @@ export function excuseOf(
     connectedAtMs:
       snapshot.participants.find((p) => p.participant_id === id)
         ?.connected_wall_ms ?? null,
+    asOfNs: snapshot.server_time_ns ?? null,
   }));
 }
 
@@ -70,17 +76,23 @@ export function pruneExcuse(
   excuse: readonly Excused[],
 ): Excused[] {
   return excuse.filter((entry) => {
+    // A snapshot older than the question (out of order, or a late refetch) proves nothing about a rejoin.
+    if (
+      entry.asOfNs != null &&
+      snapshot.server_time_ns != null &&
+      snapshot.server_time_ns < entry.asOfNs
+    ) {
+      return true;
+    }
     const person = snapshot.participants.find(
       (p) => p.participant_id === entry.id,
     );
     if (!person) return true;
     if (person.connected === true) return false;
     const now = person.connected_wall_ms ?? null;
-    return !(
-      entry.connectedAtMs !== null &&
-      now !== null &&
-      now !== entry.connectedAtMs
-    );
+    // Every reconnect stamps the person, so a stamp where there was none is a rejoin too. Only when
+    // both are missing does the connected flag above stand alone.
+    return now === null || now === entry.connectedAtMs;
   });
 }
 

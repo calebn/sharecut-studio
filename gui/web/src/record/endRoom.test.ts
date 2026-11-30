@@ -711,8 +711,8 @@ describe("pruneExcuse", () => {
     expect(
       excuseOf(at([stamped({ connected: false })]), ["g1", "nobody"]),
     ).toEqual([
-      { id: "g1", connectedAtMs: 1000 },
-      { id: "nobody", connectedAtMs: null },
+      { id: "g1", connectedAtMs: 1000, asOfNs: null },
+      { id: "nobody", connectedAtMs: null, asOfNs: null },
     ]);
   });
 
@@ -740,16 +740,38 @@ describe("pruneExcuse", () => {
     ).toEqual([]);
   });
 
-  it("falls back to the connected flag when either stamp is missing", () => {
-    const noStamp = { ...ava, connected: false, connected_wall_ms: null };
-    expect(
-      pruneExcuse(at([noStamp]), [{ id: "g1", connectedAtMs: 1000 }]),
-    ).toHaveLength(1);
+  it("treats a stamp that appeared where there was none as a rejoin", () => {
     expect(
       pruneExcuse(at([stamped({ connected: false })]), [
         { id: "g1", connectedAtMs: null },
       ]),
+    ).toEqual([]);
+  });
+
+  it("falls back to the connected flag only when both stamps are missing", () => {
+    const noStamp = { ...ava, connected: false, connected_wall_ms: null };
+    const excuse = [{ id: "g1", connectedAtMs: null }];
+    expect(pruneExcuse(at([noStamp]), excuse)).toHaveLength(1);
+    expect(pruneExcuse(at([{ ...noStamp, connected: true }]), excuse)).toEqual(
+      [],
+    );
+    expect(
+      pruneExcuse(at([noStamp]), [{ id: "g1", connectedAtMs: 1000 }]),
     ).toHaveLength(1);
+  });
+
+  it("ignores a snapshot older than the one the question came from", () => {
+    const entry = { id: "g1", connectedAtMs: 1000, asOfNs: 500 };
+    const older = recordSnapshot({
+      server_time_ns: 100,
+      participants: [host, stamped({ connected: true })],
+    });
+    expect(pruneExcuse(older, [entry])).toEqual([entry]);
+    const newer = recordSnapshot({
+      server_time_ns: 500,
+      participants: [host, stamped({ connected: true })],
+    });
+    expect(pruneExcuse(newer, [entry])).toEqual([]);
   });
 
   it("keeps people the snapshot does not know and never mutates its input", () => {
@@ -764,20 +786,32 @@ describe("pruneExcuse", () => {
     expect(excuse).toEqual(copy);
   });
 
-  it("waits, not ends, while an excused guest is connected and short", () => {
+  it("lets a rejoined guest who is short and gone again hold the room, which the stale excuse would not", () => {
     const rows = [row("p_host")];
     const snapshot = recordSnapshot({
       state: "stopped",
       take_index: 0,
-      participants: [host, ava],
+      participants: [
+        host,
+        stamped({ connected: false, connected_wall_ms: 2500 }),
+      ],
       takes: [take(["p_host", "g1"])],
     });
-    const result = endRoomReadiness(snapshot, rows, {
+    const options = {
       fetchedAfterStop: true,
       hostKeeper: { settled: true, error: null },
       unsaved: { takes: 1, saving: 1, stalled: 0 },
-      excuse: ["g1"],
+    };
+    const kept = [{ id: "g1", connectedAtMs: 1000 }];
+    const stale = endRoomReadiness(snapshot, rows, {
+      ...options,
+      excuse: kept.map((entry) => entry.id),
     });
-    expect(result.status).toBe("waiting");
+    const pruned = endRoomReadiness(snapshot, rows, {
+      ...options,
+      excuse: pruneExcuse(snapshot, kept).map((entry) => entry.id),
+    });
+    expect(stale.status).toBe("ready");
+    expect(pruned.status).toBe("lost");
   });
 });
