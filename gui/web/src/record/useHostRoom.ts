@@ -394,6 +394,30 @@ export function useHostRoom(
   }, [request]);
 
   const recheck = useCallback(() => setLookupNonce((value) => value + 1), []);
+  const refreshHostSegments = hostPoll.refresh;
+  /**
+   * Ending asks for status that postdates the stop: a fresh segment poll, and the room read again so
+   * the server's unlanded counts are not the ones hydration left in the store. Returns the poll's number.
+   */
+  const refreshEndStatus = useCallback(() => {
+    if (projectPath) {
+      void loadHostRecordState(projectPath)
+        .then((found) => {
+          if (
+            found &&
+            found.session_id !== useRecordHostStore.getState().endedSessionId &&
+            shouldApplyRecordSnapshot(
+              found,
+              useRecordHostStore.getState().snapshot,
+            )
+          ) {
+            useRecordHostStore.getState().setSnapshot(found);
+          }
+        })
+        .catch(() => undefined);
+    }
+    return refreshHostSegments();
+  }, [projectPath, refreshHostSegments]);
   const forgetRoom = useCallback((sessionId: string) => {
     const shown =
       useRecordHostStore.getState().snapshot?.session_id === sessionId;
@@ -511,7 +535,9 @@ export function useHostRoom(
     roomTone,
     hostSegments,
     hostSegmentsSeq: hostPoll.answeredSeq,
-    refreshHostSegments: hostPoll.refresh,
+    refreshHostSegments,
+    refreshEndStatus,
+    captureSettled,
     control,
     blockers,
     startBlocked,

@@ -150,7 +150,11 @@ export function useEndRoom(options: EndRoomOptions) {
             case "waiting":
               return show(() => {
                 setWaitingOn(now.reason);
-                setProgress({ saved: now.saved, owed: now.owed });
+                setProgress((was) =>
+                  was?.saved === now.saved && was.owed === now.owed
+                    ? was
+                    : { saved: now.saved, owed: now.owed },
+                );
               });
             case "lost":
               return settle({ kind: "lost", people: now.people });
@@ -174,9 +178,10 @@ export function useEndRoom(options: EndRoomOptions) {
   );
 
   // The wait re-reads whenever the room's live values or the store change; no timer drives it.
+  const { segments, segmentsSeq, keeper } = options.live;
   useEffect(() => {
     run.current?.wake?.();
-  }, [options.live]);
+  }, [segments, segmentsSeq, keeper.settled, keeper.error]);
   useEffect(
     () => useRecordHostStore.subscribe(() => run.current?.wake?.()),
     [],

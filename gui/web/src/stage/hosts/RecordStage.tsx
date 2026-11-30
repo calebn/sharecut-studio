@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { addTrackCommand, setRecordSessionNameCommand } from "../../api";
 import {
   executePointerCommand,
@@ -38,6 +38,7 @@ import {
   StorageHeadroomWarning,
   sendRecordHostCommand,
   takeInputs,
+  useEndRoom,
   useHostRoomContext,
   useInputPeakDb,
   useLastEndedSession,
@@ -83,6 +84,7 @@ import {
   trayTakes,
   viewerWidthOf,
 } from "./recordStageModel";
+import { Flow } from "./shareFlowContext";
 import { usePendingRecordTarget } from "./usePendingRecordTarget";
 
 export type RecordStageProps = {
@@ -113,6 +115,28 @@ function RecordStageBody({
   const captureHealth = useRecordHostStore((s) => s.captureHealth);
   const toneAnnouncement = useRoomToneAnnouncement(room.roomTone.status);
   const endPending = room.endSession.ending;
+  // The share flow sits above every stage; a bare RecordStage (stories, tests) has none and shows no End room.
+  const shareFlow = useContext(Flow);
+  const endRoom = useEndRoom({
+    live: {
+      segments: room.hostSegments,
+      segmentsSeq: room.hostSegmentsSeq,
+      keeper: {
+        settled: room.captureSettled,
+        error: room.capture.keeperError ?? null,
+      },
+    },
+    stop: () => room.runCommandAsync("record.stop"),
+    refreshSegments: room.refreshEndStatus,
+    endRoom: async (sessionId) =>
+      shareFlow
+        ? shareFlow.endRoomAsync(sessionId)
+        : { status: "refused", reason: "The room cannot be ended from here." },
+  });
+  const endingRoom =
+    endRoom.phase === "stopping" ||
+    endRoom.phase === "saving" ||
+    endRoom.phase === "revoking";
   useEffect(() => {
     if (endPending) announceStatus(END_SESSION_PENDING_COPY, { toast: false });
   }, [endPending, announceStatus]);
@@ -417,7 +441,7 @@ function RecordStageBody({
       uploadError: room.upload.error,
       recoverable: room.upload.recoverable && state === "stopped",
       monitorError: cap.monitorError,
-      transportError: room.transportError,
+      transportError: endRoom.error ?? room.transportError,
       hydrateError: room.hydrateError,
       clipping: clippingGate(room.takeClipping?.regions ?? []),
       mutedSpeech,
@@ -431,6 +455,7 @@ function RecordStageBody({
       resumeUpload: room.resumeUpload,
       recover: room.keeperActions.recover,
       dismiss: () => {
+        endRoom.dismiss();
         room.setTransportError(null);
         if (room.hydrateError) {
           room.recheck();
@@ -559,7 +584,20 @@ function RecordStageBody({
         onStopTake: canRecord
           ? () => room.runCommand("record.stop")
           : undefined,
-        recordBusy: room.transportBusy,
+        recordBusy: room.transportBusy || endingRoom,
+        endRoom: shareFlow
+          ? {
+              busy: endingRoom,
+              onEnd: () => void endRoom.end(),
+              onCancel: endRoom.phase === "saving" ? endRoom.cancel : undefined,
+              disabledReason:
+                endRoom.phase === "confirming" ||
+                room.endSession.ending ||
+                room.endSession.busy
+                  ? "Ending the room is already under way."
+                  : undefined,
+            }
+          : undefined,
         recordDisabledReason:
           live || paused
             ? undefined

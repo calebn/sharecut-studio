@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { BrandLockup, BrandSymbol } from "../ui";
+import { BrandLockup, BrandSymbol, Button } from "../ui";
 import type { DrawerDetent } from "../ui/BottomSheet";
 import { Tab, TabList } from "../ui/Tabs";
 import { DeclinedScrim } from "./DeclinedScrim";
@@ -50,6 +50,20 @@ const LOADING_TILE_KEYS = ["a", "b", "c", "d"] as const;
 function phaseKey(phase: RoomPhase): string {
   return phase.kind === "live" ? `live-${phase.take ?? ""}` : phase.kind;
 }
+
+/** The host's End room in the embedded header. The caller owns what ending does; the view only draws it. */
+export type RoomEndRoom = {
+  /** Ending is under way: the button gives way to "Saving the take..." and, when cancellable, Cancel. */
+  busy: boolean;
+  onEnd: () => void;
+  /** Leaves the room open and the take stopped. Only while the end is waiting on the save. */
+  onCancel?: () => void;
+  /** Why End room cannot be pressed now. */
+  disabledReason?: string;
+};
+
+export const END_ROOM_LABEL = "End room";
+export const END_ROOM_SAVING_LABEL = "Saving the take...";
 
 export type RoomViewProps = {
   seat: RoomRole;
@@ -100,6 +114,8 @@ export type RoomViewProps = {
    */
   declined?: { onJoin: () => void };
   embedded?: boolean;
+  /** Embedded host header only: End room, placed after the status pill and away from Record. */
+  endRoom?: RoomEndRoom;
   /** The stage frame shows the alerts in its own slot, so the room draws none. */
   alertsInFrame?: boolean;
   recordDisabledReason?: string;
@@ -202,6 +218,7 @@ export function RoomView({
   onRemovePerson,
   declined,
   embedded = false,
+  endRoom,
   alertsInFrame = false,
   recordDisabledReason,
   takes,
@@ -353,6 +370,41 @@ export function RoomView({
           ) : null}
           {target ? <div className="sys-room-view-target">{target}</div> : null}
           <RoomStatusPill phase={phase} />
+          {endRoom ? (
+            <div
+              className="sys-room-view-end"
+              data-busy={endRoom.busy ? "" : undefined}
+            >
+              {endRoom.busy ? (
+                <>
+                  <span
+                    className="sys-room-view-end-status"
+                    role="status"
+                    aria-live="polite"
+                  >
+                    {END_ROOM_SAVING_LABEL}
+                  </span>
+                  {endRoom.onCancel ? (
+                    <Button
+                      className="sys-room-view-end-cancel"
+                      onClick={endRoom.onCancel}
+                    >
+                      Cancel
+                    </Button>
+                  ) : null}
+                </>
+              ) : (
+                <Button
+                  variant="danger"
+                  className="sys-room-view-end-button"
+                  onClick={endRoom.onEnd}
+                  disabledReason={endRoom.disabledReason}
+                >
+                  {END_ROOM_LABEL}
+                </Button>
+              )}
+            </div>
+          ) : null}
         </div>
       ) : (
         <header

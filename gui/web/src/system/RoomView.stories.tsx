@@ -7,7 +7,7 @@ import {
 } from "../storybook/storyLayout";
 import { openDialogByLauncher } from "../test/storyDialog";
 import type { NoteItem } from "./notesRailModel";
-import { RoomView } from "./RoomView";
+import { RoomView, type RoomViewProps } from "./RoomView";
 import type { RoomPerson } from "./roomViewModel";
 import { SessionTargetChip } from "./SessionTargetChip";
 import { UnreadStore } from "./useUnreadNotes";
@@ -757,6 +757,116 @@ export const HostEmbedded: Story = {
     await expect(canvas.queryByRole("main")).not.toBeInTheDocument();
     await userEvent.click(canvas.getByRole("tab", { name: "Takes" }));
     await expect(canvas.getByText("Takes list goes here.")).toBeVisible();
+  },
+};
+
+const hostEndRoom: Partial<RoomViewProps> = {
+  seat: "host",
+  embedded: true,
+  people: [MAYA_YOU, JON_YOU, ANNEKE_GUEST],
+  selfName: "Maya Okafor",
+  sessionName: "Session 3",
+  notes: NOTES,
+  takes: <p className="sys-takes-empty">Takes list goes here.</p>,
+};
+
+export const HostEndRoom: Story = {
+  args: {
+    ...hostEndRoom,
+    endRoom: { busy: false, onEnd: fn() },
+  },
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "End room is the embedded header's rightmost item, after the status pill, in the danger style and away from the dock's Record button.",
+      },
+    },
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "End room" }));
+    await expect(args.endRoom?.onEnd).toHaveBeenCalledTimes(1);
+  },
+};
+
+export const HostEndRoomSaving: Story = {
+  args: {
+    ...hostEndRoom,
+    endRoom: { busy: true, onEnd: fn(), onCancel: fn() },
+  },
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'While the take stops and saves, the button gives way to "Saving the take..." with a separate Cancel that leaves the room open.',
+      },
+    },
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("Saving the take...")).toBeVisible();
+    await expect(
+      canvas.queryByRole("button", { name: "End room" }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("button", { name: "Cancel" }));
+    await expect(args.endRoom?.onCancel).toHaveBeenCalledTimes(1);
+  },
+};
+
+export const HostEndRoomFailed: Story = {
+  args: {
+    ...hostEndRoom,
+    alertsInFrame: false,
+    alerts: [
+      {
+        kind: "generic",
+        message: "Couldn't stop the take. The room is still open.",
+        onAction: fn(),
+      },
+    ],
+    endRoom: { busy: false, onEnd: fn() },
+  },
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "A failed end keeps the room open and says why in the alert slot; End room is armed again.",
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByText("Couldn't stop the take. The room is still open."),
+    ).toBeInTheDocument();
+    await expect(
+      canvas.getByRole("button", { name: "End room" }),
+    ).toBeEnabled();
+  },
+};
+
+export const HostEndRoomPhone: Story = {
+  args: {
+    ...phone,
+    ...hostEndRoom,
+    endRoom: { busy: false, onEnd: fn() },
+  },
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "At 360 px End room takes its own right-aligned row under the name, target and status pill, at least 44 px tall.",
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const button = within(canvasElement).getByRole("button", {
+      name: "End room",
+    });
+    await expect(button.getBoundingClientRect().height).toBeGreaterThanOrEqual(
+      43.99,
+    );
   },
 };
 

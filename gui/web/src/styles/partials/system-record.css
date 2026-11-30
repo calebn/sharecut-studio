@@ -927,6 +927,31 @@
   min-block-size: 2.5rem;
 }
 
+/* End room is the header's rightmost item, set off from the status pill and far from the dock's Record. */
+.sys-room-view-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-3);
+  margin-inline-start: var(--space-4);
+}
+
+.sys-room-view-end-status {
+  color: var(--color-text-muted);
+}
+
+/* A portrait phone has no room for a fourth item in the row: End room takes its own right-aligned row,
+   at least 44 px tall. */
+.sys-room-view[data-width="phone"] .sys-room-view-end {
+  flex-basis: 100%;
+  justify-content: flex-end;
+  margin-inline-start: 0;
+}
+
+.sys-room-view[data-width="phone"] .sys-room-view-end .ui-control {
+  min-block-size: 2.75rem;
+}
+
 .sys-room-view-session {
   flex: 0 1 auto;
   min-inline-size: 6rem;

@@ -325,6 +325,31 @@ describe("useEndRoom", () => {
     expect(result.current.phase).toBe("ended");
   });
 
+  it("does not loop when the caller builds a new live object on every render", async () => {
+    setSnapshot(snap({ state: "stopped" }));
+    let renders = 0;
+    const { result } = renderHook(() => {
+      renders += 1;
+      return useEndRoom({
+        live: {
+          segments: [row("p_host")],
+          segmentsSeq: 9,
+          keeper: { settled: true, error: null },
+        },
+        stop,
+        refreshSegments,
+        endRoom,
+        ask,
+      });
+    });
+    await act(async () => {
+      void result.current.end();
+    });
+    expect(result.current.phase).toBe("saving");
+    expect(renders).toBeLessThan(20);
+    act(() => result.current.cancel());
+  });
+
   it("latches a land_failed row and points at recovery without revoking", async () => {
     setSnapshot(snap({ state: "stopped" }));
     const { result } = mount(
