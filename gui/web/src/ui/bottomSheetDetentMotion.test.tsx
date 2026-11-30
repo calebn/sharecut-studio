@@ -173,26 +173,110 @@ describe("BottomSheet animateDetent", () => {
   });
 });
 
-describe("system Sheet bottom form", () => {
-  it("animates a controlled detent swap", () => {
+describe("BottomSheet animateDetent timing", () => {
+  it("keeps the attribute for the second swap when the first one finishes", async () => {
+    const raf = stubRaf();
+    const first = fakeTransition();
+    const second = fakeTransition();
+    const queue = [first.fake, second.fake];
+    stubAnimations(() => {
+      const next = queue.shift();
+      return next ? [next] : [];
+    });
+    render(<Host start="half" />);
+    press("to full");
+    act(() => raf.fire(16));
+    press("to half");
+    expect(dialog()).toHaveAttribute(ATTR);
+    act(() => raf.fire(32));
+    await act(async () => {
+      first.finish();
+      await first.fake.finished;
+    });
+    expect(dialog()).toHaveAttribute(ATTR);
+    await act(async () => {
+      second.finish();
+      await second.fake.finished;
+    });
+    expect(dialog()).not.toHaveAttribute(ATTR);
+  });
+
+  it("writes nothing to a sheet that unmounted mid-ease", async () => {
+    const raf = stubRaf();
+    const { fake, finish } = fakeTransition();
+    stubAnimations(() => [fake]);
+    const { unmount } = render(<Host start="half" />);
+    press("to full");
+    const panel = dialog();
+    act(() => raf.fire(16));
+    expect(() => unmount()).not.toThrow();
+    const remove = vi.spyOn(panel, "removeAttribute");
+    await act(async () => {
+      finish();
+      await fake.finished;
+    });
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it("cancels the pending frame when the sheet unmounts before it runs", () => {
+    const raf = stubRaf();
+    const { unmount } = render(<Host start="half" />);
+    press("to full");
+    expect(raf.pendingCount()).toBeGreaterThan(0);
+    unmount();
+    expect(raf.cancel).toHaveBeenCalled();
+  });
+
+  it("reads the drawn height before a grab clears the attribute", () => {
     stubRaf();
-    function Controlled() {
-      const [detent, setDetent] = useState<DrawerDetent>("full");
-      return (
-        <Sheet
-          form="bottom"
-          title="Advanced steps"
-          onClose={() => undefined}
-          detent={detent}
-          onDetentChange={setDetent}
-        >
-          <button type="button" onClick={() => setDetent("half")}>
-            go
-          </button>
-        </Sheet>
-      );
-    }
+    render(<Host start="half" />);
+    press("to full");
+    const panel = dialog();
+    const seen: boolean[] = [];
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(
+      function (this: HTMLElement) {
+        if (this === panel) seen.push(panel.hasAttribute(ATTR));
+        return 300;
+      },
+    );
+    const chrome = document.querySelector(".bottom-sheet-chrome") as Element;
+    fireEvent(chrome, createEvent.pointerDown(chrome, { pointerId: 3 }));
+    expect(seen[0]).toBe(true);
+    expect(seen.slice(1).every((armed) => !armed)).toBe(true);
+  });
+});
+
+describe("system Sheet bottom form", () => {
+  function Controlled({ animateDetent }: { animateDetent?: boolean }) {
+    const [detent, setDetent] = useState<DrawerDetent>("full");
+    return (
+      <Sheet
+        form="bottom"
+        title="Advanced steps"
+        onClose={() => undefined}
+        detent={detent}
+        onDetentChange={setDetent}
+        animateDetent={animateDetent}
+      >
+        <button type="button" onClick={() => setDetent("half")}>
+          go
+        </button>
+      </Sheet>
+    );
+  }
+
+  it("does not arm a controlled detent swap by default", () => {
+    stubRaf();
     render(<Controlled />);
+    const panel = screen.getByRole("dialog", { name: "Advanced steps" });
+    press("go");
+    expect(panel).toHaveClass("bottom-sheet--half");
+    expect(panel).not.toHaveAttribute(ATTR);
+  });
+
+  it("animates a controlled detent swap when asked", () => {
+    stubRaf();
+    render(<Controlled animateDetent />);
     const panel = screen.getByRole("dialog", { name: "Advanced steps" });
     expect(panel).not.toHaveAttribute(ATTR);
     press("go");

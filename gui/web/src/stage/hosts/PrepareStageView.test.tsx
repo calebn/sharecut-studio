@@ -67,6 +67,13 @@ describe("PrepareStageView phone detents", () => {
     expect(panel()).toHaveClass("bottom-sheet--full");
   });
 
+  it("arms the height motion when the list gives way to a step", () => {
+    const { rerender } = render(stage());
+    expect(panel()).not.toHaveAttribute("data-detent-motion");
+    rerender(stage({ selectedId: "align" }));
+    expect(panel()).toHaveAttribute("data-detent-motion");
+  });
+
   it("keeps the list at full when the chosen step is not in the list", () => {
     render(stage({ selectedId: "gone" }));
     expect(panel()).toHaveClass("bottom-sheet--full");
