@@ -133,6 +133,14 @@
   white-space: nowrap;
 }
 
+/* The countdown caption hangs below the button, out of flow, so the room does not shift when the count starts. */
+.sys-record-hint[data-countdown] {
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline-start: 50%;
+  translate: -50% 0;
+}
+
 .sys-record-hint[data-nudge] {
   color: var(--color-text-primary);
   font-weight: 600;
@@ -478,20 +486,15 @@
   cursor: pointer;
 }
 
-/* The "Quiet please" numeral: large over the tile, hidden from assistive tech; the room hears one announcement. */
+/* The "Quiet please" numeral: large over the avatar disc, which it covers whole; it is hidden from
+   assistive tech (the room hears one announcement) and leaves the name and meter at full contrast. */
 .sys-room-numeral {
   position: absolute;
   inset: 0;
-  z-index: 2;
   display: grid;
   place-items: center;
-  border-radius: inherit;
-  --sys-numeral-scrim: color-mix(
-    in srgb,
-    var(--color-bg-elevated) 70%,
-    transparent
-  );
-  background: var(--sys-numeral-scrim);
+  border-radius: 50%;
+  background: var(--color-bg-elevated);
   color: var(--color-text-primary);
   font-size: var(--font-size-display);
   font-weight: 700;

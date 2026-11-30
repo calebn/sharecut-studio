@@ -625,6 +625,8 @@ describe("RecordButton countdown face", () => {
     const button = screen.getByRole("button", { name: "Start now" });
     expect(button).toHaveAccessibleDescription("Skips the countdown");
     expect(caption(container)?.textContent).toBe("Tap to start now");
+    // out of flow, so the room does not shift when the count starts
+    expect(caption(container)).toHaveAttribute("data-countdown");
     const numeral = container.querySelector(".sys-record-numeral");
     expect(numeral?.textContent).toBe("2");
     expect(numeral?.closest("[aria-hidden=true]")).not.toBeNull();
