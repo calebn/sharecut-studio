@@ -63,6 +63,9 @@ import { useTunnelStatus } from "./useTunnelStatus";
 const COPIED_MS = 2000;
 const UNDO_STILL_OPEN = "Undo is still available.";
 const ANOTHER_CHANGE = "Another change to the links is still running.";
+const RECORD_END_RUNNING =
+  "End room in Record is already under way. Wait for it to finish or cancel it.";
+const NOTHING_TO_UNDO: HostRevoked = { restorableUntil: null, restoreMs: null };
 
 /** The project and visit a result belongs to; anything else is dropped. */
 type Scope = {
@@ -708,23 +711,27 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
   }, [shownReverse]);
 
   /**
-   * Revokes a link or room as restorable, forgets the room, and offers Undo. Settles with what happened:
-   * with `goneIsEnded`, a room the server no longer has (404) counts as ended, since nothing is left to turn off.
+   * Revokes a link or room as restorable, forgets the room, and offers Undo. With `goneIsEnded`, a room the
+   * server no longer has (404) counts as ended: nothing is left to turn off.
    */
   const revokeAndAnnounce = useCallback(
     async (
       target: Ending,
       scope: Scope,
-      focus?: () => HTMLElement | null,
-      surface: { heading: HTMLElement | null; trigger: Element | null } = {
-        heading: null,
-        trigger: null,
-      },
-      goneIsEnded = false,
+      {
+        focus,
+        heading = null,
+        trigger = null,
+        goneIsEnded = false,
+      }: {
+        focus?: () => HTMLElement | null;
+        heading?: HTMLElement | null;
+        trigger?: Element | null;
+        goneIsEnded?: boolean;
+      } = {},
     ): Promise<EndResult> => {
       const room = target.kind === "room" ? target.sessionId : null;
       const recheck = () => readHostRoom()?.recheck();
-      const { heading, trigger } = surface;
       const path = scope.projectPath;
       try {
         let ended: HostRevoked;
@@ -735,7 +742,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
         } catch (err) {
           if (room === null || !goneIsEnded || !isRoomGone(err)) throw err;
           // Already ended elsewhere: forget it here, with nothing to undo.
-          ended = { restorableUntil: null, restoreMs: null };
+          ended = NOTHING_TO_UNDO;
         }
         if (!isSameProject(scope)) return { status: "ended" };
         if (room !== null) {
@@ -792,6 +799,10 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       const room = target.kind === "room" ? target.sessionId : null;
       const recheck = () => readHostRoom()?.recheck();
       if (room !== null) {
+        if (useRecordHostStore.getState().endingRoom) {
+          if (isCurrent(scope)) setError(RECORD_END_RUNNING);
+          return false;
+        }
         const check = endRoomCheck(
           useRecordHostStore.getState().snapshot,
           readHostRoom()?.hostSegments ?? null,
@@ -809,7 +820,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       const trigger = document.activeElement;
       void (async () => {
         try {
-          await revokeAndAnnounce(target, scope, focus, { heading, trigger });
+          await revokeAndAnnounce(target, scope, { focus, heading, trigger });
         } finally {
           finish(owner);
         }
@@ -828,40 +839,32 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
   );
 
   /**
-   * End a record room from anywhere, and say how it went. The Record stage's End room button is not on
-   * a surface that shows the links, so unlike `endRoom` this needs no visit; it keeps the same Undo
-   * toast and the same re-gate, and refuses while an earlier end's Undo is open or another change runs.
+   * Ends a record room from the Record stage's own End room, which has already waited until everything
+   * is saved: the gate here is its readiness check, not `endGate`. Needs no visit to the links, keeps the
+   * Undo toast, and holds the flow's busy lock like any other end.
    */
   const endRoomAsync = useCallback(
-    async (
-      sessionId: string,
-      focus?: () => HTMLElement | null,
-    ): Promise<EndResult> => {
+    async (sessionId: string): Promise<EndResult> => {
       if (shareUndoOpen()) {
         ignoreEnd();
         return { status: "refused", reason: UNDO_STILL_OPEN };
       }
-      const check = endRoomCheck(
-        useRecordHostStore.getState().snapshot,
-        readHostRoom()?.hostSegments ?? null,
-        sessionId,
-      );
-      if (check.kind === "blocked") {
-        readHostRoom()?.recheck();
-        return { status: "refused", reason: check.reason };
-      }
       if (busyOwner.current !== null) {
         return { status: "refused", reason: ANOTHER_CHANGE };
       }
-      return revokeAndAnnounce(
-        { kind: "room", sessionId },
-        scopeNow(),
-        focus,
-        undefined,
-        true,
-      );
+      const scope = scopeNow();
+      const owner: Owner = { scope, kind: "end" };
+      busyOwner.current = owner;
+      setBusy(true);
+      try {
+        return await revokeAndAnnounce({ kind: "room", sessionId }, scope, {
+          goneIsEnded: true,
+        });
+      } finally {
+        finish(owner);
+      }
     },
-    [ignoreEnd, readHostRoom, revokeAndAnnounce, scopeNow],
+    [finish, ignoreEnd, revokeAndAnnounce, scopeNow],
   );
 
   const stop = useCallback(

@@ -127,11 +127,12 @@ function RecordStageBody({
       },
     },
     stop: () => room.runCommandAsync("record.stop"),
-    refreshSegments: room.refreshEndStatus,
-    endRoom: async (sessionId) =>
+    refreshSegments: room.refreshHostSegments,
+    fetchUnsaved: room.fetchUnsaved,
+    endRoom: (sessionId) =>
       shareFlow
         ? shareFlow.endRoomAsync(sessionId)
-        : { status: "refused", reason: "The room cannot be ended from here." },
+        : Promise.resolve({ status: "refused", reason: "" }),
   });
   const endingRoom =
     endRoom.phase === "stopping" ||
@@ -732,7 +733,11 @@ function RecordStageBody({
           : room.endSession.end
       }
       endReason={
-        room.endSession.gate.enabled ? undefined : room.endSession.gate.reason
+        endingRoom
+          ? "End room in the header is already under way."
+          : room.endSession.gate.enabled
+            ? undefined
+            : room.endSession.gate.reason
       }
     />
   ) : undefined;

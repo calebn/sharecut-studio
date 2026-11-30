@@ -2474,6 +2474,13 @@ describe("Record stage End room", () => {
       takes: [take],
     });
     uploadStatus.mockResolvedValue({ segments: landedRows });
+    // A state read carries the server's unsaved counts; a socket frame carries none.
+    vi.mocked(loadHostRecordState).mockImplementation(async () =>
+      recordSnapshot({
+        ...useRecordHostStore.getState().snapshot,
+        unlanded_takes: 0,
+      }),
+    );
     exec.mockImplementation(async (...args: unknown[]) => {
       if (args[0] === "record.stop") {
         act(() =>
@@ -2558,6 +2565,13 @@ describe("Record stage End room", () => {
     expect(question?.title).toBe("End room for 1 guest?");
     answer(true);
     expect(await screen.findByText("Saving the take...")).toBeVisible();
+    const more = await openMore();
+    expect(
+      within(more).getByRole("button", { name: "End session" }),
+    ).toHaveAccessibleDescription(
+      "End room in the header is already under way.",
+    );
+    await userEvent.keyboard("{Escape}");
     expect(endRoomAsync).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(endRoomButton()).toBeEnabled());
