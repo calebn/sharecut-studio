@@ -125,6 +125,10 @@
   font-size: var(--font-size-ui);
 }
 
+.dv-saved-in {
+  overflow-wrap: anywhere;
+}
+
 .dv-primary {
   display: flex;
   flex-wrap: wrap;

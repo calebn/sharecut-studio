@@ -13,7 +13,7 @@ import subprocess
 import threading
 import time
 import zipfile
-from pathlib import Path, PurePath
+from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 
 import pytest
@@ -304,8 +304,23 @@ def test_the_host_listing_names_the_export_folder_by_name(ws, folder, client) ->
     res = client.get("/api/export/files", params={"path": str(ws.path)})
 
     assert res.status_code == 200
-    assert res.json()["folder"] == str(PurePath(ws.project.export_dir().parent.name, "export"))
+    assert res.json()["folder"] == f"{ws.project.export_dir().parent.name}/export"
     assert str(ws.path.parent) not in res.text
+
+
+@pytest.mark.parametrize(
+    ("export_dir", "label"),
+    [
+        (PurePosixPath("/home/me/Field Notes/export"), "Field Notes/export"),
+        (PurePosixPath("/export"), None),
+    ],
+)
+def test_the_folder_label_is_slashed_and_absent_for_a_root_workspace(export_dir, label) -> None:
+    from podcast_mcp.gui.routes.export_files import export_folder_label
+
+    stub = SimpleNamespace(project=SimpleNamespace(export_dir=lambda: export_dir))
+
+    assert export_folder_label(stub) == label
 
 
 @pytest.mark.parametrize(
@@ -1285,7 +1300,11 @@ def test_the_listing_offers_the_archive_only_when_something_current_exists(
         if path.is_file():
             path.unlink()
     nothing = client.get("/api/export/files", params={"path": str(ws.path)}).json()
-    assert nothing == {"files": [], "archive": None, "folder": "episode_ws/export"}
+    assert nothing == {
+        "files": [],
+        "archive": None,
+        "folder": f"{ws.project.export_dir().parent.name}/export",
+    }
 
 
 def test_download_all_head_answers_the_length_with_no_body(ws, folder, remote) -> None:

@@ -327,6 +327,31 @@ it("names no folder when no episode files are listed", () => {
   expect(screen.queryByText(/Saved in/)).toBeNull();
 });
 
+it("names no folder when only saved clips are listed", () => {
+  const clip = {
+    id: "clips/cold-open_c1.wav",
+    name: "cold-open_c1.wav",
+    kind: "audio" as const,
+    label: "Clip",
+    bytes: 1000,
+    current: true,
+  };
+  render(
+    <EpisodeFile
+      settings={SETTINGS}
+      total={TOTAL}
+      exportState={NEVER}
+      files={{ access: "reveal", files: [clip], archive: null, folder: FOLDER }}
+      pendingCuts={2}
+      hasTranscriptSection={false}
+      onSettings={() => {}}
+      onExport={() => {}}
+    />,
+  );
+  expect(screen.queryByText(/Saved in/)).toBeNull();
+  expect(screen.queryByText(/pending cut/)).toBeNull();
+});
+
 it("names no folder beside a named target export's files", () => {
   const rows = { ...exportedFilesOf(REQUEST, "reveal"), folder: FOLDER };
   render(

@@ -84,11 +84,6 @@ for (const viewport of VIEWPORTS) {
       );
       await line.scrollIntoViewIfNeeded();
       await expectFitsViewport(page, line);
-      const box = await line.boundingBox();
-      expect(box?.x).toBeGreaterThanOrEqual(0);
-      expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(
-        viewport.width,
-      );
       await page.screenshot({
         path: testInfo.outputPath(`saved-in-desktop-app-${viewport.width}.png`),
       });
