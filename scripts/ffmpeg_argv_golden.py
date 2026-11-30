@@ -248,11 +248,7 @@ class Suite:
         ceiling = eng.mix_tracks(tracks, self.out("mix_ceiling.wav"), peak_ceiling_db=-6.0)
         self.record("mix_tracks_peak_ceiling", outputs=[ceiling])
         self.record("mix_peak_db", eng.mix_peak_db(tracks, -1.0))
-        joined = eng.join_audio_parts(
-            [self.tone_a, self.tone_b, self.tone_a],
-            self.out("join.wav"),
-            crossfade_ms_between=[50, 0],
-        )
+        joined = eng.join_audio_parts([self.tone_a, self.tone_b, self.tone_a], self.out("join.wav"))
         self.record("join_audio_parts", outputs=[joined])
         gapped = eng.concat_with_gap(
             self.tone_a, self.tone_b, self.out("gap.wav"), gap_sec=0.25, rate=48000, channels=1
