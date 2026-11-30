@@ -653,8 +653,10 @@ which decodes it when it can). The rate lookup runs only when some input is dela
 render is a Restore render; then it covers every input. A render with neither, such as a single
 clip at 0 s, never consults it, so an undecodable WAV there still fails at the final run. A WAV with an
 empty data chunk renders at its header format, but a Restore render whose clock observers decode
-every input fails on it with `bleed_restore_clock_invalid`. A render, cancellable encode or source-proxy audio pass fails with
-`render_command_too_long` when the operating system refuses the command line.
+every input fails on it with `bleed_restore_clock_invalid`. The track mix, its true-peak
+measurement and the stacked waveform also read a graph over 8,000 characters from a file. A
+render, track mix, true-peak measurement, stacked waveform, cancellable encode or source-proxy
+audio pass fails with `render_command_too_long` when the operating system refuses the command line.
 
 It then runs the track FX chain **once** over the fully assembled audio. Besides
 collapsing N+1 subprocess spawns into one, this keeps stateful filters

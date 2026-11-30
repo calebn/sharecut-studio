@@ -3,12 +3,14 @@ from __future__ import annotations
 import logging
 import re
 import shutil
+from contextlib import ExitStack
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from podcast_mcp.engines.ffmpeg import runtime
 from podcast_mcp.engines.media_seek import MediaSeek
 from podcast_mcp.engines.mix_spans import quiet_spans
+from podcast_mcp.engines.render_clock import filter_complex_args, spawn_or_too_long
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.parallel import run_parallel
 
@@ -54,14 +56,7 @@ def _concat_list_entry(path: Path) -> str:
 
 
 class MixMixin:
-    def join_audio_parts(
-        self: FFmpegSelf,
-        part_paths: list[Path],
-        output_path: Path,
-        *,
-        crossfade_ms_between: list[int] | None = None,
-        crossfade_curve: str = "tri",
-    ) -> Path:
+    def join_audio_parts(self: FFmpegSelf, part_paths: list[Path], output_path: Path) -> Path:
         output_path.parent.mkdir(parents=True, exist_ok=True)
         if not part_paths:
             raise CodedValueError(
@@ -69,41 +64,6 @@ class MixMixin:
             )
         if len(part_paths) == 1:
             shutil.copy2(part_paths[0], output_path)
-            return output_path
-
-        use_crossfade = (
-            crossfade_ms_between is not None
-            and len(crossfade_ms_between) == len(part_paths) - 1
-            and any(ms > 0 for ms in crossfade_ms_between)
-        )
-
-        inputs: list[str] = []
-        for p in part_paths:
-            inputs.extend(["-i", str(p)])
-
-        if use_crossfade:
-            assert crossfade_ms_between is not None
-            filters: list[str] = []
-            prev_label = "[0:a]"
-            for i in range(1, len(part_paths)):
-                cf_sec = max(0.001, crossfade_ms_between[i - 1] / 1000.0)
-                out_label = "[out]" if i == len(part_paths) - 1 else f"[x{i}]"
-                filters.append(
-                    f"{prev_label}[{i}:a]acrossfade=d={cf_sec}:c1={crossfade_curve}:c2={crossfade_curve}{out_label}"
-                )
-                prev_label = out_label
-            filter_complex = ";".join(filters)
-            cmd = [
-                self.ffmpeg,
-                "-y",
-                *inputs,
-                "-filter_complex",
-                filter_complex,
-                "-map",
-                "[out]",
-                str(output_path),
-            ]
-            runtime.run(cmd, check=True, capture_output=True)
             return output_path
 
         list_file = output_path.parent / f".concat_{output_path.stem}.txt"
@@ -223,12 +183,14 @@ class MixMixin:
     def _sum_graph(
         track_wavs: list[tuple[Path, float]],
         tail: str | None,
+        scratch: ExitStack,
         span: tuple[float, float | None] = (0.0, None),
     ) -> list[str]:
         """ffmpeg input + filtergraph args: each input at its gain, summed at unity (amix
         normalize=0, not 1/N), then ``tail`` (e.g. a trim or ebur128), ending at ``[out]``.
 
         ``span`` is the ``(start, end)`` seconds of every input to read; ``end`` None is EOF.
+        A graph too long for the command line goes to a file that ``scratch`` owns.
         """
         start, end = span
         seek = MediaSeek.at(start, lead_sec=0.0)
@@ -244,7 +206,7 @@ class MixMixin:
         if n > 1:
             mix_inputs = "".join(f"[a{i}]" for i in range(n))
             filters.append(f"{mix_inputs}amix=inputs={n}:duration=longest:normalize=0{suffix}[out]")
-        return [*inputs, "-filter_complex", ";".join(filters), "-map", "[out]"]
+        return [*inputs, *filter_complex_args(";".join(filters), scratch), "-map", "[out]"]
 
     def _sum_tracks(
         self: FFmpegSelf,
@@ -254,23 +216,25 @@ class MixMixin:
         trim_db: float = 0.0,
     ) -> None:
         tail = f"volume={trim_db}dB" if trim_db else None
-        cmd = [self.ffmpeg, "-y", *self._sum_graph(track_wavs, tail), str(output_path)]
-        runtime.run(cmd, check=True, capture_output=True)
+        with ExitStack() as stack:
+            cmd = [self.ffmpeg, "-y", *self._sum_graph(track_wavs, tail, stack), str(output_path)]
+            spawn_or_too_long(runtime.run, cmd, check=True, capture_output=True)
 
     def _sum_true_peak_db(
         self: FFmpegSelf, track_wavs: list[tuple[Path, float]], span: tuple[float, float | None]
     ) -> float | None:
         """True peak (dBTP) of the unity sum over ``span``, measured on the float graph."""
-        cmd = [
-            self.ffmpeg,
-            "-hide_banner",
-            "-nostats",
-            *self._sum_graph(track_wavs, "ebur128=peak=true", span),
-            "-f",
-            "null",
-            "-",
-        ]
-        r = runtime.run(cmd, check=True, capture_output=True, text=True)
+        with ExitStack() as stack:
+            cmd = [
+                self.ffmpeg,
+                "-hide_banner",
+                "-nostats",
+                *self._sum_graph(track_wavs, "ebur128=peak=true", stack, span),
+                "-f",
+                "null",
+                "-",
+            ]
+            r = spawn_or_too_long(runtime.run, cmd, check=True, capture_output=True, text=True)
         # FFmpeg may emit an empty summary while initializing the graph.
         peaks = _SUMMARY_TRUE_PEAK_RE.findall(r.stderr or "")
         return float(peaks[-1]) if peaks else None

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import json
 import subprocess
 import wave
@@ -11,7 +12,7 @@ import numpy as np
 import pytest
 
 from ffmpeg_in_process_support import desktop_ffmpeg
-from podcast_mcp.engines.ffmpeg import AudioProbe, FFmpegEngine
+from podcast_mcp.engines.ffmpeg import AudioProbe, FFmpegEngine, runtime
 from podcast_mcp.engines.ffmpeg.diagnostics import (
     PlotAnnotationUnavailableError,
     _annotate_vf,
@@ -29,6 +30,7 @@ from podcast_mcp.models import (
     TrackRole,
 )
 from podcast_mcp.util.binaries import FFmpegPair
+from podcast_mcp.util.coded_error import CodedValueError
 
 
 @pytest.mark.parametrize(
@@ -1521,6 +1523,50 @@ def test_mix_tracks_sums_at_a_given_trim_without_measuring(tmp_path: Path):
     assert _filter_complex(render) == "[0:a]volume=0.0dB,volume=-3.1dB[out]"
     with pytest.raises(ValueError, match="not both"):
         eng.mix_tracks([(tmp_path / "a.wav", 0.0)], out, trim_db=-3.1, peak_ceiling_db=-1.0)
+
+
+@desktop_ffmpeg("renders the same mix from an inline graph and from a graph file")
+def test_a_mix_graph_read_from_a_file_renders_the_same_mix(tmp_path: Path):
+    time = np.arange(4_800, dtype=np.float64) / 48_000
+    tracks: list[tuple[Path, float]] = []
+    for index, hz in enumerate((440, 997)):
+        path = tmp_path / f"track-{index}.wav"
+        with wave.open(str(path), "wb") as stream:
+            stream.setnchannels(1)
+            stream.setsampwidth(2)
+            stream.setframerate(48_000)
+            stream.writeframes(np.rint(np.sin(2 * np.pi * hz * time) * 30_000).astype("<i2"))
+        tracks.append((path, -1.0))
+    eng = FFmpegEngine()
+    inline = eng.mix_tracks(tracks, tmp_path / "inline.wav", peak_ceiling_db=-1.0)
+    with (
+        patch("podcast_mcp.engines.render_clock._INLINE_GRAPH_MAX_CHARS", 0),
+        patch("podcast_mcp.engines.ffmpeg.runtime.run", wraps=runtime.run) as run,
+    ):
+        from_file = eng.mix_tracks(tracks, tmp_path / "file.wav", peak_ceiling_db=-1.0)
+    assert all("-/filter_complex" in c[0][0] for c in run.call_args_list)
+    assert from_file.read_bytes() == inline.read_bytes()
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda eng, tmp: eng.mix_tracks(
+            [(tmp / "a.wav", 0.0), (tmp / "b.wav", 0.0)], tmp / "m.wav"
+        ),
+        lambda eng, tmp: eng.mix_peak_db([(tmp / "a.wav", 0.0), (tmp / "b.wav", 0.0)], -1.0),
+        lambda eng, tmp: eng.render_stacked_showwavespic([tmp / "a.wav"], tmp / "s.png"),
+    ],
+    ids=["mix", "peak", "stacked-waveform"],
+)
+def test_a_command_line_too_long_for_the_os_is_a_coded_error(tmp_path: Path, build):
+    refusal = OSError(errno.E2BIG, "Argument list too long")
+    with (
+        patch("podcast_mcp.engines.ffmpeg.runtime.run", side_effect=refusal),
+        pytest.raises(CodedValueError) as raised,
+    ):
+        build(FFmpegEngine(), tmp_path)
+    assert raised.value.code == "render_command_too_long"
 
 
 def test_mix_tracks_warns_when_the_peak_is_unmeasured(tmp_path: Path, caplog):
