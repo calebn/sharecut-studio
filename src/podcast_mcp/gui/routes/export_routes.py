@@ -164,13 +164,12 @@ def list_export_files(
     """Every file the export folder holds that an export wrote, by id; no host paths.
 
     ``folder`` names the export folder by its parent's name (``Field Notes/export``), never a
-    full path; the Editor listing has none.
+    full path; the Editor listing has none, and neither does a root workspace.
     """
     ws = ProjectWorkspace.open(resolve_project(path, request), adopt=False)
-    return {
-        **list_exported_files(ws, ticketed=True, host_files=True),
-        "folder": export_folder_label(ws),
-    }
+    listed = list_exported_files(ws, ticketed=True, host_files=True)
+    folder = export_folder_label(ws)
+    return listed if folder is None else {**listed, "folder": folder}
 
 
 def _ticket_or_host(request: Request, path: str, ticket: str | None, subject: str) -> str | None:

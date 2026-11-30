@@ -574,13 +574,9 @@ describe("Export on the Deliver stage", () => {
     expect(all.getAttribute("href")).not.toContain("token");
     expect(all).toHaveClass("primary");
     expect(server.fileRequests).toContain(PATH);
-    expect(screen.queryByText(/Saved in/)).toBeNull();
   });
 
-  it.each([
-    [true, "Saved in Field Notes/export"],
-    [false, null],
-  ])("with the desktop app %s, the files line is %s", async (tauri, line) => {
+  const exportedEpisode = async (tauri: boolean) => {
     desktop.tauri = tauri;
     server.folder = "Field Notes/export";
     server.files = [
@@ -597,12 +593,19 @@ describe("Export on the Deliver stage", () => {
     await pressExport();
     await act(async () => server.settle(EXPORT_FINISHED));
     await screen.findByText("Exported");
-    if (line === null) {
-      await screen.findByRole("link", { name: /^Download ep\.mp3/ });
-      expect(screen.queryByText(/Saved in/)).toBeNull();
-    } else {
-      expect(await screen.findByText(/^Saved in/)).toHaveTextContent(line);
-    }
+  };
+
+  it("in the desktop app, names the export folder under the files", async () => {
+    await exportedEpisode(true);
+    expect(await screen.findByText(/^Saved in/)).toHaveTextContent(
+      "Saved in Field Notes/export",
+    );
+  });
+
+  it("in a browser, names no folder under the files", async () => {
+    await exportedEpisode(false);
+    await screen.findByRole("link", { name: /^Download ep\.mp3/ });
+    expect(screen.queryByText(/Saved in/)).toBeNull();
   });
 
   it("asks again with the target the page has now, not the failed attempt's", async () => {

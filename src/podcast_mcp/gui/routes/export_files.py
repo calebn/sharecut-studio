@@ -48,10 +48,15 @@ def _plan(ws: ProjectWorkspace, listed: ListedFiles) -> ArchivePlan | None:
     return plan_archive(listed, stem=sanitize_export_stem(ws.project.name))
 
 
-def export_folder_label(ws: ProjectWorkspace) -> str:
-    """The export folder as people know it: its parent folder's name, then its own. Never a full path."""
+def export_folder_label(ws: ProjectWorkspace) -> str | None:
+    """The export folder as people know it: its parent folder's name, then its own, joined with ``/``.
+
+    Never a full path; ``None`` when the parent has no name (a workspace at the filesystem root).
+    """
     folder = ws.project.export_dir()
-    return str(PurePath(folder.parent.name, folder.name))
+    if not folder.parent.name:
+        return None
+    return PurePath(folder.parent.name, folder.name).as_posix()
 
 
 def list_exported_files(

@@ -80,7 +80,9 @@ export function EpisodeFile({
   const running = exportState.phase === "running";
   const hasEpisodeFiles = Boolean(
     files?.files.some(
-      (file) => file.kind === "audio" || file.kind === "chapters",
+      (file) =>
+        (file.kind === "audio" && !file.id.startsWith("clips/")) ||
+        file.kind === "chapters",
     ),
   );
   const showingPreviousFiles =
@@ -461,7 +463,7 @@ export function EpisodeFile({
             {...filesOfKinds(files, ["audio", "chapters"], running)}
           />
           {files.folder && hasEpisodeFiles ? (
-            <p className="dv-note">
+            <p className="dv-note dv-saved-in">
               Saved in <span className="sys-mono">{files.folder}</span>
             </p>
           ) : null}
