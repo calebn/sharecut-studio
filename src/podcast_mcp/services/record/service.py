@@ -625,8 +625,14 @@ class RecordSessionService:
         out["server_time_ns"] = now_ns
         out["watchers"] = watcher_count(self._hub_key, snap.session_id)
         out["timeline_start_sec"] = None
-        if snap.state in ("recording", "paused"):
+        # One tombstone read serves the take flag and the recording clock. The flag is
+        # derived here and never stored: the tombstone row is the only authority.
+        tombstoned: set[int] = set()
+        if snap.takes:
             tombstoned = RecordUploadService(self.project).tombstoned_takes(self.session_id)
+            for take in out["takes"]:
+                take["discarded"] = take["take_index"] in tombstoned
+        if snap.state in ("recording", "paused"):
             out["timeline_start_sec"] = session_take_offsets_s(
                 snap.takes,
                 self.project.clips,
@@ -652,6 +658,11 @@ class RecordSessionService:
         snap = self.snapshot()
         get_hub().publish(self._hub_key, {"plane": "record", "type": "Snapshot", "snapshot": snap})
         return int(snap["server_time_ns"])
+
+    def publish_snapshot(self) -> int:
+        """Push the room's current snapshot to every watcher (the host's discard uses it)."""
+        with self._authority_lock:
+            return self._publish_snapshot()
 
     def is_current_room(self) -> bool:
         return self._model().session_id == self.session_id
