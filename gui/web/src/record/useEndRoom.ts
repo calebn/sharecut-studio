@@ -12,6 +12,7 @@ import {
   type EndRoomKeeper,
   type EndRoomOwed,
   type EndUnsaved,
+  type EndUnsavedRead,
   endRoomAsk,
   endRoomReadiness,
   isLive,
@@ -45,11 +46,11 @@ export type EndRoomOptions = {
   /** Stops the take and says how it went. Calls the command, not the Stop button's own confirm. */
   stop: () => Promise<HostCommandOutcome>;
   /** Starts a status poll and returns its number; rows from it or a later poll postdate this call. */
-  refreshSegments: () => number;
-  /** Reads the room's state from the server and returns its unsaved counts; null when it could not. */
-  fetchUnsaved: () => Promise<EndUnsaved | null>;
-  /** The restorable revoke with its Undo toast. */
-  endRoom: (sessionId: string) => Promise<EndResult>;
+  refreshSegments: () => number | null;
+  /** Reads the session's state from the server: its unsaved counts, or that the room can no longer be read. Throws when the server is out of reach. */
+  fetchUnsaved: (sessionId: string) => Promise<EndUnsavedRead>;
+  /** The restorable revoke with its Undo toast; null where the room has no way to end. */
+  endRoom: ((sessionId: string) => Promise<EndResult>) | null;
   ask?: typeof askConfirm;
 };
 
@@ -59,6 +60,7 @@ export const END_ROOM_COPY = {
   stopFailed: "Couldn't stop the take. The room is still open.",
   revokeFailed: "Couldn't end the room. Your recording is saved. Try again.",
   changed: "The room changed while ending. It is still open.",
+  unchecked: "Couldn't check what has saved. The room is still open.",
 } as const;
 
 const FAILURE_COPY: Record<EndRoomFailureCode, string> = {
@@ -80,6 +82,9 @@ type Run = {
   /** From a state read that began after the stop; null until one answers. */
   unsaved: EndUnsaved | null;
   fetching: boolean;
+  /** The server cannot say what is saved: no waiting will change that. */
+  unreadable: boolean;
+  endRoom: (sessionId: string) => Promise<EndResult>;
   /** Re-evaluates the wait; set only while one is open. */
   wake: (() => void) | null;
 };
@@ -163,25 +168,35 @@ export function useEndRoom(options: EndRoomOptions) {
         case "unknown":
           return { kind: "failed", reason: now.reason };
         default:
-          return null;
+          return current.unreadable
+            ? { kind: "failed", reason: END_ROOM_COPY.unchecked }
+            : null;
       }
     },
     [],
   );
 
-  const refetchUnsaved = useCallback((current: Run) => {
-    if (current.fetching || current.cancelled) return;
-    current.fetching = true;
-    void opts.current
-      .fetchUnsaved()
-      .catch(() => null)
-      .then((unsaved) => {
+  /** One state read for this run; a failed call leaves the last counts and is tried again on the next poll. */
+  const readUnsaved = useCallback(async (current: Run) => {
+    const read = await opts.current
+      .fetchUnsaved(current.sessionId)
+      .catch(() => null);
+    if (current.cancelled || !read) return;
+    if (read.kind === "gone") current.unreadable = true;
+    else current.unsaved = read.unsaved;
+  }, []);
+
+  const refetchUnsaved = useCallback(
+    (current: Run) => {
+      if (current.fetching || current.cancelled) return;
+      current.fetching = true;
+      void readUnsaved(current).then(() => {
         current.fetching = false;
-        if (current.cancelled) return;
-        current.unsaved = unsaved;
         current.wake?.();
       });
-  }, []);
+    },
+    [readUnsaved],
+  );
 
   const waitForVerdict = useCallback(
     (current: Run, mark: number): Promise<Verdict> =>
@@ -219,13 +234,6 @@ export function useEndRoom(options: EndRoomOptions) {
       run.current?.wake?.();
     };
   }, []);
-
-  const working =
-    phase === "stopping" || phase === "saving" || phase === "revoking";
-  useEffect(() => {
-    useRecordHostStore.getState().setEndingRoom(working);
-    return () => useRecordHostStore.getState().setEndingRoom(false);
-  }, [working]);
 
   useEffect(() => {
     if (phase !== "stopping" && phase !== "saving") return;
@@ -325,13 +333,14 @@ export function useEndRoom(options: EndRoomOptions) {
   /** One more state read, then the readiness check in the same tick as the revoke. */
   const revokeStep = useCallback(
     async (current: Run, mark: number): Promise<Step | "again"> => {
-      current.unsaved = await opts.current.fetchUnsaved().catch(() => null);
+      current.unsaved = null;
+      await readUnsaved(current);
       const last = verdictOf(current, mark);
       if (last?.kind === "cancelled") return back();
       if (last?.kind === "failed") return fail(last.reason);
       if (last?.kind !== "ready") return "again";
       show(() => setPhase("revoking"));
-      const outcome = await opts.current.endRoom(current.sessionId);
+      const outcome = await current.endRoom(current.sessionId);
       if (outcome.status === "ended") return finish("ended");
       resume.current = {
         sessionId: current.sessionId,
@@ -343,13 +352,14 @@ export function useEndRoom(options: EndRoomOptions) {
         outcome.status === "refused" ? outcome.reason : outcome.message;
       return fail(`${END_ROOM_COPY.revokeFailed} ${why}`.trim());
     },
-    [back, fail, finish, show, verdictOf],
+    [back, fail, finish, readUnsaved, show, verdictOf],
   );
 
   const saveStep = useCallback(
     async (current: Run): Promise<Step> => {
       show(() => setPhase("saving"));
       const mark = opts.current.refreshSegments();
+      if (mark === null) return fail(END_ROOM_COPY.unchecked);
       current.unsaved = null;
       refetchUnsaved(current);
       for (;;) {
@@ -378,7 +388,8 @@ export function useEndRoom(options: EndRoomOptions) {
   );
 
   const end = useCallback(async () => {
-    if (run.current) return;
+    const endRoom = opts.current.endRoom;
+    if (run.current || !endRoom) return;
     const first = useRecordHostStore.getState().snapshot;
     if (!first) {
       fail(END_ROOM_UNCHECKED_REASON);
@@ -393,9 +404,12 @@ export function useEndRoom(options: EndRoomOptions) {
       takeIndex: first.take_index,
       unsaved: null,
       fetching: false,
+      unreadable: false,
+      endRoom,
       wake: null,
     };
     run.current = current;
+    useRecordHostStore.getState().setEndingRoom(true);
     setError(null);
     try {
       if ((await confirmStep(current, first)) === "done") return;
@@ -403,6 +417,7 @@ export function useEndRoom(options: EndRoomOptions) {
       await saveStep(current);
     } finally {
       if (run.current === current) run.current = null;
+      useRecordHostStore.getState().setEndingRoom(false);
     }
   }, [confirmStep, fail, saveStep, stopStep]);
 

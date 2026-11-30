@@ -115,7 +115,9 @@ describe("endRoomReadiness", () => {
         takes: [take(["p_host", "g1"]), take(["p_host"], { take_index: 1 })],
       });
       const rows = [row("p_host"), { ...row("p_host"), take_index: 1 }];
-      expect(status(second, rows)).toBe("waiting");
+      expect(
+        status(second, rows, { unsaved: { takes: 1, saving: 1, stalled: 0 } }),
+      ).toBe("waiting");
     });
 
     it("waits for an earlier take that has not landed", () => {
@@ -128,7 +130,11 @@ describe("endRoomReadiness", () => {
       });
       const now = both.map((r) => ({ ...r, take_index: 1 }));
       const earlier = [row("g1", { file_ack: true, landed: false })];
-      expect(status(second, [...earlier, ...now])).toBe("waiting");
+      expect(
+        status(second, [...earlier, ...now], {
+          unsaved: { takes: 1, saving: 0, stalled: 0 },
+        }),
+      ).toBe("waiting");
     });
 
     it("waits on rows polled before the stop", () => {
@@ -294,9 +300,92 @@ describe("endRoomReadiness", () => {
     });
   });
 
-  it("does not owe a removed participant who uploaded nothing", () => {
+  it("ends silently without a removed guest who recorded but never uploaded a row", () => {
     const removed = room({ participants: [host, { ...ava, removed: true }] });
     expect(status(removed, [row("p_host")])).toBe("ready");
+  });
+
+  it("still waits for a removed guest who has a row that has not landed", () => {
+    const removed = room({ participants: [host, { ...ava, removed: true }] });
+    expect(
+      status(removed, [
+        row("p_host"),
+        row("g1", { file_ack: true, landed: false }),
+      ]),
+    ).toBe("waiting");
+  });
+
+  describe("what the server counts beyond the rows", () => {
+    const twoTakes = () =>
+      room({
+        take_index: 1,
+        participants: [host, gone],
+        takes: [
+          take(["p_host", "g1"]),
+          take(["p_host", "g1"], { take_index: 1 }),
+        ],
+      });
+    const hostRows = [row("p_host"), { ...row("p_host"), take_index: 1 }];
+    const lostBoth = { excuse: ["g1"] };
+
+    it("does not let the excused guest's missing audio cover another unsaved take", () => {
+      const landedFirst = [...hostRows, row("g1")];
+      expect(
+        status(twoTakes(), landedFirst, {
+          ...lostBoth,
+          unsaved: { takes: 1, saving: 0, stalled: 1 },
+        }),
+      ).toBe("ready");
+      expect(
+        status(twoTakes(), landedFirst, {
+          ...lostBoth,
+          unsaved: { takes: 2, saving: 0, stalled: 1 },
+        }),
+      ).toBe("waiting");
+    });
+
+    it("lets the excused guest's own takes and segments stand in the counts, once each", () => {
+      expect(
+        status(twoTakes(), hostRows, {
+          ...lostBoth,
+          unsaved: { takes: 2, saving: 0, stalled: 2 },
+        }),
+      ).toBe("ready");
+      expect(
+        status(twoTakes(), hostRows, {
+          ...lostBoth,
+          unsaved: { takes: 2, saving: 0, stalled: 3 },
+        }),
+      ).toBe("failed");
+    });
+
+    it("does not wait out the grace for a take only the excused guest is saving", () => {
+      expect(
+        status(room({ participants: [host, gone] }), [row("p_host")], {
+          ...lostBoth,
+          unsaved: { takes: 1, saving: 1, stalled: 0 },
+        }),
+      ).toBe("ready");
+      expect(
+        status(twoTakes(), hostRows, {
+          ...lostBoth,
+          unsaved: { takes: 2, saving: 3, stalled: 0 },
+        }),
+      ).toBe("waiting");
+    });
+
+    it("does not wait for a discarded earlier take the server no longer counts", () => {
+      const discarded = room({
+        take_index: 1,
+        participants: [host, ava],
+        takes: [
+          take(["p_host", "g1"]),
+          take(["p_host", "g1"], { take_index: 1 }),
+        ],
+      });
+      const now = both.map((r) => ({ ...r, take_index: 1 }));
+      expect(status(discarded, now)).toBe("ready");
+    });
   });
 
   it("falls back to consented participants when the snapshot has no take roster", () => {

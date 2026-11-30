@@ -16,6 +16,7 @@ import {
   copyForMicStatus,
   deviceMic,
   deviceTone,
+  END_ROOM_UNCHECKED_REASON,
   END_SESSION_PENDING_COPY,
   HEARING_COPY,
   HOST_MIC_STILL_WAITING_COPY,
@@ -129,10 +130,7 @@ function RecordStageBody({
     stop: () => room.runCommandAsync("record.stop"),
     refreshSegments: room.refreshHostSegments,
     fetchUnsaved: room.fetchUnsaved,
-    endRoom: (sessionId) =>
-      shareFlow
-        ? shareFlow.endRoomAsync(sessionId)
-        : Promise.resolve({ status: "refused", reason: "" }),
+    endRoom: shareFlow?.endRoomAsync ?? null,
   });
   const endingRoom =
     endRoom.phase === "stopping" ||
@@ -592,11 +590,15 @@ function RecordStageBody({
               onEnd: () => void endRoom.end(),
               onCancel: endRoom.phase === "saving" ? endRoom.cancel : undefined,
               disabledReason:
-                endRoom.phase === "confirming" ||
-                room.endSession.ending ||
-                room.endSession.busy
-                  ? "Ending the room is already under way."
-                  : undefined,
+                endRoom.phase === "ended"
+                  ? "The room has ended."
+                  : !snapshot
+                    ? END_ROOM_UNCHECKED_REASON
+                    : endRoom.phase === "confirming" ||
+                        room.endSession.ending ||
+                        room.endSession.busy
+                      ? "Ending the room is already under way."
+                      : undefined,
             }
           : undefined,
         recordDisabledReason:

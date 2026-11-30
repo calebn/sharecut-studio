@@ -2559,6 +2559,12 @@ describe("Record stage End room", () => {
       takes: [take],
     });
     uploadStatus.mockResolvedValue({ segments: [landedRows[0]] });
+    vi.mocked(loadHostRecordState).mockImplementation(async () =>
+      recordSnapshot({
+        ...useRecordHostStore.getState().snapshot,
+        unlanded_takes: 1,
+      }),
+    );
     mountWithFlow();
     await userEvent.click(endRoomButton());
     const question = await asked();
@@ -2576,6 +2582,20 @@ describe("Record stage End room", () => {
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(endRoomButton()).toBeEnabled());
     expect(endRoomAsync).not.toHaveBeenCalled();
+  });
+
+  it("leaves End room unusable once the room has ended", async () => {
+    setRoom({ participants: [hostPerson()] });
+    mountWithFlow();
+    await userEvent.click(endRoomButton());
+    await waitFor(() => expect(endRoomAsync).toHaveBeenCalledWith("room1"));
+    await waitFor(() =>
+      expect(endRoomButton()).toHaveAccessibleDescription(
+        "The room has ended.",
+      ),
+    );
+    await userEvent.click(endRoomButton());
+    expect(endRoomAsync).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -23,6 +23,11 @@ export function unsavedOf(snapshot: RecordSnapshot): EndUnsaved | null {
   };
 }
 
+/** The result of a state read made for the end: its counts, or no way to know them. */
+export type EndUnsavedRead =
+  | { kind: "counts"; unsaved: EndUnsaved }
+  | { kind: "gone" };
+
 export type EndRoomReadinessOptions = {
   /** A status poll that started after the stop was seen has answered. */
   fetchedAfterStop: boolean;
@@ -99,7 +104,7 @@ function segmentsOwed(
     return Math.max(reported, have + 1, 1);
   }
   if (person?.role !== "guest" || !take) return 1;
-  const since = person.joined_wall_ms ?? 0;
+  const since = person.consented_wall_ms ?? person.joined_wall_ms ?? 0;
   const resumes = take.pauses.filter(
     (entry) =>
       entry.resume_wall_ms != null &&
@@ -154,7 +159,6 @@ export function endRoomReadiness(
     reason,
   });
   const excused = new Set(options.excuse ?? []);
-  const indexes = takeIndexes(snapshot);
   const hostOwed =
     take >= 0 && owedIn(snapshot, all, take).includes(HOST_PARTICIPANT_ID);
   if (hostOwed && options.hostKeeper.error !== null) {
@@ -176,6 +180,12 @@ export function endRoomReadiness(
   if (!options.hostKeeper.settled) {
     return waiting("Finishing your own recording.");
   }
+  // The server skips a discarded take and a person it never expected, so when it counts nothing unsaved
+  // an earlier take's missing rows are not owed; the snapshot still lists a discarded take.
+  const { saving, stalled, takes } = options.unsaved;
+  const indexes = takeIndexes(snapshot).filter(
+    (index) => index === take || saving + stalled + takes > 0,
+  );
   const lacking = indexes.flatMap((index) =>
     owedIn(snapshot, all, index)
       .filter(
@@ -210,25 +220,33 @@ export function endRoomReadiness(
       people,
     };
   }
-  // The server's counts also cover what the client cannot see (a discarded take, a segment never reported).
-  // What the excused people still owe is expected in them, so only the rest holds the end.
-  const owedByExcused = indexes.flatMap((index) =>
-    owedIn(snapshot, all, index)
-      .filter((id) => excused.has(id))
-      .map((id) => shortfall(snapshot, all, index, id)),
+  // The server's counts also cover what the client cannot see (a segment never reported). Each take
+  // where an excused person is still short is expected in them, once; anything beyond that is
+  // somebody else's and holds the end.
+  const excusedTakes = indexes.filter((index) =>
+    owedIn(snapshot, all, index).some(
+      (id) => excused.has(id) && shortfall(snapshot, all, index, id) > 0,
+    ),
+  ).length;
+  const excusedSegments = indexes.reduce(
+    (sum, index) =>
+      sum +
+      owedIn(snapshot, all, index)
+        .filter((id) => excused.has(id))
+        .reduce((own, id) => own + shortfall(snapshot, all, index, id), 0),
+    0,
   );
-  const { saving, stalled, takes } = options.unsaved;
-  if (stalled > owedByExcused.reduce((sum, n) => sum + n, 0)) {
+  if (stalled > excusedSegments) {
     return {
       status: "failed",
       code: "stalled",
       reason: "A recording never finished uploading and cannot be saved.",
     };
   }
-  if (saving > 0) return waiting("The server is still saving a take.");
-  if (takes > owedByExcused.filter((n) => n > 0).length) {
+  if (saving > excusedTakes)
+    return waiting("The server is still saving a take.");
+  if (takes > excusedTakes)
     return waiting("A take is not on the timeline yet.");
-  }
   return { status: "ready" };
 }
 

@@ -18,6 +18,7 @@ export type RecordParticipant = {
   headphones_ack: boolean;
   removed?: boolean;
   joined_wall_ms?: number;
+  consented_wall_ms?: number | null;
   connected_wall_ms?: number | null;
 };
 
