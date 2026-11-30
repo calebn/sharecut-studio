@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef } from "react";
+import { isFrozenReviewKey } from "../frozenReview";
 import type { ProjectView } from "../types/project";
 import { useDawStore } from "./dawStore";
 import { ShareNameContext } from "./shareName";
@@ -34,6 +35,7 @@ export function DawProvider({
     if (hydratedPath.current === projectPath) {
       useDawStore.setState({
         guestMode,
+        frozenReview: isFrozenReviewKey(projectPath),
         shareCapabilities,
         shareTranscriptWords,
         shareAuthor,

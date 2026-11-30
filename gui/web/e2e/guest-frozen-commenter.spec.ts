@@ -123,6 +123,56 @@ for (const { name, options } of SIZES) {
       );
     });
 
+    test("a first-visit Commenter hears the published sentence in the status region, never the live one", async ({
+      browser,
+    }) => {
+      await withLink(
+        browser,
+        options,
+        "commenter",
+        true,
+        async (guest, token) => {
+          await openGuestShare(guest, token);
+          const status = guest.getByRole("status").filter({
+            hasText: /The host decides/,
+          });
+          await expect(status).toHaveCount(1);
+          await expect(status).toHaveText(PUBLISHED_HINT);
+          await expect(
+            guest.getByRole("status").filter({ hasText: "suggest cuts" }),
+          ).toHaveCount(0);
+          // Settled: nothing swaps it for the live sentence a beat later.
+          await guest.waitForTimeout(500);
+          await expect(status).toHaveText(PUBLISHED_HINT);
+          expect(
+            await guest.locator("[role=status]").allTextContents(),
+          ).not.toContain(LIVE_HINT);
+        },
+      );
+    });
+
+    test("a first-visit live Commenter hears the live sentence in the status region", async ({
+      browser,
+    }) => {
+      await withLink(
+        browser,
+        options,
+        "commenter",
+        false,
+        async (guest, token) => {
+          await openGuestShare(guest, token);
+          const status = guest.getByRole("status").filter({
+            hasText: /The host decides/,
+          });
+          await expect(status).toHaveCount(1);
+          await expect(status).toHaveText(LIVE_HINT);
+          await expect(
+            guest.getByRole("status").filter({ hasText: "published copy" }),
+          ).toHaveCount(0);
+        },
+      );
+    });
+
     test("a refusal that still arrives is answered inline and files no Needs attention row", async ({
       browser,
     }) => {

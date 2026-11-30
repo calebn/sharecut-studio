@@ -1,6 +1,6 @@
 import type { StateCreator } from "zustand";
 import { resetDocumentAuthority } from "../document/authorityState";
-import { onFrozenReviewChange } from "../frozenReview";
+import { isFrozenReviewKey, onFrozenReviewChange } from "../frozenReview";
 import { resetServerClock } from "../presence/clock";
 import type { PipelineJobSnapshot } from "../types/pipeline";
 import { waveformViewState } from "../utils/waveformViewPref";
@@ -141,6 +141,7 @@ export const createProjectSlice: StateCreator<
         setupWaitingProject: samePath ? get().setupWaitingProject : null,
         project: initialProject,
         guestMode,
+        frozenReview: isFrozenReviewKey(projectPath),
         shareCapabilities,
         shareTranscriptWords,
         shareAuthor,
