@@ -33,6 +33,9 @@ type RecordHostState = {
   setKeeperStorage: (sink: ByteSink | null, error: string | null) => void;
   /** A late websocket snapshot for an ended room must not re-apply it. */
   endedSessionId: string | null;
+  /** The Record stage's End room is stopping, saving or revoking: no other door may end the room. */
+  endingRoom: boolean;
+  setEndingRoom: (ending: boolean) => void;
   setSnapshot: (snap: RecordSnapshot | null) => void;
   markEnded: (sessionId: string) => void;
   liftEnded: (sessionId: string) => void;
@@ -69,6 +72,8 @@ export const useRecordHostStore = create<RecordHostState>((set) => ({
   setKeeperStorage: (keeperSink, keeperStorageError) =>
     set({ keeperSink, keeperStorageError }),
   endedSessionId: null,
+  endingRoom: false,
+  setEndingRoom: (endingRoom) => set({ endingRoom }),
   markEnded: (sessionId) =>
     set((state) => {
       if (state.snapshot?.session_id === sessionId) {

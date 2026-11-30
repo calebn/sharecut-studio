@@ -1580,20 +1580,60 @@ describe("End room gate and the Record stage", () => {
       expect(flow.busy).toBe(false);
     });
 
-    it("refuses with the gate's reason and revokes nothing", async () => {
+    it("does not apply the Invite gate: the caller has already waited for the save", async () => {
       onRecordStage();
-      stageRoom({ state: "recording" });
-      mountWithRoom();
+      stageRoom({ state: "stopped", take_index: 0 });
+      revokeHostRoom.mockResolvedValue(WINDOW);
+      mountWithRoom([
+        {
+          take_index: 0,
+          participant_id: "p_host",
+          segment_index: 0,
+          acked_parts: [0],
+          landed: false,
+        },
+      ]);
       let result: unknown;
       await act(async () => {
         result = await flow.endRoomAsync("sess1");
       });
-      expect(result).toEqual({
-        status: "refused",
-        reason: "Stop the take first.",
+      expect(result).toEqual({ status: "ended" });
+    });
+
+    it("holds the flow's busy lock while it revokes, so Invite's End room cannot start", async () => {
+      onRecordStage();
+      stageRoom({ state: "lobby", take_index: -1 });
+      const pending = deferred<typeof WINDOW>();
+      revokeHostRoom.mockReturnValue(pending.promise);
+      mountWithRoom();
+      let first!: Promise<unknown>;
+      await act(async () => {
+        first = flow.endRoomAsync("sess1");
       });
+      expect(flow.busy).toBe(true);
+      let second: unknown;
+      await act(async () => {
+        second = await flow.endRoomAsync("sess1");
+      });
+      expect(second).toMatchObject({ status: "refused" });
+      expect(revokeHostRoom).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        pending.resolve(WINDOW);
+        await first;
+      });
+      expect(flow.busy).toBe(false);
+    });
+
+    it("makes Invite's End room refuse while the Record stage's End room is working", async () => {
+      stageRoom({ state: "lobby", take_index: -1 });
+      mountWithRoom();
+      act(() => useRecordHostStore.setState({ endingRoom: true }));
+      act(() => {
+        expect(flow.endRoom("sess1")).toBe(false);
+      });
+      expect(flow.error).toContain("already under way");
       expect(revokeHostRoom).not.toHaveBeenCalled();
-      expect(recheck).toHaveBeenCalled();
+      act(() => useRecordHostStore.setState({ endingRoom: false }));
     });
 
     it("refuses while an earlier end's Undo is still open", async () => {
