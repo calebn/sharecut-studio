@@ -51,14 +51,12 @@ function phaseKey(phase: RoomPhase): string {
   return phase.kind === "live" ? `live-${phase.take ?? ""}` : phase.kind;
 }
 
-/** The host's End room in the embedded header. The caller owns what ending does; the view only draws it. */
 export type RoomEndRoom = {
   /** Ending is under way: the button gives way to "Saving the take..." and, when cancellable, Cancel. */
   busy: boolean;
   onEnd: () => void;
   /** Leaves the room open and the take stopped. Only while the end is waiting on the save. */
   onCancel?: () => void;
-  /** Why End room cannot be pressed now. */
   disabledReason?: string;
 };
 

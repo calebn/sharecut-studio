@@ -5,16 +5,21 @@ import {
   useRef,
   useState,
 } from "react";
-import { askConfirm } from "../feedback/ask";
+import { answerQuestion, askConfirm, useAskStore } from "../feedback/ask";
 import type { EndResult } from "../stage/hosts/shareFlowContext";
 import {
+  type EndRoomFailureCode,
   type EndRoomKeeper,
   type EndRoomOwed,
-  type EndRoomReadiness,
+  type EndUnsaved,
   endRoomAsk,
   endRoomReadiness,
-} from "./hostControls";
+  isLive,
+  presentIds,
+} from "./endRoom";
+import { END_ROOM_UNCHECKED_REASON } from "./hostControls";
 import { useRecordHostStore } from "./hostStore";
+import type { RecordSnapshot } from "./types";
 import type { RecordUploadStatus } from "./upload/transport";
 import type { HostCommandOutcome } from "./useHostRoom";
 
@@ -26,14 +31,6 @@ export type EndRoomPhase =
   | "revoking"
   | "ended"
   | "failed";
-
-/** Why the last attempt stopped: the recovery the person needs differs. */
-export type EndRoomFailure =
-  | "stop"
-  | "unsaved"
-  | "revoke"
-  | "unknown"
-  | "changed";
 
 /** The live values the wait reads; the caller passes the room's current ones on every render. */
 export type EndRoomLive = {
@@ -49,9 +46,10 @@ export type EndRoomOptions = {
   stop: () => Promise<HostCommandOutcome>;
   /** Starts a status poll and returns its number; rows from it or a later poll postdate this call. */
   refreshSegments: () => number;
+  /** Reads the room's state from the server and returns its unsaved counts; null when it could not. */
+  fetchUnsaved: () => Promise<EndUnsaved | null>;
   /** The restorable revoke with its Undo toast. */
   endRoom: (sessionId: string) => Promise<EndResult>;
-  /** The app's confirm dialog. */
   ask?: typeof askConfirm;
 };
 
@@ -59,16 +57,29 @@ export const END_ROOM_COPY = {
   keep: "Keep room",
   action: "End room",
   stopFailed: "Couldn't stop the take. The room is still open.",
-  unsaved: "A recording didn't save. Fix it in Record, then end the room.",
   revokeFailed: "Couldn't end the room. Your recording is saved. Try again.",
   changed: "The room changed while ending. It is still open.",
 } as const;
 
+const FAILURE_COPY: Record<EndRoomFailureCode, string> = {
+  land_failed: "A recording didn't save. Fix it in Record, then end the room.",
+  keeper_error:
+    "Your own recording didn't finish saving. Recover it in Record, then end the room.",
+  stalled:
+    "A recording stopped uploading and can't be saved. Check Record, then end the room.",
+};
+
 type Run = {
   sessionId: string;
   cancelled: boolean;
-  /** People the host agreed to end without. */
+  /** The title of the dialog this run has open, so Cancel can close it. */
+  asking: string | null;
   excuse: string[];
+  agreed: string[];
+  takeIndex: number;
+  /** From a state read that began after the stop; null until one answers. */
+  unsaved: EndUnsaved | null;
+  fetching: boolean;
   /** Re-evaluates the wait; set only while one is open. */
   wake: (() => void) | null;
 };
@@ -76,112 +87,125 @@ type Run = {
 type Verdict =
   | { kind: "ready" }
   | { kind: "cancelled" }
-  | { kind: "failed"; reason: string; failure: EndRoomFailure }
+  | { kind: "failed"; reason: string }
   | { kind: "lost"; people: EndRoomOwed[] };
+
+/** Where a failed revoke left things, so the next tap goes straight to it unless the room has changed. */
+type Resume = {
+  sessionId: string;
+  excuse: string[];
+  /** Who was in the room when the host agreed to end it. */
+  agreed: string[];
+  takeIndex: number;
+};
+
+type Step = "go" | "done";
 
 /**
  * End room: ask when a take is live or anyone is in the room, stop the take, wait until everything
  * the room is owed has landed, then revoke with Undo. Nothing is revoked on a timer, on unmount, or
- * on any result but a full pass of `endRoomReadiness` read at that moment.
+ * on any result but a full pass of `endRoomReadiness` read in the moment of the revoke.
  */
 export function useEndRoom(options: EndRoomOptions) {
   const [phase, setPhase] = useState<EndRoomPhase>("idle");
-  const [progress, setProgress] = useState<{
-    saved: number;
-    owed: number;
-  } | null>(null);
-  const [waitingOn, setWaitingOn] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [failure, setFailure] = useState<EndRoomFailure | null>(null);
   const opts = useRef(options);
   useLayoutEffect(() => {
     opts.current = options;
   });
   const run = useRef<Run | null>(null);
   const mounted = useRef(true);
-  // A revoke that failed after the confirm: the next tap goes straight to it.
-  const resume = useRef<{ sessionId: string; excuse: string[] } | null>(null);
-
-  const snapshot = useRecordHostStore((s) => s.snapshot);
-  const ask = snapshot ? endRoomAsk(snapshot) : null;
+  const resume = useRef<Resume | null>(null);
 
   const show = useCallback((fn: () => void) => {
     if (mounted.current) fn();
   }, []);
 
-  const check = useCallback(
-    (current: Run, mark: number): EndRoomReadiness | "away" | "dropped" => {
+  const finish = useCallback(
+    (to: EndRoomPhase, message: string | null = null): Step => {
+      show(() => {
+        setPhase(to);
+        setError(message);
+      });
+      return "done";
+    },
+    [show],
+  );
+  const back = useCallback(() => finish("idle"), [finish]);
+  const fail = useCallback(
+    (message: string) => finish("failed", message),
+    [finish],
+  );
+
+  /** The verdict in this moment, or null to keep waiting. */
+  const verdictOf = useCallback(
+    (current: Run, mark: number): Verdict | null => {
+      if (current.cancelled) return { kind: "cancelled" };
       const store = useRecordHostStore.getState();
-      if (store.snapshot?.session_id !== current.sessionId) return "away";
-      if (store.dropped) return "dropped";
-      const live = opts.current.live;
-      return endRoomReadiness(store.snapshot, live.segments, {
+      if (store.snapshot?.session_id !== current.sessionId) {
+        return { kind: "failed", reason: END_ROOM_COPY.changed };
+      }
+      if (store.dropped) return null;
+      const { live } = opts.current;
+      const now = endRoomReadiness(store.snapshot, live.segments, {
         fetchedAfterStop: live.segmentsSeq >= mark,
         hostKeeper: live.keeper,
+        unsaved: current.unsaved,
         excuse: current.excuse,
       });
+      switch (now.status) {
+        case "ready":
+          return { kind: "ready" };
+        case "lost":
+          return { kind: "lost", people: now.people };
+        case "failed":
+          return { kind: "failed", reason: FAILURE_COPY[now.code] };
+        case "unknown":
+          return { kind: "failed", reason: now.reason };
+        default:
+          return null;
+      }
     },
     [],
   );
 
+  const refetchUnsaved = useCallback((current: Run) => {
+    if (current.fetching || current.cancelled) return;
+    current.fetching = true;
+    void opts.current
+      .fetchUnsaved()
+      .catch(() => null)
+      .then((unsaved) => {
+        current.fetching = false;
+        if (current.cancelled) return;
+        current.unsaved = unsaved;
+        current.wake?.();
+      });
+  }, []);
+
   const waitForVerdict = useCallback(
     (current: Run, mark: number): Promise<Verdict> =>
       new Promise((resolve) => {
-        const settle = (verdict: Verdict) => {
+        current.wake = () => {
+          const verdict = verdictOf(current, mark);
+          if (!verdict) return;
           current.wake = null;
           resolve(verdict);
         };
-        current.wake = () => {
-          if (current.cancelled) return settle({ kind: "cancelled" });
-          const now = check(current, mark);
-          if (now === "away") {
-            return settle({
-              kind: "failed",
-              reason: END_ROOM_COPY.changed,
-              failure: "changed",
-            });
-          }
-          if (now === "dropped") {
-            return show(() => setWaitingOn("Reconnecting to the room."));
-          }
-          switch (now.status) {
-            case "ready":
-              return settle({ kind: "ready" });
-            case "waiting":
-              return show(() => {
-                setWaitingOn(now.reason);
-                setProgress((was) =>
-                  was?.saved === now.saved && was.owed === now.owed
-                    ? was
-                    : { saved: now.saved, owed: now.owed },
-                );
-              });
-            case "lost":
-              return settle({ kind: "lost", people: now.people });
-            case "failed":
-              return settle({
-                kind: "failed",
-                reason: END_ROOM_COPY.unsaved,
-                failure: "unsaved",
-              });
-            case "unknown":
-              return settle({
-                kind: "failed",
-                reason: now.reason,
-                failure: "unknown",
-              });
-          }
-        };
         current.wake();
       }),
-    [check, show],
+    [verdictOf],
   );
 
   // The wait re-reads whenever the room's live values or the store change; no timer drives it.
   const { segments, segmentsSeq, keeper } = options.live;
   useEffect(() => {
-    run.current?.wake?.();
-  }, [segments, segmentsSeq, keeper.settled, keeper.error]);
+    const current = run.current;
+    if (current?.wake) {
+      refetchUnsaved(current);
+      current.wake();
+    }
+  }, [segments, segmentsSeq, keeper.settled, keeper.error, refetchUnsaved]);
   useEffect(
     () => useRecordHostStore.subscribe(() => run.current?.wake?.()),
     [],
@@ -191,11 +215,17 @@ export function useEndRoom(options: EndRoomOptions) {
     mounted.current = true;
     return () => {
       mounted.current = false;
-      // Leaving abandons the wait. A revoke already sent is left to finish.
       if (run.current) run.current.cancelled = true;
       run.current?.wake?.();
     };
   }, []);
+
+  const working =
+    phase === "stopping" || phase === "saving" || phase === "revoking";
+  useEffect(() => {
+    useRecordHostStore.getState().setEndingRoom(working);
+    return () => useRecordHostStore.getState().setEndingRoom(false);
+  }, [working]);
 
   useEffect(() => {
     if (phase !== "stopping" && phase !== "saving") return;
@@ -207,166 +237,191 @@ export function useEndRoom(options: EndRoomOptions) {
     return () => window.removeEventListener("beforeunload", warn);
   }, [phase]);
 
-  const fail = useCallback(
-    (message: string, why: EndRoomFailure) =>
-      show(() => {
-        setPhase("failed");
-        setError(message);
-        setFailure(why);
-        setProgress(null);
-        setWaitingOn(null);
-      }),
+  const askYesNo = useCallback(
+    async (
+      current: Run,
+      question: Parameters<typeof askConfirm>[0],
+    ): Promise<boolean> => {
+      current.asking = question.title;
+      show(() => setPhase("confirming"));
+      const yes = await (opts.current.ask ?? askConfirm)(question);
+      current.asking = null;
+      return yes && !current.cancelled;
+    },
     [show],
   );
 
-  const back = useCallback(
-    () =>
-      show(() => {
-        setPhase("idle");
-        setProgress(null);
-        setWaitingOn(null);
-      }),
-    [show],
+  /** Asks unless one tap is enough, or a failed revoke's retry finds the room as the host last agreed to it. */
+  const confirmStep = useCallback(
+    async (current: Run, first: RecordSnapshot): Promise<Step> => {
+      const before = resume.current;
+      resume.current = null;
+      const unchanged =
+        before?.sessionId === first.session_id &&
+        before.takeIndex === first.take_index &&
+        !isLive(first) &&
+        presentIds(first).every((id) => before.agreed.includes(id));
+      if (unchanged) {
+        current.excuse = before.excuse;
+        current.agreed = before.agreed;
+        current.takeIndex = before.takeIndex;
+        return "go";
+      }
+      current.agreed = presentIds(first);
+      current.takeIndex = first.take_index;
+      const question = endRoomAsk(first);
+      if (!question.needsConfirm) return "go";
+      const yes = await askYesNo(current, {
+        title: question.title,
+        message: question.message,
+        keepLabel: END_ROOM_COPY.keep,
+        actionLabel: END_ROOM_COPY.action,
+        danger: true,
+      });
+      return yes ? "go" : back();
+    },
+    [askYesNo, back],
+  );
+
+  const stopStep = useCallback(
+    async (current: Run): Promise<Step> => {
+      const now = useRecordHostStore.getState().snapshot;
+      if (now?.session_id !== current.sessionId) {
+        return fail(END_ROOM_COPY.changed);
+      }
+      if (now.state !== "recording" && now.state !== "paused") return "go";
+      show(() => setPhase("stopping"));
+      const result = await opts.current.stop();
+      if (current.cancelled) return back();
+      if (result.status === "ok") return "go";
+      const why = result.status === "error" ? result.message : result.reason;
+      return fail(`${END_ROOM_COPY.stopFailed} ${why}`.trim());
+    },
+    [back, fail, show],
+  );
+
+  /** The host chooses to end without people whose recordings can no longer land. */
+  const loseAudioStep = useCallback(
+    async (current: Run, people: EndRoomOwed[]): Promise<Step> => {
+      const names = people.map((p) => p.name).join(" and ");
+      const lose = await askYesNo(current, {
+        title: `End room without ${names}'s audio?`,
+        message: `${names} left before their recording saved. Ending the room cannot bring it back.`,
+        keepLabel: END_ROOM_COPY.keep,
+        actionLabel: `End room and lose ${names}'s audio`,
+        danger: true,
+      });
+      if (!lose) return back();
+      current.excuse = [
+        ...current.excuse,
+        ...people.map((p) => p.participant_id),
+      ];
+      show(() => setPhase("saving"));
+      return "go";
+    },
+    [askYesNo, back, show],
+  );
+
+  /** One more state read, then the readiness check in the same tick as the revoke. */
+  const revokeStep = useCallback(
+    async (current: Run, mark: number): Promise<Step | "again"> => {
+      current.unsaved = await opts.current.fetchUnsaved().catch(() => null);
+      const last = verdictOf(current, mark);
+      if (last?.kind === "cancelled") return back();
+      if (last?.kind === "failed") return fail(last.reason);
+      if (last?.kind !== "ready") return "again";
+      show(() => setPhase("revoking"));
+      const outcome = await opts.current.endRoom(current.sessionId);
+      if (outcome.status === "ended") return finish("ended");
+      resume.current = {
+        sessionId: current.sessionId,
+        excuse: current.excuse,
+        agreed: current.agreed,
+        takeIndex: current.takeIndex,
+      };
+      const why =
+        outcome.status === "refused" ? outcome.reason : outcome.message;
+      return fail(`${END_ROOM_COPY.revokeFailed} ${why}`.trim());
+    },
+    [back, fail, finish, show, verdictOf],
+  );
+
+  const saveStep = useCallback(
+    async (current: Run): Promise<Step> => {
+      show(() => setPhase("saving"));
+      const mark = opts.current.refreshSegments();
+      current.unsaved = null;
+      refetchUnsaved(current);
+      for (;;) {
+        const verdict = await waitForVerdict(current, mark);
+        if (verdict.kind === "cancelled") return back();
+        if (verdict.kind === "failed") return fail(verdict.reason);
+        if (verdict.kind === "lost") {
+          if ((await loseAudioStep(current, verdict.people)) === "done") {
+            return "done";
+          }
+          continue;
+        }
+        const step = await revokeStep(current, mark);
+        if (step !== "again") return step;
+      }
+    },
+    [
+      back,
+      fail,
+      loseAudioStep,
+      refetchUnsaved,
+      revokeStep,
+      show,
+      waitForVerdict,
+    ],
   );
 
   const end = useCallback(async () => {
     if (run.current) return;
-    const store = useRecordHostStore.getState();
-    const first = store.snapshot;
+    const first = useRecordHostStore.getState().snapshot;
     if (!first) {
-      fail(
-        "Open the Record stage to check this room before ending it.",
-        "unknown",
-      );
+      fail(END_ROOM_UNCHECKED_REASON);
       return;
     }
-    const sessionId = first.session_id;
     const current: Run = {
-      sessionId,
+      sessionId: first.session_id,
       cancelled: false,
+      asking: null,
       excuse: [],
+      agreed: [],
+      takeIndex: first.take_index,
+      unsaved: null,
+      fetching: false,
       wake: null,
     };
     run.current = current;
-    const confirm = opts.current.ask ?? askConfirm;
     setError(null);
-    setFailure(null);
     try {
-      const resumed =
-        resume.current?.sessionId === sessionId ? resume.current : null;
-      if (resumed) {
-        current.excuse = resumed.excuse;
-      } else {
-        resume.current = null;
-        const question = endRoomAsk(first);
-        if (question.needsConfirm) {
-          show(() => setPhase("confirming"));
-          const yes = await confirm({
-            title: question.title,
-            message: question.message,
-            keepLabel: END_ROOM_COPY.keep,
-            actionLabel: END_ROOM_COPY.action,
-            danger: true,
-          });
-          if (!yes || current.cancelled) return back();
-        }
-      }
-      // The room may have changed while the dialog was open.
-      const now = useRecordHostStore.getState().snapshot;
-      if (now?.session_id !== sessionId) {
-        return fail(END_ROOM_COPY.changed, "changed");
-      }
-      if (now.state === "recording" || now.state === "paused") {
-        show(() => setPhase("stopping"));
-        const result = await opts.current.stop();
-        if (current.cancelled) return back();
-        if (result.status !== "ok") {
-          const why =
-            result.status === "error" ? result.message : result.reason;
-          return fail(`${END_ROOM_COPY.stopFailed} ${why}`.trim(), "stop");
-        }
-      }
-      show(() => setPhase("saving"));
-      const mark = opts.current.refreshSegments();
-      for (;;) {
-        const verdict = await waitForVerdict(current, mark);
-        if (verdict.kind === "cancelled") return back();
-        if (verdict.kind === "failed") {
-          return fail(verdict.reason, verdict.failure);
-        }
-        if (verdict.kind === "lost") {
-          const names = verdict.people.map((p) => p.name).join(" and ");
-          show(() => setPhase("confirming"));
-          const lose = await confirm({
-            title: `End room without ${names}'s audio?`,
-            message: `${names} left before their recording saved. Ending the room cannot bring it back.`,
-            keepLabel: END_ROOM_COPY.keep,
-            actionLabel: `End room and lose ${names}'s audio`,
-            danger: true,
-          });
-          if (!lose || current.cancelled) return back();
-          current.excuse = [
-            ...current.excuse,
-            ...verdict.people.map((p) => p.participant_id),
-          ];
-          show(() => setPhase("saving"));
-          continue;
-        }
-        // Ready a moment ago: read the live values once more, in the tick that revokes.
-        const last = check(current, mark);
-        if (last === "away") {
-          return fail(END_ROOM_COPY.changed, "changed");
-        }
-        if (last === "dropped" || last.status !== "ready") continue;
-        show(() => setPhase("revoking"));
-        const outcome = await opts.current.endRoom(sessionId);
-        if (outcome.status === "ended") {
-          resume.current = null;
-          show(() => {
-            setPhase("ended");
-            setProgress(null);
-            setWaitingOn(null);
-          });
-          return;
-        }
-        resume.current = { sessionId, excuse: current.excuse };
-        const why =
-          outcome.status === "refused" ? outcome.reason : outcome.message;
-        return fail(`${END_ROOM_COPY.revokeFailed} ${why}`.trim(), "revoke");
-      }
+      if ((await confirmStep(current, first)) === "done") return;
+      if ((await stopStep(current)) === "done") return;
+      await saveStep(current);
     } finally {
       if (run.current === current) run.current = null;
     }
-  }, [back, check, fail, show, waitForVerdict]);
+  }, [confirmStep, fail, saveStep, stopStep]);
 
-  /** Gives up the wait. The take stays stopped and the room stays open. */
   const cancel = useCallback(() => {
     const current = run.current;
     if (!current || phase === "stopping" || phase === "revoking") return;
     current.cancelled = true;
-    resume.current = null;
+    const open = useAskStore.getState().pending;
+    if (open && open.question.title === current.asking) {
+      answerQuestion(open.id, false);
+    }
     current.wake?.();
   }, [phase]);
 
-  /** Dismisses a failure message. */
   const dismiss = useCallback(() => {
     if (run.current) return;
     setError(null);
-    setFailure(null);
     setPhase((now) => (now === "failed" ? "idle" : now));
   }, []);
 
-  return {
-    phase,
-    busy: phase !== "idle" && phase !== "failed" && phase !== "ended",
-    guestCount: ask?.guests ?? 0,
-    needsConfirm: ask?.needsConfirm ?? false,
-    progress,
-    waitingOn,
-    error,
-    failure,
-    end,
-    cancel,
-    dismiss,
-  };
+  return { phase, error, end, cancel, dismiss };
 }

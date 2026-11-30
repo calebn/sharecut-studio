@@ -6,7 +6,12 @@ import {
   type RecordUploadStatus,
   type RecordUploadTransport,
 } from "./transport";
-import { useHostUploadPoll, useHostUploadSegments } from "./useRecordUpload";
+import { useHostUploadPoll } from "./useRecordUpload";
+
+const useHostUploadSegments = (
+  transport: RecordUploadTransport | null,
+  enabled: boolean,
+) => useHostUploadPoll(transport, enabled).segments;
 
 function status(participant: string): RecordUploadStatus {
   return {
@@ -164,4 +169,9 @@ it("numbers its polls so a caller can tell rows that postdate an event", async (
   await act(async () => first.resolve(status("older")));
   expect(result.current.answeredSeq).toBe(2);
   expect(result.current.segments).toEqual(status("newer").segments);
+});
+
+it("asks for a number no answered poll has when none is running, so old rows cannot pass as new", async () => {
+  const { result } = renderHook(() => useHostUploadPoll(null, true));
+  expect(result.current.refresh()).toBeGreaterThan(result.current.answeredSeq);
 });

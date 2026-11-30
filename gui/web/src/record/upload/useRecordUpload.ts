@@ -612,13 +612,10 @@ export function useHostUploadPoll(
       window.clearInterval(timer);
     };
   }, [enabled, transport, owner]);
-  const refresh = useCallback(() => pollNow.current?.() ?? issued.current, []);
+  // With no poll running, the next one to start is the first that can postdate this call.
+  const refresh = useCallback(
+    () => pollNow.current?.() ?? issued.current + 1,
+    [],
+  );
   return { segments: view.segments, answeredSeq: view.answeredSeq, refresh };
-}
-
-export function useHostUploadSegments(
-  transport: RecordUploadTransport | null,
-  enabled: boolean,
-): RecordUploadStatus["segments"] {
-  return useHostUploadPoll(transport, enabled).segments;
 }

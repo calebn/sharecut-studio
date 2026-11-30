@@ -9,10 +9,8 @@ export {
   useSheetMic,
 } from "./deviceSheet";
 export {
-  endRoomAsk,
   endRoomCheck,
   endRoomPrompt,
-  endRoomReadiness,
   landGate,
   moreRoomToneReason,
   roomToneRoundLeftMs,

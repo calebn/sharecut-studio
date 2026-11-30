@@ -107,8 +107,8 @@ export type RecordSnapshot = {
   pause_reason?: PauseReason | null;
   host_offline_since_wall_ms?: number | null;
   host_offline_gap_ms?: number | null;
-  /** Host state read only (`GET /api/record/state`): a take is not on the timeline yet. */
-  unlanded_take?: boolean;
+  /** Host state read only (`GET /api/record/state`; a socket frame lacks all four): takes with a recording not on the timeline. */
+  unlanded_takes?: number;
   /** Takes with a recording still saving. */
   unlanded_saving?: number;
   /** Recordings that stopped uploading and cannot be saved. */
