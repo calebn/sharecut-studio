@@ -165,3 +165,92 @@ def test_run_parallel_workers_share_the_callers_batch_scope():
     assert made == [0]
     # Outside a scope the workers share nothing.
     assert run_parallel([1, 2], read, max_workers=2) == [(1, 1), (2, 2)]
+
+
+def test_map_in_order_keeps_input_order_and_calls_back_in_order_on_the_caller():
+    import threading
+    import time
+
+    from podcast_mcp.util.parallel import map_in_order
+
+    caller = threading.get_ident()
+    seen: list[tuple[int, int]] = []
+
+    def slow_first(i: int) -> int:
+        time.sleep(0.02 * (9 - i))
+        return i * 10
+
+    out = map_in_order(
+        list(range(10)),
+        slow_first,
+        max_workers=4,
+        on_result=lambda r: seen.append((r, threading.get_ident())),
+    )
+    assert out == [i * 10 for i in range(10)]
+    assert seen == [(i * 10, caller) for i in range(10)]
+
+
+def test_map_in_order_serial_for_one_worker_or_one_item_uses_no_pool():
+    import threading
+
+    from podcast_mcp.util.parallel import map_in_order
+
+    caller = threading.get_ident()
+    assert map_in_order([1, 2, 3], lambda _: threading.get_ident(), max_workers=1) == [caller] * 3
+    assert map_in_order([1], lambda _: threading.get_ident(), max_workers=8) == [caller]
+    assert map_in_order([], lambda _: 1, max_workers=8) == []
+
+
+def test_map_in_order_propagates_the_first_task_error():
+    from podcast_mcp.util.parallel import map_in_order
+
+    def boom(i: int) -> int:
+        if i == 3:
+            raise ValueError("bad 3")
+        return i
+
+    with pytest.raises(ValueError, match="bad 3"):
+        map_in_order(list(range(20)), boom, max_workers=3)
+
+
+def test_map_in_order_stops_dispatch_after_a_callback_error_and_reraises_it():
+    import time
+
+    from podcast_mcp.util.parallel import map_in_order
+
+    class Cancelled(Exception):
+        pass
+
+    ran: list[int] = []
+
+    def work(i: int) -> int:
+        ran.append(i)
+        time.sleep(0.01)
+        return i
+
+    def cancel(result: int) -> None:
+        if result == 2:
+            raise Cancelled
+
+    with pytest.raises(Cancelled):
+        map_in_order(list(range(200)), work, max_workers=3, on_result=cancel)
+    # Window 2 was seen; at most 2x workers were ever in flight, the rest never started.
+    assert len(ran) <= 3 + 2 * 3
+    assert len(ran) >= 3
+
+
+def test_map_in_order_workers_keep_the_callers_niceness_and_batch_scope():
+    from podcast_mcp.util.batch_scope import batch_scope, frozen_state, scoped
+    from podcast_mcp.util.parallel import map_in_order
+    from podcast_mcp.util.process import current_niceness, low_priority
+
+    made: list[int] = []
+
+    def probe(i: int) -> tuple[int, int]:
+        return current_niceness(), scoped(("k",), lambda: made.append(i) or i)
+
+    with low_priority(7), batch_scope(), frozen_state():
+        first = scoped(("k",), lambda: made.append(0) or 0)
+        assert map_in_order([1, 2, 3, 4], probe, max_workers=3) == [(7, first)] * 4
+    assert made == [0]
+    assert map_in_order([1, 2], probe, max_workers=2) == [(0, 1), (0, 2)]

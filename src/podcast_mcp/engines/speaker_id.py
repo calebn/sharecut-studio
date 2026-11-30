@@ -204,6 +204,10 @@ class MockSpeakerBackend:
 class OnnxEcapaBackend:
     """ECAPA embeddings from the pinned ONNX export; needs onnxruntime, not torch (#1998)."""
 
+    # ORT's session.run is thread-safe and EcapaOnnx._load is locked, so windows may embed
+    # concurrently (the export's batch axis is static, so threads are the only lever, #2893).
+    concurrent_embed = True
+
     def __init__(self) -> None:
         from podcast_mcp.engines.models.speaker_ecapa import EcapaOnnx
 

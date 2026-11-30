@@ -92,3 +92,104 @@ def test_embed_boundary_pins_the_production_minimum():
     with pytest.raises(Exception) as exc:  # reaches the model load, so not "too short"
         model.embed(np.zeros(MIN_SAMPLES, dtype=np.float32))
     assert "too short" not in str(exc.value)
+
+
+class _FakeBackend:
+    """Embeds a window by its first sample; later windows finish first when concurrent."""
+
+    def __init__(self, concurrent: bool | None, fail_at: float | None = None) -> None:
+        import threading
+
+        if concurrent is not None:
+            self.concurrent_embed = concurrent
+        self.fail_at = fail_at
+        self.threads: list[int] = []
+        self.calls = 0
+        self._threading = threading
+
+    def name(self) -> str:
+        return "fake"
+
+    def embed(self, samples: np.ndarray, sample_rate: int) -> np.ndarray:
+        import time
+
+        self.calls += 1
+        self.threads.append(self._threading.get_ident())
+        value = float(samples[0])
+        if self.fail_at is not None and value == self.fail_at:
+            from podcast_mcp.util.coded_error import CodedValueError
+
+            raise CodedValueError("too short", code="audio_too_short")
+        time.sleep(max(0.0, 0.02 - value * 0.001))
+        return np.array([value + 1.0, 1.0, 0.5], dtype=np.float32)
+
+
+def _embed_inputs():
+    samples = np.arange(16000 * 12, dtype=np.float32) / 16000
+    centers = np.arange(1.0, 11.0, 0.5)
+    return samples, centers
+
+
+def test_embed_concurrent_matches_serial_and_reports_in_order_from_the_caller() -> None:
+    import threading
+
+    from podcast_mcp.engines.speaker_split import _embed
+
+    samples, centers = _embed_inputs()
+    serial = _embed(samples, centers, 1.0, _FakeBackend(None))
+    backend = _FakeBackend(True)
+    reported: list[int] = []
+    caller = threading.get_ident()
+    result = _embed(samples, centers, 1.0, backend, lambda: reported.append(threading.get_ident()))
+    assert np.array_equal(result, serial)
+    assert reported == [caller] * len(centers)
+    assert set(backend.threads) != {caller}
+
+
+@pytest.mark.parametrize("flag", [None, False])
+def test_embed_without_the_concurrent_flag_stays_on_the_calling_thread(flag) -> None:
+    import threading
+
+    from podcast_mcp.engines.speaker_split import _embed
+
+    samples, centers = _embed_inputs()
+    backend = _FakeBackend(flag)
+    _embed(samples, centers, 1.0, backend)
+    assert set(backend.threads) == {threading.get_ident()}
+
+
+def test_embed_cancel_from_after_window_propagates_and_bounds_extra_windows() -> None:
+    from podcast_mcp.engines.speaker_split import _embed
+
+    class Cancelled(Exception):
+        pass
+
+    samples, centers = _embed_inputs()
+    backend = _FakeBackend(True)
+    done = []
+
+    def after() -> None:
+        done.append(1)
+        if len(done) == 3:
+            raise Cancelled
+
+    with pytest.raises(Cancelled):
+        _embed(samples, centers, 1.0, backend, after)
+    assert len(done) == 3
+    assert backend.calls < len(centers)
+
+
+def test_embed_failing_window_propagates_its_coded_error_when_concurrent() -> None:
+    from podcast_mcp.engines.speaker_split import _embed
+    from podcast_mcp.util.coded_error import CodedValueError
+
+    samples, centers = _embed_inputs()
+    with pytest.raises(CodedValueError):
+        _embed(samples, centers, 1.0, _FakeBackend(True, fail_at=4.5))
+
+
+def test_onnx_backend_declares_concurrent_embed_and_the_mock_does_not() -> None:
+    from podcast_mcp.engines.speaker_id import MockSpeakerBackend, OnnxEcapaBackend
+
+    assert OnnxEcapaBackend.concurrent_embed is True
+    assert not getattr(MockSpeakerBackend(), "concurrent_embed", False)
