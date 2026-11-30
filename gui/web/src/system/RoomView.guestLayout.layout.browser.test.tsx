@@ -237,15 +237,9 @@ describe("the labelled dock on a portrait phone", () => {
   });
 });
 
-// The embedded host studio's phone dock is labelled like the guest's (101 px
-// waiting, live; 177 px with More wrapped at 320 live), per
-// ux/pages/screens/guest-record.md lines 57-58. The host keeps the dock's
-// container query (system-record.css: sys-dock, max-width 40rem = 640 px of
-// content box, i.e. a 672 px dock with its 16 px side padding): in a narrow
-// container the gap closes to 16 px and the saving dock is 109.8 px; above it
-// (24 px gap, 101 px saving dock) is measured develop behaviour, not a spec
-// claim. The saving line stacks under the one Leave button at every width, as on
-// the guest page (guest-record.md line 57).
+// Labelled host dock (guest-record.md departure 4). The saving line stacks under
+// the Leave button at every width now that the dock is labelled; the container
+// query only changes the gap (16 / 24 px) and the saving height (109.8 / 101).
 describe("the host studio's phone dock is labelled like the guest's", () => {
   const HOST: RoomPerson = {
     role: "host",
@@ -280,12 +274,11 @@ describe("the host studio's phone dock is labelled like the guest's", () => {
         );
         const status = dock.querySelector(".sys-dock-status");
         const dockStyle = getComputedStyle(dock);
-        // The container the query sees is the dock's content box.
-        const container =
+        const containerContentWidth =
           dock.clientWidth -
           Number.parseFloat(dockStyle.paddingLeft) -
           Number.parseFloat(dockStyle.paddingRight);
-        const narrow = container <= 640;
+        const narrow = containerContentWidth <= 640;
         expect(narrow, "container query side").toBe(width <= 672);
         if (name === "saving") {
           expect(dock.getBoundingClientRect().height).toBeCloseTo(
@@ -305,14 +298,35 @@ describe("the host studio's phone dock is labelled like the guest's", () => {
           ).toBe(true);
           return;
         }
+        for (const button of buttons) {
+          if (button.matches(".sys-dock-notes")) continue; // icon-only by design
+          expect(
+            // The record disc prints its word in the hint beside it.
+            (
+              button.textContent ||
+              button.nextElementSibling?.textContent ||
+              ""
+            ).trim(),
+            `${button.getAttribute("aria-label") ?? "button"} carries a word`,
+          ).toBeTruthy();
+        }
+        // At 320 live More wraps to a second row (guest-record.md departure 4).
+        const wrapped = width === 320 && name === "live";
+        const WRAPPED_HEIGHT = 177;
         expect(dock.getBoundingClientRect().height).toBeCloseTo(
-          width === 320 && name === "live" ? 177 : height[name],
+          wrapped ? WRAPPED_HEIGHT : height[name],
           0,
         );
-        if (width === 320 && name === "live") return; // More wraps to a second row
         const [a, b] = buttons
           .slice(-2)
           .map((el) => el.getBoundingClientRect());
+        if (wrapped) {
+          // No horizontal gap to measure across rows: More sits below Comments.
+          expect((b as DOMRect).top).toBeGreaterThanOrEqual(
+            (a as DOMRect).bottom,
+          );
+          return;
+        }
         expect(
           (b as DOMRect).left - (a as DOMRect).right,
           "Comments to More",

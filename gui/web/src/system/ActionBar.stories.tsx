@@ -421,14 +421,11 @@ export const ReadOnly: Story = {
   },
 };
 
-// The sweep renders every phone-named story at 360 (widthsFor, pinned in
-// storySweep.sweep.browser.test.tsx), and the scene clamps the "390" stories to
-// 100%, so the lists below are what the dock folds to at 360. The 390 fold
-// (word dock gains Comment; playhead dock shows Export and Insert segment with
-// no More) is covered by e2e/edit-clear-selection.spec.ts. PhoneDockClip,
-// PhoneDockSuggestion, PhoneDockEnvelopePoint, PhoneDockChapter and
-// PhoneDockSocial are unchanged.
-
+// The sweep renders phone-named stories clamped at 360 (the 390 fold is covered
+// by e2e/edit-clear-selection.spec.ts); jsdom (allStories.test) has no layout, so
+// the dock is unmeasured and keeps the five-slot budget.
+const unmeasured = (root: HTMLElement) =>
+  (root.querySelector("main")?.clientWidth ?? 0) === 0;
 const playDock = async ({
   args,
   canvasElement,
@@ -437,14 +434,11 @@ const playDock = async ({
   canvasElement: HTMLElement;
 }) => {
   const canvas = within(canvasElement);
-  await expect(barNames(canvasElement)).toEqual([
-    "Inspect",
-    "Hear",
-    "Keep",
-    "Split",
-    "More",
-    "Cut",
-  ]);
+  await expect(barNames(canvasElement)).toEqual(
+    unmeasured(canvasElement)
+      ? ["Inspect", "Hear", "Keep", "Split", "Comment", "More", "Cut"]
+      : ["Inspect", "Hear", "Keep", "Split", "More", "Cut"],
+  );
   await userEvent.click(canvas.getByRole("button", { name: "Inspect" }));
   await expect(args.onVerb).toHaveBeenLastCalledWith("inspect");
 };
@@ -456,7 +450,6 @@ export const PhoneDock: Story = {
 
 export const PhoneDock390: Story = {
   name: "Phone Dock 390",
-  // Renders clamped at 360 in the sweep; see the note above playDock.
   ...dock(EDIT_SELECTIONS.cutWords, "24.375rem"),
   play: playDock,
 };
@@ -466,13 +459,11 @@ const playPlayhead = async ({
 }: {
   canvasElement: HTMLElement;
 }) => {
-  await expect(barNames(canvasElement)).toEqual([
-    "Split",
-    "Add chapter",
-    "Record",
-    "Paste",
-    "More",
-  ]);
+  await expect(barNames(canvasElement)).toEqual(
+    unmeasured(canvasElement)
+      ? ["Split", "Add chapter", "Record", "Paste", "Export", "More"]
+      : ["Split", "Add chapter", "Record", "Paste", "More"],
+  );
 };
 
 export const PhoneDockPlayhead: Story = {
@@ -482,7 +473,6 @@ export const PhoneDockPlayhead: Story = {
 
 export const PhoneDockPlayhead390: Story = {
   name: "Phone Dock Playhead 390",
-  // Renders clamped at 360 in the sweep; see the note above playDock.
   ...dock(EDIT_SELECTIONS.playhead, "24.375rem", { clipboardHasAudio: true }),
   play: playPlayhead,
 };
@@ -490,7 +480,6 @@ export const PhoneDockPlayhead390: Story = {
 const objectName = (canvasElement: HTMLElement) =>
   canvasElement.querySelector(".sys-actions-object")?.textContent;
 
-// Built at 390 but clamped to 360 in the sweep; see the note above playDock.
 export const PhoneDockWords: Story = {
   ...dock(EDIT_SELECTIONS.cutWords, "24.375rem", {
     object: { icon: "text-cursor-input", name: "Words" },
@@ -706,9 +695,9 @@ export const RangeSplit: Story = {
     const labels = within(menu)
       .getAllByRole("menuitem")
       .map((item) => item.textContent);
-    const at = labels.indexOf("Export");
-    await expect(at).toBeGreaterThanOrEqual(0);
-    await expect(labels.slice(at, at + 2)).toEqual([
+    const exportAt = labels.indexOf("Export");
+    await expect(exportAt).toBeGreaterThanOrEqual(0);
+    await expect(labels.slice(exportAt, exportAt + 2)).toEqual([
       "Export",
       "Export options",
     ]);
