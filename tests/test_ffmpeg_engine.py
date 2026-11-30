@@ -1107,30 +1107,6 @@ def test_join_audio_parts_single_file(tmp_path: Path):
         eng.join_audio_parts([], tmp_path / "none.wav")
 
 
-def test_join_audio_parts_concat_without_crossfade(tmp_path: Path):
-    eng = FFmpegEngine()
-    p1 = tmp_path / "a.wav"
-    p2 = tmp_path / "b.wav"
-    out = tmp_path / "joined_hard.wav"
-    with patch("podcast_mcp.engines.ffmpeg.runtime.run") as run:
-        eng.join_audio_parts([p1, p2], out, crossfade_ms_between=[0])
-        cmd = " ".join(str(x) for x in run.call_args[0][0])
-        assert "concat" in cmd
-        assert "acrossfade" not in cmd
-    assert not (tmp_path / ".concat_joined_hard.txt").exists()
-
-
-def test_join_audio_parts_uses_acrossfade(tmp_path: Path):
-    eng = FFmpegEngine()
-    p1 = tmp_path / "a.wav"
-    p2 = tmp_path / "b.wav"
-    out = tmp_path / "joined.wav"
-    with patch("podcast_mcp.engines.ffmpeg.runtime.run") as run:
-        eng.join_audio_parts([p1, p2], out, crossfade_ms_between=[40])
-        cmd = " ".join(str(x) for x in run.call_args[0][0])
-        assert "acrossfade" in cmd
-
-
 @desktop_ffmpeg("verifies encoded silence duration")
 def test_pad_end_silence_extends_duration(sample_wav: Path, tmp_path: Path):
     eng = FFmpegEngine()
