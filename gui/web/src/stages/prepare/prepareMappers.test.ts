@@ -327,6 +327,41 @@ describe("prepareSessions", () => {
     expect(session.status).toBe("done");
     expect(session.progress).toBeUndefined();
   });
+
+  it("says Transcribed when the row is done before the track flag refreshes", () => {
+    const [session] = prepareSessions({
+      ...sessionBase,
+      tracks,
+      job: pipelineJobSnapshot({
+        status: "running",
+        steps: [
+          step("transcribe_tracks", "ok"),
+          step("align_tracks", "running"),
+        ],
+      }),
+    });
+    expect(session.status).toBe("done");
+  });
+
+  it("keeps saying Transcribing, with no percent, before the transcribe step starts", () => {
+    const queued = prepareSessions({
+      ...sessionBase,
+      tracks,
+      job: pipelineJobSnapshot({ status: "queued", steps: [] }),
+    })[0];
+    const early = prepareSessions({
+      ...sessionBase,
+      tracks,
+      job: pipelineJobSnapshot({
+        status: "running",
+        steps: [step("ingest_tracks", "running")],
+      }),
+    })[0];
+    for (const session of [queued, early]) {
+      expect(session.status).toBe("running");
+      expect(session.progress).toBeUndefined();
+    }
+  });
 });
 
 describe("rowProgress", () => {
@@ -371,11 +406,18 @@ describe("rowProgress", () => {
     expect(rowProgress(job, "transcribe")).toBeUndefined();
   });
 
-  it("leaves out the count words for a single track", () => {
+  it("gives no bar for a single-unit total", () => {
     const job = running({
       step_progress: { ...TRANSCRIBE_HALF, current: 0, total: 1, fraction: 0 },
     });
-    expect(rowProgress(job, "transcribe")).toEqual({ value: 0 });
+    expect(rowProgress(job, "transcribe")).toBeUndefined();
+  });
+
+  it("passes a time left only for a step counted in seconds", () => {
+    const tracks = { ...TRANSCRIBE_HALF, eta_sec: 40 };
+    expect(
+      rowProgress(running({ step_progress: tracks }), "transcribe"),
+    ).not.toHaveProperty("etaSec");
   });
 
   it("passes a time left only when the server gave one", () => {

@@ -86,14 +86,77 @@ def test_seconds_come_from_children_only_when_the_step_counts_nothing() -> None:
     }
 
 
-def test_fraction_does_not_fall_when_a_later_child_grows_the_total() -> None:
+def test_fraction_is_the_raw_ratio_when_a_later_child_grows_the_total() -> None:
     job, reporter = _running("master_loudness")
     reporter.update("master_loudnorm", 20, total=20)
     reporter.end("master_loudnorm")
     reporter.update("master_qc_measure", 0, total=30)
     snap = job.snapshot()["step_progress"]
     assert (snap["current"], snap["total"]) == (20, 50)
-    assert snap["fraction"] == 1.0
+    assert snap["fraction"] == 0.4
+
+
+def test_fraction_does_not_fall_while_the_total_is_unchanged() -> None:
+    job, reporter = _running("master_loudness")
+    reporter.update("master_loudnorm", 20, total=40)
+    reporter.update("master_loudnorm", 10, total=40)
+    assert job.snapshot()["step_progress"]["fraction"] == 0.5
+
+
+def test_eta_uses_the_fraction_the_bar_shows() -> None:
+    job, reporter = _running("master_loudness", ran_for=30.0)
+    reporter.update("master_loudnorm", 20, total=40)
+    reporter.update("master_loudnorm", 10, total=40)
+    snap = job.snapshot()["step_progress"]
+    assert (snap["fraction"], snap["eta_sec"]) == (0.5, 30)
+
+
+@pytest.mark.parametrize("child", ["audibility", "low-audibility", "analyze_silence", "a"])
+def test_only_media_seconds_children_feed_the_figure(child: str) -> None:
+    job, reporter = _running("reconcile_transcript", ran_for=30.0)
+    reporter.update(child, 300, total=1000)
+    assert "step_progress" not in job.snapshot()
+
+
+def test_a_failed_or_cancelled_child_is_not_credited_as_done() -> None:
+    job, reporter = _running("master_loudness")
+    reporter.update("master_loudnorm", 4, total=40)
+    reporter.fail("master_loudnorm", message="x", phase="running")
+    assert "step_progress" not in job.snapshot()
+    reporter.update("master_qc_measure", 1, total=10)
+    reporter.cancel("master_qc_measure")
+    assert "step_progress" not in job.snapshot()
+
+
+@pytest.mark.parametrize("total", [1, 0])
+def test_a_single_unit_step_has_no_figure(total: int) -> None:
+    job, reporter = _running("transcribe_tracks")
+    reporter.update("transcribe_tracks", 0, total=total)
+    assert "step_progress" not in job.snapshot()
+
+
+def test_current_is_never_negative() -> None:
+    job, reporter = _running("transcribe_tracks")
+    reporter.update("transcribe_tracks", -1, total=3)
+    assert job.snapshot()["step_progress"]["current"] == 0
+
+
+def test_a_cancel_request_hides_the_figure() -> None:
+    job, reporter = _running("transcribe_tracks")
+    reporter.update("transcribe_tracks", 1, total=2)
+    job.cancel_requested = True
+    assert "step_progress" not in job.snapshot()
+
+
+@pytest.mark.parametrize("how", ["fail", "cancel"])
+def test_the_steps_own_task_failing_or_cancelling_drops_its_figure(how: str) -> None:
+    job, reporter = _running("transcribe_tracks")
+    reporter.update("transcribe_tracks", 1, total=2)
+    if how == "fail":
+        reporter.fail("transcribe_tracks", message="x", phase="running")
+    else:
+        reporter.cancel("transcribe_tracks")
+    assert job._step_own is None
 
 
 def test_eta_after_enough_seconds_of_one_child() -> None:
@@ -104,8 +167,8 @@ def test_eta_after_enough_seconds_of_one_child() -> None:
 
 def test_no_eta_while_two_children_run_side_by_side() -> None:
     job, reporter = _running("master_loudness", ran_for=30.0)
-    reporter.update("a", 10, total=40)
-    reporter.update("b", 10, total=40)
+    reporter.update("master_loudnorm", 10, total=40)
+    reporter.update("master_qc_measure", 10, total=40)
     assert job.snapshot()["step_progress"]["eta_sec"] is None
 
 
@@ -132,6 +195,7 @@ def test_eta_only_for_seconds_past_both_thresholds(
 def test_cleared_when_the_step_ends_or_the_job_does(way: str) -> None:
     job, reporter = _running("transcribe_tracks")
     reporter.update("transcribe_tracks", 1, total=2)
+    reporter.update("master_loudnorm", 5, total=10)
     assert "step_progress" in job.snapshot()
     if way == "running":
         reporter.message("pipeline", "Running align_tracks")
@@ -143,6 +207,10 @@ def test_cleared_when_the_step_ends_or_the_job_does(way: str) -> None:
         reporter.cancel("pipeline", message="stopped")
     else:
         job.status = "ok"
+        job.snapshot()
+    assert job._step_own is None
+    assert job._step_live == {}
+    assert job._step_settled == (0, 0)
     assert "step_progress" not in job.snapshot()
 
 

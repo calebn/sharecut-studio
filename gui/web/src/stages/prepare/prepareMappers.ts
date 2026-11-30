@@ -289,12 +289,18 @@ function sessionStatus(
   sources: readonly TrackView[],
 ): Pick<PrepareSession, "status" | "progress"> {
   const job = input.job;
-  const live = isLive(job);
-  if (live && rowOutcome(job, "transcribe")?.state === "running") {
-    return {
-      status: "running",
-      progress: rowProgress(job, "transcribe")?.value,
-    };
+  if (isLive(job)) {
+    const transcribe = rowOutcome(job, "transcribe");
+    if (transcribe?.state === "done") return { status: "done" };
+    if (transcribe?.state === "running") {
+      return {
+        status: "running",
+        progress: rowProgress(job, "transcribe")?.value,
+      };
+    }
+    if (transcribe?.state === "queued" && !transcribe.skipped) {
+      return { status: "running" };
+    }
   }
   if (job?.status === "error") return { status: "failed" };
   if (sources.some((t) => input.newTrackIds?.has(t.id))) {
@@ -724,7 +730,7 @@ export function rowProgress(
   row: ReadyRowId,
 ): RowProgress | undefined {
   const figure = job?.step_progress;
-  if (!job || !figure || !isLive(job)) return undefined;
+  if (!job || !figure || !isLive(job) || figure.total <= 1) return undefined;
   if (rowOutcome(job, row)?.state !== "running") return undefined;
   if (windowRow(job, figure.step) !== row) return undefined;
   const reporting = job.steps.find((step) => step.name === figure.step);
@@ -734,7 +740,9 @@ export function rowProgress(
     ...(figure.unit === "tracks" && figure.total > 1
       ? { detail: `${figure.current} of ${figure.total} done` }
       : {}),
-    ...(figure.eta_sec != null ? { etaSec: figure.eta_sec } : {}),
+    ...(figure.unit === "seconds" && figure.eta_sec != null
+      ? { etaSec: figure.eta_sec }
+      : {}),
   };
 }
 

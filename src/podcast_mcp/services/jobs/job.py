@@ -242,6 +242,9 @@ TRACK_COUNT_STEPS = frozenset(
 )
 
 
+MEDIA_SECONDS_CHILDREN = frozenset({"master_loudnorm", "master_qc_measure"})
+
+
 def step_eta_sec(unit: str, fraction: float, elapsed_sec: float) -> int | None:
     """Whole seconds left, only for a time-weighted step far enough in to extrapolate."""
     if (
@@ -312,7 +315,7 @@ class Job:
     _step_own: tuple[int, int] | None = field(default=None, repr=False)
     _step_live: dict[str, tuple[int, int]] = field(default_factory=dict, repr=False)
     _step_settled: tuple[int, int] = field(default=(0, 0), repr=False)
-    _step_fraction: float = field(default=0.0, repr=False)
+    _step_floor: tuple[float, int] = field(default=(0.0, 0), repr=False)
     _retry_state: PipelineRunIntent | PipelineRetryUnavailable | None = field(
         default=None, repr=False
     )
@@ -360,29 +363,40 @@ class Job:
         self._step_own = None
         self._step_live = {}
         self._step_settled = (0, 0)
-        self._step_fraction = 0.0
+        self._step_floor = (0.0, 0)
 
     def note_step_task(
-        self, task_id: str, current: int, total: int | None, *, ended: bool = False
+        self,
+        task_id: str,
+        current: int,
+        total: int | None,
+        *,
+        ended: bool = False,
+        credited: bool = True,
     ) -> None:
         """Fold one task report into the running step's figure; the caller holds ``_lock``.
 
-        The step's own task (named like the step) is the only writer while it counts. Child
-        tasks stand in only for a step that counts nothing itself, and sum their seconds.
+        The step's own task (named like the step) is the only writer while it counts. Only the
+        media-seconds children stand in for a step that counts nothing itself, and sum their seconds.
         """
         if self.kind != "pipeline" or not self.steps or self.steps[-1].status != "running":
             return
         if self.owns_task(task_id) or task_id == DOWNLOAD_TASK_ID:
             return
         if task_id == self.steps[-1].name:
-            if not ended:
-                total = total if total is not None else (self._step_own or (0, None))[1]
-                if total is not None and total > 0:
-                    self._step_own = (min(current, total), total)
+            if ended:
+                if not credited:
+                    self._step_own = None
+                return
+            total = total if total is not None else (self._step_own or (0, None))[1]
+            if total is not None and total > 1:
+                self._step_own = (max(0, min(current, total)), total)
+            return
+        if task_id not in MEDIA_SECONDS_CHILDREN:
             return
         if ended:
             last = self._step_live.pop(task_id, None)
-            if last is not None:
+            if last is not None and credited:
                 self._step_settled = (
                     self._step_settled[0] + last[1],
                     self._step_settled[1] + last[1],
@@ -391,10 +405,15 @@ class Job:
         known = self._step_live.get(task_id)
         total = total if total is not None else (known[1] if known else None)
         if total is not None and total > 0:
-            self._step_live[task_id] = (min(current, total), total)
+            self._step_live[task_id] = (max(0, min(current, total)), total)
 
     def _step_progress_view(self, now: float) -> dict[str, Any] | None:
-        if self.kind != "pipeline" or not self.steps or self.steps[-1].status != "running":
+        if (
+            self.kind != "pipeline"
+            or self.cancel_requested
+            or not self.steps
+            or self.steps[-1].status != "running"
+        ):
             return None
         step = self.steps[-1]
         if self._step_own is not None:
@@ -407,7 +426,9 @@ class Job:
         else:
             return None
         raw = min(1.0, current / total)
-        self._step_fraction = max(self._step_fraction, raw)
+        held, held_total = self._step_floor
+        fraction = max(held, raw) if held_total == total else raw
+        self._step_floor = (fraction, total)
         sole = unit == "seconds" and len(self._step_live) == 1
         elapsed = max(0.0, now - step.started_at) if step.finished_at is None else 0.0
         return {
@@ -415,8 +436,8 @@ class Job:
             "unit": unit,
             "current": current,
             "total": total,
-            "fraction": round(self._step_fraction, 3),
-            "eta_sec": step_eta_sec(unit, raw, elapsed) if sole else None,
+            "fraction": round(fraction, 3),
+            "eta_sec": step_eta_sec(unit, fraction, elapsed) if sole else None,
         }
 
     def snapshot(self) -> dict[str, Any]:
@@ -442,9 +463,9 @@ class Job:
                     "elapsed_sec": round(elapsed, 2),
                     "result": self.result,
                 }
-            step_progress = (
-                self._step_progress_view(time.monotonic()) if self.status == "running" else None
-            )
+            if self.status != "running":
+                self.clear_step_progress()
+            step_progress = self._step_progress_view(time.monotonic())
             return {
                 "id": self.id,
                 **({"retry_of": self.retry_of} if self.retry_of is not None else {}),

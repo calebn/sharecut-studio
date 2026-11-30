@@ -126,6 +126,18 @@ describe("SessionGroup", () => {
     expect(screen.queryByText(/%/)).toBeNull();
   });
 
+  it("draws the empty ring, not a fake arc, when it has no figure", () => {
+    const ring = (props: Partial<SessionGroupProps>) => {
+      const { container, unmount } = render(<Group {...props} />);
+      const html = container.querySelector(".sys-group-status svg")?.innerHTML;
+      unmount();
+      return html;
+    };
+    expect(ring({ status: "running", progress: undefined })).toBe(
+      ring({ status: "running", progress: 0 }),
+    );
+  });
+
   it.each([
     [-0.2, "0", "Transcribing, 0%"],
     [1.4, "100", "Transcribing, 100%"],

@@ -209,7 +209,7 @@ class JobProgressReporter(ElapsedProgressMixin):
                 self._job.steps[-1].error = short
                 self._job.steps[-1].finished_at = now
                 self._job.clear_step_progress()
-            self._job.note_step_task(task_id, 0, None, ended=True)
+            self._job.note_step_task(task_id, 0, None, ended=True, credited=False)
             elapsed = self._elapsed(now)
         self._emit(
             ProgressEvent(
@@ -239,7 +239,7 @@ class JobProgressReporter(ElapsedProgressMixin):
             if self._owns_units(task_id):
                 self._job.clear_step_progress()
             else:
-                self._job.note_step_task(task_id, 0, None, ended=True)
+                self._job.note_step_task(task_id, 0, None, ended=True, credited=False)
             elapsed = self._elapsed(now)
         self._emit(
             ProgressEvent(
