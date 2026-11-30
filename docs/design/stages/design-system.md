@@ -342,7 +342,7 @@ Storybook. Shared elements live under `System/<Element>`. Stage compositions liv
 
 **28. Toast**
 - One position: centered 12 px above the Player bar (above the dock on phone). Max 480 × 44. Icon, past-tense result, at most one action (Undo, or the next step).
-- Lasts 6 s, paused on hover or touch, and 10 s for session-level undo (End room, End session, Stop sharing). A new toast replaces the old one, and same-kind toasts merge ("3 cuts · Undo all").
+- Lasts 6 s, paused on hover or touch, and 10 s for session-level undo (End room, Stop sharing). A new toast replaces the old one, and same-kind toasts merge ("3 cuts · Undo all").
 - Used: TOAST-MAIN, every undoable action.
 - Story: `System/Toast`.
 
@@ -727,7 +727,7 @@ Every place the specs disagreed or collided with each other or with themselves. 
 | L6 | Status cover (D) versus Room cover (R) versus Empty state (E); glyph 48 versus 64; phone text in the lower half versus at 30 % | One Cover. 48 px glyph. Text from 30 %, primary pinned in the thumb zone | Reads well and reaches well |
 | L7 | Loading: 4 s (E, R) versus 8 s (D) | 300 ms blank, then skeleton, then 4 s "Still loading…" with Retry | Two of the three specs agreed. Sooner honesty |
 | L8 | Toast 5 s (E) versus 6 s (D) versus 10 s (R, End room, End session) | 6 s, and 10 s for session-level undo | Enough to reach Undo. The long form only where the server's window applies |
-| L9 | Stop sharing as an inline confirm (D) versus End session as an undo toast (R) | Both undo toasts (10 s). The server keeps the token restorable for 10 s. Confirm in place only for Remove person from the room. The host header's End room asks first, in the app's confirm dialog, only because it also stops and saves a running take; its end is still an undo toast | Confirm only when Undo is impossible (rubric), or when the action first stops a running take |
+| L9 | Stop sharing as an inline confirm (D) versus End session as an undo toast (R) | Both undo toasts (10 s). The server keeps the token restorable for 10 s. Confirm in place only for Remove person from the room. The host header's End room asks first, in the app's confirm dialog, only because it also stops and saves a running take; its end is still an undo toast. ⋯ End session was later retired (#4660); the header End room carries its undo toast | Confirm only when Undo is impossible (rubric), or when the action first stops a running take |
 | L10 | Home: a New sheet with Record and Import (R) versus Start tiles on Home (D) | Start tiles on Home. No New sheet. Name and folder default | One click fewer. D removed the create form |
 | L11 | Invites: header Invite (E), Review header Invite (D), Invite tiles (R), Deliver share card (E, D) | One Invite sheet of Link rows, from the header on every stage. The empty Person tile opens it at Record links. Deliver embeds the Listen row | One sharing object. D's Q4 is answered |
 | L12 | Commenter guest: Edit in suggest mode (E) versus Review only with "Suggest a cut" (D) | Review only. The Commenter's Cut verb makes a Suggestion. No separate "Suggest cut" verb | Same verb, result by role |
