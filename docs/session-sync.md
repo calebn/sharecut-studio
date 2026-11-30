@@ -831,6 +831,10 @@ samples with `performance.now()` for a visual-only timeline band/needle;
 per-frame updates do not enter the document or playback planes. Stop/null clears
 the preview; existing Land document refresh supplies the committed media.
 
+Each `takes[]` entry in the record snapshot carries a derived `discarded` flag, set
+from the same upload tombstones on every read and never stored; a discard publishes a
+snapshot frame so watchers see it at once.
+
 ## Selected-range authority
 
 Owner: [daw-editing.md § Exact selected ranges](daw-editing.md#exact-selected-ranges). This section keeps only the selected-range authority facet.
