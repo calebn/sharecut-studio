@@ -7,7 +7,10 @@ from datetime import UTC, datetime
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.engines.audibility_reuse import audibility_run_scope
-from podcast_mcp.engines.reconciliation_state import mark_reconciliation_stale
+from podcast_mcp.engines.reconciliation_state import (
+    mark_reconciliation_stale,
+    reconciliation_is_stale,
+)
 from podcast_mcp.engines.transcript_sync import (
     combined_inputs_key,
     rebuild_combined_if_inputs_moved,
@@ -107,7 +110,9 @@ def _run_step_published(
 
 
 # Steps that change dialogue audio, which reconciliation measures. mix_with_music is not
-# one: it only writes music/intro/outro envelopes and stems and mixes (#621).
+# one: it only writes music/intro/outro envelopes and stems and mixes (#621). A stem step
+# that rendered nothing is exempt only while the audio fingerprint still matches: the stem
+# hash omits non-volume envelopes (pan) that the fingerprint covers.
 AUDIO_AFFECTING_STEPS = frozenset(
     {
         "align_tracks",
@@ -357,9 +362,9 @@ class PipelineRunner:
                         if summary:
                             log.message = summary
                         log.finished_at = datetime.now(UTC).isoformat()
-                        if (
-                            name in AUDIO_AFFECTING_STEPS
-                            and not pipeline_steps.stem_render_was_noop(name, summary)
+                        if name in AUDIO_AFFECTING_STEPS and (
+                            not pipeline_steps.stem_render_was_noop(name, summary)
+                            or reconciliation_is_stale(project, defaults=self.defaults)
                         ):
                             mark_reconciliation_stale(project)
                         if on_step_complete is None:

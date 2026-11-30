@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -13,6 +14,8 @@ from podcast_mcp.engines.reconciliation_state import (
     reconciliation_status,
 )
 from podcast_mcp.models import (
+    AutomationEnvelope,
+    AutomationPoint,
     Clip,
     MediaAsset,
     Track,
@@ -72,12 +75,12 @@ def test_real_step_all_cached_keeps_reconciliation_fresh(
     proj = _dialogue_project(minimal_project, sample_wav, tmp_workspace)
 
     mark_reconciliation_fresh(proj, defaults=load_defaults())
-    run = PipelineRunner(defaults={}).run(proj, only_step=step)
+    run = PipelineRunner(defaults=load_defaults()).run(proj, only_step=step)
     assert run.steps[-1].message.startswith("1 rendered,")
     assert proj.reconciliation_stale is True
 
     mark_reconciliation_fresh(proj, defaults=load_defaults())
-    run = PipelineRunner(defaults={}).run(proj, only_step=step)
+    run = PipelineRunner(defaults=load_defaults()).run(proj, only_step=step)
     assert run.steps[-1].message == NOOP_TEXT
     assert proj.reconciliation_stale is False
     assert _stale(proj) is False
@@ -87,12 +90,10 @@ def test_real_step_all_cached_keeps_reconciliation_fresh(
 def test_fake_fresh_stems_keep_reconciliation_fresh(
     minimal_project, sample_wav, tmp_workspace, monkeypatch, step
 ):
-    from unittest.mock import MagicMock
-
-    proj = _dialogue_project(minimal_project, sample_wav, tmp_workspace, with_clip=False)
+    proj = _dialogue_project(minimal_project, sample_wav, tmp_workspace, with_clip=True)
     out_dir = proj.artifacts_dir() / "tracks"
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "host.wav").write_bytes(b"RIFF")
+    (out_dir / "host.wav").write_bytes(sample_wav.read_bytes())
     write_stem_hash(proj, "host", defaults=load_defaults())
     monkeypatch.setattr(steps, "ffmpeg", MagicMock())
     monkeypatch.setattr(steps, "schedule_stem_waveforms", lambda *_a, **_k: None)
@@ -110,7 +111,7 @@ def test_unrecognised_stem_summary_still_marks_stale(minimal_project, monkeypatc
     monkeypatch.setitem(runner_mod._STEP_MAP, "render_dialogue_stems", lambda _p, _d: summary)
     proj = load_project(minimal_project)
     mark_reconciliation_fresh(proj, defaults=load_defaults())
-    PipelineRunner(defaults={}).run(proj, only_step="render_dialogue_stems")
+    PipelineRunner(defaults=load_defaults()).run(proj, only_step="render_dialogue_stems")
     assert _stale(proj) is True
 
 
@@ -120,7 +121,7 @@ def test_noop_text_from_other_audio_step_still_marks_stale(minimal_project, monk
     )
     proj = load_project(minimal_project)
     mark_reconciliation_fresh(proj, defaults=load_defaults())
-    PipelineRunner(defaults={}).run(proj, only_step="balance_tracks")
+    PipelineRunner(defaults=load_defaults()).run(proj, only_step="balance_tracks")
     assert _stale(proj) is True
 
 
@@ -139,3 +140,33 @@ def test_noop_text_from_other_audio_step_still_marks_stale(minimal_project, monk
 )
 def test_stem_render_was_noop_truth_table(step, summary, expected):
     assert steps.stem_render_was_noop(step, summary) is expected
+
+
+@pytest.mark.parametrize("pan_changed", [True, False])
+def test_cached_stems_with_moved_fingerprint_mark_stale(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch, pan_changed
+):
+    """A pan envelope is in the audio fingerprint but not the stem hash."""
+    proj = _dialogue_project(minimal_project, sample_wav, tmp_workspace)
+    out_dir = proj.artifacts_dir() / "tracks"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "host.wav").write_bytes(sample_wav.read_bytes())
+    proj.automation_envelopes = [
+        AutomationEnvelope(
+            track_id="host",
+            parameter="pan",
+            points=[AutomationPoint(id="p1", time=0.0, value=0.0)],
+        )
+    ]
+    write_stem_hash(proj, "host", defaults=load_defaults())
+    monkeypatch.setattr(steps, "ffmpeg", MagicMock())
+    monkeypatch.setattr(steps, "schedule_stem_waveforms", lambda *_a, **_k: None)
+
+    mark_reconciliation_fresh(proj, defaults=load_defaults())
+    if pan_changed:
+        proj.automation_envelopes[0].points[0].value = 0.5
+    run = PipelineRunner(defaults=load_defaults()).run(proj, only_step="assemble_timeline")
+
+    assert run.steps[-1].message == NOOP_TEXT
+    assert proj.reconciliation_stale is pan_changed
+    assert _stale(proj) is pan_changed
