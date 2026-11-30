@@ -12,6 +12,7 @@ import {
   openHostShare,
   type ReviewShareRole,
 } from "./shareNavigation";
+import { setTheme, withAppearance } from "./theme";
 import { withBrowserPages } from "./twoBrowserPages";
 
 /**
@@ -204,36 +205,6 @@ for (const { name, options } of SIZES) {
       );
     });
 
-    test("the first-visit hint fits at 320 px and at 200% text", async ({
-      browser,
-    }) => {
-      test.skip(name !== "phone", "the 320 px window is its own size");
-      await withLink(
-        browser,
-        { viewport: { width: 320, height: 568 }, hasTouch: true },
-        "commenter",
-        true,
-        async (guest, token) => {
-          await openGuestShare(guest, token);
-          await expect(guest.locator(NOTE)).toContainText(FROZEN_HINT);
-          for (const rootPx of [16, 32]) {
-            await guest.evaluate((px) => {
-              document.documentElement.style.fontSize = `${px}px`;
-            }, rootPx);
-            await guest.evaluate(
-              () =>
-                new Promise((done) =>
-                  requestAnimationFrame(() => requestAnimationFrame(done)),
-                ),
-            );
-            const fit = await hintFit(guest);
-            expect(fit.clipped, `root ${rootPx}px`).toBe(false);
-            expect(fit.inWindow, `root ${rootPx}px`).toBe(true);
-          }
-        },
-      );
-    });
-
     test("a first-visit live Commenter keeps the live sentence", async ({
       browser,
     }) => {
@@ -256,5 +227,39 @@ for (const { name, options } of SIZES) {
         await expect(bar(guest)).toHaveCount(0);
       });
     });
+  });
+}
+
+for (const { cell: rootPx, theme } of withAppearance([16, 32])) {
+  test(`the first-visit hint fits at 320 px with a ${rootPx}px root, ${theme}`, async ({
+    browser,
+  }) => {
+    await withLink(
+      browser,
+      {
+        viewport: { width: 320, height: 568 },
+        hasTouch: true,
+        colorScheme: theme,
+      },
+      "commenter",
+      true,
+      async (guest, token) => {
+        await openGuestShare(guest, token);
+        await setTheme(guest, theme);
+        await expect(guest.locator(NOTE)).toContainText(FROZEN_HINT);
+        await guest.evaluate((px) => {
+          document.documentElement.style.fontSize = `${px}px`;
+        }, rootPx);
+        await guest.evaluate(
+          () =>
+            new Promise((done) =>
+              requestAnimationFrame(() => requestAnimationFrame(done)),
+            ),
+        );
+        const fit = await hintFit(guest);
+        expect(fit.clipped).toBe(false);
+        expect(fit.inWindow).toBe(true);
+      },
+    );
   });
 }
