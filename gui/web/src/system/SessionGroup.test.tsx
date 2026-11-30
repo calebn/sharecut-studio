@@ -117,6 +117,15 @@ describe("SessionGroup", () => {
     expect(screen.getByText("Takes here")).toBeVisible();
   });
 
+  it("says Transcribing with no percent and no value when it has no figure", () => {
+    render(<Group status="running" progress={undefined} />);
+    const bar = screen.getByRole("progressbar");
+    expect(bar).not.toHaveAttribute("aria-valuenow");
+    expect(bar).toHaveAttribute("aria-valuetext", "Transcribing");
+    expect(screen.getByText("Transcribing")).toBeVisible();
+    expect(screen.queryByText(/%/)).toBeNull();
+  });
+
   it.each([
     [-0.2, "0", "Transcribing, 0%"],
     [1.4, "100", "Transcribing, 100%"],
