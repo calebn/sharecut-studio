@@ -116,10 +116,23 @@ const landed = (row: Row) => row.landed === true && row.land_failed !== true;
 export const isLive = (snapshot: RecordSnapshot) =>
   snapshot.state === "recording" || snapshot.state === "paused";
 
+/** Takes the host threw away: nothing is owed for them. An absent flag (an older server) is false. */
+function discardedTakes(snapshot: RecordSnapshot): Set<number> {
+  return new Set(
+    (snapshot.takes ?? [])
+      .filter((take) => take.discarded === true)
+      .map((take) => take.take_index),
+  );
+}
+
 function takeIndexes(snapshot: RecordSnapshot): number[] {
+  const dropped = discardedTakes(snapshot);
   const known = (snapshot.takes ?? []).map((take) => take.take_index);
   return Array.from(new Set([...known, snapshot.take_index]))
-    .filter((index) => index >= 0 && index <= snapshot.take_index)
+    .filter(
+      (index) =>
+        index >= 0 && index <= snapshot.take_index && !dropped.has(index),
+    )
     .sort((a, b) => a - b);
 }
 
@@ -213,7 +226,9 @@ export function endRoomReadiness(
   if (!snapshot || !(snapshot.state in TAKE_CONTROL)) {
     return { status: "unknown", reason: END_ROOM_UNCHECKED_REASON };
   }
-  const all = rows ?? [];
+  // A discarded take's rows are gone on the server; one a stale poll still holds owes nothing.
+  const dropped = discardedTakes(snapshot);
+  const all = (rows ?? []).filter((row) => !dropped.has(row.take_index));
   if (all.some((row) => row.land_failed === true)) {
     return {
       status: "failed",
@@ -235,7 +250,9 @@ export function endRoomReadiness(
   );
   const hostRan = options.hostKeeper.ran === true;
   const hostRecorded =
-    take >= 0 && owedIn(snapshot, all, take).includes(HOST_PARTICIPANT_ID);
+    take >= 0 &&
+    !dropped.has(take) &&
+    owedIn(snapshot, all, take).includes(HOST_PARTICIPANT_ID);
   const hostLanded = all.some(
     (row) =>
       row.take_index === take &&
@@ -261,8 +278,9 @@ export function endRoomReadiness(
   if (!options.hostKeeper.settled) {
     return waiting("Finishing your own recording.");
   }
-  // The server skips a discarded take and a person it never expected, so when it counts nothing unsaved
-  // an earlier take's missing rows are not owed; the snapshot still lists a discarded take.
+  // The server skips a person it never expected, so when it counts nothing unsaved an earlier take's
+  // missing rows are not owed. A discarded take is never owed (`takeIndexes` leaves it out, the
+  // current take too), so it cannot make a person look short or inflate the excused counts below.
   const { saving, stalled, takes } = options.unsaved;
   const indexes = takeIndexes(snapshot).filter(
     (index) => index === take || saving + stalled + takes > 0,
