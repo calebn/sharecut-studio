@@ -21,9 +21,9 @@ def record_state_tool(project_path: str) -> str:
     return to_json({"available": True, **snap})
 
 
-def record_start_tool(project_path: str) -> str:
-    """Host Start for the current record room (a solo take works; blocked while a joined guest has not consented)."""
-    return to_json(_ctrl(project_path).start())
+def record_start_tool(project_path: str, quiet_please: bool = False) -> str:
+    """Host Start for the current record room (a solo take works; blocked while a joined guest has not consented). It starts at once; with quiet_please=true the first take first runs the 3-second "Quiet please" countdown shown to the whole room (when the room's setting is on), and the call returns after it."""
+    return to_json(_ctrl(project_path).start(quiet_please=quiet_please))
 
 
 def record_pause_tool(project_path: str) -> str:
@@ -44,6 +44,11 @@ def record_stop_tool(project_path: str) -> str:
 def record_room_tone_tool(project_path: str) -> str:
     """Host Room tone: tell every recorded device to capture one minute of room tone now (lobby or stopped only)."""
     return to_json(_ctrl(project_path).room_tone_countdown())
+
+
+def record_pre_roll_tool(project_path: str, enabled: bool) -> str:
+    """Host setting: turn the 3-second "Quiet please" countdown before the first take on or off for this room (new rooms in the project inherit it; on by default). Read it as pre_roll_enabled in record_state_tool."""
+    return to_json(_ctrl(project_path).set_pre_roll(enabled))
 
 
 def record_target_tool(project_path: str, target: str = "end") -> str:
@@ -84,6 +89,7 @@ def register(mcp: MCPServer) -> None:
     mcp.tool()(record_resume_tool)
     mcp.tool()(record_stop_tool)
     mcp.tool()(record_room_tone_tool)
+    mcp.tool()(record_pre_roll_tool)
     mcp.tool()(record_target_tool)
     mcp.tool()(record_marker_tool)
     mcp.tool()(record_land_tool)

@@ -300,6 +300,10 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Capture room tone",
     tooltip: "Capture room tone",
   },
+  "daw.record.preRoll": {
+    label: "Quiet please countdown",
+    tooltip: "Quiet please countdown",
+  },
   "daw.record.setTarget": {
     label: "Set session target",
     tooltip: "Set where this session lands",
