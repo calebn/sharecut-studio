@@ -13,7 +13,7 @@ import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
 import { errorMessage } from "../utils/apiError";
 import { sourceIdPointToTimeline } from "../utils/timebase";
-import { type EndUnsaved, unsavedOf } from "./endRoom";
+import { type EndUnsavedRead, unsavedOf } from "./endRoom";
 import { endGate, startBlockerItems, TAKE_CONTROL } from "./hostControls";
 import {
   prepareHostKeeperStorage,
@@ -397,19 +397,23 @@ export function useHostRoom(
 
   const recheck = useCallback(() => setLookupNonce((value) => value + 1), []);
   /** A state read for the server's unsaved counts, which a socket frame lacks; the room it shows is kept if newer. */
-  const fetchUnsaved = useCallback(async (): Promise<EndUnsaved | null> => {
-    if (!projectPath) return null;
-    const found = await loadHostRecordState(projectPath);
-    if (!found) return null;
-    const store = useRecordHostStore.getState();
-    if (
-      found.session_id !== store.endedSessionId &&
-      shouldApplyRecordSnapshot(found, store.snapshot)
-    ) {
-      store.setSnapshot(found);
-    }
-    return unsavedOf(found);
-  }, [projectPath]);
+  const fetchUnsaved = useCallback(
+    async (sessionId: string): Promise<EndUnsavedRead> => {
+      if (!projectPath) return { kind: "gone" };
+      const found = await loadHostRecordState(projectPath);
+      if (!found || found.session_id !== sessionId) return { kind: "gone" };
+      const store = useRecordHostStore.getState();
+      if (
+        found.session_id !== store.endedSessionId &&
+        shouldApplyRecordSnapshot(found, store.snapshot)
+      ) {
+        store.setSnapshot(found);
+      }
+      const unsaved = unsavedOf(found);
+      return unsaved ? { kind: "counts", unsaved } : { kind: "gone" };
+    },
+    [projectPath],
+  );
   const forgetRoom = useCallback((sessionId: string) => {
     const shown =
       useRecordHostStore.getState().snapshot?.session_id === sessionId;

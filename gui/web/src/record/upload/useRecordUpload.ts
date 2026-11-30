@@ -555,8 +555,8 @@ export type HostUploadPoll = {
   segments: RecordUploadStatus["segments"];
   /** The number of the poll whose answer `segments` holds; 0 before any has answered. */
   answeredSeq: number;
-  /** Starts a poll now and returns its number: once `answeredSeq` reaches it, the rows are no older than this call. */
-  refresh: () => number;
+  /** Starts a poll now and returns its number: once `answeredSeq` reaches it, the rows are no older than this call. Null when no poll can run. */
+  refresh: () => number | null;
 };
 
 /** The host's status rows, polled every 2 s, with a way to ask for a poll that postdates an event. */
@@ -612,10 +612,6 @@ export function useHostUploadPoll(
       window.clearInterval(timer);
     };
   }, [enabled, transport, owner]);
-  // With no poll running, the next one to start is the first that can postdate this call.
-  const refresh = useCallback(
-    () => pollNow.current?.() ?? issued.current + 1,
-    [],
-  );
+  const refresh = useCallback(() => pollNow.current?.() ?? null, []);
   return { segments: view.segments, answeredSeq: view.answeredSeq, refresh };
 }

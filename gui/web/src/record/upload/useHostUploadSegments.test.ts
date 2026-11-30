@@ -159,7 +159,7 @@ it("numbers its polls so a caller can tell rows that postdate an event", async (
   expect(result.current.answeredSeq).toBe(0);
   let asked = 0;
   act(() => {
-    asked = result.current.refresh();
+    asked = result.current.refresh() ?? 0;
   });
   expect(asked).toBe(2);
   // The newer poll answers first; the older one's late answer must not replace it.
@@ -171,7 +171,7 @@ it("numbers its polls so a caller can tell rows that postdate an event", async (
   expect(result.current.segments).toEqual(status("newer").segments);
 });
 
-it("asks for a number no answered poll has when none is running, so old rows cannot pass as new", async () => {
+it("asks for no number when no poll can run, so the caller cannot wait on one", async () => {
   const { result } = renderHook(() => useHostUploadPoll(null, true));
-  expect(result.current.refresh()).toBeGreaterThan(result.current.answeredSeq);
+  expect(result.current.refresh()).toBeNull();
 });

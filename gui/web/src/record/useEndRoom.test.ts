@@ -1,13 +1,13 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAskStore } from "../feedback/ask";
 import type { EndResult } from "../stage/hosts/shareFlowContext";
 import { deferred } from "../test/deferred";
 import { recordParticipant, recordSnapshot } from "../test/fixtures";
-import type { EndUnsaved } from "./endRoom";
+import type { EndUnsaved, EndUnsavedRead } from "./endRoom";
 import { useRecordHostStore } from "./hostStore";
 import type { RecordSnapshot } from "./types";
-import { type EndRoomLive, useEndRoom } from "./useEndRoom";
+import { END_ROOM_COPY, type EndRoomLive, useEndRoom } from "./useEndRoom";
 import type { HostCommandOutcome } from "./useHostRoom";
 
 const host = recordParticipant({
@@ -64,6 +64,10 @@ const stop = vi.fn();
 const endRoom = vi.fn();
 const refreshSegments = vi.fn();
 const fetchUnsaved = vi.fn();
+const read = async (id: string): Promise<EndUnsavedRead> => {
+  const answer = await fetchUnsaved(id);
+  return "kind" in answer ? answer : { kind: "counts", unsaved: answer };
+};
 
 function mount(live: EndRoomLive = liveOf(), withAsk = true) {
   return renderHook(
@@ -72,7 +76,7 @@ function mount(live: EndRoomLive = liveOf(), withAsk = true) {
         live: props.live,
         stop,
         refreshSegments,
-        fetchUnsaved,
+        fetchUnsaved: read,
         endRoom,
         ask: withAsk ? ask : undefined,
       }),
@@ -322,6 +326,46 @@ describe("useEndRoom", () => {
       act(() => result.current.cancel());
     });
 
+    it("fails and keeps the room when the server can no longer read it", async () => {
+      setSnapshot(snap({ state: "stopped" }));
+      fetchUnsaved.mockResolvedValue({ kind: "gone" });
+      const { result } = mount();
+      await startEnd(result);
+      expect(result.current.phase).toBe("failed");
+      expect(result.current.error).toBe(END_ROOM_COPY.unchecked);
+      expect(endRoom).not.toHaveBeenCalled();
+    });
+
+    it("reads the state of this run's session", async () => {
+      setSnapshot(snap({ state: "stopped" }));
+      const { result } = mount();
+      await endNow(result);
+      expect(fetchUnsaved).toHaveBeenCalledWith(snap().session_id);
+    });
+
+    it("fails instead of waiting when no status poll can run", async () => {
+      setSnapshot(snap({ state: "stopped" }));
+      refreshSegments.mockReturnValue(null);
+      const { result } = mount();
+      await startEnd(result);
+      expect(result.current.phase).toBe("failed");
+      expect(result.current.error).toBe(END_ROOM_COPY.unchecked);
+      expect(endRoom).not.toHaveBeenCalled();
+    });
+
+    it("holds the cross-surface lock from the tap itself, before any render", async () => {
+      setSnapshot(snap({ state: "stopped" }));
+      const { result } = mount(liveOf({ segmentsSeq: 0 }));
+      act(() => {
+        void result.current.end();
+        expect(useRecordHostStore.getState().endingRoom).toBe(true);
+      });
+      act(() => result.current.cancel());
+      await waitFor(() =>
+        expect(useRecordHostStore.getState().endingRoom).toBe(false),
+      );
+    });
+
     it("waits for a take the server still counts as unsaved", async () => {
       setSnapshot(snap({ state: "stopped" }));
       fetchUnsaved.mockResolvedValue({ takes: 1, saving: 0, stalled: 0 });
@@ -403,7 +447,7 @@ describe("useEndRoom", () => {
           },
           stop,
           refreshSegments,
-          fetchUnsaved,
+          fetchUnsaved: read,
           endRoom,
           ask,
         });
