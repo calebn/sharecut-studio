@@ -67,7 +67,11 @@ it.each([{ remaining: [] }, { remaining: ["mp3"] }])(
 const renderAfter = (
   state: typeof DONE | typeof STALE | typeof RUNNING,
   access: "reveal" | "download",
-  extra: { onReveal?: () => void; onStarted?: () => void } = {},
+  extra: {
+    onReveal?: () => void;
+    onStarted?: () => void;
+    pendingCuts?: number;
+  } = {},
 ) =>
   render(
     <EpisodeFile
@@ -75,6 +79,7 @@ const renderAfter = (
       total={TOTAL}
       exportState={state}
       files={{ ...exportedFilesOf(REQUEST, access), ...extra }}
+      pendingCuts={extra.pendingCuts}
       hasTranscriptSection={false}
       onSettings={() => {}}
       onExport={() => {}}
@@ -200,4 +205,37 @@ it("shows no selection group when nothing was exported from a selection", () => 
   expect(
     screen.queryByRole("heading", { name: "Exports of a selection" }),
   ).toBeNull();
+});
+
+it.each([
+  [2, "2 pending cuts are not in this export"],
+  [1, "1 pending cut is not in this export"],
+])("says %i pending cuts are missing beside the exported files", (n, text) => {
+  renderAfter(DONE, "reveal", { pendingCuts: n });
+  expect(screen.getByText(text)).toHaveClass("dv-note");
+});
+
+it("says it for browser downloads too", () => {
+  renderAfter(DONE, "download", { pendingCuts: 2 });
+  expect(
+    screen.getByText("2 pending cuts are not in this export"),
+  ).toBeVisible();
+});
+
+it("stays quiet with no pending cuts or no exported files", () => {
+  const { unmount } = renderAfter(DONE, "reveal", { pendingCuts: 0 });
+  expect(screen.queryByText(/not in this export/)).toBeNull();
+  unmount();
+  render(
+    <EpisodeFile
+      settings={SETTINGS}
+      total={TOTAL}
+      exportState={NEVER}
+      pendingCuts={2}
+      hasTranscriptSection={false}
+      onSettings={() => {}}
+      onExport={() => {}}
+    />,
+  );
+  expect(screen.queryByText(/not in this export/)).toBeNull();
 });

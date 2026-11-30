@@ -24,6 +24,11 @@ export const CLEAR_FACTS: ReadinessFacts = {
   editsSaved: 23.6,
 };
 
+export const PENDING_FACTS: ReadinessFacts = {
+  ...CLEAR_FACTS,
+  suggestions: { decided: 12, total: 14 },
+};
+
 export const OPEN_FACTS: ReadinessFacts = {
   ...CLEAR_FACTS,
   comments: { resolved: 2, total: 3 },

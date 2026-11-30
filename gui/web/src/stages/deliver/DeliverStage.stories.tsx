@@ -22,6 +22,7 @@ import {
   NEEDS_MODEL,
   NEVER,
   OPEN_FACTS,
+  PENDING_FACTS,
   REQUEST,
   RUNNING,
   SETTINGS,
@@ -187,6 +188,20 @@ export const Exported: Story = {
     await expect(
       await view.findByRole("button", { name: "Copied listen link" }),
     ).toBeInTheDocument();
+  }),
+};
+
+export const ExportedWithPendingCuts: Story = {
+  args: {
+    exportState: DONE,
+    files: exportedFilesOf(REQUEST, "reveal"),
+    facts: PENDING_FACTS,
+    link: { url: null },
+  },
+  play: playInCanvas(async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByText("2 pending cuts are not in this export"),
+    ).toBeVisible();
   }),
 };
 

@@ -22,6 +22,7 @@ import {
   type FormatId,
   LOUDNESS,
   partSeconds,
+  plural,
 } from "./deliverLogic";
 import { ExportButton } from "./ExportButton";
 import { ExportedFiles } from "./ExportedFiles";
@@ -36,6 +37,8 @@ type Props = {
   /** The audio and chapters files the export folder holds. */
   files?: DeliverFiles;
   namedFiles?: NamedExportFiles;
+  /** Cuts still waiting for a decision; an export does not contain them. */
+  pendingCuts?: number;
   state?: "ready" | "loading";
   /** The Export button lives in the phone dock instead of here. */
   dock?: boolean;
@@ -55,6 +58,7 @@ export function EpisodeFile({
   exportState,
   files,
   namedFiles,
+  pendingCuts = 0,
   state = "ready",
   dock = false,
   options = {},
@@ -451,6 +455,15 @@ export function EpisodeFile({
           <ExportedFiles
             {...filesOfKinds(files, ["audio", "chapters"], running)}
           />
+          {pendingCuts > 0 &&
+          files.files.some(
+            (file) => file.kind === "audio" || file.kind === "chapters",
+          ) ? (
+            <p className="dv-note">
+              {plural(pendingCuts, "pending cut")}{" "}
+              {pendingCuts === 1 ? "is" : "are"} not in this export
+            </p>
+          ) : null}
           <ExportedFiles
             {...filesOfKinds(files, ["bounce"], running)}
             grouped
