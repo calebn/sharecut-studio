@@ -132,8 +132,12 @@ export const Refused: Story = {
 export const OwnLane: Story = {
   args: { rows: PLACEMENT_LIBRARY },
   render: (args) => <Anchored {...args} />,
-  play: async ({ args }) => {
-    const card = within(document.body);
+  play: async ({ args, canvasElement }) => {
+    const dialog = await openDialogByLauncher(canvasElement, {
+      launcherName: "Insert segment",
+      dialogName: "Insert segment",
+    });
+    const card = within(dialog);
     await userEvent.click(await card.findByRole("radio", { name: /Warm bed/ }));
     await expect(
       card.getByRole("radio", { name: /Play over the episode/ }),
@@ -160,8 +164,12 @@ export const OwnLane: Story = {
 export const OwnLaneDialogueDisabled: Story = {
   args: { rows: PLACEMENT_LIBRARY },
   render: (args) => <Anchored {...args} />,
-  play: async () => {
-    const card = within(document.body);
+  play: async ({ canvasElement }) => {
+    const dialog = await openDialogByLauncher(canvasElement, {
+      launcherName: "Insert segment",
+      dialogName: "Insert segment",
+    });
+    const card = within(dialog);
     await userEvent.click(
       await card.findByRole("radio", { name: /Host read/ }),
     );
