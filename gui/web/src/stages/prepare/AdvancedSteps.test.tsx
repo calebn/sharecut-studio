@@ -393,9 +393,9 @@ describe("AdvancedSteps", () => {
     render(<Host selected="transcribe" spy={{ onParam }} />);
     const language = screen.getByRole("combobox", { name: "Language" });
     expect(language).toHaveAccessibleDescription(
-      "What the speakers talk in. English is the default. For another language or a mix, choose Detect automatically.",
+      "What the speakers talk in. English is the default. For another language, choose it from the list. Use Detect automatically when the language varies.",
     );
-    expect(language).toHaveValue("Detect automatically");
+    expect(language).toHaveValue("English");
     language.focus();
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
     await user.click(language);
@@ -412,6 +412,19 @@ describe("AdvancedSteps", () => {
       screen.getByRole("button", { name: "Reset to default: Language" }),
     ).toBeInTheDocument();
     expect(language).toHaveValue("Ukrainian");
+  });
+
+  it("picks Detect automatically explicitly", async () => {
+    const user = userEvent.setup();
+    const onParam = vi.fn();
+    render(<Host selected="transcribe" spy={{ onParam }} />);
+    const language = screen.getByRole("combobox", { name: "Language" });
+    await user.click(language);
+    await user.click(
+      screen.getByRole("option", { name: "Detect automatically" }),
+    );
+    expect(onParam).toHaveBeenCalledWith("transcribe", "language", "auto");
+    expect(language).toHaveValue("Detect automatically");
   });
 
   it("has no axe violations with the scrub field and the open language picker", async () => {
@@ -436,7 +449,7 @@ describe("AdvancedSteps", () => {
     expect(screen.queryAllByRole("option")).toHaveLength(0);
     expect(screen.getByText("No language matches")).toBeVisible();
     await user.keyboard("{Escape}");
-    expect(language).toHaveValue("Detect automatically");
+    expect(language).toHaveValue("English");
   });
 
   it("runs a step again from its own menu", async () => {

@@ -72,8 +72,9 @@ describe("advancedGroups", () => {
 
   it("words the language help for an English default", () => {
     const language = advancedGroups(cfg, null)[0].steps[0].params[0];
+    expect(language).toMatchObject({ value: "en", defaultValue: "en" });
     expect(language.help).toBe(
-      "What the speakers talk in. English is the default. For another language or a mix, choose Detect automatically.",
+      "What the speakers talk in. English is the default. For another language, choose it from the list. Use Detect automatically when the language varies.",
     );
   });
 
