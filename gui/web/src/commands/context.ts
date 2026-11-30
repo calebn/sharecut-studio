@@ -110,7 +110,7 @@ function afterCutInEdit(s: DawStore): boolean {
     s.afterCut.epoch === s.projectEpoch &&
     s.stage === "edit" &&
     s.shellBreakpoint !== "phone" &&
-    rangeEditMode(s.projectPath, s.shareCapabilities) === "edit"
+    rangeEditMode(s.projectPath, s.shareCapabilities, s.frozenReview) === "edit"
   );
 }
 
@@ -174,7 +174,11 @@ export function buildCommandContext(
       s.guestMode,
       s.shareCapabilities,
     ),
-    rangeEditMode: rangeEditMode(s.projectPath, s.shareCapabilities),
+    rangeEditMode: rangeEditMode(
+      s.projectPath,
+      s.shareCapabilities,
+      s.frozenReview,
+    ),
     canApplyPass12: canApplyPass12(
       s.projectPath,
       s.guestMode,

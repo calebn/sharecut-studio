@@ -82,6 +82,33 @@ describe("GuestScriptHost range selection", () => {
     expect(reasons.mute).toBeNull();
   });
 
+  it("a Commenter on a published copy still selects words, to comment", () => {
+    as("comment", COMMENTER_CAPABILITIES);
+    useDawStore.setState({ frozenReview: true });
+    render(<StoredGuestScriptHost />);
+    drag(0, 3);
+    expect(useDawStore.getState().selection).toMatchObject({
+      kind: "transcriptRange",
+      startWordIndex: 0,
+      endWordIndex: 3,
+    });
+  });
+
+  it("a Viewer on a published copy still selects nothing", () => {
+    as("view", VIEWER_CAPABILITIES);
+    useDawStore.setState({ frozenReview: true });
+    render(<StoredGuestScriptHost />);
+    drag(0, 3);
+    expect(useDawStore.getState().selection).toBeNull();
+  });
+
+  it("a live link that can comment but neither suggest nor edit selects nothing", () => {
+    as("comment", ["play", "view", "comment", "reply"]);
+    render(<StoredGuestScriptHost />);
+    drag(0, 3);
+    expect(useDawStore.getState().selection).toBeNull();
+  });
+
   it("a drag across two lanes sets a range over both tracks", () => {
     as("comment", COMMENTER_CAPABILITIES);
     render(<StoredGuestScriptHost />);

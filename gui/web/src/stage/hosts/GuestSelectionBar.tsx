@@ -27,14 +27,16 @@ export function GuestSelectionBar({
   /** The phone layout: the transcript block is short, so the bar may use the page. */
   phone?: boolean;
 }) {
-  const { selection, projectPath, shareCapabilities, guestMode } = useDawStore(
-    useShallow((s) => ({
-      selection: s.selection,
-      projectPath: s.projectPath,
-      shareCapabilities: s.shareCapabilities,
-      guestMode: s.guestMode,
-    })),
-  );
+  const { selection, projectPath, shareCapabilities, guestMode, frozenReview } =
+    useDawStore(
+      useShallow((s) => ({
+        selection: s.selection,
+        projectPath: s.projectPath,
+        shareCapabilities: s.shareCapabilities,
+        guestMode: s.guestMode,
+        frozenReview: s.frozenReview,
+      })),
+    );
   const refreshing = useDawStore((s) =>
     s.project?.meta?.hydration?.transcript_words === false &&
     s.selection?.kind === "transcriptRange"
@@ -43,7 +45,7 @@ export function GuestSelectionBar({
         : undefined
       : undefined,
   );
-  const mode = rangeEditMode(projectPath, shareCapabilities);
+  const mode = rangeEditMode(projectPath, shareCapabilities, frozenReview);
   const mayComment = canComment(projectPath, guestMode, shareCapabilities);
   const anchor = useSelectionAnchor(
     root,

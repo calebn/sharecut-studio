@@ -189,7 +189,8 @@ would arm a range nothing visible follows. A Viewer has no Add comment or
 Comment on range either. An Editor keeps Select a range and the Edit rows. A row
 that depends on state stays, greyed with its reason: a range row says "Choose a
 range" until one is selected. A Viewer lists Play range only. A Commenter lists
-Play range, Cut, Mute and Comment on range, and chooses the range by selecting
+Play range, Cut, Mute and Comment on range (Comment on range alone on a link
+that plays a published copy), and chooses the range by selecting
 words in the Review Script. A Viewer has no way to choose one, so its Play range
 stays greyed.
 

@@ -114,6 +114,7 @@ export type ScriptSeed = {
   projectPath?: string;
   guestMode?: string | null;
   shareCapabilities?: string[] | null;
+  frozenReview?: boolean;
   shareTranscriptWords?: boolean;
   utterances?: CombinedUtterance[];
   project?: Partial<ProjectView>;
@@ -128,6 +129,7 @@ export function seedScript(seed: ScriptSeed = {}) {
     projectPath: seed.projectPath ?? "/tmp/ep",
     guestMode: seed.guestMode ?? null,
     shareCapabilities: seed.shareCapabilities ?? null,
+    frozenReview: seed.frozenReview ?? false,
     shareTranscriptWords: seed.shareTranscriptWords ?? false,
     project: minimalProject({
       tracks: [

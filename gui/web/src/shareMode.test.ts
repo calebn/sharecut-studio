@@ -14,6 +14,7 @@ import {
   guestHearsMixOnly,
   hasShareCapability,
   isShareProjectKey,
+  rangeEditMode,
   readsTranscriptWords,
   shareProjectKey,
   shareTokenFromKey,
@@ -58,22 +59,37 @@ describe("shareMode", () => {
     const theirs = "share:bbbbbbbbbbbb";
     const authors = [mine, theirs, null, undefined];
     expect(
-      authors.map((a) => canRetimePendingEdit(host, null, null, a)),
+      authors.map((a) => canRetimePendingEdit(host, null, null, a, false)),
     ).toEqual([true, true, true, true]);
     expect(
-      authors.map((a) => canRetimePendingEdit(share, editCaps, mine, a)),
+      authors.map((a) => canRetimePendingEdit(share, editCaps, mine, a, false)),
     ).toEqual([true, true, true, true]);
     expect(
-      authors.map((a) => canRetimePendingEdit(share, suggestCaps, mine, a)),
+      authors.map((a) =>
+        canRetimePendingEdit(share, suggestCaps, mine, a, false),
+      ),
     ).toEqual([true, false, false, false]);
     expect(
-      authors.map((a) => canRetimePendingEdit(share, suggestCaps, null, a)),
+      authors.map((a) =>
+        canRetimePendingEdit(share, suggestCaps, null, a, false),
+      ),
     ).toEqual([false, false, false, false]);
     expect(
       authors.map((a) =>
-        canRetimePendingEdit(share, ["play", "view"], mine, a),
+        canRetimePendingEdit(share, ["play", "view"], mine, a, false),
       ),
     ).toEqual([false, false, false, false]);
+  });
+
+  it("lets a Commenter on a published copy retime nothing, its own suggestion included", () => {
+    const share = shareProjectKey("tok");
+    const mine = "share:aaaaaaaaaaaa";
+    expect(canRetimePendingEdit(share, suggestCaps, mine, mine, false)).toBe(
+      true,
+    );
+    expect(canRetimePendingEdit(share, suggestCaps, mine, mine, true)).toBe(
+      false,
+    );
   });
 
   it("lets the host and edit guests review every pending edit", () => {
@@ -144,5 +160,29 @@ describe("readsTranscriptWords", () => {
     expect(readsTranscriptWords("/p/ep.json", false)).toBe(true);
     expect(readsTranscriptWords("share:abc", false)).toBe(false);
     expect(readsTranscriptWords("share:abc", true)).toBe(true);
+  });
+});
+
+describe("rangeEditMode on a frozen link", () => {
+  const share = shareProjectKey("tok");
+  const viewerCaps = ["view", "play"];
+  const commenterCaps = ["view", "play", "comment", "suggest", "reply"];
+  const editorCaps = [...commenterCaps, "edit"];
+
+  it.each([
+    ["host", "/tmp/ep.project.json", null, "edit"],
+    ["editor", share, editorCaps, "edit"],
+    ["live commenter", share, commenterCaps, "suggest"],
+    ["viewer", share, viewerCaps, "none"],
+  ] as const)("leaves a live %s link as it was", (_, path, caps, mode) => {
+    expect(rangeEditMode(path, caps ? [...caps] : null, false)).toBe(mode);
+  });
+
+  it("gives a frozen Commenter no range edit", () => {
+    expect(rangeEditMode(share, commenterCaps, true)).toBe("none");
+  });
+
+  it("gives a frozen Viewer none too", () => {
+    expect(rangeEditMode(share, viewerCaps, true)).toBe("none");
   });
 });

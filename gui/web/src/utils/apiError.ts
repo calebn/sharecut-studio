@@ -5,6 +5,7 @@ export const TRANSCRIPT_REFINE_REQUIRED_CODE = "transcript_refine_required";
 
 export const REFINE_GATE_GUI_MESSAGE =
   "The transcript isn't checked yet. Cut anyway, or check it first.";
+export const FROZEN_REVIEW_VIEW_CODE = "frozen_review_view";
 export const CUT_SCOPE_CHANGED_CODE = "cut_scope_changed";
 
 export const TRANSCRIPT_REFINE_REFUSAL =

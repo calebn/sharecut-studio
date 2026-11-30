@@ -120,6 +120,7 @@ export function PendingEditBody({
     guestMode,
     shareCapabilities,
     shareAuthor,
+    frozenReview,
   } = useDaw((s) => ({
     project: s.project,
     projectPath: s.projectPath,
@@ -127,6 +128,7 @@ export function PendingEditBody({
     guestMode: s.guestMode,
     shareCapabilities: s.shareCapabilities,
     shareAuthor: s.shareAuthor,
+    frozenReview: s.frozenReview,
   }));
   const canApply = canReviewPendingEdit(projectPath, shareCapabilities);
   const canNudge =
@@ -138,6 +140,7 @@ export function PendingEditBody({
       shareCapabilities,
       shareAuthor,
       edit.author,
+      frozenReview,
     );
   const mayAsk = canComment(projectPath, guestMode, shareCapabilities);
   const mayReply = canReply(projectPath, guestMode, shareCapabilities);

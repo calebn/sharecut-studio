@@ -858,6 +858,7 @@ describe("ScriptPane header", () => {
     ["viewer", "Read only"],
     ["commenter", "Read only · you can comment"],
     ["suggester", "You can comment and suggest edits"],
+    ["publishedCommenter", "Published copy · you can comment"],
   ] as const)("labels a %s guest %j", (guest, label) => {
     render(<ScriptPane {...props({ guest })} />);
     expect(screen.getByText(label)).toBeInTheDocument();

@@ -37,11 +37,13 @@ function rows(
   role: keyof typeof ROLES,
   stage: "edit" | "review",
   durationSec = 60,
+  frozenReview = false,
 ) {
   useDawStore.setState({
     projectPath: ROLES[role].projectPath,
     guestMode: ROLES[role].guestMode,
     shareCapabilities: ROLES[role].caps ? [...ROLES[role].caps] : null,
+    frozenReview,
     project: minimalProject({
       tracks: [sampleTrack()],
       timeline_duration_sec: durationSec,
@@ -146,6 +148,15 @@ describe("a guest link's palette", () => {
 
   it("lists a Commenter the Viewer's rows plus Add comment, with the range rows greyed until a range is chosen", () => {
     expect(rows("commenter", "review")).toEqual(COMMENTER_ROWS);
+  });
+
+  it("lists a frozen Commenter the live Commenter's rows without Cut or Mute", () => {
+    const frozen = rows("commenter", "review", 60, true);
+    expect(frozen).toEqual(
+      COMMENTER_ROWS.filter(
+        ([id]) => id !== "range.cut" && id !== "range.mute",
+      ),
+    );
   });
 
   it("leaves the host-only, record and stage rows out of an Editor link on Review and on Edit", () => {

@@ -9,6 +9,7 @@ import { EditorCutTotalProvider } from "./hooks/EditorCutTotalProvider";
 import { useAutoRefreshMix } from "./hooks/useAutoRefreshMix";
 import { useBackOnline } from "./hooks/useBackOnline";
 import { useDocumentTitle } from "./hooks/useDocumentTitle";
+import { useFrozenReviewSync } from "./hooks/useFrozenReviewSync";
 import { useGuestSyncAndProjectPoll } from "./hooks/useGuestSyncAndProjectPoll";
 import { useHostSync } from "./hooks/useHostSync";
 import { usePendingMixWarm } from "./hooks/usePendingMixWarm";
@@ -160,6 +161,7 @@ export function DawApp({ guestShare = false }: { guestShare?: boolean }) {
     if (wasCopy && !readsSavedCopy && bootstrapFailure) retryBootstrap();
   }, [readsSavedCopy, bootstrapFailure, retryBootstrap]);
 
+  useFrozenReviewSync(projectPath);
   const syncEnabled = !guestShare && !isShareProjectKey(projectPath);
   const guestSyncEnabled = guestShare || isShareProjectKey(projectPath);
   const pipelineEnabled = syncEnabled;

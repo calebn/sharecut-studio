@@ -50,6 +50,7 @@ export function focusPendingTimingField(editId: string): void {
       initial.guestMode,
       initial.shareCapabilities,
     ) ||
+    initial.frozenReview ||
     initial.selection?.kind !== "pending" ||
     initial.selection.id !== editId
   )
@@ -69,6 +70,7 @@ export function focusPendingTimingField(editId: string): void {
           state.shareCapabilities,
           state.shareAuthor,
           edit.author,
+          state.frozenReview,
         )
       )
         return;

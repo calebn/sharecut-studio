@@ -65,10 +65,14 @@ export type RangeActionContext = Pick<
   | "projectPath"
   | "guestMode"
   | "shareCapabilities"
+  | "frozenReview"
   | "rangeBusy"
   | "joinMutationInFlight"
   | "selection"
 >;
+
+const PUBLISHED_COPY_REASON =
+  "This is a published copy. Ask the host for the latest version to suggest cuts.";
 
 export const PLAY_FULL_MIX_LABEL = "Play full mix";
 
@@ -79,7 +83,11 @@ export function rangeActionDescriptors(
 ): RangeDescriptor[] {
   const guest =
     isShareProjectKey(state.projectPath) || state.guestMode !== null;
-  const mode = rangeEditMode(state.projectPath, state.shareCapabilities);
+  const mode = rangeEditMode(
+    state.projectPath,
+    state.shareCapabilities,
+    state.frozenReview,
+  );
   const noRangeReason = refreshing ? TRANSCRIPT_REFRESHING : "Choose a range";
   const base = !target
     ? noRangeReason
@@ -95,7 +103,10 @@ export function rangeActionDescriptors(
   return RANGE_ACTIONS.map((action) => {
     let reason = base;
     if (!reason && (action === "cut" || action === "mute")) {
-      if (mode === "none") reason = "This share cannot suggest edits";
+      if (mode === "none")
+        reason = state.frozenReview
+          ? PUBLISHED_COPY_REASON
+          : "This share cannot suggest edits";
       else if (!target?.clips.length) reason = "No audible media in this range";
     }
     if (!reason && action === "fillRoomTone") {
@@ -201,7 +212,11 @@ export async function runRangeAction(
     if (action === "cut" || action === "mute") {
       const editVisit = state.editVisit;
       const applies =
-        rangeEditMode(state.projectPath, state.shareCapabilities) === "edit";
+        rangeEditMode(
+          state.projectPath,
+          state.shareCapabilities,
+          state.frozenReview,
+        ) === "edit";
       const cutToast =
         action === "cut" && applies && selection?.kind === "transcriptRange"
           ? cutToastOf(state.project, selection, target, epoch)

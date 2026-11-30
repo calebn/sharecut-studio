@@ -1493,6 +1493,31 @@ describe("PendingEditBody", () => {
       ]);
     });
 
+    it("offers a Commenter on a published copy no timing field, even on its own suggestion", () => {
+      const mine = { ...sessionCut, id: "mine", author: "share:aaaaaaaaaaaa" };
+      const hydrateAs = (frozenReview: boolean) => {
+        useDawStore
+          .getState()
+          .hydrate(
+            shareProjectKey("tok"),
+            minimalProject({ pending_edits: [mine] }),
+            "comment",
+            COMMENTER_CAPABILITIES,
+            mine.author,
+          );
+        useDawStore.setState({ frozenReview });
+      };
+      hydrateAs(false);
+      const live = render(<PendingEditBody edit={mine} />);
+      expect(screen.queryByLabelText("Source start")).not.toBeNull();
+      live.unmount();
+      hydrateAs(true);
+      render(<PendingEditBody edit={mine} />);
+      expect(screen.queryByLabelText("Source start")).toBeNull();
+      expect(screen.queryByLabelText("Source end")).toBeNull();
+      useDawStore.setState({ frozenReview: false });
+    });
+
     it("blocks repeats while a Start commit is queued, then frees the fields", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       updatePendingEdit.mockResolvedValueOnce({ queued: true });

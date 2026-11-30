@@ -182,16 +182,23 @@ function EditActionBarImpl({
   onCleared?: () => void;
   onClose?: () => void;
 }) {
-  const { selection, project, projectPath, shareCapabilities, moreRequest } =
-    useDawStore(
-      useShallow((s) => ({
-        selection: s.selection,
-        project: s.project,
-        projectPath: s.projectPath,
-        shareCapabilities: s.shareCapabilities,
-        moreRequest: s.moreRequest,
-      })),
-    );
+  const {
+    selection,
+    project,
+    projectPath,
+    shareCapabilities,
+    frozenReview,
+    moreRequest,
+  } = useDawStore(
+    useShallow((s) => ({
+      selection: s.selection,
+      project: s.project,
+      projectPath: s.projectPath,
+      shareCapabilities: s.shareCapabilities,
+      frozenReview: s.frozenReview,
+      moreRequest: s.moreRequest,
+    })),
+  );
   const gates = useDawStore(
     useShallow((s) => ({
       guestMode: s.guestMode,
@@ -205,8 +212,15 @@ function EditActionBarImpl({
   );
   const floating = form === "floating";
   const facts = useMemo(
-    () => editFactsOf({ selection, project, projectPath, shareCapabilities }),
-    [selection, project, projectPath, shareCapabilities],
+    () =>
+      editFactsOf({
+        selection,
+        project,
+        projectPath,
+        shareCapabilities,
+        frozenReview,
+      }),
+    [selection, project, projectPath, shareCapabilities, frozenReview],
   );
   const run = useBounceRun();
   const exporting = run.kind === "running";
