@@ -88,8 +88,12 @@ function Anchored(
 export const Open: Story = {
   tags: ["storybook-only"],
   render: (args) => <Anchored {...args} />,
-  play: async ({ args }) => {
-    const card = within(document.body);
+  play: async ({ args, canvasElement }) => {
+    const dialog = await openDialogByLauncher(canvasElement, {
+      launcherName: "Insert segment",
+      dialogName: "Insert segment",
+    });
+    const card = within(dialog);
     const first = await card.findByRole("radio", { name: /Cold open/ });
     await waitFor(() => expect(first).toHaveFocus());
     await expect(
@@ -115,8 +119,12 @@ export const Refused: Story = {
     }),
   },
   render: (args) => <Anchored {...args} />,
-  play: async ({ args }) => {
-    const card = within(document.body);
+  play: async ({ args, canvasElement }) => {
+    const dialog = await openDialogByLauncher(canvasElement, {
+      launcherName: "Insert segment",
+      dialogName: "Insert segment",
+    });
+    const card = within(dialog);
     await userEvent.click(
       await card.findByRole("radio", { name: /Cold open/ }),
     );
@@ -192,8 +200,12 @@ export const PlacementUnsupported: Story = {
     }),
   },
   render: (args) => <Anchored {...args} />,
-  play: async ({ args }) => {
-    const card = within(document.body);
+  play: async ({ args, canvasElement }) => {
+    const dialog = await openDialogByLauncher(canvasElement, {
+      launcherName: "Insert segment",
+      dialogName: "Insert segment",
+    });
+    const card = within(dialog);
     await userEvent.click(await card.findByRole("radio", { name: /Warm bed/ }));
     await card.findByText(/on a new track/);
     await userEvent.click(card.getByRole("button", { name: "Insert" }));
