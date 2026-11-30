@@ -1,0 +1,373 @@
+import { describe, expect, it } from "vitest";
+import { recordParticipant, recordSnapshot } from "../test/fixtures";
+import {
+  type EndUnsaved,
+  endRoomAsk,
+  endRoomReadiness,
+  unsavedOf,
+} from "./endRoom";
+import type { RecordSnapshot, TakeState } from "./types";
+
+const host = recordParticipant({
+  participant_id: "p_host",
+  role: "host",
+  display_name: "Hana",
+});
+const ava = recordParticipant({ participant_id: "g1", display_name: "Ava" });
+const gone = { ...ava, connected: false };
+
+const take = (ids: string[], extra: Partial<TakeState> = {}): TakeState => ({
+  take_index: 0,
+  session_start_wall_ms: 0,
+  session_start_iso: "",
+  pauses: [],
+  consented_participant_ids: ids,
+  ...extra,
+});
+
+const row = (
+  participant_id: string,
+  fields: {
+    take_index?: number;
+    segment_index?: number;
+    landed?: boolean;
+    land_failed?: boolean;
+    file_ack?: boolean;
+  } = { landed: true, file_ack: true },
+) => ({
+  take_index: 0,
+  segment_index: 0,
+  participant_id,
+  acked_parts: [0],
+  ...fields,
+});
+
+const SAVED: EndUnsaved = { takes: 0, saving: 0, stalled: 0 };
+const ok = {
+  fetchedAfterStop: true,
+  hostKeeper: { settled: true, error: null },
+  unsaved: SAVED,
+};
+const room = (over: Partial<RecordSnapshot> = {}) =>
+  recordSnapshot({
+    state: "stopped",
+    take_index: 0,
+    participants: [host, ava],
+    takes: [take(["p_host", "g1"])],
+    ...over,
+  });
+const both = [row("p_host"), row("g1")];
+const status = (
+  snapshot: RecordSnapshot | null,
+  rows: Parameters<typeof endRoomReadiness>[1],
+  options: Partial<Parameters<typeof endRoomReadiness>[2]> = {},
+) => endRoomReadiness(snapshot, rows, { ...ok, ...options }).status;
+
+describe("endRoomReadiness", () => {
+  it("knows nothing without a snapshot or with a state it does not know", () => {
+    expect(status(null, [])).toBe("unknown");
+    expect(status(recordSnapshot({ state: "weird" as never }), [])).toBe(
+      "unknown",
+    );
+  });
+
+  it("passes an idle room that never recorded with nothing fetched", () => {
+    const idle = recordSnapshot({
+      state: "lobby",
+      take_index: -1,
+      participants: [host],
+    });
+    expect(status(idle, [], { fetchedAfterStop: false, unsaved: null })).toBe(
+      "ready",
+    );
+  });
+
+  it("waits for a take that is recording or paused", () => {
+    expect(status(room({ state: "recording" }), both)).toBe("waiting");
+    expect(status(room({ state: "paused" }), both)).toBe("waiting");
+  });
+
+  it("passes when every owed participant has landed", () => {
+    expect(status(room(), both)).toBe("ready");
+  });
+
+  describe("early passes", () => {
+    it("waits when the host row is absent but a guest has landed", () => {
+      expect(status(room(), [row("g1")])).toBe("waiting");
+    });
+
+    it("waits when the current take has no rows but an earlier take landed", () => {
+      const second = room({
+        take_index: 1,
+        takes: [
+          take(["p_host", "g1"]),
+          take(["p_host", "g1"], { take_index: 1 }),
+        ],
+      });
+      expect(status(second, both)).toBe("waiting");
+      const now = both.map((r) => ({ ...r, take_index: 1 }));
+      expect(status(second, [...both, ...now])).toBe("ready");
+    });
+
+    it("waits when an earlier take has an owed guest with no rows at all", () => {
+      const second = room({
+        take_index: 1,
+        takes: [take(["p_host", "g1"]), take(["p_host"], { take_index: 1 })],
+      });
+      const rows = [row("p_host"), { ...row("p_host"), take_index: 1 }];
+      expect(status(second, rows)).toBe("waiting");
+    });
+
+    it("waits for an earlier take that has not landed", () => {
+      const second = room({
+        take_index: 1,
+        takes: [
+          take(["p_host", "g1"]),
+          take(["p_host", "g1"], { take_index: 1 }),
+        ],
+      });
+      const now = both.map((r) => ({ ...r, take_index: 1 }));
+      const earlier = [row("g1", { file_ack: true, landed: false })];
+      expect(status(second, [...earlier, ...now])).toBe("waiting");
+    });
+
+    it("waits on rows polled before the stop", () => {
+      expect(status(room(), both, { fetchedAfterStop: false })).toBe("waiting");
+    });
+
+    it("waits until a state read has answered, and never reads a missing one as saved", () => {
+      expect(status(room(), both, { unsaved: null })).toBe("waiting");
+      expect(unsavedOf(room())).toBeNull();
+      expect(unsavedOf(room({ unlanded_takes: 0 }))).toEqual(SAVED);
+    });
+
+    it("holds the end for a participant who declined mid-take, outside the take's roster", () => {
+      const declined = room({
+        takes: [take(["p_host"])],
+        participants: [host, ava],
+      });
+      const rows = [
+        row("p_host"),
+        row("g1", { file_ack: true, landed: false }),
+      ];
+      expect(status(declined, rows)).toBe("waiting");
+    });
+
+    it("holds the end for a guest who resumed after a pause and uploaded only one segment", () => {
+      const resumed = room({
+        takes: [
+          take(["p_host", "g1"], {
+            pauses: [{ seq: 1, pause_wall_ms: 10, resume_wall_ms: 20 }],
+            stopped_wall_ms: 90,
+          }),
+        ],
+      });
+      expect(status(resumed, both)).toBe("waiting");
+      expect(
+        status(resumed, [...both, { ...row("g1"), segment_index: 1 }]),
+      ).toBe("ready");
+    });
+
+    it("does not count a Resume at the stop itself as another segment", () => {
+      const stoppedWhilePaused = room({
+        takes: [
+          take(["p_host", "g1"], {
+            pauses: [{ seq: 1, pause_wall_ms: 10, resume_wall_ms: 90 }],
+            stopped_wall_ms: 90,
+          }),
+        ],
+      });
+      expect(status(stoppedWhilePaused, both)).toBe("ready");
+    });
+
+    it("waits for a segment a participant reported but has not landed", () => {
+      const reported = room({
+        takes: [take(["p_host", "g1"], { segment_reports: { g1: 2 } })],
+      });
+      expect(status(reported, both)).toBe("waiting");
+      expect(
+        status(reported, [...both, { ...row("g1"), segment_index: 1 }]),
+      ).toBe("ready");
+    });
+  });
+
+  it("does not require someone outside the roster who has no rows", () => {
+    expect(status(room({ takes: [take(["g1"])] }), [row("g1")])).toBe("ready");
+  });
+
+  it("fails on a land_failed row", () => {
+    expect(
+      endRoomReadiness(
+        room(),
+        [...both, row("g1", { file_ack: true, land_failed: true })],
+        ok,
+      ),
+    ).toMatchObject({ status: "failed", code: "land_failed" });
+  });
+
+  it("waits while the host keeper is finalizing and fails when it errored", () => {
+    expect(
+      status(room(), both, { hostKeeper: { settled: false, error: null } }),
+    ).toBe("waiting");
+    expect(
+      endRoomReadiness(room(), both, {
+        ...ok,
+        hostKeeper: { settled: true, error: "disk full" },
+      }),
+    ).toMatchObject({ status: "failed", code: "keeper_error" });
+  });
+
+  it("ignores a keeper error when the host's mic was not in the take", () => {
+    const micOff = room({ takes: [take(["g1"])] });
+    expect(
+      status(micOff, [row("g1")], {
+        hostKeeper: { settled: true, error: "disk full" },
+      }),
+    ).toBe("ready");
+  });
+
+  it("waits for pending live comments", () => {
+    expect(status(room({ comments: [{ id: "c1" } as never] }), both)).toBe(
+      "waiting",
+    );
+  });
+
+  describe("the server's counts", () => {
+    it("waits while a take is saving or not on the timeline, and fails on a stalled recording", () => {
+      expect(status(room(), both, { unsaved: { ...SAVED, saving: 1 } })).toBe(
+        "waiting",
+      );
+      expect(status(room(), both, { unsaved: { ...SAVED, takes: 1 } })).toBe(
+        "waiting",
+      );
+      expect(
+        endRoomReadiness(room(), both, {
+          ...ok,
+          unsaved: { ...SAVED, stalled: 1 },
+        }),
+      ).toMatchObject({ status: "failed", code: "stalled" });
+    });
+  });
+
+  describe("a participant who left before their recording saved", () => {
+    const left = () => room({ participants: [host, gone] });
+
+    it("is lost only once nobody else is being waited for", () => {
+      expect(endRoomReadiness(left(), [row("p_host")], ok)).toMatchObject({
+        status: "lost",
+        people: [{ participant_id: "g1", name: "Ava" }],
+      });
+      expect(status(left(), [])).toBe("waiting");
+      expect(status(room(), [row("p_host")])).toBe("waiting");
+    });
+
+    it("is lost with a partial row too", () => {
+      expect(
+        status(left(), [
+          row("p_host"),
+          row("g1", { file_ack: false, landed: false }),
+        ]),
+      ).toBe("lost");
+    });
+
+    it("passes once the host chose to end without them, but not over someone else's stalled recording", () => {
+      const rows = [row("p_host")];
+      expect(
+        status(left(), rows, {
+          excuse: ["g1"],
+          unsaved: { takes: 1, saving: 0, stalled: 1 },
+        }),
+      ).toBe("ready");
+      expect(
+        endRoomReadiness(left(), rows, {
+          ...ok,
+          excuse: ["g1"],
+          unsaved: { takes: 1, saving: 0, stalled: 2 },
+        }),
+      ).toMatchObject({ status: "failed", code: "stalled" });
+      expect(
+        status(left(), rows, {
+          excuse: ["g1"],
+          unsaved: { takes: 2, saving: 0, stalled: 1 },
+        }),
+      ).toBe("waiting");
+    });
+  });
+
+  it("does not owe a removed participant who uploaded nothing", () => {
+    const removed = room({ participants: [host, { ...ava, removed: true }] });
+    expect(status(removed, [row("p_host")])).toBe("ready");
+  });
+
+  it("falls back to consented participants when the snapshot has no take roster", () => {
+    const bare = recordSnapshot({
+      state: "stopped",
+      take_index: 0,
+      participants: [host, ava],
+    });
+    expect(status(bare, [row("g1")])).toBe("waiting");
+    expect(status(bare, both)).toBe("ready");
+  });
+});
+
+describe("endRoomAsk", () => {
+  const guest = (id: string, over = {}) =>
+    recordParticipant({ participant_id: id, display_name: id, ...over });
+  const lobby = (people: ReturnType<typeof guest>[]) =>
+    recordSnapshot({
+      state: "lobby",
+      take_index: -1,
+      participants: [host, ...people],
+    });
+
+  it("ends an idle empty room on one tap", () => {
+    expect(endRoomAsk(lobby([])).needsConfirm).toBe(false);
+  });
+
+  it("counts connected guests only, not producers, the disconnected or the removed", () => {
+    const ask = endRoomAsk(
+      lobby([
+        guest("a"),
+        guest("b", { connected: false }),
+        guest("c", { removed: true }),
+        guest("d", { role: "producer" }),
+      ]),
+    );
+    expect(ask).toMatchObject({
+      guests: 1,
+      needsConfirm: true,
+      title: "End room for 1 guest?",
+      message: "Everyone in it is sent out.",
+    });
+  });
+
+  it("words guests in the plural and a running or paused take with the save", () => {
+    for (const state of ["recording", "paused"] as const) {
+      expect(
+        endRoomAsk(
+          recordSnapshot({
+            state,
+            participants: [host, guest("a"), guest("b")],
+          }),
+        ),
+      ).toMatchObject({
+        needsConfirm: true,
+        title: "End room for 2 guests?",
+        message: "Recording stops and saves.",
+      });
+    }
+  });
+
+  it("asks for a lone host's take, and for a producer alone", () => {
+    expect(
+      endRoomAsk(recordSnapshot({ state: "paused", participants: [host] })),
+    ).toMatchObject({
+      needsConfirm: true,
+      title: "End room?",
+      message: "Recording stops and saves.",
+    });
+    expect(endRoomAsk(lobby([guest("p", { role: "producer" })]))).toMatchObject(
+      { needsConfirm: true, guests: 0, title: "End room?" },
+    );
+  });
+});

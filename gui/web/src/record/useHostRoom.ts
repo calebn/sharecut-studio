@@ -13,6 +13,7 @@ import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
 import { errorMessage } from "../utils/apiError";
 import { sourceIdPointToTimeline } from "../utils/timebase";
+import { type EndUnsaved, unsavedOf } from "./endRoom";
 import { endGate, startBlockerItems, TAKE_CONTROL } from "./hostControls";
 import {
   prepareHostKeeperStorage,
@@ -276,6 +277,7 @@ export function useHostRoom(
     void retryHostKeeperStorage().catch(() => undefined);
   }, []);
 
+  // A second call in the same tick sees the state's old value; the ref closes that gap.
   const busyNow = useRef(false);
   const runCommandAsync = async (
     commandId: string,
@@ -394,30 +396,20 @@ export function useHostRoom(
   }, [request]);
 
   const recheck = useCallback(() => setLookupNonce((value) => value + 1), []);
-  const refreshHostSegments = hostPoll.refresh;
-  /**
-   * Ending asks for status that postdates the stop: a fresh segment poll, and the room read again so
-   * the server's unlanded counts are not the ones hydration left in the store. Returns the poll's number.
-   */
-  const refreshEndStatus = useCallback(() => {
-    if (projectPath) {
-      void loadHostRecordState(projectPath)
-        .then((found) => {
-          if (
-            found &&
-            found.session_id !== useRecordHostStore.getState().endedSessionId &&
-            shouldApplyRecordSnapshot(
-              found,
-              useRecordHostStore.getState().snapshot,
-            )
-          ) {
-            useRecordHostStore.getState().setSnapshot(found);
-          }
-        })
-        .catch(() => undefined);
+  /** A state read for the server's unsaved counts, which a socket frame lacks; the room it shows is kept if newer. */
+  const fetchUnsaved = useCallback(async (): Promise<EndUnsaved | null> => {
+    if (!projectPath) return null;
+    const found = await loadHostRecordState(projectPath);
+    if (!found) return null;
+    const store = useRecordHostStore.getState();
+    if (
+      found.session_id !== store.endedSessionId &&
+      shouldApplyRecordSnapshot(found, store.snapshot)
+    ) {
+      store.setSnapshot(found);
     }
-    return refreshHostSegments();
-  }, [projectPath, refreshHostSegments]);
+    return unsavedOf(found);
+  }, [projectPath]);
   const forgetRoom = useCallback((sessionId: string) => {
     const shown =
       useRecordHostStore.getState().snapshot?.session_id === sessionId;
@@ -535,8 +527,8 @@ export function useHostRoom(
     roomTone,
     hostSegments,
     hostSegmentsSeq: hostPoll.answeredSeq,
-    refreshHostSegments,
-    refreshEndStatus,
+    refreshHostSegments: hostPoll.refresh,
+    fetchUnsaved,
     captureSettled,
     control,
     blockers,
