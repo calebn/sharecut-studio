@@ -138,7 +138,7 @@ export const LoadFailed: Story = {
 };
 
 export const LongNames: Story = {
-  args: { library: state({ rows: [LONG_NAME, UNUSABLE, ...KITS] }) },
+  args: { library: state({ rows: [LONG_NAME, ...KITS] }) },
   globals: { viewport: { value: "mobile360", isRotated: false } },
 };
 
