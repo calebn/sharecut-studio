@@ -244,7 +244,7 @@ into it; there is no sidecar process.
   still sends `application/zip`). The declaration is what lets Files, Mail and AirDrop offer
   ShareCut; `.zip` is not claimed. The document type's role is Viewer (the app only reads and
   copies) with rank Owner. `tests/test_ios_template.py` pins the entries the engine needs. Mail and
-  AirDrop copies land in `Documents/Inbox` and are not swept yet (a known follow-up).
+  AirDrop copies can land in `Documents/Inbox` and are not swept yet (a known follow-up).
   `gen/` is regenerated each run and stays untracked. No team ID, certificate or profile is in
   the repo: the Simulator build takes the placeholder team `AAAAAAAAAA` from
   `APPLE_DEVELOPMENT_TEAM`.
@@ -385,7 +385,7 @@ into it; there is no sidecar process.
   clears both in every build and sets them only under `cfg!(debug_assertions)`
   (`ios_engine_environment`), and Python ignores the request without the marker.
 - **Received files.** The iOS app takes `.sharecutseg`, `.sharecutkit` and `.zip` files from `RunEvent::Opened`
-  (`file:` URLs only; `project.yml` declares the two own extensions as one document type, Viewer with rank Owner, which is what lets Files, Mail and AirDrop offer ShareCut for them). A `.zip` still arrives only through the Import button or Share, never through Open in. `src/open_bundle.rs` holds the
+  (`file:` URLs only; `project.yml` declares the two own extensions as one document type, Viewer with rank Owner, which is what lets Files, Mail and AirDrop offer ShareCut for them). A `.zip` still arrives only through the Import button, never through Open in. `src/open_bundle.rs` holds the
   logic and compiles off-device. `src/ios/mod.rs` runs the copy on its own thread inside
   `startAccessingSecurityScopedResource` (`src/ios/scope.rs`) and refuses a symlink, a non-file or more than
   1 GiB. The copy goes to `<temporary directory>/sharecut-inbox/<uuid>/<sanitised name>`, and the host removes entries over an hour old at launch. The

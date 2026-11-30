@@ -598,6 +598,22 @@ def test_the_plist_declares_one_document_type_for_the_two_own_extensions() -> No
     assert props["LSSupportsOpeningDocumentsInPlace"] is True
 
 
+def test_the_document_type_names_its_types_by_uti_and_not_by_file_extension() -> None:
+    doc = _ios_props()["CFBundleDocumentTypes"][0]
+    assert "CFBundleTypeExtensions" not in doc
+    assert set(doc) == {
+        "CFBundleTypeName",
+        "CFBundleTypeRole",
+        "LSHandlerRank",
+        "LSItemContentTypes",
+    }
+
+
+def test_the_plist_imports_no_type_so_zip_is_not_claimed() -> None:
+    assert "UTImportedTypeDeclarations" not in _ios_props()
+    assert "UTImportedTypeDeclarations" not in TEMPLATE
+
+
 def test_each_exported_type_is_a_zip_with_its_own_extension_and_mime() -> None:
     decls = _ios_props()["UTExportedTypeDeclarations"]
     by_id = {d["UTTypeIdentifier"]: d for d in decls}

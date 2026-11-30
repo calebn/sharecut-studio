@@ -17,7 +17,7 @@ pub const MAX_BUNDLE_BYTES: u64 = 1 << 30;
 pub const INBOX_MAX_AGE: Duration = Duration::from_secs(60 * 60);
 const MAX_PENDING: usize = 16;
 const MAX_NAME_BYTES: usize = 120;
-// `zip` is accepted for the Import and Share paths but is deliberately not claimed in the iOS plist.
+// `zip` is tolerated if iOS ever hands one over, but it is deliberately not claimed in the iOS plist.
 const BUNDLE_EXTENSIONS: [&str; 3] = ["sharecutseg", "sharecutkit", "zip"];
 
 /// One received file: its inbox id (the engine route's path segment), display name and size.
@@ -476,6 +476,27 @@ mod tests {
             write_capped(&src, &folder.join("a.zip"), 5),
             Err(InboxError::TooLarge)
         );
+    }
+
+    #[test]
+    fn a_short_age_would_delete_a_file_before_the_page_fetches_it() {
+        assert_eq!(INBOX_MAX_AGE, Duration::from_secs(3600));
+    }
+
+    #[test]
+    fn the_bundle_cap_is_one_gibibyte() {
+        assert_eq!(MAX_BUNDLE_BYTES, 1 << 30);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_streamed_copy_over_the_cap_leaves_no_folder() {
+        let dir = Dir::new("cap-stream-clean");
+        assert_eq!(
+            copy_to_inbox(Path::new("/proc/self/status"), &dir.inbox(), 5),
+            Err(InboxError::TooLarge)
+        );
+        assert_eq!(fs::read_dir(dir.inbox()).unwrap().count(), 0);
     }
 
     #[cfg(unix)]
