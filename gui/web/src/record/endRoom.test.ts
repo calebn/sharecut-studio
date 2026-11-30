@@ -6,6 +6,8 @@ import {
   type EndUnsaved,
   endRoomAsk,
   endRoomReadiness,
+  excuseOf,
+  pruneExcuse,
   unsavedOf,
 } from "./endRoom";
 import {
@@ -693,5 +695,89 @@ describe("createRoomHold", () => {
       },
       createHeldSaving("Wait for the live comments to reach the timeline."),
     );
+  });
+});
+
+describe("pruneExcuse", () => {
+  const at = (people: ReturnType<typeof recordParticipant>[]) =>
+    recordSnapshot({ participants: [host, ...people] });
+  const stamped = (over: Partial<typeof ava>) => ({
+    ...ava,
+    connected_wall_ms: 1000,
+    ...over,
+  });
+
+  it("stamps each id with the person's connect time, null when unknown", () => {
+    expect(
+      excuseOf(at([stamped({ connected: false })]), ["g1", "nobody"]),
+    ).toEqual([
+      { id: "g1", connectedAtMs: 1000 },
+      { id: "nobody", connectedAtMs: null },
+    ]);
+  });
+
+  it("keeps someone who is still gone", () => {
+    const excuse = [{ id: "g1", connectedAtMs: 1000 }];
+    expect(pruneExcuse(at([stamped({ connected: false })]), excuse)).toEqual(
+      excuse,
+    );
+  });
+
+  it("drops someone who is connected again", () => {
+    expect(
+      pruneExcuse(at([stamped({ connected: true })]), [
+        { id: "g1", connectedAtMs: 1000 },
+      ]),
+    ).toEqual([]);
+  });
+
+  it("drops someone whose connect stamp moved, even when they are gone again", () => {
+    expect(
+      pruneExcuse(
+        at([stamped({ connected: false, connected_wall_ms: 2500 })]),
+        [{ id: "g1", connectedAtMs: 1000 }],
+      ),
+    ).toEqual([]);
+  });
+
+  it("falls back to the connected flag when either stamp is missing", () => {
+    const noStamp = { ...ava, connected: false, connected_wall_ms: null };
+    expect(
+      pruneExcuse(at([noStamp]), [{ id: "g1", connectedAtMs: 1000 }]),
+    ).toHaveLength(1);
+    expect(
+      pruneExcuse(at([stamped({ connected: false })]), [
+        { id: "g1", connectedAtMs: null },
+      ]),
+    ).toHaveLength(1);
+  });
+
+  it("keeps people the snapshot does not know and never mutates its input", () => {
+    const excuse = [
+      { id: "ghost", connectedAtMs: null },
+      { id: "g1", connectedAtMs: 1000 },
+    ];
+    const copy = structuredClone(excuse);
+    expect(pruneExcuse(at([stamped({ connected: true })]), excuse)).toEqual([
+      { id: "ghost", connectedAtMs: null },
+    ]);
+    expect(excuse).toEqual(copy);
+  });
+
+  it("waits, not ends, while an excused guest is connected and short", () => {
+    const rows = [row("p_host")];
+    const snapshot = recordSnapshot({
+      state: "stopped",
+      take_index: 0,
+      participants: [host, ava],
+      takes: [take(["p_host", "g1"])],
+    });
+    const result = endRoomReadiness(snapshot, rows, {
+      fetchedAfterStop: true,
+      hostKeeper: { settled: true, error: null },
+      unsaved: { takes: 1, saving: 1, stalled: 0 },
+      excuse: ["g1"],
+    });
+    expect(result.status).toBe("waiting");
   });
 });
