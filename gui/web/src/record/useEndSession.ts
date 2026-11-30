@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { revokeHostRoom } from "../api";
 import { errorMessage } from "../utils/apiError";
+import { useRecordHostStore } from "./hostStore";
 import { END_SESSION_UNDO_MS } from "./types";
 
 type Ending = { projectPath: string; sessionId: string };
@@ -69,7 +70,8 @@ export function useEndSession({
       !projectPath ||
       !sessionId ||
       pending.current ||
-      committing
+      committing ||
+      useRecordHostStore.getState().endingRoom
     ) {
       return;
     }

@@ -1023,7 +1023,7 @@ describe("RoomView as the host", () => {
         expect(onCancel).toHaveBeenCalledTimes(1);
       });
 
-      it("moves focus to Cancel when End room is pressed and back to End room when it returns", () => {
+      it("moves focus to Cancel when End room runs and back to End room when it returns", async () => {
         const onEnd = vi.fn();
         const onCancel = vi.fn();
         const { update } = renderRoom({
@@ -1031,13 +1031,48 @@ describe("RoomView as the host", () => {
           embedded: true,
           endRoom: { busy: false, onEnd, onCancel },
         });
-        screen.getByRole("button", { name: "End room" }).focus();
+        await userEvent.click(screen.getByRole("button", { name: "End room" }));
         update({ endRoom: { busy: true, onEnd, onCancel } });
         expect(
           screen.getByRole("button", { name: "Cancel ending the room" }),
         ).toHaveFocus();
         update({ endRoom: { busy: false, onEnd, onCancel } });
         expect(screen.getByRole("button", { name: "End room" })).toHaveFocus();
+      });
+
+      it("returns focus to End room when the question it asked is declined", async () => {
+        const onEnd = vi.fn();
+        const wait = {
+          busy: false,
+          onEnd,
+          disabledReason: "Ending the room is already under way.",
+        };
+        const { update } = renderRoom({
+          ...host,
+          embedded: true,
+          endRoom: { busy: false, onEnd },
+        });
+        await userEvent.click(screen.getByRole("button", { name: "End room" }));
+        update({ endRoom: wait });
+        (document.activeElement as HTMLElement | null)?.blur();
+        update({ endRoom: { busy: false, onEnd } });
+        expect(screen.getByRole("button", { name: "End room" })).toHaveFocus();
+      });
+
+      it("focuses Cancel, not the status text, once Cancel is offered after the dialog", async () => {
+        const onEnd = vi.fn();
+        const onCancel = vi.fn();
+        const { update } = renderRoom({
+          ...host,
+          embedded: true,
+          endRoom: { busy: false, onEnd },
+        });
+        await userEvent.click(screen.getByRole("button", { name: "End room" }));
+        update({ endRoom: { busy: true, onEnd } });
+        update({ endRoom: { busy: true, onEnd, onCancel } });
+        expect(
+          screen.getByRole("button", { name: "Cancel ending the room" }),
+        ).toHaveFocus();
       });
 
       it("shows no Cancel when the end cannot be cancelled", () => {

@@ -224,6 +224,14 @@ export function useHostRoom(
     (currentTake?.consented_participant_ids ?? []).includes(
       HOST_PARTICIPANT_ID,
     );
+  // Whether this device's keeper recorded the current take: its file is owed from the moment it
+  // settles, before the server has its report or a row.
+  const keeperTake = useRef<string | null>(null);
+  const takeKey = snapshot
+    ? `${snapshot.session_id}:${snapshot.take_index}`
+    : null;
+  if (recordingLocally && takeKey) keeperTake.current = takeKey;
+  const keeperRanTake = takeKey !== null && keeperTake.current === takeKey;
   const upload = useRecordUpload({
     enabled: !!snapshot,
     roomState: snapshot?.state,
@@ -534,6 +542,7 @@ export function useHostRoom(
     refreshHostSegments: hostPoll.refresh,
     fetchUnsaved,
     captureSettled,
+    keeperRanTake,
     control,
     blockers,
     startBlocked,

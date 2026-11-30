@@ -236,18 +236,33 @@ export function RoomView({
   const endCancelRef = useRef<HTMLButtonElement>(null);
   const endStatusRef = useRef<HTMLSpanElement>(null);
   const endBusy = endRoom?.busy ?? false;
-  const wasEndBusy = useRef(false);
+  const endHasCancel = !!endRoom?.onCancel;
+  const endDisabled = !!endRoom?.disabledReason;
+  // Pressing End room hands focus to the dialog and then to Cancel; a way out of either returns it.
+  const endPressed = useRef(false);
+  const endCancelFocused = useRef(false);
   useEffect(() => {
-    const was = wasEndBusy.current;
-    wasEndBusy.current = endBusy;
-    if (was === endBusy) return;
+    const active = document.activeElement;
     const lost =
-      !document.activeElement || document.activeElement === document.body;
-    const inside = document.activeElement?.closest(".sys-room-view-end");
-    if (!lost && !inside) return;
-    if (endBusy) (endCancelRef.current ?? endStatusRef.current)?.focus();
-    else endButtonRef.current?.focus();
-  }, [endBusy]);
+      !active ||
+      active === document.body ||
+      !!active.closest(".sys-room-view-end");
+    if (!lost) return;
+    if (endBusy) {
+      if (endHasCancel && !endCancelFocused.current) {
+        endCancelFocused.current = true;
+        endCancelRef.current?.focus();
+      } else if (!endHasCancel) {
+        endStatusRef.current?.focus();
+      }
+      return;
+    }
+    endCancelFocused.current = false;
+    if (endPressed.current && !endDisabled) {
+      endPressed.current = false;
+      endButtonRef.current?.focus();
+    }
+  }, [endBusy, endHasCancel, endDisabled]);
   const tabId = useId();
   const [railTab, setRailTab] = useState<RailTab>("comments");
   const [notesChoice, setNotesChoice] = useState<boolean | undefined>();
@@ -416,7 +431,10 @@ export function RoomView({
                   ref={endButtonRef}
                   variant="danger"
                   className="sys-room-view-end-button"
-                  onClick={endRoom.onEnd}
+                  onClick={() => {
+                    endPressed.current = true;
+                    endRoom.onEnd();
+                  }}
                   disabledReason={endRoom.disabledReason}
                 >
                   {END_ROOM_LABEL}
