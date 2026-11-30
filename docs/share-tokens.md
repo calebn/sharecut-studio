@@ -406,17 +406,23 @@ old room pending, so restoring it answers `record_room_conflict`). Remint is ref
 `recording` or `paused` (`RecordStateError`, HTTP 409, CLI non-zero, MCP error:
 "A take is open (REC/PAUSED). Stop it before minting a new room."). Stop the
 take first. A successful remint revokes every guest and producer token of the
-earlier rooms, the host's current room included, with no Undo (the GUI therefore holds
-Create record links, from every stage and from the command palette's Create record room,
-while the current room has a running take, anyone in it or an unsaved recording, and points
-to the Record header's End room; an earlier live room with people in it is not checked and is
-revoked; the server does not hold at all and a take or guest can arrive between the GUI's check and the
-request, see
-[recording-session.md](recording-session.md#session-kind-and-urls) and the race noted there) (land rollbacks survive; an unlanded stopped take the server can see only warns, and
-`--land-first` lands it first); a revoke
-that fails raises `record_stale_links` with the new room and the old session ids (when neither
-listing of the earlier rooms succeeds, it carries `unverified: true` and no ids; the next mint
-checks them again and ends that new room too). Re-invite
+earlier rooms, the host's current room included, with no Undo. Land rollbacks
+survive; an unlanded stopped take the server can see only warns, and
+`--land-first` lands it first. A revoke that fails raises `record_stale_links`
+with the new room and the old session ids (when neither listing of the earlier
+rooms succeeds, it carries `unverified: true` and no ids; the next mint checks
+them again and ends that new room too).
+
+The server does not hold a mint for people or unsaved recordings, so the GUI
+does: Create record links (from the Invite sheet, and from the command
+palette's Create record room) is held while the current room has a running
+take, anyone in it or an unsaved recording, and points to End room in the
+Record header. An earlier live room with people in it is not checked and is
+revoked. A take or guest can arrive between the GUI's check and the request; see
+[recording-session.md](recording-session.md#session-kind-and-urls) for the
+check and that race.
+
+Re-invite
 (`--session-id`) requires a usable room that is the active one. A crash after the guest mint can leave a one-token room;
 the same revoke path still clears it. Prefix↔kind is enforced by
 `lookup_share(..., kind=)`. Recorded clients (`join`) upload full-quality recording chunks on
