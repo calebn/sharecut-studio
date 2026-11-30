@@ -102,19 +102,19 @@ describe("useHeaderProps role hint", () => {
     useDawStore.setState({ frozenReview: false });
   });
 
-  const PUBLISHED = "You can comment on this published copy. The host decides.";
-
-  const asPublishedCommenter = () => {
-    asCommenter(["view"]);
-    useDawStore.setState({ frozenReview: true });
-  };
-
   const asCommenter = (shareCapabilities: string[] | null) =>
     useDawStore.setState({
       projectPath: "share:tok",
       guestMode: "comment",
       shareCapabilities,
     });
+
+  const PUBLISHED = "You can comment on this published copy. The host decides.";
+
+  const asPublishedCommenter = () => {
+    asCommenter(["view"]);
+    useDawStore.setState({ frozenReview: true });
+  };
 
   it("says the role's sentence once through the status region, with no toast", () => {
     asCommenter(["view"]);

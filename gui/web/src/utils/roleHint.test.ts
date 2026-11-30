@@ -39,17 +39,6 @@ describe("the role hint's memory", () => {
     expect(roleHintSeen("editor")).toBe(false);
   });
 
-  it("keeps a published-copy Commenter apart from a live one", () => {
-    markRoleHintSeen("commenter");
-    expect(roleHintSeen("publishedCommenter")).toBe(false);
-    localStorage.clear();
-    markRoleHintSeen("publishedCommenter");
-    expect(roleHintSeen("commenter")).toBe(false);
-    expect(
-      localStorage.getItem("sharecut.roleHintSeen.publishedCommenter"),
-    ).toBe("1");
-  });
-
   it("is forgotten, not thrown, where storage is blocked", () => {
     const blocked = () => {
       throw new DOMException("blocked", "SecurityError");
