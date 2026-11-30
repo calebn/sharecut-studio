@@ -306,8 +306,9 @@ device's keeper recorded the take) has all the segments they owe landed,
 earlier takes the server still counts have landed and no live comment is
 pending (`endRoomReadiness`). The server's unsaved counts (`unlanded_takes`,
 `unlanded_saving`, `unlanded_stalled`) come from a state read made after the
-stop and again in the tick that calls the same restorable revoke, and offers
-the same Undo; if that read cannot be made the room stays open. The server still does not enforce any of this.
+stop and again in the tick that revokes; the revoke is the same restorable one
+Invite and Deliver use and offers the same Undo. If that read cannot be made
+the room stays open. The server still does not enforce any of this.
 
 Capture, ingest, host lobby, mix-minus graph: FOSS core. Public `/rec/` guest
 routes: collaboration extension + relay allowlist, exactly like `/r/`.
