@@ -118,12 +118,6 @@ function TileBody({
         </span>
       ) : null}
       {badges}
-      {numeral ? (
-        // Spoken once when the countdown opens; the numeral itself stays silent.
-        <span className="sys-room-numeral" aria-hidden="true">
-          {numeral}
-        </span>
-      ) : null}
       {you && onPress ? (
         <span className="sys-room-devices" aria-hidden="true">
           <SystemIcon name="sliders-horizontal" size={14} />
@@ -141,6 +135,12 @@ function TileBody({
       <div className="sys-room-main">
         <div className="sys-room-face" style={levelStyle}>
           <PersonAvatar person={person} size={32} />
+          {numeral ? (
+            // Spoken once when the countdown opens; the numeral itself stays silent.
+            <span className="sys-room-numeral" aria-hidden="true">
+              {numeral}
+            </span>
+          ) : null}
           {saving ? <SavingRing saving={saving} /> : null}
         </div>
         {status ? <span className="sys-room-status">{status}</span> : null}

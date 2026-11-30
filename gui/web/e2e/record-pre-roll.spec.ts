@@ -7,6 +7,7 @@ import {
   markSharecutE2e,
   openHostRecordRoom,
   roomPill,
+  roomTile,
 } from "./recordRoom";
 import { withShareableProject } from "./shareableProject";
 import { openProject } from "./stageNav";
@@ -45,9 +46,15 @@ test.describe("Quiet please", () => {
         });
         await expect(record).toBeEnabled();
 
+        const tileBefore = await roomTile(host, "Ava").boundingBox();
         await record.click();
         await expect(roomPill(guest)).toHaveText(QUIET);
         await expect(roomPill(host)).toHaveText(QUIET);
+        // The count does not move the room: the tiles stay where they were.
+        const tileDuring = await roomTile(host, "Ava").boundingBox();
+        expect(tileDuring?.y).toBe(tileBefore?.y);
+        // The numeral covers the avatar only, so the name keeps full contrast.
+        await expect(host.locator(".sys-room-numeral").first()).toBeVisible();
         // The guest's pill and numeral read the same countdown the host runs.
         await expect(guest.locator(".sys-room-numeral").first()).toBeVisible();
         const startNow = roomDlg.getByRole("button", { name: "Start now" });

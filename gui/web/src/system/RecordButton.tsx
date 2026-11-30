@@ -257,7 +257,7 @@ export function RecordButton({
           </span>
         </>
       ) : countdown ? (
-        <span className="sys-record-hint" aria-hidden="true">
+        <span className="sys-record-hint" data-countdown="" aria-hidden="true">
           {COUNTDOWN_CAPTION}
         </span>
       ) : words ? (

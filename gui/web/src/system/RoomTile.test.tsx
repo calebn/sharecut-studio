@@ -311,6 +311,8 @@ describe("RoomTile countdown numeral", () => {
     const numeral = container.querySelector(".sys-room-numeral");
     expect(numeral?.textContent).toBe("3");
     expect(numeral).toHaveAttribute("aria-hidden", "true");
+    // over the avatar disc only, so the name and meter keep their contrast
+    expect(numeral?.parentElement).toHaveClass("sys-room-face");
     expect(
       screen.getByRole("group", { name: roomTileLabel(live({})) }),
     ).toBeInTheDocument();
