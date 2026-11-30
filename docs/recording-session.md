@@ -152,7 +152,7 @@ if no earlier session IDs are known, then `podcast review revoke-share --project
 for each earlier room to end. Keep the room JSON private because it contains invite links.
 The GUI treats that 409 as a made room: it lists the room, copies the guest link and tells the host
 that earlier links may still work. It directs the host to end earlier rooms in Invite
-and warns that creating another room may end the room just created. It does not
+(each earlier room has its own End room there) and warns that creating another room may end the room just created. It does not
 mint again on its own. An old guest's open socket is closed by the periodic share
 recheck (within about 5 s while active, 30 s idle), and a joined old guest also fails
 `participant_active` after the remint. Re-invite (`--session-id`) only mints into the
@@ -285,12 +285,13 @@ their own if no new clips).
 
 A crash after the guest mint and before the producer mint can leave a one-token
 room. `revoke_room` / End room / `podcast review revoke-share --session-id`
-still clear it. The Invite sheet's **End room** waits while a take is running or
-not yet on the timeline (the same gate as End session, `endGate`), asks first
-when someone is connected, and otherwise acts at once and the toast offers Undo
-for 10 s (the server does not enforce the gate; the GUI does, and MCP and CLI
-revoke are unchanged; the server guard is a follow-up, #4660 checklist): it
-calls the host route `POST /api/shares/rooms/{session_id}/revoke` with
+still clear it. **End room** lives in the Record stage header, which stops and saves the take
+before it ends the room. The Invite sheet has an **End room** only for an
+earlier room that is not the Record stage's current room, once the host's
+Record state is known; it has no take to save, so it acts at once and the toast
+offers Undo for 10 s. The server does not enforce the save gate; the GUI does,
+and MCP and CLI revoke are unchanged (the server guard is a follow-up, #4660
+checklist). Ending a room calls the host route `POST /api/shares/rooms/{session_id}/revoke` with
 `restorable: true`, so the links die at once and the room's end-of-session work
 (summary, land cleanup) waits 10 s, and `POST
 /api/shares/rooms/{session_id}/restore` brings the same links back until then,
