@@ -1182,14 +1182,18 @@ button.sys-version-line {
 
 /* useBarFit steps `data-fit` up from 0 until the bar fits, and each level gives
    up one more thing: 1 the 40 rem layout (the "/ total" goes), 2 the Following
-   detail, 3 the Status pills' text, 4 the skip buttons, 5 the cuts, 6 the hear
+   detail, 3 the Status pills' text, 4 the skip buttons, 5 the cuts. From there
+   the order depends on whether the bar draws a speed button. With one (a
+   tablet's or a desktop's): 6 the speed button and its reason, 7 the hear
    chevron (above 22 rem outside a short frame, where A and B open the same
-   menu), 7 the other pills, the speed button and the status, 8 Comment, Retry and
-   the Audio error pill. Pills and the speed reason are hidden visually and keep
+   menu) with the other pills and the status, 8 Comment (a phone Editor guest's,
+   which has the history pair, keeps it), Retry and the Audio error pill.
+   Without one (a phone's): 6 the hear chevron, 7 the other pills and the
+   status, 8 as above. Pills and the speed reason are hidden visually and keep
    their names; the skip buttons, the speed button, Stop following, Comment and
-   Retry are `display: none`, so they take no focus. The hear chevron is the exception: at levels 6 to 8 above 22 rem
-   outside a short frame it is a 1 px clipped box, not `display: none`, so Tab
-   still reaches it. Keyboard focus reveals the trigger over the A/B group. */
+   Retry are `display: none`, so they take no focus. The hear chevron is the
+   exception: where it goes it is a 1 px clipped box, not `display: none`, so
+   Tab still reaches it. Keyboard focus reveals the trigger over the A/B group. */
 .sys-player-host > .sys-player .sys-player-pill > svg,
 .sys-player-host > .sys-player .sys-pill-x {
   flex: none;
@@ -1340,9 +1344,10 @@ button.sys-version-line {
     .sys-player-following,
     .sys-player-solo,
     .sys-player-mix,
-    .sys-player-speed-reason,
     .sys-player-status
-  ) {
+  ),
+.sys-player-host:is([data-fit="6"], [data-fit="7"], [data-fit="8"])
+  .sys-player-speed-reason {
   position: absolute;
   inline-size: 1px;
   block-size: 1px;
@@ -1367,17 +1372,28 @@ button.sys-version-line {
   display: none;
 }
 
-/* Level 6: A and B are not drawn at 22 rem and under or in a short frame, so
-   there the chevron is the only hear menu and stays. */
+/* Levels 7 and 8, and level 6 in a bar that draws no speed button (a phone's):
+   the chevron is clipped. A bar with a speed button gives that up at level 6
+   instead, so the chevron is clipped one level later. A and B are not drawn at
+   22 rem and under or in a short frame, so there the chevron is the only hear
+   menu and stays. */
 @container sys-player (width > 22rem) {
   html:not([data-frame-short])
-    .sys-player-host:is([data-fit="6"], [data-fit="7"], [data-fit="8"])
+    .sys-player-host:is(
+      [data-fit="7"],
+      [data-fit="8"],
+      [data-fit="6"]:not(:has(.sys-player-speed))
+    )
     .sys-player-hear {
     position: relative;
   }
 
   html:not([data-frame-short])
-    .sys-player-host:is([data-fit="6"], [data-fit="7"], [data-fit="8"])
+    .sys-player-host:is(
+      [data-fit="7"],
+      [data-fit="8"],
+      [data-fit="6"]:not(:has(.sys-player-speed))
+    )
     .sys-player-hear-more {
     position: absolute;
     inline-size: 1px;
@@ -1393,7 +1409,11 @@ button.sys-version-line {
 
   /* Reveal keyboard focus without increasing the bar's measured width. */
   html:not([data-frame-short])
-    .sys-player-host:is([data-fit="6"], [data-fit="7"], [data-fit="8"])
+    .sys-player-host:is(
+      [data-fit="7"],
+      [data-fit="8"],
+      [data-fit="6"]:not(:has(.sys-player-speed))
+    )
     .sys-player-hear-more:focus-visible {
     inset: 0;
     inline-size: auto;
@@ -1405,8 +1425,9 @@ button.sys-version-line {
   }
 }
 
-.sys-player-host:is([data-fit="7"], [data-fit="8"])
-  :is(.sys-pill-x, .sys-player-speed) {
+.sys-player-host:is([data-fit="7"], [data-fit="8"]) .sys-pill-x,
+.sys-player-host:is([data-fit="6"], [data-fit="7"], [data-fit="8"])
+  .sys-player-speed {
   display: none;
 }
 
