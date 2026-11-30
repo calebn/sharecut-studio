@@ -39,9 +39,11 @@ from podcast_mcp.services.collaboration.review_shares import (
     create_share,
     drop_share,
     effective_review_version_id,
+    end_registry_only_share,
     list_room_shares,
     list_shares,
     register_share_globally,
+    registry_only_shares,
     resolve_share,
     revoke_share,
     share_holds_media,
@@ -784,7 +786,19 @@ class ShareService:
                 and _row_live(row)
             ):
                 rooms[sid] = None
+        for sid, _token in self._registry_only_record_links():
+            if sid != session_id:
+                rooms[sid] = None
         return list(rooms)
+
+    def _registry_only_record_links(self) -> Sequence[tuple[str, str]]:
+        """(session id, token) of live record links with no row in ``shares.json``."""
+        links: list[tuple[str, str]] = []
+        for row in registry_only_shares(self.ws.project.workspace_path()):
+            sid = str(row.get("session_id") or "")
+            if _row_kind(row) == SHARE_KIND_RECORD and sid and row.get("token"):
+                links.append((sid, str(row["token"])))
+        return links
 
     def _room_fully_revoked(self, session_id: str) -> bool:
         """Revoke the room's links; True only when each link live beforehand was revoked."""
@@ -793,6 +807,7 @@ class ShareService:
             for row in list_room_shares(self.ws.project, session_id)
             if row.get("token")
         }
+        live.update(token for sid, token in self._registry_only_record_links() if sid == session_id)
         return live <= set(self._revoke_room_tokens(session_id))
 
     def _rollback_room(self, session_id: str) -> None:
@@ -809,10 +824,21 @@ class ShareService:
         invalidate_record_session_cache(self.ws.project)
 
     def _revoke_room_tokens(self, session_id: str) -> Sequence[str]:
+        """Revoke the room's links. A link with no ``shares.json`` row (#2329) is ended too,
+        since no host listing shows it and nothing else would end it."""
         rows = list_room_shares(self.ws.project, session_id)
-        if not rows:
-            raise KeyError(f"record room not found: {session_id}")
+        workspace = self.ws.project.workspace_path()
         revoked: list[str] = []
+        for sid, token in self._registry_only_record_links():
+            if sid != session_id:
+                continue
+            try:
+                if end_registry_only_share(workspace, token):
+                    revoked.append(token)
+            except Exception:
+                log.exception("failed to end a record link of room %s", session_id)
+        if not rows and not revoked:
+            raise KeyError(f"record room not found: {session_id}")
         for row in rows:
             token = str(row.get("token") or "")
             if not token:

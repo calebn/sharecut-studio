@@ -65,6 +65,7 @@ stateDiagram-v2
 | **Demote** | On revoke, or when the host-chosen `expires_at` has passed → move to cooldown with `reserved_until = now + 365d`, counted from when the link ends, not from its last use (single transaction). Idle time never demotes a link |
 | **Restorable revoke** | `ShareService.revoke(token, restorable_for=seconds)` and `revoke_room(session_id, restorable_for=seconds)` kill the link at once but keep it restorable. See [Restorable revoke](#restorable-revoke). Without `restorable_for` (every internal caller, MCP and the CLI) a revoke stays final, as above |
 | **Create rollback** | Sidecar write failure → `release_claim` (delete active, **no** cooldown) so flaky disk does not burn coolnames |
+| **Registry-only record link** | An active record row with no sidecar row (a process stopped between the claim and the sidecar write, or a row lost since) still opens but shows in no host listing. Minting a record room and ending a room demote it to cooldown like a revoke (`end_registry_only_share`, #2329); review links are left alone |
 | **Remint** | Allowed only if token absent from active and (absent from cooldown or `reserved_until` passed) |
 | **Tunnel** | Advertise **usable** active tokens only (`list_usable_shares`; `usable_share_tokens` is its token set). The Studio tunnel re-advertises on mint, revoke, expiry and project switch with one `register` frame, with no reconnect ([host-online-relay.md](host-online-relay.md#studio-brings-the-tunnel-up-on-its-own)) |
 

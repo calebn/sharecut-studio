@@ -213,6 +213,37 @@ def sidecar_share(workspace: Path, share_id: str) -> dict[str, Any] | None:
     return None
 
 
+def registry_only_shares(workspace: Path) -> list[dict[str, Any]]:
+    """Active registry rows of one workspace that ``shares.json`` has no row for.
+
+    A mint that stopped between its registry claim and its sidecar write leaves one, and so
+    does a sidecar row lost since. The link still opens, but no host listing shows it, so
+    only :func:`end_registry_only_share` ends it.
+    """
+    known = {str(row.get("id") or "") for row in _load(shares_path_for_workspace(workspace))}
+    return [
+        row
+        for row in get_share_registry().list_active_for_workspace(str(workspace.resolve()))
+        if str(row.get("id") or "") not in known
+    ]
+
+
+def end_registry_only_share(workspace: Path, token: str) -> bool:
+    """End a link that only the registry holds; False when it is gone or has a sidecar row now."""
+    registry = get_share_registry()
+    with _sidecar_lock:
+        row = registry.get_active(token)
+        if row is None:
+            return False
+        share_id = str(row.get("id") or "")
+        if any(
+            str(r.get("id") or "") == share_id for r in _load(shares_path_for_workspace(workspace))
+        ):
+            return False
+        registry.demote_to_cooldown(token, reason="revoked")
+    return True
+
+
 def list_room_shares(project: EpisodeProject, session_id: str) -> list[dict[str, Any]]:
     """Return sidecar rows for a record room (any revoked state)."""
     sid = str(session_id or "")
