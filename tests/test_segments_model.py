@@ -174,3 +174,10 @@ def test_content_hash_is_pinned() -> None:
     """A field added to the model changes every stored hash: this fails until that is a choice."""
     segment = SegmentFile.model_validate(_data())
     assert segment.content_sha256 == GOLDEN_CONTENT_SHA256
+
+
+@pytest.mark.parametrize("name", ["\u65e5\ud800", "a\ud800", "\ud800 b", "\ud800"])
+def test_a_name_with_a_lone_surrogate_is_refused_with_a_code(name: str) -> None:
+    with pytest.raises(CodedValueError) as raised:
+        segment_id_for(name)
+    assert raised.value.code == "segment_name_invalid"

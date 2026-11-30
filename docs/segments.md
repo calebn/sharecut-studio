@@ -20,7 +20,7 @@ segments/
     v2/segment.json, clip-01.flac
 ```
 
-The id is the name's ASCII slug plus eight hex digits of the exact name's sha256. A name with no ASCII letter or digit (Japanese, Arabic, an emoji) has no slug: its id is `segment-` plus eight hex digits of the sha256 of its NFKC form (a kit's, `kit-`), so the same name typed two ways is one id, and the name is what the library shows. Ids of names that have a slug do not change. A name is refused (`segment_name_invalid`, `kit_name_invalid`) only when it is blank or has no letter, digit or symbol in it. One name always has one id. Each version is staged in a hidden folder and lands by one rename under the library lock, so a reader never sees half a version and two writers never lose each other's.
+The id is the name's ASCII slug plus eight hex digits of the exact name's sha256. A name with no ASCII letter or digit (Japanese, Arabic, an emoji) has no slug: its id is `segment-` plus eight hex digits of the sha256 of its NFKC form (a kit's, `kit-`), so the same name typed two ways is one id, and the name is what the library shows. Saving a kit under the second spelling is a new version of the same kit and keeps the newest spelling. Ids of names that have a slug do not change, so their composed and decomposed or full-width spellings are different ids. A name is refused (`segment_name_invalid`, `kit_name_invalid`) only when it is blank or has no letter, digit or symbol in it. Show names still need an ASCII letter or digit; widening them is a separate change. Each version is staged in a hidden folder and lands by one rename under the library lock, so a reader never sees half a version and two writers never lose each other's.
 
 ## `segment.json`
 

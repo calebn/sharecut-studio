@@ -43,3 +43,5 @@ def test_has_chapter_at_matches_title_and_time_within_a_millisecond():
     assert has_chapter_at(project, "Caf\u00e9 open", 1.999)
     assert not has_chapter_at(project, "Caf\u00e9 open", 2.0011)
     assert not has_chapter_at(project, "Other", 2.0)
+    assert has_chapter_at(project, "Caf\u00e9 open", 2.0009)
+    assert not has_chapter_at(project, "Caf\u00e9 open", 2.0015)

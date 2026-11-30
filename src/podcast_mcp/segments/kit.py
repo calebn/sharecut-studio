@@ -13,6 +13,7 @@ import json
 import re
 import shutil
 import tempfile
+import unicodedata
 from collections.abc import Iterator, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
@@ -47,6 +48,11 @@ KitAddStatus = Literal["added", "unchanged", "new_version", "skipped"]
 def kit_id_for(name: str) -> str:
     """The id of a kit called ``name``: the segment rule, with ``kit-<hash>`` for a name with no slug."""
     return slug_id_for(name, code="kit_name_invalid", what="kit", fallback="kit")
+
+
+def _name_key(name: str) -> str:
+    """``name`` composed (NFKC) as the fallback id reads it. Spaces still count."""
+    return unicodedata.normalize("NFKC", name)
 
 
 def is_kit_id(value: str) -> bool:
@@ -312,7 +318,9 @@ class KitStore:
         # Only the newest version counts as "the same": it is the one `kit apply` uses, so
         # saving an older list again is a new version, not a report of an old one.
         if newest is not None:
-            if newest.name != kit.name:
+            if _name_key(newest.name) != _name_key(kit.name):
+                # Two different names on one id (a hash collision). The same name typed two
+                # ways is one kit: the new spelling is saved as its next version.
                 raise CodedValueError(
                     f"The kit {kit.id} is called {newest.name!r}, not {kit.name!r}.",
                     code="kit_invalid",
