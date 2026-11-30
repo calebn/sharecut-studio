@@ -10,8 +10,11 @@ Reading-room actions and Invite sheet actions/checkbox labels use the shared
 `--touch-min` target floor. On phones the Invite sheet is a bottom sheet over
 any stage, and the Deliver page carries only the Listen link row, after the
 Episode file and above the sticky Export bar. Stop sharing, and End room on an
-earlier room, act at once and leave an Undo toast for the server's 10 s restore
-window (`feedback/FeedbackToast`), so there is no second sheet. Dialog and sheet close buttons use the same
+earlier room, act at once and leave an Undo toast for the server's restore
+window of up to 30 s (`feedback/FeedbackToast`), so there is no second sheet.
+While the current room still has a take, people or unsaved audio, **Create record
+links** is disabled and a status note under the buttons says why (the Invite
+sheet's held Create note). Dialog and sheet close buttons use the same
 square target. Reading form labels, hints, and errors use `--font-size-body`,
 while actions use reading-body type. Compact timeline/inspector controls retain
 their editor density. See the [component

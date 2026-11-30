@@ -146,16 +146,23 @@ the one door that stops the take and waits for the saves:
 The check is `createRoomHold` in `record/endRoom.ts`, built on
 `endRoomReadiness`. The click reads the room from the server
 (`GET /api/record/state`, with the unsaved counts), so it works from any stage
-and does not trust an old snapshot. When the Record stage is mounted it also
-asks the host's upload poll for new rows and waits for that answer (a late
-answer from before the take landed must not hold a saved room); if none comes
-within 8 s it holds with "Checking what has saved is taking too long. Try again
-in a moment." The host's own keeper state is read as well. The command
+and does not trust an old snapshot. While the host's upload poll runs (it is
+mounted app-wide and polls whenever the store holds a room snapshot from an
+earlier Record visit; only the snapshot's hydration is Record-only) the click
+also asks it for new rows and waits for that answer (a late answer from before
+the take landed must not hold a saved room). Cached rows are never used when
+no poll runs. If the poll does not answer within 8 s, stops, or its project
+changes, the rows are unknown and the server's room decides: no room (404), or
+a room nothing is owed on, is created; only a room with a take holds, with
+"Checking what has saved is taking too long. Try again in a moment." The host's
+own keeper state is read as well. After the hold the click checks that the
+sheet and project are still the ones that asked, and creates nothing if not. The command
 palette's **Create record room** (`record.createRoom`, which the Record
 stage's own buttons also run) passes the same check (`assertCreateAllowed` in
 `record/recordLinks.ts`) before it asks the server; the palette has no Record
 stage rows (it passes `room = null`), so a take there holds with the Open
-Record copy below.
+Record copy below. After a palette create it announces the server's warning and
+left-behind note, as Invite shows them.
 
 What does not hold:
 
@@ -168,8 +175,8 @@ What holds besides the cases above:
 
 - A read that fails: "Open Record to check the current room before creating
   new links."
-- A room with a take whose status poll has not answered (it runs only on the
-  Record stage): "Open Record so it can check that everything has saved. Then
+- A room with a take and no running status poll (the store holds no room
+  snapshot): "Open Record so it can check that everything has saved. Then
   use End room in the Record header before creating new links."
 - Record's End room under way, or an earlier end's Undo still open (the palette
   refuses with "Undo is still available." as Invite does).
