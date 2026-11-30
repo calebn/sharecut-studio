@@ -215,7 +215,7 @@ it("shows no selection group when nothing was exported from a selection", () => 
 it.each([
   [2, "2 pending cuts are not in this export"],
   [1, "1 pending cut is not in this export"],
-])("says %i pending cuts are missing beside the exported files", (n, text) => {
+])("names the %i undecided cuts missing beside the exported files", (n, text) => {
   renderAfter(DONE, "reveal", { pendingCuts: n });
   expect(screen.getByText(text)).toHaveClass("dv-note");
 });
