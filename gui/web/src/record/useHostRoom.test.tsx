@@ -323,6 +323,100 @@ describe("useHostRoom", () => {
     await act(async () => pending.resolve(null));
   });
 
+  describe("runCommandAsync", () => {
+    it("settles ok, disabled and error without dropping a result", async () => {
+      const { result } = renderHook(() => useHostRoom());
+      let outcome: unknown;
+      vi.mocked(executePointerCommand).mockResolvedValueOnce({
+        status: "disabled",
+        reason: "Nope.",
+      });
+      await act(async () => {
+        outcome = await result.current.runCommandAsync("record.stop");
+      });
+      expect(outcome).toEqual({ status: "disabled", reason: "Nope." });
+      vi.mocked(executePointerCommand).mockRejectedValueOnce(
+        new Error("Offline"),
+      );
+      await act(async () => {
+        outcome = await result.current.runCommandAsync("record.stop");
+      });
+      expect(outcome).toEqual({ status: "error", message: "Offline" });
+      await act(async () => {
+        outcome = await result.current.runCommandAsync("record.stop");
+      });
+      expect(outcome).toEqual({ status: "ok" });
+    });
+
+    it("counts a refused stop as ok when the take is already stopped", async () => {
+      useRecordHostStore.setState({
+        snapshot: recordSnapshot({ state: "stopped", participants: [host] }),
+      });
+      vi.mocked(executePointerCommand).mockResolvedValue({
+        status: "disabled",
+        reason: "Not recording.",
+      });
+      const { result } = renderHook(() => useHostRoom({}, { hydrate: false }));
+      let outcome: unknown;
+      await act(async () => {
+        outcome = await result.current.runCommandAsync("record.stop");
+      });
+      expect(outcome).toEqual({ status: "ok" });
+      await act(async () => {
+        outcome = await result.current.runCommandAsync("record.start");
+      });
+      expect(outcome).toEqual({ status: "disabled", reason: "Not recording." });
+    });
+
+    it("keeps a refused stop out of SHOWN_REFUSALS and still reports it to the caller", async () => {
+      useRecordHostStore.setState({
+        snapshot: recordSnapshot({ state: "recording", participants: [host] }),
+      });
+      vi.mocked(executePointerCommand).mockResolvedValue({
+        status: "disabled",
+        reason: "Cannot stop.",
+      });
+      const { result } = renderHook(() => useHostRoom({}, { hydrate: false }));
+      let outcome: unknown;
+      await act(async () => {
+        outcome = await result.current.runCommandAsync("record.stop");
+      });
+      expect(outcome).toEqual({ status: "disabled", reason: "Cannot stop." });
+      expect(useRecordHostStore.getState().transportError).toBeNull();
+    });
+
+    it("tells the caller when another command was running, and runs only one", async () => {
+      const pending = deferred<{ status: "ok" }>();
+      vi.mocked(executePointerCommand).mockReturnValueOnce(pending.promise);
+      const { result } = renderHook(() => useHostRoom());
+      let first!: Promise<unknown>;
+      let second: unknown;
+      await act(async () => {
+        first = result.current.runCommandAsync("record.pause");
+        second = await result.current.runCommandAsync("record.stop");
+      });
+      expect(second).toMatchObject({ status: "disabled", busy: true });
+      expect(executePointerCommand).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        pending.resolve({ status: "ok" });
+        await first;
+      });
+      expect(result.current.transportBusy).toBe(false);
+    });
+
+    it("leaves the void runCommand dropping a call while busy, as before", async () => {
+      const pending = deferred<{ status: "ok" }>();
+      vi.mocked(executePointerCommand).mockReturnValueOnce(pending.promise);
+      const { result } = renderHook(() => useHostRoom());
+      act(() => {
+        result.current.runCommand("record.pause");
+        result.current.runCommand("record.stop");
+      });
+      expect(executePointerCommand).toHaveBeenCalledTimes(1);
+      await act(async () => pending.resolve({ status: "ok" }));
+    });
+  });
+
   it("derives mic-loss attention only while on air", async () => {
     useRecordHostStore.setState({
       snapshot: recordSnapshot({ state: "recording", participants: [host] }),

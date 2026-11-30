@@ -1,4 +1,10 @@
-import { useEffect, useInsertionEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useInsertionEffect,
+  useRef,
+  useState,
+} from "react";
 import { errorMessage } from "../../utils/apiError";
 import {
   canReclaimKeeperSegment,
@@ -545,44 +551,74 @@ export function useRecordUpload(args: UploadArgs): RecordUploadProgress {
   return progress;
 }
 
-export function useHostUploadSegments(
+export type HostUploadPoll = {
+  segments: RecordUploadStatus["segments"];
+  /** The number of the poll whose answer `segments` holds; 0 before any has answered. */
+  answeredSeq: number;
+  /** Starts a poll now and returns its number: once `answeredSeq` reaches it, the rows are no older than this call. */
+  refresh: () => number;
+};
+
+/** The host's status rows, polled every 2 s, with a way to ask for a poll that postdates an event. */
+export function useHostUploadPoll(
   transport: RecordUploadTransport | null,
   enabled: boolean,
-): RecordUploadStatus["segments"] {
+): HostUploadPoll {
   const [view, setView] = useState<{
     owner: { enabled: boolean; transport: RecordUploadTransport | null };
     segments: RecordUploadStatus["segments"];
-  }>(() => ({ owner: { enabled, transport }, segments: [] }));
+    answeredSeq: number;
+  }>(() => ({ owner: { enabled, transport }, segments: [], answeredSeq: 0 }));
   if (view.owner.enabled !== enabled || view.owner.transport !== transport) {
     setView({
       owner: { enabled, transport },
       segments: enabled && transport ? view.segments : [],
+      answeredSeq: view.answeredSeq,
     });
   }
   const owner = view.owner;
+  const issued = useRef(0);
+  const pollNow = useRef<(() => number) | null>(null);
   useEffect(() => {
-    if (!enabled || !transport) return;
+    if (!enabled || !transport) {
+      pollNow.current = null;
+      return;
+    }
     let cancelled = false;
-    const tick = async () => {
-      try {
-        const remote = await transport.status();
-        if (!cancelled) {
-          setView((current) =>
-            current.owner === owner
-              ? { owner, segments: remote.segments }
-              : current,
-          );
+    const tick = (): number => {
+      const seq = ++issued.current;
+      void (async () => {
+        try {
+          const remote = await transport.status();
+          if (!cancelled) {
+            setView((current) =>
+              current.owner === owner && seq > current.answeredSeq
+                ? { owner, segments: remote.segments, answeredSeq: seq }
+                : current,
+            );
+          }
+        } catch {
+          // A failed poll keeps the last good snapshot; the next tick retries.
         }
-      } catch {
-        // A failed poll keeps the last good snapshot; the next tick retries.
-      }
+      })();
+      return seq;
     };
-    void tick();
-    const timer = window.setInterval(() => void tick(), 2000);
+    pollNow.current = tick;
+    tick();
+    const timer = window.setInterval(tick, 2000);
     return () => {
       cancelled = true;
+      pollNow.current = null;
       window.clearInterval(timer);
     };
   }, [enabled, transport, owner]);
-  return view.segments;
+  const refresh = useCallback(() => pollNow.current?.() ?? issued.current, []);
+  return { segments: view.segments, answeredSeq: view.answeredSeq, refresh };
+}
+
+export function useHostUploadSegments(
+  transport: RecordUploadTransport | null,
+  enabled: boolean,
+): RecordUploadStatus["segments"] {
+  return useHostUploadPoll(transport, enabled).segments;
 }
