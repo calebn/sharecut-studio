@@ -609,7 +609,7 @@ def test_the_document_type_names_its_types_by_uti_and_not_by_file_extension() ->
     }
 
 
-def test_the_plist_imports_no_type_so_zip_is_not_claimed() -> None:
+def test_the_plist_imports_no_type_of_its_own() -> None:
     assert "UTImportedTypeDeclarations" not in _ios_props()
     assert "UTImportedTypeDeclarations" not in TEMPLATE
 
