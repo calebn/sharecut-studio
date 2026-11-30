@@ -317,6 +317,30 @@ def test_blank_and_multiline_words_give_valid_captions_that_stay_current(ws):
     assert srt == "1\n00:00:03,500 --> 00:00:05,400\ntwo lines fine. x y\n"
 
 
+def test_same_word_on_two_tracks_in_one_millisecond_stays_current(ws):
+    """Both cues start "Yeah" at 00:00:05,000; each must still find its own track."""
+    ws.project.transcripts = [
+        Transcript(
+            track_id="host",
+            words=[
+                TranscriptWord(text="Hi.", start=0.0, end=0.4),
+                TranscriptWord(text="Yeah", start=5.0004, end=5.2),
+                TranscriptWord(text="right.", start=5.25, end=5.6),
+            ],
+        ),
+        Transcript(track_id="guest", words=[TranscriptWord(text="Yeah", start=5.0001, end=5.3)]),
+    ]
+    save_project(ws.project, ws.path)
+    assert _export_with(ProjectWorkspace.open(ws.path), CaptionLimits()) == [True, True]
+
+
+def test_unreadable_cue_timing_reads_stale_without_failing(ws):
+    TranscriptService(ws).export(["srt"])
+    srt = _export_dir(ws) / f"{ws.project.name}.srt"
+    srt.write_text(srt.read_text(encoding="utf-8").replace(",400\n", ",400x\n", 1), "utf-8")
+    assert [e.current for e in TranscriptService(ws).exported()] == [False]
+
+
 def test_exported_current_stale_and_scope(ws):
     svc = TranscriptService(ws)
     assert svc.exported() == []

@@ -589,7 +589,9 @@ def _timeline_cues(project: EpisodeProject, limits: CaptionLimits) -> list[_Cue]
     return cues
 
 
-_CAPTION_TIMING = re.compile(r"^(?:\d+:)?\d{2}:\d{2}[,.]\d{3} --> (?:\d+:)?\d{2}:\d{2}[,.]\d{3}")
+_CAPTION_TIMING = re.compile(
+    r"^(?:\d+:)?\d{2}:\d{2}[,.]\d{3} --> (?:\d+:)?\d{2}:\d{2}[,.]\d{3}(?=\s|$)"
+)
 
 
 @dataclass(frozen=True)
@@ -651,6 +653,46 @@ def _cue_slice_end(
     return i if _time_ms(words[i - 1].end) <= cue.end_ms else None
 
 
+def _claim_slices(
+    cues: list[_FileCue],
+    starts: dict[tuple[int, str], list[tuple[str, int]]],
+    streams: dict[str, list[_CueWord]],
+    used: dict[str, list[bool]],
+) -> bool:
+    """Give every cue its own word slice, in file order.
+
+    Two tracks (or one, with retimed words) can start the same word in one millisecond
+    (crosstalk, bleed), so the first slice that fits a cue may be the one a later cue
+    needs. When a cue finds none, earlier picks are undone and their next candidates
+    tried, within a bounded number of attempts; past it the file reads as stale.
+    """
+    candidates = [starts.get((cue.start_ms, cue.tokens[0]), []) for cue in cues]
+    if any(not options for options in candidates):
+        return False
+    tries = 1000 + 4 * len(cues)
+    picks: list[tuple[int, str, int, int]] = []  # (candidate index, track, first, end)
+    i, next_option = 0, 0
+    while i < len(cues):
+        for option in range(next_option, len(candidates[i])):
+            tries -= 1
+            if tries < 0:
+                return False
+            track_id, first = candidates[i][option]
+            end = _cue_slice_end(streams[track_id], used[track_id], first, cues[i])
+            if end is not None:
+                used[track_id][first:end] = [True] * (end - first)
+                picks.append((option, track_id, first, end))
+                i, next_option = i + 1, 0
+                break
+        else:
+            if not picks:
+                return False
+            option, track_id, first, end = picks.pop()
+            used[track_id][first:end] = [False] * (end - first)
+            i, next_option = i - 1, option + 1
+    return True
+
+
 def captions_match(text: str, project: EpisodeProject) -> bool:
     """Whether an SRT or VTT body still says what ``project`` says, at any cue limits.
 
@@ -659,8 +701,10 @@ def captions_match(text: str, project: EpisodeProject) -> bool:
     words a fresh export would give one cue, whatever the limits): the same words in
     order, starting where its first word starts and not ending before its last word
     ends. Together the cues must hold every word once. Cues interleave overlapping
-    tracks, so the order of cues is not compared. A word moved in time, also one
-    moved across a cue boundary without changing any cue's first word, fails (#2736).
+    tracks, so the order of cues is not compared. A word that no longer starts its
+    cue, ends after its cue, or would move to another cue fails (#2736). A cue end is
+    only a lower bound (the minimum on-screen hold can extend it), so a last word
+    that now ends earlier inside its cue still reads as current.
     """
     streams: dict[str, list[_CueWord]] = {}
     for track_id, words in _timeline_word_runs(project):
@@ -672,17 +716,10 @@ def captions_match(text: str, project: EpisodeProject) -> bool:
             starts.setdefault((_time_ms(word.start), word.text.split()[0]), []).append(
                 (track_id, i)
             )
-    for cue in _parse_captions(text):
-        if not cue.tokens:
-            return False
-        for track_id, first in starts.get((cue.start_ms, cue.tokens[0]), ()):
-            end = _cue_slice_end(streams[track_id], used[track_id], first, cue)
-            if end is not None:
-                used[track_id][first:end] = [True] * (end - first)
-                break
-        else:
-            return False
-    return all(all(flags) for flags in used.values())
+    cues = _parse_captions(text)
+    if any(not cue.tokens for cue in cues):
+        return False
+    return _claim_slices(cues, starts, streams, used) and all(all(flags) for flags in used.values())
 
 
 def utterances_to_srt(project: EpisodeProject, limits: CaptionLimits | None = None) -> str:

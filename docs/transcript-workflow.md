@@ -655,8 +655,13 @@ its cue, and a word with no text gets no place in any cue (#2736).
 so `exported()` does not rebuild it to compare (`captions_match`). Each cue must instead
 be consecutive words of one track, the same words in order, starting where its first word
 starts and not ending before its last word ends, and the cues together must hold every
-caption word once. An edited word, or a word moved in time (also across a cue boundary
-without changing any cue's first word), makes the file stale at any limits.
+caption word once. An edited word makes the file stale, and so does a word moved in time
+so that it no longer starts its cue, ends after its cue, or leaves its cue's run of words
+(also across a cue boundary without changing any cue's first word). A cue's end is only a
+lower bound, since the minimum on-screen hold can extend it, so a cue's last word that now
+ends earlier inside the cue, or a move inside a cue that leaves its words where they were,
+still reads as current. When two tracks start the same word in the same millisecond,
+a cue that could belong to either is matched so that every cue still finds its words.
 
 **Minimum on-screen time (#790, cross-track guards #816).** A cue under
 `min_duration_sec` first tries to merge into its nearest same-track neighbour (smaller
