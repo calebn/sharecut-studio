@@ -83,6 +83,15 @@ export function reserveEditRows(
   };
 }
 
+export function prepareListFloor(
+  stage: string,
+  frame: { width: number; height: number },
+  tokenPx: number,
+): number {
+  if (stage !== "prepare" || !(frame.width < frame.height)) return 0;
+  return Number.isFinite(tokenPx) && tokenPx > 0 ? tokenPx : 0;
+}
+
 const FOLD_ATTRIBUTE = "frameShort";
 
 export function isFrameFolded(): boolean {
@@ -106,15 +115,19 @@ function measureFit(frame: HTMLElement): FrameFitSizes {
   const tabs = frame.querySelector<HTMLElement>(".stage-frame-tabs");
   const tabsAlign = tabs?.style.alignSelf ?? "";
   if (tabs) tabs.style.alignSelf = "start";
+  const frameBox = frame.getBoundingClientRect();
   const sizes = {
-    frameHeight: frame.getBoundingClientRect().height,
+    frameHeight: frameBox.height,
     headerHeight: height(".stage-frame-header"),
     playerHeight: height(".stage-frame-player"),
     tabsHeight: height(".stage-frame-tabs"),
     rowsHeight: height(".phone-edit-bar") + height(".edit-dock"),
     lanesMin: tokenHeightPx(frame, "--stage-stacked-lanes-min"),
-    bodyMin:
-      stage === "prepare" ? tokenHeightPx(frame, "--prepare-list-min") : 0,
+    bodyMin: prepareListFloor(
+      stage,
+      { width: frameBox.width, height: frameBox.height },
+      tokenHeightPx(frame, "--prepare-list-min"),
+    ),
     laneAreaHeight: height(
       ".edit-workspace .edit-timeline-col, .phone-edit-lanes",
     ),

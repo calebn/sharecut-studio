@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   type FrameFitSizes,
   frameFolds,
+  prepareListFloor,
   reserveEditRows,
 } from "./useShortFrame";
 
@@ -193,5 +194,34 @@ describe("reserveEditRows", () => {
       cornerHeight: 102,
     };
     expect(reserveEditRows(unmounted(568), small)).toEqual(measured);
+  });
+});
+
+describe("prepareListFloor", () => {
+  const portrait = { width: 390, height: 844 };
+
+  it("is the token on Prepare in a portrait frame", () => {
+    expect(prepareListFloor("prepare", portrait, 704)).toBe(704);
+  });
+
+  it("is nothing on any other stage", () => {
+    for (const stage of ["record", "edit", "review", "deliver"]) {
+      expect(prepareListFloor(stage, portrait, 704)).toBe(0);
+    }
+  });
+
+  it("is nothing in a landscape or square frame", () => {
+    expect(prepareListFloor("prepare", { width: 844, height: 390 }, 352)).toBe(
+      0,
+    );
+    expect(prepareListFloor("prepare", { width: 500, height: 500 }, 352)).toBe(
+      0,
+    );
+  });
+
+  it("is nothing when the token did not resolve", () => {
+    expect(prepareListFloor("prepare", portrait, 0)).toBe(0);
+    expect(prepareListFloor("prepare", portrait, Number.NaN)).toBe(0);
+    expect(prepareListFloor("prepare", portrait, -1)).toBe(0);
   });
 });

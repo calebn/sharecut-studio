@@ -166,13 +166,24 @@ test("at 200% text the model-need card shows Manage and Get with nothing over th
     exact: true,
   });
   await expect(get).toBeVisible();
-  await scrollNearest(page, get);
   await expect
-    .poll(() => isCovered(page, "Get the transcription model"))
+    .poll(async () => {
+      await scrollNearest(page, get);
+      return (
+        (await isCovered(page, "Get the transcription model")) ||
+        (await isCovered(page, "Manage models"))
+      );
+    })
     .toBe(false);
-  await expect.poll(() => isCovered(page, "Manage models")).toBe(false);
-  await scrollNearest(page, manage);
-  await expect.poll(() => isCovered(page, "Manage models")).toBe(false);
+  expect(await isCovered(page, "Get the transcription model")).toBe(false);
+  expect(await isCovered(page, "Manage models")).toBe(false);
+  await expect
+    .poll(async () => {
+      await scrollNearest(page, manage);
+      return isCovered(page, "Manage models");
+    })
+    .toBe(false);
+  expect(await isCovered(page, "Manage models")).toBe(false);
   await expectNoHorizontalScroll(page);
 });
 
@@ -234,5 +245,46 @@ test("at 16 px text nothing about the Prepare frame moved", async ({
   for (const gap of await labelGaps(page)) {
     expect(gap).toBeGreaterThanOrEqual(40);
   }
+  await expectNoHorizontalScroll(page);
+});
+
+test("at 200% text the folded Edit header on a phone keeps two rows", async ({
+  page,
+}) => {
+  await openProject(page, e2eProjectPath, { stage: "edit" });
+  await setRootFontSize(page, 32);
+  await expect(page.locator("html")).toHaveAttribute("data-frame-short", "");
+  await expect
+    .poll(async () => (await chrome(page)).header)
+    .toBeLessThanOrEqual(190);
+  await expectNoHorizontalScroll(page);
+});
+
+test("a landscape phone at 100% text does not fold Prepare for the list floor", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await openProject(page, e2eProjectPath, { stage: "prepare" });
+  await setRootFontSize(page, 16);
+  await expect(page.locator(".sys-prepare-handoff")).toBeVisible();
+  await expect(page.locator("html")).not.toHaveAttribute(
+    "data-frame-short",
+    "",
+  );
+  await expectNoHorizontalScroll(page);
+});
+
+test("a landscape phone at 200% text: what Prepare does is recorded, not asserted", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await openProject(page, e2eProjectPath, { stage: "prepare" });
+  await setRootFontSize(page, 32);
+  await expect(page.locator(".sys-prepare")).toBeVisible();
+  await expect.poll(async () => (await chrome(page)).body).toBeGreaterThan(0);
+  testInfo.annotations.push({
+    type: "landscape-200",
+    description: JSON.stringify(await chrome(page)),
+  });
   await expectNoHorizontalScroll(page);
 });

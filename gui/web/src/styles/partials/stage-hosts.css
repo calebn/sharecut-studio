@@ -26,6 +26,9 @@
   );
 
   padding: 0;
+}
+
+.stage-host--prepare:has(.sys-prepare-handoff) {
   scroll-padding-block-end: var(--prepare-handoff-height);
 }
 
