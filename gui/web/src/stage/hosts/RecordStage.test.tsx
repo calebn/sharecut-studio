@@ -52,6 +52,7 @@ import { BUSY_REASON } from "../../ui/disabledReason";
 import { takeAutoRoom, writeOpenIntent } from "../../utils/openIntent";
 import { FrameAlerts } from "../frame/FrameAlerts";
 import { RecordStage } from "./RecordStage";
+import { Flow, type ShareFlow } from "./shareFlowContext";
 
 const { exec, roomTone } = vi.hoisted(() => ({
   exec: vi.fn(async () => ({ status: "ok" as const })),
@@ -2403,6 +2404,164 @@ describe("Record stage End session", () => {
     expect(dialog).toBeInTheDocument();
     expect(screen.queryByText(END_SESSION_PENDING_COPY)).toBeNull();
     expect(revokeHostRoom).not.toHaveBeenCalled();
+  });
+});
+
+describe("Record stage End room", () => {
+  const endRoomAsync = vi.fn();
+  const mountWithFlow = () =>
+    render(
+      <Flow.Provider value={{ endRoomAsync } as unknown as ShareFlow}>
+        <Harness />
+      </Flow.Provider>,
+    );
+  const endRoomButton = () => screen.getByRole("button", { name: "End room" });
+  const asked = async () => {
+    await waitFor(() => expect(useAskStore.getState().pending).not.toBeNull());
+    return useAskStore.getState().pending?.question;
+  };
+  const answer = (yes: boolean) =>
+    act(() => {
+      const pending = useAskStore.getState().pending;
+      if (pending) answerQuestion(pending.id, yes);
+    });
+  const take = {
+    take_index: 0,
+    session_start_wall_ms: 0,
+    session_start_iso: "",
+    pauses: [],
+    consented_participant_ids: ["p_host", "p_g"],
+  };
+  const landedRows = ["p_host", "p_g"].map((participant_id) => ({
+    take_index: 0,
+    segment_index: 0,
+    participant_id,
+    acked_parts: [0],
+    file_ack: true,
+    landed: true,
+  }));
+
+  beforeEach(() => {
+    endRoomAsync.mockReset();
+    endRoomAsync.mockResolvedValue({ status: "ended" });
+  });
+
+  it("shows no End room without the share flow above the stage", async () => {
+    setRoom();
+    mount();
+    await screen.findByRole("button", { name: "More" });
+    expect(screen.queryByRole("button", { name: "End room" })).toBeNull();
+  });
+
+  it("ends an idle empty room on one tap, with no dialog", async () => {
+    setRoom({ participants: [hostPerson()] });
+    mountWithFlow();
+    await userEvent.click(endRoomButton());
+    await waitFor(() => expect(endRoomAsync).toHaveBeenCalledWith("room1"));
+    expect(useAskStore.getState().pending).toBeNull();
+    expect(exec).not.toHaveBeenCalledWith(
+      "record.stop",
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it("asks with the guest count, stops the take, waits for the save, then ends", async () => {
+    setRoom({
+      state: "recording",
+      take_index: 0,
+      participants: [hostPerson(), avaGuest()],
+      takes: [take],
+    });
+    uploadStatus.mockResolvedValue({ segments: landedRows });
+    exec.mockImplementation(async (...args: unknown[]) => {
+      if (args[0] === "record.stop") {
+        act(() =>
+          setRoom({
+            state: "stopped",
+            take_index: 0,
+            participants: [hostPerson(), avaGuest()],
+            takes: [take],
+          }),
+        );
+      }
+      return { status: "ok" as const };
+    });
+    mountWithFlow();
+    await userEvent.click(endRoomButton());
+    const question = await asked();
+    expect(question?.title).toBe("End room for 1 guest?");
+    expect(question?.message).toBe("Recording stops and saves.");
+    expect(endRoomAsync).not.toHaveBeenCalled();
+    await answer(true);
+    await waitFor(() => expect(endRoomAsync).toHaveBeenCalledWith("room1"));
+    expect(exec).toHaveBeenCalledWith("record.stop", {}, { skipWhen: true });
+  });
+
+  it("asks without a guest count when only the host's take is running", async () => {
+    setRoom({
+      state: "recording",
+      take_index: 0,
+      participants: [hostPerson()],
+      takes: [{ ...take, consented_participant_ids: ["p_host"] }],
+    });
+    mountWithFlow();
+    await userEvent.click(endRoomButton());
+    const question = await asked();
+    expect(question?.title).toBe("End room?");
+    expect(question?.message).toBe("Recording stops and saves.");
+    await answer(false);
+    expect(endRoomAsync).not.toHaveBeenCalled();
+    expect(exec).not.toHaveBeenCalledWith(
+      "record.stop",
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it("keeps the room, says why, and ends nothing when the stop is refused", async () => {
+    setRoom({
+      state: "recording",
+      take_index: 0,
+      participants: [hostPerson()],
+      takes: [{ ...take, consented_participant_ids: ["p_host"] }],
+    });
+    exec.mockResolvedValue({
+      status: "disabled" as never,
+      reason: "No take to stop.",
+    } as never);
+    mountWithFlow();
+    await userEvent.click(endRoomButton());
+    const question = await asked();
+    expect(question?.title).toBe("End room?");
+    await answer(true);
+    expect(
+      await screen.findByText(
+        /Couldn't stop the take. The room is still open./,
+      ),
+    ).toBeVisible();
+    expect(endRoomAsync).not.toHaveBeenCalled();
+    expect(endRoomButton()).toBeEnabled();
+  });
+
+  it("shows Saving the take... with Cancel while the take saves, and Cancel keeps the room", async () => {
+    setRoom({
+      state: "stopped",
+      take_index: 0,
+      participants: [hostPerson(), avaGuest()],
+      takes: [take],
+    });
+    uploadStatus.mockResolvedValue({ segments: [landedRows[0]] });
+    mountWithFlow();
+    await userEvent.click(endRoomButton());
+    const question = await asked();
+    expect(question?.title).toBe("End room for 1 guest?");
+    await answer(true);
+    expect(await screen.findByText("Saving the take...")).toBeVisible();
+    expect(endRoomAsync).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(endRoomButton()).toBeEnabled());
+    expect(endRoomAsync).not.toHaveBeenCalled();
   });
 });
 

@@ -945,6 +945,105 @@ describe("RoomView as the host", () => {
       );
     });
 
+    describe("End room", () => {
+      const host: Partial<RoomViewProps> = {
+        seat: "host",
+        people: [{ ...HOST, you: true }],
+      };
+
+      it("sits after the status pill in the embedded header and not in the Record dock", () => {
+        const onEnd = vi.fn();
+        renderRoom({
+          ...host,
+          embedded: true,
+          endRoom: { busy: false, onEnd },
+        });
+        const button = screen.getByRole("button", { name: "End room" });
+        const pill = document.querySelector(".sys-pill") as HTMLElement;
+        expect(
+          pill.compareDocumentPosition(button) &
+            Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+        expect(
+          button.closest(".sys-room-view-header--embedded"),
+        ).not.toBeNull();
+        expect(button.closest(".sys-dock")).toBeNull();
+        expect(button).toHaveClass("danger");
+      });
+
+      it("calls onEnd on a press", async () => {
+        const onEnd = vi.fn();
+        renderRoom({
+          ...host,
+          embedded: true,
+          endRoom: { busy: false, onEnd },
+        });
+        await userEvent.click(screen.getByRole("button", { name: "End room" }));
+        expect(onEnd).toHaveBeenCalledTimes(1);
+      });
+
+      it("is absent without the prop, and on the page header of a guest or producer", () => {
+        const { rerender } = renderRoom({ ...host, embedded: true });
+        expect(screen.queryByRole("button", { name: "End room" })).toBeNull();
+        rerender(
+          <RoomView
+            lookingIn={0}
+            seat="host"
+            title="Episode 14"
+            people={[{ ...HOST, you: true }]}
+            phase={LIVE}
+            notes={[]}
+            selfName="Maya"
+            onSendNote={vi.fn()}
+            endRoom={{ busy: false, onEnd: vi.fn() }}
+          />,
+        );
+        expect(screen.queryByRole("button", { name: "End room" })).toBeNull();
+      });
+
+      it("says Saving the take... with a separate Cancel while busy", async () => {
+        const onCancel = vi.fn();
+        renderRoom({
+          ...host,
+          embedded: true,
+          endRoom: { busy: true, onEnd: vi.fn(), onCancel },
+        });
+        expect(
+          document.querySelector(".sys-room-view-end-status"),
+        ).toHaveTextContent("Saving the take...");
+        expect(screen.queryByRole("button", { name: "End room" })).toBeNull();
+        await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+        expect(onCancel).toHaveBeenCalledTimes(1);
+      });
+
+      it("shows no Cancel when the end cannot be cancelled", () => {
+        renderRoom({
+          ...host,
+          embedded: true,
+          endRoom: { busy: true, onEnd: vi.fn() },
+        });
+        expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+      });
+
+      it("disables End room with its reason as the title", () => {
+        renderRoom({
+          ...host,
+          embedded: true,
+          endRoom: {
+            busy: false,
+            onEnd: vi.fn(),
+            disabledReason: "Ending the room is already under way.",
+          },
+        });
+        const button = screen.getByRole("button", { name: "End room" });
+        expect(button).toBeDisabled();
+        expect(button).toHaveAttribute(
+          "title",
+          "Ending the room is already under way.",
+        );
+      });
+    });
+
     it("pairs Comments with a Takes tab when takes are given", async () => {
       const user = userEvent.setup();
       renderRoom({
