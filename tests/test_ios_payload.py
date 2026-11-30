@@ -534,7 +534,11 @@ def _fake_sidecar(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "path", list(sys.path))
 
 
-def test_a_stale_engine_wheel_is_cleared_before_the_build(
+def _build_dirs(out_dir: Path) -> list[Path]:
+    return [path for path in out_dir.iterdir() if path.is_dir()]
+
+
+def test_a_stale_engine_wheel_is_replaced_by_the_new_build(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _fake_sidecar(monkeypatch)
@@ -546,8 +550,10 @@ def test_a_stale_engine_wheel_is_cleared_before_the_build(
     other.write_bytes(b"other")
 
     def fake_run(command, **_kwargs):
-        assert not old.exists(), "the stale wheel must go before uv builds"
-        (tmp_path / "podcast_mcp-0.1.5-py3-none-any.whl").write_bytes(b"new")
+        target = Path(command[command.index("--out-dir") + 1])
+        assert target != tmp_path
+        assert old.exists(), "cached wheels stay until the build has succeeded"
+        (target / "podcast_mcp-0.1.5-py3-none-any.whl").write_bytes(b"new")
         return ""
 
     monkeypatch.setattr(payload, "run", fake_run)
@@ -555,12 +561,14 @@ def test_a_stale_engine_wheel_is_cleared_before_the_build(
     wheel = payload.build_engine_wheel(tmp_path)
 
     assert wheel == tmp_path / "podcast_mcp-0.1.5-py3-none-any.whl"
+    assert wheel.read_bytes() == b"new"
     assert not old.exists()
     assert sdist.read_bytes() == b"sdist"
     assert other.read_bytes() == b"other"
+    assert not _build_dirs(tmp_path)
 
 
-def test_a_failed_engine_build_leaves_no_old_wheel(
+def test_a_failed_engine_build_leaves_the_cached_wheel_and_no_build_dir(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _fake_sidecar(monkeypatch)
@@ -568,10 +576,50 @@ def test_a_failed_engine_build_leaves_no_old_wheel(
     old.write_bytes(b"old")
 
     def failing_run(command, **_kwargs):
+        target = Path(command[command.index("--out-dir") + 1])
+        (target / "podcast_mcp-0.1.5-py3-none-any.whl").write_bytes(b"partial")
         raise payload.PayloadError("uv build failed")
 
     monkeypatch.setattr(payload, "run", failing_run)
 
     with pytest.raises(payload.PayloadError, match="uv build failed"):
         payload.build_engine_wheel(tmp_path)
-    assert not list(tmp_path.glob("podcast_mcp-*.whl"))
+    assert old.read_bytes() == b"old"
+    assert [path.name for path in tmp_path.glob("podcast_mcp-*.whl")] == [old.name]
+    assert not _build_dirs(tmp_path)
+
+
+def test_a_build_without_exactly_one_wheel_leaves_the_cache_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fake_sidecar(monkeypatch)
+    old = tmp_path / "podcast_mcp-0.1.4-py3-none-any.whl"
+    old.write_bytes(b"old")
+    monkeypatch.setattr(payload, "run", lambda command, **_kwargs: "")
+
+    with pytest.raises(payload.PayloadError, match=r"expected one engine wheel.*found 0"):
+        payload.build_engine_wheel(tmp_path)
+    assert old.read_bytes() == b"old"
+    assert not _build_dirs(tmp_path)
+
+
+def test_a_wheel_from_a_concurrent_build_is_replaced_only_after_ours_succeeds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fake_sidecar(monkeypatch)
+    theirs = tmp_path / "podcast_mcp-0.1.6-py3-none-any.whl"
+
+    def fake_run(command, **_kwargs):
+        theirs.write_bytes(b"theirs")
+        target = Path(command[command.index("--out-dir") + 1])
+        (target / "podcast_mcp-0.1.5-py3-none-any.whl").write_bytes(b"ours")
+        return ""
+
+    monkeypatch.setattr(payload, "run", fake_run)
+
+    wheel = payload.build_engine_wheel(tmp_path)
+
+    assert wheel.name == "podcast_mcp-0.1.5-py3-none-any.whl"
+    assert wheel.read_bytes() == b"ours"
+    assert [path.name for path in tmp_path.glob("podcast_mcp-*.whl")] == [wheel.name]
+    assert not _build_dirs(tmp_path)

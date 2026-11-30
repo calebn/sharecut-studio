@@ -630,14 +630,14 @@ def build_engine_wheel(out_dir: Path) -> Path:
 
     build_sidecar.ensure_web_dist(rebuild=False)
     out_dir.mkdir(parents=True, exist_ok=True)
-    # The cache outlives version bumps; an old wheel would fail the single-wheel check below.
-    for stale in out_dir.glob("podcast_mcp-*.whl"):
-        stale.unlink(missing_ok=True)
-    run(["uv", "build", "--wheel", "--out-dir", out_dir], cwd=ROOT)
-    wheels = sorted(out_dir.glob("podcast_mcp-*.whl"))
-    if len(wheels) != 1:
-        raise PayloadError(f"expected one engine wheel in {out_dir}, found {len(wheels)}")
-    return wheels[0]
+    with tempfile.TemporaryDirectory(dir=out_dir, prefix=".engine-build-") as work:
+        run(["uv", "build", "--wheel", "--out-dir", work], cwd=ROOT)
+        built = sorted(Path(work).glob("podcast_mcp-*.whl"))
+        if len(built) != 1:
+            raise PayloadError(f"expected one engine wheel in {work}, found {len(built)}")
+        for stale in out_dir.glob("podcast_mcp-*.whl"):
+            stale.unlink(missing_ok=True)
+        return Path(shutil.move(built[0], out_dir / built[0].name))
 
 
 def scrub_binary(path: Path) -> None:
