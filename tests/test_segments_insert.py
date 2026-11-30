@@ -1213,6 +1213,170 @@ def test_own_lane_dry_run_matches_the_apply_including_track_ids(
     assert after.timeline.duration_sec == pytest.approx(report["timeline_duration_after_sec"])
 
 
+def _set_chapters(path: str, chapters: list[tuple[float, str]]) -> None:
+    proj = load_project(Path(path))
+    proj.chapters = [ChapterMarker(time=t, title=title) for t, title in chapters]
+    save_project(proj, Path(path))
+
+
+def _chapter_list(path: str) -> list[tuple[float, str]]:
+    return [(c.time, c.title) for c in load_project(Path(path)).chapters]
+
+
+def test_own_lane_adds_no_chapter_when_the_same_title_is_already_there(
+    tmp_path: Path, project: str
+) -> None:
+    _set_chapters(project, [(2.0, "Bed starts"), (6.0, "Later")])
+    segment = _save(tmp_path, "Under Bed", role="music", chapter_title="Bed starts")
+
+    result = _insert(project, segment.id, 2.0, "--own-lane", "--json")
+
+    assert result.exit_code == 0, result.output
+    assert _chapter_list(project) == [(2.0, "Bed starts"), (6.0, "Later")]
+    assert [c for c in load_project(Path(project)).clips if c.segment_ref]
+
+
+def test_inserting_the_same_own_lane_segment_twice_keeps_one_chapter(
+    tmp_path: Path, project: str
+) -> None:
+    _set_chapters(project, [])
+    segment = _save(tmp_path, "Under Bed", role="music", chapter_title="Bed starts")
+
+    assert _insert(project, segment.id, 2.0, "--own-lane").exit_code == 0
+    assert _chapter_list(project) == [(2.0, "Bed starts")]
+    assert _insert(project, segment.id, 2.0, "--own-lane").exit_code == 0
+
+    assert _chapter_list(project) == [(2.0, "Bed starts")]
+    after = load_project(Path(project))
+    assert [t.id for t in after.tracks if t.label.startswith("Under Bed")] == [
+        "under_bed",
+        "under_bed_segment",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("existing", "expected_titles"),
+    [
+        ((2.0, "  bed STARTS "), ["  bed STARTS "]),
+        ((2.0, "Intro"), ["Bed starts", "Intro"]),
+        ((2.0005, "Bed starts"), ["Bed starts"]),
+        ((2.002, "Bed starts"), ["Bed starts", "Bed starts"]),
+        ((1.9995, "Bed starts"), ["Bed starts"]),
+    ],
+)
+def test_the_chapter_check_ignores_case_and_edge_spaces_and_allows_a_millisecond(
+    tmp_path: Path, project: str, existing: tuple[float, str], expected_titles: list[str]
+) -> None:
+    _set_chapters(project, [existing])
+    segment = _save(tmp_path, "Under Bed", role="music", chapter_title="Bed starts")
+
+    assert _insert(project, segment.id, 2.0, "--own-lane").exit_code == 0
+
+    assert sorted(title for _, title in _chapter_list(project)) == sorted(expected_titles)
+
+
+def test_a_ripple_insert_still_adds_its_chapter_beside_one_at_the_same_point(
+    tmp_path: Path, project: str
+) -> None:
+    _set_chapters(project, [(2.0, "Bed starts")])
+    segment = _save(tmp_path, "Warm Intro", chapter_title="Bed starts")
+
+    assert _insert(project, segment.id, 2.0).exit_code == 0
+
+    assert _chapter_list(project) == [
+        (2.0, "Bed starts"),
+        (pytest.approx(2.0 + segment.duration_sec), "Bed starts"),
+    ]
+
+
+def test_a_dry_run_of_a_skipped_own_lane_chapter_reports_none_and_no_moves(
+    tmp_path: Path, project: str
+) -> None:
+    _set_chapters(project, [(2.0, "Bed starts"), (6.0, "Later")])
+    segment = _save(tmp_path, "Under Bed", role="music", chapter_title="Bed starts")
+    before = Path(project).read_bytes()
+
+    preview = runner.invoke(
+        app,
+        [
+            "segment",
+            "insert",
+            project,
+            segment.id,
+            "--at",
+            "2",
+            "--own-lane",
+            "--dry-run",
+            "--json",
+        ],
+    )
+
+    assert preview.exit_code == 0, preview.output
+    assert Path(project).read_bytes() == before
+    report = json.loads(preview.output)
+    assert report["chapter_added"] is None
+    assert report["chapters_moved"] == []
+    assert _insert(project, segment.id, 2.0, "--own-lane").exit_code == 0
+    assert _chapter_list(project) == [(2.0, "Bed starts"), (6.0, "Later")]
+
+
+def test_a_dry_run_that_adds_the_chapter_still_reports_it(tmp_path: Path, project: str) -> None:
+    _set_chapters(project, [(6.0, "Later")])
+    segment = _save(tmp_path, "Under Bed", role="music", chapter_title="Bed starts")
+
+    own = runner.invoke(
+        app,
+        [
+            "segment",
+            "insert",
+            project,
+            segment.id,
+            "--at",
+            "2",
+            "--own-lane",
+            "--dry-run",
+            "--json",
+        ],
+    )
+    ripple = runner.invoke(
+        app, ["segment", "insert", project, segment.id, "--at", "2", "--dry-run", "--json"]
+    )
+
+    own_report, ripple_report = json.loads(own.output), json.loads(ripple.output)
+    assert (own_report["chapter_added"], own_report["chapters_moved"]) == ("Bed starts", [])
+    assert ripple_report["chapter_added"] == "Bed starts"
+    assert [m["title"] for m in ripple_report["chapters_moved"]] == ["Later"]
+
+
+def test_an_own_lane_insert_that_skips_its_chapter_is_one_undo_step(
+    tmp_path: Path, project: str
+) -> None:
+    _set_chapters(project, [])
+    segment = _save(tmp_path, "Under Bed", role="music", chapter_title="Bed starts")
+    assert _insert(project, segment.id, 2.0, "--own-lane").exit_code == 0
+    first = (
+        _layout(project),
+        _chapter_list(project),
+        len(load_project(Path(project)).history.entries),
+    )
+    assert _insert(project, segment.id, 2.0, "--own-lane").exit_code == 0
+    second = (
+        _layout(project),
+        _chapter_list(project),
+        len(load_project(Path(project)).history.entries),
+    )
+    assert second[2] == first[2] + 1
+    assert second[0] != first[0]
+
+    assert runner.invoke(app, ["undo", "--project", project]).exit_code == 0
+    assert (_layout(project), _chapter_list(project)) == first[:2]
+    assert runner.invoke(app, ["redo", "--project", project]).exit_code == 0
+    assert (_layout(project), _chapter_list(project)) == second[:2]
+    assert runner.invoke(app, ["undo", "--project", project]).exit_code == 0
+    assert runner.invoke(app, ["undo", "--project", project]).exit_code == 0
+    assert _chapter_list(project) == []
+
+
 def test_own_lane_undo_restores_the_tracks_and_redo_does_not_ripple(
     tmp_path: Path, project: str
 ) -> None:
