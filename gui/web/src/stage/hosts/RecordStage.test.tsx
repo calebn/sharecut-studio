@@ -2493,7 +2493,7 @@ describe("Record stage End room", () => {
     expect(question?.title).toBe("End room for 1 guest?");
     expect(question?.message).toBe("Recording stops and saves.");
     expect(endRoomAsync).not.toHaveBeenCalled();
-    await answer(true);
+    answer(true);
     await waitFor(() => expect(endRoomAsync).toHaveBeenCalledWith("room1"));
     expect(exec).toHaveBeenCalledWith("record.stop", {}, { skipWhen: true });
   });
@@ -2510,7 +2510,7 @@ describe("Record stage End room", () => {
     const question = await asked();
     expect(question?.title).toBe("End room?");
     expect(question?.message).toBe("Recording stops and saves.");
-    await answer(false);
+    answer(false);
     expect(endRoomAsync).not.toHaveBeenCalled();
     expect(exec).not.toHaveBeenCalledWith(
       "record.stop",
@@ -2534,7 +2534,7 @@ describe("Record stage End room", () => {
     await userEvent.click(endRoomButton());
     const question = await asked();
     expect(question?.title).toBe("End room?");
-    await answer(true);
+    answer(true);
     expect(
       await screen.findByText(
         /Couldn't stop the take. The room is still open./,
@@ -2556,7 +2556,7 @@ describe("Record stage End room", () => {
     await userEvent.click(endRoomButton());
     const question = await asked();
     expect(question?.title).toBe("End room for 1 guest?");
-    await answer(true);
+    answer(true);
     expect(await screen.findByText("Saving the take...")).toBeVisible();
     expect(endRoomAsync).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));

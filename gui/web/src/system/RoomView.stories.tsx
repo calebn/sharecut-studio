@@ -864,8 +864,10 @@ export const HostEndRoomPhone: Story = {
     const button = within(canvasElement).getByRole("button", {
       name: "End room",
     });
-    await expect(button.getBoundingClientRect().height).toBeGreaterThanOrEqual(
-      43.99,
+    // The 44 px row is measured in the browser (e2e/record-end-room.spec.ts); here the phone layout is on.
+    await expect(button.closest(".sys-room-view")).toHaveAttribute(
+      "data-width",
+      "phone",
     );
   },
 };
