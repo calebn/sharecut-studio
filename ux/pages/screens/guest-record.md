@@ -1,6 +1,6 @@
 ## Guest / record (`/rec/{token}`) (Join sheet + full-quality recording + mix-minus + landing + live comments shipped)
 
-Join sheet, consent, people tiles, status pill (live, paused, saving), full-quality recording on each
+Join sheet, consent, people tiles, status pill (Quiet please · 3, live, paused, saving), full-quality recording on each
 participant's device, mix-minus monitor, saving to the project, timeline
 landing, and live comments ship.
 Spec: [recording-session.md](https://github.com/calebn/sharecut-studio/blob/main/docs/recording-session.md).
