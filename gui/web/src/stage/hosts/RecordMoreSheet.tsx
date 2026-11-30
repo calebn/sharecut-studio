@@ -17,6 +17,11 @@ export type RecordMoreSheetProps = {
   guestsSeeNotes: boolean;
   onGuestsSeeNotesChange: (enabled: boolean) => void;
   guestsSeeNotesError?: string | null;
+  /** "Quiet please countdown": the 3 second count before the first take. */
+  preRollEnabled: boolean;
+  onPreRollChange: (enabled: boolean) => void;
+  /** Why the countdown setting cannot change now. */
+  preRollReason?: string;
   onDevices: () => void;
   onRoomTone: () => void;
   /** Why Room tone cannot start now, such as a running take. */
@@ -41,6 +46,9 @@ export function RecordMoreSheet({
   guestsSeeNotes,
   onGuestsSeeNotesChange,
   guestsSeeNotesError,
+  preRollEnabled,
+  onPreRollChange,
+  preRollReason,
   onDevices,
   onRoomTone,
   roomToneReason,
@@ -51,6 +59,7 @@ export function RecordMoreSheet({
   const helpId = useId();
   const micHelpId = useId();
   const toneHelpId = useId();
+  const preRollHelpId = useId();
   return (
     <Sheet form="centered" title="More" open={open} onClose={onClose}>
       <div className="stack">
@@ -91,6 +100,23 @@ export function RecordMoreSheet({
             <p className="inline-error pipeline-error">{guestsSeeNotesError}</p>
           ) : null}
         </div>
+        <ToggleButton
+          pressed={preRollEnabled}
+          aria-describedby={preRollHelpId}
+          aria-disabled={busy || preRollReason !== undefined || undefined}
+          title={preRollReason ?? (busy ? BUSY_REASON : undefined)}
+          onClick={() => {
+            if (!busy && preRollReason === undefined) {
+              onPreRollChange(!preRollEnabled);
+            }
+          }}
+        >
+          Quiet please countdown
+        </ToggleButton>
+        <p id={preRollHelpId} className="stage-host-note">
+          {preRollReason ??
+            "Counts down 3 seconds in everyone’s room before the first take. Tap Record again to start sooner."}
+        </p>
         <ToggleButton
           pressed={micOn}
           aria-describedby={micHelpId}

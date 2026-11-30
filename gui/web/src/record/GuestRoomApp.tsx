@@ -74,7 +74,10 @@ import { useInputPeakDb } from "./useInputPeakDb";
 import { useLateRoomTone } from "./useLateRoomTone";
 import { useMutedSpeech } from "./useMutedSpeech";
 import { recordSyncErrorCopy } from "./useRecordSync";
-import { useRoomToneAnnouncement } from "./useRoomToneAnnouncement";
+import {
+  usePreRollAnnouncement,
+  useRoomToneAnnouncement,
+} from "./useRoomToneAnnouncement";
 import { useRosterAnnouncer } from "./useRosterAnnouncer";
 
 const subscribeLandscape = mediaQuerySubscription(["(orientation: landscape)"]);
@@ -259,6 +262,10 @@ function GuestRoomSession({
   });
   const announcement = useRosterAnnouncer(snapshot, me?.participant_id ?? null);
   const toneAnnouncement = useRoomToneAnnouncement(roomTone.status);
+  const preRollAnnouncement = usePreRollAnnouncement(
+    snapshot?.pre_roll?.round ?? null,
+    snapshot !== null && snapshot !== undefined,
+  );
   const saveLines = useMemo(
     () => ownSaveLines(upload.segments),
     [upload.segments],
@@ -671,6 +678,11 @@ function GuestRoomSession({
         ) : null}
         {toneAnnouncement ? (
           <p key={`tone-${toneAnnouncement.seq}`}>{toneAnnouncement.text}</p>
+        ) : null}
+        {preRollAnnouncement ? (
+          <p key={`pre-roll-${preRollAnnouncement.seq}`}>
+            {preRollAnnouncement.text}
+          </p>
         ) : null}
       </div>
       <SaveAnnouncer lines={saveLines} />

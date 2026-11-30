@@ -71,7 +71,12 @@ export type NotePeek = {
   time: string | null;
 };
 
-export type RoomRecord = { face: RecordFace; disabledReason?: string };
+export type RoomRecord = {
+  face: RecordFace;
+  disabledReason?: string;
+  /** The countdown face's numeral; null in the hold after 1. */
+  numeral?: 1 | 2 | 3 | null;
+};
 
 type RoomListener = { key: string; person: PersonData; label?: string };
 
@@ -124,7 +129,9 @@ const isGone = (person: RoomPerson, phase: RoomPhase) =>
   !person.you &&
   (person.presence === "declined" ||
     (person.presence === "left" &&
-      (phase.kind === "waiting" || phase.kind === "countdown")));
+      (phase.kind === "waiting" ||
+        phase.kind === "countdown" ||
+        phase.kind === "preroll")));
 
 /** The id when the caller has one; otherwise role and name, which collide for two guests called "Guest". */
 const personKey = (entry: RoomPerson) =>
@@ -142,10 +149,13 @@ function ownFirst(people: RoomPerson[]): RoomPerson[] {
  * The person tile's props. A live person goes through effectiveLive, so the
  * ring and the speaking flag match what the tile itself would draw.
  */
-export function tileProps(entry: RoomPerson): RoomTileProps {
+export function tileProps(
+  entry: RoomPerson,
+  numeral?: 1 | 2 | 3,
+): RoomTileProps {
   const host = entry.role === "host";
   if (entry.presence !== "live") {
-    return { presence: entry.presence, person: entry.person, host };
+    return { presence: entry.presence, person: entry.person, host, numeral };
   }
   const flags = {
     presence: "live" as const,
@@ -161,6 +171,7 @@ export function tileProps(entry: RoomPerson): RoomTileProps {
     alert: entry.alert,
     isMe: entry.you,
     saving: entry.saving,
+    numeral,
   };
   const { level, speaking } = effectiveLive(flags);
   return { ...flags, level, speaking };
@@ -204,6 +215,9 @@ export function notePeek(
 }
 
 function hostRecord(people: RoomPerson[], phase: RoomPhase): RoomRecord {
+  if (phase.kind === "preroll") {
+    return { face: "countdown", numeral: phase.secondsLeft };
+  }
   if (phase.kind === "live") return { face: "live" };
   if (phase.kind === "paused") return { face: "paused" };
   if (phase.kind === "reconnecting") {
@@ -321,10 +335,15 @@ export function roomViewModel(input: RoomViewInput): RoomViewModel {
     role === "host" || isPhoneWidth(viewerWidth)
       ? ownFirst(recorded)
       : recorded;
+  // The countdown's numeral sits over every tile, the viewer's own included.
+  const numeral =
+    phase.kind === "preroll" && phase.secondsLeft !== null
+      ? phase.secondsLeft
+      : undefined;
   const tiles: RoomTileEntry[] = ordered.map((entry) => ({
     key: personKey(entry),
     kind: "person",
-    props: tileProps(entry),
+    props: tileProps(entry, numeral),
   }));
   if (hostInvites) {
     const open = Math.max(0, RECORDED_CAP - tiles.length);

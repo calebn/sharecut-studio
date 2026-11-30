@@ -76,6 +76,7 @@ type TileBodyProps = {
   onPress?: () => void;
   badges?: ReactNode;
   glyphs?: ReactNode;
+  numeral?: 1 | 2 | 3;
 };
 
 function TileBody({
@@ -88,6 +89,7 @@ function TileBody({
   onPress,
   badges,
   glyphs,
+  numeral,
 }: TileBodyProps) {
   const { person } = props;
   const presence =
@@ -116,6 +118,12 @@ function TileBody({
         </span>
       ) : null}
       {badges}
+      {numeral ? (
+        // Spoken once when the countdown opens; the numeral itself stays silent.
+        <span className="sys-room-numeral" aria-hidden="true">
+          {numeral}
+        </span>
+      ) : null}
       {you && onPress ? (
         <span className="sys-room-devices" aria-hidden="true">
           <SystemIcon name="sliders-horizontal" size={14} />
@@ -180,6 +188,7 @@ function LiveTile(props: LiveProps) {
       isMe={props.isMe}
       you={props.you}
       onPress={props.onPress}
+      numeral={props.numeral}
       badges={
         props.alert || clips ? (
           <div className="sys-room-badges">
@@ -245,6 +254,7 @@ export function RoomTile(props: RoomTileProps) {
   return (
     <TileBody
       props={props}
+      numeral={props.numeral}
       glyphs={
         props.presence === "declined" ? (
           <SystemIcon name="mic-off" size={16} />

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PRE_ROLL_ANNOUNCEMENT } from "./preRollClock";
 import type { RoomToneStatus } from "./roomTone";
 import { ROOM_TONE_TOO_LOUD_COPY, ROOM_TONE_TOO_SHORT_COPY } from "./types";
 
@@ -36,6 +37,37 @@ export function useRoomToneAnnouncement(
       status,
       line: text
         ? { text, seq: (observation.line?.seq ?? 0) + 1 }
+        : observation.line,
+    });
+  }
+  return observation.line;
+}
+
+/**
+ * The one polite line when a "Quiet please" countdown opens, for a guest or a
+ * producer (the host's tab speaks it from the command). Keyed on the round; a
+ * round already in the first snapshot this page sees is not spoken, because
+ * joining mid-count is not an event. The numerals are never live.
+ */
+export function usePreRollAnnouncement(
+  round: number | null,
+  known: boolean,
+): { text: string; seq: number } | null {
+  const [observation, setObservation] = useState<{
+    known: boolean;
+    round: number | null;
+    line: { text: string; seq: number } | null;
+  }>(() => ({ known, round, line: null }));
+  if (observation.known !== known || observation.round !== round) {
+    const opened = observation.known && known && round !== null;
+    setObservation({
+      known,
+      round,
+      line: opened
+        ? {
+            text: PRE_ROLL_ANNOUNCEMENT,
+            seq: (observation.line?.seq ?? 0) + 1,
+          }
         : observation.line,
     });
   }

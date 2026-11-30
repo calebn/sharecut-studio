@@ -89,6 +89,15 @@ export type StartBlocker =
   | { code: "no_recorder" }
   | { code: "consent_pending"; participant_id: string; display_name: string };
 
+export type PreRollRound = {
+  round: number;
+  requested_wall_ms: number;
+  duration_ms: number;
+};
+
+/** The first take's "Quiet please" countdown; the server's PRE_ROLL_MS must match. */
+export const PRE_ROLL_MS = 3000;
+
 export type RecordSnapshot = {
   session_id: string;
   state: RecordRoomState;
@@ -103,6 +112,12 @@ export type RecordSnapshot = {
   /** Ms left of the current room-tone round at snapshot time; count down locally from it. */
   countdown_left_ms?: number;
   guests_see_notes?: boolean;
+  /** The announced "Quiet please" countdown; absent from an older server. */
+  pre_roll?: PreRollRound | null;
+  /** Absent counts as on. */
+  pre_roll_enabled?: boolean;
+  /** Ms left of the pre-roll at snapshot time; count down locally from it. */
+  pre_roll_left_ms?: number;
   participants: RecordParticipant[];
   caps: { recorded: number; producers: number };
   server_time_ns?: number;

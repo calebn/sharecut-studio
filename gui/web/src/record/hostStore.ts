@@ -8,7 +8,20 @@ import {
   shouldApplyRecordSnapshot,
 } from "./types";
 
+/** The countdown this tab announced and will end with a Start. Another tab or a reload holds none. */
+export type HostPreRoll = {
+  round: number;
+  sessionId: string;
+  /** `performance.now()` at which the Start is due. */
+  dueAtMs: number;
+  /** `performance.now()` when the countdown opened here; a tap right after it is a double-click, not a skip. */
+  armedAtMs: number;
+};
+
 type RecordHostState = {
+  /** Kept here, not in a component, so a Stage switch or an unmount never loses the Start. */
+  preRoll: HostPreRoll | null;
+  setPreRoll: (preRoll: HostPreRoll | null) => void;
   snapshot: RecordSnapshot | null;
   receivedAtMs: number | null;
   connected: boolean;
@@ -52,6 +65,8 @@ const clearViewport = () => {
 };
 
 export const useRecordHostStore = create<RecordHostState>((set) => ({
+  preRoll: null,
+  setPreRoll: (preRoll) => set({ preRoll }),
   snapshot: null,
   receivedAtMs: null,
   connected: false,
@@ -82,6 +97,7 @@ export const useRecordHostStore = create<RecordHostState>((set) => ({
           endedSessionId: sessionId,
           snapshot: null,
           receivedAtMs: null,
+          preRoll: null,
         };
       }
       return { endedSessionId: sessionId };
@@ -117,10 +133,17 @@ export const useRecordHostStore = create<RecordHostState>((set) => ({
       ) {
         clearViewport();
       }
+      // The room ended, was replaced, or left the lobby: the countdown this tab held is over.
+      const keepPreRoll =
+        snapshot &&
+        state.preRoll &&
+        snapshot.state === "lobby" &&
+        snapshot.session_id === state.preRoll.sessionId;
       return {
         ...cleared,
         snapshot,
         receivedAtMs: snapshot ? performance.now() : null,
+        preRoll: keepPreRoll ? state.preRoll : null,
       };
     }),
   setConnected: (connected) =>

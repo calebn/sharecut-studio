@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { lookingInCount, lookingInLine } from "../system/roomViewModel";
 import { MARKER_BODY } from "./liveCommentQueue";
+import { preRollOpen } from "./preRollClock";
 import type { RecordParticipant, RecordSnapshot } from "./types";
 
 function liveIds(participants: readonly RecordParticipant[], meId: string) {
@@ -25,9 +26,10 @@ const NO_LOOKING_IN: LookingInWatch = {
   announcedRoom: null,
 };
 
-/** A room-tone round is counting down: the room is quiet on purpose. */
+/** A room-tone round or the "Quiet please" countdown is running: the room is quiet on purpose. */
 const countingDown = (snapshot: RecordSnapshot) =>
-  Boolean(snapshot.room_tone) && (snapshot.countdown_left_ms ?? 0) > 0;
+  (Boolean(snapshot.room_tone) && (snapshot.countdown_left_ms ?? 0) > 0) ||
+  preRollOpen(snapshot);
 
 /**
  * The one polite line for people looking in: the first rise from none to some

@@ -24,6 +24,8 @@ export async function submitHostRecordTransport(
   }
   if (
     commandType === "RoomToneCountdown" ||
+    commandType === "PreRoll" ||
+    commandType === "SetPreRoll" ||
     commandType === "SetTarget" ||
     commandType === "SetGuestsSeeNotes" ||
     commandType === "Consent"

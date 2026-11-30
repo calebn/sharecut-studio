@@ -50,6 +50,8 @@ export {
 } from "./micPermission";
 export { emitRecordSignal, isRecordSignal } from "./monitor/signalBus";
 export { noteItems } from "./noteItems";
+export { recordOrSkipPreRoll } from "./preRoll";
+export { preRollLeftMs } from "./preRollClock";
 export {
   activeGuestLink,
   assertCreateAllowed,
@@ -94,5 +96,8 @@ export { useInputPeakDb } from "./useInputPeakDb";
 export { useLastEndedSession } from "./useLastEndedSession";
 export { useMutedSpeech } from "./useMutedSpeech";
 export { useOpenSessionName } from "./useOpenSessionName";
-export { useRoomToneAnnouncement } from "./useRoomToneAnnouncement";
+export {
+  usePreRollAnnouncement,
+  useRoomToneAnnouncement,
+} from "./useRoomToneAnnouncement";
 export { useLookingInAnnouncer } from "./useRosterAnnouncer";

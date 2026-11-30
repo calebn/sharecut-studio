@@ -67,6 +67,54 @@
   stroke-dashoffset: 0;
 }
 
+/* The countdown face: a record-red circle with the numeral, and a ring that drains over the three seconds. */
+.sys-record-countdown {
+  position: relative;
+  display: grid;
+  place-items: center;
+  inline-size: 100%;
+  block-size: 100%;
+  border-radius: 50%;
+  background: var(--color-record);
+  color: var(--color-bg-elevated);
+}
+
+.sys-record-countdown .sys-record-live {
+  position: absolute;
+  inset: 0;
+}
+
+.sys-record-drain {
+  fill: none;
+  stroke: var(--color-bg-elevated);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  transform: rotate(-90deg);
+  transform-origin: center;
+}
+
+.sys-record-numeral {
+  font-size: var(--font-size-transport-time);
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Reduced motion keeps the ring still and full; the numeral still changes. */
+@media (prefers-reduced-motion: no-preference) {
+  .sys-record-drain {
+    animation: sys-record-drain var(--motion-pre-roll) linear forwards;
+  }
+}
+
+@keyframes sys-record-drain {
+  to {
+    stroke-dashoffset: 1;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .sys-record-btn[data-holding] .sys-record-fill {
     transition: stroke-dashoffset var(--motion-hold-to-stop) linear;
@@ -428,6 +476,27 @@
   border-radius: inherit;
   background: transparent;
   cursor: pointer;
+}
+
+/* The "Quiet please" numeral: large over the tile, hidden from assistive tech; the room hears one announcement. */
+.sys-room-numeral {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  border-radius: inherit;
+  --sys-numeral-scrim: color-mix(
+    in srgb,
+    var(--color-bg-elevated) 70%,
+    transparent
+  );
+  background: var(--sys-numeral-scrim);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-display);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
 }
 
 .sys-room-main {

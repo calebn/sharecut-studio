@@ -82,6 +82,7 @@
   ["record.copyGuestLink", null],
   ["record.start", null],
   ["record.roomTone", null],
+  ["record.setPreRoll", null],
   ["record.setTarget", null],
   ["record.pause", null],
   ["record.resume", null],
