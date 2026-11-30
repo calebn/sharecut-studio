@@ -15,19 +15,20 @@ type PendingEditOverlayProps = Omit<
 >;
 
 export function PendingEditOverlay(props: PendingEditOverlayProps) {
-  const { projectPath, guestMode, shareCapabilities } = useDaw((state) => ({
-    projectPath: state.projectPath,
-    guestMode: state.guestMode,
-    shareCapabilities: state.shareCapabilities,
-  }));
+  const { projectPath, guestMode, shareCapabilities, frozenReview } = useDaw(
+    (state) => ({
+      projectPath: state.projectPath,
+      guestMode: state.guestMode,
+      shareCapabilities: state.shareCapabilities,
+      frozenReview: state.frozenReview,
+    }),
+  );
   const clipsByTrack = useDawStore(
     (state) => state.project?.clips.tracks ?? EMPTY_OBJ,
   );
-  const canAdjust = canSuggestStructural(
-    projectPath,
-    guestMode,
-    shareCapabilities,
-  );
+  const canAdjust =
+    !frozenReview &&
+    canSuggestStructural(projectPath, guestMode, shareCapabilities);
   const onCommitSpan = useCallback<PendingEditOverlayViewProps["onCommitSpan"]>(
     async (
       capturedPath,
@@ -51,6 +52,7 @@ export function PendingEditOverlay(props: PendingEditOverlayProps) {
           state.shareCapabilities,
           state.shareAuthor,
           current.author,
+          state.frozenReview,
         ) ||
         current.exact_range ||
         current.source_start !== expectedSourceStart ||

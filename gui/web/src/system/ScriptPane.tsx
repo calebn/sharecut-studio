@@ -516,12 +516,17 @@ export type ScriptPaneReadingPositionBinding = {
   restore: boolean;
 };
 
-export type ScriptGuest = "viewer" | "commenter" | "suggester";
+export type ScriptGuest =
+  | "viewer"
+  | "commenter"
+  | "suggester"
+  | "publishedCommenter";
 
 const GUEST_SCRIPT_LABEL: Record<ScriptGuest, string> = {
   viewer: "Read only",
   commenter: "Read only · you can comment",
   suggester: "You can comment and suggest edits",
+  publishedCommenter: "Published copy · you can comment",
 };
 
 /**

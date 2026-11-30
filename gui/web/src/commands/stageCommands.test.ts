@@ -254,7 +254,7 @@ describe("stage commands", () => {
     const ctx = as(role, "review");
     const [, caps] = ROLES[role];
     expect(evaluateWhen(COMMANDS[id].when, ctx).ok).toBe(
-      rangeEditMode("share:tok", caps ? [...caps] : null) === "suggest",
+      rangeEditMode("share:tok", caps ? [...caps] : null, false) === "suggest",
     );
   });
 });

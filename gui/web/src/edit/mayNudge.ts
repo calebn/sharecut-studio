@@ -13,6 +13,7 @@ type Access = Pick<
   | "guestMode"
   | "shareCapabilities"
   | "shareAuthor"
+  | "frozenReview"
   | "joinMutationInFlight"
 >;
 
@@ -33,6 +34,7 @@ export function mayNudge(s: Access, project: ProjectView, field: NudgeField) {
           s.shareCapabilities,
           s.shareAuthor,
           edit.author,
+          s.frozenReview,
         )
       );
     }

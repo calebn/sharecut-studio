@@ -422,6 +422,7 @@ function PendingEditRegion({
         state.shareCapabilities,
         state.shareAuthor,
         current?.author,
+        state.frozenReview,
       ) &&
       current !== undefined &&
       (boundsAreCaptured(current, capture) ||
@@ -866,6 +867,7 @@ export function PendingEditOverlayView({
   const projectEpoch = useDawStore((state) => state.projectEpoch);
   const shareCapabilities = useDawStore((state) => state.shareCapabilities);
   const shareAuthor = useDawStore((state) => state.shareAuthor);
+  const frozenReview = useDawStore((state) => state.frozenReview);
   return (
     <>
       {edits
@@ -893,6 +895,7 @@ export function PendingEditOverlayView({
                   shareCapabilities,
                   shareAuthor,
                   edit.author,
+                  frozenReview,
                 ) &&
                 !edit.exact_range &&
                 edit.source_start != null &&

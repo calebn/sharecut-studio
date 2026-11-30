@@ -16,7 +16,7 @@ import {
 } from "../../edit/rangeSelection";
 import { useShortViewport } from "../../hooks/useShortViewport";
 import { useViewportClass } from "../../hooks/useViewportClass";
-import { rangeEditMode } from "../../shareMode";
+import { canComment, rangeEditMode } from "../../shareMode";
 import { GuestScript } from "../../stages/guest/GuestScript";
 import { lastStartedWordAt } from "../../stages/guest/guestLogic";
 import {
@@ -58,15 +58,21 @@ function GuestScriptHostAdapter({
   shown,
 }: GuestScriptHostProps) {
   const reading = useGuestReading(providedReading);
-  const { guestMode, projectPath, capabilities, selectedScriptRange } =
-    useDawStore(
-      useShallow((s) => ({
-        guestMode: s.guestMode,
-        projectPath: s.projectPath,
-        capabilities: s.shareCapabilities,
-        selectedScriptRange: isScriptRange(s.selection),
-      })),
-    );
+  const {
+    guestMode,
+    projectPath,
+    capabilities,
+    frozenReview,
+    selectedScriptRange,
+  } = useDawStore(
+    useShallow((s) => ({
+      guestMode: s.guestMode,
+      projectPath: s.projectPath,
+      capabilities: s.shareCapabilities,
+      frozenReview: s.frozenReview,
+      selectedScriptRange: isScriptRange(s.selection),
+    })),
+  );
   const shell = useViewportClass();
   const handheld = useDawStore((s) => s.handheldLandscape);
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
@@ -82,8 +88,10 @@ function GuestScriptHostAdapter({
       : shown.rows;
   });
   const { wordStarts, words } = script;
-  const rangeMode = rangeEditMode(projectPath, capabilities);
-  const mayRange = rangeMode !== "none";
+  const rangeMode = rangeEditMode(projectPath, capabilities, frozenReview);
+  const mayRange =
+    rangeMode !== "none" ||
+    (frozenReview && canComment(projectPath, guestMode, capabilities));
   const listening =
     playerPlacementOf({ stage: "review", shell, role, short, handheld }) ===
     "dock";
@@ -208,7 +216,7 @@ function GuestScriptHostAdapter({
   return (
     <div ref={setRoot} className="stage-host-guest-script">
       <GuestScript
-        guest={scriptGuestOf(projectPath, guestMode, rangeMode)}
+        guest={scriptGuestOf(projectPath, guestMode, rangeMode, frozenReview)}
         layout={listening || shell === "phone" ? "phone" : "desktop"}
         script={script}
         playing={playing}

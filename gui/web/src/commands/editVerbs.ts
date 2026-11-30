@@ -120,10 +120,11 @@ const OK: ExecuteResult = { status: "ok" };
 type DawState = ReturnType<typeof useDawStore.getState>;
 
 function editRoleOf(
-  s: Pick<DawState, "projectPath" | "shareCapabilities">,
+  s: Pick<DawState, "projectPath" | "shareCapabilities" | "frozenReview">,
 ): EditRole {
   if (canManageProjects(s.projectPath)) return "host";
-  return rangeEditMode(s.projectPath, s.shareCapabilities) === "none"
+  return rangeEditMode(s.projectPath, s.shareCapabilities, s.frozenReview) ===
+    "none"
     ? "readOnly"
     : "editor";
 }
@@ -131,7 +132,11 @@ function editRoleOf(
 export function editFactsOf(
   s: Pick<
     DawState,
-    "selection" | "project" | "projectPath" | "shareCapabilities"
+    | "selection"
+    | "project"
+    | "projectPath"
+    | "shareCapabilities"
+    | "frozenReview"
   >,
 ): EditFacts | null {
   if (!s.project) return null;

@@ -296,6 +296,8 @@ export interface DawState {
   shareTranscriptWords: boolean;
   /** This guest's share author (``PendingEditView.author``) from bootstrap; null for host. */
   shareAuthor: string | null;
+  /** Whether this review link plays a published copy (bootstrap `frozen_review_view`); false for a host. */
+  frozenReview: boolean;
   /** The review episode's overview-strip envelope (0..1 columns); empty for a host or until loaded. */
   reviewPeaks: readonly number[];
   playheadSec: number;

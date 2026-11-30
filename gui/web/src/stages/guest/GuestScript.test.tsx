@@ -41,6 +41,13 @@ describe("GuestScript", () => {
     ).toBeInTheDocument();
   });
 
+  it("labels a frozen Commenter's Script a published copy", () => {
+    setup({ guest: "publishedCommenter" });
+    expect(
+      screen.getByText("Published copy · you can comment"),
+    ).toBeInTheDocument();
+  });
+
   it("draws no caption or header on a phone link that cannot select, where the Role chip says what it allows", () => {
     setup({ guest: "commenter", layout: "phone" });
     expect(screen.queryByText("Read only · you can comment")).toBeNull();

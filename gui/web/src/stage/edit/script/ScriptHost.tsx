@@ -67,12 +67,13 @@ export function ScriptHost({
   const pendingEditWordReveal = useDawStore((s) => s.pendingEditWordReveal);
   const guestMode = useDawStore((s) => s.guestMode);
   const capabilities = useDawStore((s) => s.shareCapabilities);
+  const frozenReview = useDawStore((s) => s.frozenReview);
   const breakpoint = useDawStore((s) => s.shellBreakpoint);
   const loading = useDawStore(selectTranscriptLoading);
   const showCut = useDawStore((s) => s.showCutAwayUtterances);
 
   const mayFix = useDawStore((s) => fixTextAvailability(s).ok);
-  const mode = rangeEditMode(projectPath, capabilities);
+  const mode = rangeEditMode(projectPath, capabilities, frozenReview);
   const { model, texts, silent, unsure, hasWords } = useScriptModel();
   const mayIngest = canIngestMedia(projectPath, guestMode, capabilities);
   // Only a person who may add media starts a transcription from the empty state.
@@ -199,7 +200,7 @@ export function ScriptHost({
         renderEditor={fix.renderEditor}
         showCutText={showCut}
         following={playback.following}
-        guest={scriptGuestOf(projectPath, guestMode, mode)}
+        guest={scriptGuestOf(projectPath, guestMode, mode, frozenReview)}
         unsureCount={unsure.length}
         headerAction={headerAction}
         findBar={

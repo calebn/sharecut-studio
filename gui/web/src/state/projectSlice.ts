@@ -33,6 +33,7 @@ type ProjectSlice = Pick<
   | "shareCapabilities"
   | "shareTranscriptWords"
   | "shareAuthor"
+  | "frozenReview"
   | "reviewPeaks"
   | "setReviewPeaks"
   | "projectEditBasis"
@@ -79,6 +80,7 @@ export const createProjectSlice: StateCreator<
     shareCapabilities: null as string[] | null,
     shareTranscriptWords: false,
     shareAuthor: null as string | null,
+    frozenReview: false,
     reviewPeaks: [] as readonly number[],
     projectEditBasis: () => get().project,
     setProject: (project) => {

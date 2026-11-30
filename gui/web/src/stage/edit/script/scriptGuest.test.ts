@@ -23,6 +23,13 @@ describe("scriptGuestOf", () => {
       "viewer",
     ],
   ] as const)("%s", (_, path, guestMode, mode, expected) => {
-    expect(scriptGuestOf(path, guestMode, mode)).toBe(expected);
+    expect(scriptGuestOf(path, guestMode, mode, false)).toBe(expected);
+  });
+
+  it("calls a Commenter on a published copy a publishedCommenter, and a Viewer still a viewer", () => {
+    expect(scriptGuestOf("share:abc", "comment", "none", true)).toBe(
+      "publishedCommenter",
+    );
+    expect(scriptGuestOf("share:abc", "view", "none", true)).toBe("viewer");
   });
 });

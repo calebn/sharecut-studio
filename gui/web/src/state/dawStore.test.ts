@@ -1250,3 +1250,10 @@ describe("ruler covered labels", () => {
     useDawStore.getState().setRulerCovered(new Set());
   });
 });
+
+describe("dawStore frozenReview", () => {
+  it("starts false and hydrate leaves a host false", () => {
+    useDawStore.getState().hydrate("/tmp/ep.project.json", null);
+    expect(useDawStore.getState().frozenReview).toBe(false);
+  });
+});

@@ -86,6 +86,16 @@ describe("the guest selection bar", () => {
     expect(bar()?.querySelectorAll("button")).toHaveLength(2);
   });
 
+  it("offers a Commenter on a published copy Comment alone", () => {
+    as("comment", COMMENTER_CAPABILITIES);
+    useDawStore.setState({ frozenReview: true });
+    render(<StoredGuestScriptHost />);
+    select();
+    expect(screen.getByRole("button", { name: "Comment" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Suggest a cut" })).toBeNull();
+    expect(bar()?.querySelectorAll("button")).toHaveLength(1);
+  });
+
   it("sends the cut as a suggestion for review and says so", async () => {
     as("comment", COMMENTER_CAPABILITIES);
     vi.mocked(submitDocumentCommand).mockResolvedValue({} as never);

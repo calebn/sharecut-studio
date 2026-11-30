@@ -60,6 +60,7 @@ beforeEach(() => {
     stage: "edit",
     guestMode: null,
     shareCapabilities: null,
+    frozenReview: false,
     projectEpoch: 1,
     selection: { kind: "range", target },
     rangeBusy: false,
@@ -133,6 +134,25 @@ describe("shared range action policy and commands", () => {
       ]);
     },
   );
+  it("offers a frozen Commenter no cut or mute and says the copy is published", () => {
+    useDawStore.setState({
+      projectPath: "share:token",
+      guestMode: "comment",
+      shareCapabilities: ["play", "view", "comment", "reply", "suggest"],
+      frozenReview: true,
+    });
+    const reasons = new Map(
+      rangeActionDescriptors(useDawStore.getState(), target).map((d) => [
+        d.action,
+        d.reason,
+      ]),
+    );
+    const published =
+      "This is a published copy. Ask the host for the latest version to suggest cuts.";
+    expect(reasons.get("cut")).toBe(published);
+    expect(reasons.get("mute")).toBe(published);
+    expect(reasons.get("comment")).toBeNull();
+  });
   it("lets a suggest-only commenter on Review propose a cut from the palette gate", async () => {
     useDawStore.setState({
       projectPath: "share:token",

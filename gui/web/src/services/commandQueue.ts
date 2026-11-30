@@ -40,6 +40,7 @@ import { parseHistoryEntryId } from "../types/project";
 import {
   ApiError,
   CUT_SCOPE_CHANGED_CODE,
+  FROZEN_REVIEW_VIEW_CODE,
   HISTORY_REFUSAL_CODES,
   isRetryLater,
   projectUnavailableReason,
@@ -853,7 +854,8 @@ async function submitThroughQueue(
     const answeredInline =
       !opts.replaying &&
       (opts.refusalInline === true ||
-        (failure.code === CUT_SCOPE_CHANGED_CODE
+        (failure.code === CUT_SCOPE_CHANGED_CODE ||
+        failure.code === FROZEN_REVIEW_VIEW_CODE
           ? isShareProjectKey(projectPath)
           : failure.code === TRANSCRIPT_REFINE_REQUIRED_CODE &&
             opts.refineRecoveryInline === true &&

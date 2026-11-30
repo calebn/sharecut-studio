@@ -92,12 +92,14 @@ export function canApplyPass12(
 /**
  * Approve / Reject any pending edit, exact ranges included. Approving applies an
  * edit, so it mirrors the server's ``may_decide_exact_range``: host or Editor.
+ * Only a Viewer or Commenter link plays a published copy, so no approver is
+ * ever frozen and the flag is fixed false.
  */
 export function canReviewPendingEdit(
   projectPath: string,
   capabilities: string[] | null | undefined,
 ): boolean {
-  return rangeEditMode(projectPath, capabilities) === "edit";
+  return rangeEditMode(projectPath, capabilities, false) === "edit";
 }
 
 /** Host / Editor apply structural timeline ops; a Commenter proposes. */
@@ -124,14 +126,18 @@ export function canSuggestStructural(
 /**
  * What a selected range (timeline or transcript words) can do in this session.
  * Mirrors the server's ``resolve_range_mode``: host or Editor applies, a
- * Commenter proposes for review, anything else cannot select for edits.
+ * Commenter proposes for review, anything else cannot select for edits. A
+ * link that plays a published copy is refused every document command, so it
+ * never edits or suggests.
  */
 export type RangeEditMode = "edit" | "suggest" | "none";
 
 export function rangeEditMode(
   projectPath: string,
   capabilities: string[] | null | undefined,
+  frozenReview: boolean,
 ): RangeEditMode {
+  if (frozenReview) return "none";
   if (canApplyPass12(projectPath, null, capabilities)) return "edit";
   if (canSuggestStructural(projectPath, null, capabilities)) return "suggest";
   return "none";
@@ -140,14 +146,17 @@ export function rangeEditMode(
 /**
  * Mirrors the server's ``authorize_pending_update``: host or Editor retimes any
  * pending edit; a Commenter retimes only edits its own share authored
- * (``editAuthor`` equals this session's ``shareAuthor``).
+ * (``editAuthor`` equals this session's ``shareAuthor``). A link that plays a
+ * published copy retimes nothing: ``UpdatePendingEdit`` is refused there.
  */
 export function canRetimePendingEdit(
   projectPath: string,
   capabilities: string[] | null | undefined,
   shareAuthor: string | null | undefined,
   editAuthor: string | null | undefined,
+  frozenReview: boolean,
 ): boolean {
+  if (frozenReview) return false;
   if (canApplyPass12(projectPath, null, capabilities)) return true;
   return (
     canSuggestStructural(projectPath, null, capabilities) &&

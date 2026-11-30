@@ -120,6 +120,22 @@ describe("ScriptHost guest matrix", () => {
     expect(useDawStore.getState().selection).toBeNull();
   });
 
+  it("labels a frozen Commenter's Script a published copy, and selects nothing", async () => {
+    seedScript({
+      projectPath: "share:abc",
+      guestMode: "comment",
+      shareCapabilities: COMMENTER_CAPABILITIES,
+      frozenReview: true,
+    });
+    render(<ScriptHost />);
+    expect(
+      screen.getByText("Published copy · you can comment"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Read only/)).toBeNull();
+    await userEvent.click(word("back"));
+    expect(useDawStore.getState().selection).toBeNull();
+  });
+
   it("lets an edit-share guest select, rename speakers, fix text and replace", async () => {
     seedScript({
       projectPath: "share:abc",
