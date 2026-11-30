@@ -48,6 +48,7 @@ from podcast_mcp.services.pipeline import (
     run_bootstrap,
 )
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
+from podcast_mcp.util.export_marker import export_in_progress
 from podcast_mcp.util.model_missing import ModelMissing, failure_text
 from podcast_mcp.util.progress import CancelledProgress, bind_progress
 from podcast_mcp.util.project_state import file_revision
@@ -115,10 +116,16 @@ class JobManager:
     def status(self, project_path: str | None = None) -> dict[str, Any]:
         return self._catalog.status(project_path)
 
-    def export_running(self, project_path: Path) -> bool:
-        """Whether a deliverables export of *project_path* is queued or writing right now."""
-        jobs = self.status(str(project_path))["jobs"]
-        return any(j["kind"] == "export" and j["status"] in LIVE_JOB_STATUSES for j in jobs)
+    def export_running(self, ws: ProjectWorkspace) -> bool:
+        """Whether an export of *ws* is queued or writing right now, in this process or another.
+
+        This process's export jobs count from the moment they are queued; an export anywhere
+        else (the CLI, the stdio MCP) counts while it holds its marker (#2806).
+        """
+        jobs = self.status(str(ws.path))["jobs"]
+        if any(j["kind"] == "export" and j["status"] in LIVE_JOB_STATUSES for j in jobs):
+            return True
+        return export_in_progress(ws.project.workspace_path())
 
     def recent_snapshots(self, *, limit: int = 10) -> list[dict[str, Any]]:
         return self._catalog.recent_snapshots(limit=limit)

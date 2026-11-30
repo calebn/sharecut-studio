@@ -90,7 +90,7 @@ def download_exported_file(
     must match the file as it is now. For an audio file *acquire_slot* takes the caller's stream slot (it
     raises when none is free; a HEAD takes none) and the slot is released when the download ends.
     """
-    if request.app.state.jobs.export_running(ws.path):
+    if request.app.state.jobs.export_running(ws):
         raise coded_http_error(409, EXPORT_RUNNING, code="export_running")
     found = _open_listed(ws, file_id, host_files=host_files)
     if ticket_version is not None:
@@ -179,7 +179,7 @@ def download_export_archive(
     when the download ends. A member that changes mid-stream ends the connection short of
     its ``Content-Length``.
     """
-    if request.app.state.jobs.export_running(ws.path):
+    if request.app.state.jobs.export_running(ws):
         raise coded_http_error(409, EXPORT_RUNNING, code="export_running")
     plan = _plan(ws, ExportFilesService(ws).listed())
     if plan is None:

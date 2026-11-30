@@ -22,6 +22,7 @@ from podcast_mcp.models import EpisodeProject, SocialClipCandidate
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.export_marker import with_export_marker
 from podcast_mcp.util.review import approve_by_id, reject_by_id
 from podcast_mcp.util.timebase import SourceSec
 
@@ -468,6 +469,7 @@ def _sweep_stale_staging(out_dir: Path) -> None:
             shutil.rmtree(leftover, ignore_errors=True)
 
 
+@with_export_marker
 def export_social_clips(
     project: EpisodeProject,
     defaults: dict[str, Any],
