@@ -237,11 +237,8 @@ describe("the labelled dock on a portrait phone", () => {
   });
 });
 
-// Labelled host dock (guest-record.md departure 4). The saving line stacks under
-// the last dock button (More for the host; the guest has Leave) at every width
-// now that the dock is labelled; the container query only changes the gap
-// (16 / 24 px) and the saving height (109.8 / 101). The single-row 101 px saving
-// dock at 680-767 is develop-preserved container-query behaviour, not a spec claim.
+// The saving line stacks under the last dock button at every width; the container
+// query only changes the gap (16 / 24 px) and the saving height (109.8 / 101).
 describe("the host studio's phone dock is labelled like the guest's", () => {
   const HOST: RoomPerson = {
     role: "host",
@@ -300,8 +297,6 @@ describe("the host studio's phone dock is labelled like the guest's", () => {
           ).toBe(true);
           return;
         }
-        // Each dock button prints its own caption (VerbButton and DockLabel put
-        // it inside the button); only the record disc prints its word beside it.
         const WORDS: Record<string, string> = {
           Mute: "Mute",
           Unmute: "Unmute",
@@ -325,7 +320,6 @@ describe("the host studio's phone dock is labelled like the guest's", () => {
             ).toBeTruthy();
           }
         }
-        // At 320 live More wraps to a second row (guest-record.md departure 4).
         const wrapped = width === 320 && name === "live";
         const WRAPPED_HEIGHT = 177;
         expect(dock.getBoundingClientRect().height).toBeCloseTo(
@@ -336,7 +330,6 @@ describe("the host studio's phone dock is labelled like the guest's", () => {
           .slice(-2)
           .map((el) => el.getBoundingClientRect());
         if (wrapped) {
-          // No horizontal gap to measure across rows: More sits below Comments.
           expect((b as DOMRect).top).toBeGreaterThanOrEqual(
             (a as DOMRect).bottom,
           );
