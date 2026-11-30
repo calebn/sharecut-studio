@@ -10,6 +10,7 @@ on each other: every one has its own file.
 from __future__ import annotations
 
 import functools
+import logging
 import os
 import time
 import uuid
@@ -29,8 +30,12 @@ EXPORT_MARKER_ACQUIRE_SEC = 5.0
 probe lets go at once."""
 
 STALE_MARKER_SEC = 60.0
-"""A marker nobody holds is swept once it is this old. A younger one may belong to an export
-that has created its file and not yet locked it."""
+"""A marker nobody holds is swept by a probe once it is this old (counted from when it was made).
+A younger one may belong to an export that has created its file and not yet locked it. On
+Windows filelock deletes an unheld file whenever a probe lets go of it, whatever its age; the
+export then makes it again within ``EXPORT_MARKER_ACQUIRE_SEC``."""
+
+log = logging.getLogger(__name__)
 
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
@@ -43,11 +48,20 @@ def export_markers_dir(workspace: Path) -> Path:
 
 @contextmanager
 def export_marker(project: EpisodeProject) -> Iterator[None]:
-    """Hold a marker for *project*'s workspace while the block writes its export folder."""
+    """Hold a marker for *project*'s workspace while the block writes its export folder.
+
+    The marker is only a sign for others: when it cannot be made, the export still runs and
+    only goes unseen by other processes.
+    """
     folder = export_markers_dir(project.workspace_path().resolve())
     marker = folder / f"{os.getpid()}-{uuid.uuid4().hex}.lock"
-    lock = exclusive_file_lock(marker)
-    lock.acquire(timeout=EXPORT_MARKER_ACQUIRE_SEC)
+    try:
+        lock = exclusive_file_lock(marker)
+        lock.acquire(timeout=EXPORT_MARKER_ACQUIRE_SEC)
+    except (OSError, Timeout):
+        log.warning("could not mark the export of %s for other processes", folder.parent.parent)
+        yield
+        return
     try:
         yield
     finally:
@@ -74,8 +88,8 @@ def _marker_held(marker: Path, now: float) -> bool:
         old = now - marker.stat().st_mtime >= STALE_MARKER_SEC
     except OSError:
         return False
-    probe = exclusive_file_lock(marker)
     try:
+        probe = exclusive_file_lock(marker)
         probe.acquire(timeout=0)
     except Timeout:
         return True

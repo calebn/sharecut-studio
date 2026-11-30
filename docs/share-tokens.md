@@ -749,7 +749,7 @@ The listing also carries `exporting`, true while an export of the project is que
 that makes a download answer 409 `export_running`). An export started from the CLI or the stdio MCP in
 another process counts too, while it writes: each export of the deliverables, a variant or the social clips
 holds its own lock file under `artifacts/exporting/` and the server asks whether anyone holds one. A file
-left by a killed export is swept a minute later. The poll revision includes it, so a visible Files page
+left by a killed export is swept by the next check once it is a minute old. The poll revision includes it, so a visible Files page
 sees the flip without a file change. The listing also carries `guest_render`, whether the host has turned on
 `PODCAST_GUEST_RENDER` (the check behind the 403 on the start), read on every request and part of the poll revision.
 The Files section offers an Export button for an Editor, also with an empty list: it posts an empty body so the
