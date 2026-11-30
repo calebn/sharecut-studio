@@ -574,3 +574,65 @@ def test_phase_with_no_python_modules_calls_codesign_nothing(tmp_path: Path) -> 
     result, calls, _ = run_phase(tmp_path, {}, valid=set(), shell="/bin/sh")
     assert result.returncode == 0, result.stderr
     assert calls == []
+
+
+SEG_ID = "studio.sharecut.bundle.segment"
+KIT_ID = "studio.sharecut.bundle.kit"
+
+
+def _ios_props() -> dict:
+    return load_template(TEMPLATE)["targets"]["t_iOS"]["info"]["properties"]
+
+
+def test_the_plist_declares_one_document_type_for_the_two_own_extensions() -> None:
+    props = _ios_props()
+    docs = props["CFBundleDocumentTypes"]
+    assert len(docs) == 1
+    assert docs[0]["CFBundleTypeRole"] == "Editor"
+    assert docs[0]["LSHandlerRank"] == "Owner"
+    declared = [d["UTTypeIdentifier"] for d in props["UTExportedTypeDeclarations"]]
+    assert len(declared) == len(set(declared)) == 2
+    assert set(declared) == set(docs[0]["LSItemContentTypes"]) == {SEG_ID, KIT_ID}
+    assert len(docs[0]["LSItemContentTypes"]) == 2
+    assert props["UIFileSharingEnabled"] is True
+    assert props["LSSupportsOpeningDocumentsInPlace"] is True
+
+
+def test_each_exported_type_is_a_zip_with_its_own_extension_and_mime() -> None:
+    decls = _ios_props()["UTExportedTypeDeclarations"]
+    for d in decls:
+        assert d["UTTypeConformsTo"] == ["public.data", "public.zip-archive"]
+        (mime,) = d["UTTypeTagSpecification"]["public.mime-type"]
+        assert mime.startswith("application/vnd.sharecut.") and mime.endswith("+zip")
+    exts = {e for d in decls for e in d["UTTypeTagSpecification"]["public.filename-extension"]}
+    assert exts == {"sharecutseg", "sharecutkit"}
+    rust = (TAURI / "src/open_bundle.rs").read_text(encoding="utf-8")
+    match = re.search(r"const BUNDLE_EXTENSIONS: \[&str; \d+\] = \[([^\]]*)\]", rust)
+    assert match
+    accepted = set(re.findall(r'"([^"]+)"', match.group(1)))
+    assert exts <= accepted and accepted - exts == {"zip"}
+
+
+def test_the_exporters_still_build_the_declared_extensions() -> None:
+    routes = ROOT / "src/podcast_mcp/gui/routes"
+    assert ".sharecutseg" in (routes / "segments.py").read_text(encoding="utf-8")
+    assert ".sharecutkit" in (routes / "kits.py").read_text(encoding="utf-8")
+
+
+def test_the_document_type_blocks_use_no_handlebars() -> None:
+    start = TEMPLATE.index("CFBundleDocumentTypes")
+    end = TEMPLATE.index("NSAppTransportSecurity")
+    assert start < end
+    assert "{{" not in TEMPLATE[start:end]
+    assert TEMPLATE.index("LSSupportsOpeningDocumentsInPlace") < start
+
+
+def test_a_repeated_key_inside_a_declaration_is_rejected() -> None:
+    bad = TEMPLATE.replace(
+        "            UTTypeDescription: ShareCut segment\n",
+        "            UTTypeDescription: ShareCut segment\n"
+        "            UTTypeDescription: ShareCut segment\n",
+    )
+    assert bad != TEMPLATE
+    with pytest.raises(DuplicateKeyError):
+        load_template(bad)

@@ -73,6 +73,26 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: ShareCut bundle
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Owner
+            LSItemContentTypes:
+              - studio.sharecut.bundle.segment
+              - studio.sharecut.bundle.kit
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: studio.sharecut.bundle.segment
+            UTTypeDescription: ShareCut segment
+            UTTypeConformsTo: [public.data, public.zip-archive]
+            UTTypeTagSpecification:
+              public.filename-extension: [sharecutseg]
+              public.mime-type: [application/vnd.sharecut.segment+zip]
+          - UTTypeIdentifier: studio.sharecut.bundle.kit
+            UTTypeDescription: ShareCut kit
+            UTTypeConformsTo: [public.data, public.zip-archive]
+            UTTypeTagSpecification:
+              public.filename-extension: [sharecutkit]
+              public.mime-type: [application/vnd.sharecut.kit+zip]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         {{~#each apple.plist-pairs}}
