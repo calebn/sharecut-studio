@@ -937,7 +937,7 @@
 }
 
 .sys-room-view-end-status {
-  color: var(--color-text-muted);
+  color: var(--color-text-secondary);
 }
 
 /* A portrait phone has no room for a fourth item in the row: End room takes its own right-aligned row,
