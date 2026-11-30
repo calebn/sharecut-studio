@@ -25,6 +25,8 @@ import { type DragSample, releaseVelocity, settleDetent } from "./drawerMotion";
 /** On the sheet while it moves with a finger or settles. */
 export const DRAWER_MOTION_ATTR = "data-drawer-motion";
 
+export const DETENT_MOTION_ATTR = "data-detent-motion";
+
 interface Swipe {
   panel: HTMLElement;
   pointerId: number;
@@ -93,6 +95,7 @@ function detentHeights(
 
 function rest(panel: HTMLElement): void {
   panel.removeAttribute(DRAWER_MOTION_ATTR);
+  panel.removeAttribute(DETENT_MOTION_ATTR);
   panel.style.height = "";
   panel.style.transform = "";
 }
@@ -197,6 +200,7 @@ export function useDrawerSwipe(
       const moving = panel.hasAttribute(DRAWER_MOTION_ATTR);
       const drawn = moving ? slot - drawnOffset(panel) : panel.offsetHeight;
       stopSettle.current();
+      panel.removeAttribute(DETENT_MOTION_ATTR);
       const heights = detentHeights(panel, drawer, strip.current);
       if (drawer.detent === "peek" && !moving) strip.current = drawn;
       panel.setAttribute(DRAWER_MOTION_ATTR, "drag");

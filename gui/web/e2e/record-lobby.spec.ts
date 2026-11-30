@@ -45,6 +45,7 @@ import {
   waitForTakeLanded,
 } from "./recordRoom";
 import { withShareableProject } from "./shareableProject";
+import { settleSheet } from "./sheetSettle";
 import {
   collapsePlayer,
   expandPlayer,
@@ -1521,9 +1522,7 @@ async function withJoinRoom(
 async function settledPanel(page: Page): Promise<Locator> {
   const panel = joinPanel(page);
   await expect(panel).toBeVisible();
-  await panel.evaluate((element) =>
-    Promise.all(element.getAnimations().map((animation) => animation.finished)),
-  );
+  await settleSheet(panel);
   return panel;
 }
 
