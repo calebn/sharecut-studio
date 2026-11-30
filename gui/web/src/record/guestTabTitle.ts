@@ -4,6 +4,7 @@ import type { RoomPhase } from "../system/roomPhase";
 const PHASE_TAB: Record<RoomPhase["kind"], string> = {
   waiting: "Waiting",
   countdown: "Stay quiet",
+  preroll: "Quiet please",
   live: "Recording",
   paused: "Paused",
   saving: "Saving to project…",

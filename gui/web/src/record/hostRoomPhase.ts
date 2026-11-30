@@ -1,5 +1,10 @@
 import type { RoomPhase } from "../system/roomPhase";
 import { recordingClockMs } from "./clock";
+import {
+  PRE_ROLL_HOLD_MS,
+  preRollLeftMs,
+  preRollNumeral,
+} from "./preRollClock";
 import type { SegmentAckRow } from "./saveStatus";
 import type { RecordSnapshot } from "./types";
 
@@ -50,6 +55,13 @@ export function hostRoomPhase(
   }
   switch (snapshot.state) {
     case "lobby": {
+      const preLeft = preRollLeftMs(snapshot, options.elapsedSinceSnapshotMs);
+      if (preLeft !== null && preLeft > 0) {
+        return { kind: "preroll", secondsLeft: preRollNumeral(preLeft) };
+      }
+      if (preLeft !== null && preLeft > -PRE_ROLL_HOLD_MS) {
+        return { kind: "preroll", secondsLeft: null };
+      }
       const left =
         (snapshot.countdown_left_ms ?? 0) -
         Math.max(0, options.elapsedSinceSnapshotMs ?? 0);

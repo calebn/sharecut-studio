@@ -4,6 +4,8 @@ export type RoomPhase =
   | { kind: "waiting"; host?: string }
   /** Whole seconds of the room-tone round left, up to a minute. */
   | { kind: "countdown"; secondsLeft: number }
+  /** The first take's "Quiet please" countdown: 3, 2, 1, then null for the hold until the take starts. */
+  | { kind: "preroll"; secondsLeft: 1 | 2 | 3 | null }
   /** The Stage bar's badge has no take to name; the pill then reads the clock alone. */
   | { kind: "live"; take?: number; clockSec: number }
   | { kind: "paused"; clockSec: number }
@@ -65,6 +67,14 @@ export function roomPillRendering(
       return {
         state: "running",
         text: quietCountdownText(phase.secondsLeft),
+      };
+    case "preroll":
+      return {
+        state: "running",
+        text:
+          phase.secondsLeft === null
+            ? "Quiet please"
+            : `Quiet please · ${phase.secondsLeft}`,
       };
     case "live":
       return {

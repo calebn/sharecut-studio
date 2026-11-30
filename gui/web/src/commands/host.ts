@@ -30,6 +30,7 @@ import {
   liveTakeOpen,
   MARKER_BODY,
   postLiveComment,
+  recordOrSkipPreRoll,
   sendRecordHostCommand,
   submitHostRecordTransport,
   useRecordHostStore,
@@ -362,7 +363,22 @@ export function registerHostCommands(): void {
     });
   });
 
-  registerCommand("record.start", () => runRecordTransportCommand("Start"));
+  registerCommand("record.start", () =>
+    runRecordCommand(async () => {
+      await recordOrSkipPreRoll();
+      return { status: "ok" };
+    }),
+  );
+  registerCommand("record.setPreRoll", (args) =>
+    runRecordCommand(async () => {
+      const current =
+        useRecordHostStore.getState().snapshot?.pre_roll_enabled !== false;
+      await submitHostRecordTransport("SetPreRoll", {
+        enabled: typeof args.enabled === "boolean" ? args.enabled : !current,
+      });
+      return { status: "ok" };
+    }),
+  );
   registerCommand("record.roomTone", () =>
     runRecordCommand(async () => {
       await submitHostRecordTransport("RoomToneCountdown");

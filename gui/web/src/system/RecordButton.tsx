@@ -17,17 +17,23 @@ export const STOP_TITLE = "Stop this take?";
 export const STOP_DETAIL = "Recording ends for everyone in the room.";
 const STOP_PROMPT = `${STOP_TITLE} ${STOP_DETAIL}`;
 
-export type RecordFace = "idle" | "live" | "paused";
+export type RecordFace = "idle" | "live" | "paused" | "countdown";
 
 const NAMES: Record<RecordFace, string> = {
   idle: "Record",
   live: "Stop take",
   paused: "Resume recording",
+  countdown: "Start now",
 };
 
+const COUNTDOWN_DETAIL = "Skips the countdown";
+const COUNTDOWN_CAPTION = "Tap to start now";
+
 export type RecordButtonProps = {
-  /** Idle starts a take, paused resumes it, live stops it on a hold. */
+  /** Idle starts a take, paused resumes it, live stops it on a hold, countdown starts it now. */
   face: RecordFace;
+  /** The countdown face's 3, 2 or 1; null in the hold after 1. */
+  numeral?: 1 | 2 | 3 | null;
   /** A record command is in flight. */
   busy?: boolean;
   /** Why it cannot be pressed ("Waiting for Jon to join"). */
@@ -53,6 +59,7 @@ const RING_RADIUS = 30;
  */
 export function RecordButton({
   face,
+  numeral = null,
   busy = false,
   disabledReason,
   onStart,
@@ -75,9 +82,11 @@ export function RecordButton({
   const descId = useId();
   const reason = disabledReason ?? (busy ? BUSY_REASON : undefined);
   const caption = face === "live" && reason === undefined;
+  const countdown = face === "countdown";
   const described =
-    [caption ? descId : undefined, describedBy].filter(Boolean).join(" ") ||
-    undefined;
+    [caption || countdown ? descId : undefined, describedBy]
+      .filter(Boolean)
+      .join(" ") || undefined;
   const nudge = hint.shown && caption;
   const hideHint = hint.hide;
 
@@ -175,6 +184,7 @@ export function RecordButton({
         aria-label={NAMES[face]}
         aria-describedby={described}
         onClick={face === "live" ? undefined : onStart}
+        data-numeral={countdown ? (numeral ?? "hold") : undefined}
         onPointerDown={press}
         onPointerUp={release}
         onPointerCancel={release}
@@ -182,7 +192,26 @@ export function RecordButton({
         onContextMenu={(event) => event.preventDefault()}
         {...disabledAttrs(reason)}
       >
-        {face === "live" ? (
+        {countdown ? (
+          <span className="sys-record-countdown" aria-hidden="true">
+            <svg viewBox="0 0 64 64" className="sys-record-live">
+              <circle
+                className="sys-record-track"
+                cx="32"
+                cy="32"
+                r={RING_RADIUS}
+              />
+              <circle
+                className="sys-record-drain"
+                cx="32"
+                cy="32"
+                r={RING_RADIUS}
+                pathLength={1}
+              />
+            </svg>
+            <span className="sys-record-numeral">{numeral ?? ""}</span>
+          </span>
+        ) : face === "live" ? (
           <svg
             viewBox="0 0 64 64"
             className="sys-record-live"
@@ -227,6 +256,10 @@ export function RecordButton({
             {nudge ? "Hold to stop" : ""}
           </span>
         </>
+      ) : countdown ? (
+        <span className="sys-record-hint" aria-hidden="true">
+          {COUNTDOWN_CAPTION}
+        </span>
       ) : words ? (
         <span className="sys-record-hint" aria-hidden="true">
           {face === "paused" ? "Resume" : "Record"}
@@ -236,6 +269,11 @@ export function RecordButton({
         <span id={descId} className="sr-only">
           Press Enter or Space to ask to stop, then confirm. Holding the button
           stops with a pointer.
+        </span>
+      ) : null}
+      {countdown ? (
+        <span id={descId} className="sr-only">
+          {COUNTDOWN_DETAIL}
         </span>
       ) : null}
       {confirming ? (

@@ -29,6 +29,7 @@ import {
   MIC_SAVED_DEVICE_MISSING_COPY,
   moreRoomToneReason,
   noteItems,
+  preRollLeftMs,
   RECORD_ROOM_RECONNECTING_COPY,
   roomAlerts,
   roomPeople,
@@ -704,6 +705,7 @@ function RecordStageBody({
         ),
         roundLeftMs: roomToneRoundLeftMs(snapshot, elapsed),
         hostCapturing: room.roomTone.status === "capturing",
+        preRollLeftMs: Math.max(0, preRollLeftMs(snapshot, elapsed) ?? 0),
       }) ?? (room.transportBusy ? BUSY_REASON : undefined))
     : undefined;
   const more = snapshot ? (
@@ -723,6 +725,15 @@ function RecordStageBody({
       guestsSeeNotes={snapshot.guests_see_notes === true}
       onGuestsSeeNotesChange={room.setGuestsSeeNotes}
       guestsSeeNotesError={room.guestsSeeNotesError}
+      preRollEnabled={snapshot.pre_roll_enabled !== false}
+      onPreRollChange={(enabled) =>
+        room.runCommand("record.setPreRoll", { enabled })
+      }
+      preRollReason={
+        (snapshot.takes?.length ?? 0) > 0
+          ? "Only the first take counts down."
+          : undefined
+      }
       micOn={room.micOn}
       onMicChange={room.setMicOn}
       micReason={

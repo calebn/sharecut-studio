@@ -743,6 +743,15 @@ export const COMMANDS: Record<string, CommandDef> = {
     notes:
       "Ask guests for 1 minute of quiet between takes. Record your own in Devices.",
   },
+  "record.setPreRoll": {
+    id: "record.setPreRoll",
+    category: "ui",
+    label: "Quiet please countdown",
+    keywords: ["countdown", "pre-roll", "preroll", "quiet", "three", "seconds"],
+    when: "canManageProjects",
+    notes:
+      "Turn the 3 second countdown before the first take on or off (args { enabled? }; no args toggles). New rooms keep the choice",
+  },
   "record.setTarget": {
     id: "record.setTarget",
     category: "ui",

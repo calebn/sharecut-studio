@@ -62,6 +62,9 @@
   /* Hold to stop a take (HOLD_TO_STOP_MS in system/RecordButton.tsx, pinned by
      its test): the ring fills over exactly the hold. */
   --motion-hold-to-stop: 600ms;
+  /* The Record button ring draining over the "Quiet please" countdown
+     (PRE_ROLL_MS in record/types.ts, pinned by its test). */
+  --motion-pre-roll: 3s;
   /* Looping status indicators keep their own, slower periods. */
   --motion-loop-pipeline: 1.2s;
   --motion-loop-skeleton: 1.6s;

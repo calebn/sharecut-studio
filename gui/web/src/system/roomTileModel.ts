@@ -10,6 +10,8 @@ type Away = {
   person: PersonData;
   /** The room's host: a Record glyph on the tile and "host" in its name. */
   host?: boolean;
+  /** The "Quiet please" countdown's 3, 2 or 1, drawn large over the tile. */
+  numeral?: 1 | 2 | 3;
 };
 
 export type RoomTileProps =
@@ -37,6 +39,8 @@ export type RoomTileProps =
       /** The self tile only: pressing it opens the Device sheet. */
       onPress?: () => void;
       saving?: RoomSaving | null;
+      /** The "Quiet please" countdown's 3, 2 or 1, drawn large over the tile. */
+      numeral?: 1 | 2 | 3;
     };
 
 export type LiveProps = Extract<RoomTileProps, { presence: "live" }>;

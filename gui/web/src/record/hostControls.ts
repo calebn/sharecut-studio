@@ -158,6 +158,8 @@ type MoreRoomToneState = {
   noAcceptedGuest: boolean;
   roundLeftMs: number;
   hostCapturing: boolean;
+  /** What is left of the "Quiet please" countdown. Absent counts as none. */
+  preRollLeftMs?: number;
 };
 
 /** Why the More sheet's Room tone cannot run now. A second round would restart every guest's capture. */
@@ -172,6 +174,9 @@ export function moreRoomToneReason(
   }
   if (input.noAcceptedGuest) {
     return "Room tone starts once a guest has accepted recording.";
+  }
+  if ((input.preRollLeftMs ?? 0) > 0) {
+    return "Quiet please is counting down.";
   }
   if (input.roundLeftMs > 0) {
     return "Room tone is already recording.";
