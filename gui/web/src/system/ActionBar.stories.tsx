@@ -421,12 +421,8 @@ export const ReadOnly: Story = {
   },
 };
 
-// The dock folds by its measured width. jsdom (allStories.test) has no layout, so
-// the width is 0 and the dock keeps the five-slot budget; the sweep renders
-// phone-named stories clamped at 360; the 390 branch runs in the Storybook UI,
-// not in CI (e2e/edit-clear-selection.spec.ts covers the 390 fold). The Words
-// dock at 360 fits with a 4 px margin (284 of 288), so a drift fails with a list
-// mismatch, never vacuously.
+// The dock folds by its measured width; jsdom measures 0 and keeps the five-slot
+// budget, and only the Storybook UI reaches the 390 branch (e2e covers that fold).
 const dockWidth = (root: HTMLElement) =>
   root.querySelector("main")?.clientWidth ?? 0;
 const roomy = (root: HTMLElement) => {
