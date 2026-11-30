@@ -225,19 +225,15 @@ test.describe("End room from the Record header", () => {
         await host.keyboard.press("Escape");
         await expect(sheet).toBeHidden();
 
-        await headerEnd(host).click();
-        const ask = host.getByRole("dialog", { name: "End room for 1 guest?" });
-        await ask
-          .getByRole("button", { name: "End room", exact: true })
-          .click();
-        await expect(toast(host)).toContainText("Room ended.");
-        expect(await distinctRooms(host, projectPath)).toEqual([]);
-        // The Undo window must close first: a new room would make Undo a lie.
-        await expect(toast(host)).toBeHidden({ timeout: 30_000 });
-
+        // The guest leaves. Create waits on the real condition, the room being
+        // saved with nobody in it, not on a timer. (End room's own Undo window
+        // is the server's 30 s and is covered by the other tests.)
+        await guest.close();
         await openProjectDialog(host, "share");
         await expect(sheet).toBeVisible();
-        await expect(create).toBeEnabled();
+        await expect
+          .poll(async () => create.isEnabled(), { timeout: 60_000 })
+          .toBe(true);
         await create.click();
         await expect.poll(() => created).toBe(1);
         await expect
