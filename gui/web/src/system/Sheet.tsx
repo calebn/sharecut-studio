@@ -54,7 +54,6 @@ export type SheetProps = {
   /** Centered, end and bottom forms: the control that takes focus on open, instead of Close. Wins over `focusTitleOnOpen`. */
   initialFocusRef?: RefObject<HTMLElement | null>;
   focusTitleOnOpen?: boolean;
-  /** Bottom form: a swap between half and full eases the height; off, it lands at once. */
   animateDetent?: boolean;
 };
 
