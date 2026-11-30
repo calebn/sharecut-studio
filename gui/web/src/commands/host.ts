@@ -20,6 +20,8 @@ import {
 } from "../extensions/features";
 import {
   activeGuestLink,
+  assertCreateAllowed,
+  CreateHeld,
   copyText,
   createRecordRoomAndCopyGuestLink,
   HOST_COMMENT_QUEUE_TOKEN,
@@ -298,11 +300,20 @@ export function registerHostCommands(): void {
     if (useRecordHostStore.getState().snapshot) {
       return {
         status: "disabled",
-        reason: "A record room is already open. End it in Invite first.",
+        reason:
+          "A record room is already open. End room in the Record header first.",
       };
     }
     const s = useDawStore.getState();
     return runRecordCommand(async () => {
+      try {
+        await assertCreateAllowed(s.projectPath, null);
+      } catch (err) {
+        if (err instanceof CreateHeld) {
+          return { status: "disabled", reason: err.message };
+        }
+        throw err;
+      }
       const { copied, room } = await createRecordRoomAndCopyGuestLink(
         s.projectPath,
       );

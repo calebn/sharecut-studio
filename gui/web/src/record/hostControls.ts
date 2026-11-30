@@ -131,12 +131,15 @@ export function endGate(
 export const END_ROOM_UNCHECKED_REASON =
   "Open Record to check this room before ending it.";
 
+export const RECORD_END_RUNNING =
+  "End room in Record is already under way. Wait for it to finish or cancel it.";
+
 export const CREATE_HELD_LIVE =
   "A take is running. Stop it and end the room from the Record header before creating new links.";
 export const CREATE_HELD_PRESENT =
   "Someone is in this room. End it from the Record header before creating new links.";
 export const CREATE_HELD_OPEN_RECORD =
-  "Open Record to check what has saved before creating new links.";
+  "Open Record so it can check that everything has saved. Then end the room from the Record header before creating new links.";
 export const CREATE_HELD_UNCHECKED =
   "Open Record to check the current room before creating new links.";
 export const createHeldSaving = (reason: string) =>

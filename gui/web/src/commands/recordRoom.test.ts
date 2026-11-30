@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useRecordHostStore } from "../record/hostStore";
 import { useDawStore } from "../state/dawStore";
-import { minimalProject, recordSnapshot } from "../test/fixtures";
+import {
+  minimalProject,
+  recordParticipant,
+  recordSnapshot,
+} from "../test/fixtures";
 import type { HostShareRow } from "../types/shares";
 import { clearRegisteredCommands, execute } from "./execute";
 import { registerDawCommands } from "./register";
@@ -107,9 +111,75 @@ describe("record room commands", () => {
     useRecordHostStore.getState().setSnapshot(room);
     expect(await execute("record.createRoom")).toEqual({
       status: "disabled",
-      reason: "A record room is already open. End it in Invite first.",
+      reason:
+        "A record room is already open. End room in the Record header first.",
     });
     expect(api.createRoom).not.toHaveBeenCalled();
+  });
+
+  describe("held while the server's room still needs the host (store snapshot null, off Record)", () => {
+    const person = (fields: object) => recordParticipant(fields);
+    const live = (fields: Parameters<typeof recordSnapshot>[0]) =>
+      recordSnapshot({
+        session_id: "live1",
+        unlanded_takes: 0,
+        unlanded_saving: 0,
+        unlanded_stalled: 0,
+        ...fields,
+      });
+    const refused = async (snap: ReturnType<typeof recordSnapshot>) => {
+      useDawStore.setState({ stage: "edit" });
+      api.loadState.mockResolvedValue(snap);
+      const result = await execute("record.createRoom");
+      expect(result.status).toBe("disabled");
+      expect(api.createRoom).not.toHaveBeenCalled();
+      expect(writeText).not.toHaveBeenCalled();
+      return result;
+    };
+
+    it("refuses a live take", async () => {
+      await refused(live({ state: "recording", take_index: 0 }));
+    });
+
+    it("refuses a guest in the room", async () => {
+      await refused(
+        live({
+          state: "lobby",
+          take_index: -1,
+          participants: [
+            person({ participant_id: "g1", role: "guest", connected: true }),
+          ],
+        }),
+      );
+    });
+
+    it("refuses a stopped take whose audio has not saved, with copy that points to Record", async () => {
+      const result = await refused(
+        live({ state: "stopped", take_index: 0, unlanded_takes: 1 }),
+      );
+      expect(JSON.stringify(result)).toContain("Record header");
+      expect(JSON.stringify(result)).not.toContain("in Invite first");
+    });
+
+    it("refuses when the room cannot be read", async () => {
+      useDawStore.setState({ stage: "edit" });
+      api.loadState.mockRejectedValue(new Error("offline"));
+      expect((await execute("record.createRoom")).status).toBe("disabled");
+      expect(api.createRoom).not.toHaveBeenCalled();
+    });
+
+    it("creates when the server has no room", async () => {
+      useDawStore.setState({ stage: "edit" });
+      api.createRoom.mockResolvedValue({
+        session_id: "room1",
+        guest: guestRow({}),
+        producer: guestRow({ record_role: "producer", token: "p" }),
+        linksStale: false,
+      });
+      api.loadState.mockResolvedValueOnce(null).mockResolvedValue(room);
+      expect(await execute("record.createRoom")).toEqual({ status: "ok" });
+      expect(api.createRoom).toHaveBeenCalledOnce();
+    });
   });
 
   it("copies the open room's guest link", async () => {

@@ -12,7 +12,6 @@ import {
   createHostShare,
   type HostRevoked,
   listHostShares,
-  loadHostRecordState,
   replaceHostRecordInvite,
   restoreHostRoom,
   restoreHostShare,
@@ -28,14 +27,12 @@ import {
   FEATURE_TUNNEL_STATUS,
 } from "../../extensions/features";
 import {
-  CREATE_HELD_UNCHECKED,
+  assertCreateAllowed,
   copyText,
-  createRoomHold,
   END_ROOM_UNCHECKED_REASON,
   earlierRoomEndable,
-  type RecordSnapshot,
+  RECORD_END_RUNNING,
   STALE_ROOM_LINKS_WARNING,
-  unsavedOf,
   useHostRoomReader,
   useRecordHostStore,
 } from "../../record";
@@ -73,9 +70,6 @@ const UNDO_STILL_OPEN = "Undo is still available.";
 const ANOTHER_CHANGE = "Another change to the links is still running.";
 const OTHER_ROOM_ONLY =
   "Invite ends an earlier room. End the current room from the Record header.";
-const RECORD_END_RUNNING =
-  "End room in Record is already under way. Wait for it to finish or cancel it.";
-class CreateHeld extends Error {}
 const NOTHING_TO_UNDO: HostRevoked = { restorableUntil: null, restoreMs: null };
 
 /** The project and visit a result belongs to; anything else is dropped. */
@@ -528,38 +522,21 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
     announceStatus(UNDO_STILL_OPEN, { toast: false });
   }, [announceStatus]);
 
-  const loadedNow = useStableCallback(() => loaded && !listFailed);
-
   const holdCreate = useStableCallback(async (projectPath: string) => {
-    let found: RecordSnapshot | null;
-    try {
-      found = await loadHostRecordState(projectPath);
-    } catch {
-      throw new CreateHeld(CREATE_HELD_UNCHECKED);
-    }
-    if (useRecordHostStore.getState().endingRoom) {
-      throw new CreateHeld(RECORD_END_RUNNING);
-    }
     const room = readHostRoom();
-    const listedLiveRoomIds = loadedNow()
-      ? shareRowsOf(currentRows()).rooms.map((r) => r.sessionId)
-      : found
-        ? [found.session_id]
-        : [];
-    const hold = createRoomHold({
-      snapshot: found,
-      lookup: found ? "found" : "none",
-      endedSessionId: useRecordHostStore.getState().endedSessionId,
-      listedLiveRoomIds,
-      unsaved: found ? unsavedOf(found) : null,
-      rows: room && room.hostSegmentsSeq > 0 ? room.hostSegments : null,
-      hostKeeper: {
-        settled: room?.captureSettled ?? true,
-        error: room?.capture?.keeperError ?? null,
-        ran: room?.keeperRanTake ?? false,
-      },
-    });
-    if (hold.kind === "hold") throw new CreateHeld(hold.reason);
+    await assertCreateAllowed(
+      projectPath,
+      room
+        ? {
+            rows: room.hostSegmentsSeq > 0 ? room.hostSegments : null,
+            hostKeeper: {
+              settled: room.captureSettled ?? true,
+              error: room.capture?.keeperError ?? null,
+              ran: room.keeperRanTake ?? false,
+            },
+          }
+        : null,
+    );
   });
 
   const createRecord = useCallback(() => {

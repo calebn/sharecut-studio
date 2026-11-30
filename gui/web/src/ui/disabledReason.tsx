@@ -36,11 +36,14 @@ export function disabledAttrs(reason: string | undefined) {
 /**
  * A visible note for a disabled control's reason, wired to the control with
  * `aria-describedby`. Place `note` beside the control and spread
- * `describedBy` onto it. Both are absent when there is no reason.
+ * `describedBy` onto it. Both are absent when there is no reason. Pass
+ * `live` for a reason that can appear or change while the page is open, so it
+ * is announced; the note is then rendered after the control's row, not in it.
  */
 export function useDisabledReasonNote(
   reason: string | null | undefined,
   className = "export-dialog-note",
+  live = false,
 ): {
   note: ReactNode;
   describedBy: { "aria-describedby": string } | Record<string, never>;
@@ -50,7 +53,7 @@ export function useDisabledReasonNote(
   if (text === undefined) return { note: null, describedBy: {} };
   return {
     note: (
-      <p id={id} className={className}>
+      <p id={id} className={className} {...(live ? { role: "status" } : {})}>
         {text}
       </p>
     ),

@@ -42,11 +42,10 @@ export function RecordLinks({
       ? liveRoomHold({
           snapshot: s.snapshot,
           endedSessionId: s.endedSessionId,
-          listedLiveRoomIds: rooms.map((room) => room.sessionId),
         })
       : null,
   );
-  const heldNote = useDisabledReasonNote(held, "inv-note");
+  const heldNote = useDisabledReasonNote(held, "inv-note inv-held-note", true);
   return (
     <>
       {rooms.length === 0 ? (
@@ -71,13 +70,12 @@ export function RecordLinks({
       )}
       <div className="inv-actions">
         <Button
-          disabledReason={copyReasonOf(options) ?? held ?? undefined}
+          disabledReason={held ?? copyReasonOf(options) ?? undefined}
           {...heldNote.describedBy}
           onClick={options.onCreateRecord}
         >
           Create record links
         </Button>
-        {heldNote.note}
         {rooms.length > 0 && options.onOpenRecord ? (
           <Button
             disabledReason={options.busy ? BUSY_REASON : undefined}
@@ -87,6 +85,7 @@ export function RecordLinks({
           </Button>
         ) : null}
       </div>
+      {heldNote.note}
     </>
   );
 }

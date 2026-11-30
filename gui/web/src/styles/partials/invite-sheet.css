@@ -87,3 +87,8 @@
 .inv-actions > .inv-danger {
   margin-inline-start: auto;
 }
+
+/* The held reason sits under the buttons, full width, so a long sentence wraps as text on a phone. */
+.inv-held-note {
+  overflow-wrap: anywhere;
+}

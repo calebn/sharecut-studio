@@ -289,11 +289,25 @@ describe("Create record links with a current room", () => {
     expect(onCreateRecord).toHaveBeenCalledOnce();
   });
 
-  it("is open when the live room is not one of the listed rooms or was ended", () => {
+  it("is held for a live room the cached list does not show", () => {
     useRecordHostStore.setState({
       snapshot: recordSnapshot({ session_id: "elsewhere", state: "recording" }),
     });
     renderRooms({}, { rows: rows(PUBLIC) });
+    expect(create()).toBeDisabled();
+  });
+
+  it("is open once that room was ended", () => {
+    useRecordHostStore.setState({
+      snapshot: recordSnapshot({ session_id: "elsewhere", state: "recording" }),
+      endedSessionId: "elsewhere",
+    });
+    renderRooms({}, { rows: rows(PUBLIC) });
     expect(create()).toBeEnabled();
+  });
+
+  it("announces the held reason politely", () => {
+    withRoom({ state: "recording", take_index: 0 });
+    expect(screen.getByRole("status")).toHaveTextContent(CREATE_HELD_LIVE);
   });
 });
