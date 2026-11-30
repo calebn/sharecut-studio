@@ -357,7 +357,10 @@ class PipelineRunner:
                         if summary:
                             log.message = summary
                         log.finished_at = datetime.now(UTC).isoformat()
-                        if name in AUDIO_AFFECTING_STEPS:
+                        if (
+                            name in AUDIO_AFFECTING_STEPS
+                            and not pipeline_steps.stem_render_was_noop(name, summary)
+                        ):
                             mark_reconciliation_stale(project)
                         if on_step_complete is None:
                             project.last_completed_step = name
