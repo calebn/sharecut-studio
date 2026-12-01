@@ -468,7 +468,9 @@ describe("PendingEditBody", () => {
     const surfaces = [
       async () =>
         fireEvent.click(await screen.findByRole("button", { name: "Leave" })),
-      async () => void (await executePointerCommand("edit.delete")),
+      async () => {
+        await executePointerCommand("edit.delete");
+      },
     ];
     for (const run of surfaces) {
       cleanup();

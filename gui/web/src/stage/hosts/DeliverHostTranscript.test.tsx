@@ -211,7 +211,7 @@ describe("Transcript on the Deliver stage", () => {
     render(<Host />);
     await screen.findByText("Hello there.");
     await waitFor(() => expect(api.listExportedFiles).toHaveBeenCalledTimes(1));
-    await act(async () => void (await startBounce(FULL_MIX)));
+    await act(async () => await startBounce(FULL_MIX));
     await waitFor(() => expect(server.bounceRequests).toHaveLength(1));
     expect((await screen.findAllByText(RUNNING)).length).toBeGreaterThan(0);
     expect(

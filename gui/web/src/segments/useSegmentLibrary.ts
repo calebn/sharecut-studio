@@ -37,7 +37,6 @@ export function useSegmentLibrary(enabled = true): SegmentLibraryState {
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
-    void round;
     setLoadError(null);
     loadSegments(controller.signal)
       .then((list) => {

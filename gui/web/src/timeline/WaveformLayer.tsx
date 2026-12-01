@@ -184,6 +184,7 @@ function quietBands(
   origin: number,
   zoom: number,
   clipWidthCss: number,
+  _pyramidRev: number,
 ) {
   const r = parseRange(range);
   if (!meta || !r || zoom < QUIET_WASH_MIN_ZOOM_PX_PER_SEC) {
@@ -555,9 +556,8 @@ function WaveformLayerView({
   const showSilence = useDawStore((s) => s.layers.showSilence);
   // Only the tile range, geometry or loaded pyramid tiles change the bands.
   const quiet = useMemo(() => {
-    void pyramidRev; // new bins can fill columns that had no data
     return showSilence
-      ? quietBands(meta, range, origin, zoom, clipWidthCss)
+      ? quietBands(meta, range, origin, zoom, clipWidthCss, pyramidRev)
       : [];
   }, [meta, range, origin, zoom, clipWidthCss, pyramidRev, showSilence]);
 

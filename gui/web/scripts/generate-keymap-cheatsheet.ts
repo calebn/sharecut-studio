@@ -18,7 +18,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { COMMANDS, listCatalogIds } from "../src/commands/catalog";
 import {
-  formatShortcutKeys,
   KEYMAP_CATEGORY_ORDER,
   KEYMAP_COMMANDS,
   type KeymapCommand,
@@ -262,8 +261,6 @@ function writeOrCheck(path: string, content: string, check: boolean): boolean {
 }
 
 const check = process.argv.includes("--check");
-// Touch formatShortcutKeys so import graph stays honest under vite-node.
-void formatShortcutKeys;
 
 const docsPath = join(REPO_ROOT, "docs/daw-shortcuts.md");
 const uxPath = join(REPO_ROOT, "ux/pages/shortcuts.md");
