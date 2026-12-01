@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import re
-import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -18,13 +17,18 @@ from podcast_mcp.export.daw_format import DawFormat
 from podcast_mcp.export.names import (
     BOUNCES_DIRNAME,
     PARTIAL_TEMP,
+    episode_file_names,
+    is_plain_file_name,
+    name_key,
     parse_part_file,
+    part_file_names,
+    part_stem_number,
     sanitize_export_stem,
+    stem_of,
 )
 from podcast_mcp.export.part_record import read_export_parts
 from podcast_mcp.export.render_record import read_export_render
 from podcast_mcp.export.transcript import (
-    READABLE_TRANSCRIPT_FORMAT,
     TRANSCRIPT_FORMATS,
     TRANSCRIPT_MIME,
     format_clock,
@@ -49,19 +53,6 @@ from podcast_mcp.util.zip_stream import ZipMember, stored_zip_length
 ExportedFileKind = Literal["audio", "transcript", "chapters", "feed", "bounce", "part", "daw"]
 
 CLIPS_DIRNAME = "clips"
-_HIDDEN_CHAR_CATEGORIES = frozenset({"Cc", "Zl", "Zp"})
-_BIDI_CONTROLS = frozenset(
-    "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
-)
-
-
-def _plain_name(name: str) -> bool:
-    """False for a name with a control, bidi control or line-separator character in it."""
-    return not any(
-        char in _BIDI_CONTROLS or unicodedata.category(char) in _HIDDEN_CHAR_CATEGORIES
-        for char in name
-    )
-
 
 _AUDIO_LABELS = {"wav": "Lossless master", "flac": "Lossless"}
 _LISTENING_LABEL = "Listening file"
@@ -241,7 +232,7 @@ class ExportFilesService:
                 (f"{dirname}/{p.name}", kind, AUDIO_EXPORT_MEDIA[p.suffix[1:].lower()], None)
                 for p in sorted(folder.iterdir())
                 if p.suffix[1:].lower() in AUDIO_EXPORT_MEDIA
-                and _plain_name(p.name)
+                and is_plain_file_name(p.name)
                 and not p.name.startswith(".")
                 and PARTIAL_TEMP.search(p.name) is None
             )
@@ -293,33 +284,50 @@ class ExportFilesService:
     def _part_files(
         project: EpisodeProject, served: Callable[..., ServedFile | None]
     ) -> list[ServedFile]:
-        """The files of every Part export, by Part number then format; host only, like bounces.
+        """The files of every Part export, numbered Parts first; host only, like bounces.
 
-        A Part file is named ``<Episode> - Part <N>.<ext>`` for the audio, transcript and chapters
-        formats an export writes; the label carries the Part's range when the record has it.
+        A Part is a stem: a recorded name, or ``<Episode> - Part <N>`` found on disk. Its files are
+        the plain regular files named ``<stem>.<ext>`` for each extension an export writes. The
+        label carries the Part's range when the record has it. The episode's own file names are
+        never a Part, so a renamed episode does not turn its files into one.
         """
         parts = read_export_parts(project)
-        rows: list[tuple[int, str, ServedFile]] = []
-        for path in project.export_dir().iterdir():
+        export_dir = project.export_dir()
+        reserved = {name_key(name) for name in episode_file_names(project.name)}
+        stems: dict[str, str] = {key: part["name"] for key, part in parts.items()}
+        for path in export_dir.iterdir():
             parsed = parse_part_file(project.name, path.name)
-            if parsed is None or not _plain_name(path.name):
+            if parsed is not None:
+                stem = stem_of(path.name, parsed[1])
+                stems.setdefault(name_key(stem), stem)
+        rows: list[tuple[tuple[int, int, str], str, ServedFile]] = []
+        for key, stem in stems.items():
+            if "/" in stem or "\\" in stem or stem.startswith(".") or not is_plain_file_name(stem):
                 continue
-            number, extension = parsed
-            media = AUDIO_EXPORT_MEDIA.get(extension.lower())
-            if extension == _CHAPTERS_EXTENSION:
-                media = _JSON_CHAPTERS_MEDIA
-            elif extension in TRANSCRIPT_FORMATS and extension != READABLE_TRANSCRIPT_FORMAT:
-                media = TRANSCRIPT_MIME[extension]
-            if media is None:
+            files = part_file_names(stem)
+            if reserved & {name_key(name) for name in files}:
                 continue
-            recorded = parts.get(number)
-            label = f"Part {number}"
+            recorded = parts.get(key)
+            number = recorded["number"] if recorded is not None else None
+            if number is None:
+                number = part_stem_number(project.name, stem)
+            label = f"Part {number}" if number is not None else stem
             if recorded is not None:
                 start, end = format_clock(recorded["start_s"]), format_clock(recorded["end_s"])
                 label += f" \u00b7 {start}\u2013{end}"
-            entry = served(path.name, "part", media, extension, label)
-            if entry is not None:
-                rows.append((number, extension, entry))
+            order = (0, number, key) if number is not None else (1, 0, key)
+            for file_name in files:
+                extension = file_name[len(stem) + 1 :]
+                media = AUDIO_EXPORT_MEDIA.get(extension)
+                if extension == _CHAPTERS_EXTENSION:
+                    media = _JSON_CHAPTERS_MEDIA
+                elif extension in TRANSCRIPT_MIME:
+                    media = TRANSCRIPT_MIME[extension]
+                if media is None:
+                    continue
+                entry = served(file_name, "part", media, extension, label)
+                if entry is not None:
+                    rows.append((order, extension, entry))
         return [entry for _, _, entry in sorted(rows, key=lambda row: (row[0], row[1]))]
 
     def open(self, file_id: str) -> ServedFile:
@@ -375,7 +383,7 @@ class ExportFilesService:
         feed_current: bool | None = None
         record: dict | None = None
         record_read = False
-        parts: dict[int, dict] | None = None
+        parts: dict[str, dict] | None = None
         edit_head: str | None = None
         first_entry: str | None = None
         out: ListedFiles = []
@@ -404,8 +412,8 @@ class ExportFilesService:
                 if edit_head is None:
                     edit_head = project.history.edit_head_id()
                     first_entry = _baseline_entry_id(project.history.entries)
-                parsed = parse_part_file(project.name, name)
-                recorded = parts.get(parsed[0]) if parsed else None
+                stem = stem_of(name, found_entry.format) if found_entry.format else name
+                recorded = parts.get(name_key(stem))
                 current = recorded is not None and _canonical_audio_current(
                     {"files": recorded["files"], "edit_head_id": recorded["edit_head_id"]},
                     found_entry,

@@ -200,6 +200,9 @@ class ExportRange(BaseModel):
     model_config = {"extra": "forbid"}
     start_s: float
     end_s: float
+    # The Part's file stem; the default is "<Episode> - Part N". Both are only meaningful with a range.
+    name: str | None = Field(None, max_length=1024)
+    overwrite: bool = False
 
 
 class ExportDeliverablesRequest(BaseModel):
@@ -424,7 +427,7 @@ class GuestTranscriptExportRequest(GuestRequest):
         return formats
 
 
-def _plain_name(name: str) -> str:
+def _visible_speaker_name(name: str) -> str:
     if not name.strip() or any(unicodedata.category(c).startswith("C") for c in name):
         raise ValueError("a name needs visible text and no control characters")
     return name
@@ -433,7 +436,7 @@ def _plain_name(name: str) -> str:
 SpeakerName = Annotated[
     str,
     Field(min_length=1, max_length=GUEST_SPEAKER_NAME_MAX_CHARS),
-    AfterValidator(_plain_name),
+    AfterValidator(_visible_speaker_name),
 ]
 EnrollmentSpans = Annotated[
     list[tuple[float, float]], Field(min_length=1, max_length=GUEST_ENROLLMENT_SPANS_MAX)

@@ -10,7 +10,8 @@ import uuid
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from podcast_mcp.util.atomic_file import publish_completed_file
+from podcast_mcp.util.atomic_file import _fsync_directory, publish_completed_file
+from podcast_mcp.util.coded_error import CodedPermissionError
 
 
 def remove_partials(dest: Path) -> int:
@@ -91,32 +92,73 @@ def render_atomic_new_all(
     *,
     before_publish: Callable[[], object] | None = None,
 ) -> list[Path]:
-    """``render_atomic_all`` for files that must not exist yet: nothing is overwritten.
+    """``render_atomic_replace_all`` for files that must not exist yet: nothing is overwritten."""
+    return render_atomic_replace_all(dests, render, replace=(), before_publish=before_publish)
 
-    Each temp is hard-linked to its destination (a copy made with exclusive create where the
-    folder cannot link), so a name another writer took first raises ``FileExistsError`` instead
-    of losing its file. If any publication fails, every destination this call already
-    published is removed again, so a failed call leaves nothing and its names stay free.
+
+def render_atomic_replace_all(
+    dests: Sequence[Path],
+    render: Callable[[list[Path]], object],
+    *,
+    replace: Sequence[Path] = (),
+    before_publish: Callable[[], object] | None = None,
+) -> list[Path]:
+    """Publish ``dests`` without clobbering, first moving the files in ``replace`` aside.
+
+    Once every temp is rendered and ``before_publish`` has passed, each file of ``replace`` is
+    renamed to a hidden backup, the destinations are linked in (a name another writer took raises
+    ``FileExistsError``), and the backups are deleted. On any failure or cancel the published
+    files are removed and the backups restored, so the old set comes back byte for byte; a backup
+    rename the system refuses raises ``export_part_replace_failed``. A reader sees no snapshot in
+    between, and a process crash leaves the old files as hidden ``.replaced`` backups: recovery is
+    not automatic.
     """
     for dest in dests:
         dest.parent.mkdir(parents=True, exist_ok=True)
     temps = [_partial_path(dest) for dest in dests]
     published: list[Path] = []
+    backups: list[tuple[Path, Path]] = []
     try:
         render(temps)
         if before_publish is not None:
             before_publish()
+        for old in replace:
+            backup = _backup_path(old)
+            try:
+                old.rename(backup)
+            except OSError as exc:
+                raise CodedPermissionError(
+                    f"'{old.name}' could not be replaced; it may be open in another program. "
+                    "The earlier export is unchanged.",
+                    code="export_part_replace_failed",
+                ) from exc
+            backups.append((old, backup))
         for tmp, dest in zip(temps, dests, strict=True):
             _link_new(tmp, dest)
             published.append(dest)
-        return list(dests)
     except BaseException:
         for dest in published:
             dest.unlink(missing_ok=True)
+        for old, backup in reversed(backups):
+            with contextlib.suppress(OSError):
+                backup.rename(old)
+        if backups:
+            for directory in {old.parent for old, _ in backups}:
+                _fsync_directory(directory)
         raise
     finally:
         for tmp in temps:
             tmp.unlink(missing_ok=True)
+    # The set is published; a backup that cannot be deleted is left hidden, not rolled back.
+    for _, backup in backups:
+        with contextlib.suppress(OSError):
+            backup.unlink(missing_ok=True)
+    return list(dests)
+
+
+def _backup_path(dest: Path) -> Path:
+    """A hidden sibling for the file a replace moves aside (at most 246 bytes for a 255-byte name)."""
+    return dest.with_name(f".{dest.name}.{uuid.uuid4().hex}.replaced")
 
 
 def _link_new(temp: Path, dest: Path) -> None:
