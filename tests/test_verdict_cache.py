@@ -1027,6 +1027,65 @@ def test_an_outside_crossfade_can_enter_the_window_on_the_sample_grid(tmp_path: 
 
 
 @pytest.mark.parametrize("separate_track", [False, True])
+def test_an_overlapped_crossfade_whose_tail_reaches_the_window_slack_declines_the_key(
+    tmp_path: Path, separate_track: bool
+) -> None:
+    """The right clip ends before the window, the left tail within 1 ms of it (grid rounding)."""
+    project = _project(tmp_path)
+    edit = project.edit_decisions[1]
+    span = (edit.start, edit.end)
+    defaults = _KEY_ARGS["defaults"]
+    lo = span[0] - verdict_cache.check_reach_sec(project, edit, span, defaults)
+    track = project.tracks[0]
+    if separate_track:
+        track = track.model_copy(update={"id": "peer"})
+        project.tracks.append(track)
+
+    def key_with_left_end(left_end: float) -> tuple[float, str | None]:
+        left = Clip(
+            id="left",
+            track_id=track.id,
+            source_start=1,
+            source_end=3,
+            timeline_start=left_end - 2,
+            fade_out_ms=100,
+        )
+        right = Clip(
+            id="right",
+            track_id=track.id,
+            source_start=6,
+            source_end=6.2003,
+            timeline_start=left_end - 0.15,
+            fade_in_ms=100,
+            join_in_mode=ClipJoinMode.CROSSFADE,
+        )
+        project.clips = [
+            left,
+            right,
+            Clip(
+                id="window",
+                track_id="host",
+                source_start=lo + 1,
+                source_end=39,
+                timeline_start=lo + 1,
+            ),
+        ]
+        assert right.timeline_end < lo
+        borrow = crossfade_borrow_sec(project, left, right)
+        assert borrow == pytest.approx(0.05)
+        key = verdict_cache.verdict_key(project, edit, **{**_KEY_ARGS, "span": span})
+        return left.timeline_end + borrow, key
+
+    tail, key = key_with_left_end(lo - 0.0508)
+    assert lo - 0.001 <= tail < lo
+    assert key is None
+
+    tail, key = key_with_left_end(lo - 0.0608)
+    assert tail < lo - 0.001
+    assert key is not None
+
+
+@pytest.mark.parametrize("separate_track", [False, True])
 def test_a_crossfade_ending_with_the_left_clip_does_not_borrow_into_the_window(
     tmp_path: Path, separate_track: bool
 ) -> None:

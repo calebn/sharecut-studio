@@ -803,6 +803,7 @@ _BORROW_STEP_SEC = 0.005
 _MIN_BLEND_SEC = 0.020
 _BLEND_SLACK_SEC = 1e-9
 _BLEND_FIT_MARGIN_SEC = 1e-4
+_MAX_BLEND_SEC = 30.0
 
 
 def crossfade_borrow_limit_sec(overlap_ms: int) -> float:
@@ -848,7 +849,8 @@ def crossfade_borrow_sec(
     has nothing to fade away from, and where the clips overlap the borrow stops at
     the left clip's start, so the blend never outlasts the left audio. A right clip that
     ends past the left one by less than the borrow cannot hold the blend, so the borrow
-    stops short of that distance. ``0`` when
+    stops short of that distance. A blend longer than ``_MAX_BLEND_SEC`` (ffmpeg's
+    ``acrossfade`` takes at most 60 s) does not blend and plays as a cut or fade. ``0`` when
     the join does not blend. Pass one ``MuteIndex`` when scanning many joins.
     """
     ms = crossfade_ms_at_join(left, right)
@@ -868,8 +870,9 @@ def crossfade_borrow_sec(
         (right.source_end - right.source_start) * 0.25,
         _gap_room(project, left, right),
     )
-    if left.timeline_end - right.timeline_start > SPAN_EPS_S:
-        room = min(room, right.timeline_start - left.timeline_start)
+    shared = left.timeline_end - right.timeline_start
+    if shared > SPAN_EPS_S:
+        room = min(room, right.timeline_start - left.timeline_start - _BLEND_FIT_MARGIN_SEC)
     room = min(room, right.timeline_end - left.timeline_end - _BLEND_FIT_MARGIN_SEC)
     index = index or MuteIndex(project)
     reach = crossfade_borrow_limit_sec(ms)
@@ -877,7 +880,10 @@ def crossfade_borrow_sec(
     if 2 * room + _BLEND_SLACK_SEC < min(ms / 1000.0, _MIN_BLEND_SEC):
         return 0.0
     steps = math.floor(min(reach, room) / _BORROW_STEP_SEC + 1e-9)
-    return round(steps * _BORROW_STEP_SEC, 6) if steps >= 1 else 0.0
+    borrow = round(steps * _BORROW_STEP_SEC, 6) if steps >= 1 else 0.0
+    if borrow > 0 and 2 * borrow + max(0.0, shared) > _MAX_BLEND_SEC:
+        return 0.0
+    return borrow
 
 
 def join_render_fields(
@@ -887,7 +893,9 @@ def join_render_fields(
 
     The fields are what render does given the recordings' lengths:
     ``join_borrow_sec`` (present only while the join blends) is the seconds each
-    side borrows and ``join_crossfade_ms`` the overlap that gives (twice it).
+    side borrows and ``join_crossfade_ms`` the overlap that gives (twice it). Where the
+    clips overlap on the timeline the rendered blend also spans that shared time; the
+    browser adds it to the same fields.
     """
     if prev is None:
         return {

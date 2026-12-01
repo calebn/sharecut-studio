@@ -739,18 +739,11 @@ def _place_clips(
             if shared > join_epsilon:
                 overlap_units += shared
                 overlap_sec = overlap_units / scale
-            fits = shared <= join_epsilon or overlap_units < min(
-                body_duration, duration(left.audio) * scale
-            )
-            if fits:
-                left.audio = CrossfadeAudio(left.audio, body, overlap_sec)
-                left.end += body_duration - overlap_units
-                left.declared_end = max(left.declared_end, to_units(content.timeline_end))
-                continue
-        start = to_units(content.timeline_start)
-        if previous_component is not None:
-            start -= to_units(item.borrow_in)
-        start = max(0.0, start)
+            left.audio = CrossfadeAudio(left.audio, body, overlap_sec)
+            left.end += body_duration - overlap_units
+            left.declared_end = max(left.declared_end, to_units(content.timeline_end))
+            continue
+        start = max(0.0, to_units(content.timeline_start))
         if (
             previous_component is not None
             and abs(start - components[previous_component].end) <= join_epsilon
