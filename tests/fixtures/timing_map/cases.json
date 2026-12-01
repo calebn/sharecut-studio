@@ -1,5 +1,5 @@
 {
-  "comment": "Hand-computed oracle for Clip.timing (#2857). Steps are in source seconds; delta>0 is a hole, delta<0 skips source [at, at+|delta|). source_to_timeline / timeline_to_source: null = no audio there. The TS port (stage 6) reads this file too. `shells` overlays fade_in_ms/fade_out_ms on `clip` and the lane micro_fade_ms, and pins `expand_timed_pieces` as [src_a, src_b, tl_a, fade_in_ms, fade_out_ms, in_curve, out_curve, join_in_mode]; `holes` are the [start, end] timeline spans it leaves between shells.",
+  "comment": "Hand-computed oracle for Clip.timing (#2857). Steps are in source seconds; delta>0 is a hole, delta<0 skips source [at, at+|delta|). source_to_timeline / timeline_to_source: null = no audio there. The TS port (stage 6) reads this file too. `shells` overlays fade_in_ms/fade_out_ms (and optional fade_in_curve/fade_out_curve, default linear) on `clip` and the lane micro_fade_ms, and pins `expand_timed_pieces` as [src_a, src_b, tl_a, fade_in_ms, fade_out_ms, in_curve, out_curve, join_in_mode]; `holes` are the [start, end] timeline spans it leaves between shells.",
   "summary_cases": {
     "comment": "Step i sits at 12 + 5 * i source seconds; a negative delta gets a quiet span of 1 s either side. summary() rounds the largest |delta| half up to ms, at least 1 ms.",
     "cases": [
@@ -118,6 +118,23 @@
         [20, 40, 112, 25, 40, "linear", "linear", "fade"]
       ]},
       "holes": [[110, 112]]
+    },
+    {
+      "name": "curves_and_short_pieces",
+      "summary": "2 corrections, largest 1000 ms",
+      "clip": {"id": "a", "track_id": "host", "source_start": 10, "source_end": 40, "timeline_start": 100,
+               "timing": {"steps": [{"at": 10.25, "delta_sec": 1}, {"at": 39.75, "delta_sec": 1}]}},
+      "timeline_end": 132,
+      "pieces": [[10, 10.25, 100], [10.25, 39.75, 101.25], [39.75, 40, 131.75]],
+      "source_to_timeline": [[10.125, 100.125], [10.25, 101.25], [20, 111], [39.75, 131.75], [40, 132]],
+      "timeline_to_source": [[100.125, 10.125], [101, null], [101.25, 10.25], [111, 20], [132, null]],
+      "shift_at": [[10.125, 90], [10.25, 91], [39.75, 92], [40, 92]],
+      "shells": {"fade_in_ms": 300, "fade_out_ms": 300, "micro_fade_ms": 10, "fade_in_curve": "equal_power", "fade_out_curve": "s", "expect": [
+        [10, 10.25, 100, 250, 0, "equal_power", "linear", "fade"],
+        [10.25, 39.75, 101.25, 10, 10, "linear", "linear", "fade"],
+        [39.75, 40, 131.75, 10, 240, "linear", "s", "fade"]
+      ]},
+      "holes": [[100.25, 101.25], [130.75, 131.75]]
     }
   ]
 }
