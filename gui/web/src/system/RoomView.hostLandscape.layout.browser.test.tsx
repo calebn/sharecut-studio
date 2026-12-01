@@ -461,3 +461,125 @@ describe("the embedded host's room on a short landscape phone", () => {
     ).toBe("Clipped 3");
   });
 });
+
+describe("the host landscape header keeps the session name readable (#4660)", () => {
+  const NAMES = [
+    "Session 1",
+    "Session 3: the long road to the aligned dialogue, part two of the retake",
+  ] as const;
+  const CHIPS = ["locked", "unlocked"] as const;
+  const MATRIX_SIZES = [
+    [568, 320],
+    [667, 375],
+    [700, 320],
+  ] as const;
+  const chipFor = (kind: (typeof CHIPS)[number]) =>
+    kind === "locked"
+      ? createElement(SessionTargetChip, {
+          locked: true,
+          target: { kind: "replace", fromSec: 724, toSec: 1049 },
+          session: "Session 3",
+        })
+      : createElement(SessionTargetChip, {
+          target: { kind: "end", afterSec: 3130 },
+          endAfterSec: 3130,
+          session: "Session 3",
+        });
+  const NAME_OF = {
+    locked: "Where this session goes, Session 3",
+    unlocked: /^Where this session goes: .*, Session 3$/,
+  } as const;
+
+  for (const [width, height] of MATRIX_SIZES) {
+    for (const scale of TEXT_SCALES) {
+      for (const [nameLabel, sessionName] of [
+        ["short", NAMES[0]],
+        ["long", NAMES[1]],
+      ] as const) {
+        for (const chip of CHIPS) {
+          for (const [phaseLabel, phase] of [
+            ["waiting", WAITING],
+            ["live", LIVE],
+          ] as const) {
+            it(`keeps a readable name, ${width}x${height}, ${scale}% text, ${nameLabel} name, ${chip} chip, ${phaseLabel}`, async () => {
+              document.documentElement.style.fontSize = `${scale}%`;
+              const room = await render(width, height, phase, {
+                sessionName,
+                target: chipFor(chip),
+              });
+              const header = room.querySelector(
+                ".sys-room-view-header",
+              ) as HTMLElement;
+              const name = room.querySelector(
+                ".sys-room-view-session",
+              ) as HTMLElement;
+              const floor = Math.min(name.scrollWidth, 6 * rootPx());
+              expect(
+                rect(name).width,
+                "the session name keeps its floor",
+              ).toBeGreaterThanOrEqual(floor - 0.5);
+              expect(header.scrollWidth, "no header overflow").toBeLessThanOrEqual(
+                header.clientWidth + 1,
+              );
+              const chipText = (
+                chip === "locked"
+                  ? room.querySelector(".sys-target-chip--locked > span[title]")
+                  : room.querySelector(".sys-target-trigger > span")
+              ) as HTMLElement;
+              expect(chipText, "the chip text is there").not.toBeNull();
+              expect(
+                chipText.scrollWidth,
+                "the chip text is not clipped",
+              ).toBeLessThanOrEqual(chipText.clientWidth + 1);
+              const pillText = room.querySelector(
+                ".sys-pill-text",
+              ) as HTMLElement;
+              expect(
+                pillText.scrollWidth,
+                "the pill text is not clipped",
+              ).toBeLessThanOrEqual(pillText.clientWidth + 1);
+              const endButton = room.querySelector(
+                ".sys-room-view-end button",
+              ) as Element;
+              expect(hits(endButton), "End room is what a tap reaches").toBe(
+                true,
+              );
+              const pill = rect(room.querySelector(".sys-pill") as Element);
+              const end = rect(endButton);
+              expect(
+                pill.right <= end.left + 0.5 || end.top >= pill.bottom - 1,
+                "the pill is beside End room or End room is on a lower row",
+              ).toBe(true);
+              const status = room.querySelector(
+                ".sys-room-view-status",
+              ) as HTMLElement;
+              expect(status, "the status group is there").not.toBeNull();
+              const css = getComputedStyle(header);
+              const contentRight =
+                rect(header).right -
+                parseFloat(css.borderRightWidth) -
+                parseFloat(css.paddingRight);
+              expect(
+                Math.abs(rect(status).right - contentRight),
+                "the status group sits at the header's right edge",
+              ).toBeLessThanOrEqual(1);
+              if (scale === 100) {
+                expect(
+                  rect(header).height,
+                  "at most two header rows",
+                ).toBeLessThanOrEqual(80);
+              }
+              const chipControl = room.querySelector(
+                chip === "locked"
+                  ? ".sys-target-chip--locked"
+                  : ".sys-target-trigger",
+              ) as HTMLElement;
+              const label = chipControl.getAttribute("aria-label") ?? "";
+              expect(label).toMatch(NAME_OF[chip]);
+            });
+          }
+        }
+      }
+    }
+  }
+});
