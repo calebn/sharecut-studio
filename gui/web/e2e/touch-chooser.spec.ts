@@ -352,43 +352,50 @@ test("cancel paths close with no change; an early move edits nothing", async ({
   const before = JSON.stringify(await editedProject(page));
   commands.length = 0;
   const results: Record<string, unknown> = {};
+  await page.clock.install();
 
-  expect(await openAt(cdp, page, at)).toBe(true);
+  const holdChooser = async () => {
+    await touch(cdp, "touchStart", [at]);
+    await page.clock.runFor(HOLD_MS);
+    await expect(chooser(page)).toBeVisible();
+    await touch(cdp, "touchEnd");
+    await expect(chooser(page)).toBeVisible();
+  };
+
+  await holdChooser();
   await page.keyboard.press("Escape");
-  results.escape = (await chooser(page).count()) === 0;
-  await page.waitForTimeout(200);
+  await expect(chooser(page)).toHaveCount(0);
+  results.escape = true;
 
-  expect(await openAt(cdp, page, at)).toBe(true);
+  await holdChooser();
   await touch(cdp, "touchStart", [{ x: 20, y: 760 }]);
   await touch(cdp, "touchEnd");
-  results.tapOutside = (await chooser(page).count()) === 0;
-  await page.waitForTimeout(200);
+  await expect(chooser(page)).toHaveCount(0);
+  results.tapOutside = true;
 
   // A second finger before the hold ends: a pinch, never a pick.
   await touch(cdp, "touchStart", [at]);
-  await page.waitForTimeout(LONG_PRESS_MS / 2);
+  await page.clock.runFor(LONG_PRESS_MS / 2);
   await touch(cdp, "touchStart", [at, { x: at.x + 60, y: at.y + 80 }]);
-  await page.waitForTimeout(HOLD_MS);
+  await page.clock.runFor(HOLD_MS);
   results.secondFinger = (await chooser(page).count()) === 0;
   await touch(cdp, "touchEnd");
-  await page.waitForTimeout(200);
 
   await touch(cdp, "touchStart", [at]);
-  await page.waitForTimeout(LONG_PRESS_MS / 2);
+  await page.clock.runFor(LONG_PRESS_MS / 2);
   await touch(cdp, "touchCancel");
-  await page.waitForTimeout(HOLD_MS);
+  await page.clock.runFor(HOLD_MS);
   results.pointercancel = (await chooser(page).count()) === 0;
-  await page.waitForTimeout(200);
 
   // Moving past the slop before the hold ends is a scroll: no chooser, no
   // edit, even where the timeline has no room left to scroll.
   await touch(cdp, "touchStart", [at]);
   await touch(cdp, "touchMove", [{ x: at.x, y: at.y - 6 }]);
   await touch(cdp, "touchMove", [{ x: at.x, y: at.y - 20 }]);
-  await page.waitForTimeout(HOLD_MS);
+  await page.clock.runFor(HOLD_MS);
   results.earlyMoveOpened = (await chooser(page).count()) > 0;
   await touch(cdp, "touchEnd");
-  await page.waitForTimeout(600);
+  await page.clock.runFor(600);
 
   results.commands = commands.map((c) => c.type);
   results.projectUnchanged =
