@@ -1,5 +1,5 @@
 import { renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useDawStore } from "../state/dawStore";
 import { PLAYBACK_SPEED_STORAGE_KEY } from "../utils/playbackSpeedPref";
 import { usePlaybackSpeedPrefSync } from "./usePlaybackSpeedPrefSync";
@@ -13,7 +13,10 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => localStorage.clear());
+afterEach(() => {
+  vi.restoreAllMocks();
+  localStorage.clear();
+});
 
 it("takes up a speed chosen in another tab before it mounted", () => {
   localStorage.setItem(PLAYBACK_SPEED_STORAGE_KEY, "1.5");
@@ -21,6 +24,18 @@ it("takes up a speed chosen in another tab before it mounted", () => {
   const s = useDawStore.getState();
   expect([s.chosenPlaybackRate, s.playbackRate]).toEqual([1.5, 1.5]);
   unmount();
+});
+
+it("keeps a speed this tab could not store when it mounts again", () => {
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException("full", "QuotaExceededError");
+  });
+  const first = renderHook(() => usePlaybackSpeedPrefSync());
+  useDawStore.getState().setPlaybackSpeed(1.5);
+  first.unmount();
+  const again = renderHook(() => usePlaybackSpeedPrefSync());
+  expect(useDawStore.getState().chosenPlaybackRate).toBe(1.5);
+  again.unmount();
 });
 
 it("ignores a change to another storage area", () => {

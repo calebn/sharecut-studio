@@ -31,6 +31,12 @@ function parsePlaybackSpeed(raw: string | null): PlaybackSpeed {
   return isPlaybackSpeed(parsed) ? parsed : DEFAULT_PLAYBACK_SPEED;
 }
 
+/** The speed this browser has stored, or `null` when none is stored (never written, blocked or full storage). */
+export function readStoredPlaybackSpeed(): PlaybackSpeed | null {
+  const raw = readLocal(PLAYBACK_SPEED_STORAGE_KEY);
+  return raw === null ? null : parsePlaybackSpeed(raw);
+}
+
 export function readPlaybackSpeedPref(): PlaybackSpeed {
   return parsePlaybackSpeed(readLocal(PLAYBACK_SPEED_STORAGE_KEY));
 }
