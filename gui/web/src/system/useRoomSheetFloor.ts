@@ -10,10 +10,13 @@ const MODE = "data-room-sheet";
 /** The least a sheet may be left with under the room header. */
 const SHEET_MIN_REM = 7;
 
-/** The pan `useViewportPan` published and `layout.css` applies to the frame; touch only, like the CSS. */
+/**
+ * The pan `useViewportPan` published and `layout.css` applies to the frame;
+ * touch only, like the CSS.
+ */
 function panTop(root: HTMLElement): number {
   if (!root.hasAttribute("data-viewport-pan")) return 0;
-  if (!window.matchMedia?.("(pointer: coarse)").matches) return 0;
+  if (!window.matchMedia?.("(pointer: coarse)")?.matches) return 0;
   return (
     Number.parseFloat(root.style.getPropertyValue("--viewport-pan-top")) || 0
   );
@@ -25,9 +28,9 @@ function panTop(root: HTMLElement): number {
  * The bottom inset is for a dock row, the end inset for the landscape guest's
  * dock column. An embedded host's column also publishes the column's foot as
  * the floor, because that room has no Player under it for the sheet to clear,
- * and the room header's foot as the top, so the sheet never covers End room. That top
- * is relative to the stage frame (the foot minus the Safari pan, if any): the
- * sheet's CSS adds `--viewport-pan-top` back.
+ * and the room header's foot as the top, so the sheet never covers End room.
+ * That top is relative to the stage frame (the foot minus the Safari pan, if
+ * any): the sheet's CSS adds `--viewport-pan-top` back.
  */
 export function useRoomSheetFloor(
   roomRef: RefObject<HTMLElement | null>,
