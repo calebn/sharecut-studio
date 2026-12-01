@@ -280,11 +280,14 @@ def test_window_through_a_filled_mute_plays_the_stems_room_tone_tiles(
     assert 10 * math.log10((residual + 1e-12) / float(np.sum(expected**2))) < -100
 
 
-def _blended_pair_project(root: Path, *, rate: int, overlap: float) -> EpisodeProject:
+def _blended_pair_project(
+    root: Path, *, rate: int, overlap: float, fade_ms: int = 200, faded_lead: bool = False
+) -> EpisodeProject:
     """Two clips cut from one recording with a blended crossfade at the seam (#4900).
 
     ``overlap`` > 0 makes the right clip start that much before the left one ends, so the
-    shared span is part of the blend (#4885).
+    shared span is part of the blend (#4885). ``faded_lead`` makes the left clip short and
+    fading in over its whole length after a pause, so a widened edge would cut its fade.
     """
     from podcast_mcp.models import ClipJoinMode
 
@@ -308,10 +311,11 @@ def _blended_pair_project(root: Path, *, rate: int, overlap: float) -> EpisodePr
     left = Clip(
         id="left",
         track_id="host",
-        source_start=1.0,
+        source_start=6.2 if faded_lead else 1.0,
         source_end=6.5,
-        timeline_start=5.0,
-        fade_out_ms=200,
+        timeline_start=10.2 if faded_lead else 5.0,
+        fade_in_ms=300 if faded_lead else 0,
+        fade_out_ms=fade_ms,
     )
     right = Clip(
         id="right",
@@ -319,7 +323,7 @@ def _blended_pair_project(root: Path, *, rate: int, overlap: float) -> EpisodePr
         source_start=9.0,
         source_end=14.0,
         timeline_start=10.5 - overlap,
-        fade_in_ms=200,
+        fade_in_ms=fade_ms,
         join_in_mode=ClipJoinMode.CROSSFADE,
     )
     project.timeline.clips = [left, right]
@@ -327,14 +331,33 @@ def _blended_pair_project(root: Path, *, rate: int, overlap: float) -> EpisodePr
     return project
 
 
+BLEND_LAYOUTS = {
+    "touching": {"overlap": 0.0},
+    "overlapping": {"overlap": 0.05},
+    # A 95 ms borrow is 4189.5 frames at 44.1 kHz, so an edge on the blend's start in
+    # seconds rounds onto the frame after it.
+    "odd_borrow": {"overlap": 0.0, "fade_ms": 190},
+    "faded_lead": {"overlap": 0.0, "faded_lead": True},
+}
+
+
 @pytest.mark.parametrize("rate", [48_000, 44_100])
-@pytest.mark.parametrize("overlap", [0.0, 0.05])
+@pytest.mark.parametrize("layout", list(BLEND_LAYOUTS))
 @pytest.mark.parametrize(
     "window",
-    [(10.45, 10.55), (10.45, 11.5), (10.52, 11.5), (9.5, 10.47), (9.5, 10.55), (9.0, 12.0)],
+    [
+        (10.45, 10.55),
+        (10.45, 11.5),
+        (10.52, 11.5),
+        (10.405, 11.5),
+        (10.28, 11.5),
+        (9.5, 10.47),
+        (9.5, 10.55),
+        (9.0, 12.0),
+    ],
 )
 def test_window_edge_inside_a_blend_plays_the_stems_blend(
-    tmp_path: Path, rate: int, overlap: float, window: tuple[float, float]
+    tmp_path: Path, rate: int, layout: str, window: tuple[float, float]
 ) -> None:
     """A window that starts or ends inside a blended crossfade plays the stem's blend (#4900)."""
     from podcast_mcp.engines.clips_ops import crossfade_borrow_sec
@@ -342,9 +365,11 @@ def test_window_edge_inside_a_blend_plays_the_stems_blend(
     eng = FFmpegEngine()
     if not eng.check_available()[0]:
         pytest.skip("ffmpeg not available")
-    project = _blended_pair_project(tmp_path, rate=rate, overlap=overlap)
+    project = _blended_pair_project(tmp_path, rate=rate, **BLEND_LAYOUTS[layout])
     left, right = project.timeline.clips
-    assert crossfade_borrow_sec(project, left, right) > 0.05
+    if window[0] < left.timeline_start:
+        pytest.skip("the window starts before the left clip in this layout")
+    assert crossfade_borrow_sec(project, left, right) > 0.04
     stem_path = tmp_path / "stem.wav"
     render_track_from_timeline(project, project.tracks[0], stem_path, {}, engine=eng)
     stem = _read_pcm(stem_path)
@@ -360,22 +385,29 @@ def test_window_edge_inside_a_blend_plays_the_stems_blend(
 
 
 @pytest.mark.parametrize(
-    ("overlap", "window", "wide"),
+    ("layout", "window", "wide"),
     [
-        (0.0, (10.45, 10.55), (10.35, 10.65)),
-        (0.0, (9.5, 10.47), (9.5, 10.65)),
-        (0.0, (10.52, 11.5), (10.35, 11.5)),
-        (0.0, (9.0, 12.0), (9.0, 12.0)),
-        (0.0, (10.4, 10.6), (10.4, 10.6)),
-        (0.05, (10.45, 11.5), (10.3, 11.5)),
+        ("touching", (10.45, 10.55), (10.35, 10.65)),
+        ("touching", (9.5, 10.47), (9.5, 10.65)),
+        ("touching", (10.52, 11.5), (10.35, 11.5)),
+        ("touching", (9.0, 12.0), (9.0, 12.0)),
+        # On the blend's own edges, or within the margin of them, still widens.
+        ("touching", (10.4, 10.6), (10.35, 10.65)),
+        ("touching", (10.37, 10.63), (10.35, 10.65)),
+        ("odd_borrow", (10.405, 11.5), (10.355, 11.5)),
+        ("overlapping", (10.45, 11.5), (10.3, 11.5)),
+        # Widening into the left clip's fade-in moves on to that clip's start.
+        ("faded_lead", (10.45, 11.5), (10.2, 11.5)),
+        # A window inside a clip's own fade-out ends at the clip's end, past the blend.
+        ("touching", (9.0, 10.3), (9.0, 10.65)),
     ],
 )
 def test_a_window_edge_inside_a_blend_widens_past_it(
-    tmp_path: Path, overlap: float, window: tuple[float, float], wide: tuple[float, float]
+    tmp_path: Path, layout: str, window: tuple[float, float], wide: tuple[float, float]
 ) -> None:
     """The blend spans the right clip's start less the borrow to the left clip's end plus it."""
     from podcast_mcp.engines.timeline_render import _window_clear_of_blends
 
-    project = _blended_pair_project(tmp_path, rate=48_000, overlap=overlap)
+    project = _blended_pair_project(tmp_path, rate=48_000, **BLEND_LAYOUTS[layout])
     got = _window_clear_of_blends(project, project.tracks[0], project.timeline.clips, window, {})
     assert got == pytest.approx(wide)

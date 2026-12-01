@@ -1444,7 +1444,8 @@ def _window_clear_of_blends(
     clip's borrowed head. A window that cuts that crossfade cannot rebuild it from the part
     it keeps, so it renders from a little before the blend (or to a little after it) and
     keeps only its own samples. The margin keeps a rounded grid frame from shortening the
-    borrow, and a widened edge that lands in another blend widens again.
+    borrow, and a widened edge that lands in another blend widens again. An edge inside a
+    clip's own fade moves to that clip's edge, since a cut clip plays with no fade there.
     """
     pieces, _holes, _ordinals = expand_timed_pieces(
         sorted(clips, key=lambda clip: clip.timeline_start),
@@ -1461,15 +1462,32 @@ def _window_clear_of_blends(
         for index in range(1, len(pieces))
         if borrow[index] > 0
     ]
+    margin = _BLEND_WINDOW_MARGIN_SEC
+    fades_in = [
+        (piece.timeline_start, piece.timeline_start + piece.fade_in_ms / 1000 + margin)
+        for piece in pieces
+    ]
+    fades_out = [
+        (piece.timeline_end - piece.fade_out_ms / 1000 - margin, piece.timeline_end)
+        for piece in pieces
+    ]
     start, end = window
     moved = True
     while moved:
         moved = False
         for low, high in zones:
+            # Within a margin of the zone too: an edge half a frame before it rounds onto
+            # the grid frame the blend starts at and shortens the borrow by one.
+            if low - margin < start < high:
+                start, moved = max(0.0, low - margin), True
+            if low < end < high + margin:
+                end, moved = high + margin, True
+        for low, high in fades_in:
             if low < start < high:
-                start, moved = max(0.0, low - _BLEND_WINDOW_MARGIN_SEC), True
+                start, moved = low, True
+        for low, high in fades_out:
             if low < end < high:
-                end, moved = high + _BLEND_WINDOW_MARGIN_SEC, True
+                end, moved = high, True
     return start, end
 
 
