@@ -54,6 +54,7 @@ from podcast_mcp.project.io import (
     require_episode_project_file,
 )
 from podcast_mcp.services.app import recent_peaks
+from podcast_mcp.services.app.recent_cards_results import RecentCard, RecentCardBase, RecentChip
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.atomic_file import atomic_write
 from podcast_mcp.util.coded_error import CodedError
@@ -207,7 +208,7 @@ def _stage_chip(
     failed: bool,
     pending: int,
     delivered_on: datetime | None,
-) -> tuple[str, dict[str, str]]:
+) -> tuple[str, RecentChip]:
     """The stage a card opens on and its chip: the Home rule, decided here.
 
     A card carries this stage into the open, so it wins over ``landingStage`` in
@@ -394,7 +395,7 @@ def _peaks_for(project_file: Path, plan: recent_peaks.PeakPlan | None) -> list[f
         return []
 
 
-def _attention_card(base: dict[str, Any]) -> dict[str, Any]:
+def _attention_card(base: RecentCardBase) -> RecentCard:
     return {
         **base,
         "stage": "edit",
@@ -409,9 +410,9 @@ def _clean(text: str) -> str:
 
 def _card(
     entry: RecentEntry, jobs: Any, waiting_for_setup: Callable[[Path], bool] | None
-) -> dict[str, Any]:
+) -> RecentCard:
     project_file = Path(entry.path)
-    base: dict[str, Any] = {
+    base: RecentCardBase = {
         "path": entry.path,
         "name": _clean(project_file.parent.name or entry.path),
         "opened_at": _clean(entry.opened_at),
@@ -422,12 +423,8 @@ def _card(
     try:
         stat = project_file.stat()
     except OSError:
-        return {
-            **base,
-            "stage": "edit",
-            "chip": {"text": "Folder moved", "state": "needs-you"},
-            "folder_missing": True,
-        }
+        moved: RecentChip = {"text": "Folder moved", "state": "needs-you"}
+        return {**base, "stage": "edit", "chip": moved, "folder_missing": True}
     try:
         base["edited_at"] = datetime.fromtimestamp(stat.st_mtime, UTC).isoformat(timespec="seconds")
         summary = _summary_for(project_file, stat)
@@ -435,7 +432,8 @@ def _card(
             return _attention_card(base)
         running, percent = _job_progress(jobs, project_file)
         if not running and waiting_for_setup is not None and waiting_for_setup(project_file):
-            stage, chip = "prepare", {"text": "Waiting for setup", "state": "not-yet"}
+            stage = "prepare"
+            chip: RecentChip = {"text": "Waiting for setup", "state": "not-yet"}
         else:
             stage, chip = _stage_chip(
                 tracks=summary.tracks,
@@ -461,7 +459,7 @@ def _card(
 
 def recent_project_cards(
     jobs: Any = None, *, waiting_for_setup: Callable[[Path], bool] | None = None
-) -> list[dict[str, Any]]:
+) -> list[RecentCard]:
     """Card data for Home, newest first. *jobs* is the host job manager when one is running."""
     entries = read_recent()
     _prune_summaries(entries)
