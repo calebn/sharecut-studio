@@ -23,7 +23,6 @@ SERVICES = Path(__file__).resolve().parents[1] / "src" / "podcast_mcp" / "servic
 DICT_RETURNS: dict[str, int] = {
     "app/recent_projects.py": 2,
     "app/review_gate.py": 5,
-    "app/studio_host.py": 2,
     "collaboration/guest_insight_ops.py": 4,
     "collaboration/guest_progress.py": 1,
     "collaboration/guest_project_ops.py": 8,

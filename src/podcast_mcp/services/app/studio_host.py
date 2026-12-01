@@ -356,7 +356,7 @@ class _PingConnection(http.client.HTTPConnection):
         raise timed_out or last_error
 
 
-def _headers(host: StudioHost) -> dict[str, str]:
+def _headers(host: StudioHost) -> Mapping[str, str]:
     return {HANDOFF_TOKEN_HEADER: host.token, "Accept": "application/json"}
 
 
@@ -477,7 +477,7 @@ def locate_studio(project_path: Path | str) -> StudioHost | None:
     return dataclasses.replace(host, mcp=body.get("mcp") is not False)
 
 
-def handoff_env(environ: Mapping[str, str]) -> dict[str, str]:
+def handoff_env(environ: Mapping[str, str]) -> Mapping[str, str]:
     """The caller's ``PODCAST_*`` settings that could change how a command behaves."""
     return {
         key: value
