@@ -55,6 +55,27 @@ html[data-room-sheet][data-shell="phone"]:not([data-keyboard="open"])
   );
 }
 
+/* Under Safari's post-rotation pan the frame, and so the room header, sit
+   --viewport-pan-top lower; --room-sheet-top is frame-relative, so the pan is
+   added once here, as in the generic phone rule below. */
+@media (pointer: coarse) {
+  html[data-viewport-pan][data-room-sheet][data-shell="phone"]:not(
+      [data-keyboard="open"]
+    )
+    .bottom-sheet-root:has(> .bottom-sheet.sys-room-comments) {
+    top: calc(
+      var(
+        --room-sheet-top,
+        var(
+          --frame-header-end,
+          calc(var(--app-header-height-phone) + env(safe-area-inset-top))
+        )
+      ) +
+      var(--viewport-pan-top)
+    );
+  }
+}
+
 /* A phone's sheet never covers the header row, at any detent: its slot starts at
    the header's bottom edge, so the Stage menu and Tools button stay reachable
    while a selection is open. The clearance below then counts the rows under
