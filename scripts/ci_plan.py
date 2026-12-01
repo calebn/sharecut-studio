@@ -646,7 +646,15 @@ def plan(
     if event == PUSH:
         return CiPlan(gui=True, pytest="quick", e2e=())
     if event != PULL_REQUEST:
-        return CiPlan(gui=True, pytest="full", e2e=(*main_shards(), *full_compat()))
+        guest_probe = E2eJob(
+            "main-guest-audio-webkit",
+            "npm run test:e2e -- e2e/guest-link-audio.spec.ts --browser=webkit "
+            "--grep 'kept audio plays from the saved copy|recovers from a matching snapshot'",
+            "webkit",
+        )
+        return CiPlan(
+            gui=True, pytest="full", e2e=(*main_shards(), *full_compat(), guest_probe)
+        )
     if isinstance(release, ReleaseProof):
         return CiPlan(
             gui=False,
