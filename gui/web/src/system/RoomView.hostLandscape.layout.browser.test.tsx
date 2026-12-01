@@ -1,7 +1,9 @@
-import { createElement } from "react";
+import { createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
+import { AskDialog } from "../feedback/AskDialog";
+import { askConfirm } from "../feedback/ask";
 import { RoomTile } from "./RoomTile";
 import { RoomView, type RoomViewProps } from "./RoomView";
 import type { RoomPhase } from "./roomPhase";
@@ -661,4 +663,281 @@ describe("the host landscape header in the busy End and reconnecting states (#46
       });
     }
   }
+});
+
+describe("host landscape keyboard walk and focus return (#4660)", () => {
+  const KEY_SIZES = [
+    [667, 375],
+    [568, 320],
+  ] as const;
+  const KEY_PHASES = [
+    ["idle", WAITING],
+    ["live", LIVE],
+    ["paused", PAUSED],
+  ] as const;
+
+  const active = () => document.activeElement;
+  const shown = (el: Element) => el.getClientRects().length > 0;
+  /** Poll until `check` holds; the sheet scrolls and focus lands a frame late. */
+  const settle = (check: () => boolean, message: string) =>
+    expect.poll(check, { message, timeout: 3000 }).toBe(true);
+  const nameOf = (el: Element) =>
+    (el.getAttribute("aria-label") ?? el.textContent ?? "").trim();
+  const sheetOf = () =>
+    document.querySelector<HTMLElement>('[role="dialog"].bottom-sheet');
+  const closeOf = () =>
+    sheetOf()?.querySelector<HTMLElement>(".dialog-close") ?? null;
+  const peekOf = (room: HTMLElement) =>
+    room.querySelector<HTMLElement>(".sys-room-view-peek") as HTMLElement;
+  const endOf = (room: HTMLElement) =>
+    room.querySelector<HTMLElement>(".sys-room-view-end button");
+
+  /** The controls in the order the page is built: header, tiles, peek, rail. */
+  function expectedWalk(room: HTMLElement) {
+    return [
+      room.querySelector(".sys-room-view-end button"),
+      ...room.querySelectorAll("button.sys-room-tile, .sys-room-tile button"),
+      room.querySelector(".sys-room-view-peek"),
+      ...[...room.querySelectorAll(".sys-dock button")].filter(shown),
+    ] as HTMLElement[];
+  }
+
+  async function openSheet(room: HTMLElement) {
+    peekOf(room).focus();
+    await userEvent.keyboard("{Enter}");
+    await settle(() => closeOf() !== null, "the Comments sheet opens");
+    await settle(
+      () => active() === closeOf(),
+      "focus moves to the sheet's Close",
+    );
+  }
+
+  for (const [width, height] of KEY_SIZES) {
+    for (const [phaseName, phase] of KEY_PHASES) {
+      it(`walks every control in visual order with real Tab in ${phaseName} at ${width}x${height}`, async () => {
+        const room = await render(width, height, phase);
+        const expected = expectedWalk(room);
+        expect(expected.length, "header, tiles, peek and rail").toBeGreaterThan(
+          5,
+        );
+        for (const el of expected) {
+          expect(nameOf(el), "every control has a name").not.toBe("");
+        }
+        (active() as HTMLElement | null)?.blur();
+        const walked: Element[] = [];
+        for (let i = 0; i < expected.length; i++) {
+          await userEvent.tab();
+          walked.push(active() as Element);
+        }
+        expect(
+          walked.map(nameOf),
+          "Tab reaches each control once, in page order",
+        ).toEqual(expected.map(nameOf));
+        expect(walked, "the same elements").toEqual(expected);
+        expect(new Set(walked).size, "no control twice").toBe(walked.length);
+        for (const el of walked) {
+          expect(hits(el), `${nameOf(el)} is what a tap reaches`).toBe(true);
+          const box = rect(el);
+          expect(
+            box.left,
+            `${nameOf(el)} inside the viewport`,
+          ).toBeGreaterThanOrEqual(-0.5);
+          expect(box.top).toBeGreaterThanOrEqual(-0.5);
+          expect(box.right).toBeLessThanOrEqual(window.innerWidth + 0.5);
+          expect(box.bottom).toBeLessThanOrEqual(window.innerHeight + 0.5);
+          expect(
+            el.closest(".sys-dock-notes"),
+            "the hidden Comments dock button is never focused",
+          ).toBeNull();
+        }
+
+        // Visual order: rows of about 4px, then left to right.
+        const rows: Element[][] = [];
+        for (const el of [...walked].sort(
+          (a, b) => rect(a).top - rect(b).top,
+        )) {
+          const row = rows.find(
+            (r) => Math.abs(rect(r[0]).top - rect(el).top) <= 4,
+          );
+          if (row) row.push(el);
+          else rows.push([el]);
+        }
+        const visual = rows
+          .sort((a, b) => rect(a[0]).top - rect(b[0]).top)
+          .flatMap((r) => r.sort((a, b) => rect(a).left - rect(b).left));
+        // The rail reads row by row next to the tiles, so the whole page is
+        // compared band by band: header, tiles, then peek and rail.
+        const rail = walked.filter((el) => el.closest(".sys-dock"));
+        const railVisual = visual.filter((el) => rail.includes(el));
+        expect(
+          railVisual.map(nameOf),
+          "the rail's reading order is the tab order",
+        ).toEqual(rail.map(nameOf));
+        const end = walked[0];
+        const peek = peekOf(room);
+        const tiles = walked.filter((el) => el.closest(".sys-room-tile"));
+        expect(
+          rect(end).bottom,
+          "End room is above the tiles",
+        ).toBeLessThanOrEqual(rect(tiles[0]).top + 4);
+        expect(
+          rect(tiles[0]).bottom,
+          "tiles are above the peek",
+        ).toBeLessThanOrEqual(rect(peek).top + 4);
+        expect(
+          walked.indexOf(peek),
+          "the peek comes after the tiles, before the rail",
+        ).toBe(1 + tiles.length);
+
+        // Nothing traps: the next Tab moves on, out of the page or round to
+        // the start, and never stays on the last control.
+        await userEvent.tab();
+        expect(active(), "Tab moves on from the last control").not.toBe(
+          walked[walked.length - 1],
+        );
+        expect(
+          active() === walked[0] || !room.contains(active()),
+          "Tab wraps to End room or leaves the room",
+        ).toBe(true);
+      });
+    }
+
+    it(`returns focus to the Comments peek on Close and on Escape at ${width}x${height}`, async () => {
+      const room = await render(width, height, LIVE);
+      const peek = peekOf(room);
+      for (const key of ["{Enter}", "{Escape}"]) {
+        await openSheet(room);
+        if (key === "{Enter}") {
+          // Close is already focused: Enter presses it.
+          await userEvent.keyboard("{Enter}");
+        } else {
+          await userEvent.keyboard("{Escape}");
+        }
+        await settle(() => sheetOf() === null, "the sheet closes");
+        await settle(
+          () => active() === peek,
+          `focus returns to the peek after ${key === "{Enter}" ? "Close" : "Escape"}`,
+        );
+      }
+    });
+
+    it(`keeps End room hit-testable and Tab-reachable with the Comments sheet open at ${width}x${height}`, async () => {
+      const room = await render(width, height, LIVE);
+      await openSheet(room);
+      const end = endOf(room) as HTMLElement;
+      await settle(() => hits(end), "End room is above the open sheet");
+      // The sheet is non-modal and last in the page: Tab walks on to the room.
+      const sheet = sheetOf() as HTMLElement;
+      let reached = false;
+      for (let i = 0; i < 20 && !reached; i++) {
+        await userEvent.tab();
+        reached = active() === end;
+      }
+      expect(reached, "Tab from the sheet reaches End room").toBe(true);
+      await settle(() => hits(end), "End room still hit-tests");
+      expect(sheet.isConnected, "the sheet stays open").toBe(true);
+      expect(peekOf(room).hasAttribute("inert"), "the peek is live").toBe(
+        false,
+      );
+    });
+  }
+
+  it("moves focus through the End question: Keep, Escape and Close return to End room, End goes to Cancel", async () => {
+    const [width, height] = KEY_SIZES[0];
+    await page.viewport(width, height);
+    host = document.createElement("div");
+    host.style.cssText = `inline-size:${width}px;block-size:${height}px;`;
+    document.body.appendChild(host);
+    root = createRoot(host);
+    function Harness() {
+      const [busy, setBusy] = useState(false);
+      return createElement(
+        "div",
+        { style: { height: "100%" } },
+        createElement(RoomView, {
+          seat: "host",
+          embedded: true,
+          alertsInFrame: true,
+          viewerWidth: "phone-landscape",
+          title: "Aligned dialogue",
+          sessionName: "Session 3",
+          people: [ME, GUEST],
+          phase: LIVE,
+          notes: [],
+          selfName: "Maya",
+          lookingIn: 0,
+          defaultNotesOpen: true,
+          collapseNotesInTake: true,
+          unreadStore: new UnreadStore(),
+          endRoom: {
+            busy,
+            onEnd: () => {
+              void askConfirm({
+                title: "End the room?",
+                message: "Everyone leaves.",
+                keepLabel: "Keep room",
+                actionLabel: "End room",
+                danger: true,
+              }).then((go) => {
+                if (go) setBusy(true);
+              });
+            },
+            onCancel: () => setBusy(false),
+          },
+          onInvite: noop,
+          onStartTake: noop,
+          onStopTake: noop,
+          onSendNote: noop,
+        }),
+        createElement(AskDialog),
+      );
+    }
+    root.render(createElement(Harness));
+    await document.fonts.ready;
+    await frame();
+    await frame();
+    const room = host.querySelector(".sys-room-view") as HTMLElement;
+    const end = () => endOf(room) as HTMLElement;
+    const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+    const inDialog = (label: string) =>
+      [...(dialog()?.querySelectorAll("button") ?? [])].find(
+        (b) => nameOf(b) === label,
+      ) as HTMLElement | undefined;
+    const ask = async () => {
+      end().focus();
+      await userEvent.keyboard("{Enter}");
+      await settle(() => dialog() !== null, "the End question opens");
+      await settle(
+        () => active() === inDialog("Keep room"),
+        "Keep, the safe choice, is focused first",
+      );
+    };
+
+    await ask();
+    await userEvent.keyboard("{Enter}");
+    await settle(() => dialog() === null, "Keep closes the question");
+    await settle(() => active() === end(), "Keep returns focus to End room");
+
+    await ask();
+    await userEvent.keyboard("{Escape}");
+    await settle(() => dialog() === null, "Escape closes the question");
+    await settle(() => active() === end(), "Escape returns focus to End room");
+
+    await ask();
+    (dialog()?.querySelector(".dialog-close") as HTMLElement).click();
+    await settle(() => dialog() === null, "Close closes the question");
+    await settle(() => active() === end(), "Close returns focus to End room");
+
+    await ask();
+    (inDialog("End room") as HTMLElement).click();
+    await settle(() => dialog() === null, "End closes the question");
+    const cancel = () =>
+      room.querySelector<HTMLElement>(".sys-room-view-end-cancel");
+    await settle(
+      () => cancel() !== null && active() === cancel(),
+      "End moves focus to Cancel while ending",
+    );
+    await userEvent.keyboard("{Enter}");
+    await settle(() => active() === end(), "Cancel returns focus to End room");
+  });
 });
