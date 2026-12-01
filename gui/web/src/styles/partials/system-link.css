@@ -42,6 +42,12 @@
   flex-wrap: wrap;
 }
 
+.sys-link-side > .ui-control[aria-busy="true"] {
+  opacity: 1;
+  background: var(--color-bg-sunken);
+  cursor: progress;
+}
+
 .sys-link-text {
   flex: 1 1 6rem;
   min-inline-size: 0;

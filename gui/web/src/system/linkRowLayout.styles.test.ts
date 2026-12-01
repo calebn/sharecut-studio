@@ -49,4 +49,11 @@ describe("link row layout at large text", () => {
       /flex:\s*0 1 auto/,
     );
   });
+
+  it("keeps the busy Copy button readable on a sunken fill with a progress cursor", () => {
+    const busy = declarations('.sys-link-side > .ui-control[aria-busy="true"]');
+    expect(busy).toMatch(/opacity:\s*1\b/);
+    expect(busy).toMatch(/background:\s*var\(--color-bg-sunken\)/);
+    expect(busy).toMatch(/cursor:\s*progress/);
+  });
 });
