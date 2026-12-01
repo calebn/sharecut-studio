@@ -5,8 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from podcast_mcp.edits.pending_preview import DEFAULT_AB_GAP_SEC, DEFAULT_SESSION_PAD_SEC
 from podcast_mcp.edits.session_suggestions import apply_session_suggestion_for_preview
@@ -27,6 +28,7 @@ from .session_hear_results import (
     SessionHearResult,
     SessionHearSuggestedSide,
 )
+from .session_side_results import SessionWindowMeta, SessionWindowSide
 
 log = logging.getLogger(__name__)
 
@@ -114,11 +116,12 @@ class _PlaySession(_PlayPending):
             )
             wav, player_cmd = joined.wav_path, joined.player_cmd
         else:
-            wav = (current or suggested or {})["wav"]
+            chosen: Mapping[str, Any] = current or suggested or {}
+            wav = chosen["wav"]
             player_cmd = None if dry_run else self._player_command(player, wav)
             if player_cmd:
                 run(player_cmd, check=True)
-        detail = suggested or {}
+        detail: Mapping[str, Any] = suggested or {}
         return SessionHearResult(
             suggestion_id=row.id,
             kind=row.kind,
@@ -198,7 +201,7 @@ class _PlaySession(_PlayPending):
         self._play_cache_dir(path)
         return path
 
-    def _read_session_side(self, wav: Path) -> dict[str, Any] | None:
+    def _read_session_side(self, wav: Path) -> SessionWindowSide | None:
         """The cached side (its WAV and the result beside it), or None when either is missing."""
         meta = wav.with_suffix(".json")
         if not wav.is_file():
@@ -210,7 +213,7 @@ class _PlaySession(_PlayPending):
         if not isinstance(data, dict):
             return None
         self._mark_play_cache_used(wav)
-        return {**data, "wav": wav}
+        return cast(SessionWindowSide, {**data, "wav": wav})
 
     def _session_side(
         self,
@@ -222,7 +225,7 @@ class _PlaySession(_PlayPending):
         rerender: bool,
         lock_timeout: float,
         cached_only: bool = False,
-    ) -> dict[str, Any]:
+    ) -> SessionWindowSide:
         key = self._session_key(row, take_index, side, pad)
         out = self._session_window_path(key, side)
         if not rerender and (hit := self._read_session_side(out)) is not None:
@@ -247,7 +250,7 @@ class _PlaySession(_PlayPending):
         out: Path,
         *,
         lock_timeout: float,
-    ) -> dict[str, Any]:
+    ) -> SessionWindowSide:
         snapshot = snapshot_project(self.project)
         done = apply_session_suggestion_for_preview(
             snapshot, row.id, take_index=take_index, defaults=self._defaults
@@ -256,24 +259,22 @@ class _PlaySession(_PlayPending):
         if side == "current":
             project = self.project
             end = min(_timeline_end(self.project), done.start_s + done.removed_s + pad)
-            meta: dict[str, Any] = {}
         else:
             project = snapshot
             end = min(_timeline_end(snapshot), done.start_s + done.span_s + pad)
-            meta = {
-                "take_index": done.take_index,
-                "delta_s": done.span_s - done.removed_s,
-                "removed_s": done.removed_s,
-                "span_s": done.span_s,
-                "speech": done.speech.model_dump(mode="json") if done.speech else None,
-                "speech_message": done.speech_message,
-            }
         end = max(end, start + _MIN_WINDOW_SEC)
+        meta: SessionWindowMeta = {"start_s": start, "end_s": end}
+        if side != "current":
+            meta["take_index"] = done.take_index
+            meta["delta_s"] = done.span_s - done.removed_s
+            meta["removed_s"] = done.removed_s
+            meta["span_s"] = done.span_s
+            meta["speech"] = done.speech.model_dump(mode="json") if done.speech else None
+            meta["speech_message"] = done.speech_message
         # The live project's trim, for both sides: measuring the snapshot's would render
         # its stems over the live ones.
         trim = self.mix_trim_db(lock_timeout=lock_timeout)
         self._render_mix_window(project, start, end, out, trim_db=trim)
-        meta = {"start_s": start, "end_s": end, **meta}
         # The result lands after the WAV, so a WAV without it is a miss.
         write_text_atomic(out.with_suffix(".json"), json.dumps(meta))
         self._mark_play_cache_used(out)
@@ -284,7 +285,7 @@ def _opt_float(value: Any) -> float | None:
     return None if value is None else float(value)
 
 
-def _current_view(side: dict[str, Any] | None) -> SessionHearCurrentSide | None:
+def _current_view(side: SessionWindowSide | None) -> SessionHearCurrentSide | None:
     if side is None:
         return None
     return SessionHearCurrentSide(
@@ -292,7 +293,7 @@ def _current_view(side: dict[str, Any] | None) -> SessionHearCurrentSide | None:
     )
 
 
-def _suggested_view(side: dict[str, Any] | None) -> SessionHearSuggestedSide | None:
+def _suggested_view(side: SessionWindowSide | None) -> SessionHearSuggestedSide | None:
     if side is None:
         return None
     return SessionHearSuggestedSide(
