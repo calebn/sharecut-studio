@@ -1,5 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TUNNEL_STATUS_TIMEOUT_MS } from "../../api/tunnelStatus";
 import type { TunnelState } from "../../types/tunnel";
 import { TUNNEL_STATUS_POLL_MS, useTunnelStatus } from "./useTunnelStatus";
 
@@ -222,5 +223,70 @@ describe("useTunnelStatus", () => {
     });
     expect(result.current.status?.state).toBe("reconnecting");
     expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps the read limit above 1 s and below the poll interval", () => {
+    expect(TUNNEL_STATUS_TIMEOUT_MS).toBeGreaterThanOrEqual(1000);
+    expect(TUNNEL_STATUS_TIMEOUT_MS).toBeLessThan(TUNNEL_STATUS_POLL_MS);
+  });
+
+  describe("when a read never answers", () => {
+    const hangingFetch = (answers: ReturnType<typeof reply>[]) => {
+      const queue = [...answers];
+      return vi.fn((_url: string, init?: RequestInit) => {
+        const next = queue.shift();
+        if (next) return Promise.resolve(next);
+        return new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () =>
+            reject(init.signal?.reason),
+          );
+        });
+      });
+    };
+
+    it("reports unreadable once the timeout passes on a first hung read, and not before", async () => {
+      vi.stubGlobal("fetch", hangingFetch([]));
+      const { result } = renderHook(() => useTunnelStatus(true));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(TUNNEL_STATUS_TIMEOUT_MS - 1);
+      });
+      expect(result.current).toEqual({ status: null, unreadable: false });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(result.current).toEqual({ status: null, unreadable: true });
+    });
+
+    it("keeps the last status through a hung poll until the timeout, then follows the one-miss grace", async () => {
+      vi.stubGlobal("fetch", hangingFetch([reply("online")]));
+      const { result } = renderHook(() => useTunnelStatus(true));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(result.current.status?.state).toBe("online");
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(
+          TUNNEL_STATUS_POLL_MS + TUNNEL_STATUS_TIMEOUT_MS - 1,
+        );
+      });
+      expect(result.current.status?.state).toBe("online");
+      expect(result.current.unreadable).toBe(false);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(result.current.status?.state).toBe("online");
+      expect(result.current.unreadable).toBe(false);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(TUNNEL_STATUS_POLL_MS - 1);
+      });
+      expect(result.current.unreadable).toBe(false);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(result.current).toEqual({ status: null, unreadable: true });
+    });
   });
 });
