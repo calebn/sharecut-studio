@@ -38,10 +38,14 @@ const KIND_TITLES: Record<ExportedFileKind, string> = {
   chapters: "Chapters",
   feed: "Feed",
   bounce: "Exports of a selection",
+  part: "Parts",
   daw: "DAW sessions",
 };
 
-/** Files from the same kind sit together; inside a kind the order the server sent is kept. */
+/**
+ * Files from the same kind sit together; inside a kind the order the server sent is kept.
+ * Kinds missing from `order` (`part`) get no group.
+ */
 export function groupByKind(files: readonly ExportedFile[]) {
   const order: ExportedFileKind[] = [
     "audio",

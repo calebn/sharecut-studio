@@ -7,6 +7,7 @@ export type ExportedFileKind =
   | "chapters"
   | "feed"
   | "bounce"
+  | "part"
   | "daw";
 export type ExportedTranscriptFormat =
   | "txt"
