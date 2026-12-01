@@ -121,7 +121,7 @@ and write the chapters file whenever the project has chapters.
 Those paths appear alongside the audio paths in the result. Caption validation,
 transcript preparation, and all temporary writes complete before publication, so a
 failed preparation or encode, or cancellation before publication, keeps the earlier
-audio and transcripts. Final file replacements are not a crash-atomic transaction.
+audio and transcripts. Final file replacements of the whole-episode export are not a crash-atomic transaction.
 
 ```bash
 podcast pipeline run --project episode.sharecut --from master_loudness

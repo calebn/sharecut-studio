@@ -286,7 +286,7 @@ or `artifacts/` without updating this catalog, AGENTS.md, and tests.
 - **Stem:** `track_render_hash`. A stem is fresh exactly while its `.hash` equals the current `track_render_hash`. Undo and redo keep stem hashes, and read a stem `.hash` without the render lock; that is safe only because every publish drops the hash before the swap and rewrites it after.
 - **Premix:** `mix_render_hash` of the mix semantics rev, the premix peak ceiling and the tracks and gains it mixed. A second line records the ceiling it was mixed under, so render status and review publish, which have no run config, judge the premix against its own ceiling. A third line records the headroom trim the whole mix got, which a pending preview mixed from segments reads while the premix is fresh. Otherwise `PlayService.mix_trim_db` measures the trim from the current stems and keeps it in process memory, keyed by the mixed stems' hashes and gains and the ceiling; the preview never mixes a premix.
 - **Master:** `master_fingerprint` of the premix it read and the audio `master.*` settings, followed on a second line by those settings, so callers with no run config judge only the premix.
-- `<name>.<pid>.<hex>.partial.wav` files are a writer's temps; one a crash left is deleted by the next writer of that file.
+- `<name>.<pid>.<hex>.partial.<ext>` files are a writer's temps; one a crash left is deleted by the next writer of that file when it asks for that (premix, master, the episode's export), and a Part's by the next Part export or the host export-files listing that recovers an interrupted overwrite (under the render lock).
 
 ## Design notes
 
