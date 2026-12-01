@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { expectPageAxeClean } from "./axe";
+import { setRootFontSize } from "./rootFontSize";
 import { withShareableProject } from "./shareableProject";
 import { createReviewShare } from "./shareNavigation";
 import {
@@ -8,6 +9,7 @@ import {
   openProject,
   openProjectDialog,
 } from "./stageNav";
+import { setTheme, withAppearance } from "./theme";
 
 test.use({
   hasTouch: true,
@@ -163,3 +165,151 @@ test("phone 390x844: every online sharing state fits the width", async ({
     await expectNoHorizontalScroll(page);
   });
 });
+
+const LARGE_ROOT_PX = 32;
+const MIN_ADDRESS_PX = 160;
+
+const CELLS = [
+  { name: "phone", width: 390, height: 844 },
+  { name: "narrow phone", width: 320, height: 568 },
+] as const;
+const SLACK = 1;
+
+async function openLargeInvite(
+  page: Page,
+  projectPath: string,
+  theme: "light" | "dark",
+) {
+  await openProject(page, projectPath);
+  await createReviewShare(page, projectPath, "viewer");
+  await setRootFontSize(page, LARGE_ROOT_PX);
+  await setTheme(page, theme);
+  await goToStage(page, "edit");
+  await openProjectDialog(page, "share");
+  const sheet = page.getByRole("dialog", { name: "Invite" });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByText("Looking for your links…")).toBeHidden();
+  return sheet;
+}
+
+for (const { cell, theme } of withAppearance(CELLS)) {
+  test.describe(`large text ${cell.name} ${cell.width}x${cell.height} ${theme}`, () => {
+    test.use({
+      viewport: { width: cell.width, height: cell.height },
+      isMobile: true,
+      hasTouch: true,
+      colorScheme: theme,
+      permissions: ["clipboard-read", "clipboard-write"],
+    });
+
+    test("the Invite sheet never scrolls sideways and keeps its controls reachable", async ({
+      page,
+    }) => {
+      await withShareableProject(async (projectPath) => {
+        const sheet = await openLargeInvite(page, projectPath, theme);
+        await expect
+          .configure({ soft: true })
+          .poll(() =>
+            page.evaluate(() => {
+              const root = document.documentElement;
+              return root.scrollWidth - root.clientWidth;
+            }),
+          )
+          .toBeLessThanOrEqual(0);
+        await expect
+          .configure({ soft: true })
+          .poll(() =>
+            sheet.evaluate((root) => {
+              const wide: string[] = [];
+              for (const el of [
+                root as HTMLElement,
+                ...root.querySelectorAll<HTMLElement>("*"),
+              ]) {
+                if (el.closest(".sr-only")) continue;
+                if (getComputedStyle(el).textOverflow === "ellipsis") continue;
+                if (el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1)
+                  wide.push(
+                    `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 30)} ${el.scrollWidth}>${el.clientWidth}`,
+                  );
+              }
+              return wide;
+            }),
+          )
+          .toEqual([]);
+        const chips = sheet.locator(".sys-role-set button.sys-role");
+        await expect(chips).toHaveCount(3);
+        const panelBox = (await sheet.boundingBox())!;
+        for (const chip of await chips.all()) {
+          const box = (await chip.boundingBox())!;
+          expect.soft(box.x).toBeGreaterThanOrEqual(panelBox.x - SLACK);
+          expect
+            .soft(box.x + box.width)
+            .toBeLessThanOrEqual(panelBox.x + panelBox.width + SLACK);
+        }
+        const addresses = sheet.locator(".sys-link-text");
+        expect.soft(await addresses.count()).toBeGreaterThanOrEqual(1);
+        for (const address of await addresses.all()) {
+          const box = (await address.boundingBox())!;
+          expect.soft(box.width).toBeGreaterThanOrEqual(MIN_ADDRESS_PX);
+        }
+        const copy = sheet
+          .getByRole("button", { name: /^Copy (Viewer|Commenter|Editor) link/ })
+          .first();
+        await copy.scrollIntoViewIfNeeded();
+        await expect
+          .configure({ soft: true })
+          .poll(async () => {
+            const box = await copy.boundingBox();
+            if (!box) return false;
+            return (
+              box.x >= 0 &&
+              box.x + box.width <= cell.width + SLACK &&
+              box.y >= 0 &&
+              box.y + box.height <= cell.height + SLACK
+            );
+          })
+          .toBe(true);
+      });
+    });
+
+    test("the Deliver Listen link row keeps Copy and More inside the screen", async ({
+      page,
+    }) => {
+      await withShareableProject(async (projectPath) => {
+        await openProject(page, projectPath);
+        await createReviewShare(page, projectPath, "viewer");
+        await setRootFontSize(page, LARGE_ROOT_PX);
+        await setTheme(page, theme);
+        await goToStage(page, "deliver");
+        const region = deliverPage(page).getByRole("region", {
+          name: "Listen link",
+        });
+        await region.scrollIntoViewIfNeeded();
+        await expect(region).toBeVisible();
+        await region.getByRole("button", { name: /^Copy/ }).first().tap();
+        await expect(
+          region.getByRole("button", { name: /^Copied .*link/ }),
+        ).toBeVisible();
+        const buttons = region.locator(".sys-link-side button");
+        expect(await buttons.count()).toBeGreaterThanOrEqual(1);
+        for (const button of await buttons.all()) {
+          await button.scrollIntoViewIfNeeded();
+          const box = (await button.boundingBox())!;
+          expect.soft(box.x).toBeGreaterThanOrEqual(0);
+          expect
+            .soft(box.x + box.width)
+            .toBeLessThanOrEqual(cell.width + SLACK);
+        }
+        await expect
+          .configure({ soft: true })
+          .poll(() =>
+            page.evaluate(() => {
+              const root = document.documentElement;
+              return root.scrollWidth - root.clientWidth;
+            }),
+          )
+          .toBeLessThanOrEqual(0);
+      });
+    });
+  });
+}

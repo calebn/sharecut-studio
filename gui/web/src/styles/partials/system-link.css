@@ -17,6 +17,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+  min-inline-size: 0;
   min-block-size: 4rem;
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--color-border);
@@ -34,9 +35,15 @@
 
 .sys-link-main {
   flex: 1 1 12rem;
+  flex-wrap: wrap;
+}
+
+.sys-link-side {
+  flex-wrap: wrap;
 }
 
 .sys-link-text {
+  flex: 1 1 6rem;
   min-inline-size: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -47,6 +54,7 @@
 
 /* The whole address, so Mod+C copies all of it and not the shortened form. */
 .sys-link-text[data-selected] {
+  flex: 0 1 auto;
   background: var(--color-selection-subtle);
   overflow-wrap: anywhere;
   text-overflow: clip;
@@ -87,6 +95,7 @@
 
 .sys-role-set {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: var(--space-1);
 }
 
