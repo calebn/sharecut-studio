@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
 
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
@@ -17,6 +16,11 @@ from podcast_mcp.services.collaboration import (
     share_holds_media,
     version_audio_path,
     version_mp3_path,
+)
+from podcast_mcp.services.media.review_results import (
+    ReviewCleared,
+    ReviewMp3Encoded,
+    ReviewObjectStoreUploaded,
 )
 from podcast_mcp.util.datetime_utils import now_iso as _now_iso
 from podcast_mcp.util.object_store import (
@@ -85,7 +89,7 @@ def ensure_version_mp3(ws: ProjectWorkspace, version_id: str) -> Path:
     if existing is not None:
         return existing
 
-    def mutate(p: EpisodeProject) -> dict[str, Any]:
+    def mutate(p: EpisodeProject) -> ReviewMp3Encoded:
         path = encode_version_mp3(p, version_id)
         return {"mp3_relpath": get_version(p, version_id).mp3_relpath, "path": str(path)}
 
@@ -122,7 +126,7 @@ def upload_review_version_to_object_store(
         client.upload_fileobj(source, key, content_type="audio/mpeg")
     uploaded_at = _now_iso()
 
-    def mutate(p: EpisodeProject) -> dict[str, Any]:
+    def mutate(p: EpisodeProject) -> ReviewObjectStoreUploaded:
         v = get_version(p, version_id)
         v.object_store_key = key
         v.object_store_uploaded_at = uploaded_at
@@ -187,7 +191,7 @@ def delete_object_store_object_if_unused(
         log.warning("Failed to delete object storage object %s", key, exc_info=True)
         return False
 
-    def mutate(p: EpisodeProject) -> dict[str, Any]:
+    def mutate(p: EpisodeProject) -> ReviewCleared:
         v = get_version(p, version_id)
         v.object_store_key = None
         v.object_store_uploaded_at = None

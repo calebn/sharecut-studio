@@ -53,7 +53,6 @@ DICT_RETURNS: dict[str, int] = {
     "jobs/manager.py": 2,
     "media/ingest.py": 6,
     "media/media_store.py": 4,
-    "media/review_media.py": 3,
     "media/speaker.py": 14,
     "media/transcript_precorrect.py": 6,
     "media/transcript_refine.py": 2,
