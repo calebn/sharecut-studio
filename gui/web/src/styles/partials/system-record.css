@@ -1393,10 +1393,10 @@
   grid-row: 3;
 }
 
-/* The name gives way first, then the target chip, then the pill; End room never. */
+/* The name gives way first (its factor dwarfs the others), then the target chip, then the pill; End room never. */
 .sys-room-view[data-width="phone-landscape"][data-embedded]
   .sys-room-view-session {
-  flex: 0 16 auto;
+  flex: 0 1000 auto;
   min-inline-size: 0;
 }
 
@@ -1465,7 +1465,9 @@
 .sys-room-view[data-width="phone-landscape"][data-embedded]
   .sys-room-view-grid {
   flex: 1 1 0;
-  min-block-size: 0;
+
+  /* Extra notices scroll the stage instead of crushing the tiles. */
+  min-block-size: 5rem;
   margin-block: 0;
   grid-template-rows: minmax(0, 1fr);
 }
@@ -1479,9 +1481,9 @@
   block-size: 100%;
 }
 
-/* The rail: two 48 px columns, the thumb's side (inline-end) holding Mute, Record
-   and Pause or Stop, the inner one More and Comment. The frame already pads the
-   safe area, so the shared rule's own inset is not added again. */
+/* The rail: two 48 px columns in the DOM's order read row by row (Mute, Comment,
+   Record, Pause or Stop, More), so Tab follows the picture. The frame already
+   pads the safe area, so the shared rule's own inset is not added again. */
 .sys-room-view[data-width="phone-landscape"][data-embedded]
   .sys-room-view-dock {
   grid-row: 1 / -1;
@@ -1494,10 +1496,9 @@
   grid-template-columns: 3rem 3rem;
   grid-template-areas:
     "reason reason"
-    "more mute"
+    "mute comment"
     "record record"
-    "comment pause";
-  align-content: center;
+    "pause more";
 
   /* A rail taller than the room (large text) grows downward, so its top stays in reach. */
   align-content: safe center;

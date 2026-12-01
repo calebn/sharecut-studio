@@ -36,6 +36,19 @@ html[data-room-sheet="end"]:not([data-keyboard="open"])
   bottom: var(--room-sheet-floor, var(--frame-bottom-chrome));
 }
 
+/* An embedded host's sheet also keeps clear of the room's own header (End room),
+   in both modes and at every detent. */
+html[data-room-sheet][data-shell="phone"]:not([data-keyboard="open"])
+  .bottom-sheet-root:has(> .bottom-sheet.sys-room-comments) {
+  top: var(
+    --room-sheet-top,
+    var(
+      --frame-header-end,
+      calc(var(--app-header-height-phone) + env(safe-area-inset-top))
+    )
+  );
+}
+
 /* A phone's sheet never covers the header row, at any detent: its slot starts at
    the header's bottom edge, so the Stage menu and Tools button stay reachable
    while a selection is open. The clearance below then counts the rows under
