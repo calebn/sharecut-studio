@@ -340,3 +340,77 @@ def test_a_process_killed_after_the_first_link_is_recovered(tmp_path: Path, expo
     recover_replace_journals(export_dir)
     _assert_set(export_dir, OLD)
     assert not [n for n in _files(export_dir) if n.startswith(".") and n != ".keep"]
+
+
+@pytest.mark.parametrize("step", ["linking", "linked[0]", "linked[1]"])
+def test_a_case_variant_of_an_old_name_does_not_leave_a_mix(
+    monkeypatch, tmp_path: Path, step: str
+) -> None:
+    folder = tmp_path / "export"
+    folder.mkdir()
+    probe = folder / "Probe.MP3"
+    probe.write_bytes(b"x")
+    if (folder / "probe.mp3").exists():
+        pytest.skip("case-insensitive folder: the variants are one file")
+    probe.unlink()
+    old = {"S.MP3": b"old-mp3", "S.srt": b"old-srt"}
+    for name, data in old.items():
+        (folder / name).write_bytes(data)
+    dests = [folder / "S.mp3", folder / "S.srt"]
+    snapshot = tmp_path / "snapshot"
+
+    def checkpoint(reached: str) -> None:
+        if reached == step:
+            shutil.copytree(folder, snapshot)
+            raise _Killed
+
+    monkeypatch.setattr(atomic_render, "_swap_checkpoint", checkpoint)
+    with pytest.raises(_Killed):
+        render_atomic_replace_all(
+            dests,
+            lambda temps: [t.write_bytes(b"new") for t in temps],
+            replace=[folder / name for name in old],
+            journal_stem="S",
+        )
+    monkeypatch.undo()
+
+    recover_replace_journals(snapshot)
+
+    assert _files(snapshot) == old
+
+
+@pytest.mark.parametrize("readable", [True, False])
+def test_a_stale_backup_of_the_same_stem_is_left_alone_by_a_readable_journal(
+    monkeypatch, export_dir, readable: bool
+) -> None:
+    snapshot = _killed_at(monkeypatch, export_dir, "linked[2]")
+    stale_mp3 = snapshot / f".{STEM}.mp3.{'b' * 32}.replaced"
+    stale_wav = snapshot / f".{STEM}.wav.{'c' * 32}.replaced"
+    stale_mp3.write_bytes(b"stale-mp3")
+    stale_wav.write_bytes(b"stale-wav")
+    if not readable:
+        (journal,) = [p for p in snapshot.iterdir() if parse_replace_journal(p.name)]
+        journal.write_bytes(b"not json")
+
+    recover_replace_journals(snapshot)
+
+    if readable:
+        assert stale_mp3.read_bytes() == b"stale-mp3"
+        assert stale_wav.read_bytes() == b"stale-wav"
+        assert (snapshot / f"{STEM}.mp3").read_bytes() == OLD[f"{STEM}.mp3"]
+        assert not (snapshot / f"{STEM}.wav").exists()
+    else:
+        assert not stale_wav.exists() and not stale_mp3.exists()
+        assert (snapshot / f"{STEM}.wav").read_bytes() == b"stale-wav"
+
+
+def test_a_published_journal_deletes_only_its_own_backups(monkeypatch, export_dir) -> None:
+    snapshot = _killed_at(monkeypatch, export_dir, "published")
+    stale = snapshot / f".{STEM}.wav.{'c' * 32}.replaced"
+    stale.write_bytes(b"stale")
+
+    recover_replace_journals(snapshot)
+
+    assert stale.read_bytes() == b"stale"
+    stale.unlink()
+    _assert_set(snapshot, NEW, allow_temps=True)

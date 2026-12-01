@@ -1951,7 +1951,14 @@ def _interrupted_swap(export: Path, state: str = "linking") -> None:
     backup.write_bytes(OLD_PART)
     (export / f"{STEM_PART}.mp3").write_bytes(b"torn")
     (export / f".{STEM_PART}.replace-{state}.json").write_text(
-        json.dumps({"version": 1, "dests": [f"{STEM_PART}.mp3"], "temps": [], "backups": []}),
+        json.dumps(
+            {
+                "version": 1,
+                "dests": [f"{STEM_PART}.mp3"],
+                "temps": [],
+                "backups": [[f"{STEM_PART}.mp3", backup.name]],
+            }
+        ),
         encoding="utf-8",
     )
 
