@@ -194,6 +194,12 @@ test.describe("Home Recent rows at a large root font", () => {
       folder_missing: true,
     },
     RECENT,
+    {
+      ...RECENT,
+      path: `${EPISODE}.token`,
+      name: `Episode_${"x".repeat(40)}`,
+      chip: { text: `Waiting_${"y".repeat(40)}`, state: "needs-you" },
+    },
   ];
 
   type Box = { x: number; y: number; r: number; b: number };
@@ -277,7 +283,9 @@ test.describe("Home Recent rows at a large root font", () => {
     const list = page.locator(".sys-project--row");
     await expect(list).toHaveCount(ROWS.length);
     const normal = await measureRows(page);
+    expect(normal.map((row) => row.height)).toEqual(ROWS.map(() => 74));
     for (const row of normal) {
+      expect(row.findBelowText).toBe(!row.hasFind);
       expect(row.clipped.filter((part) => part !== "name")).toEqual([]);
       expect(row.targets.every((t) => t.h >= 43.5 && t.w >= 43.5)).toBe(true);
     }
@@ -298,6 +306,43 @@ test.describe("Home Recent rows at a large root font", () => {
       expect(row.targets.every((t) => t.h >= 43.5 && t.w >= 43.5)).toBe(true);
     }
     await page.screenshot({ path: info.outputPath("home-rows-200.png") });
+  });
+
+  // The large-text row layout is `@container sys-home (max-width: 21rem)`. Home spans the
+  // viewport, so 390px is 21rem at a root of 390/21 = 18.57px. 18.5px and 18.75px sit about
+  // 0.4% either side of that (both exact in binary, so the computed size reads back as set);
+  // a threshold anywhere outside 20.8rem to 21.08rem flips one of them.
+  test("the large-text row layout starts at a 21rem Home container", async ({
+    page,
+  }) => {
+    await mockBootstrap(page);
+    await mockRecents(page, ROWS);
+    await openHome(page);
+    await expect(page.locator(".sys-project--row")).toHaveCount(ROWS.length);
+    expect(
+      await page.locator(".sys-home").evaluate((el) => el.clientWidth),
+    ).toBe(390);
+
+    const findRows = async () =>
+      (await measureRows(page)).filter((row) => row.hasFind);
+    const expectFindBelowText = async (below: boolean) => {
+      await expect
+        .poll(async () => {
+          const rows = await findRows();
+          return (
+            rows.length > 0 && rows.every((r) => r.findBelowText === below)
+          );
+        })
+        .toBe(true);
+    };
+
+    await expectFindBelowText(false);
+    await setRootFontSize(page, 18.5);
+    await expectFindBelowText(false);
+    await setRootFontSize(page, 18.75);
+    await expectFindBelowText(true);
+    await setRootFontSize(page, 20);
+    await expectFindBelowText(true);
   });
 
   test("rows keep their 100% height on a phone", async ({ page }) => {
