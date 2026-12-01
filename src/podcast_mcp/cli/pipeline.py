@@ -9,8 +9,14 @@ import typer
 
 from podcast_mcp.cli.cancel import CANCELLED_EXIT_CODE, sigint_cancel
 from podcast_mcp.cli.context import get_progress
+from podcast_mcp.export.part import PartExport, parse_part_range
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.pipeline import PipelineRunResult, PipelineService, stale_stream_notices
+from podcast_mcp.services.pipeline import (
+    AudioExportResult,
+    PipelineRunResult,
+    PipelineService,
+    stale_stream_notices,
+)
 from podcast_mcp.util.progress import CancelledProgress
 
 pipeline_app = typer.Typer(help="Run processing pipeline.")
@@ -243,7 +249,19 @@ def export_audio_cmd(
             "preset."
         ),
     ),
+    start: float | None = typer.Option(
+        None,
+        "--start",
+        help="Export a Part: timeline start seconds. Needs --end; writes '<Episode> - Part N'.",
+    ),
+    end: float | None = typer.Option(
+        None, "--end", help="Export a Part: timeline end seconds. Needs --start."
+    ),
 ) -> None:
+    try:
+        part_range = parse_part_range(start, end)
+    except ValueError as exc:
+        raise typer.BadParameter(f"--start and --end: {exc}") from exc
     ws = ProjectWorkspace.open(project)
     parsed: list[dict] | None = None
     if formats:
@@ -252,8 +270,13 @@ def export_audio_cmd(
             raise typer.BadParameter("--formats must be a JSON array")
         parsed = raw
     with sigint_cancel() as cancel_requested:
+        service = PipelineService(ws)
+        result: AudioExportResult | PartExport
         try:
-            result = PipelineService(ws).export_audio(parsed, cancel_check=cancel_requested)
+            if part_range is not None:
+                result = service.export_part(*part_range, parsed, cancel_check=cancel_requested)
+            else:
+                result = service.export_audio(parsed, cancel_check=cancel_requested)
         except CancelledProgress:
             typer.echo("Export cancelled. Files from an earlier export are unchanged.", err=True)
             raise typer.Exit(CANCELLED_EXIT_CODE) from None

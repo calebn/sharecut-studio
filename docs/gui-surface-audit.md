@@ -157,6 +157,15 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
 
 ## Stage spec deviations
 
+- [#2455](https://github.com/calebn/sharecut-studio/issues/2455) adds the Part export
+  behind the API, CLI and MCP, and the [Deliver spec](design/stages/spec-review-deliver.md)
+  covers only "Whole episode / Part…". The backend decides what the spec does not say, and the
+  Deliver control (the second slice) needs the owner's approval of each one: the name and
+  number (`<Episode> - Part <N>`, the next number one above the highest existing Part); the Parts group and its
+  `Part N · 12:00–24:30` label; re-mastering the Part from the premix while Readiness keeps
+  the whole-episode figures; leaving Parts out of the archive; the primary button after a Part
+  export; and refusing a range with a named loudness target.
+
 - [#4112](https://github.com/calebn/sharecut-studio/issues/4112) requests empty Home
   tiles at the top on phone and iPad. This differs from the fixed phone bar and
   centered empty layout in [SCR-HOME](design/stages/spec-review-deliver.md).
