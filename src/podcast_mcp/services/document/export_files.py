@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -21,6 +22,7 @@ from podcast_mcp.export.names import (
     is_plain_file_name,
     name_key,
     parse_part_file,
+    parse_replace_journal,
     part_file_names,
     part_stem_number,
     sanitize_export_stem,
@@ -46,9 +48,13 @@ from podcast_mcp.services.pipeline import (
     current_source_digest,
     export_config_snapshot,
 )
+from podcast_mcp.util.atomic_render import recover_replace_journals
 from podcast_mcp.util.coded_error import CodedFileNotFoundError
 from podcast_mcp.util.fingerprint import FileStamp, file_stamp
+from podcast_mcp.util.project_state import RenderBusyError, render_lock, render_lock_held
 from podcast_mcp.util.zip_stream import ZipMember, stored_zip_length
+
+log = logging.getLogger(__name__)
 
 ExportedFileKind = Literal["audio", "transcript", "chapters", "feed", "bounce", "part", "daw"]
 
@@ -330,6 +336,28 @@ class ExportFilesService:
                     rows.append((order, extension, entry))
         return [entry for _, _, entry in sorted(rows, key=lambda row: (row[0], row[1]))]
 
+    def _recover_interrupted_parts(self) -> None:
+        """Roll back or finish a Part overwrite a dead process left, when no render is running.
+
+        ``render_lock`` is re-entrant per thread, so a swap in progress in this thread would pass
+        the try-lock: ``render_lock_held`` rules it out first. A busy lock means a live swap.
+        """
+        project = self.ws.project
+        export_dir = project.export_dir()
+        if not export_dir.is_dir():
+            return
+        try:
+            if not any(parse_replace_journal(path.name) for path in export_dir.iterdir()):
+                return
+            if render_lock_held(project):
+                return
+            with render_lock(project, timeout=0):
+                recover_replace_journals(export_dir)
+        except (RenderBusyError, RuntimeError):
+            return
+        except OSError:
+            log.warning("could not recover an interrupted part export", exc_info=True)
+
     def open(self, file_id: str) -> ServedFile:
         """The listed file *file_id*; raises ``CodedFileNotFoundError`` (``export_file_gone``)."""
         for found in self._found():
@@ -356,6 +384,8 @@ class ExportFilesService:
         current when candidate metadata references their writer-relative path.
         """
         project = self.ws.project
+        if self.host_files:
+            self._recover_interrupted_parts()
         found = self._found()
         clip_references = {
             clip.exported_path for clip in project.social_clip_candidates if clip.exported_path

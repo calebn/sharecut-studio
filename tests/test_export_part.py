@@ -41,7 +41,9 @@ from podcast_mcp.pipeline import steps as pipeline_steps
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import ExportFilesService, plan_archive
 from podcast_mcp.services.pipeline import PipelineService
-from podcast_mcp.util.coded_error import CodedFileExistsError, CodedValueError
+from podcast_mcp.services.pipeline import service as service_module
+from podcast_mcp.util import atomic_render
+from podcast_mcp.util.coded_error import CodedFileExistsError, CodedPermissionError, CodedValueError
 from podcast_mcp.util.progress import CancelledProgress
 
 FFMPEG = os.environ.get("PODCAST_MCP_FFMPEG") or shutil.which("ffmpeg")
@@ -741,3 +743,107 @@ def test_a_record_stem_equal_to_the_episode_stem_is_not_listed(ws, premix) -> No
 
     assert _listed(ws, host=True) == {}
     assert [f.kind for f in ExportFilesService(ws, host_files=True).list()] == ["audio"]
+
+
+class _Killed(BaseException):
+    pass
+
+
+def _die_mid_overwrite(monkeypatch, ws: ProjectWorkspace, premix, step: str) -> None:
+    """Overwrite Part "Interview" and leave the folder as a process killed after *step* would."""
+    export_dir = ws.project.export_dir()
+    snapshot = export_dir.parent / "export-at-kill"
+
+    def checkpoint(reached: str) -> None:
+        if reached == step:
+            shutil.copytree(export_dir, snapshot)
+            raise _Killed
+
+    monkeypatch.setattr(atomic_render, "_swap_checkpoint", checkpoint)
+    with pytest.raises(_Killed):
+        PipelineService(ws).export_part(
+            21.0, 25.0, [{"ext": "mp3"}], name="Interview", overwrite=True
+        )
+    monkeypatch.undo()
+    shutil.rmtree(export_dir)
+    shutil.copytree(snapshot, export_dir)
+
+
+def test_an_export_rolls_back_an_interrupted_overwrite_before_anything_else(
+    ws, premix, monkeypatch
+) -> None:
+    export_dir = ws.project.export_dir()
+    first = PipelineService(ws).export_part(5.0, 12.0, [{"ext": "mp3"}], name="Interview")
+    before = {p.name: _digest(p) for p in first.paths}
+    record = export_parts_path(ws.project).read_bytes()
+    _die_mid_overwrite(monkeypatch, ws, premix, "linked[0]")
+    assert any(p.name.endswith(".replaced") for p in export_dir.iterdir())
+
+    PipelineService(ws).export_part(12.0, 20.0, [{"ext": "mp3"}], name="Other")
+
+    assert {p.name: _digest(p) for p in export_dir.glob("Interview.*")} == before
+    assert not [p for p in export_dir.iterdir() if p.name.endswith(".replaced")]
+    assert not [p for p in export_dir.iterdir() if p.name.startswith(".Interview.")]
+    assert export_parts_path(ws.project).read_bytes() != record
+    assert read_export_parts(ws.project)["interview"]["end_s"] == 12.0
+    listed = {e.name: e.current for e, _ in ExportFilesService(ws, host_files=True).listed()}
+    assert listed["Interview.mp3"] is True
+
+
+def test_an_overwrite_recovers_the_interrupted_one_then_replaces_the_set(
+    ws, premix, monkeypatch
+) -> None:
+    export_dir = ws.project.export_dir()
+    PipelineService(ws).export_part(5.0, 12.0, [{"ext": "mp3"}], name="Interview")
+    old = _digest(export_dir / "Interview.mp3")
+    _die_mid_overwrite(monkeypatch, ws, premix, "renamed[0]")
+
+    result = PipelineService(ws).export_part(
+        21.0, 25.0, [{"ext": "mp3"}], name="Interview", overwrite=True
+    )
+
+    assert "Interview.mp3" in [p.name for p in result.paths]
+    assert _digest(export_dir / "Interview.mp3") != old
+    assert not [p for p in export_dir.iterdir() if p.name.startswith(".Interview.")]
+    assert read_export_parts(ws.project)["interview"]["start_s"] == 21.0
+
+
+def test_an_export_after_a_committed_swap_drops_the_backups(ws, premix, monkeypatch) -> None:
+    export_dir = ws.project.export_dir()
+    PipelineService(ws).export_part(5.0, 12.0, [{"ext": "mp3"}], name="Interview")
+    _die_mid_overwrite(monkeypatch, ws, premix, "published")
+    new = _digest(export_dir / "Interview.mp3")
+
+    PipelineService(ws).export_part(12.0, 20.0, [{"ext": "mp3"}], name="Other")
+
+    assert _digest(export_dir / "Interview.mp3") == new
+    assert not [p for p in export_dir.iterdir() if p.name.startswith(".Interview.")]
+
+
+def test_a_recovery_the_system_refuses_stops_the_export_with_a_code(
+    ws, premix, monkeypatch
+) -> None:
+    def refuse(_export_dir: Path) -> list[str]:
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(service_module, "recover_replace_journals", refuse)
+    before = (
+        sorted(p.name for p in ws.project.export_dir().iterdir())
+        if ws.project.export_dir().is_dir()
+        else []
+    )
+
+    with pytest.raises(CodedPermissionError) as refused:
+        PipelineService(ws).export_part(5.0, 12.0, [{"ext": "mp3"}], name="Interview")
+
+    assert refused.value.code == "export_part_recovery_failed"
+    export_dir = ws.project.export_dir()
+    assert (sorted(p.name for p in export_dir.iterdir()) if export_dir.is_dir() else []) == before
+
+
+def test_an_export_with_no_journal_leaves_the_folder_as_it_found_it(ws, premix) -> None:
+    untouched = _plant_episode_files(ws)
+
+    PipelineService(ws).export_part(5.0, 12.0, [{"ext": "mp3"}], name="Interview")
+
+    assert {path: _digest(path) for path in untouched} == untouched
