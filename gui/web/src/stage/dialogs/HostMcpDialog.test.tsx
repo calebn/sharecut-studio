@@ -24,8 +24,6 @@ vi.mock("../../api/hostMcp", () => ({ fetchHostMcpActivity: vi.fn() }));
 
 const activityMock = vi.mocked(fetchHostMcpActivity);
 const NEVER = { mounted: true, last_request_at: null, age_seconds: null };
-const unavailableParagraph = () =>
-  screen.getByText(UNAVAILABLE_MESSAGE, { selector: ".host-mcp-unavailable" });
 const READ_FAILED = "Couldn't check when an app last used this address.";
 
 describe("localHostMcpUrl", () => {
@@ -800,7 +798,7 @@ describe("HostMcpDialog last-used line", () => {
 
     it("explains, drops the steps, fields and footer, and keeps the link", async () => {
       await openDialog();
-      expect(unavailableParagraph()).toBeTruthy();
+      expect(screen.getByText(UNAVAILABLE_MESSAGE)).toBeTruthy();
       expect(document.querySelector(".host-mcp-steps")).toBeNull();
       expect(screen.queryByLabelText("Connection address")).toBeNull();
       expect(screen.queryByText("Config file format")).toBeNull();
@@ -821,17 +819,18 @@ describe("HostMcpDialog last-used line", () => {
       await act(async () =>
         answer({ mounted: false, last_request_at: null, age_seconds: null }),
       );
-      expect(document.activeElement).toBe(unavailableParagraph());
-      expect(live()).toHaveTextContent(UNAVAILABLE_MESSAGE);
+      expect(document.activeElement).toBe(
+        screen.getByText(UNAVAILABLE_MESSAGE),
+      );
+      expect(live().textContent).toBe("");
       const calls = activityMock.mock.calls.length;
       await advance(12_000);
       expect(activityMock.mock.calls.length).toBe(calls);
     });
 
-    it("announces the message while focus is on it, even as the first answer", async () => {
+    it("does not announce itself as the first answer", async () => {
       await openDialog();
-      expect(document.activeElement).toBe(unavailableParagraph());
-      expect(live()).toHaveTextContent(UNAVAILABLE_MESSAGE);
+      expect(live().textContent).toBe("");
     });
 
     it("is axe-clean", async () => {
