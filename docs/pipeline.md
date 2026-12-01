@@ -932,7 +932,7 @@ cached ffprobe, which runs once per file on a cold cache. This is
 why the idle warm and the approve differ when pending mutes apply first: approve's base has the
 mutes applied and the warm's does not, so the warm's entries are not reused there.
 `PODCAST_VERDICT_VERIFY=1` also runs the full check on every hit and fails if it differs; the
-approve and cut tests pass in that mode except eleven that count checks (named in
+approve and cut tests pass in that mode except twelve that count checks (named in
 `tests/conftest.py`) and the cache's own tests in `tests/test_verdict_cache.py`,
 `tests/test_verdict_cache_downstream.py` and `tests/test_verdict_cache_fuzz.py` (a fixed-seed
 cached-versus-cold comparison over random timelines, both reading the batch-base profile), which
