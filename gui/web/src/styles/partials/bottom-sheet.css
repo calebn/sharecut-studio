@@ -33,6 +33,12 @@ html[data-room-sheet="end"]:not([data-keyboard="open"])
   .bottom-sheet-root:has(> .bottom-sheet.sys-room-comments) {
   inset-inline-end: var(--room-sheet-end);
   padding-inline-end: 0;
+}
+
+html[data-room-sheet="end"]:is([data-shell="phone"], [data-shell="tablet"]):not(
+    [data-keyboard="open"]
+  )
+  .bottom-sheet-root:has(> .bottom-sheet.sys-room-comments) {
   bottom: var(--room-sheet-floor, var(--frame-bottom-chrome));
 }
 
