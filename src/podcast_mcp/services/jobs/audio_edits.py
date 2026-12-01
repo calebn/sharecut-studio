@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any, Literal
 
 from podcast_mcp.services.app import ProjectWorkspace
@@ -20,7 +21,7 @@ def run_audio_edit(
     *,
     lock_timeout: float,
     progress: ProgressReporter | None = None,
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     if op not in AUDIO_EDIT_OPS:
         raise CodedValueError(
             f"unsupported audio edit op {op!r}; expected one of {sorted(AUDIO_EDIT_OPS)}",
@@ -33,7 +34,7 @@ def run_audio_edit(
     if progress is not None:
         kwargs["progress"] = progress
     service = AnalysisService(ws)
-    result: dict[str, Any]
+    result: Mapping[str, Any]
     if op == "apply_bleed_mute":
         result = dict(service.apply_bleed_mute(**kwargs))
     elif op == "align_retained_bleed":
