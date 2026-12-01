@@ -410,7 +410,13 @@ class _PlayStems(_PlayCache):
         return premix, busy
 
     def _invalidate_processed_cache(self, track_id: str) -> None:
-        """Delete the track's stem, its hash and its play-cache extracts. Caller holds ``render_lock``."""
+        """Delete the track's stem, its hash sidecar and its play-cache files. Caller holds ``render_lock``.
+
+        Play-cache files are removed when the track id is an underscore-delimited
+        token of the name (``*_{track_id}_*``); ``compose_*`` files are skipped.
+        Pure substring matches, i.e. another track whose id merely contains this
+        id (``ab`` when ``a`` is rerendered), are no longer removed.
+        """
         import shutil
 
         stem = stem_path(self.project, track_id)
@@ -420,18 +426,13 @@ class _PlayStems(_PlayCache):
         cache_dir = self.project.artifacts_dir() / "play_cache"
         if not cache_dir.is_dir():
             return
-        seen: set[Path] = set()
-        for pattern in (f"*_{track_id}_*", f"*{track_id}*"):
-            for p in cache_dir.glob(pattern):
-                if p in seen:
-                    continue
-                seen.add(p)
-                if p.name.startswith("compose_"):
-                    continue
-                if p.is_dir():
-                    shutil.rmtree(p, ignore_errors=True)
-                else:
-                    p.unlink(missing_ok=True)
+        for p in cache_dir.glob(f"*_{track_id}_*"):
+            if p.name.startswith("compose_"):
+                continue
+            if p.is_dir():
+                shutil.rmtree(p, ignore_errors=True)
+            else:
+                p.unlink(missing_ok=True)
 
     def ensure_stem(self, track_id: str, *, lock_timeout: float = RENDER_LOCK_TIMEOUT_SEC) -> Path:
         """Render full processed stem (assemble_timeline for one track)."""

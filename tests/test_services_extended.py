@@ -881,6 +881,116 @@ def test_play_processed_rerender_invalidates_cache(minimal_project, sample_wav) 
     assert not stale.is_file()
 
 
+def _seed_stem(ws, sample_wav) -> Path:
+    from podcast_mcp.engines.play_audit import write_stem_hash
+
+    stem = ws.project.artifacts_dir() / "tracks" / "host.wav"
+    stem.parent.mkdir(parents=True, exist_ok=True)
+    stem.write_bytes(sample_wav.read_bytes())
+    write_stem_hash(ws.project, "host", defaults=load_defaults())
+    return stem
+
+
+def test_rerender_output_matches_cold_render(minimal_project, sample_wav) -> None:
+    ws = _dialogue_workspace(minimal_project, sample_wav)
+    service = PlayService(ws)
+    cold = service.play(
+        PlayRequest(source="processed:host", start_sec=0.0, end_sec=0.5),
+        dry_run=True,
+        publish_audition=False,
+    )
+    assert cold.tier == "segment_render"
+    cold_bytes = cold.wav_path.read_bytes()
+    cold.wav_path.unlink()
+    stem = _seed_stem(ws, sample_wav)
+    warm = service.play(
+        PlayRequest(source="processed:host", start_sec=0.0, end_sec=0.5, rerender=True),
+        dry_run=True,
+        publish_audition=False,
+    )
+    assert warm.tier == "segment_render"
+    assert not stem.is_file()
+    assert warm.wav_path.read_bytes() == cold_bytes
+
+
+def test_rerender_replaces_corrupt_segment_at_current_hash(minimal_project, sample_wav) -> None:
+    ws = _dialogue_workspace(minimal_project, sample_wav)
+    service = PlayService(ws)
+    request = PlayRequest(source="processed:host", start_sec=0.0, end_sec=0.5)
+    cold = service.play(request, dry_run=True, publish_audition=False)
+    good = cold.wav_path.read_bytes()
+    bad_path = cold.wav_path  # the real current-hash segment cache name
+    bad_path.write_bytes(b"")
+    served = service.play(request, dry_run=True, publish_audition=False)
+    assert served.tier == "segment_cache"  # precondition: the bad file would be served
+    fixed = service.play(
+        PlayRequest(source="processed:host", start_sec=0.0, end_sec=0.5, rerender=True),
+        dry_run=True,
+        publish_audition=False,
+    )
+    assert fixed.tier == "segment_render"
+    assert fixed.wav_path == bad_path
+    assert fixed.wav_path.read_bytes() == good != b""
+
+
+def test_rerender_short_window_renders_and_long_window_ensures_stem_once(
+    minimal_project, sample_wav
+) -> None:
+    ws = _dialogue_workspace(minimal_project, sample_wav)
+    stem = _seed_stem(ws, sample_wav)
+
+    def _seg(_project, _track_id, _start, _end, cache, _defaults):
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_bytes(sample_wav.read_bytes())
+        return cache
+
+    rebuild = MagicMock(return_value=stem)
+    with (
+        patch.object(PlayService, "ensure_stem", rebuild),
+        patch_play("render_track_segment", side_effect=_seg) as seg,
+    ):
+        short = PlayService(ws).play(
+            PlayRequest(source="processed:host", start_sec=0.0, end_sec=0.5, rerender=True),
+            dry_run=True,
+            publish_audition=False,
+        )
+        assert short.tier == "segment_render"
+        seg.assert_called_once()
+        rebuild.assert_not_called()
+        PlayService(ws).play(
+            PlayRequest(source="processed:host", start_sec=0.0, end_sec=90.0, rerender=True),
+            dry_run=True,
+            publish_audition=False,
+        )
+    rebuild.assert_called_once()
+
+
+def test_rerender_does_not_touch_files_of_a_longer_track_id(minimal_project, sample_wav) -> None:
+    ws = _dialogue_workspace(minimal_project, sample_wav, track_id="a")
+    cache_dir = ws.project.artifacts_dir() / "play_cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    other = [
+        cache_dir / "processed_ab_0.00_0.50_deadbeef.wav",
+        cache_dir / "stem_ab_deadbeef_0123456789abcdef.wav",
+        cache_dir / "raw_ab_0123456789abcdef.wav",
+    ]
+    own = cache_dir / "raw_a_0123456789abcdef.wav"
+    for f in other:
+        f.write_bytes(b"ab")
+    own.write_bytes(b"a")
+    tracks = ws.project.artifacts_dir() / "tracks"
+    tracks.mkdir(parents=True, exist_ok=True)
+    (tracks / "ab.wav").write_bytes(b"ab")
+    PlayService(ws).play(
+        PlayRequest(source="processed:a", start_sec=0.0, end_sec=0.5, rerender=True),
+        dry_run=True,
+        publish_audition=False,
+    )
+    assert all(f.read_bytes() == b"ab" for f in other)
+    assert (tracks / "ab.wav").read_bytes() == b"ab"
+    assert not own.exists()
+
+
 def test_play_long_rerender_rebuilds_stem(minimal_project, sample_wav) -> None:
     ws = _dialogue_workspace(minimal_project, sample_wav)
     stem = ws.project.artifacts_dir() / "tracks" / "host.wav"
