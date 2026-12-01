@@ -610,7 +610,7 @@ class PipelineService:
         ) as prog:
             with render_lock(self.ws.project, cancel_check=cancel_check):
                 try:
-                    recover_replace_journals(self.ws.project.export_dir())
+                    recover_replace_journals(self.ws.project.export_dir(), self.ws.project.name)
                 except OSError as exc:
                     raise CodedPermissionError(
                         "An earlier part export was interrupted and its files could not be "
