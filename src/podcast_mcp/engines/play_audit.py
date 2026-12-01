@@ -142,6 +142,13 @@ def _track_render_hash(project: EpisodeProject, track_id: str, *, defaults: Effe
         "chain": chain.model_dump() if chain else None,
         "envelope": envelope_audio_payload(env),
     }
+    curve = str(defaults.get("render", {}).get("crossfade_curve", "tri"))
+    if curve != "tri" and any(
+        "join_borrow_sec" in clip or "join_after_hole" in clip for clip in clips
+    ):
+        # Only a blending join renders through ``acrossfade``, and only off the default
+        # curve, so stems hashed before the curve was read stay valid (#4922).
+        payload["crossfade_curve"] = curve
     if track is not None and track.gate_fill is not None:
         from podcast_mcp.engines.gate_fill import gate_fill_payload
 

@@ -26,6 +26,7 @@
 ### Fixes
 
 * Ending a record room now tells the host which links Undo cannot bring back: a link the share registry held with no row in `shares.json` stays ended even after Undo, and the End room toast says "Room ended. 1 link can't be restored by Undo." and the Undo toast "Room restored. 1 link stays ended; send a new invite.". The restorable End response carries `not_restorable` (a count); a final revoke has no Undo, so the CLI and MCP results omit it and the HTTP response reports `not_restorable: 0` (#2329).
+* Changing the crossfade curve (`render.crossfade_curve`) now re-renders the tracks that have a blending crossfade join. A Refresh used to keep the old stems and premix, which still played the previous curve (#4922).
 * A play window that starts or ends inside a blended crossfade now plays the same blend as the full track render. It used to play a different mix of the two clips there, for up to the width of the blend (#4900). Cached play windows render again once.
 * On the phone, swiping the Inspector sheet away keeps a committed range selected, as a cancel does, and undoing a range Cut or Split selects the range again (#3505).
 * Minting a new record room, or ending a room, now also ends an earlier room's invite link that the share registry still held with no row in `shares.json` (a mint stopped between its two writes). Such a link kept working but showed in no listing, so nothing ended it (#2329).
