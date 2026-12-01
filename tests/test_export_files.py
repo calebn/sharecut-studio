@@ -1180,12 +1180,13 @@ def _row(id: str, kind: ExportedFileKind, size: int, current: bool, mtime_ns: in
     return entry, ServedFile(id, kind, Path("/export") / id, "x/y", mtime_ns, size)
 
 
-def test_the_archive_plan_packs_the_current_packable_rows_in_listing_order() -> None:
+def test_the_archive_plan_packs_current_packable_rows_but_skips_parts() -> None:
     listed = [
         _row("ep.mp3", "audio", 10, True),
         _row("clips/old.wav", "audio", 5, False),
         _row("clips/new.wav", "audio", 6, True),
         _row("bounces/range.wav", "bounce", 3, True),
+        _row("ep - Part 1.mp3", "part", 7, True),
         _row("ep.md", "transcript", 4, True),
         _row("ep.srt", "transcript", 4, False),
         _row("ep.chapters.json", "chapters", 2, True),

@@ -70,6 +70,14 @@ describe("afterExportOf", () => {
     expect(got).toMatchObject({ kind: "reveal", file: { id: "ep.mp3" } });
   });
 
+  it("reveals the audio file even when a current Part is listed first", () => {
+    const got = afterExportOf(
+      source([file("ep - Part 1.mp3", "part"), file("ep.mp3", "audio")]),
+      true,
+    );
+    expect(got).toMatchObject({ kind: "reveal", file: { id: "ep.mp3" } });
+  });
+
   it("offers the archive to download, whatever audio the listing holds", () => {
     const onStarted = vi.fn();
     const got = afterExportOf({ ...source([], "download"), onStarted }, true);

@@ -1,3 +1,4 @@
+import { type ReactNode, useId } from "react";
 import { formatBytes } from "../../models";
 import { SystemIcon } from "../../system/SystemIcon";
 import { Button } from "../../ui";
@@ -6,6 +7,7 @@ import {
   type ExportedFile,
   type FileAccess,
   groupByKind,
+  groupParts,
   hasLargeFile,
   RUNNING_REASON,
 } from "./exportedFileModel";
@@ -14,7 +16,8 @@ type Props = {
   files: readonly ExportedFile[];
   access: FileAccess;
   running?: boolean;
-  grouped?: boolean;
+  /** `true` groups by kind; `"label"` groups the Parts by their label. */
+  grouped?: boolean | "label";
   largeFileNote?: string;
   staleLabel?: string;
   onReveal?: (file: ExportedFile) => void;
@@ -31,12 +34,14 @@ function Row({
   access,
   running,
   describedBy,
+  hideLabel,
   staleLabel,
   onReveal,
   onStarted,
 }: Omit<Props, "files" | "grouped" | "largeFileNote"> & {
   file: ExportedFile;
   describedBy: Record<string, string>;
+  hideLabel?: boolean;
 }) {
   const verb = access === "reveal" ? "Reveal" : "Download";
   const name = `${verb} ${file.name}, ${formatBytes(file.bytes)}`;
@@ -54,8 +59,11 @@ function Row({
       <span className="dv-file-text">
         <span className="dv-file-name sys-mono">{file.name}</span>
         <span className="dv-file-meta">
-          {file.label}
-          <span className="sys-mono dv-file-bytes">
+          {hideLabel ? null : file.label}
+          <span
+            className="sys-mono dv-file-bytes"
+            data-lead={hideLabel ? "none" : undefined}
+          >
             {formatBytes(file.bytes)}
           </span>
           {file.current ? null : (
@@ -95,6 +103,24 @@ function Row({
   );
 }
 
+function LabelGroup({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  const heading = useId();
+  return (
+    <div className="dv-file-group" role="group" aria-labelledby={heading}>
+      <h4 className="dv-file-group-title" id={heading}>
+        {label}
+      </h4>
+      {children}
+    </div>
+  );
+}
+
 export function ExportedFiles({
   files,
   access,
@@ -110,7 +136,7 @@ export function ExportedFiles({
     "dv-note",
   );
   if (files.length === 0) return null;
-  const rows = (list: readonly ExportedFile[]) => (
+  const rows = (list: readonly ExportedFile[], hideLabel = false) => (
     <ul className="dv-files">
       {list.map((file) => (
         <Row
@@ -119,6 +145,7 @@ export function ExportedFiles({
           access={access}
           running={running}
           describedBy={describedBy}
+          hideLabel={hideLabel}
           staleLabel={staleLabel}
           onReveal={onReveal}
           onStarted={onStarted}
@@ -128,14 +155,20 @@ export function ExportedFiles({
   );
   return (
     <div className="dv-exported">
-      {grouped
-        ? groupByKind(files).map((group) => (
-            <div key={group.kind} className="dv-file-group">
-              <h3 className="dv-file-group-title">{group.title}</h3>
-              {rows(group.files)}
-            </div>
+      {grouped === "label"
+        ? groupParts(files).map((group) => (
+            <LabelGroup key={group.label} label={group.label}>
+              {rows(group.files, true)}
+            </LabelGroup>
           ))
-        : rows(files)}
+        : grouped
+          ? groupByKind(files).map((group) => (
+              <div key={group.kind} className="dv-file-group">
+                <h3 className="dv-file-group-title">{group.title}</h3>
+                {rows(group.files)}
+              </div>
+            ))
+          : rows(files)}
       {access === "download" && hasLargeFile(files) ? (
         <p className="dv-note">{largeFileNote}</p>
       ) : null}

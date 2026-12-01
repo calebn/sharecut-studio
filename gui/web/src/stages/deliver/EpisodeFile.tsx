@@ -462,7 +462,8 @@ export function EpisodeFile({
           <ExportedFiles
             {...filesOfKinds(files, ["audio", "chapters"], running)}
           />
-          {files.folder && hasEpisodeFiles ? (
+          {files.folder &&
+          (hasEpisodeFiles || files.files.some((f) => f.kind === "part")) ? (
             <p className="dv-note dv-saved-in">
               Saved in <span className="sys-mono">{files.folder}</span>
             </p>
@@ -476,6 +477,7 @@ export function EpisodeFile({
               {pendingCuts === 1 ? "is" : "are"} not in this export
             </p>
           ) : null}
+          <PartFiles files={files} running={running} />
           <ExportedFiles
             {...filesOfKinds(files, ["bounce"], running)}
             grouped
@@ -483,6 +485,31 @@ export function EpisodeFile({
         </>
       ) : null}
     </DeliverSection>
+  );
+}
+
+function PartFiles({
+  files,
+  running,
+}: {
+  files: DeliverFiles;
+  running: boolean;
+}) {
+  const heading = useId();
+  const parts = filesOfKinds(files, ["part"], running);
+  if (parts.files.length === 0) return null;
+  return (
+    <div className="dv-file-group" role="group" aria-labelledby={heading}>
+      <h3 className="dv-file-group-title" id={heading}>
+        Parts
+      </h3>
+      <ExportedFiles
+        {...parts}
+        grouped="label"
+        largeFileNote="A Part is large. Use Wi-Fi, or choose the mp3."
+        staleLabel="Export is out of date"
+      />
+    </div>
   );
 }
 

@@ -2,6 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../../test/a11y";
+import { PART_FILES } from "./deliverFixture";
 import { ExportedFiles } from "./ExportedFiles";
 import type { ExportedFile } from "./exportedFileModel";
 
@@ -75,5 +76,32 @@ describe("ExportedFiles", () => {
       screen.getByRole("button", { name: /^Reveal broadcast.mp3,/ }),
     );
     expect(onReveal).toHaveBeenCalledWith(files[1]);
+  });
+
+  it("groups Part files under one heading per label without repeating the label in a row", async () => {
+    const { container } = render(
+      <ExportedFiles
+        files={PART_FILES}
+        access="download"
+        grouped="label"
+        staleLabel="Export is out of date"
+      />,
+    );
+    const headings = screen.getAllByRole("heading", { level: 4 });
+    expect(headings.map((h) => h.textContent)).toEqual([
+      "Part 1 · 12:00–24:30",
+      "Part 2 · 31:10–58:45",
+    ]);
+    const first = screen.getByRole("group", { name: "Part 1 · 12:00–24:30" });
+    const rows = within(first).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row).not.toHaveTextContent("Part 1 ·");
+      expect(row).toHaveTextContent("Export is out of date");
+    }
+    const second = screen.getByRole("group", { name: "Part 2 · 31:10–58:45" });
+    expect(second).not.toHaveTextContent("Export is out of date");
+    expect(screen.getAllByText(/^The master is large/)).toHaveLength(1);
+    await expectNoA11yViolations(container);
   });
 });

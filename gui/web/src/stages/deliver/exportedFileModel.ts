@@ -64,6 +64,18 @@ export function groupByKind(files: readonly ExportedFile[]) {
     .filter((group) => group.files.length > 0);
 }
 
+/** Each Part's files under the label the server gave it, in the order the server sent them. */
+export function groupParts(files: readonly ExportedFile[]) {
+  const groups = new Map<string, ExportedFile[]>();
+  for (const file of files) {
+    if (file.kind !== "part") continue;
+    const bucket = groups.get(file.label);
+    if (bucket) bucket.push(file);
+    else groups.set(file.label, [file]);
+  }
+  return [...groups].map(([label, parts]) => ({ label, files: parts }));
+}
+
 const LARGE_FILE_BYTES = 200 * 1024 * 1024;
 
 export function hasLargeFile(files: readonly ExportedFile[]): boolean {

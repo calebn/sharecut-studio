@@ -10,7 +10,7 @@ import {
   partSeconds,
   type ReadinessFacts,
 } from "./deliverLogic";
-import type { FileAccess } from "./exportedFileModel";
+import type { ExportedFile, FileAccess } from "./exportedFileModel";
 
 export const TOTAL = 3120;
 
@@ -99,6 +99,29 @@ export function exportedState(
     exported: request,
   };
 }
+
+const PART_BYTES = { mp3: 11 * 1024 * 1024, wav: 118 * 1024 * 1024 };
+
+const partFiles = (
+  number: number,
+  range: string,
+  current: boolean,
+  wavBytes = PART_BYTES.wav,
+): ExportedFile[] =>
+  (["mp3", "wav"] as const).map((ext) => ({
+    id: `Field Notes - Part ${number}.${ext}`,
+    name: `Field Notes - Part ${number}.${ext}`,
+    kind: "part",
+    label: `Part ${number} · ${range}`,
+    bytes: ext === "wav" ? wavBytes : PART_BYTES.mp3,
+    current,
+  }));
+
+/** Two Parts as the server lists them: the first is stale, the second has a wav over 200 MB. */
+export const PART_FILES: readonly ExportedFile[] = [
+  ...partFiles(1, "12:00–24:30", false),
+  ...partFiles(2, "31:10–58:45", true, 312 * 1024 * 1024),
+];
 
 export function exportedFilesOf(
   request: ExportRequest,
