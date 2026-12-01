@@ -77,7 +77,12 @@ function StageHostAdapter({
     case "record":
       return <RecordStage loadFailure={loadFailure} />;
     case "prepare":
-      return <PrepareStage loadFailure={loadFailure} />;
+      return (
+        <PrepareStage
+          key={`${projectPath}:${projectEpoch}`}
+          loadFailure={loadFailure}
+        />
+      );
     case "edit":
       return (
         <EditWorkspace
