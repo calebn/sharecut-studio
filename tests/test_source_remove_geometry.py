@@ -2006,6 +2006,7 @@ def test_complete_effect_placement_reads_before_clips_linearly(tmp_path):
     small_hold, small = _before_scan_reads(tmp_path / "s", 100)
     large_hold, large = _before_scan_reads(tmp_path / "l", 400)
     assert small_hold is None and large_hold is None
+    assert small >= 100 and large >= 400
     assert large <= 5 * small, (small, large)
     assert large <= 20 * 400, large
 
@@ -2021,12 +2022,15 @@ def test_complete_effect_placement_first_old_clip_with_an_id_wins(tmp_path):
 
 def test_complete_effect_placement_still_holds_a_clip_that_changed_recording(tmp_path):
     def move(before, candidate):
-        candidate.clips[-1] = candidate.clips[-1].model_copy(update={"source_id": "elsewhere"})
+        second = SourceRecording(id="second", path="raw/host.wav", duration_sec=20)
+        before.sources = [second]
+        candidate.sources = [second]
+        candidate.clips[-1] = candidate.clips[-1].model_copy(update={"source_id": "second"})
 
     hold, _ = _before_scan_reads(tmp_path, 5, change=move)
     assert hold is not None
     assert hold.reason == "source_geometry"
-    assert hold.detail in {"clip_recording_identity", "clip_identity", "recording_identity"}
+    assert hold.detail == "clip_recording_identity"
 
 
 def _leaf(name: str, start: float, at: float):
