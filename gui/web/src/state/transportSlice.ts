@@ -35,6 +35,7 @@ type TransportSlice = Pick<
   | "audioError"
   | "chosenPlaybackRate"
   | "setPlaybackSpeed"
+  | "adoptPlaybackSpeed"
   | "cyclePlaybackSpeed"
   | "setPlayheadSec"
   | "setIsPlaying"
@@ -131,6 +132,26 @@ export const createTransportSlice: StateCreator<
     set({ chosenPlaybackRate: rate, playbackRate: rate });
     s.announceStatus(`Playback speed ${formatPlaybackSpeed(rate)}`, {
       toast: false,
+    });
+  },
+  adoptPlaybackSpeed: (rate) => {
+    const s = get();
+    if (s.chosenPlaybackRate === rate) {
+      return;
+    }
+    // Playing at the chosen speed follows the new one; a scan or a followed leader keeps its rate.
+    const atChosen =
+      s.followingClientId == null && s.playbackRate === effectiveChosen(s);
+    set({
+      chosenPlaybackRate: rate,
+      ...(atChosen
+        ? {
+            playbackRate: effectiveChosen({
+              chosenPlaybackRate: rate,
+              projectPath: s.projectPath,
+            }),
+          }
+        : {}),
     });
   },
   cyclePlaybackSpeed: () =>

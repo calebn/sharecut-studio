@@ -8,7 +8,10 @@ import {
 import { confirmDeadLink } from "../hooks/useDeadLinkWatch";
 import { shareProjectKey } from "../shareMode";
 import { minimalProject, sampleTrack } from "../test/fixtures";
-import { PLAYBACK_SPEED_STORAGE_KEY } from "../utils/playbackSpeedPref";
+import {
+  onPlaybackSpeedPrefChange,
+  PLAYBACK_SPEED_STORAGE_KEY,
+} from "../utils/playbackSpeedPref";
 import { useDawStore } from "./dawStore";
 import { effectiveChosen, playbackSpeedAvailable } from "./playbackSpeed";
 
@@ -323,5 +326,58 @@ describe("effectiveChosen", () => {
         chosenPlaybackRate: 2,
       }),
     ).toBe(1);
+  });
+});
+
+describe("a speed chosen in another tab", () => {
+  let off: () => void = () => {};
+
+  beforeEach(() => {
+    off = onPlaybackSpeedPrefChange((speed) => s().adoptPlaybackSpeed(speed));
+  });
+
+  afterEach(() => off());
+
+  const otherTab = (key: string | null, newValue: string | null) =>
+    window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
+
+  it("moves a playback at the chosen speed, without storing or announcing it again", () => {
+    useDawStore.setState({ statusAnnouncement: "" });
+    otherTab(PLAYBACK_SPEED_STORAGE_KEY, "1.5");
+    expect([s().chosenPlaybackRate, s().playbackRate]).toEqual([1.5, 1.5]);
+    expect(localStorage.getItem(PLAYBACK_SPEED_STORAGE_KEY)).toBeNull();
+    expect(s().statusAnnouncement).toBe("");
+  });
+
+  it("leaves a scan at its rate and returns to the new speed after it", () => {
+    s().setPlaybackSpeed(1.25);
+    useDawStore.setState({ playbackRate: 4, isPlaying: true });
+    otherTab(PLAYBACK_SPEED_STORAGE_KEY, "2");
+    expect([s().chosenPlaybackRate, s().playbackRate]).toEqual([2, 4]);
+    s().togglePlaying();
+    expect(s().playbackRate).toBe(2);
+  });
+
+  it("leaves a followed leader's rate alone", () => {
+    useDawStore.setState({ followingClientId: "leader", playbackRate: 1.02 });
+    otherTab(PLAYBACK_SPEED_STORAGE_KEY, "2");
+    expect([s().chosenPlaybackRate, s().playbackRate]).toEqual([2, 1.02]);
+  });
+
+  it("keeps 1x on a live Editor link but remembers the choice", () => {
+    s().hydrate(shareProjectKey("tok"), minimalProject());
+    otherTab(PLAYBACK_SPEED_STORAGE_KEY, "1.5");
+    expect([s().chosenPlaybackRate, s().playbackRate]).toEqual([1.5, 1]);
+  });
+
+  it("reads a value that is not a preset, or cleared storage, as 1x and ignores other keys", () => {
+    s().setPlaybackSpeed(2);
+    otherTab("sharecut.theme", "dark");
+    expect(s().chosenPlaybackRate).toBe(2);
+    otherTab(PLAYBACK_SPEED_STORAGE_KEY, "3");
+    expect([s().chosenPlaybackRate, s().playbackRate]).toEqual([1, 1]);
+    s().setPlaybackSpeed(1.5);
+    otherTab(null, null);
+    expect([s().chosenPlaybackRate, s().playbackRate]).toEqual([1, 1]);
   });
 });
