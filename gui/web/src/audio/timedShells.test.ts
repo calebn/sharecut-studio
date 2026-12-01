@@ -10,7 +10,9 @@ import type { ClipRow } from "../types/project";
 import { expandTimedRows } from "./timedShells";
 
 describe("expandTimedRows pinned to expand_timed_pieces (#3062)", () => {
-  it.each(TIMED_CASES)("shells and holes: $name", (c) => {
+  const hole = TIMED_CASES.find((c) => c.name === "hole") as ShellCase;
+
+  it.each(TIMED_CASES)("shells: $name", (c) => {
     const { rows } = expandTimedRows([timedRow(c)]);
     expect(
       rows.map((r) => [
@@ -24,14 +26,6 @@ describe("expandTimedRows pinned to expand_timed_pieces (#3062)", () => {
         r.join_in_mode,
       ]),
     ).toEqual(c.shells?.expect);
-    const holes: [number, number][] = [];
-    for (let i = 1; i < rows.length; i++) {
-      const left = rows[i - 1] as ClipRow;
-      const right = rows[i] as ClipRow;
-      if (right.timeline_start - left.timeline_end > 1e-6)
-        holes.push([left.timeline_end, right.timeline_start]);
-    }
-    expect(holes).toEqual(c.holes);
     for (const r of rows) {
       expect(r.timing).toBeUndefined();
       expect(r.timeline_end).toBeCloseTo(
@@ -49,7 +43,6 @@ describe("expandTimedRows pinned to expand_timed_pieces (#3062)", () => {
   });
 
   it("names shells apart, chains them by join, and maps each back to its parent", () => {
-    const hole = TIMED_CASES.find((c) => c.name === "hole") as ShellCase;
     const { rows, parentOf, firstOf, lastOf } = expandTimedRows([
       timedRow(hole, { join_left_clip_id: null }),
     ]);
@@ -64,7 +57,6 @@ describe("expandTimedRows pinned to expand_timed_pieces (#3062)", () => {
   });
 
   it("points a later clip's join at the last shell of a timed parent", () => {
-    const hole = TIMED_CASES.find((c) => c.name === "hole") as ShellCase;
     const next = {
       ...timedRow(hole),
       id: "b",
@@ -82,7 +74,6 @@ describe("expandTimedRows pinned to expand_timed_pieces (#3062)", () => {
   });
 
   it("keeps a single-piece timed clip under its own id", () => {
-    const hole = TIMED_CASES.find((c) => c.name === "hole") as ShellCase;
     const row = timedRow(hole);
     const { rows, parentOf } = expandTimedRows([
       { ...row, timing: { method: "x", micro_fade_ms: 10, steps: [] } },

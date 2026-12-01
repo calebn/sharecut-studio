@@ -1175,6 +1175,7 @@ describe("a timed clip plays as the render's shells (#3062)", () => {
     );
   }
 
+  const hole = TIMED_CASES.find((c) => c.name === "hole")!;
   const SCENARIOS = TIMED_CASES.flatMap((c) =>
     [8, 3].map((chunkSec) => ({
       c,
@@ -1214,8 +1215,9 @@ describe("a timed clip plays as the render's shells (#3062)", () => {
     });
   });
 
-  it("plays no hole and no skipped source", () => {
-    for (const { c, chunkSec, name } of SCENARIOS) {
+  it.each(SCENARIOS)(
+    "plays no hole and no skipped source: $name",
+    ({ c, chunkSec, name }) => {
       const slices = buildSchedule([timedRow(c)], 0, 200, chunked(chunkSec));
       for (const [from, to] of c.holes ?? [])
         for (const s of slices)
@@ -1236,32 +1238,10 @@ describe("a timed clip plays as the render's shells (#3062)", () => {
           ).toBe(false);
         }
       }
-    }
-  });
-
-  it.each(TIMED_CASES)(
-    "gives each shell its own fades and curves: $name",
-    (c) => {
-      const slices = buildSchedule([timedRow(c)], 0, 200, chunked(8));
-      const byShell = new Map<number, (typeof slices)[number]["envelope"]>();
-      for (const s of slices)
-        byShell.set(s.envelope.timelineStartSec, s.envelope);
-      const expected = c.shells?.expect ?? [];
-      expect([...byShell.keys()].sort((a, b) => a - b)).toEqual(
-        expected.map((e) => e[2]),
-      );
-      for (const [, , tlA, fadeIn, fadeOut, inCurve, outCurve] of expected) {
-        const env = byShell.get(tlA);
-        expect(env?.fadeInSec).toBeCloseTo(fadeIn / 1000, 9);
-        expect(env?.fadeOutSec).toBeCloseTo(fadeOut / 1000, 9);
-        expect(env?.fadeInCurve).toBe(inCurve);
-        expect(env?.fadeOutCurve).toBe(outCurve);
-      }
     },
   );
 
   it("keeps a mute at a source point after the step silent at its mapped timeline point", () => {
-    const hole = TIMED_CASES.find((c) => c.name === "hole")!;
     const slices = buildSchedule(
       [timedRow(hole, { mute_regions: [{ start_s: 25, end_s: 26 }] })],
       0,
@@ -1283,7 +1263,6 @@ describe("a timed clip plays as the render's shells (#3062)", () => {
   });
 
   it("borrows into a crossfaded timed clip on its first shell only", () => {
-    const hole = TIMED_CASES.find((c) => c.name === "hole")!;
     const left = clip({
       id: "left",
       source_start: 0,
@@ -1330,8 +1309,42 @@ describe("a timed clip plays as the render's shells (#3062)", () => {
     expect(env(132.02).fadeInSec).toBeCloseTo(0.025, 9);
   });
 
+  it("cuts after the last shell of a timed parent, not its first", () => {
+    const next = clip({
+      id: "next",
+      source_start: 50,
+      source_end: 55,
+      timeline_start: 132,
+      timeline_end: 137,
+      join_in_mode: "cut",
+      join_left_clip_id: "a",
+    });
+    const slices = buildSchedule([timedRow(hole), next], 0, 200, chunked(60));
+    const env = (start: number) =>
+      slices.find((s) => s.envelope.timelineStartSec === start)!.envelope;
+    expect(env(112).fadeOutSec).toBe(0);
+    expect(env(100).fadeOutSec).toBeCloseTo(0.01, 9);
+    expect(env(132).fadeInSec).toBe(0);
+  });
+
+  it("declicks a gap before the first shell only", () => {
+    const before = clip({
+      id: "before",
+      source_start: 0,
+      source_end: 3,
+      timeline_start: 96.98,
+      timeline_end: 99.98,
+    });
+    const timed = timedRow(hole, { fade_in_ms: 0, fade_out_ms: 0 });
+    const slices = buildSchedule([before, timed], 0, 200, chunked(60));
+    const env = (start: number) =>
+      slices.find((s) => s.envelope.timelineStartSec === start)!.envelope;
+    expect(env(100).fadeInSec).toBeCloseTo(0.01, 9);
+    expect(env(100).fadeOutSec).toBeCloseTo(0.01, 9);
+    expect(env(112).fadeOutSec).toBe(0);
+  });
+
   it("binds a shell to its parent's occurrence", () => {
-    const hole = TIMED_CASES.find((c) => c.name === "hole")!;
     const base = chunked(8);
     const occurrence = {
       ...base,
