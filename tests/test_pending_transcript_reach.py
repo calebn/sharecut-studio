@@ -8,18 +8,24 @@ import wave
 from collections.abc import Callable
 from pathlib import Path
 
+import pytest
+
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.pending_preview import resolve_pending_preview
 from podcast_mcp.models import (
     Clip,
+    ClipJoinMode,
     EditDecision,
     EditDecisionType,
     MediaAsset,
+    SourceRecording,
     Track,
     TrackRole,
     Transcript,
     TranscriptWord,
 )
+from podcast_mcp.models.clip_timing import ClipTiming, TimingStep
+from podcast_mcp.models.episode import RangeInterval
 
 DEFAULTS = load_defaults()
 NOISE = {"id", "at", "applied_at", "created_at", "timestamp", "ts", "time"}
@@ -110,6 +116,39 @@ def _keys(ws) -> dict[str, Path]:
     return {side: play._pending_window_path(window, side) for side in ("current", "suggested")}
 
 
+def _source_tone_project(minimal_project: Path):
+    edit = _cut(source_id="host-a", source_timeline_span=RangeInterval(start=30, end=30.6))
+    ws = _tone_project(minimal_project, edit)
+    project = ws.project
+    recording_paths = {"host-a": "host.wav", "host-b": "take.wav", "guest-a": "guest.wav"}
+    raw = project.workspace_path() / "raw"
+    (raw / "take.wav").write_bytes((raw / "host.wav").read_bytes())
+    project.sources = [
+        SourceRecording(id=source_id, path=f"raw/{name}", duration_sec=SECONDS)
+        for source_id, name in recording_paths.items()
+    ]
+    host, guest = project.transcripts
+    host.source_id = "host-a"
+    guest.source_id = "guest-a"
+    project.transcripts.append(
+        Transcript(track_id="host", source_id="host-b", words=_words("host", lambda _: False))
+    )
+    project.clips[0].source_id = "host-a"
+    project.clips[0].source_end = 40.0
+    project.clips[1].source_id = "guest-a"
+    project.clips.append(
+        Clip(
+            id="host-take",
+            track_id="host",
+            source_id="host-b",
+            timeline_start=40,
+            source_start=10,
+            source_end=30,
+        )
+    )
+    return ws
+
+
 def _edit_word(ws, track: int, index: int, change: Callable[[TranscriptWord], None]) -> None:
     change(ws.project.transcripts[track].words[index])
 
@@ -181,6 +220,111 @@ def test_a_far_word_edit_moves_the_suggested_window_key(minimal_project: Path) -
         assert _keys(ws)["suggested"] != before
         restore()
         assert _keys(ws)["suggested"] == before
+
+
+@pytest.mark.parametrize("witnessed", [True, False])
+def test_suggested_reuses_the_wav_after_correcting_a_word_in_a_distant_take(
+    minimal_project: Path, monkeypatch: pytest.MonkeyPatch, witnessed: bool
+) -> None:
+    from podcast_mcp.project.store import WriteGrantKind, write_grant
+    from podcast_mcp.services.app import ProjectWorkspace
+    from podcast_mcp.services.document import PlayService, TranscriptService, play_pending
+
+    ws = _source_tone_project(minimal_project)
+    if not witnessed:
+        ws.project.edit_decisions[0].source_timeline_span = None
+        ws.project.edit_decisions[0].source_id = None
+    alternate = ws.project.transcripts[2]
+    word_index = next(i for i, word in enumerate(alternate.words) if word.text == "w23")
+    alternate.words[word_index].confidence = 0.81
+    alternate.words[word_index].alignment_score = 0.74
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.save()
+    ws = ProjectWorkspace.open(minimal_project)
+    original = PlayService(ws).play_pending_preview("cut", dry_run=True)
+    expected = original.wav_path.read_bytes()
+    current_key = _keys(ws)["current"]
+    with write_grant(WriteGrantKind.DISPATCHER):
+        TranscriptService(ws).correct_word(
+            "host", word_index, "corrected sentence!", source_id="host-b", expected_text="w23"
+        )
+    ws = ProjectWorkspace.open(minimal_project)
+    alternate = ws.project.transcript_for_source("host", "host-b")
+    assert alternate is not None and alternate.user_edited
+    assert alternate.words[word_index].confidence == 1.0
+    assert alternate.words[word_index].alignment_score is None
+    assert _keys(ws)["current"] == current_key
+    play = PlayService(ws)
+
+    def unexpected_approval(*args: object, **kwargs: object) -> float:
+        pytest.fail("cached audio lookup ran approval")
+
+    with monkeypatch.context() as cached_lookup:
+        cached_lookup.setattr(play_pending, "apply_for_suggested", unexpected_approval)
+        assert play.pending_preview_cached_wav("cut") == original.wav_path
+
+    with monkeypatch.context() as fresh_lookup:
+        fresh_lookup.setenv("PODCAST_VERDICT_CACHE", "0")
+        fresh_lookup.delenv("PODCAST_VERDICT_VERIFY", raising=False)
+        fresh = play.play_pending_preview("cut", dry_run=True, rerender=True)
+    assert (fresh.start_sec, fresh.end_sec) == (original.start_sec, original.end_sec)
+    assert fresh.wav_path.read_bytes() == expected
+
+
+def test_suggested_timed_peer_edit_cannot_reuse_wav_for_different_speech(
+    minimal_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.edits.cut_speech import UnconfirmedCutSpeech
+    from podcast_mcp.services.document import PlayService
+
+    ws = _source_tone_project(minimal_project)
+    ws.project.clips[1].timing = ClipTiming(steps=[TimingStep(at=5, delta_sec=12)])
+    play = PlayService(ws)
+    play._defaults["tighten"]["speech_energy_guard"]["enabled"] = False
+    play._defaults["tighten"]["filler_pad_mode"] = "silence"
+    peer_word = next(word for word in ws.project.transcripts[1].words if word.text == "w18")
+    peer_word.suppressed = True
+    initial = play.play_pending_preview("cut", dry_run=True)
+    expected = initial.wav_path.read_bytes()
+    peer_word.suppressed = False
+    assert play.pending_preview_cached_wav("cut") is None
+    for enabled, rerender in (("1", False), ("0", True)):
+        with monkeypatch.context() as approval_cache:
+            approval_cache.setenv("PODCAST_VERDICT_CACHE", enabled)
+            approval_cache.delenv("PODCAST_VERDICT_VERIFY", raising=False)
+            with pytest.raises(UnconfirmedCutSpeech):
+                play.play_pending_preview("cut", dry_run=True, rerender=rerender)
+    peer_word.suppressed = True
+    assert play.pending_preview_cached_wav("cut") == initial.wav_path
+    peer_word.text = "changed in the mapped word range"
+    assert play.pending_preview_cached_wav("cut") is None
+    assert play.play_pending_preview("cut", dry_run=True).wav_path.read_bytes() == expected
+
+
+def test_suggested_source_projection_keeps_audio_flags_and_downstream_ramp_words(
+    minimal_project: Path,
+) -> None:
+    ws = _source_tone_project(minimal_project)
+    alternate = ws.project.transcripts[2]
+    far_word = next(word for word in alternate.words if word.text == "w23")
+    before = _keys(ws)["suggested"]
+    far_word.text = "distant correction"
+    assert _keys(ws)["suggested"] == before
+    far_word.suspect_hallucination = True
+    assert _keys(ws)["suggested"] != before
+    far_word.suspect_hallucination = False
+    assert _keys(ws)["suggested"] == before
+
+    downstream = ws.project.clips[-1]
+    downstream.fade_in_ms = 100
+    before_ramp = _keys(ws)["suggested"]
+    next(word for word in alternate.words if word.text == "w10").text = "on the ramp"
+    assert _keys(ws)["suggested"] != before_ramp
+
+    downstream.join_in_mode = ClipJoinMode.CROSSFADE
+    joined = _keys(ws)["suggested"]
+    far_word.text = "second correction"
+    assert _keys(ws)["suggested"] != joined
 
 
 def test_a_far_word_reuses_the_cached_current_window_and_a_fresh_render_is_the_same_file(
