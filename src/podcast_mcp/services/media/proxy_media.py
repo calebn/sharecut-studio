@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 import math
 from pathlib import Path
-from typing import Any
 
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.media_seek import MediaSeek
@@ -18,6 +17,7 @@ from podcast_mcp.services.collaboration import (
     list_shares,
     share_holds_media,
 )
+from podcast_mcp.services.media.proxy_results import ObjectStoreUploaded, ProxyCleared
 from podcast_mcp.services.media.review_media import presign_ttl_seconds
 from podcast_mcp.util.datetime_utils import now_iso as _now_iso
 from podcast_mcp.util.object_store import (
@@ -142,7 +142,7 @@ def upload_track_proxy_to_object_store(
             client.upload_fileobj(source, proxy_chunk_key(track_id, proxy.hash, i))
     uploaded_at = _now_iso()
 
-    def mutate(p: EpisodeProject) -> dict[str, Any]:
+    def mutate(p: EpisodeProject) -> ObjectStoreUploaded:
         t = p.track_by_id(track_id)
         if t is None or t.proxy is None:
             raise KeyError(f"track proxy missing: {track_id}")
@@ -213,7 +213,7 @@ def delete_proxy_objects_if_unused(
             log.warning("Failed to delete object storage proxy object %s", key, exc_info=True)
             return False
 
-    def mutate(p: EpisodeProject) -> dict[str, Any]:
+    def mutate(p: EpisodeProject) -> ProxyCleared:
         t = p.track_by_id(track_id)
         if t is not None and t.proxy is not None:
             t.proxy.object_store_prefix = None
