@@ -5,7 +5,7 @@ import { page, userEvent } from "vitest/browser";
 import { AskDialog } from "../feedback/AskDialog";
 import { askConfirm } from "../feedback/ask";
 import { RoomTile } from "./RoomTile";
-import { RoomView, type RoomViewProps } from "./RoomView";
+import { END_ROOM_LABEL, RoomView, type RoomViewProps } from "./RoomView";
 import type { RoomPhase } from "./roomPhase";
 import type { RoomPerson } from "./roomViewModel";
 import { SessionTargetChip } from "./SessionTargetChip";
@@ -712,93 +712,149 @@ describe("host landscape keyboard walk and focus return (#4660)", () => {
     );
   }
 
+  /** The rail's slots, in order, that each phase must show. */
+  const RAIL: Record<string, string[]> = {
+    idle: ["mute", "record", "more"],
+    live: ["mute", "comment", "record", "pause", "more"],
+    paused: ["mute", "comment", "record", "stop", "more"],
+  };
+  const RAIL_NAMES: Record<string, string[]> = {
+    idle: ["Mute", "Record", "More"],
+    live: ["Mute", "Comment", "Stop take", "Pause take", "More"],
+    paused: ["Mute", "Comment", "Resume recording", "Stop take", "More"],
+  };
+
+  /**
+   * Press Tab through the room from a blurred document and check it reaches
+   * every control once, in page order, each reachable by a tap; then check Tab
+   * leaves the room onto a sentinel button placed after it and Shift+Tab
+   * returns. `lead` are tab stops that come before End room (the target chip).
+   */
+  async function walkRoom(
+    room: HTMLElement,
+    phaseName: string,
+    lead: HTMLElement[] = [],
+  ) {
+    const sentinel = document.createElement("button");
+    sentinel.type = "button";
+    sentinel.textContent = "after the room";
+    // Removed with the host in afterEach.
+    (host as HTMLElement).appendChild(sentinel);
+    const expected = [...lead, ...expectedWalk(room)];
+    const railNames = expected
+      .filter((el) => el.closest(".sys-dock"))
+      .map(nameOf);
+    expect(
+      railNames,
+      `the ${phaseName} rail shows exactly its slots, none hidden`,
+    ).toEqual(RAIL_NAMES[phaseName]);
+    const slotted = RAIL[phaseName]
+      .filter((name) => name !== "record")
+      .map((name) => slot(room, name));
+    expect(
+      slotted.every((el) => el && shown(el)),
+      `every ${phaseName} rail slot is in the page and shown`,
+    ).toBe(true);
+    expect(expected.length, "header, tiles, peek and rail").toBeGreaterThan(5);
+    for (const el of expected) {
+      expect(nameOf(el), "every control has a name").not.toBe("");
+    }
+    (active() as HTMLElement | null)?.blur();
+    const walked: Element[] = [];
+    for (let i = 0; i < expected.length; i++) {
+      await userEvent.tab();
+      walked.push(active() as Element);
+    }
+    expect(
+      walked.map(nameOf),
+      "Tab reaches each control once, in page order",
+    ).toEqual(expected.map(nameOf));
+    expect(walked, "the same elements").toEqual(expected);
+    expect(new Set(walked).size, "no control twice").toBe(walked.length);
+    for (const el of walked) {
+      expect(hits(el), `${nameOf(el)} is what a tap reaches`).toBe(true);
+      const box = rect(el);
+      expect(
+        box.left,
+        `${nameOf(el)} inside the viewport`,
+      ).toBeGreaterThanOrEqual(-0.5);
+      expect(box.top).toBeGreaterThanOrEqual(-0.5);
+      expect(box.right).toBeLessThanOrEqual(window.innerWidth + 0.5);
+      expect(box.bottom).toBeLessThanOrEqual(window.innerHeight + 0.5);
+      expect(
+        el.closest(".sys-dock-notes"),
+        "the hidden Comments dock button is never focused",
+      ).toBeNull();
+    }
+
+    // Geometry, group by group. Rail rows (about 4px, then left to right)
+    // match the rail's tab order; the header sits above the tiles; the tiles
+    // run left to right; the peek sits below them. The rail is drawn beside
+    // the tiles and the peek beneath the rail's rows, so those groups are
+    // not compared with each other by position: the peek's place in the walk
+    // (after the tiles, before the rail) is pinned by DOM index instead.
+    const rows: Element[][] = [];
+    for (const el of [...walked].sort((a, b) => rect(a).top - rect(b).top)) {
+      const row = rows.find(
+        (r) => Math.abs(rect(r[0]).top - rect(el).top) <= 4,
+      );
+      if (row) row.push(el);
+      else rows.push([el]);
+    }
+    const visual = rows
+      .sort((a, b) => rect(a[0]).top - rect(b[0]).top)
+      .flatMap((r) => r.sort((a, b) => rect(a).left - rect(b).left));
+    const peek = peekOf(room);
+    const rail = walked.filter((el) => el.closest(".sys-dock"));
+    expect(
+      visual.filter((el) => rail.includes(el)).map(nameOf),
+      "the rail's reading order is the tab order",
+    ).toEqual(rail.map(nameOf));
+    const header = walked.slice(0, lead.length + 1);
+    for (const el of header) {
+      expect(
+        rect(el).bottom,
+        `${nameOf(el)} is in the header, above the tiles`,
+      ).toBeLessThanOrEqual(rect(walked[lead.length + 1]).top + 4);
+    }
+    const end = walked[lead.length];
+    const tiles = walked.filter((el) => el.closest(".sys-room-tile"));
+    expect(
+      rect(end).bottom,
+      `${END_ROOM_LABEL} is above the tiles`,
+    ).toBeLessThanOrEqual(rect(tiles[0]).top + 4);
+    expect(
+      rect(tiles[0]).bottom,
+      "tiles are above the peek",
+    ).toBeLessThanOrEqual(rect(peek).top + 4);
+    const lefts = tiles.map((el) => rect(el).left);
+    expect(lefts, "the tiles read left to right in tab order").toEqual(
+      [...lefts].sort((a, b) => a - b),
+    );
+    expect(
+      walked.indexOf(peek),
+      "the peek comes after the tiles, before the rail",
+    ).toBe(lead.length + 1 + tiles.length);
+
+    // No trap: the next Tab leaves the room for the sentinel after it, and
+    // Shift+Tab from there returns to the last control.
+    const last = walked[walked.length - 1];
+    await userEvent.tab();
+    expect(active(), "Tab leaves the room onto the button after it").toBe(
+      sentinel,
+    );
+    expect(room.contains(active()), "that button is outside the room").toBe(
+      false,
+    );
+    await userEvent.tab({ shift: true });
+    expect(active(), "Shift+Tab returns to the last control").toBe(last);
+  }
+
   for (const [width, height] of KEY_SIZES) {
     for (const [phaseName, phase] of KEY_PHASES) {
-      it(`walks every control in visual order with real Tab in ${phaseName} at ${width}x${height}`, async () => {
+      it(`walks every control in tab order with real Tab in ${phaseName} at ${width}x${height}`, async () => {
         const room = await render(width, height, phase);
-        const expected = expectedWalk(room);
-        expect(expected.length, "header, tiles, peek and rail").toBeGreaterThan(
-          5,
-        );
-        for (const el of expected) {
-          expect(nameOf(el), "every control has a name").not.toBe("");
-        }
-        (active() as HTMLElement | null)?.blur();
-        const walked: Element[] = [];
-        for (let i = 0; i < expected.length; i++) {
-          await userEvent.tab();
-          walked.push(active() as Element);
-        }
-        expect(
-          walked.map(nameOf),
-          "Tab reaches each control once, in page order",
-        ).toEqual(expected.map(nameOf));
-        expect(walked, "the same elements").toEqual(expected);
-        expect(new Set(walked).size, "no control twice").toBe(walked.length);
-        for (const el of walked) {
-          expect(hits(el), `${nameOf(el)} is what a tap reaches`).toBe(true);
-          const box = rect(el);
-          expect(
-            box.left,
-            `${nameOf(el)} inside the viewport`,
-          ).toBeGreaterThanOrEqual(-0.5);
-          expect(box.top).toBeGreaterThanOrEqual(-0.5);
-          expect(box.right).toBeLessThanOrEqual(window.innerWidth + 0.5);
-          expect(box.bottom).toBeLessThanOrEqual(window.innerHeight + 0.5);
-          expect(
-            el.closest(".sys-dock-notes"),
-            "the hidden Comments dock button is never focused",
-          ).toBeNull();
-        }
-
-        // Visual order: rows of about 4px, then left to right.
-        const rows: Element[][] = [];
-        for (const el of [...walked].sort(
-          (a, b) => rect(a).top - rect(b).top,
-        )) {
-          const row = rows.find(
-            (r) => Math.abs(rect(r[0]).top - rect(el).top) <= 4,
-          );
-          if (row) row.push(el);
-          else rows.push([el]);
-        }
-        const visual = rows
-          .sort((a, b) => rect(a[0]).top - rect(b[0]).top)
-          .flatMap((r) => r.sort((a, b) => rect(a).left - rect(b).left));
-        // The rail reads row by row next to the tiles, so the whole page is
-        // compared band by band: header, tiles, then peek and rail.
-        const rail = walked.filter((el) => el.closest(".sys-dock"));
-        const railVisual = visual.filter((el) => rail.includes(el));
-        expect(
-          railVisual.map(nameOf),
-          "the rail's reading order is the tab order",
-        ).toEqual(rail.map(nameOf));
-        const end = walked[0];
-        const peek = peekOf(room);
-        const tiles = walked.filter((el) => el.closest(".sys-room-tile"));
-        expect(
-          rect(end).bottom,
-          "End room is above the tiles",
-        ).toBeLessThanOrEqual(rect(tiles[0]).top + 4);
-        expect(
-          rect(tiles[0]).bottom,
-          "tiles are above the peek",
-        ).toBeLessThanOrEqual(rect(peek).top + 4);
-        expect(
-          walked.indexOf(peek),
-          "the peek comes after the tiles, before the rail",
-        ).toBe(1 + tiles.length);
-
-        // Nothing traps: the next Tab moves on, out of the page or round to
-        // the start, and never stays on the last control.
-        await userEvent.tab();
-        expect(active(), "Tab moves on from the last control").not.toBe(
-          walked[walked.length - 1],
-        );
-        expect(
-          active() === walked[0] || !room.contains(active()),
-          "Tab wraps to End room or leaves the room",
-        ).toBe(true);
+        await walkRoom(room, phaseName);
       });
     }
 
@@ -842,6 +898,19 @@ describe("host landscape keyboard walk and focus return (#4660)", () => {
     });
   }
 
+  it("walks the Session target chip first, then the room, in live at 568x320", async () => {
+    const room = await render(568, 320, LIVE, {
+      target: createElement(SessionTargetChip, {
+        target: { kind: "end", afterSec: 3130 },
+        endAfterSec: 3130,
+        session: "Session 3",
+      }),
+    });
+    const chip = room.querySelector<HTMLElement>(".sys-target-trigger");
+    expect(chip, "the chip is a button in the header").not.toBeNull();
+    await walkRoom(room, "live", [chip as HTMLElement]);
+  });
+
   it("moves focus through the End question: Keep, Escape and Close return to End room, End goes to Cancel", async () => {
     const [width, height] = KEY_SIZES[0];
     await page.viewport(width, height);
@@ -876,7 +945,7 @@ describe("host landscape keyboard walk and focus return (#4660)", () => {
                 title: "End the room?",
                 message: "Everyone leaves.",
                 keepLabel: "Keep room",
-                actionLabel: "End room",
+                actionLabel: END_ROOM_LABEL,
                 danger: true,
               }).then((go) => {
                 if (go) setBusy(true);
@@ -929,7 +998,7 @@ describe("host landscape keyboard walk and focus return (#4660)", () => {
     await settle(() => active() === end(), "Close returns focus to End room");
 
     await ask();
-    (inDialog("End room") as HTMLElement).click();
+    (inDialog(END_ROOM_LABEL) as HTMLElement).click();
     await settle(() => dialog() === null, "End closes the question");
     const cancel = () =>
       room.querySelector<HTMLElement>(".sys-room-view-end-cancel");
