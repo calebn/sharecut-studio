@@ -1468,10 +1468,10 @@
 
 .sys-room-view[data-width="phone-landscape"][data-embedded]
   .sys-room-view-grid {
-  /* The height the stage has inside its padding; extra notices scroll the
-     stage instead of crushing the tiles. */
+  /* cqb is the stage's content box; the looking-in line and listener row
+     scroll the stage. */
   flex: none;
-  block-size: max(5rem, calc(100cqb - 2 * var(--space-3)));
+  block-size: max(5rem, 100cqb);
   margin-block: 0;
   grid-template-rows: minmax(0, 1fr);
 }
