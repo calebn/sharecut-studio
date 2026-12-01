@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, replace
 from typing import Any, Literal, TypeVar, cast, overload
 
@@ -656,14 +656,12 @@ class EditService(CutMutatingService):
     def check_proposed(self, ids: list[str]) -> tuple[dict[str, str], bool]:
         """Which of ``ids`` Approve all would hold, found on a scratch copy; ``({}, False)`` if unread.
 
-        One pass lists them all: the approval checks again every cut whose check read a held
-        one (#2360), so approving the rest holds nothing more. Verify mode runs that second
-        pass and fails if it finds anything.
+        One pass lists them all (#2360); verify mode approves the rest too and fails on more holds.
         """
         if not ids:
             return {}, False
         try:
-            reasons = self._held_reasons(ids)
+            reasons = dict(self._held_reasons(ids))
             rest = [i for i in ids if i not in reasons]
             more = self._held_reasons(rest) if rest and verdict_cache.verifying() else {}
         except Exception:  # advisory: the proposals are saved, the check must not fail the call
@@ -673,7 +671,7 @@ class EditService(CutMutatingService):
             raise AssertionError(f"approving the rest would also hold {sorted(more)} (#2360)")
         return reasons, True
 
-    def _held_reasons(self, ids: list[str]) -> dict[str, str]:
+    def _held_reasons(self, ids: list[str]) -> Mapping[str, str]:
         held, asked = self.held_by_checks(ids)
         reasons = {i: g.confirmation.message for g in asked for i in g.edit_ids}
         return reasons | {h.edit_id: h.reason for h in held}
