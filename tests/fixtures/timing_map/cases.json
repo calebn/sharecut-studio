@@ -1,5 +1,5 @@
 {
-  "comment": "Hand-computed oracle for Clip.timing (#2857). Steps are in source seconds; delta>0 is a hole, delta<0 skips source [at, at+|delta|). source_to_timeline / timeline_to_source: null = no audio there. The TS port (stage 6) reads this file too.",
+  "comment": "Hand-computed oracle for Clip.timing (#2857). Steps are in source seconds; delta>0 is a hole, delta<0 skips source [at, at+|delta|). source_to_timeline / timeline_to_source: null = no audio there. The TS port (stage 6) reads this file too. `shells` overlays fade_in_ms/fade_out_ms on `clip` and the lane micro_fade_ms, and pins `expand_timed_pieces` as [src_a, src_b, tl_a, fade_in_ms, fade_out_ms, in_curve, out_curve, join_in_mode]; `holes` are the [start, end] timeline spans it leaves between shells.",
   "summary_cases": {
     "comment": "Step i sits at 12 + 5 * i source seconds; a negative delta gets a quiet span of 1 s either side. summary() rounds the largest |delta| half up to ms, at least 1 ms.",
     "cases": [
@@ -29,7 +29,12 @@
       "pieces": [[10, 20, 100], [20, 40, 112]],
       "source_to_timeline": [[15, 105], [19.5, 109.5], [20, 112], [40, 132]],
       "timeline_to_source": [[105, 15], [110, null], [111, null], [112, 20], [132, null]],
-      "shift_at": [[15, 90], [20, 92], [40, 92]]
+      "shift_at": [[15, 90], [20, 92], [40, 92]],
+      "shells": {"fade_in_ms": 30, "fade_out_ms": 40, "micro_fade_ms": 10, "expect": [
+        [10, 20, 100, 30, 10, "linear", "linear", "fade"],
+        [20, 40, 112, 10, 40, "linear", "linear", "fade"]
+      ]},
+      "holes": [[110, 112]]
     },
     {
       "name": "skip",
@@ -40,7 +45,12 @@
       "pieces": [[10, 20, 100], [23, 40, 110]],
       "source_to_timeline": [[19, 109], [20, null], [21, null], [22.5, null], [23, 110], [40, 127]],
       "timeline_to_source": [[109, 19], [110, 23], [127, null]],
-      "shift_at": [[19, 90], [21, 87], [30, 87]]
+      "shift_at": [[19, 90], [21, 87], [30, 87]],
+      "shells": {"fade_in_ms": 30, "fade_out_ms": 40, "micro_fade_ms": 10, "expect": [
+        [10, 20, 100, 30, 10, "linear", "linear", "fade"],
+        [23, 40, 110, 10, 40, "linear", "linear", "fade"]
+      ]},
+      "holes": []
     },
     {
       "name": "multiple_steps",
@@ -51,7 +61,14 @@
       "pieces": [[10, 15, 100], [15, 25, 106], [25, 35, 118], [37, 40, 128]],
       "source_to_timeline": [[14, 104], [15, 106], [25, 118], [36, null], [37, 128], [40, 131]],
       "timeline_to_source": [[105, null], [106, 15], [116, null], [118, 25], [128, 37]],
-      "shift_at": [[12, 90], [15, 91], [25, 93], [36, 91]]
+      "shift_at": [[12, 90], [15, 91], [25, 93], [36, 91]],
+      "shells": {"fade_in_ms": 30, "fade_out_ms": 40, "micro_fade_ms": 10, "expect": [
+        [10, 15, 100, 30, 10, "linear", "linear", "fade"],
+        [15, 25, 106, 10, 10, "linear", "linear", "fade"],
+        [25, 35, 118, 10, 10, "linear", "linear", "fade"],
+        [37, 40, 128, 10, 40, "linear", "linear", "fade"]
+      ]},
+      "holes": [[105, 106], [116, 118]]
     },
     {
       "name": "negative_then_positive",
@@ -62,7 +79,13 @@
       "pieces": [[10, 15, 0], [16, 25, 5], [25, 40, 16]],
       "source_to_timeline": [[15, null], [15.5, null], [16, 5], [24, 13], [25, 16], [40, 31]],
       "timeline_to_source": [[4, 14], [5, 16], [14, null], [15, null], [16, 25]],
-      "shift_at": [[12, -10], [20, -11], [30, -9]]
+      "shift_at": [[12, -10], [20, -11], [30, -9]],
+      "shells": {"fade_in_ms": 30, "fade_out_ms": 40, "micro_fade_ms": 10, "expect": [
+        [10, 15, 0, 30, 10, "linear", "linear", "fade"],
+        [16, 25, 5, 10, 10, "linear", "linear", "fade"],
+        [25, 40, 16, 10, 40, "linear", "linear", "fade"]
+      ]},
+      "holes": [[14, 16]]
     },
     {
       "name": "step_at_skip_end",
@@ -73,7 +96,28 @@
       "pieces": [[10, 15, 0], [17, 40, 6]],
       "source_to_timeline": [[14, 4], [15, null], [16, null], [17, 6], [40, 29]],
       "timeline_to_source": [[4, 14], [5, null], [6, 17], [29, null]],
-      "shift_at": [[12, -10], [15, -12], [16, -12], [17, -11], [20, -11]]
+      "shift_at": [[12, -10], [15, -12], [16, -12], [17, -11], [20, -11]],
+      "shells": {"fade_in_ms": 30, "fade_out_ms": 40, "micro_fade_ms": 10, "expect": [
+        [10, 15, 0, 30, 10, "linear", "linear", "fade"],
+        [17, 40, 6, 10, 40, "linear", "linear", "fade"]
+      ]},
+      "holes": [[5, 6]]
+    },
+    {
+      "name": "hole_micro_fade_25",
+      "summary": "1 correction",
+      "clip": {"id": "a", "track_id": "host", "source_start": 10, "source_end": 40, "timeline_start": 100,
+               "timing": {"steps": [{"at": 20, "delta_sec": 2, "quiet": {"start_s": 19, "end_s": 21}}]}},
+      "timeline_end": 132,
+      "pieces": [[10, 20, 100], [20, 40, 112]],
+      "source_to_timeline": [[15, 105], [19.5, 109.5], [20, 112], [40, 132]],
+      "timeline_to_source": [[105, 15], [110, null], [111, null], [112, 20], [132, null]],
+      "shift_at": [[15, 90], [20, 92], [40, 92]],
+      "shells": {"fade_in_ms": 30, "fade_out_ms": 40, "micro_fade_ms": 25, "expect": [
+        [10, 20, 100, 30, 25, "linear", "linear", "fade"],
+        [20, 40, 112, 25, 40, "linear", "linear", "fade"]
+      ]},
+      "holes": [[110, 112]]
     }
   ]
 }

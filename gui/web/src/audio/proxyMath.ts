@@ -17,6 +17,7 @@ import {
   type VolumePoint,
 } from "./gainCurve";
 import { placeLikeRender } from "./renderClock";
+import { expandTimedRows } from "./timedShells";
 
 export interface ProxyArtifactManifest {
   readonly hash: string;
@@ -76,7 +77,7 @@ export interface ClipEnvelope {
   readonly timelineStartSec: number;
   readonly timelineEndSec: number;
   readonly sourceStartSec: number;
-  /** The clip's mute-in-place spans (source seconds); room-tone fills are not played. */
+  /** The clip's mute-in-place spans (source seconds); room-tone fills and timing holes are not played. */
   readonly mute: readonly MuteSpan[];
   /** Off-speaker mutes (source seconds); an occurrence proxy has them baked in. */
   readonly automaticMute: readonly AutomaticMuteSpan[];
@@ -415,13 +416,17 @@ export function offsetInChunk(
 
 /**
  * `timeline_render._gap_edge_fade`: an edge facing a gap keeps its own fade,
- * but never less than the declick fade, capped at half the clip. The browser
- * uses the default declick length; on a lane with a timing-mapped clip the
- * render uses `inaudible_cuts.micro_fade_ms` for every clip instead.
+ * but never less than the declick fade, capped at half the clip. The declick
+ * is the default length, or the lane's `micro_fade_ms` once a clip on it has
+ * a timing map (`shell_micro_fade_ms`).
  */
-function gapEdgeFadeSec(clip: ClipRow, storedMs: number): number {
+function gapEdgeFadeSec(
+  clip: ClipRow,
+  storedMs: number,
+  microFadeMs: number,
+): number {
   const declick = Math.min(
-    SPLIT_MICRO_FADE_MS / 1000,
+    microFadeMs / 1000,
     (clip.timeline_end - clip.timeline_start) / 2,
   );
   return Math.max(Math.max(0, storedMs) / 1000, declick);
@@ -436,15 +441,27 @@ export function buildSchedule(
   onMissing: "throw" | "skip" = "throw",
 ): ScheduledSlice[] {
   const out: ScheduledSlice[] = [];
+  const shells = expandTimedRows(authoredClips);
   const {
     placed: clips,
     overlapIn,
     overlapOut,
     borrowIn,
     borrowOut,
-  } = placeLikeRender(authoredClips);
+  } = placeLikeRender(shells.rows);
   const beforeCut = clipIdsBeforeCut([...clips]);
-  const { gapIn, gapOut } = edgesFacingGaps(authoredClips);
+  const edges = edgesFacingGaps(authoredClips);
+  const gapIn = new Set(
+    [...edges.gapIn].map((id) => shells.firstOf.get(id) ?? id),
+  );
+  const gapOut = new Set(
+    [...edges.gapOut].map((id) => shells.lastOf.get(id) ?? id),
+  );
+  const microFadeMsOf = new Map<string, number>();
+  for (const row of authoredClips) {
+    if (row.timing && !microFadeMsOf.has(row.track_id))
+      microFadeMsOf.set(row.track_id, row.timing.micro_fade_ms);
+  }
   for (const placedClip of clips) {
     // A blending join plays `borrow` seconds of the recording beyond each edge.
     const lead = borrowIn.get(placedClip.id) ?? 0;
@@ -466,7 +483,8 @@ export function buildSchedule(
       clip.timeline_start >= windowEndSec
     )
       continue;
-    const binding = manifest.occurrences[clip.id];
+    const binding =
+      manifest.occurrences[shells.parentOf.get(clip.id) ?? clip.id];
     const artifactId = binding?.artifactId ?? originTrackId(clip);
     const descriptor = binding
       ? manifest.artifacts[artifactId]
@@ -475,6 +493,7 @@ export function buildSchedule(
       if (onMissing === "skip") continue;
       throw new Error("Missing proxy descriptor for occurrence");
     }
+    const microFadeMs = microFadeMsOf.get(clip.track_id) ?? SPLIT_MICRO_FADE_MS;
     const envelope: ClipEnvelope = {
       // The render applies the envelope of the lane the clip sits on, not the
       // lane its audio came from.
@@ -499,7 +518,7 @@ export function buildSchedule(
         overlapInSec > 0
           ? overlapInSec
           : gapIn.has(clip.id)
-            ? gapEdgeFadeSec(placedClip, clip.fade_in_ms)
+            ? gapEdgeFadeSec(placedClip, clip.fade_in_ms, microFadeMs)
             : isCutJoin(clip)
               ? 0
               : Math.max(0, clip.fade_in_ms) / 1000,
@@ -507,7 +526,7 @@ export function buildSchedule(
         overlapAfter > 0
           ? overlapAfter
           : gapOut.has(clip.id)
-            ? gapEdgeFadeSec(placedClip, clip.fade_out_ms)
+            ? gapEdgeFadeSec(placedClip, clip.fade_out_ms, microFadeMs)
             : beforeCut.has(clip.id)
               ? 0
               : Math.max(0, clip.fade_out_ms) / 1000,
