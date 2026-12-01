@@ -324,22 +324,24 @@ def test_download_removes_old_partials_of_the_same_file_only(
 
     from podcast_mcp.util.asset_sources import _download_url
 
-    old = tmp_path / "file.bin.aaaa.part"
-    fresh = tmp_path / "file.bin.bbbb.part"
-    other_part = tmp_path / "other.bin.cccc.part"
+    old = tmp_path / f"file.bin.{'a' * 32}.part"
+    fresh = tmp_path / f"file.bin.{'b' * 32}.part"
+    other_part = tmp_path / f"other.bin.{'c' * 32}.part"
     other = tmp_path / "file.bin.txt"
-    for p in (old, fresh, other_part, other):
+    longer = tmp_path / f"file.bin.x.{'d' * 32}.part"
+    for p in (old, fresh, other_part, other, longer):
         p.write_bytes(b"x")
     stale = time.time() - 11 * 60
     os.utime(old, (stale, stale))
     os.utime(other_part, (stale, stale))
     os.utime(other, (stale, stale))
+    os.utime(longer, (stale, stale))
     _serve(monkeypatch, _Opener({"https://cdn.example.test/file.bin": b"data"}))
 
     _download_url("https://cdn.example.test/file.bin", tmp_path / "file.bin")
 
     assert not old.exists()
-    assert fresh.exists() and other_part.exists() and other.exists()
+    assert fresh.exists() and other_part.exists() and other.exists() and longer.exists()
     assert (tmp_path / "file.bin").read_bytes() == b"data"
 
 

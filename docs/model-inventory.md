@@ -47,7 +47,7 @@ On the iPhone host (`host_platform.IOS`: in-process FFmpeg, whisper.cpp transcri
 - Progress: one tick when the response opens, then one per 1 MiB, against the server's `Content-Length`, so the bar is a real percentage. A file that is already installed ticks nothing.
 - Cancel: reaches the download at the next 1 MiB tick and deletes the `.part`. It cannot interrupt the final sha256 over the file, the publish, or a blocked socket read (up to the 120 s timeout).
 - Remove deletes the one variant file, whatever its size.
-- A `.part` is never counted, so a download in progress or killed reads `missing`. An app kill leaves up to 190 MB of orphaned `.part`; the next download of the same file deletes any of its partials older than 10 minutes and never touches a newer one.
+- A `.part` is never counted, so a download in progress or killed reads `missing`. An app kill leaves up to 190 MB of orphaned `.part`; the next download of the same file (on any host, not only the iPhone) deletes its partials, named `<file>.<32 hex>.part`, older than 10 minutes and never touches a newer one.
 - `unsupported` is a status, not a server refusal: `POST /api/bootstrap/run` has no host guard for the aligner or speaker rows.
 - A run through the pipeline is stopped before transcribing by the gate on the whisper row; a direct call of the engine for a variant file applies the same size rule.
 - Not verified on iPhone: whether the in-process FFmpeg build has `arnndn` (RNNoise), and whether any Silero VAD or ONNX runtime ships in the iOS bundle. No code or test shows either.
