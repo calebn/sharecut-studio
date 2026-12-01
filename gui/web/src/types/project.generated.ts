@@ -155,6 +155,8 @@ export interface ExportQcLimits {
 export interface ExportRange {
   start_s: number;
   end_s: number;
+  name?: string | null;
+  overwrite?: boolean;
 }
 
 export interface ExportRevealRequest {

@@ -5,7 +5,7 @@ from typing import Any
 
 from mcp.server import MCPServer
 
-from podcast_mcp.export.part import parse_part_range
+from podcast_mcp.export.part import parse_part_request
 from podcast_mcp.mcp.args import JsonObject, JsonObjectList
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.services.app import ProjectWorkspace
@@ -285,6 +285,8 @@ def export_audio_tool(
     formats: JsonObjectList | None = None,
     start_s: float | None = None,
     end_s: float | None = None,
+    name: str | None = None,
+    overwrite: bool = False,
 ) -> str:
     """Encode mastered audio to export/ using pipeline.yaml formats, or ``formats`` objects.
 
@@ -297,15 +299,27 @@ def export_audio_tool(
     ``{"ext": "m4a"}`` is the 128 kbps AAC preset.
 
     ``start_s`` and ``end_s`` (timeline seconds, given together) export that range as the next
-    ``<Episode> - Part N``: cut from the premix, mastered on its own to the export target, with
+    ``<Episode> - Part N``, or as ``name`` (the file name without extension; ``name`` and
+    ``overwrite`` need a range): cut from the premix, mastered on its own to the export target, with
     captions, Markdown and chapters cut to the range. The episode's own files, master and feed
-    are untouched, and an earlier Part is never replaced. The result adds ``part`` and ``file_ids``.
+    are untouched. A name that already has files is refused with ``export_part_name_exists``, an
+    unusable one with ``export_part_name_invalid``, and the episode's own file names with
+    ``export_part_name_reserved``. ``overwrite=true`` replaces the whole earlier set of that name
+    but never the episode's files; ask the user before passing it. The result adds ``part``
+    (``number``, ``name``, ``replaced``) and ``file_ids``.
     """
-    part_range = parse_part_range(start_s, end_s)
+    part_request = parse_part_request(start_s, end_s, name, overwrite)
     ws = ProjectWorkspace.open(project_path)
     service = PipelineService(ws)
-    if part_range is not None:
-        part = service.export_part(*part_range, formats, cancel_check=current_cancel_check())
+    if part_request is not None:
+        part = service.export_part(
+            part_request.start_s,
+            part_request.end_s,
+            formats,
+            name=part_request.name,
+            overwrite=part_request.overwrite,
+            cancel_check=current_cancel_check(),
+        )
         return to_json(part.job_result())
     result = service.export_audio(formats, cancel_check=current_cancel_check())
     return to_json(result.job_result())

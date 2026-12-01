@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from pathlib import Path
 
+from podcast_mcp.export.audio import AUDIO_EXPORT_MEDIA
+from podcast_mcp.export.transcript import TRANSCRIPT_FORMATS
+from podcast_mcp.util.coded_error import CodedFileExistsError, CodedValueError
 from podcast_mcp.util.hashing import short_digest
 
 BOUNCES_DIRNAME = "bounces"
@@ -127,3 +131,130 @@ def next_part_number(export_dir: Path, name: str) -> int:
             if parsed is not None:
                 highest = max(highest, parsed[0])
     return highest + 1
+
+
+_HIDDEN_CHAR_CATEGORIES = frozenset({"Cc", "Zl", "Zp"})
+_BIDI_CONTROLS = frozenset(
+    "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+)
+_PART_NAME_RESERVED_CHARS = frozenset('/\\:*?"<>|')
+_CHAPTERS_EXTENSION = "chapters.json"
+_FEED_EXTENSION = "feed.xml"
+# Every extension a Part export can write: audio, md/srt/vtt/txt and chapters.json.
+PART_EXTENSIONS: tuple[str, ...] = (
+    *AUDIO_EXPORT_MEDIA,
+    "md",
+    "srt",
+    "vtt",
+    "txt",
+    _CHAPTERS_EXTENSION,
+)
+
+
+def is_plain_file_name(name: str) -> bool:
+    """False for a name with a control, bidi control or line-separator character in it."""
+    return not any(
+        char in _BIDI_CONTROLS or unicodedata.category(char) in _HIDDEN_CHAR_CATEGORIES
+        for char in name
+    )
+
+
+def part_stem_number(episode_name: str, stem: str) -> int | None:
+    """The N of a stem spelled exactly ``<Episode> - Part N``, else ``None`` (a custom name)."""
+    match = re.fullmatch(
+        rf"{re.escape(_part_prefix(episode_name))}(\d+)", stem, flags=re.IGNORECASE
+    )
+    return int(match.group(1)) if match else None
+
+
+def stem_of(file_name: str, extension: str) -> str:
+    """*file_name* without its ``.<extension>``."""
+    return file_name[: -len(extension) - 1]
+
+
+def name_key(name: str) -> str:
+    """The form two file names are compared in: NFC, case-folded."""
+    return unicodedata.normalize("NFC", name).casefold()
+
+
+def part_file_names(stem: str) -> list[str]:
+    """``D(stem)``: the file name a Part of this *stem* could have for each extension."""
+    return [f"{stem}.{ext}" for ext in PART_EXTENSIONS]
+
+
+def episode_file_names(episode_name: str) -> list[str]:
+    """``E``: the files the episode's own export writes (audio, every transcript, chapters, feed)."""
+    stem = sanitize_export_stem(episode_name)
+    extensions = (*AUDIO_EXPORT_MEDIA, *TRANSCRIPT_FORMATS, _CHAPTERS_EXTENSION, _FEED_EXTENSION)
+    return [f"{stem}.{ext}" for ext in extensions]
+
+
+def _invalid_name(reason: str) -> CodedValueError:
+    return CodedValueError(f"That name cannot be used: {reason}.", code="export_part_name_invalid")
+
+
+def validate_part_name(raw: str, episode_name: str) -> str:
+    """The Part name *raw* in NFC, or ``export_part_name_invalid``.
+
+    Nothing else is rewritten: what the user typed is what they get, so they can type it again.
+    The name is the file stem, without an extension.
+    """
+    name = unicodedata.normalize("NFC", raw)
+    if not name.strip():
+        raise _invalid_name("it is empty")
+    if name != name.strip():
+        raise _invalid_name("it cannot start or end with a space")
+    bad = sorted({char for char in name if char in _PART_NAME_RESERVED_CHARS})
+    if bad:
+        raise _invalid_name(f"it cannot contain {' '.join(bad)}")
+    if not is_plain_file_name(name) or any(unicodedata.category(char) == "Cf" for char in name):
+        raise _invalid_name("it cannot contain invisible, control or direction characters")
+    if name.startswith(".") or name.endswith("."):
+        raise _invalid_name("it cannot start or end with a dot")
+    basename = unicodedata.normalize("NFKC", name.partition(".")[0]).rstrip(" ").upper()
+    if basename in _WINDOWS_RESERVED_BASENAMES:
+        raise _invalid_name("it is a reserved Windows device name")
+    if len(name.encode("utf-8")) > MAX_EXPORT_STEM_BYTES:
+        raise _invalid_name(f"it is longer than {MAX_EXPORT_STEM_BYTES} bytes")
+    key = name_key(name)
+    if any(key.endswith(f".{ext}") for ext in PART_EXTENSIONS):
+        raise _invalid_name("give the name without an extension")
+    if any(PARTIAL_TEMP.search(file_name) for file_name in part_file_names(name)):
+        raise _invalid_name("it looks like an unfinished export file")
+    numbered = re.fullmatch(rf"{re.escape(name_key(_part_prefix(episode_name)))}(\d+)(\..*)?", key)
+    if numbered is not None:
+        default = part_export_stem(episode_name, int(numbered.group(1)))
+        if name != default:
+            raise _invalid_name(
+                f"it reads as Part {numbered.group(1)}; spell it exactly '{default}' or pick another name"
+            )
+    return name
+
+
+def classify_part_name(export_dir: Path, episode_name: str, stem: str) -> list[Path]:
+    """The existing regular files of ``D(stem)`` in *export_dir*, compared by ``name_key``.
+
+    Raises ``export_part_name_reserved`` when a name of ``D(stem)`` is one of the episode's own
+    files or exists as anything but a regular file.
+    """
+    wanted = {name_key(name) for name in part_file_names(stem)}
+    if wanted & {name_key(name) for name in episode_file_names(episode_name)}:
+        raise CodedFileExistsError(
+            "That name belongs to the episode's own files, which a Part never replaces.",
+            code="export_part_name_reserved",
+        )
+    found: list[Path] = []
+    if not export_dir.is_dir():
+        return found
+    for path in sorted(export_dir.iterdir()):
+        if path.name.startswith(".") or PARTIAL_TEMP.search(path.name) is not None:
+            continue
+        if name_key(path.name) not in wanted:
+            continue
+        if not path.is_file() or path.is_symlink():
+            raise CodedFileExistsError(
+                f"'{path.name}' is not an ordinary file, so a Part cannot take that name.",
+                code="export_part_name_reserved",
+            )
+        found.append(path)
+    return found

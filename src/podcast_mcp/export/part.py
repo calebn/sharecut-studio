@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -21,7 +21,7 @@ from podcast_mcp.engines.mastering import MasterQcLimits, MasterTarget, master_q
 from podcast_mcp.export.audio import ExportFormatSpec, render_audio_formats
 from podcast_mcp.export.chapters import render_chapters_json, window_chapters
 from podcast_mcp.export.episode import resolve_episode_audio_plan
-from podcast_mcp.export.names import part_export_stem, sanitize_export_stem
+from podcast_mcp.export.names import sanitize_export_stem
 from podcast_mcp.export.transcript import (
     READABLE_TRANSCRIPT_FORMAT,
     TRANSCRIPT_FORMATS,
@@ -30,7 +30,7 @@ from podcast_mcp.export.transcript import (
 )
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.atomic_json import write_text_atomic
-from podcast_mcp.util.atomic_render import render_atomic_new_all
+from podcast_mcp.util.atomic_render import render_atomic_replace_all
 from podcast_mcp.util.coded_error import CodedFileExistsError, CodedValueError
 from podcast_mcp.util.export_marker import with_export_marker
 from podcast_mcp.util.progress import raise_if_cancel_requested
@@ -43,7 +43,8 @@ PART_MIN_SEC = 1.0
 class PartExport:
     """The files one Part export wrote and how its audio measured."""
 
-    number: int
+    number: int | None
+    name: str
     start_s: float
     end_s: float
     paths: list[Path]
@@ -51,6 +52,8 @@ class PartExport:
     measured: dict[str, float | None] | None
     issues: list[str]
     target: MasterTarget
+    # File names of an earlier export this one replaced and did not write again.
+    replaced: list[str]
 
     def job_result(self) -> dict[str, Any]:
         """What a finished Part export job reports: its files (``file_ids`` are their listing ids) and master."""
@@ -59,6 +62,8 @@ class PartExport:
             "file_ids": [path.name for path in self.paths],
             "part": {
                 "number": self.number,
+                "name": self.name,
+                "replaced": self.replaced,
                 "start_s": self.start_s,
                 "end_s": self.end_s,
                 "master": {
@@ -107,16 +112,37 @@ def check_part_target(target: object | None) -> None:
         )
 
 
-def parse_part_range(start_s: float | None, end_s: float | None) -> tuple[float, float] | None:
-    """The ``(start, end)`` of a Part request, ``None`` for none, and an error for half of one."""
+@dataclass(frozen=True)
+class PartRequest:
+    """A Part export asked for: its range, an optional name (the stem) and whether to overwrite.
+
+    The name is not validated here; the service does that, because it needs the episode's name.
+    """
+
+    start_s: float
+    end_s: float
+    name: str | None = None
+    overwrite: bool = False
+
+
+def parse_part_request(
+    start_s: float | None, end_s: float | None, name: str | None = None, overwrite: bool = False
+) -> PartRequest | None:
+    """The Part request, ``None`` for a whole-episode export, and an error for half a range or
+    for ``name``/``overwrite`` without a range (``export_part_options_need_range``)."""
     if start_s is None and end_s is None:
+        if name is not None or overwrite:
+            raise CodedValueError(
+                "A name or overwrite applies to a Part: give a start and an end too.",
+                code="export_part_options_need_range",
+            )
         return None
     if start_s is None or end_s is None:
         raise CodedValueError(
             "Give both a start and an end for a Part, or neither for the whole episode.",
             code="export_range_invalid",
         )
-    return start_s, end_s
+    return PartRequest(start_s, end_s, name, overwrite)
 
 
 def part_audio_plan(export_cfg: dict[str, Any]) -> tuple[ExportFormatSpec, ...]:
@@ -186,16 +212,20 @@ def export_part(
     *,
     start_s: float,
     end_s: float,
-    number: int,
+    stem: str,
+    number: int | None,
+    replace: Sequence[Path] = (),
     cancel_check: Callable[[], bool] | None = None,
 ) -> PartExport:
-    """Write ``<Episode> - Part <number>`` audio and sidecars; never replace an existing file.
+    """Write the audio and sidecars named *stem*; an existing file is replaced only if in *replace*.
 
-    Callers hold ``render_lock`` and have made *premix* current. On error or cancellation no
-    file of this call is left, so *number* stays free.
+    *replace* is the earlier set of the same name (``classify_part_name``); it is removed whole,
+    so a stale sidecar does not outlive the new export. Callers hold ``render_lock`` and have made
+    *premix* current. On error or cancellation the earlier set is restored byte for byte and no
+    file of this call is left.
     """
     export_cfg = defaults.get("export", {})
-    stem = project.export_dir() / part_export_stem(project.name, number)
+    stem_path = project.export_dir() / stem
     specs = part_audio_plan(export_cfg)
     window = (start_s, end_s)
     sidecars: dict[Path, str] = {}
@@ -208,11 +238,11 @@ def export_part(
             window=window,
         )
         for fmt, content in rendered.items():
-            sidecars[stem.with_name(f"{stem.name}.{fmt}")] = content
+            sidecars[stem_path.with_name(f"{stem}.{fmt}")] = content
     chapters = window_chapters(project.chapters, start_s, end_s)
     if chapters:
-        sidecars[stem.with_name(f"{stem.name}.chapters.json")] = render_chapters_json(chapters)
-    destinations = [stem.with_name(f"{stem.name}.{spec.ext}") for spec in specs] + list(sidecars)
+        sidecars[stem_path.with_name(f"{stem}.chapters.json")] = render_chapters_json(chapters)
+    destinations = [stem_path.with_name(f"{stem}.{spec.ext}") for spec in specs] + list(sidecars)
     workroot = project.artifacts_dir() / PARTS_WORKDIR
     workroot.mkdir(parents=True, exist_ok=True)
     mastering: list[PartMastering] = []
@@ -230,7 +260,7 @@ def export_part(
                 eng,
                 mastered,
                 list(zip(specs, temps[: len(specs)], strict=True)),
-                metadata={"title": f"{project.name} - Part {number}", "album": project.name},
+                metadata={"title": stem, "album": project.name},
                 max_workers=defaults.get("performance", {}).get("max_workers"),
                 cancel_check=cancel_check,
             )
@@ -238,9 +268,10 @@ def export_part(
                 write_text_atomic(output, content)
 
         try:
-            written = render_atomic_new_all(
+            written = render_atomic_replace_all(
                 destinations,
                 render,
+                replace=replace,
                 before_publish=lambda: raise_if_cancel_requested(cancel_check, ENCODE_CANCELLED),
             )
         except FileExistsError as exc:
@@ -250,4 +281,7 @@ def export_part(
                 code="export_part_name_taken",
             ) from exc
     done = mastering[0]
-    return PartExport(number, start_s, end_s, written, done.measured, done.issues, done.target)
+    replaced = sorted(path.name for path in replace)
+    return PartExport(
+        number, stem, start_s, end_s, written, done.measured, done.issues, done.target, replaced
+    )

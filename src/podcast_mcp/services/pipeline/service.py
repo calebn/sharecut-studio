@@ -16,7 +16,13 @@ from podcast_mcp.edits.envelopes import validate_envelope_point_times
 from podcast_mcp.engines.stale_audio_streams import stale_stream_files, stale_stream_lines
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.export.audio import ExportFormatSpec
-from podcast_mcp.export.names import next_part_number
+from podcast_mcp.export.names import (
+    classify_part_name,
+    next_part_number,
+    part_export_stem,
+    part_stem_number,
+    validate_part_name,
+)
 from podcast_mcp.export.part import (
     PartExport,
     check_part_target,
@@ -51,7 +57,7 @@ from podcast_mcp.services.pipeline.export_variant import (
 from podcast_mcp.services.pipeline.preview import render_preview_result, rerender_preview
 from podcast_mcp.services.pipeline.preview_results import PreviewRender
 from podcast_mcp.services.pipeline.run_intent import PipelineRetryUnavailable, PipelineRunIntent
-from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.coded_error import CodedFileExistsError, CodedValueError
 from podcast_mcp.util.model_missing import ModelMissing
 from podcast_mcp.util.owned_stage import owned_stage_supported
 from podcast_mcp.util.progress import (
@@ -67,17 +73,47 @@ log = logging.getLogger(__name__)
 EXPORT_CANCELLED = "Export cancelled"
 
 
+def _existing_part_files(
+    export_dir: Path, episode_name: str, stem: str, overwrite: bool
+) -> list[Path]:
+    """The earlier files of Part *stem*; ``export_part_name_exists`` when there are some and
+    *overwrite* is off, ``export_part_name_reserved`` when the name is not the Part's to take."""
+    existing = classify_part_name(export_dir, episode_name, stem)
+    if existing and not overwrite:
+        names = ", ".join(path.name for path in existing)
+        raise CodedFileExistsError(
+            f"A part named '{stem}' already exists ({names}). "
+            "Choose another name, or overwrite to replace it.",
+            code="export_part_name_exists",
+        )
+    return existing
+
+
 def validate_part_request(
-    project_path: Path, start_s: float, end_s: float, target: ExportTarget | None
-) -> None:
-    """Raise a coded ``ValueError`` unless a Part of this range is allowed for this project.
+    project_path: Path,
+    start_s: float,
+    end_s: float,
+    target: ExportTarget | None,
+    name: str | None = None,
+    overwrite: bool = False,
+) -> str | None:
+    """Raise a coded error unless a Part of this range and name is allowed for this project.
 
     ``export_range_target_conflict`` with a named target; ``export_range_invalid`` for a range
-    that is not finite, ends before it starts, is under a second or leaves the timeline.
+    that is not finite, ends before it starts, is under a second or leaves the timeline;
+    ``export_part_name_invalid`` for a name that cannot be a file name. The name check against
+    the export folder (``export_part_name_exists``, ``export_part_name_reserved``) is advisory
+    here; ``PipelineService.export_part`` repeats it under the render lock. Returns the
+    normalised name, or ``None`` when none was given.
     """
     check_part_target(target)
     ws = ProjectWorkspace.open(project_path, adopt=False)
     validate_part_range(start_s, end_s, timeline_duration_sec(ws.project))
+    if name is None:
+        return None
+    stem = validate_part_name(name, ws.project.name)
+    _existing_part_files(ws.project.export_dir(), ws.project.name, stem, overwrite)
+    return stem
 
 
 def stale_stream_notices(project: EpisodeProject) -> list[str]:
@@ -548,15 +584,19 @@ class PipelineService:
         end_s: float,
         formats: list[dict] | None = None,
         *,
+        name: str | None = None,
+        overwrite: bool = False,
         cancel_check: Callable[[], bool] | None = None,
     ) -> PartExport:
-        """Export the timeline range ``[start_s, end_s)`` as the next ``<Episode> - Part N``.
+        """Export the timeline range ``[start_s, end_s)`` as ``name``, default the next ``<Episode> - Part N``.
 
         The Part is cut from the premix and mastered on its own to the export's target, so it
         lands on target whatever the rest of the episode measures. The episode's mastered
-        audio, its QC, ``export_render.json`` and the feed are not touched, and a Part is never
-        replaced: the number is picked under the render lock and files are published without
-        overwriting. ``edit_head_id`` goes to ``artifacts/export_parts.json`` for staleness.
+        audio, its QC, ``export_render.json`` and the feed are not touched. A default name takes the
+        next number, picked under the render lock. A name that already has files is refused
+        (``export_part_name_exists``) unless *overwrite*, which replaces every earlier file of that
+        name, never the episode's own (``export_part_name_reserved``). ``edit_head_id`` goes to
+        ``artifacts/export_parts.json`` for staleness.
         """
         defaults = canonical_export_defaults(self._run_defaults(), formats)
         with resolve_progress_task(
@@ -566,6 +606,13 @@ class PipelineService:
                 self.ws.checkpoint()
                 project = self.ws.project
                 validate_part_range(start_s, end_s, timeline_duration_sec(project))
+                if name is not None:
+                    name = validate_part_name(name, project.name)
+                stem = name or part_export_stem(
+                    project.name, next_part_number(project.export_dir(), project.name)
+                )
+                number = part_stem_number(project.name, stem)
+                existing = _existing_part_files(project.export_dir(), project.name, stem, overwrite)
                 head = project.history.edit_head_id()
                 raise_if_cancel_requested(cancel_check, EXPORT_CANCELLED)
                 prog.set_phase("premix", "Preparing the mix…")
@@ -582,18 +629,20 @@ class PipelineService:
                     defaults,
                     start_s=start_s,
                     end_s=end_s,
-                    number=next_part_number(project.export_dir(), project.name),
+                    stem=stem,
+                    number=number,
+                    replace=existing,
                     cancel_check=cancel_check,
                 )
                 try:
-                    write_export_part(project, result.number, head, start_s, end_s, result.paths)
+                    write_export_part(project, stem, number, head, start_s, end_s, result.paths)
                 except (OSError, ValueError):
                     log.warning(
                         "could not record Part %s; it will list as not current",
-                        result.number,
+                        stem,
                         exc_info=True,
                     )
-            prog.advance(1, message=f"Part {result.number} exported")
+            prog.advance(1, message=f"{stem} exported")
             return result
 
     def export_variant(

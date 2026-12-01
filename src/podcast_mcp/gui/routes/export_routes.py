@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from starlette.responses import Response
 
 from podcast_mcp.export.daw_format import DawFormat
+from podcast_mcp.export.part import PartRequest
 from podcast_mcp.gui.routes import export_ticket
 from podcast_mcp.gui.routes.deps import (
     coded_exception_error,
@@ -96,17 +97,23 @@ def export_daw(body: DawExportRequest, request: Request) -> DawExportStarted:
     return DawExportStarted(job_id=job.id, job=job.snapshot())
 
 
-def _validated_range(
-    body: ExportDeliverablesRequest, project_path: Path
-) -> tuple[float, float] | None:
-    """The request's Part range, or ``None``; 400 when it has a target or leaves the timeline."""
+_PART_NAME_CONFLICTS = frozenset({"export_part_name_exists", "export_part_name_reserved"})
+
+
+def _validated_range(body: ExportDeliverablesRequest, project_path: Path) -> PartRequest | None:
+    """The request's Part, or ``None``; 400 when it has a target, a bad name or leaves the
+    timeline, 409 when its name is taken (``export_part_name_exists``) or the episode's own."""
     if body.range is None:
         return None
+    rng = body.range
     try:
-        validate_part_request(project_path, body.range.start_s, body.range.end_s, body.target)
-    except ValueError as exc:
-        raise coded_exception_error(400, exc, code="export_range_invalid") from exc
-    return body.range.start_s, body.range.end_s
+        name = validate_part_request(
+            project_path, rng.start_s, rng.end_s, body.target, rng.name, rng.overwrite
+        )
+    except (ValueError, FileExistsError) as exc:
+        status = 409 if getattr(exc, "code", None) in _PART_NAME_CONFLICTS else 400
+        raise coded_exception_error(status, exc, code="export_range_invalid") from exc
+    return PartRequest(rng.start_s, rng.end_s, name, rng.overwrite)
 
 
 @router.post("/api/export/deliverables", dependencies=_HOST_GATE)

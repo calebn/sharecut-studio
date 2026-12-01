@@ -19,8 +19,14 @@ import pytest
 
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.play_audit import premix_path
-from podcast_mcp.export.names import sanitize_export_stem
-from podcast_mcp.export.part_record import export_parts_path
+from podcast_mcp.export import part as part_module
+from podcast_mcp.export.names import (
+    MAX_EXPORT_STEM_BYTES,
+    classify_part_name,
+    sanitize_export_stem,
+    validate_part_name,
+)
+from podcast_mcp.export.part_record import RECORD_VERSION, export_parts_path, read_export_parts
 from podcast_mcp.models import (
     ChapterMarker,
     MediaAsset,
@@ -35,7 +41,7 @@ from podcast_mcp.pipeline import steps as pipeline_steps
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import ExportFilesService, plan_archive
 from podcast_mcp.services.pipeline import PipelineService
-from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.coded_error import CodedFileExistsError, CodedValueError
 from podcast_mcp.util.progress import CancelledProgress
 
 FFMPEG = os.environ.get("PODCAST_MCP_FFMPEG") or shutil.which("ffmpeg")
@@ -197,8 +203,11 @@ def test_the_next_part_is_two_and_the_first_is_left_intact(ws, premix) -> None:
     assert all(" - Part 2." in path.name for path in second.paths)
     assert {path: _digest(path) for path in first.paths} == before
     record = json.loads(export_parts_path(ws.project).read_text(encoding="utf-8"))
-    assert sorted(record["parts"]) == ["1", "2"]
-    assert record["parts"]["2"]["start_s"] == 12.0
+    stems = [f"{ws.project.name} - Part 1", f"{ws.project.name} - Part 2"]
+    assert record["version"] == 2
+    assert sorted(record["parts"]) == stems
+    assert record["parts"][stems[1]]["start_s"] == 12.0
+    assert record["parts"][stems[1]]["number"] == 2
 
 
 @pytest.mark.parametrize(
@@ -422,3 +431,313 @@ def test_the_cli_exports_a_part_with_real_ffmpeg(ws, premix) -> None:
     assert all(" - Part 1." in name for name in reported["file_ids"])
     mp3 = next(name for name in reported["file_ids"] if name.endswith(".mp3"))
     assert abs(_seconds(ws.project.export_dir() / mp3) - 7.0) <= 0.06
+
+
+EP = "Ep"
+
+
+@pytest.mark.parametrize(
+    "name", ["Interview \u2014 Ana (cut 2)", "Ep. 12 v1.2", "\u30a8\u30d4\u30bd\u30fc\u30c9 \u4e00"]
+)
+def test_a_plain_part_name_is_kept_as_typed(name) -> None:
+    assert validate_part_name(name, EP) == name
+
+
+def test_a_part_name_is_normalised_to_nfc_and_nothing_else() -> None:
+    assert validate_part_name("Cafe\u0301", EP) == "Caf\u00e9"
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "",
+        "  ",
+        "a/b",
+        "a\\b",
+        "../x",
+        "a:b",
+        "a\x00b",
+        "a\u202eb",
+        ".hidden",
+        "x.",
+        "CON",
+        "con.notes",
+        "x.mp3",
+        "X.Chapters.json",
+        "x" * (MAX_EXPORT_STEM_BYTES + 1),
+        "Ep - Part 3.5",
+        "Ep - Part 007",
+        " Interview",
+        "Interview ",
+        "\u00a0Interview",
+        "Interview\u00a0",
+        "In\u200bterview",
+        "\ufeffInterview",
+        "Interview\u200e",
+        "COM\u00b9",
+        "LPT\u00b2.notes",
+        "\uff23on",
+        "x.1." + "a" * 32 + ".partial",
+    ],
+)
+def test_an_unusable_part_name_is_refused_not_rewritten(name) -> None:
+    with pytest.raises(CodedValueError) as refused:
+        validate_part_name(name, EP)
+
+    assert refused.value.code == "export_part_name_invalid"
+
+
+@pytest.mark.parametrize("name", ["ep - part 1", "EP - PART 12", "Ep - part 3", "Ep - Part 1.5"])
+def test_a_case_variant_of_a_numbered_default_is_refused(name) -> None:
+    with pytest.raises(CodedValueError, match="exactly") as refused:
+        validate_part_name(name, EP)
+
+    assert refused.value.code == "export_part_name_invalid"
+
+
+def test_the_numbered_default_spelled_exactly_is_accepted() -> None:
+    assert validate_part_name("Ep - Part 12", EP) == "Ep - Part 12"
+
+
+def test_a_refused_case_variant_leaves_the_default_export_working(ws, premix) -> None:
+    service = PipelineService(ws)
+    stem = sanitize_export_stem(ws.project.name)
+    with pytest.raises(CodedValueError):
+        service.export_part(5.0, 12.0, [{"ext": "mp3"}], name=stem.lower() + " - part 1")
+
+    assert service.export_part(5.0, 12.0, [{"ext": "mp3"}]).number == 1
+
+
+@pytest.mark.parametrize("overwrite", [False, True])
+def test_a_case_variant_of_part_one_cannot_replace_it(ws, premix, overwrite) -> None:
+    service = PipelineService(ws)
+    first = service.export_part(5.0, 12.0, [{"ext": "mp3"}])
+    before = {p: _digest(p) for p in first.paths}
+    variant = f"{sanitize_export_stem(ws.project.name).lower()} - part 1"
+
+    with pytest.raises(CodedValueError) as refused:
+        service.export_part(12.0, 20.0, [{"ext": "mp3"}], name=variant, overwrite=overwrite)
+
+    assert refused.value.code == "export_part_name_invalid"
+    assert {p: _digest(p) for p in first.paths} == before
+    assert service.export_part(12.0, 20.0, [{"ext": "mp3"}]).number == 2
+
+
+def test_a_name_that_looks_like_an_unfinished_temp_is_refused() -> None:
+    with pytest.raises(CodedValueError, match="unfinished") as refused:
+        validate_part_name("Ep.1." + "ab" * 16 + ".partial", EP)
+
+    assert refused.value.code == "export_part_name_invalid"
+
+
+def test_a_name_at_the_byte_limit_is_accepted() -> None:
+    name = "x" * MAX_EXPORT_STEM_BYTES
+    assert validate_part_name(name, EP) == name
+
+
+def test_an_extension_refusal_says_to_leave_it_off() -> None:
+    with pytest.raises(CodedValueError, match="without an extension"):
+        validate_part_name("x.mp3", EP)
+
+
+def _dir(tmp_path: Path, *names: str) -> Path:
+    for name in names:
+        (tmp_path / name).write_bytes(b"x")
+    return tmp_path
+
+
+@pytest.mark.parametrize("stem", ["Ep", "ep", "Ep.readable", "e\u0070".upper()])
+def test_the_episodes_own_names_are_reserved(tmp_path, stem) -> None:
+    with pytest.raises(CodedFileExistsError) as refused:
+        classify_part_name(tmp_path, EP, stem)
+
+    assert refused.value.code == "export_part_name_reserved"
+
+
+def test_an_nfd_variant_of_the_episode_stem_is_reserved(tmp_path) -> None:
+    with pytest.raises(CodedFileExistsError) as refused:
+        classify_part_name(tmp_path, "Caf\u00e9", "Cafe\u0301")
+
+    assert refused.value.code == "export_part_name_reserved"
+
+
+def test_a_directory_or_a_symlink_in_the_set_is_reserved(tmp_path) -> None:
+    (tmp_path / "X.mp3").mkdir()
+    (tmp_path / "Y.md").symlink_to(tmp_path / "elsewhere")
+    for stem in ("X", "Y"):
+        with pytest.raises(CodedFileExistsError) as refused:
+            classify_part_name(tmp_path, EP, stem)
+        assert refused.value.code == "export_part_name_reserved"
+
+
+def test_one_hand_placed_file_makes_a_name_exist_and_temps_and_backups_do_not(tmp_path) -> None:
+    _dir(tmp_path, f"X.{12}.{'a' * 32}.partial.mp3", f".X.mp3.{'b' * 32}.replaced")
+    assert classify_part_name(tmp_path, EP, "X") == []
+
+    _dir(tmp_path, "X.srt")
+
+    assert [p.name for p in classify_part_name(tmp_path, EP, "X")] == ["X.srt"]
+
+
+def test_a_custom_name_writes_its_set_and_keeps_the_number(ws, premix) -> None:
+    export_dir = ws.project.export_dir()
+
+    result = PipelineService(ws).export_part(5.0, 12.0, [{"ext": "mp3"}], name="Interview")
+
+    assert result.number is None and result.name == "Interview"
+    assert {p.name for p in result.paths} == {
+        "Interview.mp3",
+        "Interview.wav",
+        "Interview.md",
+        "Interview.srt",
+        "Interview.chapters.json",
+    }
+    record = json.loads(export_parts_path(ws.project).read_text(encoding="utf-8"))
+    assert record["parts"]["Interview"]["number"] is None
+    assert PipelineService(ws).export_part(12.0, 20.0, [{"ext": "mp3"}]).number == 1
+    assert (export_dir / f"{sanitize_export_stem(ws.project.name)} - Part 1.mp3").is_file()
+
+
+def test_naming_a_default_pattern_part_records_its_number(ws, premix) -> None:
+    stem = f"{sanitize_export_stem(ws.project.name)} - Part 7"
+
+    result = PipelineService(ws).export_part(5.0, 12.0, [{"ext": "mp3"}], name=stem)
+
+    assert result.number == 7
+    assert read_export_parts(ws.project)[stem.casefold()]["number"] == 7
+    assert PipelineService(ws).export_part(12.0, 20.0, [{"ext": "mp3"}]).number == 8
+
+
+def test_an_existing_name_is_refused_without_overwrite_and_nothing_changes(ws, premix) -> None:
+    service = PipelineService(ws)
+    first = service.export_part(5.0, 12.0, [{"ext": "mp3"}], name="Interview")
+    before = {p: _digest(p) for p in first.paths}
+    record = export_parts_path(ws.project).read_bytes()
+    listing = sorted(p.name for p in ws.project.export_dir().iterdir())
+
+    with pytest.raises(CodedFileExistsError) as refused:
+        service.export_part(15.0, 25.0, [{"ext": "mp3"}], name="Interview")
+
+    assert refused.value.code == "export_part_name_exists"
+    assert str(ws.project.export_dir()) not in str(refused.value)
+    assert {p: _digest(p) for p in first.paths} == before
+    assert export_parts_path(ws.project).read_bytes() == record
+    assert sorted(p.name for p in ws.project.export_dir().iterdir()) == listing
+
+
+def test_overwrite_replaces_the_whole_set_and_the_record(ws, premix) -> None:
+    service = PipelineService(ws)
+    service.export_part(5.0, 12.0, [{"ext": "flac"}, {"ext": "mp3"}], name="Interview")
+    export_dir = ws.project.export_dir()
+    old_mp3 = _digest(export_dir / "Interview.mp3")
+    assert (export_dir / "Interview.chapters.json").is_file()
+    ws.mutate("chapters", "chapters", lambda p: setattr(p, "chapters", []))
+
+    result = service.export_part(21.0, 25.0, [{"ext": "mp3"}], name="Interview", overwrite=True)
+
+    assert _digest(export_dir / "Interview.mp3") != old_mp3
+    assert not (export_dir / "Interview.chapters.json").exists()
+    assert not (export_dir / "Interview.flac").exists()
+    assert "Interview.flac" in result.replaced and "Interview.chapters.json" in result.replaced
+    assert not [p for p in export_dir.iterdir() if p.name.endswith(".replaced")]
+    entry = read_export_parts(ws.project)["interview"]
+    assert (entry["start_s"], entry["end_s"]) == (21.0, 25.0)
+
+
+def test_overwrite_never_takes_the_episodes_own_files(ws, premix) -> None:
+    untouched = _plant_episode_files(ws)
+    stem = sanitize_export_stem(ws.project.name)
+
+    with pytest.raises(CodedFileExistsError) as refused:
+        PipelineService(ws).export_part(5.0, 12.0, [{"ext": "mp3"}], name=stem, overwrite=True)
+
+    assert refused.value.code == "export_part_name_reserved"
+    assert {path: _digest(path) for path in untouched} == untouched
+
+
+def test_overwrite_takes_a_hand_placed_file_of_the_name(ws, premix) -> None:
+    export_dir = ws.project.export_dir()
+    export_dir.mkdir(parents=True, exist_ok=True)
+    (export_dir / "Notes.vtt").write_bytes(b"hand made")
+
+    result = PipelineService(ws).export_part(
+        5.0, 12.0, [{"ext": "mp3"}], name="Notes", overwrite=True
+    )
+
+    assert result.replaced == ["Notes.vtt"]
+    assert not (export_dir / "Notes.vtt").exists()
+
+
+def test_a_cancel_after_rendering_leaves_the_old_set_byte_for_byte(ws, premix) -> None:
+    service = PipelineService(ws)
+    first = service.export_part(5.0, 12.0, [{"ext": "mp3"}], name="Interview")
+    before = {p: p.read_bytes() for p in first.paths}
+    rendered = {"done": False}
+    real = part_module.render_audio_formats
+
+    def render_then_flag(*args, **kwargs):
+        real(*args, **kwargs)
+        rendered["done"] = True
+
+    # Only the check right before the swap can see this cancel: every earlier one runs before it.
+    with patch.object(part_module, "render_audio_formats", render_then_flag):
+        with pytest.raises(CancelledProgress):
+            service.export_part(
+                15.0,
+                25.0,
+                [{"ext": "mp3"}],
+                name="Interview",
+                overwrite=True,
+                cancel_check=lambda: rendered["done"],
+            )
+
+    assert rendered["done"]
+    assert {p: p.read_bytes() for p in first.paths} == before
+    assert not [p for p in ws.project.export_dir().iterdir() if p.name.endswith(".replaced")]
+
+
+def test_the_record_is_version_two_and_a_version_one_file_reads_empty(ws, premix) -> None:
+    PipelineService(ws).export_part(5.0, 12.0, [{"ext": "mp3"}], name="Interview")
+    path = export_parts_path(ws.project)
+    record = json.loads(path.read_text(encoding="utf-8"))
+    assert record["version"] == RECORD_VERSION == 2
+
+    record["version"] = 1
+    path.write_text(json.dumps(record), encoding="utf-8")
+
+    assert read_export_parts(ws.project) == {}
+    # A custom name is found through the record alone, so without it the files are not listed.
+    assert "Interview.mp3" not in _listed(ws, host=True)
+
+
+def test_a_custom_part_is_listed_labelled_and_follows_the_edit_head(ws, premix) -> None:
+    service = PipelineService(ws)
+    service.export_part(5.0, 12.0, [{"ext": "mp3"}], name="Interview")
+    service.export_part(5.0, 12.0, [{"ext": "mp3"}])
+    stem = sanitize_export_stem(ws.project.name)
+
+    host = _listed(ws, host=True)
+
+    assert host["Interview.mp3"] == ("part", "Interview \u00b7 0:05\u20130:12", True)
+    order = [k for k in host if k.endswith(".mp3")]
+    assert order == [f"{stem} - Part 1.mp3", "Interview.mp3"]
+    assert _listed(ws, host=False) == {}
+
+    ws.mutate("fader", "fader", lambda p: setattr(p.track_by_id("host"), "fader_db", -3.0))
+    assert _listed(ws, host=True)["Interview.mp3"][2] is False
+
+    service.export_part(5.0, 12.0, [{"ext": "mp3"}], name="Interview", overwrite=True)
+    assert _listed(ws, host=True)["Interview.mp3"][2] is True
+
+
+def test_a_record_stem_equal_to_the_episode_stem_is_not_listed(ws, premix) -> None:
+    from podcast_mcp.export.part_record import write_export_part
+
+    stem = sanitize_export_stem(ws.project.name)
+    path = ws.project.export_dir() / f"{stem}.mp3"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"EPISODE")
+    write_export_part(ws.project, stem, None, "head", 1.0, 5.0, [path])
+
+    assert _listed(ws, host=True) == {}
+    assert [f.kind for f in ExportFilesService(ws, host_files=True).list()] == ["audio"]

@@ -9,7 +9,7 @@ import typer
 
 from podcast_mcp.cli.cancel import CANCELLED_EXIT_CODE, sigint_cancel
 from podcast_mcp.cli.context import get_progress
-from podcast_mcp.export.part import PartExport, parse_part_range
+from podcast_mcp.export.part import PartExport, parse_part_request
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.pipeline import (
     AudioExportResult,
@@ -257,11 +257,24 @@ def export_audio_cmd(
     end: float | None = typer.Option(
         None, "--end", help="Export a Part: timeline end seconds. Needs --start."
     ),
+    name: str | None = typer.Option(
+        None,
+        "--name",
+        help="File name without extension; refused if taken unless --overwrite",
+    ),
+    overwrite: bool = typer.Option(
+        False,
+        "--overwrite",
+        help="Replace every file of an earlier export with this name (never the episode's own files)",
+    ),
 ) -> None:
     try:
-        part_range = parse_part_range(start, end)
+        part_request = parse_part_request(start, end, name, overwrite)
     except ValueError as exc:
-        raise typer.BadParameter(f"--start and --end: {exc}") from exc
+        missing = " and ".join(
+            flag for flag, value in (("--start", start), ("--end", end)) if value is None
+        )
+        raise typer.BadParameter(f"{exc} Missing {missing}.") from exc
     ws = ProjectWorkspace.open(project)
     parsed: list[dict] | None = None
     if formats:
@@ -273,8 +286,15 @@ def export_audio_cmd(
         service = PipelineService(ws)
         result: AudioExportResult | PartExport
         try:
-            if part_range is not None:
-                result = service.export_part(*part_range, parsed, cancel_check=cancel_requested)
+            if part_request is not None:
+                result = service.export_part(
+                    part_request.start_s,
+                    part_request.end_s,
+                    parsed,
+                    name=part_request.name,
+                    overwrite=part_request.overwrite,
+                    cancel_check=cancel_requested,
+                )
             else:
                 result = service.export_audio(parsed, cancel_check=cancel_requested)
         except CancelledProgress:
