@@ -398,8 +398,20 @@ def test_unavailable_named_peer_raw_mapping_refuses_review(tmp_path: Path, layou
             )
         )
     else:
-        ws.project.clips[1].join_in_mode = "crossfade"
-        ws.project.clips[1].fade_in_ms = 10
+        guest = ws.project.clips[1]
+        guest.source_end = 1.5
+        guest.fade_out_ms = 100
+        ws.project.clips.append(
+            Clip(
+                id="guest-overlap",
+                track_id="guest",
+                source_start=1.4,
+                source_end=3,
+                timeline_start=1.4,
+                join_in_mode="crossfade",
+                fade_in_ms=100,
+            )
+        )
     result = review(ws, 0.5, 0.9)
     assert not result["review_candidates"]
     assert "unavailable_peer_review_media" in {row["reason"] for row in result["review_reasons"]}

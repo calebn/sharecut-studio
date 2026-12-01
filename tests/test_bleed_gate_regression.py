@@ -308,16 +308,85 @@ def test_segment_beginning_inside_attenuation_fade_matches_full_render(tmp_path)
     )
 
 
-def test_crossfade_layout_preserves_audio_and_explains_gate_abstention(tmp_path):
-    from podcast_mcp.engines.bleed_gate import build_bleed_gate_plan
+def _recut_host_lane(project, variant):
     from podcast_mcp.models import ClipJoinMode
 
-    project = _episode(tmp_path)
-    project.clips[0].join_in_mode = ClipJoinMode.CROSSFADE
-    project.clips[0].fade_in_ms = 500
-    plan = build_bleed_gate_plan(project, "host", defaults=load_defaults())
+    first = project.clips[0]
+    guest = project.clips[1]
+    project.timeline.clips[:] = [guest]
+    start = {"cut": 1.5, "touching": 1.5, "gap": 1.52, "overlap": 1.4}[variant]
+    left = first.model_copy(update={"id": "host-a", "source_start": 0.0, "source_end": 1.5})
+    right = first.model_copy(
+        update={"id": "host-b", "source_start": 1.6, "source_end": 4.0, "timeline_start": start}
+    )
+    if variant != "cut":
+        right.join_in_mode = ClipJoinMode.CROSSFADE
+        right.fade_in_ms = 100
+        left.fade_out_ms = 100
+    project.timeline.clips.extend([left, right])
+    return project
+
+
+def _plan(project):
+    from podcast_mcp.engines.bleed_gate import build_bleed_gate_plan
+
+    return build_bleed_gate_plan(project, "host", defaults=load_defaults())
+
+
+def _render_host(project, tmp_path, name):
+    out = tmp_path / name
+    render_track_from_timeline(project, project.track_by_id("host"), out, {})
+    return out
+
+
+def _raw_length(project):
+    from podcast_mcp.engines.ungated_audio import raw_timeline_samples
+
+    return len(raw_timeline_samples(project, "host", sample_rate=RATE))
+
+
+CLOCK_REASON = "unsupported_crossfade_evidence_clock"
+
+
+def test_a_join_across_a_gap_plays_plain_fades_and_gates(tmp_path):
+    cut = _recut_host_lane(_episode(tmp_path / "cut"), "cut")
+    project = _recut_host_lane(_episode(tmp_path / "gap"), "gap")
+    plan = _plan(project)
+    assert CLOCK_REASON not in plan.reasons
+    assert plan.attenuation_spans
+    cut_render = _read_pcm(_render_host(cut, tmp_path, "cut.wav"))
+    gap_render = _read_pcm(_render_host(project, tmp_path, "gap.wav"))
+    before = np.arange(len(cut_render)) / RATE < 1.2
+    assert np.array_equal(cut_render[before], gap_render[: len(cut_render)][before])
+
+
+def test_touching_blended_crossfade_does_not_abstain_and_keeps_the_clock(tmp_path):
+    cut = _recut_host_lane(_episode(tmp_path / "cut"), "cut")
+    blended = _recut_host_lane(_episode(tmp_path / "blend"), "touching")
+    plan = _plan(blended)
+    assert CLOCK_REASON not in plan.reasons
+    assert plan.attenuation_spans
+    assert plan.attenuation_spans == _plan(cut).attenuation_spans
+    cut_render = _read_pcm(_render_host(cut, tmp_path, "cut.wav"))
+    blend_render = _read_pcm(_render_host(blended, tmp_path, "blend.wav"))
+    assert len(blend_render) == _raw_length(blended)
+    assert len(blend_render) == len(cut_render)
+    far = np.abs(np.arange(len(cut_render)) / RATE - 1.5) > 0.3
+    assert np.array_equal(cut_render[far], blend_render[far])
+
+
+def test_overlapped_blended_crossfade_abstains_because_the_render_loses_the_clock(tmp_path):
+    project = _recut_host_lane(_episode(tmp_path), "overlap")
+    assert _plan(project).reasons == (CLOCK_REASON,)
+    render = _read_pcm(_render_host(project, tmp_path, "overlap.wav"))
+    assert len(render) != _raw_length(project)
+
+
+def test_crossfade_layout_preserves_audio_and_explains_gate_abstention(tmp_path):
+    project = _recut_host_lane(_episode(tmp_path), "overlap")
+    plan = _plan(project)
     assert plan.attenuation_spans == ()
-    assert plan.reasons == ("unsupported_crossfade_evidence_clock",)
+    assert plan.reasons == (CLOCK_REASON,)
     before = (project.artifacts_dir() / "tracks" / "host.wav").read_bytes()
     snapshot = project.model_dump(mode="json")
     with render_lock(project):
@@ -330,9 +399,169 @@ def test_crossfade_layout_preserves_audio_and_explains_gate_abstention(tmp_path)
             defaults=load_defaults(),
         )
     assert result["applied_count"] == 0
-    assert result["skipped"][0]["reason"] == "unsupported_crossfade_evidence_clock"
+    assert result["skipped"][0]["reason"] == CLOCK_REASON
     assert (project.artifacts_dir() / "tracks" / "host.wav").read_bytes() == before
     assert project.model_dump(mode="json") == snapshot
+
+
+def test_lone_crossfade_mode_first_clip_does_not_abstain(tmp_path):
+    from podcast_mcp.models import ClipJoinMode
+
+    project = _episode(tmp_path)
+    project.clips[0].join_in_mode = ClipJoinMode.CROSSFADE
+    project.clips[0].fade_in_ms = 500
+    plan = _plan(project)
+    assert CLOCK_REASON not in plan.reasons
+    assert plan.attenuation_spans
+
+
+def _hash(project):
+    from podcast_mcp.engines.play_audit import track_render_hash
+
+    return track_render_hash(project, "host", defaults=load_defaults())
+
+
+def _abstaining_layout(monkeypatch):
+    monkeypatch.setattr(
+        "podcast_mcp.engines.bleed_gate.raw_evidence_layout_reason", lambda *_args: CLOCK_REASON
+    )
+
+
+def test_touching_blend_hash_differs_from_the_abstaining_layouts_hash(tmp_path, monkeypatch):
+    project = _recut_host_lane(_episode(tmp_path), "touching")
+    now = _hash(project)
+    _abstaining_layout(monkeypatch)
+    assert _hash(project) != now
+
+
+def test_flipping_an_overlapped_blend_into_a_touching_one_changes_the_layout_key(tmp_path):
+    from podcast_mcp.engines.bleed_gate import bleed_gate_payload
+
+    project = _recut_host_lane(_episode(tmp_path), "overlap")
+    defaults = load_defaults()
+    assert bleed_gate_payload(project, "host", defaults=defaults)["layout"]["host"] == CLOCK_REASON
+    project.clips[1].timeline_start = 1.5
+    assert bleed_gate_payload(project, "host", defaults=defaults)["layout"]["host"] is None
+
+
+def test_peer_lane_overlapped_blend_is_part_of_the_hosts_layout_key(tmp_path):
+    from podcast_mcp.engines.bleed_gate import bleed_gate_payload
+    from podcast_mcp.models import ClipJoinMode
+
+    project = _episode(tmp_path)
+    plain = bleed_gate_payload(project, "host", defaults=load_defaults())
+    guest = project.clips[1]
+    left = guest.model_copy(update={"id": "g-a", "source_end": 1.5, "fade_out_ms": 100})
+    right = guest.model_copy(
+        update={
+            "id": "g-b",
+            "source_start": 1.6,
+            "timeline_start": 1.4,
+            "join_in_mode": ClipJoinMode.CROSSFADE,
+            "fade_in_ms": 100,
+        }
+    )
+    project.timeline.clips[:] = [project.clips[0], left, right]
+    payload = bleed_gate_payload(project, "host", defaults=load_defaults())
+    assert "layout" not in plain
+    assert payload["layout"] == {"guest": CLOCK_REASON, "host": None}
+
+
+def test_a_lane_without_a_crossfade_clip_keeps_its_hash_whatever_the_layout_says(
+    tmp_path, monkeypatch
+):
+    from podcast_mcp.engines.bleed_gate import bleed_gate_payload
+
+    project = _recut_host_lane(_episode(tmp_path), "cut")
+    assert "layout" not in bleed_gate_payload(project, "host", defaults=load_defaults())
+    before = _hash(project)
+    _abstaining_layout(monkeypatch)
+    assert _hash(project) == before
+
+
+def test_a_stem_written_for_the_abstaining_layout_is_stale_after_the_flip(tmp_path, monkeypatch):
+    from podcast_mcp.engines.play_audit import stem_is_fresh
+
+    project = _recut_host_lane(_episode(tmp_path), "touching")
+    defaults = load_defaults()
+    with monkeypatch.context() as old:
+        _abstaining_layout(old)
+        write_stem_hash(project, "host", defaults=defaults)
+        assert stem_is_fresh(project, "host", defaults=defaults)
+    assert not stem_is_fresh(project, "host", defaults=defaults)
+    write_stem_hash(project, "host", defaults=defaults)
+    assert stem_is_fresh(project, "host", defaults=defaults)
+
+
+def _gate_warnings(caplog):
+    return [
+        record
+        for record in caplog.records
+        if record.levelname == "WARNING"
+        and ("unsupported_" in record.getMessage() or "unavailable_" in record.getMessage())
+    ]
+
+
+def _apply_gate(project, tmp_path):
+    wav = _render_host(project, tmp_path, "gated.wav")
+    apply_track_transcript_gate(
+        project, "host", wav, timeline_start=0, timeline_end=4, defaults=load_defaults()
+    )
+
+
+def test_gate_warns_when_the_plan_is_empty_with_an_unsupported_reason(tmp_path, caplog):
+    project = _recut_host_lane(_episode(tmp_path), "overlap")
+    plan = _plan(project)
+    assert plan.attenuation_spans == ()
+    assert plan.reasons == (CLOCK_REASON,)
+    with caplog.at_level("WARNING"):
+        _apply_gate(project, tmp_path)
+    assert any(CLOCK_REASON in record.getMessage() for record in _gate_warnings(caplog))
+
+
+def test_gate_warns_once_per_track_and_reasons(tmp_path, caplog):
+    project = _recut_host_lane(_episode(tmp_path), "overlap")
+    with caplog.at_level("WARNING"):
+        _apply_gate(project, tmp_path)
+        _apply_gate(project, tmp_path)
+    assert len([r for r in _gate_warnings(caplog) if CLOCK_REASON in r.getMessage()]) == 1
+
+
+def test_gate_is_silent_when_the_plan_has_spans(tmp_path, caplog):
+    project = _episode(tmp_path)
+    assert _plan(project).attenuation_spans
+    with caplog.at_level("WARNING"):
+        _apply_gate(project, tmp_path)
+    assert _gate_warnings(caplog) == []
+
+
+def _stub_plan(monkeypatch, reasons):
+    from podcast_mcp.engines import transcript_gated_play
+    from podcast_mcp.engines.bleed_gate import BleedGatePlan
+
+    monkeypatch.setattr(
+        transcript_gated_play,
+        "build_bleed_gate_plan",
+        lambda *args, **kwargs: BleedGatePlan(reasons=reasons),
+    )
+
+
+def test_gate_is_silent_when_the_empty_plan_reason_is_not_unsupported(
+    tmp_path, caplog, monkeypatch
+):
+    project = _episode(tmp_path)
+    _stub_plan(monkeypatch, ("uncertain_foreign_ownership",))
+    with caplog.at_level("WARNING"):
+        _apply_gate(project, tmp_path)
+    assert [r for r in caplog.records if r.levelname == "WARNING"] == []
+
+
+def test_gate_warns_when_the_empty_plan_reason_is_unavailable(tmp_path, caplog, monkeypatch):
+    project = _episode(tmp_path)
+    _stub_plan(monkeypatch, ("unavailable_evidence",))
+    with caplog.at_level("WARNING"):
+        _apply_gate(project, tmp_path)
+    assert any("unavailable_evidence" in r.getMessage() for r in _gate_warnings(caplog))
 
 
 def test_other_lane_origin_copy_cannot_protect_selected_lane_foreign_audio(tmp_path):

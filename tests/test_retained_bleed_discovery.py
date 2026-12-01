@@ -368,8 +368,20 @@ def test_unknown_peer_scope_and_budget_fail_closed(
     if peer_case == "unreadable":
         (tmp_path / "raw" / "third.wav").unlink()
     elif peer_case == "crossfade":
-        placement.join_in_mode = ClipJoinMode.CROSSFADE
-        placement.fade_in_ms = 20
+        placement.source_end = 3
+        placement.fade_out_ms = 100
+        project.clips.append(
+            placement.model_copy(
+                update={
+                    "id": "third-overlap",
+                    "source_start": 2.9,
+                    "source_end": 6,
+                    "timeline_start": 2.9,
+                    "join_in_mode": ClipJoinMode.CROSSFADE,
+                    "fade_in_ms": 100,
+                }
+            )
+        )
     elif peer_case == "muted":
         peer.muted = True
     else:

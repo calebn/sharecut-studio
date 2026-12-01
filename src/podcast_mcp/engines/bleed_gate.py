@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 import wave
 from collections.abc import Mapping
@@ -46,6 +47,7 @@ from podcast_mcp.engines.session_timeline import (
 from podcast_mcp.engines.ungated_audio import raw_evidence_layout_reason, raw_timeline_samples
 from podcast_mcp.models import Clip, EpisodeProject, Transcript, TranscriptGateScope, TranscriptWord
 from podcast_mcp.util.batch_scope import frozen
+from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.dsp import bool_runs, bridge_short_dips, frame_rms_db_stream
 from podcast_mcp.util.intervals import (
@@ -132,6 +134,15 @@ _LATE_TRACK_SHARE = 0.5
 _SYLLABLE_RISE = round(_SYLLABLE_RISE_SEC / _OWNER_HOP_SEC)
 
 
+logger = logging.getLogger(__name__)
+_WARNED: BoundedCache[tuple[str, tuple[str, ...]], bool] = BoundedCache(256)
+
+
+def evidence_unavailable_reason(reason: str) -> bool:
+    """True for a plan reason that says the gate could not read or trust its evidence."""
+    return reason.startswith(("unavailable_", "unsupported_"))
+
+
 @dataclass(frozen=True)
 class BleedGatePlan:
     attenuation_spans: tuple[tuple[float, float], ...] = ()
@@ -200,6 +211,20 @@ class BleedGatePlan:
                 values = (floor + (1 - floor) * ramp).astype(np.float32)
             gains[selected] = np.minimum(gains[selected], values[selected])
         return gains
+
+
+def warn_if_gate_has_no_effect(plan: BleedGatePlan, track_id: str) -> None:
+    """Log once per process when a plan attenuates nothing because its evidence is unavailable."""
+    reasons = [reason for reason in plan.reasons if evidence_unavailable_reason(reason)]
+    if reasons and not plan.attenuation_spans:
+        key = (track_id, tuple(reasons))
+        with _WARNED.lock:
+            if key in _WARNED:
+                return
+            _WARNED.put(key, True)
+        logger.warning(
+            "transcript gate on track %s attenuates nothing: %s", track_id, ", ".join(reasons)
+        )
 
 
 @dataclass(frozen=True)
@@ -1036,6 +1061,20 @@ def _gate_words(source_id: str | None, transcript: Transcript) -> list[dict[str,
     )
 
 
+def _layout_key(project: EpisodeProject, lane_ids: list[str]) -> dict[str, Any]:
+    """Per-lane join layout verdicts, present only while a checked lane has a blended crossfade."""
+    from podcast_mcp.engines.clips_ops import clips_for_track
+    from podcast_mcp.models import ClipJoinMode
+
+    if not any(
+        clip.join_in_mode == ClipJoinMode.CROSSFADE and clip.fade_in_ms > 0
+        for tid in lane_ids
+        for clip in clips_for_track(project, tid)
+    ):
+        return {}
+    return {"layout": {tid: raw_evidence_layout_reason(project, tid) for tid in lane_ids}}
+
+
 def bleed_gate_payload(
     project: EpisodeProject, track_id: str, *, defaults: EffectiveConfig
 ) -> dict[str, Any]:
@@ -1132,4 +1171,5 @@ def bleed_gate_payload(
         if track.transcript_gate_scope is not None
         else None,
         "inputs": inputs,
+        **_layout_key(project, sorted(relevant)),
     }
