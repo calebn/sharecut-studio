@@ -120,6 +120,9 @@ test("Cut all cuts the group's sure cuts at once, leaves the unsure one, and one
       const fillers = page.getByRole("region", { name: "Fillers" });
       const rows = fillers.locator(".sys-queue-main");
       await expect(rows).toHaveCount(3);
+      await expect(
+        page.getByText("Check the transcript before cutting", { exact: true }),
+      ).toBeVisible();
       await fillers.getByRole("button", { name: "Cut all 2" }).click();
       await page.getByRole("button", { name: "Cut anyway" }).click();
 
