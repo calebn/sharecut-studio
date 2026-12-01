@@ -311,7 +311,7 @@ def test_the_host_listing_names_the_export_folder_by_name(ws, folder, client) ->
 @pytest.mark.parametrize(
     ("export_dir", "label"),
     [
-        (PurePosixPath("/home/me/Field Notes/export"), "Field Notes/export"),
+        (PurePosixPath("/srv/shows/Field Notes/export"), "Field Notes/export"),
         (PurePosixPath("/export"), None),
     ],
 )
