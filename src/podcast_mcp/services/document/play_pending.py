@@ -356,7 +356,7 @@ class _PlayPending(_PlayCompose, _PlayHeadroom):
                 "window": [round(window.play_start, 3), round(window.play_end, 3)],
                 "pad_sec": round(window.pad_sec, 3),
                 # Bump when a side renders differently for the same inputs.
-                "render_rev": 7,
+                "render_rev": 8 if side == "current" else 7,
                 # The Current side is cut from a fresh premix, else adaptive tracks from fresh stems.
                 "premix": master_source_hash(self.project)
                 if side == "current" and self._fresh_premix() is not None
@@ -425,8 +425,8 @@ class _PlayPending(_PlayCompose, _PlayHeadroom):
                 )
                 self._mark_play_cache_used(out)
                 return out
-        stems = frozenset(self._stem_window_tracks(project)) if side == "current" else frozenset()
         trim = self.mix_trim_db(lock_timeout=lock_timeout)
+        stems = frozenset(self._stem_window_tracks(project)) if side == "current" else frozenset()
         self._render_mix_window(
             project, window.play_start, play_end, out, trim_db=trim, stems=stems
         )
