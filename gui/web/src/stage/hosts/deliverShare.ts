@@ -16,6 +16,7 @@ export function shareOptionsOf(
     choices: flow.choices,
     onChoices: flow.setChoices,
     busy: flow.busy,
+    creatingReview: flow.creatingReview,
     recovery: flow.recovery,
     refreshFor: flow.refreshFor,
     error: flow.error,

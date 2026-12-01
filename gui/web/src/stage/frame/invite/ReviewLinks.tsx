@@ -140,6 +140,7 @@ export function ReviewLinks({
             },
           ]}
           noMix={noMix ? { onRefresh: onRefreshMix } : undefined}
+          making={options.creatingReview}
           disabledReason={copyReasonOf(options)}
           onCopy={() => onCreate()}
         />

@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useRecordHostStore } from "../../../record/hostStore";
@@ -200,5 +200,82 @@ describe("Invite End room", () => {
     expect(end).toHaveAccessibleDescription(
       "Wait for the current action to finish.",
     );
+  });
+});
+
+describe("Invite ready row while the review link is made", () => {
+  const makingName = "Making link… new Commenter link";
+
+  it("names the button, marks it aria-disabled and busy, and keeps it natively enabled", () => {
+    render(
+      <InviteBody options={shareOptionsFixture({ creatingReview: true })} />,
+    );
+    const button = screen.getByRole("button", { name: makingName });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).toHaveAttribute("aria-busy", "true");
+    expect(button).not.toBeDisabled();
+  });
+
+  it("keeps focus on the same button when making toggles", () => {
+    const { rerender } = render(
+      <InviteBody options={shareOptionsFixture({ creatingReview: false })} />,
+    );
+    const button = screen.getByRole("button", {
+      name: "Copy new Commenter link",
+    });
+    act(() => button.focus());
+    expect(button).toHaveFocus();
+    rerender(
+      <InviteBody
+        options={shareOptionsFixture({ creatingReview: true, busy: true })}
+      />,
+    );
+    expect(screen.getByRole("button", { name: makingName })).toBe(button);
+    expect(button).toHaveFocus();
+    rerender(
+      <InviteBody options={shareOptionsFixture({ creatingReview: false })} />,
+    );
+    expect(button).toHaveFocus();
+  });
+
+  it("keeps the role chip disabled while making, and the button focused and enabled", () => {
+    const { rerender } = render(
+      <InviteBody options={shareOptionsFixture({ creatingReview: false })} />,
+    );
+    const copy = screen.getByRole("button", {
+      name: "Copy new Commenter link",
+    });
+    act(() => copy.focus());
+    rerender(
+      <InviteBody
+        options={shareOptionsFixture({ creatingReview: true, busy: true })}
+      />,
+    );
+    const roles = within(
+      screen.getAllByRole("group", { name: "Who can open it" })[0],
+    ).getAllByRole("button");
+    expect(roles.length).toBeGreaterThan(0);
+    for (const role of roles) expect(role).toBeDisabled();
+    const making = screen.getByRole("button", { name: makingName });
+    expect(making).not.toBeDisabled();
+    expect(making).toHaveFocus();
+  });
+
+  it("does not copy or create when pressed while making", async () => {
+    const user = userEvent.setup();
+    const onCopy = vi.fn();
+    const onCreate = vi.fn();
+    render(
+      <InviteBody
+        options={shareOptionsFixture({
+          creatingReview: true,
+          onCopy,
+          onCreate,
+        })}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: makingName }));
+    expect(onCopy).not.toHaveBeenCalled();
+    expect(onCreate).not.toHaveBeenCalled();
   });
 });

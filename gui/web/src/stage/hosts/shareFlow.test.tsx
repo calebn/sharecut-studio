@@ -366,6 +366,85 @@ describe("creating a link", () => {
     );
   });
 
+  it("reports a review link being made while the create is pending, and clears it after success", async () => {
+    const minted = deferred<HostShareRow>();
+    createHostShare.mockReturnValue(minted.promise);
+    mount();
+    expect(flow.creatingReview).toBe(false);
+    act(() => flow.create());
+    expect(flow.creatingReview).toBe(true);
+    await act(async () => minted.resolve(liveRow));
+    await waitFor(() => expect(flow.creatingReview).toBe(false));
+  });
+
+  it("clears the review link being made after the create is refused", async () => {
+    const minted = deferred<HostShareRow>();
+    createHostShare.mockReturnValue(minted.promise);
+    mount();
+    act(() => flow.create());
+    expect(flow.creatingReview).toBe(true);
+    await act(async () => minted.reject(new ApiError("Nope", "other", 500)));
+    await waitFor(() => expect(flow.creatingReview).toBe(false));
+  });
+
+  it("clears the review link being made when Deliver is left or the project changes", async () => {
+    const minted = deferred<HostShareRow>();
+    createHostShare.mockReturnValue(minted.promise);
+    mount();
+    act(() => flow.create());
+    expect(flow.creatingReview).toBe(true);
+    leaveDeliver();
+    expect(flow.creatingReview).toBe(false);
+    enterDeliver();
+    act(() => flow.create());
+    expect(flow.creatingReview).toBe(true);
+    act(() =>
+      useDawStore.setState({
+        projectPath: "/tmp/other.project.json",
+        projectEpoch: 2,
+      }),
+    );
+    expect(flow.creatingReview).toBe(false);
+    await act(async () => minted.resolve(liveRow));
+    expect(flow.creatingReview).toBe(false);
+  });
+
+  it("shows the review link being made during the Refresh mix retry, not for a listen link", async () => {
+    const stale = () => new ApiError("stale", "stale_mix", 409);
+    const refresh = deferred<{ status: "ok" }>();
+    const minted = deferred<HostShareRow>();
+    execute.mockReturnValue(refresh.promise);
+    createHostShare
+      .mockRejectedValueOnce(stale())
+      .mockReturnValueOnce(minted.promise);
+    mount();
+    act(() => flow.create());
+    await waitFor(() => expect(flow.recovery.kind).toBe("needs_refresh"));
+    expect(flow.creatingReview).toBe(false);
+    act(() => flow.refreshMix());
+    expect(flow.creatingReview).toBe(true);
+    await act(async () => refresh.resolve({ status: "ok" }));
+    await waitFor(() => expect(createHostShare).toHaveBeenCalledTimes(2));
+    expect(flow.creatingReview).toBe(true);
+    await act(async () => minted.resolve(liveRow));
+    await waitFor(() => expect(flow.creatingReview).toBe(false));
+  });
+
+  it("does not report a review link being made for a listen link retry", async () => {
+    const stale = () => new ApiError("stale", "stale_mix", 409);
+    const refresh = deferred<{ status: "ok" }>();
+    execute.mockReturnValue(refresh.promise);
+    createHostShare.mockRejectedValueOnce(stale()).mockResolvedValue(liveRow);
+    mount();
+    act(() => flow.create(LISTEN_CHOICES));
+    await waitFor(() => expect(flow.recovery.kind).toBe("needs_refresh"));
+    act(() => flow.refreshMix());
+    expect(flow.creatingReview).toBe(false);
+    await act(async () => refresh.resolve({ status: "ok" }));
+    await waitFor(() => expect(createHostShare).toHaveBeenCalledTimes(2));
+    expect(flow.creatingReview).toBe(false);
+  });
+
   it("writes nothing to the clipboard when Deliver is left before the link arrives", async () => {
     class FakeItem {
       readonly items: Record<string, Promise<Blob>>;

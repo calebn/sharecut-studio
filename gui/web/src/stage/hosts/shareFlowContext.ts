@@ -19,6 +19,7 @@ export type ShareFlow = {
   setChoices: (next: ShareChoices) => void;
   /** One action runs at a time; a second is dropped while this is true. */
   busy: boolean;
+  creatingReview: boolean;
   recovery: ShareCreateRecovery;
   /** The choices of the create that needs Refresh mix: the row that asked shows "Make a mix to share". */
   refreshFor: { choices: ShareChoices; listen: boolean } | null;

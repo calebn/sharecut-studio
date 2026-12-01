@@ -53,6 +53,7 @@ export type LinkRowProps = {
   /** Names the link for assistive technology when a page has several rows: "Copy Commenter link". */
   linkName?: string;
   disabledReason?: string;
+  making?: boolean;
   /** Shown while there is no link; the default says the first Copy makes it. */
   placeholder?: string;
   onCopy: () => void;
@@ -75,6 +76,7 @@ export function LinkRow({
   more = [],
   linkName,
   disabledReason,
+  making = false,
   placeholder = "Made when you copy it",
   onCopy,
 }: LinkRowProps) {
@@ -88,14 +90,17 @@ export function LinkRow({
     );
   }
   const people = openedCount ?? openedBy.length;
+  const makingNow = making && copyState === "idle";
   const label =
     copyState === "copied"
       ? "Copied"
       : copyState === "blocked" && !share
         ? `Press ${capsOf({ key: "C", mod: true }).join(" ")}`
-        : share
-          ? "Share"
-          : "Copy";
+        : makingNow
+          ? "Making link…"
+          : share
+            ? "Share"
+            : "Copy";
   return (
     <div
       className="sys-link"
@@ -169,9 +174,19 @@ export function LinkRow({
         ) : null}
         <Button
           variant="default"
-          disabledReason={disabledReason}
-          aria-label={linkName ? `${label} ${linkName}` : undefined}
-          onClick={onCopy}
+          disabledReason={makingNow ? undefined : disabledReason}
+          aria-label={
+            makingNow
+              ? linkName
+                ? `${label} ${linkName}`
+                : label
+              : linkName
+                ? `${label} ${linkName}`
+                : undefined
+          }
+          aria-disabled={makingNow || undefined}
+          aria-busy={makingNow || undefined}
+          onClick={makingNow ? undefined : onCopy}
           aria-live="polite"
         >
           <SystemIcon name={iconOf("copyLink")} size={14} />
