@@ -264,6 +264,33 @@ def test_recent_snapshots_lead_with_the_three_newest_downloads_and_respect_the_l
     assert len(mgr.recent_snapshots(limit=2)) == 2
 
 
+def test_recent_snapshots_keep_the_live_job_when_downloads_and_history_fill_the_limit() -> None:
+    mgr = JobManager()
+    for i in range(3):
+        mgr._catalog._bootstrap_finished[f"d{i}"] = Job.bootstrap(f"d{i}", ["rnnoise"])
+    for i in range(8):
+        job = mgr.adopt_agent_job(tool_id=f"t{i}", label=f"L{i}", claim=f"c{i}")
+        mgr.complete_agent_job(job, status="ok")
+    live = mgr.adopt_agent_job(tool_id="tl", label="LIVE", claim="cl")
+
+    snaps = mgr.recent_snapshots(limit=10)
+    assert len(snaps) == 10
+    assert live.id in [s["id"] for s in snaps]
+    assert [s["kind"] for s in snaps[:3]] == ["bootstrap"] * 3
+
+
+def test_recent_snapshots_count_a_download_once_when_it_is_current_and_finished() -> None:
+    mgr = JobManager()
+    job = Job.bootstrap("d0", ["rnnoise"])
+    mgr._catalog._bootstrap_finished[job.id] = job
+    mgr._catalog._bootstrap_job = job
+    for i in range(2):
+        other = Job.bootstrap(f"d{i + 1}", ["rnnoise"])
+        mgr._catalog._bootstrap_finished[other.id] = other
+    ids = [s["id"] for s in mgr.recent_snapshots(limit=10)]
+    assert sorted(ids) == ["d0", "d1", "d2"]
+
+
 def test_slot_job_is_archived_when_a_successor_replaces_it(tmp_path, monkeypatch) -> None:
     _stub_services(monkeypatch)
     mgr = JobManager()
