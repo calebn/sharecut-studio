@@ -24,6 +24,9 @@ vi.mock("../../api/hostMcp", () => ({ fetchHostMcpActivity: vi.fn() }));
 
 const activityMock = vi.mocked(fetchHostMcpActivity);
 const NEVER = { mounted: true, last_request_at: null, age_seconds: null };
+const unavailableParagraph = () =>
+  screen.getByText(UNAVAILABLE_MESSAGE, { selector: ".host-mcp-unavailable" });
+const READ_FAILED = "Couldn't check when an app last used this address.";
 
 describe("localHostMcpUrl", () => {
   it("always copies loopback and maps Vite 5173 to 8765", () => {
@@ -98,6 +101,34 @@ describe("HostMcpDialog", () => {
     expect(screen.getByLabelText("Configuration (JSON)")).toHaveValue(
       mcpClientSnippet(mcpUrl),
     );
+  });
+
+  it("shows the address in a read-only textarea, not an input", () => {
+    const mcpUrl = "http://127.0.0.1:8765/mcp";
+    render(
+      <HostMcpDialog
+        open
+        onClose={() => undefined}
+        hasProject
+        mcpUrl={mcpUrl}
+      />,
+    );
+    const address = screen.getByLabelText("Connection address");
+    expect(address.tagName).toBe("TEXTAREA");
+    expect(address).toHaveAttribute("readonly");
+    expect(address).toHaveValue(mcpUrl);
+    expect(address).toHaveClass("host-mcp-address");
+  });
+
+  it("has one Close button, and a press on the scrim still closes", () => {
+    const onClose = vi.fn();
+    render(<HostMcpDialog open onClose={onClose} hasProject />);
+    expect(screen.getAllByRole("button", { name: /close/i })).toHaveLength(1);
+    const scrim = document.querySelector(".command-palette-scrim")!;
+    expect(scrim).toHaveAttribute("aria-hidden", "true");
+    expect(scrim).toHaveAttribute("tabindex", "-1");
+    fireEvent.click(scrim);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("copies the MCP URL and announces in the live region", async () => {
@@ -685,16 +716,34 @@ describe("HostMcpDialog last-used line", () => {
     expect(live().textContent).toBe("");
   });
 
-  it("keeps the last line when a check fails, and keeps checking", async () => {
+  it("says it could not check when a read fails, once, and keeps checking", async () => {
     activityMock.mockResolvedValueOnce(used(5));
     activityMock.mockRejectedValue(new ApiError("down", "network_error"));
     await openDialog();
-    await advance(9000);
     expect(line()).toBe("An app used this address just now.");
-    expect(activityMock.mock.calls.length).toBeGreaterThan(2);
+    await advance(ACTIVITY_POLL_MS);
+    expect(line()).toBe(READ_FAILED);
+    expect(live()).toHaveTextContent(READ_FAILED);
+    await advance(2500);
+    expect(live().textContent).toBe("");
+    await advance(ACTIVITY_POLL_MS * 2);
+    expect(line()).toBe(READ_FAILED);
+    expect(live().textContent).toBe("");
+    expect(activityMock.mock.calls.length).toBeGreaterThan(3);
   });
 
-  it("treats a timed-out read as a failed check: it keeps the last line and keeps checking", async () => {
+  it("replaces the could-not-check line with the next good read", async () => {
+    activityMock.mockResolvedValueOnce(used(5));
+    activityMock.mockRejectedValueOnce(new ApiError("down", "network_error"));
+    activityMock.mockResolvedValue(used(5));
+    await openDialog();
+    await advance(ACTIVITY_POLL_MS);
+    expect(line()).toBe(READ_FAILED);
+    await advance(ACTIVITY_POLL_MS);
+    expect(line()).toBe("An app used this address just now.");
+  });
+
+  it("treats a timed-out read as a failed check: it says so and keeps checking", async () => {
     activityMock.mockResolvedValueOnce(used(5));
     activityMock.mockRejectedValueOnce(
       new DOMException("The host didn't answer.", "TimeoutError"),
@@ -702,15 +751,16 @@ describe("HostMcpDialog last-used line", () => {
     activityMock.mockResolvedValue(used(65));
     await openDialog();
     await advance(3000);
-    expect(line()).toBe("An app used this address just now.");
+    expect(line()).toBe(READ_FAILED);
     await advance(3000);
     expect(line()).toBe("An app used this address 1 minute ago.");
   });
 
-  it("stays blank when the first check fails", async () => {
+  it("says it could not check when the first read fails", async () => {
     activityMock.mockRejectedValue(new Error("bad shape"));
     await openDialog();
-    expect(line()).toBe("");
+    expect(line()).toBe(READ_FAILED);
+    expect(live()).toHaveTextContent(READ_FAILED);
   });
 
   it.each([401, 403, 404])("stops asking after a %i", async (status) => {
@@ -750,7 +800,7 @@ describe("HostMcpDialog last-used line", () => {
 
     it("explains, drops the steps, fields and footer, and keeps the link", async () => {
       await openDialog();
-      expect(screen.getByText(UNAVAILABLE_MESSAGE)).toBeTruthy();
+      expect(unavailableParagraph()).toBeTruthy();
       expect(document.querySelector(".host-mcp-steps")).toBeNull();
       expect(screen.queryByLabelText("Connection address")).toBeNull();
       expect(screen.queryByText("Config file format")).toBeNull();
@@ -771,18 +821,17 @@ describe("HostMcpDialog last-used line", () => {
       await act(async () =>
         answer({ mounted: false, last_request_at: null, age_seconds: null }),
       );
-      expect(document.activeElement).toBe(
-        screen.getByText(UNAVAILABLE_MESSAGE),
-      );
-      expect(live().textContent).toBe("");
+      expect(document.activeElement).toBe(unavailableParagraph());
+      expect(live()).toHaveTextContent(UNAVAILABLE_MESSAGE);
       const calls = activityMock.mock.calls.length;
       await advance(12_000);
       expect(activityMock.mock.calls.length).toBe(calls);
     });
 
-    it("does not announce itself as the first answer", async () => {
+    it("announces the message while focus is on it, even as the first answer", async () => {
       await openDialog();
-      expect(live().textContent).toBe("");
+      expect(document.activeElement).toBe(unavailableParagraph());
+      expect(live()).toHaveTextContent(UNAVAILABLE_MESSAGE);
     });
 
     it("is axe-clean", async () => {

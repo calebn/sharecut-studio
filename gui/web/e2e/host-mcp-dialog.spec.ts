@@ -9,6 +9,7 @@ import {
   openDialogFromMenu,
   openHostProject,
 } from "./overlayReachability";
+import { setTheme, withAppearance } from "./theme";
 
 /**
  * Connect agent dialog (DLG-MCP): the footer buttons hold the 44 px floor on a mouse too,
@@ -545,3 +546,59 @@ test.describe("Connect agent at 320 px", () => {
     await fits();
   });
 });
+
+const LARGE_TEXT_CELLS = [
+  { name: "390x844", width: 390, height: 844 },
+  { name: "320x568", width: 320, height: 568 },
+] as const;
+
+for (const { cell, theme } of withAppearance(LARGE_TEXT_CELLS)) {
+  test.describe(`Connect agent at 200% text: ${cell.name}`, () => {
+    test.use({
+      viewport: { width: cell.width, height: cell.height },
+      isMobile: true,
+      hasTouch: true,
+    });
+
+    test("the whole address shows, nothing scrolls sideways, and there is one Close", async ({
+      page,
+    }) => {
+      await answerActivity(page, USED_4S);
+      await openHostProject(page);
+      await setTheme(page, theme);
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = "200%";
+      });
+      await openDialogFromMenu(page, "Connect agent…");
+      const dialog = page.getByRole("dialog", { name: "Connect agent" });
+      await expect(dialog).toBeVisible();
+      const address = dialog.getByLabel("Connection address");
+      await expect(address).toHaveJSProperty("tagName", "TEXTAREA");
+      await address.scrollIntoViewIfNeeded();
+      const fit = await address.evaluate((el) => ({
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+        scrollWidth: el.scrollWidth,
+        clientWidth: el.clientWidth,
+      }));
+      expect(fit.scrollHeight).toBeLessThanOrEqual(fit.clientHeight);
+      expect(fit.scrollWidth).toBeLessThanOrEqual(fit.clientWidth);
+      await dialog.getByText("Config file format").click();
+      const config = dialog.getByLabel("Configuration (JSON)");
+      await config.scrollIntoViewIfNeeded();
+      const json = await config.evaluate((el) => ({
+        scrollWidth: el.scrollWidth,
+        clientWidth: el.clientWidth,
+      }));
+      expect(json.scrollWidth).toBeLessThanOrEqual(json.clientWidth);
+      expect(
+        await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth <=
+            document.documentElement.clientWidth,
+        ),
+      ).toBe(true);
+      await expect(page.getByRole("button", { name: /close/i })).toHaveCount(1);
+    });
+  });
+}

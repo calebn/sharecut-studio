@@ -314,7 +314,7 @@ it("ignores preserve-focus for non-anchored dialogs", async () => {
   const outside = screen.getByRole("button", { name: "Outside" });
   fireEvent.pointerDown(outside);
   expect(screen.getByRole("dialog", { name: "Modal" })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Close Modal" }));
+  fireEvent.click(screen.getByLabelText("Close Modal", { selector: "button" }));
   expect(screen.queryByRole("dialog", { name: "Modal" })).toBeNull();
   await waitFor(() => expect(opener).toHaveFocus());
 });
@@ -393,4 +393,22 @@ it("a still scrim is no button and a press on it keeps the dialog open", () => {
   fireEvent.click(scrim as Element);
   expect(onClose).not.toHaveBeenCalled();
   expect(screen.getAllByRole("button", { name: /^Close/ })).toHaveLength(1);
+});
+
+it("a dismissing scrim is out of the accessibility tree and the tab order, and a press still dismisses", () => {
+  const onClose = vi.fn();
+  render(
+    <Dialog open onClose={onClose} title="Connect agent">
+      <p>Body</p>
+    </Dialog>,
+  );
+  const dialog = screen.getByRole("dialog", { name: "Connect agent" });
+  const scrim = dialog.querySelector(".command-palette-scrim")!;
+  expect(scrim).toHaveAttribute("aria-hidden", "true");
+  expect(scrim).toHaveAttribute("tabindex", "-1");
+  expect(
+    within(dialog).getAllByRole("button", { name: /close/i }),
+  ).toHaveLength(1);
+  fireEvent.click(scrim);
+  expect(onClose).toHaveBeenCalledTimes(1);
 });
