@@ -1216,7 +1216,7 @@ describe("a timed clip plays as the render's shells (#3062)", () => {
   });
 
   it.each(SCENARIOS)(
-    "plays no hole and no skipped source: $name",
+    "plays no hole and no skipped source",
     ({ c, chunkSec, name }) => {
       const slices = buildSchedule([timedRow(c)], 0, 200, chunked(chunkSec));
       for (const [from, to] of c.holes ?? [])
