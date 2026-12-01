@@ -101,6 +101,115 @@ def test_commit_skips_unchanged_transcript_cache_and_repairs_missing_mirror(
     assert json.loads(cache.read_text())["words"][0]["text"] == "updated"
 
 
+def _two_track_project(minimal_project):
+    from podcast_mcp.models import CombinedTranscript, CombinedUtterance, Transcript, TranscriptWord
+
+    store = ProjectStore(minimal_project)
+    project = store.load()
+    project.transcripts = [
+        Transcript(
+            track_id=track_id,
+            words=[TranscriptWord(text=f"{track_id}{i}", start=i, end=i + 0.5) for i in range(4)],
+        )
+        for track_id in ("host", "guest")
+    ]
+    project.transcript_data.combined = CombinedTranscript(
+        utterances=[CombinedUtterance(track_id="host", speaker="A", start=0, end=1, text="hi")]
+    )
+    store.commit(project)
+    return store, project
+
+
+def _cache_stamps(project) -> dict[str, tuple[int, int]]:
+    return {
+        path.name: (path.stat().st_ino, path.stat().st_mtime_ns)
+        for path in project.transcripts_dir().glob("*.json")
+    }
+
+
+def test_commit_rewrites_only_the_cache_file_whose_content_changed(minimal_project) -> None:
+    store, project = _two_track_project(minimal_project)
+    before = _cache_stamps(project)
+    project.transcript_data.per_track[0].words[1].ignored = True
+    store.commit(project)
+    after = _cache_stamps(project)
+    assert [name for name in after if after[name] != before[name]] == ["host.json"]
+    assert json.loads((project.transcripts_dir() / "host.json").read_text())["words"][1]["ignored"]
+
+    before = after
+    project.transcript_data.per_track[1].language = "de"
+    project.transcript_data.combined.utterances[0].text = "changed"
+    project.transcript_data.per_track[0].words.append(
+        project.transcript_data.per_track[0].words[0].model_copy()
+    )
+    store.commit(project)
+    after = _cache_stamps(project)
+    assert sorted(name for name in after if after[name] != before[name]) == [
+        "combined.json",
+        "guest.json",
+        "host.json",
+    ]
+
+
+def test_commit_detects_edit_made_in_place_after_the_cache_was_primed(minimal_project) -> None:
+    store, project = _two_track_project(minimal_project)
+    word = project.transcript_data.per_track[1].words[2]
+    for text in ("one", "two", "three"):
+        word.text = text
+        store.commit(project)
+        assert (
+            json.loads((project.transcripts_dir() / "guest.json").read_text())["words"][2]["text"]
+            == text
+        )
+        before = _cache_stamps(project)
+        store.commit(project)
+        assert _cache_stamps(project) == before
+
+
+def test_commit_restores_each_externally_damaged_cache_file(minimal_project) -> None:
+    import shutil
+
+    store, project = _two_track_project(minimal_project)
+    directory = project.transcripts_dir()
+    expected = {path.name: path.read_bytes() for path in directory.glob("*.json")}
+    (directory / "guest.json").write_text("{}", encoding="utf-8")
+    (directory / "combined.json").unlink()
+    store.commit(project)
+    assert {path.name: path.read_bytes() for path in directory.glob("*.json")} == expected
+    shutil.rmtree(directory)
+    store.commit(project)
+    assert {path.name: path.read_bytes() for path in directory.glob("*.json")} == expected
+    (directory / "host.json").write_text("{}", encoding="utf-8")
+    ProjectStore(minimal_project).commit(project)
+    assert {path.name: path.read_bytes() for path in directory.glob("*.json")} == expected
+
+
+def test_commit_leaves_stale_cache_files_untouched(minimal_project) -> None:
+    store, project = _two_track_project(minimal_project)
+    stale = {"guest.json": (project.transcripts_dir() / "guest.json").read_bytes()}
+    stale["combined.json"] = (project.transcripts_dir() / "combined.json").read_bytes()
+    project.transcript_data.per_track[1].words.clear()
+    project.transcript_data.combined = None
+    store.commit(project)
+    for name, content in stale.items():
+        assert (project.transcripts_dir() / name).read_bytes() == content
+
+
+def test_cache_snapshot_fields_are_immutable_values() -> None:
+    from podcast_mcp.models import CombinedUtterance, TranscriptWord
+
+    mutable = (list, dict, set, bytearray)
+    for model in (
+        TranscriptWord(text="a", start=0, end=1, trimmed_from=(0.0, 1.0)),
+        CombinedUtterance(track_id="t", speaker="s", start=0, end=1, text="a"),
+    ):
+        assert not [k for k, v in model.__dict__.items() if isinstance(v, mutable)]
+        for name, field in type(model).model_fields.items():
+            assert not any(
+                tok in str(field.annotation) for tok in ("list", "dict", "set", "BaseModel")
+            ), name
+
+
 def test_first_commit_repairs_preexisting_transcript_cache(minimal_project) -> None:
     from podcast_mcp.models import Transcript, TranscriptWord
 
