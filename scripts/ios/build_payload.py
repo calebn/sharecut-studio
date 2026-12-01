@@ -146,7 +146,10 @@ def _pinned(table: Mapping[str, Any], where: str) -> PinnedFile:
     sha = table.get("sha256")
     if not isinstance(sha, str) or len(sha) != 64 or set(sha) - set("0123456789abcdef"):
         raise PayloadError(f"{where}.sha256 must be a lowercase sha256 hex digest, found {sha!r}")
-    return PinnedFile(_field(table, "url", str, where), sha)
+    url = _field(table, "url", str, where)
+    if urlparse(url).scheme != "https":
+        raise PayloadError(f"{where}.url must be an https URL, found {url!r}")
+    return PinnedFile(url, sha)
 
 
 def parse_contract(raw: Mapping[str, Any]) -> Contract:
