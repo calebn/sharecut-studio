@@ -91,26 +91,30 @@ describe("EditWorkspace regions", () => {
     expect(screen.queryByRole("dialog", { name: "View options" })).toBeNull();
   });
 
-  it.each(["loading", "empty"])(
-    "returns focus to the visible %s Script region",
-    async (state) => {
-      if (state === "loading") useDawStore.setState({ project: null });
-      else
-        useDawStore
-          .getState()
-          .hydrate(PROJECT_PATH, minimalProject({ tracks: [] }));
-      const user = userEvent.setup();
-      render(<EditWorkspace />);
-      await user.click(screen.getByRole("button", { name: "View options" }));
-      await act(async () => {
-        // The shortcut is disabled while loading; exercise the retained loading surface directly.
-        if (state === "loading") useDawStore.setState({ scriptFocus: true });
-        else await execute("view.scriptFocus");
-      });
-      expect(screen.queryByRole("dialog", { name: "View options" })).toBeNull();
-      expect(document.querySelector(".edit-script")).toHaveFocus();
-    },
-  );
+  it("returns focus to the visible loading Script region", async () => {
+    useDawStore.setState({ project: null });
+    const user = userEvent.setup();
+    render(<EditWorkspace />);
+    await user.click(screen.getByRole("button", { name: "View options" }));
+    await act(async () => {
+      useDawStore.setState({ scriptFocus: true });
+    });
+    expect(screen.queryByRole("dialog", { name: "View options" })).toBeNull();
+    expect(document.querySelector(".edit-script")).toHaveFocus();
+  });
+
+  it("has no Script region to focus while the project has no tracks", async () => {
+    useDawStore
+      .getState()
+      .hydrate(PROJECT_PATH, minimalProject({ tracks: [] }));
+    render(<EditWorkspace />);
+    await act(async () => {
+      await execute("view.scriptFocus");
+    });
+    expect(document.querySelector(".edit-script")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Script" })).toBeNull();
+    expect(screen.getByRole("button", { name: /^Import audio/ })).toBeVisible();
+  });
 
   it("hosts the timeline with its headers and the Script pane beside it", () => {
     render(<EditWorkspace />);
@@ -653,5 +657,163 @@ describe("EditWorkspace Clear selection", () => {
     );
     expect(inBar("Selection actions")).toHaveLength(1);
     expect(clears()).toHaveLength(1);
+  });
+});
+
+describe("EditWorkspace with no tracks", () => {
+  const SHELLS = ["desktop", "tablet", "phone"] as const;
+
+  function hydrateEmpty(flags: Record<string, unknown> = {}) {
+    useDawStore
+      .getState()
+      .hydrate(PROJECT_PATH, minimalProject({ tracks: [] }));
+    useDawStore.setState({
+      stage: "edit",
+      guestMode: null,
+      scriptCollapsed: false,
+      scriptFocus: false,
+      editSurface: "lanes",
+      openSheet: null,
+      ...flags,
+    });
+  }
+
+  function buttonNames() {
+    return screen
+      .queryAllByRole("button")
+      .map((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim());
+  }
+
+  function expectOnlyTheDropTarget() {
+    const names = buttonNames();
+    expect(names).toHaveLength(2);
+    expect(names[0]).toMatch(/^Import audio/);
+    expect(names[1]).toMatch(/^Record/);
+    expect(screen.queryByRole("group", { name: "Tracks" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Timeline view" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Script" })).toBeNull();
+    expect(
+      screen.queryByRole("separator", { name: "Resize Script" }),
+    ).toBeNull();
+    expect(screen.queryByRole("group", { name: "Edit actions" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Edit surface" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Mix" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Timeline" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Script" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "+" })).toBeNull();
+    expect(screen.queryByText(/No transcript yet/)).toBeNull();
+    expect(document.querySelector(".edit-script")).toBeNull();
+    expect(document.querySelector(".edit-dock")).toBeNull();
+    expect(document.querySelector(".track-add-row")).toBeNull();
+    expect(screen.getByRole("region", { name: "Start" })).toBeVisible();
+  }
+
+  it.each(SHELLS)("renders only the drop target on a %s shell", (shell) => {
+    stubViewportShell(shell);
+    hydrateEmpty();
+    render(<EditWorkspace />);
+    expectOnlyTheDropTarget();
+  });
+
+  it.each(SHELLS)("ignores a persisted scriptFocus on a %s shell", (shell) => {
+    stubViewportShell(shell);
+    hydrateEmpty({ scriptFocus: true });
+    render(<EditWorkspace />);
+    expectOnlyTheDropTarget();
+    expect(document.querySelector(".edit-timeline-col")).not.toHaveAttribute(
+      "hidden",
+    );
+  });
+
+  it.each(SHELLS)(
+    "ignores persisted scriptCollapsed and the text surface on a %s shell",
+    (shell) => {
+      stubViewportShell(shell);
+      hydrateEmpty({ scriptCollapsed: true, editSurface: "text" });
+      render(<EditWorkspace />);
+      expectOnlyTheDropTarget();
+    },
+  );
+
+  it("shows no stale sheet over the drop target", () => {
+    stubViewportShell("phone");
+    hydrateEmpty({ openSheet: "tools" });
+    render(<EditWorkspace />);
+    expectOnlyTheDropTarget();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("brings the timeline, headers and Script back when the first track lands", () => {
+    stubViewportShell("desktop");
+    hydrateEmpty();
+    render(<EditWorkspace />);
+    expectOnlyTheDropTarget();
+    act(() => {
+      useDawStore
+        .getState()
+        .hydrate(PROJECT_PATH, minimalProject({ tracks: [sampleTrack()] }));
+      useDawStore.setState({ stage: "edit", scriptFocus: false });
+    });
+    expect(screen.getByRole("group", { name: "Tracks" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Script" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Start" })).toBeNull();
+  });
+
+  it("moves focus to the Edit body when the first track lands", () => {
+    stubViewportShell("desktop");
+    hydrateEmpty();
+    render(
+      <main id="stage-body" tabIndex={-1}>
+        <EditWorkspace />
+      </main>,
+    );
+    screen.getByRole("button", { name: /^Import audio/ }).focus();
+    act(() => {
+      useDawStore
+        .getState()
+        .hydrate(PROJECT_PATH, minimalProject({ tracks: [sampleTrack()] }));
+      useDawStore.setState({ stage: "edit", scriptFocus: false });
+    });
+    expect(document.getElementById("stage-body")).toHaveFocus();
+  });
+
+  it("returns focus to Import audio when the last track is removed", () => {
+    stubViewportShell("desktop");
+    hydrateWithTracks();
+    render(<EditWorkspace />);
+    screen.getByRole("button", { name: "Deselect all tracks" }).focus();
+    act(() => {
+      useDawStore
+        .getState()
+        .hydrate(PROJECT_PATH, minimalProject({ tracks: [] }));
+      useDawStore.setState({ stage: "edit" });
+    });
+    expect(screen.getByRole("button", { name: /^Import audio/ })).toHaveFocus();
+  });
+
+  it("leaves focus alone when it sits outside the workspace", () => {
+    stubViewportShell("desktop");
+    hydrateEmpty();
+    render(
+      <>
+        <button type="button">Elsewhere</button>
+        <EditWorkspace />
+      </>,
+    );
+    screen.getByRole("button", { name: "Elsewhere" }).focus();
+    act(() => {
+      useDawStore
+        .getState()
+        .hydrate(PROJECT_PATH, minimalProject({ tracks: [sampleTrack()] }));
+      useDawStore.setState({ stage: "edit", scriptFocus: false });
+    });
+    expect(screen.getByRole("button", { name: "Elsewhere" })).toHaveFocus();
+  });
+
+  it("resets a persisted text surface to lanes on a phone", () => {
+    stubViewportShell("phone");
+    hydrateEmpty({ editSurface: "text" });
+    render(<EditWorkspace />);
+    expect(useDawStore.getState().editSurface).toBe("lanes");
   });
 });

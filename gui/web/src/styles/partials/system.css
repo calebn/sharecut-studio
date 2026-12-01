@@ -2959,6 +2959,13 @@ html[data-shell="phone"] .sys-toast-dock {
   min-block-size: 5rem;
 }
 
+.sys-start--phone-stack {
+  flex-direction: row;
+  align-items: center;
+  min-block-size: 4rem;
+  padding-inline: var(--space-4);
+}
+
 .sys-start--phone-bar {
   flex-direction: row;
   align-items: center;

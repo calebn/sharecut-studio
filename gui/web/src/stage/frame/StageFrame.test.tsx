@@ -12,7 +12,11 @@ import { clearRegisteredCommands } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
 import { useDawStore } from "../../state/dawStore";
 import { blockStorage } from "../../test/blockStorage";
-import { minimalProject, sessionRoster } from "../../test/fixtures";
+import {
+  minimalProject,
+  sampleTrack,
+  sessionRoster,
+} from "../../test/fixtures";
 import { stubMatchMedia } from "../../test/matchMedia";
 import { stubViewportShell } from "../../test/viewportShell";
 import type { HistoryEntryId } from "../../types/project";
@@ -52,6 +56,13 @@ function saveDot(header: HTMLElement) {
 
 function bar() {
   return screen.getAllByRole("tablist", { name: "Stages" })[0];
+}
+
+function seedTrack() {
+  useDawStore
+    .getState()
+    .hydrate(PROJECT_PATH, minimalProject({ tracks: [sampleTrack()] }));
+  useDawStore.setState({ stage: "edit", guestMode: null });
 }
 
 beforeEach(() => {
@@ -220,6 +231,7 @@ describe("StageFrame stage switching", () => {
   });
 
   it("hides the Player on Record and shows it elsewhere", async () => {
+    seedTrack();
     const user = userEvent.setup();
     mount();
     expect(screen.getByRole("group", { name: "Player" })).toBeInTheDocument();
@@ -345,7 +357,11 @@ describe("StageFrame roles", () => {
       stubViewportShell("phone");
       useDawStore
         .getState()
-        .hydrate("share:phone-editor-history", minimalProject(), null);
+        .hydrate(
+          "share:phone-editor-history",
+          minimalProject({ tracks: [sampleTrack()] }),
+          null,
+        );
       useDawStore.setState({ guestMode: "edit", shareCapabilities: ["edit"] });
       mount();
       const header = screen.getAllByRole("banner")[0]!;
@@ -569,6 +585,10 @@ describe("StageFrame roles", () => {
 
   it("names the player and the stage tabs as landmarks", () => {
     stubMatchMedia(true);
+    useDawStore
+      .getState()
+      .hydrate(PROJECT_PATH, minimalProject({ tracks: [sampleTrack()] }));
+    useDawStore.setState({ stage: "edit", guestMode: null });
     mount();
     expect(
       screen.getByRole("region", { name: "Playback controls" }),
@@ -630,6 +650,7 @@ describe("StageFrame while following", () => {
   });
 
   it("puts a partial follow's reason on the Player pill for a guest", () => {
+    seedTrack();
     useDawStore.setState({ guestMode: "view" });
     mount();
     follow();
@@ -753,5 +774,67 @@ describe("StageFrame undo tip", () => {
     mount();
     cut({ undo: head });
     expect(screen.queryByText("Two-finger tap to undo")).toBeNull();
+  });
+});
+
+describe("StageFrame player bar with nothing to play", () => {
+  const playback = () =>
+    screen.queryByRole("region", { name: "Playback controls" });
+
+  it.each(["edit", "prepare"] as const)(
+    "has no player bar on %s while the project has no tracks",
+    (stage) => {
+      useDawStore.setState({ stage });
+      mount();
+      expect(playback()).toBeNull();
+      expect(document.querySelector(".stage-frame-player")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Play" })).toBeNull();
+    },
+  );
+
+  it("mounts the player bar when the first track lands and drops it when the last one goes", () => {
+    mount();
+    expect(playback()).toBeNull();
+    act(() => {
+      useDawStore
+        .getState()
+        .hydrate(PROJECT_PATH, minimalProject({ tracks: [sampleTrack()] }));
+      useDawStore.setState({ stage: "edit" });
+    });
+    expect(playback()).toBeInTheDocument();
+    act(() => {
+      useDawStore
+        .getState()
+        .hydrate(PROJECT_PATH, minimalProject({ tracks: [] }));
+      useDawStore.setState({ stage: "edit" });
+    });
+    expect(playback()).toBeNull();
+  });
+
+  it("keeps the bar on Prepare while a source preview plays with no tracks", () => {
+    useDawStore.setState({ stage: "prepare" });
+    mount();
+    expect(playback()).toBeNull();
+    act(() => {
+      useDawStore.getState().beginSourcePreview({
+        ownerId: "prepare-source",
+        media: { kind: "rendered", url: "blob:source" },
+        startSec: 0,
+        endSec: 3,
+      });
+    });
+    expect(playback()).toBeInTheDocument();
+  });
+
+  it("keeps the bar while the project is still loading", () => {
+    useDawStore.setState({ project: null, stage: "edit" });
+    mount();
+    expect(playback()).toBeInTheDocument();
+  });
+
+  it("keeps the bar while the transport is playing with no tracks", () => {
+    mount();
+    act(() => useDawStore.getState().setIsPlaying(true));
+    expect(playback()).toBeInTheDocument();
   });
 });

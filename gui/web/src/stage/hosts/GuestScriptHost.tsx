@@ -93,8 +93,14 @@ function GuestScriptHostAdapter({
     rangeMode !== "none" ||
     (frozenReview && canComment(projectPath, guestMode, capabilities));
   const listening =
-    playerPlacementOf({ stage: "review", shell, role, short, handheld }) ===
-    "dock";
+    playerPlacementOf({
+      stage: "review",
+      shell,
+      role,
+      short,
+      handheld,
+      hasAudio: true,
+    }) === "dock";
   const hidden = !isHostRole(role) && ((short && !listening) || !mayRange);
   const wasHidden = useRef(hidden);
   const model = useMemo(() => guestScriptModelOf(script), [script]);

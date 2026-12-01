@@ -3,7 +3,7 @@ import { expect, fn, userEvent, within } from "storybook/test";
 import { EmptySessionView } from "./EmptySessionView";
 
 const meta: Meta<typeof EmptySessionView> = {
-  title: "Stages/Edit/EmptySession",
+  title: "Stages/Edit/EmptyProject",
   component: EmptySessionView,
   tags: ["autodocs"],
   args: {
@@ -20,7 +20,7 @@ const meta: Meta<typeof EmptySessionView> = {
     docs: {
       description: {
         component:
-          "An episode with no tracks shows the two Start tiles (160 by 96) on the timeline well. Audio dropped anywhere on the well becomes new tracks. One file per speaker is taught by the result, not by a paragraph here.",
+          "An episode with no tracks shows one centered dashed drop target holding the glyph, the two Start tiles (160 by 96) and one line of hint; nothing else of the stage is drawn. Audio dropped anywhere in the content area becomes new tracks. On a phone the target has no frame and the tiles stack full width at 64 px.",
       },
     },
   },
@@ -36,7 +36,7 @@ const meta: Meta<typeof EmptySessionView> = {
 export default meta;
 type Story = StoryObj<typeof EmptySessionView>;
 
-export const Rest: Story = {
+export const Desktop: Story = {
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(
@@ -48,4 +48,9 @@ export const Rest: Story = {
   },
 };
 
-export const DragHover: Story = { args: { over: true, fileCount: 3 } };
+export const Phone: Story = {
+  args: { phone: true },
+  globals: { viewport: { value: "mobile360", isRotated: false } },
+};
+
+export const DragOver: Story = { args: { over: true, fileCount: 3 } };

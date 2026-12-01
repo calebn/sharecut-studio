@@ -96,6 +96,7 @@ function ReviewHostAdapter({
     role: stageRoleOf(guestMode),
     short,
     handheld,
+    hasAudio: true,
   });
   const listening = listenLayoutOf(shell, guestMode, handheld);
   useLayoutEffect(() => {

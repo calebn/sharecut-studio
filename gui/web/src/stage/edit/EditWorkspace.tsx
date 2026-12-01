@@ -32,6 +32,7 @@ import { ScriptDivider } from "./ScriptDivider";
 import { ScriptHost } from "./script/ScriptHost";
 import { TrackColumn } from "./TrackColumn";
 import { useAudioDrop } from "./useAudioDrop";
+import { useIngestTransitions } from "./useIngestTransitions";
 import { useInspectorOpen } from "./useInspectorOpen";
 import { useRevealEditedLane } from "./useRevealEditedLane";
 import { useScriptSize } from "./useScriptSize";
@@ -228,6 +229,7 @@ function EditWorkspaceAdapter({
     : emptySession && mayIngest
       ? "ingest"
       : "arrange";
+  useIngestTransitions(state, root);
   const timeline =
     state === "loading" ? (
       <>
@@ -235,10 +237,7 @@ function EditWorkspaceAdapter({
         <TimelineView />
       </>
     ) : state === "ingest" ? (
-      <>
-        {headers}
-        <EmptySession drop={drop} />
-      </>
+      <EmptySession drop={drop} phone={phone} />
     ) : (
       <TimelineView fixedPlayhead={phone} headerSlot={headers} />
     );

@@ -10,7 +10,7 @@ import { isHostRole } from "../../utils/can";
  *   or handheld-landscape Viewer and Commenter on Review).
  * - `card`: the expanded form at the top of the guest center column (tablet
  *   and desktop guest Review).
- * - `none`: Record has no Player.
+ * - `none`: Record has no Player, nor do Edit, Prepare and Deliver while there is nothing to play.
  */
 export type PlayerPlacement = "bar" | "dock" | "card" | "none";
 
@@ -22,10 +22,11 @@ export function playerPlacementOf(input: {
   short: boolean;
   /** A handheld phone held sideways (the tablet shell, the Listen layout). */
   handheld: boolean;
+  hasAudio: boolean;
 }): PlayerPlacement {
-  const { stage, shell, role, short, handheld } = input;
+  const { stage, shell, role, short, handheld, hasAudio } = input;
   if (stage === "record") return "none";
-  if (stage !== "review") return "bar";
+  if (stage !== "review") return hasAudio ? "bar" : "none";
   if (listensOn(shell, role, handheld)) return "dock";
   if (shell === "phone") return "bar";
   return !isHostRole(role) && !short ? "card" : "bar";

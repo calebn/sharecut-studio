@@ -43,6 +43,63 @@ describe("EmptySessionView", () => {
     ).toBeInTheDocument();
   });
 
+  it("says one file per person works best, and describes the Start group with it", () => {
+    setup();
+    const hint = screen.getByText("One file per person works best.");
+    expect(hint).toBeVisible();
+    const start = screen.getByRole("region", { name: "Start" });
+    expect(start).toHaveAccessibleDescription(
+      "One file per person works best.",
+    );
+    expect(hint.tagName).toBe("P");
+  });
+
+  it("frames the tiles in one centered dashed drop target with a waveform glyph", () => {
+    const { container } = setup();
+    const target = container.querySelector(".empty-session-target");
+    expect(target).not.toBeNull();
+    expect(target).toContainElement(
+      screen.getByRole("button", { name: /^Import audio/ }),
+    );
+    expect(target).toContainElement(
+      screen.getByRole("button", { name: /^Record/ }),
+    );
+    expect(target).toContainElement(
+      screen.getByText("One file per person works best."),
+    );
+    expect(target?.querySelector("svg[aria-hidden='true']")).not.toBeNull();
+    expect(target).not.toHaveAttribute("data-over", "true");
+  });
+
+  it("marks the target while files are dragged over it", () => {
+    const { container } = setup(true, 3);
+    expect(container.querySelector(".empty-session-target")).toHaveAttribute(
+      "data-over",
+      "true",
+    );
+  });
+
+  it("stacks 64 px tiles on a phone", () => {
+    const { container } = render(
+      <EmptySessionView
+        over={false}
+        fileCount={1}
+        phone
+        onDragOver={vi.fn()}
+        onDragLeave={vi.fn()}
+        onDrop={vi.fn()}
+        onImport={vi.fn()}
+        onRecord={vi.fn()}
+      />,
+    );
+    expect(
+      container.querySelector(".empty-session-target--phone"),
+    ).not.toBeNull();
+    expect(container.querySelectorAll(".sys-start--phone-stack")).toHaveLength(
+      2,
+    );
+  });
+
   it("has no accessibility violations", async () => {
     const { container } = setup();
     await expectNoA11yViolations(container);

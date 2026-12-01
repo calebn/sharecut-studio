@@ -54,7 +54,14 @@ describe("playerPlacementOf on a handheld held sideways", () => {
     "%s on a %s shell for a %s (short %s) gives %s",
     (stage, shell, role, short, placement) => {
       expect(
-        playerPlacementOf({ stage, shell, role, short, handheld: true }),
+        playerPlacementOf({
+          stage,
+          shell,
+          role,
+          short,
+          handheld: true,
+          hasAudio: true,
+        }),
       ).toBe(placement);
     },
   );
@@ -65,8 +72,70 @@ describe("playerPlacementOf", () => {
     "%s on a %s shell for a %s (short %s) gives %s",
     (stage, shell, role, short, placement) => {
       expect(
-        playerPlacementOf({ stage, shell, role, short, handheld: false }),
+        playerPlacementOf({
+          stage,
+          shell,
+          role,
+          short,
+          handheld: false,
+          hasAudio: true,
+        }),
       ).toBe(placement);
     },
   );
+});
+
+describe("playerPlacementOf with nothing to play", () => {
+  const silent = (
+    stage: StageId,
+    shell: ShellBreakpoint,
+    role: StageRole,
+    short = false,
+    handheld = false,
+  ) =>
+    playerPlacementOf({
+      stage,
+      shell,
+      role,
+      short,
+      handheld,
+      hasAudio: false,
+    });
+
+  it.each([
+    ["edit", "desktop", "host"],
+    ["edit", "tablet", "host"],
+    ["edit", "phone", "host"],
+    ["edit", "phone", "editor"],
+    ["prepare", "desktop", "host"],
+    ["prepare", "phone", "host"],
+    ["deliver", "desktop", "host"],
+  ] as const)(
+    "hides the %s bar on a %s shell for a %s",
+    (stage, shell, role) => {
+      expect(silent(stage, shell, role)).toBe("none");
+    },
+  );
+
+  it("leaves Record at none", () => {
+    expect(silent("record", "desktop", "host")).toBe("none");
+  });
+
+  it.each([
+    ["review", "phone", "commenter", false, "dock"],
+    ["review", "tablet", "commenter", false, "card"],
+    ["review", "desktop", "viewer", false, "card"],
+    ["review", "desktop", "host", false, "bar"],
+    ["review", "phone", "host", false, "bar"],
+    ["review", "tablet", "commenter", true, "bar"],
+  ] as const)(
+    "leaves Review %s %s %s (short %s) at %s",
+    (stage, shell, role, short, placement) => {
+      expect(silent(stage, shell, role, short)).toBe(placement);
+    },
+  );
+
+  it("keeps Review dock on a handheld held sideways", () => {
+    expect(silent("review", "tablet", "viewer", false, true)).toBe("dock");
+  });
 });

@@ -60,6 +60,22 @@ export function EditWorkspaceView({
   sheet,
   bindings,
 }: EditWorkspaceViewProps) {
+  if (state === "ingest") {
+    return (
+      <div
+        ref={bindings?.root}
+        className={`edit-workspace edit-workspace--${arrangement} edit-workspace--ingest`}
+        data-arrangement={arrangement}
+        data-state={state}
+      >
+        <div ref={bindings?.timeline} className="edit-timeline-col">
+          <div className="edit-timeline-main" data-state={state}>
+            {timeline}
+          </div>
+        </div>
+      </div>
+    );
+  }
   if (arrangement === "phone") {
     return (
       <div
