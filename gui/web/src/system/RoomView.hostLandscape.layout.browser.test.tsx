@@ -65,6 +65,9 @@ async function render(
     createElement(RoomView, {
       seat: "host",
       embedded: true,
+      // RecordStageView.tsx renders the embedded host's room with
+      // alertsInFrame, so the stage has no empty alert slot in front of the tiles.
+      alertsInFrame: true,
       viewerWidth: "phone-landscape",
       title: "Aligned dialogue",
       sessionName: "Session 3",
@@ -132,6 +135,134 @@ function controlsOf(room: HTMLElement, slots: readonly string[]) {
     ["End room", room.querySelector(".sys-room-view-end button")] as const,
   ];
 }
+
+const TEXT_SCALES = [100, 125, 150] as const;
+const rootPx = () =>
+  parseFloat(getComputedStyle(document.documentElement).fontSize);
+
+/** The stage's content box: its rect inside the border and padding. */
+function contentBox(stage: HTMLElement) {
+  const box = rect(stage);
+  const css = getComputedStyle(stage);
+  const px = (name: string) => parseFloat(css.getPropertyValue(name)) || 0;
+  const top = box.top + px("border-top-width") + px("padding-top");
+  const bottom = box.bottom - px("border-bottom-width") - px("padding-bottom");
+  return { top, bottom, height: bottom - top };
+}
+
+describe("the host landscape tile row and the touch targets (#4660)", () => {
+  const FILL_SIZES = [...SIZES, [568, 320], [667, 375]] as const;
+  for (const [width, height] of FILL_SIZES) {
+    for (const scale of TEXT_SCALES) {
+      it(`fills the stage's content box with the tile row at ${width}x${height}, ${scale}% text`, async () => {
+        document.documentElement.style.fontSize = `${scale}%`;
+        const room = await render(width, height, LIVE);
+        const stage = room.querySelector(".sys-room-view-stage") as HTMLElement;
+        const grid = rect(room.querySelector(".sys-room-view-grid") as Element);
+        const content = contentBox(stage);
+        const floor = 5 * rootPx();
+        if (content.height >= floor) {
+          expect(
+            Math.abs(grid.top - content.top),
+            "grid top",
+          ).toBeLessThanOrEqual(0.5);
+          expect(
+            Math.abs(grid.bottom - content.bottom),
+            `grid bottom ${grid.bottom} vs content bottom ${content.bottom}`,
+          ).toBeLessThanOrEqual(0.5);
+        } else {
+          expect(Math.abs(grid.top - content.top)).toBeLessThanOrEqual(0.5);
+          expect(Math.abs(grid.height - floor)).toBeLessThanOrEqual(0.5);
+          expect(stage.scrollHeight, "the stage scrolls").toBeGreaterThan(
+            stage.clientHeight,
+          );
+        }
+      });
+    }
+  }
+
+  const PRODUCER: RoomPerson = {
+    role: "producer",
+    person: { name: "Pat", colorIndex: 4 },
+    presence: "live",
+    connection: "good",
+  };
+  for (const [width, height] of [
+    [568, 275],
+    [667, 274],
+  ] as const) {
+    for (const scale of [100, 150] as const) {
+      it(`keeps the tile height when the looking-in line or listeners appear at ${width}x${height}, ${scale}% text`, async () => {
+        document.documentElement.style.fontSize = `${scale}%`;
+        const tileHeight = (room: HTMLElement) =>
+          rect(room.querySelector(".sys-room-tile") as Element).height;
+        const stageOf = (room: HTMLElement) =>
+          room.querySelector(".sys-room-view-stage") as HTMLElement;
+        const plain = await render(width, height, LIVE);
+        const base = tileHeight(plain);
+        const baseScroll = stageOf(plain).scrollHeight;
+        root?.unmount();
+        host?.remove();
+
+        const line = await render(width, height, LIVE, { lookingIn: 3 });
+        const lineEl = line.querySelector(
+          ".sys-room-looking-in",
+        ) as HTMLElement;
+        expect(lineEl, "the looking-in line is shown").not.toBeNull();
+        expect(Math.abs(tileHeight(line) - base)).toBeLessThanOrEqual(0.5);
+        const gap = parseFloat(getComputedStyle(stageOf(line)).rowGap) || 0;
+        expect(
+          stageOf(line).scrollHeight - baseScroll,
+          "the line scrolls the stage",
+        ).toBeLessThanOrEqual(rect(lineEl).height + gap + 1);
+        root?.unmount();
+        host?.remove();
+
+        const listeners = await render(width, height, LIVE, {
+          people: [
+            ME,
+            GUEST,
+            PRODUCER,
+            { ...PRODUCER, person: { name: "Lee", colorIndex: 5 } },
+          ],
+        });
+        expect(
+          Math.abs(tileHeight(listeners) - base),
+          "listeners do not shrink the tiles",
+        ).toBeLessThanOrEqual(0.5);
+      });
+    }
+  }
+
+  for (const scale of TEXT_SCALES) {
+    it(`keeps every rail button, End room and the Comments peek at least a touch target, ${scale}% text`, async () => {
+      document.documentElement.style.fontSize = `${scale}%`;
+      const room = await render(568, 320, LIVE);
+      // --touch-min is 2.75rem: measure what it resolves to, not a literal 44.
+      const probe = document.createElement("div");
+      probe.style.cssText =
+        "block-size:var(--touch-min);inline-size:1px;position:absolute;";
+      document.body.appendChild(probe);
+      const min = rect(probe).height;
+      probe.remove();
+      expect(min).toBeCloseTo(2.75 * rootPx(), 0);
+      const targets: [string, Element | null][] = [
+        ...["more", "mute", "comment", "pause"].map(
+          (name) => [name, slot(room, name)] as [string, Element | null],
+        ),
+        ["record disc", room.querySelector(".sys-record-btn")],
+        ["End room", room.querySelector(".sys-room-view-end button")],
+        ["Comments peek", room.querySelector(".sys-room-view-peek")],
+      ];
+      for (const [label, el] of targets) {
+        expect(el, `${label} is there`).not.toBeNull();
+        const box = rect(el as Element);
+        expect(box.width, `${label} width`).toBeGreaterThanOrEqual(min - 0.5);
+        expect(box.height, `${label} height`).toBeGreaterThanOrEqual(min - 0.5);
+      }
+    });
+  }
+});
 
 describe("the embedded host's room on a short landscape phone", () => {
   for (const [width, height] of SIZES) {
