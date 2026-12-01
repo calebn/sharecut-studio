@@ -329,6 +329,10 @@ describe("useBarFit", () => {
       if (!total || !detail || !text || !bar) throw new Error("no parts");
       const seen = (level: number) => {
         host.dataset.fit = String(level);
+        host.dataset.fitAtLeast = Array.from(
+          { length: level },
+          (_, index) => index + 1,
+        ).join(" ");
         return {
           total: getComputedStyle(total).display !== "none",
           compact:
@@ -370,6 +374,8 @@ describe("useBarFit", () => {
     loaded();
     await flush();
     expect(fit(container)).toBe("3");
+    const host = container.querySelector(".sys-player-host");
+    expect(host).toHaveAttribute("data-fit-at-least", "1 2 3");
     lowest = 5;
     listeners.loadingdone?.();
     expect(fit(container)).toBe("5");

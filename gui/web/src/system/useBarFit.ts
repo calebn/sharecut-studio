@@ -2,8 +2,8 @@ import { type RefObject, useLayoutEffect, useRef } from "react";
 import { useResizeObserver } from "../ui/useResizeObserver";
 
 /**
- * How many things the bar can give up, in order; system.css has one rule per
- * level and lists them.
+ * How many things the bar can give up, in order. system.css applies the
+ * matching rules at each threshold.
  */
 export const MAX_FIT_LEVEL = 8;
 
@@ -94,11 +94,21 @@ function sizesOf(host: HTMLElement): string {
     .join(",");
 }
 
-/** Sets `data-fit` on `host` to the lowest level at which the bar fits. */
+const FIT_THRESHOLDS = Array.from({ length: MAX_FIT_LEVEL + 1 }, (_, level) =>
+  Array.from({ length: level }, (_, index) => index + 1).join(" "),
+);
+
+function setFitLevel(host: HTMLElement, level: number): void {
+  host.dataset.fit = String(level);
+  host.dataset.fitAtLeast = FIT_THRESHOLDS[level]!;
+}
+
+/** Applies the lowest level at which the bar fits. */
 function fitBar(host: HTMLElement): void {
-  host.dataset.fit = String(
+  setFitLevel(
+    host,
     findFitLevel((level) => {
-      host.dataset.fit = String(level);
+      setFitLevel(host, level);
       return barFits(host);
     }),
   );
