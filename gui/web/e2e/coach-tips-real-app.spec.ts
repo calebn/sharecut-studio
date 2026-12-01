@@ -60,7 +60,7 @@ const NOT_INERT = [
   "select",
   "summary",
   "label",
-  "[tabindex]",
+  '[tabindex]:not([tabindex="-1"])',
   "[contenteditable]",
   "[role=button]",
   "[role=tab]",
