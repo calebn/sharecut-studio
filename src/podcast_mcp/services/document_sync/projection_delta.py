@@ -122,6 +122,12 @@ def fingerprint(value: Any) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
+def _timing_track_id(word: Any) -> str | None:
+    target = word.get("timing_target") if isinstance(word, dict) else None
+    track_id = target.get("track_id") if isinstance(target, dict) else None
+    return track_id if isinstance(track_id, str) else None
+
+
 def match_key(section: str, row: dict[str, Any]) -> Any:
     if section == "utterances":
         words = row.get("words")
@@ -257,12 +263,20 @@ def list_delta(
         )
     codes.append(("equal", old_end, len(before), new_end, len(after)))
     positions: dict[str, tuple[int, int]] = {}
-    if section == "utterances" and any(
-        tag != "equal" and any(row.get("words") for row in after[x:y]) for tag, _, _, x, y in codes
-    ):
-        for ri, prior in enumerate(before):
-            for wi, word in enumerate(prior.get("words", [])):
-                positions.setdefault(fingerprint(word), (ri, wi))
+    if section == "utterances":
+        inserted_tracks = {
+            _timing_track_id(word)
+            for tag, _, _, x, y in codes
+            if tag != "equal"
+            for row in after[x:y]
+            for word in row.get("words") or ()
+        }
+        if inserted_tracks:
+            all_tracks = None in inserted_tracks
+            for ri, prior in enumerate(before):
+                for wi, word in enumerate(prior.get("words", [])):
+                    if all_tracks or _timing_track_id(word) in inserted_tracks:
+                        positions.setdefault(fingerprint(word), (ri, wi))
     text_budget = [2_000_000]
     splices = []
     updates = []

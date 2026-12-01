@@ -383,18 +383,25 @@ def test_map_transcript_utterances_to_timeline() -> None:
 
 
 def test_map_transcript_utterances_builds_origin_resolver_once(monkeypatch) -> None:
-    from podcast_mcp.engines.session_timeline import origin_resolver
+    from podcast_mcp.engines.session_timeline import SessionTimeline, origin_resolver
     from podcast_mcp.gui import mapper as mapper_module
 
     builds = 0
     real = origin_resolver
+    indexed_tracks: list[str] = []
+    index = SessionTimeline._index
 
     def counting(project):
         nonlocal builds
         builds += 1
         return real(project)
 
+    def count_index(timeline, track_id):
+        indexed_tracks.append(track_id)
+        return index(timeline, track_id)
+
     monkeypatch.setattr(mapper_module, "origin_resolver", counting)
+    monkeypatch.setattr(SessionTimeline, "_index", count_index)
     p = _minimal()
     p.timeline.clips = [
         Clip(
@@ -402,7 +409,7 @@ def test_map_transcript_utterances_builds_origin_resolver_once(monkeypatch) -> N
             track_id="host",
             source_start=float(i),
             source_end=float(i) + 1.0,
-            timeline_start=float(i),
+            timeline_start=float(i) + 10.0,
         )
         for i in range(50)
     ]
@@ -411,8 +418,13 @@ def test_map_transcript_utterances_builds_origin_resolver_once(monkeypatch) -> N
             {"track_id": "host", "start": float(i), "end": float(i) + 0.5} for i in range(30)
         ]
     }
-    map_transcript_utterances_to_timeline(p, combined)
+    mapped = map_transcript_utterances_to_timeline(p, combined, include_words=False)
+    assert mapped is not None
+    assert [row["timeline_spans"] for row in mapped["utterances"]] == [
+        [{"start": i + 10.0, "end": i + 10.5}] for i in range(30)
+    ]
     assert builds == 1
+    assert indexed_tracks == ["host"]
 
 
 def test_transcript_word_mapping_batches_unsorted_words_once_per_track(monkeypatch) -> None:
