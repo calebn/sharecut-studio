@@ -478,7 +478,9 @@
   display: none;
 }
 
-.sys-app-header:not(:has(.sys-header-guest)) .sys-header-people-slot:empty {
+.sys-app-header-host[data-header-trim~="lean"]
+  .sys-app-header:not(:has(.sys-header-guest))
+  .sys-header-people-slot:empty {
   display: none;
 }
 

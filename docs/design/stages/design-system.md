@@ -37,7 +37,7 @@ The rules behind every decision below:
 
 ### 1.3 Switching
 
-- **Desktop and tablet:** the Stage bar is a segmented control centered in the App header (it sits to the left of centre only when the header is too tight to keep the project name readable). Click a stage or press Mod+1 to Mod+5. Clicking the active stage scrolls it to the playhead.
+- **Desktop and tablet:** the Stage bar is a segmented control centered in the App header (it sits to the right of centre only when the header is too tight to keep the project name readable). Click a stage or press Mod+1 to Mod+5. Clicking the active stage scrolls it to the playhead.
 - **Phone:** the Stage bar is the bottom tab bar (56 px plus the safe area), always visible. The phone never hides it: free switching (Caleb 22:25Z) beats the Photos-style toolbar swap.
 - **Deep links between stages** (each lands with the object selected):
   - E or the Edit-stage icon on a Decision card opens Edit, zoomed to that item.
@@ -105,7 +105,7 @@ Storybook. Shared elements live under `System/<Element>`. Stage compositions liv
 - Story: `System/AppHeader`: Host, Guest, Offline, Phone, RecordGuest.
 
 **2. Stage bar**
-- Anatomy: desktop segments 96 × 32 (88 on tablet), each a 16 px icon and a 13/500 label. From 768 px every segment shows its label when the header can hold all five and a project name of at least 12 characters; when it cannot, the header trims in this order until it fits: tighter segment padding, the Save text, the Record word while a take shows its clock, the inactive labels (icon only, name in the tooltip and the accessible name), then all but one avatar. 1100 px and wider is unchanged. Phone tab bar: 5 equal tabs, a 24 px icon over an 11 px label. Badges sit top-right.
+- Anatomy: desktop segments 96 × 32 (88 on tablet), each a 16 px icon and a 13/500 label. From 768 px every segment shows its label when the header can hold all five and a project name of at least 12 characters; when it cannot, the header trims in this order until it fits: tighter segment padding, the Save text, the Record word while a take shows its clock, the inactive labels (icon only, name in the tooltip and the accessible name), then all but one avatar, then the "+N" count. 1100 px and wider is unchanged. Phone tab bar: 5 equal tabs, a 24 px icon over an 11 px label. Badges sit top-right.
 - Stage icons (each used only to mean "this stage"):
   - Record: filled circle, neutral at rest and red only while live.
   - Prepare: `wand-sparkles`.
