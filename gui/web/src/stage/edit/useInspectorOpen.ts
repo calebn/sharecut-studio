@@ -10,7 +10,11 @@ export interface InspectorOpen {
   open: boolean;
   rangeActionsInSheet: boolean;
   close: () => void;
-  /** The phone sheet dragged down past its dock: the selection goes too. */
+  /**
+   * The phone sheet dragged down past its dock. A committed range stays
+   * selected, since swiping a sheet away is a cancel (#3505); any other
+   * selection goes with the sheet.
+   */
   dismiss: () => void;
 }
 
@@ -48,7 +52,7 @@ export function useInspectorOpen(
   }, []);
   const dismiss = useCallback(() => {
     const s = useDawStore.getState();
-    s.setSelection(null);
+    if (!isRangeSelection(s.selection)) s.setSelection(null);
     s.setRangeArmed(false);
     s.setInspectorOpen(false);
   }, []);

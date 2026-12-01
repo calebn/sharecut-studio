@@ -353,6 +353,14 @@ refuses that press instead. If the move ahead was refused or failed, the waiting
 tab knew when it was pressed, so it is refused too rather than guessing. The toast's
 Undo keeps its own entry even when it waits behind a Mod+Z.
 
+**Undo brings back a range a Cut or Split consumed (#3505).** A range or words
+Cut, and a Split at a range's edges, remember the range and the history entry the
+edit left (`commands/rangeUndo.ts`). When this tab's Undo succeeds for that entry,
+in the same opening, and the person has selected nothing since (a Split's own
+pieces do not count), the range is selected again, as Pro Tools and Logic do. A
+range that no longer fits the timeline, a refused Undo or an Undo of another entry
+restores nothing.
+
 **Undo says when it waits (#1680).** A press that has to wait for saves is recorded
 as a queued move (`commands/undoWait.ts`: the action, the step it meant, and its state
 `waiting`, `fired` or `dropped` with the reason). Every surface reads that record and

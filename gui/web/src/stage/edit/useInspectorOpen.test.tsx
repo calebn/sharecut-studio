@@ -1,5 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { makeRangeTarget } from "../../edit/rangeSelection";
 import {
   SELECTION_SURFACES,
   type SelectionKind,
@@ -91,7 +92,7 @@ describe("useInspectorOpen open state", () => {
     expect(useDawStore.getState().selection).not.toBeNull();
   });
 
-  it("clears the selection when the phone sheet is dismissed", () => {
+  it("clears a clip selection when the phone sheet is dismissed", () => {
     const { result } = renderHook(() => useInspectorOpen("phone", "timeline"));
     act(() => result.current.dismiss());
     expect(useDawStore.getState()).toMatchObject({
@@ -99,6 +100,25 @@ describe("useInspectorOpen open state", () => {
       selection: null,
       rangeArmed: false,
     });
+  });
+
+  it("keeps a committed range when the phone sheet is dismissed", () => {
+    const target = makeRangeTarget(
+      useDawStore.getState().project!,
+      [{ start: 11, end: 13 }],
+      ["host"],
+    );
+    if (!target) throw new Error("fixture range");
+    useDawStore.setState(inspected({ kind: "range", target }));
+    const { result } = renderHook(() => useInspectorOpen("phone", "timeline"));
+    expect(result.current.open).toBe(true);
+    act(() => result.current.dismiss());
+    expect(useDawStore.getState()).toMatchObject({
+      inspectorKey: null,
+      selection: { kind: "range", target },
+      rangeArmed: false,
+    });
+    expect(result.current.open).toBe(false);
   });
 
   it("drops an armed range with its sheet", () => {

@@ -335,7 +335,7 @@ bottom sheet with three detents: the **dock** (at least 4 rem: the Action bar an
 fit the lanes (a phone held sideways, a small portrait phone at large text);
 there the dock is dropped at full so the fields get the room. Where even the full sheet would be under 8.75 rem tall (large text on a phone held sideways), the Inspector takes the whole screen as a dialog with one header row (name, **Undo**, **Redo**, **Done**) instead of a sliver. The dock is the
 Action bar: the selected object's icon and short name on the left (96 px at
-most), as many 48 px verbs as its start slot measures (icon over a 10 px label; More counts one, an A/B pair two, and the slot width less the scope chip when there is one, while the shrinkable selection object is not counted), folding the rest into **More** in bar order and never the primary or an end control (the static five-slot budget holds only before the first measure and in tests). At 390 px a pending edit shows Hear A, Hear B and Keep, and a word four verbs; at 320 px a pending edit keeps Hear A and B and a word keeps three, with Keep and Comment, or Fix text, in **More**. At the dock detent the header and its Close are inert, so **Close** ends the dock instead: it hides the sheet, keeps the selection and returns focus to the opener, while dragging the sheet down past the dock still clears the selection. While the sheet is dragged the dock has no Close. A
+most), as many 48 px verbs as its start slot measures (icon over a 10 px label; More counts one, an A/B pair two, and the slot width less the scope chip when there is one, while the shrinkable selection object is not counted), folding the rest into **More** in bar order and never the primary or an end control (the static five-slot budget holds only before the first measure and in tests). At 390 px a pending edit shows Hear A, Hear B and Keep, and a word four verbs; at 320 px a pending edit keeps Hear A and B and a word keeps three, with Keep and Comment, or Fix text, in **More**. At the dock detent the header and its Close are inert, so **Close** ends the dock instead: it hides the sheet, keeps the selection and returns focus to the opener, while dragging the sheet down past the dock still clears the selection, except a committed range, which stays selected (#3505). While the sheet is dragged the dock has no Close. A
 verb that opens fields (Fix text on a chapter, Adjust bounds, Fade, Move to
 track) raises a sheet resting on its dock to half and focuses the first field.
 The body is the target's own fields as Scrub fields: type a value, drag it, or
@@ -433,7 +433,8 @@ neither undoes nor removes anything while it asks. An open Inspector sheet also
 holds Escape: `overlayOpen()` skips keymap `edit.clearSelection`. Every `Dialog` is a bottom sheet on phone and tablet (a tablet sheet keeps a
 42rem measure) with its primary pinned in the footer; the People list on the
 phone More sheet is a `Menu` behind a "People · n" button.
-Inspector dismiss still clears the clip selection. A remounted Inspector
+Inspector dismiss still clears a clip selection, but a committed range
+stays selected, since swiping the sheet away is a cancel (#3505). A remounted Inspector
 sheet stays under a still-open non-modal and does not steal focus from
 a docked Cut anyway button. A new sheet still takes Close after deferred
 first-entry focus.

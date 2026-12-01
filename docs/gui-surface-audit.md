@@ -212,3 +212,10 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
   Fix text, press Enter or F2 on the selected word, or double-tap it on a touch
   screen. Desktop double-click selects the word without opening the field.
   See the [current Script controls](daw-editing.md).
+
+- [#3505](https://github.com/calebn/sharecut-studio/issues/3505) changed what
+  dragging the phone Inspector sheet below Peek does to a committed range. The
+  [design system](design/stages/design-system.md) says the drag clears the
+  selection. A clip or other selection still goes with the sheet, but a
+  committed range stays selected, because swiping a sheet away is a cancel
+  (`stage/edit/useInspectorOpen.ts`).

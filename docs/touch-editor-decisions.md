@@ -1026,7 +1026,8 @@ enforced-by:
 - gui/web/src/stage/edit/InspectorHost.test.tsx::carries the Action bar as its dock without Inspect, and opens at half
 - gui/web/src/stage/edit/InspectorHost.test.tsx::steps through its detents from the grip and closes from Close
 - gui/web/src/system/InspectorSheet.test.tsx::dismisses when let go more than 24 px below the dock
-- gui/web/src/stage/edit/useInspectorOpen.test.tsx::clears the selection when the phone sheet is dismissed
+- gui/web/src/stage/edit/useInspectorOpen.test.tsx::clears a clip selection when the phone sheet is dismissed
+- gui/web/src/stage/edit/useInspectorOpen.test.tsx::keeps a committed range when the phone sheet is dismissed
 - gui/web/src/stage/edit/useInspectorOpen.test.tsx::opens the same sheet for a timeline target on every shell
 - gui/web/e2e/inspector-sheet-drag.spec.ts::a 667x375 phone shell gets the Inspector sheet and no column
 supersedes: D-inspector-column

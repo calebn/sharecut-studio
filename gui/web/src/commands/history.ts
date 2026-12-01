@@ -22,6 +22,7 @@ import {
 } from "../utils/apiError";
 import { execute, registerCommand } from "./execute";
 import { historyRoleRefusal } from "./historyAvailability";
+import { restoreConsumedRange } from "./rangeUndo";
 import { flushPendingMix } from "./trackMix";
 import type { ExecuteResult } from "./types";
 import { queueMove, runsAfterSaveCopy } from "./undoWait";
@@ -172,6 +173,7 @@ function moveHistory(
       if (waitingToast !== null)
         useDawStore.getState().dismissFeedbackToast(waitingToast);
       if (landed !== null) retireOwnCommandHead(observation);
+      if (action === "undo") restoreConsumedRange(projectPath, expectedHeadId);
       return { status: "ok" };
     } finally {
       queued?.drop(FAILED_COPY[action]);
