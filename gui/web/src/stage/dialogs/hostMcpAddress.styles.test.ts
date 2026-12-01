@@ -32,17 +32,18 @@ describe("Connect agent address styles", () => {
   });
 
   it("outranks the later .share-dialog-select min-block-size rule", () => {
-    const plain = [
-      ...css.matchAll(
-        /\.share-dialog-body \.ui-control,\s*\.share-dialog-select\s*\{[^}]*min-block-size/g,
-      ),
-    ];
-    expect(plain.length).toBeGreaterThan(0);
+    const later = css.match(
+      /([^{}]*\.share-dialog-select)\s*\{[^}]*min-block-size:\s*var\(--touch-min\)/,
+    );
+    expect(later).not.toBeNull();
     const specificity = (selector: string) =>
       (selector.match(/\.[\w-]+/g) ?? []).length;
-    expect(
-      specificity(".share-dialog-select.host-mcp-address"),
-    ).toBeGreaterThan(specificity(".share-dialog-select"));
+    const laterSelector = (later?.[1] ?? "").split(",").pop()?.trim() ?? "";
+    const fallbackSelector = fallback.match(/([^{}]+)\{/)?.[1]?.trim() ?? "";
+    expect(laterSelector).toBe(".share-dialog-select");
+    expect(specificity(fallbackSelector)).toBeGreaterThan(
+      specificity(laterSelector),
+    );
   });
 
   it("counts the padding and border in the floor", () => {
