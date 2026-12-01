@@ -1,5 +1,6 @@
 import {
   type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type RefObject,
   useEffect,
@@ -8,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useDragInterruptWatch } from "../hooks/useDragInterruptWatch";
 import { useLongPress } from "../hooks/useLongPress";
 import { presenceColorVar } from "../presence/colors";
 import {
@@ -350,7 +352,19 @@ function useHoldToHear(
 ) {
   const press = useRef<{ at: number; was: boolean } | null>(null);
   const swallowClick = useRef(false);
+  const watch = useDragInterruptWatch();
+  // A blur, pagehide, hidden tab or rotation ends the hold like a lift: put B
+  // back if the hold started from B and keep the finger's click from latching A.
+  const interrupt = () => {
+    watch.stop();
+    const current = press.current;
+    press.current = null;
+    if (!current) return;
+    swallowClick.current = true;
+    if (!current.was) onHearOriginal?.(false);
+  };
   const release = (cancelled: boolean) => {
+    watch.stop();
     const current = press.current;
     press.current = null;
     if (!current) return;
@@ -365,16 +379,23 @@ function useHoldToHear(
       if (event.button !== 0) return;
       swallowClick.current = false;
       press.current = { at: performance.now(), was: original };
+      watch.start(interrupt);
       event.currentTarget.setPointerCapture?.(event.pointerId);
       if (!original) onHearOriginal?.(true);
     },
     onPointerUp: () => release(false),
     onPointerCancel: () => release(true),
-    onClick: () => {
-      if (swallowClick.current) {
+    // A keyboard click has no pointer press, so a flag left by a lift that
+    // happened while the page was away must not eat it.
+    onKeyDown: () => {
+      swallowClick.current = false;
+    },
+    onClick: (event: ReactMouseEvent<HTMLButtonElement>) => {
+      if (swallowClick.current && event.detail !== 0) {
         swallowClick.current = false;
         return;
       }
+      swallowClick.current = false;
       onHearOriginal?.(true);
     },
   };
