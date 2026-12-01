@@ -617,6 +617,29 @@ author learns only which suggestions came from the same share.
 
 Guest comment and reply names are display labels only (`guest_display_name`: trimmed, no control characters or angle brackets, 40 characters, Host, Agent and DAW suffixed ` (guest)`, blank is Guest) and never feed a capability check; the action-item `by` label gets the same treatment, the three fields are capped at 200 characters on the wire, and lone surrogates and zero-width-only names are dropped. Reserved names are compared after NFKC folding and without trailing punctuation (fullwidth Ｈｏｓｔ and `Host.` are suffixed). A lookalike of Host with letters from another script (for example Cyrillic) is not caught, and a ZWJ emoji sequence in a name falls apart into its parts because zero-width format characters are stripped: names are display labels, no authorisation reads them, and without accounts a real participant's name cannot be reserved.
 
+### Proposed decision: Guests receive clip step times
+
+<!-- decision
+id: D-guest-sees-clip-step-times
+status: proposed
+date: 2026-12-01
+decided-by: issue #3062 implementation
+evidence:
+- #3062 judge ruling: the browser preview only runs for share guests, so a guest row without `timing` leaves the stepped schedule unreachable; the coordinator approved sending it as the default
+- #3062 owner question "may guests see step times?" is open; until answered this stays proposed, and the fallback is to drop the stepped preview and play the rendered review WAV
+- A guest row gains only `timing` (`steps[{at, delta_sec}]`, `method`, `micro_fade_ms`); quiet spans and evidence never leave the host
+enforced-by:
+- tests/test_list_clips_timing.py::test_guest_payloads_carry_the_step_list_without_quiet_spans_or_evidence
+- tests/test_list_clips_timing.py::test_guest_sanitizer_keeps_the_step_list_of_any_clip_row
+- gui/web/e2e/guest-timed-clip-audio.spec.ts::a guest hears a timed clip's second piece after its hole, not at the first piece's shift
+- docs-sync: decision-sharing
+-->
+
+A guest's clip rows carry the same step list as the host's, so the guest's
+browser preview plays a timed clip as the render's pieces and its trim limits
+and raw seek follow the steps. Step times are source seconds and nothing else:
+no quiet spans, no evidence and no paths.
+
 ### Editor versus host
 
 An Editor share link equals the host in most ways. The exceptions are written down
