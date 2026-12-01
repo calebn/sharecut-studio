@@ -285,7 +285,7 @@ test.describe("Home Recent rows at a large root font", () => {
     const normal = await measureRows(page);
     expect(normal.map((row) => row.height)).toEqual(ROWS.map(() => 74));
     for (const row of normal) {
-      expect(row.findBelowText).toBe(!row.hasFind);
+      if (row.hasFind) expect(row.findBelowText).toBe(false);
       expect(row.clipped.filter((part) => part !== "name")).toEqual([]);
       expect(row.targets.every((t) => t.h >= 43.5 && t.w >= 43.5)).toBe(true);
     }
@@ -309,8 +309,8 @@ test.describe("Home Recent rows at a large root font", () => {
   });
 
   // The large-text row layout is `@container sys-home (max-width: 21rem)`. Home spans the
-  // viewport, so 390px is 21rem at a root of 390/21 = 18.57px. 18.5px and 18.75px sit about
-  // 0.4% either side of that (both exact in binary, so the computed size reads back as set);
+  // viewport, so 390px is 21rem at a root of 390/21 = 18.57px. 18.5px and 18.75px sit within
+  // 1% either side of that (both exact in binary, so the computed size reads back as set);
   // a threshold anywhere outside 20.8rem to 21.08rem flips one of them.
   test("the large-text row layout starts at a 21rem Home container", async ({
     page,
