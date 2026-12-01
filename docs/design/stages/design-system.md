@@ -30,7 +30,7 @@ The rules behind every decision below:
 |---|---|---|---|
 | Home | Project cards (recent), Start tiles | Open the most recent project (focus ring on load, Enter). With no projects: the Import Start tile | Its card chip says which stage it opens to |
 | Record | The Room: a grid of Person tiles, with the right rail (Comments, Takes) | The Record button (start, hold to stop). Guest: Mute. Producer: Comment | After Stop: the hand-off "Edit Session 2" |
-| Prepare | The Ready list (a Status list) in the center, Sources (Session groups) on the left, "Help the transcriber" on the right | None while processing. When done, the Stage hand-off becomes the primary ("Review 14 suggestions") | Name speakers while it runs. Tab moves between Source cards |
+| Prepare | The Ready list (a Status list) in the center, Sources (Session groups) on the left, "Help the transcriber" on the right | "Prepare audio" is the one filled primary while nothing has run. When done, the Stage hand-off becomes the primary ("Review 14 suggestions") | Name speakers while it runs. Tab moves between Source cards |
 | Edit | Timeline and Script pane, one shared selection | None in chrome. Each selection has its own primary at the trailing end of the Action bar (Cut for words and ranges) | Selecting puts the verbs next to the object |
 | Review | Decision card (center), Review queue (left) | The card's verb (Cut, Shorten, Lower, Resolve, Approve, Replace). Enter | The next undecided item arrives on its own |
 | Deliver | Readiness, then Episode file, Listen link, Chapters, Clips | Export | After export: Reveal or Download, then Copy link |
@@ -623,7 +623,7 @@ The same glyphs are used in Status rows, badges, the Save indicator, tiles and p
 - The Player's Play is ink-filled, not accent, so the stage primary is still the only accent fill on screen.
 - Record red appears only on things that record.
 - Danger red appears only on failures and on the confirm button of something Undo can't reverse.
-- The Stage hand-off is secondary until the stage's work is done.
+- The Stage hand-off is secondary until the stage's work is done. On Prepare, the Prepare audio action is the primary until then.
 - Edit's chrome has no primary. A selection's primary sits at the trailing end of its Action bar.
 
 ### 4.8 How selection looks everywhere

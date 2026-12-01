@@ -49,7 +49,7 @@ make them feel the software is fragile.
   - Don't: "Stop sharing coolname-xyz?" — tokens and IDs are
     addresses for machines, never labels for people. (Surface 2)
 - Pair every problem statement with its fix.
-  - Do: blockers as a list under the Start button, each with its fix
+  - Do: blockers as a list under the Prepare audio button, each with its fix
     action ("Storage check failed" → "Retry storage check"). (Surface 1)
   - Don't: a comma-joined wall of blockers far from the button they
     gate. (Surface 1)

@@ -369,6 +369,7 @@ export type ReadyInput = {
    * model or has failed to start.
    */
   plan?: RerunPlan | null;
+  soundScanTime?: string | null;
 };
 
 /** What the next run would do when audio was added after a finished run. */
@@ -838,6 +839,20 @@ function failedRow(
 /** The job's `error_code` when a run would have replaced hand fixes. */
 export const OVERWRITE_REFUSED = "transcript_overwrite_refused";
 
+function trackPhrase(count: number): string {
+  if (count === 1) return "1 track";
+  if (count === 2) return "both tracks";
+  return `all ${count} tracks`;
+}
+
+function idleTranscribeDetail(input: ReadyInput): string {
+  const status =
+    input.job && input.jobCoversMedia !== false
+      ? "Not transcribed yet"
+      : "Not started";
+  return `${status}. Transcribes ${trackPhrase(input.sourceCount)}, then lines up and levels them. Time depends on this computer.`;
+}
+
 export function readyRows(input: ReadyInput): ReadyRowData[] {
   if (input.sourceCount === 0) return [];
   if (input.plan) return planRows(input.plan);
@@ -995,13 +1010,11 @@ export function readyRows(input: ReadyInput): ReadyRowData[] {
       detail:
         input.starting || live
           ? "Starts in a moment"
-          : input.job
-            ? "Not transcribed yet"
-            : "Not started",
+          : idleTranscribeDetail(input),
       action:
         input.starting || live || input.ingestBusy
           ? undefined
-          : { label: "Start", run: "try-again" },
+          : { label: "Prepare audio", run: "try-again" },
     });
   }
 
@@ -1062,7 +1075,14 @@ export function readyRows(input: ReadyInput): ReadyRowData[] {
         ...(id === "suggest" ? {} : { details: stepSummary(job, id) }),
       });
     } else {
-      rows.push({ id, state: "queued", title: ROW_TITLE[id] });
+      rows.push({
+        id,
+        state: "queued",
+        title: ROW_TITLE[id],
+        ...(id === "suggest" && input.soundScanTime
+          ? { detail: `Sound actions ${input.soundScanTime}` }
+          : {}),
+      });
     }
   }
   return rows;
