@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef } from "react";
 import type { ShareOptions } from "../../../stages/deliver/shareLogic";
 import { TunnelStatusLine } from "../../../stages/deliver/TunnelStatusLine";
+import { TUNNEL_UNREADABLE_COPY } from "../../../stages/deliver/tunnelStatusCopy";
 import type { InviteGroup } from "../../../types/stage";
 import { InlineError } from "../../../ui";
 import { innermostModalPanel } from "../../../ui/modalGate";
@@ -20,7 +21,15 @@ type Props = {
  * first Copy.
  */
 export function InviteBody({ options, at = null }: Props) {
-  const { error, status, recovery, tunnel, blockedKey, rows } = options;
+  const {
+    error,
+    status,
+    recovery,
+    tunnel,
+    tunnelUnreadable,
+    blockedKey,
+    rows,
+  } = options;
   const reviewId = useId();
   const recordId = useId();
   const listenId = useId();
@@ -81,6 +90,14 @@ export function InviteBody({ options, at = null }: Props) {
   return (
     <div className="inv-body">
       {tunnel ? <TunnelStatusLine status={tunnel} /> : null}
+      {!tunnel && tunnelUnreadable ? (
+        <div className="share-tunnel" data-tone="neutral">
+          <p className="share-tunnel-headline" role="status">
+            <span className="share-tunnel-dot" aria-hidden="true" />
+            {TUNNEL_UNREADABLE_COPY}
+          </p>
+        </div>
+      ) : null}
       <div className="inv-feedback" aria-live="polite">
         {recovery.kind === "needs_refresh" ? (
           <>

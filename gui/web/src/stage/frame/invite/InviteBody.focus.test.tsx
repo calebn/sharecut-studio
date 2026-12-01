@@ -279,3 +279,56 @@ describe("Invite ready row while the review link is made", () => {
     expect(onCreate).not.toHaveBeenCalled();
   });
 });
+
+describe("Invite online-sharing line when the status cannot be read", () => {
+  const LINE = "Can't check online sharing right now. Trying again.";
+
+  it("shows one quiet status line while unreadable", () => {
+    render(
+      <InviteBody
+        options={shareOptionsFixture({
+          tunnel: null,
+          tunnelPending: true,
+          tunnelUnreadable: true,
+        })}
+      />,
+    );
+    const line = screen.getByText(LINE);
+    expect(line.closest("[role=status]")).not.toBeNull();
+    expect(screen.getAllByText(LINE)).toHaveLength(1);
+  });
+
+  it("shows no such line while the first read is still loading", () => {
+    render(
+      <InviteBody
+        options={shareOptionsFixture({
+          tunnel: null,
+          tunnelPending: true,
+          tunnelUnreadable: false,
+        })}
+      />,
+    );
+    expect(screen.queryByText(LINE)).toBeNull();
+  });
+
+  it("shows no such line when the status is known", () => {
+    render(
+      <InviteBody
+        options={shareOptionsFixture({
+          tunnel: {
+            state: "online",
+            reason: null,
+            reason_kind: null,
+            relay_host: "relay.example.test",
+            public_base_url: "https://share.example.test",
+            share_count: 1,
+            retry_at: null,
+          },
+          tunnelUnreadable: false,
+        })}
+      />,
+    );
+    expect(screen.queryByText(LINE)).toBeNull();
+    expect(screen.getByText("Guests can open your links")).toBeVisible();
+  });
+});

@@ -96,6 +96,9 @@ export function tunnelStatusCopy(
   }
 }
 
+export const TUNNEL_UNREADABLE_COPY =
+  "Can't check online sharing right now. Trying again.";
+
 /** "Trying again in 5 s" until `retryAtSec`, then "Trying again now". */
 export function retryCountdown(retryAtSec: number, nowMs: number): string {
   const remaining = Math.ceil(retryAtSec - nowMs / 1000);

@@ -388,6 +388,26 @@ export const OnlineSharingNotReachable: Story = tunnelStory(
   /^Not reachable online/,
 );
 
+export const OnlineSharingUnreadable: Story = {
+  args: {
+    options: shareOptionsFixture({
+      rows: [REVIEW],
+      tunnel: null,
+      tunnelPending: true,
+      tunnelUnreadable: true,
+    }),
+  },
+  ...launched(openInvite, async (dialog) => {
+    await waitFor(() =>
+      expect(
+        within(dialog).getByText(
+          "Can't check online sharing right now. Trying again.",
+        ),
+      ).toBeVisible(),
+    );
+  }),
+};
+
 export const Busy: Story = {
   args: { options: shareOptionsFixture({ rows: [REVIEW], busy: true }) },
   ...launched(openInvite, async (dialog) => {
