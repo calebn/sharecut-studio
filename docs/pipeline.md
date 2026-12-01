@@ -942,6 +942,11 @@ When a cut of the batch is held, Approve all runs the pass again for every appli
 read the held cut as removed: one whose window, the same window the key hashes, holds any part of
 it (`verdict_cache.batch_cuts_read`), as well as one right beside it (#2360). An applied cut whose
 window misses the held one would get the same verdict without it, so it keeps its verdict. The
+pass resumes at the first such cut, from the project as it stood before that cut was applied,
+and keeps every cut applied before it (#1958). It keeps that project for the 24 most recently
+applied cuts (`_RESUME_MARKS`); a resume further back, or at the pass's first applied cut,
+replays the pass from the start. A cut demoted for sitting beside a held one resumes the pass
+the same way. The
 propose check (`EditService.check_proposed`) is therefore one pass: approving the cuts it leaves
 clean holds nothing more. With `PODCAST_VERDICT_VERIFY=1` it runs that second approval and fails
 if it holds anything.
