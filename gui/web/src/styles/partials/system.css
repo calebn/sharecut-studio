@@ -3277,6 +3277,48 @@ html[data-shell="phone"] .sys-toast-dock {
   margin-inline-end: var(--space-3);
 }
 
+@container sys-home (max-width: 21rem) {
+  .sys-project--row .sys-project-open {
+    grid-template-columns: 12cqi minmax(0, 1fr);
+    column-gap: var(--space-3);
+    padding-inline: var(--space-3);
+  }
+
+  .sys-project--row .sys-project-name {
+    display: block;
+    overflow: visible;
+    overflow-wrap: anywhere;
+  }
+
+  .sys-project--row .sys-project-meta {
+    overflow: visible;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .sys-project--row .sys-pill {
+    block-size: auto;
+    min-block-size: 1.25rem;
+    padding-block: calc(var(--space-1) / 2);
+    white-space: normal;
+  }
+
+  .sys-project--row .sys-pill-text {
+    overflow: visible;
+    overflow-wrap: anywhere;
+  }
+
+  .sys-project--row .sys-project-slide {
+    flex-direction: column;
+  }
+
+  .sys-project--row .sys-project-find {
+    align-self: flex-end;
+    margin-block-end: var(--space-3);
+    margin-inline: var(--space-3);
+  }
+}
+
 /* Card */
 
 .sys-card {

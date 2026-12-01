@@ -173,6 +173,143 @@ test.describe("Home at a large root font", () => {
   });
 });
 
+test.describe("Home Recent rows at a large root font", () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+
+  const ROWS = [
+    {
+      ...RECENT,
+      path: `${EPISODE}.notes`,
+      name: "Solo_notes",
+      chip: { text: "Waiting for setup", state: "needs-you" },
+    },
+    {
+      ...RECENT,
+      path: `${EPISODE}.moved`,
+      name: "Episode_12_interview_moved",
+      folder_missing: true,
+    },
+    RECENT,
+  ];
+
+  type Box = { x: number; y: number; r: number; b: number };
+
+  async function measureRows(page: Page) {
+    return page.evaluate(() => {
+      const box = (el: Element): Box => {
+        const rect = el.getBoundingClientRect();
+        return { x: rect.x, y: rect.y, r: rect.right, b: rect.bottom };
+      };
+      const hits = (a: Box, b: Box) =>
+        a.x < b.r - 0.5 &&
+        b.x < a.r - 0.5 &&
+        a.y < b.b - 0.5 &&
+        b.y < a.b - 0.5;
+      return [...document.querySelectorAll(".sys-project--row")].map((row) => {
+        const rowBox = box(row);
+        const parts = (
+          [
+            ["name", ".sys-project-name"],
+            ["meta", ".sys-project-meta"],
+            ["chip", ".sys-pill-text"],
+            ["find", ".sys-project-find"],
+          ] as const
+        )
+          .map(
+            ([label, selector]) =>
+              [label, row.querySelector(selector)] as const,
+          )
+          .filter((entry): entry is [(typeof entry)[0], Element] => !!entry[1]);
+        const clipped = parts
+          .filter(
+            ([, el]) =>
+              el.scrollWidth > el.clientWidth + 0.5 ||
+              el.scrollHeight > el.clientHeight + 1.5,
+          )
+          .map(([label]) => label);
+        const outside = parts
+          .filter(([, el]) => {
+            const b = box(el);
+            return (
+              b.x < rowBox.x - 0.5 ||
+              b.r > rowBox.r + 0.5 ||
+              b.b > rowBox.b + 0.5
+            );
+          })
+          .map(([label]) => label);
+        const text = parts.filter(([label]) => label !== "find");
+        const find = parts.find(([label]) => label === "find");
+        const findOverlaps = find
+          ? text.filter(([, el]) => hits(box(el), box(find[1]))).map(([l]) => l)
+          : [];
+        const targets = [...row.querySelectorAll("button")]
+          .filter((b) => b.offsetParent)
+          .map((b) => {
+            const rect = b.getBoundingClientRect();
+            return { w: rect.width, h: rect.height };
+          });
+        return {
+          height: rowBox.b - rowBox.y,
+          clipped,
+          outside,
+          findOverlaps,
+          findBelowText: find
+            ? box(find[1]).y >=
+              Math.max(...text.map(([, el]) => box(el).b)) - 0.5
+            : true,
+          hasFind: !!find,
+          targets,
+        };
+      });
+    });
+  }
+
+  test("rows show the whole name, meta and chip, and Find sits under them", async ({
+    page,
+  }, info) => {
+    await mockBootstrap(page);
+    await mockRecents(page, ROWS);
+    await openHome(page);
+    const list = page.locator(".sys-project--row");
+    await expect(list).toHaveCount(ROWS.length);
+    const normal = await measureRows(page);
+    for (const row of normal) {
+      expect(row.clipped.filter((part) => part !== "name")).toEqual([]);
+      expect(row.targets.every((t) => t.h >= 43.5 && t.w >= 43.5)).toBe(true);
+    }
+    await page.screenshot({ path: info.outputPath("home-rows-100.png") });
+
+    await setRootFontSize(page, 32);
+    await expectNoHorizontalScroll(page);
+    await expect
+      .poll(async () => (await measureRows(page))[0]!.height)
+      .toBeGreaterThan(normal[0]!.height * 1.5);
+    const large = await measureRows(page);
+    expect(large.some((row) => row.hasFind)).toBe(true);
+    for (const row of large) {
+      expect(row.clipped).toEqual([]);
+      expect(row.outside).toEqual([]);
+      expect(row.findOverlaps).toEqual([]);
+      expect(row.findBelowText).toBe(true);
+      expect(row.targets.every((t) => t.h >= 43.5 && t.w >= 43.5)).toBe(true);
+    }
+    await page.screenshot({ path: info.outputPath("home-rows-200.png") });
+  });
+
+  test("rows keep their 100% height on a phone", async ({ page }) => {
+    await mockBootstrap(page);
+    await mockRecents(page, [RECENT]);
+    await openHome(page);
+    const row = page.locator(".sys-project--row").first();
+    await expect(row).toBeVisible();
+    expect((await row.boundingBox())!.height).toBe(74);
+  });
+});
+
 test("a Recent card named Recording does not make Home's Record tile ambiguous", async ({
   page,
 }) => {
