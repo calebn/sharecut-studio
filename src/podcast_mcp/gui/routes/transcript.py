@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from fastapi import APIRouter, Query, Request
@@ -98,7 +99,7 @@ def transcript_refine_done(
 def transcript_refine_waive(
     req: TranscriptRefineWaiveRequest,
     request: Request,
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     """Record an intentional host waiver for the transcript-refine gate."""
     project_path = resolve_project(req.path, request)
     try:

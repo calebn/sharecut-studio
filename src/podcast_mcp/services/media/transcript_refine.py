@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from podcast_mcp.config.defaults import unsure_word_confidence
@@ -38,7 +39,7 @@ class TranscriptRefineService(ReviewGateService):
         notes: str | None = None,
         source: ReviewSource = "cli",
         expected_fingerprint: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> Mapping[str, Any]:
         """Write refine-done; refuse if ``expected_fingerprint`` is not the transcript now."""
         self.check_notes(notes)
         with self.ws.transaction():
