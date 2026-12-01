@@ -52,7 +52,7 @@ type RoomPhase =
   | { kind: "joining"; step: "name" | "mic" | "ready" }      // Join sheet open over the room
   | { kind: "declined"; canRejoin: boolean }
   | { kind: "waiting" }                                       // no take running
-  | { kind: "countdown"; secondsLeft: 3 | 2 | 1 }             // pre-roll, room tone captured
+  | { kind: "countdown"; secondsLeft: 3 | 2 | 1 }             // pre-roll, a silent "Quiet please" count (room tone is a planned follow-up, #2329)
   | { kind: "live"; take: number; clockMs: number }
   | { kind: "paused"; take: number; clockMs: number; reason: "host" | "hostReconnect" }
   | { kind: "saving"; take: number; savedPeople: number; totalPeople: number }
@@ -137,7 +137,7 @@ Alerts are a priority-ordered list derived from this state, not separate notice 
   - **Consent.** Above the primary, two lines: "You'll be recorded in full quality on this device. It saves to Maya's project when the take ends." plus a **Details** disclosure with the current full consent text and the list of listeners ("Rosa is listening and won't be recorded").
   - **Primary.** **Join and record** (filled accent, full width, 52 px, bottom of sheet in the thumb zone). Pressing it is the consent act. It stays disabled with an inline reason under it naming the first unmet row ("Allow your microphone first").
   - **Secondary.** **Not now** text button under the primary (declines).
-  - **Room tone** is removed from joining. It is captured for everyone at once in the pre-roll countdown (INT-REC-START). The per-person capture survives in the Device sheet for late joiners.
+  - **Room tone** is removed from joining. The per-person capture stays in the Device sheet. Capturing it for everyone during the pre-roll countdown (INT-REC-START) is a planned follow-up (#2329); today the countdown is silent.
   - **Clip light.** The meter shows a red tick at the right end for 2 s after a clip, then clears itself. No "Clear clip light" button. A clip during the check shows one line under the meter: "Too loud. Move back a little."
   - **Storage warning.** Shown only when headroom is low, as one amber line in the mic row ("Low space on this device. Close other tabs.").
   - **Keyboard.** Enter on the name moves to the mic row. Enter on a ready sheet joins.
@@ -198,7 +198,7 @@ Alerts are a priority-ordered list derived from this state, not separate notice 
   - **Host dock**, left to right: Mute (48), Marker (48), the Record button (72 px, the one primary), Pause (48, visible only while live or paused), Notes (48). Rail toggle on desktop is the Notes button itself.
   - **The Record button** (NEW: Record button) is a single control with three faces: red filled circle (idle: start a take), red square inside a ring (live: hold to stop), red circle with a "resume" notch (paused: resume). Stop is press-and-hold for 600 ms: the ring fills clockwise, and a small "Hold to stop" caption shows under the button whenever the take is live and the button is not busy. A plain tap or an early release cancels, turns the caption bold and primary colour for 2 s and gives it a short shake (no shake under reduced motion). Keyboard and screen readers: Enter or Space on the focused button in the live face opens a two-button popover anchored to it (**Keep recording** focused, **Stop take**), the existing InlineConfirm moved into a popover. R starts or resumes. P pauses.
   - **Start blockers** render on the tiles, not in a list under the button: a consent-pending guest's tile shows "Joining…" and a dashed outline. The Record button disabled reason reads "Waiting for Jon to join". With no guests at all, Record still starts (solo take, see Q3).
-  - **Pre-roll.** First take of a session: Record runs a 3 s countdown shown in every participant's status pill and as a large numeral over each tile ("Quiet please · 3"). Room tone is captured on every device during it. Tapping Record again during the countdown skips it and starts at once. Later takes skip the countdown (room tone is per session). A tile whose room tone was too loud shows an amber wave glyph. The host can redo it from ⋯ Room tone.
+  - **Pre-roll.** First take of a session: Record runs a 3 s countdown shown in every participant's status pill and as a large numeral over each tile ("Quiet please · 3"). No room tone is captured during it yet (planned follow-up, #2329). Tapping Record again during the countdown ("Start now") skips it and starts at once. Later takes skip the countdown. The countdown is a host setting, on by default, in ⋯ and the command palette (also `podcast record pre-roll --on/--off`); it carries over to the next room. The tile glyph and ⋯ Room tone redo describe the room-tone follow-up and are not built.
   - **Mic and device:** tapping the host's own tile opens the Device sheet (same as a guest's). Host mic denied or missing shows in the alert slot with **Retry**.
   - **During a take** the Takes segment of the rail shows the current take row growing. Each tile shows the saving ring after Stop.
   - **After Stop** the phase is `saving` then `saved`. Landing is automatic. The manual Land button is removed. A land failure shows in the take row and the alert slot with **Retry**.
@@ -210,7 +210,7 @@ Alerts are a priority-ordered list derived from this state, not separate notice 
 ### CMP-REC-DEVICE · Microphone check
 - **Today:** shots under SCR-REC-LOBBY-GUEST. Language: "-∞ dBFS", "Clear clip light". Hierarchy: input picker with a red error border in the normal state.
 - **Fate:** merge into NEW: Join sheet (mic row) and NEW: Device sheet (later changes).
-- **Spec:** Device sheet opens by tapping your own tile, or from ⋯ Devices. Contents: input menu, level meter 8 px tall with a clip tick, headphone toggle, **Record room tone** (3 s, for someone who joined after the countdown), and on desktop an output device menu where the browser supports it. Changes apply instantly with no Apply button. Same states as the Join sheet mic row.
+- **Spec:** Device sheet opens by tapping your own tile, or from ⋯ Devices. Contents: input menu, level meter 8 px tall with a clip tick, headphone toggle, **Record room tone** (3 s), and on desktop an output device menu where the browser supports it. Changes apply instantly with no Apply button. Same states as the Join sheet mic row.
 - **Shared elements used:** NEW: Device sheet, Inspector sheet conventions (no Apply).
 - **Story to build:** `Record/DeviceSheet` › `Ready`, `Denied`, `InputLost`, `NoInput`, `RoomToneTooLoud`, `Phone`.
 
@@ -223,7 +223,7 @@ Alerts are a priority-ordered list derived from this state, not separate notice 
 ### CMP-REC-ROOMTONE · Room tone capture
 - **Today:** a mandatory decision per guest before consent ("Record or skip room tone before accepting"), with a primary button that competes with Accept.
 - **Fate:** replace with the pre-roll countdown (INT-REC-START), with the per-person fallback in NEW: Device sheet.
-- **Spec:** the host's first Record press per session captures 3 s on every recorded device. Per-tile result: check, or amber wave glyph "Too loud". Uploaded after consent, which every participant in the take has already given. Data dependency: a host command that triggers room-tone capture on all clients (today capture is client-initiated in the lobby).
+- **Spec:** the planned follow-up (#2329) captures 3 s on every recorded device during the first-take countdown; today the countdown is silent and each person captures their own from the Device sheet. Per-tile result: check, or amber wave glyph "Too loud". Uploaded after consent, which every participant in the take has already given. Data dependency: a host command that triggers room-tone capture on all clients (today capture is client-initiated in the lobby).
 - **Story to build:** `Record/Room` › `HostCountdown`, `CountdownOneTooLoud`.
 
 ### CMP-REC-INDICATOR · REC indicator
@@ -318,7 +318,7 @@ Alerts are a priority-ordered list derived from this state, not separate notice 
 | INT-REC-OPEN | Open recording | Menu, Record room…, Create record room | One tap on Stage bar Record (room auto-created, idempotent) | Stage bar key | Stage switcher |
 | INT-REC-INVITE | Send the guest link | Share dialog or Copy guest link | Tap an Invite tile, Copy (or share sheet, or QR for a phone guest beside the host) | none | Share sheet |
 | INT-REC-JOIN | Guest joins | 5 sections, 6+ presses | Allow mic, Join and record (name prefilled) | Enter | Thumb-zone primary |
-| INT-REC-START | Start a take | Start (blocked without a guest) | Record; 3 s pre-roll with group room tone on the first take | R | Tap |
+| INT-REC-START | Start a take | Start (blocked without a guest) | Record; 3 s "Quiet please" pre-roll on the first take (room tone during it is a follow-up, #2329) | R | Tap |
 | INT-REC-PAUSE | Pause or resume | Pause, Resume buttons | Pause button; Record button resumes | P, R | Tap |
 | INT-REC-STOP | Stop a take | Stop, confirm sentence, Stop take | Hold Record 600 ms | Enter opens Keep/Stop popover | Hold |
 | INT-REC-LAND | Put takes on the timeline | Land button | Automatic; Retry only on failure | none | none |
@@ -379,4 +379,4 @@ Alerts are a priority-ordered list derived from this state, not separate notice 
 - **Q6. Headphones as a hard gate.** Today a guest cannot consent without ticking headphones. Recommend keeping the gate on desktop and making it a strong warning on phones, where the phone earpiece and echo cancellation make speaker use workable for a guest who has no headphones. Alternative: keep the hard gate everywhere.
 - **Q7. Video.** Tiles are avatar-only because no video capability ships. Recommend audio-first now with tiles shaped 4:3 so video can fill them later without a layout change. Question: is video on the roadmap for recording, and is it recorded or only a monitor?
 - **Q8. Matching a returning guest to their track.** Recommend matching by display name with the summary card's menu to correct it. Alternative: ask the host to assign each new person to a track before the first take (more reliable, one more step).
-- **Q9. Room tone in the pre-roll.** Recommend capturing everyone's room tone in a 3 s "Quiet please" countdown on the first take of each session, instead of a per-guest lobby step. It needs a new host-to-all command. Alternative: keep the per-guest lobby capture.
+- **Q9. Room tone in the pre-roll.** The 3 s "Quiet please" countdown on the first take of each session ships now as a host setting (on by default, carried to the next room); capturing everyone's room tone during it is a follow-up (#2329). It needs a new host-to-all command. Alternative: keep the per-guest lobby capture.
