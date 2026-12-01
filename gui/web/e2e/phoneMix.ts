@@ -41,41 +41,44 @@ export async function checkMixGeometry(
   owner: StudioAxeOwnership,
 ) {
   const mix = page.getByRole("dialog", { name: "Mix", exact: true });
-  const geometry = await mix.evaluate((el) => {
-    const rect = el.getBoundingClientRect();
-    const nav = document
-      .querySelector(".stage-frame-tabs")
-      ?.getBoundingClientRect();
-    const rows = [...el.querySelectorAll(".track-mix-row")].map(
-      (row) => row.getBoundingClientRect().height,
-    );
-    const rowHeight = (name: string) =>
-      [...el.querySelectorAll(".track-mix-row")]
-        .find(
-          (row) => row.querySelector(".track-mix-name")?.textContent === name,
-        )
-        ?.getBoundingClientRect().height;
-    const targets = [
-      ...el.querySelectorAll(
-        ".track-mix button,.track-mix input,.dialog-close",
-      ),
-    ].map((control) => {
-      const box = control.getBoundingClientRect();
-      return { width: box.width, height: box.height };
-    });
-    return {
-      sheetBottom: rect.bottom,
-      navTop: nav?.top,
-      viewportWidth: innerWidth,
-      documentWidth: document.documentElement.scrollWidth,
-      mixWidth: el.clientWidth,
-      mixScrollWidth: el.scrollWidth,
-      rows,
-      longNameHeight: rowHeight(LONG_MIX_NAME),
-      shortNameHeight: rowHeight(SHORT_MIX_NAME),
-      targets,
-    };
-  });
+  const geometry = await mix.evaluate(
+    (el, names) => {
+      const rect = el.getBoundingClientRect();
+      const nav = document
+        .querySelector(".stage-frame-tabs")
+        ?.getBoundingClientRect();
+      const rows = [...el.querySelectorAll(".track-mix-row")].map(
+        (row) => row.getBoundingClientRect().height,
+      );
+      const rowHeight = (name: string) =>
+        [...el.querySelectorAll(".track-mix-row")]
+          .find(
+            (row) => row.querySelector(".track-mix-name")?.textContent === name,
+          )
+          ?.getBoundingClientRect().height;
+      const targets = [
+        ...el.querySelectorAll(
+          ".track-mix button,.track-mix input,.dialog-close",
+        ),
+      ].map((control) => {
+        const box = control.getBoundingClientRect();
+        return { width: box.width, height: box.height };
+      });
+      return {
+        sheetBottom: rect.bottom,
+        navTop: nav?.top,
+        viewportWidth: innerWidth,
+        documentWidth: document.documentElement.scrollWidth,
+        mixWidth: el.clientWidth,
+        mixScrollWidth: el.scrollWidth,
+        rows,
+        longNameHeight: rowHeight(names.long),
+        shortNameHeight: rowHeight(names.short),
+        targets,
+      };
+    },
+    { long: LONG_MIX_NAME, short: SHORT_MIX_NAME },
+  );
   expect(geometry.documentWidth).toBeLessThanOrEqual(geometry.viewportWidth);
   expect(geometry.mixScrollWidth).toBeLessThanOrEqual(geometry.mixWidth);
   expect(geometry.sheetBottom).toBeLessThanOrEqual((geometry.navTop ?? 0) + 1);
