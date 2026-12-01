@@ -622,7 +622,7 @@ describe("RecordButton countdown face", () => {
         onStop={vi.fn()}
       />,
     );
-    const button = screen.getByRole("button", { name: "Start now" });
+    const button = screen.getByRole("button", { name: "Start now, 2" });
     expect(button).toHaveAccessibleDescription("Skips the countdown");
     expect(caption(container)?.textContent).toBe("Tap to start now");
     // out of flow, so the room does not shift when the count starts
@@ -630,6 +630,10 @@ describe("RecordButton countdown face", () => {
     const numeral = container.querySelector(".sys-record-numeral");
     expect(numeral?.textContent).toBe("2");
     expect(numeral?.closest("[aria-hidden=true]")).not.toBeNull();
+    // label in name: the visible numeral is part of the accessible name
+    expect(button.getAttribute("aria-label")).toContain(
+      numeral?.textContent ?? "",
+    );
     fireEvent.click(button);
     expect(onStart).toHaveBeenCalledTimes(1);
   });
@@ -646,7 +650,7 @@ describe("RecordButton countdown face", () => {
         onStop={onStop}
       />,
     );
-    const button = screen.getByRole("button", { name: "Start now" });
+    const button = screen.getByRole("button", { name: "Start now, 1" });
     button.focus();
     await user.keyboard("{Enter}");
     await user.keyboard(" ");

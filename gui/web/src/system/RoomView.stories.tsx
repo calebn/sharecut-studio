@@ -723,7 +723,9 @@ export const HostPreRoll: Story = {
   play: async (context) => {
     await preRollPlay?.(context);
     await expect(
-      within(context.canvasElement).getByRole("button", { name: "Start now" }),
+      within(context.canvasElement).getByRole("button", {
+        name: "Start now, 3",
+      }),
     ).toBeInTheDocument();
   },
 };

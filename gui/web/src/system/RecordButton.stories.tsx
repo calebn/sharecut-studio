@@ -50,10 +50,10 @@ export const Countdown: Story = {
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(
-      canvas.getByRole("button", { name: "Start now" }),
+      canvas.getByRole("button", { name: "Start now, 2" }),
     ).toHaveAccessibleDescription("Skips the countdown");
     await expect(canvas.getByText("Tap to start now")).toBeInTheDocument();
-    await userEvent.click(canvas.getByRole("button", { name: "Start now" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Start now, 2" }));
     await expect(args.onStart).toHaveBeenCalledTimes(1);
   },
 };
