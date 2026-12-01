@@ -397,6 +397,18 @@ podcast pipeline export-audio --project episode.sharecut --formats '[{"ext":"m4a
 
 MCP: `export_audio_tool` with optional `formats` (same array shape).
 
+#### Export a Part of the episode
+
+`export-audio --start S --end E` (CLI; both are required together) and `export_audio_tool(start_s=, end_s=)` (MCP) export the timeline range `[S, E)`, in seconds, as a numbered Part beside the episode files instead of the whole episode (`PipelineService.export_part`, `export/part.py`). The host `POST /api/export/deliverables` takes `range: {start_s, end_s}` for the same job. The range must be finite, end after it starts, be at least 1 s long and lie inside the timeline, or the route answers 400 `export_range_invalid`; a range with a named loudness `target` answers 400 `export_range_target_conflict` (named variants are whole-episode files, a Part uses the canonical target).
+
+- **Audio.** The Part is cut from `premix.wav` and mastered on its own with the same two-pass engine and the export's loudness target, so it lands on target whatever the rest of the episode measures. Cutting it from `mastered.wav` would keep the episode's one gain. The cut and its master are temporary files under `artifacts/parts/`.
+- **Edges.** A short fade (the join micro-fade, 10 ms by default) is applied to the start and end of the mastered Part, so a Part cut mid-speech does not click. Its length, and the loudness between the fades, are unchanged. A `--formats` entry for an extension the plan already has (for example `wav`) replaces the default entry rather than adding a second file.
+- **Names.** `<Episode> - Part <N>.<ext>`, with the episode name shortened so "Part N" is never cut. `N` is one more than the highest Part number any file in `export/` carries, in any extension, so numbers are never reused. It is picked under the render lock and files are published without overwriting; a failed or cancelled export removes its own files and leaves `N` free.
+- **Sidecars.** SRT and Markdown always; VTT and TXT only when the episode has them; never the reading copy. A word belongs to the Part when its midpoint is in `[S, E)`, and every time is shifted by `-S`. Chapters at or after `E` are dropped, and the chapter in progress at `S` opens the Part at 0:00 unless another begins within 0.5 s after `S`. A Part with no chapter writes no chapters file.
+- **Untouched.** `mastered.wav`, its QC and hash, `export_render.json`, the episode's own export files and the feed file.
+- **Result.** The same job (kind `export`) reports `{"paths", "file_ids", "part": {"number", "start_s", "end_s", "master": {"target_integrated_lufs", "target_true_peak_db", "measured", "issues"}}}`; `master` is the Part's own measurement.
+- **Listing.** The host listing shows each Part file as kind `part`, labelled `Part N · 12:00–24:30`. `artifacts/export_parts.json` records the edit head and each file's size and mtime, so a Part goes stale after an edit, and is current again after Undo, by the rule canonical audio follows. Guests do not list or open Parts, and the archive leaves them out.
+
 Both print `{"paths": [...], "master": {...}}`: the written files and `master_qc.json`, so the configured `target_integrated_lufs` / `target_true_peak_db` sit next to what the master measured.
 
 Studio **Export deliverables**, CLI `export-audio`, MCP `export_audio_tool`, and the

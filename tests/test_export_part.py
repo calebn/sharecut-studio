@@ -393,3 +393,32 @@ def test_a_name_taken_during_the_export_is_a_coded_error(ws, premix) -> None:
 
     assert refused.value.code == "export_part_name_taken"  # type: ignore[attr-defined]
     assert taken.read_bytes() == b"theirs"
+
+
+def test_the_cli_exports_a_part_with_real_ffmpeg(ws, premix) -> None:
+    from typer.testing import CliRunner
+
+    from podcast_mcp.cli.main import app
+
+    result = CliRunner().invoke(
+        app,
+        [
+            "pipeline",
+            "export-audio",
+            "--project",
+            str(ws.path),
+            "--formats",
+            '[{"ext":"mp3"}]',
+            "--start",
+            "5",
+            "--end",
+            "12",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    reported = json.loads(result.stdout)
+    assert reported["part"]["number"] == 1
+    assert all(" - Part 1." in name for name in reported["file_ids"])
+    mp3 = next(name for name in reported["file_ids"] if name.endswith(".mp3"))
+    assert abs(_seconds(ws.project.export_dir() / mp3) - 7.0) <= 0.06
