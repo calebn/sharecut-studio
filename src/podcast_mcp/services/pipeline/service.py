@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import logging
 import math
 from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager, nullcontext
@@ -15,6 +16,14 @@ from podcast_mcp.edits.envelopes import validate_envelope_point_times
 from podcast_mcp.engines.stale_audio_streams import stale_stream_files, stale_stream_lines
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.export.audio import ExportFormatSpec
+from podcast_mcp.export.names import next_part_number
+from podcast_mcp.export.part import (
+    PartExport,
+    check_part_target,
+    export_part,
+    validate_part_range,
+)
+from podcast_mcp.export.part_record import write_export_part
 from podcast_mcp.models import (
     AutomationEnvelope,
     AutomationPoint,
@@ -44,11 +53,30 @@ from podcast_mcp.services.pipeline.run_intent import PipelineRetryUnavailable, P
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.model_missing import ModelMissing
 from podcast_mcp.util.owned_stage import owned_stage_supported
-from podcast_mcp.util.progress import ProgressReporter
+from podcast_mcp.util.progress import (
+    ProgressReporter,
+    raise_if_cancel_requested,
+    resolve_progress_task,
+)
 from podcast_mcp.util.project_state import render_cancel_scope, render_lock
 from podcast_mcp.util.text import count_noun
 
+log = logging.getLogger(__name__)
+
 EXPORT_CANCELLED = "Export cancelled"
+
+
+def validate_part_request(
+    project_path: Path, start_s: float, end_s: float, target: ExportTarget | None
+) -> None:
+    """Raise a coded ``ValueError`` unless a Part of this range is allowed for this project.
+
+    ``export_range_target_conflict`` with a named target; ``export_range_invalid`` for a range
+    that is not finite, ends before it starts, is under a second or leaves the timeline.
+    """
+    check_part_target(target)
+    ws = ProjectWorkspace.open(project_path, adopt=False)
+    validate_part_range(start_s, end_s, timeline_duration_sec(ws.project))
 
 
 def stale_stream_notices(project: EpisodeProject) -> list[str]:
@@ -508,6 +536,60 @@ class PipelineService:
                 canonical_settings_evidence(defaults, captured[0]) if captured else None,
             )
             prog.advance(1, message=f"Export complete. {result.master_summary()}")
+            return result
+
+    def export_part(
+        self,
+        start_s: float,
+        end_s: float,
+        formats: list[dict] | None = None,
+        *,
+        cancel_check: Callable[[], bool] | None = None,
+    ) -> PartExport:
+        """Export the timeline range ``[start_s, end_s)`` as the next ``<Episode> - Part N``.
+
+        The Part is cut from the premix and mastered on its own to the export's target, so it
+        lands on target whatever the rest of the episode measures. The episode's mastered
+        audio, its QC, ``export_render.json`` and the feed are not touched, and a Part is never
+        replaced: the number is picked under the render lock and files are published without
+        overwriting. ``edit_head_id`` goes to ``artifacts/export_parts.json`` for staleness.
+        """
+        defaults = canonical_export_defaults(self._run_defaults(), formats)
+        with resolve_progress_task(
+            "export_part", "Exporting a part", total=2, prefer_parent=True
+        ) as prog:
+            with render_lock(self.ws.project, cancel_check=cancel_check):
+                self.ws.checkpoint()
+                project = self.ws.project
+                validate_part_range(start_s, end_s, timeline_duration_sec(project))
+                head = project.history.edit_head_id()
+                raise_if_cancel_requested(cancel_check, EXPORT_CANCELLED)
+                prog.set_phase("premix", "Preparing the mix…")
+                pipeline_steps.ensure_current_premix(project, defaults)
+                prog.advance(1, message="Mix ready")
+                raise_if_cancel_requested(cancel_check, EXPORT_CANCELLED)
+                prog.set_phase("encode", "Mastering and writing the part…")
+                from podcast_mcp.engines.play_audit import premix_path
+
+                result = export_part(
+                    project,
+                    ffmpeg(),
+                    premix_path(project),
+                    defaults,
+                    start_s=start_s,
+                    end_s=end_s,
+                    number=next_part_number(project.export_dir(), project.name),
+                    cancel_check=cancel_check,
+                )
+                try:
+                    write_export_part(project, result.number, head, start_s, end_s, result.paths)
+                except (OSError, ValueError):
+                    log.warning(
+                        "could not record Part %s; it will list as not current",
+                        result.number,
+                        exc_info=True,
+                    )
+            prog.advance(1, message=f"Part {result.number} exported")
             return result
 
     def export_variant(

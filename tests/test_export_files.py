@@ -830,6 +830,32 @@ def test_an_editor_never_sees_or_opens_a_bounce(world) -> None:
     assert (opened.status_code, opened.headers[CODE]) == (404, "export_file_gone")
 
 
+def test_an_editor_never_sees_or_opens_a_part(world) -> None:
+    base = GUEST.format(token=world.tokens["editor"])
+    stem = sanitize_export_stem(world.ws.project.name)
+    (world.ws.project.export_dir() / f"{stem} - Part 1.mp3").write_bytes(MP3)
+
+    listed = world.client.get(base)
+    opened = world.client.get(f"{base}/{stem} - Part 1.mp3")
+
+    assert not any(f["kind"] == "part" for f in listed.json()["files"])
+    assert (opened.status_code, opened.headers[CODE]) == (404, "export_file_gone")
+
+
+def test_the_host_lists_and_downloads_a_part_with_a_ticket(ws, folder, remote) -> None:
+    stem = sanitize_export_stem(ws.project.name)
+    (folder / f"{stem} - Part 2.mp3").write_bytes(MP3)
+    listed = remote.get("/api/export/files", params={"path": str(ws.path)}, headers=SESSION)
+    row = next(f for f in listed.json()["files"] if f["kind"] == "part")
+    url = f"/api/export/files/{stem} - Part 2.mp3"
+
+    ticketed = remote.get(url, params={"path": str(ws.path), "ticket": row["ticket"]})
+
+    assert (row["id"], row["label"], row["format"]) == (f"{stem} - Part 2.mp3", "Part 2", "mp3")
+    assert (ticketed.status_code, ticketed.content) == (200, MP3)
+    assert ticketed.headers["content-disposition"].startswith("attachment")
+
+
 @pytest.mark.parametrize("role", ["viewer", "commenter"])
 def test_a_lesser_role_is_refused_on_both_routes(world, role) -> None:
     base = GUEST.format(token=world.tokens[role])

@@ -194,10 +194,20 @@ class DawExportStarted(BaseModel):
     job: dict[str, Any]
 
 
+class ExportRange(BaseModel):
+    """A timeline range in seconds. Whether it is finite and inside the timeline is the route's 400."""
+
+    model_config = {"extra": "forbid"}
+    start_s: float
+    end_s: float
+
+
 class ExportDeliverablesRequest(BaseModel):
     path: str
     formats: list[dict] | None = None
     target: ExportTarget | None = None
+    # Export this range as a numbered Part instead of the whole episode (not with ``target``).
+    range: ExportRange | None = None
 
 
 class ExportMasterTarget(BaseModel):

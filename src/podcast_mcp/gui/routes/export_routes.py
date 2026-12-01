@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import asdict
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -39,7 +40,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import ExportBusyError, TranscriptEmptyError, TranscriptService
 from podcast_mcp.services.jobs import JobManager
 from podcast_mcp.services.media import daw_format_blocker
-from podcast_mcp.services.pipeline import read_export_settings
+from podcast_mcp.services.pipeline import read_export_settings, validate_part_request
 
 router = APIRouter()
 _HOST_GATE = [Depends(host_gate)]
@@ -95,14 +96,30 @@ def export_daw(body: DawExportRequest, request: Request) -> DawExportStarted:
     return DawExportStarted(job_id=job.id, job=job.snapshot())
 
 
+def _validated_range(
+    body: ExportDeliverablesRequest, project_path: Path
+) -> tuple[float, float] | None:
+    """The request's Part range, or ``None``; 400 when it has a target or leaves the timeline."""
+    if body.range is None:
+        return None
+    try:
+        validate_part_request(project_path, body.range.start_s, body.range.end_s, body.target)
+    except ValueError as exc:
+        raise coded_exception_error(400, exc, code="export_range_invalid") from exc
+    return body.range.start_s, body.range.end_s
+
+
 @router.post("/api/export/deliverables", dependencies=_HOST_GATE)
 def export_deliverables(
     body: ExportDeliverablesRequest,
     request: Request,
 ) -> dict[str, Any]:
     project_path = resolve_project(body.path, request)
+    part_range = _validated_range(body, project_path)
     try:
-        job = _jobs(request).start_export(project_path, formats=body.formats, target=body.target)
+        job = _jobs(request).start_export(
+            project_path, formats=body.formats, target=body.target, range=part_range
+        )
     except RuntimeError as exc:
         raise coded_exception_error(409, exc, code="export_job_conflict") from exc
     except (ValueError, FileNotFoundError) as exc:

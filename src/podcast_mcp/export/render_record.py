@@ -18,6 +18,21 @@ def export_render_path(project: EpisodeProject) -> Path:
     return project.artifacts_dir() / RECORD_NAME
 
 
+def file_stamps(paths: Iterable[Path]) -> dict[str, list[int]]:
+    """The ``[size, mtime_ns]`` stamp of each of *paths*, by file name."""
+    return {path.name: list(file_stamp(path).content) for path in paths}
+
+
+def valid_stamps(files: object) -> bool:
+    """Whether *files* maps names to ``[size, mtime_ns]`` integer pairs."""
+    return isinstance(files, dict) and all(
+        isinstance(stamp, list)
+        and len(stamp) == 2
+        and all(isinstance(part, int) and not isinstance(part, bool) for part in stamp)
+        for stamp in files.values()
+    )
+
+
 def read_export_render(project: EpisodeProject) -> dict[str, Any] | None:
     """The valid record, or None when it is missing, unreadable, malformed or of another version."""
     try:
@@ -31,16 +46,8 @@ def read_export_render(project: EpisodeProject) -> dict[str, Any] | None:
         return None
     if not isinstance(record.get("edit_head_id"), str):
         return None
-    files = record.get("files")
-    if not isinstance(files, dict):
+    if not valid_stamps(record.get("files")):
         return None
-    for stamp in files.values():
-        if not (
-            isinstance(stamp, list)
-            and len(stamp) == 2
-            and all(isinstance(part, int) and not isinstance(part, bool) for part in stamp)
-        ):
-            return None
     return record
 
 
@@ -49,9 +56,7 @@ def write_export_render(project: EpisodeProject, head: str, audio_paths: Iterabl
 
     Files an earlier export at the same head wrote, and that are still as it left them, stay.
     """
-    files: dict[str, list[int]] = {}
-    for path in audio_paths:
-        files[path.name] = list(file_stamp(path).content)
+    files = file_stamps(audio_paths)
     previous = read_export_render(project)
     if previous is not None and previous["edit_head_id"] == head:
         for name, stamp in previous["files"].items():

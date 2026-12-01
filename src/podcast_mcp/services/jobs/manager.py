@@ -14,6 +14,7 @@ from typing import Any, cast
 
 from podcast_mcp.export.daw_format import DawFormat
 from podcast_mcp.export.names import BOUNCES_DIRNAME
+from podcast_mcp.export.part import check_part_target
 from podcast_mcp.models.episode import ExactRangeTarget
 from podcast_mcp.project.history.author import SYSTEM_AUTHOR, history_author
 from podcast_mcp.services.app import ProjectWorkspace
@@ -283,15 +284,25 @@ class JobManager:
         *,
         formats: list[dict[str, Any]] | None = None,
         target: ExportTarget | None = None,
+        range: tuple[float, float] | None = None,
         wait_for_rebuild: bool = True,
     ) -> Job:
         """Mastered deliverables via ``PipelineService.export_audio``.
+
+        With ``range`` (timeline seconds, start and end) the job exports that range as a numbered
+        Part via ``PipelineService.export_part`` instead. The kind stays ``export``, so the one
+        slot and the job row are shared. A named ``target`` is whole-episode and refuses a range.
 
         A mix rebuild of the same project (the automatic refresh after an edit, Undo or Redo)
         holds the slot only briefly, so the export queues behind it instead of refusing.
         ``wait_for_rebuild=False`` tries the slot once and refuses at once when it is taken.
         """
+        if range is not None:
+            check_part_target(target)
         formats = copy.deepcopy(formats)
+        config: dict[str, Any] = {"formats": formats, "target": target.value if target else None}
+        if range is not None:
+            config["range"] = {"start_s": range[0], "end_s": range[1]}
         deadline = time.monotonic() + EXPORT_PREVIEW_WAIT_S
         scope = str(project_path.resolve())
         while True:
@@ -302,7 +313,7 @@ class JobManager:
                     project_path,
                     kind="export",
                     label="Export deliverables",
-                    config={"formats": formats, "target": target.value if target else None},
+                    config=config,
                 )
             except JobSlotBusyError:
                 if not wait_for_rebuild or self._live_mix_rebuild(scope) is None:
@@ -808,6 +819,14 @@ class JobManager:
         svc = PipelineService(ws)
         if job.kind == "export":
             cfg = job.config or {}
+            if cfg.get("range"):
+                part = svc.export_part(
+                    cfg["range"]["start_s"],
+                    cfg["range"]["end_s"],
+                    cfg.get("formats"),
+                    cancel_check=cancel_check,
+                )
+                return "Export complete", part.job_result()
             if variant_target is not None:
                 variant_export = svc.export_variant(
                     variant_target, cfg.get("formats"), cancel_check=cancel_check

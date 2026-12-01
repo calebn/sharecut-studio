@@ -135,6 +135,12 @@ A share guest chooses the `reason` of their own suggestion. Share-guest commands
 
 Hosts can export the saved, editable timeline from Deliver. The DAW job shares the single pipeline slot, reads the episode without adoption, and publishes its ZIP to the host file inventory. [Deliver formats and native import evidence](daw-editing.md#export-an-editable-daw-session-from-deliver).
 
+## Part export
+
+The host `POST /api/export/deliverables` route takes an optional `range` (`{start_s, end_s}`, timeline seconds) and exports that range as a numbered Part, `<Episode> - Part <N>.<ext>`, beside the episode files. The job keeps kind `export`, so it shares the one pipeline slot. A range that is not finite, is under 1 s long or leaves the timeline answers 400 `export_range_invalid`; a range with `target` answers 400 `export_range_target_conflict`. The job result adds `part: {number, start_s, end_s, master}` and `file_ids` (the listing ids of the Part files). Rendering, naming, sidecars and staleness are in [pipeline.md § Export a Part](pipeline.md#export-a-part-of-the-episode).
+
+`GET /api/export/files` lists Part files as kind `part` for the host only (guest listings and downloads never include them), outside the archive. The Deliver screen has no Part control yet (its Episode file hides the Range row, `range: false` in `stage/hosts/deliverExport.ts`, and the export request carries no `range`), so a Part is reachable today through the API (`range` on `POST /api/export/deliverables`), the CLI and MCP only.
+
 ## One-off export variants
 
 The host `POST /api/export/deliverables` route forwards an optional `target` to the export job.
