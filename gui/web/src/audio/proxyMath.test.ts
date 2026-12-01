@@ -3,7 +3,9 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { minimalProject } from "../test/fixtures";
 import { SRC_ROOT } from "../test/sourceFiles";
+import { TIMED_CASES, timedRow } from "../test/timedCases";
 import type { ClipRow } from "../types/project";
+import { muteGainAt } from "./gainCurve";
 import {
   buildSchedule,
   chunkFileStartSec,
@@ -1142,5 +1144,204 @@ describe("the proxy key reads what tests/fixtures/proxy_basis/key.json names", (
       });
       expect(proxyBasisKey(projectProxyBasis(other)), field).toBe(key);
     }
+  });
+});
+
+describe("a timed clip plays as the render's shells (#3062)", () => {
+  function chunked(chunkSec: number): ProxyManifest {
+    const base = manifest();
+    const count = Math.ceil(60 / chunkSec);
+    return {
+      ...base,
+      tracks: {
+        host: {
+          hash: "a".repeat(16),
+          chunk_sec: chunkSec,
+          overlap_ms: 50,
+          chunk_count: count,
+          duration_sec: 60,
+          urls: Array.from({ length: count }, (_, i) => `chunk${i}`),
+        },
+      },
+    };
+  }
+
+  function sourceOf(
+    slice: ReturnType<typeof buildSchedule>[number],
+    chunkSec: number,
+  ) {
+    return (
+      chunkFileStartSec(slice.chunk.index, chunkSec, 50) + slice.bufferOffsetSec
+    );
+  }
+
+  const SCENARIOS = TIMED_CASES.flatMap((c) =>
+    [8, 3].map((chunkSec) => ({
+      c,
+      chunkSec,
+      name: `${c.name} @${chunkSec}s`,
+    })),
+  );
+
+  it.each(SCENARIOS)("tiles the pieces: $name", ({ c, chunkSec }) => {
+    const slices = buildSchedule([timedRow(c)], 0, 200, chunked(chunkSec));
+    const merged: [number, number, number][] = [];
+    for (const s of slices) {
+      const last = merged[merged.length - 1];
+      const src = sourceOf(s, chunkSec);
+      if (
+        last &&
+        Math.abs(last[1] - s.whenTimelineSec) < 1e-9 &&
+        Math.abs(last[2] + last[1] - last[0] - src) < 1e-9
+      )
+        last[1] = s.whenTimelineSec + s.durationSec;
+      else
+        merged.push([
+          s.whenTimelineSec,
+          s.whenTimelineSec + s.durationSec,
+          src,
+        ]);
+    }
+    const expected = (c.shells?.expect ?? []).map(([srcA, srcB, tlA]) => [
+      tlA,
+      tlA + srcB - srcA,
+      srcA,
+    ]);
+    expect(merged).toHaveLength(expected.length);
+    merged.forEach((m, i) => {
+      for (let k = 0; k < 3; k++)
+        expect(m[k]).toBeCloseTo((expected[i] as number[])[k] as number, 9);
+    });
+  });
+
+  it("plays no hole and no skipped source", () => {
+    for (const { c, chunkSec, name } of SCENARIOS) {
+      const slices = buildSchedule([timedRow(c)], 0, 200, chunked(chunkSec));
+      for (const [from, to] of c.holes ?? [])
+        for (const s of slices)
+          expect(
+            s.whenTimelineSec < to - 1e-9 &&
+              s.whenTimelineSec + s.durationSec > from + 1e-9,
+            `${name}: a slice plays inside the hole`,
+          ).toBe(false);
+      const sources = c.shells?.expect ?? [];
+      for (let i = 1; i < sources.length; i++) {
+        const skipFrom = (sources[i - 1] as number[])[1] as number;
+        const skipTo = (sources[i] as number[])[0] as number;
+        for (const s of slices) {
+          const src = sourceOf(s, chunkSec);
+          expect(
+            src < skipTo - 1e-9 && src + s.durationSec > skipFrom + 1e-9,
+            `${name}: a slice plays inside the skip`,
+          ).toBe(false);
+        }
+      }
+    }
+  });
+
+  it.each(TIMED_CASES)(
+    "gives each shell its own fades and curves: $name",
+    (c) => {
+      const slices = buildSchedule([timedRow(c)], 0, 200, chunked(8));
+      const byShell = new Map<number, (typeof slices)[number]["envelope"]>();
+      for (const s of slices)
+        byShell.set(s.envelope.timelineStartSec, s.envelope);
+      const expected = c.shells?.expect ?? [];
+      expect([...byShell.keys()].sort((a, b) => a - b)).toEqual(
+        expected.map((e) => e[2]),
+      );
+      for (const [, , tlA, fadeIn, fadeOut, inCurve, outCurve] of expected) {
+        const env = byShell.get(tlA);
+        expect(env?.fadeInSec).toBeCloseTo(fadeIn / 1000, 9);
+        expect(env?.fadeOutSec).toBeCloseTo(fadeOut / 1000, 9);
+        expect(env?.fadeInCurve).toBe(inCurve);
+        expect(env?.fadeOutCurve).toBe(outCurve);
+      }
+    },
+  );
+
+  it("keeps a mute at a source point after the step silent at its mapped timeline point", () => {
+    const hole = TIMED_CASES.find((c) => c.name === "hole")!;
+    const slices = buildSchedule(
+      [timedRow(hole, { mute_regions: [{ start_s: 25, end_s: 26 }] })],
+      0,
+      200,
+      chunked(8),
+    );
+    const at = (tl: number) =>
+      slices.find(
+        (s) =>
+          s.whenTimelineSec <= tl && tl < s.whenTimelineSec + s.durationSec,
+      )!.envelope;
+    const sourceAt = (tl: number) => {
+      const e = at(tl);
+      return e.sourceStartSec + tl - e.timelineStartSec;
+    };
+    expect(sourceAt(117.5)).toBeCloseTo(25.5, 9);
+    expect(muteGainAt(at(117.5).mute, sourceAt(117.5))).toBe(0);
+    expect(muteGainAt(at(115.5).mute, sourceAt(115.5))).toBe(1);
+  });
+
+  it("borrows into a crossfaded timed clip on its first shell only", () => {
+    const hole = TIMED_CASES.find((c) => c.name === "hole")!;
+    const left = clip({
+      id: "left",
+      source_start: 0,
+      source_end: 10,
+      timeline_start: 90,
+      timeline_end: 100,
+      source_duration_sec: 60,
+    });
+    const timed = timedRow(hole, {
+      source_duration_sec: 60,
+      join_in_mode: "crossfade",
+      join_left_clip_id: "left",
+      join_crossfade_ms: 200,
+      join_borrow_sec: 0.1,
+    });
+    const slices = buildSchedule([left, timed], 0, 200, chunked(60));
+    const envs = new Map(
+      slices.map((s) => [s.envelope.sourceStartSec, s.envelope]),
+    );
+    const first = [...envs.values()].find(
+      (e) => Math.abs(e.sourceStartSec - 9.9) < 1e-9,
+    );
+    expect(first?.fadeInSec).toBeCloseTo(0.2, 9);
+    const second = envs.get(20);
+    expect(second?.fadeInSec).toBeCloseTo(0.01, 9);
+    expect(second?.timelineStartSec).toBe(112);
+  });
+
+  it("declicks an edge facing a gap with the lane's micro fade", () => {
+    const hole = TIMED_CASES.find((c) => c.name === "hole_micro_fade_25")!;
+    const timed = timedRow(hole, { fade_in_ms: 0, fade_out_ms: 0 });
+    const after = clip({
+      id: "after",
+      source_start: 0,
+      source_end: 3,
+      timeline_start: 132.02,
+      timeline_end: 135.02,
+    });
+    const slices = buildSchedule([timed, after], 0, 200, chunked(60));
+    const env = (start: number) =>
+      slices.find((s) => s.envelope.timelineStartSec === start)!.envelope;
+    expect(env(112).fadeOutSec).toBeCloseTo(0.025, 9);
+    expect(env(100).fadeOutSec).toBeCloseTo(0.025, 9);
+    expect(env(132.02).fadeInSec).toBeCloseTo(0.025, 9);
+  });
+
+  it("binds a shell to its parent's occurrence", () => {
+    const hole = TIMED_CASES.find((c) => c.name === "hole")!;
+    const base = chunked(8);
+    const occurrence = {
+      ...base,
+      artifacts: { art: base.tracks.host! },
+      occurrences: {
+        a: { artifactId: "art", outputTrackId: "host", bakesMutes: true },
+      },
+    } as ProxyManifest;
+    const slices = buildSchedule([timedRow(hole)], 0, 200, occurrence);
+    expect(slices.length).toBeGreaterThan(2);
+    expect(slices.every((s) => s.chunk.kind === "artifact")).toBe(true);
   });
 });

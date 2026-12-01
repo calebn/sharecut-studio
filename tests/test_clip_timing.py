@@ -14,6 +14,7 @@ from podcast_mcp.engines.session_timeline import (
     clip_source_to_timeline_shift,
     shift_at,
 )
+from podcast_mcp.engines.timed_pieces import expand_timed_pieces
 from podcast_mcp.models import Clip, EpisodeProject, MediaAsset, Track
 from podcast_mcp.models.clip_timing import ClipTiming
 from podcast_mcp.util.coded_error import CodedValueError
@@ -51,6 +52,44 @@ def test_shared_fixture(case: dict) -> None:
         assert case["summary"] is None
     else:
         assert clip.timing.summary() == case["summary"]
+
+
+_SHELL_CASES = [c for c in _CASES if "shells" in c]
+
+
+@pytest.mark.parametrize("case", _SHELL_CASES, ids=[c["name"] for c in _SHELL_CASES])
+def test_shared_fixture_shells_and_holes(case: dict) -> None:
+    overlay = case["shells"]
+    clip = Clip.model_validate(
+        {
+            **case["clip"],
+            "fade_in_ms": overlay["fade_in_ms"],
+            "fade_out_ms": overlay["fade_out_ms"],
+        }
+    )
+    shells, holes, _ = expand_timed_pieces([clip], micro_fade_ms=overlay["micro_fade_ms"])
+    assert [
+        [
+            s.source_start,
+            s.source_end,
+            s.timeline_start,
+            s.fade_in_ms,
+            s.fade_out_ms,
+            s.fade_in_curve.value,
+            s.fade_out_curve.value,
+            s.join_in_mode.value,
+        ]
+        for s in shells
+    ] == [
+        [
+            pytest.approx(v) if isinstance(v, float | int) and not isinstance(v, bool) else v
+            for v in row
+        ]
+        for row in overlay["expect"]
+    ]
+    assert [[h.start, h.end] for h in holes.values()] == [
+        [pytest.approx(a), pytest.approx(b)] for a, b in case["holes"]
+    ]
 
 
 _SUMMARY_CASES = json.loads(
