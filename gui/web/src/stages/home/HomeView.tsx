@@ -247,15 +247,17 @@ export function HomeView({
     if (phase !== "loading") setSlowLoad(false);
   }, [phase]);
   useEffect(() => {
-    if (!autoFocusPrimary || phase !== "ready") return;
+    if (!autoFocusPrimary || (phase !== "ready" && phase !== "empty")) return;
     const root = host.current;
     const active = document.activeElement;
     if (active && active !== document.body) return;
     root
       ?.querySelector<HTMLButtonElement>(
-        '[data-project-open]:not([aria-disabled="true"])',
+        phase === "empty"
+          ? ".sys-start--import"
+          : '[data-project-open]:not([aria-disabled="true"])',
       )
-      ?.focus();
+      ?.focus({ preventScroll: true });
   }, [autoFocusPrimary, phase]);
   const tileSize = narrow ? "phone-bar" : empty ? 220 : 160;
   const tiles = (

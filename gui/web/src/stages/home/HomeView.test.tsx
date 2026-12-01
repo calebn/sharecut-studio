@@ -139,6 +139,18 @@ describe("HomeView", () => {
     ).toHaveFocus();
   });
 
+  it("focuses the Import tile on load when there are no episodes", () => {
+    setup({ autoFocusPrimary: true, phase: "empty", projects: [] });
+    expect(screen.getByRole("button", { name: /^Import audio/ })).toHaveFocus();
+  });
+
+  it("takes focus on load without scrolling the tiles away", () => {
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    setup({ autoFocusPrimary: true });
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    focus.mockRestore();
+  });
+
   it("starts an episode from the Import and Record tiles", async () => {
     const { user, onImport, onRecord } = setup();
     await user.click(screen.getByRole("button", { name: /^Import audio/ }));
