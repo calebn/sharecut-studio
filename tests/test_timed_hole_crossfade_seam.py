@@ -384,14 +384,14 @@ _HASH_LAYOUTS = {
     "no_hole_blend": lambda: [_a(), _b()],
     "untimed_blends": lambda: [_a(), _b(), _x(12.5, _XF)],
 }
-# sha256 of the hash payload (media path and revision blanked) on develop 873c2d753.
+# sha256 of the hash payload (media path and revision blanked) at render revision 27.
 _GOLDEN_HASH: dict[str, str] = {
-    "hole_fade": "545a22458ebb9e7c942d374bdc2d2526b347d87a7aa28a4356c7677fdd04bc4a",
-    "hole_cut": "20bcd1be9c0cbe5a96e3f671fc4d5084436949cf40980810e04c50be33dc8733",
-    "hole_far_crossfade": "ab7739a653a43c22d45f2f0f75e6825f48a74b6ae15d0463825f176faace766d",
-    "hole_alone": "4f20e714624e3506caeaaed8d9b64d6eec3aa886a83f157a2b43ae11c47a77a0",
-    "no_hole_blend": "150bc45cfad3b41ca0584f716ff253e7cd7fe5b034c6c67bd2fd680cb3a196b3",
-    "untimed_blends": "d679d7c4c86df58027a83fafe05e71e13b1d6e4d37467332b5fb2c9269610b6d",
+    "hole_fade": "0f354276c0bd8292eae9cd7e4cf0ef4012822b3db5fd0be43758b1f12078a226",
+    "hole_cut": "9cf1634d7c82d38249001fbed7ff6fb3a62c98a2e6e87142dcf21d126e3d0d08",
+    "hole_far_crossfade": "9ccc6556e3918118f613285890b6720f428b91199ab1a4750a71be209e545b19",
+    "hole_alone": "0f4f7c6988342478ed06c2c1f35a984b7c9817bb99d42a69a0044798bee0d1e9",
+    "no_hole_blend": "b0d466bfbe2f33910dc3bfc9a3c71597b8762f3082db7bf54460b06dca230310",
+    "untimed_blends": "68a7a8daf5a5551173cab3fbf0a811951b0a9e2af7a15dfbf648f41da3550ab9",
 }
 
 
