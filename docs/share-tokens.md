@@ -874,7 +874,8 @@ route answers 400.
   limit. The preview holds the project's commit lock while it scans, which is why its search is
   shorter than the host's.
 - Transcript files: `POST …/export` (`formats`, one to five distinct of `txt`, `md`, `readable.txt`, `srt` and
-  `vtt`, default `md` and `srt`; `dry_run`; `with_text`) and `GET …/exports`. The files go to the
+  `vtt`, default `md` and `srt`; `dry_run`; `with_text`); the Files listing (`GET …/daw/export/files`)
+  lists them. The files go to the
   project's own `export/` folder under the project's name, the same place as the host's, and
   replace same-named `.txt`, `.md`, `.readable.txt`, `.srt` and `.vtt` files there (a host's hand-edited
   transcript with that name included): there is no backup and no undo, and an export may also
@@ -886,8 +887,7 @@ route answers 400.
   offers Text or Markdown instead. `dry_run` writes nothing and takes neither the lock
   nor a slot, and `with_text` adds the reading text of the transcript, which an Editor can already
   read. The host's answers name each file's absolute `path`; the twins send only an allowlist
-  (`format`, `name`, `bytes`, `language`, `written`, `current`; the listing: `name`, `format`,
-  `mime`, `language`, `bytes`, `modified`, `current`).
+  (`format`, `name`, `bytes`, `language`, `written`, `current`).
 
 The eight transcript twins are also MCP tools for an Editor on a guest MCP session, offered by the
 same gate (`edit_commands_allowed`): `guest_transcript_vocabulary_get` and `_vocabulary_put`,
