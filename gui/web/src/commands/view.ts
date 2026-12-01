@@ -1,5 +1,5 @@
 import { selectionSpan } from "../edit/editSelection";
-import { canApplyPass12 } from "../shareMode";
+import { canApplyPass12, canIngestMedia } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { playheadScrollRegistry } from "../state/playheadScrollRegistry";
 import { stageRoleOf, stagesForRole } from "../state/stageRoutes";
@@ -194,6 +194,11 @@ export function registerViewCommands(): void {
     const s = useDawStore.getState();
     if (!s.project) return NO_PROJECT;
     if (s.stage !== "edit") return NOT_EDIT;
+    if (
+      s.project.tracks.length === 0 &&
+      canIngestMedia(s.projectPath, s.guestMode, s.shareCapabilities)
+    )
+      return { status: "disabled", reason: "Import audio first." };
     s.setScriptFocus(!s.scriptFocus);
     s.announceStatus(s.scriptFocus ? "Script focus off" : "Script focus on");
     return { status: "ok" };

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { matchKeymapCommands } from "../keymap/registry";
 import { useDawStore } from "../state/dawStore";
-import { minimalProject } from "../test/fixtures";
+import { minimalProject, sampleTrack } from "../test/fixtures";
 import { clearRegisteredCommands, execute } from "./execute";
 import { registerDawCommands } from "./register";
 
@@ -9,7 +9,12 @@ describe("Script commands", () => {
   beforeEach(() => {
     clearRegisteredCommands();
     registerDawCommands();
-    useDawStore.getState().hydrate("/tmp/script-cmd.json", minimalProject());
+    useDawStore
+      .getState()
+      .hydrate(
+        "/tmp/script-cmd.json",
+        minimalProject({ tracks: [sampleTrack()] }),
+      );
     useDawStore.setState({ scriptCollapsed: false, scriptFocus: false });
   });
 
@@ -45,6 +50,20 @@ describe("Script commands", () => {
       expect(s.statusAnnouncement).toBe("");
     },
   );
+
+  it("refuses Script focus with an Import audio first reason while the project has no tracks", async () => {
+    useDawStore
+      .getState()
+      .hydrate("/tmp/script-cmd.json", minimalProject({ tracks: [] }));
+    useDawStore.setState({ stage: "edit", scriptFocus: false });
+    useDawStore.setState({ statusAnnouncement: "" });
+    expect(await execute("view.scriptFocus")).toEqual({
+      status: "disabled",
+      reason: "Import audio first.",
+    });
+    expect(useDawStore.getState().scriptFocus).toBe(false);
+    expect(useDawStore.getState().statusAnnouncement).toBe("");
+  });
 
   it("refuses both without a project", async () => {
     useDawStore.setState({ project: null });

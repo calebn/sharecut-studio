@@ -6,6 +6,8 @@ export interface EmptySessionViewProps {
   over: boolean;
   fileCount: number;
   phone?: boolean;
+  /** Set when the Record stage is closed to this link: the tile is disabled and says why. */
+  recordDisabledReason?: string;
   onDragOver: DragEventHandler<HTMLElement>;
   onDragLeave: DragEventHandler<HTMLElement>;
   onDrop: DragEventHandler<HTMLElement>;
@@ -18,6 +20,7 @@ export function EmptySessionView({
   over,
   fileCount,
   phone = false,
+  recordDisabledReason,
   onDragOver,
   onDragLeave,
   onDrop,
@@ -51,7 +54,13 @@ export function EmptySessionView({
             dragCount={fileCount}
             onActivate={onImport}
           />
-          <StartTile kind="record" size={tile} onActivate={onRecord} />
+          <StartTile
+            kind="record"
+            size={tile}
+            state={recordDisabledReason ? "disabled" : "rest"}
+            disabledReason={recordDisabledReason}
+            onActivate={onRecord}
+          />
         </section>
         <p id={hintId} className="empty-session-hint">
           One file per person works best.

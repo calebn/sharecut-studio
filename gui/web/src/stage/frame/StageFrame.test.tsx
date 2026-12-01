@@ -811,6 +811,18 @@ describe("StageFrame player bar with nothing to play", () => {
     expect(playback()).toBeNull();
   });
 
+  it("marks the page data-player none while there is no bar, so sheets rest on the tab bar, and drops the mark with the first track", () => {
+    mount();
+    expect(document.documentElement.dataset.player).toBe("none");
+    act(() => {
+      useDawStore
+        .getState()
+        .hydrate(PROJECT_PATH, minimalProject({ tracks: [sampleTrack()] }));
+      useDawStore.setState({ stage: "edit" });
+    });
+    expect(document.documentElement.dataset.player).toBeUndefined();
+  });
+
   it("keeps the bar on Prepare while a source preview plays with no tracks", () => {
     useDawStore.setState({ stage: "prepare" });
     mount();
