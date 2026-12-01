@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import shutil
 import tempfile
 from contextlib import ExitStack
@@ -11,10 +12,12 @@ from podcast_mcp.engines.audition_plot import annotate_plot, png_dimensions
 from podcast_mcp.engines.ffmpeg import runtime
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.process import CalledProcessError, TimeoutExpired
+from podcast_mcp.util.process import CalledProcessError, SpawnUnavailableError, TimeoutExpired
 
 if TYPE_CHECKING:
     from podcast_mcp.engines.ffmpeg.host import FFmpegSelf
+
+log = logging.getLogger(__name__)
 
 _FONT_CANDIDATES = (
     Path("/System/Library/Fonts/Supplemental/Arial.ttf"),
@@ -413,4 +416,7 @@ class DiagnosticsMixin:
                 publish_completed_file(tmp, out_path)
                 return True
             except CalledProcessError:
+                return False
+            except SpawnUnavailableError:
+                log.warning("Annotated overlay skipped: media tools are unavailable", exc_info=True)
                 return False

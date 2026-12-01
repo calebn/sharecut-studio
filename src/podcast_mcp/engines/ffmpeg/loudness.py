@@ -23,7 +23,7 @@ from podcast_mcp.engines.mastering import (
     limiter_af,
     plan_master,
 )
-from podcast_mcp.util.process import CalledProcessError
+from podcast_mcp.util.process import CalledProcessError, SpawnUnavailableError
 
 if TYPE_CHECKING:
     from podcast_mcp.engines.ffmpeg.host import FFmpegSelf
@@ -131,7 +131,11 @@ class LoudnessMixin:
             "-",
         ]
         if on_progress is None:
-            r = runtime.run(cmd, capture_output=True)
+            try:
+                r = runtime.run(cmd, capture_output=True)
+            except SpawnUnavailableError:
+                log.warning("Loudness not measured: media tools are unavailable", exc_info=True)
+                return None
             if r.returncode != 0:
                 return None
             text = r.stderr
@@ -143,7 +147,7 @@ class LoudnessMixin:
                 nonlocal callback_failed
                 try:
                     on_progress(done, total)
-                except CalledProcessError:
+                except (CalledProcessError, SpawnUnavailableError):
                     callback_failed = True
                     raise
 
@@ -154,6 +158,11 @@ class LoudnessMixin:
             except CalledProcessError:
                 if callback_failed:
                     raise
+                return None
+            except SpawnUnavailableError:
+                if callback_failed:
+                    raise
+                log.warning("Loudness not measured: media tools are unavailable", exc_info=True)
                 return None
         text = ebur128_summary_text(text)
         if decoded_no_frames(text):

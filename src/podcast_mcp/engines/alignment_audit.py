@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -17,7 +18,9 @@ from podcast_mcp.engines.transcript_align import (
 from podcast_mcp.util.binaries import FFmpegPair
 from podcast_mcp.util.dsp import bool_runs, bridge_short_dips
 from podcast_mcp.util.fingerprint import file_stamp
-from podcast_mcp.util.process import CalledProcessError
+from podcast_mcp.util.process import CalledProcessError, SpawnUnavailableError
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -229,6 +232,9 @@ def score_session_start_candidate(
         )
         peak = result.correlation_peak
     except (ValueError, CalledProcessError):
+        peak = None
+    except SpawnUnavailableError:
+        log.warning("Session start not scored: media tools are unavailable", exc_info=True)
         peak = None
     return SessionStartScore(
         session_start_in_file_sec=session_start_source,
