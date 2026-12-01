@@ -17,7 +17,7 @@ import math
 from bisect import bisect_right
 from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import asdict, dataclass
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -40,6 +40,7 @@ _MERGE_EPS = 1e-6
 _REL_DRIFT_MIN_PIECE_SEC = 1.0  # ignore reference-edit slivers shorter than this
 
 _ClipKey = tuple[float, float, float]  # (timeline_start, source_start, source_end)
+SourceSpanMapper = Callable[[SourceSec, SourceSec], list[tuple[TimelineSec, TimelineSec]]]
 
 ZERO_LENGTH_WORD_PAD_SEC = 0.001
 # Whisper stamps words in 20 ms steps; an inversion within one step is a zero-length word,
@@ -785,6 +786,16 @@ class SessionTimeline:
         """Map a snapshot batch against one fresh clip index."""
         idx = self._index(track_id)
         return [self._map_source_span(idx, start, end) for start, end in spans]
+
+    def source_span_mapper(
+        self, track_id: str, *, source_ids: Collection[str | None] | None = None
+    ) -> SourceSpanMapper:
+        """Map spans against a snapshot of one track or its selected placements."""
+        if source_ids is None:
+            index = self._index(track_id)
+        else:
+            index = self._placements_index(track_id, source_ids) or _build_index(())
+        return partial(self._map_source_span, index)
 
     def exact_source_span(
         self, track_id: str, start: SourceSec, end: SourceSec
