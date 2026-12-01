@@ -238,7 +238,7 @@ def test_run_bootstrap_word_aligner_reports_download_error(monkeypatch) -> None:
     assert out["results"]["word-aligner"] == {
         "ok": False,
         "error": plain,
-        "failure": {"kind": "network", "status": None, "plain": plain},
+        "failure": {"kind": "network", "status": None, "plain": plain, "cause": "other_network"},
     }
 
 

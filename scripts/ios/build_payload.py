@@ -60,6 +60,7 @@ from packaging.markers import Marker
 from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name, parse_wheel_filename
+from scripts.ios import trust_roots
 from scripts.ios.private_paths import (
     cache_dir,
     cargo_home,
@@ -453,6 +454,25 @@ def plan_packages(
     return Plan(tuple(planned))
 
 
+def check_trust_root_package(plan: Plan) -> None:
+    """The CA bundle's package must ship: the app's downloads verify against it."""
+    kept = {pkg.name for pkg in plan.installed()}
+    if trust_roots.PACKAGE not in kept:
+        raise PayloadError(
+            f"{trust_roots.PACKAGE} is not in the iOS package plan (excluded or no longer "
+            "locked); the app needs its CA file to verify downloads"
+        )
+
+
+def check_trust_store(site: Path) -> None:
+    """The staged ``certifi/cacert.pem`` exists and parses into a plausible set of roots."""
+    problems = trust_roots.problems(
+        site / trust_roots.RELATIVE_PEM, label=trust_roots.RELATIVE_PEM.as_posix()
+    )
+    if problems:
+        raise PayloadError("payload check failed:\n  " + "\n  ".join(problems))
+
+
 def check_engine_requirements(
     plan: Plan, engine_requirements: Iterable[str], environment: Mapping[str, str]
 ) -> None:
@@ -786,7 +806,9 @@ def load_plan(contract: Contract) -> tuple[str, Plan]:
         ["uv", "export", *contract.uv_export_args, "--format", "requirements.txt"], cwd=ROOT
     )
     lock = parse_lock((ROOT / "uv.lock").read_text(encoding="utf-8"))
-    return export_text, plan_packages(parse_export(export_text), lock, contract)
+    plan = plan_packages(parse_export(export_text), lock, contract)
+    check_trust_root_package(plan)
+    return export_text, plan
 
 
 def engine_requirements() -> list[str]:
@@ -850,6 +872,7 @@ def build(contract: Contract, sdk: str, plan: Plan, digest: str, rustc: str) -> 
         static_library.unlink()
     drop_sboms(staging)
     check_site_packages(staging, contract.sdks[sdk])
+    check_trust_store(staging)
     shutil.rmtree(output / "app_packages", ignore_errors=True)
     staging.rename(output / "app_packages")
     if not (output / "Python.xcframework" / "Info.plist").is_file() or not sha_matches(

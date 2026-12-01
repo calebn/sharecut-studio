@@ -94,6 +94,30 @@ describe("waitForBootstrapJob", () => {
     expect(es.closed).toBe(true);
   });
 
+  it("keeps a network failure's cause on the resolved job", async () => {
+    const p = waitForBootstrapJob("job-net");
+    const es = FakeEventSource.instances[0]!;
+    const failed: BootstrapJobSnapshot = {
+      id: "job-net",
+      kind: "bootstrap",
+      failed_components: ["rnnoise"],
+      components: ["rnnoise"],
+      whisper_model: "small.en",
+      status: "error",
+      error: "Couldn't reach the download server.",
+      failure: {
+        kind: "network",
+        status: null,
+        plain: "Couldn't reach the download server.",
+        cause: "tls_verify",
+      },
+    };
+    es.emit({ type: "status", job: failed });
+    await expect(p).resolves.toMatchObject({
+      failure: { cause: "tls_verify" },
+    });
+  });
+
   it("resolves a cancelled job", async () => {
     const p = waitForBootstrapJob("job-cancel");
     const es = FakeEventSource.instances[0]!;

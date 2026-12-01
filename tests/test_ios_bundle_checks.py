@@ -6,6 +6,7 @@ import errno
 import inspect
 import json
 import plistlib
+import re
 from pathlib import Path
 
 import pytest
@@ -781,3 +782,47 @@ def test_the_whisper_framework_is_privacy_checked_through_its_imports(tmp_path: 
     assert (
         "Frameworks/Whisper.framework/Whisper" in used["NSPrivacyAccessedAPICategoryFileTimestamp"]
     )
+
+
+def _app_pem(tmp_path: Path, certificates: int) -> Path:
+    import certifi
+
+    blocks = re.findall(
+        r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----",
+        Path(certifi.where()).read_text(encoding="ascii"),
+        flags=re.S,
+    )
+    text = "\n".join(blocks[:certificates]) + "\n"
+    return make_app(tmp_path, {"app_packages/certifi/cacert.pem": text.encode("ascii")})
+
+
+def test_a_bundle_with_the_ca_file_passes_the_trust_store_check(tmp_path: Path) -> None:
+    report = checks.check_trust_store(_app_pem(tmp_path, 60))
+    assert report.ok and report.name == "trust store"
+
+
+@pytest.mark.parametrize(
+    ("files", "message"),
+    [
+        ({"app_packages/pure.py": b"x"}, "app_packages/certifi/cacert.pem: missing"),
+        (
+            {"app_packages/certifi/cacert.pem": b""},
+            "app_packages/certifi/cacert.pem: not a readable PEM bundle",
+        ),
+        (
+            {"app_packages/certifi/cacert.pem": b"garbage\n"},
+            "app_packages/certifi/cacert.pem: not a readable PEM bundle",
+        ),
+    ],
+    ids=["missing", "empty", "garbage"],
+)
+def test_a_bundle_without_a_usable_ca_file_fails_the_trust_store_check(
+    tmp_path: Path, files: dict[str, bytes], message: str
+) -> None:
+    report = checks.check_trust_store(make_app(tmp_path, files))
+    assert report.problems == (message,)
+
+
+def test_a_ca_file_with_a_handful_of_roots_fails_the_trust_store_check(tmp_path: Path) -> None:
+    (problem,) = checks.check_trust_store(_app_pem(tmp_path, 3)).problems
+    assert "3 certificates, expected at least 50" in problem

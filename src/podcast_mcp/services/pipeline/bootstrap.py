@@ -302,7 +302,17 @@ def install_model(
             failure = classify(exc, label=spec.label, fix=f"{fix} --upgrade")
             if failure is None:
                 raise
-            logger.warning("bootstrap of %s failed: %s", spec.id, failure.plain, exc_info=exc)
+            if failure.cause is None:
+                logger.warning("bootstrap of %s failed: %s", spec.id, failure.plain, exc_info=exc)
+            else:
+                logger.warning(
+                    "bootstrap of %s failed: %s cause=%s chain=%s",
+                    spec.id,
+                    failure.plain,
+                    failure.cause,
+                    ">".join(failure.chain),
+                    exc_info=exc,
+                )
             raise failure from exc
     if spec.probe is None or spec.probe_file is None or (path := spec.probe_file(variant)) is None:
         return result
@@ -433,6 +443,7 @@ def run_bootstrap(
                         "kind": failure.kind,
                         "status": failure.status,
                         "plain": failure.plain,
+                        **({"cause": failure.cause} if failure.cause else {}),
                     },
                 }
             except Exception:

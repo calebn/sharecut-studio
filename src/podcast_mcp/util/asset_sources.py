@@ -8,6 +8,7 @@ import ipaddress
 import logging
 import math
 import re
+import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -20,6 +21,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from podcast_mcp import settings
+from podcast_mcp.util import host_platform
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.contracts import load_contract
 from podcast_mcp.util.hashing import sha256_file
@@ -45,6 +47,14 @@ class NoDownloadSourceError(AssetSourceError):
 
 class OwnerCdnUnsetError(NoDownloadSourceError):
     """The asset is served only from the owner CDN, and this build has no owner CDN base."""
+
+
+class RedirectRefusedError(AssetSourceError):
+    """A redirect hop that policy refuses (not HTTPS, or a blocked host)."""
+
+
+class TrustStoreMissingError(AssetSourceError):
+    """The CA bundle this platform must ship is not on disk, so HTTPS cannot be verified."""
 
 
 class AssetIntegrityError(AssetSourceError):
@@ -89,15 +99,33 @@ class _HttpsRedirectHandler(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
         parsed = urllib.parse.urlparse(newurl)
         if parsed.scheme != "https":
-            raise AssetSourceError(f"refusing non-HTTPS redirect to {newurl}")
+            raise RedirectRefusedError(f"refusing non-HTTPS redirect to {newurl}")
         host = parsed.hostname or ""
         if _is_blocked_host(host):
-            raise AssetSourceError(f"refusing redirect host {host}")
+            raise RedirectRefusedError(f"refusing redirect host {host}")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+def https_context() -> ssl.SSLContext:
+    """The verifying TLS context for downloads.
+
+    The embedded iOS Python has no OpenSSL trust roots of its own, so there the roots are the
+    certifi bundle shipped in the app. Everywhere else this is exactly urllib's own default.
+    """
+    if host_platform.current().name != "ios":
+        return ssl.create_default_context()
+    import certifi
+
+    cafile = Path(certifi.where())
+    if not cafile.is_file():
+        raise TrustStoreMissingError("the bundled CA file is missing")
+    return ssl.create_default_context(cafile=str(cafile))
+
+
 def _https_opener() -> urllib.request.OpenerDirector:
-    return urllib.request.build_opener(_HttpsRedirectHandler)
+    return urllib.request.build_opener(
+        urllib.request.HTTPSHandler(context=https_context()), _HttpsRedirectHandler
+    )
 
 
 def _is_blocked_host(host: str) -> bool:
@@ -204,9 +232,9 @@ def public_request(url: str, *, method: Literal["GET", "HEAD"], timeout: float) 
         raise PublicRequestError("invalid_request")
     request = urllib.request.Request(url, method=method)
     try:
-        with urllib.request.build_opener(_RefusePublicRedirects).open(
-            request, timeout=timeout
-        ) as response:
+        with urllib.request.build_opener(
+            urllib.request.HTTPSHandler(context=https_context()), _RefusePublicRedirects
+        ).open(request, timeout=timeout) as response:
             status = response.status
             if not 200 <= status < 300:
                 raise PublicRequestError("http_status", status)
@@ -216,6 +244,8 @@ def public_request(url: str, *, method: Literal["GET", "HEAD"], timeout: float) 
         raise PublicRequestError("http_status", exc.code) from None
     except TimeoutError:
         raise PublicRequestError("timeout") from None
+    except TrustStoreMissingError:
+        raise PublicRequestError("transport") from None
     except (OSError, urllib.error.URLError, http.client.HTTPException):
         raise PublicRequestError("transport") from None
 

@@ -149,7 +149,10 @@ def test_install_model_classifies_a_known_cause_once(
     assert failure.__cause__ is exc
     (record,) = caplog.records
     assert record.exc_info is not None and record.exc_info[1] is exc
-    assert record.getMessage() == f"bootstrap of rnnoise failed: {failure.plain}"
+    expected = f"bootstrap of rnnoise failed: {failure.plain}"
+    if failure.cause is not None:
+        expected += f" cause={failure.cause} chain={'>'.join(failure.chain)}"
+    assert record.getMessage() == expected
 
 
 @pytest.mark.parametrize(

@@ -575,3 +575,140 @@ def test_rnnoise_manifest_attributes_upstream_copyright_statement() -> None:
         "Upstream states models are not subject to copyright; "
         "tools/ and README.md are excepted (GregorR/rnnoise-models README.md)."
     )
+
+
+def _handler_context(opener: urllib.request.OpenerDirector):
+    (handler,) = [h for h in opener.handlers if isinstance(h, urllib.request.HTTPSHandler)]
+    return handler._context  # type: ignore[attr-defined]
+
+
+def _pem_with(tmp_path: Path, count: int) -> Path:
+    import certifi
+
+    blocks = re.findall(
+        r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----",
+        Path(certifi.where()).read_text(encoding="ascii"),
+        flags=re.S,
+    )
+    pem = tmp_path / "cacert.pem"
+    pem.write_text("\n".join(blocks[:count]) + "\n", encoding="ascii")
+    return pem
+
+
+def test_off_ios_the_context_is_urllibs_own_default_and_never_touches_certifi(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import ssl
+    import sys
+
+    from podcast_mcp.util.asset_sources import https_context
+
+    calls: list[tuple[tuple, dict]] = []
+    real = ssl.create_default_context
+
+    def recording(*args, **kwargs):
+        calls.append((args, kwargs))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(ssl, "create_default_context", recording)
+    monkeypatch.setitem(sys.modules, "certifi", None)
+    for platform in ("linux", "darwin"):
+        monkeypatch.setattr(sys, "platform", platform)
+        context = https_context()
+        assert context.verify_mode is ssl.CERT_REQUIRED and context.check_hostname
+    assert calls == [((), {})] * 2
+
+
+def test_on_ios_the_context_verifies_against_the_bundled_ca_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import ssl
+    import sys
+    import types
+
+    from podcast_mcp.util.asset_sources import https_context
+
+    pem = _pem_with(tmp_path, 60)
+    monkeypatch.setattr(sys, "platform", "ios")
+    monkeypatch.setitem(sys.modules, "certifi", types.SimpleNamespace(where=lambda: str(pem)))
+    context = https_context()
+    assert context.verify_mode is ssl.CERT_REQUIRED and context.check_hostname
+    assert context.cert_store_stats()["x509_ca"] == 60
+
+
+def test_on_ios_a_missing_ca_file_is_a_trust_store_error_never_an_unverified_context(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sys
+    import types
+
+    from podcast_mcp.services.pipeline.install_failure import classify
+    from podcast_mcp.util.asset_sources import TrustStoreMissingError, https_context
+
+    gone = tmp_path / "gone" / "cacert.pem"
+    monkeypatch.setattr(sys, "platform", "ios")
+    monkeypatch.setitem(sys.modules, "certifi", types.SimpleNamespace(where=lambda: str(gone)))
+    with pytest.raises(TrustStoreMissingError) as raised:
+        https_context()
+    assert str(tmp_path) not in str(raised.value)
+    with pytest.raises(AssetSourceError) as failed:
+        download_first_ok(["https://up.example/m"], tmp_path / "out")
+    assert isinstance(failed.value.attempts[-1], TrustStoreMissingError)
+    failure = classify(failed.value, label="Model", fix="f")
+    assert failure is not None and failure.cause == "trust_store_missing"
+
+
+def test_the_download_and_public_openers_use_the_shared_context(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import ssl
+
+    from podcast_mcp.util import asset_sources
+
+    context = ssl.create_default_context()
+    monkeypatch.setattr(asset_sources, "https_context", lambda: context)
+    assert _handler_context(_https_opener()) is context
+
+    seen: list[urllib.request.OpenerDirector] = []
+    real = urllib.request.build_opener
+
+    def spy(*handlers):
+        opener = real(*handlers)
+        seen.append(opener)
+        raise OSError("stop before connecting")
+
+    monkeypatch.setattr(urllib.request, "build_opener", spy)
+    with (
+        pytest.raises(asset_sources.PublicRequestError),
+        asset_sources.public_request("https://cdn.example/file", method="HEAD", timeout=5),
+    ):
+        pass
+    assert _handler_context(seen[0]) is context
+
+
+def test_public_request_reports_a_missing_trust_store_as_a_transport_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from podcast_mcp.util import asset_sources
+
+    def broken():
+        raise asset_sources.TrustStoreMissingError("x")
+
+    monkeypatch.setattr(asset_sources, "https_context", broken)
+    with (
+        pytest.raises(asset_sources.PublicRequestError) as raised,
+        asset_sources.public_request("https://cdn.example/file", method="HEAD", timeout=5),
+    ):
+        pass
+    assert raised.value.reason == "transport"
+
+
+def test_a_refused_redirect_is_a_redirect_refused_error_without_changing_its_text() -> None:
+    from podcast_mcp.util.asset_sources import RedirectRefusedError
+
+    handler = _HttpsRedirectHandler()
+    req = urllib.request.Request("https://up.example/a")
+    with pytest.raises(RedirectRefusedError, match="refusing non-HTTPS redirect to http://x/"):
+        handler.redirect_request(req, None, 302, "Found", {}, "http://x/")
+    with pytest.raises(RedirectRefusedError, match="refusing redirect host localhost"):
+        handler.redirect_request(req, None, 302, "Found", {}, "https://localhost/")

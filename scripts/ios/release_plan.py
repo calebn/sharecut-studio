@@ -508,6 +508,7 @@ def artifact_checks(
         Local("bundle layout", lambda ws: checks.check_layout(unpack(ws))),
         Local("ffmpeg framework", lambda ws: checks.check_ffmpeg_framework(unpack(ws))),
         Local("whisper framework", lambda ws: checks.check_whisper_framework(unpack(ws))),
+        Local("trust store", lambda ws: checks.check_trust_store(unpack(ws))),
         Local("privacy", privacy_check),
     ]
     if signed:

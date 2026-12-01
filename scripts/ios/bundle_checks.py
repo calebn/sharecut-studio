@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from scripts.ios import trust_roots
 from scripts.ios.framework_plists import PLIST_ERRORS, is_stale_temporary
 from scripts.ios.framework_plists import check as check_framework_plists
 from scripts.ios.release_run import capture
@@ -135,6 +136,17 @@ def check_layout(app: Path) -> CheckReport:
                 problems.append(f"Mach-O outside the executable and Frameworks: {relative}")
     problems += check_framework_plists(app)
     return CheckReport("bundle layout", tuple(problems), facts={"mach_o_files": machos})
+
+
+def check_trust_store(app: Path) -> CheckReport:
+    """The CA file the embedded Python verifies HTTPS against is in the bundle and usable.
+
+    The ``_ssl`` and ``_hashlib`` modules are not checked: this repository does not pin the
+    framework names the BeeWare install step gives them.
+    """
+    relative = Path("app_packages") / trust_roots.RELATIVE_PEM
+    found = trust_roots.problems(app / relative, label=relative.as_posix())
+    return CheckReport("trust store", tuple(found))
 
 
 def check_store_profile(profile: Mapping[str, object]) -> CheckReport:

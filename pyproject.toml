@@ -25,6 +25,8 @@ dependencies = [
     "rich>=13.7.0",
     "coolname>=5.0.0",
     "filelock>=3.16.0",
+    # The CA bundle the iOS download path verifies against (asset_sources.https_context).
+    "certifi>=2024.2.2",
     # TypedDict for pydantic on Python 3.11 (typing.TypedDict is rejected below 3.12).
     "typing-extensions>=4.12",
 ]

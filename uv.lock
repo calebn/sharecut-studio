@@ -1421,6 +1421,7 @@ version = "0.1.5"
 source = { editable = "." }
 dependencies = [
     { name = "av", marker = "sys_platform != 'ios'" },
+    { name = "certifi" },
     { name = "coolname" },
     { name = "faster-whisper", marker = "sys_platform != 'ios'" },
     { name = "filelock" },
@@ -1518,6 +1519,7 @@ requires-dist = [
     { name = "botocore", marker = "extra == 'all'", specifier = ">=1.34.0" },
     { name = "botocore", marker = "extra == 'gui'", specifier = ">=1.34.0" },
     { name = "botocore", marker = "extra == 'object-store'", specifier = ">=1.34.0" },
+    { name = "certifi", specifier = ">=2024.2.2" },
     { name = "coolname", specifier = ">=5.0.0" },
     { name = "coverage", extras = ["toml"], marker = "extra == 'dev'", specifier = ">=7.16.2" },
     { name = "cryptography", marker = "extra == 'all'", specifier = ">=43" },

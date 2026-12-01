@@ -69,11 +69,27 @@ export type BootstrapFailureKind =
   | "disk"
   | "configuration";
 
+/** Why a network failure happened; for support reports, never rendered. */
+export type BootstrapNetworkCause =
+  | "tls_verify"
+  | "tls_handshake"
+  | "tls_unavailable"
+  | "trust_store_missing"
+  | "dns"
+  | "timeout"
+  | "refused"
+  | "reset"
+  | "redirect_refused"
+  | "offline"
+  | "other_network";
+
 export type BootstrapFailure = {
   kind: BootstrapFailureKind;
   status: number | null;
   /** Plain text safe to show: it contains no local path or URL. */
   plain: string;
+  /** Present only when `kind` is "network". */
+  cause?: BootstrapNetworkCause;
 };
 
 export type BootstrapJobSnapshot = {
