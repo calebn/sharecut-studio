@@ -15,6 +15,18 @@ import { serverNowMs } from "./clock";
 
 export { serverNowMs } from "./clock";
 
+// The rates a leader plays at: a chosen speed runs 1× to 2×, an L scan up to 4×. A published rate outside that (a bug, a newer client, a crafted message) is clamped to it, so a follower never asks its player for a rate it refuses (#3816 F6).
+export const FOLLOW_RATE_MIN = 0.5;
+export const FOLLOW_RATE_MAX = 4;
+
+/** The rate a follower plays a leader's published rate at; anything unusable reads as 1×. */
+export function leaderRate(rate: unknown): number {
+  if (typeof rate !== "number" || !Number.isFinite(rate) || rate <= 0) {
+    return 1;
+  }
+  return Math.min(FOLLOW_RATE_MAX, Math.max(FOLLOW_RATE_MIN, rate));
+}
+
 export function expectedPlayheadSec(
   t: PresenceTransport,
   serverNowMs: number,
@@ -25,7 +37,7 @@ export function expectedPlayheadSec(
     return Number.NaN;
   }
   const raw = t.playing
-    ? t.playhead_sec + ((serverNowMs - stampMs) / 1000) * (t.rate || 1)
+    ? t.playhead_sec + ((serverNowMs - stampMs) / 1000) * leaderRate(t.rate)
     : t.playhead_sec;
   if (!Number.isFinite(raw)) {
     return Number.NaN;

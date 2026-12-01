@@ -7,6 +7,7 @@ import {
   isLocalPresenceClient,
   isObservingClient,
   isProgrammaticScroll,
+  leaderRate,
   type NudgeClock,
   planCorrection,
   remotePlayheadSec,
@@ -78,6 +79,26 @@ describe("followSync", () => {
         2000,
       ),
     ).toBe(10);
+  });
+
+  it("clamps a leader's published rate to the rates a leader plays at", () => {
+    expect(leaderRate(1.5)).toBe(1.5);
+    expect(leaderRate(4)).toBe(4);
+    expect(leaderRate(100)).toBe(4);
+    expect(leaderRate(0.01)).toBe(0.5);
+    for (const bad of [
+      0,
+      -2,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      "2",
+      null,
+      undefined,
+    ]) {
+      expect(leaderRate(bad)).toBe(1);
+    }
+    const t = { playing: true, playhead_sec: 10, rate: 50, stamped_ns: 1e9 };
+    expect(expectedPlayheadSec(t, 2000, 600)).toBe(14);
   });
 
   it("plans seek / nudge / none by drift band", () => {

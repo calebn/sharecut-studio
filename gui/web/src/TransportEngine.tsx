@@ -3,6 +3,7 @@ import { useFollowTransport } from "./hooks/useFollowTransport";
 import { useFollowUi } from "./hooks/useFollowUi";
 import { useFollowViewport } from "./hooks/useFollowViewport";
 import { useOsMediaSession } from "./hooks/useOsMediaSession";
+import { usePlaybackSpeedPrefSync } from "./hooks/usePlaybackSpeedPrefSync";
 import { useProxyTransport } from "./hooks/useProxyTransport";
 
 /**
@@ -16,6 +17,7 @@ export function TransportEngine() {
   const proxyActive = useProxyTransport();
   useAudioTransport(!proxyActive);
   useOsMediaSession();
+  usePlaybackSpeedPrefSync();
   return null;
 }
 

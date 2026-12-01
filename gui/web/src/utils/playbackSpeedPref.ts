@@ -23,13 +23,29 @@ export function formatPlaybackSpeed(rate: number): string {
 }
 
 // A stored value that is not a preset (a stale "3", garbage) falls back to 1×.
-export function readPlaybackSpeedPref(): PlaybackSpeed {
-  const raw = readLocal(PLAYBACK_SPEED_STORAGE_KEY);
+function parsePlaybackSpeed(raw: string | null): PlaybackSpeed {
   if (raw === null) {
     return DEFAULT_PLAYBACK_SPEED;
   }
   const parsed = Number(raw);
   return isPlaybackSpeed(parsed) ? parsed : DEFAULT_PLAYBACK_SPEED;
+}
+
+export function readPlaybackSpeedPref(): PlaybackSpeed {
+  return parsePlaybackSpeed(readLocal(PLAYBACK_SPEED_STORAGE_KEY));
+}
+
+// Calls back with the speed another tab of this browser chose (a cleared storage reads as 1×); returns the unsubscribe.
+export function onPlaybackSpeedPrefChange(
+  onChange: (speed: PlaybackSpeed) => void,
+): () => void {
+  const listener = (event: StorageEvent) => {
+    if (event.key === PLAYBACK_SPEED_STORAGE_KEY || event.key === null) {
+      onChange(parsePlaybackSpeed(event.newValue));
+    }
+  };
+  window.addEventListener("storage", listener);
+  return () => window.removeEventListener("storage", listener);
 }
 
 export function writePlaybackSpeedPref(speed: PlaybackSpeed): void {

@@ -491,6 +491,8 @@ export interface DawState {
   /** The listening speed this device chose (#3816); a device preference that survives a project switch. `playbackRate` is what engines play now, so any other value is a scan or a followed leader's rate. */
   chosenPlaybackRate: PlaybackSpeed;
   setPlaybackSpeed: (rate: number) => void;
+  /** Take a speed another tab of this browser chose, without saving or announcing it again. */
+  adoptPlaybackSpeed: (rate: PlaybackSpeed) => void;
   cyclePlaybackSpeed: () => void;
   setProject: (project: ProjectView) => void;
   setGuestMode: (mode: string | null) => void;
