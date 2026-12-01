@@ -41,6 +41,8 @@ const rect = (left: number, width: number): DOMRect =>
     toJSON: () => ({}),
   }) as DOMRect;
 
+const ROOT_FONT = "16px";
+
 describe("useStageLabelFit", () => {
   let fitsFrom = 0;
   let hostWidth = 800;
@@ -182,7 +184,7 @@ describe("useStageLabelFit", () => {
           position: el.classList.contains("sys-header-title")
             ? "absolute"
             : "static",
-          fontSize: "16px",
+          fontSize: ROOT_FONT,
         }) as CSSStyleDeclaration,
     );
     const { container } = render(<Header />);
