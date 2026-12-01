@@ -208,37 +208,6 @@ def apply_for_suggested(
     return play_end
 
 
-def approve_transcript_inputs(
-    project: EpisodeProject, edit: EditDecision, *, defaults: EffectiveConfig
-) -> dict[str, object] | None:
-    """The transcript words approving ``edit`` reads, or ``None`` when any of them may be read.
-
-    Only an ordinary source remove on tracks with one whole-recording transcript each is
-    bounded: its checks and writes read the words ``verdict_cache.transcript_inputs`` lists.
-    """
-    from podcast_mcp.edits import verdict_cache
-    from podcast_mcp.edits.cut_application import source_cut_placement
-
-    transcripts = project.transcripts
-    if (
-        edit.type != EditDecisionType.REMOVE
-        or edit.exact_range is not None
-        or edit.timebase != "source"
-        or edit.source_id is not None
-        or any(t.source_id is not None for t in transcripts)
-        or len({t.track_id for t in transcripts}) != len(transcripts)
-        or any(c.source_id is not None for c in project.clips)
-    ):
-        return None
-    try:
-        span = source_cut_placement(project, edit)[1]
-    except (OSError, ValueError, KeyError):
-        return None
-    return verdict_cache.transcript_inputs(
-        project, edit, defaults=defaults, span=(float(span[0]), float(span[1]))
-    )
-
-
 def _timeline_shift(record: AppliedEditRecord) -> float:
     """Seconds the timeline after ``record``'s span moved earlier when it applied.
 

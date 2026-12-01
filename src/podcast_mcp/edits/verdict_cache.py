@@ -87,8 +87,6 @@ LONG_FADE_NO_CACHE_SEC = 1.0
 # Keep a small guard on the unrounded side without probing audio for a cache key.
 _OUTSIDE_JOIN_GRID_SLACK_SEC = 0.001
 _ENTRIES = 512
-NEAR_INDEX_MEMO = "verdict_cache.near_index"
-TRANSCRIPT_INPUTS = ("words", "pause", "downstream")
 
 
 @dataclass(frozen=True)
@@ -253,67 +251,6 @@ def batch_cuts_read(
         )
     except (OSError, ValueError, KeyError):
         return None
-
-
-def transcript_inputs(
-    project: EpisodeProject,
-    edit: EditDecision,
-    *,
-    defaults: dict,
-    span: tuple[float, float],
-) -> dict[str, Any] | None:
-    """The transcript words the apply-time check and write of ordinary source remove ``edit`` read.
-
-    These are the words of ``_payload`` near the cut, near each clip end whose ramp the check
-    assesses, and the words a pause settles between, and for each source read near the cut the
-    words out to the nearest kept word on either side: a check that looks for the kept word
-    after the cut reads it however far it lies. ``None`` when ``_payload`` refuses or an input
-    is unreadable: nothing is then known about what the check reads.
-    """
-    try:
-        payload = _payload(project, edit, defaults, False, (), span, "")
-    except (OSError, ValueError, KeyError):
-        return None
-    if payload is None:
-        return None
-    inputs = {name: payload[name] for name in TRANSCRIPT_INPUTS}
-    inputs["kept"] = [
-        [track_id, source_id, _to_nearest_kept(project, track_id, source_id, first, last)]
-        for track_id, source_id, first, last, _found in payload["words"]
-    ]
-    return inputs
-
-
-def _kept(word: Any) -> bool:
-    return not word.suppressed and not word.ignored and word.end > word.start
-
-
-def _to_nearest_kept(
-    project: EpisodeProject, track_id: str, source_id: str | None, first: float, last: float
-) -> list[Any]:
-    """The words outside ``[first, last]`` out to the nearest kept word on each side.
-
-    The left side walks in start order past a word that spans ``first``, so a kept word ending
-    before the window is reached however an earlier word overlaps it.
-    """
-    transcript = project.transcript_for_source(track_id, source_id)
-    if transcript is None:
-        return []
-    ordered, starts, _ends = transcript.memoize_words(
-        NEAR_INDEX_MEMO, lambda: _near_index(transcript.words)
-    )
-    high = bisect_right(starts, last)
-    outside: list[Any] = []
-    for i in range(bisect_left(starts, first) - 1, -1, -1):
-        if ordered[i].end < first:
-            outside.append(ordered[i])
-            if _kept(ordered[i]):
-                break
-    for i in range(high, len(ordered)):
-        outside.append(ordered[i])
-        if _kept(ordered[i]):
-            break
-    return [word.model_dump(mode="json") for word in outside]
 
 
 def verdict_key(
@@ -655,30 +592,20 @@ def _join_folds(
     return folds
 
 
-def _near_index(
-    words: Sequence[Any],
-) -> tuple[tuple[Any, ...], tuple[float, ...], tuple[float, ...]]:
-    ordered = sorted(words, key=lambda w: w.start)
-    return (
-        tuple(ordered),
-        tuple(w.start for w in ordered),
-        tuple(accumulate((w.end for w in ordered), max)),
-    )
-
-
 def _words_near(project: EpisodeProject) -> Callable[[str, str | None, float, float], Any]:
-    """A lookup of a source's words overlapping [first, last], bisected on the sorted words.
-
-    The sorted index lives on the transcript's words until any words change, so a lookup
-    costs the words it returns, not a sort of the whole transcript.
-    """
+    """A lookup of a source's words overlapping [first, last], bisected on the sorted words."""
     index: dict[tuple[str, str | None], Any] = {}
 
     def near(track_id: str, source_id: str | None, first: float, last: float) -> list[Any] | None:
         if (track_id, source_id) not in index:
             transcript = project.transcript_for_source(track_id, source_id)
+            ordered = sorted(transcript.words, key=lambda w: w.start) if transcript else []
             index[track_id, source_id] = (
-                transcript.memoize_words(NEAR_INDEX_MEMO, lambda: _near_index(transcript.words))
+                (
+                    ordered,
+                    [w.start for w in ordered],
+                    list(accumulate((w.end for w in ordered), max)),
+                )
                 if transcript
                 else None
             )
