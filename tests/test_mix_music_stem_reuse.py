@@ -95,7 +95,7 @@ class Env:
         return self.shas()
 
     def assert_matches_forced_rerender(self) -> None:
-        """Case rule 8: stems and premix are what a forced full re-render makes."""
+        """Stems and premix are what a forced full re-render makes."""
         incremental = self.shas()
         assert self.forced_full_rerender_shas() == incremental
 
@@ -400,7 +400,7 @@ def test_an_unchanged_mix_step_reports_a_summary_and_keeps_rendered(warm: Env) -
     warm.calls.clear()
     summary = steps.mix_with_music(warm.project, warm.defaults)
     assert _music_renders(warm.calls) == {}
-    assert summary in {"3 tracks mixed, 2 music envelopes", "reused premix.wav"}
+    assert summary == "reused premix.wav"
     rendered = _rendered(warm)
     assert {tid: rendered[tid] for tid in ALL} == {
         tid: str(stem_path(warm.project, tid)) for tid in ALL
