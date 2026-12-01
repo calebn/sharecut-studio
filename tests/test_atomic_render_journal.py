@@ -521,15 +521,70 @@ def test_an_interrupt_right_after_the_published_rename_rolls_back_cleanly(
     assert not _journals(export_dir)
 
 
-def test_a_published_journal_with_a_new_file_missing_rolls_back_not_forward(
+def test_a_published_journal_rolls_forward_even_after_the_user_deleted_a_new_file(
     monkeypatch, export_dir
 ) -> None:
-    snapshot = _killed_at(monkeypatch, export_dir, "published")
+    snapshot = _killed_at(monkeypatch, export_dir, "backup_deleted[0]")
     (snapshot / f"{STEM}.srt").unlink()
 
     recover_replace_journals(snapshot)
 
+    _assert_set(snapshot, {n: b for n, b in NEW.items() if n != f"{STEM}.srt"})
+    assert not _journals(snapshot)
+
+
+def _interrupted_after_published(monkeypatch, then) -> None:
+    """Interrupt the swap right after its ``published`` rename; *then* runs on the next advance."""
+    real = atomic_render._advance_journal
+    seen: list[str] = []
+
+    def advance(journal: Path, state: str) -> Path:
+        if state != "published":
+            then(journal, state, seen)
+        moved = real(journal, state)
+        seen.append(state)
+        if state == "published":
+            raise KeyboardInterrupt
+        return moved
+
+    monkeypatch.setattr(atomic_render, "_advance_journal", advance)
+
+
+def test_a_kill_during_the_rollback_after_the_published_step_back_recovers_the_old_set(
+    monkeypatch, export_dir
+) -> None:
+    snapshot = export_dir.parent / "snapshot"
+
+    def kill(journal: Path, state: str, seen: list[str]) -> None:
+        if state == "swapping":
+            shutil.copytree(export_dir, snapshot)
+            raise _Killed
+
+    _interrupted_after_published(monkeypatch, kill)
+    with pytest.raises(_Killed):
+        _swap(export_dir)
+    monkeypatch.undo()
+
+    assert _journals(snapshot) == [f".{STEM}.replace-linking.json"]
+    recover_replace_journals(snapshot)
     _assert_set(snapshot, OLD)
+
+
+def test_a_rollback_that_cannot_step_the_journal_back_keeps_the_new_set_whole(
+    monkeypatch, export_dir
+) -> None:
+    def refuse(journal: Path, state: str, seen: list[str]) -> None:
+        if state == "linking" and "published" in seen:
+            raise PermissionError("in use")
+
+    _interrupted_after_published(monkeypatch, refuse)
+    with pytest.raises(KeyboardInterrupt):
+        _swap(export_dir)
+    monkeypatch.undo()
+
+    assert _journals(export_dir) == [f".{STEM}.replace-published.json"]
+    recover_replace_journals(export_dir)
+    _assert_set(export_dir, NEW)
 
 
 def test_recovery_reaps_a_chapters_temp_beside_a_live_journal(monkeypatch, export_dir) -> None:
