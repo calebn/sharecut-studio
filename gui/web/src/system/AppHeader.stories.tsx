@@ -568,18 +568,14 @@ export const TabletLabels: Story = {
     </TabletShell>
   ),
   play: async ({ canvasElement }) => {
-    const host = canvasElement.querySelector<HTMLElement>(
-      ".sys-app-header-host",
-    );
-    await waitFor(() => expect(host?.dataset.stageLabels).toBe("all"));
-    for (const label of canvasElement.querySelectorAll(
-      ".sys-header-stages .sys-stage-label",
-    )) {
-      await expect(label.getBoundingClientRect().width).toBeGreaterThan(24);
+    const canvas = within(canvasElement);
+    for (const label of ["Record", "Prepare", "Edit", "Review", "Deliver"]) {
+      await expect(
+        canvas.getByRole("tab", { name: new RegExp(`^${label}\\b`) }),
+      ).toBeInTheDocument();
     }
-    const title = canvasElement.querySelector<HTMLElement>(".sys-header-title");
-    await expect(title?.scrollWidth).toBeLessThanOrEqual(
-      (title?.clientWidth ?? 0) + 1,
+    await expect(canvas.getAllByText("Episode Eleven").length).toBeGreaterThan(
+      0,
     );
   },
 };
@@ -591,10 +587,6 @@ export const TabletSaveFailed: Story = {
     </TabletShell>
   ),
   play: async ({ canvasElement }) => {
-    const host = canvasElement.querySelector<HTMLElement>(
-      ".sys-app-header-host",
-    );
-    await waitFor(() => expect(host?.dataset.stageLabels).toBeDefined());
     await expect(
       within(canvasElement).getByRole("button", { name: /Retry/ }),
     ).toBeVisible();

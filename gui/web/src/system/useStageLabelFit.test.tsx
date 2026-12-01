@@ -46,6 +46,8 @@ describe("useStageLabelFit", () => {
   let hostWidth = 800;
   let nameRoom = 200;
   let passes = 0;
+  let fixedList = false;
+  let titleDrawn = true;
 
   const stepOf = (host: HTMLElement | null): number => {
     const labels = host?.dataset.stageLabels;
@@ -60,6 +62,8 @@ describe("useStageLabelFit", () => {
     hostWidth = 800;
     nameRoom = 200;
     passes = 0;
+    fixedList = false;
+    titleDrawn = true;
     document.documentElement.dataset.shell = "tablet";
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
       function measured(this: Element) {
@@ -73,7 +77,14 @@ describe("useStageLabelFit", () => {
           return rect(0, hostWidth);
         }
         if (this.classList.contains("sys-header-left")) return rect(16, 200);
-        if (this.classList.contains("sys-header-stages")) return rect(240, 300);
+        if (this.classList.contains("sys-header-stages")) {
+          const labels = host?.dataset.stageLabels;
+          if (fixedList || labels === "all" || !labels) return rect(240, 300);
+          return rect(240, labels === "active" ? 270 : 285);
+        }
+        if (this.classList.contains("sys-header-title")) {
+          return rect(16, titleDrawn ? 200 : 1);
+        }
         if (this.parentElement?.classList.contains("sys-header-right")) {
           return rect(crowded ? 500 : 560, 80);
         }
@@ -140,6 +151,43 @@ describe("useStageLabelFit", () => {
     const last = STAGE_LABEL_STEPS.at(-1);
     expect(hostOf(container)?.dataset.stageLabels).toBe(last?.labels);
     expect(hostOf(container)?.dataset.headerTrim).toBe(last?.trim);
+  });
+
+  it("skips steps that hide labels without freeing any width", () => {
+    fixedList = true;
+    fitsFrom = 4;
+    const { container } = render(<Header />);
+    expect(hostOf(container)?.dataset.stageLabels).toBe("all");
+    expect(hostOf(container)?.dataset.headerTrim).toBe(
+      "lean tight save people",
+    );
+  });
+
+  it("never lands on a label-hiding step when none frees width", () => {
+    fixedList = true;
+    fitsFrom = 99;
+    const { container } = render(<Header />);
+    expect(hostOf(container)?.dataset.stageLabels).toBe("all");
+    expect(hostOf(container)?.dataset.headerTrim).toBe(
+      "lean tight save people more",
+    );
+  });
+
+  it("counts a name that is hidden by design as fitting", () => {
+    titleDrawn = false;
+    nameRoom = 1;
+    vi.spyOn(window, "getComputedStyle").mockImplementation(
+      (el) =>
+        ({
+          position: el.classList.contains("sys-header-title")
+            ? "absolute"
+            : "static",
+          fontSize: "16px",
+        }) as CSSStyleDeclaration,
+    );
+    const { container } = render(<Header />);
+    expect(hostOf(container)?.dataset.stageLabels).toBe("all");
+    expect(hostOf(container)?.dataset.headerTrim).toBeUndefined();
   });
 
   it("keeps the first step that fits when no step gives the name its floor", () => {

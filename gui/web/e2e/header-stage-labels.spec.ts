@@ -582,18 +582,44 @@ test.describe("header stage labels: busy header states on a tablet", () => {
     TABLET_FROM[3],
   ];
 
+  const STAGES = ["record", "prepare", "edit", "review", "deliver"] as const;
+
+  async function namesIntact(page: Page, when: string): Promise<void> {
+    for (const [i, stage] of STAGES.entries()) {
+      await expect
+        .soft(stageTab(page, stage), `${when}: ${LABELS[i]} tab name`)
+        .toHaveAccessibleName(new RegExp(`^${LABELS[i]}\\b`));
+    }
+  }
+
+  function degradedProblems(s: Snapshot, want: readonly string[]): string[] {
+    const shown = s.labels
+      .filter((label) => !label.clipped)
+      .map((label) => label.text);
+    return shown.join(",") === want.join(",")
+      ? []
+      : [`visible labels are ${shown.join(", ")}, want ${want.join(", ")}`];
+  }
+
   async function sweep(
     page: Page,
     label: string,
-    labelsFrom = 0,
+    options: {
+      labelsFrom: number;
+      download?: boolean;
+      below?: readonly string[];
+    },
   ): Promise<void> {
     for (const text of [100, 200] as const) {
       for (const viewport of WIDTHS) {
         if (text === 200 && viewport.width !== 820) continue;
         await page.setViewportSize(viewport);
         await setText(page, text);
+        const allLabels = viewport.width >= options.labelsFrom || text === 200;
         const problems = await measured(page, (s) => [
-          ...(viewport.width >= labelsFrom ? labelProblems(s) : []),
+          ...(allLabels
+            ? labelProblems(s)
+            : degradedProblems(s, options.below ?? ["Prepare"])),
           ...layoutProblems(s, viewport.width),
           ...tabProblems(s),
           ...(s.title && s.title.rect.width < FLOOR_PX - 0.5
@@ -602,9 +628,22 @@ test.describe("header stage labels: busy header states on a tablet", () => {
               ]
             : []),
         ]);
-        expect
-          .soft(problems, `${label} at ${viewport.width} and ${text}% text`)
-          .toEqual([]);
+        const when = `${label} at ${viewport.width} and ${text}% text`;
+        expect.soft(problems, when).toEqual([]);
+        await namesIntact(page, when);
+        if (options.download && text === 100) {
+          const kept = await page.evaluate(() => {
+            const group = document.querySelector(".sys-save--failed");
+            const probe = document.createElement("button");
+            probe.className = "sys-text-btn sys-save-download";
+            probe.textContent = "Download a copy";
+            group?.append(probe);
+            const shown = getComputedStyle(probe).display !== "none";
+            probe.remove();
+            return shown;
+          });
+          expect.soft(kept, `${when}: Download a copy stays`).toBe(true);
+        }
       }
     }
   }
@@ -638,7 +677,10 @@ test.describe("header stage labels: busy header states on a tablet", () => {
           await expect(
             stageTab(host, "record").locator(".sys-stage-badge--pill"),
           ).toBeVisible();
-          await sweep(host, "live take pill", TABLET_FROM[1].width);
+          await sweep(host, "live take pill", {
+            labelsFrom: TABLET_FROM[1].width,
+            below: ["Prepare", "Edit", "Review", "Deliver"],
+          });
         },
       );
     });
@@ -660,7 +702,9 @@ test.describe("header stage labels: busy header states on a tablet", () => {
           await expect(
             host.locator(".avatar-header .avatar-face:visible"),
           ).toHaveCount(3);
-          await sweep(host, "three avatars", TABLET_FROM[3].width);
+          await sweep(host, "three avatars", {
+            labelsFrom: TABLET_FROM[3].width,
+          });
         },
       );
     });
@@ -683,7 +727,43 @@ test.describe("header stage labels: busy header states on a tablet", () => {
       await expect(
         page.getByRole("group", { name: "Save status" }).getByRole("alert"),
       ).toContainText("Save failed");
-      await sweep(page, "Save failed", TABLET_FROM[1].width);
+      await sweep(page, "Save failed", {
+        labelsFrom: TABLET_FROM[1].width,
+        download: true,
+      });
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("Save failed at 1180", async ({ browser }) => {
+    const context = await browser.newContext({
+      viewport: TABLET_FROM[4],
+      isMobile: true,
+      hasTouch: true,
+    });
+    try {
+      const page = await context.newPage();
+      await page.addInitScript(() => {
+        indexedDB.open = () => {
+          throw new Error("queue unreadable");
+        };
+      });
+      await openProject(page, e2eProjectPath, { stage: "prepare" });
+      await expect(
+        page.getByRole("group", { name: "Save status" }).getByRole("alert"),
+      ).toContainText("Save failed");
+      const problems = await measured(page, (s) => [
+        ...labelProblems(s),
+        ...layoutProblems(s, TABLET_FROM[4].width),
+        ...tabProblems(s),
+        ...(s.title && s.title.rect.width < FLOOR_PX - 0.5
+          ? [
+              `name box is ${s.title.rect.width.toFixed(1)} px, under ${FLOOR_PX}`,
+            ]
+          : []),
+      ]);
+      expect(problems).toEqual([]);
     } finally {
       await context.close();
     }

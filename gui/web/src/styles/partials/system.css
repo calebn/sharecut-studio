@@ -186,8 +186,7 @@
   white-space: nowrap;
 }
 
-.sys-save--compact .sys-save-download,
-.sys-app-header-host[data-header-trim~="save"] .sys-save-download {
+.sys-save--compact .sys-save-download {
   display: none;
 }
 
