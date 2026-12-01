@@ -31,6 +31,7 @@ from podcast_mcp.services.jobs.reporter import (
     JobProgressReporter,
     SsePublishReporter,
 )
+from podcast_mcp.services.jobs.status_results import JobsStatus
 from podcast_mcp.services.media import (
     BounceRequest,
     BounceService,
@@ -113,7 +114,7 @@ class JobManager:
     def set_served_project(self, project_path: Path | str | None) -> None:
         self._catalog.set_served_project(project_path)
 
-    def status(self, project_path: str | None = None) -> dict[str, Any]:
+    def status(self, project_path: str | None = None) -> JobsStatus:
         return self._catalog.status(project_path)
 
     def export_running(self, ws: ProjectWorkspace) -> bool:

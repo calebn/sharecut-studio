@@ -10,6 +10,7 @@ from typing import Any
 
 from podcast_mcp.services.jobs.events import LIVE_JOB_STATUSES
 from podcast_mcp.services.jobs.job import Job
+from podcast_mcp.services.jobs.status_results import JobsStatus
 
 _AGENT_LIVE_LIMIT = 8
 _BOOTSTRAP_RECENT = 3
@@ -81,7 +82,7 @@ class JobCatalog:
             return None
         return max(candidates, key=lambda job: job.started_at or 0.0)
 
-    def status(self, project_path: str | None = None) -> dict[str, Any]:
+    def status(self, project_path: str | None = None) -> JobsStatus:
         """Snapshot of pipeline/activity jobs, optionally scoped to a project.
 
         When ``project_path`` is given, only jobs for that project are

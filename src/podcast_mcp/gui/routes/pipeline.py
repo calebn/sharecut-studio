@@ -102,14 +102,15 @@ def pipeline_status(
 ) -> dict[str, Any]:
     served = getattr(request.app.state, "served_project", None)
     status = _jobs(request).status(project_path=str(served) if served is not None else None)
+    view: dict[str, Any] = {**status}
     if (
         served is not None
         and not status["running"]
         and request.app.state.setup_runs_enabled
         and request.app.state.setup_runs.waiting(served)
     ):
-        status["waiting_for_setup"] = True
-    return status
+        view["waiting_for_setup"] = True
+    return view
 
 
 class SetupRunRequest(BaseModel):
