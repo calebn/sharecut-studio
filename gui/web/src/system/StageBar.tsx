@@ -22,10 +22,13 @@ export type StageBarProps = {
 };
 
 /**
- * The five stages as one tab list; `ui/Tabs` owns the roving keys. Under 1100 px
- * (68.75rem) the inactive segments show the icon only and keep the label in the
- * accessible name. The width is the nearest container's: the App header, or
- * the bar itself when it stands alone.
+ * The five stages as one tab list; `ui/Tabs` owns the roving keys. In the App
+ * header every segment shows its label when the header can hold all five and a
+ * readable project name (`useStageLabelFit` writes `data-stage-labels` on the
+ * header); when it cannot, the inactive segments show the icon only and keep
+ * the label in the accessible name. Under 1100 px (68.75rem) the segments size
+ * to their content. Standing alone, the bar's own width decides: icons only
+ * under 1100 px.
  */
 export function StageBar({
   active,

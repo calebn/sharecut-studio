@@ -54,6 +54,7 @@ const STAGE_LAYOUT: Readonly<Record<string, string>> = {
   "--presence-ring-gap": "0.0625rem",
   "--app-header-height": "3rem",
   "--app-header-height-phone": "2.75rem",
+  "--app-header-left-min": "15.5rem",
   "--alert-slot-height": "2.75rem",
   "--player-dock-height": "9.8125rem",
   "--script-pane-width": "25rem",

@@ -31,6 +31,7 @@ import { StageBar, type StageBarProps } from "./StageBar";
 import { StageMenu } from "./StageMenu";
 import { SystemIcon } from "./SystemIcon";
 import { useActingKeyDown } from "./useCoachTip";
+import { useStageLabelFit } from "./useStageLabelFit";
 import { VerbButton } from "./VerbButton";
 import { type NewVersionUpdate, VersionLine } from "./VersionLine";
 
@@ -423,6 +424,7 @@ export function AppHeader({
   const canInvite = !guest;
   const host = useRef<HTMLElement>(null);
   const narrow = useNarrowHeader(host);
+  useStageLabelFit(host);
   const editorOnPhone = guest?.role === "editor" && guest.compact === true;
   const rightGivesWay = narrow || compact || editorOnPhone;
   // What the right side holds moves into the Stage menu while it gives way, so

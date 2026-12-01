@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { useState } from "react";
+import { type ReactNode, useLayoutEffect, useState } from "react";
 import {
   expect,
   fireEvent,
@@ -34,7 +34,7 @@ const meta: Meta<typeof AppHeader> = {
       ...viewportStoryParameters.docs,
       description: {
         component:
-          "Project menu, Save indicator, Undo and Redo on the left; the Stage bar in the center; people, Invite and Palette on the right. The Stage bar hides when the header is narrower than 40rem (the phone has the tab bar instead) and people shrink to one avatar and a count. A host can slot its own people control; the Project menu ends with an Appearance row.\n\n**Motion.** None in this slice. Menu opens with `--motion-hover` through `ui/Menu`; the Save check fades with `--motion-state` once the animation pass lands.",
+          "Project menu, Save indicator, Undo and Redo on the left; the Stage bar in the center; people, Invite and Palette on the right. On a tablet the Stage bar shows every label when the header can hold all five and a readable project name, and trims the Save text, then labels, then people when it cannot. The Stage bar hides when the header is narrower than 40rem (the phone has the tab bar instead) and people shrink to one avatar and a count. A host can slot its own people control; the Project menu ends with an Appearance row.\n\n**Motion.** None in this slice. Menu opens with `--motion-hover` through `ui/Menu`; the Save check fades with `--motion-state` once the animation pass lands.",
       },
     },
   },
@@ -83,8 +83,6 @@ export const Host: Story = {
   render: () => <Header />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    // The Stage bar shows labels from 1100 px up and icons only below it.
-    // Inside the header that is the header's width, not the bar's.
     const host = canvasElement.querySelector(".sys-app-header-host");
     const labels = canvasElement.querySelectorAll(
       '[role="tab"][aria-selected="false"] .sys-stage-label',
@@ -542,6 +540,65 @@ export const FailedGuest: Story = {
       onPalette={fn()}
     />
   ),
+};
+
+function TabletShell({
+  width,
+  children,
+}: {
+  width: string;
+  children: ReactNode;
+}) {
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    const before = root.dataset.shell;
+    root.dataset.shell = "tablet";
+    return () => {
+      if (before === undefined) delete root.dataset.shell;
+      else root.dataset.shell = before;
+    };
+  }, []);
+  return <div style={{ inlineSize: width }}>{children}</div>;
+}
+
+export const TabletLabels: Story = {
+  render: () => (
+    <TabletShell width="51.25rem">
+      <Header title="Episode Eleven" people={[]} />
+    </TabletShell>
+  ),
+  play: async ({ canvasElement }) => {
+    const host = canvasElement.querySelector<HTMLElement>(
+      ".sys-app-header-host",
+    );
+    await waitFor(() => expect(host?.dataset.stageLabels).toBe("all"));
+    for (const label of canvasElement.querySelectorAll(
+      ".sys-header-stages .sys-stage-label",
+    )) {
+      await expect(label.getBoundingClientRect().width).toBeGreaterThan(24);
+    }
+    const title = canvasElement.querySelector<HTMLElement>(".sys-header-title");
+    await expect(title?.scrollWidth).toBeLessThanOrEqual(
+      (title?.clientWidth ?? 0) + 1,
+    );
+  },
+};
+
+export const TabletSaveFailed: Story = {
+  render: () => (
+    <TabletShell width="48rem">
+      <Header save={{ state: "failed" }} people={[]} />
+    </TabletShell>
+  ),
+  play: async ({ canvasElement }) => {
+    const host = canvasElement.querySelector<HTMLElement>(
+      ".sys-app-header-host",
+    );
+    await waitFor(() => expect(host?.dataset.stageLabels).toBeDefined());
+    await expect(
+      within(canvasElement).getByRole("button", { name: /Retry/ }),
+    ).toBeVisible();
+  },
 };
 
 export const Phone: Story = {

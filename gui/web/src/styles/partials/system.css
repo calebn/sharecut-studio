@@ -5,7 +5,8 @@
  * belong to the timeline.
  *
  * Literals that stay: container breakpoints (40rem phone, 68.75rem for the
- * 1100 px Stage bar), because a container query cannot read a token; and
+ * 1100 px Stage bar segment width), because a container query cannot read a
+ * token; and
  * numbers only one rule uses (stage tab 6rem, menu row 2.25rem, sheet header
  * 2.5rem, palette height 30rem, skeleton blocks). A second consumer gets a token.
  */
@@ -174,7 +175,8 @@
 
 /* Compact (the prop, or the App header on a phone): glyph, count and Retry.
    Download a copy leaves; the text stays for assistive tech. */
-.sys-save--compact .sys-save-text {
+.sys-save--compact .sys-save-text,
+.sys-app-header-host[data-header-trim~="save"] .sys-save-text {
   position: absolute;
   inline-size: 1px;
   block-size: 1px;
@@ -184,12 +186,15 @@
   white-space: nowrap;
 }
 
-.sys-save--compact .sys-save-download {
+.sys-save--compact .sys-save-download,
+.sys-app-header-host[data-header-trim~="save"] .sys-save-download {
   display: none;
 }
 
 .sys-save--compact .sys-save-short,
-.sys-save--compact .sys-save-count {
+.sys-save--compact .sys-save-count,
+.sys-app-header-host[data-header-trim~="save"] .sys-save-short,
+.sys-app-header-host[data-header-trim~="save"] .sys-save-count {
   display: inline;
 }
 
@@ -293,7 +298,9 @@
 }
 
 /* 68.75rem is 1100 px; a container query cannot read a token. It takes the
-   nearest container: the App header, or the bar itself when it stands alone. */
+   nearest container: the App header, or the bar itself when it stands alone.
+   Under it the segments size to their content and, until the App header has
+   measured what fits (data-stage-labels), the inactive ones show the icon only. */
 @container (max-width: 68.75rem) {
   .sys-stage-bar--bar .sys-stage-tab {
     inline-size: auto;
@@ -311,6 +318,36 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
+}
+
+.sys-app-header-host:is(
+    [data-stage-labels="all"],
+    [data-stage-labels="record-icon"]
+  )
+  .sys-stage-bar--bar
+  .sys-stage-tab
+  .sys-stage-label {
+  position: static;
+  inline-size: auto;
+  block-size: auto;
+  margin: 0;
+  overflow: visible;
+  clip-path: none;
+}
+
+.sys-app-header-host[data-stage-labels="record-icon"]
+  .sys-stage-tab:has(.sys-stage-badge--pill)
+  .sys-stage-label,
+.sys-app-header-host[data-stage-labels="active"]
+  .sys-stage-tab:not([aria-selected="true"])
+  .sys-stage-label {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .sys-stage-bar--tabs {
@@ -405,6 +442,24 @@
   padding-inline: var(--space-5);
 }
 
+@container sys-app-header (width > 40rem) {
+  .sys-app-header-host[data-header-trim~="lean"] .sys-app-header {
+    grid-template-columns:
+      minmax(var(--app-header-left-min), 1fr) auto
+      max-content;
+  }
+
+  .sys-app-header-host[data-header-trim~="tight"] .sys-app-header {
+    column-gap: var(--space-4);
+  }
+}
+
+.sys-app-header-host[data-header-trim~="tight"]
+  .sys-stage-bar--bar
+  .sys-stage-tab {
+  padding-inline: var(--space-1);
+}
+
 .sys-header-left {
   display: flex;
   align-items: center;
@@ -421,6 +476,10 @@
 }
 
 .sys-header-right:empty {
+  display: none;
+}
+
+.sys-app-header:not(:has(.sys-header-guest)) .sys-header-people-slot:empty {
   display: none;
 }
 
@@ -687,6 +746,27 @@ button.sys-version-line {
   padding-inline: var(--space-3);
   color: var(--color-text-secondary);
   font-size: var(--font-size-small);
+}
+
+.sys-app-header-host[data-header-trim~="people"]
+  .sys-header-people
+  li:nth-child(n + 2):not(.sys-header-phone-count),
+.sys-app-header-host[data-header-trim~="people"]
+  .sys-header-people
+  .sys-header-more {
+  display: none;
+}
+
+.sys-app-header-host[data-header-trim~="people"]
+  .sys-header-people
+  .sys-header-phone-count {
+  display: inline-flex;
+}
+
+.sys-app-header-host[data-header-trim~="more"]
+  .sys-header-people
+  .sys-header-phone-count {
+  display: none;
 }
 
 @container sys-app-header (max-width: 40rem) {

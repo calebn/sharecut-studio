@@ -116,7 +116,7 @@ function refitIfResized(host: HTMLElement, settled: { current: string }): void {
 }
 
 /** The attributes of `<html>` that can change what the bar draws or how wide it draws it. */
-const ROOT_ATTRIBUTES = [
+export const ROOT_ATTRIBUTES = [
   "style",
   "class",
   "lang",
