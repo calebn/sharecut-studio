@@ -694,7 +694,8 @@ Audition timeline ranges or transcript matches:
 # else segment render). Play-cache keys include stem mtime so reassemble invalidates extracts.
 podcast play --project /path/to/episode.sharecut --source processed:host --start 0 --end 10
 
-# Raw source (alignment checks, no FX)
+# Raw source (alignment checks, no FX). A clip from another recording plays that recording;
+# a range across clips from different recordings is refused, so play one clip at a time.
 podcast play --project ... --source track:host --start 0 --end 10
 
 # Full mix (requires render-preview or --rerender)
@@ -710,7 +711,7 @@ podcast play ab --project ... --before-index 53 --after-index 55 \
   --source processed:host --start 74 --end 83 --gap 0.4
 ```
 
-Use `--dry-run` to write `artifacts/play_cache/*.wav` without opening a player (`afplay` on macOS, `ffplay` elsewhere). Response JSON includes `tier`: `raw`, `stem`, `segment_render`, `premix`, or `ab_concat` (history/WAV A/B). `render_busy: true` (tier `premix`) means a `--rerender` lost the race for the render lock (another export/Refresh) and played the premix already on disk, which may be the previous render. A processed `--rerender` that loses the race plays a `segment_render` of the current edits and leaves `render_busy` false.
+Use `--dry-run` to write `artifacts/play_cache/*.wav` without opening a player (`afplay` on macOS, `ffplay` elsewhere). Response JSON includes `tier`: `raw`, `stem`, `segment_render`, `premix`, or `ab_concat` (history/WAV A/B). Extracts are written whole or not at all, so a failed or killed extract is redone on the next play. `render_busy: true` (tier `premix`) means a `--rerender` lost the race for the render lock (another export/Refresh) and played the premix already on disk, which may be the previous render. A processed `--rerender` that loses the race plays a `segment_render` of the current edits and leaves `render_busy` false.
 
 Full-file transport reports a missing premix with `no_mix` and a missing processed stem with `file_not_found`. Both remain `FileNotFoundError` exceptions for host callers.
 

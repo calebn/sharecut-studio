@@ -59,6 +59,12 @@ def _raw_extract_extra(ext_start: float, ext_end: float, *, several: bool) -> st
     return f"src{ext_start:.6f}-{ext_end:.6f}" + (":a0" if several else "")
 
 
+def _extract_atomic(src: Path, out: Path, start: float, end: float) -> None:
+    """Extract ``src[start:end]`` into ``out`` whole or not at all, so a failed extract
+    never leaves a partial file that the next play serves as a cache hit (#4886)."""
+    render_atomic(out, lambda tmp: FFmpegEngine().extract_segment(src, tmp, start, end))
+
+
 def _wav_peak_abs(path: Path) -> float | None:
     """Peak absolute sample in [0, 1], or None if unreadable."""
     try:
@@ -287,19 +293,19 @@ class _PlayStems(_PlayCache):
                 ),
             )
             if not out.is_file():
-                FFmpegEngine().extract_segment(media, out, ext_start, ext_end)
+                _extract_atomic(media, out, ext_start, ext_end)
             return out, "raw", ext_start, ext_end, False
         if source == "premix":
             path, busy = self._ensure_premix(rerender=rerender)
             out = self._cache_path("premix", timeline_start, timeline_end, path)
             if not out.is_file():
-                FFmpegEngine().extract_segment(path, out, timeline_start, timeline_end)
+                _extract_atomic(path, out, timeline_start, timeline_end)
             return out, "premix", timeline_start, timeline_end, busy
         if source == "export":
-            path = self._latest_export_wav()
-            out = self._cache_path("export", timeline_start, timeline_end, path)
+            export = self._latest_export_wav()
+            out = self._cache_path("export", timeline_start, timeline_end, export)
             if not out.is_file():
-                FFmpegEngine().extract_segment(path, out, timeline_start, timeline_end)
+                _extract_atomic(export, out, timeline_start, timeline_end)
             return out, "export", timeline_start, timeline_end, False
         raise CodedValueError(
             f"unknown source {source!r}; use processed:<id>, track:<id>, premix, or export",

@@ -9,10 +9,15 @@ from typer.testing import CliRunner
 
 from play_patch import patch_play
 from podcast_mcp.cli.main import app
-from podcast_mcp.engines.timemap import timeline_to_source
+from podcast_mcp.engines.timemap import (
+    TimelineMapError,
+    timeline_range_to_source,
+    timeline_to_source,
+)
 from podcast_mcp.models import (
     Clip,
     MediaAsset,
+    SourceRecording,
     Track,
     TrackRole,
     load_project,
@@ -255,7 +260,7 @@ def test_play_service_dry_run(minimal_project, sample_wav, tmp_workspace) -> Non
     ]
     save_project(proj, minimal_project)
     ws = ProjectWorkspace.open(minimal_project)
-    mock_extract = MagicMock(return_value=dest)
+    mock_extract = MagicMock(side_effect=lambda _src, out, *_a: out.touch() or out)
     with patch_play("FFmpegEngine") as eng_cls:
         eng_cls.return_value.extract_segment = mock_extract
         result = PlayService(ws).play(
@@ -294,7 +299,9 @@ def test_play_publish_audition_can_skip(minimal_project, sample_wav, tmp_workspa
     save_project(proj, minimal_project)
     ws = ProjectWorkspace.open(minimal_project)
     with patch_play("FFmpegEngine") as eng_cls:
-        eng_cls.return_value.extract_segment = MagicMock(return_value=dest)
+        eng_cls.return_value.extract_segment = MagicMock(
+            side_effect=lambda _src, out, *_a: out.touch() or out
+        )
         PlayService(ws).play(
             PlayRequest(source="track:host", start_sec=0.0, end_sec=1.0),
             dry_run=True,
@@ -321,7 +328,9 @@ def test_play_cli_dry_run(minimal_project, sample_wav, tmp_workspace) -> None:
     ]
     save_project(proj, minimal_project)
     with patch_play("FFmpegEngine") as eng_cls:
-        eng_cls.return_value.extract_segment = MagicMock(return_value=dest)
+        eng_cls.return_value.extract_segment = MagicMock(
+            side_effect=lambda _src, out, *_a: out.touch() or out
+        )
         result = runner.invoke(
             app,
             [
@@ -1122,3 +1131,110 @@ def test_raw_audition_follows_a_moved_clip_source(minimal_project, tmp_workspace
     save_project(proj, minimal_project)
 
     assert played() != before
+
+
+def _noise_wav(path: Path, seed: int, seconds: float) -> None:
+    import random
+    import wave
+
+    rng = random.Random(seed)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(path), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(16_000)
+        handle.writeframes(bytes(rng.randrange(256) for _ in range(int(2 * 16_000 * seconds))))
+
+
+def _host_with_a_take(minimal_project, tmp_workspace) -> Path:
+    """Host plays raw/host.wav 0-2 s, then a clip of raw/take.wav (its 1-3 s) at 2-4 s."""
+    _noise_wav(tmp_workspace / "raw" / "host.wav", 1, 4)
+    _noise_wav(tmp_workspace / "raw" / "take.wav", 2, 4)
+    proj = load_project(minimal_project)
+    proj.tracks = [
+        Track(
+            id="host",
+            label="Host",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/host.wav", duration_sec=4, sample_rate=16_000, channels=1),
+        )
+    ]
+    proj.sources = [
+        SourceRecording(id="take", path="raw/take.wav", duration_sec=4, sample_rate=16_000)
+    ]
+    proj.clips = [
+        Clip(id="c1", track_id="host", source_start=0.0, source_end=2.0, timeline_start=0.0),
+        Clip(
+            id="c2",
+            track_id="host",
+            source_id="take",
+            source_start=1.0,
+            source_end=3.0,
+            timeline_start=2.0,
+        ),
+    ]
+    save_project(proj, minimal_project)
+    return tmp_workspace / "raw"
+
+
+def test_a_clip_from_another_recording_maps_into_that_recording(
+    minimal_project, tmp_workspace
+) -> None:
+    """Raw audition reads the recording a clip plays, as the render does (#4886)."""
+    raw = _host_with_a_take(minimal_project, tmp_workspace)
+    proj = load_project(minimal_project)
+    path, offset = timeline_to_source(proj, "host", 2.5)
+    assert path.resolve() == (raw / "take.wav").resolve()
+    assert offset == pytest.approx(1.5)
+    path, start, end = timeline_range_to_source(proj, "host", 2.0, 3.0)
+    assert path.resolve() == (raw / "take.wav").resolve()
+    assert (start, end) == pytest.approx((1.0, 2.0))
+    # A window ending on the host clip's last second stays in the host recording.
+    path, start, end = timeline_range_to_source(proj, "host", 0.0, 2.0)
+    assert path.resolve() == (raw / "host.wav").resolve()
+    assert (start, end) == pytest.approx((0.0, 2.0))
+
+
+def test_a_window_across_two_recordings_is_refused(minimal_project, tmp_workspace) -> None:
+    _host_with_a_take(minimal_project, tmp_workspace)
+    with pytest.raises(TimelineMapError, match="different recordings"):
+        timeline_range_to_source(load_project(minimal_project), "host", 1.5, 2.5)
+
+
+def test_raw_audition_extracts_from_the_clip_recording(minimal_project, tmp_workspace) -> None:
+    raw = _host_with_a_take(minimal_project, tmp_workspace)
+    ws = ProjectWorkspace.open(minimal_project)
+    extract = MagicMock(side_effect=lambda _src, out, *_a: out.touch() or out)
+    with patch_play("FFmpegEngine") as eng_cls:
+        eng_cls.return_value.extract_segment = extract
+        PlayService(ws).play(
+            PlayRequest(source="track:host", start_sec=2.0, end_sec=3.0),
+            dry_run=True,
+            publish_audition=False,
+        )
+    src, _out, start, end = extract.call_args.args
+    assert Path(src).resolve() == (raw / "take.wav").resolve()
+    assert (start, end) == pytest.approx((1.0, 2.0))
+
+
+def test_a_failed_raw_extract_leaves_no_cache_hit(minimal_project, tmp_workspace) -> None:
+    """A partial extract is never served as a finished file on the next play (#4886)."""
+    _host_with_a_take(minimal_project, tmp_workspace)
+    ws = ProjectWorkspace.open(minimal_project)
+    request = PlayRequest(source="track:host", start_sec=0.0, end_sec=1.0)
+
+    def dies_midway(_src, out, *_a):
+        out.write_bytes(b"RIFF")
+        raise RuntimeError("ffmpeg killed")
+
+    with patch_play("FFmpegEngine") as eng_cls:
+        eng_cls.return_value.extract_segment = MagicMock(side_effect=dies_midway)
+        with pytest.raises(RuntimeError, match="ffmpeg killed"):
+            PlayService(ws).play(request, dry_run=True, publish_audition=False)
+    extract = MagicMock(side_effect=lambda _src, out, *_a: out.write_bytes(b"whole") or out)
+    with patch_play("FFmpegEngine") as eng_cls:
+        eng_cls.return_value.extract_segment = extract
+        result = PlayService(ws).play(request, dry_run=True, publish_audition=False)
+    extract.assert_called_once()
+    assert result.wav_path.read_bytes() == b"whole"
+    assert not list(result.wav_path.parent.glob("*.partial*"))
