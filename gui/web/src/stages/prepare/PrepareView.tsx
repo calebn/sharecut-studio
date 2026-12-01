@@ -175,7 +175,7 @@ export function PrepareView({
   // On a phone the rows fold behind the summary, but a row that needs you or
   // failed has a button the person must reach, so the summary opens when one
   // is there at the start or turns up later. A run that has not started opens
-  // it too, at mount only, so Start is in reach. Closing it by hand sticks
+  // it too, at mount only, so Prepare audio is in reach. Closing it by hand sticks
   // for the visit, until another row needs attention.
   const attention = rows
     .filter((row) => row.state === "failed" || row.state === "needs-you")

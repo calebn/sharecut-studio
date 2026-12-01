@@ -143,7 +143,7 @@ export const ROWS = {
       state: "queued",
       title: "Transcribe",
       detail:
-        "Not started. Transcribes both tracks, then lines up and levels them. Time depends on this computer.",
+        "Not started. Transcribes your audio, then lines up, cleans and levels the tracks. Time depends on this computer.",
       action: { label: "Prepare audio", run: "try-again" },
     },
     ALIGN,

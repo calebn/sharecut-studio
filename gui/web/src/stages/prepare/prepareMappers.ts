@@ -839,18 +839,17 @@ function failedRow(
 /** The job's `error_code` when a run would have replaced hand fixes. */
 export const OVERWRITE_REFUSED = "transcript_overwrite_refused";
 
-function trackPhrase(count: number): string {
-  if (count === 1) return "1 track";
-  if (count === 2) return "both tracks";
-  return `all ${count} tracks`;
-}
-
-function idleTranscribeDetail(input: ReadyInput): string {
+function idleTranscribeDetail(
+  input: ReadyInput,
+  job: ReadyInput["job"],
+): string {
   const status =
-    input.job && input.jobCoversMedia !== false
-      ? "Not transcribed yet"
-      : "Not started";
-  return `${status}. Transcribes ${trackPhrase(input.sourceCount)}, then lines up and levels them. Time depends on this computer.`;
+    job && input.jobCoversMedia ? "Not transcribed yet" : "Not started";
+  const what =
+    input.sourceCount === 1
+      ? "Transcribes your audio, then cleans and levels it."
+      : "Transcribes your audio, then lines up, cleans and levels the tracks.";
+  return `${status}. ${what} Time depends on this computer.`;
 }
 
 export function readyRows(input: ReadyInput): ReadyRowData[] {
@@ -1010,7 +1009,7 @@ export function readyRows(input: ReadyInput): ReadyRowData[] {
       detail:
         input.starting || live
           ? "Starts in a moment"
-          : idleTranscribeDetail(input),
+          : idleTranscribeDetail(input, job),
       action:
         input.starting || live || input.ingestBusy
           ? undefined
@@ -1186,7 +1185,7 @@ export function preparePhase(input: PhaseInput): PhaseResult {
       },
     };
   }
-  // Never started (a row offers Start): nothing runs until Start is tapped.
+  // Never started (a row offers Prepare audio): nothing runs until it is tapped.
   if (input.rows.some((row) => row.state === "queued" && row.action)) {
     return { phase: "not-started" };
   }
