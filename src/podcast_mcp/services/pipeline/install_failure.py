@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import errno
-import http.client
 import socket
 import ssl
 import urllib.error
@@ -26,7 +25,6 @@ FailureKind = Literal["http", "pin_mismatch", "network", "disk", "configuration"
 NetworkCause = Literal[
     "tls_verify",
     "tls_handshake",
-    "tls_unavailable",
     "trust_store_missing",
     "dns",
     "timeout",
@@ -134,6 +132,12 @@ def _links(exc: BaseException) -> list[BaseException]:
     return found
 
 
+def _is_httpx(link: BaseException, name: str) -> bool:
+    return any(
+        c.__module__.split(".")[0] == "httpx" and c.__name__ == name for c in type(link).__mro__
+    )
+
+
 def _cause_of(link: BaseException) -> NetworkCause | None:
     from huggingface_hub.errors import OfflineModeIsEnabled
 
@@ -155,12 +159,8 @@ def _cause_of(link: BaseException) -> NetworkCause | None:
         return "offline"
     if isinstance(link, ConnectionError):
         return "reset"
-    if (
-        isinstance(link, urllib.error.URLError)
-        and isinstance(link.reason, str)
-        and not hasattr(http.client, "HTTPSConnection")
-    ):
-        return "tls_unavailable"
+    if _is_httpx(link, "ConnectTimeout"):
+        return "timeout"
     return None
 
 
@@ -211,7 +211,7 @@ def _reason(exc: BaseException) -> tuple[FailureKind, int | None, str] | None:
     if isinstance(
         exc,
         urllib.error.URLError | TimeoutError | ConnectionError | HTTPError,
-    ):
+    ) or any(_is_httpx(exc, name) for name in ("ConnectError", "ConnectTimeout")):
         return "network", None, "network"
     if isinstance(exc, OSError) and exc.errno in _DISK_FULL | _DISK_DENIED:
         return "disk", None, "disk_full" if exc.errno in _DISK_FULL else "disk_denied"

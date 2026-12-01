@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import http.client
 import socket
 import ssl
 import typing
@@ -106,16 +105,32 @@ def test_each_network_failure_gets_its_one_word(exc: Exception, cause: str) -> N
 
 
 def test_every_word_of_the_vocabulary_is_reachable() -> None:
-    assert {c[2] for c in CASES} | {"tls_unavailable"} == VOCABULARY
+    assert {c[2] for c in CASES} == VOCABULARY
 
 
-def test_a_url_error_with_a_text_reason_is_tls_unavailable_only_without_https_support(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    exc = _attempts(_url_error("unknown url type: https"))
-    assert network_cause(exc)[0] == "other_network"
-    monkeypatch.delattr(http.client, "HTTPSConnection")
-    assert network_cause(exc)[0] == "tls_unavailable"
+def _httpx_error(name: str) -> Exception:
+    base = type("TransportError", (Exception,), {"__module__": "httpx"})
+    return type(name, (base,), {"__module__": "httpx"})("boom")
+
+
+@pytest.mark.parametrize(
+    ("name", "cause"), [("ConnectTimeout", "timeout"), ("ConnectError", "other_network")]
+)
+def test_httpx_connect_failures_are_network_failures_by_class_name(name: str, cause: str) -> None:
+    failure = classify(_httpx_error(name), label=LABEL, fix="f")
+    assert failure is not None and failure.kind == "network" and failure.cause == cause
+
+
+def test_an_httpx_connect_error_reads_the_wrapped_tls_cause() -> None:
+    exc = _httpx_error("ConnectError")
+    exc.__cause__ = ssl.SSLCertVerificationError("bad")
+    failure = classify(exc, label=LABEL, fix="f")
+    assert failure is not None and failure.cause == "tls_verify"
+
+
+def test_a_same_named_class_outside_httpx_is_not_classified() -> None:
+    other = type("ConnectError", (Exception,), {"__module__": "elsewhere"})("x")
+    assert classify(other, label=LABEL, fix="f") is None
 
 
 def test_a_cycle_in_the_chain_terminates() -> None:

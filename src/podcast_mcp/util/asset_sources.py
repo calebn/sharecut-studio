@@ -107,10 +107,11 @@ class _HttpsRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 
 def https_context() -> ssl.SSLContext:
-    """The verifying TLS context for downloads.
+    """The verifying TLS context for downloads on iOS.
 
-    The embedded iOS Python has no OpenSSL trust roots of its own, so there the roots are the
-    certifi bundle shipped in the app. Everywhere else this is exactly urllib's own default.
+    The embedded iOS Python has no OpenSSL trust roots of its own, so the roots are the
+    certifi bundle shipped in the app. Desktop does not call this: ``_https_handler`` leaves it
+    to urllib's own default context there.
     """
     if host_platform.current().name != "ios":
         return ssl.create_default_context()
@@ -122,10 +123,14 @@ def https_context() -> ssl.SSLContext:
     return ssl.create_default_context(cafile=str(cafile))
 
 
+def _https_handler() -> urllib.request.HTTPSHandler:
+    if host_platform.current().name != "ios":
+        return urllib.request.HTTPSHandler()
+    return urllib.request.HTTPSHandler(context=https_context())
+
+
 def _https_opener() -> urllib.request.OpenerDirector:
-    return urllib.request.build_opener(
-        urllib.request.HTTPSHandler(context=https_context()), _HttpsRedirectHandler
-    )
+    return urllib.request.build_opener(_https_handler(), _HttpsRedirectHandler)
 
 
 def _is_blocked_host(host: str) -> bool:
@@ -225,16 +230,17 @@ def public_request(url: str, *, method: Literal["GET", "HEAD"], timeout: float) 
     """Open an unauthenticated public request and refuse every redirect.
 
     No application credentials, cookies, or caller headers are loaded. Inherited
-    proxy and CA routing remain in effect. The caller owns bounded metadata reads.
+    proxy and CA routing remain in effect off iOS, where urllib's default context is used; on
+    iOS the roots are the bundled certifi file. The caller owns bounded metadata reads.
     """
     validate_public_url(url)
     if method not in {"GET", "HEAD"} or not math.isfinite(timeout) or not 0 < timeout <= 60:
         raise PublicRequestError("invalid_request")
     request = urllib.request.Request(url, method=method)
     try:
-        with urllib.request.build_opener(
-            urllib.request.HTTPSHandler(context=https_context()), _RefusePublicRedirects
-        ).open(request, timeout=timeout) as response:
+        with urllib.request.build_opener(_https_handler(), _RefusePublicRedirects).open(
+            request, timeout=timeout
+        ) as response:
             status = response.status
             if not 200 <= status < 300:
                 raise PublicRequestError("http_status", status)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import io
 import json
 import re
@@ -595,28 +596,41 @@ def _pem_with(tmp_path: Path, count: int) -> Path:
     return pem
 
 
-def test_off_ios_the_context_is_urllibs_own_default_and_never_touches_certifi(
+def test_off_ios_both_openers_use_urllibs_stock_https_handler_and_never_touch_certifi(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import ssl
     import sys
 
-    from podcast_mcp.util.asset_sources import https_context
+    from podcast_mcp.util import asset_sources
 
-    calls: list[tuple[tuple, dict]] = []
-    real = ssl.create_default_context
+    def forbidden():
+        raise AssertionError("desktop must not build a context")
 
-    def recording(*args, **kwargs):
-        calls.append((args, kwargs))
-        return real(*args, **kwargs)
-
-    monkeypatch.setattr(ssl, "create_default_context", recording)
+    monkeypatch.setattr(asset_sources, "https_context", forbidden)
     monkeypatch.setitem(sys.modules, "certifi", None)
+    stock = object()
+    monkeypatch.setattr(http.client, "_create_https_context", lambda version: stock)
+    seen: list[urllib.request.OpenerDirector] = []
+    real = urllib.request.build_opener
+
+    def spy(*handlers):
+        opener = real(*handlers)
+        seen.append(opener)
+        return opener
+
+    monkeypatch.setattr(urllib.request, "build_opener", spy)
     for platform in ("linux", "darwin"):
         monkeypatch.setattr(sys, "platform", platform)
-        context = https_context()
-        assert context.verify_mode is ssl.CERT_REQUIRED and context.check_hostname
-    assert calls == [((), {})] * 2
+        assert _handler_context(_https_opener()) is stock
+    monkeypatch.setattr(
+        urllib.request, "build_opener", lambda *h: (seen.append(real(*h)), 1 / 0)[1]
+    )
+    with (
+        pytest.raises(ZeroDivisionError),
+        asset_sources.public_request("https://cdn.example/file", method="HEAD", timeout=5),
+    ):
+        pass
+    assert _handler_context(seen[-1]) is stock
 
 
 def test_on_ios_the_context_verifies_against_the_bundled_ca_file(
@@ -658,13 +672,15 @@ def test_on_ios_a_missing_ca_file_is_a_trust_store_error_never_an_unverified_con
     assert failure is not None and failure.cause == "trust_store_missing"
 
 
-def test_the_download_and_public_openers_use_the_shared_context(
+def test_on_ios_the_download_and_public_openers_use_the_shared_context(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import ssl
+    import sys
 
     from podcast_mcp.util import asset_sources
 
+    monkeypatch.setattr(sys, "platform", "ios")
     context = ssl.create_default_context()
     monkeypatch.setattr(asset_sources, "https_context", lambda: context)
     assert _handler_context(_https_opener()) is context
@@ -689,11 +705,14 @@ def test_the_download_and_public_openers_use_the_shared_context(
 def test_public_request_reports_a_missing_trust_store_as_a_transport_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    import sys
+
     from podcast_mcp.util import asset_sources
 
     def broken():
         raise asset_sources.TrustStoreMissingError("x")
 
+    monkeypatch.setattr(sys, "platform", "ios")
     monkeypatch.setattr(asset_sources, "https_context", broken)
     with (
         pytest.raises(asset_sources.PublicRequestError) as raised,

@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 from pydantic import BaseModel
 
@@ -37,6 +37,7 @@ from podcast_mcp.models.project_format import (
 from podcast_mcp.services.app import resolve_gui_static_root
 from podcast_mcp.services.collaboration import get_share_registry
 from podcast_mcp.services.pipeline import component_status
+from podcast_mcp.services.pipeline.install_failure import NetworkCause
 from podcast_mcp.services.support.doctor import (
     ffmpeg_probe_info,
     python_runtime_info,
@@ -361,15 +362,18 @@ def _report_job_snapshots(
             last = steps[-1] if isinstance(steps[-1], dict) else {}
             phase = last.get("name")
         message = snap.get("message")
-        rows.append(
-            {
-                "kind": snap.get("kind"),
-                "status": snap.get("status"),
-                "phase": phase,
-                "elapsed_sec": snap.get("elapsed_sec"),
-                "message": str(message) if message else None,
-            }
-        )
+        row = {
+            "kind": snap.get("kind"),
+            "status": snap.get("status"),
+            "phase": phase,
+            "elapsed_sec": snap.get("elapsed_sec"),
+            "message": str(message) if message else None,
+        }
+        failure = snap.get("failure")
+        cause = failure.get("cause") if isinstance(failure, dict) else None
+        if cause in get_args(NetworkCause):
+            row["cause"] = cause
+        rows.append(row)
     return rows
 
 

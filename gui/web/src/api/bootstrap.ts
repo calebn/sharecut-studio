@@ -73,7 +73,6 @@ export type BootstrapFailureKind =
 export type BootstrapNetworkCause =
   | "tls_verify"
   | "tls_handshake"
-  | "tls_unavailable"
   | "trust_store_missing"
   | "dns"
   | "timeout"
