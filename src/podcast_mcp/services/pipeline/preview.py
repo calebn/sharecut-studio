@@ -14,6 +14,7 @@ from podcast_mcp.engines.reconciliation_state import (
 )
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.pipeline import PipelineRunner
+from podcast_mcp.services.pipeline.preview_results import PreviewRender
 from podcast_mcp.util.progress import NullProgress, ProgressReporter, resolve_progress_task
 from podcast_mcp.util.project_state import with_render_lock
 
@@ -25,7 +26,7 @@ def rerender_preview(
     defaults: EffectiveConfig,
     reconcile: bool | None = None,
     progress: ProgressReporter | None = None,
-) -> dict[str, str | float | int | dict | None]:
+) -> PreviewRender:
     runner = PipelineRunner(defaults=defaults)
     policy = AnalysisPolicy.from_defaults(defaults)
     should_reconcile = reconcile
@@ -87,7 +88,7 @@ def rerender_preview(
             mark_reconciliation_stale(project)
             task.advance(1, message="Skipped reconciliation", total=3)
         if not premix.is_file():
-            out: dict[str, str | float | int | dict | None] = {
+            out: PreviewRender = {
                 "path": None,
                 "ok": False,
                 "edit_count": edit_count,

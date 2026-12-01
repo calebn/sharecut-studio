@@ -8,7 +8,7 @@ from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 from podcast_mcp.edits.envelopes import validate_envelope_point_times
@@ -40,6 +40,7 @@ from podcast_mcp.services.pipeline.export_variant import (
     project_commit_guard,
 )
 from podcast_mcp.services.pipeline.preview import render_preview_result, rerender_preview
+from podcast_mcp.services.pipeline.preview_results import PreviewRender
 from podcast_mcp.services.pipeline.run_intent import PipelineRetryUnavailable, PipelineRunIntent
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.model_missing import ModelMissing
@@ -422,10 +423,10 @@ class PipelineService:
         rerender: bool = True,
         progress: ProgressReporter | None = None,
         cancel_check: Callable[[], bool] | None = None,
-    ) -> dict:
+    ) -> PreviewRender:
         if rerender:
 
-            def mutate(p) -> dict:
+            def mutate(p) -> PreviewRender:
                 return rerender_preview(p, progress=progress, defaults=self.ws.effective_config())
 
             # mutate() re-reads the saved project under the cross-process lock, so Refresh renders it.
@@ -443,10 +444,13 @@ class PipelineService:
 
                 after_agent_mutation(self.ws)
             return result
-        return json.loads(
-            render_preview_result(
-                self.ws.project, rerender=False, defaults=self.ws.effective_config()
-            )
+        return cast(
+            PreviewRender,
+            json.loads(
+                render_preview_result(
+                    self.ws.project, rerender=False, defaults=self.ws.effective_config()
+                )
+            ),
         )
 
     def render_final(self) -> Path:
