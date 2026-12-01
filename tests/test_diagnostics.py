@@ -614,9 +614,19 @@ def test_build_bundle_logs_jobs_and_env(tmp_path: Path, monkeypatch: pytest.Monk
                 "steps": [],
             },
             {"kind": "agent", "status": "queued", "steps": ["x"]},
+            {
+                "kind": "bootstrap",
+                "status": "error",
+                "message": "Couldn't reach the download server.",
+                "failure": {"kind": "network", "cause": "tls_verify", "chain": ["URLError"]},
+            },
+            {"kind": "bootstrap", "status": "error", "failure": {"cause": "https://h/secret"}},
         ],
     )
     body = _report(report.path)
+    assert body["jobs"][3]["cause"] == "tls_verify"
+    assert "cause" not in body["jobs"][4] and "cause" not in body["jobs"][0]
+    assert "https://h/secret" not in json.dumps(body)
     assert body["gui_dist_present"] is True
     assert body["disk_free_bytes"] is None
     assert body["env"]["PODCAST_BATCH"] == "1"
