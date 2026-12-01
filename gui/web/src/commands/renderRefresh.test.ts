@@ -4,7 +4,7 @@ import { loadDocumentState } from "../api/project";
 import type { DocumentSnapshot } from "../document/projectPatch";
 import { useDawStore } from "../state/dawStore";
 import { deferred } from "../test/deferred";
-import { minimalProject } from "../test/fixtures";
+import { minimalProject, sampleTrack } from "../test/fixtures";
 import type { PipelineJobSnapshot } from "../types/pipeline";
 import { clearRegisteredCommands, execute } from "./execute";
 import { registerDawCommands } from "./register";
@@ -17,13 +17,16 @@ vi.mock("../api", async (orig) => ({
 
 vi.mock("../api/project", () => ({ loadDocumentState: vi.fn() }));
 
+const mixable = (overrides: Parameters<typeof minimalProject>[0] = {}) =>
+  minimalProject({ tracks: [sampleTrack({ id: "host" })], ...overrides });
+
 describe("render.refreshMix project ownership", () => {
   beforeEach(() => {
     clearRegisteredCommands();
     registerDawCommands();
     vi.mocked(api.startRenderPreview).mockReset();
     vi.mocked(loadDocumentState).mockReset();
-    useDawStore.getState().hydrate("/tmp/project-a.json", minimalProject());
+    useDawStore.getState().hydrate("/tmp/project-a.json", mixable());
   });
 
   it("does not let an old refresh clear the new project's busy state", async () => {
@@ -35,12 +38,12 @@ describe("render.refreshMix project ownership", () => {
     vi.mocked(loadDocumentState).mockResolvedValue({
       server_seq: 0,
       state_token: "a".repeat(64),
-      project: minimalProject(),
+      project: mixable(),
     });
 
     const oldRun = execute("render.refreshMix", {}, { skipWhen: true });
     expect(useDawStore.getState().renderPreviewBusy).toBe(true);
-    useDawStore.getState().hydrate("/tmp/project-b.json", minimalProject());
+    useDawStore.getState().hydrate("/tmp/project-b.json", mixable());
     const newRun = execute("render.refreshMix", {}, { skipWhen: true });
     expect(useDawStore.getState().renderPreviewBusy).toBe(true);
 
@@ -65,14 +68,14 @@ describe("render.refreshMix project ownership", () => {
 
     const oldRun = execute("render.refreshMix", {}, { skipWhen: true });
     await vi.waitFor(() => expect(loadDocumentState).toHaveBeenCalledOnce());
-    const projectB = minimalProject({
+    const projectB = mixable({
       meta: { name: "Project B", workspace_dir: "/tmp/b" },
     });
     useDawStore.getState().hydrate("/tmp/project-b.json", projectB);
     oldProject.resolve({
       server_seq: 0,
       state_token: "a".repeat(64),
-      project: minimalProject({
+      project: mixable({
         meta: { name: "Project A", workspace_dir: "/tmp/a" },
       }),
     });
@@ -155,5 +158,117 @@ describe("render.refreshMix project ownership", () => {
     expect(useDawStore.getState().activityJob?.error_model).toEqual(
       failedJob.error_model,
     );
+  });
+});
+
+describe("render.refreshMix with nothing to mix", () => {
+  const reason = "Nothing to mix yet. Import audio first.";
+
+  beforeEach(() => {
+    clearRegisteredCommands();
+    registerDawCommands();
+    vi.mocked(api.startRenderPreview).mockReset();
+    vi.mocked(api.waitForPipelineJob).mockReset();
+    vi.mocked(loadDocumentState).mockReset();
+    useDawStore.setState({ statusAnnouncement: "", feedbackToast: null });
+  });
+
+  function hydrateWith(project: ReturnType<typeof minimalProject>) {
+    useDawStore.getState().hydrate("/tmp/project-a.json", project);
+    useDawStore.setState({ statusAnnouncement: "", feedbackToast: null });
+  }
+
+  it("quietly refuses the automatic rebuild of a project with no tracks and no clips", async () => {
+    hydrateWith(minimalProject());
+
+    const res = await execute(
+      "render.refreshMix",
+      { auto: true },
+      { skipWhen: true },
+    );
+
+    expect(api.startRenderPreview).not.toHaveBeenCalled();
+    expect(res).toMatchObject({ status: "disabled", reason });
+    const s = useDawStore.getState();
+    expect(s.renderPreviewBusy).toBe(false);
+    expect(s.statusAnnouncement).toBe("");
+    expect(s.feedbackToast).toBeNull();
+  });
+
+  it("says why on a manual refresh, as plain status and not as a failure", async () => {
+    hydrateWith(minimalProject());
+
+    const res = await execute("render.refreshMix", {}, { skipWhen: true });
+
+    expect(api.startRenderPreview).not.toHaveBeenCalled();
+    expect(res).toMatchObject({ status: "disabled", reason });
+    const s = useDawStore.getState();
+    expect(s.renderPreviewBusy).toBe(false);
+    expect(s.statusAnnouncement).toBe(reason);
+    expect(s.statusAnnouncement).not.toContain("Refresh failed");
+    expect(s.feedbackToast?.tone).not.toBe("error");
+  });
+
+  it("refuses a project whose only track has no media and no clips", async () => {
+    hydrateWith(
+      minimalProject({
+        tracks: [
+          sampleTrack({
+            id: "empty",
+            media_path: null,
+            duration_sec: 0,
+            has_source_audio: false,
+          }),
+        ],
+      }),
+    );
+
+    const res = await execute(
+      "render.refreshMix",
+      { auto: true },
+      { skipWhen: true },
+    );
+
+    expect(api.startRenderPreview).not.toHaveBeenCalled();
+    expect(res).toMatchObject({ status: "disabled", reason });
+    expect(useDawStore.getState().renderPreviewBusy).toBe(false);
+  });
+
+  it("starts the render for a track that has media", async () => {
+    hydrateWith(mixable());
+    vi.mocked(api.startRenderPreview).mockResolvedValue({
+      mode: "sync",
+      ok: true,
+    });
+    vi.mocked(loadDocumentState).mockResolvedValue({
+      server_seq: 0,
+      state_token: "a".repeat(64),
+      project: mixable(),
+    });
+
+    const res = await execute("render.refreshMix", {}, { skipWhen: true });
+
+    expect(res.status).toBe("ok");
+    expect(api.startRenderPreview).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the server's answer when every track with media is muted", async () => {
+    hydrateWith(
+      minimalProject({
+        tracks: [sampleTrack({ id: "host", muted: true })],
+      }),
+    );
+    vi.mocked(api.startRenderPreview).mockRejectedValue(
+      new Error("no tracks to mix"),
+    );
+
+    const res = await execute("render.refreshMix", {}, { skipWhen: true });
+
+    expect(api.startRenderPreview).toHaveBeenCalledTimes(1);
+    expect(res).toEqual({
+      status: "disabled",
+      reason: "no tracks to mix",
+      told: true,
+    });
   });
 });

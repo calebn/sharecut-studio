@@ -13,6 +13,7 @@ import {
 import { refreshDocumentProject } from "../document/applyDocumentUpdate";
 import { useDawStore } from "../state/dawStore";
 import type { HistoryEntryId } from "../types/project";
+import { plural } from "../utils/format";
 import { formatIngestDuration } from "../utils/time";
 import { isAudioIngestFile, trackHasMedia } from "./dropLabels";
 
@@ -201,7 +202,9 @@ export async function ingestFiles(
             clipCount:
               current.project?.clips?.tracks?.[ingestTarget.id]?.length ?? 0,
           }));
-      current.announceStatus(`Importing ${list.length} file(s)…${skipped}`);
+      current.announceStatus(
+        `Importing ${list.length} ${plural(list.length, "file")}…${skipped}`,
+      );
       if (ingestTarget.kind === "track") {
         const first = list[0]!;
         const uploaded = await uploadMediaFile(projectPath, first);

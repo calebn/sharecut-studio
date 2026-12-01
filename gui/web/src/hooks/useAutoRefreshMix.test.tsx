@@ -176,4 +176,27 @@ describe("useAutoRefreshMix", () => {
     });
     expect(runPointerCommand).not.toHaveBeenCalled();
   });
+
+  it("rebuilds once when the track comes back before the debounce ends", () => {
+    renderHook(() => useAutoRefreshMix(true));
+    const emptied = minimalProject({
+      tracks: [],
+      render_status: {
+        needs_rerender: true,
+        reconciliation: { stale: false },
+        premix: { exists: true, stale_vs_mix: true },
+      },
+    });
+    showProject(emptied);
+    act(() => {
+      vi.advanceTimersByTime(AUTO_MIX_DEBOUNCE_MS - 100);
+    });
+    showProject(
+      projectWith({ premix: { exists: true, stale_vs_mix: true } }, false),
+    );
+    act(() => {
+      vi.advanceTimersByTime(AUTO_MIX_DEBOUNCE_MS);
+    });
+    expect(runPointerCommand).toHaveBeenCalledTimes(1);
+  });
 });
