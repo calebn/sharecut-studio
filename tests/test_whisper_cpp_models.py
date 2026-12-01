@@ -317,3 +317,43 @@ def test_a_redirect_to_a_plain_or_local_host_is_refused(target: str) -> None:
     request = urllib.request.Request("https://huggingface.co/x.bin")
     with pytest.raises(asset_sources.AssetSourceError):
         handler.redirect_request(request, None, 302, "Found", {}, target)
+
+
+def test_a_forced_install_replaces_a_complete_file(
+    pinned: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _put(pinned / SMALL_FILE)
+    calls: list[Path] = []
+
+    def fake_download(urls, dest: Path, **_) -> str:
+        calls.append(dest)
+        dest.write_bytes(b"y" * PIN)
+        return "upstream"
+
+    monkeypatch.setattr(wcm, "download_first_ok", fake_download)
+    wcm.bootstrap_variant(SMALL)
+    assert calls == []
+    wcm.bootstrap_variant(SMALL, force=True)
+    assert calls == [pinned / SMALL_FILE]
+
+
+def test_each_variant_is_checked_against_its_own_pin(
+    ios: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = wcm.asset_entry
+    sizes = {"whisper-cpp-small-en-q5_1": 8, "whisper-cpp-base-en-q5_1": 5}
+    monkeypatch.setattr(
+        wcm, "asset_entry", lambda asset_id: {**real(asset_id), "size_bytes": sizes[asset_id]}
+    )
+    _put(ios / SMALL_FILE, 5)
+    _put(ios / BASE_FILE, 5)
+    assert not wcm.is_installed(SMALL)
+    assert wcm.is_installed(BASE)
+
+
+def test_a_desktop_host_does_not_apply_the_size_rule_to_a_variant_named_file(
+    ios: Path, host: Callable[..., None]
+) -> None:
+    (ios / SMALL_FILE).write_bytes(b"x")
+    host(MACOS)
+    assert whisper_cpp.resolve_model_path(SMALL_FILE) == ios / SMALL_FILE
