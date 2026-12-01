@@ -117,9 +117,10 @@ full-screen path.**
   (`navigator.standalone === false`, touch points, `display-mode: browser`;
   `utils/homeScreenHint.ts`, so desktop Safari and the Home Screen app stay
   quiet), Home shows one 96 px card at the top of Recent from the second visit
-  on: the iOS share glyph, "Add to Home Screen for full screen." and a 44 px
-  close button. Home counts its visits per device (`localStorage`
-  `sharecut.homeVisits`), and the close button is remembered on the device
+  on: "For full screen, tap Share (the iOS share glyph before the word),
+  then Add to Home Screen." as one sentence, and a 44 px close button.
+  Home counts its visits per device (`localStorage` `sharecut.homeVisits`),
+  and the close button is remembered on the device
   (`sharecut.homeScreenHintDismissed`), both read and written through
   `utils/storage.ts`, so blocked storage only means the card never shows.
   The card never shows inside a project: there is no banner in the shell.

@@ -188,6 +188,10 @@ describe("HomeView", () => {
 
   it("dismisses the install hint", async () => {
     const { user, onDismissHint } = setup({ showInstallHint: true });
+    const hint = screen.getByRole("heading", {
+      name: "For full screen, tap Share, then Add to Home Screen.",
+    });
+    expect(hint.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
     await user.click(
       screen.getByRole("button", { name: "Dismiss: Add to Home Screen hint" }),
     );

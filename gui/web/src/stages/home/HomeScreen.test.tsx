@@ -1817,13 +1817,17 @@ describe("HomeScreen", () => {
       const first = render(<HomeScreen />);
       await screen.findByRole("list", { name: "Recent episodes" });
       expect(
-        screen.queryByText("Add to Home Screen for full screen."),
+        screen.queryByRole("heading", {
+          name: "For full screen, tap Share, then Add to Home Screen.",
+        }),
       ).toBeNull();
       first.unmount();
       _resetHomeVisitCountForTests();
       render(<HomeScreen />);
       expect(
-        await screen.findByText("Add to Home Screen for full screen."),
+        await screen.findByRole("heading", {
+          name: "For full screen, tap Share, then Add to Home Screen.",
+        }),
       ).toBeInTheDocument();
     });
 
@@ -1837,7 +1841,9 @@ describe("HomeScreen", () => {
         }),
       );
       expect(
-        screen.queryByText("Add to Home Screen for full screen."),
+        screen.queryByRole("heading", {
+          name: "For full screen, tap Share, then Add to Home Screen.",
+        }),
       ).toBeNull();
       expect(window.localStorage.getItem(HOME_SCREEN_HINT_DISMISSED_KEY)).toBe(
         "1",

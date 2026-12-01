@@ -370,8 +370,11 @@ export function HomeView({
                 tone="hint"
                 title={
                   <span className="sys-home-hint">
-                    <ShareGlyph />
-                    Add to Home Screen for full screen.
+                    For full screen, tap{" "}
+                    <span className="sys-home-nowrap">
+                      <ShareGlyph /> Share,
+                    </span>{" "}
+                    then Add to Home Screen.
                   </span>
                 }
                 dismissLabel="Dismiss: Add to Home Screen hint"

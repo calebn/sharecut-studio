@@ -226,7 +226,7 @@ On a short landscape tablet, press **T** or use the Script button to hide the Sc
 
 ### Full screen on iPhone
 
-Safari's address bar and toolbar take a lot of room, especially with the phone held sideways, and Safari doesn't let a web page hide them. To get the room back, **add ShareCut to your Home Screen**: in Safari's Share menu, choose **Add to Home Screen**. Opened from its icon, ShareCut runs full screen with no browser bars. The first time you open ShareCut in Safari, a banner at the top says so; **Dismiss** hides it on that phone for good, and More keeps the tip.
+Safari's address bar and toolbar take a lot of room, especially with the phone held sideways, and Safari doesn't let a web page hide them. To get the room back, **add ShareCut to your Home Screen**: in Safari's Share menu, choose **Add to Home Screen**. Opened from its icon, ShareCut runs full screen with no browser bars. From your second visit, a card at the top of Home says so ("tap Share, then Add to Home Screen"); **Dismiss** hides it on that phone for good.
 
 **The ShareCut app on iPhone** (Simulator build while #3810 is in progress) has no Safari bars: the Studio fills the screen and keeps its bottom bar clear of the home indicator. It has no folder picker, so Home draws no **Open other…** or **Find…**, and a moved episode says to remove the card. If the app cannot start, it says what happened in one sentence, with **Try again** as the control when trying again can help.
 
