@@ -65,11 +65,11 @@ describe("useTouchPress", () => {
       } else {
         fireEvent(window, new Event(type));
       }
+      act(() => {
+        vi.advanceTimersByTime(2_000);
+      });
       fireEvent.pointerUp(target, touch);
       fireEvent.click(target, { detail: 1 });
-      act(() => {
-        vi.advanceTimersByTime(LONG_PRESS_MS);
-      });
       expect(router.cancelPress).toHaveBeenCalledOnce();
       expect(router.longPress).not.toHaveBeenCalled();
       expect(owner).not.toHaveBeenCalled();

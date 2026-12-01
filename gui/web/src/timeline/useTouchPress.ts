@@ -127,7 +127,9 @@ export function useTouchPress(router: HitRouter | null): TouchPressProps {
       }
       const interrupts = new AbortController();
       listenForDragInterrupt(() => {
-        end(true);
+        end(false);
+        // The cancelled contact may lift much later. A fresh down resets this.
+        clickUntil.current = Number.POSITIVE_INFINITY;
         router.cancelPress(down);
       }, interrupts.signal);
       const started: Press = {
