@@ -80,6 +80,8 @@ function geometryFixture() {
       sheetBottom: 700,
       navTop: 700,
       rows: [56],
+      longNameHeight: 56,
+      shortNameHeight: 56,
       targets: [{ width: 44, height: 44 }],
     }),
     getByRole: () => ({ last: () => row }),

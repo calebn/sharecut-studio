@@ -5,6 +5,10 @@ import { expectPageAxeClean } from "./axe";
 import { phone } from "./stageNav";
 import { ownsStudioAxe, type StudioAxeOwnership } from "./studioAxeOwnership";
 
+export const LONG_MIX_NAME =
+  "Mira voice recorded at the studio, interview take 2 with the whole panel";
+export const SHORT_MIX_NAME = "Short voice";
+
 export async function openPhoneMix(page: Page) {
   const mix = await phone.openMix(page);
   await expect(page.getByRole("dialog")).toHaveCount(1);
@@ -45,6 +49,12 @@ export async function checkMixGeometry(
     const rows = [...el.querySelectorAll(".track-mix-row")].map(
       (row) => row.getBoundingClientRect().height,
     );
+    const rowHeight = (name: string) =>
+      [...el.querySelectorAll(".track-mix-row")]
+        .find(
+          (row) => row.querySelector(".track-mix-name")?.textContent === name,
+        )
+        ?.getBoundingClientRect().height;
     const targets = [
       ...el.querySelectorAll(
         ".track-mix button,.track-mix input,.dialog-close",
@@ -61,6 +71,8 @@ export async function checkMixGeometry(
       mixWidth: el.clientWidth,
       mixScrollWidth: el.scrollWidth,
       rows,
+      longNameHeight: rowHeight(LONG_MIX_NAME),
+      shortNameHeight: rowHeight(SHORT_MIX_NAME),
       targets,
     };
   });
@@ -68,6 +80,8 @@ export async function checkMixGeometry(
   expect(geometry.mixScrollWidth).toBeLessThanOrEqual(geometry.mixWidth);
   expect(geometry.sheetBottom).toBeLessThanOrEqual((geometry.navTop ?? 0) + 1);
   expect(geometry.rows.every((height) => height >= 56)).toBe(true);
+  expect(geometry.longNameHeight).toBeDefined();
+  expect(geometry.longNameHeight).toBe(geometry.shortNameHeight);
   for (const target of geometry.targets) {
     expect(target.width).toBeGreaterThanOrEqual(44);
     expect(target.height).toBeGreaterThanOrEqual(44);

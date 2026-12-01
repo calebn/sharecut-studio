@@ -3,7 +3,9 @@ import { postDocumentCommand } from "./documentCommand";
 import {
   checkMixGeometry,
   checkNativeMixEdits,
+  LONG_MIX_NAME,
   openPhoneMix,
+  SHORT_MIX_NAME,
   savedMix,
 } from "./phoneMix";
 import { withShareableProject } from "./shareableProject";
@@ -34,6 +36,14 @@ for (const { cell: viewport, theme } of withAppearance([
           "mix-geometry",
           "AddTrack",
           { label: `Extra voice ${i + 1} with a long recording name` },
+          projectPath,
+        );
+      for (const label of [LONG_MIX_NAME, SHORT_MIX_NAME])
+        await postDocumentCommand(
+          page,
+          "mix-geometry",
+          "AddTrack",
+          { label },
           projectPath,
         );
       await page.evaluate((theme) => {
