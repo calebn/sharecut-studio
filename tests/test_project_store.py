@@ -206,8 +206,66 @@ def test_cache_snapshot_fields_are_immutable_values() -> None:
         assert not [k for k, v in model.__dict__.items() if isinstance(v, mutable)]
         for name, field in type(model).model_fields.items():
             assert not any(
-                tok in str(field.annotation) for tok in ("list", "dict", "set", "BaseModel")
+                tok in str(field.annotation)
+                for tok in (
+                    "list",
+                    "dict",
+                    "set",
+                    "BaseModel",
+                    "Sequence",
+                    "Mapping",
+                    "Any",
+                    "TypedDict",
+                    "deque",
+                    "bytearray",
+                )
             ), name
+
+
+def _guest_cache_stamp(project) -> bytes:
+    return (project.transcripts_dir() / "guest.json").read_bytes()
+
+
+def test_commit_sees_nested_value_mutated_in_place(minimal_project) -> None:
+    store, project = _two_track_project(minimal_project)
+    word = project.transcript_data.per_track[1].words[2]
+    word.__dict__["trimmed_from"] = [1.0, 2.0]
+    store.commit(project)
+    word.__dict__["trimmed_from"][0] = 1.5
+    store.commit(project)
+    on_disk = json.loads(_guest_cache_stamp(project))
+    assert on_disk["words"][2]["trimmed_from"] == [1.5, 2.0]
+
+
+@pytest.mark.parametrize(
+    ("field", "before", "after"),
+    [("suppressed", False, 0), ("ignored", False, 0)],
+)
+def test_commit_rewrites_cache_when_only_the_scalar_type_changes(
+    minimal_project, field, before, after
+) -> None:
+    store, project = _two_track_project(minimal_project)
+    host = project.transcript_data.per_track[0]
+    host.words[2].__dict__[field] = before
+    store.commit(project)
+    stale = (project.transcripts_dir() / "host.json").read_bytes()
+    project.transcript_data.per_track[1].words.pop()
+    host.words[2].__dict__[field] = after
+    store.commit(project)
+    fresh = host.model_dump_json(indent=2, by_alias=True).encode("utf-8")
+    assert (project.transcripts_dir() / "host.json").read_bytes() == fresh
+    assert fresh != stale
+
+
+def test_cache_equality_does_not_tell_negative_zero_from_zero(minimal_project) -> None:
+    store, project = _two_track_project(minimal_project)
+    word = project.transcript_data.per_track[0].words[0]
+    word.__dict__["start"] = 0.0
+    store.commit(project)
+    stale = (project.transcripts_dir() / "host.json").read_bytes()
+    word.__dict__["start"] = -0.0
+    store.commit(project)
+    assert (project.transcripts_dir() / "host.json").read_bytes() == stale
 
 
 def test_first_commit_repairs_preexisting_transcript_cache(minimal_project) -> None:

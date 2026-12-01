@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import StrEnum
+from itertools import chain, compress, repeat
 from pathlib import Path
 from typing import Any, Literal
 
@@ -71,20 +72,46 @@ class _CacheMirror:
     signature: _FileSignature | None
 
 
+_SCALAR_TYPE_IDS: dict[type, int] = {type(None): 0, bool: 1, int: 2, float: 3, str: 4}
+_NON_SCALAR_TYPE_ID = 255
+
+
+def _bulk_signature(dicts: list[dict[str, Any]]) -> tuple[bytes, str]:
+    """Type tags of every field value, plus the repr of the non-scalar ones.
+
+    ``==`` alone treats ``0`` / ``0.0`` / ``False`` as equal though they dump differently.
+    """
+    values = chain.from_iterable(map(dict.values, dicts))
+    tags = bytes(map(_SCALAR_TYPE_IDS.get, map(type, values), repeat(_NON_SCALAR_TYPE_ID)))
+    if _NON_SCALAR_TYPE_ID not in tags:
+        return tags, ""
+    values = chain.from_iterable(map(dict.values, dicts))
+    return tags, repr(list(compress(values, map(_NON_SCALAR_TYPE_ID.__eq__, tags))))
+
+
 def _cache_state(model: Transcript | CombinedTranscript, *, detach: bool) -> dict[str, Any]:
     """Comparable view of a cached model; ``detach`` copies it so later edits cannot alias it.
 
-    Words and utterances hold only immutable field values, so one dict copy each is a full
-    snapshot; everything else (``archived_words``, scalars) is deep-copied.
+    A word or utterance is snapshotted as one dict copy whose non-scalar field values are
+    deep-copied, so an in-place edit of a nested value is seen. Equality is type-strict for
+    scalars (``0``, ``0.0``, ``False`` differ) via ``_bulk_signature``; ``-0.0`` against
+    ``0.0`` is the one pair it cannot tell apart, as ``==`` cannot. Other fields
+    (``archived_words``, scalars) are deep-copied.
     """
-    return {
-        name: (
-            [dict(item.__dict__) if detach else item.__dict__ for item in value]
-            if name in _CACHE_BULK_FIELDS
-            else (copy.deepcopy(value) if detach else value)
-        )
-        for name, value in model.__dict__.items()
-    }
+    state: dict[str, Any] = {}
+    for name, value in model.__dict__.items():
+        if name in _CACHE_BULK_FIELDS:
+            dicts = [dict(item.__dict__) if detach else item.__dict__ for item in value]
+            signature = _bulk_signature(dicts)
+            if detach and _NON_SCALAR_TYPE_ID in signature[0]:
+                for fields in dicts:
+                    for key, item_value in fields.items():
+                        if type(item_value) not in _SCALAR_TYPE_IDS:
+                            fields[key] = copy.deepcopy(item_value)
+            state[name] = (dicts, signature)
+        else:
+            state[name] = copy.deepcopy(value) if detach else value
+    return state
 
 
 _VocabularyCacheKey = tuple[Path, _FileSignature, _FileSignature | None]
