@@ -99,17 +99,15 @@ export function HostMcpDialog({
       const active = document.activeElement;
       if (!active || active === document.body) {
         unavailableRef.current?.focus();
-      } else if (
-        active !== unavailableRef.current &&
-        before !== "unknown" &&
-        before !== cls
-      ) {
-        announce(UNAVAILABLE_MESSAGE);
       }
+      announce(UNAVAILABLE_MESSAGE);
       return;
     }
 
-    if (before !== "unknown" && cls !== "unknown" && before !== cls) {
+    if (
+      cls === "failed" ||
+      (before !== "unknown" && cls !== "unknown" && before !== cls)
+    ) {
       announce(text);
     }
   }, [cls, unavailable, announce, text]);
@@ -236,13 +234,15 @@ export function HostMcpDialog({
               hint="The MCP server address for this computer."
             >
               {(control) => (
-                <input
+                <textarea
                   {...control}
-                  className="share-dialog-select"
+                  className="share-dialog-select host-mcp-address"
                   readOnly
+                  rows={1}
                   onFocus={selectAll}
                   onClick={selectAll}
                   value={url}
+                  spellCheck={false}
                 />
               )}
             </Field>

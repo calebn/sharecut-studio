@@ -155,8 +155,8 @@ export function Dialog({
           type="button"
           className="command-palette-scrim"
           aria-label={`Close ${title}`}
-          aria-hidden={fullScreen || undefined}
-          tabIndex={fullScreen ? -1 : undefined}
+          aria-hidden="true"
+          tabIndex={-1}
           onClick={dismiss}
           disabled={closeDisabled}
         />

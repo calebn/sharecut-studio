@@ -358,6 +358,18 @@ html[data-shell="phone"]
   font-size: var(--font-size-field-current);
 }
 
+.host-mcp-address {
+  field-sizing: content;
+  overflow-wrap: anywhere;
+  resize: none;
+}
+
+@supports not (field-sizing: content) {
+  .host-mcp-address {
+    min-block-size: 3lh;
+  }
+}
+
 .share-dialog-select:disabled {
   opacity: 0.5;
   cursor: not-allowed;

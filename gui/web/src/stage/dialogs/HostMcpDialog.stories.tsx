@@ -191,6 +191,11 @@ export const Phone: Story = {
   },
 };
 
+const unavailableParagraph = (dialog: HTMLElement) =>
+  within(dialog).getByText(UNAVAILABLE_MESSAGE, {
+    selector: ".host-mcp-unavailable",
+  });
+
 async function openDialog(canvasElement: HTMLElement) {
   const dialog = await openDialogViaLauncher(
     canvasElement,
@@ -263,15 +268,43 @@ export const Unavailable: Story = {
   play: async ({ canvasElement, viewMode }) => {
     if (viewMode === "docs") return;
     const dialog = await openDialog(canvasElement);
-    await waitFor(() =>
-      expect(within(dialog).getByText(UNAVAILABLE_MESSAGE)).toBeVisible(),
-    );
+    await waitFor(() => expect(unavailableParagraph(dialog)).toBeVisible());
     await expect(
       within(dialog).queryByRole("button", { name: "Copy address" }),
     ).toBeNull();
     await expect(
       within(dialog).getByRole("link", { name: /Setup guide/ }),
     ).toBeVisible();
+    await waitFor(() => expect(unavailableParagraph(dialog)).toHaveFocus());
+    await expect(
+      dialog.querySelector(".host-mcp-activity-live"),
+    ).toHaveTextContent(UNAVAILABLE_MESSAGE);
+  },
+};
+
+export const AddressLargeText: Story = {
+  decorators: [
+    (StoryFn) => {
+      document.documentElement.style.fontSize = "32px";
+      return <StoryFn />;
+    },
+  ],
+  play: async ({ canvasElement, viewMode }) => {
+    if (viewMode === "docs") return;
+    try {
+      const dialog = await openDialog(canvasElement);
+      const address = within(dialog).getByLabelText("Connection address");
+      await expect(address.tagName).toBe("TEXTAREA");
+      await expect(address).toHaveValue(previewUrl);
+      await expect(address.scrollHeight).toBeLessThanOrEqual(
+        address.clientHeight,
+      );
+      await expect(address.scrollWidth).toBeLessThanOrEqual(
+        address.clientWidth,
+      );
+    } finally {
+      document.documentElement.style.fontSize = "";
+    }
   },
 };
 

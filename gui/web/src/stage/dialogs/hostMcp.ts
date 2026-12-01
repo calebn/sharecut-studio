@@ -32,12 +32,14 @@ export type ActivityState =
   | { kind: "unknown" }
   | { kind: "unavailable" }
   | { kind: "never" }
+  | { kind: "failed" }
   | { kind: "used"; ageAtReceipt: number; receivedAt: number };
 
 export type ActivityClass =
   | "unknown"
   | "unavailable"
   | "never"
+  | "failed"
   | "recent"
   | "stale";
 
@@ -70,6 +72,8 @@ export function activityText(s: ActivityState, now: number): string | null {
       return null;
     case "unavailable":
       return UNAVAILABLE_MESSAGE;
+    case "failed":
+      return "Couldn't check when an app last used this address.";
     case "never":
       return "No app has used this address since Studio started.";
     case "used": {

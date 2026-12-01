@@ -48,6 +48,7 @@ export function useHostMcpActivity({
         setActivity(UNKNOWN);
         return "stop";
       }
+      setActivity({ kind: "failed" });
     },
   });
   // Count the minutes up between answers; it also catches up after a hidden tab.
