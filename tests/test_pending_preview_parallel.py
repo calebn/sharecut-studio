@@ -214,7 +214,20 @@ def test_the_warm_never_runs_more_than_three_tracks_at_once(minimal_project, mon
     lock = threading.Lock()
     running: set[str] = set()
     peak: list[int] = []
-    fourth = threading.Barrier(cap + 1, timeout=2)
+    # The first `cap` workers must all be inside the warm together (so the cap is reached,
+    # not just respected by running serially); the last of them to arrive releases the rest.
+    # Timeouts only bound a hang when the code under test is broken.
+    release = threading.Event()
+    reached = threading.Barrier(cap, action=release.set, timeout=20)
+    asked: list[int] = []
+
+    real_map = play_pending.map_in_order
+
+    def spy_map(items, fn, *, max_workers, **kw):
+        asked.append(max_workers)
+        return real_map(items, fn, max_workers=max_workers, **kw)
+
+    monkeypatch.setattr(play_pending, "map_in_order", spy_map)
 
     def enter(kind: str, track_id: str) -> None:
         if kind != "profile" or track_id in running:
@@ -223,7 +236,8 @@ def test_the_warm_never_runs_more_than_three_tracks_at_once(minimal_project, mon
             running.add(track_id)
             peak.append(len(running))
         with contextlib.suppress(threading.BrokenBarrierError):
-            fourth.wait()
+            reached.wait()
+        release.wait(timeout=20)
 
     _hook_warm(monkeypatch, enter)
     real_pool = play_pending.record_room_tone_pool
@@ -237,6 +251,8 @@ def test_the_warm_never_runs_more_than_three_tracks_at_once(minimal_project, mon
 
     _play(ws, 8).warm_pending_preview()
 
+    assert release.is_set()
+    assert asked == [cap]
     assert max(peak) == cap
 
 
