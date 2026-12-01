@@ -6,7 +6,6 @@ export interface EmptySessionViewProps {
   over: boolean;
   fileCount: number;
   phone?: boolean;
-  /** Set when the Record stage is closed to this link: the tile is disabled and says why. */
   recordDisabledReason?: string;
   onDragOver: DragEventHandler<HTMLElement>;
   onDragLeave: DragEventHandler<HTMLElement>;
