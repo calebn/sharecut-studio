@@ -481,40 +481,33 @@ def _blend_participant(p: EpisodeProject, participant: str, right_start: float) 
     p.timeline.clips[index : index + 1] = [left, right]
 
 
-@pytest.mark.parametrize("participant", ["direct", "uncertain", "another"])
-def test_overlapped_blended_crossfade_in_a_retained_participant_is_not_skipped_for_its_clock(
-    tmp_path: Path, participant: str
-) -> None:
-    p = _episode(tmp_path)
-    _blend_participant(p, participant, 3.5)
-    plan = _api().plan_retained_bleed_alignment(
-        p, start_sec=0.8, end_sec=3.5, track_id="uncertain", defaults=load_defaults()
+def _assert_phrase_retimed(plan, participant: str) -> None:
+    """The phrase moves 150 ms earlier on the declared clock; only a peer with no phrase is skipped."""
+    (proposal,) = plan.proposals
+    assert proposal.direct_track_id == "direct"
+    assert proposal.bleed_track_id == "uncertain"
+    assert proposal.offset_sec == pytest.approx(-0.15)
+    assert proposal.timeline_start == pytest.approx(proposal.previous_timeline_start - 0.15)
+    assert proposal.max_residual_ms == pytest.approx(0.0)
+    expected = (
+        ({"track_id": "another", "reason": "missing_direct_retained_phrase"},)
+        if participant == "another"
+        else ()
     )
-    assert not any(
-        row.get("reason") == "unsupported_crossfade_evidence_clock" for row in plan.skipped
-    )
-    if participant != "another":
-        assert plan.proposals
+    assert plan.skipped == expected
 
 
 @pytest.mark.parametrize("participant", ["direct", "uncertain", "another"])
-def test_touching_blended_crossfade_in_a_retained_participant_does_not_block_phrase_retiming(
-    tmp_path: Path, participant: str
+@pytest.mark.parametrize("right_start", [3.5, 3.6], ids=["overlapped", "touching"])
+def test_blended_crossfade_in_a_retained_participant_keeps_its_declared_clock_for_retiming(
+    tmp_path: Path, participant: str, right_start: float
 ) -> None:
     p = _episode(tmp_path)
-    _blend_participant(p, participant, 3.6)
+    _blend_participant(p, participant, right_start)
     plan = _api().plan_retained_bleed_alignment(
         p, start_sec=0.8, end_sec=3.5, track_id="uncertain", defaults=load_defaults()
     )
-    assert {
-        "track_id": "direct",
-        "reason": "unsupported_crossfade_evidence_clock",
-    } not in plan.skipped
-    assert not any(
-        row.get("reason") == "unsupported_crossfade_evidence_clock" for row in plan.skipped
-    )
-    if participant != "another":
-        assert plan.proposals
+    _assert_phrase_retimed(plan, participant)
 
 
 def test_lone_crossfade_mode_clip_in_a_retained_participant_does_not_block_phrase_retiming(
@@ -528,10 +521,7 @@ def test_lone_crossfade_mode_clip_in_a_retained_participant_does_not_block_phras
     plan = _api().plan_retained_bleed_alignment(
         p, start_sec=0.8, end_sec=3.5, track_id="uncertain", defaults=load_defaults()
     )
-    assert not any(
-        row.get("reason") == "unsupported_crossfade_evidence_clock" for row in plan.skipped
-    )
-    assert plan.proposals
+    _assert_phrase_retimed(plan, "direct")
 
 
 def test_only_interior_copy_probes_do_not_authorize_whole_phrase_move(

@@ -57,6 +57,18 @@ describe("render clock pinned to timeline_render._place_clips (#1888)", () => {
     },
   );
 
+  it("blends an overlapped join over twice the borrow plus the shared span (#4885)", () => {
+    const c = CASES.find(
+      (x) => x.name === "a_chain_of_overlapping_blends_keeps_every_clip_on_the_clock",
+    );
+    if (!c) throw new Error("missing case");
+    const { overlapIn, overlapOut } = placeLikeRender(rows(c));
+    expect(overlapIn.get("b")).toBeCloseTo(0.2 + 0.5, 9);
+    expect(overlapOut.get("a")).toBeCloseTo(0.2 + 0.5, 9);
+    expect(overlapIn.get("c")).toBeCloseTo(0.3 + 0.5, 9);
+    expect(overlapIn.has("d")).toBe(false);
+  });
+
   it("is the identity for a project with no blending crossfade", () => {
     const clock = buildRenderClock(rows(CASES[0]));
     expect(clock.identity).toBe(true);

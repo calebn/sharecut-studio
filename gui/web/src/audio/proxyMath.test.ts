@@ -469,7 +469,7 @@ describe("proxyMath", () => {
     expect(c.whenTimelineSec).toBeCloseTo(4.5, 9);
   });
 
-  it("places a crossfaded clip from the render's frontier and moves no later clip (#2496)", () => {
+  it("places a crossfaded clip from its borrowed head and moves no later clip (#2496, #4885)", () => {
     const join = {
       source_duration_sec: 10,
       join_in_mode: "crossfade" as const,
@@ -507,7 +507,7 @@ describe("proxyMath", () => {
     const early = buildSchedule(rows(1.9), 0, 20, manifest());
     expect(early.map((s) => s.whenTimelineSec)).toEqual([
       0,
-      expect.closeTo(1.9, 9),
+      expect.closeTo(1.8, 9),
       expect.closeTo(4.5, 9),
     ]);
     const late = buildSchedule(rows(2.04), 0, 20, manifest());

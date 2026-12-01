@@ -399,3 +399,39 @@ def test_the_first_clip_of_a_window_plays_where_the_timeline_puts_it(tmp_path: P
     plan = _place_clips([_prepared("a", 0.02, 1.02, audio)], window_length=2.0)
     assert plan.audio == MixAudio(At(0.02, audio), ())
     assert plan.extent.seconds == pytest.approx(2.0)
+
+
+def test_a_blend_after_a_cut_chain_spans_the_overlap_with_the_chain_end(tmp_path: Path):
+    first = SourceAudio(tmp_path / "a.wav", 0.0, 1.0)
+    second = SourceAudio(tmp_path / "b.wav", 0.0, 1.0)
+    third = SourceAudio(tmp_path / "c.wav", 0.0, 1.1)
+    plan = _place_clips(
+        [
+            _prepared("a", 0, 1, first),
+            _prepared("b", 1, 2, second),
+            _prepared("c", 1.9, 3, third, join=True),
+        ]
+    )
+    blend = plan.audio.head.audio
+    assert isinstance(blend, CrossfadeAudio)
+    assert blend.left == SequenceAudio(first, (second,))
+    assert blend.overlap_sec == pytest.approx(0.1 + 0.1)
+    assert duration(plan.audio) == pytest.approx(2.0 + 1.1 - 0.2)
+    assert not plan.audio.tail
+
+
+def test_blends_keep_the_largest_declared_end_for_the_next_overlap(tmp_path: Path):
+    first = SourceAudio(tmp_path / "a.wav", 0.0, 2.0)
+    second = SourceAudio(tmp_path / "b.wav", 0.0, 1.5)
+    third = SourceAudio(tmp_path / "c.wav", 0.0, 1.5)
+    plan = _place_clips(
+        [
+            _prepared("a", 0, 2, first),
+            _prepared("b", 1.5, 3, second, join=True),
+            _prepared("c", 2.5, 4, third, join=True),
+        ]
+    )
+    outer = plan.audio.head.audio
+    assert isinstance(outer, CrossfadeAudio) and isinstance(outer.left, CrossfadeAudio)
+    assert outer.left.overlap_sec == pytest.approx(0.1 + 0.5)
+    assert outer.overlap_sec == pytest.approx(0.1 + 0.5)

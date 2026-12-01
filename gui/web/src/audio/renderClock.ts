@@ -1,5 +1,7 @@
 import type { ClipRow } from "../types/project";
 
+const JOIN_EPSILON_SEC = 1e-6;
+
 function borrowSec(left: ClipRow, right: ClipRow): number {
   if (
     right.join_in_mode !== "crossfade" ||
@@ -27,7 +29,9 @@ function borrowSec(left: ClipRow, right: ClipRow): number {
  * it, so a gap renders as silence however short it is and no clip shifts the
  * lane (#2496). `placed` clips start where their own audio
  * starts on the render clock; `overlapIn` / `overlapOut` are the blend lengths
- * (twice the borrow) that replace the edge fades.
+ * that replace the edge fades: twice the borrow, plus the span the two clips
+ * share on the timeline when the right clip starts before the left one ends, whose
+ * body then starts at its borrowed head so the lane keeps its clock (#4885).
  */
 export function placeLikeRender(clips: readonly ClipRow[]): {
   readonly placed: readonly ClipRow[];
@@ -60,12 +64,11 @@ export function placeLikeRender(clips: readonly ClipRow[]): {
       if (prev && h > 0) {
         borrowIn.set(clip.id, h);
         borrowOut.set(prev.id, h);
-        overlapIn.set(clip.id, 2 * h);
-        overlapOut.set(prev.id, 2 * h);
       }
     });
     let prev: ClipRow | undefined;
     let componentEnd = Number.NaN;
+    let declaredEnd = Number.NaN;
     for (const clip of ordered) {
       const hIn = borrowIn.get(clip.id) ?? 0;
       const hOut = borrowOut.get(clip.id) ?? 0;
@@ -73,8 +76,13 @@ export function placeLikeRender(clips: readonly ClipRow[]): {
         Math.max(0, clip.timeline_end - clip.timeline_start) + hIn + hOut;
       let start: number;
       if (prev && hIn > 0) {
-        start = componentEnd - 2 * hIn;
-        componentEnd += body - 2 * hIn;
+        const shared = Math.max(0, declaredEnd - clip.timeline_start);
+        const overlap = 2 * hIn + (shared > JOIN_EPSILON_SEC ? shared : 0);
+        overlapIn.set(clip.id, overlap);
+        overlapOut.set(prev.id, overlap);
+        start = componentEnd - overlap;
+        componentEnd += body - overlap;
+        declaredEnd = Math.max(declaredEnd, clip.timeline_end);
       } else {
         // Every clip plays at its timeline start: no gap moves the lane (#2496).
         start = Math.max(0, clip.timeline_start);
@@ -82,6 +90,7 @@ export function placeLikeRender(clips: readonly ClipRow[]): {
           prev && Math.abs(start - componentEnd) <= 1e-6
             ? componentEnd + body
             : start + body;
+        declaredEnd = clip.timeline_end;
       }
       placedStart.set(clip.id, start + hIn);
       shiftAfter.set(clip.id, 0);

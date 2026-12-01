@@ -345,7 +345,6 @@ def _raw_length(project):
     return len(raw_timeline_samples(project, "host", sample_rate=RATE))
 
 
-CLOCK_REASON = "unsupported_crossfade_evidence_clock"
 UNSUPPORTED_REASON = "unsupported_source_proxy_layout"
 
 
@@ -353,7 +352,6 @@ def test_a_join_across_a_gap_plays_plain_fades_and_gates(tmp_path):
     cut = _recut_host_lane(_episode(tmp_path / "cut"), "cut")
     project = _recut_host_lane(_episode(tmp_path / "gap"), "gap")
     plan = _plan(project)
-    assert CLOCK_REASON not in plan.reasons
     assert plan.attenuation_spans
     cut_render = _read_pcm(_render_host(cut, tmp_path, "cut.wav"))
     gap_render = _read_pcm(_render_host(project, tmp_path, "gap.wav"))
@@ -365,7 +363,6 @@ def test_touching_blended_crossfade_does_not_abstain_and_keeps_the_clock(tmp_pat
     cut = _recut_host_lane(_episode(tmp_path / "cut"), "cut")
     blended = _recut_host_lane(_episode(tmp_path / "blend"), "touching")
     plan = _plan(blended)
-    assert CLOCK_REASON not in plan.reasons
     assert plan.attenuation_spans
     assert plan.attenuation_spans == _plan(cut).attenuation_spans
     cut_render = _read_pcm(_render_host(cut, tmp_path, "cut.wav"))
@@ -383,7 +380,6 @@ def test_lone_crossfade_mode_first_clip_does_not_abstain(tmp_path):
     project.clips[0].join_in_mode = ClipJoinMode.CROSSFADE
     project.clips[0].fade_in_ms = 500
     plan = _plan(project)
-    assert CLOCK_REASON not in plan.reasons
     assert plan.attenuation_spans
 
 
@@ -788,5 +784,4 @@ def test_contained_right_clip_does_not_borrow_and_renders_the_cut_length(tmp_pat
 def test_overlapped_blended_crossfade_no_longer_abstains(tmp_path):
     project = _recut_host_lane(_episode(tmp_path), "overlap")
     plan = _plan(project)
-    assert CLOCK_REASON not in plan.reasons
     assert plan.attenuation_spans

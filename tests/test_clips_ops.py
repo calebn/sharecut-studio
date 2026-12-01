@@ -185,7 +185,8 @@ def test_overlapped_borrow_is_capped_by_the_left_audio_before_the_right_start() 
 
 
 @pytest.mark.parametrize(
-    ("overhang", "expected"), [(0.002, 0.0), (0.01, 0.0), (0.03, 0.025), (0.0375, 0.035)]
+    ("overhang", "expected"),
+    [(0.002, 0.0), (0.01, 0.0), (0.03, 0.025), (0.0375, 0.035), (0.0351, 0.035)],
 )
 def test_right_clip_ending_just_past_the_left_borrows_only_what_fits(
     overhang: float, expected: float
@@ -198,6 +199,22 @@ def test_right_clip_ending_just_past_the_left_borrows_only_what_fits(
     borrow = crossfade_borrow_sec(project, left, right)
     assert borrow == pytest.approx(expected)
     assert borrow < overhang
+
+
+@pytest.mark.parametrize(
+    ("offset", "expected"),
+    [(0.02, 0.015), (0.025, 0.02), (0.0252, 0.025), (0.04, 0.035), (0.0521, 0.05)],
+)
+def test_overlapped_borrow_stays_strictly_below_the_start_offset(
+    offset: float, expected: float
+) -> None:
+    from podcast_mcp.engines.clips_ops import crossfade_borrow_sec
+
+    left, right = _named(_clip(0.0, 1.0, 1.5), "a"), _named(_clip(offset, 8.0, 3.0), "b")
+    project = _join(left, right)
+    borrow = crossfade_borrow_sec(project, left, right)
+    assert borrow == pytest.approx(expected)
+    assert borrow < offset
 
 
 def test_overlap_with_room_to_borrow_still_borrows() -> None:

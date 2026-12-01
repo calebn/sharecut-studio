@@ -506,7 +506,7 @@
           "join_crossfade_ms": 200,
           "join_crossfade_blocked": null,
           "join_borrow_sec": 0.1,
-          "placed_start": 4.999999999999998
+          "placed_start": 4.9
         },
         {
           "id": "c",
@@ -524,6 +524,138 @@
           "join_crossfade_ms": 0,
           "join_crossfade_blocked": null,
           "placed_start": 9.0
+        }
+      ]
+    },
+    {
+      "name": "a_wide_overlap_blend_starts_at_its_borrowed_head",
+      "clips": [
+        {
+          "id": "a",
+          "track_id": "host",
+          "source_start": 10.0,
+          "source_end": 15.0,
+          "source_duration_sec": 100.0,
+          "timeline_start": 0.0,
+          "timeline_end": 5.0,
+          "join_in_mode": "cut",
+          "fade_in_ms": 0,
+          "fade_out_ms": 200,
+          "join_left_clip_id": null,
+          "join_render_mode": null,
+          "join_crossfade_ms": 0,
+          "join_crossfade_blocked": null,
+          "placed_start": 0.0
+        },
+        {
+          "id": "b",
+          "track_id": "host",
+          "source_start": 10.0,
+          "source_end": 15.0,
+          "source_duration_sec": 100.0,
+          "timeline_start": 4.0,
+          "timeline_end": 9.0,
+          "join_in_mode": "crossfade",
+          "fade_in_ms": 200,
+          "fade_out_ms": 0,
+          "join_left_clip_id": "a",
+          "join_render_mode": "crossfade",
+          "join_crossfade_ms": 200,
+          "join_crossfade_blocked": null,
+          "join_borrow_sec": 0.1,
+          "placed_start": 3.9999999999999982
+        },
+        {
+          "id": "c",
+          "track_id": "host",
+          "source_start": 10.0,
+          "source_end": 13.0,
+          "source_duration_sec": 100.0,
+          "timeline_start": 9.0,
+          "timeline_end": 12.0,
+          "join_in_mode": "cut",
+          "fade_in_ms": 0,
+          "fade_out_ms": 0,
+          "join_left_clip_id": "b",
+          "join_render_mode": "cut",
+          "join_crossfade_ms": 0,
+          "join_crossfade_blocked": null,
+          "placed_start": 9.0
+        }
+      ]
+    },
+    {
+      "name": "a_chain_of_overlapping_blends_keeps_every_clip_on_the_clock",
+      "clips": [
+        {
+          "id": "a",
+          "track_id": "host",
+          "source_start": 10.0,
+          "source_end": 15.0,
+          "source_duration_sec": 100.0,
+          "timeline_start": 0.0,
+          "timeline_end": 5.0,
+          "join_in_mode": "cut",
+          "fade_in_ms": 0,
+          "fade_out_ms": 200,
+          "join_left_clip_id": null,
+          "join_render_mode": null,
+          "join_crossfade_ms": 0,
+          "join_crossfade_blocked": null,
+          "placed_start": 0.0
+        },
+        {
+          "id": "b",
+          "track_id": "host",
+          "source_start": 10.0,
+          "source_end": 14.5,
+          "source_duration_sec": 100.0,
+          "timeline_start": 4.5,
+          "timeline_end": 9.0,
+          "join_in_mode": "crossfade",
+          "fade_in_ms": 200,
+          "fade_out_ms": 300,
+          "join_left_clip_id": "a",
+          "join_render_mode": "crossfade",
+          "join_crossfade_ms": 200,
+          "join_crossfade_blocked": null,
+          "join_borrow_sec": 0.1,
+          "placed_start": 4.499999999999998
+        },
+        {
+          "id": "c",
+          "track_id": "host",
+          "source_start": 10.0,
+          "source_end": 13.5,
+          "source_duration_sec": 100.0,
+          "timeline_start": 8.5,
+          "timeline_end": 12.0,
+          "join_in_mode": "crossfade",
+          "fade_in_ms": 300,
+          "fade_out_ms": 0,
+          "join_left_clip_id": "b",
+          "join_render_mode": "crossfade",
+          "join_crossfade_ms": 300,
+          "join_crossfade_blocked": null,
+          "join_borrow_sec": 0.15,
+          "placed_start": 8.500000000000002
+        },
+        {
+          "id": "d",
+          "track_id": "host",
+          "source_start": 10.0,
+          "source_end": 12.0,
+          "source_duration_sec": 100.0,
+          "timeline_start": 12.0,
+          "timeline_end": 14.0,
+          "join_in_mode": "cut",
+          "fade_in_ms": 0,
+          "fade_out_ms": 0,
+          "join_left_clip_id": "c",
+          "join_render_mode": "cut",
+          "join_crossfade_ms": 0,
+          "join_crossfade_blocked": null,
+          "placed_start": 12.0
         }
       ]
     },
