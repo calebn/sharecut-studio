@@ -87,7 +87,11 @@ def resolve_model_path(model: str | None = None) -> Path:
             return path
     name = model or default_model_name()
     path = whisper_cpp_cache_dir() / name
-    if path.is_file():
+    variant = next((v for v in whisper_cpp_models.VARIANTS if v.filename == name), None)
+    if variant and whisper_cpp_models.on_whisper_cpp_host():
+        if whisper_cpp_models.file_is_complete(path, variant.id):
+            return path
+    elif path.is_file():
         return path
     raise FileNotFoundError(
         f"whisper.cpp model not found: {path}. "

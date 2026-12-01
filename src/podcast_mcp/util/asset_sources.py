@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import copy
+import glob
 import http.client
 import ipaddress
 import logging
 import math
 import re
 import ssl
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -32,6 +34,7 @@ logger = logging.getLogger(__name__)
 _MANIFEST_NAME = "bootstrap-assets.json"
 _DEFAULT_CDN_ENV = "PODCAST_BOOTSTRAP_CDN_BASE"
 _MAX_DOWNLOAD_BYTES = 256 * 1024 * 1024
+_STALE_PARTIAL_SECONDS = 600
 _MAX_REDIRECTS = 5
 
 
@@ -387,6 +390,20 @@ def _source_label(url: str) -> str:
     return "upstream"
 
 
+def _remove_stale_partials(dest: Path) -> None:
+    """Drop ``.part`` files an app kill left beside ``dest``; a recent one may be a live download."""
+    cutoff = time.time() - _STALE_PARTIAL_SECONDS
+    try:
+        for part in dest.parent.glob(f"{glob.escape(dest.name)}.*.part"):
+            try:
+                if part.stat().st_mtime < cutoff:
+                    part.unlink()
+            except OSError:
+                continue
+    except OSError:
+        return
+
+
 def _download_url(
     url: str,
     dest: Path,
@@ -402,6 +419,7 @@ def _download_url(
     if _is_blocked_host(parsed.hostname or ""):
         raise ValueError(f"refusing download host {parsed.hostname!r}")
     dest.parent.mkdir(parents=True, exist_ok=True)
+    _remove_stale_partials(dest)
     tmp = dest.with_name(f"{dest.name}.{uuid.uuid4().hex}.part")
     try:
         req = urllib.request.Request(url, method="GET")

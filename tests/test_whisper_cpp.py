@@ -330,6 +330,7 @@ def test_the_default_model_follows_the_host(host, monkeypatch, tmp_path: Path) -
     monkeypatch.setattr("podcast_mcp.engines.whisper_cpp.whisper_cpp_cache_dir", lambda: cache)
     monkeypatch.delenv("WHISPER_CPP_MODEL", raising=False)
     monkeypatch.delenv("WHISPER_CPP_MODEL_NAME", raising=False)
+    monkeypatch.setattr("podcast_mcp.engines.models.whisper_cpp_models.size_bytes", lambda v: 5)
     host(IOS)
     assert resolve_model_path().name == "ggml-small.en-q5_1.bin"
     host(MACOS)
