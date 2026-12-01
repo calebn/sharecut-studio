@@ -37,7 +37,8 @@ from podcast_mcp.engines.room_tone import (
 )
 from podcast_mcp.engines.room_tone_synth import room_tone_synth_digest
 from podcast_mcp.engines.timeline_render import render_track_segment, timeline_duration_sec
-from podcast_mcp.models import EpisodeProject
+from podcast_mcp.engines.vad_silero import get_shared_vad
+from podcast_mcp.models import EpisodeProject, Track
 from podcast_mcp.services.document.warm_preview_results import (
     WarmPreviewResult,
     warm_preview_result,
@@ -46,6 +47,7 @@ from podcast_mcp.util.atomic_render import render_atomic
 from podcast_mcp.util.batch_scope import batch_scope
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.hashing import short_digest
+from podcast_mcp.util.parallel import map_in_order, resolve_worker_count
 from podcast_mcp.util.process import run
 from podcast_mcp.util.project_state import (
     RENDER_LOCK_TIMEOUT_SEC,
@@ -69,6 +71,8 @@ LEAD_IN_GRID_SEC = 0.64
 # Seconds rendered past the window and dropped on such a track: noise reduction flushes its last
 # frame differently at the end of a render than mid-stem.
 PENDING_TAIL_SEC = 0.5
+# Most tracks the warm decodes at once: each decodes its whole recording.
+WARM_MAX_WORKERS = 3
 
 # The pad range the GUI routes validate against, from the one place the service validates it.
 PENDING_PREVIEW_PAD_DEFAULT_SEC = DEFAULT_PAD_SEC
@@ -280,9 +284,18 @@ class _PlayPending(_PlayCompose, _PlayHeadroom):
         )
 
         trim = self.mix_trim_db(lock_timeout=lock_timeout)
-        for track in self.project.tracks:
-            if track.media is None:
-                continue
+        tracks = [track for track in self.project.tracks if track.media is not None]
+        workers = min(
+            resolve_worker_count(
+                self._defaults.get("performance", {}).get("max_workers"), len(tracks)
+            ),
+            WARM_MAX_WORKERS,
+        )
+        if workers > 1:
+            # The detector is built unlocked on first use: build it once here, not once per worker.
+            get_shared_vad()
+
+        def warm_track(track: Track) -> None:
             for rate in (WAVEFORM_SAMPLE_RATE, JUMP_SAMPLE_RATE):
                 try:
                     track_level_profile(self.project, track.id, sample_rate=rate, record=True)
@@ -292,6 +305,12 @@ class _PlayPending(_PlayCompose, _PlayHeadroom):
                 record_room_tone_pool(self.project, track.id)
             except (OSError, ValueError, KeyError):
                 log.debug("room tone pool skipped for %s", track.id, exc_info=True)
+
+        map_in_order(
+            tracks,
+            warm_track,
+            max_workers=workers,
+        )
         sides: dict[str, str] = {}
         if edit_id is not None:
             for mode in _PENDING_SIDES:
@@ -422,13 +441,19 @@ class _PlayPending(_PlayCompose, _PlayHeadroom):
         trim_db: float,
         stems: frozenset[str] = frozenset(),
     ) -> None:
-        """Mix ``project``'s audible tracks over ``[start, end]`` into ``out`` at ``trim_db``."""
+        """Mix ``project``'s audible tracks over ``[start, end]`` into ``out`` at ``trim_db``.
+
+        Each track's segment renders on a pool worker, which writes only its own files in the
+        per-call directory and never takes ``render_lock`` (the file lock is thread-local, so a
+        worker would wait on its caller's hold); the mix takes the segments in track order.
+        ``project`` is read as given: the live project for the Current side, as the serial render
+        did, and the caller's own snapshot for the Suggested side.
+        """
+        audible = tracks_with_audio(project)
+        tracks = [track for track in project.tracks if not track.muted and track.id in audible]
         with tempfile.TemporaryDirectory(dir=out.parent) as directory:
-            segments: list[tuple[Path, float]] = []
-            audible = tracks_with_audio(project)
-            for track in project.tracks:
-                if track.muted or track.id not in audible:
-                    continue
+
+            def render_segment(track: Track) -> tuple[Path, float]:
                 segment = Path(directory) / f"{track.id}.wav"
                 if track.id in stems:
                     # The premix is built from this stem: cut the window from it, so a stateful
@@ -437,8 +462,7 @@ class _PlayPending(_PlayCompose, _PlayHeadroom):
                     FFmpegEngine().extract_segment(
                         stem_path(project, track.id), segment, start, end
                     )
-                    segments.append((segment, track.output_gain_db))
-                    continue
+                    return segment, track.output_gain_db
                 if _warmup_sec(project, track.id) > 0:
                     # Adaptive filters (loudnorm, noise reduction, dynamics) depend on the audio
                     # around the window: render lead-in and a tail and drop them, so the window
@@ -455,7 +479,13 @@ class _PlayPending(_PlayCompose, _PlayHeadroom):
                 else:
                     render_track_segment(project, track.id, start, end, segment, self._defaults)
                 # A window render carries the staging gain; the fader is the mix's.
-                segments.append((segment, track.fader_db))
+                return segment, track.fader_db
+
+            segments = map_in_order(
+                tracks,
+                render_segment,
+                max_workers=self._defaults.get("performance", {}).get("max_workers"),
+            )
             if segments:
                 render_atomic(
                     out,
