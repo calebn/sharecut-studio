@@ -31,6 +31,10 @@ ISOLATED: dict[str, str] = {
         "Keyed by workspace path with a half-second TTL; a test that reuses a path must not see "
         "the previous test's session id."
     ),
+    "podcast_mcp.services.document.play_cache:_SCAN_MEMO": (
+        "Keyed by the play-cache directory's device and inode; a test that patches eviction ages "
+        "or caps must not inherit another test's skipped-scan answer."
+    ),
     "podcast_mcp.engines.vad_silero:_cached_vad": (
         "Key is empty; the value depends on is_available(), which tests patch."
     ),

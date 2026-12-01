@@ -6,11 +6,13 @@ import os
 import re
 import time
 from contextlib import suppress
+from dataclasses import dataclass
 from pathlib import Path
 
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.util import host_platform
+from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.coded_error import CodedFileNotFoundError
 from podcast_mcp.util.file_locks import hold_shared_file_lock
 from podcast_mcp.util.fingerprint import file_stamp, mtime_ns_if_file
@@ -25,6 +27,19 @@ _PLAY_CACHE_MIN_EVICT_AGE_SEC = 60 * 60
 _PLAY_CACHE_MAX_FILES = 512
 _PLAY_CACHE_HARD_MAX_FILES = 4096
 _PLAY_CACHE_LOCK_TIMEOUT_SEC = 30.0
+_PLAY_CACHE_SCAN_INTERVAL_SEC = 60.0
+_PLAY_CACHE_SCAN_MTIME_GUARD_SEC = 10.0
+_monotonic = time.monotonic
+
+
+@dataclass(frozen=True)
+class _ScanMemo:
+    dir_mtime_ns: int
+    started: float
+    limits: tuple[float, float, int, int]
+
+
+_SCAN_MEMO: BoundedCache[tuple[int, int], _ScanMemo] = BoundedCache(256)
 
 
 def _cache_last_used(path: Path) -> float:
@@ -49,7 +64,12 @@ class _PlayCache:
         self._defaults = workspace.effective_config()
 
     def _play_cache_dir(self, *protected: Path, prune_existing: bool = True) -> Path:
-        """Keep old generated auditions bounded without touching active outputs."""
+        """Keep old generated auditions bounded without touching active outputs.
+
+        A scan that evicted nothing is skipped while the directory mtime is unchanged and it
+        ran under 60 s of process uptime ago, so eviction after age, count-cap and protection
+        changes can lag by up to 60 s of process uptime.
+        """
         out_dir = self.project.artifacts_dir() / "play_cache"
         out_dir.mkdir(parents=True, exist_ok=True)
         with hold_shared_file_lock(
@@ -63,7 +83,31 @@ class _PlayCache:
                 and all(not path.is_symlink() and path.is_file() for path in protected)
             ):
                 return out_dir
+            memo_key: tuple[int, int] | None = None
+            dir_mtime_ns = 0
+            with suppress(OSError):
+                dir_stat = out_dir.stat()
+                memo_key = (dir_stat.st_dev, dir_stat.st_ino)
+                dir_mtime_ns = dir_stat.st_mtime_ns
+            limits = (
+                _PLAY_CACHE_MAX_AGE_SEC,
+                _PLAY_CACHE_MIN_EVICT_AGE_SEC,
+                _PLAY_CACHE_MAX_FILES,
+                _PLAY_CACHE_HARD_MAX_FILES,
+            )
+            scan_started = _monotonic()
+            if memo_key is not None:
+                memo = _SCAN_MEMO.pop(memo_key)
+                if (
+                    memo is not None
+                    and memo.dir_mtime_ns == dir_mtime_ns
+                    and memo.limits == limits
+                    and 0 <= scan_started - memo.started < _PLAY_CACHE_SCAN_INTERVAL_SEC
+                ):
+                    _SCAN_MEMO.put(memo_key, memo)
+                    return out_dir
             now = time.time()
+            removed = False
             candidates: list[tuple[float, Path]] = []
             for path in out_dir.glob("*.wav"):
                 if path.is_symlink() or not path.is_file():
@@ -91,10 +135,17 @@ class _PlayCache:
                     or unprotected_index >= _PLAY_CACHE_HARD_MAX_FILES
                     or index >= _PLAY_CACHE_MAX_FILES
                 ):
+                    removed = True
                     path.unlink(missing_ok=True)
                     if path.name.startswith("session_"):
                         path.with_suffix(".json").unlink(missing_ok=True)
                 unprotected_index += 1
+            if (
+                memo_key is not None
+                and not removed
+                and now - dir_mtime_ns / 1e9 >= _PLAY_CACHE_SCAN_MTIME_GUARD_SEC
+            ):
+                _SCAN_MEMO.put(memo_key, _ScanMemo(dir_mtime_ns, scan_started, limits))
         return out_dir
 
     @staticmethod
