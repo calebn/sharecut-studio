@@ -152,21 +152,22 @@ def segment_import_cmd(
 def segment_insert_cmd(
     project: Path = typer.Argument(..., help="Path to episode.sharecut"),
     segment_id: str = typer.Argument(..., metavar="SEGMENT", help="A segment id"),
-    at: str = typer.Option(
-        ..., "--at", help="Where: start, end or a timeline second. Later content moves"
-    ),
+    at: str = typer.Option(..., "--at", help="Where: start, end or a timeline second"),
     version: int | None = typer.Option(None, "--version", help="Segment version. Default: newest"),
     dry_run: bool = typer.Option(
         False, "--dry-run", help="Report what would move and change nothing"
     ),
     ripple: bool = typer.Option(
-        False, "--ripple", help="Later content moves by the segment's length (the default)"
+        False,
+        "--ripple",
+        help="The default: later clips, chapters and comments move by the segment's length, "
+        "and its chapter is added",
     ),
     own_lane: bool = typer.Option(
         False,
         "--own-lane",
-        help="Move nothing: every lane goes on a new track. Plays at full level until ducked "
-        "(podcast edit duck)",
+        help="Move nothing: every lane goes on a new track beside what is there, and plays at "
+        "full level until ducked (podcast edit duck)",
     ),
     as_json: bool = typer.Option(False, "--json", help="The result as JSON"),
 ) -> None:

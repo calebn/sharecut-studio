@@ -71,6 +71,15 @@ export function segmentInsertMessage(error: unknown): string {
   return refusal ? REFUSALS[refusal] : INSERT_FAILED;
 }
 
+export function segmentInsertAbandonedMessage(
+  name: string,
+  error: unknown,
+): string {
+  const refusal = segmentInsertRefusal(error);
+  const base = `${name} was not inserted into the earlier episode.`;
+  return refusal ? `${base} ${REFUSALS[refusal]}` : base;
+}
+
 export function segmentPreviewMessage(error: unknown): string {
   const refusal = segmentInsertRefusal(error);
   return refusal ? REFUSALS[refusal] : PREVIEW_FAILED;

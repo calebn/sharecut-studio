@@ -245,3 +245,19 @@ def test_remove_deletes_a_segment_and_a_damaged_one_shows_in_list(
     assert json.loads(runner.invoke(app, ["segment", "list", "--json"]).stdout) == []
     again = runner.invoke(app, ["segment", "remove", segment_id])
     assert again.exit_code == 1 and "(code segment_unknown)" in again.output
+
+
+def test_insert_help_states_each_placement_effect(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("COLUMNS", "300")
+    result = runner.invoke(app, ["segment", "insert", "--help"])
+    assert result.exit_code == 0
+    text = " ".join(result.output.replace("\u2502", " ").split())
+    at = text.split("--at")[1].split("--version")[0]
+    ripple = text.split("--ripple")[1].split("--own-lane")[0]
+    own_lane = text.split("--own-lane")[1].split("--json")[0]
+    assert "later" not in at.lower()
+    assert "move by the segment's length" in ripple
+    assert "chapter is added" in ripple
+    assert "Move nothing" in own_lane
+    assert "new track" in own_lane
+    assert "full level until ducked" in own_lane
