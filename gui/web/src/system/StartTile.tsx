@@ -4,8 +4,8 @@ import { verbOf } from "./verbDisplay";
 
 type StartTileProps = {
   kind: "import" | "record";
-  /** Tile height in px; `160x96` is the 160 px wide, 96 px tall tile of an empty Edit; `phone-bar` is the 72 px half of Home's phone tile pair. */
-  size: 240 | 220 | 160 | 80 | "160x96" | "phone-bar";
+  /** Tile height in px; `160x96` is the 160 px wide, 96 px tall tile of an empty Edit; `phone-bar` is the 72 px half of Home's phone tile pair; `phone-stack` is the full-width 64 px row of an empty phone Edit. */
+  size: 240 | 220 | 160 | 80 | "160x96" | "phone-bar" | "phone-stack";
   state?: "rest" | "drag-hover" | "disabled";
   /** Shown in place of the line when `state` is `disabled`. */
   disabledReason?: string;
@@ -40,7 +40,7 @@ export function StartTile({
       : `Drop to add ${dragCount} ${dragCount === 1 ? "file" : "files"}`;
   const reason = disabled && disabledReason ? disabledReason : null;
   const note = reason ?? (dragging ? dropLine : line);
-  const compact = size === 80 || size === "160x96";
+  const compact = size === 80 || size === "160x96" || size === "phone-stack";
   const showNote = !compact || reason !== null || dragging;
   return (
     <button

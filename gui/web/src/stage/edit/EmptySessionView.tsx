@@ -1,9 +1,11 @@
-import type { DragEventHandler } from "react";
+import { type DragEventHandler, useId } from "react";
 import { StartTile } from "../../system/StartTile";
+import { SystemIcon } from "../../system/SystemIcon";
 
 export interface EmptySessionViewProps {
   over: boolean;
   fileCount: number;
+  phone?: boolean;
   onDragOver: DragEventHandler<HTMLElement>;
   onDragLeave: DragEventHandler<HTMLElement>;
   onDrop: DragEventHandler<HTMLElement>;
@@ -11,16 +13,19 @@ export interface EmptySessionViewProps {
   onRecord: () => void;
 }
 
-/** An episode with no tracks: the two Start tiles, which also take dropped audio. */
+/** An episode with no tracks: one centered drop target holding the two Start tiles. */
 export function EmptySessionView({
   over,
   fileCount,
+  phone = false,
   onDragOver,
   onDragLeave,
   onDrop,
   onImport,
   onRecord,
 }: EmptySessionViewProps) {
+  const hintId = useId();
+  const tile = phone ? "phone-stack" : "160x96";
   return (
     <div
       role="presentation"
@@ -29,16 +34,29 @@ export function EmptySessionView({
       onDragLeave={onDragLeave}
       onDrop={onDrop}
     >
-      <section className="empty-session-tiles" aria-label="Start">
-        <StartTile
-          kind="import"
-          size="160x96"
-          state={over ? "drag-hover" : "rest"}
-          dragCount={fileCount}
-          onActivate={onImport}
-        />
-        <StartTile kind="record" size="160x96" onActivate={onRecord} />
-      </section>
+      <div
+        className={`empty-session-target${phone ? " empty-session-target--phone" : ""}`}
+        data-over={over || undefined}
+      >
+        <SystemIcon name="audio-waveform" size={48} />
+        <section
+          className="empty-session-tiles"
+          aria-label="Start"
+          aria-describedby={hintId}
+        >
+          <StartTile
+            kind="import"
+            size={tile}
+            state={over ? "drag-hover" : "rest"}
+            dragCount={fileCount}
+            onActivate={onImport}
+          />
+          <StartTile kind="record" size={tile} onActivate={onRecord} />
+        </section>
+        <p id={hintId} className="empty-session-hint">
+          One file per person works best.
+        </p>
+      </div>
     </div>
   );
 }

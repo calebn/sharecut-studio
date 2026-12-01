@@ -92,3 +92,13 @@ export const PhoneBar: Story = {
     </div>
   ),
 };
+
+export const PhoneStack: Story = {
+  args: { size: "phone-stack" },
+  render: (args) => (
+    <div style={{ display: "grid", gap: "var(--space-3)" }}>
+      <StartTile {...args} kind="import" />
+      <StartTile {...args} kind="record" />
+    </div>
+  ),
+};

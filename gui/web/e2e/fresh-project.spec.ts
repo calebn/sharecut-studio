@@ -6,7 +6,7 @@ import { registerE2eCleanupWorkspace } from "./cleanupManifest";
 import { assertDisposableE2eProject, e2eProjectPath } from "./env";
 import { createEpisodeFromHome, openHome } from "./home";
 import { switchE2eProject } from "./shareableProject";
-import { addTrack, goToStage, openPanel } from "./stageNav";
+import { goToStage, runPaletteCommand } from "./stageNav";
 
 test("new project stays fresh without an audio error on desktop and phone", async ({
   page,
@@ -37,47 +37,30 @@ test("new project stays fresh without an audio error on desktop and phone", asyn
     await page.keyboard.press("Escape");
     await expect(invite).toHaveCount(0);
     await goToStage(page, "edit");
+    const main = page.getByRole("main", { name: "Edit" });
+    await expect(
+      main.getByRole("button", { name: /^Import audio/ }),
+    ).toBeVisible();
+    await expect(main.getByRole("button", { name: /^Record/ })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Play", exact: true }),
+    ).toHaveCount(0);
+    await expect(page.getByRole("group", { name: "Player" })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Script" })).toHaveCount(0);
+    await page.keyboard.press("Space");
+    await expect(
+      page.getByRole("button", { name: "Pause", exact: true }),
+    ).toHaveCount(0);
+    await expect(audioError).toHaveCount(0);
+
+    await runPaletteCommand(page, "New track");
+    await expect(audioError).toHaveCount(0);
     const play = page.getByRole("button", { name: "Play", exact: true });
     await expect(play).toBeVisible();
     const player = page.getByRole("group", { name: "Player" });
     const clock = player.getByRole("button", { name: /Expand player/ });
     await expect(clock).toHaveAccessibleName(/^00:00\.000\. Expand player$/);
     await expect(player.locator(".sys-player-total")).toHaveCount(0);
-    await openPanel(page, "transcript");
-    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
-    const playbackProbe = await page.evaluateHandle(() => {
-      const button = document.querySelector(".sys-play-btn");
-      if (!button) throw new Error("Player Play is missing");
-      const labels: (string | null)[] = [];
-      const observer = new MutationObserver((records) => {
-        for (const record of records) {
-          labels.push(record.oldValue, button.getAttribute("aria-label"));
-        }
-      });
-      observer.observe(button, {
-        attributes: true,
-        attributeOldValue: true,
-        attributeFilter: ["aria-label"],
-      });
-      return { observer, labels };
-    });
-    try {
-      await page.keyboard.press("Space");
-      await expect(play).toHaveAccessibleName("Play");
-      const labels = await playbackProbe.evaluate((probe) => {
-        for (const record of probe.observer.takeRecords()) {
-          probe.labels.push(record.oldValue);
-        }
-        return probe.labels;
-      });
-      expect(labels).not.toContain("Pause");
-    } finally {
-      await playbackProbe.evaluate((probe) => probe.observer.disconnect());
-      await playbackProbe.dispose();
-    }
-
-    await addTrack(page);
-    await expect(audioError).toHaveCount(0);
 
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.locator(".stage-frame-player")).toBeVisible();

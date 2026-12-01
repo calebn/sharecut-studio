@@ -9,6 +9,7 @@ import {
   minimalProject,
   pendingEditView,
   sampleComment,
+  sampleTrack,
 } from "../../test/fixtures";
 import { stubViewportShell } from "../../test/viewportShell";
 import { CommentPopover } from "./CommentPopover";
@@ -31,14 +32,16 @@ function openComment(
   extra: Parameters<typeof minimalProject>[0] = {},
 ) {
   const [path, mode, caps] = hydrateArgs as [string, never, never];
-  useDawStore
-    .getState()
-    .hydrate(
-      path,
-      minimalProject({ comments: [comment], ...extra }),
-      mode,
-      caps,
-    );
+  useDawStore.getState().hydrate(
+    path,
+    minimalProject({
+      comments: [comment],
+      tracks: [sampleTrack()],
+      ...extra,
+    }),
+    mode,
+    caps,
+  );
   useDawStore.setState({
     stage: "edit",
     openSheet: null,

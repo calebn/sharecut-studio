@@ -51,11 +51,17 @@ function StageFrameAdapter({
   const shell = useShellAttributes();
   const handheld = useDawStore((s) => s.handheldLandscape);
   const shortViewport = useShortViewport();
-  const { stage, role, setTimelineFocused } = useDawStore(
+  const { stage, role, setTimelineFocused, hasAudio, hasTracks } = useDawStore(
     useShallow((s) => ({
       stage: s.stage,
       role: stageRoleOf(s.guestMode),
       setTimelineFocused: s.setTimelineFocused,
+      hasAudio:
+        s.project === null ||
+        s.project.tracks.length > 0 ||
+        s.isPlaying ||
+        s.sourcePreview !== null,
+      hasTracks: s.project === null || s.project.tracks.length > 0,
     })),
   );
   const placement = playerPlacementOf({
@@ -64,6 +70,7 @@ function StageFrameAdapter({
     role,
     short: shortViewport,
     handheld,
+    hasAudio,
   });
   usePlayerPlacementAttribute(placement);
   useAnnounceStageSwitch(stage);
@@ -144,7 +151,7 @@ function StageFrameAdapter({
             compact={shortFrame}
             stagesInMenu={shell === "phone"}
             toolsSlot={
-              shortFrame && stage === "edit" ? (
+              shortFrame && stage === "edit" && hasTracks ? (
                 <ToolsButton ref={toolsRef} />
               ) : null
             }
