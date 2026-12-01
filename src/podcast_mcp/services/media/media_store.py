@@ -8,7 +8,6 @@ import shutil
 import time
 import uuid
 from pathlib import Path
-from typing import Any
 
 from podcast_mcp.engines.ffmpeg import (
     MAX_PROBED_AUDIO_EXTENT_SEC,
@@ -16,6 +15,11 @@ from podcast_mcp.engines.ffmpeg import (
     LateMpegAudioError,
 )
 from podcast_mcp.models.episode import workspace_artifacts_dir
+from podcast_mcp.services.media.media_store_results import (
+    UploadChunkDone,
+    UploadChunkPending,
+    UploadedFile,
+)
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.body_limits import env_max_bytes
 from podcast_mcp.util.coded_error import CodedValueError
@@ -143,7 +147,7 @@ def write_complete_upload(
     *,
     filename: str,
     data: bytes,
-) -> dict[str, Any]:
+) -> UploadedFile:
     """Write a complete audio payload into ``raw/`` and verify ffprobe succeeds."""
     limit = gui_media_max_bytes()
     if len(data) > limit:
@@ -160,7 +164,7 @@ def write_complete_upload_from_parts(
     *,
     filename: str,
     part_paths: list[Path],
-) -> dict[str, Any]:
+) -> UploadedFile:
     """Stream chunk part files into ``raw/`` without loading the full assemble into RAM."""
     if not part_paths:
         raise CodedValueError("empty upload", code="empty_upload")
@@ -182,7 +186,7 @@ def write_complete_upload_from_parts(
     return _finalize_upload(workspace_dir, dest)
 
 
-def _finalize_upload(workspace_dir: Path, dest: Path) -> dict[str, Any]:
+def _finalize_upload(workspace_dir: Path, dest: Path) -> UploadedFile:
     try:
         probe = FFmpegEngine().probe(dest, untrusted=True)
         duration = probe.require_duration_sec(maximum_sec=MAX_PROBED_AUDIO_EXTENT_SEC)
@@ -219,7 +223,7 @@ def write_upload_chunk(
     upload_id: str | None,
     chunk_index: int,
     total_chunks: int,
-) -> dict[str, Any]:
+) -> UploadChunkDone | UploadChunkPending:
     """Append/assemble chunked upload; returns ``complete`` when all chunks arrived."""
     sweep_stale_uploads(workspace_dir)
     chunk_limit = gui_media_chunk_max_bytes()

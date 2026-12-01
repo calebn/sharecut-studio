@@ -92,6 +92,8 @@ from podcast_mcp.services.document_sync import (
     parse_view_projection,
 )
 from podcast_mcp.services.media import (
+    UploadChunkDone,
+    UploadChunkPending,
     WaveformStatusResult,
     review_guest_audio_path,
     upload_review_version_to_object_store,
@@ -2273,7 +2275,7 @@ def share_upload_media(
     upload_id: str | None = None,
     chunk_index: int = 0,
     total_chunks: int = 1,
-) -> dict[str, Any]:
+) -> UploadChunkDone | UploadChunkPending:
     """Chunked upload into host ``raw/`` (requires ``edit``)."""
     from podcast_mcp.services.media import write_upload_chunk
 
