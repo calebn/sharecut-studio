@@ -526,6 +526,49 @@ describe("audio added to a project that already ran", () => {
   });
 });
 
+describe("the sound-scan time gate", () => {
+  const unknown = (t: ReturnType<typeof sampleTrack>) => ({
+    ...t,
+    duration_sec: null,
+  });
+  const suggestOf = (view: {
+    rows: readonly { id: string; detail?: string }[];
+  }) => view.rows.find((r) => r.id === "suggest")?.detail ?? "";
+
+  it("shows the time on the idle row when sound actions are on and every source has a length", () => {
+    config.enabled = STEPS;
+    useDawStore.setState({ project: project([MAYA, ANNEKE], []) });
+    expect(render().result.current.view.phase).toBe("not-started");
+    expect(suggestOf(render().result.current.view)).toMatch(
+      /^Sound actions about /,
+    );
+  });
+
+  it("shows no time on the idle row when one source has no length", () => {
+    config.enabled = STEPS;
+    useDawStore.setState({
+      project: project([MAYA, unknown(ANNEKE)], []),
+    });
+    expect(suggestOf(render().result.current.view)).not.toMatch(/about/);
+  });
+
+  it("shows no time on the idle row when sound actions are off", () => {
+    config.sounds = false;
+    useDawStore.setState({ project: project([MAYA, ANNEKE], []) });
+    expect(suggestOf(render().result.current.view)).not.toMatch(/about/);
+  });
+
+  it("shows no time in the rerun plan when one source has no length", () => {
+    config.enabled = STEPS;
+    useDawStore.setState({
+      project: project([MAYA, ANNEKE, unknown(PRIYA)], ["maya", "anneke"]),
+    });
+    const { view } = render().result.current;
+    expect(view.phase).toBe("new-audio");
+    expect(suggestOf(view)).toBe("Whole episode");
+  });
+});
+
 describe("a project with no earlier results", () => {
   it("shows no plan for the first import", () => {
     useDawStore.setState({ project: project([MAYA, ANNEKE], []) });

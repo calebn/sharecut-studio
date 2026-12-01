@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { createElement } from "react";
+import { describe, expect, it, vi } from "vitest";
 import type { NeedTarget } from "../../models";
 import { pipelineJobSnapshot, sampleTrack } from "../../test/fixtures";
 import {
@@ -26,6 +28,7 @@ import {
   vocabularyChips,
   vocabularyFromChips,
 } from "./prepareMappers";
+import { ReadyList } from "./ReadyList";
 
 const WHISPER_NEED: NeedTarget = {
   id: "whisper",
@@ -617,48 +620,91 @@ describe("rowOutcome", () => {
 });
 
 describe("the idle Transcribe row", () => {
-  const SECOND =
-    "then lines up and levels them. Time depends on this computer.";
   const transcribeOf = (over: Partial<ReadyInput>) =>
     readyRows({ ...base, ...over }).find((row) => row.id === "transcribe");
+  const ONE =
+    "Transcribes your audio, then cleans and levels it. Time depends on this computer.";
+  const MANY =
+    "Transcribes your audio, then lines up, cleans and levels the tracks. Time depends on this computer.";
+  const finishedJob = pipelineJobSnapshot({
+    status: "ok",
+    steps: [step("transcribe", "ok")],
+  });
+  const stoppedJob = pipelineJobSnapshot({ status: "paused", steps: [] });
 
   it.each([
-    [1, "Transcribes 1 track"],
-    [2, "Transcribes both tracks"],
-    [3, "Transcribes all 3 tracks"],
-    [5, "Transcribes all 5 tracks"],
+    [1, ONE],
+    [2, MANY],
+    [3, MANY],
+    [5, MANY],
   ])(
     "labels it Prepare audio and says what happens for %i sources",
-    (sourceCount, first) => {
+    (sourceCount, rest) => {
       expect(transcribeOf({ sourceCount })).toMatchObject({
-        detail: `Not started. ${first}, ${SECOND}`,
+        detail: `Not started. ${rest}`,
         action: { label: "Prepare audio", run: "try-again" },
       });
     },
   );
 
-  it("keeps the status words when a job exists but the transcript is missing", () => {
-    const finished = pipelineJobSnapshot({
-      status: "ok",
-      steps: [step("transcribe", "ok")],
-    });
-    expect(transcribeOf({ sourceCount: 2, job: finished })).toMatchObject({
-      detail: `Not transcribed yet. Transcribes both tracks, ${SECOND}`,
+  it("never counts tracks", () => {
+    for (const sourceCount of [1, 2, 3, 7]) {
+      expect(transcribeOf({ sourceCount })?.detail).not.toMatch(
+        /\d+ tracks?|both tracks|all \d+/i,
+      );
+    }
+  });
+
+  it("keeps the status words when a job covers the audio but the transcript is missing", () => {
+    expect(
+      transcribeOf({ sourceCount: 2, job: stoppedJob, jobCoversMedia: true }),
+    ).toMatchObject({
+      detail: `Not transcribed yet. ${MANY}`,
       action: { label: "Prepare audio", run: "try-again" },
     });
   });
 
-  it("offers no Start label on any idle row", () => {
+  it("reads Not started when the job does not cover the audio", () => {
+    expect(
+      transcribeOf({ sourceCount: 2, job: finishedJob, jobCoversMedia: false }),
+    ).toMatchObject({ detail: `Not started. ${MANY}` });
+    expect(transcribeOf({ sourceCount: 2, job: finishedJob })).toMatchObject({
+      detail: `Not started. ${MANY}`,
+    });
+  });
+
+  it("offers no Start label on any idle row, only Prepare audio on Transcribe", () => {
     for (const sourceCount of [1, 2, 3]) {
       const rows = readyRows({ ...base, sourceCount });
-      expect(rows.some((row) => row.action?.label === "Start")).toBe(false);
+      expect(rows.map((row) => [row.id, row.action?.label])).toEqual([
+        ["add", undefined],
+        ["transcribe", "Prepare audio"],
+        ["align", undefined],
+        ["clean", undefined],
+        ["suggest", undefined],
+      ]);
+      const { unmount } = render(
+        createElement(ReadyList, { rows, onAction: vi.fn() }),
+      );
+      expect(
+        screen.getByRole("button", { name: "Prepare audio, Transcribe" }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^Start/ })).toBeNull();
+      unmount();
     }
   });
 
-  it("makes no promise of time left", () => {
-    for (const sourceCount of [1, 2, 3]) {
-      const rows = readyRows({ ...base, sourceCount });
-      expect(JSON.stringify(rows)).not.toMatch(/time left/i);
+  it("makes no promise of time left in any idle state", () => {
+    const states: Partial<ReadyInput>[] = [
+      {},
+      { job: stoppedJob, jobCoversMedia: true },
+      { starting: true },
+    ];
+    for (const over of states) {
+      for (const sourceCount of [1, 2, 3]) {
+        const detail = transcribeOf({ sourceCount, ...over })?.detail ?? "";
+        expect(detail).not.toMatch(/time left|remaining|ETA/i);
+      }
     }
   });
 
@@ -721,7 +767,12 @@ describe("readyRows", () => {
       status: "ok",
       steps: [step("transcribe", "ok"), step("analyze", "ok")],
     });
-    const rows = readyRows({ ...base, sourceCount: 1, job: finished });
+    const rows = readyRows({
+      ...base,
+      sourceCount: 1,
+      job: finished,
+      jobCoversMedia: false,
+    });
     expect(rows.map((r) => [r.id, r.state])).toEqual([
       ["add", "done"],
       ["transcribe", "queued"],
@@ -731,7 +782,7 @@ describe("readyRows", () => {
     ]);
     expect(rows[1]).toMatchObject({
       detail:
-        "Not transcribed yet. Transcribes 1 track, then lines up and levels them. Time depends on this computer.",
+        "Not started. Transcribes your audio, then cleans and levels it. Time depends on this computer.",
       action: { label: "Prepare audio", run: "try-again" },
     });
     expect(

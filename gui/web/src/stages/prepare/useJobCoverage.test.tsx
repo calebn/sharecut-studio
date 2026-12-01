@@ -187,7 +187,9 @@ describe("a finished job and a source with no transcript", () => {
     const { rows, phase } = screen(result.current, false);
     expect(phase).toBe("not-started");
     expect(rows[1]).toMatchObject({
-      detail: expect.stringMatching(/^Not started\. Transcribes both tracks/),
+      detail: expect.stringMatching(
+        /^Not started\. Transcribes your audio, then lines up, cleans and levels the tracks\./,
+      ),
       action: { label: "Prepare audio" },
     });
   });
@@ -210,7 +212,9 @@ describe("a finished job and a source with no transcript", () => {
     const { rows, phase } = screen(result.current, false);
     expect(phase).toBe("not-started");
     expect(rows[1]).toMatchObject({
-      detail: expect.stringMatching(/^Not started\. Transcribes both tracks/),
+      detail: expect.stringMatching(
+        /^Not started\. Transcribes your audio, then lines up, cleans and levels the tracks\./,
+      ),
       action: { label: "Prepare audio" },
     });
   });
