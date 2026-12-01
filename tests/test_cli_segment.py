@@ -257,7 +257,11 @@ def test_insert_help_states_each_placement_effect(monkeypatch: pytest.MonkeyPatc
     own_lane = text.split("--own-lane")[1].split("--json")[0]
     assert "later" not in at.lower()
     assert "move by the segment's length" in ripple
-    assert "chapter is added" in ripple
+    assert "pending edits" in ripple
+    assert "chapter is added when it has one" in ripple
     assert "Move nothing" in own_lane
     assert "new track" in own_lane
-    assert "full level until ducked" in own_lane
+    assert "level the segment was saved with" in own_lane
+    assert "full level" not in own_lane
+    assert "nothing ducks it unless you run `podcast edit duck`" in own_lane
+    assert "dialogue segment is refused (segment_placement_unsupported)" in own_lane

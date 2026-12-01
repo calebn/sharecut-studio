@@ -75,9 +75,13 @@ export function segmentInsertAbandonedMessage(
   name: string,
   error: unknown,
 ): string {
-  const refusal = segmentInsertRefusal(error);
-  const base = `${name} was not inserted into the earlier episode.`;
-  return refusal ? `${base} ${REFUSALS[refusal]}` : base;
+  return segmentInsertRefusal(error)
+    ? `${name} was not inserted into the episode you left.`
+    : `${name} may not have been inserted into the episode you left; check that episode.`;
+}
+
+export function segmentInsertedAbandonedMessage(name: string): string {
+  return `${name} was inserted into the episode you left.`;
 }
 
 export function segmentPreviewMessage(error: unknown): string {
@@ -114,10 +118,10 @@ const laterText = (n: number, one: string, many: string) =>
 
 const duckingLine = (row: SegmentRow | null): string =>
   row?.duck_under_dialogue === true
-    ? "It plays at full level over the voices. Ducking is a separate step (podcast edit duck)."
+    ? "It plays at the level it was saved with over the voices. Ducking is a separate step (podcast edit duck)."
     : row?.role === "music"
-      ? "It plays at full level until you run ducking (podcast edit duck), which lowers music under speech."
-      : "It plays at full level. It was not saved to duck under dialogue.";
+      ? "It plays at the level it was saved with until you run ducking (podcast edit duck), which lowers music under speech."
+      : "It plays at the level it was saved with. It was not saved to duck under dialogue.";
 
 function ownLanePreviewLines(
   preview: SegmentInsertPreview,

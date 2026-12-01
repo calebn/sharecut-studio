@@ -160,14 +160,15 @@ def segment_insert_cmd(
     ripple: bool = typer.Option(
         False,
         "--ripple",
-        help="The default: later clips, chapters and comments move by the segment's length, "
-        "and its chapter is added",
+        help="The default: later clips, chapters, comments and pending edits move by the "
+        "segment's length, and the segment's chapter is added when it has one",
     ),
     own_lane: bool = typer.Option(
         False,
         "--own-lane",
-        help="Move nothing: every lane goes on a new track beside what is there, and plays at "
-        "full level until ducked (podcast edit duck)",
+        help="Move nothing: every lane goes on a new track beside what is there, at the level "
+        "the segment was saved with, and nothing ducks it unless you run `podcast edit duck`. "
+        "A dialogue segment is refused (segment_placement_unsupported)",
     ),
     as_json: bool = typer.Option(False, "--json", help="The result as JSON"),
 ) -> None:
@@ -201,7 +202,8 @@ def segment_insert_cmd(
         )
         if result.get("placement") == "own_lane":
             typer.echo(
-                "It is on its own track and plays at full level until ducked. "
+                "It is on its own track and plays at the level the segment was saved with; "
+                "nothing ducks it until you run `podcast edit duck`. "
                 "`podcast edit duck` lowers a music lane under dialogue; for another "
                 "role it does so only when the segment was saved to duck under "
                 "dialogue, otherwise name its track with --track."

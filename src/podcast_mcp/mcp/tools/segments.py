@@ -78,8 +78,8 @@ def segment_insert_tool(
     Later clips, chapters, review comments and pending edits move by the segment's length
     (``podcast segment insert``), unless ``placement="own_lane"``: then nothing moves, every
     lane of the segment goes on a new track and it plays over what is already there, for music
-    under dialogue. An own-lane segment plays at full level until you duck it: run
-    ``apply_ducking_tool`` (``podcast edit duck``) afterwards: it ducks a music lane, and a
+    under dialogue. An own-lane segment plays at the level it was saved with (its fader) and nothing ducks it until you run
+    ``apply_ducking_tool`` (``podcast edit duck``): it ducks a music lane, and a
     segment of another role saved with ``duck_under_dialogue``; any other own-lane track only when
     you name it in ``track_ids``.
     A dialogue segment cannot be placed ``own_lane``. The edit goes through the document plane

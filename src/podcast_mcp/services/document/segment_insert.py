@@ -110,7 +110,7 @@ def insert_saved_segment(
 
     ``placement="own_lane"`` moves nothing and puts every lane on a new track (refused for a
     dialogue segment with ``segment_placement_unsupported``; an unknown value is
-    ``segment_placement_invalid``). The new lane plays at full level until ducked.
+    ``segment_placement_invalid``). The new lane plays at the level the segment was saved with (its `fader_db`); only ducking lowers it.
 
     ``end`` is read inside the document lock, so an edit saved meanwhile is not split. The audio is copied into the project and its hash checked. The edit is one undo step.
     Errors: ``segment_unknown``, ``segment_hash_mismatch``, ``segment_media_invalid``,

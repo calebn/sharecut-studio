@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../../api";
 import { selectionAnchor } from "../../commands/timelineReveal";
@@ -180,55 +181,155 @@ describe("InsertSegmentHost", () => {
     expect(useDawStore.getState().feedbackToast).toBeNull();
   });
 
-  it("tells the user when an insert fails after the project switched", async () => {
-    let reject: (error: unknown) => void = () => {};
-    vi.mocked(api.insertSegment).mockReturnValue(
-      new Promise((_, r) => {
-        reject = r;
-      }),
-    );
-    render(<InsertSegmentHost />);
-    open();
-    await pickIntro();
-    await userEvent.click(screen.getByRole("button", { name: "Insert" }));
-    await waitFor(() => expect(api.insertSegment).toHaveBeenCalledTimes(1));
-    act(() => useDawStore.setState({ projectPath: "/tmp/other" }));
-    await waitFor(() =>
-      expect(useDawStore.getState().chrome.insertSegmentOpen).toBe(false),
-    );
-    expect(useDawStore.getState().feedbackToast).toBeNull();
-    await act(async () => {
-      reject(new ApiError("x", "segment_hash_mismatch", 409));
-    });
-    const toast = useDawStore.getState().feedbackToast;
-    expect(toast?.message).toBe(
-      "Cold open was not inserted into the earlier episode. The audio of that segment has changed since it was saved. Save it again, then insert.",
-    );
-    expect(toast?.tone).toBe("error");
-  });
+  describe("a result that arrives after the card was abandoned", () => {
+    const REFUSAL = new ApiError("x", "segment_hash_mismatch", 409);
+    const startInsert = async (strict = false) => {
+      let resolve: (
+        value: Awaited<ReturnType<typeof api.insertSegment>>,
+      ) => void = () => {};
+      let reject: (error: unknown) => void = () => {};
+      vi.mocked(api.insertSegment).mockReturnValue(
+        new Promise((res, rej) => {
+          resolve = res;
+          reject = rej;
+        }),
+      );
+      render(
+        strict ? (
+          <StrictMode>
+            <InsertSegmentHost />
+          </StrictMode>
+        ) : (
+          <InsertSegmentHost />
+        ),
+      );
+      open();
+      await pickIntro();
+      await userEvent.click(screen.getByRole("button", { name: "Insert" }));
+      await waitFor(() => expect(api.insertSegment).toHaveBeenCalledTimes(1));
+      return { resolve, reject };
+    };
+    const switchTo = async (path: string) => {
+      act(() => useDawStore.setState({ projectPath: path }));
+      await waitFor(() =>
+        expect(useDawStore.getState().chrome.insertSegmentOpen).toBe(false),
+      );
+    };
+    const resolved = {
+      queued: false as const,
+      applied: APPLIED,
+      historyHead: "h-old" as never,
+    };
+    const toast = () => useDawStore.getState().feedbackToast;
+    const isOpen = () => useDawStore.getState().chrome.insertSegmentOpen;
 
-  it("says so without a reason when a late failure is not a refusal", async () => {
-    let reject: (error: unknown) => void = () => {};
-    vi.mocked(api.insertSegment).mockReturnValue(
-      new Promise((_, r) => {
-        reject = r;
-      }),
-    );
-    render(<InsertSegmentHost />);
-    open();
-    await pickIntro();
-    await userEvent.click(screen.getByRole("button", { name: "Insert" }));
-    await waitFor(() => expect(api.insertSegment).toHaveBeenCalledTimes(1));
-    act(() => useDawStore.setState({ projectPath: "/tmp/other" }));
-    await waitFor(() =>
-      expect(useDawStore.getState().chrome.insertSegmentOpen).toBe(false),
-    );
-    await act(async () => {
-      reject(new Error("boom"));
+    it("keeps a reopened card open and shows no alert in it when the old insert is refused", async () => {
+      const { reject } = await startInsert();
+      await switchTo("/tmp/other");
+      open();
+      await screen.findByRole("radio", { name: /Cold open/ });
+      await act(async () => reject(REFUSAL));
+      expect(isOpen()).toBe(true);
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(toast()?.message).toBe(
+        "Cold open was not inserted into the episode you left.",
+      );
+      expect(toast()?.tone).toBe("error");
     });
-    expect(useDawStore.getState().feedbackToast?.message).toBe(
-      "Cold open was not inserted into the earlier episode.",
-    );
+
+    it("keeps a reopened card open and toasts without Undo when the old insert succeeds", async () => {
+      const { resolve } = await startInsert();
+      await switchTo("/tmp/other");
+      open();
+      await screen.findByRole("radio", { name: /Cold open/ });
+      await act(async () => resolve(resolved));
+      expect(isOpen()).toBe(true);
+      expect(toast()?.message).toBe(
+        "Cold open was inserted into the episode you left.",
+      );
+      expect(toast()?.undo).toBeFalsy();
+    });
+
+    it("names a refusal after a switch without recovery text", async () => {
+      const { reject } = await startInsert();
+      await switchTo("/tmp/other");
+      expect(toast()).toBeNull();
+      await act(async () => reject(REFUSAL));
+      expect(toast()?.message).toBe(
+        "Cold open was not inserted into the episode you left.",
+      );
+      expect(toast()?.tone).toBe("error");
+    });
+
+    it("says a plain error after a switch may have inserted", async () => {
+      const { reject } = await startInsert();
+      await switchTo("/tmp/other");
+      await act(async () => reject(new Error("boom")));
+      expect(toast()?.message).toBe(
+        "Cold open may not have been inserted into the episode you left; check that episode.",
+      );
+      expect(toast()?.tone).toBe("error");
+    });
+
+    it("toasts a success after a switch with no Undo", async () => {
+      const { resolve } = await startInsert();
+      await switchTo("/tmp/other");
+      await act(async () => resolve(resolved));
+      expect(toast()?.message).toBe(
+        "Cold open was inserted into the episode you left.",
+      );
+      expect(toast()?.undo).toBeFalsy();
+    });
+
+    it("treats going away and coming back to the same episode as abandoned", async () => {
+      const { resolve } = await startInsert();
+      await switchTo("/tmp/other");
+      act(() => useDawStore.setState({ projectPath: "/tmp/episode" }));
+      await act(async () => resolve(resolved));
+      expect(toast()?.message).toBe(
+        "Cold open was inserted into the episode you left.",
+      );
+      expect(toast()?.undo).toBeFalsy();
+    });
+
+    it("keeps the failure inline with no toast while the card is still open", async () => {
+      const { reject } = await startInsert();
+      await act(async () => reject(REFUSAL));
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        /changed since it was saved/,
+      );
+      expect(isOpen()).toBe(true);
+      expect(toast()).toBeNull();
+    });
+
+    it("keeps the failure inline with no toast under StrictMode", async () => {
+      const { reject } = await startInsert(true);
+      await act(async () => reject(REFUSAL));
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        /changed since it was saved/,
+      );
+      expect(isOpen()).toBe(true);
+      expect(toast()).toBeNull();
+    });
+
+    it("toasts once after a switch under StrictMode", async () => {
+      const { reject } = await startInsert(true);
+      await switchTo("/tmp/other");
+      await act(async () => reject(REFUSAL));
+      expect(toast()?.message).toBe(
+        "Cold open was not inserted into the episode you left.",
+      );
+    });
+
+    it("keeps a reopened card open after a success under StrictMode", async () => {
+      const { resolve } = await startInsert(true);
+      await switchTo("/tmp/other");
+      open();
+      await screen.findByRole("radio", { name: /Cold open/ });
+      await act(async () => resolve(resolved));
+      expect(isOpen()).toBe(true);
+      expect(toast()?.undo).toBeFalsy();
+    });
   });
 
   it("holds the playhead the card opened with", async () => {
