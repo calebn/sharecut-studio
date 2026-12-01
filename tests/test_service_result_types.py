@@ -36,7 +36,6 @@ DICT_RETURNS: dict[str, int] = {
     "collaboration/share_registry.py": 4,
     "collaboration/tunnel.py": 1,
     "collaboration/tunnel_status.py": 4,
-    "document/play_session.py": 3,
     "document/service_base.py": 4,
     "document_sync/capabilities.py": 1,
     "document_sync/commands.py": 1,

@@ -892,3 +892,55 @@ def test_the_gui_warm_of_an_unknown_session_is_a_404(ws) -> None:
     )
     assert res.status_code == 404
     assert res.headers["X-Sharecut-Error-Code"] == "session_suggestion_not_found"
+
+
+def _cached(ws, side: str) -> Path:
+    found = sorted((ws.project.artifacts_dir() / "play_cache").glob(f"session_{side}_*.json"))
+    assert len(found) == 1
+    return found[0]
+
+
+def test_the_cached_current_side_is_its_window_bounds_only(ws) -> None:
+    sid = _replace(ws, 3.0, 5.0, {0: [("host", 0.0, 3.0)]})
+    _hear(ws, sid, mode="ab", pad_sec=1.5)
+    text = _cached(ws, "current").read_text(encoding="utf-8")
+    assert list(json.loads(text)) == ["start_s", "end_s"]
+    assert json.loads(text) == {"start_s": 1.5, "end_s": 6.5}
+    assert text == json.dumps({"start_s": 1.5, "end_s": 6.5})
+
+
+def test_the_cached_suggested_side_keeps_its_key_order_and_values(ws) -> None:
+    _words(ws, "guest", ("so", 3.2, 3.5))
+    sid = _replace(ws, 3.0, 5.0, {0: [("host", 0.0, 3.0)]})
+    heard = _hear(ws, sid, mode="ab", pad_sec=1.5)
+    text = _cached(ws, "suggested").read_text(encoding="utf-8")
+    data = json.loads(text)
+    assert list(data) == [
+        "start_s",
+        "end_s",
+        "take_index",
+        "delta_s",
+        "removed_s",
+        "span_s",
+        "speech",
+        "speech_message",
+    ]
+    assert (data["start_s"], data["end_s"]) == (1.5, 7.5)
+    assert data["take_index"] == 0
+    assert data["delta_s"] == pytest.approx(1.0)
+    assert (data["removed_s"], data["span_s"]) == (2.0, 3.0)
+    assert data["speech"] is not None
+    assert data["speech"] == heard["speech"]
+    assert data["speech_message"] == heard["speech_message"]
+    assert text == json.dumps(data)
+
+
+def test_a_cached_suggested_side_without_delta_s_still_raises_key_error(ws) -> None:
+    sid = _replace(ws, 3.0, 5.0, {0: [("host", 0.0, 3.0)]})
+    _hear(ws, sid, mode="ab", pad_sec=1.5)
+    path = _cached(ws, "suggested")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    del data["delta_s"]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(KeyError, match="delta_s"):
+        _hear(ws, sid, mode="ab", pad_sec=1.5)
