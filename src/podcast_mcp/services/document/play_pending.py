@@ -20,7 +20,6 @@ from podcast_mcp.edits.pending_preview import (
     PendingPreviewSpan,
     PendingPreviewWindow,
     apply_for_suggested,
-    approve_transcript_inputs,
     resolve_pending_preview,
 )
 from podcast_mcp.engines.effect_filters import ADAPTIVE_EFFECTS
@@ -39,7 +38,7 @@ from podcast_mcp.engines.room_tone import (
 from podcast_mcp.engines.room_tone_synth import room_tone_synth_digest
 from podcast_mcp.engines.timeline_render import render_track_segment, timeline_duration_sec
 from podcast_mcp.engines.vad_silero import get_shared_vad
-from podcast_mcp.models import EditDecision, EpisodeProject, Track
+from podcast_mcp.models import EpisodeProject, Track
 from podcast_mcp.services.document.warm_preview_results import (
     WarmPreviewResult,
     warm_preview_result,
@@ -350,13 +349,6 @@ class _PlayPending(_PlayCompose, _PlayHeadroom):
             and stem_is_fresh(project, track.id, defaults=self._defaults)
         )
 
-    def _suggested_transcripts_key(self, edit: EditDecision) -> object:
-        """The words approving ``edit`` reads; every word when they cannot be bounded."""
-        reads = approve_transcript_inputs(self.project, edit, defaults=self._defaults)
-        if reads is not None:
-            return reads
-        return hashlib.sha256(self.project.transcript_data.model_dump_json().encode()).hexdigest()
-
     def _pending_window_path(self, window: PendingPreviewWindow, side: str) -> Path:
         edit = next(e for e in self.project.edit_decisions if e.id == window.edit_id)
         key = json.dumps(
@@ -372,9 +364,12 @@ class _PlayPending(_PlayCompose, _PlayHeadroom):
                 "stem_windows": self._stem_window_tracks(self.project) if side == "current" else [],
                 "edit": edit.model_dump(mode="json"),
                 "mix": self._mix_key(),
-                "transcripts": self._suggested_transcripts_key(edit)
-                if side == "suggested"
-                else None,
+                # The Suggested side re-optimizes the cut against every track's words.
+                "transcripts": None
+                if side == "current"
+                else hashlib.sha256(
+                    self.project.transcript_data.model_dump_json().encode()
+                ).hexdigest(),
                 "defaults": self._defaults,
                 "room_tone_pool": room_tone_pool_digest(self.project),
                 "room_tone_bed": room_tone_bed_digest(self.project),
