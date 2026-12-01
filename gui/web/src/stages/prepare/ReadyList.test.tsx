@@ -33,10 +33,10 @@ function settle(
 }
 
 describe("ReadyList", () => {
-  it("draws the Start row as the filled primary", () => {
+  it("draws the Prepare audio row as the filled primary", () => {
     render(<ReadyList rows={ROWS.notStarted} onAction={vi.fn()} />);
     expect(
-      screen.getByRole("button", { name: "Start, Transcribe" }),
+      screen.getByRole("button", { name: "Prepare audio, Transcribe" }),
     ).toHaveClass("primary");
   });
 

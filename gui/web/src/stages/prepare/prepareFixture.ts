@@ -142,8 +142,9 @@ export const ROWS = {
       id: "transcribe",
       state: "queued",
       title: "Transcribe",
-      detail: "Not started",
-      action: { label: "Start", run: "try-again" },
+      detail:
+        "Not started. Transcribes both tracks, then lines up and levels them. Time depends on this computer.",
+      action: { label: "Prepare audio", run: "try-again" },
     },
     ALIGN,
     CLEAN,

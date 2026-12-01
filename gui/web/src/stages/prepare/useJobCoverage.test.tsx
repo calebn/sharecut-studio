@@ -172,19 +172,24 @@ describe("mediaKeyOf", () => {
 });
 
 describe("a finished job and a source with no transcript", () => {
-  it("reads Not started with Start after Prepare was left and audio imported (R1)", () => {
+  it("reads Not started with Prepare audio after Prepare was left and audio imported (R1)", () => {
     recordJobMedia("j1", A);
     const { result } = setup({ id: "j1", key: AB });
     const { rows, phase } = screen(result.current, false);
     expect(phase).toBe("not-started");
-    expect(rows[1]).toMatchObject({ action: { run: "try-again" } });
+    expect(rows[1]).toMatchObject({
+      action: { label: "Prepare audio", run: "try-again" },
+    });
   });
 
   it("reads Not started after a reload that finds an old ok job (R7)", () => {
     const { result } = setup({ id: "j1", key: AB });
     const { rows, phase } = screen(result.current, false);
     expect(phase).toBe("not-started");
-    expect(rows[1]).toMatchObject({ action: { label: "Start" } });
+    expect(rows[1]).toMatchObject({
+      detail: expect.stringMatching(/^Not started\. Transcribes both tracks/),
+      action: { label: "Prepare audio" },
+    });
   });
 
   it("still reads Done for an old job when every source has utterances", () => {
@@ -192,7 +197,7 @@ describe("a finished job and a source with no transcript", () => {
     expect(screen(result.current, true).phase).toBe("done");
   });
 
-  it("reads Not started with Start after an analyze-only job on an untranscribed source (N4)", () => {
+  it("reads Not started with Prepare audio after an analyze-only job on an untranscribed source (N4)", () => {
     seedStudioJob(
       pipelineJobSnapshot({
         id: "j1",
@@ -204,7 +209,10 @@ describe("a finished job and a source with no transcript", () => {
     const { result } = setup({ id: "j1", key });
     const { rows, phase } = screen(result.current, false);
     expect(phase).toBe("not-started");
-    expect(rows[1]).toMatchObject({ action: { label: "Start" } });
+    expect(rows[1]).toMatchObject({
+      detail: expect.stringMatching(/^Not started\. Transcribes both tracks/),
+      action: { label: "Prepare audio" },
+    });
   });
 
   it("reads Done for a Prepare run seeded on this audio with a silent source", () => {

@@ -491,7 +491,7 @@ export const PhoneNotStarted: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(
-      canvas.getByRole("button", { name: "Start, Transcribe" }),
+      canvas.getByRole("button", { name: "Prepare audio, Transcribe" }),
     ).toBeVisible();
     if (canvasElement.getBoundingClientRect().width === 0) return;
     await expect(
