@@ -302,27 +302,29 @@ def suggested_preview_words(
     for (track_id, source_id), bounds in sorted(ranges.items(), key=lambda item: repr(item[0])):
         transcript = project.transcript_for_source(track_id, source_id)
         if transcript is not None:
-            for first, last in sorted(bounds):
-                words.extend(_words_and_neighbours(transcript, first, last))
+            words.extend(_words_and_neighbours(transcript, bounds))
     return words
 
 
 def _words_and_neighbours(
-    transcript: Transcript, first: float, last: float
+    transcript: Transcript, bounds: set[tuple[float, float]]
 ) -> list[TranscriptWord]:
-    """Words overlapping the range and its nearest kept word on either side."""
-    found = []
-    before = after = None
-    for word in transcript.words:
-        start, end = word.start, word.end
-        if start <= last and end >= first:
-            found.append(word)
-        elif not word.ignored and not word.suppressed:
-            if end < first and (before is None or end > before.end):
-                before = word
-            if start > last and (after is None or start < after.start):
-                after = word
-    found.extend(word for word in (before, after) if word is not None)
+    """Words overlapping each range and the closest kept words on each side."""
+    index = _WordIndex.build(transcript.words)
+    kept_by_start = [word for word in index.words if not word.ignored and not word.suppressed]
+    kept_by_end = sorted(kept_by_start, key=lambda word: word.end)
+    starts = [word.start for word in kept_by_start]
+    ends = [word.end for word in kept_by_end]
+    found: list[TranscriptWord] = []
+    for first, last in sorted(bounds):
+        found.extend(index.overlapping(first, last))
+        before = bisect_left(ends, first)
+        if before:
+            # Include every kept word tied for the nearest edge.
+            found.extend(kept_by_end[bisect_left(ends, ends[before - 1], hi=before) : before])
+        after = bisect_right(starts, last)
+        if after < len(starts):
+            found.extend(kept_by_start[after : bisect_right(starts, starts[after], lo=after)])
     return found
 
 
@@ -702,32 +704,38 @@ def _join_folds(
     return folds
 
 
+class _WordIndex(NamedTuple):
+    words: list[TranscriptWord]
+    starts: list[float]
+    end_reach: list[float]
+
+    @classmethod
+    def build(cls, words: Sequence[TranscriptWord]) -> _WordIndex:
+        ordered = sorted(words, key=lambda word: word.start)
+        return cls(
+            ordered,
+            [word.start for word in ordered],
+            list(accumulate((word.end for word in ordered), max)),
+        )
+
+    def overlapping(self, first: float, last: float) -> Iterator[TranscriptWord]:
+        start = bisect_left(self.end_reach, first)
+        stop = bisect_right(self.starts, last)
+        return (word for word in self.words[start:stop] if word.end >= first)
+
+
 def _words_near(project: EpisodeProject) -> Callable[[str, str | None, float, float], Any]:
     """A lookup of a source's words overlapping [first, last], bisected on the sorted words."""
-    index: dict[tuple[str, str | None], Any] = {}
+    index: dict[tuple[str, str | None], _WordIndex | None] = {}
 
     def near(track_id: str, source_id: str | None, first: float, last: float) -> list[Any] | None:
         if (track_id, source_id) not in index:
             transcript = project.transcript_for_source(track_id, source_id)
-            ordered = sorted(transcript.words, key=lambda w: w.start) if transcript else []
-            index[track_id, source_id] = (
-                (
-                    ordered,
-                    [w.start for w in ordered],
-                    list(accumulate((w.end for w in ordered), max)),
-                )
-                if transcript
-                else None
-            )
+            index[track_id, source_id] = _WordIndex.build(transcript.words) if transcript else None
         found = index[track_id, source_id]
         if found is None:
             return None
-        ordered, starts, ends = found
-        return [
-            w.model_dump(mode="json")
-            for w in ordered[bisect_left(ends, first) : bisect_right(starts, last)]
-            if w.end >= first
-        ]
+        return [word.model_dump(mode="json") for word in found.overlapping(first, last)]
 
     return near
 
