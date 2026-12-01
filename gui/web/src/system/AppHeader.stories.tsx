@@ -562,6 +562,11 @@ function TabletShell({
 }
 
 export const TabletLabels: Story = {
+  tags: ["wide-only"],
+  parameters: {
+    wideOnlyReason:
+      "The frame is a fixed 51.25 rem (820 px) so all five Stage labels show, which is wider than a 360 px phone viewport where the Stage bar gives way to the tab bar.",
+  },
   render: () => (
     <TabletShell width="51.25rem">
       <Header title="Episode Eleven" people={[]} />
@@ -581,6 +586,11 @@ export const TabletLabels: Story = {
 };
 
 export const TabletSaveFailed: Story = {
+  tags: ["wide-only"],
+  parameters: {
+    wideOnlyReason:
+      "The frame is a fixed 48 rem (768 px) to show the failed save beside the tablet header, which is wider than a 360 px phone viewport; the phone save state is covered by the untagged Failed story.",
+  },
   render: () => (
     <TabletShell width="48rem">
       <Header save={{ state: "failed" }} people={[]} />
