@@ -72,6 +72,9 @@ ISOLATED: dict[str, str] = {
         "same path inside one clock tick would read the earlier digest, so each test starts empty "
         "(#4578)."
     ),
+    "podcast_mcp.engines.bleed_gate:_WARNED": (
+        "Keyed by track id and reasons; a test that asserts the warning must see the first one."
+    ),
 }
 
 SHARED: dict[str, str] = {

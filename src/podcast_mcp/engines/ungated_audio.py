@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from podcast_mcp.engines.align import load_mono_window
+from podcast_mcp.engines.clips_ops import overlapped_crossfade_blend
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.media_probe import probe_media
 from podcast_mcp.engines.mono_downmix import ffmpeg_mono_mean_layout
@@ -18,7 +19,7 @@ from podcast_mcp.engines.session_timeline import (
     TimelineClipSpan,
     clip_timeline_overlap_to_source,
 )
-from podcast_mcp.models import ClipJoinMode, EpisodeProject
+from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.batch_scope import scoped_by_file, scoped_by_file_if_held, snapshot
 from podcast_mcp.util.binaries import in_process_identity, resolve_ffmpeg_pair
 from podcast_mcp.util.coded_error import CodedValueError
@@ -438,12 +439,10 @@ def load_wav_channels_window(
 
 
 def raw_evidence_layout_reason(project: EpisodeProject, track_id: str) -> str | None:
-    """Raw placement evidence requires the renderer to retain the declared timeline clock."""
-    if any(
-        clip.track_id == track_id
-        and clip.join_in_mode == ClipJoinMode.CROSSFADE
-        and clip.fade_in_ms > 0
-        for clip in project.clips
-    ):
+    """Raw placement evidence requires the renderer to retain the declared timeline clock.
+
+    Only an overlapped blended crossfade loses it; every other layout keeps it.
+    """
+    if overlapped_crossfade_blend(project, track_id):
         return "unsupported_crossfade_evidence_clock"
     return None

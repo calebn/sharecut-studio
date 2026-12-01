@@ -10,10 +10,20 @@ from podcast_mcp.engines.clips_ops import (
     abutting_pairs,
     clips_abut,
     clips_for_track,
+    overlapped_crossfade_blend,
     remove_timeline_range_from_clips,
     split_clip_at,
 )
-from podcast_mcp.models import Clip, EditMode, EpisodeProject, MediaAsset, Track, TrackRole
+from podcast_mcp.models import (
+    Clip,
+    ClipJoinMode,
+    EditMode,
+    EpisodeProject,
+    MediaAsset,
+    SourceRecording,
+    Track,
+    TrackRole,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -108,3 +118,130 @@ def test_abutting_pairs_skips_gapped_neighbours() -> None:
 
     assert abutting_pairs([a, b, c]) == [(a, b)]
     assert abutting_pairs([a]) == []
+
+
+def _blend_project(*clips: Clip) -> EpisodeProject:
+    project = EpisodeProject.create("blend", "/tmp/blend")
+    project.tracks = [
+        Track(
+            id="host",
+            label="host",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/host.wav", duration_sec=20.0),
+        )
+    ]
+    project.sources = [
+        SourceRecording(id="s1", path="raw/s1.wav", duration_sec=20.0),
+        SourceRecording(id="s2", path="raw/s2.wav", duration_sec=20.0),
+    ]
+    project.timeline.clips = list(clips)
+    return project
+
+
+def _join(
+    left: Clip,
+    right: Clip,
+    *,
+    mode: ClipJoinMode = ClipJoinMode.CROSSFADE,
+    fade_ms: int = 100,
+) -> EpisodeProject:
+    left.fade_out_ms = fade_ms
+    right.fade_in_ms = fade_ms
+    right.join_in_mode = mode
+    return _blend_project(left, right)
+
+
+def _named(clip: Clip, name: str) -> Clip:
+    return clip.model_copy(update={"id": name})
+
+
+def test_overlap_with_room_to_borrow_abstains() -> None:
+    project = _join(_named(_clip(0.0, 0.0, 1.5), "a"), _named(_clip(1.4, 3.0, 1.0), "b"))
+    assert overlapped_crossfade_blend(project, "host")
+
+
+def test_overlap_with_no_headroom_does_not_abstain() -> None:
+    project = _join(_named(_clip(0.0, 0.0, 1.5), "a"), _named(_clip(1.4, 0.0, 1.0), "b"))
+    assert not overlapped_crossfade_blend(project, "host")
+
+
+def test_overlap_on_a_fade_join_does_not_abstain() -> None:
+    project = _join(
+        _named(_clip(0.0, 0.0, 1.5), "a"),
+        _named(_clip(1.4, 3.0, 1.0), "b"),
+        mode=ClipJoinMode.FADE,
+    )
+    assert not overlapped_crossfade_blend(project, "host")
+
+
+def test_equal_timestamps_abstain() -> None:
+    project = _join(_named(_clip(1.0, 0.0, 1.5), "a"), _named(_clip(1.0, 3.0, 1.0), "b"))
+    assert overlapped_crossfade_blend(project, "host")
+
+
+def test_touching_crossfade_does_not_abstain() -> None:
+    project = _join(_named(_clip(0.0, 0.0, 1.5), "a"), _named(_clip(1.5, 3.0, 1.0), "b"))
+    assert not overlapped_crossfade_blend(project, "host")
+
+
+def test_nested_overlap_abstains() -> None:
+    project = _join(_named(_clip(0.0, 1.0, 4.0), "a"), _named(_clip(1.0, 8.0, 0.5), "b"))
+    assert overlapped_crossfade_blend(project, "host")
+
+
+def test_multi_source_touching_does_not_abstain_and_multi_source_overlap_does() -> None:
+    def pair(right_start: float) -> EpisodeProject:
+        left = _named(_clip(0.0, 2.0, 1.5), "a").model_copy(update={"source_id": "s1"})
+        right = _named(_clip(right_start, 6.0, 1.0), "b").model_copy(update={"source_id": "s2"})
+        return _join(left, right)
+
+    assert not overlapped_crossfade_blend(pair(1.5), "host")
+    assert overlapped_crossfade_blend(pair(1.4), "host")
+
+
+def test_timing_mapped_overlap_abstains() -> None:
+    mapped = Clip.model_validate(
+        {
+            "id": "m",
+            "track_id": "host",
+            "source_start": 0.0,
+            "source_end": 4.0,
+            "timeline_start": 0.0,
+            "timing": {"steps": [{"at": 2.0, "delta_sec": 0.2}]},
+        }
+    )
+    following = _named(_clip(4.1, 6.0, 1.0), "n")
+    project = _join(mapped, following)
+    assert overlapped_crossfade_blend(project, "host")
+
+
+def test_timing_mapped_touching_does_not_abstain() -> None:
+    mapped = Clip.model_validate(
+        {
+            "id": "m",
+            "track_id": "host",
+            "source_start": 0.0,
+            "source_end": 4.0,
+            "timeline_start": 0.0,
+            "timing": {"steps": [{"at": 2.0, "delta_sec": 0.2}]},
+        }
+    )
+    project = _join(mapped, _named(_clip(4.2, 6.0, 1.0), "n"))
+    assert not overlapped_crossfade_blend(project, "host")
+
+
+def test_clip_inside_a_timing_hole_does_not_abstain() -> None:
+    mapped = Clip.model_validate(
+        {
+            "id": "m",
+            "track_id": "host",
+            "source_start": 0.0,
+            "source_end": 4.0,
+            "timeline_start": 0.0,
+            "timing": {"steps": [{"at": 2.0, "delta_sec": 0.2}]},
+        }
+    )
+    inside = _named(_clip(2.05, 6.0, 0.1), "n")
+    project = _join(mapped, inside, fade_ms=100)
+    assert inside.timeline_start < mapped.timeline_end
+    assert not overlapped_crossfade_blend(project, "host")

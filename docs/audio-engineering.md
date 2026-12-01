@@ -1510,7 +1510,7 @@ The bounded path reads local raw context only and does not construct fresh whole
 
 Users can save `manual` or `declined` timing decisions with `set_retained_bleed_alignment_mode_tool` or `podcast edit bleed-alignment-choice`. For a preview proposal, pass its decision ID and the same track/window. Choices survive reopening and take priority over automatic correction across retained peers. Set the mode to `auto` to release a saved timing hold for future planning; this does not undo an applied move. A legacy recorder placement lock requires an explicit scoped `override_placement_lock`; this does not override saved manual or declined choices. `align_retained_bleed=False` disables the alignment check for one gate call.
 
-Crossfade layouts currently skip automatic acoustic gating and local alignment because their rendered sample clock can differ from raw clip placements. Gate apply also skips their ungated reconstruction, so a nondefault crossfade recipe cannot change audio outside a selected window. These skips require review, not a clean safety verdict.
+Only an overlapped blended crossfade (the right clip starts before the left clip ends) skips automatic acoustic gating and local alignment, because its rendered sample clock differs from raw clip placements. Gate apply also skips its ungated reconstruction, so a nondefault crossfade recipe cannot change audio outside a selected window. Touching blends, a crossfade-mode join across a gap (which plays plain fades) and lone clips keep the clock and are gated. These skips require review, not a clean safety verdict. A lane whose layout is now gated re-renders its stem, because the lane's layout key (its verdict and its peers') is part of its render hash.
 
 Audition context reports `retained_bleed_misalignment` when supported local long-delay evidence exists. It names `podcast-mute-bleed` and the alignment tools. A delay measurement does not prove that owner speech is absent or authorize muting it.
 
@@ -1639,9 +1639,14 @@ context and shifted null controls; it never claims that the lane owner is absent
 `edits/retained_bleed_alignment.py` plans immutable complete direct-source phrase
 moves, validates quiet seams in every source channel, and applies existing split
 and move operations on a working copy. Services own workspace history and render
-publication. The mixed lane is unchanged. Declared crossfade joins abstain with
-`unsupported_crossfade_evidence_clock`, because their rendered clock can differ
-from raw clip placement. Supported windows must cover the inferred copy phrase
+publication. The mixed lane is unchanged. Only an overlapped blended crossfade (the
+right clip starts before the left clip ends) abstains with
+`unsupported_crossfade_evidence_clock`, because render places that join late and
+the rendered clock differs from raw clip placement; lone clips, touching blends and
+a crossfade-mode join across a gap (which plays plain fades) keep the clock. The lane's
+layout key is part of its render hash, so a stem rendered before the lane was gated
+re-renders. An empty gate plan with an `unsupported_`
+or `unavailable_` reason is logged as a warning. Supported windows must cover the inferred copy phrase
 endpoints as well as independent interior probes. All known retained-copy peers in
 the region must corroborate one offset; uncertain or conflicting evidence abstains.
 Source-scoped user choices live in `editorial.retained_bleed_alignments`.

@@ -18,7 +18,11 @@ from podcast_mcp.edits.bleed_restore_targets import (
     selected_occurrence,
     state_digest,
 )
-from podcast_mcp.engines.bleed_gate import bleed_gate_payload, build_bleed_gate_plan
+from podcast_mcp.engines.bleed_gate import (
+    bleed_gate_payload,
+    build_bleed_gate_plan,
+    evidence_unavailable_reason,
+)
 from podcast_mcp.engines.play_audit import RenderDependencies, stem_is_fresh
 from podcast_mcp.engines.session_timeline import shift_at
 from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
@@ -134,8 +138,7 @@ def _inspect_locked(
         plan_state = (
             "unavailable_evidence"
             if any(
-                reason.startswith(("unavailable_", "unsupported_"))
-                or reason == "missing_transcript"
+                evidence_unavailable_reason(reason) or reason == "missing_transcript"
                 for reason in plan.reasons
             )
             else "ready"

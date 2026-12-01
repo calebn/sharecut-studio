@@ -459,19 +459,34 @@ def test_foreign_copy_fully_covered_by_safe_gate_does_not_retime_direct_phrase(
     assert plan.proposals == ()
 
 
-@pytest.mark.parametrize("participant", ["direct", "uncertain", "another"])
-def test_crossfade_clock_in_any_retained_participant_prevents_phrase_retiming(
-    tmp_path: Path, participant: str
-) -> None:
+def _blend_participant(p: EpisodeProject, participant: str, right_start: float) -> None:
     from podcast_mcp.models import ClipJoinMode
 
-    p = _episode(tmp_path)
     if participant == "another":
         p.tracks.append(p.tracks[1].model_copy(update={"id": "another"}))
         p.clips.append(p.clips[1].model_copy(update={"id": "clip-another", "track_id": "another"}))
         p.transcripts.append(p.transcripts[1].model_copy(update={"track_id": "another"}))
     clip = next(c for c in p.clips if c.track_id == participant)
-    clip.join_in_mode, clip.fade_in_ms = ClipJoinMode.CROSSFADE, 10
+    index = p.timeline.clips.index(clip)
+    left = clip.model_copy(update={"id": f"{clip.id}-a", "source_end": 3.6, "fade_out_ms": 100})
+    right = clip.model_copy(
+        update={
+            "id": f"{clip.id}-b",
+            "source_start": 3.7,
+            "timeline_start": right_start,
+            "join_in_mode": ClipJoinMode.CROSSFADE,
+            "fade_in_ms": 100,
+        }
+    )
+    p.timeline.clips[index : index + 1] = [left, right]
+
+
+@pytest.mark.parametrize("participant", ["direct", "uncertain", "another"])
+def test_overlapped_blended_crossfade_in_any_retained_participant_prevents_phrase_retiming(
+    tmp_path: Path, participant: str
+) -> None:
+    p = _episode(tmp_path)
+    _blend_participant(p, participant, 3.5)
     before = p.model_dump(by_alias=True)
     api = _api()
     plan = api.plan_retained_bleed_alignment(
@@ -481,6 +496,43 @@ def test_crossfade_clock_in_any_retained_participant_prevents_phrase_retiming(
     assert {"track_id": "direct", "reason": "unsupported_crossfade_evidence_clock"} in plan.skipped
     api.apply_retained_bleed_alignment(p, plan, defaults=load_defaults())
     assert p.model_dump(by_alias=True) == before
+
+
+@pytest.mark.parametrize("participant", ["direct", "uncertain", "another"])
+def test_touching_blended_crossfade_in_a_retained_participant_does_not_block_phrase_retiming(
+    tmp_path: Path, participant: str
+) -> None:
+    p = _episode(tmp_path)
+    _blend_participant(p, participant, 3.6)
+    plan = _api().plan_retained_bleed_alignment(
+        p, start_sec=0.8, end_sec=3.5, track_id="uncertain", defaults=load_defaults()
+    )
+    assert {
+        "track_id": "direct",
+        "reason": "unsupported_crossfade_evidence_clock",
+    } not in plan.skipped
+    assert not any(
+        row.get("reason") == "unsupported_crossfade_evidence_clock" for row in plan.skipped
+    )
+    if participant != "another":
+        assert plan.proposals
+
+
+def test_lone_crossfade_mode_clip_in_a_retained_participant_does_not_block_phrase_retiming(
+    tmp_path: Path,
+) -> None:
+    from podcast_mcp.models import ClipJoinMode
+
+    p = _episode(tmp_path)
+    clip = next(c for c in p.clips if c.track_id == "direct")
+    clip.join_in_mode, clip.fade_in_ms = ClipJoinMode.CROSSFADE, 10
+    plan = _api().plan_retained_bleed_alignment(
+        p, start_sec=0.8, end_sec=3.5, track_id="uncertain", defaults=load_defaults()
+    )
+    assert not any(
+        row.get("reason") == "unsupported_crossfade_evidence_clock" for row in plan.skipped
+    )
+    assert plan.proposals
 
 
 def test_only_interior_copy_probes_do_not_authorize_whole_phrase_move(

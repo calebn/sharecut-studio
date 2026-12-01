@@ -534,6 +534,41 @@ def test_invalid_restore_clipboard_refuses_without_mutating_project(tmp_path: Pa
     assert project.model_dump_json() == before
 
 
+@pytest.mark.parametrize(
+    "reasons, expected",
+    [
+        (("unsupported_crossfade_evidence_clock",), True),
+        (("unavailable_owner_source",), True),
+        (("uncertain_foreign_ownership",), False),
+    ],
+)
+def test_restore_render_warns_when_the_empty_plan_has_unavailable_evidence(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    reasons: tuple[str, ...],
+    expected: bool,
+) -> None:
+    project = _project(tmp_path)
+    project.clips[0] = _restore(project.clips[0], tmp_path / "source.wav", [(0.2, 0.6)])
+    monkeypatch.setattr(
+        "podcast_mcp.engines.transcript_gated_play.build_bleed_gate_plan",
+        lambda *_args, **_kwargs: BleedGatePlan(reasons=reasons),
+    )
+    with caplog.at_level("WARNING"):
+        _render(project, tmp_path / "restored.wav", None)
+    warned = [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelname == "WARNING" and reasons[0] in record.getMessage()
+    ]
+    assert len(warned) == int(expected)
+    with caplog.at_level("WARNING"):
+        caplog.clear()
+        _render(project, tmp_path / "again.wav", None)
+    assert not [r for r in caplog.records if reasons[0] in r.getMessage()]
+
+
 # delay is the clip edge on the track grid: round(0.10049 * 48000) = 4824 (not 100 ms = 4800).
 @pytest.mark.parametrize(
     "window, source_first, delay", [(None, 504, 4824), ((0.13749, 0.73749), 2280, 0)]

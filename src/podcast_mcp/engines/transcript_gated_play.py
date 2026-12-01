@@ -11,7 +11,11 @@ from typing import Any
 import numpy as np
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.engines.bleed_gate import BleedGatePlan, build_bleed_gate_plan
+from podcast_mcp.engines.bleed_gate import (
+    BleedGatePlan,
+    build_bleed_gate_plan,
+    warn_if_gate_has_no_effect,
+)
 from podcast_mcp.engines.bleed_restore import RestoreSupport
 from podcast_mcp.engines.session_timeline import DEFAULT_MERGE_GAP_SEC, SessionTimeline
 from podcast_mcp.models import EpisodeProject, TrackRole
@@ -332,6 +336,7 @@ def apply_track_transcript_gate(
     if timeline_end <= timeline_start:
         return wav_path
     plan = build_bleed_gate_plan(project, track_id, defaults=defaults)
+    warn_if_gate_has_no_effect(plan, track_id)
     return apply_bleed_gate_plan(
         wav_path,
         plan,

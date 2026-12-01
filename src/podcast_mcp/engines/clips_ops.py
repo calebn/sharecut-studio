@@ -872,6 +872,35 @@ def crossfade_borrow_sec(
     return round(steps * _BORROW_STEP_SEC, 6) if steps >= 1 else 0.0
 
 
+def overlapped_crossfade_blend(project: EpisodeProject, track_id: str) -> bool:
+    """True when render does not keep the declared clock on ``track_id``.
+
+    A blended crossfade whose right clip starts before the left clip ends is placed
+    at the chain end, so the lane renders longer than its raw placement by the
+    overlap and everything after the join shifts. Touching blends, crossfades
+    across a gap and lone clips keep the clock. Joins are read on the shells
+    render places, in timeline order.
+    """
+    clips = clips_for_track(project, track_id)
+    if not any(
+        clip.join_in_mode == ClipJoinMode.CROSSFADE and clip.fade_in_ms > 0 for clip in clips
+    ):
+        return False
+    from podcast_mcp.engines.timed_pieces import expand_timed_pieces
+
+    shells, _, _ = expand_timed_pieces(clips)
+    mutes: MuteIndex | None = None
+    for left, right in pairwise(shells):
+        if left.timeline_end - right.timeline_start <= SPAN_EPS_S:
+            continue
+        if crossfade_ms_at_join(left, right) <= 0:
+            continue
+        mutes = mutes or MuteIndex(project)
+        if crossfade_borrow_sec(project, left, right, mutes) > 0:
+            return True
+    return False
+
+
 def join_render_fields(
     prev: Clip | None, clip: Clip, project: EpisodeProject, index: MuteIndex | None = None
 ) -> dict[str, Any]:
