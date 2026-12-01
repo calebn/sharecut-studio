@@ -47,6 +47,28 @@ async function chrome(page: Page): Promise<Chrome> {
   });
 }
 
+async function settle(page: Page): Promise<void> {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        let frames = 0;
+        const tick = () => {
+          frames += 1;
+          if (frames >= 4) resolve();
+          else requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+  );
+}
+
+async function expectUnfolded(page: Page): Promise<void> {
+  await settle(page);
+  await expect.poll(async () => (await chrome(page)).folded).toBe(false);
+  await settle(page);
+  expect((await chrome(page)).folded).toBe(false);
+}
+
 async function labelGaps(page: Page): Promise<number[]> {
   return page.evaluate(() => {
     const spans = [
@@ -206,11 +228,13 @@ test("at 200% text an empty Prepare reaches the Import tile choices", async ({
     await goToStage(page, "prepare");
     await setRootFontSize(page, 32);
     const tile = page.getByRole("button", { name: /^Import audio/ }).first();
-    await tile.scrollIntoViewIfNeeded();
-    await expect(tile).toBeInViewport({ ratio: 1 });
+    await expect(page.locator("html")).toHaveAttribute("data-frame-short", "");
+    await expect.poll(async () => (await chrome(page)).tabs).toBe(0);
     await expect
       .poll(async () => (await chrome(page)).body)
-      .toBeGreaterThanOrEqual(HALF_OF_SCREEN);
+      .toBeGreaterThanOrEqual(HALF_OF_SCREEN + 100);
+    await tile.scrollIntoViewIfNeeded();
+    await expect(tile).toBeInViewport({ ratio: 1 });
     await expectNoHorizontalScroll(page);
   } finally {
     try {
@@ -233,10 +257,7 @@ test("at 16 px text nothing about the Prepare frame moved", async ({
   await openProject(page, e2eProjectPath, { stage: "prepare" });
   await setRootFontSize(page, 16);
   await expect(page.locator(".sys-prepare-handoff")).toBeVisible();
-  await expect(page.locator("html")).not.toHaveAttribute(
-    "data-frame-short",
-    "",
-  );
+  await expectUnfolded(page);
   const sizes = await chrome(page);
   expect(sizes.header).toBe(45);
   expect(sizes.tabs).toBe(56);
@@ -248,10 +269,10 @@ test("at 16 px text nothing about the Prepare frame moved", async ({
   await expectNoHorizontalScroll(page);
 });
 
-test("at 200% text the folded Edit header on a phone keeps two rows", async ({
+test("at 200% text the folded Prepare header on a phone keeps two rows", async ({
   page,
 }) => {
-  await openProject(page, e2eProjectPath, { stage: "edit" });
+  await openProject(page, e2eProjectPath, { stage: "prepare" });
   await setRootFontSize(page, 32);
   await expect(page.locator("html")).toHaveAttribute("data-frame-short", "");
   await expect
@@ -267,10 +288,7 @@ test("a landscape phone at 100% text does not fold Prepare for the list floor", 
   await openProject(page, e2eProjectPath, { stage: "prepare" });
   await setRootFontSize(page, 16);
   await expect(page.locator(".sys-prepare-handoff")).toBeVisible();
-  await expect(page.locator("html")).not.toHaveAttribute(
-    "data-frame-short",
-    "",
-  );
+  await expectUnfolded(page);
   await expectNoHorizontalScroll(page);
 });
 

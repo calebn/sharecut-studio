@@ -28,8 +28,10 @@
   padding: 0;
 }
 
-.stage-host--prepare:has(.sys-prepare-handoff) {
-  scroll-padding-block-end: var(--prepare-handoff-height);
+@container app (width < 60rem) {
+  .stage-host--prepare:has(.sys-prepare-handoff) {
+    scroll-padding-block-end: var(--prepare-handoff-height);
+  }
 }
 
 /* Preferred column width: a section shrinks and wraps to its own row. */

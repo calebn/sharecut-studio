@@ -827,7 +827,10 @@ button.sys-version-line {
     flex: 1 1 6rem;
   }
 
-  html[data-frame-short] .sys-header-left > .sys-header-menu {
+  html[data-frame-short]
+    .stage-frame[data-stage="prepare"]
+    .sys-header-left
+    > .sys-header-menu {
     flex: 0 1 auto;
   }
 
