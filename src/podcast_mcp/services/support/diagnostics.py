@@ -36,8 +36,7 @@ from podcast_mcp.models.project_format import (
 )
 from podcast_mcp.services.app import resolve_gui_static_root
 from podcast_mcp.services.collaboration import get_share_registry
-from podcast_mcp.services.pipeline import component_status
-from podcast_mcp.services.pipeline.install_failure import NetworkCause
+from podcast_mcp.services.pipeline import NetworkCause, component_status
 from podcast_mcp.services.support.doctor import (
     ffmpeg_probe_info,
     python_runtime_info,

@@ -44,7 +44,11 @@ if TYPE_CHECKING:
         completed_variant_files,
         current_source_digest,
     )
-    from podcast_mcp.services.pipeline.install_failure import InstallFailure, unexpected_text
+    from podcast_mcp.services.pipeline.install_failure import (
+        InstallFailure,
+        NetworkCause,
+        unexpected_text,
+    )
     from podcast_mcp.services.pipeline.models import (
         DEFAULT_WHISPER_MODEL,
         MODELS,
@@ -80,6 +84,7 @@ __all__ = [
     "ExportTarget",
     "InstallFailure",
     "ModelSpec",
+    "NetworkCause",
     "OnnxOverrideUnsupportedError",
     "PipelineRetryUnavailable",
     "PipelineRunIntent",
@@ -139,6 +144,7 @@ _MODULE_BY_NAME = {
     "models_for": "models",
     "BootstrapRequest": "bootstrap",
     "InstallFailure": "install_failure",
+    "NetworkCause": "install_failure",
     "unexpected_text": "install_failure",
     "install_model": "bootstrap",
     "model_status": "bootstrap",
