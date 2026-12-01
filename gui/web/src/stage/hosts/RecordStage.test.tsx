@@ -3085,7 +3085,7 @@ describe("Record stage takes", () => {
     const { container } = mount();
     await waitFor(() => {
       const badges = container.querySelectorAll(".sys-room-clip");
-      expect([...badges].map((b) => b.textContent)).toEqual(["2"]);
+      expect([...badges].map((b) => b.textContent)).toEqual(["Clipped 2"]);
     });
   });
 

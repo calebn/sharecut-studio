@@ -1700,6 +1700,75 @@ describe("RoomView, host phone Comments sheet during a take (#4660)", () => {
     });
   });
 
+  describe("the embedded host in phone landscape", () => {
+    afterEach(() => vi.unstubAllGlobals());
+    const landscapeHost = (over: Partial<RoomViewProps> = {}) =>
+      hostPhone({
+        viewerWidth: "phone-landscape",
+        embedded: true,
+        endRoom: { busy: false, onEnd: vi.fn() },
+        onStartTake: vi.fn(),
+        onStopTake: vi.fn(),
+        ...over,
+      });
+    const slots = () =>
+      [...document.querySelectorAll(".sys-dock [data-slot]")].map((el) =>
+        el.getAttribute("data-slot"),
+      );
+
+    it("collapses to the peek on entry, as the portrait phone does", () => {
+      stubViewportShell("phone", { short: true });
+      landscapeHost({ phase: WAITING });
+      expect(sheet()).toBeNull();
+      expect(peek()).toHaveAttribute("aria-expanded", "false");
+      expect(document.querySelector(".sys-room-view")).toHaveAttribute(
+        "data-width",
+        "phone-landscape",
+      );
+    });
+
+    it("keeps the peek, its preview line and the unread count across the rotation", () => {
+      const view = landscapeHost({ phase: LIVE });
+      view.update({ notes: [guestNote("a", "Check the intro")] });
+      expect(peek()).toHaveTextContent("Jon: Check the intro");
+      expect(badge()).toHaveTextContent("1 unread");
+      view.update({ viewerWidth: "phone" });
+      expect(peek()).toHaveTextContent("Jon: Check the intro");
+      expect(badge()).toHaveTextContent("1 unread");
+    });
+
+    it("opens the sheet from the peek and keeps it open", async () => {
+      landscapeHost({ phase: LIVE });
+      await userEvent.click(peek());
+      expect(sheet()).toBeVisible();
+    });
+
+    it("tags each dock control with its rail slot", () => {
+      const view = landscapeHost({ phase: WAITING });
+      expect(slots()).toEqual(["mute", "notes", "more"]);
+      view.update({ phase: LIVE });
+      expect(slots()).toEqual(["mute", "comment", "pause", "notes", "more"]);
+      view.update({ phase: PAUSED });
+      expect(slots()).toEqual(["mute", "comment", "stop", "notes", "more"]);
+    });
+
+    it("hides the dock's Comments button in the rail by CSS, since the peek is the door", () => {
+      const css = readFileSync(
+        join(SRC_ROOT, "styles/partials/system-record.css"),
+        "utf8",
+      );
+      expect(css).toMatch(
+        /\[data-width="phone-landscape"\]\[data-embedded\]\s+\.sys-dock\[data-seat="host"\]\s+\.sys-dock-notes\s*\{\s*display: none;/,
+      );
+    });
+
+    it("leaves a guest in phone landscape with no peek and the Notes button", () => {
+      renderRoom({ viewerWidth: "phone-landscape", notes: NOTES });
+      expect(document.querySelector(".sys-room-view-peek")).toBeNull();
+      expect(document.querySelector('[data-slot="notes"]')).not.toBeNull();
+    });
+  });
+
   it("stays collapsed through a mid-take reconnect, paused or not", () => {
     const view = hostPhone();
     view.update({

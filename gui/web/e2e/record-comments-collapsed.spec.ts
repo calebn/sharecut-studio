@@ -249,7 +249,7 @@ test.describe("host phone, collapsed during a take", () => {
     [667, 375],
     [320, 568],
   ] as const) {
-    test(`${width}x${height}${width > height ? " landscape, bottom dock on a host phone" : ""}: a comment arriving moves neither the peek, the dock nor the tile grid`, async ({
+    test(`${width}x${height}${width > height ? " landscape, dock column on a host phone" : ""}: a comment arriving moves neither the peek, the dock nor the tile grid`, async ({
       browser,
     }) => {
       test.slow();

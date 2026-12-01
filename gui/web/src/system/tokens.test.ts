@@ -110,6 +110,8 @@ const STACKED_EDIT_TOKENS = [
 ];
 
 const PREPARE_TOKENS = ["--prepare-list-min"];
+// The host Record room's floor for the frame fit (useShortFrame).
+const RECORD_ROOM_TOKENS = ["--stage-record-room-min"];
 
 const PHONE_EDIT_TOKENS = [
   "--phone-edit-bar-stacked-height",
@@ -152,6 +154,7 @@ describe("theme tokens.css", () => {
       ...Object.keys(STAGE_LAYOUT),
       ...SHEET_CLEARANCE_TOKENS,
       ...STACKED_EDIT_TOKENS,
+      ...RECORD_ROOM_TOKENS,
       ...PHONE_EDIT_TOKENS,
       ...PREPARE_TOKENS,
     ]);

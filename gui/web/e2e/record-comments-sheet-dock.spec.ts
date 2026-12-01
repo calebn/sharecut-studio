@@ -28,6 +28,7 @@ test.use({ launchOptions: { args: [...CHROMIUM_FAKE_MEDIA_ARGS] } });
 
 const BOTTOM = "--room-sheet-bottom";
 const END = "--room-sheet-end";
+const FLOOR = "--room-sheet-floor";
 const DETENTS = ["peek", "half", "full"] as const;
 type Detent = (typeof DETENTS)[number];
 
@@ -88,10 +89,24 @@ async function expectDockReachable(page: Page) {
   );
 }
 
+/**
+ * Bottom mode: the panel's foot meets the dock's top. End mode (a landscape
+ * phone): the panel's end edge meets the dock column's start and its foot rests
+ * on the column's foot.
+ */
 async function expectRestsOnDock(page: Page) {
   await expect
     .poll(async () => {
       const [p, d] = [await rectOf(panel(page)), await rectOf(dock(page))];
+      const mode = await page.evaluate(() =>
+        document.documentElement.getAttribute("data-room-sheet"),
+      );
+      if (mode === "end") {
+        return Math.max(
+          Math.abs(p.right - d.left),
+          Math.abs(p.bottom - d.bottom),
+        );
+      }
       return Math.abs(p.bottom - d.top);
     })
     .toBeLessThanOrEqual(1);
@@ -100,14 +115,15 @@ async function expectRestsOnDock(page: Page) {
 async function expectNoRoomSheetState(page: Page) {
   expect(
     await page.evaluate(
-      ([bottom, end]) => ({
+      ([bottom, end, floor]) => ({
         bottom: document.documentElement.style.getPropertyValue(bottom!),
         end: document.documentElement.style.getPropertyValue(end!),
+        floor: document.documentElement.style.getPropertyValue(floor!),
         mode: document.documentElement.getAttribute("data-room-sheet"),
       }),
-      [BOTTOM, END],
+      [BOTTOM, END, FLOOR],
     ),
-  ).toEqual({ bottom: "", end: "", mode: null });
+  ).toEqual({ bottom: "", end: "", floor: "", mode: null });
 }
 
 const HOST_VIEWPORTS = [

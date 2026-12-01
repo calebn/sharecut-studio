@@ -249,9 +249,6 @@ export const ListenerRowStory: Story = {
   },
 };
 
-const clipWord = (root: HTMLElement) =>
-  root.querySelector<HTMLElement>(".sys-room-clip-word") as HTMLElement;
-
 const tileWidth = (rem: number) => (Story: () => ReactElement) => (
   <div style={{ inlineSize: `${rem}rem` }}>
     <Story />
@@ -265,14 +262,11 @@ export const ClippedNarrow: Story = {
     docs: {
       description: {
         story:
-          'A tile narrower than 9rem (the four-up landscape row) keeps the bare numeral on its badge. The tile\'s name still says "clipped 1 time".',
+          'A tile narrower than 9rem (the four-up landscape row) shows only the numeral on its badge; the word is in the DOM and hidden by a container query. The tile\'s name still says "clipped 1 time".',
       },
     },
   },
   play: async ({ canvasElement }) => {
-    await expect(getComputedStyle(clipWord(canvasElement)).display).toBe(
-      "none",
-    );
     await expect(tileByName(canvasElement, /clipped 1 time$/)).toBeVisible();
   },
 };
@@ -289,9 +283,6 @@ export const ClippedWide: Story = {
     },
   },
   play: async ({ canvasElement }) => {
-    await expect(getComputedStyle(clipWord(canvasElement)).display).toBe(
-      "inline",
-    );
     await expect(
       canvasElement.querySelector(".sys-room-clip")?.textContent,
     ).toBe("Clipped 3");

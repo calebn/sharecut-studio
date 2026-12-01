@@ -1182,6 +1182,167 @@ export const HostLandscape: Story = {
   },
 };
 
+/** The room's box on a short landscape phone: the frame body at 568x275 or 700x275 (the 320 px phone, folded frame). */
+const hostLandscapeFrame = (rem: number) => (Story: () => ReactElement) => (
+  <div style={{ blockSize: "17.1875rem", inlineSize: `${rem}rem` }}>
+    <Story />
+  </div>
+);
+
+const hostLandscapeArgs: Partial<RoomViewProps> = {
+  seat: "host",
+  embedded: true,
+  viewerWidth: "phone-landscape",
+  people: [MAYA_YOU, JON_YOU, ANNEKE_GUEST],
+  selfName: "Maya Okafor",
+  sessionName: "Session 3",
+  notes: [],
+  defaultNotesOpen: true,
+  collapseNotesInTake: true,
+  endRoom: { busy: false, onEnd: fn() },
+  takes: <p className="sys-takes-empty">Takes list goes here.</p>,
+};
+
+const hostLandscapeParameters = {
+  ...viewportStoryParameters,
+  wideOnlyReason:
+    "The landscape phone layout needs more than 360 px of width for four tiles beside the rail.",
+} as const;
+
+/** The rail's controls by slot. The dock's Comments button ("notes") is in the DOM but hidden by CSS: the peek is the door. */
+const railSlots = (root: HTMLElement) =>
+  [...root.querySelectorAll(".sys-dock [data-slot]")]
+    .map((el) => el.getAttribute("data-slot") ?? "")
+    .filter((slot) => slot !== "notes");
+
+type HostLandscapeKind = Pick<
+  Story,
+  "args" | "play" | "parameters" | "decorators" | "tags"
+>;
+
+function hostLandscape(
+  rem: number,
+  args: Partial<RoomViewProps>,
+  slots: string[],
+  description: string,
+): HostLandscapeKind {
+  return {
+    args: { ...hostLandscapeArgs, ...args },
+    tags: ["wide-only"],
+    decorators: [hostLandscapeFrame(rem)],
+    parameters: {
+      ...hostLandscapeParameters,
+      docs: { description: { story: description } },
+    },
+    play: async ({ canvasElement }) => {
+      await expect(tileCount(canvasElement)).toBe(4);
+      await expect(peekText(canvasElement)).toContain("Comments");
+      await expect([...railSlots(canvasElement)].sort()).toEqual(
+        [...slots].sort(),
+      );
+      await expect(
+        canvasElement.querySelectorAll(".sys-room-view-peek"),
+      ).toHaveLength(1);
+    },
+  };
+}
+
+const IDLE_SLOTS = ["more", "mute"];
+const LIVE_SLOTS = ["more", "mute", "comment", "pause"];
+const PAUSED_SLOTS = ["more", "mute", "comment", "stop"];
+const RAIL_NOTE =
+  "The embedded host on a short landscape phone: a one-row header, four tiles sized by the height left, the Comments peek under them and a 2x3 rail on the right edge (Mute, Record and Pause or Stop on the thumb side; More and Comment beside them). The tab bar has folded into the header's Stage menu.";
+
+export const HostLandscapeEmbeddedIdle: Story = hostLandscape(
+  35.5,
+  { phase: WAITING },
+  IDLE_SLOTS,
+  `${RAIL_NOTE} Idle at 568 px wide: Record, Mute and More.`,
+);
+
+export const HostLandscapeEmbeddedLive: Story = hostLandscape(
+  35.5,
+  { phase: LIVE },
+  LIVE_SLOTS,
+  `${RAIL_NOTE} Live: Stop take (hold), Pause, Comment, Mute and More.`,
+);
+
+export const HostLandscapeEmbeddedLiveWide: Story = hostLandscape(
+  43.75,
+  { phase: LIVE },
+  LIVE_SLOTS,
+  "The same room at 700 px wide: the tiles widen, the rail keeps its size.",
+);
+
+export const HostLandscapeEmbeddedPaused: Story = hostLandscape(
+  35.5,
+  { phase: { kind: "paused", clockSec: 1230 } },
+  PAUSED_SLOTS,
+  `${RAIL_NOTE} Paused: Resume on the disc and Stop take beside Comment.`,
+);
+
+export const HostLandscapeEmbeddedSaving: Story = hostLandscape(
+  35.5,
+  {
+    phase: { kind: "saving", savedPeople: 1, totalPeople: 3 },
+    people: [
+      { ...MAYA_YOU, saving: "saved" },
+      { ...JON_YOU, saving: { done: 10, total: 10 } },
+      ANNEKE_SAVING(4),
+    ],
+  },
+  ["more"],
+  `${RAIL_NOTE} Saving after Stop: the rail keeps the status line and More.`,
+);
+
+export const HostLandscapeEmbeddedSaved: Story = hostLandscape(
+  35.5,
+  {
+    phase: { kind: "saved" },
+    people: [{ ...MAYA_YOU, saving: "saved" }, ...SAVED_GUESTS],
+  },
+  IDLE_SLOTS,
+  `${RAIL_NOTE} Saved: Record for another take, and End room in the header.`,
+);
+
+export const HostLandscapeEmbeddedLongLockedChip: Story = hostLandscape(
+  35.5,
+  {
+    phase: LIVE,
+    sessionName: "Session 3: the long road to the aligned dialogue",
+    target: (
+      <SessionTargetChip
+        locked
+        target={{ kind: "replace", fromSec: 724, toSec: 1049 }}
+        session="Session 3"
+      />
+    ),
+  },
+  LIVE_SLOTS,
+  "The widest header: a long session name and a locked Replace chip. The name and the chip ellipsize first, so the status pill and End room stay whole on the one row.",
+);
+
+export const HostLandscapeEmbeddedReasonLongName: Story = {
+  ...hostLandscape(
+    35.5,
+    {
+      phase: WAITING,
+      recordDisabledReason:
+        "Waiting for Alexandria Bartholomew-Featherstonehaugh to allow the microphone",
+    },
+    IDLE_SLOTS,
+    "Record's reason, printed above the rail's controls with a long guest name. It wraps inside the rail and the controls stay reachable.",
+  ),
+  play: async ({ canvasElement }) => {
+    const reason = canvasElement.querySelector<HTMLElement>(".sys-dock-reason");
+    await expect(reason).not.toBeNull();
+    await expect(reason?.textContent).toContain("Alexandria");
+    await expect(
+      within(canvasElement).getByRole("button", { name: "Record" }),
+    ).toBeDisabled();
+  },
+};
+
 const DECLINED_JON: RoomPerson = { ...JON_YOU, presence: "declined" };
 
 const declinedBar = (root: HTMLElement) =>
