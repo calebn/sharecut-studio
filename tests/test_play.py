@@ -1081,3 +1081,44 @@ def test_play_compose_adds_unbaked_gain_and_writes_atomic(
         ["host"], 0.0, 1.0, tier="raw", dry_run=True, publish_audition=False, rerender=True
     )
     assert gains == [6.0]
+
+
+def test_raw_audition_follows_a_moved_clip_source(minimal_project, tmp_workspace) -> None:
+    """A clip whose source moves plays its new audio for the same timeline window (#4878)."""
+    import random
+    import wave
+
+    raw = tmp_workspace / "raw" / "host.wav"
+    rng = random.Random(4878)
+    with wave.open(str(raw), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(16_000)
+        handle.writeframes(bytes(rng.randrange(256) for _ in range(2 * 16_000 * 4)))
+    proj = load_project(minimal_project)
+    proj.tracks = [
+        Track(
+            id="host",
+            label="Host",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/host.wav", duration_sec=4, sample_rate=16_000, channels=1),
+        )
+    ]
+    proj.clips = [
+        Clip(id="c1", track_id="host", source_start=0.0, source_end=2.0, timeline_start=0.0)
+    ]
+    save_project(proj, minimal_project)
+
+    def played() -> bytes:
+        ws = ProjectWorkspace.open(minimal_project)
+        result = PlayService(ws).play(
+            PlayRequest(source="track:host", start_sec=0.0, end_sec=1.0), dry_run=True
+        )
+        return result.wav_path.read_bytes()
+
+    before = played()
+    proj = load_project(minimal_project)
+    proj.clips[0].source_start, proj.clips[0].source_end = 2.0, 4.0
+    save_project(proj, minimal_project)
+
+    assert played() != before

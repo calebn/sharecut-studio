@@ -53,6 +53,12 @@ _FULL_STEM_RERENDER_MIN_SEC = 60.0
 _PLAY_RENDER_LOCK_TIMEOUT_SEC = 2.0
 
 
+def _raw_extract_extra(ext_start: float, ext_end: float, *, several: bool) -> str:
+    """The raw audition key's extra: the source range read and, for media with several
+    audio streams, the stream marker."""
+    return f"src{ext_start:.6f}-{ext_end:.6f}" + (":a0" if several else "")
+
+
 def _wav_peak_abs(path: Path) -> float | None:
     """Peak absolute sample in [0, 1], or None if unreadable."""
     try:
@@ -269,12 +275,16 @@ class _PlayStems(_PlayCache):
             media, ext_start, ext_end = timeline_range_to_source(
                 self.project, tid, timeline_start, timeline_end
             )
+            # The key carries the source range read, so moving a clip's source mapping never
+            # replays the old bytes for the same timeline window (#4878).
             out = self._cache_path(
                 f"raw_{tid}",
                 timeline_start,
                 timeline_end,
                 media,
-                extra="a0" if has_several_audio_streams(media) else "",
+                extra=_raw_extract_extra(
+                    ext_start, ext_end, several=has_several_audio_streams(media)
+                ),
             )
             if not out.is_file():
                 FFmpegEngine().extract_segment(media, out, ext_start, ext_end)
