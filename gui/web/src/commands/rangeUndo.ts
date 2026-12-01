@@ -1,4 +1,4 @@
-import { rangeIsCurrent } from "../edit/rangeSelection";
+import { rangeIsCurrent, resolveSelectionRange } from "../edit/rangeSelection";
 import { useDawStore } from "../state/dawStore";
 import { isRangeSelection, selectedClipIdsOf } from "../state/selection";
 import type { HistoryEntryId, Selection } from "../types/project";
@@ -33,6 +33,26 @@ export function rememberConsumedRange(
     range,
     pieces: [],
   };
+}
+
+/** Is a Split at these times the Split at `range`'s own edges? */
+export function splitsAtRangeEdges(
+  range: Selection,
+  atTime: number,
+  extraAtTimes: readonly number[],
+): boolean {
+  const project = useDawStore.getState().project;
+  if (!project || range === null || !isRangeSelection(range)) return false;
+  const [target] = resolveSelectionRange(project, range).targets;
+  if (!target?.intervals.length) return false;
+  const start = target.intervals[0]!.start;
+  const end = target.intervals.at(-1)!.end;
+  const times = [atTime, ...extraAtTimes];
+  return (
+    times.includes(start) &&
+    (end === start || times.includes(end)) &&
+    times.every((t) => t === start || t === end)
+  );
 }
 
 /** The Split that left `head` selected these clips in place of its range. */
@@ -74,12 +94,15 @@ export function restoreConsumedRange(
     memory.projectPath !== projectPath ||
     s.projectEpoch !== memory.epoch ||
     !s.project ||
+    s.rangeArmed ||
+    s.rangeDraft !== null ||
     !stillShowsWhatTheEditLeft(s.selection, memory.pieces)
   )
     return;
   if (
-    memory.range.kind === "range" &&
-    !rangeIsCurrent(s.project, memory.range.target)
+    memory.range.kind === "range"
+      ? !rangeIsCurrent(s.project, memory.range.target)
+      : resolveSelectionRange(s.project, memory.range).targets.length !== 1
   )
     return;
   s.setSelection(memory.range);

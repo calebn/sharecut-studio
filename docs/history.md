@@ -357,9 +357,10 @@ Undo keeps its own entry even when it waits behind a Mod+Z.
 Cut, and a Split at a range's edges, remember the range and the history entry the
 edit left (`commands/rangeUndo.ts`). When this tab's Undo succeeds for that entry,
 in the same opening, and the person has selected nothing since (a Split's own
-pieces do not count), the range is selected again, as Pro Tools and Logic do. A
-range that no longer fits the timeline, a refused Undo or an Undo of another entry
-restores nothing.
+pieces do not count) and is not drawing a range, the range is selected again, as
+Pro Tools and Logic do. A range or words that no longer resolve on the shown
+project, a refused Undo or an Undo of another entry restores nothing; a Split at
+the playhead, or a Cut of a conflict row's own range, remembers nothing.
 
 **Undo says when it waits (#1680).** A press that has to wait for saves is recorded
 as a queued move (`commands/undoWait.ts`: the action, the step it meant, and its state

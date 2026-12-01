@@ -256,7 +256,12 @@ export async function runRangeAction(
         live.announceStatus("Range suggestion queued. Reconnect to send it.");
       else {
         if (live.selection === selection) live.setSelection(null);
-        if (action === "cut" && applies && result.type === "Applied")
+        if (
+          action === "cut" &&
+          applies &&
+          !override &&
+          result.type === "Applied"
+        )
           rememberConsumedRange(replyHistoryHead(result), selection);
         const shown = result.type === "Applied" ? cutToast : null;
         const current = useDawStore.getState();

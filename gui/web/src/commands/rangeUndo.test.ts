@@ -114,6 +114,8 @@ beforeEach(() => {
     frozenReview: false,
     projectEpoch: 1,
     selection: range,
+    rangeArmed: false,
+    rangeDraft: null,
     rangeBusy: false,
     joinMutationInFlight: false,
     shellBreakpoint: "desktop",
@@ -177,6 +179,48 @@ describe("Undo brings back the range a Cut or Split consumed (#3505)", () => {
     serverUndoes();
     await execute("history.undo", { expectedHeadId: "h-cut" });
     expect(selection()).toBe(chosen);
+  });
+
+  it("leaves a range the person is drawing", async () => {
+    rememberConsumedRange(head("h-cut"), range);
+    const draft = { start: 1, end: 3, trackIds: ["host"] };
+    useDawStore.setState({
+      project: afterCut,
+      selection: null,
+      rangeArmed: true,
+      rangeDraft: draft,
+    });
+    serverUndoes();
+    await execute("history.undo", { expectedHeadId: "h-cut" });
+    expect(selection()).toBeNull();
+    expect(useDawStore.getState()).toMatchObject({
+      rangeArmed: true,
+      rangeDraft: draft,
+    });
+  });
+
+  it("does not bring a range back after a Split at the playhead", async () => {
+    vi.mocked(submitQueuedDocumentCommand).mockImplementation(async () => {
+      useDawStore.setState({ project: afterSplit });
+      return {
+        history_head_id: "h-split",
+        split_outcome: {
+          kind: "split",
+          times: [10],
+          pieces: [{ track_id: "host", clip_id: "c2" }],
+        },
+        command: { payload: { result: { operation: "split_clips_at" } } },
+      };
+    });
+    await execute(
+      "edit.bladeCut",
+      { atTime: 10, trackIds: ["host"] },
+      { skipWhen: true },
+    );
+    useDawStore.setState({ selection: null });
+    serverUndoes();
+    await execute("history.undo", { expectedHeadId: "h-split" });
+    expect(selection()).toBeNull();
   });
 
   it("waits for the undo of its own edit, not a later one", async () => {
