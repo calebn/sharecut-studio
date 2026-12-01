@@ -1,14 +1,9 @@
-import type { ShellBreakpoint } from "../state/types";
 import type { CoverProps } from "../system/Cover";
 import type { JoinMic } from "../system/joinSheetModel";
 import type { RoomAlertInput } from "../system/roomAlertModel";
 import { clockText, type RoomPhase } from "../system/roomPhase";
 import type { RoomSaving } from "../system/roomTileModel";
-import type {
-  RoomPerson,
-  RoomRole,
-  ViewerWidth,
-} from "../system/roomViewModel";
+import type { RoomPerson, RoomRole } from "../system/roomViewModel";
 import type { TakeInput, TakeLineInput } from "../system/takesTrayModel";
 import { dbToFraction } from "../ui/metering";
 import { NETWORK_COVER_COPY } from "./bootCopy";
@@ -412,16 +407,6 @@ export function joinMic(
     return lost;
   }
   return { status: "idle" };
-}
-
-export function guestViewerWidth(
-  shell: ShellBreakpoint,
-  landscape: boolean,
-): ViewerWidth {
-  if (shell !== "phone") {
-    return "desktop";
-  }
-  return landscape ? "phone-landscape" : "phone";
 }
 
 export function guestRoomAlerts(

@@ -8,6 +8,7 @@ import {
   lookingInCount,
   lookingInLine,
   notePeek,
+  roomViewerWidth,
   roomViewModel,
   tileProps,
 } from "./roomViewModel";
@@ -474,6 +475,29 @@ describe("roomViewModel phone", () => {
       roomViewModel(base({ viewerWidth: "phone-landscape", notes })).peek,
     ).toBeNull();
     expect(roomViewModel(base({ notes })).peek).toBeNull();
+  });
+
+  it("keeps the peek for a host in phone landscape", () => {
+    const notes = [note("a", "12:02")];
+    expect(
+      roomViewModel(
+        base({
+          role: "host",
+          viewerWidth: "phone-landscape",
+          notes,
+          selfName: "Jon",
+        }),
+      ).peek,
+    ).toEqual({ author: "Rosa Diaz", text: "Note a", time: "12:02" });
+  });
+});
+
+describe("roomViewerWidth", () => {
+  it("separates phone, phone landscape and desktop", () => {
+    expect(roomViewerWidth("phone", false)).toBe("phone");
+    expect(roomViewerWidth("phone", true)).toBe("phone-landscape");
+    expect(roomViewerWidth("tablet", true)).toBe("desktop");
+    expect(roomViewerWidth("desktop", false)).toBe("desktop");
   });
 });
 

@@ -1357,6 +1357,209 @@
   z-index: 1;
 }
 
+/* The embedded host on a short landscape phone (spec-record, Room: row of 4 and a
+   right-edge bar). The frame folds on Record, so the room has the whole body: one
+   header row, tiles sized by the height left, the Comments peek under them and a
+   2x3 rail of controls spanning the room's height. Guest and producer landscape
+   keep the shared rules above. */
+.sys-room-view[data-width="phone-landscape"][data-embedded] {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-room-view-header {
+  grid-column: 1;
+  grid-row: 1;
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  gap: var(--space-3);
+  min-block-size: var(--touch-min);
+  padding-inline: var(--space-3);
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-room-view-header:has(> .sys-room-view-end[data-busy]) {
+  flex-wrap: wrap;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-room-view-body {
+  grid-row: 2;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-room-view-peek {
+  grid-column: 1;
+  grid-row: 3;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-room-view-session {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-room-view-target {
+  display: flex;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-room-view-target,
+.sys-room-view[data-width="phone-landscape"][data-embedded] .sys-target-chip {
+  flex-wrap: nowrap;
+  min-inline-size: 0;
+  overflow: hidden;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-target-chip
+  > span:not(.sys-target-reason) {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Said to a screen reader, not printed: a description must stay in the tree. */
+.sys-room-view[data-width="phone-landscape"][data-embedded] .sys-target-reason {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded] .sys-target-script {
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+}
+
+/* End room never shrinks; at large text the pill gives way first, as on the portrait page. */
+.sys-room-view[data-width="phone-landscape"][data-embedded] .sys-room-view-end {
+  flex: none;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded] .sys-pill {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded] .sys-pill-text {
+  min-inline-size: 0;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded] .sys-room-view-end {
+  margin-inline-start: var(--space-3);
+}
+
+/* Tiles take the height the room has left, so four of them stay one readable row. */
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-room-view-stage {
+  padding: var(--space-3);
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-room-view-grid {
+  flex: 1 1 0;
+  min-block-size: 0;
+  margin-block: 0;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded] .sys-room-slot {
+  min-block-size: 0;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded] .sys-room-tile {
+  aspect-ratio: auto;
+  block-size: 100%;
+}
+
+/* The rail: two 48 px columns, the thumb's side (inline-end) holding Mute, Record
+   and Pause or Stop, the inner one More and Comment. The frame already pads the
+   safe area, so the shared rule's own inset is not added again. */
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-room-view-dock {
+  grid-row: 1 / -1;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-room-view-dock
+  > .sys-dock {
+  display: grid;
+  grid-template-columns: 3rem 3rem;
+  grid-template-areas:
+    "reason reason"
+    "more mute"
+    "record record"
+    "comment pause";
+  align-content: center;
+
+  /* A rail taller than the room (large text) grows downward, so its top stays in reach. */
+  align-content: safe center;
+  justify-items: center;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-1) var(--space-3);
+  overflow: visible;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded] .sys-dock-center,
+.sys-room-view[data-width="phone-landscape"][data-embedded] .sys-dock-far {
+  display: contents;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-dock[data-seat="host"]
+  .sys-dock-notes {
+  display: none;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-dock
+  [data-slot="mute"] {
+  grid-area: mute;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-dock
+  [data-slot="more"] {
+  grid-area: more;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-dock
+  [data-slot="comment"] {
+  grid-area: comment;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-dock
+  :is([data-slot="pause"], [data-slot="stop"]) {
+  grid-area: pause;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-dock
+  :is(.sys-record, .sys-dock-status) {
+  grid-area: record;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-dock
+  .sys-dock-reason {
+  grid-area: reason;
+}
+
+/* The stop question opens toward the room, not off the viewport's edge. */
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-record-confirm {
+  inset-block: 50% auto;
+  inset-inline: auto calc(100% + var(--space-3));
+  translate: 0 -50%;
+}
+
 .sys-takes-tray {
   box-sizing: border-box;
   block-size: 100%;

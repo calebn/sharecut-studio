@@ -33,6 +33,7 @@ html[data-room-sheet="end"]:not([data-keyboard="open"])
   .bottom-sheet-root:has(> .bottom-sheet.sys-room-comments) {
   inset-inline-end: var(--room-sheet-end);
   padding-inline-end: 0;
+  bottom: var(--room-sheet-floor, var(--frame-bottom-chrome));
 }
 
 /* A phone's sheet never covers the header row, at any detent: its slot starts at

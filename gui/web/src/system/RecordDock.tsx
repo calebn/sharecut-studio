@@ -123,6 +123,7 @@ export function RecordDock({
     <button
       type="button"
       className={`sys-dock-btn${seat === "guest" ? " sys-dock-btn--primary" : ""}`}
+      data-slot="mute"
       aria-label={muted ? "Unmute" : "Mute"}
       title={`${muted ? "Unmute" : "Mute"}${hintOf(verbOf("mute"))}`}
       onClick={onMute}
@@ -137,6 +138,7 @@ export function RecordDock({
   const comment = showComment ? (
     <VerbButton
       verb="comment"
+      data-slot="comment"
       className={
         seat === "producer"
           ? "sys-dock-btn sys-dock-btn--primary"
@@ -151,6 +153,7 @@ export function RecordDock({
     <button
       type="button"
       className="sys-dock-btn sys-dock-notes"
+      data-slot="notes"
       aria-label={
         unreadNotes > 0 ? `Comments, ${unreadNotes} unread` : "Comments"
       }
@@ -192,6 +195,7 @@ export function RecordDock({
         {record?.face === "live" ? (
           <VerbButton
             verb="pauseTake"
+            data-slot="pause"
             className="sys-dock-btn"
             size={20}
             caption={labelled ? "Pause" : undefined}
@@ -201,6 +205,7 @@ export function RecordDock({
         {record?.face === "paused" ? (
           <VerbButton
             verb="stopTake"
+            data-slot="stop"
             className="sys-dock-btn"
             size={20}
             caption={labelled ? "Stop" : undefined}
@@ -242,6 +247,7 @@ export function RecordDock({
         {seat === "host" ? (
           <VerbButton
             verb="more"
+            data-slot="more"
             className="sys-dock-btn"
             size={20}
             caption={labelled ? "More" : undefined}

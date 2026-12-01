@@ -11,7 +11,7 @@ export interface FrameFitSizes {
   tabsHeight: number;
   /** The Edit rows a fold moves into Tools (the surface switch and the Action bar dock); 0 off the phone's Edit. */
   rowsHeight: number;
-  /** The lanes' own floor (`--stage-stacked-lanes-min`). */
+  /** The stage body's floor: the Edit lanes (`--stage-stacked-lanes-min`) or the Record room (`--stage-record-room-min`). */
   lanesMin: number;
   bodyMin: number;
   /** The Edit lanes' column and the corner floating over its foot; 0 off Edit. */
@@ -122,7 +122,12 @@ function measureFit(frame: HTMLElement): FrameFitSizes {
     playerHeight: height(".stage-frame-player"),
     tabsHeight: height(".stage-frame-tabs"),
     rowsHeight: height(".phone-edit-bar") + height(".edit-dock"),
-    lanesMin: tokenHeightPx(frame, "--stage-stacked-lanes-min"),
+    lanesMin: tokenHeightPx(
+      frame,
+      stage === "record"
+        ? "--stage-record-room-min"
+        : "--stage-stacked-lanes-min",
+    ),
     bodyMin: prepareListFloor(
       stage,
       { width: frameBox.width, height: frameBox.height },

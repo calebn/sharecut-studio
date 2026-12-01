@@ -6,6 +6,7 @@ import {
 } from "../../commands/pointer";
 import { askConfirm } from "../../feedback/ask";
 import { useElapsedSince } from "../../hooks/useElapsedSince";
+import { useLandscape } from "../../hooks/useLandscape";
 import { useViewportClass } from "../../hooks/useViewportClass";
 import { slugText, uniqueTrackId } from "../../ingest/ingestFiles";
 import {
@@ -59,7 +60,7 @@ import {
   END_ROOM_SAVING_LABEL,
   type RoomViewProps,
 } from "../../system/RoomView";
-import { lookingInCount } from "../../system/roomViewModel";
+import { lookingInCount, roomViewerWidth } from "../../system/roomViewModel";
 import { TakesTray } from "../../system/TakesTray";
 import { UnreadStore } from "../../system/useUnreadNotes";
 import { BUSY_REASON } from "../../ui/disabledReason";
@@ -85,7 +86,6 @@ import {
   startDisabledReason,
   takeIndexOf,
   trayTakes,
-  viewerWidthOf,
 } from "./recordStageModel";
 import { ANOTHER_CHANGE, Flow, type ShareFlow } from "./shareFlowContext";
 import { usePendingRecordTarget } from "./usePendingRecordTarget";
@@ -155,6 +155,7 @@ function RecordStageBody({
     }
   }, [toneAnnouncement, announceStatus]);
   const shell = useViewportClass();
+  const landscape = useLandscape();
   const [moreOpen, setMoreOpen] = useState(false);
   const [deviceOpen, setDeviceOpen] = useState(false);
   const { snapshot, state, host, capture: cap } = room;
@@ -571,7 +572,7 @@ function RecordStageBody({
         people,
         lookingIn: lookingInCount(snapshot.watchers),
         phase,
-        viewerWidth: viewerWidthOf(shell),
+        viewerWidth: roomViewerWidth(shell, landscape),
         alerts,
         defaultNotesOpen: true,
         collapseNotesInTake: true,
@@ -757,7 +758,7 @@ function RecordStageBody({
   const devices =
     snapshot && deviceOpen ? (
       <DeviceSheet
-        viewerWidth={viewerWidthOf(shell) === "desktop" ? "desktop" : "phone"}
+        viewerWidth={shell === "phone" ? "phone" : "desktop"}
         mic={deviceMic(sheetMic.input, sheetMic.options)}
         micNotes={micNotes}
         onMicAction={() => cap.onRetryMic?.()}

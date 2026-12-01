@@ -5,7 +5,6 @@ import {
   guestRoomAlerts,
   guestRoomPhase,
   guestTakes,
-  guestViewerWidth,
   holdsJoinSheet,
   hostGoneMidTake,
   joinHere,
@@ -576,15 +575,6 @@ describe("joinMic", () => {
     expect(joinMic({ ...base, status: "granted" }, options)).toEqual({
       status: "idle",
     });
-  });
-});
-
-describe("guestViewerWidth", () => {
-  it("separates phone, phone landscape and desktop", () => {
-    expect(guestViewerWidth("phone", false)).toBe("phone");
-    expect(guestViewerWidth("phone", true)).toBe("phone-landscape");
-    expect(guestViewerWidth("tablet", true)).toBe("desktop");
-    expect(guestViewerWidth("desktop", false)).toBe("desktop");
   });
 });
 

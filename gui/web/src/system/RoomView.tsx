@@ -29,6 +29,7 @@ import { clockText, type RoomPhase } from "./roomPhase";
 import {
   type DeviceWork,
   gridColumns,
+  isPhoneWidth,
   lookingInLine,
   type RoomPerson,
   type RoomRole,
@@ -267,7 +268,7 @@ export function RoomView({
   const tabId = useId();
   const [railTab, setRailTab] = useState<RailTab>("comments");
   const [notesChoice, setNotesChoice] = useState<boolean | undefined>();
-  const phone = viewerWidth === "phone";
+  const phone = isPhoneWidth(viewerWidth);
   const short = useShortLayoutViewport();
   const collapsed =
     collapseNotesInTake &&
@@ -316,7 +317,7 @@ export function RoomView({
 
   const rootRef = useRef<HTMLDivElement>(null);
   const commentsSheetOpen = model.sheetOpen && !declined && !loading;
-  useRoomSheetFloor(rootRef, commentsSheetOpen);
+  useRoomSheetFloor(rootRef, commentsSheetOpen, embedded);
   const unread = useUnreadNotes({
     notes,
     selfName,
@@ -548,7 +549,9 @@ export function RoomView({
           </aside>
         ) : null}
       </div>
-      {viewerWidth === "phone" && !loading ? (
+      {(viewerWidth === "phone" ||
+        (viewerWidth === "phone-landscape" && embedded)) &&
+      !loading ? (
         <button
           type="button"
           className="sys-room-view-peek"
