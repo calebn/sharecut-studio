@@ -177,6 +177,17 @@ def render_atomic_replace_all(
             # An interrupt can land between a journal rename and the rebinding of ``journal``.
             if journal_stem is not None:
                 journal = _find_journal(directory, journal_stem)
+            # ``published`` means a complete committed set: step back to ``linking`` before any new
+            # file goes, and if that fails keep the new set whole.
+            if journal is not None and journal.name.endswith(".replace-published.json"):
+                try:
+                    journal = _advance_journal(journal, "linking")
+                except OSError:
+                    raise_original = True
+                else:
+                    raise_original = False
+                if raise_original:
+                    raise
             gone = True
             for dest in published:
                 try:
@@ -331,12 +342,6 @@ def _recover_journal(export_dir: Path, journal: Path, stem: str, state: str) -> 
             match = REPLACED_BACKUP.fullmatch(name)
             if match is not None and name_key(match.group("file")) in wanted:
                 pairs.append((name, match.group("file")))
-    if state == "published" and content is not None:
-        # A rollback that was interrupted after the journal said ``published`` has removed some
-        # new files; the set is not complete, so it is rolled back, not forward.
-        names = {name_key(name) for name in present}
-        if not all(name_key(dest) in names for dest in content["dests"]):
-            state = "linking"
     if state == "published":
         for backup, _ in pairs:
             (export_dir / backup).unlink(missing_ok=True)
