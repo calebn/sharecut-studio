@@ -728,8 +728,8 @@ def _place_clips(
             before_hole = None
             continue
         hole = item.piece < 0
-        if hole and before_hole is None:
-            before_hole = previous_component
+        after_hole = before_hole
+        before_hole = previous_component if hole else None
         body = content.body
         if body is None:
             previous_component = None
@@ -737,10 +737,8 @@ def _place_clips(
             continue
         body_duration = to_units(duration(body))
         blend_into = previous_component
-        if item.borrow_in > 0 and before_hole is not None and not hole:
-            blend_into = before_hole
-        if not hole:
-            before_hole = None
+        if item.borrow_in > 0 and after_hole is not None:
+            blend_into = after_hole
         if item.borrow_in > 0 and blend_into is not None:
             left = components[blend_into]
             shared = max(0.0, left.declared_end - to_units(content.timeline_start))

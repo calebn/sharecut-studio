@@ -171,14 +171,16 @@ def _clips_with_hole_blend(
     A render blends that body into the clip before the hole, which the whole-clip
     ``join_borrow_sec`` cannot see, so these lanes re-render without a global revision bump.
     """
-    if all(clip.timing is None for clip in clips):
+    try:
+        expanded, holes = expand_timed_clips(
+            clips, micro_fade_ms=shell_micro_fade_ms(clips, defaults)
+        )
+    except CodedValueError:
         return set()
-    expanded, holes = expand_timed_clips(clips, micro_fade_ms=shell_micro_fade_ms(clips, defaults))
     return {
         expanded[index].id
         for index in holes
-        if index + 1 < len(expanded)
-        and crossfade_borrow_sec(project, expanded[index], expanded[index + 1], mutes) > 0
+        if crossfade_borrow_sec(project, expanded[index], expanded[index + 1], mutes) > 0
     }
 
 

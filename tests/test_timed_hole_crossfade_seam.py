@@ -20,9 +20,11 @@ import pytest
 
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.engines import play_audit, room_tone
+from podcast_mcp.engines.clips_ops import MuteIndex
 from podcast_mcp.engines.timeline_render import render_track_from_timeline, render_track_segment
 from podcast_mcp.models import Clip, ClipJoinMode, EpisodeProject, MediaAsset, Track, TrackRole
 from podcast_mcp.models.clip_timing import ClipTiming, TimingStep
+from podcast_mcp.util.coded_error import CodedValueError
 
 RATE = 48_000
 SOURCE_SEC = 16
@@ -205,6 +207,38 @@ def test_chain_after_a_blend_matches_the_cut_render(tmp_path: Path) -> None:
     _assert_on_clock_and_matches_cut(tmp_path, [_a(*_STEP), _b(), _x(12.5)])
 
 
+def _in_hole_chain() -> list[Clip]:
+    return [
+        _a((5.5, 0.2)),
+        _b(src=(6.0, 6.1)).model_copy(update={"fade_out_ms": 100}),
+        Clip(
+            id="c",
+            track_id="host",
+            source_start=8.0,
+            source_end=8.09,
+            timeline_start=10.6,
+            fade_in_ms=100,
+            fade_out_ms=0,
+            join_in_mode=_XF,
+        ),
+    ]
+
+
+@pytest.mark.parametrize("pool", [False, True])
+def test_second_blend_inside_the_hole_chains_onto_the_first(tmp_path: Path, pool: bool) -> None:
+    clips = _in_hole_chain()
+    lane, _ = _render(tmp_path, clips, pool=pool, name="xf")
+    ref, _ = _render(tmp_path, _cut(clips), pool=pool, name="cut")
+    assert lane.shape == ref.shape
+    outside = np.ones(lane.shape, dtype=bool)
+    for lo, hi in ((10.475, 10.525), (10.575, 10.625)):
+        outside[round(lo * RATE) : round(hi * RATE)] = False
+        assert not np.array_equal(
+            lane[round(lo * RATE) : round(hi * RATE)], ref[round(lo * RATE) : round(hi * RATE)]
+        )
+    assert np.array_equal(lane[outside], ref[outside])
+
+
 # (5) guards: layouts the fix must not touch stay byte-identical to develop
 
 
@@ -366,3 +400,23 @@ def test_hash_of_a_lane_without_that_layout_is_unchanged(tmp_path: Path, name: s
     payload = _hash_payload(_project(tmp_path, _HASH_LAYOUTS[name]()))
     assert all("join_after_hole" not in c for c in payload["clips"])
     assert _payload_sha(payload) == _GOLDEN_HASH[name]
+
+
+def test_hash_of_a_clip_with_too_many_timing_steps_is_still_returned(tmp_path: Path) -> None:
+    steps = [(0.1 + 0.02 * i, 0.001) for i in range(201)]
+    project = _project(tmp_path, [_a(*steps)])
+    with pytest.raises(CodedValueError):
+        render_track_from_timeline(project, project.tracks[0], tmp_path / "lane.wav", {})
+    payload = _hash_payload(project)
+    assert len(payload["clips"]) == 1
+    assert "join_after_hole" not in payload["clips"][0]
+
+
+def test_hole_blend_flag_follows_the_configured_micro_fade(tmp_path: Path) -> None:
+    clips = [_a(*_STEP), _b()]
+    defaults = load_defaults()
+    project = _project(tmp_path, clips)
+    flagged = play_audit._clips_with_hole_blend(project, clips, MuteIndex(project), defaults)
+    assert flagged == {"a"}
+    off = {**defaults, "inaudible_cuts": {**defaults.get("inaudible_cuts", {}), "micro_fade_ms": 0}}
+    assert play_audit._clips_with_hole_blend(project, clips, MuteIndex(project), off) == set()
