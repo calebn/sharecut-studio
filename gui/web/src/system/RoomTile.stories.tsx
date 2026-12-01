@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import type { ReactElement } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { ListenerAvatar, ListenerRow, RoomTile } from "./RoomTile";
@@ -134,7 +135,7 @@ export const Clipping: Story = {
   },
   play: async ({ canvasElement }) => {
     await expect(within(canvasElement).getByText("3")).toBeVisible();
-    await expect(tileByName(canvasElement, /3 clips/)).toBeVisible();
+    await expect(tileByName(canvasElement, /clipped 3 times/)).toBeVisible();
     await expect(tileByName(canvasElement, /needs attention/)).toBeVisible();
   },
 };
@@ -245,6 +246,56 @@ export const ListenerRowStory: Story = {
     ).toBeInTheDocument();
     await expect(canvas.getByText("You, listening")).toBeInTheDocument();
     await expect(canvas.getByText("Jon, listening")).toBeInTheDocument();
+  },
+};
+
+const clipWord = (root: HTMLElement) =>
+  root.querySelector<HTMLElement>(".sys-room-clip-word") as HTMLElement;
+
+const tileWidth = (rem: number) => (Story: () => ReactElement) => (
+  <div style={{ inlineSize: `${rem}rem` }}>
+    <Story />
+  </div>
+);
+
+export const ClippedNarrow: Story = {
+  args: { ...LIVE, person: JON, clipped: 1 },
+  decorators: [tileWidth(6.25)],
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'A tile narrower than 9rem (the four-up landscape row) keeps the bare numeral on its badge. The tile\'s name still says "clipped 1 time".',
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    await expect(getComputedStyle(clipWord(canvasElement)).display).toBe(
+      "none",
+    );
+    await expect(tileByName(canvasElement, /clipped 1 time$/)).toBeVisible();
+  },
+};
+
+export const ClippedWide: Story = {
+  args: { ...LIVE, person: JON, clipped: 3 },
+  decorators: [tileWidth(11.25)],
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'A tile at least 9rem wide reads "Clipped 3" on its badge, and its name says "clipped 3 times".',
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    await expect(getComputedStyle(clipWord(canvasElement)).display).toBe(
+      "inline",
+    );
+    await expect(
+      canvasElement.querySelector(".sys-room-clip")?.textContent,
+    ).toBe("Clipped 3");
+    await expect(tileByName(canvasElement, /clipped 3 times/)).toBeVisible();
   },
 };
 
