@@ -1,6 +1,13 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  dragInterrupts,
+  pageInterrupts,
+  pageRotations,
+  resetViewport,
+  trackInterruptSignals,
+} from "../test/pageInterrupts";
 import { FakeResizeObserver, stubResizeObserver } from "../test/resizeObserver";
 import { systemCss } from "../test/systemCss";
 import { Player, type PlayerProps } from "./Player";
@@ -475,7 +482,7 @@ describe("Player", () => {
       press(a);
       releaseAfter(a, 600);
       expect(onHearOriginal.mock.calls).toEqual([[true], [false]]);
-      fireEvent.click(a);
+      fireEvent.click(a, { detail: 1 });
       expect(onHearOriginal).toHaveBeenCalledTimes(2);
     });
 
@@ -486,6 +493,131 @@ describe("Player", () => {
       press(a);
       releaseAfter(a, 600);
       expect(onHearOriginal).not.toHaveBeenCalled();
+    });
+
+    describe("an interrupt mid-hold", () => {
+      afterEach(resetViewport);
+
+      it.each(Object.entries(dragInterrupts))(
+        "%s restores B and stops the hold",
+        (_name, interrupt) => {
+          const onHearOriginal = vi.fn();
+          render(<Player {...base} onHearOriginal={onHearOriginal} />);
+          const a = screen.getByRole("button", { name: "A" });
+          press(a);
+          act(() => {
+            interrupt();
+          });
+          expect(onHearOriginal.mock.calls).toEqual([[true], [false]]);
+        },
+      );
+
+      it.each(Object.entries(dragInterrupts))(
+        "%s while A was already on changes nothing",
+        (_name, interrupt) => {
+          const onHearOriginal = vi.fn();
+          render(
+            <Player {...base} hearOriginal onHearOriginal={onHearOriginal} />,
+          );
+          const a = screen.getByRole("button", { name: "A" });
+          press(a);
+          act(() => {
+            interrupt();
+          });
+          fireEvent.pointerUp(a);
+          expect(onHearOriginal).not.toHaveBeenCalled();
+        },
+      );
+
+      it.each(Object.entries(dragInterrupts))(
+        "%s then the lifted finger's pointerup and click do not latch A again",
+        (_name, interrupt) => {
+          const onHearOriginal = vi.fn();
+          render(<Player {...base} onHearOriginal={onHearOriginal} />);
+          const a = screen.getByRole("button", { name: "A" });
+          press(a);
+          act(() => {
+            interrupt();
+          });
+          releaseAfter(a, 20);
+          fireEvent.click(a, { detail: 1 });
+          expect(onHearOriginal.mock.calls).toEqual([[true], [false]]);
+        },
+      );
+
+      it("does not swallow an Enter click after an interrupted press", () => {
+        const onHearOriginal = vi.fn();
+        render(<Player {...base} onHearOriginal={onHearOriginal} />);
+        const a = screen.getByRole("button", { name: "A" });
+        press(a);
+        act(() => {
+          pageInterrupts.blur();
+        });
+        fireEvent.keyDown(a, { key: "Enter" });
+        fireEvent.click(a, { detail: 0 });
+        expect(onHearOriginal.mock.calls).toEqual([[true], [false], [true]]);
+      });
+
+      it("keeps the hold through a height-only resize", () => {
+        const onHearOriginal = vi.fn();
+        render(<Player {...base} onHearOriginal={onHearOriginal} />);
+        const a = screen.getByRole("button", { name: "A" });
+        press(a);
+        act(() => pageRotations.heightResize());
+        expect(onHearOriginal.mock.calls).toEqual([[true]]);
+        releaseAfter(a, 600);
+        expect(onHearOriginal.mock.calls).toEqual([[true], [false]]);
+      });
+
+      it("keeps the hold when the page becomes visible again", () => {
+        const onHearOriginal = vi.fn();
+        render(<Player {...base} onHearOriginal={onHearOriginal} />);
+        const a = screen.getByRole("button", { name: "A" });
+        press(a);
+        vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+        act(() => {
+          document.dispatchEvent(new Event("visibilitychange"));
+        });
+        expect(onHearOriginal.mock.calls).toEqual([[true]]);
+        releaseAfter(a, 600);
+        expect(onHearOriginal.mock.calls).toEqual([[true], [false]]);
+      });
+
+      it("a fresh hold works after an interrupt", () => {
+        const onHearOriginal = vi.fn();
+        render(<Player {...base} onHearOriginal={onHearOriginal} />);
+        const a = screen.getByRole("button", { name: "A" });
+        press(a);
+        act(() => {
+          pageInterrupts.pagehide();
+        });
+        fireEvent.pointerUp(a);
+        fireEvent.click(a, { detail: 1 });
+        press(a);
+        releaseAfter(a, 600);
+        expect(onHearOriginal.mock.calls).toEqual([
+          [true],
+          [false],
+          [true],
+          [false],
+        ]);
+      });
+
+      it("leaves no interrupt listener behind after an interrupt or a release", () => {
+        const signals = trackInterruptSignals();
+        render(<Player {...base} onHearOriginal={vi.fn()} />);
+        const a = screen.getByRole("button", { name: "A" });
+        press(a);
+        expect(signals.live()).toBeGreaterThan(0);
+        act(() => {
+          pageInterrupts.blur();
+        });
+        expect(signals.live()).toBe(0);
+        press(a);
+        releaseAfter(a, 600);
+        expect(signals.registered()).toBeGreaterThan(0);
+        expect(signals.live()).toBe(0);
+      });
     });
   });
 

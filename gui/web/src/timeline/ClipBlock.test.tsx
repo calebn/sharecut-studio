@@ -16,7 +16,12 @@ import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
 import { clipRow, minimalProject, sampleTrack } from "../test/fixtures";
 import { place, press } from "../test/hitDom";
-import { pageRotations, resetViewport } from "../test/pageInterrupts";
+import {
+  dragInterrupts,
+  pageInterrupts,
+  pageRotations,
+  resetViewport,
+} from "../test/pageInterrupts";
 import type { ClipRow, ProjectView } from "../types/project";
 import { _resetCoachTipsForTests, coachTipOwner } from "../utils/coachTip";
 import { ClipBlock } from "./ClipBlock";
@@ -27,6 +32,7 @@ import { attachHitRouting, type HitRouter } from "./hitRouting";
 import {
   cancelPrecision,
   precisionHandoff,
+  precisionPad,
   precisionView,
 } from "./precision/precisionController";
 import { precisionDriver } from "./precision/precisionDrivers";
@@ -1129,7 +1135,11 @@ describe("ClipBlock waveform", () => {
       vi.mocked(setClipFade).mockClear();
       loadBoundaryContext.mockClear();
     });
-    afterEach(resetViewport);
+    afterEach(() => {
+      act(() => cancelPrecision());
+      resetViewport();
+      vi.restoreAllMocks();
+    });
 
     it("rolls back the real precision driver's preview on router-owned native cancellation", async () => {
       const { container } = renderWithKeymap(clip);
@@ -1228,6 +1238,169 @@ describe("ClipBlock waveform", () => {
           });
           await act(async () => {});
           expect(trimClipEdge).toHaveBeenCalledOnce();
+        } finally {
+          act(() => router.dispose());
+        }
+      },
+    );
+
+    it.each(Object.entries(pageInterrupts))(
+      "ends a direct precision drag on a page %s with no write, and the same drag started again saves once",
+      async (_name, interrupt) => {
+        const { container } = renderWithKeymap(clip);
+        container.classList.add("stage-frame--phone");
+        useDawStore.setState({ zoomPxPerSec: 1000 });
+        const handle = container.querySelector(
+          ".trim-handle.out",
+        ) as HTMLElement;
+        place(handle, { left: 100, top: 0, right: 144, bottom: 44 });
+        const router = attachHitRouting(container, {
+          precision: precisionHandoff,
+        });
+        container.addEventListener(
+          "pointerdown",
+          (event) => {
+            if (router.defers(event)) event.stopPropagation();
+          },
+          true,
+        );
+        try {
+          act(() => {
+            press(handle, "pointerdown", 120, 20);
+            router.longPress();
+          });
+          act(() => {
+            press(handle, "pointermove", 140, 20);
+          });
+          expect(precisionView()?.variant).toBe("direct");
+          act(() => {
+            interrupt();
+          });
+          expect(precisionView()).toBeNull();
+          expect(container.querySelector(".clip-trim-ghost")).toBeNull();
+          expect(handle.hasAttribute("data-hit-armed")).toBe(false);
+          act(() => {
+            press(handle, "pointerup", 140, 20);
+          });
+          await act(async () => {});
+          expect(trimClipEdge).not.toHaveBeenCalled();
+
+          act(() => {
+            press(handle, "pointerdown", 120, 20);
+            router.longPress();
+          });
+          act(() => {
+            press(handle, "pointermove", 140, 20);
+          });
+          expect(precisionView()?.variant).toBe("direct");
+          act(() => {
+            press(handle, "pointerup", 140, 20);
+          });
+          await act(async () => {});
+          expect(trimClipEdge).toHaveBeenCalledOnce();
+        } finally {
+          act(() => router.dispose());
+        }
+      },
+    );
+
+    it.each(Object.entries(dragInterrupts))(
+      "ends a jog pad drag on %s with no write",
+      async (_name, interrupt) => {
+        const { container } = renderWithKeymap(clip);
+        container.classList.add("stage-frame--phone");
+        useDawStore.setState({ zoomPxPerSec: 3 });
+        const handle = container.querySelector(
+          ".trim-handle.out",
+        ) as HTMLElement;
+        place(handle, { left: 100, top: 0, right: 144, bottom: 44 });
+        const router = attachHitRouting(container, {
+          precision: precisionHandoff,
+        });
+        container.addEventListener(
+          "pointerdown",
+          (event) => {
+            if (router.defers(event)) event.stopPropagation();
+          },
+          true,
+        );
+        try {
+          act(() => {
+            press(handle, "pointerdown", 120, 20);
+            router.longPress();
+          });
+          act(() => {
+            press(handle, "pointerup", 120, 20);
+          });
+          expect(precisionView()?.variant).toBe("jog");
+          const pad = document.createElement("div");
+          document.body.append(pad);
+          act(() =>
+            precisionPad.down(
+              new PointerEvent("pointerdown", { pointerId: 9, clientY: 200 }),
+              pad,
+            ),
+          );
+          act(() =>
+            precisionPad.move(
+              new PointerEvent("pointermove", {
+                pointerId: 9,
+                clientX: 130,
+                clientY: 150,
+              }),
+            ),
+          );
+          expect(precisionView()?.dragging).toBe(true);
+          act(() => {
+            interrupt();
+          });
+          expect(precisionView()).toBeNull();
+          expect(handle.hasAttribute("data-hit-armed")).toBe(false);
+          pad.remove();
+          await act(async () => {});
+          expect(trimClipEdge).not.toHaveBeenCalled();
+        } finally {
+          act(() => router.dispose());
+        }
+      },
+    );
+
+    it.each(Object.entries(pageInterrupts))(
+      "ends a staged jog with the finger lifted on a page %s",
+      async (_name, interrupt) => {
+        const { container } = renderWithKeymap(clip);
+        container.classList.add("stage-frame--phone");
+        useDawStore.setState({ zoomPxPerSec: 3 });
+        const handle = container.querySelector(
+          ".trim-handle.out",
+        ) as HTMLElement;
+        place(handle, { left: 100, top: 0, right: 144, bottom: 44 });
+        const router = attachHitRouting(container, {
+          precision: precisionHandoff,
+        });
+        container.addEventListener(
+          "pointerdown",
+          (event) => {
+            if (router.defers(event)) event.stopPropagation();
+          },
+          true,
+        );
+        try {
+          act(() => {
+            press(handle, "pointerdown", 120, 20);
+            router.longPress();
+          });
+          act(() => {
+            press(handle, "pointerup", 120, 20);
+          });
+          expect(precisionView()?.variant).toBe("jog");
+          act(() => {
+            interrupt();
+          });
+          expect(precisionView()).toBeNull();
+          expect(handle.hasAttribute("data-hit-armed")).toBe(false);
+          await act(async () => {});
+          expect(trimClipEdge).not.toHaveBeenCalled();
         } finally {
           act(() => router.dispose());
         }

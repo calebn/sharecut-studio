@@ -395,6 +395,62 @@ for (const kind of KINDS) {
   }
 }
 
+const INTERRUPTS = {
+  blur: () => {
+    window.dispatchEvent(new Event("blur"));
+  },
+  pagehide: () => {
+    window.dispatchEvent(new Event("pagehide"));
+  },
+  hidden: () => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "hidden",
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  },
+};
+
+// Synthetic events prove the wiring only; whether a held touch fires them on a
+// device is #960.
+for (const kind of [trimDirect, trimJog]) {
+  for (const [name, fire] of Object.entries(INTERRUPTS)) {
+    test(`${kind.name}: a page ${name} mid-drag saves nothing, leaves nothing stuck, and a later drag saves once`, async ({
+      page,
+      context,
+      browserName,
+    }) => {
+      await withRig(kind, SIZES[1], page, context, browserName, async (rig) => {
+        await kind.ready(rig);
+        const before = await kind.saved(rig);
+        await kind.grab(rig);
+        await kind.slide(rig, 1);
+        await expect(rig.page.locator(kind.dragging).first()).toBeVisible();
+
+        await page.evaluate(fire);
+        await expect.poll(() => dragging(page)).toBe(0);
+        await kind.slide(rig, 2);
+        await kind.release(rig);
+        await expect.poll(() => stuck(page)).toBe(0);
+        expect(await kind.saved(rig)).toEqual(before);
+        expect(rig.writes()).toHaveLength(0);
+
+        await page.evaluate(() => {
+          Reflect.deleteProperty(document, "visibilityState");
+        });
+        await kind.ready(rig);
+        await kind.grab(rig);
+        await kind.slide(rig, 1);
+        await kind.slide(rig, 2);
+        await kind.release(rig);
+        await expect.poll(() => rig.writes().length).toBe(1);
+        await expect.poll(() => kind.saved(rig)).not.toEqual(before);
+        await expect.poll(() => stuck(page)).toBe(0);
+      });
+    });
+  }
+}
+
 test("fade: a CDP screen-orientation override (width changes too) ends the drag", async ({
   page,
   context,
