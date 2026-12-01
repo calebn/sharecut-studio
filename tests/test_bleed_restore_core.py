@@ -537,7 +537,7 @@ def test_invalid_restore_clipboard_refuses_without_mutating_project(tmp_path: Pa
 @pytest.mark.parametrize(
     "reasons, expected",
     [
-        (("unsupported_crossfade_evidence_clock",), True),
+        (("unsupported_source_proxy_layout",), True),
         (("unavailable_owner_source",), True),
         (("uncertain_foreign_ownership",), False),
     ],

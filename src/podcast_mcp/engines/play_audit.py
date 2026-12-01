@@ -18,6 +18,7 @@ from podcast_mcp.engines.off_speaker_regions import (
     nonlinear_fade_curves_payload,
     nonzero_gain_payload,
 )
+from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.engines.timeline_render import RENDER_SEMANTICS_REV, shell_micro_fade_ms
 from podcast_mcp.models import AutomationEnvelope, Clip, EpisodeProject, Track
 from podcast_mcp.util.atomic_json import write_text_atomic
@@ -105,6 +106,8 @@ def _track_render_hash(project: EpisodeProject, track_id: str, *, defaults: Effe
         borrow = crossfade_borrow_sec(project, previous, c, mutes) if previous is not None else 0.0
         if borrow > 0:
             clip_payload["join_borrow_sec"] = borrow
+            if previous.timeline_end - c.timeline_start > SPAN_EPS_S:
+                clip_payload["join_overlap_clock"] = 1
         previous = c
         if c.timing is not None:
             # Only while set, so hashes of untimed clips stay valid. `method` and `evidence`

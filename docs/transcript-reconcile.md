@@ -392,8 +392,7 @@ short sound on one channel sits near that channel's own level, which is the loud
 there, and never passes. A channel whose copy
 cannot be verified judges its own sound against its noise floor alone and reports
 `uncertain_foreign_ownership`.
-Unavailable evidence abstains and is reported in `gate_reasons`. Only an overlapped blended crossfade (the right clip starts before the left clip ends) abstains, because its rendered
-clock diverges from raw placements; touching blends and a join across a gap, which plays plain fades, keep the clock. The lane's layout key is part of its render hash, so a stem rendered before the lane was gated re-renders. Applying the flag does not prove bleed was
+Unavailable evidence abstains and is reported in `gate_reasons`. An overlapped blended crossfade (the right clip starts before the left clip ends) keeps the declared clock and is gated. Applying the flag does not prove bleed was
 reduced, so compare stems before and after.
 
 ### Read-ahead per opening (#1131)

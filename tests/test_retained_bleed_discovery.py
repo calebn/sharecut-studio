@@ -347,11 +347,11 @@ def test_unseeded_insufficient_null_context_is_not_supported(tmp_path: Path, mon
     assert all(not row.owner_absence_proven for row in rows)
 
 
-@pytest.mark.parametrize("peer_case", ["quiet", "unreadable", "crossfade", "muted"])
+@pytest.mark.parametrize("peer_case", ["quiet", "unreadable", "muted"])
 def test_unknown_peer_scope_and_budget_fail_closed(
     tmp_path: Path, monkeypatch, peer_case: str
 ) -> None:
-    from podcast_mcp.models import ClipJoinMode, MediaAsset
+    from podcast_mcp.models import MediaAsset
 
     project = _unseeded(tmp_path)
     peer = project.tracks[1].model_copy(
@@ -367,21 +367,6 @@ def test_unknown_peer_scope_and_budget_fail_closed(
     _write(tmp_path / "raw" / "third.wav", np.zeros(6 * RATE))
     if peer_case == "unreadable":
         (tmp_path / "raw" / "third.wav").unlink()
-    elif peer_case == "crossfade":
-        placement.source_end = 3
-        placement.fade_out_ms = 100
-        project.clips.append(
-            placement.model_copy(
-                update={
-                    "id": "third-overlap",
-                    "source_start": 2.9,
-                    "source_end": 6,
-                    "timeline_start": 2.9,
-                    "join_in_mode": ClipJoinMode.CROSSFADE,
-                    "fade_in_ms": 100,
-                }
-            )
-        )
     elif peer_case == "muted":
         peer.muted = True
     else:

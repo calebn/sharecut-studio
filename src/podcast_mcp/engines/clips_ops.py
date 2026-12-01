@@ -802,6 +802,7 @@ _EDGE_TOUCH_SEC = 0.001
 _BORROW_STEP_SEC = 0.005
 _MIN_BLEND_SEC = 0.020
 _BLEND_SLACK_SEC = 1e-9
+_BLEND_FIT_MARGIN_SEC = 1e-4
 
 
 def crossfade_borrow_limit_sec(overlap_ms: int) -> float:
@@ -843,11 +844,15 @@ def crossfade_borrow_sec(
     clip, so the two joins of a short clip never meet. Across a cut in one
     recording (``right`` starts past ``left``'s end) it is also capped at half
     the removed span, so no removed audio is heard twice; a gap too small to
-    leave a 20 ms blend plays the stored fades. ``0`` when the join does not
-    blend. Pass one ``MuteIndex`` when scanning many joins.
+    leave a 20 ms blend plays the stored fades. A right clip inside the left one
+    has nothing to fade away from, and where the clips overlap the borrow stops at
+    the left clip's start, so the blend never outlasts the left audio. A right clip that
+    ends past the left one by less than the borrow cannot hold the blend, so the borrow
+    stops short of that distance. ``0`` when
+    the join does not blend. Pass one ``MuteIndex`` when scanning many joins.
     """
     ms = crossfade_ms_at_join(left, right)
-    if ms <= 0:
+    if ms <= 0 or right.timeline_end <= left.timeline_end + SPAN_EPS_S:
         return 0.0
     try:
         left_total = source_duration_sec(project, left)
@@ -863,6 +868,9 @@ def crossfade_borrow_sec(
         (right.source_end - right.source_start) * 0.25,
         _gap_room(project, left, right),
     )
+    if left.timeline_end - right.timeline_start > SPAN_EPS_S:
+        room = min(room, right.timeline_start - left.timeline_start)
+    room = min(room, right.timeline_end - left.timeline_end - _BLEND_FIT_MARGIN_SEC)
     index = index or MuteIndex(project)
     reach = crossfade_borrow_limit_sec(ms)
     room = min(room, index.room_after(left, reach), index.room_before(right, reach))
@@ -870,35 +878,6 @@ def crossfade_borrow_sec(
         return 0.0
     steps = math.floor(min(reach, room) / _BORROW_STEP_SEC + 1e-9)
     return round(steps * _BORROW_STEP_SEC, 6) if steps >= 1 else 0.0
-
-
-def overlapped_crossfade_blend(project: EpisodeProject, track_id: str) -> bool:
-    """True when render does not keep the declared clock on ``track_id``.
-
-    A blended crossfade whose right clip starts before the left clip ends is placed
-    at the chain end, so the lane renders longer than its raw placement by the
-    overlap and everything after the join shifts. Touching blends, crossfades
-    across a gap and lone clips keep the clock. Joins are read on the shells
-    render places, in timeline order.
-    """
-    clips = clips_for_track(project, track_id)
-    if not any(
-        clip.join_in_mode == ClipJoinMode.CROSSFADE and clip.fade_in_ms > 0 for clip in clips
-    ):
-        return False
-    from podcast_mcp.engines.timed_pieces import expand_timed_pieces
-
-    shells, _, _ = expand_timed_pieces(clips)
-    mutes: MuteIndex | None = None
-    for left, right in pairwise(shells):
-        if left.timeline_end - right.timeline_start <= SPAN_EPS_S:
-            continue
-        if crossfade_ms_at_join(left, right) <= 0:
-            continue
-        mutes = mutes or MuteIndex(project)
-        if crossfade_borrow_sec(project, left, right, mutes) > 0:
-            return True
-    return False
 
 
 def join_render_fields(

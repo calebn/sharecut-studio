@@ -30,7 +30,7 @@ trimmed inside the affected region, without removing retained-word coverage.
 Existing manual recorder placement and saved local
 manual/declined decisions are honored. Bypassing a recorder lock requires an
 explicit scoped request and records override provenance; saved local choices
-still take precedence. This does not move the whole lane or stretch voiced audio. Only a blended crossfade whose right clip starts before the left clip ends abstains, with `unsupported_crossfade_evidence_clock`, because render places that join late and the rendered clock then differs from raw clip placement; lone clips, touching blends and a join across a gap (which plays plain fades) keep the clock and are gated. The lane's layout key is part of its render hash, so a stem rendered before the lane was gated re-renders. A gate plan with no attenuation spans and an `unsupported_` or `unavailable_` reason is logged as a warning.
+still take precedence. This does not move the whole lane or stretch voiced audio. A blended crossfade whose right clip starts before the left clip ends keeps the declared clock and is gated. A gate plan with no attenuation spans and an `unsupported_` or `unavailable_` reason is logged as a warning.
 Per-clip recorder locks remain attached to surviving same-source material after
 ordinary splits, quiet trimming, and scoped corrections. Phrase selection and
 retained-word checks use the selected recording's transcript. Conflicting batch
