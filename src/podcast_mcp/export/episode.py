@@ -83,7 +83,7 @@ def export_episode_deliverables(
     chapters_path = stem.with_name(f"{stem.name}.chapters.json")
     if project.chapters:
         sidecars[chapters_path] = render_chapters_json(project.chapters)
-    destinations = [stem.with_suffix(f".{spec.ext}") for spec in specs] + list(sidecars)
+    destinations = [stem.with_name(f"{stem.name}.{spec.ext}") for spec in specs] + list(sidecars)
 
     def render(temps: list[Path]) -> None:
         render_audio_formats(

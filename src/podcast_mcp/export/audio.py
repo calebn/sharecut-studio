@@ -150,7 +150,7 @@ def write_audio_formats(
     ``reap_partials`` deletes temps a crashed earlier run left; pass it only while
     holding the lock that serializes writers of these files.
     """
-    dests = [out_stem.with_suffix(f".{spec.ext}") for spec in specs]
+    dests = [out_stem.with_name(f"{out_stem.name}.{spec.ext}") for spec in specs]
 
     def render(temps: list[Path]) -> None:
         render_audio_formats(

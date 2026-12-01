@@ -435,6 +435,36 @@ def test_export_episode_audio_keeps_dot_and_reserved_names_under_export(
     assert list((tmp_path / "export").iterdir()) == paths
 
 
+def test_a_dotted_episode_name_keeps_its_whole_stem_on_every_audio_file(tmp_path: Path):
+    # #4895: "Vol. 2" exported as Vol.wav and Vol.mp3, so "Vol. 3" replaced it.
+    for name in ("Vol. 2", "Vol. 3"):
+        project = EpisodeProject.create(name, str(tmp_path / name))
+        project.ensure_dirs()
+        mastered = project.artifacts_dir() / "mastered.wav"
+        mastered.write_bytes(b"RIFF")
+        eng = MagicMock()
+        eng.export_audio.side_effect = _writes_output
+        stem = sanitize_export_stem(name)
+
+        paths = export_episode_deliverables(project, eng, mastered, {"export": MP3})
+
+        assert [p.name for p in paths] == [f"{stem}.wav", f"{stem}.mp3"]
+        assert sorted(_export_listing(project)) == [f"{stem}.mp3", f"{stem}.wav"]
+
+
+def test_write_audio_formats_keeps_a_dotted_stem(tmp_path: Path):
+    source = tmp_path / "src.wav"
+    source.write_bytes(b"RIFFSRC")
+    eng = MagicMock()
+    eng.export_audio.side_effect = _writes_output
+
+    paths = write_audio_formats(
+        eng, source, tmp_path / "Ep_5._Title", specs_from_extensions(["wav", "mp3"])
+    )
+
+    assert [p.name for p in paths] == ["Ep_5._Title.wav", "Ep_5._Title.mp3"]
+
+
 def test_a_bare_m4a_entry_expands_to_the_preset_and_a_detailed_one_does_not():
     assert specs_from_extensions(["m4a"]) == [M4A_AAC]
     assert ExportFormatSpec.from_dict({"ext": ".M4A"}) == M4A_AAC
