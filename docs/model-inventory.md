@@ -49,7 +49,7 @@ On the iPhone host (`host_platform.IOS`: in-process FFmpeg, whisper.cpp transcri
 - Remove deletes the one variant file, whatever its size.
 - A `.part` is never counted, so a download in progress or killed reads `missing`. An app kill leaves up to 190 MB of orphaned `.part`; the next download of the same file (on any host, not only the iPhone) deletes its partials, named `<file>.<32 hex>.part`, older than 10 minutes and never touches a newer one.
 - `unsupported` is a status, not a server refusal: `POST /api/bootstrap/run` has no host guard for the aligner or speaker rows.
-- A run through the pipeline is stopped before transcribing by the gate on the whisper row; a direct call of the engine for a variant file applies the same size rule.
+- A run through the pipeline is stopped before transcribing by the gate on the whisper row; a direct call of the engine for a variant file applies the same size rule on this host (a path given through `WHISPER_CPP_MODEL` or a file name that is not one of the two variants is used as it is, as before). A file of the right size that is damaged inside still reads installed: the check is size only, the sha256 is checked once at download.
 - Not verified on iPhone: whether the in-process FFmpeg build has `arnndn` (RNNoise), and whether any Silero VAD or ONNX runtime ships in the iOS bundle. No code or test shows either.
 
 Still open on #1998:
