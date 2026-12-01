@@ -482,7 +482,7 @@ describe("Player", () => {
       press(a);
       releaseAfter(a, 600);
       expect(onHearOriginal.mock.calls).toEqual([[true], [false]]);
-      fireEvent.click(a, { detail: 1 });
+      fireEvent.click(a);
       expect(onHearOriginal).toHaveBeenCalledTimes(2);
     });
 
@@ -540,7 +540,7 @@ describe("Player", () => {
             interrupt();
           });
           releaseAfter(a, 20);
-          fireEvent.click(a, { detail: 1 });
+          fireEvent.click(a);
           expect(onHearOriginal.mock.calls).toEqual([[true], [false]]);
         },
       );
@@ -554,7 +554,21 @@ describe("Player", () => {
           pageInterrupts.blur();
         });
         fireEvent.keyDown(a, { key: "Enter" });
-        fireEvent.click(a, { detail: 0 });
+        fireEvent.click(a);
+        expect(onHearOriginal.mock.calls).toEqual([[true], [false], [true]]);
+      });
+
+      it("swallows the click right after an interrupt once, then the next click latches A", () => {
+        const onHearOriginal = vi.fn();
+        render(<Player {...base} onHearOriginal={onHearOriginal} />);
+        const a = screen.getByRole("button", { name: "A" });
+        press(a);
+        act(() => {
+          pageInterrupts.blur();
+        });
+        fireEvent.click(a);
+        expect(onHearOriginal.mock.calls).toEqual([[true], [false]]);
+        fireEvent.click(a);
         expect(onHearOriginal.mock.calls).toEqual([[true], [false], [true]]);
       });
 
@@ -592,7 +606,7 @@ describe("Player", () => {
           pageInterrupts.pagehide();
         });
         fireEvent.pointerUp(a);
-        fireEvent.click(a, { detail: 1 });
+        fireEvent.click(a);
         press(a);
         releaseAfter(a, 600);
         expect(onHearOriginal.mock.calls).toEqual([

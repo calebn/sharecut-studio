@@ -1394,11 +1394,37 @@ describe("ClipBlock waveform", () => {
             press(handle, "pointerup", 120, 20);
           });
           expect(precisionView()?.variant).toBe("jog");
+          const before = precisionView();
+          const pad = document.createElement("div");
+          document.body.append(pad);
+          act(() =>
+            precisionPad.down(
+              new PointerEvent("pointerdown", { pointerId: 9, clientY: 200 }),
+              pad,
+            ),
+          );
+          act(() =>
+            precisionPad.move(
+              new PointerEvent("pointermove", {
+                pointerId: 9,
+                clientX: 130,
+                clientY: 150,
+              }),
+            ),
+          );
+          act(() =>
+            precisionPad.up(
+              new PointerEvent("pointerup", { pointerId: 9, clientY: 150 }),
+            ),
+          );
+          expect(precisionView()?.dragging).toBe(false);
+          expect(precisionView()).not.toEqual(before);
           act(() => {
             interrupt();
           });
           expect(precisionView()).toBeNull();
           expect(handle.hasAttribute("data-hit-armed")).toBe(false);
+          pad.remove();
           await act(async () => {});
           expect(trimClipEdge).not.toHaveBeenCalled();
         } finally {

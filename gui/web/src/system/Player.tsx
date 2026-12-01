@@ -1,6 +1,5 @@
 import {
   type CSSProperties,
-  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type RefObject,
   useEffect,
@@ -390,12 +389,11 @@ function useHoldToHear(
     onKeyDown: () => {
       swallowClick.current = false;
     },
-    onClick: (event: ReactMouseEvent<HTMLButtonElement>) => {
-      if (swallowClick.current && event.detail !== 0) {
+    onClick: () => {
+      if (swallowClick.current) {
         swallowClick.current = false;
         return;
       }
-      swallowClick.current = false;
       onHearOriginal?.(true);
     },
   };
