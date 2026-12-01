@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import io
+import json
 import os
 import re
 import struct
@@ -414,6 +415,48 @@ def test_the_committed_contract_and_lock_agree() -> None:
     assert {"mcp", "cryptography", "rpds-py", "boto3", "botocore"} <= {
         pkg.name for pkg in plan.of(payload.PackageClass.EXCLUDED)
     }
+
+
+def test_a_pinned_download_must_use_https() -> None:
+    raw = copy.deepcopy(CONTRACT)
+    raw["python"]["url"] = "http://example.test/python.tar.gz"
+    with pytest.raises(payload.PayloadError, match=r"python\.url must be an https URL"):
+        payload.parse_contract(raw)
+    raw["python"]["url"] = "file:///tmp/python.tar.gz"
+    with pytest.raises(payload.PayloadError, match=r"python\.url must be an https URL"):
+        payload.parse_contract(raw)
+
+
+def test_the_committed_contract_pins_agree_with_each_other() -> None:
+    """Fields no other check reads: a hand edit that bumps one pin and forgets its sibling fails."""
+    raw = json.loads(payload.CONTRACT_PATH.read_text(encoding="utf-8"))
+    python = raw["python"]
+    env = raw["marker_environment"]
+    assert python["support_release"].startswith(python["version"] + "-")
+    assert f"/{python['support_release']}/" in python["url"]
+    assert python["url"].endswith(".tar.gz")
+    assert re.fullmatch(r"[0-9a-f]{64}", python["sha256"])
+    assert env["python_version"] == python["version"]
+    assert env["python_full_version"].startswith(python["version"] + ".")
+    assert env["implementation_version"] == env["python_full_version"]
+    assert env["sys_platform"] == "ios" and env["platform_system"] == "iOS"
+    assert {name: row["macho_platform"] for name, row in raw["sdks"].items()} == {
+        "iphoneos": 2,
+        "iphonesimulator": 7,
+    }
+    for name, row in raw["sdks"].items():
+        assert row["platform_config"] == f"arm64-{name}"
+    cp = "cp" + python["version"].replace(".", "")
+    deployment = raw["cross_deployment_target"].replace(".", "_")
+    for name, wheel in raw["beeware_wheels"].items():
+        for sdk, pin in wheel["files"].items():
+            filename = pin["url"].rsplit("/", 1)[-1]
+            assert f"/{name}/{wheel['version']}/" in pin["url"]
+            assert filename.startswith(f"{name}-{wheel['version']}-{cp}-{cp}-")
+            assert filename.endswith(f"-ios_{deployment}_arm64_{sdk}.whl")
+            assert re.fullmatch(r"[0-9a-f]{64}", pin["sha256"])
+    for name, row in raw["cross_build"].items():
+        assert re.fullmatch(r"\d+\.\d+\.\d+", row["tool_version"]), name
 
 
 def _plan_with(*rows: tuple[str, payload.PackageClass]) -> payload.Plan:
