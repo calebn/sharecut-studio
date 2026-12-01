@@ -46,7 +46,11 @@ import { inProject } from "./envelopes";
 import { registerCommand } from "./execute";
 import { runFocusedClipHandle } from "./focusedClipHandle";
 import { runRangeAction } from "./rangeActions";
-import { noteSplitPieces, rememberConsumedRange } from "./rangeUndo";
+import {
+  noteSplitPieces,
+  rememberConsumedRange,
+  splitsAtRangeEdges,
+} from "./rangeUndo";
 import { resolveTrackId } from "./targets";
 import { enqueueTrackMutate } from "./trackMutation";
 import type { ExecuteResult } from "./types";
@@ -169,6 +173,7 @@ async function runSplitAt(
       );
   const scope = documentScope();
   const held = s.selection;
+  const consumesRange = splitsAtRangeEdges(held, atTime, extraAtTimes);
   const selection = splitSelectionIntent(scope, held);
   let waitingForDisplay = false;
   try {
@@ -195,7 +200,7 @@ async function runSplitAt(
         undo: outcome.undo,
         kind: "split",
       });
-      rememberConsumedRange(outcome.undo, held);
+      if (consumesRange) rememberConsumedRange(outcome.undo, held);
       if (outcome.pieces) {
         noteSplitPieces(outcome.undo, outcome.pieces);
         selection.apply(outcome.pieces);
