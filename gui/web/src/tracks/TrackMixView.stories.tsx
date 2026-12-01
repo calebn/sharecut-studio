@@ -190,6 +190,41 @@ export const LongNames: Story = {
     ).toHaveAttribute("aria-valuenow", "-3");
   },
 };
+export const SimilarLongNames: Story = {
+  args: {
+    labels: [
+      "Mira voice recorded at the studio, interview take 2",
+      "Mira voice recorded at the studio, interview take 3",
+      "Music bed",
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const names = [
+      ...canvasElement.querySelectorAll<HTMLElement>(".track-mix-name"),
+    ];
+    await expect(names).toHaveLength(3);
+    // jsdom has no layout or stylesheet; the browser sweep measures the clamp.
+    if (canvasElement.getBoundingClientRect().width === 0) return;
+    for (const name of names) {
+      const style = getComputedStyle(name);
+      await expect(style.getPropertyValue("-webkit-line-clamp")).toBe("2");
+      // Newer Chromium reports a clamped -webkit-box as flow-root.
+      await expect(["-webkit-box", "flow-root"]).toContain(style.display);
+      const lineHeight = Number.parseFloat(style.lineHeight);
+      await expect(name.getBoundingClientRect().height).toBeLessThanOrEqual(
+        2 * lineHeight + 1,
+      );
+    }
+    for (const name of names.slice(0, 2)) {
+      await expect(name.scrollHeight).toBeGreaterThan(name.clientHeight);
+    }
+    const heights = [
+      ...canvasElement.querySelectorAll<HTMLElement>(".track-mix-row"),
+    ].map((row) => row.getBoundingClientRect().height);
+    await expect(new Set(heights.map((h) => Math.round(h))).size).toBe(1);
+    await expect(Math.min(...heights)).toBeGreaterThanOrEqual(56);
+  },
+};
 export const ManyTracks: Story = {
   args: {
     labels: Array.from({ length: 18 }, (_, index) => `Speaker ${index + 1}`),

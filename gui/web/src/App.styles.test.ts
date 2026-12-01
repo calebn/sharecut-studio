@@ -317,4 +317,18 @@ describe("App styles", () => {
       expect(inline).not.toMatch(/\dpx/);
     });
   });
+  describe("the phone Mix track name", () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const css = readFileSync(
+      join(here, "styles/partials/track-mix.css"),
+      "utf8",
+    );
+    const name = css.match(/\.track-mix-name\s*\{([^}]*)}/)?.[1] ?? "";
+
+    it("wraps to two lines, breaks long words and no longer forces one line", () => {
+      expect(name).toMatch(/line-clamp:\s*2/);
+      expect(name).toMatch(/overflow-wrap:\s*anywhere/);
+      expect(name).not.toMatch(/nowrap/);
+    });
+  });
 });
