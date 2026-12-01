@@ -57,7 +57,7 @@ from podcast_mcp.engines.clips_ops import (
     crossfade_ms_at_join,
     join_render_fields,
 )
-from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.engines.session_timeline import SessionTimeline, clip_timeline_overlap_to_source
 from podcast_mcp.engines.timed_pieces import expand_timed_clips
 from podcast_mcp.engines.timeline_render import shell_micro_fade_ms
 from podcast_mcp.models import ClipJoinMode, FadeCurve
@@ -68,7 +68,7 @@ if TYPE_CHECKING:
     from podcast_mcp.edits.cut_placement import CutScopeHold
     from podcast_mcp.edits.cut_safety import SourceCutObservations
     from podcast_mcp.edits.cut_speech import CutSpeechConfirmation
-    from podcast_mcp.models import EditDecision, EpisodeProject
+    from podcast_mcp.models import Clip, EditDecision, EpisodeProject
 
 ENABLE_ENV = "PODCAST_VERDICT_CACHE"
 VERIFY_ENV = "PODCAST_VERDICT_VERIFY"
@@ -314,7 +314,7 @@ def _payload(
     base_profile: str,
 ) -> dict[str, Any] | None:
     """What the key hashes; ``None`` for unreadable inputs, a long fade entering the window,
-    or an earlier crossfade whose borrowed tail can reach the window.
+    a timing hole without a source span, or an earlier crossfade that can reach the window.
 
     A ramp outside the window is not refused. The render shortens a fade to half its
     clip (``engines.audio.fade_duration``), so a ramp in the window can depend on a clip end
@@ -339,7 +339,10 @@ def _payload(
             return None
         in_window = c.timeline_start < hi and c.timeline_end > lo
         if in_window:
-            heard.append(_heard(c, lo, hi))
+            played = _heard(c, lo, hi)
+            if played is None:
+                return None
+            heard.append(played)
             heard_ids_by_track.setdefault(c.track_id, set()).add(c.id)
         elif c.timeline_end <= lo and c.join_in_mode == ClipJoinMode.CROSSFADE:
             earlier_crossfade_tracks.add(c.track_id)
@@ -507,7 +510,7 @@ def _pad_records_seen(
     return seen
 
 
-def _heard(clip: Any, lo: float, hi: float) -> list[Any]:
+def _heard(clip: Clip, lo: float, hi: float) -> list[Any] | None:
     """What a clip plays inside the window: where from, over which span, with which edges.
 
     A clip's id and the ends that lie outside the window are left out, so a cut applied far
@@ -517,13 +520,20 @@ def _heard(clip: Any, lo: float, hi: float) -> list[Any]:
     """
     start, end = max(clip.timeline_start, lo), min(clip.timeline_end, hi)
     offset = clip.timeline_start - clip.source_start
+    timing = clip.timing
+    source = (
+        clip_timeline_overlap_to_source(clip, start, end)
+        if timing is not None
+        else (start - offset, end - offset)
+    )
+    if source is None:
+        return None
     opens, closes = clip.timeline_start >= lo, clip.timeline_end <= hi
-    heard = [
+    heard: list[Any] = [
         clip.track_id,
         clip.source_id,
         offset,
-        start - offset,
-        end - offset,
+        *source,
         start,
         end,
         clip.fade_in_ms if opens else None,
@@ -533,7 +543,6 @@ def _heard(clip: Any, lo: float, hi: float) -> list[Any]:
         [r.model_dump(mode="json") for r in clip.off_speaker_mute_regions],
         clip.bleed_restore.model_dump(mode="json") if clip.bleed_restore else None,
     ]
-    timing = getattr(clip, "timing", None)
     if timing is not None:
         heard.append(timing.model_dump(mode="json"))
     if clip.gain_db:

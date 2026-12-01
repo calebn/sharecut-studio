@@ -13,7 +13,7 @@ import pytest
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits import cut_application, cut_policy, cut_safety, verdict_cache
 from podcast_mcp.edits.cut_application import approve_edits, precompute_verdicts
-from podcast_mcp.edits.cut_speech import LaneSourceExtent
+from podcast_mcp.edits.cut_speech import LaneSourceExtent, UnconfirmedCutSpeech
 from podcast_mcp.engines.audio import placed_sources, sources
 from podcast_mcp.engines.clips_ops import crossfade_borrow_sec, join_render_fields
 from podcast_mcp.engines.timeline_render import (
@@ -29,12 +29,14 @@ from podcast_mcp.models import (
     EditDecision,
     EpisodeProject,
     MediaAsset,
+    SourceRecording,
     Track,
     TrackRole,
     Transcript,
     TranscriptWord,
 )
 from podcast_mcp.models.clip_timing import ClipTiming, TimingStep
+from podcast_mcp.models.episode import RangeInterval
 from source_review_helpers import _cut
 
 SR = 16_000
@@ -513,6 +515,84 @@ def test_a_changed_word_near_the_cut_changes_the_key(tmp_path: Path) -> None:
     base = verdict_cache.verdict_key(project, edit, **kwargs)
     project.transcripts[0].words[0].text = "hullo"
     assert verdict_cache.verdict_key(project, edit, **kwargs) != base
+
+
+@pytest.mark.parametrize("initially_suppressed", [False, True])
+def test_a_cached_approval_observes_changed_speech_on_a_timed_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, initially_suppressed: bool
+) -> None:
+    project = _project(tmp_path)
+    # Timeline 30.0 to 30.4 maps to peer source 18.0 to 18.4 after the timing step.
+    project.clips[0].source_id = "host-recording"
+    project.clips.append(
+        Clip(
+            id="peer",
+            track_id="peer",
+            source_id="peer-recording",
+            source_start=0,
+            source_end=SECONDS,
+            timeline_start=0,
+            timing=ClipTiming(steps=[TimingStep(at=5, delta_sec=12)]),
+        )
+    )
+    peer_wav = tmp_path / "raw" / "peer.wav"
+    peer_wav.write_bytes((tmp_path / "raw" / "host.wav").read_bytes())
+    peer_media = MediaAsset(path="raw/peer.wav", duration_sec=SECONDS, sample_rate=SR, channels=1)
+    project.tracks.append(Track(id="peer", label="Peer", role=TrackRole.DIALOGUE, media=peer_media))
+    project.sources = [
+        SourceRecording(id="host-recording", path="raw/host.wav", duration_sec=SECONDS),
+        SourceRecording(id="peer-recording", path="raw/peer.wav", duration_sec=SECONDS),
+    ]
+    project.transcripts = [
+        Transcript(track_id="peer", words=[TranscriptWord(text="primary", start=30.1, end=30.3)]),
+        Transcript(
+            track_id="peer",
+            source_id="peer-recording",
+            words=[TranscriptWord(text="peer speech", start=18.1, end=18.3)],
+        ),
+    ]
+    edit = _cut(
+        "selected",
+        30,
+        30.4,
+        source_id="host-recording",
+        source_timeline_span=RangeInterval(start=30, end=30.4),
+    )
+    project.edit_decisions = [edit]
+    defaults = load_defaults()
+    defaults["tighten"]["speech_energy_guard"]["enabled"] = False
+    peer_word = project.transcripts[1].words[0]
+
+    def approve(suppressed: bool) -> str:
+        peer_word.suppressed = suppressed
+        candidate = project.model_copy(deep=True)
+        try:
+            assert approve_edits(candidate, [edit.id], defaults=defaults) == 1
+        except UnconfirmedCutSpeech as exc:
+            return str(exc)
+        return "applied"
+
+    monkeypatch.setenv(verdict_cache.ENABLE_ENV, "0")
+    before = approve(initially_suppressed)
+    after = approve(not initially_suppressed)
+    assert (before == "applied") is initially_suppressed
+    assert (after == "applied") is not initially_suppressed
+    assert "peer speech" in (after if initially_suppressed else before)
+
+    monkeypatch.setenv(verdict_cache.ENABLE_ENV, "1")
+    assert approve(initially_suppressed) == before
+    assert len(verdict_cache._STORE) > 0
+    assert approve(not initially_suppressed) == after
+
+
+def test_a_verdict_is_not_cached_when_its_window_is_inside_a_timing_hole(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    edit = project.edit_decisions[1]
+    project.clips[0].timing = ClipTiming(steps=[TimingStep(at=20, delta_sec=20)])
+    assert (
+        verdict_cache.verdict_key(project, edit, **{**_KEY_ARGS, "span": (edit.start, edit.end)})
+        is None
+    )
 
 
 def test_a_transcript_with_no_words_still_gets_a_verdict_key(tmp_path: Path) -> None:
