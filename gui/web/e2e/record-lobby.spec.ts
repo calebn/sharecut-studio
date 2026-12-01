@@ -2191,8 +2191,12 @@ test.describe("join sheet on a phone", () => {
           );
           for (const name of ["Join and record", "Not now"]) {
             const control = panel.getByRole("button", { name });
-            await control.scrollIntoViewIfNeeded();
             await expect(async () => {
+              // Scroll on every try: on a short screen the sheet scrolls as one,
+              // and anything above that grows after the scroll (a row or the
+              // consent line settling under load) pushes the footer back out
+              // of view (#4816).
+              await control.scrollIntoViewIfNeeded();
               const box = await boxOf(control);
               expect(box.y, `${where} ${name}`).toBeGreaterThanOrEqual(-0.5);
               expect(
