@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, spyOn, userEvent, within } from "storybook/test";
 import {
   studioViewports,
   viewportStoryParameters,
@@ -56,6 +56,22 @@ export const Populated: Story = {
 };
 
 export const Playing: Story = {
+  // The story has no studio behind it, so a real audition would fail (no audio
+  // at the segment URL, or a play the browser refuses) and drop back to Play
+  // before the Stop check ran (#4837). Playback is stubbed so it holds.
+  beforeEach: () => {
+    const src = spyOn(HTMLMediaElement.prototype, "src", "set");
+    src.mockImplementation(() => {});
+    const play = spyOn(HTMLMediaElement.prototype, "play");
+    play.mockResolvedValue(undefined);
+    const pause = spyOn(HTMLMediaElement.prototype, "pause");
+    pause.mockImplementation(() => {});
+    return () => {
+      src.mockRestore();
+      play.mockRestore();
+      pause.mockRestore();
+    };
+  },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(
