@@ -252,7 +252,16 @@ test("host cuts and mutes the repeated copy and arms a phone clip-body range", a
       ).toEqual(before[0]);
       await undo(page);
       await expect.poll(() => geometry(projectPath)).toEqual(before);
-      await selectRange(page);
+      // Undo restores the Cut range. Mute uses the same copy and bounds.
+      await expect(page.locator(".range-overlay")).toHaveCount(1);
+      const restoredRange = page.getByRole("region", { name: "Range fields" });
+      if (!(await restoredRange.isVisible())) await inspectSelectionByKey(page);
+      await expect(
+        restoredRange.getByRole("spinbutton", { name: "In", exact: true }),
+      ).toHaveAttribute("aria-valuenow", "11");
+      await expect(
+        restoredRange.getByRole("spinbutton", { name: "Out", exact: true }),
+      ).toHaveAttribute("aria-valuenow", "12");
       await chooseMore(page, "Mute");
       await expect
         .poll(
