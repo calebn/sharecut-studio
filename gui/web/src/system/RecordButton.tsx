@@ -181,7 +181,11 @@ export function RecordButton({
         className="sys-record-btn"
         data-face={face}
         data-holding={holding || undefined}
-        aria-label={NAMES[face]}
+        aria-label={
+          countdown && numeral !== null
+            ? `${NAMES.countdown}, ${numeral}`
+            : NAMES[face]
+        }
         aria-describedby={described}
         onClick={face === "live" ? undefined : onStart}
         data-numeral={countdown ? (numeral ?? "hold") : undefined}

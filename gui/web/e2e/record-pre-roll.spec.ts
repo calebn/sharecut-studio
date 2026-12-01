@@ -57,7 +57,9 @@ test.describe("Quiet please", () => {
         await expect(host.locator(".sys-room-numeral").first()).toBeVisible();
         // The guest's pill and numeral read the same countdown the host runs.
         await expect(guest.locator(".sys-room-numeral").first()).toBeVisible();
-        const startNow = roomDlg.getByRole("button", { name: "Start now" });
+        const startNow = roomDlg.getByRole("button", {
+          name: /^Start now(, [123])?$/,
+        });
         await expect(startNow).toBeVisible();
         // The second tap lands past the double-click guard, once the count reads 2.
         await expect(roomPill(host)).toHaveText(/^Quiet please · [21]$/);
