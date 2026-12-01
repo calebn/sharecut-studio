@@ -384,37 +384,42 @@ def test_half_sample_source_seek_clock_is_separate_from_envelope(
     np.testing.assert_array_equal(segment, full[first : first + count])
 
 
-@pytest.mark.parametrize("layout", ["overlap", "crossfade"])
-def test_unavailable_named_peer_raw_mapping_refuses_review(tmp_path: Path, layout: str) -> None:
+def test_unavailable_named_peer_raw_mapping_refuses_review(tmp_path: Path) -> None:
     ws = stereo_project(tmp_path)
-    if layout == "overlap":
-        ws.project.clips.append(
-            Clip(
-                id="peer-overlap",
-                track_id="guest",
-                source_start=0.5,
-                source_end=0.9,
-                timeline_start=0.5,
-            )
+    ws.project.clips.append(
+        Clip(
+            id="peer-overlap",
+            track_id="guest",
+            source_start=0.5,
+            source_end=0.9,
+            timeline_start=0.5,
         )
-    else:
-        guest = ws.project.clips[1]
-        guest.source_end = 1.5
-        guest.fade_out_ms = 100
-        ws.project.clips.append(
-            Clip(
-                id="guest-overlap",
-                track_id="guest",
-                source_start=1.4,
-                source_end=3,
-                timeline_start=1.4,
-                join_in_mode="crossfade",
-                fade_in_ms=100,
-            )
-        )
+    )
     result = review(ws, 0.5, 0.9)
     assert not result["review_candidates"]
     assert "unavailable_peer_review_media" in {row["reason"] for row in result["review_reasons"]}
+
+
+def test_overlapped_blended_crossfade_peer_does_not_refuse_review(tmp_path: Path) -> None:
+    ws = stereo_project(tmp_path)
+    guest = ws.project.clips[1]
+    guest.source_end = 1.5
+    guest.fade_out_ms = 100
+    ws.project.clips.append(
+        Clip(
+            id="guest-overlap",
+            track_id="guest",
+            source_start=1.4,
+            source_end=3,
+            timeline_start=1.4,
+            join_in_mode="crossfade",
+            fade_in_ms=100,
+        )
+    )
+    result = review(ws, 0.5, 0.9)
+    assert "unavailable_peer_review_media" not in {
+        row["reason"] for row in result["review_reasons"]
+    }
 
 
 # Either earlier segment leaves the shared input on the same clock as a decode from 0,

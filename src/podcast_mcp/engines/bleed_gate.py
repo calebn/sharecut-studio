@@ -44,7 +44,7 @@ from podcast_mcp.engines.session_timeline import (
     SessionTimeline,
     map_timeline_spans_over_clips,
 )
-from podcast_mcp.engines.ungated_audio import raw_evidence_layout_reason, raw_timeline_samples
+from podcast_mcp.engines.ungated_audio import raw_timeline_samples
 from podcast_mcp.models import Clip, EpisodeProject, Transcript, TranscriptGateScope, TranscriptWord
 from podcast_mcp.util.batch_scope import frozen
 from podcast_mcp.util.bounded_cache import BoundedCache
@@ -851,8 +851,6 @@ def _compute_bleed_gate_plan(
     peer_ids = _peer_ids(project, track_id)
     if not peer_ids:
         return BleedGatePlan(reasons=("no_peer_tracks",))
-    if any(raw_evidence_layout_reason(project, tid) for tid in [track_id, *peer_ids]):
-        return BleedGatePlan(reasons=("unsupported_crossfade_evidence_clock",))
     policy = AnalysisPolicy.from_defaults(defaults=defaults)
     sources: dict[Path, np.ndarray] = {}
     try:
@@ -1061,20 +1059,6 @@ def _gate_words(source_id: str | None, transcript: Transcript) -> list[dict[str,
     )
 
 
-def _layout_key(project: EpisodeProject, lane_ids: list[str]) -> dict[str, Any]:
-    """Per-lane join layout verdicts, present only while a checked lane has a blended crossfade."""
-    from podcast_mcp.engines.clips_ops import clips_for_track
-    from podcast_mcp.models import ClipJoinMode
-
-    if not any(
-        clip.join_in_mode == ClipJoinMode.CROSSFADE and clip.fade_in_ms > 0
-        for tid in lane_ids
-        for clip in clips_for_track(project, tid)
-    ):
-        return {}
-    return {"layout": {tid: raw_evidence_layout_reason(project, tid) for tid in lane_ids}}
-
-
 def bleed_gate_payload(
     project: EpisodeProject, track_id: str, *, defaults: EffectiveConfig
 ) -> dict[str, Any]:
@@ -1171,5 +1155,4 @@ def bleed_gate_payload(
         if track.transcript_gate_scope is not None
         else None,
         "inputs": inputs,
-        **_layout_key(project, sorted(relevant)),
     }

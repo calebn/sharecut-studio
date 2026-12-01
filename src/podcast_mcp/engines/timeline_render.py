@@ -682,6 +682,7 @@ class _Component:
     start: float  # frames on a track grid, else seconds
     audio: Audio
     end: float  # same units as start
+    declared_end: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -702,7 +703,8 @@ def _place_clips(
     Every clip plays where the timeline puts it, so a gap between two clips renders as the
     silence the timeline shows, however short it is (#2496). Only an explicit tighten edit
     closes a gap. Clips that touch chain into one component, and a blending crossfade
-    overlaps its two bodies on the seam, which adds and removes no time.
+    overlaps its two bodies on the seam, which adds and removes no time. A blend whose
+    clips overlap on the timeline also spans that overlap, so the lane keeps its clock (#4885).
 
     With ``rate`` (a track grid) every position and length below is a whole number of
     frames, so the microsecond residual of ``duration()`` cannot accumulate and move a
@@ -731,11 +733,24 @@ def _place_clips(
         body_duration = to_units(duration(body))
         if item.borrow_in > 0 and previous_component is not None:
             left = components[previous_component]
-            overlap = 2 * item.borrow_in
-            left.audio = CrossfadeAudio(left.audio, body, overlap)
-            left.end += body_duration - to_units(overlap)
-            continue
-        start = max(0.0, to_units(content.timeline_start))
+            shared = max(0.0, left.declared_end - to_units(content.timeline_start))
+            overlap_sec = 2 * item.borrow_in
+            overlap_units = to_units(overlap_sec)
+            if shared > join_epsilon:
+                overlap_units += shared
+                overlap_sec = overlap_units / scale
+            fits = shared <= join_epsilon or overlap_units < min(
+                body_duration, duration(left.audio) * scale
+            )
+            if fits:
+                left.audio = CrossfadeAudio(left.audio, body, overlap_sec)
+                left.end += body_duration - overlap_units
+                left.declared_end = max(left.declared_end, to_units(content.timeline_end))
+                continue
+        start = to_units(content.timeline_start)
+        if previous_component is not None:
+            start -= to_units(item.borrow_in)
+        start = max(0.0, start)
         if (
             previous_component is not None
             and abs(start - components[previous_component].end) <= join_epsilon
@@ -743,8 +758,11 @@ def _place_clips(
             left = components[previous_component]
             left.audio = SequenceAudio(left.audio, (body,))
             left.end += body_duration
+            left.declared_end = to_units(content.timeline_end)
         else:
-            components.append(_Component(start, body, start + body_duration))
+            components.append(
+                _Component(start, body, start + body_duration, to_units(content.timeline_end))
+            )
             previous_component = len(components) - 1
     if not components:
         raise CodedValueError(

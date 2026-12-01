@@ -482,20 +482,19 @@ def _blend_participant(p: EpisodeProject, participant: str, right_start: float) 
 
 
 @pytest.mark.parametrize("participant", ["direct", "uncertain", "another"])
-def test_overlapped_blended_crossfade_in_any_retained_participant_prevents_phrase_retiming(
+def test_overlapped_blended_crossfade_in_a_retained_participant_is_not_skipped_for_its_clock(
     tmp_path: Path, participant: str
 ) -> None:
     p = _episode(tmp_path)
     _blend_participant(p, participant, 3.5)
-    before = p.model_dump(by_alias=True)
-    api = _api()
-    plan = api.plan_retained_bleed_alignment(
+    plan = _api().plan_retained_bleed_alignment(
         p, start_sec=0.8, end_sec=3.5, track_id="uncertain", defaults=load_defaults()
     )
-    assert plan.proposals == ()
-    assert {"track_id": "direct", "reason": "unsupported_crossfade_evidence_clock"} in plan.skipped
-    api.apply_retained_bleed_alignment(p, plan, defaults=load_defaults())
-    assert p.model_dump(by_alias=True) == before
+    assert not any(
+        row.get("reason") == "unsupported_crossfade_evidence_clock" for row in plan.skipped
+    )
+    if participant != "another":
+        assert plan.proposals
 
 
 @pytest.mark.parametrize("participant", ["direct", "uncertain", "another"])

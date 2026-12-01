@@ -31,7 +31,6 @@ from podcast_mcp.engines.session_timeline import (
 )
 from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
 from podcast_mcp.engines.ungated_audio import (
-    raw_evidence_layout_reason,
     raw_timeline_window,
 )
 from podcast_mcp.models import (
@@ -319,9 +318,6 @@ def _local_delay(
     upper = min(max(clip.timeline_end for clip in project.clips), end + context)
     audio: dict[str, np.ndarray] = {}
     for tid in (direct_id, peer_id):
-        layout_reason = raw_evidence_layout_reason(project, tid)
-        if layout_reason is not None:
-            return _RegionDelay(reason=layout_reason)
         audio[tid] = raw_timeline_window(project, tid, lower, upper, sample_rate=_RATE)
     rows = measure_long_delay_regions(
         audio[direct_id],
@@ -570,12 +566,6 @@ def plan_retained_bleed_alignment(
         if direct_track.muted:
             skip(direct_id, "saved_mix_mute")
             return None
-        layout_reason = raw_evidence_layout_reason(
-            project, direct_id
-        ) or raw_evidence_layout_reason(project, bleed_track.id)
-        if layout_reason is not None:
-            skip(direct_id, layout_reason)
-            return None
         mapped_seed = clip_timeline_overlap_to_source(clip, seed_start, seed_end)
         if mapped_seed is None:
             return None
@@ -682,10 +672,6 @@ def plan_retained_bleed_alignment(
                 budget.require(2 * len(unknown_peers) + len(reference_peers - {bleed_track.id}) + 2)
             for peer in sorted((reference_peers - {bleed_track.id}) | unknown_peers):
                 if bounded and peer in unknown_peers:
-                    layout_reason = raw_evidence_layout_reason(project, peer)
-                    if layout_reason is not None:
-                        skip(direct_id, layout_reason)
-                        return None
                     budget.spend()
                     if _quiet(project, peer, peer_start, peer_end):
                         continue
@@ -701,12 +687,7 @@ def plan_retained_bleed_alignment(
                     phrase_end=phrase_end,
                 )
                 if peer_delay.reason is not None:
-                    skip(
-                        direct_id,
-                        peer_delay.reason
-                        if peer_delay.reason == "unsupported_crossfade_evidence_clock"
-                        else "unverified_retained_bleed_peer",
-                    )
+                    skip(direct_id, "unverified_retained_bleed_peer")
                     peer_conflict = True
                     break
                 reference_peers.add(peer)

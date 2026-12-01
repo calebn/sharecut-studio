@@ -3,6 +3,8 @@ from __future__ import annotations
 from math import isclose
 from pathlib import Path
 
+import pytest
+
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.ripple import apply_trim_geometry, plan_trim
 from podcast_mcp.engines.clips_ops import (
@@ -10,7 +12,6 @@ from podcast_mcp.engines.clips_ops import (
     abutting_pairs,
     clips_abut,
     clips_for_track,
-    overlapped_crossfade_blend,
     remove_timeline_range_from_clips,
     split_clip_at,
 )
@@ -155,93 +156,53 @@ def _named(clip: Clip, name: str) -> Clip:
     return clip.model_copy(update={"id": name})
 
 
-def test_overlap_with_room_to_borrow_abstains() -> None:
-    project = _join(_named(_clip(0.0, 0.0, 1.5), "a"), _named(_clip(1.4, 3.0, 1.0), "b"))
-    assert overlapped_crossfade_blend(project, "host")
+# --- #4885: borrow rules for an overlapped or contained blend ----------------------------------
 
 
-def test_overlap_with_no_headroom_does_not_abstain() -> None:
-    project = _join(_named(_clip(0.0, 0.0, 1.5), "a"), _named(_clip(1.4, 0.0, 1.0), "b"))
-    assert not overlapped_crossfade_blend(project, "host")
+def test_contained_right_clip_gets_no_borrow() -> None:
+    from podcast_mcp.engines.clips_ops import crossfade_borrow_sec
+
+    left, right = _named(_clip(0.0, 1.0, 2.0), "a"), _named(_clip(0.8, 8.0, 0.4), "b")
+    project = _join(left, right)
+    assert crossfade_borrow_sec(project, left, right) == 0.0
 
 
-def test_overlap_on_a_fade_join_does_not_abstain() -> None:
-    project = _join(
-        _named(_clip(0.0, 0.0, 1.5), "a"),
-        _named(_clip(1.4, 3.0, 1.0), "b"),
-        mode=ClipJoinMode.FADE,
-    )
-    assert not overlapped_crossfade_blend(project, "host")
+def test_right_clip_ending_with_the_left_gets_no_borrow() -> None:
+    from podcast_mcp.engines.clips_ops import crossfade_borrow_sec
+
+    left, right = _named(_clip(0.0, 1.0, 2.0), "a"), _named(_clip(1.0, 8.0, 1.0), "b")
+    project = _join(left, right)
+    assert crossfade_borrow_sec(project, left, right) == 0.0
 
 
-def test_equal_timestamps_abstain() -> None:
-    project = _join(_named(_clip(1.0, 0.0, 1.5), "a"), _named(_clip(1.0, 3.0, 1.0), "b"))
-    assert overlapped_crossfade_blend(project, "host")
+def test_overlapped_borrow_is_capped_by_the_left_audio_before_the_right_start() -> None:
+    from podcast_mcp.engines.clips_ops import crossfade_borrow_sec
+
+    # Right starts 0.02 s into the left clip, so the blend cannot reach back further.
+    left, right = _named(_clip(0.0, 1.0, 1.5), "a"), _named(_clip(0.02, 8.0, 2.0), "b")
+    project = _join(left, right)
+    assert 0.0 < crossfade_borrow_sec(project, left, right) <= 0.02 + 1e-9
 
 
-def test_touching_crossfade_does_not_abstain() -> None:
-    project = _join(_named(_clip(0.0, 0.0, 1.5), "a"), _named(_clip(1.5, 3.0, 1.0), "b"))
-    assert not overlapped_crossfade_blend(project, "host")
+@pytest.mark.parametrize(
+    ("overhang", "expected"), [(0.002, 0.0), (0.01, 0.0), (0.03, 0.025), (0.0375, 0.035)]
+)
+def test_right_clip_ending_just_past_the_left_borrows_only_what_fits(
+    overhang: float, expected: float
+) -> None:
+    from podcast_mcp.engines.clips_ops import crossfade_borrow_sec
+
+    left = _named(_clip(0.0, 1.0, 1.5), "a")
+    right = _named(_clip(1.5 + overhang - 0.15, 8.0, 0.15), "b")
+    project = _join(left, right)
+    borrow = crossfade_borrow_sec(project, left, right)
+    assert borrow == pytest.approx(expected)
+    assert borrow < overhang
 
 
-def test_nested_overlap_abstains() -> None:
-    project = _join(_named(_clip(0.0, 1.0, 4.0), "a"), _named(_clip(1.0, 8.0, 0.5), "b"))
-    assert overlapped_crossfade_blend(project, "host")
+def test_overlap_with_room_to_borrow_still_borrows() -> None:
+    from podcast_mcp.engines.clips_ops import crossfade_borrow_sec
 
-
-def test_multi_source_touching_does_not_abstain_and_multi_source_overlap_does() -> None:
-    def pair(right_start: float) -> EpisodeProject:
-        left = _named(_clip(0.0, 2.0, 1.5), "a").model_copy(update={"source_id": "s1"})
-        right = _named(_clip(right_start, 6.0, 1.0), "b").model_copy(update={"source_id": "s2"})
-        return _join(left, right)
-
-    assert not overlapped_crossfade_blend(pair(1.5), "host")
-    assert overlapped_crossfade_blend(pair(1.4), "host")
-
-
-def test_timing_mapped_overlap_abstains() -> None:
-    mapped = Clip.model_validate(
-        {
-            "id": "m",
-            "track_id": "host",
-            "source_start": 0.0,
-            "source_end": 4.0,
-            "timeline_start": 0.0,
-            "timing": {"steps": [{"at": 2.0, "delta_sec": 0.2}]},
-        }
-    )
-    following = _named(_clip(4.1, 6.0, 1.0), "n")
-    project = _join(mapped, following)
-    assert overlapped_crossfade_blend(project, "host")
-
-
-def test_timing_mapped_touching_does_not_abstain() -> None:
-    mapped = Clip.model_validate(
-        {
-            "id": "m",
-            "track_id": "host",
-            "source_start": 0.0,
-            "source_end": 4.0,
-            "timeline_start": 0.0,
-            "timing": {"steps": [{"at": 2.0, "delta_sec": 0.2}]},
-        }
-    )
-    project = _join(mapped, _named(_clip(4.2, 6.0, 1.0), "n"))
-    assert not overlapped_crossfade_blend(project, "host")
-
-
-def test_clip_inside_a_timing_hole_does_not_abstain() -> None:
-    mapped = Clip.model_validate(
-        {
-            "id": "m",
-            "track_id": "host",
-            "source_start": 0.0,
-            "source_end": 4.0,
-            "timeline_start": 0.0,
-            "timing": {"steps": [{"at": 2.0, "delta_sec": 0.2}]},
-        }
-    )
-    inside = _named(_clip(2.05, 6.0, 0.1), "n")
-    project = _join(mapped, inside, fade_ms=100)
-    assert inside.timeline_start < mapped.timeline_end
-    assert not overlapped_crossfade_blend(project, "host")
+    left, right = _named(_clip(0.0, 0.0, 1.5), "a"), _named(_clip(1.4, 3.0, 1.0), "b")
+    project = _join(left, right)
+    assert crossfade_borrow_sec(project, left, right) > 0.0

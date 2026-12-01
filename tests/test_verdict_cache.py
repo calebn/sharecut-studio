@@ -15,7 +15,7 @@ from podcast_mcp.edits import cut_application, cut_policy, cut_safety, verdict_c
 from podcast_mcp.edits.cut_application import approve_edits, precompute_verdicts
 from podcast_mcp.edits.cut_speech import LaneSourceExtent
 from podcast_mcp.engines.audio import placed_sources, sources
-from podcast_mcp.engines.clips_ops import join_render_fields
+from podcast_mcp.engines.clips_ops import crossfade_borrow_sec, join_render_fields
 from podcast_mcp.engines.timeline_render import (
     placed_track_audio,
     render_track_from_timeline,
@@ -905,8 +905,8 @@ def test_a_crossfade_entirely_before_the_window_can_borrow_into_it(
         id="right",
         track_id=track.id,
         source_start=6,
-        source_end=6.08,
-        timeline_start=edge - 0.08,
+        source_end=6.1,
+        timeline_start=edge,
         fade_in_ms=40,
         join_in_mode=ClipJoinMode.CROSSFADE,
     )
@@ -921,7 +921,7 @@ def test_a_crossfade_entirely_before_the_window_can_borrow_into_it(
             timeline_start=lo + 1,
         ),
     ]
-    assert max(left.timeline_end, right.timeline_end) < lo
+    assert left.timeline_end < lo
     assert span[0] - verdict_cache.check_reach_sec(project, edit, span, defaults) == lo
 
     def observe(fade_in: int) -> tuple[float, str | None]:
@@ -943,11 +943,8 @@ def test_a_crossfade_entirely_before_the_window_can_borrow_into_it(
     long_end, long_key = observe(40)
     short_end, short_key = observe(20)
     assert short_end < lo < long_end
-    assert short_key is not None
-    assert long_key is None
-
-    right.join_in_mode = ClipJoinMode.FADE
-    assert observe(40)[1] == observe(20)[1] == short_key
+    assert short_key is not None and long_key is not None
+    assert long_key != short_key
 
 
 def test_an_outside_crossfade_can_enter_the_window_on_the_sample_grid(tmp_path: Path) -> None:
@@ -980,8 +977,8 @@ def test_an_outside_crossfade_can_enter_the_window_on_the_sample_grid(tmp_path: 
         id="right",
         track_id=track.id,
         source_start=6,
-        source_end=6.08,
-        timeline_start=seam - 0.08,
+        source_end=6.1,
+        timeline_start=seam,
         fade_in_ms=30,
         join_in_mode=ClipJoinMode.CROSSFADE,
     )
@@ -1025,13 +1022,52 @@ def test_an_outside_crossfade_can_enter_the_window_on_the_sample_grid(tmp_path: 
     assert short_tail < window_frame
     assert long_tail == window_frame + 1
     assert long_sample != short_sample
-    assert short_key is not None
-    assert long_key is None
+    assert short_key is not None and long_key is not None
+    assert long_key != short_key
 
-    right.join_in_mode = ClipJoinMode.FADE
-    assert key() == short_key
 
-    right.join_in_mode = ClipJoinMode.CROSSFADE
-    left.timeline_start -= 0.002
-    right.timeline_start -= 0.002
-    assert key() == short_key
+@pytest.mark.parametrize("separate_track", [False, True])
+def test_a_crossfade_ending_with_the_left_clip_does_not_borrow_into_the_window(
+    tmp_path: Path, separate_track: bool
+) -> None:
+    project = _project(tmp_path)
+    edit = project.edit_decisions[1]
+    span = (edit.start, edit.end)
+    defaults = _KEY_ARGS["defaults"]
+    lo = span[0] - verdict_cache.check_reach_sec(project, edit, span, defaults)
+    edge = lo - 0.012
+    track = project.tracks[0]
+    if separate_track:
+        track = track.model_copy(update={"id": "peer"})
+        project.tracks.append(track)
+    left = Clip(
+        id="left",
+        track_id=track.id,
+        source_start=1,
+        source_end=3,
+        timeline_start=edge - 2,
+        fade_out_ms=40,
+    )
+    right = Clip(
+        id="right",
+        track_id=track.id,
+        source_start=6,
+        source_end=6.08,
+        timeline_start=edge - 0.08,
+        fade_in_ms=40,
+        join_in_mode=ClipJoinMode.CROSSFADE,
+    )
+    project.clips = [
+        left,
+        right,
+        Clip(
+            id="window",
+            track_id="host",
+            source_start=lo + 1,
+            source_end=39,
+            timeline_start=lo + 1,
+        ),
+    ]
+    assert max(left.timeline_end, right.timeline_end) < lo
+    assert crossfade_borrow_sec(project, left, right) == 0.0
+    assert verdict_cache.verdict_key(project, edit, **{**_KEY_ARGS, "span": span}) is not None

@@ -10,7 +10,6 @@ from podcast_mcp.engines.bleed_gate import bleed_gate_geometry
 from podcast_mcp.engines.media_probe import probe_first_audio_duration_sec
 from podcast_mcp.engines.session_timeline import clip_timeline_overlap_to_source
 from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
-from podcast_mcp.engines.ungated_audio import raw_evidence_layout_reason
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.episode import RangeInterval
 from podcast_mcp.util.intervals import (
@@ -129,9 +128,6 @@ def bleed_review_candidates(
                         "reason": "overlapping_receiving_placements",
                     }
                 )
-    layout = raw_evidence_layout_reason(project, track_id)
-    if layout:
-        return preview([], (layout,))
     track = project.track_by_id(track_id)
     if track is None:
         return preview([], ("missing_receiving_track",))
@@ -143,7 +139,7 @@ def bleed_review_candidates(
 
     def media_available(tid: str, a: float, b: float) -> bool:
         other = project.track_by_id(tid)
-        if other is None or raw_evidence_layout_reason(project, tid):
+        if other is None:
             return False
         if tid not in lane_placements:
             clips = range_geometry(project, [RangeInterval(start=start, end=end)], [tid])

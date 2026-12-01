@@ -346,6 +346,7 @@ def _raw_length(project):
 
 
 CLOCK_REASON = "unsupported_crossfade_evidence_clock"
+UNSUPPORTED_REASON = "unsupported_source_proxy_layout"
 
 
 def test_a_join_across_a_gap_plays_plain_fades_and_gates(tmp_path):
@@ -375,35 +376,6 @@ def test_touching_blended_crossfade_does_not_abstain_and_keeps_the_clock(tmp_pat
     assert np.array_equal(cut_render[far], blend_render[far])
 
 
-def test_overlapped_blended_crossfade_abstains_because_the_render_loses_the_clock(tmp_path):
-    project = _recut_host_lane(_episode(tmp_path), "overlap")
-    assert _plan(project).reasons == (CLOCK_REASON,)
-    render = _read_pcm(_render_host(project, tmp_path, "overlap.wav"))
-    assert len(render) != _raw_length(project)
-
-
-def test_crossfade_layout_preserves_audio_and_explains_gate_abstention(tmp_path):
-    project = _recut_host_lane(_episode(tmp_path), "overlap")
-    plan = _plan(project)
-    assert plan.attenuation_spans == ()
-    assert plan.reasons == (CLOCK_REASON,)
-    before = (project.artifacts_dir() / "tracks" / "host.wav").read_bytes()
-    snapshot = project.model_dump(mode="json")
-    with render_lock(project):
-        result = apply_transcript_bleed_mute(
-            project,
-            track_id="host",
-            start_sec=0.1,
-            end_sec=0.2,
-            dry_run=False,
-            defaults=load_defaults(),
-        )
-    assert result["applied_count"] == 0
-    assert result["skipped"][0]["reason"] == CLOCK_REASON
-    assert (project.artifacts_dir() / "tracks" / "host.wav").read_bytes() == before
-    assert project.model_dump(mode="json") == snapshot
-
-
 def test_lone_crossfade_mode_first_clip_does_not_abstain(tmp_path):
     from podcast_mcp.models import ClipJoinMode
 
@@ -419,78 +391,6 @@ def _hash(project):
     from podcast_mcp.engines.play_audit import track_render_hash
 
     return track_render_hash(project, "host", defaults=load_defaults())
-
-
-def _abstaining_layout(monkeypatch):
-    monkeypatch.setattr(
-        "podcast_mcp.engines.bleed_gate.raw_evidence_layout_reason", lambda *_args: CLOCK_REASON
-    )
-
-
-def test_touching_blend_hash_differs_from_the_abstaining_layouts_hash(tmp_path, monkeypatch):
-    project = _recut_host_lane(_episode(tmp_path), "touching")
-    now = _hash(project)
-    _abstaining_layout(monkeypatch)
-    assert _hash(project) != now
-
-
-def test_flipping_an_overlapped_blend_into_a_touching_one_changes_the_layout_key(tmp_path):
-    from podcast_mcp.engines.bleed_gate import bleed_gate_payload
-
-    project = _recut_host_lane(_episode(tmp_path), "overlap")
-    defaults = load_defaults()
-    assert bleed_gate_payload(project, "host", defaults=defaults)["layout"]["host"] == CLOCK_REASON
-    project.clips[1].timeline_start = 1.5
-    assert bleed_gate_payload(project, "host", defaults=defaults)["layout"]["host"] is None
-
-
-def test_peer_lane_overlapped_blend_is_part_of_the_hosts_layout_key(tmp_path):
-    from podcast_mcp.engines.bleed_gate import bleed_gate_payload
-    from podcast_mcp.models import ClipJoinMode
-
-    project = _episode(tmp_path)
-    plain = bleed_gate_payload(project, "host", defaults=load_defaults())
-    guest = project.clips[1]
-    left = guest.model_copy(update={"id": "g-a", "source_end": 1.5, "fade_out_ms": 100})
-    right = guest.model_copy(
-        update={
-            "id": "g-b",
-            "source_start": 1.6,
-            "timeline_start": 1.4,
-            "join_in_mode": ClipJoinMode.CROSSFADE,
-            "fade_in_ms": 100,
-        }
-    )
-    project.timeline.clips[:] = [project.clips[0], left, right]
-    payload = bleed_gate_payload(project, "host", defaults=load_defaults())
-    assert "layout" not in plain
-    assert payload["layout"] == {"guest": CLOCK_REASON, "host": None}
-
-
-def test_a_lane_without_a_crossfade_clip_keeps_its_hash_whatever_the_layout_says(
-    tmp_path, monkeypatch
-):
-    from podcast_mcp.engines.bleed_gate import bleed_gate_payload
-
-    project = _recut_host_lane(_episode(tmp_path), "cut")
-    assert "layout" not in bleed_gate_payload(project, "host", defaults=load_defaults())
-    before = _hash(project)
-    _abstaining_layout(monkeypatch)
-    assert _hash(project) == before
-
-
-def test_a_stem_written_for_the_abstaining_layout_is_stale_after_the_flip(tmp_path, monkeypatch):
-    from podcast_mcp.engines.play_audit import stem_is_fresh
-
-    project = _recut_host_lane(_episode(tmp_path), "touching")
-    defaults = load_defaults()
-    with monkeypatch.context() as old:
-        _abstaining_layout(old)
-        write_stem_hash(project, "host", defaults=defaults)
-        assert stem_is_fresh(project, "host", defaults=defaults)
-    assert not stem_is_fresh(project, "host", defaults=defaults)
-    write_stem_hash(project, "host", defaults=defaults)
-    assert stem_is_fresh(project, "host", defaults=defaults)
 
 
 def _gate_warnings(caplog):
@@ -509,22 +409,23 @@ def _apply_gate(project, tmp_path):
     )
 
 
-def test_gate_warns_when_the_plan_is_empty_with_an_unsupported_reason(tmp_path, caplog):
-    project = _recut_host_lane(_episode(tmp_path), "overlap")
-    plan = _plan(project)
-    assert plan.attenuation_spans == ()
-    assert plan.reasons == (CLOCK_REASON,)
+def test_gate_warns_when_the_plan_is_empty_with_an_unsupported_reason(
+    tmp_path, caplog, monkeypatch
+):
+    project = _episode(tmp_path)
+    _stub_plan(monkeypatch, (UNSUPPORTED_REASON,))
     with caplog.at_level("WARNING"):
         _apply_gate(project, tmp_path)
-    assert any(CLOCK_REASON in record.getMessage() for record in _gate_warnings(caplog))
+    assert any(UNSUPPORTED_REASON in record.getMessage() for record in _gate_warnings(caplog))
 
 
-def test_gate_warns_once_per_track_and_reasons(tmp_path, caplog):
-    project = _recut_host_lane(_episode(tmp_path), "overlap")
+def test_gate_warns_once_per_track_and_reasons(tmp_path, caplog, monkeypatch):
+    project = _episode(tmp_path)
+    _stub_plan(monkeypatch, (UNSUPPORTED_REASON,))
     with caplog.at_level("WARNING"):
         _apply_gate(project, tmp_path)
         _apply_gate(project, tmp_path)
-    assert len([r for r in _gate_warnings(caplog) if CLOCK_REASON in r.getMessage()]) == 1
+    assert len([r for r in _gate_warnings(caplog) if UNSUPPORTED_REASON in r.getMessage()]) == 1
 
 
 def test_gate_is_silent_when_the_plan_has_spans(tmp_path, caplog):
@@ -703,3 +604,189 @@ def test_empty_source_transcript_enrollment_invalidates_gated_stem(tmp_path: Pat
     assert build_bleed_gate_plan(project, "host", defaults=load_defaults()) == protected
     assert bleed_gate_payload(project, "host", defaults=load_defaults()) == protected_payload
     assert track_render_hash(project, "host", defaults=load_defaults()) == protected_hash
+
+
+# --- #4885: an overlapped blended crossfade keeps the declared timeline clock --------------------
+
+TOUCH_PAIR_SHA = "5893024ef20f97ea41fffc15f563b578c316df77826b4774acd00886527179bd"
+TOUCH_CHAIN_SHA = "d142bba8a521acbbb7ec68cf0eacdf5392053101e9980264567f90810a032587"
+TOUCH_PAIR_HASH = "1de678d5ae6dc522"
+OVERLAP_DEVELOP_HASH = "c1c81b5d8b621774"  # same lane on develop, before the clock marker
+
+
+def _noise_lane(tmp_path: Path, pieces, *, blend: bool = True) -> EpisodeProject:
+    """Host lane over a noise source. ``pieces``: (source_start, source_end, timeline_start).
+
+    Every piece after the first joins by crossfade when ``blend`` (else cut); only the
+    seam fades are stored, so the first clip start and last clip end stay untouched.
+    """
+    from podcast_mcp.models import ClipJoinMode
+
+    project = _episode(tmp_path)
+    noise = np.random.default_rng(7).normal(0, 0.1, 4 * RATE).clip(-0.9, 0.9)
+    _write_pcm(tmp_path / "raw" / "host.wav", noise)
+    guest = project.clips[1]
+    base = project.clips[0]
+    clips = []
+    for index, (src_start, src_end, tl_start) in enumerate(pieces):
+        join = index > 0 and blend
+        clips.append(
+            base.model_copy(
+                update={
+                    "id": f"host-{index}",
+                    "source_start": src_start,
+                    "source_end": src_end,
+                    "timeline_start": tl_start,
+                    "fade_in_ms": 100 if join else 0,
+                    "fade_out_ms": 100 if blend and index < len(pieces) - 1 else 0,
+                    "join_in_mode": ClipJoinMode.CROSSFADE if join else ClipJoinMode.CUT,
+                }
+            )
+        )
+    project.timeline.clips[:] = [guest, *clips]
+    return project
+
+
+def _host_clips(project):
+    return [clip for clip in project.clips if clip.track_id == "host"]
+
+
+def _render_pcm(project, tmp_path, name):
+    return _read_pcm(_render_host(project, tmp_path, name))
+
+
+def _far_from(length, seams, margin=0.3):
+    clock = np.arange(length) / RATE
+    mask = np.ones(length, dtype=bool)
+    for seam in seams:
+        mask &= np.abs(clock - seam) > margin
+    return mask
+
+
+def _assert_keeps_the_cut_clock(tmp_path, pieces, seams):
+    blended = _noise_lane(tmp_path / "blend", pieces)
+    cut = _noise_lane(tmp_path / "cut", pieces, blend=False)
+    cut_render = _render_pcm(cut, tmp_path, "cut.wav").astype(np.int32)
+    blend_render = _render_pcm(blended, tmp_path, "blend.wav").astype(np.int32)
+    assert len(blend_render) == len(cut_render)
+    assert len(blend_render) == _raw_length(blended)
+    far = _far_from(len(cut_render), seams)
+    assert far.sum() > RATE
+    assert np.abs(cut_render[far] - blend_render[far]).max() <= 1
+    return blended
+
+
+@pytest.mark.parametrize(
+    "right",
+    [
+        pytest.param((1.6, 4.0, 1.4), id="overlap-0.1"),
+        pytest.param((1.6, 4.0, 1.0), id="overlap-0.5-larger-than-the-fade"),
+        pytest.param((1.6, 3.6, 1.45), id="overlap-0.05"),
+    ],
+)
+def test_overlapped_blend_renders_the_cut_length_and_far_samples(tmp_path, right):
+    _assert_keeps_the_cut_clock(tmp_path, [(0.0, 1.5, 0.0), right], [right[2], 1.5])
+
+
+@pytest.mark.parametrize("overhang", [0.002, 0.01, 0.03])
+def test_overlapped_blend_ending_just_past_the_left_keeps_the_cut_length(tmp_path, overhang):
+    from podcast_mcp.engines.clips_ops import crossfade_borrow_sec
+
+    start = 1.5 + overhang - 0.15
+    blended = _assert_keeps_the_cut_clock(
+        tmp_path, [(0.0, 1.5, 0.0), (1.6, 1.75, start)], [start, 1.5]
+    )
+    left, right = _host_clips(blended)
+    assert crossfade_borrow_sec(blended, left, right) < overhang
+
+
+def test_overlapped_blend_with_a_clamped_borrow_keeps_the_clock(tmp_path):
+    from podcast_mcp.engines.clips_ops import crossfade_borrow_sec
+
+    pieces = [(0.0, 1.5, 0.0), (0.02, 2.5, 1.4)]
+    blended = _assert_keeps_the_cut_clock(tmp_path, pieces, [1.4])
+    left, right = _host_clips(blended)
+    assert crossfade_borrow_sec(blended, left, right) == pytest.approx(0.02)
+
+
+def test_chain_of_two_overlapped_joins_keeps_the_clock(tmp_path):
+    _assert_keeps_the_cut_clock(
+        tmp_path, [(0.0, 1.5, 0.0), (1.6, 2.6, 1.4), (2.7, 3.7, 2.3)], [1.4, 2.3]
+    )
+
+
+def test_overlap_followed_by_a_gap_keeps_the_gap(tmp_path):
+    pieces = [(0.0, 1.5, 0.0), (1.6, 2.6, 1.4), (3.0, 3.8, 3.0)]
+    blended = _noise_lane(tmp_path / "blend", pieces)
+    cut = _noise_lane(tmp_path / "cut", pieces, blend=False)
+    blend_render = _render_pcm(blended, tmp_path, "blend.wav").astype(np.int32)
+    cut_render = _render_pcm(cut, tmp_path, "cut.wav").astype(np.int32)
+    assert len(blend_render) == len(cut_render) == round(3.8 * RATE)
+    clock = np.arange(len(cut_render)) / RATE
+    gap = (clock > 2.45) & (clock < 2.95)
+    assert not blend_render[gap].any()
+    far = _far_from(len(cut_render), [1.4, 2.4, 3.0])
+    assert np.abs(cut_render[far] - blend_render[far]).max() <= 1
+
+
+def test_touching_pair_render_is_unchanged(tmp_path):
+    import hashlib
+
+    pieces = [(0.0, 1.5, 0.0), (1.5, 4.0, 1.5)]
+    blended = _assert_keeps_the_cut_clock(tmp_path, pieces, [1.5])
+    pcm = _render_pcm(blended, tmp_path, "pair.wav")
+    assert hashlib.sha256(pcm.tobytes()).hexdigest() == TOUCH_PAIR_SHA
+
+
+def test_touching_three_clip_chain_render_is_unchanged(tmp_path):
+    import hashlib
+
+    pieces = [(0.0, 1.5, 0.0), (1.5, 2.5, 1.5), (2.5, 4.0, 2.5)]
+    blended = _assert_keeps_the_cut_clock(tmp_path, pieces, [1.5, 2.5])
+    pcm = _render_pcm(blended, tmp_path, "chain.wav")
+    assert hashlib.sha256(pcm.tobytes()).hexdigest() == TOUCH_CHAIN_SHA
+
+
+def _ungated_hash(project, monkeypatch):
+    """The lane's own render hash: no gate payload, media identity independent of the path."""
+    from podcast_mcp.engines import play_audit
+
+    monkeypatch.setattr(play_audit, "_selected_media_identity", lambda *_a, **_k: {"fixed": 1})
+    project.track_by_id("host").transcript_gate = False
+    return play_audit._track_render_hash(project, "host", defaults=load_defaults())
+
+
+def test_overlapped_blend_hash_differs_from_the_cut_join_and_touching_hash_holds(
+    tmp_path, monkeypatch
+):
+    overlap = [(0.0, 1.5, 0.0), (1.6, 4.0, 1.4)]
+    blended = _noise_lane(tmp_path / "blend", overlap)
+    cut = _noise_lane(tmp_path / "cut", overlap, blend=False)
+    _hash = lambda project: _ungated_hash(project, monkeypatch)  # noqa: E731
+    assert _hash(blended) != _hash(cut)
+    assert _hash(blended) != OVERLAP_DEVELOP_HASH
+    # A different overlap is a different layout; a touching lane keeps its develop hash.
+    shifted = _noise_lane(tmp_path / "shifted", [(0.0, 1.5, 0.0), (1.6, 4.0, 1.3)])
+    assert _hash(blended) != _hash(shifted)
+    touching = _noise_lane(tmp_path / "touch", [(0.0, 1.5, 0.0), (1.5, 4.0, 1.5)])
+    assert _hash(touching) == TOUCH_PAIR_HASH
+
+
+def test_contained_right_clip_does_not_borrow_and_renders_the_cut_length(tmp_path):
+    from podcast_mcp.engines.clips_ops import crossfade_borrow_sec
+
+    pieces = [(0.0, 2.0, 0.0), (2.5, 2.9, 0.8)]
+    blended = _noise_lane(tmp_path / "blend", pieces)
+    cut = _noise_lane(tmp_path / "cut", pieces, blend=False)
+    left, right = _host_clips(blended)
+    assert crossfade_borrow_sec(blended, left, right) == 0.0
+    blend_render = _render_pcm(blended, tmp_path, "blend.wav")
+    cut_render = _render_pcm(cut, tmp_path, "cut.wav")
+    assert len(blend_render) == len(cut_render) == round(2.0 * RATE)
+
+
+def test_overlapped_blended_crossfade_no_longer_abstains(tmp_path):
+    project = _recut_host_lane(_episode(tmp_path), "overlap")
+    plan = _plan(project)
+    assert CLOCK_REASON not in plan.reasons
+    assert plan.attenuation_spans

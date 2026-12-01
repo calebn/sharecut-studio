@@ -28,7 +28,6 @@ from podcast_mcp.engines.play_audit import (
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.timeline_render import render_track_from_timeline
 from podcast_mcp.engines.transcript_gated_play import gate_stem_window, word_intervals
-from podcast_mcp.engines.ungated_audio import raw_evidence_layout_reason
 from podcast_mcp.models import EpisodeProject, TrackRole
 from podcast_mcp.util.progress import ProgressReporter, resolve_progress_task
 from podcast_mcp.util.project_state import render_lock_held
@@ -153,12 +152,6 @@ def apply_transcript_bleed_mute(
                 review_reasons.extend({"track_id": tid, "reason": r} for r in review.reasons)
                 review_truncated = review_truncated or review.truncated
                 track_review = list(review.candidates)
-                layout_reason = raw_evidence_layout_reason(project, tid)
-                if layout_reason is not None:
-                    for row in track_review:
-                        row["automatic_refusal_reasons"] = [layout_reason]
-                    skipped.append({"track_id": tid, "reason": layout_reason})
-                    continue
                 stem = _stem_path(project, tid)
                 if stem is None:
                     for row in track_review:

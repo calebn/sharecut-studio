@@ -9,7 +9,6 @@ from pathlib import Path
 import numpy as np
 
 from podcast_mcp.engines.align import load_mono_window
-from podcast_mcp.engines.clips_ops import overlapped_crossfade_blend
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.media_probe import probe_media
 from podcast_mcp.engines.mono_downmix import ffmpeg_mono_mean_layout
@@ -436,13 +435,3 @@ def load_wav_channels_window(
     return np.column_stack(
         [np.interp(positions, np.arange(count), samples[:, channel]) for channel in range(channels)]
     ).astype(np.float32)
-
-
-def raw_evidence_layout_reason(project: EpisodeProject, track_id: str) -> str | None:
-    """Raw placement evidence requires the renderer to retain the declared timeline clock.
-
-    Only an overlapped blended crossfade loses it; every other layout keeps it.
-    """
-    if overlapped_crossfade_blend(project, track_id):
-        return "unsupported_crossfade_evidence_clock"
-    return None
