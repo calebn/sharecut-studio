@@ -189,7 +189,9 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
   );
 
   const refuseCopy = useCallback((turn: number) => {
-    if (turn === copyTurn.current) setCopiedKey(null);
+    if (turn !== copyTurn.current) return false;
+    setCopiedKey(null);
+    return true;
   }, []);
 
   const announce = useCallback(
@@ -437,11 +439,14 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
           announce(`${linkNameOf(request)} created and copied`);
         } catch {
           if (!isCurrent(request.scope)) return;
-          refuseCopy(turn);
-          setBlockedKey(shareCopyKey("link", share.token));
-          announce(
-            `${linkNameOf(request)} created. Your browser would not copy it, so it is selected: copy it with the keyboard.`,
-          );
+          if (refuseCopy(turn)) {
+            setBlockedKey(shareCopyKey("link", share.token));
+            announce(
+              `${linkNameOf(request)} created. Your browser would not copy it, so it is selected: copy it with the keyboard.`,
+            );
+          } else {
+            announce(`${linkNameOf(request)} created`);
+          }
         }
       } else {
         announce(`${linkNameOf(request)} created`);
@@ -605,11 +610,12 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
             announce("Record links created and guest link copied");
           } catch {
             if (!isCurrent(scope)) return;
-            refuseCopy(turn);
             announce("Record links created");
-            setError(
-              `Your browser would not copy the guest link. Use Copy guest link, or copy it by hand: ${room.guest.url}`,
-            );
+            if (refuseCopy(turn)) {
+              setError(
+                `Your browser would not copy the guest link. Use Copy guest link, or copy it by hand: ${room.guest.url}`,
+              );
+            }
           }
         } else {
           announce("Record links created");
@@ -672,11 +678,12 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
               announce(`${who} link replaced and copied`);
             } catch {
               if (!isCurrent(scope)) return;
-              refuseCopy(turn);
               announce("Record invite replaced");
-              setError(
-                `Your browser would not copy the ${who.toLowerCase()} link. Copy it by hand: ${share.url}`,
-              );
+              if (refuseCopy(turn)) {
+                setError(
+                  `Your browser would not copy the ${who.toLowerCase()} link. Copy it by hand: ${share.url}`,
+                );
+              }
             }
           } else {
             announce("Record invite replaced");
@@ -727,21 +734,22 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
           announce(`${label} copied`);
         } catch {
           if (!isCurrent(scope)) return;
-          refuseCopy(turn);
-          const key = shareCopyKey(kind, token);
-          const onRow = currentRows().some(
-            (row) => row.token === token && row.kind !== "record",
-          );
-          if (kind === "link" && onRow) {
-            // The row selects the whole link for the keyboard.
-            setBlockedKey(key);
-            announce(
-              `Your browser would not copy the ${label.toLowerCase()}, so it is selected: copy it with the keyboard.`,
+          if (refuseCopy(turn)) {
+            const key = shareCopyKey(kind, token);
+            const onRow = currentRows().some(
+              (row) => row.token === token && row.kind !== "record",
             );
-          } else {
-            setError(
-              `Your browser would not copy the ${label.toLowerCase()}. Copy it by hand: ${text}`,
-            );
+            if (kind === "link" && onRow) {
+              // The row selects the whole link for the keyboard.
+              setBlockedKey(key);
+              announce(
+                `Your browser would not copy the ${label.toLowerCase()}, so it is selected: copy it with the keyboard.`,
+              );
+            } else {
+              setError(
+                `Your browser would not copy the ${label.toLowerCase()}. Copy it by hand: ${text}`,
+              );
+            }
           }
         }
       })();

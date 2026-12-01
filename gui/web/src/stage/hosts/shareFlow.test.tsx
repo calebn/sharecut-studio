@@ -1038,28 +1038,142 @@ describe("copying a listed link", () => {
       expect(flow.copiedKey).toBeNull();
     });
 
-    it("keeps a newer row's Copied when an older row's slow copy is refused", async () => {
+    function holdCopy() {
+      let refuse: (reason: Error) => void = () => undefined;
+      setClipboard({
+        writeText: vi.fn().mockReturnValue(
+          new Promise<void>((_, reject) => {
+            refuse = reject;
+          }),
+        ),
+      });
+      return (reason: Error) => refuse(reason);
+    }
+
+    async function mountListed() {
       listHostShares.mockResolvedValue(listed([liveRow, mcpRow, guestRow]));
       mount();
       act(() => flow.reload());
       await waitFor(() => expect(flow.rows).toHaveLength(3));
-      let refuseSlow: (reason: Error) => void = () => undefined;
-      setClipboard({
-        writeText: vi.fn().mockReturnValue(
-          new Promise<void>((_, reject) => {
-            refuseSlow = reject;
-          }),
-        ),
+    }
+
+    it("says the room exists and clears Copied when the new guest link is refused", async () => {
+      await copiedFirstRow();
+      createHostRecordRoom.mockResolvedValue({
+        session_id: "sess1",
+        guest: guestRow,
+        producer: producerRow,
+        linksStale: false,
       });
+      act(() => flow.createRecord());
+      await waitFor(() =>
+        expect(flow.error).toMatch(/would not copy the guest link/),
+      );
+      expect(announcement()).toBe("Record links created");
+      expect(flow.copiedKey).toBeNull();
+      await settle(2100);
+      expect(flow.copiedKey).toBeNull();
+    });
+
+    it("clears Copied and asks for a copy by hand when a replaced invite is refused", async () => {
+      await copiedFirstRow();
+      replaceHostRecordInvite.mockResolvedValue({
+        ...guestRow,
+        token: "replacement-guest-token",
+        url: "http://127.0.0.1:8765/rec/replacement-guest-token",
+      });
+      act(() => flow.replaceInvite(guestRow.token));
+      await waitFor(() => expect(flow.error).toMatch(/Copy it by hand/));
+      expect(flow.copiedKey).toBeNull();
+      await settle(2100);
+      expect(flow.copiedKey).toBeNull();
+    });
+
+    it("keeps a newer row's Copied when an older row's slow copy is refused", async () => {
+      await mountListed();
+      const refuseSlow = holdCopy();
       act(() => flow.copy("link", liveRow.token, "Link", liveRow.url));
       allowCopy();
       act(() => flow.copy("mcp", mcpRow.token, "MCP URL", mcpRow.mcp_url));
       await waitFor(() => expect(flow.copiedKey).toBe(`mcp:${mcpRow.token}`));
       await act(async () => refuseSlow(new Error("NotAllowedError")));
-      await waitFor(() =>
-        expect(flow.blockedKey).toBe(`link:${liveRow.token}`),
-      );
+      expect(flow.blockedKey).toBeNull();
       expect(flow.copiedKey).toBe(`mcp:${mcpRow.token}`);
+      expect(announcement()).toBe("MCP URL copied");
+    });
+
+    it("says nothing when an older record row's slow copy is refused after a newer copy", async () => {
+      await mountListed();
+      const refuseSlow = holdCopy();
+      act(() => flow.copy("link", guestRow.token, "Guest link", guestRow.url));
+      allowCopy();
+      act(() => flow.copy("mcp", mcpRow.token, "MCP URL", mcpRow.mcp_url));
+      await waitFor(() => expect(flow.copiedKey).toBe(`mcp:${mcpRow.token}`));
+      await act(async () => refuseSlow(new Error("NotAllowedError")));
+      expect(flow.error).toBeNull();
+      expect(flow.blockedKey).toBeNull();
+      expect(flow.copiedKey).toBe(`mcp:${mcpRow.token}`);
+      expect(announcement()).toBe("MCP URL copied");
+    });
+
+    it("announces a created link without selecting it when its slow copy is refused after a newer copy", async () => {
+      await mountListed();
+      const created = { ...liveRow, token: "brand-new-token" };
+      created.url = "http://127.0.0.1:8765/r/brand-new-token";
+      createHostShare.mockResolvedValue(created);
+      listHostShares.mockResolvedValue(listed([liveRow, mcpRow, created]));
+      const refuseSlow = holdCopy();
+      act(() => flow.create());
+      await waitFor(() => expect(createHostShare).toHaveBeenCalled());
+      allowCopy();
+      act(() => flow.copy("mcp", mcpRow.token, "MCP URL", mcpRow.mcp_url));
+      await waitFor(() => expect(flow.copiedKey).toBe(`mcp:${mcpRow.token}`));
+      await act(async () => refuseSlow(new Error("NotAllowedError")));
+      expect(flow.error).toBeNull();
+      expect(flow.blockedKey).toBeNull();
+      expect(flow.copiedKey).toBe(`mcp:${mcpRow.token}`);
+      expect(announcement()).toMatch(/ created$/);
+    });
+
+    it("still announces the record links when the guest link copy is refused after a newer copy", async () => {
+      await mountListed();
+      createHostRecordRoom.mockResolvedValue({
+        session_id: "sess1",
+        guest: guestRow,
+        producer: producerRow,
+        linksStale: false,
+      });
+      const refuseSlow = holdCopy();
+      act(() => flow.createRecord());
+      await waitFor(() => expect(createHostRecordRoom).toHaveBeenCalled());
+      allowCopy();
+      act(() => flow.copy("mcp", mcpRow.token, "MCP URL", mcpRow.mcp_url));
+      await waitFor(() => expect(flow.copiedKey).toBe(`mcp:${mcpRow.token}`));
+      await act(async () => refuseSlow(new Error("NotAllowedError")));
+      expect(flow.error).toBeNull();
+      expect(flow.blockedKey).toBeNull();
+      expect(flow.copiedKey).toBe(`mcp:${mcpRow.token}`);
+      expect(announcement()).toBe("Record links created");
+    });
+
+    it("still announces the replaced invite when its copy is refused after a newer copy", async () => {
+      await mountListed();
+      replaceHostRecordInvite.mockResolvedValue({
+        ...guestRow,
+        token: "replacement-guest-token",
+        url: "http://127.0.0.1:8765/rec/replacement-guest-token",
+      });
+      const refuseSlow = holdCopy();
+      act(() => flow.replaceInvite(guestRow.token));
+      await waitFor(() => expect(replaceHostRecordInvite).toHaveBeenCalled());
+      allowCopy();
+      act(() => flow.copy("mcp", mcpRow.token, "MCP URL", mcpRow.mcp_url));
+      await waitFor(() => expect(flow.copiedKey).toBe(`mcp:${mcpRow.token}`));
+      await act(async () => refuseSlow(new Error("NotAllowedError")));
+      expect(flow.error).toBeNull();
+      expect(flow.blockedKey).toBeNull();
+      expect(flow.copiedKey).toBe(`mcp:${mcpRow.token}`);
+      expect(announcement()).toBe("Record invite replaced");
     });
   });
 
