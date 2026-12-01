@@ -15,7 +15,7 @@ let failOpen = false;
 function database() {
   return {
     close() {},
-    transaction(_store: string, mode: string) {
+    transaction(_store: string, _mode: string) {
       let wrote = false;
       const tx = {
         error: null,
@@ -50,7 +50,6 @@ function database() {
           };
         },
       };
-      void mode;
       return tx;
     },
   };

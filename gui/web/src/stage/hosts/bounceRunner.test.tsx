@@ -150,7 +150,7 @@ describe("BounceRunnerProvider", () => {
   it("reveals the first file when the Reveal action runs", async () => {
     const settle = heldFollow();
     mount();
-    await act(async () => void (await startBounce(FULL_MIX)));
+    await act(async () => await startBounce(FULL_MIX));
     await waitFor(() => expect(run).toMatchObject({ jobId: "b1" }));
     await act(async () => settle().ok(finished));
     const feedback = useDawStore.getState().jobFeedback.get("b1");
@@ -196,9 +196,7 @@ describe("BounceRunnerProvider", () => {
       });
     const settle = heldFollow();
     mount();
-    await act(
-      async () => void (await startBounce({ ...FULL_MIX, includeMp3: true })),
-    );
+    await act(async () => await startBounce({ ...FULL_MIX, includeMp3: true }));
     await waitFor(() => expect(run).toMatchObject({ jobId: "b1" }));
     await act(async () => settle().ok(finished));
     const feedback = useDawStore.getState().jobFeedback.get("b1");
@@ -218,7 +216,7 @@ describe("BounceRunnerProvider", () => {
   it("ignores a second start while one runs, so one request is posted", async () => {
     heldFollow();
     mount();
-    await act(async () => void (await startBounce(FULL_MIX)));
+    await act(async () => await startBounce(FULL_MIX));
     let second;
     await act(async () => {
       second = await startBounce(FULL_MIX);
@@ -266,7 +264,7 @@ describe("BounceRunnerProvider", () => {
   it("will not cancel before the job has an id", async () => {
     vi.mocked(startBounceJob).mockReturnValue(new Promise(() => undefined));
     mount();
-    await act(async () => void (await startBounce(FULL_MIX)));
+    await act(async () => await startBounce(FULL_MIX));
     let result;
     await act(async () => {
       result = await cancelBounce();
@@ -281,9 +279,9 @@ describe("BounceRunnerProvider", () => {
   it("cancels the running job by id and ends idle with no result toast", async () => {
     const settle = heldFollow();
     mount();
-    await act(async () => void (await startBounce(FULL_MIX)));
+    await act(async () => await startBounce(FULL_MIX));
     await waitFor(() => expect(run).toMatchObject({ jobId: "b1" }));
-    await act(async () => void (await cancelBounce()));
+    await act(async () => await cancelBounce());
     expect(cancelPipelineRun).toHaveBeenCalledWith("b1");
     expect(run).toMatchObject({ cancelling: true });
     await act(async () =>
@@ -299,7 +297,7 @@ describe("BounceRunnerProvider", () => {
   it("keeps the files a cancel arrived too late to stop", async () => {
     const settle = heldFollow();
     mount();
-    await act(async () => void (await startBounce(FULL_MIX)));
+    await act(async () => await startBounce(FULL_MIX));
     await waitFor(() => expect(run).toMatchObject({ jobId: "b1" }));
     await act(async () =>
       settle().fail(
@@ -317,7 +315,7 @@ describe("BounceRunnerProvider", () => {
   it("tells the person when the server refuses the start", async () => {
     vi.mocked(startBounceJob).mockRejectedValue(new Error("a job is running"));
     mount();
-    await act(async () => void (await startBounce(FULL_MIX)));
+    await act(async () => await startBounce(FULL_MIX));
     await waitFor(() => expect(run).toEqual({ kind: "idle" }));
     expect(toast()).toMatchObject({
       message: "Export failed. a job is running",
@@ -334,7 +332,7 @@ describe("BounceRunnerProvider", () => {
         }),
     );
     mount();
-    await act(async () => void (await startBounce(FULL_MIX)));
+    await act(async () => await startBounce(FULL_MIX));
     await waitFor(() => expect(run).toMatchObject({ jobId: "b1" }));
     act(() => useDawStore.setState({ projectPath: "/tmp/other.project.json" }));
     await waitFor(() => expect(run).toEqual({ kind: "idle" }));
@@ -346,7 +344,7 @@ describe("BounceRunnerProvider", () => {
   it("cancels the running job when the project changes", async () => {
     heldFollow();
     mount();
-    await act(async () => void (await startBounce(FULL_MIX)));
+    await act(async () => await startBounce(FULL_MIX));
     await waitFor(() => expect(run).toMatchObject({ jobId: "b1" }));
     act(() => useDawStore.setState({ projectPath: "/tmp/other.project.json" }));
     await waitFor(() => expect(cancelPipelineRun).toHaveBeenCalledWith("b1"));
@@ -357,7 +355,7 @@ describe("BounceRunnerProvider", () => {
     vi.mocked(startBounceJob).mockReturnValue(pending.promise);
     heldFollow();
     mount();
-    await act(async () => void (await startBounce(FULL_MIX)));
+    await act(async () => await startBounce(FULL_MIX));
     act(() => useDawStore.setState({ projectPath: "/tmp/other.project.json" }));
     expect(cancelPipelineRun).not.toHaveBeenCalled();
     await act(async () => pending.resolve(started));
@@ -369,7 +367,7 @@ describe("BounceRunnerProvider", () => {
     const next = deferred<PipelineJobSnapshot>();
     vi.mocked(followJobToOk).mockReturnValueOnce(old.promise);
     mount();
-    await act(async () => void (await startBounce(FULL_MIX)));
+    await act(async () => await startBounce(FULL_MIX));
     await waitFor(() => expect(run).toMatchObject({ jobId: "b1" }));
     act(() => {
       useDawStore.getState().hydrate("/tmp/other.sharecut", minimalProject());
@@ -379,7 +377,7 @@ describe("BounceRunnerProvider", () => {
     useDawStore.setState({ activityJob: null });
     vi.mocked(startBounceJob).mockResolvedValue({ ...started, id: "b2" });
     vi.mocked(followJobToOk).mockReturnValueOnce(next.promise);
-    await act(async () => void (await startBounce(FULL_MIX)));
+    await act(async () => await startBounce(FULL_MIX));
     await waitFor(() => expect(run).toMatchObject({ jobId: "b2" }));
     await act(async () => old.resolve(finished));
     expect(run).toMatchObject({ kind: "running", jobId: "b2" });
@@ -411,7 +409,7 @@ describe("BounceRunnerProvider", () => {
         .mockRejectedValueOnce(needed())
         .mockResolvedValue(finished);
       const { land, api } = mountNeeding();
-      await act(async () => void (await startBounce(FULL_MIX)));
+      await act(async () => await startBounce(FULL_MIX));
       await waitFor(() =>
         expect(toast()).toMatchObject({
           message: "Noise reduction (RNNoise) is not downloaded.",
@@ -433,7 +431,7 @@ describe("BounceRunnerProvider", () => {
     it("asks for the model once, then stops retrying when the retry is refused again", async () => {
       vi.mocked(followJobToOk).mockRejectedValue(needed());
       const { land } = mountNeeding();
-      await act(async () => void (await startBounce(FULL_MIX)));
+      await act(async () => await startBounce(FULL_MIX));
       await waitFor(() => expect(toast()?.action?.label).toBe("Get"));
       land("rnnoise");
       await waitFor(() => expect(startBounceJob).toHaveBeenCalledTimes(2));
@@ -448,7 +446,7 @@ describe("BounceRunnerProvider", () => {
         .mockRejectedValueOnce(needed())
         .mockResolvedValue(finished);
       const { land } = mountNeeding();
-      await act(async () => void (await startBounce(FULL_MIX)));
+      await act(async () => await startBounce(FULL_MIX));
       await waitFor(() => expect(toast()?.action?.label).toBe("Get"));
       act(() => {
         useDawStore

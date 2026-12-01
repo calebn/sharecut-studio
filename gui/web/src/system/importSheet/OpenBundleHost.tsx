@@ -135,8 +135,6 @@ function Feeder({
   }, []);
 
   useEffect(() => {
-    void busy;
-    void tick;
     if (!head || !bundle || working.current || openImportBusy()) return;
     if (desktopCloseGuardArmed()) {
       if (told.current !== head.id) {
