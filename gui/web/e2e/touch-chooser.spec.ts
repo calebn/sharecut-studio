@@ -419,9 +419,10 @@ test("interrupted phone touches do not open or commit a chooser", async ({
   const before = await editedProject(page);
   commands.length = 0;
 
+  await page.clock.install();
   await touch(cdp, "touchStart", [at]);
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
-  await page.waitForTimeout(HOLD_MS);
+  await page.clock.runFor(HOLD_MS);
   await expect(chooser(page)).toHaveCount(0);
   await touch(cdp, "touchEnd");
 
