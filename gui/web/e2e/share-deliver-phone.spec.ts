@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { expectPageAxeClean } from "./axe";
+import { contrastRatio } from "./contrastRatio";
 import { setRootFontSize } from "./rootFontSize";
 import { withShareableProject } from "./shareableProject";
 import { createReviewShare } from "./shareNavigation";
@@ -175,14 +176,72 @@ const CELLS = [
 ] as const;
 const SLACK = 1;
 
+async function expectMakingLabelReadable(
+  page: Page,
+  theme: "light" | "dark",
+  rootPx: number,
+) {
+  await withShareableProject(async (projectPath) => {
+    const sheet = await openLargeInvite(
+      page,
+      projectPath,
+      theme,
+      false,
+      rootPx,
+    );
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/api/shares", async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      await gate;
+      await route.fallback();
+    });
+    await sheet
+      .getByRole("button", { name: "Copy new Commenter link" })
+      .click();
+    const making = sheet.getByRole("button", { name: /^Making link…/ });
+    await expect(making).toBeVisible();
+    const during = await making.evaluate(async (button) => {
+      await Promise.all(button.getAnimations().map((a) => a.finished));
+      let background = "rgba(0, 0, 0, 0)";
+      for (
+        let el: Element | null = button;
+        el && background === "rgba(0, 0, 0, 0)";
+        el = el.parentElement
+      )
+        background = getComputedStyle(el).backgroundColor;
+      const style = getComputedStyle(button);
+      return {
+        color: style.color,
+        background,
+        opacity: Number(style.opacity),
+      };
+    });
+    release();
+    const channels = (color: string) =>
+      (color.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
+    const back = channels(during.background);
+    const text = channels(during.color).map((c, i) =>
+      Math.round(c * during.opacity + back[i] * (1 - during.opacity)),
+    );
+    expect(
+      contrastRatio(`rgb(${text.join(",")})`, during.background),
+    ).toBeGreaterThanOrEqual(4.5);
+  });
+}
+
 async function openLargeInvite(
   page: Page,
   projectPath: string,
   theme: "light" | "dark",
+  withShare = true,
+  rootPx = LARGE_ROOT_PX,
 ) {
   await openProject(page, projectPath);
-  await createReviewShare(page, projectPath, "viewer");
-  await setRootFontSize(page, LARGE_ROOT_PX);
+  if (withShare) await createReviewShare(page, projectPath, "viewer");
+  await setRootFontSize(page, rootPx);
   await setTheme(page, theme);
   await goToStage(page, "edit");
   await openProjectDialog(page, "share");
@@ -312,4 +371,26 @@ for (const { cell, theme } of withAppearance(CELLS)) {
       });
     });
   });
+}
+
+const ROOTS = [16, LARGE_ROOT_PX] as const;
+
+for (const themeName of ["light", "dark"] as const) {
+  for (const rootPx of ROOTS) {
+    test.describe(`making link ${themeName} root ${rootPx}px`, () => {
+      test.use({
+        viewport: { width: 390, height: 844 },
+        isMobile: true,
+        hasTouch: true,
+        colorScheme: themeName,
+        permissions: ["clipboard-read", "clipboard-write"],
+      });
+
+      test("the busy Copy button keeps a readable label while the link is made", async ({
+        page,
+      }) => {
+        await expectMakingLabelReadable(page, themeName, rootPx);
+      });
+    });
+  }
 }

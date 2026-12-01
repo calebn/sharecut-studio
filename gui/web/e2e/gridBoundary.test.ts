@@ -154,6 +154,11 @@ const AXIS_LOOPS: Record<string, { loops: number; reason: string }> = {
     reason:
       "the recording tint and chapter glyph colors differ by theme, so each palette must keep the take label opaque over the marker (#3462)",
   },
+  "share-deliver-phone.spec.ts": {
+    loops: 2,
+    reason:
+      "the busy Making link label's contrast differs per theme and per text size, so both are the subject (#3787)",
+  },
 };
 
 /** A loop is over an axis when its binding is named for one or its list holds the axis values. */
