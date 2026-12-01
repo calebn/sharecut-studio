@@ -116,12 +116,10 @@ def _dialogue_workspace(
 def test_play_resolve_search_processed(minimal_project, sample_wav) -> None:
     ws = _dialogue_workspace(minimal_project, sample_wav)
     svc = PlayService(ws)
-    seg_out = ws.project.artifacts_dir() / "seg.wav"
     with patch_play(
         "render_track_segment",
-        return_value=seg_out,
+        side_effect=lambda _p, _t, _s, _e, out, _d: out.write_bytes(sample_wav.read_bytes()),
     ):
-        seg_out.touch()
         result = svc.play(
             PlayRequest(
                 source="processed:host",
@@ -704,7 +702,7 @@ def test_play_processed_segment_cache_hit(minimal_project, sample_wav) -> None:
     from podcast_mcp.engines.play_audit import track_render_hash
 
     edit_hash = track_render_hash(ws.project, "host", defaults=load_defaults())
-    cache = ws.project.artifacts_dir() / "play_cache" / f"processed_host_0.00_0.50_{edit_hash}.wav"
+    cache = PlayService(ws)._segment_cache_path("host", 0.0, 2.0, edit_hash)
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_bytes(sample_wav.read_bytes())
     with patch_play(
@@ -712,7 +710,7 @@ def test_play_processed_segment_cache_hit(minimal_project, sample_wav) -> None:
         side_effect=AssertionError("warm path copied the project"),
     ):
         result = PlayService(ws).play(
-            PlayRequest(source="processed:host", start_sec=0.0, end_sec=0.5),
+            PlayRequest(source="processed:host", start_sec=0.0, end_sec=2.0),
             dry_run=True,
         )
     assert result.tier == "segment_cache"
@@ -776,7 +774,7 @@ def test_play_segment_render_reuses_the_cache_of_the_snapshot_hash(
     scratch.clips[0].source_end = 1.0
     edited_hash = track_render_hash(scratch, "host", defaults=load_defaults())
 
-    cache = svc._segment_cache_path("host", 0.0, 0.5, edited_hash)
+    cache = svc._segment_cache_path("host", 0.0, 2.0, edited_hash)
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_bytes(sample_wav.read_bytes())
 
@@ -792,7 +790,7 @@ def test_play_segment_render_reuses_the_cache_of_the_snapshot_hash(
         patch_play("stem_matches", side_effect=change_live_project),
         patch_play("render_track_segment") as render_seg,
     ):
-        result = svc._processed_audio("host", 0.0, 0.5, rerender=False)
+        result = svc._processed_audio("host", 0.0, 2.0, rerender=False)
 
     render_seg.assert_not_called()
     assert result[1] == "segment_cache"
@@ -852,7 +850,7 @@ def test_play_processed_rerender_invalidates_cache(minimal_project, sample_wav) 
     write_stem_hash(ws.project, "host", defaults=load_defaults())
     cache_dir = ws.project.artifacts_dir() / "play_cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
-    stale = cache_dir / "stem_host_abc.wav"
+    stale = cache_dir / f"stem_host_{'a' * 16}_{'b' * 16}.wav"
     stale.write_bytes(b"x")
     mock_render = MagicMock(return_value=stem)
     with (
@@ -1146,7 +1144,7 @@ def test_play_rerender_invalidates_the_stem_under_the_render_lock(
         patch.object(
             PlayService,
             "_invalidate_processed_cache",
-            lambda self, _tid: seen.append(render_lock_held(self.project)),
+            lambda self, _tid, _window, *, keep: seen.append(render_lock_held(self.project)),
         ),
         patch_play("render_track_segment") as seg,
     ):
