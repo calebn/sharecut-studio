@@ -847,7 +847,10 @@ a window are unchanged.
   (a JSON header line with the key, the lengths and a blake2b checksum of the rates, lengths and samples, then the float32 samples of each rate), so a fresh `podcast edit cut-range` reads the
   evidence the pipeline built instead of decoding the tracks again. The digest covers the tree, the curve, the
   full stamp of every source, the rates, the ffmpeg build (path, version, full stamp of the binary) and a code revision
-  (`evidence_records.RECORD_REV`, bumped by hand; a test pins the source of the decode, downmix, evaluator and resample code to it); the project file is untouched. A record is written only under the same
+  (`evidence_records.RECORD_REV`, bumped by hand). A test pins the retained path's decode, downmix,
+  evaluator, FFmpeg probe and resampler code to that revision. A declined build uses the renderer,
+  including its render clock, without writing a record. Recording leaves the project file untouched.
+  A record is written only under the same
   conditions as a keep (sources unchanged and at least 2 seconds old) and only if the disk keeps the decode spool's 2 GiB headroom free afterwards.
   Recording is best effort: an error while naming, reading or writing a record means no record and the build goes on. A record that is damaged, short, long, of another key or rates, fails its checksum, or whose header is not a JSON object is not read and
   the tree is evaluated again and the record rewritten. A record that is read is touched, so a hot record outlives an unread one. The newest 24 records and 1 GiB are kept (by write or
