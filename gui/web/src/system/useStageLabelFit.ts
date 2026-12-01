@@ -52,7 +52,9 @@ function apply(host: HTMLElement, step: Step | null): void {
 
 function nameRoom(header: HTMLElement): { width: number; ok: boolean } {
   const title = header.querySelector<HTMLElement>(".sys-header-title");
-  if (!title) return { width: 0, ok: true };
+  if (!title || getComputedStyle(title).position === "absolute") {
+    return { width: 0, ok: true };
+  }
   const floor = NAME_FLOOR_REM * rootRem();
   return {
     width: title.clientWidth,
@@ -79,19 +81,35 @@ function isWhole(header: HTMLElement): boolean {
   return true;
 }
 
+function listWidth(host: HTMLElement): number {
+  const list = host.querySelector(".sys-header-stages");
+  return list ? list.getBoundingClientRect().width : 0;
+}
+
+function freesWidth(host: HTMLElement, step: Step): boolean {
+  if (step.labels === "all") return true;
+  apply(host, { labels: "all", trim: step.trim });
+  const full = listWidth(host);
+  apply(host, step);
+  return Math.abs(listWidth(host) - full) > 0.5;
+}
+
 function chooseStep(host: HTMLElement, header: HTMLElement): number {
   const whole: Array<{ index: number; width: number }> = [];
+  let last = 0;
   for (const [index, step] of STAGE_LABEL_STEPS.entries()) {
     apply(host, step);
+    if (!freesWidth(host, step)) continue;
+    last = index;
     if (!isWhole(header)) continue;
     const name = nameRoom(header);
     if (name.ok) return index;
     whole.push({ index, width: name.width });
   }
-  if (whole.length === 0) return STAGE_LABEL_STEPS.length - 1;
+  if (whole.length === 0) return last;
   const widest = Math.max(...whole.map((entry) => entry.width));
   const near = whole.find((entry) => entry.width >= widest - rootRem());
-  return near?.index ?? STAGE_LABEL_STEPS.length - 1;
+  return near?.index ?? last;
 }
 
 function sizesOf(host: HTMLElement): string {
