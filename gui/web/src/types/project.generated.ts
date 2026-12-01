@@ -137,6 +137,7 @@ export interface ExportDeliverablesRequest {
   path: string;
   formats?: Array<Record<string, unknown>> | null;
   target?: ExportTarget | null;
+  range?: ExportRange | null;
 }
 
 export interface ExportMasterTarget {
@@ -148,6 +149,12 @@ export interface ExportMasterTarget {
 export interface ExportQcLimits {
   lufs_tolerance_lu: number;
   true_peak_tolerance_db: number;
+}
+
+/** A timeline range in seconds. Whether it is finite and inside the timeline is the route's 400. */
+export interface ExportRange {
+  start_s: number;
+  end_s: number;
 }
 
 export interface ExportRevealRequest {

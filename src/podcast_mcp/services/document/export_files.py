@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -14,10 +15,22 @@ from typing import Literal
 from podcast_mcp.export.audio import AUDIO_EXPORT_MEDIA
 from podcast_mcp.export.chapters import render_chapters_json
 from podcast_mcp.export.daw_format import DawFormat
-from podcast_mcp.export.names import BOUNCES_DIRNAME, PARTIAL_TEMP, sanitize_export_stem
+from podcast_mcp.export.names import (
+    BOUNCES_DIRNAME,
+    PARTIAL_TEMP,
+    parse_part_file,
+    sanitize_export_stem,
+)
+from podcast_mcp.export.part_record import read_export_parts
 from podcast_mcp.export.render_record import read_export_render
-from podcast_mcp.export.transcript import TRANSCRIPT_FORMATS, TRANSCRIPT_MIME
+from podcast_mcp.export.transcript import (
+    READABLE_TRANSCRIPT_FORMAT,
+    TRANSCRIPT_FORMATS,
+    TRANSCRIPT_MIME,
+    format_clock,
+)
 from podcast_mcp.feed.inputs import feed_path
+from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.history import HISTORY_ROOT_ID, HistoryEntry
 from podcast_mcp.project.store import HISTORY_ENTRY_LIMIT
 from podcast_mcp.services.app import ProjectWorkspace
@@ -33,7 +46,7 @@ from podcast_mcp.util.coded_error import CodedFileNotFoundError
 from podcast_mcp.util.fingerprint import FileStamp, file_stamp
 from podcast_mcp.util.zip_stream import ZipMember, stored_zip_length
 
-ExportedFileKind = Literal["audio", "transcript", "chapters", "feed", "bounce", "daw"]
+ExportedFileKind = Literal["audio", "transcript", "chapters", "feed", "bounce", "part", "daw"]
 
 CLIPS_DIRNAME = "clips"
 _HIDDEN_CHAR_CATEGORIES = frozenset({"Cc", "Zl", "Zp"})
@@ -60,6 +73,7 @@ _TRANSCRIPT_LABELS = {
     "vtt": "Captions",
 }
 _JSON_CHAPTERS_MEDIA = "application/json"
+_CHAPTERS_EXTENSION = "chapters.json"
 _FEED_MEDIA = "application/rss+xml"
 
 
@@ -246,6 +260,7 @@ class ExportFilesService:
             if (found := served(relative, kind, media_type, format)) is not None
         ]
         if self.host_files and export_root.is_dir() and not export_root.is_symlink():
+            found.extend(self._part_files(project, served))
             packages = []
             for directory in export_root.glob("daw-*"):
                 if directory.is_symlink() or not re.fullmatch(r"daw-[0-9a-f]{12}", directory.name):
@@ -273,6 +288,39 @@ class ExportFilesService:
             if entry is not None and entry.path == variant.path:
                 found.append(entry)
         return found
+
+    @staticmethod
+    def _part_files(
+        project: EpisodeProject, served: Callable[..., ServedFile | None]
+    ) -> list[ServedFile]:
+        """The files of every Part export, by Part number then format; host only, like bounces.
+
+        A Part file is named ``<Episode> - Part <N>.<ext>`` for the audio, transcript and chapters
+        formats an export writes; the label carries the Part's range when the record has it.
+        """
+        parts = read_export_parts(project)
+        rows: list[tuple[int, str, ServedFile]] = []
+        for path in project.export_dir().iterdir():
+            parsed = parse_part_file(project.name, path.name)
+            if parsed is None or not _plain_name(path.name):
+                continue
+            number, extension = parsed
+            media = AUDIO_EXPORT_MEDIA.get(extension.lower())
+            if extension == _CHAPTERS_EXTENSION:
+                media = _JSON_CHAPTERS_MEDIA
+            elif extension in TRANSCRIPT_FORMATS and extension != READABLE_TRANSCRIPT_FORMAT:
+                media = TRANSCRIPT_MIME[extension]
+            if media is None:
+                continue
+            recorded = parts.get(number)
+            label = f"Part {number}"
+            if recorded is not None:
+                start, end = format_clock(recorded["start_s"]), format_clock(recorded["end_s"])
+                label += f" \u00b7 {start}\u2013{end}"
+            entry = served(path.name, "part", media, extension, label)
+            if entry is not None:
+                rows.append((number, extension, entry))
+        return [entry for _, _, entry in sorted(rows, key=lambda row: (row[0], row[1]))]
 
     def open(self, file_id: str) -> ServedFile:
         """The listed file *file_id*; raises ``CodedFileNotFoundError`` (``export_file_gone``)."""
@@ -327,6 +375,7 @@ class ExportFilesService:
         feed_current: bool | None = None
         record: dict | None = None
         record_read = False
+        parts: dict[int, dict] | None = None
         edit_head: str | None = None
         first_entry: str | None = None
         out: ListedFiles = []
@@ -349,6 +398,20 @@ class ExportFilesService:
             elif found_entry.kind == "audio" and found_entry.id.startswith(f"{CLIPS_DIRNAME}/"):
                 filename = found_entry.id[len(CLIPS_DIRNAME) + 1 :]
                 current = str(clip_directory / filename) in clip_references
+            elif found_entry.kind == "part":
+                if parts is None:
+                    parts = read_export_parts(project)
+                if edit_head is None:
+                    edit_head = project.history.edit_head_id()
+                    first_entry = _baseline_entry_id(project.history.entries)
+                parsed = parse_part_file(project.name, name)
+                recorded = parts.get(parsed[0]) if parsed else None
+                current = recorded is not None and _canonical_audio_current(
+                    {"files": recorded["files"], "edit_head_id": recorded["edit_head_id"]},
+                    found_entry,
+                    edit_head,
+                    first_entry,
+                )
             elif found_entry.kind == "audio":
                 if not record_read:
                     record = read_export_render(project)
@@ -397,6 +460,8 @@ class ExportFilesService:
                 return "Editable DAW session"
             case "bounce":
                 return "Unmastered export"
+            case "part":
+                return "Part"
 
 
 def _baseline_entry_id(entries: list[HistoryEntry]) -> str | None:

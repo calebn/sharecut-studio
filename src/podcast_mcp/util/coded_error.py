@@ -182,6 +182,10 @@ class CodedFileNotFoundError(CodedError, FileNotFoundError):
     """A missing file or project where the call site raises ``FileNotFoundError``."""
 
 
+class CodedFileExistsError(CodedError, FileExistsError):
+    """A name taken where the call site raises ``FileExistsError``."""
+
+
 class CodedPermissionError(CodedError, PermissionError):
     """A refused permission where the call site raises ``PermissionError``."""
 

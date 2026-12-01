@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
+import shutil
 import uuid
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -81,6 +83,62 @@ def render_atomic_all(
     finally:
         for tmp in temps:
             tmp.unlink(missing_ok=True)
+
+
+def render_atomic_new_all(
+    dests: Sequence[Path],
+    render: Callable[[list[Path]], object],
+    *,
+    before_publish: Callable[[], object] | None = None,
+) -> list[Path]:
+    """``render_atomic_all`` for files that must not exist yet: nothing is overwritten.
+
+    Each temp is hard-linked to its destination (a copy made with exclusive create where the
+    folder cannot link), so a name another writer took first raises ``FileExistsError`` instead
+    of losing its file. If any publication fails, every destination this call already
+    published is removed again, so a failed call leaves nothing and its names stay free.
+    """
+    for dest in dests:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+    temps = [_partial_path(dest) for dest in dests]
+    published: list[Path] = []
+    try:
+        render(temps)
+        if before_publish is not None:
+            before_publish()
+        for tmp, dest in zip(temps, dests, strict=True):
+            _link_new(tmp, dest)
+            published.append(dest)
+        return list(dests)
+    except BaseException:
+        for dest in published:
+            dest.unlink(missing_ok=True)
+        raise
+    finally:
+        for tmp in temps:
+            tmp.unlink(missing_ok=True)
+
+
+def _link_new(temp: Path, dest: Path) -> None:
+    with temp.open("rb") as handle:
+        os.fsync(handle.fileno())
+    try:
+        os.link(temp, dest)
+        return
+    except OSError:
+        pass
+    # A folder without hard links (some external drives), or a name taken meanwhile: copy under
+    # an exclusive create, which refuses a name that exists and leaves its file alone.
+    out = dest.open("xb")
+    try:
+        with out, temp.open("rb") as source:
+            shutil.copyfileobj(source, out)
+            out.flush()
+            os.fsync(out.fileno())
+    except BaseException:
+        with contextlib.suppress(OSError):
+            dest.unlink(missing_ok=True)
+        raise
 
 
 def _partial_path(dest: Path) -> Path:
