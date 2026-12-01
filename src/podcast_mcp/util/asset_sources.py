@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-import glob
 import http.client
 import ipaddress
 import logging
@@ -393,10 +392,11 @@ def _source_label(url: str) -> str:
 def _remove_stale_partials(dest: Path) -> None:
     """Drop ``.part`` files an app kill left beside ``dest``; a recent one may be a live download."""
     cutoff = time.time() - _STALE_PARTIAL_SECONDS
+    pattern = re.compile(rf"{re.escape(dest.name)}\.[0-9a-f]{{32}}\.part")
     try:
-        for part in dest.parent.glob(f"{glob.escape(dest.name)}.*.part"):
+        for part in dest.parent.iterdir():
             try:
-                if part.stat().st_mtime < cutoff:
+                if pattern.fullmatch(part.name) and part.stat().st_mtime < cutoff:
                     part.unlink()
             except OSError:
                 continue
