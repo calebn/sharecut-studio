@@ -542,15 +542,17 @@ test.describe("End room from the Record header", () => {
         within("the resize button", e.resize);
         within("the body", e.body);
         // The body is a strip this short: the tab row starts inside it and is
-        // only partly visible (the body scrolls); at least 24 px of it shows.
+        // only partly visible (the body scrolls). Enough shows to see and tap it: at
+        // least 16 px, over a third of its 44 px target, with margin under the
+        // measured ~30 px at this size.
         expect(
           e.firstTab.top,
           `${detent}: the first tab starts inside the body`,
         ).toBeGreaterThanOrEqual(e.body.top - 1);
         expect(
           Math.min(e.firstTab.bottom, e.body.bottom) - e.firstTab.top,
-          `${detent}: at least 24 px of the first tab shows`,
-        ).toBeGreaterThanOrEqual(24);
+          `${detent}: at least 16 px of the first tab shows`,
+        ).toBeGreaterThanOrEqual(16);
         const endRoom = await headerEnd(host).boundingBox();
         expect(
           endRoom!.y + endRoom!.height,
@@ -567,6 +569,16 @@ test.describe("End room from the Record header", () => {
       await expect.poll(() => hitsEndRoom(host)).toBe(true);
     });
   });
+
+  /** Puts every scrolled ancestor of End room (and the page) back at the top. */
+  async function scrollRoomToTop(host: Page) {
+    await headerEnd(host).evaluate((b) => {
+      for (let n: Element | null = b; n; n = n.parentElement) {
+        n.scrollTop = 0;
+      }
+      window.scrollTo(0, 0);
+    });
+  }
 
   /** End room scrolled into view, with whether the sheet sits over it. */
   async function endRoomState(host: Page, sheetTop: number) {
@@ -597,6 +609,9 @@ test.describe("End room from the Record header", () => {
         percent,
         async ({ host, sheet }) => {
           for (const [index, detent] of DETENTS.entries()) {
+            // Each detent is measured from the room's resting scroll, so the
+            // End room scroll of the previous one cannot move the header foot.
+            await scrollRoomToTop(host);
             await atDetent(sheet, index, detent);
             await expect
               .poll(async () => (await sheetEdges(host)).topVar)

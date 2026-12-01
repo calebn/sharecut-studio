@@ -43,7 +43,8 @@ html[data-room-sheet="end"]:is([data-shell="phone"], [data-shell="tablet"]):not(
 }
 
 /* An embedded host's sheet also keeps clear of the room's own header (End room),
-   in both modes and at every detent. */
+   in both modes and at every detent, while the slot under it is at least the
+   floor (`--room-sheet-top` is unset below it). */
 html[data-room-sheet][data-shell="phone"]:not([data-keyboard="open"])
   .bottom-sheet-root:has(> .bottom-sheet.sys-room-comments) {
   top: var(
