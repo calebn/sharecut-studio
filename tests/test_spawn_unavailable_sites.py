@@ -172,6 +172,18 @@ def test_measure_loudness_full_degrades_to_none(
     assert "media tools are unavailable" in caplog.text
 
 
+def test_measure_loudness_full_degrades_when_the_progress_probe_is_refused(
+    audio_file: Path,
+    spawn_refused: Callable[[], process.SpawnUnavailableError],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    engine = FFmpegEngine()
+    spawn_refused()
+    with caplog.at_level(logging.WARNING):
+        assert engine.measure_loudness_full(audio_file, on_progress=lambda _d, _t: None) is None
+    assert "media tools are unavailable" in caplog.text
+
+
 def test_measure_loudness_full_still_raises_the_progress_callback_error(
     audio_file: Path, spawn_refused: Callable[[], process.SpawnUnavailableError]
 ) -> None:

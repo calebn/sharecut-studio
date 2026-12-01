@@ -140,7 +140,11 @@ class LoudnessMixin:
                 return None
             text = r.stderr
         else:
-            duration = total_sec if total_sec is not None else self.probe(path).duration_sec
+            try:
+                duration = total_sec if total_sec is not None else self.probe(path).duration_sec
+            except SpawnUnavailableError:
+                log.warning("Loudness not measured: media tools are unavailable", exc_info=True)
+                return None
             callback_failed = False
 
             def report(done: float, total: float) -> None:
