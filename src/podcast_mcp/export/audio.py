@@ -145,8 +145,8 @@ def write_audio_formats(
     WAV with no codec is a plain file copy; all other specs are FFmpeg encodes
     (concurrent via ``run_parallel``). Shared by bounce and episode deliverables.
     Every file is written to a temp and all replace their destinations only after
-    the last one is done: a failure, or ``cancel_check()`` turning true (which also
-    stops a running encode), leaves earlier files with these names untouched.
+    the last one is done: a cancel (``cancel_check()`` turning true also stops a running
+    encode), or a failure before publication, leaves earlier files with these names untouched.
     ``reap_partials`` deletes temps a crashed earlier run left; pass it only while
     holding the lock that serializes writers of these files.
     """
