@@ -198,6 +198,7 @@ test.describe("Home Recent rows at a large root font", () => {
       ...RECENT,
       path: `${EPISODE}.token`,
       name: `Episode_${"x".repeat(40)}`,
+      duration_sec: 1e24,
       chip: { text: `Waiting_${"y".repeat(40)}`, state: "needs-you" },
     },
   ];
@@ -284,9 +285,13 @@ test.describe("Home Recent rows at a large root font", () => {
     await expect(list).toHaveCount(ROWS.length);
     const normal = await measureRows(page);
     expect(normal.map((row) => row.height)).toEqual(ROWS.map(() => 74));
-    for (const row of normal) {
+    for (const [i, row] of normal.entries()) {
       if (row.hasFind) expect(row.findBelowText).toBe(false);
-      expect(row.clipped.filter((part) => part !== "name")).toEqual([]);
+      // At 100% names and the long-token row's meta ellipsize by design; only the large layout wraps them.
+      const ellipsized = i === ROWS.length - 1 ? ["name", "meta"] : ["name"];
+      expect(row.clipped.filter((part) => !ellipsized.includes(part))).toEqual(
+        [],
+      );
       expect(row.targets.every((t) => t.h >= 43.5 && t.w >= 43.5)).toBe(true);
     }
     await page.screenshot({ path: info.outputPath("home-rows-100.png") });
