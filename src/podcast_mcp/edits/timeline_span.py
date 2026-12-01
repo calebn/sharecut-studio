@@ -36,6 +36,18 @@ def map_source_span_fields(
     return mappable, timeline_spans, timeline_start, timeline_end
 
 
+def source_remove_matches_approval_placement(
+    project: EpisodeProject, edit: EditDecision, span: tuple[float, float]
+) -> bool:
+    """Whether a preview's source remove maps to the same single span approval uses."""
+    return (
+        edit.type == EditDecisionType.REMOVE
+        and edit.timebase == "source"
+        and edit.exact_range is None
+        and inspect_source_remove_placement(project, edit) == span
+    )
+
+
 def source_remove_timeline_spans(
     project: EpisodeProject, edit: EditDecision
 ) -> list[dict[str, float]] | None:
