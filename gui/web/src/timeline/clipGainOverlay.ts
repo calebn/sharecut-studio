@@ -7,6 +7,7 @@ import {
   renderedFadeSec,
   type VolumePoint,
 } from "../audio/gainCurve";
+import { expandTimedRows } from "../audio/timedShells";
 import {
   blendsIn,
   clipIdsBeforeBlend,
@@ -14,7 +15,6 @@ import {
   isCutJoin,
 } from "../edit/joinRender";
 import type { ClipRow } from "../types/project";
-import { clipVirtualPieces } from "../utils/clipTiming";
 
 export interface ClipGainPoint {
   readonly time: number;
@@ -48,10 +48,12 @@ export function clipGainDips(
   clips: readonly ClipRow[],
   volume: readonly VolumePoint[],
 ): ClipGainDip[] {
-  const beforeCut = clipIdsBeforeCut(clips);
-  const blendedLeft = clipIdsBeforeBlend(clips);
+  const shells = expandTimedRows(clips);
+  const beforeCut = clipIdsBeforeCut(shells.rows);
+  const blendedLeft = clipIdsBeforeBlend(shells.rows);
   const out: ClipGainDip[] = [];
-  for (const clip of clips) {
+  for (const clip of shells.rows) {
+    const clipId = shells.parentOf.get(clip.id) ?? clip.id;
     const crossfadeIn = blendsIn(clip);
     const fadeInSec =
       isCutJoin(clip) || crossfadeIn ? 0 : Math.max(0, clip.fade_in_ms) / 1000;
@@ -65,57 +67,34 @@ export function clipGainDips(
       ...(clip.ignored_word_regions ?? []),
     ]);
     const automaticMute = automaticSpansOf(clip.off_speaker_mute_regions);
-    const parts = clip.timing
-      ? clipVirtualPieces(clip).map((piece, i, all) => ({
-          start: piece.tlA,
-          end: piece.tlA + (piece.srcB - piece.srcA),
-          sourceStart: piece.srcA,
-          fadeIn: i === 0 ? fadeInSec : 0,
-          fadeOut: i === all.length - 1 ? fadeOutSec : 0,
-        }))
-      : [
-          {
-            start: clip.timeline_start,
-            end: clip.timeline_end,
-            sourceStart: clip.source_start,
-            fadeIn: fadeInSec,
-            fadeOut: fadeOutSec,
-          },
-        ];
-    for (const part of parts) {
-      const fade: ClipFade = {
-        timelineStartSec: part.start,
-        timelineEndSec: part.end,
-        fadeInSec: part.fadeIn,
-        fadeOutSec: part.fadeOut,
-        fadeInCurve: clip.fade_in_curve,
-        fadeOutCurve: clip.fade_out_curve,
-        sourceStartSec: part.sourceStart,
-        mute,
-        automaticMute,
-      };
-      const length = part.end - part.start;
-      const regions: [number, number][] = [];
-      if (part.fadeIn > 0)
-        regions.push([
-          part.start,
-          part.start + renderedFadeSec(length, part.fadeIn),
-        ]);
-      if (part.fadeOut > 0)
-        regions.push([
-          part.end - renderedFadeSec(length, part.fadeOut),
-          part.end,
-        ]);
-      const shift = part.start - part.sourceStart;
-      for (const span of [...mute, ...automaticMute])
-        regions.push([
-          Math.max(part.start, span.start + shift),
-          Math.min(part.end, span.end + shift),
-        ]);
-      for (const [from, to] of regions) {
-        const dip = dipOver(volume, fade, clip.id, from, to);
-        if (dip) out.push(dip);
-      }
+    const start = clip.timeline_start;
+    const end = clip.timeline_end;
+    const fade: ClipFade = {
+      timelineStartSec: start,
+      timelineEndSec: end,
+      fadeInSec,
+      fadeOutSec,
+      fadeInCurve: clip.fade_in_curve,
+      fadeOutCurve: clip.fade_out_curve,
+      sourceStartSec: clip.source_start,
+      mute,
+      automaticMute,
+    };
+    const length = end - start;
+    const regions: [number, number][] = [];
+    if (fadeInSec > 0)
+      regions.push([start, start + renderedFadeSec(length, fadeInSec)]);
+    if (fadeOutSec > 0)
+      regions.push([end - renderedFadeSec(length, fadeOutSec), end]);
+    const shift = start - clip.source_start;
+    for (const span of [...mute, ...automaticMute])
+      regions.push([
+        Math.max(start, span.start + shift),
+        Math.min(end, span.end + shift),
+      ]);
+    for (const [from, to] of regions) {
+      const dip = dipOver(volume, fade, clipId, from, to);
+      if (dip) out.push(dip);
     }
   }
   return out;
