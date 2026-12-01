@@ -524,6 +524,14 @@ test.describe("fine pointer desktop", () => {
         .getByRole("button", { name: /^Cut\b/ })
         .first()
         .click();
+      // Select a range is refused while the cut is still in flight, and the
+      // palette closes either way (#4850). The cut's Undo toast comes once the
+      // edit has landed and the range is free again.
+      await expect(
+        page
+          .locator(".ui-toast-region--app")
+          .getByRole("button", { name: /undo/i }),
+      ).toBeVisible();
       await armRange(page);
       await settled(page);
       await expect(page.locator(".sys-coach-tip")).toHaveCount(0);
