@@ -1436,7 +1436,8 @@
 }
 
 .sys-room-view[data-width="phone-landscape"][data-embedded]
-  .sys-target-trigger > span {
+  .sys-target-trigger
+  > span {
   min-inline-size: 0;
   overflow: hidden;
   text-overflow: ellipsis;
