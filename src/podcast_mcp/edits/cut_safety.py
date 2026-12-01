@@ -83,6 +83,7 @@ from podcast_mcp.engines.session_timeline import (
     SessionTimeline,
 )
 from podcast_mcp.models import (
+    Clip,
     CutSpeech,
     EditDecision,
     EpisodeProject,
@@ -1172,6 +1173,9 @@ def complete_effect_placement(
     ):
         return CutScopeHold(edit_id, (), "source_geometry", detail="recording_identity")
     seen: set[str] = set()
+    before_by_id: dict[str, Clip] = {}
+    for old in before.clips:
+        before_by_id.setdefault(old.id, old)
     for clip in candidate.clips:
         track = candidate.track_by_id(clip.track_id)
         source = (
@@ -1184,7 +1188,7 @@ def complete_effect_placement(
         if track is None or (clip.source_id is not None and source is None) or clip.id in seen:
             return CutScopeHold(edit_id, (), "source_geometry", detail="clip_identity")
         seen.add(clip.id)
-        original = next((old for old in before.clips if old.id == clip.id), None)
+        original = before_by_id.get(clip.id)
         if original is not None and (
             clip.track_id != original.track_id or clip.source_id != original.source_id
         ):

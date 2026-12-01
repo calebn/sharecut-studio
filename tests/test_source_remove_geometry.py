@@ -1957,3 +1957,116 @@ def test_a_placed_leaf_reports_the_clips_own_source_bounds(tmp_path, mode, windo
         assert leaves[clip_id].nominal_end == pytest.approx(10 + end)
     if mode is ClipJoinMode.CROSSFADE and window is None:
         assert leaves["a"].src_end > leaves["a"].nominal_end
+
+
+class _CountingList(list):
+    reads = 0
+
+    def __iter__(self):
+        for item in super().__iter__():
+            type(self).reads += 1
+            yield item
+
+    def __getitem__(self, key):
+        got = super().__getitem__(key)
+        type(self).reads += len(got) if isinstance(key, slice) else 1
+        return got
+
+
+def _lane_project(tmp_path: Path, count: int) -> EpisodeProject:
+    project = EpisodeProject.create("lane", str(tmp_path))
+    project.tracks = [
+        Track(
+            id="host",
+            label="host",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/host.wav", duration_sec=count + 10),
+        )
+    ]
+    project.clips = [
+        Clip(id=f"c{i}", track_id="host", source_start=i, source_end=i + 0.5, timeline_start=i)
+        for i in range(count)
+    ]
+    return project
+
+
+def _before_scan_reads(tmp_path: Path, count: int, *, change=None):
+    before = _lane_project(tmp_path, count)
+    candidate = before.model_copy(deep=True)
+    if change is not None:
+        change(before, candidate)
+    counting = _CountingList(before.clips)
+    _CountingList.reads = 0
+    before.timeline.__dict__["clips"] = counting
+    hold = cut_safety.complete_effect_placement(before, candidate, "cut")
+    return hold, _CountingList.reads
+
+
+def test_complete_effect_placement_reads_before_clips_linearly(tmp_path):
+    small_hold, small = _before_scan_reads(tmp_path / "s", 100)
+    large_hold, large = _before_scan_reads(tmp_path / "l", 400)
+    assert small_hold is None and large_hold is None
+    assert large <= 5 * small, (small, large)
+    assert large <= 20 * 400, large
+
+
+def test_complete_effect_placement_first_old_clip_with_an_id_wins(tmp_path):
+    def shadow(before, candidate):
+        twin = before.clips[0].model_copy(update={"track_id": "other"})
+        before.clips.append(twin)
+
+    hold, _ = _before_scan_reads(tmp_path, 5, change=shadow)
+    assert hold is None
+
+
+def test_complete_effect_placement_still_holds_a_clip_that_changed_recording(tmp_path):
+    def move(before, candidate):
+        candidate.clips[-1] = candidate.clips[-1].model_copy(update={"source_id": "elsewhere"})
+
+    hold, _ = _before_scan_reads(tmp_path, 5, change=move)
+    assert hold is not None
+    assert hold.reason == "source_geometry"
+    assert hold.detail in {"clip_recording_identity", "clip_identity", "recording_identity"}
+
+
+def _leaf(name: str, start: float, at: float):
+    return PlacedSource(
+        SourceAudio(path=Path("host.wav"), src_start=start, src_end=start + 0.5, clip_id=name),
+        at,
+        (),
+    )
+
+
+def _bind_reads(count: int):
+    old = [_leaf(f"c{i}", float(i), float(i)) for i in range(count)]
+    new = _CountingList(_leaf(f"n{i}", float(i), float(i)) for i in range(count))
+    _CountingList.reads = 0
+    bindings = cut_effects._before_occurrences(old, new, frozenset())
+    return bindings, _CountingList.reads
+
+
+def test_before_occurrences_duplicate_check_reads_new_leaves_linearly():
+    small_bindings, small = _bind_reads(100)
+    large_bindings, large = _bind_reads(400)
+    assert small_bindings == list(range(100))
+    assert large_bindings == list(range(400))
+    assert large <= 5 * small, (small, large)
+    assert large <= 10 * 400, large
+
+
+def test_before_occurrences_raises_for_the_replayed_leaf_in_the_same_way():
+    old = [_leaf("a", 0.0, 0.0)]
+    new = [_leaf("a1", 0.0, 0.0), _leaf("a2", 0.0, 3.0)]
+    with pytest.raises(cut_effects.DuplicateSourceOccurrence):
+        cut_effects._before_occurrences(old, new, frozenset())
+
+
+def test_before_occurrences_ambiguity_raises_before_the_duplicate_check():
+    old = [_leaf("a", 0.0, 0.0), _leaf("b", 0.0, 0.0)]
+    new = [_leaf("x", 0.0, 0.0)]
+    with pytest.raises(cut_effects.DuplicateSourceOccurrence, match="ambiguous"):
+        cut_effects._before_occurrences(old, new, frozenset())
+    old = [_leaf("a", 0.0, 0.0)]
+    new = [_leaf("a1", 0.0, 0.0), _leaf("a2", 0.0, 3.0)]
+    with pytest.raises(cut_effects.DuplicateSourceOccurrence, match="duplicated"):
+        cut_effects._before_occurrences(old, new, frozenset())
