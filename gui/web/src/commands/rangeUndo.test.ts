@@ -177,6 +177,23 @@ describe("Undo brings back the range a Cut or Split consumed (#3505)", () => {
     expect(selection()).toEqual(range);
   });
 
+  it("leaves Select a range refusing over the range Undo brought back", async () => {
+    vi.mocked(submitDocumentCommand).mockImplementation(async () => {
+      useDawStore.setState({ project: afterCut });
+      return { type: "Applied", history_head_id: "h-cut" };
+    });
+    await execute("range.cut", {}, { skipWhen: true });
+    serverUndoes();
+    await execute("history.undo", { expectedHeadId: "h-cut" });
+    expect(selection()).toEqual(range);
+    expect(await execute("range.arm")).toEqual({
+      status: "disabled",
+      reason: "A range is already selected",
+    });
+    expect(useDawStore.getState().rangeArmed).toBe(false);
+    expect(selection()).toEqual(range);
+  });
+
   it("selects the range again in place of the pieces a range Split selected", async () => {
     vi.mocked(submitQueuedDocumentCommand).mockImplementation(async () => {
       useDawStore.setState({ project: afterSplit });

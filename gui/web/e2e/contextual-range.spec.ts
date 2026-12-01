@@ -252,7 +252,11 @@ test("host cuts and mutes the repeated copy and arms a phone clip-body range", a
       ).toEqual(before[0]);
       await undo(page);
       await expect.poll(() => geometry(projectPath)).toEqual(before);
-      await selectRange(page);
+      // Undo of a range Cut selects its range again (#3505): the same 11–12 s
+      // range, selected and not armed, so Select a range would refuse. Mute it.
+      await expect(page.locator(".range-overlay")).toHaveCount(1);
+      await expect(page.locator("[data-range-armed]")).toHaveCount(0);
+      await expect(actionBar(page)).toBeVisible();
       await chooseMore(page, "Mute");
       await expect
         .poll(
