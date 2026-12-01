@@ -1393,15 +1393,17 @@
   grid-row: 3;
 }
 
+/* The name gives way first, then the target chip, then the pill; End room never. */
 .sys-room-view[data-width="phone-landscape"][data-embedded]
   .sys-room-view-session {
-  flex: 0 1 auto;
+  flex: 0 16 auto;
   min-inline-size: 0;
 }
 
 .sys-room-view[data-width="phone-landscape"][data-embedded]
   .sys-room-view-target {
   display: flex;
+  flex: 0 8 auto;
 }
 
 .sys-room-view[data-width="phone-landscape"][data-embedded]
