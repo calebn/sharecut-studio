@@ -51,8 +51,8 @@ def kit_id_for(name: str) -> str:
 
 
 def _name_key(name: str) -> str:
-    """``name`` composed (NFKC) as the fallback id reads it. Spaces still count."""
-    return unicodedata.normalize("NFKC", name)
+    """``name`` composed (NFKC) and stripped, as the fallback id reads it."""
+    return unicodedata.normalize("NFKC", name).strip()
 
 
 def is_kit_id(value: str) -> bool:

@@ -5,9 +5,11 @@ import {
   KIT_NAME_NO_LETTER,
   KIT_NAME_REQUIRED,
   KIT_NAME_TOO_LONG,
+  kitNameKey,
   kitNameProblem,
   matchKitName,
   nameHint,
+  pyStrip,
 } from "./kitName";
 
 describe("kitNameProblem", () => {
@@ -98,10 +100,64 @@ describe("matchKitName", () => {
     expect(nameHint(match)).toContain("Saves to the existing kit");
   });
 
+  it.each([
+    ["Caf\u00e9", "Cafe\u0301"],
+    ["ABC", "\uff21\uff22\uff23"],
+    ["fi", "\ufb01"],
+    ["1", "\u2460"],
+  ])("files %j and %j as two kits, as the server does", (saved, typed) => {
+    const row = { ...HEALTHY, name: saved };
+    expect(matchKitName(typed, [row])).toEqual({ kind: "new" });
+    expect(matchKitName(saved, [row])).toEqual({
+      kind: "version",
+      name: saved,
+    });
+  });
+
+  it("treats half and full width katakana as one kit", () => {
+    const row = { ...HEALTHY, name: "\uff72\uff9d\uff84\uff9b" };
+    expect(matchKitName("\u30a4\u30f3\u30c8\u30ed", [row])).toEqual({
+      kind: "version",
+      name: "\uff72\uff9d\uff84\uff9b",
+    });
+  });
+
+  it("folds a leading character whose NFKC form is a space, then strips", () => {
+    const row = { ...HEALTHY, name: "\u00a8\u65e5\u672c" };
+    expect(matchKitName("\u0308\u65e5\u672c", [row]).kind).toBe("version");
+  });
+
+  it("strips the edges as Python does", () => {
+    const row = { ...HEALTHY, name: "\u65e5\u672c" };
+    expect(matchKitName("\x1f\u65e5\u672c", [row]).kind).toBe("version");
+    expect(matchKitName("\u0085\u65e5\u672c\u0085", [row]).kind).toBe(
+      "version",
+    );
+    expect(matchKitName("\ufeff\u65e5\u672c", [row]).kind).toBe("new");
+    expect(
+      matchKitName("\u65e5\u672c", [{ ...HEALTHY, name: "\ufeff\u65e5\u672c" }])
+        .kind,
+    ).toBe("new");
+  });
+
   it("says what each match does", () => {
     expect(nameHint({ kind: "new" })).toBe("Saves a new kit.");
     expect(nameHint({ kind: "version", name: "Show Kit" })).toBe(
       "Saves to the existing kit Show Kit if anything changed. The earlier version is kept.",
     );
+  });
+});
+
+describe("pyStrip and kitNameKey", () => {
+  it("strips U+001C-001F and U+0085 but not U+FEFF", () => {
+    expect(pyStrip("\x1c\x1f a \u0085")).toBe("a");
+    expect(pyStrip("\ufeffa\ufeff")).toBe("\ufeffa\ufeff");
+    expect(pyStrip("\u3000\u00a0a\u2028")).toBe("a");
+  });
+
+  it("keeps the exact text for a name with a slug and folds one without", () => {
+    expect(kitNameKey(" Caf\u00e9 ")).toBe("Caf\u00e9");
+    expect(kitNameKey("Cafe\u0301")).toBe("Cafe\u0301");
+    expect(kitNameKey("\uff72\uff9d")).toBe("\u30a4\u30f3");
   });
 });
