@@ -41,6 +41,11 @@ if TYPE_CHECKING:
         unique_raw_path,
         write_upload_chunk,
     )
+    from podcast_mcp.services.media.media_store_results import (
+        UploadChunkDone,
+        UploadChunkPending,
+        UploadedFile,
+    )
     from podcast_mcp.services.media.object_store_cors import (
         cached_guest_cors,
         cors_blocked_message,
@@ -117,6 +122,9 @@ __all__ = [
     "TranscriptPrecorrectService",
     "TranscriptRefineService",
     "UnavailableWaveformEntry",
+    "UploadChunkDone",
+    "UploadChunkPending",
+    "UploadedFile",
     "VocabularyConflictError",
     "WaveformBusyError",
     "WaveformEntry",
@@ -209,6 +217,9 @@ _MODULE_BY_NAME = {
     "gui_media_chunk_max_bytes": "media_store",
     "gui_media_max_bytes": "media_store",
     "write_upload_chunk": "media_store",
+    "UploadChunkDone": "media_store_results",
+    "UploadChunkPending": "media_store_results",
+    "UploadedFile": "media_store_results",
     "unique_raw_path": "media_store",
     "cached_guest_cors": "object_store_cors",
     "cors_blocked_message": "object_store_cors",
