@@ -159,6 +159,56 @@ describe("ingestFiles", () => {
     expect(s.ingestBusy).toBe(false);
   });
 
+  describe("the import status line", () => {
+    beforeEach(() => {
+      addTrackMock.mockResolvedValue({});
+      refreshMock.mockResolvedValue(minimalProject());
+    });
+
+    async function importingLines(files: File[]): Promise<string[]> {
+      const lines: string[] = [];
+      const unsubscribe = useDawStore.subscribe((s) => {
+        const line = s.statusAnnouncement ?? "";
+        if (line.startsWith("Importing") && lines.at(-1) !== line) {
+          lines.push(line);
+        }
+      });
+      uploadMock.mockImplementation(async (_path, file) => ({
+        complete: true,
+        rel_path: `media/${file.name}`,
+      }));
+      try {
+        await ingestFiles(files, { kind: "new" });
+      } finally {
+        unsubscribe();
+      }
+      return lines;
+    }
+
+    it("says '1 file' for one file", async () => {
+      const lines = await importingLines([new File(["RIFF"], "a.wav")]);
+      expect(lines).toEqual(["Importing 1 file…"]);
+    });
+
+    it("says '2 files' for two files", async () => {
+      const lines = await importingLines([
+        new File(["RIFF"], "a.wav"),
+        new File(["RIFF"], "b.wav"),
+      ]);
+      expect(lines).toEqual(["Importing 2 files…"]);
+    });
+
+    it("keeps the refused-file suffix after the count", async () => {
+      const lines = await importingLines([
+        new File(["RIFF"], "a.wav"),
+        new File(["hello"], "notes.txt", { type: "text/plain" }),
+      ]);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatch(/^Importing 1 file… — /);
+      expect(lines[0]).toContain("notes.txt is not an audio file.");
+    });
+  });
+
   it("stays busy until the last of two overlapping imports settles", async () => {
     addTrackMock.mockResolvedValue({});
     let release: () => void = () => undefined;

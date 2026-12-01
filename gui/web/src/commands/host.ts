@@ -42,6 +42,7 @@ import { seedStudioJob } from "../state/seedStudioJob";
 import { isRangeSelection } from "../state/selection";
 import { shareUndoOpen, UNDO_STILL_OPEN } from "../state/shareUndoOpen";
 import { errorMessage } from "../utils/apiError";
+import { projectHasSourceAudio } from "../utils/projectMedia";
 import { startBounce } from "./bounceRunnerHandle";
 import { type CommandContext, evaluateWhen } from "./context";
 import { registerCommand } from "./execute";
@@ -119,6 +120,12 @@ export function registerHostCommands(): void {
       !s.project
     ) {
       return { status: "disabled", reason: "Refresh mix not allowed" };
+    }
+    if (!projectHasSourceAudio(s.project)) {
+      const reason = "Nothing to mix yet. Import audio first.";
+      if (quiet) return { status: "disabled", reason };
+      s.announceStatus(reason);
+      return { status: "disabled", reason, told: true };
     }
     if (s.renderPreviewBusy) {
       return { status: "disabled", reason: "Refresh already running" };
