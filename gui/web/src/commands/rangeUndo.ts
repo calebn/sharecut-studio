@@ -35,26 +35,6 @@ export function rememberConsumedRange(
   };
 }
 
-/** Is a Split at these times the Split at `range`'s own edges? */
-export function splitsAtRangeEdges(
-  range: Selection,
-  atTime: number,
-  extraAtTimes: readonly number[],
-): boolean {
-  const project = useDawStore.getState().project;
-  if (!project || range === null || !isRangeSelection(range)) return false;
-  const [target] = resolveSelectionRange(project, range).targets;
-  if (!target?.intervals.length) return false;
-  const start = target.intervals[0]!.start;
-  const end = target.intervals.at(-1)!.end;
-  const times = [atTime, ...extraAtTimes];
-  return (
-    times.includes(start) &&
-    (end === start || times.includes(end)) &&
-    times.every((t) => t === start || t === end)
-  );
-}
-
 /** The Split that left `head` selected these clips in place of its range. */
 export function noteSplitPieces(
   head: HistoryEntryId | null,

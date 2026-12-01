@@ -663,7 +663,11 @@ async function split(facts: EditFacts): Promise<ExecuteResult> {
   if (!s.project) return disabled("No project loaded");
   const plan = splitPlan(facts, s.selection, s.project, s.playheadSec);
   if (typeof plan === "string") return disabled(plan);
-  return executePointerCommand("edit.bladeCut", plan);
+  const atRangeEdges = facts.kind === "words" || facts.kind === "range";
+  return executePointerCommand(
+    "edit.bladeCut",
+    atRangeEdges ? { ...plan, atRangeEdges } : plan,
+  );
 }
 
 async function comment(facts: EditFacts): Promise<ExecuteResult> {
