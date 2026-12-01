@@ -47,7 +47,7 @@ describe("Connect agent address styles", () => {
 
   it("counts the padding and border in the floor", () => {
     expect(fallback).toMatch(
-      /min-block-size:\s*calc\(3lh \+ 2 \* var\(--space-3\) \+ 2px\)/,
+      /min-block-size:\s*calc\(3lh \+ 2 \* var\(--space-3\) \+ 0\.125rem\)/,
     );
   });
 });
