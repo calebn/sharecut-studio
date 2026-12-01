@@ -29,6 +29,7 @@ function chooserRouter(): HitRouter {
     defers: () => false,
     claimsClick: () => false,
     longPress: vi.fn(),
+    cancelPress: vi.fn(),
     choose: vi.fn(),
     openCreate: () => false,
     close: vi.fn(),

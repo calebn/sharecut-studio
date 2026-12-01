@@ -406,6 +406,39 @@ test("cancel paths close with no change; an early move edits nothing", async ({
   });
 });
 
+test("interrupted phone touches do not open or commit a chooser", async ({
+  page,
+}) => {
+  const cdp = await page.context().newCDPSession(page);
+  const commands = watchCommands(page);
+  await openProject(page, projectPath);
+  await buildFixture(page);
+  await openTimeline(page, "phone", "dark");
+  await setZoom(page, 0);
+  const at = await clusterPoint(page, "edge");
+  const before = await editedProject(page);
+  commands.length = 0;
+
+  await touch(cdp, "touchStart", [at]);
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await page.waitForTimeout(HOLD_MS);
+  await expect(chooser(page)).toHaveCount(0);
+  await touch(cdp, "touchEnd");
+
+  await touch(cdp, "touchStart", [at]);
+  await expect(chooser(page)).toBeVisible();
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event("orientationchange")),
+  );
+  await expect(chooser(page)).toHaveCount(0);
+  await touch(cdp, "touchEnd");
+
+  expect(await openAt(cdp, page, at)).toBe(true);
+  await page.keyboard.press("Escape");
+  expect(commands.map((command) => command.type)).toEqual([]);
+  expect(await editedProject(page)).toEqual(before);
+});
+
 test("a right click on the dimmed timeline closes the fan and selects nothing under it", async ({
   page,
 }, info) => {

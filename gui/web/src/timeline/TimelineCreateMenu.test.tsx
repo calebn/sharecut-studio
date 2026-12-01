@@ -89,6 +89,7 @@ beforeEach(() => {
     defers: vi.fn(() => false),
     claimsClick: vi.fn(() => false),
     longPress: vi.fn(),
+    cancelPress: vi.fn(),
     choose: vi.fn(),
     openCreate: vi.fn(),
     close: vi.fn(),
