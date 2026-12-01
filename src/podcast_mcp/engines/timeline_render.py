@@ -65,7 +65,7 @@ from podcast_mcp.util.workspace_paths import resolve_under_workspace
 if TYPE_CHECKING:
     from podcast_mcp.engines.bleed_gate import BleedGatePlan
 
-RENDER_SEMANTICS_REV = 26
+RENDER_SEMANTICS_REV = 27
 _MAX_GRID_RATE = 192_000
 
 
@@ -1428,6 +1428,75 @@ def render_source_with_chain(
     return output_path
 
 
+_BLEND_WINDOW_MARGIN_SEC = 0.05
+
+
+def _window_clear_of_blends(
+    project: EpisodeProject,
+    track: Track,
+    clips: list[Clip],
+    window: tuple[float, float],
+    defaults: EffectiveConfig,
+) -> tuple[float, float]:
+    """``window`` widened so neither edge falls inside a blended crossfade (#4900).
+
+    The stem plays a blend as one crossfade of the left clip's borrowed tail and the right
+    clip's borrowed head. A window that cuts that crossfade cannot rebuild it from the part
+    it keeps, so it renders from a little before the blend (or to a little after it) and
+    keeps only its own samples. The margin keeps a rounded grid frame from shortening the
+    borrow, and a widened edge that lands in another blend widens again.
+    """
+    pieces, _holes, _ordinals = expand_timed_pieces(
+        sorted(clips, key=lambda clip: clip.timeline_start),
+        micro_fade_ms=shell_micro_fade_ms(clips, defaults),
+    )
+    _spans, _cells, _blends, borrow = _spans_and_borrow(
+        project, track, pieces, None, None, 0, MuteIndex(project)
+    )
+    zones = [
+        (
+            pieces[index].timeline_start - borrow[index],
+            pieces[index - 1].timeline_end + borrow[index],
+        )
+        for index in range(1, len(pieces))
+        if borrow[index] > 0
+    ]
+    start, end = window
+    moved = True
+    while moved:
+        moved = False
+        for low, high in zones:
+            if low < start < high:
+                start, moved = max(0.0, low - _BLEND_WINDOW_MARGIN_SEC), True
+            if low < end < high:
+                end, moved = high + _BLEND_WINDOW_MARGIN_SEC, True
+    return start, end
+
+
+def _keep_window_samples(
+    eng: FFmpegEngine,
+    wide_path: Path,
+    wide_start: float,
+    window: tuple[float, float],
+    output_path: Path,
+) -> None:
+    """Copy the samples of ``window`` out of a render that starts at ``wide_start``."""
+    rate = eng.probe(wide_path).sample_rate
+    first = delay_frames(window[0], rate) - delay_frames(wide_start, rate)
+    count = delay_frames(window[1], rate) - delay_frames(window[0], rate)
+    trim = f"atrim=start_sample={first}:end_sample={first + count},asetpts=PTS-STARTPTS"
+    cmd = [
+        eng.ffmpeg,
+        "-y",
+        "-i",
+        str(wide_path),
+        "-af",
+        f"{trim},apad=whole_len={count}",
+        str(output_path),
+    ]
+    run(cmd, check=True, capture_output=True)
+
+
 def render_track_segment(
     project: EpisodeProject,
     track_id: str,
@@ -1490,17 +1559,38 @@ def render_track_segment(
     ):
         return eng.silence(output_path, timeline_end - timeline_start)
 
-    _render_placed_track(
-        project,
-        track,
-        track_clips,
-        output_path,
-        eng=eng,
-        af=af,
-        crossfade_curve=crossfade_curve,
-        window=(timeline_start, timeline_end),
-        staging_gain_db=track.gain_db,
-        dependencies=dependencies,
-        defaults=defaults,
-    )
+    window = (timeline_start, timeline_end)
+    wide = _window_clear_of_blends(project, track, track_clips, window, defaults)
+    if wide == window:
+        _render_placed_track(
+            project,
+            track,
+            track_clips,
+            output_path,
+            eng=eng,
+            af=af,
+            crossfade_curve=crossfade_curve,
+            window=window,
+            staging_gain_db=track.gain_db,
+            dependencies=dependencies,
+            defaults=defaults,
+        )
+        return output_path
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".blend-window-", dir=output_path.parent) as directory:
+        wide_path = Path(directory) / "wide.wav"
+        _render_placed_track(
+            project,
+            track,
+            track_clips,
+            wide_path,
+            eng=eng,
+            af=eng.build_track_filter(chain, env, timeline_origin_sec=wide[0]),
+            crossfade_curve=crossfade_curve,
+            window=wide,
+            staging_gain_db=track.gain_db,
+            dependencies=dependencies,
+            defaults=defaults,
+        )
+        _keep_window_samples(eng, wide_path, wide[0], window, output_path)
     return output_path
