@@ -370,14 +370,14 @@ def _before_occurrences(
             raise DuplicateSourceOccurrence("ambiguous BEFORE source occurrence")
         if matches:
             bindings[position] = matches[0]
+    earlier_by_binding: dict[int, list[PlacedSource]] = {}
     for i, binding in enumerate(bindings):
         if binding is None:
             continue
-        if any(
-            other_binding == binding and _replays_source(new[i], other)
-            for other, other_binding in zip(new[:i], bindings[:i], strict=True)
-        ):
+        earlier = earlier_by_binding.setdefault(binding, [])
+        if any(_replays_source(new[i], other) for other in earlier):
             raise DuplicateSourceOccurrence("duplicated BEFORE source occurrence")
+        earlier.append(new[i])
     return bindings
 
 
