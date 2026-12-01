@@ -1,6 +1,12 @@
 import { expect, type Page, test } from "@playwright/test";
 import { withShareableProject } from "./shareableProject";
-import { armRange, openProject, phone, reloadProject } from "./stageNav";
+import {
+  armRange,
+  openProject,
+  phone,
+  reloadProject,
+  stageTab,
+} from "./stageNav";
 import { buildFixture, setZoom, TRACK, visiblePoint } from "./touchTimeline";
 
 /**
@@ -42,6 +48,90 @@ async function tapWord(page: Page) {
   await word.scrollIntoViewIfNeeded();
   const box = (await word.boundingBox())!;
   await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+}
+
+const INERT_COLUMNS = 16;
+const INERT_ROWS = 8;
+const NOT_INERT = [
+  "button",
+  "a",
+  "input",
+  "textarea",
+  "select",
+  "summary",
+  "label",
+  "[tabindex]",
+  "[contenteditable]",
+  "[role=button]",
+  "[role=tab]",
+  "[role=tablist]",
+  "[role=link]",
+  "[role=menuitem]",
+  "[role=menuitemcheckbox]",
+  "[role=menuitemradio]",
+  "[role=menu]",
+  "[role=menubar]",
+  "[role=switch]",
+  "[role=checkbox]",
+  "[role=radio]",
+  "[role=slider]",
+  "[role=option]",
+  "[role=combobox]",
+  "[role=spinbutton]",
+  "[role=dialog]",
+  "[role=alertdialog]",
+  ".sys-coach-tip",
+  ".sys-script-body",
+  ".timeline-scroll",
+  ".lane-row",
+  "[data-testid=timeline-clip]",
+  ".trim-handle",
+  ".sys-handle",
+  ".sys-clip-handle",
+  ".sys-wave-handle",
+  ".sys-ruler-handle",
+  ".wordbar-handle",
+  ".sys-stage-bar",
+  ".sys-player",
+].join(",");
+
+async function inertPoint(
+  page: Page,
+  viewport: { width: number; height: number },
+) {
+  const point = await page.evaluate(
+    ({ width, height, columns, rows, selector }) => {
+      const spread = (count: number, size: number) => {
+        const span = size - 4;
+        const order: number[] = [];
+        for (let i = 0; i < count; i++) {
+          const at = i % 2 === 0 ? i / 2 : count - 1 - (i - 1) / 2;
+          order.push(2 + (span * (at + 0.5)) / count);
+        }
+        return order;
+      };
+      for (const y of spread(rows, height)) {
+        for (const x of spread(columns, width)) {
+          const hit = document.elementFromPoint(x, y);
+          if (hit && !hit.closest(selector)) return { x, y };
+        }
+      }
+      return null;
+    },
+    {
+      width: viewport.width,
+      height: viewport.height,
+      columns: INERT_COLUMNS,
+      rows: INERT_ROWS,
+      selector: NOT_INERT,
+    },
+  );
+  if (!point) {
+    throw new Error(
+      `no inert point in a ${String(INERT_COLUMNS)}x${String(INERT_ROWS)} grid`,
+    );
+  }
+  return point;
 }
 
 /** Visible controls that the tip's box lies over, outside the tip itself. */
@@ -122,7 +212,12 @@ for (const cell of phones) {
           [box.x + 20, box.y + 20],
         );
         expect(top).toBe(true);
-        await page.touchscreen.tap(cell.width / 2, 8);
+        const point = await inertPoint(page, cell);
+        await page.touchscreen.tap(point.x, point.y);
+        await expect(stageTab(page, "edit")).toHaveAttribute(
+          "aria-selected",
+          "true",
+        );
         await expect(t).toHaveCount(0);
         expect(await seen(page, "selectionHandles")).toBe("1");
         await tapWord(page);
