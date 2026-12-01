@@ -257,7 +257,9 @@ def list_delta(
         )
     codes.append(("equal", old_end, len(before), new_end, len(after)))
     positions: dict[str, tuple[int, int]] = {}
-    if section == "utterances":
+    if section == "utterances" and any(
+        tag != "equal" and any(row.get("words") for row in after[x:y]) for tag, _, _, x, y in codes
+    ):
         for ri, prior in enumerate(before):
             for wi, word in enumerate(prior.get("words", [])):
                 positions.setdefault(fingerprint(word), (ri, wi))
