@@ -557,6 +557,7 @@ test.describe("guest phone", () => {
             return Math.abs(p.right - d.left);
           })
           .toBeLessThanOrEqual(1);
+        await expectRestsOnDock(guest);
         const tokens = () =>
           guest.evaluate(
             ([bottom, end]) => ({
