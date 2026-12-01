@@ -298,7 +298,7 @@ def test_raw_audition_cache_key_marks_several_streams(
     from podcast_mcp.services.document import play_stems
 
     monkeypatch.setattr(play_stems, "timeline_range_to_source", lambda *_: (path, 0.1, 0.6))
-    monkeypatch.setattr(FFmpegEngine, "extract_segment", lambda *_: None)
+    monkeypatch.setattr(FFmpegEngine, "extract_segment", lambda _self, _src, out, *_: out.touch())
     got, *_ = stems._resolve_audio("track:t", 0.0, 0.5, rerender=False)
     plain = stems._cache_path("raw_t", 0.0, 0.5, path, extra="src0.100000-0.600000")
     marked = stems._cache_path("raw_t", 0.0, 0.5, path, extra="src0.100000-0.600000:a0")
