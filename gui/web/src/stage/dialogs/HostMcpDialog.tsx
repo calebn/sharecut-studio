@@ -99,8 +99,13 @@ export function HostMcpDialog({
       const active = document.activeElement;
       if (!active || active === document.body) {
         unavailableRef.current?.focus();
+      } else if (
+        active !== unavailableRef.current &&
+        before !== "unknown" &&
+        before !== cls
+      ) {
+        announce(UNAVAILABLE_MESSAGE);
       }
-      announce(UNAVAILABLE_MESSAGE);
       return;
     }
 

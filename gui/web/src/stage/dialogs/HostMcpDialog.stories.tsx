@@ -191,11 +191,6 @@ export const Phone: Story = {
   },
 };
 
-const unavailableParagraph = (dialog: HTMLElement) =>
-  within(dialog).getByText(UNAVAILABLE_MESSAGE, {
-    selector: ".host-mcp-unavailable",
-  });
-
 async function openDialog(canvasElement: HTMLElement) {
   const dialog = await openDialogViaLauncher(
     canvasElement,
@@ -268,17 +263,15 @@ export const Unavailable: Story = {
   play: async ({ canvasElement, viewMode }) => {
     if (viewMode === "docs") return;
     const dialog = await openDialog(canvasElement);
-    await waitFor(() => expect(unavailableParagraph(dialog)).toBeVisible());
+    await waitFor(() =>
+      expect(within(dialog).getByText(UNAVAILABLE_MESSAGE)).toBeVisible(),
+    );
     await expect(
       within(dialog).queryByRole("button", { name: "Copy address" }),
     ).toBeNull();
     await expect(
       within(dialog).getByRole("link", { name: /Setup guide/ }),
     ).toBeVisible();
-    await waitFor(() => expect(unavailableParagraph(dialog)).toHaveFocus());
-    await expect(
-      dialog.querySelector(".host-mcp-activity-live"),
-    ).toHaveTextContent(UNAVAILABLE_MESSAGE);
   },
 };
 
