@@ -65,6 +65,8 @@ def test_shared_fixture_shells_and_holes(case: dict) -> None:
             **case["clip"],
             "fade_in_ms": overlay["fade_in_ms"],
             "fade_out_ms": overlay["fade_out_ms"],
+            "fade_in_curve": overlay.get("fade_in_curve", "linear"),
+            "fade_out_curve": overlay.get("fade_out_curve", "linear"),
         }
     )
     shells, holes, _ = expand_timed_pieces([clip], micro_fade_ms=overlay["micro_fade_ms"])

@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import type { ClipRow } from "../types/project";
+import type { ClipRow, FadeCurve } from "../types/project";
 
 type Pair = [number, number | null];
 
@@ -22,6 +22,8 @@ export interface ShellCase {
     fade_in_ms: number;
     fade_out_ms: number;
     micro_fade_ms: number;
+    fade_in_curve?: FadeCurve;
+    fade_out_curve?: FadeCurve;
     expect: [number, number, number, number, number, string, string, string][];
   };
   holes?: [number, number][];
@@ -45,6 +47,8 @@ export function timedRow(c: ShellCase, extra: Partial<ClipRow> = {}): ClipRow {
     recording_key: null,
     fade_in_ms: overlay?.fade_in_ms ?? 0,
     fade_out_ms: overlay?.fade_out_ms ?? 0,
+    fade_in_curve: overlay?.fade_in_curve,
+    fade_out_curve: overlay?.fade_out_curve,
     timeline_end: c.timeline_end,
     ...rest,
     ...(timing
