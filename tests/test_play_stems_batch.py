@@ -103,8 +103,8 @@ def test_stale_stems_render_concurrently(minimal_project, monkeypatch) -> None:
 
     paths = _play(ws, 3).ensure_stems(["t0", "t1", "t2"])
 
-    assert list(paths) == ["t0", "t1", "t2"]
-    assert all(path.is_file() for path in paths.values())
+    assert [p.name for p in paths] == [stem_path(ws.project, t).name for t in ("t0", "t1", "t2")]
+    assert all(path.is_file() for path in paths)
 
 
 def test_the_batch_matches_a_serial_render(minimal_project) -> None:
@@ -301,7 +301,17 @@ def test_a_repeated_id_renders_once(minimal_project, monkeypatch) -> None:
     out = _play(ws, 2).ensure_stems(["t0", "t0", "t1"])
 
     assert sorted(rendered) == ["t0", "t1"]
-    assert list(out) == ["t0", "t1"]
+    p0, p1 = stem_path(ws.project, "t0"), stem_path(ws.project, "t1")
+    assert out == [p0, p0, p1]
+
+
+def test_paths_come_back_in_request_order(minimal_project) -> None:
+    ws = _batch_workspace(minimal_project, 3)
+    ids = ["t2", "t0", "t1"]
+
+    out = _play(ws, 3).ensure_stems(ids)
+
+    assert out == [stem_path(ws.project, t) for t in ids]
 
 
 def test_waveforms_are_queued_after_the_lock_is_released(minimal_project, monkeypatch) -> None:
