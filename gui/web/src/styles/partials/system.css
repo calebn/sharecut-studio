@@ -3012,6 +3012,12 @@ html[data-shell="phone"] .sys-toast-dock {
   margin-inline-start: 0;
 }
 
+@media (any-hover: none) {
+  .sys-start > .sys-keys {
+    display: none;
+  }
+}
+
 .sys-start[data-state="drag-hover"] {
   border-color: var(--color-accent);
   background: var(--color-accent-subtle);
