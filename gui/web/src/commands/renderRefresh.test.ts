@@ -206,7 +206,7 @@ describe("render.refreshMix with nothing to mix", () => {
     expect(s.renderPreviewBusy).toBe(false);
     expect(s.statusAnnouncement).toBe(reason);
     expect(s.statusAnnouncement).not.toContain("Refresh failed");
-    expect(s.feedbackToast?.tone).not.toBe("error");
+    expect(s.feedbackToast).toMatchObject({ message: reason, tone: "status" });
   });
 
   it("refuses a project whose only track has no media and no clips", async () => {
