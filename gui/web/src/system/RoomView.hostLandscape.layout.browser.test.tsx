@@ -593,3 +593,72 @@ describe("the host landscape header keeps the session name readable (#4660)", ()
     }
   }
 });
+
+describe("the host landscape header in the busy End and reconnecting states (#4660)", () => {
+  const CASES = [
+    [
+      "busy End (Saving and Cancel)",
+      LIVE,
+      { endRoom: { busy: true, onEnd: noop, onCancel: noop } },
+      // The measured worst case at 568x320 and 150% text (two rows at 100%).
+      null,
+    ],
+    [
+      "reconnecting pill",
+      { kind: "reconnecting", paused: false, clockSec: 724 } as const,
+      {},
+      // The judge measured 198 px at 568x320 and 150% text: the pill's long
+      // "12:04 · Reconnecting…" wraps with End room on rows of their own. Bound
+      // it there with a small tolerance so a worse wrap shows up.
+      198 + 6,
+    ],
+  ] as const;
+
+  for (const [label, phase, props, maxAt150] of CASES) {
+    for (const scale of [100, 150] as const) {
+      it(`keeps the name, no overflow and End room reachable, ${label}, 568x320, ${scale}% text`, async () => {
+        document.documentElement.style.fontSize = `${scale}%`;
+        const room = await render(568, 320, phase, {
+          ...props,
+          target: createElement(SessionTargetChip, {
+            locked: true,
+            target: { kind: "replace", fromSec: 724, toSec: 1049 },
+            session: "Session 3",
+          }),
+        });
+        const header = room.querySelector(
+          ".sys-room-view-header",
+        ) as HTMLElement;
+        const name = room.querySelector(
+          ".sys-room-view-session",
+        ) as HTMLElement;
+        const floor = Math.min(name.scrollWidth, 6 * rootPx());
+        expect(
+          rect(name).width,
+          "the session name keeps its floor",
+        ).toBeGreaterThanOrEqual(floor - 0.5);
+        expect(header.scrollWidth, "no header overflow").toBeLessThanOrEqual(
+          header.clientWidth + 1,
+        );
+        const endButton = room.querySelector(
+          ".sys-room-view-end button",
+        ) as Element;
+        expect(endButton, "the End room control is there").not.toBeNull();
+        expect(hits(endButton), "End room is what a tap reaches").toBe(true);
+        const status = rect(
+          room.querySelector(".sys-room-view-status") as Element,
+        );
+        expect(
+          status.bottom,
+          "the status group stays inside the header",
+        ).toBeLessThanOrEqual(rect(header).bottom + 1);
+        if (maxAt150 !== null && scale === 150) {
+          expect(
+            rect(header).height,
+            "the header stays within the measured height",
+          ).toBeLessThanOrEqual(maxAt150);
+        }
+      });
+    }
+  }
+});

@@ -140,11 +140,18 @@ async function expectLandscapeRoom(page: Page, phase: Phase) {
   expect(rail.top).toBeCloseTo(frame.top, 0);
   expect(rail.right).toBeLessThanOrEqual(viewport.width + 0.5);
   const header = await rectOf(page.locator(".sys-room-view-header"));
-  // Two rows at most at 100% text: the name keeps its floor and the pill and End room wrap (#4660).
+  // With no session target chip the header is one row (the old pin). With a chip
+  // the name keeps its floor and the pill and End room may wrap to a second row (#4660).
+  const hasChip =
+    (await page
+      .locator(
+        ".sys-room-view-header .sys-target-trigger, .sys-room-view-header .sys-target-chip--locked",
+      )
+      .count()) > 0;
   expect(
     header.bottom - header.top,
-    "at most two header rows",
-  ).toBeLessThanOrEqual(80);
+    hasChip ? "at most two header rows" : "one header row",
+  ).toBeLessThanOrEqual(hasChip ? 80 : 48);
   expect(header.right, "the header stays left of the rail").toBeLessThanOrEqual(
     rail.left + 0.5,
   );
