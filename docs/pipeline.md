@@ -932,11 +932,19 @@ cached ffprobe, which runs once per file on a cold cache. This is
 why the idle warm and the approve differ when pending mutes apply first: approve's base has the
 mutes applied and the warm's does not, so the warm's entries are not reused there.
 `PODCAST_VERDICT_VERIFY=1` also runs the full check on every hit and fails if it differs; the
-approve and cut tests pass in that mode except nine that count checks (named in
+approve and cut tests pass in that mode except eleven that count checks (named in
 `tests/conftest.py`) and the cache's own tests in `tests/test_verdict_cache.py`,
 `tests/test_verdict_cache_downstream.py` and `tests/test_verdict_cache_fuzz.py` (a fixed-seed
 cached-versus-cold comparison over random timelines, both reading the batch-base profile), which
 set the flags themselves.
+
+When a cut of the batch is held, Approve all runs the pass again for every applied cut whose check
+read the held cut as removed: one whose window, the same window the key hashes, holds any part of
+it (`verdict_cache.batch_cuts_read`), as well as one right beside it (#2360). An applied cut whose
+window misses the held one would get the same verdict without it, so it keeps its verdict. The
+propose check (`EditService.check_proposed`) is therefore one pass: approving the cuts it leaves
+clean holds nothing more. With `PODCAST_VERDICT_VERIFY=1` it runs that second approval and fails
+if it holds anything.
 
 ### Which fingerprint answers which question
 

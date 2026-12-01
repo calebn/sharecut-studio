@@ -26,7 +26,7 @@ import json
 import math
 import threading
 from bisect import bisect_left, bisect_right
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import cache
@@ -57,6 +57,7 @@ from podcast_mcp.engines.clips_ops import (
     crossfade_ms_at_join,
     join_render_fields,
 )
+from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.timed_pieces import expand_timed_clips
 from podcast_mcp.engines.timeline_render import shell_micro_fade_ms
 from podcast_mcp.models import ClipJoinMode, FadeCurve
@@ -222,6 +223,34 @@ def check_reach_sec(
     return _reach_sec(
         project, edit, span, defaults, _held_pause_span(project, edit, span, defaults)
     )
+
+
+def batch_cuts_read(
+    project: EpisodeProject,
+    edit: EditDecision,
+    span: tuple[float, float],
+    defaults: dict,
+    batch: Mapping[str, SourceExtent],
+) -> frozenset[str] | None:
+    """Which cuts of ``batch`` the check of ``edit`` reads as removed: the ones the key hashes.
+
+    The key hashes where each batch cut sits inside the check's window (``"batch"`` in
+    ``_payload``), so a check whose window holds no part of a cut neither reads nor keys on
+    it. Holding that cut back cannot change this check (#2360). ``None`` when the window
+    cannot be found; then every cut of the batch counts as read.
+    """
+    try:
+        reach = check_reach_sec(project, edit, span, defaults)
+        lo, hi = float(span[0]) - reach, float(span[1]) + reach
+        timeline = SessionTimeline(project)
+        return frozenset(
+            cut_id
+            for cut_id, extent in batch.items()
+            if cut_id != edit.id
+            and _chosen_on_timeline(project, extent.track_id, (extent,), lo, hi, timeline)
+        )
+    except (OSError, ValueError, KeyError):
+        return None
 
 
 def verdict_key(

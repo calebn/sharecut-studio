@@ -106,10 +106,18 @@ def _speaker(project: EpisodeProject, track_id: str) -> str:
 
 
 def _chosen_on_timeline(
-    project: EpisodeProject, track_id: str, chosen: Sequence[SourceExtent], start: float, end: float
+    project: EpisodeProject,
+    track_id: str,
+    chosen: Sequence[SourceExtent],
+    start: float,
+    end: float,
+    timeline: SessionTimeline | None = None,
 ) -> list[tuple[float, float]]:
-    """Where ``track_id``'s ``chosen`` source spans sit inside timeline ``[start, end)`` now."""
-    timeline = SessionTimeline(project)
+    """Where ``track_id``'s ``chosen`` source spans sit inside timeline ``[start, end)`` now.
+
+    ``timeline`` is ``SessionTimeline(project)`` when the caller already built it.
+    """
+    timeline = SessionTimeline(project) if timeline is None else timeline
     out: list[tuple[float, float]] = []
     for extent in (e for e in chosen if e.track_id == track_id):
         if isinstance(extent, LaneSourceExtent):

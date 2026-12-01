@@ -1,0 +1,166 @@
+"""Approve all checks again each cut whose check read a held cut, by the verdict cache's own
+window, so one pass of the propose check lists every hold (#2360, #1958)."""
+
+from __future__ import annotations
+
+import wave
+from collections import Counter
+from pathlib import Path
+
+import pytest
+
+from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits import cut_application, verdict_cache
+from podcast_mcp.edits.cut_application import source_cut_placement
+from podcast_mcp.edits.decisions import _source_extents
+from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
+from podcast_mcp.models import Clip, EpisodeProject, MediaAsset, Track, TrackRole, save_project
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document import EditService
+from source_review_helpers import _cut
+
+pytestmark = pytest.mark.refine_gate
+
+SECONDS = 40
+
+
+def _project(tmp_path: Path, *cuts) -> EpisodeProject:
+    """A silent host track with a hole at 1.4 s, so a cut over it is held."""
+    path = tmp_path / "raw" / "host.wav"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(path), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(16_000)
+        handle.writeframes(b"\0\0" * 16_000 * SECONDS)
+    project = EpisodeProject.create("held recheck", str(tmp_path))
+    project.tracks = [
+        Track(
+            id="host",
+            label="Host",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(
+                path="raw/host.wav", duration_sec=SECONDS, sample_rate=16_000, channels=1
+            ),
+        )
+    ]
+    project.clips = [
+        Clip(id="early", track_id="host", source_start=0, source_end=1.4, timeline_start=0),
+        Clip(id="late", track_id="host", source_start=1.42, source_end=SECONDS, timeline_start=1.4),
+    ]
+    project.timeline.duration_sec = SECONDS - 0.02
+    project.edit_decisions = list(cuts)
+    return project
+
+
+def _workspace(project: EpisodeProject) -> ProjectWorkspace:
+    REFINE_GATE.mark_done(project, notes="Known synthetic transcript fixture; no real-project test")
+    return ProjectWorkspace.open(save_project(project))
+
+
+def _count_runs(monkeypatch) -> Counter[str]:
+    real = cut_application._apply_source_remove
+    runs: Counter[str] = Counter()
+
+    def spy(project, edit, **kwargs):
+        runs[edit.id] += 1
+        return real(project, edit, **kwargs)
+
+    monkeypatch.setattr(cut_application, "_apply_source_remove", spy)
+    return runs
+
+
+def test_a_hold_outside_every_window_reruns_nothing(tmp_path, monkeypatch):
+    ws = _workspace(
+        _project(tmp_path, _cut("ok-a", 20, 20.4), _cut("held", 1.2, 1.6), _cut("ok-b", 30, 30.4))
+    )
+    runs = _count_runs(monkeypatch)
+
+    assert EditService(ws).approve(["ok-a", "held", "ok-b"], held_out=[]) == 2
+    assert runs == {"held": 1, "ok-a": 1, "ok-b": 1}
+
+
+def test_a_hold_inside_a_window_reruns_the_cut_that_read_it(tmp_path, monkeypatch):
+    # ok-a sits 1.4 s from the held cut: further than "right beside" (0.5 s), so the old rule
+    # kept its verdict, though its check read the held cut as removed.
+    ws = _workspace(
+        _project(tmp_path, _cut("ok-a", 3, 3.4), _cut("held", 1.2, 1.6), _cut("ok-b", 30, 30.4))
+    )
+    runs = _count_runs(monkeypatch)
+    held: list = []
+
+    assert EditService(ws).approve(["ok-a", "held", "ok-b"], held_out=held) == 2
+    assert [h.edit_id for h in held] == ["held"]
+    assert runs["held"] == 1
+    assert runs["ok-a"] == 2
+
+
+def test_the_propose_check_lists_every_hold_in_one_pass(tmp_path, monkeypatch):
+    ws = _workspace(
+        _project(tmp_path, _cut("ok-a", 3, 3.4), _cut("held", 1.2, 1.6), _cut("ok-b", 30, 30.4))
+    )
+    real = EditService.held_by_checks
+    calls: list[list[str]] = []
+
+    def spy(self, ids=None):
+        calls.append(list(ids))
+        return real(self, ids)
+
+    monkeypatch.setattr(EditService, "held_by_checks", spy)
+    service = EditService(ws)
+
+    reasons, checked = service.check_proposed(["ok-a", "held", "ok-b"])
+    assert checked
+    assert list(reasons) == ["held"]
+    assert calls == [["ok-a", "held", "ok-b"]]
+
+    # Verify mode approves the rest too, and finds nothing more.
+    monkeypatch.setenv(verdict_cache.VERIFY_ENV, "1")
+    calls.clear()
+    assert service.check_proposed(["ok-a", "held", "ok-b"]) == (reasons, True)
+    assert calls == [["ok-a", "held", "ok-b"], ["ok-a", "ok-b"]]
+
+
+def test_verify_mode_fails_when_approving_the_rest_holds_more(tmp_path, monkeypatch):
+    ws = _workspace(_project(tmp_path, _cut("a", 20, 20.4), _cut("b", 30, 30.4)))
+    from podcast_mcp.edits.decisions import HeldEdit
+
+    def listing(self, ids=None):
+        return [HeldEdit(ids[0], "cut", "held for the test")], []
+
+    monkeypatch.setattr(EditService, "held_by_checks", listing)
+    monkeypatch.setenv(verdict_cache.VERIFY_ENV, "1")
+
+    with pytest.raises(AssertionError, match="#2360"):
+        EditService(ws).check_proposed(["a", "b"])
+
+
+@pytest.mark.parametrize(
+    "other", [(20.6, 21.0), (24.0, 24.4), (26.2, 26.6), (27.5, 27.9), (35, 36)]
+)
+def test_the_cuts_a_check_reads_are_the_ones_its_key_hashes(tmp_path, other):
+    edit, neighbour = _cut("cut", 20, 20.4), _cut("other", *other)
+    far = _cut("far", 38, 38.4)
+    project = _project(tmp_path, edit, neighbour, far)
+    defaults = load_defaults()
+    batch = _source_extents([edit, neighbour, far])
+    span = source_cut_placement(project, edit)[1]
+
+    def key(*ids: str) -> str | None:
+        return verdict_cache.verdict_key(
+            project,
+            edit,
+            defaults=defaults,
+            manual=False,
+            batch=tuple(batch[i] for i in ids),
+            span=span,
+            base_profile="test-base",
+        )
+
+    read = verdict_cache.batch_cuts_read(project, edit, span, defaults, batch)
+    assert read is not None
+    whole = key("cut", "other", "far")
+    assert whole is not None
+    assert ("other" in read) == (key("cut", "far") != whole)
+    assert ("far" in read) == (key("cut", "other") != whole)
+    assert "cut" not in read
