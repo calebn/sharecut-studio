@@ -39,7 +39,11 @@ for (const theme of ["light", "dark"] as const) {
         ),
       }));
       expect(geometry.scroll).toBeLessThanOrEqual(geometry.width);
-      expect(geometry.rows).toEqual([56, 56, 56, 56, 56, 56]);
+      expect(geometry.rows).toHaveLength(6);
+      for (const height of geometry.rows) {
+        expect(height).toBeGreaterThanOrEqual(56);
+        expect(height).toBeLessThan(140);
+      }
       expect(geometry.resetContained).toBe(true);
       for (const target of geometry.targets) {
         expect(target.width).toBeGreaterThanOrEqual(44);

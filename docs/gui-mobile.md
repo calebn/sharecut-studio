@@ -413,9 +413,12 @@ local for everyone. Shared playback still uses Full mix, as the sheet explains.
 While any track is soloed, **Solo on · Clear solo** leads the sheet. Rows of
 tracks you don't hear go grey; the initials tile outline is dashed when your
 solo silences the track and solid for a saved mute.
-The default row is 3.5rem with at least 2.75rem M/S/range targets. Long names
-truncate only in their column; many rows scroll together with the explanatory
-copy. Text scaling can move Volume onto a second row without clipping controls.
+Up to 28rem wide (a phone) each row has two lines: the name has its own line
+(up to three lines, so near-identical long names stay readable) with the
+avatar beside it, and M, S and Volume share the second line, with at least
+2.75rem targets. Wider than 28rem keeps one 3.5rem row with the name in its own
+column. Many rows scroll together with the explanatory copy. Text
+scaling moves Volume onto a third line without clipping controls.
 
 Opening Mix clears the prior selection and armed range. Close, Escape, and
 scrim dismissal leave More open and restore focus to its literal Mix trigger.

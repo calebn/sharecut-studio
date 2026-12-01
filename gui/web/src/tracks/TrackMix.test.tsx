@@ -109,6 +109,24 @@ describe("TrackMix", () => {
     );
     await expectNoA11yViolations(view.container);
   });
+  it("orders each row name, Mute, Solo, Volume so the phone name can sit on its own line", () => {
+    setup();
+    const [row] = within(
+      screen.getByRole("list", { name: "Track mix" }),
+    ).getAllByRole("listitem");
+    const name = row.querySelector(".track-mix-name") as HTMLElement;
+    const sequence = [
+      name,
+      within(row).getByRole("button", { name: "Mute Mira voice" }),
+      within(row).getByRole("button", { name: "Solo Mira voice" }),
+      within(row).getByRole("spinbutton", { name: "Volume Mira voice" }),
+    ];
+    for (const [i, next] of sequence.slice(1).entries())
+      expect(
+        sequence[i].compareDocumentPosition(next) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+  });
   it("explains a saved mute a guest cannot change and ties the button to it", () => {
     setup("view", []);
     const reason = screen.getByText(SAVED_MUTE_READ_ONLY_NOTE);

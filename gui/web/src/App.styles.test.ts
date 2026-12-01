@@ -330,5 +330,21 @@ describe("App styles", () => {
       expect(name).toMatch(/overflow-wrap:\s*anywhere/);
       expect(name).not.toMatch(/nowrap/);
     });
+
+    it("stacks the name above M, S and Volume on phones and moves Volume to a third line when very narrow", () => {
+      expect(css).not.toMatch(/max-width:\s*16rem/);
+      const stacked = css.match(
+        /@container track-mix \(max-width: 28rem\)\s*\{([\s\S]*?)\n\}/,
+      )?.[1];
+      expect(stacked).toMatch(/grid-row:\s*1 \/ span 2/);
+      expect(stacked).toMatch(/grid-column:\s*2 \/ -1/);
+      expect(stacked).toMatch(/line-clamp:\s*3/);
+      expect(stacked).not.toMatch(/nowrap/);
+      expect(
+        css.match(
+          /@container track-mix \(max-width: 14rem\)\s*\{([\s\S]*?)\n\}/,
+        )?.[1],
+      ).toMatch(/grid-row:\s*3/);
+    });
   });
 });
