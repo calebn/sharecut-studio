@@ -206,7 +206,10 @@ export function useMicPermission(
     retry,
     stream: mic.stream,
     devices: mic.devices,
-    error: mic.error,
+    error:
+      mic.errorName === "NotReadableError"
+        ? "Couldn't open the microphone. Close other apps using it, then retry."
+        : mic.error,
     settingsWarning: mic.settingsWarning,
     lost: mic.lost,
     staleDeviceId: mic.staleDeviceId,

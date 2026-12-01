@@ -189,7 +189,7 @@ describe("useMicPermission", () => {
     });
   });
 
-  it("surfaces unmapped getUserMedia errors as error, not denied", async () => {
+  it("offers a retry step when the browser cannot open the microphone", async () => {
     stubGum(async () => {
       const err = new Error("Could not start audio source");
       err.name = "NotReadableError";
@@ -200,7 +200,9 @@ describe("useMicPermission", () => {
     await waitFor(() => {
       expect(result.current.status).toBe("error");
     });
-    expect(result.current.error).toBe("Could not start audio source");
+    expect(result.current.error).toBe(
+      "Couldn't open the microphone. Close other apps using it, then retry.",
+    );
   });
 
   it("retries getUserMedia after a denial", async () => {
