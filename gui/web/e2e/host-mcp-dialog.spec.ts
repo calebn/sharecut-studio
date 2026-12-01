@@ -9,6 +9,7 @@ import {
   openDialogFromMenu,
   openHostProject,
 } from "./overlayReachability";
+import { setRootFontSize } from "./rootFontSize";
 import { setTheme, withAppearance } from "./theme";
 
 /**
@@ -566,9 +567,7 @@ for (const { cell, theme } of withAppearance(LARGE_TEXT_CELLS)) {
       await answerActivity(page, USED_4S);
       await openHostProject(page);
       await setTheme(page, theme);
-      await page.evaluate(() => {
-        document.documentElement.style.fontSize = "200%";
-      });
+      await setRootFontSize(page, 32);
       await openDialogFromMenu(page, "Connect agent…");
       const dialog = page.getByRole("dialog", { name: "Connect agent" });
       await expect(dialog).toBeVisible();
