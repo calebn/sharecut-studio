@@ -402,50 +402,52 @@ export function RoomView({
             </span>
           ) : null}
           {target ? <div className="sys-room-view-target">{target}</div> : null}
-          <RoomStatusPill phase={phase} />
-          {endRoom ? (
-            <div
-              className="sys-room-view-end"
-              data-busy={endRoom.busy ? "" : undefined}
-            >
-              {endRoom.busy ? (
-                <>
-                  <span
-                    ref={endStatusRef}
-                    tabIndex={-1}
-                    className="sys-room-view-end-status"
-                    role="status"
-                    aria-live="polite"
-                  >
-                    {END_ROOM_SAVING_LABEL}
-                  </span>
-                  {endRoom.onCancel ? (
-                    <Button
-                      ref={endCancelRef}
-                      className="sys-room-view-end-cancel"
-                      aria-label="Cancel ending the room"
-                      onClick={endRoom.onCancel}
+          <div className="sys-room-view-status">
+            <RoomStatusPill phase={phase} />
+            {endRoom ? (
+              <div
+                className="sys-room-view-end"
+                data-busy={endRoom.busy ? "" : undefined}
+              >
+                {endRoom.busy ? (
+                  <>
+                    <span
+                      ref={endStatusRef}
+                      tabIndex={-1}
+                      className="sys-room-view-end-status"
+                      role="status"
+                      aria-live="polite"
                     >
-                      Cancel
-                    </Button>
-                  ) : null}
-                </>
-              ) : (
-                <Button
-                  ref={endButtonRef}
-                  variant="danger"
-                  className="sys-room-view-end-button"
-                  onClick={() => {
-                    endPressed.current = true;
-                    endRoom.onEnd();
-                  }}
-                  disabledReason={endRoom.disabledReason}
-                >
-                  {END_ROOM_LABEL}
-                </Button>
-              )}
-            </div>
-          ) : null}
+                      {END_ROOM_SAVING_LABEL}
+                    </span>
+                    {endRoom.onCancel ? (
+                      <Button
+                        ref={endCancelRef}
+                        className="sys-room-view-end-cancel"
+                        aria-label="Cancel ending the room"
+                        onClick={endRoom.onCancel}
+                      >
+                        Cancel
+                      </Button>
+                    ) : null}
+                  </>
+                ) : (
+                  <Button
+                    ref={endButtonRef}
+                    variant="danger"
+                    className="sys-room-view-end-button"
+                    onClick={() => {
+                      endPressed.current = true;
+                      endRoom.onEnd();
+                    }}
+                    disabledReason={endRoom.disabledReason}
+                  >
+                    {END_ROOM_LABEL}
+                  </Button>
+                )}
+              </div>
+            ) : null}
+          </div>
         </div>
       ) : (
         <header
