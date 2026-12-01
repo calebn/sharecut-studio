@@ -3,7 +3,8 @@ name: podcast-bounce-export
 description: >-
   Bounce selected or all stems (optional timeline range) to WAV/MP3/M4A under
   export/bounces/ without mastering. Use to send a guest their track, mix a
-  subset, or export a section. For full loudness-mastered deliverables use
+  subset, or bounce a range of the stems. For full loudness-mastered
+  deliverables, or a mastered range (a Part) beside the episode, use
   podcast-master-export.
 ---
 
@@ -14,6 +15,10 @@ Sharecut Studio's Edit action bar, which runs in place (palette: Export full mix
 Mod+E exports a selected range in place, otherwise it opens Deliver). The files are
 listed on Deliver as "Exports of a selection" (label "Unmastered export"). The MCP
 `bounce_audio_tool` and `podcast pipeline bounce` are unchanged.
+
+Which one for "export a section": a bounce is unmastered stems or a range bounce under
+`export/bounces/`; a Part export (`podcast-master-export`) is the mastered range file
+beside the episode files, for a host.
 
 ## When to use
 
