@@ -10,7 +10,6 @@ import { openHostShare } from "./shareNavigation";
 import { openProject } from "./stageNav";
 import {
   buildFixture,
-  centerOf,
   lane,
   projectJson,
   setZoom,
@@ -179,14 +178,28 @@ const trimOpen = async (page: Page, projectPath: string) => {
   await openPhoneTimeline(page);
 };
 
+// Scroll the target to the middle, then read its box only once it has stopped
+// moving: after a rotation the timeline is still laying out, and a box read on
+// a timer can put the finger beside the handle (#4791).
+const settledCentre = async (locator: Locator): Promise<Point> => {
+  await locator.evaluate((node) =>
+    node.scrollIntoView({ block: "center", inline: "center" }),
+  );
+  return centre(locator);
+};
+
 const trimHandle = async (rig: Rig) => {
   const id = await lastClipId(rig.page, rig.projectPath);
-  return centerOf(rig.page, `${lane} [data-clip-id="${id}"] .trim-handle.out`);
+  return settledCentre(
+    rig.page.locator(`${lane} [data-clip-id="${id}"] .trim-handle.out`).first(),
+  );
 };
 
 const selectTrimClip = async (rig: Rig) => {
   const id = await lastClipId(rig.page, rig.projectPath);
-  const body = await centerOf(rig.page, `${lane} [data-clip-id="${id}"]`);
+  const body = await settledCentre(
+    rig.page.locator(`${lane} [data-clip-id="${id}"]`).first(),
+  );
   await rig.finger.down(body);
   await rig.finger.up();
   await expect(
