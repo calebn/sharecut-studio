@@ -88,6 +88,7 @@ function sizeOf(el: Element): number {
   if (el.hasAttribute("data-folded")) return FRAME;
   const style = (el as HTMLElement).style.blockSize;
   if (style.includes("--stage-stacked-lanes-min")) return 200;
+  if (style.includes("--stage-record-room-min")) return 250;
   if (style.includes("--phone-edit-rows-height")) return 60;
   if (style.includes("--phone-edit-corner-height")) return 40;
   if (style.includes("--lane-height")) return 84;
@@ -114,12 +115,23 @@ describe("useShortFrame", () => {
   it("measures the tab bar at its natural height on a frame with no Player", () => {
     useDawStore.setState({ stage: "record" });
     const { container } = render(<RecordFrame />);
-    // 60 + 0 + 56 + 200 fits 380; the stretched 682 would not.
+    // 60 + 0 + 56 + 250 (the Record room's floor) fits 380; the stretched 682 would not.
     expect((container.firstElementChild as HTMLElement).dataset.folded).toBe(
       "no",
     );
     const tabs = container.querySelector<HTMLElement>(".stage-frame-tabs");
     expect(tabs?.style.alignSelf).toBe("");
+  });
+
+  it("folds Record on a short frame by the room's floor, not the Edit lanes' floor", () => {
+    useDawStore.setState({ stage: "record" });
+    // 60 + 56 + 250 = 366 does not fit 320; the Edit floor (200) would give 316, which does.
+    FRAME = 320;
+    const { container } = render(<RecordFrame />);
+    expect((container.firstElementChild as HTMLElement).dataset.folded).toBe(
+      "yes",
+    );
+    expect("frameShort" in document.documentElement.dataset).toBe(true);
   });
 
   it("re-measures the fold on a stage switch, with no resize to report it", () => {

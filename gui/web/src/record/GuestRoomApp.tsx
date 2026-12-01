@@ -10,17 +10,13 @@ import { flushSync } from "react-dom";
 import { useAfter } from "../hooks/useAfter";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { useElapsedSince } from "../hooks/useElapsedSince";
-import {
-  matchesMedia,
-  mediaQuerySubscription,
-  useMediaQueryStore,
-} from "../hooks/useMediaQueryStore";
+import { useLandscape } from "../hooks/useLandscape";
 import { useViewportClass } from "../hooks/useViewportClass";
 import { DeviceSheet } from "../system/DeviceSheet";
 import { JoinSheet } from "../system/JoinSheet";
 import type { JoinMicAction } from "../system/joinSheetModel";
 import { RoomView } from "../system/RoomView";
-import { lookingInCount } from "../system/roomViewModel";
+import { lookingInCount, roomViewerWidth } from "../system/roomViewModel";
 import { SKELETON_RETRY_MS } from "../system/Skeleton";
 import { TakesTray } from "../system/TakesTray";
 import { dbToFraction } from "../ui/metering";
@@ -34,7 +30,6 @@ import {
   guestRoomAlerts,
   guestRoomPhase,
   guestTakes,
-  guestViewerWidth,
   holdsJoinSheet,
   hostGoneMidTake,
   joinHere,
@@ -79,10 +74,6 @@ import {
   useRoomToneAnnouncement,
 } from "./useRoomToneAnnouncement";
 import { useRosterAnnouncer } from "./useRosterAnnouncer";
-
-const subscribeLandscape = mediaQuerySubscription(["(orientation: landscape)"]);
-const readLandscape = () => matchesMedia("(orientation: landscape)");
-const notLandscape = () => false;
 
 const SPEAKING_FRACTION = 0.2;
 
@@ -199,12 +190,7 @@ function GuestRoomSession({
   } = room;
 
   const shell = useViewportClass();
-  const landscape = useMediaQueryStore(
-    subscribeLandscape,
-    readLandscape,
-    notLandscape,
-  );
-  const viewerWidth = guestViewerWidth(shell, landscape);
+  const viewerWidth = roomViewerWidth(shell, useLandscape());
   const slow = useAfter(bootstrap ? null : SKELETON_RETRY_MS);
   const state = snapshot?.state;
   const onAir = state === "recording" || state === "paused";

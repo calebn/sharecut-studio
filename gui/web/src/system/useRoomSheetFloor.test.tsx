@@ -6,6 +6,7 @@ import { useRoomSheetFloor } from "./useRoomSheetFloor";
 
 const BOTTOM = "--room-sheet-bottom";
 const END = "--room-sheet-end";
+const FLOOR = "--room-sheet-floor";
 const root = document.documentElement;
 
 function rect(left: number, top: number, right: number, bottom: number) {
@@ -26,13 +27,15 @@ function Room({
   open,
   withDock = true,
   revision = 0,
+  embedded = false,
 }: {
   open: boolean;
   withDock?: boolean;
   revision?: number;
+  embedded?: boolean;
 }) {
   const roomRef = useRef<HTMLDivElement>(null);
-  useRoomSheetFloor(roomRef, open);
+  useRoomSheetFloor(roomRef, open, embedded);
   return (
     <div ref={roomRef} data-revision={revision}>
       {withDock ? (
@@ -57,6 +60,7 @@ beforeEach(() => {
 afterEach(() => {
   root.style.removeProperty(BOTTOM);
   root.style.removeProperty(END);
+  root.style.removeProperty(FLOOR);
   root.removeAttribute("data-room-sheet");
   root.removeAttribute("dir");
   vi.restoreAllMocks();
@@ -89,6 +93,43 @@ describe("useRoomSheetFloor", () => {
     expect(value(END)).toBe("120px");
     expect(value(BOTTOM)).toBe("");
     expect(root.getAttribute("data-room-sheet")).toBe("end");
+  });
+
+  it("publishes the column's foot as the floor for an embedded host only", () => {
+    size(568, 320);
+    const view = render(<Room open={false} embedded />);
+    vi.spyOn(
+      screen.getByTestId("dock"),
+      "getBoundingClientRect",
+    ).mockReturnValue(rect(447, 45, 568, 316));
+    view.rerender(<Room open embedded revision={1} />);
+    expect(value(END)).toBe("121px");
+    expect(value(FLOOR)).toBe("4px");
+    expect(root.getAttribute("data-room-sheet")).toBe("end");
+
+    view.rerender(<Room open embedded={false} revision={2} />);
+    expect(value(FLOOR)).toBe("");
+    expect(value(END)).toBe("121px");
+  });
+
+  it("publishes no floor in bottom mode, and clears it when the sheet closes", () => {
+    size(568, 320);
+    const view = render(<Room open={false} embedded />);
+    const dock = screen.getByTestId("dock");
+    const box = vi
+      .spyOn(dock, "getBoundingClientRect")
+      .mockReturnValue(rect(447, 45, 568, 320));
+    view.rerender(<Room open embedded revision={1} />);
+    expect(value(FLOOR)).toBe("0px");
+    box.mockReturnValue(rect(0, 200, 568, 320));
+    act(() => FakeResizeObserver.of(dock).fire(dock));
+    expect(root.getAttribute("data-room-sheet")).toBe("bottom");
+    expect(value(FLOOR)).toBe("");
+    box.mockReturnValue(rect(447, 45, 568, 320));
+    act(() => FakeResizeObserver.of(dock).fire(dock));
+    expect(value(FLOOR)).toBe("0px");
+    view.rerender(<Room open={false} embedded revision={2} />);
+    expect(value(FLOOR)).toBe("");
   });
 
   it("measures a column from the dock's right edge in right-to-left", () => {

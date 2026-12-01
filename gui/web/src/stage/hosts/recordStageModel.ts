@@ -6,15 +6,9 @@ import type {
   StartBlockerItem,
   TakeInput as TrayInput,
 } from "../../record";
-import type { ShellBreakpoint } from "../../state/types";
 import { clockText } from "../../system/roomPhase";
-import type { ViewerWidth } from "../../system/roomViewModel";
 import type { SessionTargetView } from "../../system/sessionTargetText";
 import type { TakeInput, TakeLineInput } from "../../system/takesTrayModel";
-
-export function viewerWidthOf(shell: ShellBreakpoint): ViewerWidth {
-  return shell === "phone" ? "phone" : "desktop";
-}
 
 export function startDisabledReason(
   blocked: boolean,

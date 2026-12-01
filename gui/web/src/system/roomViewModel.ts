@@ -1,3 +1,4 @@
+import type { ShellBreakpoint } from "../state/types";
 import {
   type NoteItem,
   noteSnippet,
@@ -114,6 +115,20 @@ const LEAVE_DURING_TONE_REASON = "Finish or cancel the room tone first";
 const SAVED_DOCK_LINE = "Saved to project. You can close this page.";
 
 export const isPhoneWidth = (width: ViewerWidth) => width !== "desktop";
+
+/**
+ * The room's width class for a viewer: only the phone shell takes a phone room, and
+ * a landscape phone takes the right-edge dock layout. Guest and host share this.
+ */
+export function roomViewerWidth(
+  shell: ShellBreakpoint,
+  landscape: boolean,
+): ViewerWidth {
+  if (shell !== "phone") {
+    return "desktop";
+  }
+  return landscape ? "phone-landscape" : "phone";
+}
 
 /** The host's room holds at most four recorded people, the host included. */
 const RECORDED_CAP = 4;
@@ -364,7 +379,8 @@ export function roomViewModel(input: RoomViewInput): RoomViewModel {
   const railOpen = desktop && (input.notesOpen ?? role === "producer");
   const sheetOpen = !desktop && (input.notesOpen ?? false);
   const peek =
-    viewerWidth === "phone"
+    viewerWidth === "phone" ||
+    (viewerWidth === "phone-landscape" && role === "host")
       ? notePeek(input.notes ?? [], role, input.selfName ?? "")
       : null;
   const columns = gridColumns(viewerWidth, tiles.length);
