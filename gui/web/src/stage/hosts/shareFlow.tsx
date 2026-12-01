@@ -170,8 +170,16 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const copyTurn = useRef(0);
+
+  const beginCopy = useCallback(() => {
+    copyTurn.current += 1;
+    return copyTurn.current;
+  }, []);
+
   const markCopied = useCallback(
     (key: ShareCopiedKey) => {
+      copyTurn.current += 1;
       clearCopiedTimer();
       setBlockedKey(null);
       setCopiedKey(key);
@@ -179,6 +187,10 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
     },
     [clearCopiedTimer],
   );
+
+  const refuseCopy = useCallback((turn: number) => {
+    if (turn === copyTurn.current) setCopiedKey(null);
+  }, []);
 
   const announce = useCallback(
     (message: string) => {
@@ -378,6 +390,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
    */
   const finishCreate = useCallback(
     async (request: CreateRequest, minted: Promise<HostShareRow>) => {
+      const turn = beginCopy();
       const copying = copyWhenReady(
         minted.then((share) => {
           if (!isCurrent(request.scope)) throw ABANDONED;
@@ -424,6 +437,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
           announce(`${linkNameOf(request)} created and copied`);
         } catch {
           if (!isCurrent(request.scope)) return;
+          refuseCopy(turn);
           setBlockedKey(shareCopyKey("link", share.token));
           announce(
             `${linkNameOf(request)} created. Your browser would not copy it, so it is selected: copy it with the keyboard.`,
@@ -436,7 +450,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       const warning = shareWarning(share);
       if (warning && isCurrent(request.scope)) setError(warning);
     },
-    [announce, isCurrent, load, markCopied, relist],
+    [announce, beginCopy, isCurrent, load, markCopied, refuseCopy, relist],
   );
 
   const startCreate = useCallback(
@@ -566,6 +580,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       if (!isCurrent(scope) || busyOwner.current !== owner) throw ABANDONED;
       return createHostRecordRoom(scope.projectPath);
     })();
+    const turn = beginCopy();
     const copying = copyWhenReady(
       made.then((room) => {
         if (!isCurrent(scope)) throw ABANDONED;
@@ -590,6 +605,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
             announce("Record links created and guest link copied");
           } catch {
             if (!isCurrent(scope)) return;
+            refuseCopy(turn);
             announce("Record links created");
             setError(
               `Your browser would not copy the guest link. Use Copy guest link, or copy it by hand: ${room.guest.url}`,
@@ -612,12 +628,14 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
   }, [
     announce,
     begin,
+    beginCopy,
     finish,
     holdCreate,
     ignoreEnd,
     isCurrent,
     load,
     markCopied,
+    refuseCopy,
     readHostRoom,
     relist,
     scopeNow,
@@ -629,6 +647,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       const owner = begin(scope);
       if (!owner) return;
       const made = replaceHostRecordInvite(scope.projectPath, sourceToken);
+      const turn = beginCopy();
       const copying = copyWhenReady(
         made.then((share) => {
           if (!isCurrent(scope)) throw ABANDONED;
@@ -653,6 +672,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
               announce(`${who} link replaced and copied`);
             } catch {
               if (!isCurrent(scope)) return;
+              refuseCopy(turn);
               announce("Record invite replaced");
               setError(
                 `Your browser would not copy the ${who.toLowerCase()} link. Copy it by hand: ${share.url}`,
@@ -673,7 +693,18 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
         }
       })();
     },
-    [announce, begin, finish, isCurrent, load, markCopied, relist, scopeNow],
+    [
+      announce,
+      begin,
+      beginCopy,
+      finish,
+      isCurrent,
+      load,
+      markCopied,
+      refuseCopy,
+      relist,
+      scopeNow,
+    ],
   );
 
   const copy = useCallback(
@@ -687,6 +718,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       if (!text || !isCurrent(scope)) return;
       setError(null);
       setBlockedKey(null);
+      const turn = beginCopy();
       void (async () => {
         try {
           await copyText(text);
@@ -695,6 +727,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
           announce(`${label} copied`);
         } catch {
           if (!isCurrent(scope)) return;
+          refuseCopy(turn);
           const key = shareCopyKey(kind, token);
           const onRow = currentRows().some(
             (row) => row.token === token && row.kind !== "record",
@@ -702,7 +735,6 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
           if (kind === "link" && onRow) {
             // The row selects the whole link for the keyboard.
             setBlockedKey(key);
-            setCopiedKey(null);
             announce(
               `Your browser would not copy the ${label.toLowerCase()}, so it is selected: copy it with the keyboard.`,
             );
@@ -714,7 +746,15 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
         }
       })();
     },
-    [announce, isCurrent, markCopied, scopeNow, currentRows],
+    [
+      announce,
+      beginCopy,
+      isCurrent,
+      markCopied,
+      refuseCopy,
+      scopeNow,
+      currentRows,
+    ],
   );
 
   /**

@@ -963,6 +963,106 @@ describe("copying a listed link", () => {
     expect(flow.error).not.toMatch(/NotAllowedError/);
   });
 
+  describe("after an earlier row said Copied", () => {
+    const allowCopy = () =>
+      setClipboard({ writeText: vi.fn().mockResolvedValue(undefined) });
+    const refuseCopy = () =>
+      setClipboard({
+        writeText: vi.fn().mockRejectedValue(new Error("NotAllowedError")),
+      });
+    const settle = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+
+    beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
+
+    async function copiedFirstRow() {
+      listHostShares.mockResolvedValue(listed([liveRow, mcpRow, guestRow]));
+      allowCopy();
+      mount();
+      act(() => flow.reload());
+      await waitFor(() => expect(flow.rows).toHaveLength(3));
+      act(() => flow.copy("link", liveRow.token, "Link", liveRow.url));
+      await waitFor(() => expect(flow.copiedKey).toBe(`link:${liveRow.token}`));
+      refuseCopy();
+    }
+
+    it("clears Copied at once and for good when the MCP URL copy is refused", async () => {
+      await copiedFirstRow();
+      act(() => flow.copy("mcp", mcpRow.token, "MCP URL", mcpRow.mcp_url));
+      await waitFor(() => expect(flow.error).toMatch(/Copy it by hand/));
+      expect(flow.copiedKey).toBeNull();
+      await settle(2100);
+      expect(flow.copiedKey).toBeNull();
+    });
+
+    it("clears Copied at once and for good when a record row copy is refused", async () => {
+      await copiedFirstRow();
+      act(() => flow.copy("link", guestRow.token, "Guest link", guestRow.url));
+      await waitFor(() => expect(flow.error).toMatch(/Copy it by hand/));
+      expect(flow.copiedKey).toBeNull();
+      await settle(2100);
+      expect(flow.copiedKey).toBeNull();
+    });
+
+    it("does not let the old timer mark anything after a refused copy", async () => {
+      await copiedFirstRow();
+      await settle(1500);
+      act(() => flow.copy("mcp", mcpRow.token, "MCP URL", mcpRow.mcp_url));
+      await waitFor(() => expect(flow.error).toMatch(/Copy it by hand/));
+      expect(flow.copiedKey).toBeNull();
+      await settle(600);
+      expect(flow.copiedKey).toBeNull();
+      allowCopy();
+      act(() => flow.copy("mcp", mcpRow.token, "MCP URL", mcpRow.mcp_url));
+      await waitFor(() => expect(flow.copiedKey).toBe(`mcp:${mcpRow.token}`));
+      await settle(1900);
+      expect(flow.copiedKey).toBe(`mcp:${mcpRow.token}`);
+      await settle(200);
+      expect(flow.copiedKey).toBeNull();
+    });
+
+    it("clears Copied when a created review link is refused by the browser", async () => {
+      await copiedFirstRow();
+      const created = { ...liveRow, token: "brand-new-token" };
+      created.url = "http://127.0.0.1:8765/r/brand-new-token";
+      createHostShare.mockResolvedValue(created);
+      listHostShares.mockResolvedValue(listed([liveRow, created]));
+      act(() => flow.create());
+      await waitFor(() =>
+        expect(flow.blockedKey).toBe(`link:${created.token}`),
+      );
+      expect(flow.copiedKey).toBeNull();
+      await settle(2100);
+      expect(flow.copiedKey).toBeNull();
+    });
+
+    it("keeps a newer row's Copied when an older row's slow copy is refused", async () => {
+      listHostShares.mockResolvedValue(listed([liveRow, mcpRow, guestRow]));
+      mount();
+      act(() => flow.reload());
+      await waitFor(() => expect(flow.rows).toHaveLength(3));
+      let refuseSlow: (reason: Error) => void = () => undefined;
+      setClipboard({
+        writeText: vi.fn().mockReturnValue(
+          new Promise<void>((_, reject) => {
+            refuseSlow = reject;
+          }),
+        ),
+      });
+      act(() => flow.copy("link", liveRow.token, "Link", liveRow.url));
+      allowCopy();
+      act(() => flow.copy("mcp", mcpRow.token, "MCP URL", mcpRow.mcp_url));
+      await waitFor(() => expect(flow.copiedKey).toBe(`mcp:${mcpRow.token}`));
+      await act(async () => refuseSlow(new Error("NotAllowedError")));
+      await waitFor(() =>
+        expect(flow.blockedKey).toBe(`link:${liveRow.token}`),
+      );
+      expect(flow.copiedKey).toBe(`mcp:${mcpRow.token}`);
+    });
+  });
+
   it("ignores a copy that finishes after the project changed", async () => {
     const clipboard = deferred<void>();
     const writeText = vi.fn(() => clipboard.promise);
