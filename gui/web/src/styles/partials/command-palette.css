@@ -365,7 +365,7 @@ html[data-shell="phone"]
 }
 
 @supports not (field-sizing: content) {
-  .host-mcp-address {
+  .share-dialog-select.host-mcp-address {
     min-block-size: 3lh;
   }
 }
