@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -251,7 +252,8 @@ def test_insert_help_states_each_placement_effect(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setenv("COLUMNS", "300")
     result = runner.invoke(app, ["segment", "insert", "--help"])
     assert result.exit_code == 0
-    text = " ".join(result.output.replace("\u2502", " ").split())
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", result.output)
+    text = " ".join(plain.replace("\u2502", " ").split())
     at = text.split("--at")[1].split("--version")[0]
     ripple = text.split("--ripple")[1].split("--own-lane")[0]
     own_lane = text.split("--own-lane")[1].split("--json")[0]
