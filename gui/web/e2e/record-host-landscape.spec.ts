@@ -48,6 +48,52 @@ async function hitsItself(locator: Locator): Promise<boolean> {
   });
 }
 
+/**
+ * Forces the pan the way `useViewportPan` publishes it (the attribute plus the
+ * two vars on <html>), with no resize, so only the real shell reacts.
+ */
+async function forcePan(page: Page, top: number | null) {
+  await page.evaluate((value) => {
+    const root = document.documentElement;
+    if (value === null) {
+      delete root.dataset.viewportPan;
+      root.style.removeProperty("--viewport-pan-top");
+      root.style.removeProperty("--viewport-pan-height");
+      return;
+    }
+    root.dataset.viewportPan = "";
+    root.style.setProperty("--viewport-pan-top", `${value}px`);
+    root.style.setProperty("--viewport-pan-height", `${innerHeight - value}px`);
+  }, top);
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => done())),
+      ),
+  );
+}
+
+/** The Comments sheet starts at the room header's foot and End room stays a tap away. */
+async function expectSheetUnderHeader(page: Page, label: string) {
+  await expect
+    .poll(
+      async () => {
+        const top = (await rectOf(page.locator(".bottom-sheet-root"))).top;
+        const foot = (await rectOf(page.locator(".sys-room-view-header")))
+          .bottom;
+        return Math.abs(top - foot) <= 1
+          ? "flush"
+          : `sheet ${top} header ${foot}`;
+      },
+      { message: `${label}: sheet top meets the room header foot` },
+    )
+    .toBe("flush");
+  expect(
+    await hitsItself(page.getByRole("button", { name: "End room" })),
+    `${label}: End room is what a tap reaches`,
+  ).toBe(true);
+}
+
 async function expectNoDocumentScroll(page: Page) {
   const scroll = await page.evaluate(() => {
     const root = document.documentElement;
@@ -399,6 +445,39 @@ test.describe("667x375 host phone", () => {
     );
   });
 });
+
+for (const [width, height] of [
+  [667, 375],
+  [568, 320],
+] as const) {
+  test(`${width}x${height} host phone: the Comments sheet follows a Safari pan in the real shell`, async ({
+    browser,
+  }) => {
+    test.slow();
+    await inRoom(
+      browser,
+      { host: phoneAt(width, height), guest: LAPTOP },
+      async (ctx) => {
+        const { host } = ctx;
+        const command = await joinRoom(ctx);
+        await command("Start", "recording");
+        await openPeek(host);
+        await expectSheetOnRail(host);
+        await expectSheetUnderHeader(host, "pan 0");
+        for (const pan of [50, 83]) {
+          await forcePan(host, pan);
+          await expectSheetUnderHeader(host, `pan ${pan}`);
+        }
+        await forcePan(host, null);
+        await expectSheetUnderHeader(host, "pan cleared");
+        await forcePan(host, 83);
+        await closeSheet(host);
+        await openPeek(host);
+        await expectSheetUnderHeader(host, "reopened under pan 83");
+      },
+    );
+  });
+}
 
 test.describe("rotation", () => {
   test("568x320 to 320x568 and back keeps the take and moves the fold and the sheet tokens with it", async ({
