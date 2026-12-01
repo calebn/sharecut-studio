@@ -8,6 +8,7 @@ import {
   exportedFilesOf,
   FAILED,
   NEVER,
+  PART_FILES,
   REQUEST,
   RUNNING,
   SETTINGS,
@@ -367,4 +368,74 @@ it("names no folder beside a named target export's files", () => {
     />,
   );
   expect(screen.queryByText(/Saved in/)).toBeNull();
+});
+
+it("lists Parts in their own groups after the episode files and before the exports of a selection", () => {
+  const base = exportedFilesOf(REQUEST, "reveal");
+  const bounce = {
+    id: "bounces/range.wav",
+    name: "range.wav",
+    kind: "bounce" as const,
+    label: "Unmastered export",
+    bytes: 10,
+    current: true,
+  };
+  render(
+    <EpisodeFile
+      settings={SETTINGS}
+      total={TOTAL}
+      exportState={DONE}
+      files={{ ...base, files: [...PART_FILES, ...base.files, bounce] }}
+      hasTranscriptSection={false}
+      onSettings={() => {}}
+      onExport={() => {}}
+    />,
+  );
+  const parts = screen.getByRole("group", { name: "Parts" });
+  const episode = screen.getAllByRole("listitem")[0]!;
+  const bounces = screen.getByRole("heading", {
+    name: "Exports of a selection",
+  });
+  expect(
+    episode.compareDocumentPosition(parts) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    parts.compareDocumentPosition(bounces) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    within(parts).getByRole("group", { name: "Part 1 · 12:00–24:30" }),
+  ).toBeVisible();
+  expect(within(parts).getAllByRole("listitem")).toHaveLength(4);
+  expect(
+    screen.getByRole("button", { name: "Reveal in folder" }),
+  ).toBeVisible();
+  expect(screen.getByRole("button", { name: "Export again" })).toBeVisible();
+});
+
+it("shows no Parts group without Part files", () => {
+  renderAfter(DONE, "reveal");
+  expect(screen.queryByRole("group", { name: "Parts" })).toBeNull();
+});
+
+it("keeps Export the primary and names the folder when only Parts exist after an export", () => {
+  render(
+    <EpisodeFile
+      settings={SETTINGS}
+      total={TOTAL}
+      exportState={DONE}
+      files={{
+        access: "reveal",
+        files: PART_FILES,
+        archive: null,
+        folder: "Field Notes/export",
+      }}
+      hasTranscriptSection={false}
+      onSettings={() => {}}
+      onExport={() => {}}
+    />,
+  );
+  expect(screen.getByRole("button", { name: "Export" })).toHaveClass("primary");
+  expect(screen.queryByRole("button", { name: "Reveal in folder" })).toBeNull();
+  expect(screen.getByRole("group", { name: "Parts" })).toBeVisible();
+  expect(screen.getByText("Field Notes/export")).toBeVisible();
 });

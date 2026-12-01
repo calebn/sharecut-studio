@@ -8,6 +8,7 @@ import {
   exportedFilesOf,
   NEEDS_MODEL,
   NEVER,
+  PART_FILES,
   REQUEST,
   SETTINGS,
   TOTAL,
@@ -126,6 +127,49 @@ export const ExportedWithPendingCuts: Story = {
     await expect(
       within(canvasElement).getByText("2 pending cuts are not in this export"),
     ).toBeVisible();
+  },
+};
+
+const WITH_PARTS: Story["args"] = {
+  exportState: DONE,
+  files: (() => {
+    const base = exportedFilesOf(REQUEST, "reveal");
+    return {
+      ...base,
+      files: [...PART_FILES, ...base.files],
+      folder: "Field Notes/export",
+      onReveal: fn(),
+    };
+  })(),
+};
+
+export const ExportedWithParts: Story = {
+  args: WITH_PARTS,
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    const parts = view.getByRole("group", { name: "Parts" });
+    await expect(
+      within(parts).getByRole("group", { name: "Part 1 · 12:00–24:30" }),
+    ).toBeVisible();
+    await expect(
+      view.getByRole("button", { name: "Export again" }),
+    ).toBeVisible();
+  },
+};
+
+export const ExportedWithPartsPhone: Story = {
+  args: WITH_PARTS,
+  decorators: [
+    (Story) => (
+      <div style={{ inlineSize: "22.5rem", maxInlineSize: "100%" }}>
+        <Story />
+      </div>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    if (canvasElement.getBoundingClientRect().width === 0) return;
+    const parts = within(canvasElement).getByRole("group", { name: "Parts" });
+    await expect(parts.scrollWidth).toBeLessThanOrEqual(parts.clientWidth);
   },
 };
 

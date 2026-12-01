@@ -4,6 +4,7 @@ import { viewportStoryParameters } from "../../storybook/storyLayout";
 import { StatusRow } from "../../system/StatusRow";
 import { Button } from "../../ui";
 import { DeliverSection } from "./DeliverSection";
+import { PART_FILES } from "./deliverFixture";
 import { ExportedFiles } from "./ExportedFiles";
 import type { ExportedFile } from "./exportedFileModel";
 
@@ -155,4 +156,25 @@ export const EditorFiles: Story = {
       <ExportedFiles {...args} />
     </DeliverSection>
   ),
+};
+
+export const Parts: Story = {
+  args: {
+    files: PART_FILES,
+    grouped: "label",
+    staleLabel: "Export is out of date",
+  },
+  render: (args) => (
+    <DeliverSection title="Episode file">
+      <h3 className="dv-file-group-title">Parts</h3>
+      <ExportedFiles {...args} />
+    </DeliverSection>
+  ),
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    await expect(
+      view.getByRole("group", { name: "Part 2 · 31:10–58:45" }),
+    ).toBeVisible();
+    await expect(view.getAllByText(/^The master is large/)).toHaveLength(1);
+  },
 };

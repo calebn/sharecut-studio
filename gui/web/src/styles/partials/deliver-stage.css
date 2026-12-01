@@ -287,6 +287,12 @@
   color: var(--color-accent-text);
 }
 
+.dv-file-row[data-kind="part"] .dv-file-name,
+.dv-file-row[data-kind="part"] .dv-file-stale {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .dv-file-text {
   display: grid;
   flex: 1;
@@ -310,6 +316,10 @@
 .dv-file-bytes::before {
   content: "·";
   margin-inline-end: var(--space-1);
+}
+
+.dv-file-bytes[data-lead="none"]::before {
+  content: none;
 }
 
 .dv-file-stale {
