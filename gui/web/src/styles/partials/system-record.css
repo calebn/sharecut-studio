@@ -1013,6 +1013,11 @@
 }
 
 /* End room is the header's rightmost item, set off from the status pill and far from the dock's Record. */
+/* Pill and End room travel together; outside the host landscape header the wrapper is not a box. */
+.sys-room-view-status {
+  display: contents;
+}
+
 .sys-room-view-end {
   display: flex;
   flex: none;
@@ -1363,23 +1368,21 @@
    2x3 rail of controls spanning the room's height. Guest and producer landscape
    keep the shared rules above. */
 .sys-room-view[data-width="phone-landscape"][data-embedded] {
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  /* The header's row is max-content: an auto row is squeezed when the room is
+     shorter than its rows, and a wrapped header would spill over the tiles. */
+  grid-template-rows: max-content minmax(0, 1fr) auto;
 }
 
 .sys-room-view[data-width="phone-landscape"][data-embedded]
   .sys-room-view-header {
   grid-column: 1;
   grid-row: 1;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   justify-content: flex-start;
   gap: var(--space-3);
+  row-gap: var(--space-1);
   min-block-size: var(--touch-min);
   padding-inline: var(--space-3);
-}
-
-.sys-room-view[data-width="phone-landscape"][data-embedded]
-  .sys-room-view-header:has(> .sys-room-view-end[data-busy]) {
-  flex-wrap: wrap;
 }
 
 .sys-room-view[data-width="phone-landscape"][data-embedded]
@@ -1393,17 +1396,47 @@
   grid-row: 3;
 }
 
-/* The name gives way first (its factor dwarfs the others), then the target chip, then the pill; End room never. */
+/* The name keeps a floor of 6rem (or its own width, when shorter); what does not fit
+   wraps to a second row instead of squeezing it: chip beside the name, the pill and
+   End room together at the right. */
 .sys-room-view[data-width="phone-landscape"][data-embedded]
   .sys-room-view-session {
-  flex: 0 1000 auto;
-  min-inline-size: 0;
+  flex: 1 1 0;
+  min-inline-size: min(6rem, 100%);
+  max-inline-size: max-content;
 }
 
 .sys-room-view[data-width="phone-landscape"][data-embedded]
   .sys-room-view-target {
   display: flex;
-  flex: 0 8 auto;
+  flex: 0 1 auto;
+  margin-inline-end: 0;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded] .sys-room-view-status {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  row-gap: var(--space-1);
+  min-inline-size: 0;
+  /* Clamps the hypothetical size, so a group wider than the header is measured
+     at the width it will wrap to and the header's row is as tall as it ends up. */
+  max-inline-size: 100%;
+  margin-inline-start: auto;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded] .sys-target-trigger {
+  white-space: nowrap;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.sys-room-view[data-width="phone-landscape"][data-embedded] .sys-target-trigger > span {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .sys-room-view[data-width="phone-landscape"][data-embedded]

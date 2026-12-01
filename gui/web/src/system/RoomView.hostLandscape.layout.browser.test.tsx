@@ -388,7 +388,7 @@ describe("the embedded host's room on a short landscape phone", () => {
         }),
       });
       const header = room.querySelector(".sys-room-view-header") as HTMLElement;
-      expect(header.getBoundingClientRect().height).toBeLessThanOrEqual(48);
+      expect(header.getBoundingClientRect().height).toBeLessThanOrEqual(80);
       expect(header.scrollWidth).toBeLessThanOrEqual(header.clientWidth + 1);
       const end = room.querySelector(".sys-room-view-end button") as Element;
       expect(hits(end)).toBe(true);
@@ -400,8 +400,13 @@ describe("the embedded host's room on a short landscape phone", () => {
       expect(chipText.title).toBe(chipText.textContent);
       expect(
         chipText.scrollWidth,
-        "the name gives way before the chip",
+        "the chip text is not clipped",
       ).toBeLessThanOrEqual(chipText.clientWidth + 1);
+      const name = room.querySelector(".sys-room-view-session") as HTMLElement;
+      expect(
+        rect(name).width,
+        "the session name keeps its floor",
+      ).toBeGreaterThanOrEqual(Math.min(name.scrollWidth, 6 * rootPx()) - 0.5);
     });
 
     it(`has no horizontal overflow and keeps every control a scroll away at 200% text, ${width}x${height}`, async () => {
@@ -518,9 +523,10 @@ describe("the host landscape header keeps the session name readable (#4660)", ()
                 rect(name).width,
                 "the session name keeps its floor",
               ).toBeGreaterThanOrEqual(floor - 0.5);
-              expect(header.scrollWidth, "no header overflow").toBeLessThanOrEqual(
-                header.clientWidth + 1,
-              );
+              expect(
+                header.scrollWidth,
+                "no header overflow",
+              ).toBeLessThanOrEqual(header.clientWidth + 1);
               const chipText = (
                 chip === "locked"
                   ? room.querySelector(".sys-target-chip--locked > span[title]")
@@ -554,6 +560,10 @@ describe("the host landscape header keeps the session name readable (#4660)", ()
                 ".sys-room-view-status",
               ) as HTMLElement;
               expect(status, "the status group is there").not.toBeNull();
+              expect(
+                Math.max(pill.bottom, end.bottom),
+                "the pill and End room stay inside the header",
+              ).toBeLessThanOrEqual(rect(header).bottom + 1);
               const css = getComputedStyle(header);
               const contentRight =
                 rect(header).right -

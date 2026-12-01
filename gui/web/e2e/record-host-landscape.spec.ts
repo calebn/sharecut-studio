@@ -140,7 +140,11 @@ async function expectLandscapeRoom(page: Page, phase: Phase) {
   expect(rail.top).toBeCloseTo(frame.top, 0);
   expect(rail.right).toBeLessThanOrEqual(viewport.width + 0.5);
   const header = await rectOf(page.locator(".sys-room-view-header"));
-  expect(header.bottom - header.top, "one header row").toBeLessThanOrEqual(48);
+  // Two rows at most at 100% text: the name keeps its floor and the pill and End room wrap (#4660).
+  expect(
+    header.bottom - header.top,
+    "at most two header rows",
+  ).toBeLessThanOrEqual(80);
   expect(header.right, "the header stays left of the rail").toBeLessThanOrEqual(
     rail.left + 0.5,
   );
