@@ -150,7 +150,9 @@ describe("RoomTile states in words", () => {
     expect(clipCount(Number.NaN)).toBe(0);
     expect(clipCount(undefined)).toBe(0);
     const { container } = render(<RoomTile {...live({ clipped: 2.9 })} />);
-    expect(container.querySelector(".sys-room-clip")).toHaveTextContent("Clipped 2");
+    expect(container.querySelector(".sys-room-clip")).toHaveTextContent(
+      "Clipped 2",
+    );
     expect(roomTileLabel(live({ clipped: 2.9 }))).toContain("clipped 2 times");
     expect(roomTileLabel(live({ clipped: Number.NaN }))).toBe("Maya Okafor");
   });
