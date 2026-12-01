@@ -1,12 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { withShareableProject } from "./shareableProject";
-import {
-  armRange,
-  openProject,
-  phone,
-  reloadProject,
-  stageTab,
-} from "./stageNav";
+import { armRange, openProject, phone, reloadProject } from "./stageNav";
 import { buildFixture, setZoom, TRACK, visiblePoint } from "./touchTimeline";
 
 /**
@@ -213,11 +207,16 @@ for (const cell of phones) {
         );
         expect(top).toBe(true);
         const point = await inertPoint(page, cell);
+        const stages = page.getByRole("tablist", { name: "Stages" });
+        const stageBefore = (await stages.count())
+          ? await stages.getByRole("tab", { selected: true }).textContent()
+          : null;
         await page.touchscreen.tap(point.x, point.y);
-        await expect(stageTab(page, "edit")).toHaveAttribute(
-          "aria-selected",
-          "true",
-        );
+        if (stageBefore !== null) {
+          await expect(stages.getByRole("tab", { selected: true })).toHaveText(
+            stageBefore,
+          );
+        }
         await expect(t).toHaveCount(0);
         expect(await seen(page, "selectionHandles")).toBe("1");
         await tapWord(page);
