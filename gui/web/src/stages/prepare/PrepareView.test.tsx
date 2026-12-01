@@ -756,7 +756,7 @@ describe("PrepareView focus", () => {
         "true",
       );
       expect(
-        screen.getByRole("button", { name: "Start, Transcribe" }),
+        screen.getByRole("button", { name: "Prepare audio, Transcribe" }),
       ).toBeInTheDocument();
     });
 
@@ -876,12 +876,12 @@ describe("PrepareView focus", () => {
       );
     });
 
-    it("has no summary at the wide layout, and Start is in the page", () => {
+    it("has no summary at the wide layout, and Prepare audio is in the page", () => {
       atWidth(1200);
       render(<PrepareView {...idle()} />);
       expect(screen.queryByRole("button", { name: SUMMARY })).toBeNull();
       expect(
-        screen.getByRole("button", { name: "Start, Transcribe" }),
+        screen.getByRole("button", { name: "Prepare audio, Transcribe" }),
       ).toBeInTheDocument();
     });
   });

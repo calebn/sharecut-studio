@@ -616,12 +616,73 @@ describe("rowOutcome", () => {
   });
 });
 
+describe("the idle Transcribe row", () => {
+  const SECOND =
+    "then lines up and levels them. Time depends on this computer.";
+  const transcribeOf = (over: Partial<ReadyInput>) =>
+    readyRows({ ...base, ...over }).find((row) => row.id === "transcribe");
+
+  it.each([
+    [1, "Transcribes 1 track"],
+    [2, "Transcribes both tracks"],
+    [3, "Transcribes all 3 tracks"],
+    [5, "Transcribes all 5 tracks"],
+  ])(
+    "labels it Prepare audio and says what happens for %i sources",
+    (sourceCount, first) => {
+      expect(transcribeOf({ sourceCount })).toMatchObject({
+        detail: `Not started. ${first}, ${SECOND}`,
+        action: { label: "Prepare audio", run: "try-again" },
+      });
+    },
+  );
+
+  it("keeps the status words when a job exists but the transcript is missing", () => {
+    const finished = pipelineJobSnapshot({
+      status: "ok",
+      steps: [step("transcribe", "ok")],
+    });
+    expect(transcribeOf({ sourceCount: 2, job: finished })).toMatchObject({
+      detail: `Not transcribed yet. Transcribes both tracks, ${SECOND}`,
+      action: { label: "Prepare audio", run: "try-again" },
+    });
+  });
+
+  it("offers no Start label on any idle row", () => {
+    for (const sourceCount of [1, 2, 3]) {
+      const rows = readyRows({ ...base, sourceCount });
+      expect(rows.some((row) => row.action?.label === "Start")).toBe(false);
+    }
+  });
+
+  it("makes no promise of time left", () => {
+    for (const sourceCount of [1, 2, 3]) {
+      const rows = readyRows({ ...base, sourceCount });
+      expect(JSON.stringify(rows)).not.toMatch(/time left/i);
+    }
+  });
+
+  it("shows the measured sound-scan time on Find suggestions when given", () => {
+    const rows = readyRows({ ...base, soundScanTime: "about 1 min 10 s" });
+    expect(rows.find((row) => row.id === "suggest")?.detail).toContain(
+      "about 1 min 10 s",
+    );
+  });
+
+  it("shows no sound-scan time when it is not given", () => {
+    const rows = readyRows({ ...base, soundScanTime: null });
+    expect(rows.find((row) => row.id === "suggest")?.detail ?? "").not.toMatch(
+      /about \d/,
+    );
+  });
+});
+
 describe("readyRows", () => {
   it("has no rows without sources", () => {
     expect(readyRows({ ...base, sourceCount: 0 })).toEqual([]);
   });
 
-  it("queues the work after an import and offers Start when nothing is going", () => {
+  it("queues the work after an import and offers Prepare audio when nothing is going", () => {
     const rows = readyRows(base);
     expect(rows.map((r) => [r.id, r.state])).toEqual([
       ["add", "done"],
@@ -630,7 +691,10 @@ describe("readyRows", () => {
       ["clean", "queued"],
       ["suggest", "queued"],
     ]);
-    expect(rows[1].action).toEqual({ label: "Start", run: "try-again" });
+    expect(rows[1].action).toEqual({
+      label: "Prepare audio",
+      run: "try-again",
+    });
     expect(readyRows({ ...base, starting: true })[1].action).toBeUndefined();
   });
 
@@ -666,8 +730,9 @@ describe("readyRows", () => {
       ["suggest", "queued"],
     ]);
     expect(rows[1]).toMatchObject({
-      detail: "Not transcribed yet",
-      action: { label: "Start", run: "try-again" },
+      detail:
+        "Not transcribed yet. Transcribes 1 track, then lines up and levels them. Time depends on this computer.",
+      action: { label: "Prepare audio", run: "try-again" },
     });
     expect(
       readyRows({ ...base, job: finished, starting: true })[1],
@@ -1055,11 +1120,11 @@ describe("preparePhase", () => {
     ).toEqual({ phase: "transcribing" });
   });
 
-  it("is not-started, not transcribing, when nothing runs and the rows offer Start", () => {
+  it("is not-started, not transcribing, when nothing runs and the rows offer Prepare audio", () => {
     const idle = rows();
     expect(idle[1]).toMatchObject({
       state: "queued",
-      action: { label: "Start" },
+      action: { label: "Prepare audio" },
     });
     const { phase } = preparePhase({
       sources: 2,
@@ -2099,7 +2164,7 @@ describe("successful selected work", () => {
     const rows = rowsFor(selected(), { jobCoversMedia: false });
     expect(rows[1]).toMatchObject({
       state: "queued",
-      action: { label: "Start" },
+      action: { label: "Prepare audio" },
     });
     expect(rows.some((row) => "runDisposition" in row)).toBe(false);
     expect(phaseFor(rows).phase).toBe("not-started");
