@@ -701,6 +701,7 @@ class RoomRevokeResponse(BaseModel):
     revoked: list[str]
     restorable_until: str | None = None
     restore_ms: int | None = None
+    not_restorable: int = 0
 
 
 class RoomRestoreResponse(BaseModel):

@@ -102,6 +102,7 @@ def park(
     group_id: str,
     window_sec: float,
     now: datetime | None = None,
+    not_restorable: int = 0,
 ) -> list[PendingRevoke]:
     pending = get_share_registry().begin_pending_revoke(
         tokens,
@@ -111,11 +112,16 @@ def park(
         now=now,
     )
     if pending:
-        _flag_sidecar(ws, pending, now or utc_now())
+        _flag_sidecar(ws, pending, now or utc_now(), not_restorable)
     return pending
 
 
-def _flag_sidecar(ws: ProjectWorkspace, pending: Sequence[PendingRevoke], moment: datetime) -> None:
+def _flag_sidecar(
+    ws: ProjectWorkspace,
+    pending: Sequence[PendingRevoke],
+    moment: datetime,
+    not_restorable: int = 0,
+) -> None:
     until = {str(p["id"]): str(p["restorable_until"]) for p in pending}
     key = workspace_key(ws)
 
@@ -132,6 +138,7 @@ def _flag_sidecar(ws: ProjectWorkspace, pending: Sequence[PendingRevoke], moment
             until,
             revoked_at=str(pending[0]["revoked_at"]),
             still_pending=still_pending,
+            room_not_restorable=not_restorable,
         )
     except Exception:
         log.warning("could not flag pending revoke in the share sidecar", exc_info=True)

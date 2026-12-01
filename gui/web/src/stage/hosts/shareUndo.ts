@@ -16,6 +16,21 @@ export const ROOM_UNDO: UndoCopy = {
   restored: "Room restored.",
 };
 
+/**
+ * The room's toast copy. `notRestorable` counts ended links Undo will not bring back (those
+ * the server holds no row to restore); 0 is the plain copy.
+ */
+export function roomUndoCopy(notRestorable: number): UndoCopy {
+  if (!(notRestorable > 0)) return ROOM_UNDO;
+  const one = notRestorable === 1;
+  return {
+    ended: `Room ended. ${one ? "1 link" : `${notRestorable} links`} can't be restored by Undo.`,
+    restored: one
+      ? "Room restored. 1 link stays ended; send a new invite."
+      : `Room restored. ${notRestorable} links stay ended; send new invites.`,
+  };
+}
+
 /** The toast leaves this much before the server stops honoring Undo. */
 const UNDO_MARGIN_MS = 500;
 

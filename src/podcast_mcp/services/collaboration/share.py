@@ -303,6 +303,7 @@ def present_share(
         "invite_closed": invite_closed,
     }
     presented.pop("project_workspace", None)
+    presented.pop("room_not_restorable", None)
     if version_label is not None:
         presented["review_version_label"] = version_label
     return presented
@@ -318,6 +319,7 @@ class ParkedRoom(TypedDict):
     session_id: str
     revoked: list[str]
     restorable_until: NotRequired[str]
+    not_restorable: NotRequired[int]
 
 
 class RestoredShare(TypedDict):
@@ -890,6 +892,14 @@ class ShareService:
                     }
                     if until := share_pending.restorable_until(parked, now):
                         result["restorable_until"] = until
+                        # A retried End reports the count the first End stored on the rows.
+                        result["not_restorable"] = max(
+                            (
+                                int(row.get("room_not_restorable") or 0)
+                                for row in list_room_shares(self.ws.project, session_id)
+                            ),
+                            default=0,
+                        )
                     return result
                 return dict(self._park_room(session_id, restorable_for, now))
             finalized = (
@@ -914,14 +924,23 @@ class ShareService:
             if row.get("token")
         ]
         pending = share_pending.park(
-            self.ws, tokens, group_id=session_id, window_sec=window, now=now
+            self.ws,
+            tokens,
+            group_id=session_id,
+            window_sec=window,
+            now=now,
+            not_restorable=len(ended),
         )
         if not pending:
             if ended:
                 # Only links with no sidecar row were live: ended for good, nothing to undo.
                 share_pending.end_room(self.ws, session_id)
                 self._invalidate_record_cache()
-                return {"session_id": session_id, "revoked": sorted(ended)}
+                return {
+                    "session_id": session_id,
+                    "revoked": sorted(ended),
+                    "not_restorable": len(ended),
+                }
             raise KeyError(f"record room not found: {session_id}")
         self._invalidate_record_cache()
         self._arm_sweep_timer(window)
@@ -929,6 +948,7 @@ class ShareService:
             "session_id": session_id,
             "revoked": sorted([*ended, *(str(p["token"]) for p in pending)]),
             "restorable_until": pending[0]["restorable_until"],
+            "not_restorable": len(ended),
         }
 
     def _invalidate_record_cache(self) -> None:

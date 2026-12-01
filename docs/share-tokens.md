@@ -181,6 +181,13 @@ record_room_conflict` (another record room is live for the episode) and `404 sha
 the original deadline and reports it while the window is open and no finalize lease is held.
 Once the deadline is reached or a finalize lease is active, the retry succeeds and omits
 both `restorable_until` and `restore_ms`. Use the room's restore route to undo a room revoke.
+A restorable End of a room reports `not_restorable`, the count of ended links that Undo won't
+bring back (registry-only links, #2329). A retried End reports the stored count only while the
+Undo window is open (it is kept on the parked sidecar rows and cleared on restore or finalize);
+the count is a best effort if that sidecar write fails. A final revoke has no Undo, and every
+link in `revoked` is ended for good: the CLI and MCP results omit the field, and the HTTP
+response reports `not_restorable: 0`. The GUI says so in the End
+and Undo toasts; counts only, never tokens.
 
 ## Host registry (sqlite)
 

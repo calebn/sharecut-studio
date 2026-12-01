@@ -238,6 +238,7 @@ describe("host revoke and restore", () => {
     await expect(revokeHostShare(project, "tok")).resolves.toEqual({
       restorableUntil: null,
       restoreMs: null,
+      notRestorable: 0,
     });
     expect(sent().url).toContain("/api/shares/tok/revoke");
     expect(sent().body).toEqual({ path: project });
@@ -258,8 +259,26 @@ describe("host revoke and restore", () => {
     ).resolves.toEqual({
       restorableUntil: "2030-01-01T00:00:10+00:00",
       restoreMs: 9800,
+      notRestorable: 0,
     });
     expect(sent().body).toEqual({ path: project, restorable: true });
+  });
+
+  it("maps the room's not_restorable count, and 0 when it is missing", async () => {
+    const body = {
+      session_id: "r1",
+      revoked: ["g", "p"],
+      restorable_until: "2030-01-01T00:00:10+00:00",
+      restore_ms: 10000,
+    };
+    hostFetch.mockResolvedValueOnce(json({ ...body, not_restorable: 2 }));
+    await expect(
+      revokeHostRoom(project, "r1", { restorable: true }),
+    ).resolves.toMatchObject({ notRestorable: 2 });
+    hostFetch.mockResolvedValueOnce(json(body));
+    await expect(
+      revokeHostRoom(project, "r1", { restorable: true }),
+    ).resolves.toMatchObject({ notRestorable: 0 });
   });
 
   it("asks for a restorable room revoke", async () => {

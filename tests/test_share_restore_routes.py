@@ -140,6 +140,7 @@ def test_room_restorable_revoke_and_restore(ws, client, minimal_project):
     assert out["session_id"] == sid
     assert set(out["revoked"]) == {room["guest"]["token"], room["producer"]["token"]}
     assert 0 < out["restore_ms"] <= 10_000 and out["restorable_until"]
+    assert out["not_restorable"] == 0
 
     token = room["guest"]["token"]
     token_revoke = client.post(
@@ -154,11 +155,27 @@ def test_room_restorable_revoke_and_restore(ws, client, minimal_project):
     assert set(back.json()["restored"]) == set(out["revoked"])
 
 
+def test_room_revoke_counts_the_links_undo_cannot_restore(ws, client, minimal_project):
+    from test_record_room_registry_only import _drop_sidecar_rows
+
+    room = ShareService(ws).create_record_room()
+    _drop_sidecar_rows(ws, room["guest"]["token"])
+    res = client.post(
+        f"/api/shares/rooms/{room['session_id']}/revoke",
+        json=_body(minimal_project, restorable=True),
+    )
+    assert res.status_code == 200
+    out = res.json()
+    assert out["not_restorable"] == 1 and out["restorable_until"]
+    assert room["guest"]["token"] in out["revoked"]
+
+
 def test_default_room_revoke_is_final(ws, client, minimal_project):
     room = ShareService(ws).create_record_room()
     sid = room["session_id"]
     out = client.post(f"/api/shares/rooms/{sid}/revoke", json=_body(minimal_project)).json()
-    assert set(out) == {"session_id", "revoked"}
+    assert set(out) == {"session_id", "revoked", "not_restorable"}
+    assert out["not_restorable"] == 0
     _refused(
         client.post(f"/api/shares/rooms/{sid}/restore", json=_body(minimal_project)),
         410,

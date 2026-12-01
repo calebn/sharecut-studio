@@ -417,6 +417,7 @@ export interface RoomRevokeResponse {
   revoked: Array<string>;
   restorable_until?: string | null;
   restore_ms?: number | null;
+  not_restorable?: number;
 }
 
 /** Room tone tiled under a muted span: this stretch of ``source_id``'s audio. ``source_id`` names a ``sources[]`` entry (a recorded room-tone bed); ``None`` is air sampled from the track's own media. */
