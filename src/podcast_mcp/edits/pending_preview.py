@@ -10,7 +10,11 @@ from dataclasses import dataclass
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits import verdict_cache
 from podcast_mcp.edits.audio_check_override import audio_check_override
-from podcast_mcp.edits.timeline_span import map_source_span_fields, source_remove_timeline_spans
+from podcast_mcp.edits.timeline_span import (
+    map_source_span_fields,
+    source_remove_matches_approval_placement,
+    source_remove_timeline_spans,
+)
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.models import AppliedEditRecord, EditDecision, EditDecisionType, EpisodeProject
@@ -185,12 +189,16 @@ def suggested_transcript_digest(
 ) -> str:
     """The live approval and render transcript dependencies of a cached Suggested WAV."""
     local_words = None
-    if window.suggest_reason is None:
+    if window.suggest_reason is None and any(clip.source_id is not None for clip in project.clips):
+        span = (window.timeline_start, window.timeline_end)
         # A project with unresolved geometry still uses the full transcript.
         with suppress(OSError, ValueError, KeyError):
-            local_words = verdict_cache.suggested_preview_words(
-                project, edit, (window.timeline_start, window.timeline_end), defaults
-            )
+            # Resolving a witnessed window already checks placement. A legacy
+            # preview can span several placements even though approval cannot.
+            if edit.source_timeline_span is not None or source_remove_matches_approval_placement(
+                project, edit, span
+            ):
+                local_words = verdict_cache.suggested_preview_words(project, edit, span, defaults)
     if local_words is None:
         return hashlib.sha256(project.transcript_data.model_dump_json().encode()).hexdigest()
 

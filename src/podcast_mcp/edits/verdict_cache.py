@@ -41,7 +41,6 @@ from podcast_mcp.edits.cut_placement import (
     CutRejected,
     HeldPauseSpan,
     held_pause_observation_span,
-    inspect_source_remove_placement,
     is_pad_record,
     pad_sample_range,
     pad_sample_recording,
@@ -239,6 +238,7 @@ def suggested_preview_words(
 ) -> list[TranscriptWord] | None:
     """Words to fingerprint in full for a source-backed session remove's Suggested preview.
 
+    The caller has checked that ``span`` is the approval placement.
     The preview still keys globally on timings, mute/audibility flags, and archive
     state. This read window limits the text and recognition scores taken from active
     words. Use the full transcript when a different approval path or clip geometry
@@ -250,15 +250,8 @@ def suggested_preview_words(
         or edit.scope != "session"
         or edit.exact_range is not None
         or _is_pause(edit)
-        or not any(clip.source_id is not None for clip in project.clips)
     ):
         return None
-    if edit.source_timeline_span is None:
-        # Legacy edits can preview an aggregate span; approval requires one
-        # continuous placement. Narrow only if both use the same placement.
-        placement = inspect_source_remove_placement(project, edit)
-        if placement != span:
-            return None
 
     reach = _reach_sec(project, edit, span, defaults, None)
     lo, hi = span[0] - reach, span[1] + reach
