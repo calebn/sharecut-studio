@@ -1,0 +1,228 @@
+"""Why a network install failed: the closed ``cause`` vocabulary, its privacy, and its wiring."""
+
+from __future__ import annotations
+
+import http.client
+import socket
+import ssl
+import typing
+import urllib.error
+from dataclasses import replace
+
+import pytest
+from huggingface_hub.errors import DryRunError, OfflineModeIsEnabled
+
+from podcast_mcp.engines.models import registry
+from podcast_mcp.services.jobs import Job, JobManager
+from podcast_mcp.services.pipeline import bootstrap as boot
+from podcast_mcp.services.pipeline import install_failure
+from podcast_mcp.services.pipeline.install_failure import (
+    InstallFailure,
+    NetworkCause,
+    classify,
+    network_cause,
+)
+from podcast_mcp.util.asset_sources import (
+    AssetIntegrityError,
+    AssetSourceError,
+    RedirectRefusedError,
+    TrustStoreMissingError,
+)
+
+VOCABULARY = frozenset(typing.get_args(NetworkCause))
+SECRET_URL = "https://secret-host.example/private/path/model.bin?token=hunter2"
+LABEL = "Noise reduction (RNNoise)"
+
+
+def _attempts(*errors: Exception) -> AssetSourceError:
+    error = AssetSourceError(f"{SECRET_URL}: boom")
+    error.attempts = errors
+    return error
+
+
+def _url_error(reason: object) -> urllib.error.URLError:
+    return urllib.error.URLError(reason)  # type: ignore[arg-type]
+
+
+def _verify_error() -> ssl.SSLCertVerificationError:
+    return ssl.SSLCertVerificationError(1, f"unable to get local issuer certificate {SECRET_URL}")
+
+
+def _chained(outer: Exception, inner: BaseException) -> Exception:
+    outer.__cause__ = inner
+    return outer
+
+
+CASES: list[tuple[str, Exception, str]] = [
+    ("tls_verify", _attempts(_url_error(_verify_error())), "tls_verify"),
+    ("tls_handshake", _attempts(_url_error(ssl.SSLError(1, "handshake failure"))), "tls_handshake"),
+    ("dns", _attempts(_url_error(socket.gaierror(-2, "Name or service not known"))), "dns"),
+    ("timeout", _attempts(TimeoutError("timed out")), "timeout"),
+    ("refused", _attempts(_url_error(ConnectionRefusedError(61, "refused"))), "refused"),
+    ("reset", _attempts(ConnectionResetError(54, "reset")), "reset"),
+    ("aborted", _attempts(ConnectionAbortedError(53, "aborted")), "reset"),
+    (
+        "trust_store_missing",
+        _attempts(TrustStoreMissingError("the bundled CA file is missing")),
+        "trust_store_missing",
+    ),
+    (
+        "redirect_refused",
+        _attempts(RedirectRefusedError(f"refusing non-HTTPS redirect to {SECRET_URL}")),
+        "redirect_refused",
+    ),
+    ("offline", OfflineModeIsEnabled("offline"), "offline"),
+    ("other_network", _attempts(_url_error("something odd")), "other_network"),
+    ("bare timeout", TimeoutError("slow"), "timeout"),
+    (
+        "url error wrapping an os error wrapping tls",
+        _attempts(_url_error(_chained(OSError("connect failed"), _verify_error()))),
+        "tls_verify",
+    ),
+    (
+        "tls beneath a context link",
+        _attempts(_url_error(OSError("x"))),
+        "other_network",
+    ),
+    (
+        "the last attempt decides",
+        _attempts(_url_error(socket.gaierror(-2, "x")), _url_error(_verify_error())),
+        "tls_verify",
+    ),
+    (
+        "an earlier tls failure does not outvote a later timeout",
+        _attempts(_url_error(_verify_error()), TimeoutError("t")),
+        "timeout",
+    ),
+]
+
+
+@pytest.mark.parametrize(("exc", "cause"), [pytest.param(c[1], c[2], id=c[0]) for c in CASES])
+def test_each_network_failure_gets_its_one_word(exc: Exception, cause: str) -> None:
+    failure = classify(exc, label=LABEL, fix="podcast bootstrap")
+    assert failure is not None and failure.kind == "network"
+    assert failure.cause == cause
+    assert failure.cause in VOCABULARY
+
+
+def test_every_word_of_the_vocabulary_is_reachable() -> None:
+    assert {c[2] for c in CASES} | {"tls_unavailable"} == VOCABULARY
+
+
+def test_a_url_error_with_a_text_reason_is_tls_unavailable_only_without_https_support(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    exc = _attempts(_url_error("unknown url type: https"))
+    assert network_cause(exc)[0] == "other_network"
+    monkeypatch.delattr(http.client, "HTTPSConnection")
+    assert network_cause(exc)[0] == "tls_unavailable"
+
+
+def test_a_cycle_in_the_chain_terminates() -> None:
+    first, second = OSError("a"), OSError("b")
+    first.__cause__, second.__context__ = second, first
+    assert network_cause(_attempts(first))[0] == "other_network"
+
+
+def test_a_deep_chain_is_bounded() -> None:
+    exc: BaseException = _verify_error()
+    for _ in range(40):
+        exc = _chained(OSError("wrap"), exc)
+    assert network_cause(exc)[0] == "other_network"
+
+
+def test_the_offline_setting_reads_as_offline(monkeypatch: pytest.MonkeyPatch) -> None:
+    from huggingface_hub import constants
+
+    monkeypatch.setattr(constants, "HF_HUB_OFFLINE", True)
+    failure = classify(_attempts(_url_error("x")), label=LABEL, fix="f")
+    assert failure is not None and failure.cause == "other_network"
+    failure = classify(DryRunError("x"), label=LABEL, fix="f")
+    assert failure is not None and failure.cause == "offline"
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        urllib.error.HTTPError("https://up.example/m", 404, "x", None, None),  # type: ignore[arg-type]
+        _attempts(AssetIntegrityError("sha256 mismatch")),
+        PermissionError(13, "denied"),
+    ],
+    ids=["http", "pin_mismatch", "disk"],
+)
+def test_only_a_network_failure_has_a_cause(exc: Exception) -> None:
+    failure = classify(exc, label=LABEL, fix="f")
+    assert failure is not None and failure.kind != "network"
+    assert failure.cause is None and failure.chain == ()
+
+
+@pytest.mark.parametrize("exc", [c[1] for c in CASES], ids=[c[0] for c in CASES])
+def test_nothing_of_the_exception_text_reaches_the_failure(exc: Exception) -> None:
+    failure = classify(exc, label=LABEL, fix="podcast bootstrap")
+    assert failure is not None
+    visible = [failure.plain, str(failure), failure.cause or "", *failure.chain]
+    for text in visible:
+        assert "secret-host" not in text and "hunter2" not in text and "://" not in text
+        assert "issuer certificate" not in text and "boom" not in text
+    assert all(name.isidentifier() for name in failure.chain)
+
+
+def test_the_plain_sentences_are_unchanged() -> None:
+    assert install_failure._PLAIN["network"] == (
+        "Couldn't reach the download server. Check your internet connection and try again."
+    )
+    failure = classify(CASES[0][1], label=LABEL, fix="f")
+    assert failure is not None and failure.plain == install_failure._PLAIN["network"]
+
+
+def test_the_chain_names_the_classes_walked() -> None:
+    failure = classify(CASES[0][1], label=LABEL, fix="f")
+    assert failure is not None
+    assert failure.chain[:3] == ("AssetSourceError", "URLError", "SSLCertVerificationError")
+
+
+def _spec_raising(exc: BaseException):
+    def install(variant, force, on_progress):
+        raise exc
+
+    return replace(registry.model_spec("rnnoise"), install=install)
+
+
+def test_install_model_logs_the_cause_and_class_names_only(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level("WARNING"), pytest.raises(InstallFailure) as raised:
+        boot.install_model(_spec_raising(CASES[0][1]), whisper_model="small.en")
+    assert raised.value.cause == "tls_verify"
+    (record,) = caplog.records
+    assert record.getMessage().endswith(
+        " cause=tls_verify chain=AssetSourceError>URLError>SSLCertVerificationError"
+    )
+    assert "secret-host" not in record.getMessage()
+
+
+def test_the_bootstrap_record_carries_the_cause_for_network_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    http_404 = urllib.error.HTTPError("https://up.example/m", 404, "x", None, None)  # type: ignore[arg-type]
+    monkeypatch.setattr(boot, "component_status", lambda **_k: {})
+    monkeypatch.setattr(boot, "model_spec", lambda _id: _spec_raising(CASES[0][1]))
+    network = boot.run_bootstrap(["rnnoise"])["results"]["rnnoise"]
+    assert network["failure"] == {
+        "kind": "network",
+        "status": None,
+        "plain": install_failure._PLAIN["network"],
+        "cause": "tls_verify",
+    }
+    monkeypatch.setattr(boot, "model_spec", lambda _id: _spec_raising(http_404))
+    plain = boot.run_bootstrap(["rnnoise"])["results"]["rnnoise"]
+    assert "cause" not in plain["failure"]
+
+
+def test_the_job_snapshot_carries_the_cause(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(boot, "model_spec", lambda _id: _spec_raising(CASES[0][1]))
+    monkeypatch.setattr(boot, "component_status", lambda **_k: {})
+    job = Job.bootstrap("b1", ["rnnoise"])
+    JobManager()._run_bootstrap_job(job)
+    assert job.snapshot()["failure"]["cause"] == "tls_verify"
+    assert "://" not in str(job.snapshot())

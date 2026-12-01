@@ -314,3 +314,7 @@ The marker row stays 24 px tall. An isolated marker has a 44 px horizontal touch
 A selected chapter or clip idea moves under one finger. Clip ideas keep their length at episode bounds, and resizing keeps at least 0.1 s. A source or zoom change cancels a held move. Markers, comments and recording clipping flags are always shown. Short screens may show just the clipping row.
 
 Add chapter from the dock uses the same pending operation as inline naming and the playhead action. Another addition waits until it settles. A completed add from an earlier project cannot replace the current selection or feedback.
+
+## Downloading models on iPhone
+
+The noise-reduction and transcription models are not in the app. The first time you use them, ShareCut downloads them over Wi-Fi or cellular, and the setup card shows progress. If a download fails, the card says "Couldn't reach the download server" and Retry starts it again. A support report names the reason as a short word, such as `tls_verify` or `dns`, so a failure can be told apart from a connection that is down.

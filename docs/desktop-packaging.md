@@ -265,6 +265,11 @@ into it; there is no sidecar process.
   only they need (cryptography, rpds-py, cffi, botocore and others): host MCP is off on iOS and
   `tests/test_ios_boot_imports.py` boots the engine and creates a project with those modules
   unimportable. It keeps `numpy`, `pydantic-core` and PyYAML as the only non-wheel packages.
+  It must keep `certifi`: the embedded Python has no OpenSSL trust roots, and model downloads
+  verify against `certifi/cacert.pem` (`asset_sources.https_context`). The build fails when
+  certifi is missing or excluded, or when the staged PEM is absent, unreadable or holds fewer
+  than 50 certificates; the release's `trust store` check repeats that on the `.app`
+  ([gui-mobile.md](gui-mobile.md#iphone-model-downloads-trust-roots-and-the-failure-cause-4195)).
   Nothing about the build machine ships: the cross-build remaps the home, cache, cargo and
   source directories out of the compiled code (the flags are part of the cache key), the
   binary's debug map and install name are rewritten, SBOMs are dropped, and every build and

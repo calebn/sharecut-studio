@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import io
 import os
+import re
 import struct
 import sys
 import zipfile
@@ -413,6 +414,56 @@ def test_the_committed_contract_and_lock_agree() -> None:
     assert {"mcp", "cryptography", "rpds-py", "boto3", "botocore"} <= {
         pkg.name for pkg in plan.of(payload.PackageClass.EXCLUDED)
     }
+
+
+def _plan_with(*rows: tuple[str, payload.PackageClass]) -> payload.Plan:
+    return payload.Plan(tuple(payload.Planned(name, "1", cls) for name, cls in rows))
+
+
+def test_the_plan_must_keep_the_trust_root_package() -> None:
+    kept = payload.PackageClass.PURE_WHEEL
+    payload.check_trust_root_package(_plan_with(("certifi", kept)))
+    with pytest.raises(payload.PayloadError, match="certifi is not in the iOS package plan"):
+        payload.check_trust_root_package(_plan_with(("anyio", kept)))
+    with pytest.raises(payload.PayloadError, match="certifi is not in the iOS package plan"):
+        payload.check_trust_root_package(
+            _plan_with(("certifi", payload.PackageClass.EXCLUDED), ("anyio", kept))
+        )
+
+
+def _staged_pem(site: Path, certificates: int) -> None:
+    import certifi
+
+    blocks = re.findall(
+        r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----",
+        Path(certifi.where()).read_text(encoding="ascii"),
+        flags=re.S,
+    )
+    target = site / "certifi" / "cacert.pem"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("\n".join(blocks[:certificates]) + "\n", encoding="ascii")
+
+
+def test_the_staged_ca_file_must_exist_parse_and_hold_real_roots(tmp_path: Path) -> None:
+    with pytest.raises(payload.PayloadError, match=r"certifi/cacert.pem: missing"):
+        payload.check_trust_store(tmp_path)
+    _staged_pem(tmp_path, 3)
+    with pytest.raises(payload.PayloadError, match="3 certificates, expected at least 50"):
+        payload.check_trust_store(tmp_path)
+    (tmp_path / "certifi" / "cacert.pem").write_text("not a certificate\n")
+    with pytest.raises(payload.PayloadError, match="not a readable PEM bundle"):
+        payload.check_trust_store(tmp_path)
+    _staged_pem(tmp_path, 60)
+    payload.check_trust_store(tmp_path)
+
+
+def test_the_committed_plan_ships_certifi_and_the_contract_does_not_exclude_it() -> None:
+    loaded = payload.load_contract()
+    assert "certifi" not in loaded.excluded
+    _, plan = payload.load_plan(loaded)
+    assert {pkg.name: pkg.package_class.value for pkg in plan.installed()}["certifi"] == (
+        "pure_wheel"
+    )
 
 
 def test_dropping_sboms_removes_the_files_and_their_record_lines(tmp_path: Path) -> None:

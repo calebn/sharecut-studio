@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import errno
+import http.client
+import socket
+import ssl
 import urllib.error
 from typing import Literal
 
@@ -13,11 +16,26 @@ from podcast_mcp.util.asset_sources import (
     AssetIntegrityError,
     AssetSourceError,
     OwnerCdnUnsetError,
+    RedirectRefusedError,
+    TrustStoreMissingError,
 )
 from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.model_manifest import HubChildError
 
 FailureKind = Literal["http", "pin_mismatch", "network", "disk", "configuration"]
+NetworkCause = Literal[
+    "tls_verify",
+    "tls_handshake",
+    "tls_unavailable",
+    "trust_store_missing",
+    "dns",
+    "timeout",
+    "refused",
+    "reset",
+    "redirect_refused",
+    "offline",
+    "other_network",
+]
 
 _PLAIN = {
     "http_missing": "The download server doesn't have {label}.",
@@ -40,11 +58,21 @@ class InstallFailure(CodedError):
 
     code = "install_failed"
 
-    def __init__(self, kind: FailureKind, status: int | None, plain: str) -> None:
+    def __init__(
+        self,
+        kind: FailureKind,
+        status: int | None,
+        plain: str,
+        *,
+        cause: NetworkCause | None = None,
+        chain: tuple[str, ...] = (),
+    ) -> None:
         super().__init__(plain)
         self.kind = kind
         self.status = status
         self.plain = plain
+        self.cause = cause
+        self.chain = chain
 
 
 def unexpected_text(label: str) -> str:
@@ -80,6 +108,74 @@ def _child_reason(exc: HubChildError) -> tuple[FailureKind, int | None, str] | N
     if exc.kind == "network":
         return "network", None, "offline" if constants.HF_HUB_OFFLINE else "network"
     return None
+
+
+_CAUSE_DEPTH = 8
+
+
+def _links(exc: BaseException) -> list[BaseException]:
+    """Each exception that may say why a failure happened, nearest first, ending at the last
+    attempt of a failed download."""
+    found: list[BaseException] = []
+    stack: list[BaseException] = [exc]
+    while stack and len(found) < _CAUSE_DEPTH:
+        item = stack.pop(0)
+        if any(item is seen for seen in found):
+            continue
+        found.append(item)
+        if isinstance(item, AssetSourceError) and item.attempts:
+            stack.append(item.attempts[-1])
+            continue
+        if isinstance(item, urllib.error.URLError) and isinstance(item.reason, BaseException):
+            stack.append(item.reason)
+        for nxt in (item.__cause__, item.__context__):
+            if nxt is not None:
+                stack.append(nxt)
+    return found
+
+
+def _cause_of(link: BaseException) -> NetworkCause | None:
+    from huggingface_hub.errors import OfflineModeIsEnabled
+
+    if isinstance(link, ssl.SSLCertVerificationError):
+        return "tls_verify"
+    if isinstance(link, ssl.SSLError):
+        return "tls_handshake"
+    if isinstance(link, TrustStoreMissingError):
+        return "trust_store_missing"
+    if isinstance(link, RedirectRefusedError):
+        return "redirect_refused"
+    if isinstance(link, socket.gaierror):
+        return "dns"
+    if isinstance(link, TimeoutError):
+        return "timeout"
+    if isinstance(link, ConnectionRefusedError):
+        return "refused"
+    if isinstance(link, OfflineModeIsEnabled):
+        return "offline"
+    if isinstance(link, ConnectionError):
+        return "reset"
+    if (
+        isinstance(link, urllib.error.URLError)
+        and isinstance(link.reason, str)
+        and not hasattr(http.client, "HTTPSConnection")
+    ):
+        return "tls_unavailable"
+    return None
+
+
+def network_cause(exc: BaseException) -> tuple[NetworkCause, tuple[str, ...]]:
+    """Why a network failure happened, as a word from a closed set, with the class names walked.
+
+    Decided by ``isinstance`` over the exception chain; no exception text is read, so no URL,
+    host or path can reach the result.
+    """
+    links = _links(exc)
+    names = tuple(type(link).__name__ for link in links)
+    for link in links:
+        if (cause := _cause_of(link)) is not None:
+            return cause, names
+    return "other_network", names
 
 
 def _reason(exc: BaseException) -> tuple[FailureKind, int | None, str] | None:
@@ -135,4 +231,10 @@ def classify(exc: BaseException, *, label: str, fix: str) -> InstallFailure | No
     if found is None:
         return None
     kind, status, key = found
-    return InstallFailure(kind, status, _PLAIN[key].format(label=label, fix=fix))
+    plain = _PLAIN[key].format(label=label, fix=fix)
+    if kind != "network":
+        return InstallFailure(kind, status, plain)
+    cause, chain = network_cause(exc)
+    if key == "offline":
+        cause = "offline"
+    return InstallFailure(kind, status, plain, cause=cause, chain=chain)

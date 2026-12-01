@@ -333,6 +333,7 @@ def test_the_signed_plan_archives_only_exports_and_may_touch_apple() -> None:
         "bundle layout",
         "ffmpeg framework",
         "whisper framework",
+        "trust store",
         "privacy",
         "signature",
         "record",
@@ -1486,6 +1487,7 @@ def test_validate_and_upload_plans_differ_by_the_guard_and_the_upload(tmp_path: 
         "bundle layout",
         "ffmpeg framework",
         "whisper framework",
+        "trust store",
         "privacy",
         "signature",
         "app record",
@@ -1676,7 +1678,7 @@ def test_validate_and_upload_dry_runs_show_the_plan_and_the_token(
     assert ios_release.main(["validate", "--dry-run"]) == 0
     out = capsys.readouterr().out
     assert KEY_ID not in out and ISSUER not in out and "--api-key <key-id>" in out
-    assert "upload --confirm" not in out.split("dry run")[0] and "\n10 validate" in out
+    assert "upload --confirm" not in out.split("dry run")[0] and "\n11 validate" in out
     assert ios_release.main(["upload", "--dry-run", "--confirm", record.token()]) == 0
     out = capsys.readouterr().out
     assert " upload guard" in out and "--upload-app" in out
@@ -1969,6 +1971,7 @@ def fake_apple(
     monkeypatch.setattr(
         checks, "check_whisper_framework", lambda app: checks.CheckReport("whisper framework")
     )
+    monkeypatch.setattr(checks, "check_trust_store", lambda app: checks.CheckReport("trust store"))
 
     ran: list[Command] = []
 
