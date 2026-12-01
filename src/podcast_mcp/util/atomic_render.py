@@ -266,20 +266,37 @@ def _recover_journal(export_dir: Path, journal: Path, stem: str, state: str) -> 
     content = _read_journal(journal)
     wanted = {name_key(name) for name in part_file_names(stem)}
     entries = list(export_dir.iterdir())
-    backups: list[tuple[Path, str]] = []
-    for path in entries:
-        match = REPLACED_BACKUP.fullmatch(path.name)
-        if match is not None and name_key(match.group("file")) in wanted:
-            backups.append((path, match.group("file")))
+    present = {path.name for path in entries}
+    # A readable journal names its backups exactly; a stale ``.replaced`` of the same stem from an
+    # older crash is not one of them. Only an unreadable journal falls back to the name pattern.
+    pairs: list[tuple[str, str]] = []
+    if content is not None:
+        for old, backup in content["backups"]:
+            match = REPLACED_BACKUP.fullmatch(backup)
+            if (
+                match is not None
+                and match.group("file") == old
+                and name_key(old) in wanted
+                and backup in present
+            ):
+                pairs.append((backup, old))
+    else:
+        for name in present:
+            match = REPLACED_BACKUP.fullmatch(name)
+            if match is not None and name_key(match.group("file")) in wanted:
+                pairs.append((name, match.group("file")))
     if state == "published":
-        for backup, _ in backups:
-            backup.unlink(missing_ok=True)
+        for backup, _ in pairs:
+            (export_dir / backup).unlink(missing_ok=True)
     else:
         if state == "linking":
-            held = {name_key(original) for _, original in backups}
+            # Exact names: on a case-insensitive folder ``S.MP3`` and ``S.mp3`` are one file, but
+            # on a case-sensitive one a new ``S.mp3`` is not the old ``S.MP3`` being restored.
+            restoring = {old for _, old in pairs}
             for path in entries:
                 if (
-                    name_key(path.name) in wanted - held
+                    name_key(path.name) in wanted
+                    and path.name not in restoring
                     and path.is_file()
                     and not path.is_symlink()
                 ):
@@ -287,8 +304,8 @@ def _recover_journal(export_dir: Path, journal: Path, stem: str, state: str) -> 
             _fsync_directory(export_dir)
             # Once the new files are gone a rerun must only restore, never delete again.
             journal = _advance_journal(journal, "swapping")
-        for backup, original in backups:
-            os.replace(backup, export_dir / original)
+        for backup, original in pairs:
+            os.replace(export_dir / backup, export_dir / original)
     if content is not None:
         for name in content["temps"]:
             if Path(name).name == name and PARTIAL_TEMP.search(name) is not None:
@@ -312,6 +329,11 @@ def _read_journal(journal: Path) -> dict[str, Any] | None:
             data["version"] == 1
             and isinstance(data["temps"], list)
             and all(isinstance(name, str) for name in data["temps"])
+            and isinstance(data["backups"], list)
+            and all(
+                isinstance(pair, list) and len(pair) == 2 and all(isinstance(n, str) for n in pair)
+                for pair in data["backups"]
+            )
         ):
             return cast("dict[str, Any]", data)
     except (OSError, ValueError, KeyError, TypeError):
