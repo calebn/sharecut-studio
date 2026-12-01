@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import inspect
 import json
 import os
 import shutil
@@ -11,7 +10,8 @@ import sys
 import threading
 import time
 import types
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -21,12 +21,11 @@ import pytest
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.engines import evidence_records, track_evidence
 from podcast_mcp.engines.audio import Audio
-from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.track_evidence import Declined, Evidence
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.clip_timing import ClipTiming
 from podcast_mcp.util.fingerprint import FileStamp
-from test_audio_eval import _ffmpeg_or_skip, _project
+from test_audio_eval import _ffmpeg_or_skip, _project, _with_envelope
 
 JUMP, WAVEFORM = 8000, 16000
 RETAINED = track_evidence._RETAINED
@@ -635,7 +634,7 @@ def test_a_record_that_is_read_is_the_newest_and_outlives_an_unread_one(
 
 # Bump evidence_records.RECORD_REV and this pin together whenever the code that decides what the
 # evidence is changes: a record of the old code is otherwise read as if it were the new code's.
-EVIDENCE_CODE_PIN = "835144e3df3c44f1"
+EVIDENCE_CODE_PIN = "16a3c6edffa09f3e"
 EVIDENCE_RECORD_REV_PIN = 2
 
 
@@ -643,16 +642,14 @@ def _normalised(text: str) -> str:
     return "\n".join(line.rstrip() for line in text.replace("\r\n", "\n").split("\n"))
 
 
-# Every module whose code decides a sample value: the source decode and its channel mix
-# (decoded_source, mono_downmix, media_probe, media_seek), the probe and the resample arguments
-# (ffmpeg, all of it: the probe, the layout helpers and the resampler live there), the tree
-# evaluator (audio, audio_eval), the resampler grid and windowed reads (ungated_audio,
-# windowed_rms) and the evidence module itself.
+# The retained path decodes in decoded_source and uses FFmpegEngine.probe and resample_streams.
+# Declined builds render separately and never write a record.
 EVIDENCE_MODULES = (
     "audio.py",
     "audio_eval.py",
     "decoded_source.py",
-    "ffmpeg/",
+    "ffmpeg/__init__.py",
+    "ffmpeg/probe.py",
     "media_probe.py",
     "media_seek.py",
     "mono_downmix.py",
@@ -672,45 +669,19 @@ TREE_AND_CONFIG_MODULES = (
 )
 
 
-def _evidence_files(root: Path, modules: tuple[str, ...] = EVIDENCE_MODULES) -> list[str]:
-    """The module files the entries name; an entry ending in "/" is a package directory and names its sorted .py files."""
-    files: list[str] = []
-    for name in modules:
-        if name.endswith("/"):
-            files.extend(
-                p.relative_to(root).as_posix() for p in sorted((root / name).rglob("*.py"))
-            )
-        else:
-            files.append(name)
-    return files
-
-
 def _evidence_code_digest(edited: dict[str, str] | None = None) -> str:
     """The digest of the evidence code; ``edited`` maps a module name to text appended to it (a stand-in for an edit)."""
     root = Path(track_evidence.__file__).resolve().parent
     parts = []
-    for name in _evidence_files(root):
+    for name in EVIDENCE_MODULES:
         text = (root / name).read_text(encoding="utf-8")
         parts.append((name, _normalised(text + (edited or {}).get(name, ""))))
     return hashlib.sha256(repr(parts).encode()).hexdigest()[:16]
 
 
-@pytest.mark.parametrize("name", _evidence_files(Path(track_evidence.__file__).resolve().parent))
+@pytest.mark.parametrize("name", EVIDENCE_MODULES)
 def test_an_edit_to_any_module_the_evidence_reads_changes_the_pin_digest(name: str) -> None:
     assert _evidence_code_digest({name: "\n# edited\n"}) != _evidence_code_digest()
-
-
-def test_a_package_entry_expands_to_its_sorted_python_files(tmp_path: Path) -> None:
-    (tmp_path / "pkg" / "sub").mkdir(parents=True)
-    for name in ("pkg/b.py", "pkg/a.py", "pkg/sub/c.py", "pkg/notes.txt", "other.py"):
-        (tmp_path / name).write_text("x = 1\n", encoding="utf-8")
-
-    assert _evidence_files(tmp_path, ("one.py", "pkg/")) == [
-        "one.py",
-        "pkg/a.py",
-        "pkg/b.py",
-        "pkg/sub/c.py",
-    ]
 
 
 def test_the_downmix_weight_is_part_of_the_pin() -> None:
@@ -719,42 +690,58 @@ def test_the_downmix_weight_is_part_of_the_pin() -> None:
     assert "mono_downmix.py" in EVIDENCE_MODULES
 
 
-def test_every_engine_module_a_build_runs_is_pinned_or_named_as_part_of_the_key(
-    tmp_path: Path,
-) -> None:
-    """Follows the real call graph of a build, so a helper reached through another module is seen."""
+@contextmanager
+def _profile_engine_calls() -> Iterator[set[tuple[str, str]]]:
     root = Path(track_evidence.__file__).resolve().parent
-    ran: set[str] = set()
+    ran: set[tuple[str, str]] = set()
 
     def profile(frame: types.FrameType, event: str, arg: object) -> None:
         if event == "call":
             filename = frame.f_code.co_filename
             if filename.startswith(str(root) + os.sep):
-                ran.add(Path(filename[len(str(root)) + 1 :]).as_posix())
+                ran.add((Path(filename).relative_to(root).as_posix(), frame.f_code.co_name))
 
-    project = _project(tmp_path, "mixed joins and pads", mono_rate=None)
+    current, future_threads = sys.getprofile(), threading.getprofile()
     sys.setprofile(profile)
     threading.setprofile(profile)
     try:
-        track_evidence._entry(project, "caleb", load_defaults(), locked=False)
+        yield ran
     finally:
-        sys.setprofile(None)
-        threading.setprofile(None)
+        sys.setprofile(current)
+        threading.setprofile(future_threads)
 
-    pinned = set(_evidence_files(root))
+
+def test_every_engine_module_a_build_runs_is_pinned_or_named_as_part_of_the_key(
+    tmp_path: Path,
+) -> None:
+    project = _project(tmp_path, "mixed joins and pads", mono_rate=None)
+    defaults = load_defaults()
+    with _profile_engine_calls() as calls:
+        entry = track_evidence._entry(project, "caleb", defaults, locked=False)
+
+    ran = {module for module, _ in calls}
+    assert not isinstance(entry, Declined)
+    assert len(_records(project)) == 1
     assert {"audio_eval.py", "decoded_source.py", "mono_downmix.py"} <= ran
-    assert "ffmpeg/__init__.py" in ran
-    assert ran - pinned - set(TREE_AND_CONFIG_MODULES) == set()
+    assert {("ffmpeg/__init__.py", "resample_streams"), ("ffmpeg/probe.py", "probe")} <= calls
+    assert ran - set(EVIDENCE_MODULES) - set(TREE_AND_CONFIG_MODULES) == set()
 
 
-def test_a_change_to_the_probe_moves_the_pin_digest() -> None:
-    assert "def probe(" in inspect.getsource(FFmpegEngine.probe)
-    root = Path(track_evidence.__file__).resolve().parent
-    engine_files = [f for f in _evidence_files(root) if f.startswith("ffmpeg/")]
-    probe_file = next(f for f in engine_files if f == "ffmpeg/probe.py")
-    assert _evidence_code_digest({probe_file: "\n# probe forced to one channel\n"}) != (
-        _evidence_code_digest()
-    )
+def test_a_declined_render_runs_outside_the_record_code_pin(tmp_path: Path) -> None:
+    project = _project(tmp_path, "fade joins")
+    _with_envelope(project)
+    defaults = load_defaults()
+    assert track_evidence._plan(project, "caleb", defaults) is Declined.ENVELOPE
+
+    with _profile_engine_calls() as calls:
+        heard = track_evidence.heard(project, "caleb", defaults)
+
+    assert {("track_evidence.py", "_rendered"), ("ffmpeg/render.py", "render_timeline")} <= calls
+    assert ("render_clock.py", "spawn_or_too_long") in calls
+    assert heard.jump.samples.size > 0 and heard.waveform.samples.size > 0
+    assert _records(project) == []
+    for module in ("ffmpeg/render.py", "render_clock.py"):
+        assert _evidence_code_digest({module: "\n# edited\n"}) == _evidence_code_digest()
 
 
 def test_the_code_that_decides_the_evidence_is_pinned_to_the_record_revision() -> None:
