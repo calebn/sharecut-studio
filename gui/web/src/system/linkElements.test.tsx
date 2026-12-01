@@ -26,6 +26,23 @@ describe("RoleChip", () => {
 });
 
 describe("LinkRow", () => {
+  it("reads Copied, not Making link…, when the copy is done while making is still set", () => {
+    render(
+      <LinkRow
+        access="editor"
+        link={LINK}
+        linkName="Editor link"
+        copyState="copied"
+        making
+        onCopy={() => {}}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Copied Editor link" }),
+    ).not.toHaveAttribute("aria-busy");
+    expect(screen.queryByText("Making link…")).toBeNull();
+  });
+
   it("names its link for assistive technology when a page has several rows", () => {
     render(
       <LinkRow

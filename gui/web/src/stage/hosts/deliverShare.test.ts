@@ -13,6 +13,7 @@ function flow(over: Partial<ShareFlow> = {}): ShareFlow {
     choices: SHARE_DEFAULTS,
     setChoices: vi.fn(),
     busy: false,
+    creatingReview: false,
     recovery: { kind: "idle" },
     refreshFor: null,
     error: null,

@@ -94,7 +94,7 @@ type CreateRequest = {
   /** The listen link, made from the Deliver row or the sheet's Listen group. */
   listen: boolean;
 };
-type Owner = { scope: Scope; kind: "visit" | "end" };
+type Owner = { scope: Scope; kind: "visit" | "end" | "create-review" };
 type Ending =
   | { kind: "link"; token: string }
   | { kind: "room"; sessionId: string };
@@ -134,6 +134,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
   const [listFailed, setListFailed] = useState(false);
   const [choices, setChoices] = useState<ShareChoices>(SHARE_DEFAULTS);
   const [busy, setBusy] = useState(false);
+  const [creatingReview, setCreatingReview] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<ShareCopiedKey | null>(null);
@@ -220,6 +221,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       const owner: Owner = { scope, kind };
       busyOwner.current = owner;
       setBusy(true);
+      setCreatingReview(kind === "create-review");
       setError(null);
       setStatus(null);
       setBlockedKey(null);
@@ -232,7 +234,10 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
     (owner: Owner) => {
       if (busyOwner.current !== owner) return;
       busyOwner.current = null;
-      if (isSameProject(owner.scope)) setBusy(false);
+      if (isSameProject(owner.scope)) {
+        setBusy(false);
+        setCreatingReview(false);
+      }
     },
     [isSameProject],
   );
@@ -299,6 +304,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
     staleRequest.current = null;
     clearCopiedTimer();
     setBusy(busyOwner.current !== null);
+    setCreatingReview(false);
     setError(null);
     setStatus(null);
     setCopiedKey(null);
@@ -452,7 +458,10 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       choices: override ?? choices,
       listen: override !== undefined,
     };
-    const owner = begin(request.scope);
+    const owner = begin(
+      request.scope,
+      request.listen ? "visit" : "create-review",
+    );
     if (!owner) return;
     staleRequest.current = null;
     setRecovery({ kind: "idle" });
@@ -475,7 +484,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       choices: stale.listen ? stale.choices : choices,
       listen: stale.listen,
     };
-    const owner = begin(retry.scope);
+    const owner = begin(retry.scope, retry.listen ? "visit" : "create-review");
     if (!owner) return;
     setRecovery({ kind: "refreshing" });
     void (async () => {
@@ -946,6 +955,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       choices,
       setChoices,
       busy,
+      creatingReview,
       recovery,
       refreshFor,
       error,
@@ -970,6 +980,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       listFailed,
       choices,
       busy,
+      creatingReview,
       recovery,
       refreshFor,
       error,

@@ -236,6 +236,7 @@ export type ShareOptions = {
   onChoices: (next: ShareChoices) => void;
   /** One action runs at a time; the buttons wait. */
   busy: boolean;
+  creatingReview?: boolean;
   recovery: ShareCreateRecovery;
   /** The choices of the create that needs Refresh mix. */
   refreshFor: { choices: ShareChoices; listen: boolean } | null;

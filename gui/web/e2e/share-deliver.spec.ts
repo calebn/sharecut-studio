@@ -96,6 +96,41 @@ test.describe("Invite sheet", () => {
     });
   });
 
+  test("the first Copy reads Making link… at once, ignores a second press, and ends Copied", async ({
+    page,
+  }) => {
+    await withShareableProject(async (projectPath) => {
+      const sheet = await openInvite(page, projectPath);
+      let creates = 0;
+      await page.route("**/api/shares", async (route) => {
+        if (route.request().method() !== "POST") return route.fallback();
+        creates += 1;
+        await new Promise((resolve) => setTimeout(resolve, 800));
+        await route.fallback();
+      });
+      await sheet
+        .getByRole("button", { name: "Copy new Commenter link" })
+        .click();
+      const making = sheet.getByRole("button", {
+        name: "Making link… new Commenter link",
+      });
+      await expect(making).toBeVisible({ timeout: 100 });
+      await expect(making).toHaveAttribute("aria-disabled", "true");
+      await expect(making).toBeFocused();
+      await making.click({ force: true });
+      await page.keyboard.press("Enter");
+      await expect(
+        sheet.getByRole("button", { name: "Copied Commenter link" }),
+      ).toBeVisible();
+      expect(creates).toBe(1);
+      expect(
+        (await hostList(page, projectPath)).filter(
+          (r) => r.docs_role === "commenter",
+        ),
+      ).toHaveLength(1);
+    });
+  });
+
   test("Copy on a row says so when the browser refuses the copy", async ({
     page,
   }) => {
