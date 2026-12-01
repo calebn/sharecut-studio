@@ -173,7 +173,7 @@ def test_gui_patches_carry_the_step_list_for_the_host(timed_project: Path, proje
 
 
 @pytest.mark.parametrize("projection", ["clips", "transcript_audio", "full"])
-def test_guest_payloads_keep_the_summary_but_not_the_step_list(
+def test_guest_payloads_carry_the_step_list_without_quiet_spans_or_evidence(
     timed_project: Path, projection: str
 ) -> None:
     from podcast_mcp.gui.assembler import dump_project_projection
@@ -182,10 +182,12 @@ def test_guest_payloads_keep_the_summary_but_not_the_step_list(
     row = _first_row(payload)
     assert row["timing_summary"] == "2 corrections, largest 120 ms"
     assert row["timing_steps"] == 2
-    assert "timing" not in row
+    assert set(row["timing"]) == {"steps", "method", "micro_fade_ms"}
+    assert row["timing"]["steps"][0] == {"at": 20, "delta_sec": 0.12}
+    assert all(set(step) == {"at", "delta_sec"} for step in row["timing"]["steps"])
 
 
-def test_guest_sanitizer_drops_the_step_list_from_any_clip_row(timed_project: Path) -> None:
+def test_guest_sanitizer_keeps_the_step_list_of_any_clip_row(timed_project: Path) -> None:
     from podcast_mcp.gui.assembler import dump_project_projection
     from podcast_mcp.services.collaboration.share import (
         sanitize_guest_document_event,
@@ -193,10 +195,7 @@ def test_guest_sanitizer_drops_the_step_list_from_any_clip_row(timed_project: Pa
     )
 
     host_view = dump_project_projection(timed_project, projection="clips")
-    assert "timing" in _first_row(host_view)
     shown = sanitize_guest_project_view(host_view)
-    row = _first_row(shown)
-    assert "timing" not in row
-    assert row["timing_summary"] == "2 corrections, largest 120 ms"
+    assert _first_row(shown)["timing"] == _first_row(host_view)["timing"]
     event = sanitize_guest_document_event({"snapshot": {"project": host_view}})
-    assert "timing" not in _first_row(event["snapshot"]["project"])
+    assert _first_row(event["snapshot"]["project"])["timing"] == _first_row(host_view)["timing"]

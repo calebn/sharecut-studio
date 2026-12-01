@@ -182,7 +182,7 @@ def build_project_view(
     project = ws.project
     include_words = proj is ViewProjection.FULL
 
-    clips = TimelineService(ws).list_clips(include_timing_steps=audience != "guest").model_dump()
+    clips = TimelineService(ws).list_clips(include_timing_steps=True).model_dump()
     render_status = _render_status(ws, edit)
     pending = edit.list_decisions(applied=False)
     applied: dict[str, Any] = dict(edit.list_applied_edits())
@@ -277,7 +277,6 @@ def dump_project_projection(
         else parse_view_projection(str(projection))
     )
     ws, _path = _workspace(source)
-    steps = audience != "guest"
     if proj is ViewProjection.TRACKS:
         return {"tracks": [t.model_dump() for t in build_track_views(ws)]}
     if proj is ViewProjection.COMMENTS:
@@ -286,7 +285,7 @@ def dump_project_projection(
         edit = EditService(ws)
         return _freshness_patch(
             ws,
-            {"clips": TimelineService(ws).list_clips(include_timing_steps=steps).model_dump()},
+            {"clips": TimelineService(ws).list_clips(include_timing_steps=True).model_dump()},
             edit=edit,
         )
     if proj is ViewProjection.FX:
@@ -332,9 +331,7 @@ def dump_project_projection(
                 ws,
                 {
                     **base,
-                    "clips": TimelineService(ws)
-                    .list_clips(include_timing_steps=steps)
-                    .model_dump(),
+                    "clips": TimelineService(ws).list_clips(include_timing_steps=True).model_dump(),
                 },
                 edit=edit,
             )

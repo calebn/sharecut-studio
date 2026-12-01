@@ -399,21 +399,21 @@ def test_gui_clips_projection_for_host_and_guest(episode):
     host = dump_project_projection(episode, projection="clips")
     _pin(host["clips"], ALL_STEPS)
     guest = dump_project_projection(episode, projection="clips", audience="guest")
-    _pin(guest["clips"], ALL)
+    _pin(guest["clips"], ALL_STEPS)
 
 
 def test_gui_transcript_audio_projection_clips(episode):
     host = dump_project_projection(episode, projection="transcript_audio")
     _pin(host["clips"], ALL_STEPS)
     guest = dump_project_projection(episode, projection="transcript_audio", audience="guest")
-    _pin(guest["clips"], ALL)
+    _pin(guest["clips"], ALL_STEPS)
 
 
 def test_gui_full_view_clips_for_host_and_guest(episode):
     host = dump_project_projection(episode, projection="full")
     _pin(host["clips"], ALL_STEPS)
     guest = dump_project_projection(episode, projection="full", audience="guest")
-    _pin(guest["clips"], ALL)
+    _pin(guest["clips"], ALL_STEPS)
 
 
 def test_gui_shell_view_clips(episode):
@@ -423,7 +423,7 @@ def test_gui_shell_view_clips(episode):
 def test_gui_view_object_clips(episode):
     _pin(build_project_view(ProjectWorkspace.open(episode)).clips, ALL_STEPS)
     guest = build_project_view(ProjectWorkspace.open(episode), audience="guest")
-    _pin(guest.clips, ALL)
+    _pin(guest.clips, ALL_STEPS)
 
 
 @pytest.fixture
