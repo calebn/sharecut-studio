@@ -155,19 +155,13 @@ for (const size of WIDTHS) {
       const count = await switches.count();
       for (let i = 0; i < count; i++) {
         const sw = switches.nth(i);
-        const r = await box(sw);
-        const cx = r.x + r.width / 2;
-        const cy = r.y + r.height / 2;
-        const edge = TOUCH_MIN / 2 - 0.5;
-        const corners: [number, number][] = [
-          [cx - edge, cy - edge],
-          [cx + edge, cy - edge],
-          [cx - edge, cy + edge],
-          [cx + edge, cy + edge],
-        ];
-        const retoggles =
-          (await sw.getAttribute("aria-label")) !== "Apply sound actions";
-        for (const [x, y] of retoggles ? corners : corners.slice(0, 1)) {
+        for (let corner = 0; corner < 4; corner++) {
+          const r = await box(sw);
+          const cx = r.x + r.width / 2;
+          const cy = r.y + r.height / 2;
+          const edge = TOUCH_MIN / 2 - 0.5;
+          const x = corner % 2 === 0 ? cx - edge : cx + edge;
+          const y = corner < 2 ? cy - edge : cy + edge;
           const before = await sw.isChecked();
           await page.touchscreen.tap(x, y);
           await expect(sw).toHaveJSProperty("checked", !before);
