@@ -222,6 +222,7 @@ def revoke_host_record_room(
         revoked=[str(t) for t in out["revoked"]],
         restorable_until=until,
         restore_ms=_restore_ms(until),
+        not_restorable=int(out.get("not_restorable") or 0),
     )
 
 

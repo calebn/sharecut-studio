@@ -25,6 +25,7 @@
 
 ### Fixes
 
+* Ending a record room now tells the host which links Undo cannot bring back: a link the share registry held with no row in `shares.json` stays ended even after Undo, and the End room toast says "Room ended. 1 link can't be restored by Undo." and the Undo toast "Room restored. 1 link stays ended; send a new invite.". The restorable End response carries `not_restorable` (a count); a final revoke has no Undo, so the CLI and MCP results omit it and the HTTP response reports `not_restorable: 0` (#2329).
 * On the phone, swiping the Inspector sheet away keeps a committed range selected, as a cancel does, and undoing a range Cut or Split selects the range again (#3505).
 * Minting a new record room, or ending a room, now also ends an earlier room's invite link that the share registry still held with no row in `shares.json` (a mint stopped between its two writes). Such a link kept working but showed in no listing, so nothing ended it (#2329).
 * The desktop and tablet timeline now follows the playhead while audio plays: it pages when the playhead nears the right edge, a scroll or zoom of your own pauses it, and Play or the new Back to playhead command and pill resume it (#3771).

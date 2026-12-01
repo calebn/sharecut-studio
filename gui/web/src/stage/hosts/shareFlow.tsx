@@ -65,8 +65,8 @@ import {
 } from "./shareFlowContext";
 import {
   LINK_UNDO,
-  ROOM_UNDO,
   refusalCopy,
+  roomUndoCopy,
   type UndoCopy,
   undoDwellMs,
 } from "./shareUndo";
@@ -75,7 +75,11 @@ import { useTunnelStatus } from "./useTunnelStatus";
 const COPIED_MS = 2000;
 const OTHER_ROOM_ONLY =
   "Invite ends an earlier room. End the current room with End room in the Record header.";
-const NOTHING_TO_UNDO: HostRevoked = { restorableUntil: null, restoreMs: null };
+const NOTHING_TO_UNDO: HostRevoked = {
+  restorableUntil: null,
+  restoreMs: null,
+  notRestorable: 0,
+};
 
 /** The project and visit a result belongs to; anything else is dropped. */
 type Scope = {
@@ -800,7 +804,12 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
           endFocus.current = { target, heading, trigger, fallback };
         }
         announceEnded(
-          target.kind === "link" ? LINK_UNDO : ROOM_UNDO,
+          target.kind === "link"
+            ? LINK_UNDO
+            : // The note belongs to Undo: with no Undo shown there is nothing to qualify.
+              roomUndoCopy(
+                undoDwellMs(ended.restoreMs) === null ? 0 : ended.notRestorable,
+              ),
           target.kind,
           ended,
           async () => {

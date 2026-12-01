@@ -293,8 +293,12 @@ def mark_shares_pending(
     *,
     revoked_at: str,
     still_pending: Callable[[], Collection[str]],
+    room_not_restorable: int = 0,
 ) -> None:
     """Flag sidecar rows (by share id) revoked but restorable; only ids ``still_pending`` names.
+
+    ``room_not_restorable`` (a count, never tokens) is stored on each row so a retried End
+    still reports the room's links that Undo cannot bring back (#2329); 0 keeps any stored count.
 
     ``still_pending`` runs under the sidecar lock, so a finalize that settled a row first
     cannot have its marker written back.
@@ -307,6 +311,7 @@ def mark_shares_pending(
             "revoked": True,
             "revoked_at": row.get("revoked_at") or revoked_at,
             "restorable_until": restorable_until[str(row["id"])],
+            **({"room_not_restorable": room_not_restorable} if room_not_restorable > 0 else {}),
         },
     )
 
@@ -321,7 +326,9 @@ def settle_shares_pending(workspace: Path, share_ids: Iterable[str], *, restored
     key = str(workspace.resolve())
 
     def settle(row: dict[str, Any]) -> Mapping[str, Any]:
-        kept = {k: v for k, v in row.items() if k != "restorable_until"}
+        kept = {
+            k: v for k, v in row.items() if k not in ("restorable_until", "room_not_restorable")
+        }
         if not restored:
             return {**kept, "revoked": True}
         return {**{k: v for k, v in kept.items() if k != "revoked_at"}, "revoked": False}

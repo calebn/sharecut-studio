@@ -149,8 +149,12 @@ function mount(strict = false) {
 
 const announcement = () => useDawStore.getState().statusAnnouncement;
 const toast = () => useDawStore.getState().feedbackToast;
-const WINDOW = { restorableUntil: "2026-11-11T10:00:10Z", restoreMs: 10_000 };
-const FINAL = { restorableUntil: null, restoreMs: null };
+const WINDOW = {
+  restorableUntil: "2026-11-11T10:00:10Z",
+  restoreMs: 10_000,
+  notRestorable: 0,
+};
+const FINAL = { restorableUntil: null, restoreMs: null, notRestorable: 0 };
 const refusal = (status: number, code: string) =>
   new ApiError(code, code, status);
 const leaveDeliver = () => act(() => useDawStore.setState({ stage: "edit" }));
@@ -1258,6 +1262,32 @@ describe("record rooms", () => {
     await waitFor(() => expect(flow.rows).toEqual([]));
     expect(announcement()).toBe("Room ended.");
     expect(toast()?.dwellMs).toBe(9500);
+  });
+
+  it("tells the host which links Undo cannot restore, at End and after Undo", async () => {
+    revokeHostRoom.mockResolvedValue({ ...WINDOW, notRestorable: 1 });
+    mount();
+    await act(async () => {
+      await flow.endRoomAsync("sess1");
+    });
+    expect(announcement()).toBe(
+      "Room ended. 1 link can't be restored by Undo.",
+    );
+    await waitFor(() => expect(toast()?.reverse).not.toBeNull());
+    await expect(toast()?.reverse?.run()).resolves.toBe(true);
+    expect(toast()?.reverse?.done).toBe(
+      "Room restored. 1 link stays ended; send a new invite.",
+    );
+  });
+
+  it("keeps the plain room copy when no Undo is shown, even with unrestorable links", async () => {
+    revokeHostRoom.mockResolvedValue({ ...FINAL, notRestorable: 2 });
+    mount();
+    await act(async () => {
+      await flow.endRoomAsync("sess1");
+    });
+    expect(announcement()).toBe("Room ended.");
+    expect(toast()?.reverse ?? null).toBeNull();
   });
 
   it("restores the room on Undo", async () => {

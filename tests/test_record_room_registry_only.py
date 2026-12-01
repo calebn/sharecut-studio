@@ -21,6 +21,7 @@ from podcast_mcp.services.collaboration.share import (
     RecordStaleLinksError,
     ShareService,
     lookup_share,
+    present_share,
 )
 from podcast_mcp.util.project_state import ProjectBusyError, record_room_lock_path
 from test_record_room_cross_process import SMALL_TIMEOUT, _subprocess_holds
@@ -225,3 +226,89 @@ def test_ending_an_unknown_room_still_raises(minimal_project, sample_wav, tmp_wo
     for restorable_for in (None, 60.0):
         with pytest.raises(KeyError):
             ShareService(ws).revoke_room("000000000000", restorable_for=restorable_for)
+
+
+@pytest.mark.usefixtures("effects")
+def test_a_restorable_end_counts_the_links_undo_cannot_restore(
+    minimal_project, sample_wav, tmp_workspace
+):
+    ws = _seed(minimal_project, sample_wav)
+    room = _room(ws)
+    _drop_sidecar_rows(ws, room["guest"]["token"])
+
+    out = ShareService(ws).revoke_room(room["session_id"], restorable_for=60.0)
+
+    assert out["not_restorable"] == 1
+    assert room["guest"]["token"] in out["revoked"]  # in revoked, never as a separate list
+
+
+@pytest.mark.usefixtures("effects")
+def test_a_normal_room_end_has_nothing_unrestorable(minimal_project, sample_wav, tmp_workspace):
+    ws = _seed(minimal_project, sample_wav)
+    room = _room(ws)
+
+    out = ShareService(ws).revoke_room(room["session_id"], restorable_for=60.0)
+
+    assert out["not_restorable"] == 0
+
+
+@pytest.mark.usefixtures("effects")
+def test_a_room_of_registry_only_links_reports_them_without_a_window(
+    minimal_project, sample_wav, tmp_workspace
+):
+    ws = _seed(minimal_project, sample_wav)
+    room = _room(ws)
+    _drop_sidecar_rows(ws, room["guest"]["token"], room["producer"]["token"])
+
+    out = ShareService(ws).revoke_room(room["session_id"], restorable_for=60.0)
+
+    assert "restorable_until" not in out
+    assert out["not_restorable"] == 2
+
+
+@pytest.mark.usefixtures("effects")
+def test_a_retried_restorable_end_still_reports_the_count(
+    minimal_project, sample_wav, tmp_workspace
+):
+    ws = _seed(minimal_project, sample_wav)
+    room = _room(ws)
+    _drop_sidecar_rows(ws, room["guest"]["token"])
+    service = ShareService(ws)
+    first = service.revoke_room(room["session_id"], restorable_for=60.0)
+
+    again = service.revoke_room(room["session_id"], restorable_for=60.0)
+
+    assert first["not_restorable"] == 1
+    assert again["not_restorable"] == 1
+    assert again["revoked"] == [room["producer"]["token"]]  # the parked tokens only
+    rows = [r for r in list_shares(ws.project) if r.get("session_id") == room["session_id"]]
+    assert rows and all("room_not_restorable" not in present_share(r) for r in rows)
+
+
+@pytest.mark.usefixtures("effects")
+def test_restoring_clears_the_stored_count(minimal_project, sample_wav, tmp_workspace):
+    ws = _seed(minimal_project, sample_wav)
+    room = _room(ws)
+    _drop_sidecar_rows(ws, room["guest"]["token"])
+    service = ShareService(ws)
+    service.revoke_room(room["session_id"], restorable_for=60.0)
+    assert any(r.get("room_not_restorable") == 1 for r in list_shares(ws.project))
+
+    service.restore_room(room["session_id"])
+
+    assert not any("room_not_restorable" in r for r in list_shares(ws.project))
+    # An End after the Undo starts clean: the guest link is gone, the count is 0.
+    again = service.revoke_room(room["session_id"], restorable_for=60.0)
+    assert again["not_restorable"] == 0
+
+
+@pytest.mark.usefixtures("effects")
+def test_a_final_revoke_omits_the_count(minimal_project, sample_wav, tmp_workspace):
+    ws = _seed(minimal_project, sample_wav)
+    room = _room(ws)
+    _drop_sidecar_rows(ws, room["guest"]["token"])
+
+    out = ShareService(ws).revoke_room(room["session_id"])
+
+    assert "not_restorable" not in out
+    assert room["guest"]["token"] in out["revoked"]

@@ -62,6 +62,8 @@ export async function createHostShare(
 export type HostRevoked = {
   restorableUntil: string | null;
   restoreMs: number | null;
+  /** Links of an ended room that Undo will not bring back (a count, never tokens). */
+  notRestorable: number;
 };
 
 export type HostRevokeOptions = {
@@ -72,6 +74,7 @@ function revoked(body: ShareRevokeResponse | RoomRevokeResponse): HostRevoked {
   return {
     restorableUntil: body.restorable_until ?? null,
     restoreMs: body.restore_ms ?? null,
+    notRestorable: "not_restorable" in body ? (body.not_restorable ?? 0) : 0,
   };
 }
 
