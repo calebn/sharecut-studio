@@ -10,6 +10,7 @@ from typer.testing import CliRunner
 from play_patch import patch_play
 from podcast_mcp.cli.main import app
 from podcast_mcp.engines.timemap import (
+    TimelineMapError,
     timeline_range_to_source,
     timeline_to_source,
 )
@@ -1212,6 +1213,45 @@ def test_a_window_reads_only_the_recording_it_starts_in(minimal_project, tmp_wor
     )
     path, start, end = timeline_range_to_source(proj, "host", 1.0, 5.0)
     assert (path.resolve(), start, end) == (host, pytest.approx(1.0), pytest.approx(2.0))
+
+
+def test_a_window_across_a_gap_stops_at_the_last_host_audio(minimal_project, tmp_workspace) -> None:
+    """With silence between the host clip and a take, the window stops where host audio ends."""
+    raw = _host_with_a_take(minimal_project, tmp_workspace)
+    proj = load_project(minimal_project)
+    proj.clips[0].source_end = 1.5  # host 0-1.5 s, then nothing until the take at 2 s
+    path, start, end = timeline_range_to_source(proj, "host", 0.5, 3.0)
+    assert path.resolve() == (raw / "host.wav").resolve()
+    assert (start, end) == pytest.approx((0.5, 1.5))
+    with pytest.raises(TimelineMapError):
+        timeline_range_to_source(proj, "host", 1.7, 3.0)
+
+
+def test_a_bad_clip_elsewhere_does_not_stop_mapping(minimal_project, tmp_workspace) -> None:
+    """A clip whose recording is missing breaks only a mapping that reaches it."""
+    raw = _host_with_a_take(minimal_project, tmp_workspace)
+    proj = load_project(minimal_project)
+    proj.clips.append(
+        Clip(
+            id="c9",
+            track_id="host",
+            source_id="gone",
+            source_start=0.0,
+            source_end=1.0,
+            timeline_start=8.0,
+        )
+    )
+    path, start, end = timeline_range_to_source(proj, "host", 0.5, 1.5)
+    assert path.resolve() == (raw / "host.wav").resolve()
+    assert (start, end) == pytest.approx((0.5, 1.5))
+    path, offset = timeline_to_source(proj, "host", 2.5)
+    assert path.resolve() == (raw / "take.wav").resolve()
+
+
+def test_an_empty_window_is_refused(minimal_project, tmp_workspace) -> None:
+    _host_with_a_take(minimal_project, tmp_workspace)
+    with pytest.raises(TimelineMapError):
+        timeline_range_to_source(load_project(minimal_project), "host", 2.0, 2.0)
 
 
 def test_a_window_to_a_clip_end_that_is_not_exact_stays_in_the_clip(

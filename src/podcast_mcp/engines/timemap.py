@@ -6,7 +6,7 @@ from typing import NamedTuple
 from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
-from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models import Clip, EpisodeProject
 from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.timebase import TimelineSec
@@ -32,13 +32,12 @@ _BOUNDARY_SEC = 1e-9
 
 
 class _Piece(NamedTuple):
-    """One placed piece of a lane clip; ``own`` is the recording it plays when that is not
-    the track's media (``None`` when it plays the track's media)."""
+    """One placed piece of a lane clip."""
 
     timeline_start: float
     timeline_end: float
     source_start: float
-    own: Path | None
+    clip: Clip
 
     def holds(self, timeline_sec: float, *, end: bool) -> bool:
         """Whether ``timeline_sec`` falls in this piece; as a window ``end`` its own end does."""
@@ -57,60 +56,109 @@ class _Piece(NamedTuple):
         return self.source_start + min(max(timeline_sec - self.timeline_start, 0.0), span)
 
 
-def _lane_pieces(project: EpisodeProject, track_id: str) -> list[_Piece]:
-    """The pieces of the track's lane clips in timeline order, each with the recording it
-    plays as the render reads it (``Clip.source_id``, #4886)."""
-    track = project.track_by_id(track_id)
-    if track is None:
-        return []
-    media = _source_media_path(project, track_id) if track.media is not None else None
-    pieces: list[_Piece] = []
-    for clip in clips_for_track(project, track_id):
-        own: Path | None = None
-        if clip.source_id:
-            path = resolve_clip_audio_path(project, track, clip)
-            if media is None or not same_recording(path, media):
-                own = path
-        for src_a, src_b, tl_a in clip.virtual_pieces():
-            pieces.append(_Piece(tl_a, tl_a + (src_b - src_a), src_a, own))
-    return sorted(pieces, key=lambda piece: piece.timeline_start)
+class _Lane:
+    """A track's lane clip pieces in timeline order, and the recording each plays as the
+    render reads it (``Clip.source_id``, #4886).
 
+    A piece's recording is resolved only when a mapping reaches that piece, once per
+    ``source_id``, so a bad source elsewhere on the track never stops a mapping here.
+    """
 
-def _same(first: Path | None, second: Path | None) -> bool:
-    if first is None or second is None:
-        return first is second
-    return same_recording(first, second)
+    def __init__(self, project: EpisodeProject, track_id: str) -> None:
+        self.project = project
+        self.track_id = track_id
+        self.track = project.track_by_id(track_id)
+        self.pieces = sorted(
+            (
+                _Piece(tl_a, tl_a + (src_b - src_a), src_a, clip)
+                for clip in clips_for_track(project, track_id)
+                for src_a, src_b, tl_a in clip.virtual_pieces()
+            ),
+            key=lambda piece: piece.timeline_start,
+        )
+        self._own: dict[str, Path | None] = {}
 
+    def media(self) -> Path:
+        return _source_media_path(self.project, self.track_id)
 
-def _map(
-    project: EpisodeProject,
-    track_id: str,
-    pieces: list[_Piece],
-    timeline_sec: float,
-    *,
-    end: bool,
-) -> tuple[Path, float]:
-    for piece in pieces:
-        if piece.own is not None and piece.holds(timeline_sec, end=end):
-            return piece.own, piece.source_at(timeline_sec)
-    src = _source_media_path(project, track_id)
-    if end:
-        # A window ending on a clip boundary reads to the end of the clip before it.
-        for piece in pieces:
-            if piece.own is None and abs(piece.timeline_end - timeline_sec) <= _BOUNDARY_SEC:
-                return src, piece.source_at(piece.timeline_end)
-    st = SessionTimeline(project)
-    mapped = st.timeline_to_source(track_id, TimelineSec(timeline_sec))
-    if mapped is not None:
-        return src, float(mapped)
+    def own(self, piece: _Piece) -> Path | None:
+        """The recording ``piece`` plays when it is not the track's media, else ``None``."""
+        source_id = piece.clip.source_id
+        if not source_id or self.track is None:
+            return None
+        if source_id not in self._own:
+            path = resolve_clip_audio_path(self.project, self.track, piece.clip)
+            plays_media = self.track.media is not None and same_recording(path, self.media())
+            self._own[source_id] = None if plays_media else path
+        return self._own[source_id]
 
-    extent = st.timeline_extent(track_id)
-    if extent is None:
-        return src, timeline_sec
-    timeline_end, source_end = extent
-    if timeline_sec >= float(timeline_end):
-        return src, float(source_end)
-    raise TimelineMapError(f"timeline {timeline_sec}s is before first clip on track {track_id!r}")
+    def map(self, timeline_sec: float, *, end: bool) -> tuple[Path, float]:
+        for piece in self.pieces:
+            if piece.holds(timeline_sec, end=end) and (own := self.own(piece)) is not None:
+                return own, piece.source_at(timeline_sec)
+        src = self.media()
+        if end:
+            # A window ending on a clip boundary reads to the end of the clip before it.
+            for piece in self.pieces:
+                if (
+                    abs(piece.timeline_end - timeline_sec) <= _BOUNDARY_SEC
+                    and self.own(piece) is None
+                ):
+                    return src, piece.source_at(piece.timeline_end)
+        st = SessionTimeline(self.project)
+        mapped = st.timeline_to_source(self.track_id, TimelineSec(timeline_sec))
+        if mapped is not None:
+            return src, float(mapped)
+
+        extent = st.timeline_extent(self.track_id)
+        if extent is None:
+            return src, timeline_sec
+        timeline_end, source_end = extent
+        if timeline_sec >= float(timeline_end):
+            return src, float(source_end)
+        raise TimelineMapError(
+            f"timeline {timeline_sec}s is before first clip on track {self.track_id!r}"
+        )
+
+    def stop_in_one_recording(self, start_sec: float, end_sec: float) -> float:
+        """Where a window from ``start_sec`` stops reading the recording it starts in.
+
+        In a clip from another recording it runs to the end of that recording's contiguous
+        pieces. Otherwise it stops at the end of the last track-media piece before the first
+        clip from another recording that the window reaches.
+        """
+        here = next(
+            (p for p in self.pieces if p.holds(start_sec, end=False) and self.own(p) is not None),
+            None,
+        )
+        if here is not None:
+            here_own = self.own(here)
+            stop = here.timeline_end
+            for piece in self.pieces:
+                if abs(piece.timeline_start - stop) > _BOUNDARY_SEC:
+                    continue
+                own = self.own(piece)
+                if own is not None and here_own is not None and same_recording(own, here_own):
+                    stop = piece.timeline_end
+            return min(end_sec, stop)
+        other = next(
+            (
+                p
+                for p in self.pieces
+                if start_sec + _BOUNDARY_SEC < p.timeline_start < end_sec
+                and self.own(p) is not None
+            ),
+            None,
+        )
+        if other is None:
+            return end_sec
+        ends = [
+            p.timeline_end
+            for p in self.pieces
+            if start_sec < p.timeline_end <= other.timeline_start + _BOUNDARY_SEC
+            and self.own(p) is None
+        ]
+        return max(ends, default=other.timeline_start)
 
 
 def timeline_to_source(
@@ -128,34 +176,7 @@ def timeline_to_source(
     Positions past the last clip clamp to the end of the last clip's source
     span; positions before the first clip raise ``TimelineMapError``.
     """
-    return _map(project, track_id, _lane_pieces(project, track_id), timeline_sec, end=end)
-
-
-def _stop_in_one_recording(pieces: list[_Piece], start_sec: float, end_sec: float) -> float:
-    """Where a window from ``start_sec`` stops reading the recording it starts in.
-
-    In a clip from another recording it runs to the end of that recording's contiguous
-    pieces; otherwise it stops at the first clip from another recording.
-    """
-    here = next((p for p in pieces if p.own is not None and p.holds(start_sec, end=False)), None)
-    if here is not None:
-        stop = here.timeline_end
-        for piece in pieces:
-            if (
-                piece.own is not None
-                and abs(piece.timeline_start - stop) <= _BOUNDARY_SEC
-                and _same(piece.own, here.own)
-            ):
-                stop = piece.timeline_end
-        return min(end_sec, stop)
-    for piece in pieces:
-        if (
-            piece.own is not None
-            and piece.timeline_start > start_sec + _BOUNDARY_SEC
-            and piece.timeline_start < end_sec
-        ):
-            return piece.timeline_start
-    return end_sec
+    return _Lane(project, track_id).map(timeline_sec, end=end)
 
 
 def timeline_range_to_source(
@@ -166,17 +187,18 @@ def timeline_range_to_source(
 ) -> tuple[Path, float, float]:
     """Map [start, end] on timeline to source file path and source-time bounds.
 
-    The window reads one recording: where a clip from another recording would come next
-    (or the clip it starts in ends and another recording follows), it stops there.
+    The window reads one recording: where a clip from another recording takes over (or the
+    clip from another recording it starts in ends), it stops there.
     """
     if end_sec <= start_sec:
         raise TimelineMapError("end must be after start")
-    pieces = _lane_pieces(project, track_id)
-    path_start, src_start = _map(project, track_id, pieces, start_sec, end=False)
-    stop = _stop_in_one_recording(pieces, start_sec, end_sec)
-    path_end, src_end = _map(project, track_id, pieces, stop, end=True)
-    if not same_recording(path_end, path_start):
+    lane = _Lane(project, track_id)
+    path_start, src_start = lane.map(start_sec, end=False)
+    stop = lane.stop_in_one_recording(start_sec, end_sec)
+    path_end, src_end = lane.map(stop, end=True)
+    if not same_recording(path_end, path_start) or (stop < end_sec and src_end <= src_start):
         raise TimelineMapError(
-            f"{start_sec:g}-{end_sec:g}s on track {track_id!r} maps to two recordings"
+            f"{start_sec:g}-{end_sec:g}s on track {track_id!r} reaches another recording "
+            "before any audio of its own"
         )
     return path_start, src_start, src_end
