@@ -47,6 +47,7 @@ from podcast_mcp.util.dsp import (
     rms_db,
 )
 from podcast_mcp.util.hardware import cpu_budget
+from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.parallel import run_parallel
 from podcast_mcp.util.pcm_stream import NoAudioDecodedError
 from podcast_mcp.util.process import CalledProcessError
@@ -1572,10 +1573,10 @@ def recommend_boundary_fades(
         audio_path = proc
         use_timeline = proc is not None
 
-        # One join-audio source per track (the processed stem, or else the raw
-        # source file -- timeline_to_source only offsets the timestamp, never
-        # changes path) -- decode it once instead of spawning an ffmpeg subprocess
-        # per clip join below. Falls back to per-call reads if decoding fails.
+        # One join-audio source per track (the processed stem, or else the track's
+        # raw media) -- decode it once instead of spawning an ffmpeg subprocess per
+        # clip join below. A join in a clip that plays another recording reads that
+        # recording without the cache. Falls back to per-call reads if decoding fails.
         join_cache: TrackRmsCache | None = None
         if use_timeline and caches is not None:
             join_cache = caches.get(tid)
@@ -1625,12 +1626,15 @@ def recommend_boundary_fades(
                     except Exception:
                         raw_path = None
                     if raw_path:
+                        own = (
+                            join_cache
+                            if same_recording(raw_path, track_audio_path(project, tid))
+                            else None
+                        )
                         pre = measure_window_rms_db(
-                            raw_path, max(0.0, src_join - 0.05), src_join, cache=join_cache
+                            raw_path, max(0.0, src_join - 0.05), src_join, cache=own
                         )
-                        post = measure_window_rms_db(
-                            raw_path, src_join, src_join + 0.05, cache=join_cache
-                        )
+                        post = measure_window_rms_db(raw_path, src_join, src_join + 0.05, cache=own)
 
             jump = 0.0
             if pre is not None and post is not None:
