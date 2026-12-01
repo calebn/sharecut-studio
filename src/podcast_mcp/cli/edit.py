@@ -1558,7 +1558,7 @@ def edit_mute_off_speaker_cmd(
     """Mute a track wherever another speaker talks and its own speaker does not."""
     ws = ProjectWorkspace.open(project)
     params: dict[str, Any] = {"track_id": track, "speaker": speaker}
-    result: dict[str, Any]
+    result: Mapping[str, Any]
     if dry_run:
         result = dict(
             AnalysisService(ws).preview_off_speaker_mute(**params, progress=get_progress())
@@ -1612,6 +1612,7 @@ def edit_align_retained_bleed_cmd(
         "end_sec": end,
         "override_placement_lock": override_placement_lock,
     }
+    result: Mapping[str, Any]
     if dry_run:
         result = AnalysisService(ws).preview_retained_bleed_alignment(**params).model_dump()
     else:
