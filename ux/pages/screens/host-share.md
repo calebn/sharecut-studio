@@ -41,4 +41,6 @@ invites show as closed and a replacement is refused with “Start a new room”:
 **Start new room** is the only way to reopen them. Guests never see the sheet (`canManageProjects` is false
 on `share:{token}`).
 
+A Link row wraps instead of squeezing when it is too narrow, for example at large text sizes: the role chips, the Copy and More group and the address move onto further lines. An address that is not selected still ends in an ellipsis when it is too long; the selected address of a blocked copy shows in full and wraps. At 200% text on a 320 or 390 px phone the sheet no longer scrolls sideways.
+
 Storybook `Stages/Frame/InviteSheet` previews the sheet with fictional links and `System/LinkRow` the row states; `Stages/Deliver/Deliver` the Listen link row in Deliver.

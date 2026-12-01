@@ -1,0 +1,52 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+const css = readFileSync(
+  join(
+    dirname(fileURLToPath(import.meta.url)),
+    "../styles/partials/system-link.css",
+  ),
+  "utf8",
+);
+
+function declarations(selector: string): string {
+  const out: string[] = [];
+  for (const match of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const selectors = (match[1] ?? "")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .split(",")
+      .map((s) => s.trim());
+    if (selectors.includes(selector)) out.push(match[2] ?? "");
+  }
+  return out.join("\n");
+}
+
+describe("link row layout at large text", () => {
+  it("lets the address and chips group wrap onto a second line", () => {
+    expect(declarations(".sys-link-main")).toMatch(/flex-wrap:\s*wrap/);
+  });
+
+  it("lets the role chips wrap instead of running past the sheet", () => {
+    expect(declarations(".sys-role-set")).toMatch(/flex-wrap:\s*wrap/);
+  });
+
+  it("gives the address a flex basis so it keeps a readable width", () => {
+    expect(declarations(".sys-link-text")).toMatch(/flex:\s*1 1 [\d.]+rem/);
+  });
+
+  it("lets the Copy and More group wrap", () => {
+    expect(declarations(".sys-link-side")).toMatch(/flex-wrap:\s*wrap/);
+  });
+
+  it("lets the card shrink below its content so it never outgrows the sheet", () => {
+    expect(declarations(".sys-link")).toMatch(/min-inline-size:\s*0/);
+  });
+
+  it("keeps the selected address of a blocked copy at its own width", () => {
+    expect(declarations(".sys-link-text[data-selected]")).toMatch(
+      /flex:\s*0 1 auto/,
+    );
+  });
+});
