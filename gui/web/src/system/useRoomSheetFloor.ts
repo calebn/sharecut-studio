@@ -7,7 +7,6 @@ import {
 import { useResizeObserver } from "../ui/useResizeObserver";
 
 const MODE = "data-room-sheet";
-const FLOOR = "--room-sheet-floor";
 
 /**
  * Insets are measured against the layout viewport, which is what the fixed
@@ -27,7 +26,7 @@ export function useRoomSheetFloor(
   const clear = (root: HTMLElement) => {
     root.style.removeProperty("--room-sheet-bottom");
     root.style.removeProperty("--room-sheet-end");
-    root.style.removeProperty(FLOOR);
+    root.style.removeProperty("--room-sheet-floor");
     root.removeAttribute(MODE);
   };
 
@@ -46,7 +45,7 @@ export function useRoomSheetFloor(
         `${Math.max(0, clientHeight - rect.top)}px`,
       );
       root.style.removeProperty("--room-sheet-end");
-      root.style.removeProperty(FLOOR);
+      root.style.removeProperty("--room-sheet-floor");
       root.setAttribute(MODE, "bottom");
       return;
     }
@@ -58,11 +57,11 @@ export function useRoomSheetFloor(
     root.style.removeProperty("--room-sheet-bottom");
     if (embedded) {
       root.style.setProperty(
-        FLOOR,
+        "--room-sheet-floor",
         `${Math.max(0, clientHeight - rect.bottom)}px`,
       );
     } else {
-      root.style.removeProperty(FLOOR);
+      root.style.removeProperty("--room-sheet-floor");
     }
     root.setAttribute(MODE, "end");
   };

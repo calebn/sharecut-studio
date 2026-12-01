@@ -12,7 +12,7 @@ describe("roomTileLabel for the viewer's own tile", () => {
   it("says you right after the name", () => {
     expect(roomTileLabel(live({ you: true }))).toBe("Ava, you");
     expect(roomTileLabel(live({ you: true, clipped: 1 }))).toBe(
-      "Ava, you, 1 clip",
+      "Ava, you, clipped 1 time",
     );
     expect(roomTileLabel(live({ you: true, muted: true }))).toBe(
       "Ava, you, muted",

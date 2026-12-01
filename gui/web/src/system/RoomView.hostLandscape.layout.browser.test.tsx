@@ -1,0 +1,299 @@
+import { createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, describe, expect, it } from "vitest";
+import { page, userEvent } from "vitest/browser";
+import { RoomTile } from "./RoomTile";
+import { RoomView, type RoomViewProps } from "./RoomView";
+import type { RoomPhase } from "./roomPhase";
+import type { RoomPerson } from "./roomViewModel";
+import { SessionTargetChip } from "./SessionTargetChip";
+import { UnreadStore } from "./useUnreadNotes";
+
+/**
+ * #4660: the embedded host's room on a short landscape phone. The sizes are the
+ * frame body once the tab bar has folded into the header: 568x275 and 700x275
+ * (a 320 px phone), 568x205 (a real phone with about 250 px visible) and
+ * 667x274 (a 375 px phone, whose tab bar stays).
+ */
+
+let host: HTMLElement | undefined;
+let root: Root | undefined;
+
+afterEach(() => {
+  root?.unmount();
+  host?.remove();
+  root = undefined;
+  host = undefined;
+  document.documentElement.style.fontSize = "";
+});
+
+const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+const noop = () => {};
+
+const ME: RoomPerson = {
+  role: "host",
+  person: { name: "Maya", colorIndex: 1 },
+  you: true,
+  presence: "live",
+  connection: "good",
+  level: 0.4,
+};
+const GUEST: RoomPerson = {
+  role: "guest",
+  person: { name: "Ava", colorIndex: 0 },
+  presence: "live",
+  connection: "good",
+  level: 0.2,
+};
+
+const WAITING = { kind: "waiting", host: "Maya" } as const;
+const LIVE = { kind: "live", take: 1, clockSec: 60 } as const;
+const PAUSED = { kind: "paused", clockSec: 60 } as const;
+
+async function render(
+  width: number,
+  height: number,
+  phase: RoomPhase,
+  props: Partial<RoomViewProps> = {},
+) {
+  await page.viewport(width, height);
+  host = document.createElement("div");
+  host.style.cssText = `inline-size:${width}px;block-size:${height}px;`;
+  document.body.appendChild(host);
+  root = createRoot(host);
+  root.render(
+    createElement(RoomView, {
+      seat: "host",
+      embedded: true,
+      viewerWidth: "phone-landscape",
+      title: "Aligned dialogue",
+      sessionName: "Session 3",
+      people: [ME, GUEST],
+      phase,
+      notes: [],
+      selfName: "Maya",
+      lookingIn: 0,
+      defaultNotesOpen: true,
+      collapseNotesInTake: true,
+      unreadStore: new UnreadStore(),
+      endRoom: { busy: false, onEnd: noop },
+      onInvite: noop,
+      onStartTake: noop,
+      onStopTake: noop,
+      onSendNote: noop,
+      onMute: noop,
+      onComment: noop,
+      onPause: noop,
+      onMore: noop,
+      ...props,
+    }),
+  );
+  // Where the face cannot be fetched (an offline runner) the fallback face lays the room out.
+  await document.fonts
+    .load('400 16px "IBM Plex Sans"', "Aligned dialogue")
+    .catch(() => []);
+  await document.fonts.ready;
+  await frame();
+  await frame();
+  return host.querySelector(".sys-room-view") as HTMLElement;
+}
+
+const rect = (el: Element) => el.getBoundingClientRect();
+const slot = (room: HTMLElement, name: string) =>
+  room.querySelector(`.sys-dock [data-slot="${name}"]`) as HTMLElement | null;
+
+/** Whether a tap at the element's centre reaches it. */
+function hits(el: Element): boolean {
+  const r = rect(el);
+  const at = document.elementFromPoint(
+    r.left + r.width / 2,
+    r.top + r.height / 2,
+  );
+  return at === el || el.contains(at);
+}
+
+const SIZES = [
+  [568, 275],
+  [700, 275],
+  [568, 205],
+  [667, 274],
+] as const;
+
+const PHASES = [
+  ["idle", WAITING, ["more", "mute"]],
+  ["live", LIVE, ["more", "mute", "comment", "pause"]],
+  ["paused", PAUSED, ["more", "mute", "comment", "stop"]],
+] as const;
+
+function controlsOf(room: HTMLElement, slots: readonly string[]) {
+  return [
+    ...slots.map((name) => [name, slot(room, name)] as const),
+    ["record disc", room.querySelector(".sys-record-btn")] as const,
+    ["End room", room.querySelector(".sys-room-view-end button")] as const,
+  ];
+}
+
+describe("the embedded host's room on a short landscape phone", () => {
+  for (const [width, height] of SIZES) {
+    for (const [name, phase, slots] of PHASES) {
+      it(`keeps the rail, header, tiles and peek clear at ${width}x${height}, ${name}`, async () => {
+        const room = await render(width, height, phase);
+        expect(room).toHaveAttribute("data-width", "phone-landscape");
+        const view = rect(room);
+        const rail = rect(room.querySelector(".sys-room-view-dock") as Element);
+        expect(
+          rail.bottom,
+          "the rail ends at the room's foot",
+        ).toBeLessThanOrEqual(view.bottom + 0.5);
+        expect(rail.top).toBeCloseTo(view.top, 0);
+        expect(rail.width).toBeLessThanOrEqual(130);
+        expect(
+          room.scrollHeight,
+          "the room does not scroll",
+        ).toBeLessThanOrEqual(room.clientHeight + 1);
+        expect(room.scrollWidth).toBeLessThanOrEqual(room.clientWidth + 1);
+
+        const header = rect(
+          room.querySelector(".sys-room-view-header") as Element,
+        );
+        expect(header.height, "one header row").toBeLessThanOrEqual(48);
+        expect(header.right).toBeLessThanOrEqual(rail.left + 0.5);
+
+        for (const [label, control] of controlsOf(room, slots)) {
+          expect(control, `${label} is there`).not.toBeNull();
+          const box = rect(control as Element);
+          expect(box.top, `${label} inside the rail`).toBeGreaterThanOrEqual(
+            rail.top - 0.5,
+          );
+          expect(box.bottom, `${label} inside the rail`).toBeLessThanOrEqual(
+            label === "End room" ? header.bottom + 0.5 : rail.bottom + 0.5,
+          );
+          expect(
+            hits(control as Element),
+            `${label} is what a tap reaches`,
+          ).toBe(true);
+        }
+
+        const peek = room.querySelector(".sys-room-view-peek") as HTMLElement;
+        const label = peek.querySelector(
+          ".sys-room-view-peek-label",
+        ) as Element;
+        expect(hits(label), "the peek label is on top").toBe(true);
+        expect(
+          peek.contains(
+            document.elementFromPoint(
+              rect(label).left + 2,
+              rect(label).top + 2,
+            ),
+          ),
+        ).toBe(true);
+        expect(rect(peek).right).toBeLessThanOrEqual(rail.left + 0.5);
+
+        const tiles = [...room.querySelectorAll(".sys-room-tile")];
+        expect(tiles).toHaveLength(4);
+        expect(
+          new Set(tiles.map((tile) => Math.round(rect(tile).top))).size,
+          "one row of tiles",
+        ).toBe(1);
+        for (const tile of tiles) {
+          const box = rect(tile);
+          expect(box.height, "tile height").toBeGreaterThanOrEqual(80);
+          expect(box.bottom, "tiles stay above the peek").toBeLessThanOrEqual(
+            rect(peek).top + 0.5,
+          );
+          expect(box.right).toBeLessThanOrEqual(rail.left + 0.5);
+        }
+      });
+    }
+
+    it(`opens the stop question inside the room from the keyboard at ${width}x${height}`, async () => {
+      const room = await render(width, height, LIVE);
+      const disc = room.querySelector(".sys-record-btn") as HTMLElement;
+      disc.focus();
+      await userEvent.keyboard("{Enter}");
+      await frame();
+      const confirm = room.querySelector(".sys-record-confirm") as HTMLElement;
+      expect(confirm).not.toBeNull();
+      const box = rect(confirm);
+      const view = rect(room);
+      expect(box.left).toBeGreaterThanOrEqual(view.left - 0.5);
+      expect(box.top).toBeGreaterThanOrEqual(view.top - 0.5);
+      expect(box.right).toBeLessThanOrEqual(view.right + 0.5);
+      expect(box.bottom).toBeLessThanOrEqual(view.bottom + 0.5);
+    });
+
+    it(`stays inside the width at ${width}x${height} with a long session name and a locked chip`, async () => {
+      const room = await render(width, height, LIVE, {
+        sessionName: "Session 3: the long road to the aligned dialogue",
+        target: createElement(SessionTargetChip, {
+          locked: true,
+          target: { kind: "replace", fromSec: 724, toSec: 1049 },
+          session: "Session 3",
+        }),
+      });
+      const header = room.querySelector(".sys-room-view-header") as HTMLElement;
+      expect(header.getBoundingClientRect().height).toBeLessThanOrEqual(48);
+      expect(header.scrollWidth).toBeLessThanOrEqual(header.clientWidth + 1);
+      const end = room.querySelector(".sys-room-view-end button") as Element;
+      expect(hits(end)).toBe(true);
+      const pill = room.querySelector(".sys-pill") as Element;
+      expect(rect(pill).right).toBeLessThanOrEqual(rect(end).left + 0.5);
+    });
+
+    it(`has no horizontal overflow and keeps every control a scroll away at 200% text, ${width}x${height}`, async () => {
+      document.documentElement.style.fontSize = "200%";
+      const room = await render(width, height, LIVE);
+      await frame();
+      expect(room.scrollWidth, "no horizontal overflow").toBeLessThanOrEqual(
+        room.clientWidth + 1,
+      );
+      expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(
+        document.documentElement.clientWidth + 1,
+      );
+      // The room's own scroll is the fallback; each control can be brought into view.
+      for (const [label, control] of controlsOf(room, [
+        "more",
+        "mute",
+        "comment",
+        "pause",
+      ])) {
+        (control as HTMLElement).scrollIntoView({ block: "center" });
+        await frame();
+        expect(hits(control as Element), `${label} is reachable`).toBe(true);
+      }
+    });
+  }
+
+  it("shows only the numeral on a narrow clipped tile and the word on a wide one", async () => {
+    const room = await render(568, 275, LIVE, {
+      people: [{ ...ME, clipped: 2 }, GUEST],
+    });
+    const narrow = room.querySelector(".sys-room-clip-word") as HTMLElement;
+    expect(
+      rect(narrow.closest(".sys-room-tile") as Element).width,
+    ).toBeLessThan(144);
+    expect(getComputedStyle(narrow).display).toBe("none");
+    root?.unmount();
+    host?.remove();
+
+    await page.viewport(400, 300);
+    host = document.createElement("div");
+    host.style.cssText = "inline-size:180px;block-size:160px;";
+    document.body.appendChild(host);
+    root = createRoot(host);
+    root.render(
+      createElement(RoomTile, {
+        presence: "live",
+        person: { name: "Ava", colorIndex: 0 },
+        clipped: 3,
+      }),
+    );
+    await frame();
+    await frame();
+    const wide = host.querySelector(".sys-room-clip-word") as HTMLElement;
+    expect(getComputedStyle(wide).display).toBe("inline");
+    expect(
+      (host.querySelector(".sys-room-clip") as HTMLElement).innerText.trim(),
+    ).toBe("Clipped 3");
+  });
+});

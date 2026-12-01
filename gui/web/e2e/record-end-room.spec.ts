@@ -381,28 +381,38 @@ test.describe("End room from the Record header", () => {
     });
   }
 
-  test("closing the Comments sheet on a short phone returns End room", async ({
-    browser,
-  }: {
-    browser: Browser;
-  }) => {
-    await withShareableProject(async (projectPath) => {
-      await withBrowserPages(browser, [LAPTOP], async ([host]) => {
-        await markSharecutE2e(host!);
-        await openProject(host!, projectPath, { query: "&e2e=1" });
-        await createRecordRoom(host!, projectPath);
-        await goToStage(host!, "record");
-        await host!.setViewportSize({ width: 667, height: 375 });
-        await expect(headerEnd(host!)).toBeVisible();
-        await expect.poll(() => hitsEndRoom(host!)).toBe(true);
-        await host!.locator(".sys-room-view-peek").click();
-        const sheet = host!.getByRole("dialog", { name: "Comments and takes" });
-        await expect(sheet).toBeVisible();
-        await expect.poll(() => hitsEndRoom(host!)).toBe(false);
-        await sheet.getByRole("button", { name: "Close" }).click();
-        await expect(sheet).toHaveCount(0);
-        await expect.poll(() => hitsEndRoom(host!)).toBe(true);
+  // End room is the way out of the room, so it stays a tap away with the sheet
+  // open: on a landscape phone the sheet rests on the rail column beside it, on a
+  // short portrait phone it opens below the header.
+  for (const size of [
+    { width: 667, height: 375 },
+    { width: 360, height: 480 },
+  ]) {
+    test(`${size.width}x${size.height}: End room stays tappable with the Comments sheet open`, async ({
+      browser,
+    }: {
+      browser: Browser;
+    }) => {
+      await withShareableProject(async (projectPath) => {
+        await withBrowserPages(browser, [LAPTOP], async ([host]) => {
+          await markSharecutE2e(host!);
+          await openProject(host!, projectPath, { query: "&e2e=1" });
+          await createRecordRoom(host!, projectPath);
+          await goToStage(host!, "record");
+          await host!.setViewportSize(size);
+          await expect(headerEnd(host!)).toBeVisible();
+          await expect.poll(() => hitsEndRoom(host!)).toBe(true);
+          await host!.locator(".sys-room-view-peek").click();
+          const sheet = host!.getByRole("dialog", {
+            name: "Comments and takes",
+          });
+          await expect(sheet).toBeVisible();
+          await expect.poll(() => hitsEndRoom(host!)).toBe(true);
+          await sheet.getByRole("button", { name: "Close" }).click();
+          await expect(sheet).toHaveCount(0);
+          await expect.poll(() => hitsEndRoom(host!)).toBe(true);
+        });
       });
     });
-  });
+  }
 });

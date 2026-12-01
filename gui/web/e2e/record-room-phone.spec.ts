@@ -401,10 +401,14 @@ test.describe("record room on a phone", () => {
           await fillDisplayNameField(guest, name);
           await guest.getByRole("button", { name: "Allow microphone" }).click();
           const view = host.locator(".sys-room-view[data-embedded]");
-          // The embedded host never takes the landscape column: a phone is the row dock, from 768 px it is the desktop one.
+          // A phone takes the row dock upright and the right-edge rail sideways; from 768 px it is the desktop one.
           await expect(view).toHaveAttribute(
             "data-width",
-            width < 768 ? "phone" : "desktop",
+            width < 768
+              ? width > height
+                ? "phone-landscape"
+                : "phone"
+              : "desktop",
           );
           const note = view.locator(".sys-dock-reason");
           await expect(note).toBeVisible();
