@@ -1473,7 +1473,7 @@ def test_the_cli_hints_at_ducking_for_an_own_lane_insert(tmp_path: Path, project
     result = _insert(project, segment.id, 2.0, "--own-lane")
     assert result.exit_code == 0, result.output
     assert "podcast edit duck" in result.output
-    assert "full level" in result.output
+    assert "level the segment was saved with" in result.output
 
 
 def test_the_mcp_tool_takes_a_placement(tmp_path: Path, project: str) -> None:
@@ -1486,7 +1486,7 @@ def test_the_mcp_tool_takes_a_placement(tmp_path: Path, project: str) -> None:
     assert dry["placement"] == "own_lane"
     done = json.loads(tools.segment_insert_tool(project, segment.id, 2.0, placement="own_lane"))
     assert done["placement"] == "own_lane"
-    assert "full level" in (tools.segment_insert_tool.__doc__ or "")
+    assert "level it was saved with" in (tools.segment_insert_tool.__doc__ or "")
     assert "apply_ducking_tool" in (tools.segment_insert_tool.__doc__ or "")
 
 

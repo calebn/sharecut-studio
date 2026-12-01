@@ -8,6 +8,7 @@ import { selectionAnchor } from "../../commands/timelineReveal";
 import { timelineEndSec } from "../../edit/pickupTarget";
 import {
   segmentInsertAbandonedMessage,
+  segmentInsertedAbandonedMessage,
   segmentInsertedMessage,
   segmentInsertQueuedMessage,
 } from "../../edit/segmentInsertMessages";
@@ -63,21 +64,25 @@ function OpenInsertSegmentHost() {
     name: string;
     request: SegmentInsertRequest;
   }) => {
+    const { announceStatus } = useDawStore.getState();
+    const abandoned = () =>
+      !mounted.current || useDawStore.getState().projectPath !== projectPath;
     let outcome: Awaited<ReturnType<typeof insertSegment>>;
     try {
-      outcome = await insertSegment(held.projectPath, request);
+      outcome = await insertSegment(projectPath, request);
     } catch (error) {
-      if (mounted.current) throw error;
-      useDawStore
-        .getState()
-        .announceStatus(segmentInsertAbandonedMessage(name, error), {
-          tone: "error",
-        });
+      if (!abandoned()) throw error;
+      announceStatus(segmentInsertAbandonedMessage(name, error), {
+        tone: "error",
+      });
       return;
     }
-    const { announceStatus } = useDawStore.getState();
     if (outcome.queued) {
       announceStatus(segmentInsertQueuedMessage(name));
+      return;
+    }
+    if (abandoned()) {
+      announceStatus(segmentInsertedAbandonedMessage(name));
       return;
     }
     announceStatus(
@@ -93,7 +98,9 @@ function OpenInsertSegmentHost() {
     timelineEnd: held.timelineEnd,
     loadPreview,
     onInsert,
-    onClose: () => setOpen(false),
+    onClose: () => {
+      if (mounted.current) setOpen(false);
+    },
   };
   return phone || !anchorElement ? (
     <InsertSegmentCard {...common} form="bottom" open />

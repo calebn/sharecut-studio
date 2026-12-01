@@ -7,12 +7,37 @@ import {
   INSERT_FAILED,
   insertPreviewLines,
   PREVIEW_FAILED,
+  segmentInsertAbandonedMessage,
+  segmentInsertedAbandonedMessage,
   segmentInsertedMessage,
   segmentInsertMessage,
   segmentPreviewMessage,
 } from "./segmentInsertMessages";
 
 describe("segmentInsertMessages", () => {
+  it("says a refusal after leaving the episode was not inserted, without recovery text", () => {
+    for (const code of SEGMENT_INSERT_REFUSALS) {
+      expect(
+        segmentInsertAbandonedMessage(
+          "Cold open",
+          new ApiError("x", code, 409),
+        ),
+      ).toBe("Cold open was not inserted into the episode you left.");
+    }
+  });
+
+  it("says a non-refusal failure after leaving may have inserted", () => {
+    expect(segmentInsertAbandonedMessage('A "B" & C', new Error("boom"))).toBe(
+      'A "B" & C may not have been inserted into the episode you left; check that episode.',
+    );
+  });
+
+  it("says a success after leaving went into the episode you left", () => {
+    expect(segmentInsertedAbandonedMessage("Cold open")).toBe(
+      "Cold open was inserted into the episode you left.",
+    );
+  });
+
   it.each([
     ["music", "own_lane"],
     ["intro", "ripple"],
@@ -70,19 +95,19 @@ describe("segmentInsertMessages", () => {
     expect(insertPreviewLines(preview, "own_lane", MUSIC_BED)).toEqual([
       "Adds 0:22 at 0:05 on a new track.",
       "Nothing already in the episode moves.",
-      "It plays at full level over the voices. Ducking is a separate step (podcast edit duck).",
+      "It plays at the level it was saved with over the voices. Ducking is a separate step (podcast edit duck).",
       "The episode becomes 10:22 long.",
     ]);
     const plain = segment({ role: "music", duck_under_dialogue: false });
     expect(insertPreviewLines(preview, "own_lane", plain)[2]).toBe(
-      "It plays at full level until you run ducking (podcast edit duck), which lowers music under speech.",
+      "It plays at the level it was saved with until you run ducking (podcast edit duck), which lowers music under speech.",
     );
     const sfx = segment({ role: "sfx", duck_under_dialogue: false });
     expect(insertPreviewLines(preview, "own_lane", sfx)[2]).toBe(
-      "It plays at full level. It was not saved to duck under dialogue.",
+      "It plays at the level it was saved with. It was not saved to duck under dialogue.",
     );
     expect(insertPreviewLines(preview, "own_lane", null)[2]).toBe(
-      "It plays at full level. It was not saved to duck under dialogue.",
+      "It plays at the level it was saved with. It was not saved to duck under dialogue.",
     );
   });
 

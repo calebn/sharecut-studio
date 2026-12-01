@@ -643,12 +643,12 @@ describe("InsertSegmentCard placement", () => {
     [
       "saved to duck",
       true,
-      "It plays at full level over the voices. Ducking is a separate step (podcast edit duck).",
+      "It plays at the level it was saved with over the voices. Ducking is a separate step (podcast edit duck).",
     ],
     [
       "music not saved to duck",
       false,
-      "It plays at full level until you run ducking (podcast edit duck), which lowers music under speech.",
+      "It plays at the level it was saved with until you run ducking (podcast edit duck), which lowers music under speech.",
     ],
   ])(
     "words the own-lane preview truthfully (%s)",
@@ -689,7 +689,7 @@ describe("InsertSegmentCard placement", () => {
     await choose();
     expect(
       await screen.findByText(
-        "It plays at full level. It was not saved to duck under dialogue.",
+        "It plays at the level it was saved with. It was not saved to duck under dialogue.",
       ),
     ).toBeVisible();
   });
