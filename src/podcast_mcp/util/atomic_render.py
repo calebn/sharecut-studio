@@ -19,6 +19,8 @@ from podcast_mcp.util.coded_error import CodedPermissionError
 
 log = logging.getLogger(__name__)
 
+_PARTIAL_OF = re.compile(r"(?P<stem>.+)\.\d+\.[0-9a-f]{32}\.partial\.(?P<ext>.+)")
+
 
 def remove_partials(dest: Path) -> int:
     """Delete ``render_atomic`` temps of ``dest`` (``<stem>.<pid>.<hex>.partial<suffix>``).
@@ -115,8 +117,9 @@ def render_atomic_replace_all(
     Once every temp is rendered and ``before_publish`` has passed, each file of ``replace`` is
     renamed to a hidden backup, the destinations are linked in (a name another writer took raises
     ``FileExistsError``), and the backups are deleted. On any failure or cancel the published
-    files are removed and the backups restored, so the old set comes back byte for byte; a backup
-    rename the system refuses raises ``export_part_replace_failed``. A reader sees no snapshot in
+    files are removed and the backups restored, so the old set comes back byte for byte (unless
+    the system refuses a restore, or, with a journal, a removal: recovery then finishes it); a
+    backup rename the system refuses raises ``export_part_replace_failed``. A reader sees no snapshot in
     between.
 
     With *journal_stem* (a Part's stem, all files in one folder) the swap is journaled in a hidden
@@ -171,22 +174,32 @@ def render_atomic_replace_all(
             if journal is not None:
                 journal = _advance_journal(journal, "published")
         except BaseException:
-            restored = True
+            gone = True
             for dest in published:
                 try:
                     dest.unlink(missing_ok=True)
                 except OSError:
-                    restored = False
-            for old, backup in reversed(renamed):
+                    gone = False
+            # With a journal, a new file left in place must not meet restored old files: recovery
+            # would take the restored ones for new. So nothing is put back unless every new file
+            # is gone and the journal says rollback-only (``swapping``); otherwise recovery does it.
+            if journal is None or gone:
+                restored = gone
                 try:
-                    backup.rename(old)
+                    if journal is not None:
+                        journal = _advance_journal(journal, "swapping")
                 except OSError:
                     restored = False
-            _fsync_directory(directory)
-            # A rollback that left files behind keeps its journal, so recovery finishes it.
-            if journal is not None and restored:
-                with contextlib.suppress(OSError):
-                    journal.unlink()
+                else:
+                    for old, backup in reversed(renamed):
+                        try:
+                            backup.rename(old)
+                        except OSError:
+                            restored = False
+                _fsync_directory(directory)
+                if journal is not None and restored:
+                    with contextlib.suppress(OSError):
+                        journal.unlink()
             raise
         _swap_checkpoint("published")
         # The set is published; a backup that cannot be deleted is left hidden, not rolled back.
@@ -230,15 +243,20 @@ def _advance_journal(journal: Path, state: str) -> Path:
     return target
 
 
-def recover_replace_journals(export_dir: Path) -> list[str]:
+def recover_replace_journals(export_dir: Path, episode_name: str | None = None) -> list[str]:
     """Finish or undo every interrupted journaled swap in *export_dir*; the stems it settled.
 
     Callers hold ``render_lock``, so no swap is live. A ``published`` journal means the new set is
     complete: its backups are dropped. A ``swapping`` or ``linking`` one rolls back to the old
-    set. The lock plus refuse-first make that exact without reading the journal: ``replace`` was
-    every existing file of the Part's names, so a name of the Part with no backup is an old file
-    in ``swapping`` and a new (possibly torn) one in ``linking``. Safe to repeat. An ``OSError``
-    leaves the journal in place for the next run.
+    set. The journal's ``backups`` list (exact old and backup names) says what to restore or
+    drop; only when the journal is unreadable does recovery fall back to the ``.replaced`` names
+    of the Part. There ``replace`` was every existing file of the Part's names, so a name with no
+    backup is an old file in ``swapping`` and a new (possibly torn) one in ``linking``. Safe to
+    repeat. An ``OSError`` leaves the journal in place for the next run.
+
+    With *episode_name*, ``render_atomic`` temps a crashed writer left for a Part's names are
+    deleted too; the episode's own files are never a Part's, so their temps are left to their
+    writer.
     """
     from podcast_mcp.export.names import parse_replace_journal
 
@@ -251,7 +269,25 @@ def recover_replace_journals(export_dir: Path) -> list[str]:
             continue
         _recover_journal(export_dir, entry, *parsed)
         settled.append(parsed[0])
+    if episode_name is not None:
+        _reap_part_temps(export_dir, episode_name)
     return settled
+
+
+def _reap_part_temps(export_dir: Path, episode_name: str) -> None:
+    from podcast_mcp.export.names import PART_EXTENSIONS, episode_file_names, name_key
+
+    reserved = {name_key(name) for name in episode_file_names(episode_name)}
+    for path in export_dir.iterdir():
+        match = _PARTIAL_OF.fullmatch(path.name)
+        if (
+            match is not None
+            and match.group("ext") in PART_EXTENSIONS
+            and name_key(f"{match.group('stem')}.{match.group('ext')}") not in reserved
+            and path.is_file()
+            and not path.is_symlink()
+        ):
+            path.unlink(missing_ok=True)
 
 
 def _recover_journal(export_dir: Path, journal: Path, stem: str, state: str) -> None:
@@ -336,7 +372,7 @@ def _read_journal(journal: Path) -> dict[str, Any] | None:
             )
         ):
             return cast("dict[str, Any]", data)
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
         pass
     log.warning("unreadable overwrite journal %s; recovering from file names alone", journal.name)
     return None

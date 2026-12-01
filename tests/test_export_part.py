@@ -823,7 +823,7 @@ def test_an_export_after_a_committed_swap_drops_the_backups(ws, premix, monkeypa
 def test_a_recovery_the_system_refuses_stops_the_export_with_a_code(
     ws, premix, monkeypatch
 ) -> None:
-    def refuse(_export_dir: Path) -> list[str]:
+    def refuse(*_args: object) -> list[str]:
         raise PermissionError("in use")
 
     monkeypatch.setattr(service_module, "recover_replace_journals", refuse)
@@ -847,3 +847,19 @@ def test_an_export_with_no_journal_leaves_the_folder_as_it_found_it(ws, premix) 
     PipelineService(ws).export_part(5.0, 12.0, [{"ext": "mp3"}], name="Interview")
 
     assert {path: _digest(path) for path in untouched} == untouched
+
+
+def test_an_export_removes_the_temps_a_crashed_part_left_but_not_the_episodes(ws, premix) -> None:
+    export_dir = ws.project.export_dir()
+    export_dir.mkdir(parents=True, exist_ok=True)
+    episode = sanitize_export_stem(ws.project.name)
+    crashed = export_dir / f"Interview.4242.{'a' * 32}.partial.mp3"
+    chapters = export_dir / f"Interview.4242.{'b' * 32}.partial.chapters.json"
+    episode_temp = export_dir / f"{episode}.4242.{'c' * 32}.partial.mp3"
+    for path in (crashed, chapters, episode_temp):
+        path.write_bytes(b"half")
+
+    PipelineService(ws).export_part(5.0, 12.0, [{"ext": "mp3"}], name="Other")
+
+    assert not crashed.exists() and not chapters.exists()
+    assert episode_temp.read_bytes() == b"half"

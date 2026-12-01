@@ -2063,7 +2063,7 @@ def test_a_listing_logs_and_carries_on_when_recovery_is_refused(
 ) -> None:
     _interrupted_swap(folder)
 
-    def refuse(_export_dir: Path) -> list[str]:
+    def refuse(*_args: object) -> list[str]:
         raise PermissionError("in use")
 
     monkeypatch.setattr(export_files_module, "recover_replace_journals", refuse)
@@ -2073,3 +2073,16 @@ def test_a_listing_logs_and_carries_on_when_recovery_is_refused(
     assert listed
     assert "could not recover an interrupted part export" in caplog.text
     assert len(_hidden(folder)) == 2
+
+
+def test_a_listing_that_recovers_also_removes_a_crashed_parts_temp(ws, folder) -> None:
+    _interrupted_swap(folder)
+    crashed = folder / f"{STEM_PART}.4242.{'a' * 32}.partial.mp3"
+    episode_temp = folder / f"test_episode.4242.{'c' * 32}.partial.mp3"
+    crashed.write_bytes(b"half")
+    episode_temp.write_bytes(b"half")
+
+    ExportFilesService(ws, host_files=True).listed()
+
+    assert not crashed.exists()
+    assert episode_temp.exists()

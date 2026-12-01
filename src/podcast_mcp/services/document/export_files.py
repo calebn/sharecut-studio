@@ -352,7 +352,7 @@ class ExportFilesService:
             if render_lock_held(project):
                 return
             with render_lock(project, timeout=0):
-                recover_replace_journals(export_dir)
+                recover_replace_journals(export_dir, project.name)
         except (RenderBusyError, RuntimeError):
             return
         except OSError:

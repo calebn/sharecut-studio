@@ -414,3 +414,79 @@ def test_a_published_journal_deletes_only_its_own_backups(monkeypatch, export_di
     assert stale.read_bytes() == b"stale"
     stale.unlink()
     _assert_set(snapshot, NEW, allow_temps=True)
+
+
+def test_a_deeply_nested_journal_is_unreadable_not_a_crash(monkeypatch, export_dir, caplog) -> None:
+    snapshot = _killed_at(monkeypatch, export_dir, "linked[0]")
+    (journal,) = [p for p in snapshot.iterdir() if parse_replace_journal(p.name)]
+    journal.write_text("[" * 200000, encoding="utf-8")
+
+    recover_replace_journals(snapshot)
+
+    _assert_set(snapshot, OLD, allow_temps=True)
+    assert "unreadable overwrite journal" in caplog.text
+
+
+def test_recovery_with_an_episode_name_reaps_part_temps_only(export_dir) -> None:
+    part = export_dir / f"Other.1.{'a' * 32}.partial.srt"
+    episode = export_dir / f"Ep.1.{'b' * 32}.partial.srt"
+    plain = export_dir / f"Ep.1.{'b' * 32}.partial.zzz"
+    for path in (part, episode, plain):
+        path.write_bytes(b"x")
+
+    recover_replace_journals(export_dir, "Ep")
+
+    assert not part.exists()
+    assert episode.exists() and plain.exists()
+
+
+def _fail_in_process_at(monkeypatch, folder: Path, step: str) -> None:
+    def checkpoint(reached: str) -> None:
+        if reached == step:
+            raise RuntimeError("boom")
+
+    monkeypatch.setattr(atomic_render, "_swap_checkpoint", checkpoint)
+    with pytest.raises(RuntimeError):
+        _swap(folder)
+    monkeypatch.undo()
+
+
+def test_a_refused_backup_restore_in_process_leaves_recovery_the_old_set(
+    monkeypatch, export_dir
+) -> None:
+    real = Path.rename
+
+    def refuse(self: Path, target: Path) -> Path:
+        if self.name.startswith(f".{STEM}.srt.") and self.name.endswith(".replaced"):
+            raise PermissionError("open elsewhere")
+        return real(self, target)
+
+    monkeypatch.setattr(Path, "rename", refuse)
+    _fail_in_process_at(monkeypatch, export_dir, "linked[2]")
+    monkeypatch.undo()
+
+    recover_replace_journals(export_dir)
+
+    _assert_set(export_dir, OLD)
+    assert not _journals(export_dir)
+
+
+def test_a_refused_removal_in_process_puts_nothing_back_until_recovery(
+    monkeypatch, export_dir
+) -> None:
+    real = Path.unlink
+
+    def refuse(self: Path, missing_ok: bool = False) -> None:
+        if self.name == f"{STEM}.srt":
+            raise PermissionError("open elsewhere")
+        real(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", refuse)
+    _fail_in_process_at(monkeypatch, export_dir, "linked[2]")
+    monkeypatch.undo()
+    assert [n for n in _files(export_dir) if n.endswith(".replaced")]
+    assert _journals(export_dir) == [f".{STEM}.replace-linking.json"]
+
+    recover_replace_journals(export_dir)
+
+    _assert_set(export_dir, OLD)
