@@ -127,6 +127,20 @@ describe("arming", () => {
     ]);
   });
 
+  it("allows a new touch when an interrupted press never delivers a release", () => {
+    const fade = loneFade();
+    const down = press(fade, "pointerdown", 200, 112);
+    router.cancelPress(down);
+
+    // The browser starts a new touch with another pointer ID, without
+    // delivering pointerup or pointercancel for the interrupted touch.
+    press(fade, "pointerdown", 200, 112, 8);
+    router.longPress();
+    expect(fade).toHaveAttribute(ARMED_ATTR);
+    press(fade, "pointerup", 200, 112, 8);
+    expect(fade).not.toHaveAttribute(ARMED_ATTR);
+  });
+
   it("disarms only the element whose owner cancelled, and ignores the lift", () => {
     const fade = loneFade();
     const other = document.createElement("div");

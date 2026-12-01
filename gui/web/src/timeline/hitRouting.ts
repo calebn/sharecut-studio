@@ -1048,11 +1048,12 @@ export function attachHitRouting(
       route(event);
     };
 
+  const cancel = guard("cancel", onCancel);
   const listeners = [
     ["pointerdown", guard("down", onDown)],
     ["pointermove", guard("move", onMove)],
     ["pointerup", guard("up", onUp)],
-    ["pointercancel", guard("cancel", onCancel)],
+    ["pointercancel", cancel],
     ["click", onClick],
     ["contextmenu", onContextMenu],
   ] as const;
@@ -1085,7 +1086,9 @@ export function attachHitRouting(
     defers(down) {
       return phase.kind === "pressing" && phase.down === down;
     },
-    cancelPress: onCancel,
+    cancelPress(down) {
+      if (gesture.pointers.get(down.pointerId) === down) cancel(down);
+    },
     longPress() {
       const press = settle();
       if (!press) return;
