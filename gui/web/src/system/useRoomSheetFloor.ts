@@ -28,7 +28,9 @@ function panTop(root: HTMLElement): number {
  * The bottom inset is for a dock row, the end inset for the landscape guest's
  * dock column. An embedded host's column also publishes the column's foot as
  * the floor, because that room has no Player under it for the sheet to clear,
- * and the room header's foot as the top, so the sheet never covers End room.
+ * and the room header's foot as the top. The sheet keeps its usual slot, and
+ * may cover End room, when the slot under the header is shorter than the 4 rem
+ * floor in the live text size (the top is then not published).
  * That top is relative to the stage frame (the foot minus the Safari pan, if
  * any): the sheet's CSS adds `--viewport-pan-top` back.
  */
