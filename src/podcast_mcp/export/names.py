@@ -20,6 +20,12 @@ MAX_EXPORT_STEM_BYTES = MAX_FILENAME_COMPONENT_BYTES - _LONGEST_EXPORT_SUFFIX_BY
 
 # ``render_atomic`` temps: ``<stem>.<pid>.<32 hex>.partial.<ext>``.
 PARTIAL_TEMP = re.compile(r"\.\d+\.[0-9a-f]{32}\.partial\.")
+# What an overwrite moves a file to: ``.<file>.<32 hex>.replaced``.
+REPLACED_BACKUP = re.compile(r"\.(?P<file>.+)\.[0-9a-f]{32}\.replaced")
+REPLACE_JOURNAL_STATES = ("swapping", "linking", "published")
+_REPLACE_JOURNAL = re.compile(
+    rf"\.(?P<stem>.+)\.replace-(?P<state>{'|'.join(REPLACE_JOURNAL_STATES)})\.json"
+)
 PART_SUFFIX_LABEL = " - Part "
 # Room for the part number's digits; a number past this many digits is not reachable.
 _PART_NUMBER_DIGITS = 6
@@ -165,6 +171,20 @@ def part_stem_number(episode_name: str, stem: str) -> int | None:
         rf"{re.escape(_part_prefix(episode_name))}(\d+)", stem, flags=re.IGNORECASE
     )
     return int(match.group(1)) if match else None
+
+
+def replace_journal_name(stem: str, state: str) -> str:
+    """The hidden journal of an overwrite of Part *stem*; the file name carries the state.
+
+    Its 24 bytes beyond the stem fit the room ``MAX_EXPORT_STEM_BYTES`` leaves.
+    """
+    return f".{stem}.replace-{state}.json"
+
+
+def parse_replace_journal(file_name: str) -> tuple[str, str] | None:
+    """``(stem, state)`` of an overwrite journal's file name, or ``None`` for any other name."""
+    match = _REPLACE_JOURNAL.fullmatch(file_name)
+    return (match.group("stem"), match.group("state")) if match else None
 
 
 def stem_of(file_name: str, extension: str) -> str:

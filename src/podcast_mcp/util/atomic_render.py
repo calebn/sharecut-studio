@@ -3,15 +3,21 @@
 from __future__ import annotations
 
 import contextlib
+import json
+import logging
 import os
 import re
 import shutil
 import uuid
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import Any, cast
 
 from podcast_mcp.util.atomic_file import _fsync_directory, publish_completed_file
+from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.coded_error import CodedPermissionError
+
+log = logging.getLogger(__name__)
 
 
 def remove_partials(dest: Path) -> int:
@@ -102,6 +108,7 @@ def render_atomic_replace_all(
     *,
     replace: Sequence[Path] = (),
     before_publish: Callable[[], object] | None = None,
+    journal_stem: str | None = None,
 ) -> list[Path]:
     """Publish ``dests`` without clobbering, first moving the files in ``replace`` aside.
 
@@ -110,51 +117,207 @@ def render_atomic_replace_all(
     ``FileExistsError``), and the backups are deleted. On any failure or cancel the published
     files are removed and the backups restored, so the old set comes back byte for byte; a backup
     rename the system refuses raises ``export_part_replace_failed``. A reader sees no snapshot in
-    between, and a process crash leaves the old files as hidden ``.replaced`` backups: recovery is
-    not automatic.
+    between.
+
+    With *journal_stem* (a Part's stem, all files in one folder) the swap is journaled in a hidden
+    ``.<stem>.replace-<state>.json`` so a process that dies mid-swap is recovered by
+    ``recover_replace_journals``. Without it a crash leaves the old files as hidden ``.replaced``
+    backups.
     """
     for dest in dests:
         dest.parent.mkdir(parents=True, exist_ok=True)
     temps = [_partial_path(dest) for dest in dests]
+    directory = dests[0].parent
     published: list[Path] = []
-    backups: list[tuple[Path, Path]] = []
+    backups: list[tuple[Path, Path]] = [(old, _backup_path(old)) for old in replace]
+    renamed: list[tuple[Path, Path]] = []
+    journal: Path | None = None
     try:
-        render(temps)
-        if before_publish is not None:
-            before_publish()
-        for old in replace:
-            backup = _backup_path(old)
-            try:
-                old.rename(backup)
-            except OSError as exc:
-                raise CodedPermissionError(
-                    f"'{old.name}' could not be replaced; it may be open in another program. "
-                    "The earlier export is unchanged.",
-                    code="export_part_replace_failed",
-                ) from exc
-            backups.append((old, backup))
-        for tmp, dest in zip(temps, dests, strict=True):
-            _link_new(tmp, dest)
-            published.append(dest)
-    except BaseException:
-        for dest in published:
-            with contextlib.suppress(OSError):
-                dest.unlink(missing_ok=True)
-        for old, backup in reversed(backups):
-            with contextlib.suppress(OSError):
-                backup.rename(old)
-        if backups:
-            for directory in {old.parent for old, _ in backups}:
+        try:
+            render(temps)
+            if before_publish is not None:
+                before_publish()
+            if journal_stem is not None:
+                payload = {
+                    "version": 1,
+                    "dests": [dest.name for dest in dests],
+                    "temps": [tmp.name for tmp in temps],
+                    "backups": [[old.name, backup.name] for old, backup in backups],
+                }
+                journal = _journal_file(directory, journal_stem, "swapping")
+                write_json_atomic(journal, payload)
                 _fsync_directory(directory)
-        raise
+            _swap_checkpoint("journal")
+            for index, (old, backup) in enumerate(backups):
+                try:
+                    old.rename(backup)
+                except OSError as exc:
+                    raise CodedPermissionError(
+                        f"'{old.name}' could not be replaced; it may be open in another program. "
+                        "The earlier export is unchanged.",
+                        code="export_part_replace_failed",
+                    ) from exc
+                renamed.append((old, backup))
+                _swap_checkpoint(f"renamed[{index}]")
+            _fsync_directory(directory)
+            if journal is not None:
+                journal = _advance_journal(journal, "linking")
+            _swap_checkpoint("linking")
+            for index, (tmp, dest) in enumerate(zip(temps, dests, strict=True)):
+                _link_new(tmp, dest)
+                published.append(dest)
+                _swap_checkpoint(f"linked[{index}]")
+            _fsync_directory(directory)
+            if journal is not None:
+                journal = _advance_journal(journal, "published")
+        except BaseException:
+            restored = True
+            for dest in published:
+                try:
+                    dest.unlink(missing_ok=True)
+                except OSError:
+                    restored = False
+            for old, backup in reversed(renamed):
+                try:
+                    backup.rename(old)
+                except OSError:
+                    restored = False
+            _fsync_directory(directory)
+            # A rollback that left files behind keeps its journal, so recovery finishes it.
+            if journal is not None and restored:
+                with contextlib.suppress(OSError):
+                    journal.unlink()
+            raise
+        _swap_checkpoint("published")
+        # The set is published; a backup that cannot be deleted is left hidden, not rolled back.
+        leftover = False
+        for index, (_, backup) in enumerate(renamed):
+            try:
+                backup.unlink(missing_ok=True)
+            except OSError:
+                leftover = True
+            _swap_checkpoint(f"backup_deleted[{index}]")
+        _fsync_directory(directory)
+        if journal is not None and not leftover:
+            with contextlib.suppress(OSError):
+                journal.unlink()
+                _fsync_directory(directory)
     finally:
         for tmp in temps:
             tmp.unlink(missing_ok=True)
-    # The set is published; a backup that cannot be deleted is left hidden, not rolled back.
-    for _, backup in backups:
-        with contextlib.suppress(OSError):
-            backup.unlink(missing_ok=True)
     return list(dests)
+
+
+def _swap_checkpoint(step: str) -> None:
+    """Called after each step of a swap; a test replaces it to stop the swap at that point."""
+
+
+def _journal_file(directory: Path, stem: str, state: str) -> Path:
+    # Imported late: export.audio imports this module, so export.names cannot load at import time.
+    from podcast_mcp.export.names import replace_journal_name
+
+    return directory / replace_journal_name(stem, state)
+
+
+def _advance_journal(journal: Path, state: str) -> Path:
+    from podcast_mcp.export.names import parse_replace_journal
+
+    parsed = parse_replace_journal(journal.name)
+    assert parsed is not None
+    target = _journal_file(journal.parent, parsed[0], state)
+    os.replace(journal, target)
+    _fsync_directory(journal.parent)
+    return target
+
+
+def recover_replace_journals(export_dir: Path) -> list[str]:
+    """Finish or undo every interrupted journaled swap in *export_dir*; the stems it settled.
+
+    Callers hold ``render_lock``, so no swap is live. A ``published`` journal means the new set is
+    complete: its backups are dropped. A ``swapping`` or ``linking`` one rolls back to the old
+    set. The lock plus refuse-first make that exact without reading the journal: ``replace`` was
+    every existing file of the Part's names, so a name of the Part with no backup is an old file
+    in ``swapping`` and a new (possibly torn) one in ``linking``. Safe to repeat. An ``OSError``
+    leaves the journal in place for the next run.
+    """
+    from podcast_mcp.export.names import parse_replace_journal
+
+    if not export_dir.is_dir():
+        return []
+    settled: list[str] = []
+    for entry in sorted(export_dir.iterdir()):
+        parsed = parse_replace_journal(entry.name)
+        if parsed is None or not entry.is_file():
+            continue
+        _recover_journal(export_dir, entry, *parsed)
+        settled.append(parsed[0])
+    return settled
+
+
+def _recover_journal(export_dir: Path, journal: Path, stem: str, state: str) -> None:
+    from podcast_mcp.export.names import (
+        PARTIAL_TEMP,
+        REPLACE_JOURNAL_STATES,
+        REPLACED_BACKUP,
+        name_key,
+        part_file_names,
+    )
+
+    content = _read_journal(journal)
+    wanted = {name_key(name) for name in part_file_names(stem)}
+    entries = list(export_dir.iterdir())
+    backups: list[tuple[Path, str]] = []
+    for path in entries:
+        match = REPLACED_BACKUP.fullmatch(path.name)
+        if match is not None and name_key(match.group("file")) in wanted:
+            backups.append((path, match.group("file")))
+    if state == "published":
+        for backup, _ in backups:
+            backup.unlink(missing_ok=True)
+    else:
+        if state == "linking":
+            held = {name_key(original) for _, original in backups}
+            for path in entries:
+                if (
+                    name_key(path.name) in wanted - held
+                    and path.is_file()
+                    and not path.is_symlink()
+                ):
+                    path.unlink(missing_ok=True)
+            _fsync_directory(export_dir)
+            # Once the new files are gone a rerun must only restore, never delete again.
+            journal = _advance_journal(journal, "swapping")
+        for backup, original in backups:
+            os.replace(backup, export_dir / original)
+    if content is not None:
+        for name in content["temps"]:
+            if Path(name).name == name and PARTIAL_TEMP.search(name) is not None:
+                (export_dir / name).unlink(missing_ok=True)
+    journal.unlink(missing_ok=True)
+    # ``atomic_write`` names its temp ``.<journal name>.<16 hex>.tmp``.
+    journal_names = tuple(
+        f".{_journal_file(export_dir, stem, s).name}." for s in REPLACE_JOURNAL_STATES
+    )
+    for path in entries:
+        if path.name.startswith(journal_names) and path.name.endswith(".tmp"):
+            path.unlink(missing_ok=True)
+    _fsync_directory(export_dir)
+
+
+def _read_journal(journal: Path) -> dict[str, Any] | None:
+    """The journal's content, or ``None`` (with a warning) when it cannot be trusted."""
+    try:
+        data = json.loads(journal.read_text(encoding="utf-8"))
+        if (
+            data["version"] == 1
+            and isinstance(data["temps"], list)
+            and all(isinstance(name, str) for name in data["temps"])
+        ):
+            return cast("dict[str, Any]", data)
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    log.warning("unreadable overwrite journal %s; recovering from file names alone", journal.name)
+    return None
 
 
 def _backup_path(dest: Path) -> Path:
