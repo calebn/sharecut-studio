@@ -1,8 +1,11 @@
 import { test } from "@playwright/test";
+import { postDocumentCommand } from "../e2e/documentCommand";
 import {
   checkMixGeometry,
   checkNativeMixEdits,
+  LONG_MIX_NAME,
   openPhoneMix,
+  SHORT_MIX_NAME,
 } from "../e2e/phoneMix";
 import { checkPhoneMixFocus } from "../e2e/phoneMixFocus";
 import { withShareableProject } from "../e2e/shareableProject";
@@ -16,6 +19,14 @@ test("phone Mix native edits and touch geometry across engines", async ({
   await withShareableProject(async (projectPath) => {
     await openProject(page, projectPath);
     await checkNativeMixEdits(page, projectPath);
+    for (const label of [LONG_MIX_NAME, SHORT_MIX_NAME])
+      await postDocumentCommand(
+        page,
+        "mix-geometry",
+        "AddTrack",
+        { label },
+        projectPath,
+      );
     await openPhoneMix(page);
     await checkMixGeometry(page, info, {
       suite: "compat",
