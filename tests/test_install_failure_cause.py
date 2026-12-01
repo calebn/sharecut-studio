@@ -190,6 +190,44 @@ def test_the_plain_sentences_are_unchanged() -> None:
     assert failure is not None and failure.plain == install_failure._PLAIN["network"]
 
 
+def test_the_nearest_cause_in_a_chain_wins() -> None:
+    reset = ConnectionResetError("reset")
+    reset.__context__ = _verify_error()
+    assert network_cause(_url_error(reset))[0] == "reset"
+
+
+def test_the_context_is_followed_as_well_as_the_cause() -> None:
+    wrapper = OSError("wrap")
+    wrapper.__context__ = _verify_error()
+    assert network_cause(wrapper)[0] == "tls_verify"
+
+
+def test_a_shallower_branch_is_read_before_a_deeper_one() -> None:
+    deep = OSError("deep")
+    deep.__cause__ = ConnectionRefusedError("refused")
+    top = OSError("top")
+    top.__cause__ = TimeoutError("timeout")
+    top.__context__ = deep
+    assert network_cause(top)[0] == "timeout"
+
+
+def test_only_the_last_attempt_of_a_failed_download_is_read() -> None:
+    failed = _attempts(_url_error(_verify_error()), OSError("plain"))
+    failed.__cause__ = socket.gaierror("dns")
+    assert network_cause(failed)[0] == "other_network"
+    assert network_cause(_attempts(_url_error(_verify_error()), _url_error(TimeoutError())))[0] == (
+        "timeout"
+    )
+
+
+@pytest.mark.parametrize(("wraps", "cause"), [(7, "tls_verify"), (8, "other_network")])
+def test_the_walk_reads_eight_links(wraps: int, cause: str) -> None:
+    exc: BaseException = _verify_error()
+    for _ in range(wraps):
+        exc = _chained(OSError("wrap"), exc)
+    assert network_cause(exc)[0] == cause
+
+
 def test_the_chain_names_the_classes_walked() -> None:
     failure = classify(CASES[0][1], label=LABEL, fix="f")
     assert failure is not None

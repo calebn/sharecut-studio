@@ -457,6 +457,56 @@ def test_the_staged_ca_file_must_exist_parse_and_hold_real_roots(tmp_path: Path)
     payload.check_trust_store(tmp_path)
 
 
+@pytest.mark.parametrize(("certificates", "ok"), [(49, False), (50, True)])
+def test_the_staged_ca_file_needs_at_least_fifty_roots(
+    tmp_path: Path, certificates: int, ok: bool
+) -> None:
+    _staged_pem(tmp_path, certificates)
+    if ok:
+        payload.check_trust_store(tmp_path)
+    else:
+        with pytest.raises(payload.PayloadError, match="49 certificates, expected at least 50"):
+            payload.check_trust_store(tmp_path)
+
+
+def test_loading_the_plan_refuses_a_plan_without_the_ca_package(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    contract = payload.load_contract()
+    without = _plan_with(("anyio", payload.PackageClass.PURE_WHEEL))
+    monkeypatch.setattr(payload, "run", lambda *_a, **_k: "")
+    monkeypatch.setattr(payload, "parse_export", lambda _text: [])
+    monkeypatch.setattr(payload, "plan_packages", lambda *_a: without)
+    with pytest.raises(payload.PayloadError, match="certifi is not in the iOS package plan"):
+        payload.load_plan(contract)
+
+
+def test_a_build_checks_the_trust_store_before_the_staged_tree_replaces_the_payload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    contract = payload.load_contract()
+    out = tmp_path / "payload"
+    framework = tmp_path / "framework"
+    framework.mkdir()
+    seen: list[tuple[bool, bool]] = []
+
+    def refuse(site: Path) -> None:
+        seen.append((site.is_dir(), (out / "app_packages").exists()))
+        raise payload.PayloadError("trust store refused")
+
+    monkeypatch.setattr(payload, "PAYLOAD_DIR", out)
+    monkeypatch.setattr(payload, "cache_dir", lambda: tmp_path / "cache")
+    monkeypatch.setattr(payload, "ensure_support", lambda *_a: framework)
+    monkeypatch.setattr(payload, "build_engine_wheel", lambda _d: tmp_path / "engine.whl")
+    monkeypatch.setattr(payload, "extract_wheel", lambda *_a: None)
+    monkeypatch.setattr(payload, "check_site_packages", lambda *_a: None)
+    monkeypatch.setattr(payload, "check_trust_store", refuse)
+    with pytest.raises(payload.PayloadError, match="trust store refused"):
+        payload.build(contract, "iphonesimulator", payload.Plan(()), "digest", "rustc")
+    assert seen == [(True, False)]
+    assert (out / "app_packages.tmp").is_dir() and not (out / "app_packages").exists()
+
+
 def test_the_committed_plan_ships_certifi_and_the_contract_does_not_exclude_it() -> None:
     loaded = payload.load_contract()
     assert "certifi" not in loaded.excluded

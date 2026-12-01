@@ -396,6 +396,19 @@ def test_the_ffmpeg_step_runs_the_real_check_against_the_unpacked_app(
     assert report.problems == ("Frameworks/FFmpeg.framework/FFmpeg is missing",)
 
 
+def test_the_trust_store_step_runs_the_real_check_against_the_unpacked_app(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(release_plan, "unpack", lambda ws: tmp_path)
+    step = next(
+        s for s in release_plan.artifact_checks(None, LAYOUT, False) if s.name == "trust store"
+    )
+    report = step.action(release_plan.Workspace(out=tmp_path, build_number="1.2.3"))
+    assert report is not None
+    assert report.name == "trust store"
+    assert report.problems == ("app_packages/certifi/cacert.pem: missing",)
+
+
 def test_the_whisper_framework_is_built_and_assembled_after_ffmpeg_and_before_the_payload() -> None:
     for signing in (Signing.APP_STORE, Signing.NONE):
         plan = release_plan.plan_build(build_inputs(signing), LAYOUT, NOISY, "/rustup:/usr/bin")

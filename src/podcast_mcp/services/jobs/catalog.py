@@ -12,6 +12,7 @@ from podcast_mcp.services.jobs.events import LIVE_JOB_STATUSES
 from podcast_mcp.services.jobs.job import Job
 
 _AGENT_LIVE_LIMIT = 8
+_BOOTSTRAP_RECENT = 3
 
 
 class JobCatalog:
@@ -111,10 +112,20 @@ class JobCatalog:
             }
 
     def recent_snapshots(self, *, limit: int = 10) -> list[dict[str, Any]]:
-        """Last ≤ ``limit`` job snapshots for a diagnostics bundle."""
+        """Last ≤ ``limit`` job snapshots for a diagnostics bundle.
+
+        Recent model downloads come first (the live one, then up to ``_BOOTSTRAP_RECENT - 1``
+        finished), since a failed download is the only job carrying a failure cause.
+        """
         with self._lock:
             ordered: list[Job] = []
             seen: set[str] = set()
+            downloads = [self._bootstrap_job] if self._bootstrap_job is not None else []
+            downloads.extend(reversed(self._bootstrap_finished.values()))
+            for download in downloads[:_BOOTSTRAP_RECENT]:
+                if download.id not in seen:
+                    seen.add(download.id)
+                    ordered.append(download)
             for job_id in reversed(self._finished_order):
                 archived = self._finished.get(job_id)
                 if archived is None or archived.id in seen:

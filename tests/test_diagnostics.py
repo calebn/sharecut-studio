@@ -9,6 +9,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
+from tests.polling import wait_for
 from typer.testing import CliRunner
 
 from podcast_mcp.cli.setup_cmd import setup_app
@@ -478,6 +479,68 @@ def test_diagnostics_routes_host_only(tmp_path: Path, monkeypatch: pytest.Monkey
     assert remote.status_code == 403
 
 
+def test_bundle_route_reports_the_cause_of_a_failed_model_download(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("fastapi")
+    import ssl
+    import urllib.error
+
+    from podcast_mcp.engines.models import registry
+    from podcast_mcp.engines.models.word_aligner import WordAlignerMissingError
+    from podcast_mcp.gui.server import create_app
+    from podcast_mcp.services.jobs import shared_job_manager
+
+    monkeypatch.setattr(
+        "podcast_mcp.services.support.diagnostics.run_doctor_checks",
+        lambda _p=None: DoctorReport(),
+    )
+    monkeypatch.setattr(
+        "podcast_mcp.services.support.diagnostics.component_status",
+        lambda: {"ready": True, "models": [], "tools": {}},
+    )
+    monkeypatch.setattr(
+        "podcast_mcp.gui.routes.bootstrap.component_status",
+        lambda whisper_model=None: {"ready": False, "models": [], "tools": {}},
+    )
+    monkeypatch.setattr(
+        "podcast_mcp.services.support.diagnostics.ffmpeg_probe_info",
+        lambda: {
+            "ffmpeg": {"ok": True, "version": "ffmpeg", "path": "ffmpeg", "source": "system"},
+            "ffprobe": {"ok": True, "version": "ffprobe", "path": "ffprobe"},
+        },
+    )
+    monkeypatch.setattr(
+        registry, "word_aligner_problem", lambda *a, **k: WordAlignerMissingError("onnx-base")
+    )
+
+    def refuse(*a, force=False, on_progress=None):
+        raise urllib.error.URLError(ssl.SSLCertVerificationError("certificate verify failed"))
+
+    monkeypatch.setattr(registry, "bootstrap_word_aligner", refuse)
+    for module in ("gui.routes.diagnostics", "services.support.diagnostics"):
+        monkeypatch.setattr(f"podcast_mcp.{module}.default_bundle_dir", lambda: tmp_path)
+    shared_job_manager(reset=True)
+    client = TestClient(create_app())
+
+    started = client.post("/api/bootstrap/run", json={"components": ["word-aligner"]})
+    job_id = started.json()["job"]["id"]
+    wait_for(
+        lambda: (
+            client.get(f"/api/bootstrap/status-job?job_id={job_id}").json()["job"]["status"]
+            == "error"
+        )
+    )
+
+    created = client.post("/api/diagnostics/bundle", json={"out_dir": str(tmp_path)})
+    assert created.status_code == 200
+    jobs = _report(tmp_path / created.json()["filename"])["jobs"]
+    assert [j["kind"] for j in jobs] == ["bootstrap"]
+    assert jobs[0]["status"] == "error"
+    assert jobs[0]["cause"] == "tls_verify"
+    assert set(jobs[0]) == {"kind", "status", "phase", "elapsed_sec", "message", "cause"}
+
+
 def test_run_doctor_checks_is_the_cli_implementation() -> None:
     report = run_doctor_checks()
     assert report.checks
@@ -625,6 +688,7 @@ def test_build_bundle_logs_jobs_and_env(tmp_path: Path, monkeypatch: pytest.Monk
     )
     body = _report(report.path)
     assert body["jobs"][3]["cause"] == "tls_verify"
+    assert set(body["jobs"][3]) == {"kind", "status", "phase", "elapsed_sec", "message", "cause"}
     assert "cause" not in body["jobs"][4] and "cause" not in body["jobs"][0]
     assert "https://h/secret" not in json.dumps(body)
     assert body["gui_dist_present"] is True
