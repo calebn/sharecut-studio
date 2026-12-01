@@ -1246,6 +1246,46 @@ def test_a_bad_clip_elsewhere_does_not_stop_mapping(minimal_project, tmp_workspa
     assert (start, end) == pytest.approx((0.5, 1.5))
     path, offset = timeline_to_source(proj, "host", 2.5)
     assert path.resolve() == (raw / "take.wav").resolve()
+    assert offset == pytest.approx(1.5)
+    # A bad clip right after a window that ends inside the take never gets read.
+    proj.clips[-1].timeline_start = 4.0
+    path, start, end = timeline_range_to_source(proj, "host", 2.5, 3.0)
+    assert path.resolve() == (raw / "take.wav").resolve()
+    assert (start, end) == pytest.approx((1.5, 2.0))
+
+
+def test_a_window_in_host_audio_placed_on_another_lane_stops_before_the_take(
+    minimal_project, tmp_workspace
+) -> None:
+    """Host audio a guest-lane clip places still stops where the take begins, in host time."""
+    raw = _host_with_a_take(minimal_project, tmp_workspace)
+    _noise_wav(raw / "guest.wav", 3, 4)
+    proj = load_project(minimal_project)
+    proj.tracks.append(
+        Track(
+            id="guest",
+            label="Guest",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/guest.wav", duration_sec=4, sample_rate=16_000, channels=1),
+        )
+    )
+    proj.sources.append(
+        SourceRecording(id="hostsrc", path="raw/host.wav", duration_sec=4, sample_rate=16_000)
+    )
+    proj.clips = [
+        Clip(
+            id="d",
+            track_id="guest",
+            source_id="hostsrc",
+            source_start=1.0,
+            source_end=3.0,
+            timeline_start=0.0,
+        ),
+        proj.clips[1],
+    ]
+    path, start, end = timeline_range_to_source(proj, "host", 1.0, 3.0)
+    assert path.resolve() == (raw / "host.wav").resolve()
+    assert (start, end) == pytest.approx((2.0, 3.0), abs=1e-6)
 
 
 def test_an_empty_window_is_refused(minimal_project, tmp_workspace) -> None:
