@@ -354,7 +354,8 @@ tab knew when it was pressed, so it is refused too rather than guessing. The toa
 Undo keeps its own entry even when it waits behind a Mod+Z.
 
 **Undo brings back a range a Cut or Split consumed (#3505).** A range or words
-Cut, and a Split at a range's edges, remember the range and the history entry the
+Cut, and the Split verb on a range or words (it splits at their edges, and passes
+`atRangeEdges` to `edit.bladeCut`), remember the range and the history entry the
 edit left (`commands/rangeUndo.ts`). When this tab's Undo succeeds for that entry,
 in the same opening, and the person has selected nothing since (a Split's own
 pieces do not count) and is not drawing a range, the range is selected again, as

@@ -56,6 +56,36 @@ function projectWith(
   };
 }
 
+/** Two words on the host, at 5.1 to 6 s and 14 to 14.9 s. */
+function withWords(
+  project: ReturnType<typeof minimalProject>,
+): ReturnType<typeof minimalProject> {
+  return {
+    ...project,
+    transcript: {
+      utterances: [
+        {
+          track_id: "host",
+          speaker: "Host",
+          start: 5.1,
+          end: 14.9,
+          text: "one two",
+          words: [
+            { text: "one", start: 5.1, end: 6, word_index: 0 },
+            { text: "two", start: 14, end: 14.9, word_index: 1 },
+          ],
+        },
+      ],
+    },
+  };
+}
+const words: Selection = {
+  kind: "transcriptRange",
+  trackId: "host",
+  startWordIndex: 0,
+  endWordIndex: 1,
+};
+
 const whole = clipRow({
   id: "c1",
   track_id: "host",
@@ -65,7 +95,7 @@ const whole = clipRow({
   timeline_start: 0,
   timeline_end: 20,
 });
-const before = projectWith([whole], "h-before");
+const before = withWords(projectWith([whole], "h-before"));
 const target = makeRangeTarget(before, [{ start: 5, end: 15 }], ["host"])!;
 const range: Selection = { kind: "range", target };
 
@@ -80,9 +110,11 @@ function piece(id: string, start: number, end: number) {
     timeline_end: end,
   });
 }
-const afterSplit = projectWith(
-  [piece("c1", 0, 5), piece("c2", 5, 15), piece("c3", 15, 20)],
-  "h-split",
+const afterSplit = withWords(
+  projectWith(
+    [piece("c1", 0, 5), piece("c2", 5, 15), piece("c3", 15, 20)],
+    "h-split",
+  ),
 );
 const afterCut = projectWith([piece("c1", 0, 5), piece("c3", 5, 10)], "h-cut");
 
@@ -158,11 +190,15 @@ describe("Undo brings back the range a Cut or Split consumed (#3505)", () => {
         command: { payload: { result: { operation: "split_clips_at" } } },
       };
     });
-    await execute(
-      "edit.bladeCut",
-      { atTime: 5, extraAtTimes: [15], trackIds: ["host"] },
-      { skipWhen: true },
-    );
+    expect(await execute("edit.split", {}, { skipWhen: true })).toEqual({
+      status: "ok",
+    });
+    expect(
+      vi.mocked(submitQueuedDocumentCommand).mock.calls[0]?.[2],
+    ).toMatchObject({
+      at_time: 5,
+      extra_at_times: [15],
+    });
     expect(selectedClipIdsOf(selection())).toEqual(["c2"]);
 
     serverUndoes();
@@ -170,6 +206,43 @@ describe("Undo brings back the range a Cut or Split consumed (#3505)", () => {
       await execute("history.undo", { expectedHeadId: "h-split" }),
     ).toEqual({ status: "ok" });
     expect(selection()).toEqual(range);
+  });
+
+  it("selects the words again when Undo reverts a Split of them", async () => {
+    useDawStore.setState({ selection: words });
+    vi.mocked(submitQueuedDocumentCommand).mockImplementation(async () => {
+      useDawStore.setState({ project: afterSplit });
+      return {
+        history_head_id: "h-split",
+        split_outcome: {
+          kind: "split",
+          times: [5.1, 14.9],
+          pieces: [{ track_id: "host", clip_id: "c2" }],
+        },
+        command: { payload: { result: { operation: "split_clips_at" } } },
+      };
+    });
+    expect(await execute("edit.split", {}, { skipWhen: true })).toEqual({
+      status: "ok",
+    });
+    serverUndoes();
+    await execute("history.undo", { expectedHeadId: "h-split" });
+    expect(selection()).toEqual(words);
+  });
+
+  it("selects the words again when Undo reverts a Cut of them", async () => {
+    useDawStore.setState({ selection: words });
+    vi.mocked(submitDocumentCommand).mockImplementation(async () => {
+      useDawStore.setState({ project: afterCut });
+      return { type: "Applied", history_head_id: "h-cut" };
+    });
+    expect(await execute("range.cut", {}, { skipWhen: true })).toEqual({
+      status: "ok",
+    });
+    expect(selection()).toBeNull();
+    serverUndoes();
+    await execute("history.undo", { expectedHeadId: "h-cut" });
+    expect(selection()).toEqual(words);
   });
 
   it("leaves a selection the person made after the edit", async () => {

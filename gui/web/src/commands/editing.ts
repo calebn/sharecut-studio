@@ -26,6 +26,7 @@ import { useDawStore } from "../state/dawStore";
 import {
   clipsSelection,
   inspectorOpenFor,
+  isRangeSelection,
   selectedClipIdsOf,
   selectedTrackIdsOf,
 } from "../state/selection";
@@ -46,11 +47,7 @@ import { inProject } from "./envelopes";
 import { registerCommand } from "./execute";
 import { runFocusedClipHandle } from "./focusedClipHandle";
 import { runRangeAction } from "./rangeActions";
-import {
-  noteSplitPieces,
-  rememberConsumedRange,
-  splitsAtRangeEdges,
-} from "./rangeUndo";
+import { noteSplitPieces, rememberConsumedRange } from "./rangeUndo";
 import { resolveTrackId } from "./targets";
 import { enqueueTrackMutate } from "./trackMutation";
 import type { ExecuteResult } from "./types";
@@ -160,6 +157,7 @@ async function runSplitAt(
   atTime: number,
   extraAtTimes: readonly number[],
   trackIds: readonly string[] | null,
+  atRangeEdges: boolean,
 ): Promise<ExecuteResult> {
   const s = useDawStore.getState();
   if (!s.project || !canSuggestStructuralFor(s)) {
@@ -173,7 +171,8 @@ async function runSplitAt(
       );
   const scope = documentScope();
   const held = s.selection;
-  const consumesRange = splitsAtRangeEdges(held, atTime, extraAtTimes);
+  // The Split verb splits a range or words at their own edges; its Undo brings the range back.
+  const consumesRange = atRangeEdges && isRangeSelection(held);
   const selection = splitSelectionIntent(scope, held);
   let waitingForDisplay = false;
   try {
@@ -290,7 +289,7 @@ export function registerPrimaryEditingCommands(): void {
     const trackIds = Array.isArray(args.trackIds)
       ? args.trackIds.filter((id): id is string => typeof id === "string")
       : null;
-    return runSplitAt(atTime, extra, trackIds);
+    return runSplitAt(atTime, extra, trackIds, args.atRangeEdges === true);
   });
 
   registerCommand("create.menu", () =>
