@@ -12,7 +12,7 @@ import pytest
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits import cut_application, verdict_cache
 from podcast_mcp.edits.cut_application import source_cut_placement
-from podcast_mcp.edits.decisions import _source_extents
+from podcast_mcp.edits.decisions import HeldEdit, _source_extents
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.models import Clip, EpisodeProject, MediaAsset, Track, TrackRole, save_project
 from podcast_mcp.services.app import ProjectWorkspace
@@ -58,7 +58,8 @@ def _workspace(project: EpisodeProject) -> ProjectWorkspace:
     return ProjectWorkspace.open(save_project(project))
 
 
-def _count_runs(monkeypatch) -> Counter[str]:
+def _approve_all(project: EpisodeProject, monkeypatch) -> tuple[int, list[str], Counter[str]]:
+    """Approve all on ``project`` in memory: how many applied, which were held, runs per cut."""
     real = cut_application._apply_source_remove
     runs: Counter[str] = Counter()
 
@@ -67,30 +68,30 @@ def _count_runs(monkeypatch) -> Counter[str]:
         return real(project, edit, **kwargs)
 
     monkeypatch.setattr(cut_application, "_apply_source_remove", spy)
-    return runs
+    held: list[HeldEdit] = []
+    ids = [e.id for e in project.edit_decisions]
+    count = cut_application.approve_edits(project, ids, defaults=load_defaults(), held_out=held)
+    return count, [h.edit_id for h in held], runs
 
 
 def test_a_hold_outside_every_window_reruns_nothing(tmp_path, monkeypatch):
-    ws = _workspace(
-        _project(tmp_path, _cut("ok-a", 20, 20.4), _cut("held", 1.2, 1.6), _cut("ok-b", 30, 30.4))
+    project = _project(
+        tmp_path, _cut("ok-a", 20, 20.4), _cut("held", 1.2, 1.6), _cut("ok-b", 30, 30.4)
     )
-    runs = _count_runs(monkeypatch)
 
-    assert EditService(ws).approve(["ok-a", "held", "ok-b"], held_out=[]) == 2
-    assert runs == {"held": 1, "ok-a": 1, "ok-b": 1}
+    assert _approve_all(project, monkeypatch) == (2, ["held"], {"held": 1, "ok-a": 1, "ok-b": 1})
 
 
 def test_a_hold_inside_a_window_reruns_the_cut_that_read_it(tmp_path, monkeypatch):
     # ok-a sits 1.4 s from the held cut: further than "right beside" (0.5 s), so the old rule
     # kept its verdict, though its check read the held cut as removed.
-    ws = _workspace(
-        _project(tmp_path, _cut("ok-a", 3, 3.4), _cut("held", 1.2, 1.6), _cut("ok-b", 30, 30.4))
+    project = _project(
+        tmp_path, _cut("ok-a", 3, 3.4), _cut("held", 1.2, 1.6), _cut("ok-b", 30, 30.4)
     )
-    runs = _count_runs(monkeypatch)
-    held: list = []
 
-    assert EditService(ws).approve(["ok-a", "held", "ok-b"], held_out=held) == 2
-    assert [h.edit_id for h in held] == ["held"]
+    count, held, runs = _approve_all(project, monkeypatch)
+
+    assert (count, held) == (2, ["held"])
     assert runs["held"] == 1
     assert runs["ok-a"] == 2
 
@@ -123,7 +124,6 @@ def test_the_propose_check_lists_every_hold_in_one_pass(tmp_path, monkeypatch):
 
 def test_verify_mode_fails_when_approving_the_rest_holds_more(tmp_path, monkeypatch):
     ws = _workspace(_project(tmp_path, _cut("a", 20, 20.4), _cut("b", 30, 30.4)))
-    from podcast_mcp.edits.decisions import HeldEdit
 
     def listing(self, ids=None):
         return [HeldEdit(ids[0], "cut", "held for the test")], []
