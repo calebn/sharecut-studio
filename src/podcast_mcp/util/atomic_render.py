@@ -138,7 +138,8 @@ def render_atomic_replace_all(
             published.append(dest)
     except BaseException:
         for dest in published:
-            dest.unlink(missing_ok=True)
+            with contextlib.suppress(OSError):
+                dest.unlink(missing_ok=True)
         for old, backup in reversed(backups):
             with contextlib.suppress(OSError):
                 backup.rename(old)

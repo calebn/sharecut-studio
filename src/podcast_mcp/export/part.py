@@ -52,7 +52,7 @@ class PartExport:
     measured: dict[str, float | None] | None
     issues: list[str]
     target: MasterTarget
-    # File names of an earlier export this one replaced and did not write again.
+    # File names of the earlier export this one replaced (rewritten ones included).
     replaced: list[str]
 
     def job_result(self) -> dict[str, Any]:
@@ -157,7 +157,7 @@ def part_audio_plan(export_cfg: dict[str, Any]) -> tuple[ExportFormatSpec, ...]:
 
 
 def part_sidecar_formats(project: EpisodeProject) -> tuple[str, ...]:
-    """Transcript formats a Part writes: md and srt always, vtt and txt when the episode has them.
+    """Transcript formats a Part writes: md, srt, vtt and txt, only when the episode has transcripts.
 
     The reading copy has no Part form.
     """
