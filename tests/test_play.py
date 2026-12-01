@@ -10,7 +10,6 @@ from typer.testing import CliRunner
 from play_patch import patch_play
 from podcast_mcp.cli.main import app
 from podcast_mcp.engines.timemap import (
-    TimelineMapError,
     timeline_range_to_source,
     timeline_to_source,
 )
@@ -1195,10 +1194,36 @@ def test_a_clip_from_another_recording_maps_into_that_recording(
     assert (start, end) == pytest.approx((0.0, 2.0))
 
 
-def test_a_window_across_two_recordings_is_refused(minimal_project, tmp_workspace) -> None:
-    _host_with_a_take(minimal_project, tmp_workspace)
-    with pytest.raises(TimelineMapError, match="different recordings"):
-        timeline_range_to_source(load_project(minimal_project), "host", 1.5, 2.5)
+def test_a_window_reads_only_the_recording_it_starts_in(minimal_project, tmp_workspace) -> None:
+    """A window never plays one recording's audio where another recording renders."""
+    raw = _host_with_a_take(minimal_project, tmp_workspace)
+    proj = load_project(minimal_project)
+    host, take = (raw / "host.wav").resolve(), (raw / "take.wav").resolve()
+    # Starting in the host clip, it stops where the take starts.
+    path, start, end = timeline_range_to_source(proj, "host", 1.5, 2.5)
+    assert (path.resolve(), start, end) == (host, pytest.approx(1.5), pytest.approx(2.0))
+    # Starting in the take, it stops at the take's end, also past the end of the timeline
+    # (a padded play near the end of the episode).
+    path, start, end = timeline_range_to_source(proj, "host", 3.0, 5.0)
+    assert (path.resolve(), start, end) == (take, pytest.approx(2.0), pytest.approx(3.0))
+    # A host clip after the take does not let the window run through the take.
+    proj.clips.append(
+        Clip(id="c3", track_id="host", source_start=2.0, source_end=4.0, timeline_start=4.0)
+    )
+    path, start, end = timeline_range_to_source(proj, "host", 1.0, 5.0)
+    assert (path.resolve(), start, end) == (host, pytest.approx(1.0), pytest.approx(2.0))
+
+
+def test_a_window_to_a_clip_end_that_is_not_exact_stays_in_the_clip(
+    minimal_project, tmp_workspace
+) -> None:
+    raw = _host_with_a_take(minimal_project, tmp_workspace)
+    proj = load_project(minimal_project)
+    take_clip = proj.clips[1]
+    take_clip.source_start, take_clip.source_end = 1.1, 3.3  # its end is 4.199999...
+    path, start, end = timeline_range_to_source(proj, "host", 2.0, 4.2)
+    assert path.resolve() == (raw / "take.wav").resolve()
+    assert (start, end) == pytest.approx((1.1, 3.3))
 
 
 def test_raw_audition_extracts_from_the_clip_recording(minimal_project, tmp_workspace) -> None:

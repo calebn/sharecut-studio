@@ -695,7 +695,7 @@ Audition timeline ranges or transcript matches:
 podcast play --project /path/to/episode.sharecut --source processed:host --start 0 --end 10
 
 # Raw source (alignment checks, no FX). A clip from another recording plays that recording;
-# a range across clips from different recordings is refused, so play one clip at a time.
+# a range reads one recording and stops where a clip from another recording takes over.
 podcast play --project ... --source track:host --start 0 --end 10
 
 # Full mix (requires render-preview or --rerender)
