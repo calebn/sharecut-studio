@@ -505,7 +505,7 @@ Rules. Cut always removes audio and is drawn as struck text plus a hatched wavef
 
 - **Today:** SHEET-PHONE-MIX--phone-light.png. Hierarchy: a paragraph explains which controls save. Touch: M/S 88 px boxes, fader thin; the sheet is full height for two rows.
 - **Fate:** restyle.
-- **Spec:** phone: mixer icon in the Edit sub-bar opens a sheet sized to content (max 70 %). Each row 64 px: avatar with level ring, name, mute and solo icon toggles 44 px, level Scrub field filling the rest. Solo shows the headphones glyph only (listening-only status is in the tooltip and first-use coach tip "Solo is just for your ears"). Desktop: the wide header column is the mix view.
+- **Spec:** phone: mixer icon in the Edit sub-bar opens a sheet sized to content (max 70 %). Each row is two lines on a phone (about 80 px for a one-line name): the avatar sits beside the name, which has its own line (up to three lines), and mute, solo and the level Scrub field share the second, all 44 px or taller; up to 28 rem wide the name has its own line, wider than 28 rem keeps one 3.5 rem row. Solo shows the headphones glyph only (listening-only status is in the tooltip and first-use coach tip "Solo is just for your ears"). Desktop: the wide header column is the mix view.
 - **Shared elements used:** Person tile avatar, NEW: Scrub field, Inspector sheet (phone sheet form).
 - **Story to build:** `Edit/MixSheet` stories `TwoTracks`, `ManyTracks`, `Soloed`, `ReadOnly`.
 

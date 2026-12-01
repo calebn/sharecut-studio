@@ -242,7 +242,7 @@ When ShareCut runs inside the phone app, the app signs you in as the owner by it
 
 ### Mix tracks
 
-The Mix button on the Edit stage shows all tracks without opening each inspector. M and Volume save
+The Mix button on the Edit stage shows all tracks without opening each inspector. On a phone each track shows its name on its own line above M, S and Volume, so long similar names stay readable. M and Volume save
 for hosts and editors; S affects your listening only. Other guests can use local
 M and S, while Volume shows its permission reason. Shared playback uses Full
 mix, so these local controls may not be audible in that preview. Close and

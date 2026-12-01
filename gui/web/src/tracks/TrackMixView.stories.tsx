@@ -3,6 +3,7 @@ import { useState } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { initials } from "../presence/colors";
 import { recordMobileViewport } from "../record/recordStoryDecorator";
+import { studioViewports } from "../storybook/storyLayout";
 import { laneColor } from "../timeline/laneColors";
 import { trackMuteState } from "../utils/audio";
 import { type MixTrack, TrackMixView } from "./TrackMixView";
@@ -85,11 +86,11 @@ const meta: Meta<PreviewProps> = {
   tags: ["autodocs"],
   render: (args) => <ControlledMix {...args} />,
   decorators: [
-    (Story) => (
+    (Story, { parameters }) => (
       <div
         className="stage-frame stage-frame--phone"
         style={{
-          width: "22.5rem",
+          width: parameters.mixFrameWidth ?? "22.5rem",
           maxWidth: "100%",
           height: "32rem",
           gridTemplateRows: "minmax(0, 1fr)",
@@ -190,39 +191,94 @@ export const LongNames: Story = {
     ).toHaveAttribute("aria-valuenow", "-3");
   },
 };
+const ALEXANDRA_LABELS = [
+  "Alexandra Whitfield-Montgomery (lav)",
+  "Alexandra Whitfield-Montgomery (room)",
+  "Mira",
+];
+const mixRows = (canvasElement: HTMLElement) => [
+  ...canvasElement.querySelectorAll<HTMLElement>(".track-mix-row"),
+];
+const mixName = (row: HTMLElement) =>
+  row.querySelector<HTMLElement>(".track-mix-name") as HTMLElement;
+const muteButton = (row: HTMLElement) =>
+  row.querySelector<HTMLElement>(".trk-btn") as HTMLElement;
 export const SimilarLongNames: Story = {
-  args: {
-    labels: [
-      "Mira voice recorded at the studio, interview take 2",
-      "Mira voice recorded at the studio, interview take 3",
-      "Music bed",
-    ],
-  },
+  args: { labels: ALEXANDRA_LABELS },
   play: async ({ canvasElement }) => {
-    const names = [
-      ...canvasElement.querySelectorAll<HTMLElement>(".track-mix-name"),
-    ];
-    await expect(names).toHaveLength(3);
-    // jsdom has no layout or stylesheet; the browser sweep measures the clamp.
+    const rows = mixRows(canvasElement);
+    await expect(rows).toHaveLength(3);
+    // jsdom has no layout or stylesheet; the browser sweep measures the rows.
     if (canvasElement.getBoundingClientRect().width === 0) return;
-    for (const name of names) {
-      const style = getComputedStyle(name);
-      await expect(style.getPropertyValue("-webkit-line-clamp")).toBe("2");
-      // Newer Chromium reports a clamped -webkit-box as flow-root.
-      await expect(["-webkit-box", "flow-root"]).toContain(style.display);
-      const lineHeight = Number.parseFloat(style.lineHeight);
-      await expect(name.getBoundingClientRect().height).toBeLessThanOrEqual(
-        2 * lineHeight + 1,
+    for (const row of rows) {
+      const name = mixName(row);
+      await expect(name.scrollHeight).toBeLessThanOrEqual(
+        name.clientHeight + 1,
+      );
+      await expect(name.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        muteButton(row).getBoundingClientRect().top,
+      );
+      await expect(row.getBoundingClientRect().height).toBeGreaterThanOrEqual(
+        56,
       );
     }
-    for (const name of names.slice(0, 2)) {
-      await expect(name.scrollHeight).toBeGreaterThan(name.clientHeight);
+    const lefts = rows.map(
+      (row) => muteButton(row).getBoundingClientRect().left,
+    );
+    await expect(Math.max(...lefts) - Math.min(...lefts)).toBeLessThanOrEqual(
+      1,
+    );
+  },
+};
+export const NameAboveControlsAt320: Story = {
+  args: { labels: ALEXANDRA_LABELS },
+  parameters: { mixFrameWidth: "20rem" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole("spinbutton", {
+        name: "Volume Alexandra Whitfield-Montgomery (room)",
+      }),
+    ).toBeVisible();
+    if (canvasElement.getBoundingClientRect().width === 0) return;
+    const [long, , short] = mixRows(canvasElement);
+    for (const row of [long, short]) {
+      await expect(
+        mixName(row).getBoundingClientRect().bottom,
+      ).toBeLessThanOrEqual(muteButton(row).getBoundingClientRect().top);
     }
-    const heights = [
-      ...canvasElement.querySelectorAll<HTMLElement>(".track-mix-row"),
-    ].map((row) => row.getBoundingClientRect().height);
-    await expect(new Set(heights.map((h) => Math.round(h))).size).toBe(1);
-    await expect(Math.min(...heights)).toBeGreaterThanOrEqual(56);
+    await expect(mixName(long).scrollHeight).toBeLessThanOrEqual(
+      mixName(long).clientHeight + 1,
+    );
+    for (const volume of canvas.getAllByRole("spinbutton")) {
+      await expect(volume.getBoundingClientRect().width).toBeGreaterThanOrEqual(
+        44,
+      );
+    }
+  },
+};
+export const SingleRowWhenWide: Story = {
+  args: { labels: ALEXANDRA_LABELS },
+  tags: ["wide-only"],
+  parameters: {
+    wideOnlyReason:
+      "The single row applies only when the Mix frame is wider than 28rem; the 34rem frame is capped by the 360 px sweep viewport, which stacks the row, so only the wide width can assert it.",
+    mixFrameWidth: "34rem",
+    viewport: { options: studioViewports },
+  },
+  globals: { viewport: { value: "desktop", isRotated: false } },
+  play: async ({ canvasElement }) => {
+    await expect(mixRows(canvasElement)).toHaveLength(3);
+    if (canvasElement.getBoundingClientRect().width === 0) return;
+    const centre = (element: HTMLElement) => {
+      const box = element.getBoundingClientRect();
+      return box.top + box.height / 2;
+    };
+    for (const row of mixRows(canvasElement)) {
+      await expect(
+        Math.abs(centre(mixName(row)) - centre(muteButton(row))),
+      ).toBeLessThanOrEqual(4);
+    }
   },
 };
 export const ManyTracks: Story = {
