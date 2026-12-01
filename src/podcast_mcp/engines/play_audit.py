@@ -19,6 +19,7 @@ from podcast_mcp.engines.off_speaker_regions import (
     nonzero_gain_payload,
 )
 from podcast_mcp.engines.ranges import SPAN_EPS_S
+from podcast_mcp.engines.timed_pieces import expand_timed_clips
 from podcast_mcp.engines.timeline_render import RENDER_SEMANTICS_REV, shell_micro_fade_ms
 from podcast_mcp.models import AutomationEnvelope, Clip, EpisodeProject, Track
 from podcast_mcp.util.atomic_json import write_text_atomic
@@ -86,7 +87,9 @@ def _track_render_hash(project: EpisodeProject, track_id: str, *, defaults: Effe
     mutes = MuteIndex(project)
     media_by_source: dict[str | None, dict[str, Any]] = {}
     previous: Clip | None = None
-    for c in clips_for_track(project, track_id):
+    track_clips = clips_for_track(project, track_id)
+    hole_joins = _clips_with_hole_blend(project, track_clips, mutes, defaults)
+    for c in track_clips:
         if c.source_id not in media_by_source:
             media_by_source[c.source_id] = _selected_media_identity(project, track, c)
         clip_payload: dict[str, Any] = {
@@ -108,6 +111,8 @@ def _track_render_hash(project: EpisodeProject, track_id: str, *, defaults: Effe
             clip_payload["join_borrow_sec"] = borrow
             if previous is not None and previous.timeline_end - c.timeline_start > SPAN_EPS_S:
                 clip_payload["join_overlap_clock"] = 1
+        if c.id in hole_joins:
+            clip_payload["join_after_hole"] = 1
         previous = c
         if c.timing is not None:
             # Only while set, so hashes of untimed clips stay valid. `method` and `evidence`
@@ -156,6 +161,25 @@ def _track_render_hash(project: EpisodeProject, track_id: str, *, defaults: Effe
         }
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     return short_digest(raw)
+
+
+def _clips_with_hole_blend(
+    project: EpisodeProject, clips: list[Clip], mutes: MuteIndex, defaults: EffectiveConfig
+) -> set[str]:
+    """Ids of timed clips whose step hole is directly followed by a borrowing blend.
+
+    A render blends that body into the clip before the hole, which the whole-clip
+    ``join_borrow_sec`` cannot see, so these lanes re-render without a global revision bump.
+    """
+    if all(clip.timing is None for clip in clips):
+        return set()
+    expanded, holes = expand_timed_clips(clips, micro_fade_ms=shell_micro_fade_ms(clips, defaults))
+    return {
+        expanded[index].id
+        for index in holes
+        if index + 1 < len(expanded)
+        and crossfade_borrow_sec(project, expanded[index], expanded[index + 1], mutes) > 0
+    }
 
 
 def _media_revision(path: Path) -> FileRevision | None:
