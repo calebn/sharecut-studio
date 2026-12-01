@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import re
@@ -15,8 +16,9 @@ from pathlib import Path
 from typing import Any, Literal
 
 from podcast_mcp.models import (
+    CombinedTranscript,
     EpisodeProject,
-    TranscriptsSection,
+    Transcript,
     load_project,
     project_file_path,
     save_project,
@@ -58,6 +60,33 @@ class TranscriptVocabularyState:
 
 
 _FileSignature = tuple[int, int, int, int, int]
+_CACHE_BULK_FIELDS = frozenset({"words", "utterances"})
+
+
+@dataclass(frozen=True, slots=True)
+class _CacheMirror:
+    """What a transcript cache file was last checked against: the model state it was dumped from."""
+
+    state: dict[str, Any]
+    signature: _FileSignature | None
+
+
+def _cache_state(model: Transcript | CombinedTranscript, *, detach: bool) -> dict[str, Any]:
+    """Comparable view of a cached model; ``detach`` copies it so later edits cannot alias it.
+
+    Words and utterances hold only immutable field values, so one dict copy each is a full
+    snapshot; everything else (``archived_words``, scalars) is deep-copied.
+    """
+    return {
+        name: (
+            [dict(item.__dict__) if detach else item.__dict__ for item in value]
+            if name in _CACHE_BULK_FIELDS
+            else (copy.deepcopy(value) if detach else value)
+        )
+        for name, value in model.__dict__.items()
+    }
+
+
 _VocabularyCacheKey = tuple[Path, _FileSignature, _FileSignature | None]
 _VOCABULARY_CACHE: BoundedCache[_VocabularyCacheKey, TranscriptVocabularyState] = BoundedCache(16)
 
@@ -369,8 +398,7 @@ class ProjectStore:
         self.project_path = Path(project_path).expanduser().resolve()
         if self.project_path.is_dir():
             self.project_path = project_file_path(self.project_path)
-        self._mirrored_transcripts: TranscriptsSection | None = None
-        self._mirrored_cache_signatures: dict[Path, tuple[int, ...]] | None = None
+        self._cache_mirror: dict[Path, _CacheMirror] = {}
 
     def load(self) -> EpisodeProject:
         project = load_project(self.project_path)
@@ -518,53 +546,42 @@ class ProjectStore:
         atomic_write(path, lambda handle: handle.write(content), creation_mode=0o666)
 
     @staticmethod
-    def _transcript_cache_paths(project: EpisodeProject) -> list[Path]:
+    def _transcript_cache_sources(
+        project: EpisodeProject,
+    ) -> dict[Path, Transcript | CombinedTranscript]:
         directory = project.transcripts_dir()
-        paths = []
+        sources: dict[Path, Transcript | CombinedTranscript] = {}
         combined = project.transcript_data.combined
         if combined and combined.utterances:
-            paths.append(directory / "combined.json")
-        paths.extend(
-            directory / f"{transcript.track_id}.json"
-            for transcript in project.transcript_data.per_track
-            if transcript.words
-        )
-        return paths
+            sources[directory / "combined.json"] = combined
+        for transcript in project.transcript_data.per_track:
+            if transcript.words:
+                sources[directory / f"{transcript.track_id}.json"] = transcript
+        return sources
 
     @staticmethod
-    def _cache_signatures(paths: list[Path]) -> dict[Path, tuple[int, ...]] | None:
-        signatures: dict[Path, tuple[int, ...]] = {}
-        for path in paths:
-            try:
-                signatures[path] = _file_signature(path)
-            except OSError:
-                return None
-        return signatures
+    def _cache_signature(path: Path) -> _FileSignature | None:
+        try:
+            return _file_signature(path)
+        except OSError:
+            return None
 
     def _mirror_transcript_cache(self, project: EpisodeProject) -> None:
         """Write-through optional caches; canonical data lives in episode.sharecut."""
-        paths = self._transcript_cache_paths(project)
-        if (
-            self._mirrored_transcripts is not None
-            and project.transcript_data == self._mirrored_transcripts
-            and self._cache_signatures(paths) == self._mirrored_cache_signatures
-        ):
-            return
-        combined = project.transcript_data.combined
-        if combined and combined.utterances:
-            out = project.transcripts_dir() / "combined.json"
-            self._write_cache_if_changed(
-                out, combined.model_dump_json(indent=2, by_alias=True).encode("utf-8")
-            )
-        for transcript in project.transcript_data.per_track:
-            if not transcript.words:
+        mirrored: dict[Path, _CacheMirror] = {}
+        for path, model in self._transcript_cache_sources(project).items():
+            entry = self._cache_mirror.get(path)
+            if (
+                entry is not None
+                and entry.signature is not None
+                and entry.signature == self._cache_signature(path)
+                and _cache_state(model, detach=False) == entry.state
+            ):
+                mirrored[path] = entry
                 continue
-            cache = project.transcripts_dir() / f"{transcript.track_id}.json"
+            state = _cache_state(model, detach=True)
             self._write_cache_if_changed(
-                cache, transcript.model_dump_json(indent=2, by_alias=True).encode("utf-8")
+                path, model.model_dump_json(indent=2, by_alias=True).encode("utf-8")
             )
-        signatures = self._cache_signatures(paths)
-        self._mirrored_transcripts = (
-            project.transcript_data.model_copy(deep=True) if signatures is not None else None
-        )
-        self._mirrored_cache_signatures = signatures
+            mirrored[path] = _CacheMirror(state, self._cache_signature(path))
+        self._cache_mirror = mirrored
