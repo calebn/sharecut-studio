@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import type { ClipRow } from "../types/project";
 
+type Pair = [number, number | null];
+
 export interface ShellCase {
   name: string;
   clip: {
@@ -12,6 +14,10 @@ export interface ShellCase {
     timing?: { steps: { at: number; delta_sec: number }[] };
   };
   timeline_end: number;
+  pieces: [number, number, number][];
+  source_to_timeline: Pair[];
+  timeline_to_source: Pair[];
+  shift_at: [number, number][];
   shells?: {
     fade_in_ms: number;
     fade_out_ms: number;

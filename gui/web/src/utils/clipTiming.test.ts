@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { CASES as FIXTURE_CASES, type ShellCase } from "../test/timedCases";
 import { TIME_EPS_SEC } from "../types/limits.generated";
 import type { ClipRow } from "../types/project";
 import {
@@ -17,32 +17,8 @@ import {
   timelinePointToSource,
 } from "./timebase";
 
-type Pair = [number, number | null];
-interface FixtureCase {
-  name: string;
-  clip: {
-    id: string;
-    track_id: string;
-    source_start: number;
-    source_end: number;
-    timeline_start: number;
-    timing?: { steps: { at: number; delta_sec: number }[] };
-  };
-  timeline_end: number;
-  pieces: [number, number, number][];
-  source_to_timeline: Pair[];
-  timeline_to_source: Pair[];
-  shift_at: [number, number][];
-}
-
-const FIXTURE = JSON.parse(
-  readFileSync(
-    `${process.cwd()}/../../tests/fixtures/timing_map/cases.json`,
-    "utf8",
-  ),
-);
-const CASES: FixtureCase[] = FIXTURE.cases;
-function timedClip(c: FixtureCase) {
+const CASES = FIXTURE_CASES;
+function timedClip(c: ShellCase) {
   const { timing, ...rest } = c.clip;
   return {
     ...rest,
