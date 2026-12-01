@@ -91,6 +91,14 @@ const COMMANDS: PaletteCommand[] = [
     disabledReason: "Not available on this link",
   },
   {
+    id: "range.arm",
+    label: "Select a range",
+    category: "edit",
+    shortcut: null,
+    defaultKey: undefined,
+    disabledReason: "A range is already selected",
+  },
+  {
     id: "help.diagnosticsBundle",
     label: "Report a problem…",
     category: "ui",
@@ -189,6 +197,12 @@ export const Empty: Story = {
         name: "Report a problem… Project create/open is host-only",
       }),
     ).toHaveAttribute("aria-disabled", "true");
+    const range = within(dialog).getByRole("option", {
+      name: "Select a range A range is already selected",
+    });
+    await expect(range).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(range);
+    await expect(args.onRun).not.toHaveBeenCalled();
     await userEvent.click(
       within(dialog).getByRole("option", { name: "Fit session width \\" }),
     );

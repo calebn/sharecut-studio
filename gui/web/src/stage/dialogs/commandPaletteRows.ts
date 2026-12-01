@@ -59,11 +59,8 @@ const RANGE_ACTION_BY_COMMAND = new Map<string, RangeAction>(
   RANGE_ACTIONS.map((action) => [`range.${action}`, action]),
 );
 
-/**
- * A guest's range rows take their reason from the selection, so a row that
- * would only answer "Choose a range" when pressed says it first.
- */
-function guestRangeReason(id: string): string | null {
+/** A range row shows the reason its press would give, so it says "Choose a range" before the click does. */
+function rangeRowReason(id: string): string | null {
   const action = RANGE_ACTION_BY_COMMAND.get(id);
   if (action) return rangeActionReason(action);
   return id === "range.arm" ? armRangeReason() : null;
@@ -93,7 +90,6 @@ export function paletteCommands(
         def.paletteRunnable !== false &&
         def.id !== "ui.toggleCommandPalette" &&
         (scope !== "home" || def.home === true) &&
-        // A guest link leaves out what its role can never run; the host's rows are unchanged.
         !gateNeverRuns(def.when, ctx),
     )
     .map((def): PaletteCommand => {
@@ -109,11 +105,7 @@ export function paletteCommands(
         shortcut: displayShortcutFor(def.id) ?? null,
         ...(keyed ? { defaultKey: keyed.keys[0] } : {}),
         ...(keyed?.collision ? { note: keyed.collision } : {}),
-        disabledReason: gate.ok
-          ? ctx.guestMode === null
-            ? null
-            : guestRangeReason(def.id)
-          : gate.reason,
+        disabledReason: gate.ok ? rangeRowReason(def.id) : gate.reason,
         ...(group ? { group } : {}),
         ...(icon ? { icon } : {}),
       };
