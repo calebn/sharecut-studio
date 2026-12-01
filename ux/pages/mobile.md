@@ -315,4 +315,4 @@ Add chapter from the dock uses the same pending operation as inline naming and t
 
 ## Downloading models on iPhone
 
-The noise-reduction and transcription models are not in the app. The first time you use them, ShareCut downloads them over Wi-Fi or cellular, and the setup card shows progress. If a download fails, the card says "Couldn't reach the download server" and Retry starts it again. The support report's job list names the reason for a failed download as a short word, such as `tls_verify` or `dns`, so a failure can be told apart from a connection that is down.
+The noise-reduction and transcription models are not in the app. The first time you use them, ShareCut downloads them, and the setup card and the Models sheet show progress. If a download fails, the row's button changes from Get to Try again. The sheet never shows why. Help > Report a problem builds a diagnostics bundle (host only) whose `report.json` job list names the reason for a failed download as a short word, such as `tls_verify` or `dns`, so a maintainer can tell a failure from a connection that is down.

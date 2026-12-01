@@ -247,6 +247,23 @@ def test_finished_job_lookup_is_bounded_to_eight_oldest_first() -> None:
         assert mgr.get_job(job.id) is job
 
 
+def test_recent_snapshots_lead_with_the_three_newest_downloads_and_respect_the_limit() -> None:
+    mgr = JobManager()
+    downloads = [Job.bootstrap(f"d{i}", ["rnnoise"]) for i in range(5)]
+    for job in downloads[:4]:
+        mgr._catalog._bootstrap_finished[job.id] = job
+    mgr._catalog._bootstrap_job = downloads[4]
+    for i in range(4):
+        job = mgr.adopt_agent_job(tool_id=f"t{i}", label=f"L{i}", claim=f"c{i}")
+        mgr.complete_agent_job(job, status="ok")
+
+    snaps = mgr.recent_snapshots(limit=10)
+    assert [s["id"] for s in snaps if s["kind"] == "bootstrap"] == ["d4", "d3", "d2"]
+    assert [s["kind"] for s in snaps[:3]] == ["bootstrap"] * 3
+    assert len(snaps) == 7
+    assert len(mgr.recent_snapshots(limit=2)) == 2
+
+
 def test_slot_job_is_archived_when_a_successor_replaces_it(tmp_path, monkeypatch) -> None:
     _stub_services(monkeypatch)
     mgr = JobManager()
