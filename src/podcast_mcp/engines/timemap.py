@@ -29,6 +29,8 @@ def _source_media_path(project: EpisodeProject, track_id: str) -> Path:
 
 
 _BOUNDARY_SEC = 1e-9
+# A stop just before another recording's clip is mapped this far before it.
+_STOP_NUDGE_SEC = 1e-6
 
 
 class _Piece(NamedTuple):
@@ -120,12 +122,14 @@ class _Lane:
             f"timeline {timeline_sec}s is before first clip on track {self.track_id!r}"
         )
 
-    def stop_in_one_recording(self, start_sec: float, end_sec: float) -> float:
+    def stop_in_one_recording(self, start_sec: float, end_sec: float) -> tuple[float, bool]:
         """Where a window from ``start_sec`` stops reading the recording it starts in.
 
         In a clip from another recording it runs to the end of that recording's contiguous
         pieces. Otherwise it stops at the end of the last track-media piece before the first
-        clip from another recording that the window reaches.
+        clip from another recording that the window reaches, or (when the window starts in
+        track media this lane doesn't place) just before that clip. The flag says the stop
+        must be mapped from just before it, so the other recording's clip is never read.
         """
         here = next(
             (p for p in self.pieces if p.holds(start_sec, end=False) and self.own(p) is not None),
@@ -135,12 +139,14 @@ class _Lane:
             here_own = self.own(here)
             stop = here.timeline_end
             for piece in self.pieces:
+                if stop >= end_sec:
+                    break
                 if abs(piece.timeline_start - stop) > _BOUNDARY_SEC:
                     continue
                 own = self.own(piece)
                 if own is not None and here_own is not None and same_recording(own, here_own):
                     stop = piece.timeline_end
-            return min(end_sec, stop)
+            return min(end_sec, stop), False
         other = next(
             (
                 p
@@ -151,14 +157,16 @@ class _Lane:
             None,
         )
         if other is None:
-            return end_sec
+            return end_sec, False
         ends = [
             p.timeline_end
             for p in self.pieces
             if start_sec < p.timeline_end <= other.timeline_start + _BOUNDARY_SEC
             and self.own(p) is None
         ]
-        return max(ends, default=other.timeline_start)
+        if ends:
+            return max(ends), False
+        return other.timeline_start, True
 
 
 def timeline_to_source(
@@ -194,8 +202,12 @@ def timeline_range_to_source(
         raise TimelineMapError("end must be after start")
     lane = _Lane(project, track_id)
     path_start, src_start = lane.map(start_sec, end=False)
-    stop = lane.stop_in_one_recording(start_sec, end_sec)
-    path_end, src_end = lane.map(stop, end=True)
+    stop, before = lane.stop_in_one_recording(start_sec, end_sec)
+    if before:
+        path_end, src_end = lane.map(stop - _STOP_NUDGE_SEC, end=False)
+        src_end += _STOP_NUDGE_SEC
+    else:
+        path_end, src_end = lane.map(stop, end=True)
     if not same_recording(path_end, path_start) or (stop < end_sec and src_end <= src_start):
         raise TimelineMapError(
             f"{start_sec:g}-{end_sec:g}s on track {track_id!r} reaches another recording "
