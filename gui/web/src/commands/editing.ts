@@ -46,6 +46,7 @@ import { inProject } from "./envelopes";
 import { registerCommand } from "./execute";
 import { runFocusedClipHandle } from "./focusedClipHandle";
 import { runRangeAction } from "./rangeActions";
+import { noteSplitPieces, rememberConsumedRange } from "./rangeUndo";
 import { resolveTrackId } from "./targets";
 import { enqueueTrackMutate } from "./trackMutation";
 import type { ExecuteResult } from "./types";
@@ -194,7 +195,9 @@ async function runSplitAt(
         undo: outcome.undo,
         kind: "split",
       });
+      rememberConsumedRange(outcome.undo, held);
       if (outcome.pieces) {
+        noteSplitPieces(outcome.undo, outcome.pieces);
         selection.apply(outcome.pieces);
         waitingForDisplay = true;
       }

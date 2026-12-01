@@ -32,6 +32,7 @@ import { openCommentDraft } from "./comments";
 import { cutToastOf } from "./cutToastHost";
 import { registerCommand } from "./execute";
 import { commandLabel } from "./labels";
+import { rememberConsumedRange } from "./rangeUndo";
 import { submitRangeEdit } from "./submitRangeEdit";
 import type { ExecuteResult } from "./types";
 
@@ -255,6 +256,8 @@ export async function runRangeAction(
         live.announceStatus("Range suggestion queued. Reconnect to send it.");
       else {
         if (live.selection === selection) live.setSelection(null);
+        if (action === "cut" && applies && result.type === "Applied")
+          rememberConsumedRange(replyHistoryHead(result), selection);
         const shown = result.type === "Applied" ? cutToast : null;
         const current = useDawStore.getState();
         if (editVisit !== null && current.editVisit === editVisit) {

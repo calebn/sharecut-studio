@@ -25,6 +25,7 @@
 
 ### Fixes
 
+* On the phone, swiping the Inspector sheet away keeps a committed range selected, as a cancel does, and undoing a range Cut or Split selects the range again (#3505).
 * Minting a new record room, or ending a room, now also ends an earlier room's invite link that the share registry still held with no row in `shares.json` (a mint stopped between its two writes). Such a link kept working but showed in no listing, so nothing ended it (#2329).
 * The desktop and tablet timeline now follows the playhead while audio plays: it pages when the playhead nears the right edge, a scroll or zoom of your own pauses it, and Play or the new Back to playhead command and pill resume it (#3771).
 * A failed ffmpeg filter listing is no longer remembered as empty, so the next check reads it again.
