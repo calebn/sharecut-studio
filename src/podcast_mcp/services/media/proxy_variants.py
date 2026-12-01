@@ -35,6 +35,11 @@ from podcast_mcp.models.episode import (
 )
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import proxy_media
+from podcast_mcp.services.media.proxy_results import (
+    ProxyDescriptor,
+    ProxyGeometry,
+    ProxyManifest,
+)
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.atomic_directory import rename_noreplace
 from podcast_mcp.util.atomic_json import copy_file_atomic
@@ -242,7 +247,7 @@ def capture_manifest_inputs(
     )
 
 
-def _geometry(proxy: TrackProxy) -> dict[str, Any]:
+def _geometry(proxy: TrackProxy) -> ProxyGeometry:
     return {
         "chunk_sec": proxy.chunk_sec,
         "overlap_ms": proxy.overlap_ms,
@@ -826,10 +831,10 @@ def proxy_manifest_payload(
     token: str,
     *,
     legacy_urls: dict[str, list[str]] | None = None,
-) -> dict[str, Any]:
+) -> ProxyManifest:
     def descriptor(
         artifact: ProxyPublishedArtifact, urls: list[str] | None = None
-    ) -> dict[str, Any]:
+    ) -> ProxyDescriptor:
         return {
             "hash": artifact.hash,
             "chunk_sec": artifact.chunk_sec,

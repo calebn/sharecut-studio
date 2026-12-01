@@ -1772,7 +1772,7 @@ def share_proxy_manifest(token: str, *, loopback_page: bool = False) -> dict[str
                 signed = presigned_proxy_urls(project, tid, expires_at=row.get("expires_at"))
                 if signed is not None:
                     urls[tid] = signed
-    out = proxy_manifest_payload(generation, token, legacy_urls=urls)
+    out: dict[str, Any] = dict(proxy_manifest_payload(generation, token, legacy_urls=urls))
     store_tracks = {
         tid: (generation.tracks[tid].hash, generation.tracks[tid].chunk_count) for tid in urls
     }
