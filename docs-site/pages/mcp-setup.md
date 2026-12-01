@@ -3,14 +3,14 @@
 ## Co-edit with the desktop GUI
 
 When ShareCut Studio is open, **Menu > Connect agent...** shows a connection
-address for the episode you have open. Studio has to keep running while an AI
-app uses it.
+address for the episode you have open. Keep ShareCut Studio running while
+your AI app uses it.
 
-1. In Studio, choose **Copy address**.
+1. In ShareCut Studio, choose **Copy address**.
 2. In your AI app, open its MCP or connector settings (the name differs from app
    to app) and add a new server with that address.
-3. Ask the app to do something in ShareCut. The line in the dialog updates when
-   Studio gets the request.
+3. Ask your AI app to work on the open episode. The activity line updates when
+   the app uses the address.
 
 The address only works on the same computer. The dialog shows the real one;
 the port can differ, and 8765 is the default for a command-line start:
@@ -19,8 +19,9 @@ the port can differ, and 8765 is the default for a command-line start:
 http://127.0.0.1:8765/mcp
 ```
 
-If your app wants a config file instead, the dialog's **Config file format**
-shows this block (with the dialog's address, which may use a different port):
+If your AI app uses a configuration file, open **Use a configuration file**
+to see the JSON configuration. Choose **Copy JSON** to copy it with the
+connection address shown in the dialog.
 
 ```json
 {
@@ -125,7 +126,7 @@ Restart or reload the MCP client after updating its configuration.
   MCP servers.
 - For the repository's detailed client-specific instructions, see
   [MCP setup on GitHub](https://github.com/calebn/sharecut-studio/blob/main/docs/mcp-setup.md).
-- If the dialog still says "No app has used this address since Studio started",
+- If the dialog still says "No app has used this address since ShareCut Studio started",
   check that the address in the app matches the dialog exactly, that the app has
   been told to use ShareCut, and that Studio is still running. The line resets
   whenever Studio restarts.

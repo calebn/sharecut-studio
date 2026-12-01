@@ -166,7 +166,7 @@ export function HostMcpDialog({
         if (!acceptsSession(session.epoch) || gen !== generation.current) {
           return;
         }
-        markCopied(key, key === "url" ? "Copied address" : "Copied config");
+        markCopied(key, key === "url" ? "Copied address" : "Copied JSON");
       } catch {
         if (!acceptsSession(session.epoch) || gen !== generation.current) {
           return;
@@ -191,7 +191,7 @@ export function HostMcpDialog({
         unavailable ? undefined : (
           <div className="share-dialog-actions">
             <Button type="button" onClick={() => void copy("snippet", snippet)}>
-              {copied === "snippet" ? "Copied" : "Copy config"}
+              {copied === "snippet" ? "Copied" : "Copy JSON"}
             </Button>
             <Button
               ref={copyUrlRef}
@@ -224,8 +224,8 @@ export function HostMcpDialog({
               <li>Copy the connection address below.</li>
               <li>Paste it into your AI app's MCP or connector settings.</li>
               <li>
-                Ask your app to do something in ShareCut. The line below updates
-                when it does.
+                Ask your AI app to work on the open episode. The activity line
+                updates when the app uses this address.
               </li>
             </ol>
             {hasProject ? null : (
@@ -264,9 +264,9 @@ export function HostMcpDialog({
         </p>
         {unavailable ? null : (
           <details className="host-mcp-config">
-            <summary>Config file format</summary>
-            <p>If your app takes a config file instead, use this.</p>
-            <Field label="Configuration (JSON)">
+            <summary>Use a configuration file</summary>
+            <p>Paste this JSON into your AI app's configuration file.</p>
+            <Field label="JSON configuration">
               {(control) => (
                 <textarea
                   {...control}

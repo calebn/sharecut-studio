@@ -87,8 +87,8 @@ test("a real mouse click leaves the whole address and config selected", async ({
   page,
 }) => {
   const dialog = await openConnectAgent(page);
-  await dialog.getByText("Config file format").click();
-  for (const label of ["Connection address", "Configuration (JSON)"]) {
+  await dialog.getByText("Use a configuration file").click();
+  for (const label of ["Connection address", "JSON configuration"]) {
     await dialog.getByLabel(label).click();
     const selected = await dialog
       .getByLabel(label)
@@ -118,7 +118,7 @@ for (const shell of SHELLS) {
           await page.evaluate(() => matchMedia("(pointer: coarse)").matches),
         ).toBe(true);
       }
-      for (const name of ["Copy config", "Copy address"]) {
+      for (const name of ["Copy JSON", "Copy address"]) {
         const box = await dialog
           .getByRole("button", { name, exact: true })
           .boundingBox();
@@ -171,7 +171,7 @@ for (const shell of SHELLS) {
       const dialog = await openConnectAgent(page);
       const before = await settledLayoutBoxes(dialog);
       const pressed = dialog.getByRole("button", {
-        name: "Copy config",
+        name: "Copy JSON",
         exact: true,
       });
       await pressed.click();
@@ -322,7 +322,7 @@ for (const shell of SHELLS) {
       await expect(dialog.locator(".host-mcp-activity")).toHaveText(
         "An app used this address just now.",
       );
-      const summary = dialog.getByText("Config file format");
+      const summary = dialog.getByText("Use a configuration file");
       const link = dialog.getByRole("link", { name: /Setup guide/ });
       await expect(link).toHaveAttribute("target", "_blank");
       await expect(link).toContainText("opens in a new tab");
@@ -345,9 +345,9 @@ for (const shell of SHELLS) {
       };
       await settledLayoutBoxes(dialog);
       const before = await fromPanel();
-      await expect(dialog.getByLabel("Configuration (JSON)")).toBeHidden();
+      await expect(dialog.getByLabel("JSON configuration")).toBeHidden();
       await summary.click();
-      const config = dialog.getByLabel("Configuration (JSON)");
+      const config = dialog.getByLabel("JSON configuration");
       await expect(config).toBeVisible();
       await settledLayoutBoxes(dialog);
       expectSameBox(await fromPanel(), before, "address");
@@ -376,7 +376,7 @@ for (const shell of SHELLS) {
       const states: [object, RegExp][] = [
         [
           { mounted: true, last_request_at: null, age_seconds: null },
-          /^No app has used this address since Studio started\.$/,
+          /^No app has used this address since ShareCut Studio started\.$/,
         ],
         [USED_4S, /^An app used this address just now\.$/],
         [{ ...USED_4S, age_seconds: 3 * 3600 }, /^Last used 3 hours ago\.$/],
@@ -522,10 +522,10 @@ test.describe("Connect agent at 320 px", () => {
       expect(panel.x + panel.width).toBeLessThanOrEqual(321);
       for (const target of [
         dialog.getByRole("button", { name: "Copy address", exact: true }),
-        dialog.getByRole("button", { name: "Copy config", exact: true }),
+        dialog.getByRole("button", { name: "Copy JSON", exact: true }),
         dialog.getByLabel("Connection address"),
         dialog.getByRole("link", { name: /Setup guide/ }),
-        dialog.getByText("Config file format"),
+        dialog.getByText("Use a configuration file"),
       ]) {
         const box = (await target.boundingBox())!;
         expect(box.x).toBeGreaterThanOrEqual(panel.x - 1);
@@ -542,8 +542,8 @@ test.describe("Connect agent at 320 px", () => {
       ).toBe(true);
     };
     await fits();
-    await dialog.getByText("Config file format").click();
-    await expect(dialog.getByLabel("Configuration (JSON)")).toBeVisible();
+    await dialog.getByText("Use a configuration file").click();
+    await expect(dialog.getByLabel("JSON configuration")).toBeVisible();
     await fits();
   });
 });
@@ -582,8 +582,8 @@ for (const { cell, theme } of withAppearance(LARGE_TEXT_CELLS)) {
       }));
       expect(fit.scrollHeight).toBeLessThanOrEqual(fit.clientHeight);
       expect(fit.scrollWidth).toBeLessThanOrEqual(fit.clientWidth);
-      await dialog.getByText("Config file format").click();
-      const config = dialog.getByLabel("Configuration (JSON)");
+      await dialog.getByText("Use a configuration file").click();
+      const config = dialog.getByLabel("JSON configuration");
       await config.scrollIntoViewIfNeeded();
       const json = await config.evaluate((el) => ({
         scrollWidth: el.scrollWidth,

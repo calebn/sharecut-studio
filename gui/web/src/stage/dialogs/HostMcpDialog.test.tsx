@@ -79,7 +79,7 @@ describe("HostMcpDialog", () => {
     const url = localHostMcpUrl();
     expect(screen.getByLabelText("Connection address")).toHaveValue(url);
     expect(screen.getByText(/Keep ShareCut Studio running/)).toBeTruthy();
-    expect(screen.getByLabelText("Configuration (JSON)")).toHaveValue(
+    expect(screen.getByLabelText("JSON configuration")).toHaveValue(
       mcpClientSnippet(url),
     );
     await expectNoA11yViolations(container);
@@ -96,7 +96,7 @@ describe("HostMcpDialog", () => {
       />,
     );
     expect(screen.getByLabelText("Connection address")).toHaveValue(mcpUrl);
-    expect(screen.getByLabelText("Configuration (JSON)")).toHaveValue(
+    expect(screen.getByLabelText("JSON configuration")).toHaveValue(
       mcpClientSnippet(mcpUrl),
     );
   });
@@ -151,13 +151,13 @@ describe("HostMcpDialog", () => {
       value: { writeText },
     });
     render(<HostMcpDialog open onClose={() => undefined} hasProject />);
-    fireEvent.click(screen.getByRole("button", { name: "Copy config" }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy JSON" }));
     await waitFor(() => {
       expect(writeText).toHaveBeenCalledWith(
         mcpClientSnippet(localHostMcpUrl()),
       );
     });
-    expect(screen.getByText("Copied config")).toBeTruthy();
+    expect(screen.getByText("Copied JSON")).toBeTruthy();
   });
 
   it.each([
@@ -170,7 +170,7 @@ describe("HostMcpDialog", () => {
       value: { writeText: vi.fn().mockRejectedValue(failure()) },
     });
     render(<HostMcpDialog open onClose={() => undefined} hasProject />);
-    fireEvent.click(screen.getByRole("button", { name: "Copy config" }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy JSON" }));
     expect(await screen.findByText(COPY_FAILED_MESSAGE)).toBeTruthy();
     expect(screen.queryByText(/denied|unavailable|nope/i)).toBeNull();
   });
@@ -194,7 +194,7 @@ describe("HostMcpDialog", () => {
 
   it.each([
     ["Connection address", () => localHostMcpUrl()],
-    ["Configuration (JSON)", () => mcpClientSnippet(localHostMcpUrl())],
+    ["JSON configuration", () => mcpClientSnippet(localHostMcpUrl())],
   ])("selects the whole %s on focus", (label, value) => {
     render(<HostMcpDialog open onClose={() => undefined} hasProject />);
     const field = screen.getByLabelText(label) as
@@ -208,7 +208,7 @@ describe("HostMcpDialog", () => {
 
   it.each([
     ["Connection address", () => localHostMcpUrl()],
-    ["Configuration (JSON)", () => mcpClientSnippet(localHostMcpUrl())],
+    ["JSON configuration", () => mcpClientSnippet(localHostMcpUrl())],
   ])("selects the whole %s again on click", (label, value) => {
     render(<HostMcpDialog open onClose={() => undefined} hasProject />);
     const field = screen.getByLabelText(label) as
@@ -232,7 +232,7 @@ describe("HostMcpDialog", () => {
 
     it.each([
       ["Copy address", "Copied address"],
-      ["Copy config", "Copied config"],
+      ["Copy JSON", "Copied JSON"],
     ])(
       "clears the label and the status together after 2 s (%s)",
       async (name, text) => {
@@ -259,16 +259,16 @@ describe("HostMcpDialog", () => {
       act(() => {
         vi.advanceTimersByTime(1500);
       });
-      await click("Copy config");
-      expect(screen.getByText("Copied config")).toBeTruthy();
+      await click("Copy JSON");
+      expect(screen.getByText("Copied JSON")).toBeTruthy();
       act(() => {
         vi.advanceTimersByTime(1500);
       });
-      expect(screen.getByText("Copied config")).toBeTruthy();
+      expect(screen.getByText("Copied JSON")).toBeTruthy();
       act(() => {
         vi.advanceTimersByTime(500);
       });
-      expect(screen.queryByText("Copied config")).toBeNull();
+      expect(screen.queryByText("Copied JSON")).toBeNull();
     });
 
     it("drops the Copied label and its timer when a later copy fails", async () => {
@@ -283,7 +283,7 @@ describe("HostMcpDialog", () => {
       render(<HostMcpDialog open onClose={() => undefined} hasProject />);
       await click("Copy address");
       expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
-      await click("Copy config");
+      await click("Copy JSON");
       expect(screen.getByText(COPY_FAILED_MESSAGE)).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Copied" })).toBeNull();
       expect(screen.queryByText("Copied address")).toBeNull();
@@ -441,10 +441,10 @@ describe("HostMcpDialog", () => {
 
     it("keeps focus on the pressed button after a success", async () => {
       render(<HostMcpDialog open onClose={() => undefined} hasProject />);
-      const snippet = screen.getByRole("button", { name: "Copy config" });
+      const snippet = screen.getByRole("button", { name: "Copy JSON" });
       snippet.focus();
       fireEvent.click(snippet);
-      await screen.findByText("Copied config");
+      await screen.findByText("Copied JSON");
       expect(document.activeElement).toBe(snippet);
     });
 
@@ -496,9 +496,9 @@ describe("HostMcpDialog", () => {
           fireEvent.click(screen.getByRole("button", { name: "Copy address" }));
         });
         await act(async () => {
-          fireEvent.click(screen.getByRole("button", { name: "Copy config" }));
+          fireEvent.click(screen.getByRole("button", { name: "Copy JSON" }));
         });
-        expect(statusNode().textContent).toBe("Copied config");
+        expect(statusNode().textContent).toBe("Copied JSON");
         await act(async () => {
           rejectFirst(new Error("denied"));
         });
@@ -641,7 +641,9 @@ describe("HostMcpDialog last-used line", () => {
 
   it("says no app has used the address yet", async () => {
     await openDialog();
-    expect(line()).toBe("No app has used this address since Studio started.");
+    expect(line()).toBe(
+      "No app has used this address since ShareCut Studio started.",
+    );
   });
 
   it.each([
@@ -801,7 +803,7 @@ describe("HostMcpDialog last-used line", () => {
       expect(screen.getByText(UNAVAILABLE_MESSAGE)).toBeTruthy();
       expect(document.querySelector(".host-mcp-steps")).toBeNull();
       expect(screen.queryByLabelText("Connection address")).toBeNull();
-      expect(screen.queryByText("Config file format")).toBeNull();
+      expect(screen.queryByText("Use a configuration file")).toBeNull();
       expect(screen.queryByRole("button", { name: /Copy/ })).toBeNull();
       expect(screen.getByRole("link", { name: /Setup guide/ })).toBeTruthy();
       expect(line()).toBe("");
@@ -899,7 +901,9 @@ describe("HostMcpDialog last-used line", () => {
     expect(activityMock.mock.calls[1][0]?.aborted).toBe(false);
 
     await act(async () => finishDiscarded(used(0)));
-    expect(line()).toBe("No app has used this address since Studio started.");
+    expect(line()).toBe(
+      "No app has used this address since ShareCut Studio started.",
+    );
     await advance(ACTIVITY_POLL_MS);
     expect(activityMock).toHaveBeenCalledTimes(3);
   });
@@ -936,7 +940,7 @@ describe("HostMcpDialog last-used line", () => {
       document.querySelector<HTMLDetailsElement>(".host-mcp-config")!;
     expect(details().open).toBe(false);
     expect(details().querySelector("summary")!.textContent).toBe(
-      "Config file format",
+      "Use a configuration file",
     );
     act(() => {
       details().open = true;
