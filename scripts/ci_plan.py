@@ -86,7 +86,9 @@ MIN_BASENAME_LENGTH = 8
 
 def owned_by(owns: Iterable[Glob], changed: Sequence[str]) -> bool:
     globs = tuple(owns)
-    return bool(changed) and all(any(g.matches(path) for g in globs) for path in changed)
+    return bool(changed) and all(
+        any(g.matches(path) for g in globs) for path in changed
+    )
 
 
 @dataclass(frozen=True)
@@ -122,7 +124,9 @@ SUBSETS: dict[SubsetName, Subset] = {
 
 
 def union_covers(changed: Sequence[str]) -> bool:
-    return owned_by((glob for subset in SUBSETS.values() for glob in subset.owns), changed)
+    return owned_by(
+        (glob for subset in SUBSETS.values() for glob in subset.owns), changed
+    )
 
 
 class Scope(Enum):
@@ -256,7 +260,14 @@ REQUIRED_CHECKS: tuple[RequiredCheck, ...] = (
         "pytest",
         "Aggregates pytest-quality and the planned pytest-shard jobs (four on a full run); combines shard coverage for the 95% floor. "
         "Fails unless the plan and every planned job succeed.",
-        ("lint-py", "format-py-check", "typecheck", "generated-check", "docs-sync", "test"),
+        (
+            "lint-py",
+            "format-py-check",
+            "typecheck",
+            "generated-check",
+            "docs-sync",
+            "test",
+        ),
     ),
     RequiredCheck(
         "frontend",
@@ -294,7 +305,9 @@ def render_required_checks() -> str:
         "|---|---|---|---|",
     ]
     for check in REQUIRED_CHECKS:
-        local = " ".join(f"`make {target}`" for target in check.local) or "none (CI only)"
+        local = (
+            " ".join(f"`make {target}`" for target in check.local) or "none (CI only)"
+        )
         rows.append(f"| `{check.name}` | `{check.workflow}` | {check.runs} | {local} |")
     return "\n".join(rows)
 
@@ -311,7 +324,9 @@ def embedded_required_checks(text: str) -> str | None:
 def embed_required_checks(text: str) -> str:
     """*text* with the table between its markers replaced by the current one."""
     if embedded_required_checks(text) is None:
-        raise ValueError(f"missing {REQUIRED_CHECKS_BEGIN} / {REQUIRED_CHECKS_END} markers")
+        raise ValueError(
+            f"missing {REQUIRED_CHECKS_BEGIN} / {REQUIRED_CHECKS_END} markers"
+        )
     start = text.index(REQUIRED_CHECKS_BEGIN) + len(REQUIRED_CHECKS_BEGIN)
     end = text.index(REQUIRED_CHECKS_END)
     return f"{text[:start]}\n{render_required_checks()}\n{text[end:]}"
@@ -352,7 +367,9 @@ def main_shards() -> list[E2eJob]:
     shards = e2e_shards.planned_shards(MAIN_SHARDS)
     empty = [str(i) for i, specs in enumerate(shards, start=1) if not specs]
     if empty:
-        raise ValueError(f"main shard(s) {', '.join(empty)} have no specs; fix shard-plan.json")
+        raise ValueError(
+            f"main shard(s) {', '.join(empty)} have no specs; fix shard-plan.json"
+        )
     return [
         E2eJob(
             f"main-{i}of{MAIN_SHARDS}",
@@ -370,7 +387,9 @@ def smoke_job() -> E2eJob:
 
 def full_compat() -> list[E2eJob]:
     return [
-        E2eJob(f"compat-{engine}", f"npm run test:e2e:compat -- --project={engine}", engine)
+        E2eJob(
+            f"compat-{engine}", f"npm run test:e2e:compat -- --project={engine}", engine
+        )
         for engine in ("chromium", "webkit")
     ]
 
@@ -439,7 +458,11 @@ def _reject_json_constant(value: str) -> Any:
 def _release_document(path: str, text: str) -> tuple[Any, list[str]]:
     if path.endswith(".py"):
         tree = ast.parse(text)
-        names = [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == "__version__"]
+        names = [
+            n
+            for n in ast.walk(tree)
+            if isinstance(n, ast.Name) and n.id == "__version__"
+        ]
         assignments = [
             n
             for n in tree.body
@@ -460,7 +483,9 @@ def _release_document(path: str, text: str) -> tuple[Any, list[str]]:
         if len(matches) != 1 or matches[0].group(2) != value.value:
             raise ValueError("unsupported __version__ syntax")
         match = matches[0]
-        return text[: match.start(2)] + "<version>" + text[match.end(2) :], [value.value]
+        return text[: match.start(2)] + "<version>" + text[match.end(2) :], [
+            value.value
+        ]
     if path.endswith(".json"):
         data = json.loads(
             text, object_pairs_hook=_json_object, parse_constant=_reject_json_constant
@@ -556,7 +581,16 @@ def classify_release(
             return FullRelease("ambiguous merge base")
         merge_base = merge_bases[0]
         entries = (
-            _git(root, "diff", "--raw", "--no-abbrev", "--no-renames", "-z", merge_base, head_sha)
+            _git(
+                root,
+                "diff",
+                "--raw",
+                "--no-abbrev",
+                "--no-renames",
+                "-z",
+                merge_base,
+                head_sha,
+            )
             .rstrip("\0")
             .split("\0")
         )
@@ -564,9 +598,13 @@ def classify_release(
             return FullRelease("release must modify exactly the ten known paths")
         blobs = {}
         for header, path in zip(entries[::2], entries[1::2], strict=True):
-            old_mode, new_mode, old_blob, new_blob, status = header.removeprefix(":").split()
+            old_mode, new_mode, old_blob, new_blob, status = header.removeprefix(
+                ":"
+            ).split()
             if old_mode != "100644" or new_mode != "100644" or status != "M":
-                return FullRelease("release requires modified regular files with unchanged modes")
+                return FullRelease(
+                    "release requires modified regular files with unchanged modes"
+                )
             blobs[path] = (old_blob, new_blob)
         if set(blobs) != RELEASE_PATHS:
             return FullRelease("unexpected release paths")
@@ -579,7 +617,9 @@ def classify_release(
             new_data, new_values = _release_document(path, after)
             if old_data != new_data:
                 return FullRelease(f"non-version content changed in {path}")
-            for index, (old, new) in enumerate(zip(old_values, new_values, strict=True)):
+            for index, (old, new) in enumerate(
+                zip(old_values, new_values, strict=True)
+            ):
                 old_versions[f"{path}:{index}"] = old
                 new_versions[f"{path}:{index}"] = new
             texts.append((before, after, len(selectors)))
@@ -593,7 +633,8 @@ def classify_release(
         if tuple(map(int, new.split("."))) <= tuple(map(int, old.split("."))):
             return FullRelease("release version must increase")
         if not all(
-            _version_text_only(before, after, old, new, count) for before, after, count in texts
+            _version_text_only(before, after, old, new, count)
+            for before, after, count in texts
         ):
             return FullRelease("release changes bytes outside known version literals")
         return ReleaseProof(merge_base, head_sha, new)
@@ -646,7 +687,16 @@ def plan(
     if event == PUSH:
         return CiPlan(gui=True, pytest="quick", e2e=())
     if event != PULL_REQUEST:
-        return CiPlan(gui=True, pytest="full", e2e=(*main_shards(), *full_compat()))
+        browser_probes = tuple(
+            E2eJob(
+                f"main-guest-audio-{engine}",
+                f"npm run test:e2e -- e2e/guest-link-audio.spec.ts --browser={engine} "
+                "--grep 'kept audio plays from the saved copy|recovers from a matching snapshot'",
+                engine,
+            )
+            for engine in ("chromium", "webkit")
+        )
+        return CiPlan(gui=True, pytest="full", e2e=browser_probes)
     if isinstance(release, ReleaseProof):
         return CiPlan(
             gui=False,
@@ -655,7 +705,9 @@ def plan(
             release_only=True,
             native=NativeSelection(frozenset()),
         )
-    if isinstance(release, FullRelease) or (head_ref or "").startswith("release-please"):
+    if isinstance(release, FullRelease) or (head_ref or "").startswith(
+        "release-please"
+    ):
         return CiPlan(gui=True, pytest="full", e2e=(*main_shards(), *pr_compat()))
     gui = not changed or any(scope_of(path) is Scope.GUI for path in changed)
     scope: Literal["full", "web", "docs", "web-docs", "changed", "quick"] = next(
@@ -677,7 +729,8 @@ def plan(
 def _script_readers(root: Path, reader: re.Pattern[str]) -> set[str]:
     """Names of scripts/*.py whose source matches *reader*, or that import such a script."""
     sources = {
-        path.stem: path.read_text(encoding="utf-8") for path in (root / "scripts").glob("*.py")
+        path.stem: path.read_text(encoding="utf-8")
+        for path in (root / "scripts").glob("*.py")
     }
     readers = {name for name, source in sources.items() if reader.search(source)}
     while grown := {
@@ -725,7 +778,9 @@ def _needles(path: str) -> list[re.Pattern[str]]:
                 rf"from\s+{re.escape(package)}\s+import\s+(?:\([^)]*|[^\n(]*)\b{re.escape(module)}\b"
             )
     elif path.startswith("tests/") and path.endswith(".py"):
-        needles.append(rf"\b(?:import|from)\s+(?:tests\.)?{re.escape(Path(path).stem)}\b")
+        needles.append(
+            rf"\b(?:import|from)\s+(?:tests\.)?{re.escape(Path(path).stem)}\b"
+        )
     elif path.startswith(DISTINCT_NAME_DIRS) and len(name) >= MIN_BASENAME_LENGTH:
         needles.append(re.escape(name))
     return [re.compile(needle) for needle in needles]
@@ -738,7 +793,10 @@ def changed_tests(changed: Sequence[str], root: Path = ROOT) -> list[str] | None
     module of a changed source file, or a changed script it loads or imports. The
     promotion run keeps the full suite, so a missed link costs a night, not a release.
     """
-    if any(path in SUITE_WIDE_PATHS or Path(path).name in SUITE_WIDE_NAMES for path in changed):
+    if any(
+        path in SUITE_WIDE_PATHS or Path(path).name in SUITE_WIDE_NAMES
+        for path in changed
+    ):
         return None
     tests = {
         path
@@ -749,7 +807,9 @@ def changed_tests(changed: Sequence[str], root: Path = ROOT) -> list[str] | None
     }
     existing = {path for path in tests if (root / path).is_file()}
     others = [path for path in changed if path not in tests]
-    script_stems = {Path(p).stem for p in others if p.startswith("scripts/") and p.endswith(".py")}
+    script_stems = {
+        Path(p).stem for p in others if p.startswith("scripts/") and p.endswith(".py")
+    }
     needles = [needle for path in changed for needle in _needles(path)]
     selected = set(existing)
     for name, subset in SUBSETS.items():
@@ -770,7 +830,11 @@ def changed_tests(changed: Sequence[str], root: Path = ROOT) -> list[str] | None
     # grep: run the whole suite rather than none.
     for path in others:
         owned = any(subset.covers([path]) for subset in SUBSETS.values())
-        stem = {Path(path).stem} if path.startswith("scripts/") and path.endswith(".py") else set()
+        stem = (
+            {Path(path).stem}
+            if path.startswith("scripts/") and path.endswith(".py")
+            else set()
+        )
         named = any(
             any(pattern.search(source) for pattern in _needles(path))
             or _referenced_scripts(source, stem)
@@ -816,7 +880,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     subset_cmd = sub.add_parser("subset-tests")
     subset_cmd.add_argument("scope", choices=[*sorted(SUBSETS), "web-docs", "release"])
     required_cmd = sub.add_parser("required-checks")
-    required_cmd.add_argument("--check", action="store_true", help="fail instead of writing")
+    required_cmd.add_argument(
+        "--check", action="store_true", help="fail instead of writing"
+    )
     args = parser.parse_args(argv)
 
     if args.command == "required-checks":
