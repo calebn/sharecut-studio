@@ -167,6 +167,9 @@ def test_a_failed_recording_lookup_is_retried_not_remembered(tmp_path, monkeypat
     assert {h.edit_id for h in holds} <= {"remove"}
 
 
+SCENE_SEC = 40
+
+
 def _approve_scene(tmp_path, *, repeat_a_cut=False):
     project = EpisodeProject.create("approve sharing", str(tmp_path))
     project.tracks = [
@@ -174,18 +177,18 @@ def _approve_scene(tmp_path, *, repeat_a_cut=False):
             id="host",
             label="Host",
             role=TrackRole.DIALOGUE,
-            media=MediaAsset(path="raw/host.wav", duration_sec=12),
+            media=MediaAsset(path="raw/host.wav", duration_sec=SCENE_SEC),
         )
     ]
     project.clips = [
-        Clip(id="host", track_id="host", source_start=0, source_end=12, timeline_start=0)
+        Clip(id="host", track_id="host", source_start=0, source_end=SCENE_SEC, timeline_start=0)
     ]
     project.transcripts = [
         Transcript(
             track_id="host",
             words=[
                 TranscriptWord(text=f"w{i}", start=float(i) + 0.1, end=float(i) + 0.5)
-                for i in range(12)
+                for i in range(SCENE_SEC)
             ],
         )
     ]
@@ -198,7 +201,8 @@ def _approve_scene(tmp_path, *, repeat_a_cut=False):
             end=float(i) + 0.95,
             reason="nl:range",
         )
-        for i in (2, 5, 8)
+        # Further apart than any check reads, so a hold never reruns an applied cut (#2360).
+        for i in (2, 15, 28)
     ]
     if repeat_a_cut:
         # The same range twice: a held cut leaves the project untouched, so the second one
@@ -206,7 +210,7 @@ def _approve_scene(tmp_path, *, repeat_a_cut=False):
         project.edit_decisions.append(
             project.edit_decisions[0].model_copy(update={"id": "cut2_again"})
         )
-    write_wav(tmp_path / "raw/host.wav", room(seconds=12, seed=3, db=-70))
+    write_wav(tmp_path / "raw/host.wav", room(seconds=SCENE_SEC, seed=3, db=-70))
     return ProjectWorkspace.open(save_project(project))
 
 
