@@ -1003,7 +1003,11 @@ def _music_tracks(project: EpisodeProject, rendered: Mapping[str, Any]) -> list[
 
 
 def _reusable_premix_summary(
-    project: EpisodeProject, defaults: dict[str, Any], rendered: Mapping[str, Any]
+    project: EpisodeProject,
+    defaults: dict[str, Any],
+    rendered: Mapping[str, Any],
+    *,
+    fades_merged: bool = False,
 ) -> str | None:
     from podcast_mcp.engines.play_audit import (
         mix_gains,
@@ -1014,7 +1018,9 @@ def _reusable_premix_summary(
         stem_blocks_premix_reuse,
     )
 
-    if _music_tracks(project, rendered) or not premix_path(project).is_file():
+    if (not fades_merged and _music_tracks(project, rendered)) or not premix_path(
+        project
+    ).is_file():
         return None
     if read_premix_hash(project) is None or read_premix_trim_db(project) is None:
         return None
@@ -1065,8 +1071,11 @@ def mix_with_music(project: EpisodeProject, defaults: dict[str, Any]) -> StepSum
         mix_gains,
         premix_path,
         publish_stem,
+        stem_fingerprint,
+        stem_matches,
         write_premix_hash,
     )
+    from podcast_mcp.util.tracks import stem_path
 
     mix_cfg = defaults.get("mix", {})
     meta_path = artifact(project, "track_outputs.json")
@@ -1099,6 +1108,7 @@ def mix_with_music(project: EpisodeProject, defaults: dict[str, Any]) -> StepSum
         music_envelopes = 0
         duck_stale = 0
         legacy_replaced = 0
+        stems_rendered = 0
         for track in _music_tracks(project, rendered):
             fade_in = float(mix_cfg.get("fade_in_sec", 2.0))
             fade_out = float(mix_cfg.get("fade_out_sec", 3.0))
@@ -1125,15 +1135,25 @@ def mix_with_music(project: EpisodeProject, defaults: dict[str, Any]) -> StepSum
                 project.automation_envelopes[index] = AutomationEnvelope(
                     track_id=track.id, parameter=current.parameter, points=points
                 )
-            out = publish_stem(
-                project,
-                track.id,
-                functools.partial(eng.render_dialogue_track, project, track, defaults=defaults),
-                clear_invalidations=False,
-                defaults=defaults,
-            )
+            fingerprint = stem_fingerprint(project, track.id, defaults=defaults)
+            if stem_matches(project, track.id, fingerprint):
+                out = stem_path(project, track.id)
+            else:
+                out = publish_stem(
+                    project,
+                    track.id,
+                    functools.partial(eng.render_dialogue_track, project, track, defaults=defaults),
+                    clear_invalidations=False,
+                    defaults=defaults,
+                )
+                stems_rendered += 1
             rendered[track.id] = str(out)
             music_envelopes += 1
+
+        if not stems_rendered and not lane_refreshed:
+            reused = _reusable_premix_summary(project, defaults, rendered, fades_merged=True)
+            if reused is not None:
+                return reused
 
         # The same set the staleness check compares against, less anything
         # this run has no stem for.
