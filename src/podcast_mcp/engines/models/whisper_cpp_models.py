@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from stat import S_ISREG
 from typing import Any
 
 from podcast_mcp.config.defaults import cache_dir
@@ -82,10 +83,6 @@ def variant_path(variant_id: str) -> Path:
     return whisper_cpp_cache_dir() / variant_for(variant_id).filename
 
 
-def is_installed(variant_id: str) -> bool:
-    return variant_path(variant_id).is_file()
-
-
 def installed_default() -> str:
     """The default variant, unless only another one is on disk."""
     if is_installed(DEFAULT_VARIANT):
@@ -111,6 +108,22 @@ def size_bytes(variant_id: str) -> int | None:
     return pinned if isinstance(pinned, int) else None
 
 
+def file_is_complete(path: Path, variant_id: str) -> bool:
+    """``path`` is a file at ``variant_id``'s pinned size: one stat, no hashing on a phone."""
+    try:
+        stat = path.stat()
+    except OSError:
+        return False
+    if not S_ISREG(stat.st_mode):
+        return False
+    pinned = size_bytes(variant_id)
+    return pinned is None or stat.st_size == pinned
+
+
+def is_installed(variant_id: str) -> bool:
+    return file_is_complete(variant_path(variant_id), variant_id)
+
+
 def catalog_payload() -> list[dict[str, Any]]:
     return [
         {
@@ -127,9 +140,9 @@ def catalog_payload() -> list[dict[str, Any]]:
 def bootstrap_variant(
     variant_id: str, *, force: bool = False, on_progress: OnProgress | None = None
 ) -> Path:
-    """Download one variant's file into the cache, skipping it if present; no other file moves."""
+    """Download one variant's file into the cache, skipping it if installed; no other file moves."""
     path = variant_path(variant_id)
-    if path.is_file() and not force:
+    if is_installed(variant_id) and not force:
         return path
     meta = asset_entry(variant_for(variant_id).asset_id)
     url = upstream_http_url(variant_for(variant_id).asset_id)

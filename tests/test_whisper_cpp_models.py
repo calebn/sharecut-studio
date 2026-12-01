@@ -47,6 +47,20 @@ def ios(host: Callable[..., None], monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
     return wcm.whisper_cpp_cache_dir()
 
 
+PIN = 8
+
+
+@pytest.fixture
+def pinned(ios: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    real = wcm.asset_entry
+    monkeypatch.setattr(wcm, "asset_entry", lambda asset_id: {**real(asset_id), "size_bytes": PIN})
+    return ios
+
+
+def _put(path: Path, size: int = PIN) -> None:
+    path.write_bytes(b"x" * size)
+
+
 def _whisper_row() -> dict:
     return next(m for m in boot.component_status()["models"] if m["id"] == "whisper")
 
@@ -94,8 +108,8 @@ def test_the_status_payload_on_a_whisper_cpp_host_lists_its_two_variants(ios: Pa
     assert row["bootstrap"].endswith(f"--whisper-model {SMALL}")
 
 
-def test_readiness_turns_true_once_the_variant_file_is_on_disk(ios: Path) -> None:
-    (ios / SMALL_FILE).write_bytes(b"x")
+def test_readiness_turns_true_once_the_variant_file_is_on_disk(pinned: Path) -> None:
+    _put(pinned / SMALL_FILE)
     status = boot.component_status()
     assert _whisper_row()["state"] == "installed"
     assert [m["cached"] for m in status["whisper_models"]] == [True, False]
@@ -114,30 +128,33 @@ def test_a_host_that_is_not_whisper_cpp_keeps_the_faster_whisper_catalog(
     assert "whisper-cpp" not in str(model_spec("whisper").location())
 
 
-def test_the_default_follows_the_installed_variant(ios: Path) -> None:
+def test_the_default_follows_the_installed_variant(pinned: Path) -> None:
+    ios = pinned
     assert resolve_whisper_model() == SMALL
     assert whisper_cpp.default_model_name() == SMALL_FILE
-    (ios / BASE_FILE).write_bytes(b"b")
+    _put(ios / BASE_FILE)
     assert resolve_whisper_model() == BASE
     assert whisper_cpp.default_model_name() == BASE_FILE
     assert whisper_cpp.resolve_model_path() == ios / BASE_FILE
-    (ios / SMALL_FILE).write_bytes(b"s")
+    _put(ios / SMALL_FILE)
     assert resolve_whisper_model() == SMALL
     assert whisper_cpp.resolve_model_path() == ios / SMALL_FILE
 
 
-def test_a_chosen_variant_beats_the_installed_default(ios: Path) -> None:
-    (ios / SMALL_FILE).write_bytes(b"s")
-    (ios / BASE_FILE).write_bytes(b"b")
+def test_a_chosen_variant_beats_the_installed_default(pinned: Path) -> None:
+    ios = pinned
+    _put(ios / SMALL_FILE)
+    _put(ios / BASE_FILE)
     persist_whisper_model(BASE)
     assert resolve_whisper_model() == BASE
     assert whisper_cpp.resolve_model_path() == ios / BASE_FILE
 
 
-def test_a_run_needs_the_file_the_run_will_resolve(ios: Path) -> None:
+def test_a_run_needs_the_file_the_run_will_resolve(pinned: Path) -> None:
+    ios = pinned
     with pytest.raises(ModelMissing):
         ensure_whisper_cached_for_run()
-    (ios / BASE_FILE).write_bytes(b"b")
+    _put(ios / BASE_FILE)
     ensure_whisper_cached_for_run()
     assert whisper_cpp.resolve_model_path() == ios / BASE_FILE
 
@@ -166,15 +183,82 @@ def test_install_downloads_only_the_chosen_file(ios: Path, monkeypatch: pytest.M
 
 
 def test_install_leaves_a_present_file_alone_unless_forced(
-    ios: Path, monkeypatch: pytest.MonkeyPatch
+    pinned: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (ios / SMALL_FILE).write_bytes(b"keep")
+    ios = pinned
+    _put(ios / SMALL_FILE)
 
     def refuse(*args, **kwargs):
         raise AssertionError("downloaded a file that is already there")
 
     monkeypatch.setattr(wcm, "download_first_ok", refuse)
     assert wcm.bootstrap_variant(SMALL) == ios / SMALL_FILE
+
+
+def test_a_wrong_size_file_reads_missing_in_the_row_and_the_catalog(pinned: Path) -> None:
+    _put(pinned / SMALL_FILE, PIN - 1)
+    assert not wcm.is_installed(SMALL)
+    row = _whisper_row()
+    assert row["state"] == "missing"
+    assert "incomplete" in row["hint"]
+    assert [m["cached"] for m in boot.component_status()["whisper_models"]] == [False, False]
+    assert wcm.installed_default() == SMALL
+    with pytest.raises(ModelMissing):
+        ensure_whisper_cached_for_run()
+    with pytest.raises(FileNotFoundError):
+        whisper_cpp.resolve_model_path()
+
+
+def test_a_wrong_size_file_falls_back_to_the_other_installed_variant(pinned: Path) -> None:
+    _put(pinned / SMALL_FILE, PIN + 1)
+    _put(pinned / BASE_FILE)
+    assert resolve_whisper_model() == BASE
+
+
+def test_get_replaces_a_wrong_size_file(pinned: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _put(pinned / SMALL_FILE, 3)
+    calls: list[Path] = []
+
+    def fake_download(urls, dest: Path, **_) -> str:
+        calls.append(dest)
+        _put(dest)
+        return "upstream"
+
+    monkeypatch.setattr(wcm, "download_first_ok", fake_download)
+    assert wcm.bootstrap_variant(SMALL) == pinned / SMALL_FILE
+    assert calls == [pinned / SMALL_FILE]
+    assert wcm.is_installed(SMALL)
+    assert _whisper_row()["state"] == "installed"
+
+
+def test_a_right_size_file_is_installed(pinned: Path) -> None:
+    _put(pinned / SMALL_FILE)
+    assert wcm.is_installed(SMALL)
+    assert not wcm.is_installed(BASE)
+
+
+def test_a_directory_is_not_an_installed_file(pinned: Path) -> None:
+    (pinned / SMALL_FILE).mkdir()
+    assert not wcm.is_installed(SMALL)
+
+
+def test_an_unknown_pin_keeps_the_file_exists_rule(
+    ios: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(asset_id: str):
+        raise asset_sources.AssetSourceError("bad manifest")
+
+    monkeypatch.setattr(wcm, "asset_entry", broken)
+    assert wcm.size_bytes(SMALL) is None
+    assert not wcm.is_installed(SMALL)
+    (ios / SMALL_FILE).write_bytes(b"anything")
+    assert wcm.is_installed(SMALL)
+
+
+def test_remove_frees_a_wrong_size_file(pinned: Path) -> None:
+    _put(pinned / SMALL_FILE, 5)
+    assert remove_model("whisper", SMALL) == 5
+    assert not (pinned / SMALL_FILE).exists()
 
 
 def test_remove_deletes_only_the_chosen_variant_file(ios: Path) -> None:
@@ -206,8 +290,9 @@ def test_remove_refuses_a_cache_directory_linked_elsewhere(ios: Path, tmp_path: 
     assert (elsewhere / SMALL_FILE).exists()
 
 
-def test_a_removed_file_reads_as_missing_again(ios: Path) -> None:
-    (ios / SMALL_FILE).write_bytes(b"s")
+def test_a_removed_file_reads_as_missing_again(pinned: Path) -> None:
+    _put(pinned / SMALL_FILE)
+    assert _whisper_row()["state"] == "installed"
     boot.uninstall_model("whisper", SMALL)
     assert _whisper_row()["state"] == "missing"
 

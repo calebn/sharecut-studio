@@ -127,8 +127,9 @@ def _whisper_problem(variant: str | None, memoize: bool) -> ModelProblem | None:
         if whisper_cpp_models.is_installed(model):
             return None
         return ModelProblem(
-            f"Whisper model {model!r} is not downloaded — choose Get for Transcription in "
-            f"Models or run {whisper_bootstrap_command(model)}",
+            f"Whisper model {model!r} is not downloaded or its file is incomplete — choose Get "
+            f"for Transcription in Models to download it again, or run "
+            f"{whisper_bootstrap_command(model)}",
             whisper_bootstrap_command(model),
         )
     found = whisper_model_problem(model, memoize=memoize)

@@ -32,6 +32,26 @@ Silero VAD has no row (see the table above).
 
 See [setup.md](setup.md) for the user-facing description of the same path.
 
+## iPhone (whisper.cpp host)
+
+On the iPhone host (`host_platform.IOS`: in-process FFmpeg, whisper.cpp transcription, no child processes) the same registry rows report differently. If the in-process FFmpeg is missing or fails its check, every row is `unsupported`. Facts below come from `services/pipeline/bootstrap.py` (`model_status`) and `engines/models/whisper_cpp_models.py`.
+
+| Feature | Model | Status on iPhone | Download path | Pinned and checked |
+| --- | --- | --- | --- | --- |
+| Transcription | whisper.cpp `small.en-q5_1` (default, 190 MB) or `base.en-q5_1` (60 MB, less accurate); files under `<cache>/whisper-cpp/models/` | `unsupported` until the in-process whisper is present, then `installed` or `missing`; never `update_needed` | `bootstrap_variant`: standard-library `urllib` straight from Hugging Face (not mirrored), one `<file>.<id>.part` then an atomic publish; not resumable | sha256 and `size_bytes` in `contracts/bootstrap-assets.json`; sha256 at download only. `installed` means the file's size equals the pin (one stat, no hashing), so a file of any other size reads `missing` with the hint "not downloaded or its file is incomplete", and Get downloads it again over the old one. A same-size damaged file reads `installed`. The engine's `resolve_model_path` applies the same rule |
+| Noise reduction | RNNoise `.rnnn`, same `urllib` path | `installed`, `missing` or `update_needed` as on desktop | `bootstrap_rnnoise_model` | sha256 at status time and at download |
+| Precise word boundaries | none | `unsupported`: "ShareCut can't time words or tell speakers apart on this device yet." | none | Status never reads the aligner's files and Studio shows no Get |
+| Speaker recognition and split | none | `unsupported`, same sentence | none | same |
+| Voice activity | none | no registry row, not reported | none | n/a |
+
+- Progress: one tick when the response opens, then one per 1 MiB, against the server's `Content-Length`, so the bar is a real percentage. A file that is already installed ticks nothing.
+- Cancel: reaches the download at the next 1 MiB tick and deletes the `.part`. It cannot interrupt the final sha256 over the file, the publish, or a blocked socket read (up to the 120 s timeout).
+- Remove deletes the one variant file, whatever its size.
+- A `.part` is never counted, so a download in progress or killed reads `missing`. An app kill leaves up to 190 MB of orphaned `.part`; the next download of the same file deletes any of its partials older than 10 minutes and never touches a newer one.
+- `unsupported` is a status, not a server refusal: `POST /api/bootstrap/run` has no host guard for the aligner or speaker rows.
+- A run through the pipeline is stopped before transcribing by the gate on the whisper row; a direct call of the engine for a variant file applies the same size rule.
+- Not verified on iPhone: whether the in-process FFmpeg build has `arnndn` (RNNoise), and whether any Silero VAD or ONNX runtime ships in the iOS bundle. No code or test shows either.
+
 Still open on #1998:
 
 - Running the speaker model download from inside a packaged app. A fresh freeze proves `onnxruntime` and the bundled Silero VAD run, and every freeze (fresh or reused) checks that the packaged FFmpeg has `arnndn`; the download itself is still a manual check.
