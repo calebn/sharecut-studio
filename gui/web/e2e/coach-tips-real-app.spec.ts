@@ -46,6 +46,8 @@ async function tapWord(page: Page) {
 
 const INERT_COLUMNS = 16;
 const INERT_ROWS = 8;
+// Chromium snaps a touch to a control within about this many pixels.
+const INERT_REACH = 24;
 const NOT_INERT = [
   "button",
   "a",
@@ -94,7 +96,7 @@ async function inertPoint(
   viewport: { width: number; height: number },
 ) {
   const point = await page.evaluate(
-    ({ width, height, columns, rows, selector }) => {
+    ({ width, height, columns, rows, reach, selector }) => {
       const spread = (count: number, size: number) => {
         const span = size - 4;
         const order: number[] = [];
@@ -106,8 +108,17 @@ async function inertPoint(
       };
       for (const y of spread(rows, height)) {
         for (const x of spread(columns, width)) {
-          const hit = document.elementFromPoint(x, y);
-          if (hit && !hit.closest(selector)) return { x, y };
+          const clear = [
+            [0, 0],
+            [reach, 0],
+            [-reach, 0],
+            [0, reach],
+            [0, -reach],
+          ].every(([dx, dy]) => {
+            const at = document.elementFromPoint(x + dx, y + dy);
+            return at !== null && !at.closest(selector);
+          });
+          if (clear) return { x, y };
         }
       }
       return null;
@@ -117,6 +128,7 @@ async function inertPoint(
       height: viewport.height,
       columns: INERT_COLUMNS,
       rows: INERT_ROWS,
+      reach: INERT_REACH,
       selector: NOT_INERT,
     },
   );
