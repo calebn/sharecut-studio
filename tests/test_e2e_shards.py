@@ -28,7 +28,7 @@ def plan() -> dict[str, Any]:
     return es.load_plan()
 
 
-def test_plan_names_every_e2e_spec_exactly_once(plan: dict[str, Any]) -> None:
+def test_plan_is_sound_for_the_specs_on_disk(plan: dict[str, Any]) -> None:
     assert es.check_plan(plan, es.spec_paths()) == []
 
 
@@ -42,19 +42,18 @@ def test_slowest_planned_shard_is_within_15_percent_of_the_ideal(plan: dict[str,
     assert max(loads) <= ideal * (1 + MAX_OVER_IDEAL), (loads, ideal)
 
 
-def test_check_reports_missing_stale_and_duplicate_specs(plan: dict[str, Any]) -> None:
+def test_check_reports_stale_and_duplicate_specs_but_not_missing_ones(plan: dict[str, Any]) -> None:
     specs = es.spec_paths()
     broken = copy.deepcopy(plan)
     first, second, *_ = sorted(broken["shards"], key=int)
-    dropped = broken["shards"][first].pop()
+    broken["shards"][first].pop()
     broken["shards"][second].append("ghost.spec.ts")
     duplicated = broken["shards"][first][0]
     broken["shards"][second].append(duplicated)
     problems = "\n".join(es.check_plan(broken, specs))
-    assert dropped in problems
     assert "ghost.spec.ts" in problems
     assert duplicated in problems
-    assert "missing" in problems
+    assert "missing" not in problems
     assert "do not exist" in problems
     assert "more than one shard" in problems
 
@@ -66,6 +65,90 @@ def test_check_rejects_a_spec_path_that_is_a_substring_of_another(plan: dict[str
     broken["durations"][nested] = 1.0
     problems = es.check_plan(broken, [*es.spec_paths(), nested])
     assert any("substrings of another" in line and nested in line for line in problems)
+
+
+def test_check_accepts_a_spec_on_disk_the_plan_does_not_name(plan: dict[str, Any]) -> None:
+    assert es.check_plan(plan, [*es.spec_paths(), "brand-new.spec.ts"]) == []
+
+
+def test_unplanned_specs_returns_the_sorted_specs_absent_from_the_plan(
+    plan: dict[str, Any],
+) -> None:
+    specs = [*es.spec_paths(), "zeta.spec.ts", "alpha.spec.ts"]
+    assert es.unplanned_specs(plan, specs) == ["alpha.spec.ts", "zeta.spec.ts"]
+    assert es.unplanned_specs(plan, es.spec_paths()) == []
+
+
+def test_unplanned_specs_sorts_many_names(plan: dict[str, Any]) -> None:
+    names = [f"new-{i:02d}.spec.ts" for i in range(40)]
+    assert es.unplanned_specs(plan, [*es.spec_paths(), *reversed(names)]) == names
+
+
+def test_check_rejects_an_unplanned_spec_that_contains_a_planned_one(
+    plan: dict[str, Any],
+) -> None:
+    planned = es.plan_shards(plan)[0][0]
+    nested = "x/e2e/" + planned
+    problems = es.check_plan(plan, [*es.spec_paths(), nested])
+    assert any("substrings of another" in line and nested in line for line in problems)
+
+
+def test_check_rejects_an_unplanned_spec_that_is_a_substring_of_a_planned_one(
+    plan: dict[str, Any],
+) -> None:
+    nested = "x/e2e/" + es.plan_shards(plan)[0][0]
+    broken = copy.deepcopy(plan)
+    broken["shards"]["1"] = sorted([*broken["shards"]["1"], nested])
+    broken["durations"][nested] = 1.0
+    shorter = es.plan_shards(plan)[0][0]
+    broken["shards"]["1"].remove(shorter)
+    broken["durations"].pop(shorter)
+    problems = es.check_plan(broken, [*es.spec_paths(), nested])
+    assert any("substrings of another" in line and shorter in line for line in problems)
+
+
+def test_main_check_passes_and_lists_a_spec_the_plan_does_not_name(
+    plan: dict[str, Any], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(es, "spec_paths", lambda: [*sorted(plan["durations"]), "fresh.spec.ts"])
+    monkeypatch.setattr(es, "load_plan", lambda: plan)
+    assert es.main(["check"]) == 0
+    err = capsys.readouterr().err
+    assert "not in the plan yet" in err
+    assert "fresh.spec.ts" in err
+
+
+def test_main_check_reports_malformed_shard_keys_with_the_rebuild_hint(
+    plan: dict[str, Any], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    broken = copy.deepcopy(plan)
+    broken["shards"]["0"] = broken["shards"].pop("1")
+    monkeypatch.setattr(es, "load_plan", lambda: broken)
+    assert es.main(["check"]) == 1
+    err = capsys.readouterr().err
+    assert "exactly 1..N" in err
+    assert "Rebuild with" in err
+
+
+def test_planner_runs_an_unplanned_spec_once_and_moves_no_planned_spec(
+    plan: dict[str, Any],
+) -> None:
+    specs = [*es.spec_paths(), "brand-new.spec.ts"]
+    shards = es.planned_shards(cp.MAIN_SHARDS, plan, specs)
+    assert Counter(spec for shard in shards for spec in shard) == Counter(specs)
+    assert sum("brand-new.spec.ts" in shard for shard in shards) == 1
+    for planned, actual in zip(es.plan_shards(plan), shards, strict=True):
+        assert set(planned) <= set(actual)
+
+
+def test_check_reports_an_empty_plan_and_main_check_exits_cleanly(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    empty: dict[str, Any] = {"shards": {}, "durations": {}}
+    assert es.check_plan(empty, es.spec_paths()) == ["plan has no shards"]
+    monkeypatch.setattr(es, "load_plan", lambda: empty)
+    assert es.main(["check"]) == 1
+    assert "plan has no shards" in capsys.readouterr().err
 
 
 def test_check_rejects_an_unsorted_shard(plan: dict[str, Any]) -> None:
