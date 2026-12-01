@@ -13,7 +13,7 @@ import logging
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 from urllib.parse import urlparse
@@ -42,7 +42,7 @@ class CorsProbe:
         return self.status == "blocked"
 
 
-Fetcher = Callable[[str, str], "dict[str, str] | None"]
+Fetcher = Callable[[str, str], "Mapping[str, str] | None"]
 
 
 def cors_rule(origin: str) -> list[dict[str, Any]]:
@@ -67,7 +67,7 @@ def cors_blocked_message(origin: str) -> str:
     )
 
 
-def _fetch_headers(url: str, origin: str) -> dict[str, str] | None:
+def _fetch_headers(url: str, origin: str) -> Mapping[str, str] | None:
     """GET the first byte of ``url`` with the guest's ``Origin``; ``None`` if unreachable."""
     if urlparse(url).scheme not in {"http", "https"}:
         return None
