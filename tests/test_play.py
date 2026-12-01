@@ -431,12 +431,10 @@ def test_play_processed_segment_render(minimal_project, sample_wav, tmp_workspac
     ]
     save_project(proj, minimal_project)
     ws = ProjectWorkspace.open(minimal_project)
-    seg_out = tmp_workspace / "seg.wav"
     with patch_play(
         "render_track_segment",
-        return_value=seg_out,
+        side_effect=lambda _p, _t, _s, _e, out, _d: out.write_bytes(sample_wav.read_bytes()),
     ) as seg:
-        seg_out.touch()
         result = PlayService(ws).play(
             PlayRequest(source="processed:host", start_sec=0.0, end_sec=1.0),
             dry_run=True,

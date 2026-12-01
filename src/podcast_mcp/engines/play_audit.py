@@ -149,6 +149,12 @@ def _track_render_hash(project: EpisodeProject, track_id: str, *, defaults: Effe
         # Only a blending join renders through ``acrossfade``, and only off the default
         # curve, so stems hashed before the curve was read stay valid (#4922).
         payload["crossfade_curve"] = curve
+    if any("timing" in clip for clip in clips) and (
+        hole_tone := _hole_room_tone_identity(project, track_id)
+    ):
+        # Only a timing hole reads the pool or the bed, and only while one exists, so
+        # stems hashed before either was a key input stay valid.
+        payload["hole_room_tone"] = hole_tone
     if track is not None and track.gate_fill is not None:
         from podcast_mcp.engines.gate_fill import gate_fill_payload
 
@@ -168,6 +174,28 @@ def _track_render_hash(project: EpisodeProject, track_id: str, *, defaults: Effe
         }
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     return short_digest(raw)
+
+
+def _hole_room_tone_identity(project: EpisodeProject, track_id: str) -> dict[str, Any] | None:
+    """The room-tone pool and recorded bed a timing hole of ``track_id`` fills from, None
+    when it has neither."""
+    from podcast_mcp.engines.room_tone import room_tone_pool_digest, room_tone_source_id
+    from podcast_mcp.util.workspace_paths import resolve_under_workspace
+
+    track = project.track_by_id(track_id)
+    bed: dict[str, Any] | None = None
+    if track is not None and track.room_tone is not None:
+        bed = {"duration_sec": track.room_tone.duration_sec, "path": None, "revision": None}
+        source = project.source_by_id(room_tone_source_id(track_id))
+        if source is not None:
+            try:
+                path = resolve_under_workspace(project, source.path)
+            except ValueError:
+                bed["path"] = source.path
+            else:
+                bed.update(path=str(path), revision=_media_revision(path))
+    pool = room_tone_pool_digest(project, track_id)
+    return {"pool": pool, "bed": bed} if pool or bed else None
 
 
 def _clips_with_hole_blend(

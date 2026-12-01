@@ -31,6 +31,20 @@ _PLAY_CACHE_SCAN_INTERVAL_SEC = 60.0
 _PLAY_CACHE_SCAN_MTIME_GUARD_SEC = 10.0
 _monotonic = time.monotonic
 
+_SEGMENT_NAME = re.compile(
+    r"seg_(?P<tid>.+)_(?P<window>-?\d+\.\d{3}_-?\d+\.\d{3}_[0-9a-f]{8})_(?P<hash>[0-9a-f]+)\.wav"
+)
+
+
+def _cache_label(label: str) -> str:
+    """The filename stem a ``_cache_path`` label becomes (case kept: ``A`` and ``a`` never share one)."""
+    return re.sub(r"[^A-Za-z0-9_-]+", "_", label)[:40]
+
+
+def _segment_window(start: float, end: float) -> str:
+    """The window part of a segment name: 1 ms decimals plus a digest of the exact floats."""
+    return f"{start:.3f}_{end:.3f}_{short_digest(f'{float(start)!r}:{float(end)!r}', 8)}"
+
 
 @dataclass(frozen=True)
 class _ScanMemo:
@@ -173,10 +187,13 @@ class _PlayCache:
         *,
         rerender: bool = False,
     ) -> Path:
-        out_dir = self.project.artifacts_dir() / "play_cache"
-        path = out_dir / f"processed_{track_id}_{start:.2f}_{end:.2f}_{edit_hash}.wav"
+        path = self._segment_file(track_id, start, end, edit_hash)
         self._play_cache_dir(path, prune_existing=rerender)
         return path
+
+    def _segment_file(self, track_id: str, start: float, end: float, edit_hash: str) -> Path:
+        name = f"seg_{track_id}_{_segment_window(start, end)}_{edit_hash}.wav"
+        return self.project.artifacts_dir() / "play_cache" / name
 
     def _latest_export_wav(self) -> Path:
         export = self.project.export_dir()
@@ -191,9 +208,8 @@ class _PlayCache:
         mtime = mtime_ns_if_file(src)
         key = f"{src}:{mtime}:{label}:{start:.3f}:{end:.3f}:{extra}"
         digest = short_digest(key)
-        safe = re.sub(r"[^a-z0-9_-]+", "_", label.lower())[:40]
         out_dir = self.project.artifacts_dir() / "play_cache"
-        path = out_dir / f"{safe}_{digest}.wav"
+        path = out_dir / f"{_cache_label(label)}_{digest}.wav"
         self._play_cache_dir(src, path)
         return path
 

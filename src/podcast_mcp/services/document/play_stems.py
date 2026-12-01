@@ -3,15 +3,21 @@
 from __future__ import annotations
 
 import logging
+import math
+import re
+import time
 from collections.abc import Sequence
+from contextlib import suppress
 from pathlib import Path
 
 from filelock import Timeout
 
 from podcast_mcp.edits.transcript_search import search_transcript
+from podcast_mcp.engines.audio import delay_frames
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.media_probe import has_several_audio_streams
 from podcast_mcp.engines.play_audit import (
+    _restore_media_paths,
     clear_invalidations_if_current,
     premix_path,
     publish_stem,
@@ -29,7 +35,13 @@ from podcast_mcp.services.media import schedule_stem_waveforms
 from podcast_mcp.services.pipeline import rerender_preview
 from podcast_mcp.services.session_sync import publish_agent_play
 from podcast_mcp.util.atomic_render import render_atomic
-from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedKeyError, CodedValueError
+from podcast_mcp.util.coded_error import (
+    CodedError,
+    CodedFileNotFoundError,
+    CodedKeyError,
+    CodedValueError,
+)
+from podcast_mcp.util.hashing import sha256_file
 from podcast_mcp.util.parallel import map_in_order
 from podcast_mcp.util.project_state import (
     RENDER_LOCK_TIMEOUT_SEC,
@@ -38,9 +50,9 @@ from podcast_mcp.util.project_state import (
     snapshot_project,
 )
 from podcast_mcp.util.tracks import recording_audio_path, stem_path, unknown_track
-from podcast_mcp.util.wav import open_wav
+from podcast_mcp.util.wav import open_wav, rendered_wav_is_complete
 
-from .play_cache import _PlayCache
+from .play_cache import _SEGMENT_NAME, _cache_label, _PlayCache, _segment_window
 from .play_support import PlayRequest, PlayResult, TransportPath
 
 log = logging.getLogger(__name__)
@@ -51,6 +63,21 @@ _FULL_STEM_RERENDER_MIN_SEC = 60.0
 # premix rerender and transport stem builds wait this long for the render lock, then
 # play a segment render or the premix/stem already on disk instead of rebuilding.
 _PLAY_RENDER_LOCK_TIMEOUT_SEC = 2.0
+# Sources render at their own rate up to this one; a render above it was resampled
+# (loudnorm outputs 192 kHz), from a source no slower than ``_SOURCE_RATE_MIN``.
+_NATIVE_RATE_MAX = 48000
+_SOURCE_RATE_MIN = 8000
+# File times come from a coarse kernel clock that can stamp a write up to a tick before
+# the wall clock reads; a source written this close before a render counts as written during it.
+_FILE_CLOCK_GRAIN_NS = 10_000_000
+
+
+def _sha256_or_none(path: Path) -> str | None:
+    """The file's hash, None when a concurrent rerender of the track flushed it."""
+    try:
+        return sha256_file(path)
+    except FileNotFoundError:
+        return None
 
 
 def _raw_extract_extra(ext_start: float, ext_end: float, *, several: bool) -> str:
@@ -63,6 +90,33 @@ def _extract_atomic(src: Path, out: Path, start: float, end: float) -> None:
     """Extract ``src[start:end]`` into ``out`` whole or not at all, so a failed extract
     never leaves a partial file that the next play serves as a cache hit (#4886)."""
     render_atomic(out, lambda tmp: FFmpegEngine().extract_segment(src, tmp, start, end))
+
+
+def _window_file_ok(path: Path, start: float, end: float) -> bool:
+    """Whether ``path`` is a complete WAV holding exactly the frames a render of the window has.
+
+    A cache hit is served only when this holds, so a header-only, truncated or wrong-length
+    file under a valid name is re-rendered instead of played. Frame counts of real renders
+    equal ``delay_frames(end) - delay_frames(start)``, give or take one frame; a render
+    resampled above ``_NATIVE_RATE_MAX`` (loudnorm's 192 kHz) carries the rounding of the
+    window's frames at the source rate, at most one source frame per edge, so it is given
+    ``_slack_frames`` of them.
+    """
+    if path.is_symlink() or not rendered_wav_is_complete(path):
+        return False
+    try:
+        with open_wav(path) as reader:
+            frames, rate = reader.getnframes(), reader.getframerate()
+    except (OSError, ValueError, EOFError):
+        return False
+    expected = delay_frames(end, rate) - delay_frames(start, rate)
+    return abs(frames - expected) <= _slack_frames(rate)
+
+
+def _slack_frames(rate: int) -> int:
+    if rate <= _NATIVE_RATE_MAX:
+        return 1
+    return math.ceil(rate / _SOURCE_RATE_MIN) + 1
 
 
 def _wav_peak_abs(path: Path) -> float | None:
@@ -292,7 +346,7 @@ class _PlayStems(_PlayCache):
                     ext_start, ext_end, several=has_several_audio_streams(media)
                 ),
             )
-            if not out.is_file():
+            if rerender or not out.is_file():
                 _extract_atomic(media, out, ext_start, ext_end)
             return out, "raw", ext_start, ext_end, False
         if source == "premix":
@@ -328,14 +382,24 @@ class _PlayStems(_PlayCache):
         window = max(0.0, timeline_end - timeline_start)
 
         use_stem = True
+        current: Path | None = None
+        prior: str | None = None
         if rerender:
+            current = self._segment_file(track_id, timeline_start, timeline_end, edit_hash)
+            if _window_file_ok(current, timeline_start, timeline_end):
+                prior = _sha256_or_none(current)
             try:
                 with render_lock(self.project, timeout=_PLAY_RENDER_LOCK_TIMEOUT_SEC):
-                    self._invalidate_processed_cache(track_id)
                     # Short windows: invalidate and segment-render only. Rebuilding a
                     # multi-hour stem for a 3s audition is slow and has produced
                     # all-zero extracts when the stem slice raced the rewrite.
-                    if window > _FULL_STEM_RERENDER_MIN_SEC:
+                    long_window = window > _FULL_STEM_RERENDER_MIN_SEC
+                    self._invalidate_processed_cache(
+                        track_id,
+                        None if long_window else (timeline_start, timeline_end),
+                        keep=None if long_window else current,
+                    )
+                    if long_window:
                         self.ensure_stem(track_id)
             except Timeout:
                 # RenderBusyError, or the commit-lock timeout from ensure_stem's invalidation clear.
@@ -372,7 +436,7 @@ class _PlayStems(_PlayCache):
         cache = self._segment_cache_path(
             track_id, timeline_start, timeline_end, edit_hash, rerender=rerender
         )
-        if cache.is_file() and not rerender:
+        if not rerender and _window_file_ok(cache, timeline_start, timeline_end):
             return cache, "segment_cache", timeline_start, timeline_end
 
         # Miss: render one snapshot and key the cache by that snapshot's hash, so the key
@@ -383,16 +447,34 @@ class _PlayStems(_PlayCache):
             cache = self._segment_cache_path(
                 track_id, timeline_start, timeline_end, render_hash, rerender=rerender
             )
-            if cache.is_file() and not rerender:
+            if not rerender and _window_file_ok(cache, timeline_start, timeline_end):
                 return cache, "segment_cache", timeline_start, timeline_end
-        render_track_segment(
-            render_project,
-            track_id,
-            timeline_start,
-            timeline_end,
-            cache,
-            self._defaults,
-        )
+        started_ns = time.time_ns() - _FILE_CLOCK_GRAIN_NS
+        try:
+            render_atomic(
+                cache,
+                lambda tmp: render_track_segment(
+                    render_project,
+                    track_id,
+                    timeline_start,
+                    timeline_end,
+                    tmp,
+                    self._defaults,
+                ),
+            )
+        except BaseException:
+            if rerender:
+                self._flush_track_play_cache(track_id, keep=None)
+            raise
+        if rerender:
+            self._escalate_unless_proven(
+                track_id,
+                render_project,
+                cache,
+                same_key=cache == current,
+                prior=prior,
+                started_ns=started_ns,
+            )
         return cache, "segment_render", timeline_start, timeline_end
 
     def _ensure_premix(self, *, rerender: bool) -> tuple[Path, bool]:
@@ -425,29 +507,102 @@ class _PlayStems(_PlayCache):
             )
         return premix, busy
 
-    def _invalidate_processed_cache(self, track_id: str) -> None:
-        """Delete the track's stem, its hash and its play-cache extracts. Caller holds ``render_lock``."""
-        import shutil
+    def _track_cache_files(self, track_id: str) -> list[Path]:
+        """The play-cache files named for exactly this track (never another id that contains it).
 
-        stem = stem_path(self.project, track_id)
-        stem.unlink(missing_ok=True)
-        hash_path = stem_hash_path(self.project, track_id)
-        hash_path.unlink(missing_ok=True)
+        Extract names cut the label to 40 characters, so for a long id a track sharing its
+        first 40 characters matches too; that costs it a rebuild, never a stale serve.
+        """
         cache_dir = self.project.artifacts_dir() / "play_cache"
         if not cache_dir.is_dir():
+            return []
+        extracts = (
+            re.compile(re.escape(_cache_label(f"raw_{track_id}")) + r"_[0-9a-f]{16}\.wav"),
+            *(
+                re.compile(
+                    re.escape(_cache_label(f"{family}_{track_id}_"))
+                    + r"[0-9a-f]*_[0-9a-f]{16}\.wav"
+                )
+                for family in ("stem", "follow")
+            ),
+        )
+        files = []
+        for path in cache_dir.iterdir():
+            if path.is_symlink() or not path.is_file():
+                continue
+            segment = _SEGMENT_NAME.fullmatch(path.name)
+            if (
+                (segment["tid"] == track_id)
+                if segment
+                else any(e.fullmatch(path.name) for e in extracts)
+            ):
+                files.append(path)
+        return files
+
+    def _flush_track_play_cache(self, track_id: str, *, keep: Path | None) -> None:
+        for path in self._track_cache_files(track_id):
+            if path != keep:
+                path.unlink(missing_ok=True)
+
+    def _invalidate_processed_cache(
+        self,
+        track_id: str,
+        window: tuple[float, float] | None,
+        *,
+        keep: Path | None,
+    ) -> None:
+        """Delete the track's stem and hash, its ``stem_`` extracts and the ``seg_`` files a rerender replaces.
+
+        Caller holds ``render_lock``. ``window`` limits the ``seg_`` files to that window (any
+        edit hash, except ``keep``); ``None`` takes every file of the track except ``keep``.
+        """
+        stem_path(self.project, track_id).unlink(missing_ok=True)
+        stem_hash_path(self.project, track_id).unlink(missing_ok=True)
+        if window is None:
+            self._flush_track_play_cache(track_id, keep=keep)
             return
-        seen: set[Path] = set()
-        for pattern in (f"*_{track_id}_*", f"*{track_id}*"):
-            for p in cache_dir.glob(pattern):
-                if p in seen:
-                    continue
-                seen.add(p)
-                if p.name.startswith("compose_"):
-                    continue
-                if p.is_dir():
-                    shutil.rmtree(p, ignore_errors=True)
-                else:
-                    p.unlink(missing_ok=True)
+        wanted = _segment_window(*window)
+        for path in self._track_cache_files(track_id):
+            segment = _SEGMENT_NAME.fullmatch(path.name)
+            replaced = segment["window"] == wanted if segment else path.name.startswith("stem_")
+            if replaced and path != keep:
+                path.unlink(missing_ok=True)
+
+    def _escalate_unless_proven(
+        self,
+        track_id: str,
+        render_project: EpisodeProject,
+        fresh: Path,
+        *,
+        same_key: bool,
+        prior: str | None,
+        started_ns: int,
+    ) -> None:
+        """Keep the track's other windows only when the rerender proves the cache key sound.
+
+        The proof is a cached copy of this window, under the same key, that the fresh render
+        reproduces byte for byte. Without it, when a source was rewritten since a file was
+        written or while this render ran, or when a file the proof reads is gone, the track's
+        own files go: the key may be missing an input.
+        """
+        if prior is None or not same_key or _sha256_or_none(fresh) != prior:
+            self._flush_track_play_cache(track_id, keep=fresh)
+            return
+        try:
+            sources = {
+                *_restore_media_paths(render_project, track_id, defaults=self._defaults),
+                recording_audio_path(render_project, track_id, None, from_project=True),
+            }
+            newest = max(path.stat().st_ctime_ns for path in sources)
+        except (OSError, CodedError):
+            newest = None
+        if newest is None or newest >= started_ns:
+            self._flush_track_play_cache(track_id, keep=fresh)
+            return
+        for path in self._track_cache_files(track_id):
+            with suppress(FileNotFoundError):
+                if path != fresh and path.stat().st_mtime_ns <= newest:
+                    path.unlink(missing_ok=True)
 
     def ensure_stem(self, track_id: str, *, lock_timeout: float = RENDER_LOCK_TIMEOUT_SEC) -> Path:
         """Render full processed stem (assemble_timeline for one track)."""
@@ -548,7 +703,7 @@ class _PlayStems(_PlayCache):
         render_track.transcript_gate_scope = None
         fingerprint = track_render_hash(render_project, track_id, defaults=self._defaults)
         cache = self._segment_cache_path(track_id, start, end, fingerprint, rerender=rerender)
-        if not cache.is_file() or rerender:
+        if rerender or not _window_file_ok(cache, start, end):
             render_atomic(
                 cache,
                 lambda temporary: render_track_segment(

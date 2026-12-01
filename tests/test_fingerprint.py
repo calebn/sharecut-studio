@@ -64,6 +64,7 @@ OWN_STAT = {
     "podcast_mcp/services/app/recent_peaks.py",
     "podcast_mcp/services/document/analysis.py",
     "podcast_mcp/services/document/play_cache.py",
+    "podcast_mcp/services/document/play_stems.py",
     "podcast_mcp/util/binaries.py",
 }
 
