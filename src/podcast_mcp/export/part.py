@@ -222,7 +222,8 @@ def export_part(
     *replace* is the earlier set of the same name (``classify_part_name``); it is removed whole,
     so a stale sidecar does not outlive the new export. Callers hold ``render_lock`` and have made
     *premix* current. On error or cancellation the earlier set is restored byte for byte and no
-    file of this call is left.
+    file of this call is left; if the process dies mid-swap, ``recover_replace_journals`` does the same
+    (or finishes the swap) on the next export or listing.
     """
     export_cfg = defaults.get("export", {})
     stem_path = project.export_dir() / stem
@@ -272,6 +273,7 @@ def export_part(
                 destinations,
                 render,
                 replace=replace,
+                journal_stem=stem,
                 before_publish=lambda: raise_if_cancel_requested(cancel_check, ENCODE_CANCELLED),
             )
         except FileExistsError as exc:
