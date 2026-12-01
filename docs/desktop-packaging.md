@@ -255,7 +255,7 @@ into it; there is no sidecar process.
   `rustc`s itself and stops with one sentence when rustup or the SDK's Rust target is missing;
   `--toolchain-bin` prints that directory for `ios_sim.sh`. `tauri.ios.conf.json` runs `--ensure`
   again before `ios build`, so a hand-run `tauri ios build` never ships without a payload. Pins live in `contracts/ios-runtime.json`: the
-  Python-Apple-support release (url and sha256), the BeeWare numpy wheel per SDK (sha256), the
+  Python-Apple-support release (https url and sha256), the BeeWare numpy wheel per SDK (sha256), the
   pydantic-core cross-build (maturin `--locked`, versions recorded in the manifest) and a pure
   copy of PyYAML's `yaml` package. Every other version and hash comes from `uv.lock` through
   `uv export`, with markers evaluated against a complete iOS marker environment. Each package

@@ -142,13 +142,18 @@ def _field(table: Mapping[str, Any], key: str, kind: type, where: str) -> Any:
     return value
 
 
+def _require_https(url: str, where: str) -> None:
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or not parsed.hostname:
+        raise PayloadError(f"{where} must be an https URL, found {url!r}")
+
+
 def _pinned(table: Mapping[str, Any], where: str) -> PinnedFile:
     sha = table.get("sha256")
     if not isinstance(sha, str) or len(sha) != 64 or set(sha) - set("0123456789abcdef"):
         raise PayloadError(f"{where}.sha256 must be a lowercase sha256 hex digest, found {sha!r}")
     url = _field(table, "url", str, where)
-    if urlparse(url).scheme != "https":
-        raise PayloadError(f"{where}.url must be an https URL, found {url!r}")
+    _require_https(url, f"{where}.url")
     return PinnedFile(url, sha)
 
 
@@ -610,6 +615,7 @@ def rustup_toolchain_bin(rust_target: str) -> Path:
 
 def fetch(url: str, sha256: str, dest: Path) -> Path:
     """Download *url* once into the cache; a file whose hash differs is refused and removed."""
+    _require_https(url, "download url")
     if dest.is_file() and sha256_file(dest) == sha256:
         return dest
     dest.parent.mkdir(parents=True, exist_ok=True)
