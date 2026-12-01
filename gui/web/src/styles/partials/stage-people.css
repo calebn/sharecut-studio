@@ -134,6 +134,27 @@
   }
 }
 
+.sys-app-header-host[data-header-trim~="people"]
+  .avatar-faces
+  > :nth-child(n + 2):not(.avatar-phone-root),
+.sys-app-header-host[data-header-trim~="people"]
+  .avatar-faces
+  > .avatar-more-root {
+  display: none;
+}
+
+.sys-app-header-host[data-header-trim~="people"]
+  .avatar-faces
+  > .avatar-phone-root {
+  display: inline-flex;
+}
+
+.sys-app-header-host[data-header-trim~="more"]
+  .avatar-faces
+  > .avatar-phone-root {
+  display: none;
+}
+
 @container sys-app-header (max-width: 40rem) {
   .avatar-faces > :nth-child(n + 2):not(.avatar-phone-root),
   .avatar-faces > .avatar-more-root {

@@ -286,6 +286,7 @@
   /* Regions (4.1) */
   --app-header-height: 3rem;
   --app-header-height-phone: 2.75rem;
+  --app-header-left-min: 15.5rem;
   --alert-slot-height: 2.75rem;
   --script-pane-width: 25rem;
   --script-pane-width-min: 20rem;
