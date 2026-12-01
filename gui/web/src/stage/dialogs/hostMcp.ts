@@ -75,7 +75,7 @@ export function activityText(s: ActivityState, now: number): string | null {
     case "failed":
       return "Couldn't check when an app last used this address.";
     case "never":
-      return "No app has used this address since Studio started.";
+      return "No app has used this address since ShareCut Studio started.";
     case "used": {
       const age = ageSeconds(s, now);
       const minutes = Math.floor(age / 60);

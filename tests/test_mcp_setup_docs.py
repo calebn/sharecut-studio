@@ -67,7 +67,9 @@ def test_docs_site_mcp_setup_describes_gui_co_edit() -> None:
 
     for phrase in (
         "Copy address",
-        "Config file format",
+        "Use a configuration file",
+        "JSON configuration",
+        "Copy JSON",
         "http://127.0.0.1:8765/mcp",
         "cannot tell whether an app is still connected",
         "An app used this address",
@@ -94,5 +96,5 @@ def test_docs_site_mcp_setup_troubleshooting_covers_the_last_used_line() -> None
     page = (Path(__file__).parents[1] / "docs-site" / "pages" / "mcp-setup.md").read_text()
     flat = " ".join(page.split())
 
-    assert "No app has used this address since Studio started" in flat
+    assert "No app has used this address since ShareCut Studio started" in flat
     assert "the port can change between runs" in flat

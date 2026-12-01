@@ -49,7 +49,7 @@ A host process that cannot start `podcast gui` as a subprocess (the iOS app's em
 
 ## Local host MCP
 
-While `podcast gui` is running, the DAW is a spec-compliant MCP server (Streamable HTTP, official Python SDK). Open an episode, then **Menu → Connect agent…** and paste:
+While `podcast gui` is running, the DAW is a spec-compliant MCP server (Streamable HTTP, official Python SDK). Open an episode, then choose **Connect agent…** from the Project menu. Use **Copy address** for MCP or connector settings. If your AI app uses a configuration file, choose **Copy JSON** to get the JSON configuration.
 
 ```json
 {

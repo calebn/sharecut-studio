@@ -206,9 +206,11 @@ For Windows, use `"command": "C:\\path\\to\\sharecut-studio\\.venv\\Scripts\\pod
 ## Mode 2: GUI-attached Streamable HTTP
 
 1. Run `podcast gui` and open an episode.
-2. Choose **Menu → Connect agent…** to copy the URL:
-   `http://127.0.0.1:8765/mcp`
-3. Keep ShareCut Studio running while the agent uses it.
+2. Choose **Connect agent…** from the Project menu, then choose **Copy address**.
+   The default connection address is `http://127.0.0.1:8765/mcp`.
+3. Paste the address into your AI app's MCP or connector settings. If it uses a
+   configuration file, choose **Copy JSON** and paste the JSON configuration there.
+4. Keep ShareCut Studio running while your AI app uses it.
 
 The endpoint is loopback-only and applies tools to the currently open episode.
 It is not OAuth, not a share token, and is unsuitable for remote or
@@ -234,7 +236,7 @@ The route is loopback-only, and any local program that passes the host checks ca
 it. `last_request_at` is the wall clock at the request while `age_seconds` is measured
 on a monotonic clock, so after a clock change they can differ; trust `age_seconds`.
 "Used a minute ago" does not mean the app is still connected, and "never used" only
-means nothing has called since Studio started. Any local program that sends a valid
+means nothing has used the address since ShareCut Studio started. Any local program that sends a valid
 request counts, not only an agent.
 The dialog asks every 3 seconds and gives up on a read that takes more than 10 seconds,
 keeping the last line it showed.

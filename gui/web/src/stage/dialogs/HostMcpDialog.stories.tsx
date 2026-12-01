@@ -80,7 +80,7 @@ export const Ready: Story = {
       within(dialog).getByLabelText("Connection address"),
     ).toHaveValue(previewUrl);
     await expect(
-      within(dialog).getByLabelText("Configuration (JSON)"),
+      within(dialog).getByLabelText("JSON configuration"),
     ).toHaveValue(mcpClientSnippet(previewUrl));
     await expect(args.onClose).not.toHaveBeenCalled();
   },
@@ -150,7 +150,7 @@ export const CopyFailed: Story = {
       );
       await waitFor(() => expect(dialog).toBeVisible());
       await fireEvent.click(
-        within(dialog).getByRole("button", { name: "Copy config" }),
+        within(dialog).getByRole("button", { name: "Copy JSON" }),
       );
       await waitFor(() =>
         expect(within(dialog).getByText(COPY_FAILED_MESSAGE)).toBeVisible(),
@@ -208,7 +208,7 @@ export const NeverUsed: Story = {
     await waitFor(() =>
       expect(
         within(dialog).getByText(
-          "No app has used this address since Studio started.",
+          "No app has used this address since ShareCut Studio started.",
         ),
       ).toBeVisible(),
     );
@@ -305,15 +305,13 @@ export const ConfigOpen: Story = {
   play: async ({ canvasElement, viewMode }) => {
     if (viewMode === "docs") return;
     const dialog = await openDialog(canvasElement);
-    const summary = within(dialog).getByText("Config file format");
+    const summary = within(dialog).getByText("Use a configuration file");
     await expect(
-      within(dialog).getByLabelText("Configuration (JSON)"),
+      within(dialog).getByLabelText("JSON configuration"),
     ).not.toBeVisible();
     await fireEvent.click(summary);
     await waitFor(() =>
-      expect(
-        within(dialog).getByLabelText("Configuration (JSON)"),
-      ).toBeVisible(),
+      expect(within(dialog).getByLabelText("JSON configuration")).toBeVisible(),
     );
   },
 };
@@ -324,11 +322,9 @@ export const PhoneConfigOpen: Story = {
   play: async ({ canvasElement, viewMode }) => {
     if (viewMode === "docs") return;
     const dialog = await openDialog(canvasElement);
-    await fireEvent.click(within(dialog).getByText("Config file format"));
+    await fireEvent.click(within(dialog).getByText("Use a configuration file"));
     await waitFor(() =>
-      expect(
-        within(dialog).getByLabelText("Configuration (JSON)"),
-      ).toBeVisible(),
+      expect(within(dialog).getByLabelText("JSON configuration")).toBeVisible(),
     );
   },
 };
