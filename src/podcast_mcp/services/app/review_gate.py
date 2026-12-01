@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from podcast_mcp.edits.review_gate import ReviewGate, ReviewSource, check_gate_text_length
@@ -19,21 +19,21 @@ class ReviewGateService:
         self.gate = gate
         self.transactional = transactional
 
-    def status(self) -> dict[str, Any]:
+    def status(self) -> Mapping[str, Any]:
         self.ws.reload()
         return self.gate.report(self.ws.project, self.ws.effective_config())
 
-    def brief(self) -> dict[str, Any]:
+    def brief(self) -> Mapping[str, Any]:
         self.ws.reload()
         return self.gate.brief(self.ws.project, self.ws.effective_config())
 
     def mark_done(
         self, *, notes: str | None = None, source: ReviewSource = "cli"
-    ) -> dict[str, Any]:
+    ) -> Mapping[str, Any]:
         self.check_notes(notes)
         return self._stamp(lambda: self.gate.mark_done(self.ws.project, source=source, notes=notes))
 
-    def waive(self, *, reason: str, source: ReviewSource = "cli") -> dict[str, Any]:
+    def waive(self, *, reason: str, source: ReviewSource = "cli") -> Mapping[str, Any]:
         check_gate_text_length(reason, subject="The reason is")
         return self._stamp(
             lambda: self.gate.mark_waived(self.ws.project, reason=reason, source=source)
@@ -43,7 +43,7 @@ class ReviewGateService:
     def check_notes(notes: str | None) -> None:
         check_gate_text_length(notes, subject="The notes are")
 
-    def _stamp(self, write: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    def _stamp(self, write: Callable[[], Mapping[str, Any]]) -> Mapping[str, Any]:
         if not self.transactional:
             self.ws.reload()
             return write()
