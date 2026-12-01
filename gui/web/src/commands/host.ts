@@ -122,10 +122,10 @@ export function registerHostCommands(): void {
       return { status: "disabled", reason: "Refresh mix not allowed" };
     }
     if (!projectHasSourceAudio(s.project)) {
-      const reason = "Nothing to mix yet. Import audio first.";
-      if (quiet) return { status: "disabled", reason };
-      s.announceStatus(reason);
-      return { status: "disabled", reason, told: true };
+      const nothingToMix = "Nothing to mix yet. Import audio first.";
+      if (quiet) return { status: "disabled", reason: nothingToMix };
+      s.announceStatus(nothingToMix);
+      return { status: "disabled", reason: nothingToMix, told: true };
     }
     if (s.renderPreviewBusy) {
       return { status: "disabled", reason: "Refresh already running" };
