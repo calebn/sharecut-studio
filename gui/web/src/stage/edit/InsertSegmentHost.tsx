@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   insertSegment,
   previewSegmentInsert,
@@ -7,6 +7,7 @@ import {
 import { selectionAnchor } from "../../commands/timelineReveal";
 import { timelineEndSec } from "../../edit/pickupTarget";
 import {
+  segmentInsertAbandonedMessage,
   segmentInsertedMessage,
   segmentInsertQueuedMessage,
 } from "../../edit/segmentInsertMessages";
@@ -37,6 +38,14 @@ function OpenInsertSegmentHost() {
     [anchorElement],
   );
 
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
   const { projectPath } = held;
   const currentPath = useDawStore((s) => s.projectPath);
   useEffect(() => {
@@ -54,7 +63,18 @@ function OpenInsertSegmentHost() {
     name: string;
     request: SegmentInsertRequest;
   }) => {
-    const outcome = await insertSegment(held.projectPath, request);
+    let outcome: Awaited<ReturnType<typeof insertSegment>>;
+    try {
+      outcome = await insertSegment(held.projectPath, request);
+    } catch (error) {
+      if (mounted.current) throw error;
+      useDawStore
+        .getState()
+        .announceStatus(segmentInsertAbandonedMessage(name, error), {
+          tone: "error",
+        });
+      return;
+    }
     const { announceStatus } = useDawStore.getState();
     if (outcome.queued) {
       announceStatus(segmentInsertQueuedMessage(name));

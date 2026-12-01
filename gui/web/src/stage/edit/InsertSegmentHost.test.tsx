@@ -180,6 +180,57 @@ describe("InsertSegmentHost", () => {
     expect(useDawStore.getState().feedbackToast).toBeNull();
   });
 
+  it("tells the user when an insert fails after the project switched", async () => {
+    let reject: (error: unknown) => void = () => {};
+    vi.mocked(api.insertSegment).mockReturnValue(
+      new Promise((_, r) => {
+        reject = r;
+      }),
+    );
+    render(<InsertSegmentHost />);
+    open();
+    await pickIntro();
+    await userEvent.click(screen.getByRole("button", { name: "Insert" }));
+    await waitFor(() => expect(api.insertSegment).toHaveBeenCalledTimes(1));
+    act(() => useDawStore.setState({ projectPath: "/tmp/other" }));
+    await waitFor(() =>
+      expect(useDawStore.getState().chrome.insertSegmentOpen).toBe(false),
+    );
+    expect(useDawStore.getState().feedbackToast).toBeNull();
+    await act(async () => {
+      reject(new ApiError("x", "segment_hash_mismatch", 409));
+    });
+    const toast = useDawStore.getState().feedbackToast;
+    expect(toast?.message).toBe(
+      "Cold open was not inserted into the earlier episode. The audio of that segment has changed since it was saved. Save it again, then insert.",
+    );
+    expect(toast?.tone).toBe("error");
+  });
+
+  it("says so without a reason when a late failure is not a refusal", async () => {
+    let reject: (error: unknown) => void = () => {};
+    vi.mocked(api.insertSegment).mockReturnValue(
+      new Promise((_, r) => {
+        reject = r;
+      }),
+    );
+    render(<InsertSegmentHost />);
+    open();
+    await pickIntro();
+    await userEvent.click(screen.getByRole("button", { name: "Insert" }));
+    await waitFor(() => expect(api.insertSegment).toHaveBeenCalledTimes(1));
+    act(() => useDawStore.setState({ projectPath: "/tmp/other" }));
+    await waitFor(() =>
+      expect(useDawStore.getState().chrome.insertSegmentOpen).toBe(false),
+    );
+    await act(async () => {
+      reject(new Error("boom"));
+    });
+    expect(useDawStore.getState().feedbackToast?.message).toBe(
+      "Cold open was not inserted into the earlier episode.",
+    );
+  });
+
   it("holds the playhead the card opened with", async () => {
     vi.mocked(api.insertSegment).mockResolvedValue({
       queued: false,
