@@ -291,19 +291,24 @@ def _kept(word: Any) -> bool:
 def _to_nearest_kept(
     project: EpisodeProject, track_id: str, source_id: str | None, first: float, last: float
 ) -> list[Any]:
-    """The words outside ``[first, last]`` out to the nearest kept word on each side."""
+    """The words outside ``[first, last]`` out to the nearest kept word on each side.
+
+    The left side walks in start order past a word that spans ``first``, so a kept word ending
+    before the window is reached however an earlier word overlaps it.
+    """
     transcript = project.transcript_for_source(track_id, source_id)
     if transcript is None:
         return []
-    ordered, starts, ends = transcript.memoize_words(
+    ordered, starts, _ends = transcript.memoize_words(
         NEAR_INDEX_MEMO, lambda: _near_index(transcript.words)
     )
-    low, high = bisect_left(ends, first), bisect_right(starts, last)
+    high = bisect_right(starts, last)
     outside: list[Any] = []
-    for i in range(low - 1, -1, -1):
-        outside.append(ordered[i])
-        if _kept(ordered[i]):
-            break
+    for i in range(bisect_left(starts, first) - 1, -1, -1):
+        if ordered[i].end < first:
+            outside.append(ordered[i])
+            if _kept(ordered[i]):
+                break
     for i in range(high, len(ordered)):
         outside.append(ordered[i])
         if _kept(ordered[i]):

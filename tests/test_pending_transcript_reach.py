@@ -335,3 +335,26 @@ def test_the_kept_word_after_a_filler_is_keyed_however_far_it_lies(minimal_proje
         restore = _restoring(ws, 0, after, PERTURBATIONS[name])
         assert _keys(ws)["suggested"] != before
         restore()
+
+
+@pytest.mark.parametrize("spanning", (False, True))
+def test_the_nearest_kept_word_left_of_the_window_is_keyed_beside_a_spanning_word(
+    minimal_project: Path, spanning: bool
+) -> None:
+    from podcast_mcp.edits.pending_preview import approve_transcript_inputs
+
+    ws = _tone_project(minimal_project, _cut(reason="filler:acoustic"))
+    if spanning:
+        bleed = TranscriptWord(text="bleed", start=21.0, end=25.0, suppressed=True)
+        ws.project.transcripts[0].words = sorted(
+            [*ws.project.transcripts[0].words, bleed], key=lambda w: w.start
+        )
+    words = ws.project.transcripts[0].words
+    index = next(i for i, w in enumerate(words) if abs(w.start - 22.1) < 1e-6)
+    edit = ws.project.edit_decisions[0]
+    before = approve_transcript_inputs(ws.project, edit, defaults=DEFAULTS)
+    key = _keys(ws)["suggested"]
+    restore = _restoring(ws, 0, index, PERTURBATIONS["end+0.3"])
+    assert approve_transcript_inputs(ws.project, edit, defaults=DEFAULTS) != before
+    assert _keys(ws)["suggested"] != key
+    restore()

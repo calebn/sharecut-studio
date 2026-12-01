@@ -338,3 +338,26 @@ def test_the_kept_word_after_a_filler_is_keyed_however_far_it_lies(
     index = host.index(after)
     assert _key(_perturbed(project, 0, index, _shift_both(0.1))) != base
     assert _key(_perturbed(project, 0, index, _flip("suppressed"))) != base
+
+
+def _words(*spans: tuple[float, float, dict[str, bool]]) -> list[TranscriptWord]:
+    return [
+        TranscriptWord(text=f"w{n}", start=a, end=b, **flags)
+        for n, (a, b, flags) in enumerate(spans)
+    ]
+
+
+def _outside(words: list[TranscriptWord], first: float, last: float) -> list[str]:
+    project = EpisodeProject.create("near", "/tmp/near")
+    project.transcripts.append(Transcript(track_id="host", words=words))
+    return [w["text"] for w in verdict_cache._to_nearest_kept(project, "host", None, first, last)]
+
+
+def test_the_left_scan_reaches_a_kept_word_beside_a_word_spanning_the_window_edge() -> None:
+    words = _words((0.5, 9, {"suppressed": True}), (2, 2.4, {}), (10, 10.4, {}))
+    assert _outside(words, 5.0, 6.0) == ["w1", "w2"]
+
+
+def test_the_left_scan_passes_zero_length_and_ignored_words_to_a_kept_word() -> None:
+    words = _words((1, 1.4, {}), (2, 2.0, {}), (3, 3.4, {"ignored": True}), (8, 8.4, {}))
+    assert _outside(words, 5.0, 6.0) == ["w2", "w1", "w0", "w3"]
