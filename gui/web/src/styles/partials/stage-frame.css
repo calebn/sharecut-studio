@@ -48,8 +48,6 @@ html[data-frame-short][data-shell="phone"] {
   );
 }
 
-/* No Player mounted (nothing to play, or Record): nothing to rest above but
-   the tab bar on a phone. */
 html[data-player="none"] {
   --frame-bottom-chrome: env(safe-area-inset-bottom);
 }
