@@ -67,6 +67,7 @@ if TYPE_CHECKING:
         PipelineService,
         format_export_qc_lines,
         stale_stream_notices,
+        validate_part_request,
     )
 
 __all__ = [
@@ -125,6 +126,7 @@ __all__ = [
     "transcript_comparison_limits",
     "unexpected_text",
     "uninstall_model",
+    "validate_part_request",
     "validate_whisper_model",
 ]
 
@@ -161,6 +163,7 @@ _MODULE_BY_NAME = {
     "PipelineService": "service",
     "format_export_qc_lines": "service",
     "stale_stream_notices": "service",
+    "validate_part_request": "service",
     "render_preview_result": "preview",
     "rerender_preview": "preview",
     "component_status": "bootstrap",

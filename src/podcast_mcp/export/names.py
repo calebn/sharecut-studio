@@ -97,18 +97,28 @@ def part_export_stem(name: str, number: int) -> str:
     return f"{_part_prefix(name)}{number}"
 
 
+def parse_part_file(name: str, filename: str) -> tuple[int, str] | None:
+    """``(number, extension)`` of a Part file of episode *name*, or ``None`` for any other name.
+
+    The extension is everything after the number (``mp3``, ``chapters.json``). An unfinished
+    temp is not a Part file.
+    """
+    match = re.fullmatch(rf"{re.escape(_part_prefix(name))}(\d+)\.(.+)", filename)
+    if match is None or PARTIAL_TEMP.search(filename) is not None:
+        return None
+    return int(match.group(1)), match.group(2)
+
+
 def next_part_number(export_dir: Path, name: str) -> int:
     """One more than the highest Part number any file in *export_dir* already carries.
 
     Every extension counts, and unfinished temps do not. Numbers are never reused, so a
     deleted Part 2 leaves Part 3 in place and the next export is Part 4.
     """
-    prefix = _part_prefix(name)
-    pattern = re.compile(rf"{re.escape(prefix)}(\d+)\.")
     highest = 0
     if export_dir.is_dir():
         for path in export_dir.iterdir():
-            match = pattern.match(path.name)
-            if match and PARTIAL_TEMP.search(path.name) is None:
-                highest = max(highest, int(match.group(1)))
+            parsed = parse_part_file(name, path.name)
+            if parsed is not None:
+                highest = max(highest, parsed[0])
     return highest + 1

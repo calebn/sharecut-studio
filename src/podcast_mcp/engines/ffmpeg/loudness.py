@@ -354,6 +354,17 @@ class LoudnessMixin:
             return runtime.run(cmd, check=True, capture_output=True, text=True).stderr or ""
         return self._run_with_progress(cmd, total_sec=total_sec, on_progress=on_progress)
 
+    def fade_edges(self: FFmpegSelf, input_path: Path, output_path: Path, fade_sec: float) -> Path:
+        """Copy *input_path* with a linear fade in over its start and out over its end.
+
+        The length and format are unchanged, and so are all samples outside the two fades. Each
+        fade is capped at half the file, so a very short file still gets both.
+        """
+        duration = self.probe(input_path).duration_sec
+        chain = ",".join(self._fade_chain(duration, fade_sec, fade_sec)) or "anull"
+        self._render_af(input_path, output_path, chain, total_sec=duration, on_progress=None)
+        return output_path
+
     def measure_loudness_blocks(
         self: FFmpegSelf, path: Path, af: str | None = None
     ) -> list[tuple[float, float]]:
