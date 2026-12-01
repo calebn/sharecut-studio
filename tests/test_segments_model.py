@@ -72,6 +72,16 @@ def test_one_non_latin_name_typed_two_ways_is_one_id() -> None:
     assert segment_id_for("\uff72\uff9d\uff84\uff9b") == segment_id_for("\u30a4\u30f3\u30c8\u30ed")
 
 
+@pytest.mark.parametrize("name", ["\u0661\u0662\u0663", "\u0967"])
+def test_a_name_of_non_ascii_digits_alone_is_accepted(name: str) -> None:
+    assert segment_id_for(name).startswith("segment-")
+
+
+def test_the_fallback_hash_is_taken_after_stripping_the_folded_text() -> None:
+    assert segment_id_for("\u00a8\u65e5\u672c") == segment_id_for("\u0308\u65e5\u672c")
+    assert segment_id_for("\u00a8\u65e5\u672c") == segment_id_for(" \u0308\u65e5\u672c ")
+
+
 def test_a_fallback_id_differs_from_the_id_of_the_word_segment() -> None:
     assert segment_id_for("segment") == "segment-03e71c6d"
     assert segment_id_for("\u65e5\u672c\u8a9e") != segment_id_for("segment")

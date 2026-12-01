@@ -45,3 +45,9 @@ def test_has_chapter_at_matches_title_and_time_within_a_millisecond():
     assert not has_chapter_at(project, "Other", 2.0)
     assert has_chapter_at(project, "Caf\u00e9 open", 2.0009)
     assert not has_chapter_at(project, "Caf\u00e9 open", 2.0015)
+
+
+def test_a_title_key_folds_case_the_full_way() -> None:
+    project = EpisodeProject.create("fold", "/tmp/ws3")
+    add_chapter(project, 2.0, "Stra\u00dfe")
+    assert has_chapter_at(project, "STRASSE", 2.0)

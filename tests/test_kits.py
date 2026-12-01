@@ -958,7 +958,7 @@ def test_kit_name_and_note_are_capped_and_a_name_clash_is_refused(library: tuple
         kit_tools.kit_save_tool("K", [{"segment_id": intro, "at": 1, "note": "n" * 501}])
     assert err.value.code == "kit_invalid"
     KitStore().add(_kit("Same", (intro, 1)))
-    clash = KitFile(id=kit_id_for("Same"), name=" Same", entries=[KitEntry(segment_id=intro, at=2)])
+    clash = KitFile(id=kit_id_for("Same"), name="same", entries=[KitEntry(segment_id=intro, at=2)])
     with pytest.raises(CodedValueError) as err:
         KitStore().add(clash)
     assert err.value.code == "kit_invalid"
@@ -1382,6 +1382,32 @@ def test_two_spellings_of_one_kit_name_are_one_kit_and_the_newest_spelling_wins(
     assert (saved.status, saved.version) == ("new_version", 2)
     assert store.get(full.id).name == "\uff76\uff9e\uff72\uff84\uff9e"
     assert store.get(full.id, 1).name == "\u30ac\u30a4\u30c9"
+
+
+def test_a_name_that_folds_to_a_leading_space_is_the_same_kit_either_way(
+    library: tuple[str, str],
+) -> None:
+    intro, outro = library
+    store = KitStore()
+    first = _kit("\u00a8\u65e5\u672c", (intro, "start"))
+    second = _kit("\u0308\u65e5\u672c", (outro, "end"))
+    assert first.id == second.id == "kit-8491399c"
+    assert store.add(first).status == "added"
+
+    assert store.add(second).status == "new_version"
+
+
+def test_a_padded_name_on_an_id_made_from_the_stripped_name_is_the_same_kit(
+    library: tuple[str, str],
+) -> None:
+    intro, outro = library
+    store = KitStore()
+    store.add(_kit("Show Kit", (intro, "start")))
+    padded = KitFile(
+        id=kit_id_for("Show Kit"), name=" Show Kit ", entries=[KitEntry(segment_id=outro, at="end")]
+    )
+
+    assert store.add(padded).status == "new_version"
 
 
 def test_two_different_names_on_one_id_are_still_refused(

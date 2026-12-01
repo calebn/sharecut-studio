@@ -580,6 +580,10 @@ def test_a_full_staging_folder_of_uploads_in_progress_answers_429(
         ("segment-77710aed", "segment", "segment-77710aed"),
         ("kit-0b528ed0", "kit", "kit-0b528ed0"),
         ("show-kit-0b528ed0", "kit", "show-kit"),
+        ("segment-0b528ed0x", "segment", "segment-0b528ed0x"),
+        ("segment-0b528ed0-0b528ed0", "segment", "segment-0b528ed0"),
+        ("kit-0b528ed0-12345678", "kit", "kit-0b528ed0"),
+        ("my-segment-0b528ed0", "segment", "my-segment"),
     ],
 )
 def test_a_fallback_id_keeps_its_hash_in_the_download_name(

@@ -1320,6 +1320,35 @@ def test_a_dry_run_of_a_skipped_own_lane_chapter_reports_none_and_no_moves(
     assert _chapter_list(project) == [(2.0, "Bed starts"), (6.0, "Later")]
 
 
+def test_a_dry_run_keeps_an_earlier_chapter_of_the_same_title_in_the_comparison(
+    tmp_path: Path, project: str
+) -> None:
+    _set_chapters(project, [(1.0, "Bed starts"), (6.0, "Later")])
+    segment = _save(tmp_path, "Warm Intro", chapter_title="Bed starts")
+
+    preview = runner.invoke(
+        app, ["segment", "insert", project, segment.id, "--at", "2", "--dry-run", "--json"]
+    )
+
+    assert preview.exit_code == 0, preview.output
+    report = json.loads(preview.output)
+    assert report["chapter_added"] == "Bed starts"
+    assert report["chapters_moved"] == [
+        {"title": "Later", "from": 6.0, "to": pytest.approx(6.0 + segment.duration_sec)}
+    ]
+
+
+def test_a_same_title_insert_at_another_time_adds_a_second_chapter(
+    tmp_path: Path, project: str
+) -> None:
+    _set_chapters(project, [(6.0, "Bed starts")])
+    segment = _save(tmp_path, "Under Bed", role="music", chapter_title="Bed starts")
+
+    assert _insert(project, segment.id, 2.0, "--own-lane").exit_code == 0
+
+    assert _chapter_list(project) == [(2.0, "Bed starts"), (6.0, "Bed starts")]
+
+
 def test_a_dry_run_that_adds_the_chapter_still_reports_it(tmp_path: Path, project: str) -> None:
     _set_chapters(project, [(6.0, "Later")])
     segment = _save(tmp_path, "Under Bed", role="music", chapter_title="Bed starts")
