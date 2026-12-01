@@ -214,6 +214,8 @@ describe("App styles", () => {
     expect(rule("\\.sys-home\\[data-narrow\\] \\.sys-home-column")).toMatch(
       /padding-block-start:\s*env\(safe-area-inset-top\)/,
     );
+    expect(rule("\\.sys-home-hint")).toMatch(/text-wrap:\s*balance/);
+    expect(rule("\\.sys-home-nowrap")).toMatch(/white-space:\s*nowrap/);
   });
 
   it("gives Dismiss all its 44 px for every pointer, and wraps the group head instead of pushing it off the edge", () => {

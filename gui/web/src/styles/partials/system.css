@@ -3493,13 +3493,18 @@ html[data-shell="phone"] .sys-toast-dock {
 }
 
 .sys-home-hint {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-4);
+  display: block;
+  text-wrap: balance;
+}
+
+.sys-home-nowrap {
+  white-space: nowrap;
 }
 
 .sys-home-share {
-  flex: none;
+  display: inline-block;
+  vertical-align: -0.2em;
+  margin-inline-end: var(--space-0);
   color: var(--color-accent-text);
 }
 
