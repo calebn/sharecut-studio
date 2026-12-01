@@ -82,9 +82,14 @@ def test_a_hold_outside_every_window_reruns_nothing(tmp_path, monkeypatch):
     assert _approve_all(project, monkeypatch) == (2, ["held"], {"held": 1, "ok-a": 1, "ok-b": 1})
 
 
-def test_a_hold_inside_a_window_reruns_the_cut_that_read_it(tmp_path, monkeypatch):
+@pytest.mark.parametrize("marks, ok_b_runs", [(24, 1), (0, 2)])
+def test_a_hold_inside_a_window_reruns_the_cut_that_read_it(
+    tmp_path, monkeypatch, marks, ok_b_runs
+):
     # ok-a sits 1.4 s from the held cut: further than "right beside" (0.5 s), so the old rule
-    # kept its verdict, though its check read the held cut as removed.
+    # kept its verdict, though its check read the held cut as removed. The pass resumes at
+    # ok-a, so ok-b, applied before it, is not checked again unless no mark was kept.
+    monkeypatch.setattr(cut_application, "_RESUME_MARKS", marks)
     project = _project(
         tmp_path, _cut("ok-a", 3, 3.4), _cut("held", 1.2, 1.6), _cut("ok-b", 30, 30.4)
     )
@@ -92,8 +97,21 @@ def test_a_hold_inside_a_window_reruns_the_cut_that_read_it(tmp_path, monkeypatc
     count, held, runs = _approve_all(project, monkeypatch)
 
     assert (count, held) == (2, ["held"])
-    assert runs["held"] == 1
-    assert runs["ok-a"] == 2
+    assert runs == {"held": 1, "ok-a": 2, "ok-b": ok_b_runs}
+
+
+def test_a_resumed_pass_leaves_what_a_replayed_pass_leaves(tmp_path, monkeypatch):
+    cuts = (_cut("ok-a", 3, 3.4), _cut("held", 1.2, 1.6), _cut("ok-b", 30, 30.4))
+
+    def approved(marks: int) -> list[tuple]:
+        monkeypatch.setattr(cut_application, "_RESUME_MARKS", marks)
+        project = _project(tmp_path / str(marks), *cuts)
+        _approve_all(project, monkeypatch)
+        return [
+            (c.track_id, c.source_start, c.source_end, c.timeline_start) for c in project.clips
+        ] + [(e.id,) for e in project.edit_decisions]
+
+    assert approved(24) == approved(0)
 
 
 def test_the_propose_check_lists_every_hold_in_one_pass(tmp_path, monkeypatch):

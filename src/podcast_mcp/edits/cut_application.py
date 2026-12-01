@@ -636,6 +636,21 @@ _SECTION_COPIES: Mapping[str, Callable[[Any], Any]] = {
 }
 
 
+class _ResumeMark(NamedTuple):
+    """Where an Approve all pass stood before it applied a cut: its place in the pass, the
+    project then, the applied ids then and how many removes were applied before it."""
+
+    position: int
+    project: EpisodeProject
+    applied_ids: frozenset[str]
+    removes: int
+
+
+# Recent applied cuts an Approve all pass keeps a project copy for, to resume at one when a
+# hold changes what its check read; a copy holds every clip shell and the word lists.
+_RESUME_MARKS = 24
+
+
 def _cut_copy(project: EpisodeProject) -> EpisodeProject:
     """A private copy of ``project`` for one cut that copies only what a cut writes.
 
@@ -1412,18 +1427,32 @@ def approve_edits(
         cuts = read_by[a]
         return cuts is None or x in cuts
 
+    order = sorted(removes, key=lambda e: e.start, reverse=True)
+    # The project before each recently applied cut, so a pass resumes there (#1958).
+    marks: dict[str, _ResumeMark] = {}
+    resume: _ResumeMark | None = None
+    base: BatchBase | None = None
     while True:
-        project = _cut_copy(mute_base)
-        applied_ids = mute_ids.copy()
-        applied_removes = []
-        survivors = [edit for edit in removes if edit.id not in excluded]
-        batch = _source_extents(survivors)
+        if resume is None:
+            first, project, applied_ids = 0, _cut_copy(mute_base), mute_ids.copy()
+            applied_removes = []
+            marks.clear()
+        else:
+            first, project, applied_ids = resume.position, resume.project, set(resume.applied_ids)
+            applied_removes = applied_removes[: resume.removes]
+            marks = {a: m for a, m in marks.items() if m.position < first}
+        for gone in set(read_by) - set(applied_removes):
+            del read_by[gone]
+        batch = _source_extents([edit for edit in removes if edit.id not in excluded])
         newly_held: set[str] = set()
-        read_by.clear()
         # Cleared after each apply: the applied candidate is then written in place.
         measured: cut_safety.MeasuredSources = {}
-        timeline = CarriedTimelineRms(project)
-        for edit in sorted(survivors, key=lambda e: e.start, reverse=True):
+        timeline = CarriedTimelineRms(project, base=base)
+        base = timeline.base
+        for position in range(first, len(order)):
+            edit = order[position]
+            if edit.id in excluded:
+                continue
             previous = project
             read = verdict_cache.batch_cuts_read(
                 project, edit, source_cut_placement(project, edit)[1], defaults, batch
@@ -1475,6 +1504,11 @@ def approve_edits(
                 batch.pop(edit.id)
                 project = previous
                 continue
+            marks[edit.id] = _ResumeMark(
+                position, previous, frozenset(applied_ids), len(applied_removes)
+            )
+            if len(marks) > _RESUME_MARKS:
+                del marks[next(iter(marks))]
             applied_ids.add(edit.id)
             applied_removes.append(edit.id)
             read_by[edit.id] = read
@@ -1483,19 +1517,33 @@ def approve_edits(
         # if its check read it (the verdict cache's own rule, so the cache and this agree);
         # every other check is unchanged by running the pass again.
         excluded.update(newly_held)
-        if any(_beside(a, x) or _read(a, x) for a in applied_removes for x in newly_held):
-            continue
-        leaning = (
-            [a for a in applied_removes if _beside_any(a, (*asked_ids, *(h.edit_id for h in held)))]
-            if partial and not accept_leaned_on
-            else []
+        undone = newly_held
+        if not any(_beside(a, x) or _read(a, x) for a in applied_removes for x in newly_held):
+            leaning = (
+                [
+                    a
+                    for a in applied_removes
+                    if _beside_any(a, (*asked_ids, *(h.edit_id for h in held)))
+                ]
+                if partial and not accept_leaned_on
+                else []
+            )
+            if not leaning:
+                break
+            # A partial batch holds back the cuts that sit beside a held one too, so the rest
+            # still apply and nothing is applied on a guess.
+            demoted.extend(leaning)
+            excluded.update(leaning)
+            undone = newly_held | set(leaning)
+        # The pass resumes before the first applied cut that is undone or whose check read an
+        # undone one: every cut applied before it checked what it would check again. A cut
+        # further back than the kept marks, or the pass's first, replays it from the start.
+        redo = next(
+            a
+            for a in applied_removes
+            if a in undone or any(_beside(a, x) or _read(a, x) for x in undone)
         )
-        if not leaning:
-            break
-        # A partial batch holds back the cuts that sit beside a held one too, so the rest
-        # still apply and nothing is applied on a guess.
-        demoted.extend(leaning)
-        excluded.update(leaning)
+        resume = marks.get(redo) if redo != applied_removes[0] else None
     # An applied cut beside a left-pending one may have cleared speech on the assumption
     # that the other removes it: then nothing applies on a guess, as before.
     left_pending = (*asked_ids, *(h.edit_id for h in held))

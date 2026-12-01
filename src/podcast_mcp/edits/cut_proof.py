@@ -200,14 +200,15 @@ class CarriedTimelineRms:
     does not hold raises ``WindowMiss``, and ``whole`` builds every track. A rebuilt set is
     built from the current project but reports each track's profile from the first build (the
     batch base, ``BatchBase``), so carried and rebuilt checks judge loudness by the same
-    profile. ``applied`` is told where each kept cut began.
+    profile. ``applied`` is told where each kept cut began. ``base`` carries an earlier
+    set's batch base over, for a pass of the same batch that resumes partway through.
     """
 
-    def __init__(self, start: EpisodeProject) -> None:
+    def __init__(self, start: EpisodeProject, *, base: BatchBase | None = None) -> None:
         self._caches: TrackRmsCacheSet | None = None
         self._intact_before = math.inf
         self._stems_fresh: tuple[bool, ...] = ()
-        self.base = BatchBase(start)
+        self.base = base if base is not None else BatchBase(start)
 
     def caches_for(
         self,
