@@ -46,8 +46,9 @@ async function tapWord(page: Page) {
 
 const INERT_COLUMNS = 16;
 const INERT_ROWS = 8;
-// Chromium snaps a touch to a control within about this many pixels.
-const INERT_REACH = 24;
+// Chromium snaps a touch to a control within about this many pixels, so take
+// the widest clearance the layout allows.
+const INERT_REACHES = [24, 12, 0];
 const NOT_INERT = [
   "button",
   "a",
@@ -96,7 +97,7 @@ async function inertPoint(
   viewport: { width: number; height: number },
 ) {
   const point = await page.evaluate(
-    ({ width, height, columns, rows, reach, selector }) => {
+    ({ width, height, columns, rows, reaches, selector }) => {
       const spread = (count: number, size: number) => {
         const span = size - 4;
         const order: number[] = [];
@@ -106,19 +107,21 @@ async function inertPoint(
         }
         return order;
       };
-      for (const y of spread(rows, height)) {
-        for (const x of spread(columns, width)) {
-          const clear = [
-            [0, 0],
-            [reach, 0],
-            [-reach, 0],
-            [0, reach],
-            [0, -reach],
-          ].every(([dx, dy]) => {
-            const at = document.elementFromPoint(x + dx, y + dy);
-            return at !== null && !at.closest(selector);
-          });
-          if (clear) return { x, y };
+      for (const reach of reaches) {
+        for (const y of spread(rows, height)) {
+          for (const x of spread(columns, width)) {
+            const clear = [
+              [0, 0],
+              [reach, 0],
+              [-reach, 0],
+              [0, reach],
+              [0, -reach],
+            ].every(([dx, dy]) => {
+              const at = document.elementFromPoint(x + dx, y + dy);
+              return at !== null && !at.closest(selector);
+            });
+            if (clear) return { x, y };
+          }
         }
       }
       return null;
@@ -128,7 +131,7 @@ async function inertPoint(
       height: viewport.height,
       columns: INERT_COLUMNS,
       rows: INERT_ROWS,
-      reach: INERT_REACH,
+      reaches: INERT_REACHES,
       selector: NOT_INERT,
     },
   );
