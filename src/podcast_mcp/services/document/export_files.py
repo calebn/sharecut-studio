@@ -14,7 +14,7 @@ from typing import Literal
 from podcast_mcp.export.audio import AUDIO_EXPORT_MEDIA
 from podcast_mcp.export.chapters import render_chapters_json
 from podcast_mcp.export.daw_format import DawFormat
-from podcast_mcp.export.names import BOUNCES_DIRNAME, sanitize_export_stem
+from podcast_mcp.export.names import BOUNCES_DIRNAME, PARTIAL_TEMP, sanitize_export_stem
 from podcast_mcp.export.render_record import read_export_render
 from podcast_mcp.export.transcript import TRANSCRIPT_FORMATS, TRANSCRIPT_MIME
 from podcast_mcp.feed.inputs import feed_path
@@ -36,7 +36,6 @@ from podcast_mcp.util.zip_stream import ZipMember, stored_zip_length
 ExportedFileKind = Literal["audio", "transcript", "chapters", "feed", "bounce", "daw"]
 
 CLIPS_DIRNAME = "clips"
-_PARTIAL_TEMP = re.compile(r"\.\d+\.[0-9a-f]{32}\.partial\.")
 _HIDDEN_CHAR_CATEGORIES = frozenset({"Cc", "Zl", "Zp"})
 _BIDI_CONTROLS = frozenset(
     "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
@@ -230,7 +229,7 @@ class ExportFilesService:
                 if p.suffix[1:].lower() in AUDIO_EXPORT_MEDIA
                 and _plain_name(p.name)
                 and not p.name.startswith(".")
-                and _PARTIAL_TEMP.search(p.name) is None
+                and PARTIAL_TEMP.search(p.name) is None
             )
 
         audio_children(CLIPS_DIRNAME, "audio")
