@@ -902,6 +902,20 @@ describe("online sharing", () => {
     expect(await screen.findByText("Guests can open your links")).toBeVisible();
   });
 
+  it("shows the unreadable line in the Invite sheet when the first status read fails", async () => {
+    loadTunnelStatus
+      .mockRejectedValueOnce(new Error("down"))
+      .mockResolvedValue(status("online"));
+    useDawStore.setState({ stage: "edit" });
+    render(<Host features={both} />);
+    openInvite();
+    expect(
+      await screen.findByText(
+        "Can't check online sharing right now. Trying again.",
+      ),
+    ).toBeVisible();
+  });
+
   it.each([
     ["reconnecting", /^Reconnecting…/],
     ["offline", /^Not reachable online/],
@@ -942,6 +956,43 @@ describe("online sharing", () => {
       await screen.findByText(/Online sharing is off, so only people on/),
     ).toBeVisible();
     await userEvent.keyboard("{Escape}");
+  });
+
+  it("keeps the Record room's local-only note through one failed status read and drops it, with the line, on the second", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      server.shares = [
+        hostShareRow({
+          token: "g1",
+          kind: "record",
+          docs_role: null,
+          record_role: "guest",
+          session_id: "room-1",
+        }),
+      ];
+      loadTunnelStatus
+        .mockResolvedValueOnce(status("off"))
+        .mockRejectedValue(new Error("down"));
+      useDawStore.setState({ stage: "edit" });
+      render(<Host features={both} />);
+      openInvite("record");
+      const note = /Online sharing is off, so only people on/;
+      const line = "Can't check online sharing right now. Trying again.";
+      expect(await screen.findByText(note)).toBeVisible();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5100);
+      });
+      expect(screen.getByText(note)).toBeVisible();
+      expect(screen.queryByText(line)).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5100);
+      });
+      expect(await screen.findByText(line)).toBeVisible();
+      expect(screen.queryByText(note)).toBeNull();
+      await userEvent.keyboard("{Escape}");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("marks a link only this network reaches with a slashed globe and a popover, and a public one with a filled globe", async () => {

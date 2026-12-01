@@ -22,6 +22,7 @@ function flow(over: Partial<ShareFlow> = {}): ShareFlow {
     blockedKey: null,
     tunnel: null,
     tunnelPending: false,
+    tunnelUnreadable: false,
     reload: vi.fn(),
     create: vi.fn(),
     refreshMix: vi.fn(),
@@ -92,6 +93,13 @@ describe("shareOptionsOf", () => {
   it("passes on that the tunnel status is still pending", () => {
     expect(
       shareOptionsOf(flow({ tunnelPending: true }), host()).tunnelPending,
+    ).toBe(true);
+  });
+
+  it("passes on that the tunnel status cannot be read", () => {
+    expect(shareOptionsOf(flow(), host()).tunnelUnreadable).toBe(false);
+    expect(
+      shareOptionsOf(flow({ tunnelUnreadable: true }), host()).tunnelUnreadable,
     ).toBe(true);
   });
 

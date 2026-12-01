@@ -250,6 +250,8 @@ export type ShareOptions = {
   tunnel?: TunnelStatus | null;
   /** The status is polled and has not answered; claims about reach wait for it. */
   tunnelPending?: boolean;
+  /** The status could not be read: one quiet line says so while polling goes on. */
+  tunnelUnreadable?: boolean;
   /** Why sharing is unavailable (the command's reason); undefined when it is available. */
   blockedReason?: string;
   /** Mints the link from the click that asks for it; `override` makes the listen link. */

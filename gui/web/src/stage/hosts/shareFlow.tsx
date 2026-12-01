@@ -379,7 +379,8 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
   const shareOffered = useHasFeature(FEATURE_SHARE_UI_MENU);
   const tunnelOffered = useHasFeature(FEATURE_TUNNEL_STATUS);
   const tunnelPolled = shareOffered && tunnelOffered && onDeliver;
-  const tunnel = useTunnelStatus(tunnelPolled);
+  const { status: tunnel, unreadable: tunnelUnreadable } =
+    useTunnelStatus(tunnelPolled);
   const tunnelPending = tunnelPolled && tunnel === null;
   useEffect(() => {
     if (!onDeliver || !shareOffered || !projectPath) return;
@@ -1012,6 +1013,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       blockedKey,
       tunnel,
       tunnelPending,
+      tunnelUnreadable,
       reload,
       create,
       refreshMix,
@@ -1037,6 +1039,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       blockedKey,
       tunnel,
       tunnelPending,
+      tunnelUnreadable,
       reload,
       create,
       refreshMix,

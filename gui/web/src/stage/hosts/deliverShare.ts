@@ -25,6 +25,7 @@ export function shareOptionsOf(
     blockedKey: flow.blockedKey,
     tunnel: flow.tunnel,
     tunnelPending: flow.tunnelPending,
+    tunnelUnreadable: flow.tunnelUnreadable,
     blockedReason: host.blockedReason,
     onCreate: flow.create,
     onRefreshMix: flow.refreshMix,

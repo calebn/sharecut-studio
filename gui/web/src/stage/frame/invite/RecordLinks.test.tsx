@@ -166,6 +166,16 @@ describe("Record room local-only note", () => {
     expectDescribedIdsExist();
   });
 
+  it("[GUARD] says nothing about the room while the status cannot be read", () => {
+    renderRooms(
+      { tunnel: null, tunnelPending: true, tunnelUnreadable: true },
+      { rows: rows(LOCAL) },
+    );
+    expect(noteOf()).toBeNull();
+    expect(screen.queryByText(/isn't set up/)).toBeNull();
+    expectDescribedIdsExist();
+  });
+
   it("[FAILS-OLD] describes only the Copy of a row that is itself local-only", () => {
     const [guest, producer] = rows(LOCAL);
     renderRooms(
