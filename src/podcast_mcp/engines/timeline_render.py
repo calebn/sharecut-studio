@@ -720,19 +720,29 @@ def _place_clips(
     components: list[_Component] = []
     silent_tail = 0.0
     previous_component: int | None = None
+    before_hole: int | None = None
     for item in prepared:
         content = item.content
         if content is None:
             previous_component = None
+            before_hole = None
             continue
+        hole = item.piece < 0
+        if hole and before_hole is None:
+            before_hole = previous_component
         body = content.body
         if body is None:
             previous_component = None
             silent_tail = max(silent_tail, to_units(content.timeline_end))
             continue
         body_duration = to_units(duration(body))
-        if item.borrow_in > 0 and previous_component is not None:
-            left = components[previous_component]
+        blend_into = previous_component
+        if item.borrow_in > 0 and before_hole is not None and not hole:
+            blend_into = before_hole
+        if not hole:
+            before_hole = None
+        if item.borrow_in > 0 and blend_into is not None:
+            left = components[blend_into]
             shared = max(0.0, left.declared_end - to_units(content.timeline_start))
             overlap_sec = 2 * item.borrow_in
             overlap_units = to_units(overlap_sec)
@@ -742,6 +752,7 @@ def _place_clips(
             left.audio = CrossfadeAudio(left.audio, body, overlap_sec)
             left.end += body_duration - overlap_units
             left.declared_end = max(left.declared_end, to_units(content.timeline_end))
+            previous_component = blend_into
             continue
         start = max(0.0, to_units(content.timeline_start))
         if (
