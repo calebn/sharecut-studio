@@ -1405,6 +1405,13 @@ def approve_edits(
     def _beside_any(a: str, others: Iterable[str]) -> bool:
         return any(_beside(a, x) for x in others)
 
+    # The batch cuts each applied check of this pass read as removed (``None``: all of them).
+    read_by: dict[str, frozenset[str] | None] = {}
+
+    def _read(a: str, x: str) -> bool:
+        cuts = read_by[a]
+        return cuts is None or x in cuts
+
     while True:
         project = _cut_copy(mute_base)
         applied_ids = mute_ids.copy()
@@ -1412,11 +1419,15 @@ def approve_edits(
         survivors = [edit for edit in removes if edit.id not in excluded]
         batch = _source_extents(survivors)
         newly_held: set[str] = set()
+        read_by.clear()
         # Cleared after each apply: the applied candidate is then written in place.
         measured: cut_safety.MeasuredSources = {}
         timeline = CarriedTimelineRms(project)
         for edit in sorted(survivors, key=lambda e: e.start, reverse=True):
             previous = project
+            read = verdict_cache.batch_cuts_read(
+                project, edit, source_cut_placement(project, edit)[1], defaults, batch
+            )
             applied = _apply_source_remove(
                 project,
                 edit,
@@ -1466,11 +1477,13 @@ def approve_edits(
                 continue
             applied_ids.add(edit.id)
             applied_removes.append(edit.id)
+            read_by[edit.id] = read
             timeline.applied(tl_start)
-        # Only a cut applied before the hold was found counted that edit as removed;
-        # one further away is unchanged by running the pass again.
+        # Only a cut applied before the hold was found counted that edit as removed, and only
+        # if its check read it (the verdict cache's own rule, so the cache and this agree);
+        # every other check is unchanged by running the pass again.
         excluded.update(newly_held)
-        if any(_beside(a, x) for a in applied_removes for x in newly_held):
+        if any(_beside(a, x) or _read(a, x) for a in applied_removes for x in newly_held):
             continue
         leaning = (
             [a for a in applied_removes if _beside_any(a, (*asked_ids, *(h.edit_id for h in held)))]
@@ -2026,7 +2039,6 @@ def assess_source_offer(project: EpisodeProject, edit: EditDecision, *, defaults
 def resize_source_remove(
     project: EpisodeProject, saved: EditDecision, *, start: float, end: float
 ) -> EditDecision:
-
     current = cut_placement.inspect_source_remove_placement(project, saved)
     if isinstance(current, CutScopeHold):
         raise ScopeChangedAtApproval([current], {}, {saved.id: cut_label(project, saved)})

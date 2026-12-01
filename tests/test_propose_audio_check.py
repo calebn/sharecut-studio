@@ -79,7 +79,7 @@ def test_any_failure_of_the_check_leaves_the_saved_proposal_unchecked(tmp_path, 
     assert "audio_check" not in payload["edits"][0]
 
 
-def test_edits_a_hold_left_out_of_the_listing_are_checked_again(tmp_path, monkeypatch):
+def test_one_pass_of_the_check_lists_the_holds(tmp_path, monkeypatch):
     from podcast_mcp.edits.decisions import HeldEdit
 
     ws, decision = _proposal(tmp_path, monkeypatch)
@@ -98,4 +98,4 @@ def test_edits_a_hold_left_out_of_the_listing_are_checked_again(tmp_path, monkey
     proposal = EditService(ws).propose_tighten()
 
     assert proposal.held == {decision.id: "held for the test"}
-    assert len(calls) == 1  # nothing remained after the only proposal was held
+    assert len(calls) == 1

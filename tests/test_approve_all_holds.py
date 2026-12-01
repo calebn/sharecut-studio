@@ -43,25 +43,6 @@ def test_approve_all_applies_the_approvable_cuts_and_leaves_the_held_one_pending
     assert not saved.edit_decisions[0].applied
 
 
-def test_a_hold_far_from_the_applied_cuts_does_not_rerun_them(tmp_path, monkeypatch):
-    # ok-a and ok-b are applied before "held" is found; neither sits beside it, so the
-    # pass must not start over (one run per cut, not one per hold) (#1741).
-    from podcast_mcp.edits import cut_application
-
-    ws = _open_with_one_held_cut(tmp_path)
-    real = cut_application._apply_source_remove
-    runs: list[str] = []
-
-    def spy(project, edit, **kwargs):
-        runs.append(edit.id)
-        return real(project, edit, **kwargs)
-
-    monkeypatch.setattr(cut_application, "_apply_source_remove", spy)
-
-    assert EditService(ws).approve(["ok-a", "held", "ok-b"], held_out=[]) == 2
-    assert sorted(runs) == ["held", "ok-a", "ok-b"]
-
-
 def test_held_labels_name_the_cut_where_the_list_shows_it(tmp_path):
     ws = _open_with_one_held_cut(tmp_path)
     held = []

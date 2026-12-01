@@ -654,26 +654,29 @@ class EditService(CutMutatingService):
         return self.ws.mutate("before propose edits", "after propose edits", self._binding(mutate))
 
     def check_proposed(self, ids: list[str]) -> tuple[dict[str, str], bool]:
-        """Which of ``ids`` Approve all would hold, found on a scratch copy; ``({}, False)`` if unread."""
+        """Which of ``ids`` Approve all would hold, found on a scratch copy; ``({}, False)`` if unread.
+
+        One pass lists them all: the approval checks again every cut whose check read a held
+        one (#2360), so approving the rest holds nothing more. Verify mode runs that second
+        pass and fails if it finds anything.
+        """
         if not ids:
             return {}, False
-        reasons: dict[str, str] = {}
         try:
-            remaining = ids
-            # A hold leaves its neighbours out of the listing (they wait with it), so the rest
-            # are checked again without it until a pass finds nothing more.
-            while remaining:
-                held, asked = self.held_by_checks(remaining)
-                found = {i: g.confirmation.message for g in asked for i in g.edit_ids}
-                found |= {h.edit_id: h.reason for h in held}
-                if not found:
-                    break
-                reasons.update(found)
-                remaining = [i for i in remaining if i not in reasons]
+            reasons = self._held_reasons(ids)
+            rest = [i for i in ids if i not in reasons]
+            more = self._held_reasons(rest) if rest and verdict_cache.verifying() else {}
         except Exception:  # advisory: the proposals are saved, the check must not fail the call
             log.warning("propose_edits: could not run the approval check", exc_info=True)
             return {}, False
+        if more:
+            raise AssertionError(f"approving the rest would also hold {sorted(more)} (#2360)")
         return reasons, True
+
+    def _held_reasons(self, ids: list[str]) -> dict[str, str]:
+        held, asked = self.held_by_checks(ids)
+        reasons = {i: g.confirmation.message for g in asked for i in g.edit_ids}
+        return reasons | {h.edit_id: h.reason for h in held}
 
     def _with_audio_check(self, proposal: TightenProposal) -> TightenProposal:
         reasons, checked = self.check_proposed([d.id for d in proposal.decisions])
