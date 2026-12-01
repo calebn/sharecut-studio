@@ -72,6 +72,7 @@ afterEach(() => {
   root.removeAttribute("data-room-sheet");
   root.removeAttribute("data-viewport-pan");
   root.removeAttribute("dir");
+  root.style.removeProperty("font-size");
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -247,6 +248,56 @@ describe("useRoomSheetFloor", () => {
     expect(value(BOTTOM)).toBe("");
     expect(root.hasAttribute("data-room-sheet")).toBe(false);
     expect(FakeResizeObserver.all).toHaveLength(0);
+  });
+
+  describe("a stacked header over a bottom dock (#4660)", () => {
+    function openStacked(headerBottom: number, dockTop: number) {
+      size(360, 480);
+      const view = render(<Room open={false} embedded withHeader />);
+      vi.spyOn(
+        screen.getByTestId("header"),
+        "getBoundingClientRect",
+      ).mockReturnValue(rect(0, 75, 360, headerBottom));
+      vi.spyOn(
+        screen.getByTestId("dock"),
+        "getBoundingClientRect",
+      ).mockReturnValue(rect(0, dockTop, 360, 480));
+      view.rerender(<Room open embedded withHeader revision={1} />);
+    }
+
+    it("starts the sheet under the header when the slot is 5.5 rem", () => {
+      openStacked(235, 323);
+      expect(value(TOP)).toBe("235px");
+      expect(value(BOTTOM)).toBe("157px");
+    });
+
+    it("keeps the usual slot when the header reaches the dock", () => {
+      openStacked(323, 323);
+      expect(value(TOP)).toBe("");
+    });
+
+    it("keeps the usual slot just under the peek's own 4 rem", () => {
+      openStacked(260, 323);
+      expect(value(TOP)).toBe("");
+      expect(value(BOTTOM)).toBe("157px");
+    });
+
+    it("starts the sheet under the header at exactly 4 rem", () => {
+      openStacked(259, 323);
+      expect(value(TOP)).toBe("259px");
+    });
+
+    it("measures the floor in the live text size", () => {
+      root.style.fontSize = "32px";
+      openStacked(235, 323);
+      expect(value(TOP)).toBe("");
+    });
+
+    it("counts 88 px as enough at the default text size", () => {
+      root.style.fontSize = "16px";
+      openStacked(235, 323);
+      expect(value(TOP)).toBe("235px");
+    });
   });
 
   describe("the embedded host's sheet top (#4660)", () => {
