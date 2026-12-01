@@ -324,6 +324,26 @@ describe("Prepare host", () => {
     ).toBeInTheDocument();
   });
 
+  it("starts the next project's Prepare stage fresh when the project is switched", async () => {
+    asHost("prepare");
+    mount();
+    await userEvent.click(screen.getByRole("button", { name: /Advanced/ }));
+    expect(
+      await screen.findByRole("dialog", { name: "Advanced steps" }),
+    ).toBeInTheDocument();
+    act(() => {
+      useDawStore
+        .getState()
+        .hydrate("/tmp/stage-hosts/other.sharecut", minimalProject());
+      useDawStore.setState({ stage: "prepare", guestMode: null });
+    });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Advanced steps" }),
+      ).toBeNull(),
+    );
+  });
+
   it("goes to Record from the record entry point", async () => {
     asHost("prepare");
     mount();
