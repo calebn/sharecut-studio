@@ -10,7 +10,12 @@ import {
   openGuestShare,
   openHostShare,
 } from "./shareNavigation";
-import { inspectSelectionByKey, openPanel, selectRangeSec } from "./stageNav";
+import {
+  inspectSelectionByKey,
+  openPanel,
+  openProjectDialog,
+  selectRangeSec,
+} from "./stageNav";
 import { openScript } from "./transcriptEdit";
 
 function repeatedProject(prefix: string) {
@@ -395,6 +400,33 @@ test("host gets a plain reason when a range has no room tone to fill with", asyn
     undefined,
     gapProject,
   );
+});
+
+test("host's palette greys Select a range once a range is selected, with the reason", async ({
+  page,
+}) => {
+  await withShareableProject(async (projectPath) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openHostShare(page, projectPath);
+    await selectRange(page);
+    await openProjectDialog(page, "palette");
+    const search = page.getByRole("combobox", { name: "Search commands" });
+    await search.fill("Select a range");
+    const row = page
+      .getByRole("dialog", { name: "Commands and shortcuts" })
+      .getByRole("option", { name: /^Select a range/ });
+    await expect(row).toHaveAttribute("aria-disabled", "true");
+    await expect(row).toContainText("A range is already selected");
+    // A greyed row ignores the press: the palette stays open and the range stays selected, unarmed.
+    await row.click({ force: true });
+    await expect(
+      page.getByRole("dialog", { name: "Commands and shortcuts" }),
+    ).toBeVisible();
+    await expect(page.locator("[data-range-armed]")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".range-overlay")).toHaveCount(1);
+    await expect(actionBar(page)).toBeVisible();
+  });
 });
 
 test.describe("a phone with a touch screen", () => {

@@ -6,7 +6,13 @@ import {
   gateNeverRuns,
 } from "../../commands/context";
 import { clearRegisteredCommands } from "../../commands/execute";
+import {
+  armRangeReason,
+  RANGE_ACTIONS,
+  rangeActionReason,
+} from "../../commands/rangeActions";
 import { registerDawCommands } from "../../commands/register";
+import { makeRangeTarget } from "../../edit/rangeSelection";
 import { useDawStore } from "../../state/dawStore";
 import { minimalProject, sampleTrack } from "../../test/fixtures";
 import { paletteCommands } from "./commandPaletteRows";
@@ -33,13 +39,25 @@ const ROLES = {
   },
 } as const;
 
+function setStore(partial: Partial<ReturnType<typeof useDawStore.getState>>) {
+  useDawStore.setState(partial);
+}
+
+function reasonMap() {
+  return new Map(
+    paletteCommands(buildCommandContext()).map(
+      (r) => [r.id, r.disabledReason] as const,
+    ),
+  );
+}
+
 function rows(
   role: keyof typeof ROLES,
   stage: "edit" | "review",
   durationSec = 60,
   frozenReview = false,
 ) {
-  useDawStore.setState({
+  setStore({
     projectPath: ROLES[role].projectPath,
     guestMode: ROLES[role].guestMode,
     shareCapabilities: ROLES[role].caps ? [...ROLES[role].caps] : null,
@@ -51,7 +69,7 @@ function rows(
     stage,
     selection: null,
     shellBreakpoint: "desktop",
-  } as never);
+  });
   return paletteCommands(buildCommandContext()).map(
     (r) => [r.id, r.disabledReason] as const,
   );
@@ -187,7 +205,7 @@ describe("a guest link's palette", () => {
   it("explains why existing Script words cannot be used during a refresh", () => {
     rows("editor", "edit");
     const project = useDawStore.getState().project!;
-    useDawStore.setState({
+    setStore({
       project: {
         ...project,
         meta: { ...project.meta, hydration: { transcript_words: false } },
@@ -225,18 +243,21 @@ describe("a guest link's palette", () => {
     expect(editor.has("range.bounce")).toBe(false);
   });
 
-  it("gives the host exactly the rows and reasons it had before guests were filtered", () => {
-    expect(rows("host", "edit")).toEqual(hostRows);
+  it("gives the host every row it had before guests were filtered", () => {
+    const now = rows("host", "edit");
+    const hostIds = hostRows.map(([id]) => id);
+    expect(now.map(([id]) => id)).toEqual(hostIds);
+    expect(now).toEqual(hostRows);
   });
 
   it("keeps every row while the role's project has not loaded", () => {
-    useDawStore.setState({
+    setStore({
       projectPath: "share:tok",
       guestMode: "view",
       shareCapabilities: null,
       project: null,
       stage: "review",
-    } as never);
+    });
     const ctx = buildCommandContext();
     expect(gateNeverRuns("canManageProjects", ctx)).toBe(false);
     expect(gateNeverRuns("canComment", ctx)).toBe(false);
@@ -256,5 +277,86 @@ describe("a guest link's palette", () => {
     ).toEqual({
       ok: true,
     });
+  });
+});
+
+describe("the host's range rows", () => {
+  const ACTION_IDS = RANGE_ACTIONS.map((a) => `range.${a}`);
+  const reasonsOf = (role: keyof typeof ROLES, durationSec = 60) =>
+    new Map(rows(role, "edit", durationSec));
+  const selectRange = () => {
+    const project = useDawStore.getState().project!;
+    const id = project.tracks[0]!.id;
+    const target = makeRangeTarget(project, [{ start: 1, end: 2 }], [id])!;
+    setStore({ selection: { kind: "range", target } });
+  };
+
+  beforeEach(() => {
+    clearRegisteredCommands();
+    registerDawCommands();
+    setStore({ rangeBusy: false, rangeArmed: false });
+  });
+
+  it("greys the actions with Choose a range while nothing is selected, and leaves Select a range open", () => {
+    const host = reasonsOf("host");
+    const actions = ACTION_IDS.filter((id) => id !== "range.arm");
+    const present = actions.filter((id) => host.has(id));
+    expect(present).toContain("range.cut");
+    for (const id of present) {
+      expect(host.get(id), id).toBe("Choose a range");
+    }
+    expect(host.get("range.arm")).toBeNull();
+    expect(reasonsOf("host", 0).get("range.arm")).toBe("Nothing to select yet");
+  });
+
+  it("greys Select a range once a range is selected, with each action's own reason", () => {
+    rows("host", "edit");
+    selectRange();
+    const host = reasonMap();
+    expect(host.get("range.arm")).toBe("A range is already selected");
+    expect(host.get("range.cut")).toBe("No audible media in this range");
+    for (const action of RANGE_ACTIONS) {
+      expect(host.get(`range.${action}`), action).toBe(
+        rangeActionReason(action),
+      );
+    }
+  });
+
+  it("leaves Select a range open while a range is armed", () => {
+    rows("host", "edit");
+    setStore({ rangeArmed: true });
+    const arm = paletteCommands(buildCommandContext()).find(
+      (r) => r.id === "range.arm",
+    );
+    expect(arm?.disabledReason).toBeNull();
+  });
+
+  it("greys every range row while a range edit is in flight", () => {
+    rows("host", "edit");
+    selectRange();
+    setStore({ rangeBusy: true });
+    const host = reasonMap();
+    expect(host.get("range.arm")).toBe(
+      "Open a project and wait for the current edit",
+    );
+    expect(host.get("range.cut")).toBe("Range action in progress");
+    expect(host.get("range.play")).toBe("Range action in progress");
+  });
+
+  const PICKED = ["range.cut", "range.mute", "range.fillRoomTone", "range.arm"];
+  const pick = (role: keyof typeof ROLES, withRange: boolean) => {
+    rows(role, "edit");
+    if (withRange) selectRange();
+    const all = reasonMap();
+    return PICKED.map((id) => all.get(id));
+  };
+
+  it("gives the host the same reason an Editor guest gets, with and without a range", () => {
+    for (const withRange of [false, true]) {
+      const host = pick("host", withRange);
+      expect(host, `range ${withRange}`).toEqual(pick("editor", withRange));
+      expect(host[3]).toBe(withRange ? "A range is already selected" : null);
+    }
+    expect(armRangeReason()).toBe("A range is already selected");
   });
 });
