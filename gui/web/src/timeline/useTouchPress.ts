@@ -22,6 +22,7 @@ import {
   useRef,
 } from "react";
 import { LONG_PRESS_MS } from "../hooks/gestureConstants";
+import { listenForDragInterrupt } from "../hooks/useInterruptCancel";
 import { useStableCallback } from "../utils/useStableCallback";
 import { type HitRouter, isReplayed } from "./hitRouting";
 
@@ -100,7 +101,8 @@ export function useTouchPress(router: HitRouter | null): TouchPressProps {
   return {
     onPointerDownCapture(event) {
       if (!isReplayed(event.nativeEvent)) clickUntil.current = 0;
-      if (!router?.defers(event.nativeEvent)) return;
+      const down = event.nativeEvent;
+      if (!router?.defers(down)) return;
       // The touch is the router's: its target never sees the pointerdown.
       event.stopPropagation();
       if (event.button !== 0) return;
@@ -123,6 +125,11 @@ export function useTouchPress(router: HitRouter | null): TouchPressProps {
         selectionHeld.current = true;
         holdSelectionOff();
       }
+      const interrupts = new AbortController();
+      listenForDragInterrupt(() => {
+        end(true);
+        router.cancelPress(down);
+      }, interrupts.signal);
       const started: Press = {
         pointerId,
         longPressed: false,
@@ -131,6 +138,7 @@ export function useTouchPress(router: HitRouter | null): TouchPressProps {
           longPress();
         }, LONG_PRESS_MS),
         stop() {
+          interrupts.abort();
           window.removeEventListener("pointerup", onUp, true);
           window.removeEventListener("pointercancel", onCancel, true);
         },

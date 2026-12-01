@@ -259,6 +259,8 @@ export interface HitRouter {
    * one target, or open the create menu.
    */
   longPress: () => void;
+  /** Cancels the routed touch when its press is interrupted. */
+  cancelPress: (down: PointerEvent) => void;
   /**
    * Commits chip `index`: a tap replay for a pointer pick, or the target's
    * own activation for a keyboard or assistive-technology pick (`null`).
@@ -1083,6 +1085,7 @@ export function attachHitRouting(
     defers(down) {
       return phase.kind === "pressing" && phase.down === down;
     },
+    cancelPress: onCancel,
     longPress() {
       const press = settle();
       if (!press) return;

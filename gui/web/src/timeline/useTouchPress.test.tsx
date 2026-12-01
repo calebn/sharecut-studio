@@ -37,6 +37,7 @@ beforeEach(() => {
     defers: vi.fn(() => true),
     claimsClick: vi.fn(() => false),
     longPress: vi.fn(),
+    cancelPress: vi.fn(),
     choose: vi.fn(),
     openCreate: vi.fn(),
     close: vi.fn(),
@@ -50,6 +51,39 @@ afterEach(() => {
 });
 
 describe("useTouchPress", () => {
+  it.each(["blur", "pagehide", "orientationchange", "visibilitychange"])(
+    "cancels a pending touch on %s and allows a new press",
+    (type) => {
+      const { getByTestId } = render(<Lanes />);
+      const target = getByTestId("target");
+      fireEvent.pointerDown(target, touch);
+      if (type === "visibilitychange") {
+        const visibility = vi.spyOn(document, "visibilityState", "get");
+        visibility.mockReturnValue("hidden");
+        fireEvent(document, new Event(type));
+        visibility.mockRestore();
+      } else {
+        fireEvent(window, new Event(type));
+      }
+      fireEvent.pointerUp(target, touch);
+      fireEvent.click(target, { detail: 1 });
+      act(() => {
+        vi.advanceTimersByTime(LONG_PRESS_MS);
+      });
+      expect(router.cancelPress).toHaveBeenCalledOnce();
+      expect(router.longPress).not.toHaveBeenCalled();
+      expect(owner).not.toHaveBeenCalled();
+
+      fireEvent.click(target, { detail: 0 });
+      expect(owner).toHaveBeenCalledOnce();
+      fireEvent.pointerDown(target, touch);
+      act(() => {
+        vi.advanceTimersByTime(LONG_PRESS_MS);
+      });
+      expect(router.longPress).toHaveBeenCalledOnce();
+    },
+  );
+
   it("keeps a deferred touch, and the click after it, from its target", () => {
     const { getByTestId } = render(<Lanes />);
     const target = getByTestId("target");

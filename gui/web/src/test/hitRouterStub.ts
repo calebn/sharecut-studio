@@ -7,6 +7,7 @@ export function hitRouterStub(): HitRouter {
     defers: fn(() => false),
     claimsClick: fn(() => false),
     longPress: fn(),
+    cancelPress: fn(),
     choose: fn(),
     openCreate: fn(() => true),
     close: fn(),
