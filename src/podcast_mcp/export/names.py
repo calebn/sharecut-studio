@@ -202,6 +202,12 @@ def part_file_names(stem: str) -> list[str]:
     return [f"{stem}.{ext}" for ext in PART_EXTENSIONS]
 
 
+def is_part_file_name(file_name: str) -> bool:
+    """Whether *file_name* is ``<stem>.<ext>`` with an extension a Part export writes."""
+    key = name_key(file_name)
+    return any(key.endswith(f".{ext}") and len(key) > len(ext) + 1 for ext in PART_EXTENSIONS)
+
+
 def episode_file_names(episode_name: str) -> list[str]:
     """``E``: the files the episode's own export writes (audio, every transcript, chapters, feed)."""
     stem = sanitize_export_stem(episode_name)

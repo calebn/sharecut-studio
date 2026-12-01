@@ -456,14 +456,19 @@ def test_a_refused_backup_restore_in_process_leaves_recovery_the_old_set(
 ) -> None:
     real = Path.rename
 
+    refused: list[str] = []
+
     def refuse(self: Path, target: Path) -> Path:
         if self.name.startswith(f".{STEM}.srt.") and self.name.endswith(".replaced"):
+            refused.append(self.name)
             raise PermissionError("open elsewhere")
         return real(self, target)
 
     monkeypatch.setattr(Path, "rename", refuse)
     _fail_in_process_at(monkeypatch, export_dir, "linked[2]")
     monkeypatch.undo()
+
+    assert refused
 
     recover_replace_journals(export_dir)
 
@@ -476,17 +481,78 @@ def test_a_refused_removal_in_process_puts_nothing_back_until_recovery(
 ) -> None:
     real = Path.unlink
 
+    refused: list[str] = []
+
     def refuse(self: Path, missing_ok: bool = False) -> None:
         if self.name == f"{STEM}.srt":
+            refused.append(self.name)
             raise PermissionError("open elsewhere")
         real(self, missing_ok=missing_ok)
 
     monkeypatch.setattr(Path, "unlink", refuse)
     _fail_in_process_at(monkeypatch, export_dir, "linked[2]")
     monkeypatch.undo()
+    assert refused
     assert [n for n in _files(export_dir) if n.endswith(".replaced")]
     assert _journals(export_dir) == [f".{STEM}.replace-linking.json"]
 
     recover_replace_journals(export_dir)
 
     _assert_set(export_dir, OLD)
+
+
+def test_an_interrupt_right_after_the_published_rename_rolls_back_cleanly(
+    monkeypatch, export_dir
+) -> None:
+    real = atomic_render._advance_journal
+
+    def interrupted(journal: Path, state: str) -> Path:
+        moved = real(journal, state)
+        if state == "published":
+            raise KeyboardInterrupt
+        return moved
+
+    monkeypatch.setattr(atomic_render, "_advance_journal", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        _swap(export_dir)
+    monkeypatch.undo()
+
+    _assert_set(export_dir, OLD)
+    assert not _journals(export_dir)
+
+
+def test_a_published_journal_with_a_new_file_missing_rolls_back_not_forward(
+    monkeypatch, export_dir
+) -> None:
+    snapshot = _killed_at(monkeypatch, export_dir, "published")
+    (snapshot / f"{STEM}.srt").unlink()
+
+    recover_replace_journals(snapshot)
+
+    _assert_set(snapshot, OLD)
+
+
+def test_recovery_reaps_a_chapters_temp_beside_a_live_journal(monkeypatch, export_dir) -> None:
+    snapshot = _killed_at(monkeypatch, export_dir, "linked[0]")
+    chapters = snapshot / f"{STEM}.chapters.4242.{'a' * 32}.partial.json"
+    chapters.write_bytes(b"half")
+
+    recover_replace_journals(snapshot, "Episode")
+
+    assert not chapters.exists()
+    _assert_set(snapshot, OLD, allow_temps=True)
+
+
+def test_the_episodes_own_temp_is_left_alone_whatever_its_spelling(export_dir) -> None:
+    own = [
+        f"Caf\u00e9.chapters.1.{'a' * 32}.partial.json",
+        f"Cafe\u0301.chapters.1.{'b' * 32}.partial.json",
+        f"CAFE\u0301.1.{'c' * 32}.partial.mp3",
+        f"café.1.{'d' * 32}.partial.feed.xml",
+    ]
+    for name in own:
+        (export_dir / name).write_bytes(b"x")
+
+    recover_replace_journals(export_dir, "Caf\u00e9")
+
+    assert all((export_dir / name).exists() for name in own)

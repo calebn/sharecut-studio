@@ -119,8 +119,8 @@ def render_atomic_replace_all(
     ``FileExistsError``), and the backups are deleted. On any failure or cancel the published
     files are removed and the backups restored, so the old set comes back byte for byte (unless
     the system refuses a restore, or, with a journal, a removal: recovery then finishes it); a
-    backup rename the system refuses raises ``export_part_replace_failed``. A reader sees no snapshot in
-    between.
+    backup rename the system refuses raises ``export_part_replace_failed``. A reader sees no
+    snapshot in between.
 
     With *journal_stem* (a Part's stem, all files in one folder) the swap is journaled in a hidden
     ``.<stem>.replace-<state>.json`` so a process that dies mid-swap is recovered by
@@ -174,6 +174,9 @@ def render_atomic_replace_all(
             if journal is not None:
                 journal = _advance_journal(journal, "published")
         except BaseException:
+            # An interrupt can land between a journal rename and the rebinding of ``journal``.
+            if journal_stem is not None:
+                journal = _find_journal(directory, journal_stem)
             gone = True
             for dest in published:
                 try:
@@ -232,6 +235,16 @@ def _journal_file(directory: Path, stem: str, state: str) -> Path:
     return directory / replace_journal_name(stem, state)
 
 
+def _find_journal(directory: Path, stem: str) -> Path | None:
+    from podcast_mcp.export.names import REPLACE_JOURNAL_STATES
+
+    for state in REPLACE_JOURNAL_STATES:
+        path = _journal_file(directory, stem, state)
+        if path.exists():
+            return path
+    return None
+
+
 def _advance_journal(journal: Path, state: str) -> Path:
     from podcast_mcp.export.names import parse_replace_journal
 
@@ -275,18 +288,15 @@ def recover_replace_journals(export_dir: Path, episode_name: str | None = None) 
 
 
 def _reap_part_temps(export_dir: Path, episode_name: str) -> None:
-    from podcast_mcp.export.names import PART_EXTENSIONS, episode_file_names, name_key
+    from podcast_mcp.export.names import episode_file_names, is_part_file_name, name_key
 
     reserved = {name_key(name) for name in episode_file_names(episode_name)}
     for path in export_dir.iterdir():
         match = _PARTIAL_OF.fullmatch(path.name)
-        if (
-            match is not None
-            and match.group("ext") in PART_EXTENSIONS
-            and name_key(f"{match.group('stem')}.{match.group('ext')}") not in reserved
-            and path.is_file()
-            and not path.is_symlink()
-        ):
+        if match is None or not path.is_file() or path.is_symlink():
+            continue
+        original = f"{match.group('stem')}.{match.group('ext')}"
+        if is_part_file_name(original) and name_key(original) not in reserved:
             path.unlink(missing_ok=True)
 
 
@@ -321,6 +331,12 @@ def _recover_journal(export_dir: Path, journal: Path, stem: str, state: str) -> 
             match = REPLACED_BACKUP.fullmatch(name)
             if match is not None and name_key(match.group("file")) in wanted:
                 pairs.append((name, match.group("file")))
+    if state == "published" and content is not None:
+        # A rollback that was interrupted after the journal said ``published`` has removed some
+        # new files; the set is not complete, so it is rolled back, not forward.
+        names = {name_key(name) for name in present}
+        if not all(name_key(dest) in names for dest in content["dests"]):
+            state = "linking"
     if state == "published":
         for backup, _ in pairs:
             (export_dir / backup).unlink(missing_ok=True)
@@ -365,6 +381,8 @@ def _read_journal(journal: Path) -> dict[str, Any] | None:
             data["version"] == 1
             and isinstance(data["temps"], list)
             and all(isinstance(name, str) for name in data["temps"])
+            and isinstance(data["dests"], list)
+            and all(isinstance(name, str) for name in data["dests"])
             and isinstance(data["backups"], list)
             and all(
                 isinstance(pair, list) and len(pair) == 2 and all(isinstance(n, str) for n in pair)
