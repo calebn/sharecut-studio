@@ -89,15 +89,24 @@ class TimelineUtterance:
     end: float
 
 
+TimeWindow = tuple[float, float]
+"""A Part's ``[start, end)`` on the timeline clock, in seconds."""
+
+
 def timeline_utterances(
-    project: EpisodeProject, defaults: EffectiveConfig
+    project: EpisodeProject, defaults: EffectiveConfig, window: TimeWindow | None = None
 ) -> list[TimelineUtterance]:
     """Combined utterances mapped from source to timeline, sorted, gaps dropped.
 
     Exports ship alongside the mastered (timeline-clock) audio, but utterance
     times are stored in source coordinates. Each is projected through
     ``SessionTimeline``; utterances entirely inside removed material are omitted.
+
+    With a ``window`` the utterances are rebuilt from the words inside it and shifted so the
+    window starts at 0 (see ``window_words``).
     """
+    if window is not None:
+        return _windowed_utterances(project, window)
     combined = ensure_combined_transcript(project, defaults=defaults)
     st = SessionTimeline(project)
     out: list[TimelineUtterance] = []
@@ -124,9 +133,11 @@ def timeline_utterances(
     return out
 
 
-def combined_transcript_markdown(project: EpisodeProject, defaults: EffectiveConfig) -> str:
+def combined_transcript_markdown(
+    project: EpisodeProject, defaults: EffectiveConfig, window: TimeWindow | None = None
+) -> str:
     lines = [f"# {project.name}\n"]
-    for u in timeline_utterances(project, defaults):
+    for u in timeline_utterances(project, defaults, window):
         lines.append(f"**{u.speaker}** [{format_clock(u.start)}]: {u.text}\n")
     return "\n".join(lines)
 
@@ -145,13 +156,15 @@ def transcript_language(project: EpisodeProject) -> str:
     return langs.most_common(1)[0][0] if langs else "en"
 
 
-def render_reading_text(project: EpisodeProject, defaults: EffectiveConfig) -> str:
+def render_reading_text(
+    project: EpisodeProject, defaults: EffectiveConfig, window: TimeWindow | None = None
+) -> str:
     """Plain reading text of the edited episode: what the preview, Copy and ``.txt`` share.
 
     A ``Title`` line, ``Language: xx``, then one ``Speaker  m:ss`` block per turn.
     """
     lines = [project.name, f"Language: {transcript_language(project)}", ""]
-    for u in timeline_utterances(project, defaults):
+    for u in timeline_utterances(project, defaults, window):
         lines.extend([f"{u.speaker}  {format_clock(u.start)}", u.text, ""])
     return "\n".join(lines)
 
@@ -310,17 +323,22 @@ def render_transcript_formats(
     defaults: EffectiveConfig,
     formats: Sequence[str],
     limits: CaptionLimits | None = None,
+    window: TimeWindow | None = None,
 ) -> dict[str, str]:
     """Render each selected transcript format from the edited timeline.
 
     The one place a transcript file's text is produced: audio Export and
-    ``TranscriptService.export`` both call it.
+    ``TranscriptService.export`` both call it. With a ``window`` (a Part's ``[start, end)``)
+    every format covers only the words inside it, on a clock that starts at 0; the reading
+    copy has no windowed form and is refused.
     """
+    if window is not None and READABLE_TRANSCRIPT_FORMAT in formats:
+        raise ValueError("The reading copy cannot be cut to a time range.")
     renderers = {
-        "txt": lambda: render_reading_text(project, defaults),
-        "md": lambda: combined_transcript_markdown(project, defaults),
-        "srt": lambda: utterances_to_srt(project, limits=limits),
-        "vtt": lambda: utterances_to_vtt(project, limits=limits),
+        "txt": lambda: render_reading_text(project, defaults, window),
+        "md": lambda: combined_transcript_markdown(project, defaults, window),
+        "srt": lambda: utterances_to_srt(project, limits=limits, window=window),
+        "vtt": lambda: utterances_to_vtt(project, limits=limits, window=window),
         READABLE_TRANSCRIPT_FORMAT: lambda: render_readable_format(project),
     }
     return {fmt: renderers[fmt]() for fmt in formats}
@@ -362,8 +380,56 @@ class _Cue:
     words: tuple[_CueWord, ...]
 
 
-def _timeline_word_runs(project: EpisodeProject) -> list[tuple[str, list[_CueWord]]]:
+def window_words(words: Sequence[_CueWord], window: TimeWindow) -> list[_CueWord]:
+    """The words whose midpoint is in ``[start, end)``, shifted by ``-start`` and clamped to ``[0, end - start]``.
+
+    A word that straddles an edge belongs to the side holding most of it, so no word is in two
+    adjacent Parts and none is lost between them.
+    """
+    start, end = window
+    length = end - start
+    return [
+        _CueWord(
+            text=w.text,
+            start=min(max(w.start - start, 0.0), length),
+            end=min(max(w.end - start, 0.0), length),
+        )
+        for w in words
+        if start <= (w.start + w.end) / 2 < end
+    ]
+
+
+def _windowed_utterances(project: EpisodeProject, window: TimeWindow) -> list[TimelineUtterance]:
+    out = [
+        TimelineUtterance(
+            speaker=speaker,
+            text=" ".join(w.text for w in words),
+            start=words[0].start,
+            end=words[-1].end,
+        )
+        for speaker, _, run in _timeline_runs(project)
+        if (words := window_words(run, window))
+    ]
+    out.sort(key=lambda u: u.start)
+    return out
+
+
+def _timeline_word_runs(
+    project: EpisodeProject, window: TimeWindow | None = None
+) -> list[tuple[str, list[_CueWord]]]:
     """Per-utterance-run ``(track_id, words)`` pairs, sorted, fully-cut words dropped.
+
+    With a ``window`` each run keeps only the words inside it (``window_words``).
+    """
+    runs = [(track_id, words) for _, track_id, words in _timeline_runs(project)]
+    if window is None:
+        return runs
+    windowed = [(track_id, window_words(words, window)) for track_id, words in runs]
+    return [(track_id, words) for track_id, words in windowed if words]
+
+
+def _timeline_runs(project: EpisodeProject) -> list[tuple[str, str, list[_CueWord]]]:
+    """Per-utterance-run ``(speaker, track_id, words)`` triples, sorted, fully-cut words dropped.
 
     Same clock mapping and drop-if-cut policy as ``timeline_utterances``, but keeps
     per-word timing (from ``transcript_word_runs``, the shared kept-word grouping
@@ -371,7 +437,7 @@ def _timeline_word_runs(project: EpisodeProject) -> list[tuple[str, list[_CueWor
     inside a whole utterance.
     """
     st = SessionTimeline(project)
-    out: list[tuple[float, str, list[_CueWord]]] = []
+    out: list[tuple[float, str, str, list[_CueWord]]] = []
     for run in transcript_word_runs(project):
         lane_clips = [
             clip for clip in project.clips if clip_plays_lane(project, clip, run.track_id)
@@ -392,9 +458,9 @@ def _timeline_word_runs(project: EpisodeProject) -> list[tuple[str, list[_CueWor
             if spans and w.text.split()
         ]
         if words:
-            out.append((words[0].start, run.track_id, words))
+            out.append((words[0].start, run.speaker, run.track_id, words))
     out.sort(key=lambda item: item[0])
-    return [(track_id, words) for _, track_id, words in out]
+    return [(speaker, track_id, words) for _, speaker, track_id, words in out]
 
 
 def _wrap_cue_lines(texts: list[str], limits: CaptionLimits) -> list[str] | None:
@@ -578,11 +644,13 @@ def _apply_min_duration(cues: list[_Cue], limits: CaptionLimits) -> list[_Cue]:
     ]
 
 
-def _timeline_cues(project: EpisodeProject, limits: CaptionLimits) -> list[_Cue]:
+def _timeline_cues(
+    project: EpisodeProject, limits: CaptionLimits, window: TimeWindow | None = None
+) -> list[_Cue]:
     """All cues, ordered by start (stable): a run's cues can interleave with another
     track's run that starts partway through it."""
     cues: list[_Cue] = []
-    for track_id, words in _timeline_word_runs(project):
+    for track_id, words in _timeline_word_runs(project, window):
         cues.extend(_split_run_into_cues(words, limits, track_id))
     cues = _apply_min_duration(cues, limits)
     cues.sort(key=lambda cue: cue.start)
@@ -722,20 +790,24 @@ def captions_match(text: str, project: EpisodeProject) -> bool:
     return _claim_slices(cues, starts, streams, used) and all(all(flags) for flags in used.values())
 
 
-def utterances_to_srt(project: EpisodeProject, limits: CaptionLimits | None = None) -> str:
+def utterances_to_srt(
+    project: EpisodeProject, limits: CaptionLimits | None = None, window: TimeWindow | None = None
+) -> str:
     limits = limits or CaptionLimits()
     blocks: list[str] = []
-    for i, cue in enumerate(_timeline_cues(project, limits), 1):
+    for i, cue in enumerate(_timeline_cues(project, limits, window), 1):
         blocks.append(
             f"{i}\n{_format_srt_time(cue.start)} --> {_format_srt_time(cue.end)}\n{cue.text}\n"
         )
     return "\n".join(blocks)
 
 
-def utterances_to_vtt(project: EpisodeProject, limits: CaptionLimits | None = None) -> str:
+def utterances_to_vtt(
+    project: EpisodeProject, limits: CaptionLimits | None = None, window: TimeWindow | None = None
+) -> str:
     limits = limits or CaptionLimits()
     lines = ["WEBVTT", ""]
-    for cue in _timeline_cues(project, limits):
+    for cue in _timeline_cues(project, limits, window):
         lines.append(
             f"{_format_srt_time(cue.start).replace(',', '.')} --> "
             f"{_format_srt_time(cue.end).replace(',', '.')}\n{cue.text}\n"

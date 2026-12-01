@@ -47,3 +47,25 @@ def render_chapters_json(chapters: Sequence[ChapterMarker]) -> str:
         json.dumps(chapters_document(chapters), indent=2, ensure_ascii=False, allow_nan=False)
         + "\n"
     )
+
+
+CARRY_IN_GRACE_SEC = 0.5
+
+
+def window_chapters(
+    chapters: Sequence[ChapterMarker], start: float, end: float
+) -> list[ChapterMarker]:
+    """The chapters of a Part ``[start, end)``, on a clock that starts at 0.
+
+    A chapter at or after *end* is dropped. The chapter in progress at *start* opens the Part at
+    0:00 under its own title, unless another chapter begins within ``CARRY_IN_GRACE_SEC`` after
+    *start*, which then opens it. Nothing in range gives an empty list.
+    """
+    ordered = sorted((c for c in chapters if math.isfinite(c.time)), key=lambda c: c.time)
+    inside = [c for c in ordered if start <= c.time < end]
+    earlier = [c for c in ordered if c.time < start]
+    out = [c.model_copy(update={"time": c.time - start}) for c in inside]
+    opens_at_start = bool(inside) and inside[0].time - start <= CARRY_IN_GRACE_SEC
+    if earlier and not opens_at_start:
+        out.insert(0, earlier[-1].model_copy(update={"time": 0.0}))
+    return out

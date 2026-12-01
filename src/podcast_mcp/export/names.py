@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 from podcast_mcp.util.hashing import short_digest
 
@@ -12,6 +13,12 @@ MAX_FILENAME_COMPONENT_BYTES = 255
 # ``<stem>.chapters.<pid>.<32 hex>.partial.json``: 10 pid digits and 13 suffix bytes.
 _LONGEST_EXPORT_SUFFIX_BYTES = len(".chapters.") + 10 + len(".") + 32 + len(".partial.json")
 MAX_EXPORT_STEM_BYTES = MAX_FILENAME_COMPONENT_BYTES - _LONGEST_EXPORT_SUFFIX_BYTES
+
+# ``render_atomic`` temps: ``<stem>.<pid>.<32 hex>.partial.<ext>``.
+PARTIAL_TEMP = re.compile(r"\.\d+\.[0-9a-f]{32}\.partial\.")
+PART_SUFFIX_LABEL = " - Part "
+# Room for the part number's digits; a number past this many digits is not reachable.
+_PART_NUMBER_DIGITS = 6
 
 _WINDOWS_RESERVED_BASENAMES = frozenset(
     {"CON", "PRN", "AUX", "NUL"}
@@ -72,3 +79,36 @@ def sanitize_export_stem(
     if basename.upper() in _WINDOWS_RESERVED_BASENAMES:
         cleaned = f"{basename}_file{dot}{remainder}"
     return _truncate_utf8(cleaned, max_bytes)
+
+
+def _part_prefix(name: str) -> str:
+    """``<Episode> - Part ``, the episode name shortened to leave room for the number."""
+    base = sanitize_export_stem(
+        name, max_bytes=MAX_EXPORT_STEM_BYTES - len(PART_SUFFIX_LABEL) - _PART_NUMBER_DIGITS
+    )
+    return f"{base}{PART_SUFFIX_LABEL}"
+
+
+def part_export_stem(name: str, number: int) -> str:
+    """``<Episode> - Part <number>``: the stem every file of one Part export shares.
+
+    The episode name is shortened to leave room for the suffix, so "Part N" is never cut.
+    """
+    return f"{_part_prefix(name)}{number}"
+
+
+def next_part_number(export_dir: Path, name: str) -> int:
+    """One more than the highest Part number any file in *export_dir* already carries.
+
+    Every extension counts, and unfinished temps do not. Numbers are never reused, so a
+    deleted Part 2 leaves Part 3 in place and the next export is Part 4.
+    """
+    prefix = _part_prefix(name)
+    pattern = re.compile(rf"{re.escape(prefix)}(\d+)\.")
+    highest = 0
+    if export_dir.is_dir():
+        for path in export_dir.iterdir():
+            match = pattern.match(path.name)
+            if match and PARTIAL_TEMP.search(path.name) is None:
+                highest = max(highest, int(match.group(1)))
+    return highest + 1
