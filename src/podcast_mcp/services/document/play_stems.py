@@ -435,15 +435,18 @@ class _PlayStems(_PlayCache):
 
     def ensure_stem(self, track_id: str, *, lock_timeout: float = RENDER_LOCK_TIMEOUT_SEC) -> Path:
         """Render full processed stem (assemble_timeline for one track)."""
-        return self.ensure_stems([track_id], lock_timeout=lock_timeout)[track_id]
+        return self.ensure_stems([track_id], lock_timeout=lock_timeout)[0]
 
     def ensure_stems(
         self, track_ids: Sequence[str], *, lock_timeout: float = RENDER_LOCK_TIMEOUT_SEC
-    ) -> dict[str, Path]:
+    ) -> list[Path]:
         """Render the full processed stems of ``track_ids`` in parallel under one render-lock hold.
 
         ``lock_timeout`` bounds the one render-lock wait (playback passes 2 s). An unknown id
-        raises before any render. Every stem that finished stays published, has its invalidations cleared and its waveform queued, even when another stem fails.
+        raises before any render. Every stem that finished stays published, has its invalidations
+        cleared and its waveform queued, even when another stem fails.
+
+        Returns the stem paths in the order of ``track_ids``; a repeated id repeats its path.
         """
         from podcast_mcp.engines.ffmpeg import FFmpegEngine
 
@@ -492,7 +495,7 @@ class _PlayStems(_PlayCache):
                     defaults=self._defaults,
                 )
         done = dict(published)
-        return {track_id: done[track_id] for track_id in wanted if track_id in done}
+        return [done[track_id] for track_id in track_ids]
 
     def _clear_stem_invalidations(
         self, render_project: EpisodeProject, track_ids: list[str]
