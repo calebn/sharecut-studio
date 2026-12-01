@@ -850,6 +850,26 @@ describe("copying a listed link", () => {
     expect(flow.copiedKey).toBeNull();
   });
 
+  it("replaces the created-and-copied line when a later row copy is refused", async () => {
+    setClipboard({ writeText: vi.fn().mockResolvedValue(undefined) });
+    createHostShare.mockResolvedValue(liveRow);
+    listHostShares.mockResolvedValue(listed([liveRow]));
+    mount();
+    act(() => flow.create());
+    await waitFor(() => expect(flow.copiedKey).toBe(`link:${liveRow.token}`));
+    expect(announcement()).toBe("Review link created and copied");
+    setClipboard({
+      writeText: vi.fn().mockRejectedValue(new Error("NotAllowedError")),
+    });
+    act(() => flow.copy("link", liveRow.token, "Commenter link", liveRow.url));
+    await waitFor(() => expect(flow.blockedKey).toBe(`link:${liveRow.token}`));
+    expect(announcement()).toBe(
+      "Your browser would not copy the commenter link, so it is selected: copy it with the keyboard.",
+    );
+    expect(flow.copiedKey).toBeNull();
+    expect(announcement()).not.toContain("and copied");
+  });
+
   it("shows the MCP URL in plain words when the browser refuses it", async () => {
     setClipboard({
       writeText: vi.fn().mockRejectedValue(new Error("NotAllowedError")),

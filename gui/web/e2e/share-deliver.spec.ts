@@ -96,6 +96,42 @@ test.describe("Invite sheet", () => {
     });
   });
 
+  test("Copy on a row says so when the browser refuses the copy", async ({
+    page,
+  }) => {
+    await withShareableProject(async (projectPath) => {
+      const sheet = await openInvite(page, projectPath);
+      await sheet
+        .getByRole("button", { name: "Copy new Commenter link" })
+        .click();
+      await expect(
+        sheet.getByRole("button", { name: "Copied Commenter link" }),
+      ).toBeVisible();
+      await sheet
+        .getByRole("button", { name: "Copied Commenter link" })
+        .evaluate((button) => {
+          Object.defineProperty(navigator.clipboard, "writeText", {
+            configurable: true,
+            value: () => Promise.reject(new Error("NotAllowedError")),
+          });
+          (button as HTMLButtonElement).click();
+        });
+      await expect(sheet.locator(".inv-feedback")).toContainText(
+        "would not copy",
+      );
+      await expect(sheet.locator(".inv-feedback")).not.toContainText(
+        "and copied",
+      );
+      const labels = await sheet
+        .getByRole("button")
+        .evaluateAll((buttons) =>
+          buttons.map((button) => button.getAttribute("aria-label")),
+        );
+      expect(labels).not.toContain("Copied Commenter link");
+      expect(labels).toContain("Press Ctrl C Commenter link");
+    });
+  });
+
   test("the role, AI assistants and pin choices reach the link", async ({
     page,
   }) => {
