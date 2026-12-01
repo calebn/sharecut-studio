@@ -398,8 +398,9 @@ def test_window_edge_inside_a_blend_plays_the_stems_blend(
         ("overlapping", (10.45, 11.5), (10.3, 11.5)),
         # Widening into the left clip's fade-in moves on to that clip's start.
         ("faded_lead", (10.45, 11.5), (10.2, 11.5)),
-        # A window inside a clip's own fade-out ends at the clip's end, past the blend.
-        ("touching", (9.0, 10.3), (9.0, 10.65)),
+        # The left clip's blended edge has no fade of its own, so 50 ms short of the blend
+        # needs nothing.
+        ("touching", (9.0, 10.3), (9.0, 10.3)),
     ],
 )
 def test_a_window_edge_inside_a_blend_widens_past_it(
@@ -411,3 +412,67 @@ def test_a_window_edge_inside_a_blend_widens_past_it(
     project = _blended_pair_project(tmp_path, rate=48_000, **BLEND_LAYOUTS[layout])
     got = _window_clear_of_blends(project, project.tracks[0], project.timeline.clips, window, {})
     assert got == pytest.approx(wide)
+
+
+def _plain_clips_project(root: Path, clips: list[Clip]) -> EpisodeProject:
+    project = EpisodeProject.create("plain", str(root))
+    project.timeline.tracks = [
+        Track(
+            id="host",
+            label="Host",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/host.wav", duration_sec=20.0),
+        )
+    ]
+    project.timeline.clips = clips
+    project.timeline.duration_sec = max(clip.timeline_end for clip in clips)
+    return project
+
+
+def test_a_window_edge_that_keeps_too_little_for_a_fade_takes_the_whole_clip(
+    tmp_path: Path,
+) -> None:
+    """A cut clip's kept fade is capped at half its length, so the window keeps the clip whole."""
+    from podcast_mcp.engines.timeline_render import _window_clear_of_blends
+
+    clip = Clip(
+        id="c",
+        track_id="host",
+        source_start=1.0,
+        source_end=3.0,
+        timeline_start=10.0,
+        fade_in_ms=200,
+        fade_out_ms=200,
+    )
+    project = _plain_clips_project(tmp_path, [clip])
+    track = project.tracks[0]
+    assert _window_clear_of_blends(project, track, [clip], (9.0, 10.3), {}) == (9.0, 12.0)
+    assert _window_clear_of_blends(project, track, [clip], (10.1, 13.0), {}) == (10.0, 13.0)
+    assert _window_clear_of_blends(project, track, [clip], (10.6, 11.4), {}) == (10.6, 11.4)
+
+
+def test_a_blend_near_the_timeline_start_widens_to_zero_and_stops(tmp_path: Path) -> None:
+    """The widened start is clamped at 0, and a clamped edge does not move again."""
+    from podcast_mcp.engines.timeline_render import _window_clear_of_blends
+    from podcast_mcp.models import ClipJoinMode
+
+    left = Clip(
+        id="l",
+        track_id="host",
+        source_start=1.0,
+        source_end=1.06,
+        timeline_start=0.0,
+        fade_out_ms=40,
+    )
+    right = Clip(
+        id="r",
+        track_id="host",
+        source_start=5.0,
+        source_end=8.0,
+        timeline_start=0.06,
+        fade_in_ms=40,
+        join_in_mode=ClipJoinMode.CROSSFADE,
+    )
+    project = _plain_clips_project(tmp_path, [left, right])
+    got = _window_clear_of_blends(project, project.tracks[0], [left, right], (0.05, 1.0), {})
+    assert got == (0.0, 1.0)

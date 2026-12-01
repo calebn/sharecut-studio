@@ -1444,14 +1444,15 @@ def _window_clear_of_blends(
     clip's borrowed head. A window that cuts that crossfade cannot rebuild it from the part
     it keeps, so it renders from a little before the blend (or to a little after it) and
     keeps only its own samples. The margin keeps a rounded grid frame from shortening the
-    borrow, and a widened edge that lands in another blend widens again. An edge inside a
-    clip's own fade moves to that clip's edge, since a cut clip plays with no fade there.
+    borrow, and a widened edge that lands in another blend widens again. An edge that cuts
+    into a clip's fade, or keeps too little of the clip for its other fade, moves to that
+    clip's edge. Every move is outward, so the loop ends.
     """
     pieces, _holes, _ordinals = expand_timed_pieces(
         sorted(clips, key=lambda clip: clip.timeline_start),
         micro_fade_ms=shell_micro_fade_ms(clips, defaults),
     )
-    _spans, _cells, _blends, borrow = _spans_and_borrow(
+    _spans, _cells, blends, borrow = _spans_and_borrow(
         project, track, pieces, None, None, 0, MuteIndex(project)
     )
     zones = [
@@ -1463,31 +1464,45 @@ def _window_clear_of_blends(
         if borrow[index] > 0
     ]
     margin = _BLEND_WINDOW_MARGIN_SEC
-    fades_in = [
-        (piece.timeline_start, piece.timeline_start + piece.fade_in_ms / 1000 + margin)
-        for piece in pieces
-    ]
-    fades_out = [
-        (piece.timeline_end - piece.fade_out_ms / 1000 - margin, piece.timeline_end)
-        for piece in pieces
-    ]
+    declick = shell_micro_fade_ms(clips, defaults) / 1000
+
+    def fades(index: int) -> tuple[float, float]:
+        # The longest fade the render can give either edge: none at a blended seam (the
+        # blend takes its place), else the stored fade or the declick fade an edge facing a
+        # gap gets at least.
+        piece = pieces[index]
+        blended_out = index + 1 < len(blends) and blends[index + 1] > 0
+        return (
+            0.0 if blends[index] > 0 else max(piece.fade_in_ms / 1000, declick),
+            0.0 if blended_out else max(piece.fade_out_ms / 1000, declick),
+        )
+
     start, end = window
     moved = True
     while moved:
         moved = False
         for low, high in zones:
-            # Within a margin of the zone too: an edge half a frame before it rounds onto
-            # the grid frame the blend starts at and shortens the borrow by one.
-            if low - margin < start < high:
-                start, moved = max(0.0, low - margin), True
-            if low < end < high + margin:
-                end, moved = high + margin, True
-        for low, high in fades_in:
-            if low < start < high:
-                start, moved = low, True
-        for low, high in fades_out:
-            if low < end < high:
-                end, moved = high, True
+            # Within a margin either side: an edge half a frame from the blend rounds onto
+            # a grid frame inside it and changes the borrow by one.
+            if low - margin < start < high + margin and (wider := max(0.0, low - margin)) < start:
+                start, moved = wider, True
+            if low - margin < end < high + margin and (wider := high + margin) > end:
+                end, moved = wider, True
+        for index, piece in enumerate(pieces):
+            fade_in, fade_out = fades(index)
+            # A clip the window cuts plays no fade at the cut, and a fade at its kept edge is
+            # capped at half of what it keeps, so an edge that cuts into a fade, or keeps less
+            # than twice the other edge's fade, takes the whole clip.
+            if piece.timeline_start < start < piece.timeline_end and (
+                start < piece.timeline_start + fade_in + margin
+                or piece.timeline_end - start < 2 * fade_out + margin
+            ):
+                start, moved = piece.timeline_start, True
+            if piece.timeline_start < end < piece.timeline_end and (
+                end > piece.timeline_end - fade_out - margin
+                or end - piece.timeline_start < 2 * fade_in + margin
+            ):
+                end, moved = piece.timeline_end, True
     return start, end
 
 
