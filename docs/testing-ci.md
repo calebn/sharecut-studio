@@ -589,11 +589,13 @@ finish at very different times. `gui/web/e2e/shard-plan.json` instead lists each
 shard's specs, balanced on recorded seconds, and `scripts/ci_plan.py` turns each list into
 `npm run test:e2e -- e2e/<spec> ...`.
 
-The pytest `tests/test_e2e_shards.py` runs the same check as `python3 scripts/e2e_shards.py check`, so a spec added or removed without updating the plan fails the pytest job: every spec appears exactly once, no
-spec path is a substring of another (the filters are substring matches), and each shard is
-sorted. The real per-shard test counts are verified by the dispatch runs; the local
+A new spec needs no plan edit: it runs in the lightest shard until the next manual rebuild,
+and `python3 scripts/e2e_shards.py check` lists it as not in the plan yet. The pytest
+`tests/test_e2e_shards.py` runs the same check and still fails the job on a malformed plan,
+stale or duplicate entries, and spec paths that are substrings of another (the filters are
+substring matches); each shard must also be sorted. The real per-shard test counts are verified by the dispatch runs; the local
 `playwright test --list` union test in `tests/test_e2e_shards.py` skips in CI, where
-`gui/web/node_modules` is absent. After adding or deleting a spec, or when a shard drifts,
+`gui/web/node_modules` is absent. After deleting a spec, when new specs have piled up, or when a shard drifts,
 rebuild the plan from the JSON reports of recent runs that ran the main shards and commit it:
 
 ```sh

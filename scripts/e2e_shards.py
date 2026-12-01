@@ -56,21 +56,32 @@ def ideal_seconds(durations: Mapping[str, float], count: int) -> float:
     return sum(durations.values()) / count
 
 
+def unplanned_specs(plan: Mapping[str, Any], specs: Iterable[str]) -> list[str]:
+    """Specs in *specs* that no shard of *plan* names, sorted."""
+    planned = {spec for shard in plan_shards(plan) for spec in shard}
+    return sorted(set(specs) - planned)
+
+
 def check_plan(plan: Mapping[str, Any], specs: Iterable[str]) -> list[str]:
-    """Problems that make *plan* disagree with the specs on disk; empty when it is sound."""
+    """Problems that make *plan* malformed or stale; empty when it is sound.
+
+    A spec on disk that the plan does not name is not a problem: a new spec needs no plan edit.
+    It runs in the lightest shard until the plan is rebuilt manually with `build`. Stale,
+    duplicate, unmeasured, empty and unsorted entries, bad shard keys, a plan with no shards, and spec paths that are
+    substrings of another planned or on-disk spec are still reported.
+    """
     problems: list[str] = []
     keys = set(plan["shards"])
+    if not keys:
+        return ["plan has no shards"]
     if keys != {str(i) for i in range(1, len(keys) + 1)}:
         return [f"shard keys must be exactly 1..N, found: {', '.join(sorted(keys))}"]
     shards = plan_shards(plan)
     planned = [spec for shard in shards for spec in shard]
     duplicates = sorted({spec for spec in planned if planned.count(spec) > 1})
     on_disk = set(specs)
-    missing = sorted(on_disk - set(planned))
     stale = sorted(set(planned) - on_disk)
     unmeasured = sorted(set(planned) - set(plan["durations"]))
-    if missing:
-        problems.append(f"specs missing from the plan: {', '.join(missing)}")
     if stale:
         problems.append(f"plan names specs that do not exist: {', '.join(stale)}")
     if duplicates:
@@ -82,10 +93,11 @@ def check_plan(plan: Mapping[str, Any], specs: Iterable[str]) -> list[str]:
             problems.append(f"shard {number} has no specs")
         if shard != sorted(shard):
             problems.append(f"shard {number} is not in alphabetical order")
+    every = set(planned) | on_disk
     contained = sorted(
         f"e2e/{inner} in e2e/{outer}"
-        for inner in set(planned)
-        for outer in set(planned)
+        for inner in every
+        for outer in every
         if inner != outer and f"e2e/{inner}" in f"e2e/{outer}"
     )
     if contained:
@@ -105,7 +117,8 @@ def planned_shards(
 
     A spec on disk but absent from the plan joins the lightest shard by planned seconds (ties
     to the lowest index) so a CI run never skips it; a planned spec that no longer exists is
-    dropped. `check` is the gate: this fallback is only a safety net.
+    dropped. `check` fails only on stale or malformed entries, so a new spec needs no plan edit
+    and runs in the lightest shard until the plan is rebuilt manually.
     """
     plan = load_plan() if plan is None else plan
     on_disk = set(spec_paths() if specs is None else specs)
@@ -213,7 +226,9 @@ def render_loads(plan: Mapping[str, Any]) -> str:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("check", help="fail on a plan that does not run every spec exactly once")
+    commands.add_parser(
+        "check", help="fail on a malformed or stale plan; list specs the plan does not name yet"
+    )
     commands.add_parser("show", help="print planned seconds per shard")
     build = commands.add_parser("build", help="rebalance from Playwright JSON reports")
     build.add_argument("runs", nargs="+", type=Path, help="a directory or file of reports per run")
@@ -239,6 +254,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             "Rebuild with `python3 scripts/e2e_shards.py build --shards N RUN...`.", file=sys.stderr
         )
         return 1
+    unplanned = unplanned_specs(plan, spec_paths())
+    if unplanned:
+        print(
+            "not in the plan yet (they run in the lightest shard until the next `build`): "
+            + ", ".join(unplanned),
+            file=sys.stderr,
+        )
     print(render_loads(plan))
     return 0
 
