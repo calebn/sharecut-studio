@@ -1010,7 +1010,7 @@ def test_golden_ear_refuses_a_pad_the_audition_would_refuse() -> None:
             validate_pad_sec(bad)
 
 
-def test_a_window_on_a_track_with_an_adaptive_effect_renders_a_lead_in(
+def test_a_suggested_window_on_an_adaptive_track_renders_a_lead_in(
     minimal_project, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """loudnorm depends on the audio before it: a cold window differs from the same window in the stem
@@ -1032,7 +1032,11 @@ def test_a_window_on_a_track_with_an_adaptive_effect_renders_a_lead_in(
         return real(project, track_id, start, end, out, defaults, **kw)
 
     monkeypatch.setattr(play_pending, "render_track_segment", spy)
-    wav = PlayService(ws).play_pending_preview("cut", pad_sec=1.0, dry_run=True).wav_path
+    wav = (
+        PlayService(ws)
+        .play_pending_preview("cut", mode="suggested", pad_sec=1.0, dry_run=True)
+        .wav_path
+    )
     # The host renders from the start of the timeline (the lead-in cannot go before 0) and past the
     # window's end; the guest has no adaptive effect and renders exactly the window.
     assert starts == {"host": 0.0, "guest": 1.0}
