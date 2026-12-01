@@ -10,6 +10,7 @@ import json
 import os
 import socket
 import subprocess
+import sys
 import threading
 import time
 import zipfile
@@ -49,12 +50,14 @@ from podcast_mcp.services.document import (
     TranscriptService,
     plan_archive,
 )
+from podcast_mcp.services.document import export_files as export_files_module
 from podcast_mcp.services.document.export_files import ExportedFileKind
 from podcast_mcp.services.jobs import Job
 from podcast_mcp.services.remote_mcp.limits import reset_host_limiters_for_tests
 from podcast_mcp.util.coded_error import CodedFileNotFoundError
 from podcast_mcp.util.export_marker import export_marker
 from podcast_mcp.util.host_platform import GENERIC_POSIX, IOS, LINUX, MACOS, WINDOWS
+from podcast_mcp.util.project_state import render_lock
 from podcast_mcp.util.zip_stream import ZipMemberChanged, stored_zip_length
 
 CODE = "x-sharecut-error-code"
@@ -1936,3 +1939,130 @@ def test_a_relocated_workspace_lists_its_audio_as_current(ws, folder, tmp_path) 
     relocated = ProjectWorkspace.open(copied)
     assert not (relocated.project.artifacts_dir() / "export_render.json").exists()
     assert _audio_current(relocated) == {"wav": True, "mp3": True}
+
+
+STEM_PART = "test_episode - Part 1"
+OLD_PART = b"old-part-mp3"
+
+
+def _interrupted_swap(export: Path, state: str = "linking") -> None:
+    """A Part overwrite a dead process left: the old file as a backup, a torn new one in place."""
+    backup = export / f".{STEM_PART}.mp3.{'a' * 32}.replaced"
+    backup.write_bytes(OLD_PART)
+    (export / f"{STEM_PART}.mp3").write_bytes(b"torn")
+    (export / f".{STEM_PART}.replace-{state}.json").write_text(
+        json.dumps({"version": 1, "dests": [f"{STEM_PART}.mp3"], "temps": [], "backups": []}),
+        encoding="utf-8",
+    )
+
+
+def _hidden(export: Path) -> list[str]:
+    return sorted(p.name for p in export.iterdir() if p.name.startswith(f".{STEM_PART}."))
+
+
+def test_a_listing_rolls_back_an_interrupted_part_overwrite_when_no_render_runs(ws, folder) -> None:
+    _interrupted_swap(folder)
+
+    listed = ExportFilesService(ws, host_files=True).listed()
+
+    assert (folder / f"{STEM_PART}.mp3").read_bytes() == OLD_PART
+    assert _hidden(folder) == []
+    assert f"{STEM_PART}.mp3" in [entry.name for entry, _ in listed]
+
+
+def test_a_listing_without_host_files_leaves_the_journal_alone(ws, folder) -> None:
+    _interrupted_swap(folder)
+
+    ExportFilesService(ws).listed()
+
+    assert (folder / f"{STEM_PART}.mp3").read_bytes() == b"torn"
+    assert len(_hidden(folder)) == 2
+
+
+def test_a_listing_skips_recovery_while_another_thread_renders(ws, folder) -> None:
+    _interrupted_swap(folder)
+    holding, release = threading.Event(), threading.Event()
+
+    def render() -> None:
+        with render_lock(ws.project):
+            holding.set()
+            release.wait(10)
+
+    thread = threading.Thread(target=render)
+    thread.start()
+    try:
+        assert holding.wait(10)
+        ExportFilesService(ws, host_files=True).listed()
+        assert (folder / f"{STEM_PART}.mp3").read_bytes() == b"torn"
+        assert len(_hidden(folder)) == 2
+    finally:
+        release.set()
+        thread.join()
+
+
+def test_a_listing_skips_recovery_while_this_thread_holds_the_render_lock(ws, folder) -> None:
+    _interrupted_swap(folder)
+
+    with render_lock(ws.project):
+        ExportFilesService(ws, host_files=True).listed()
+
+    assert (folder / f"{STEM_PART}.mp3").read_bytes() == b"torn"
+    assert len(_hidden(folder)) == 2
+
+
+def test_a_listing_skips_recovery_while_another_process_renders(ws, folder) -> None:
+    _interrupted_swap(folder)
+    script = (
+        "import sys\n"
+        "from podcast_mcp.services.app import ProjectWorkspace\n"
+        "from podcast_mcp.util.project_state import render_lock\n"
+        "with render_lock(ProjectWorkspace.open(sys.argv[1]).project):\n"
+        "    print('held', flush=True)\n"
+        "    sys.stdin.readline()\n"
+    )
+    holder = subprocess.Popen(
+        [sys.executable, "-c", script, str(ws.path)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert holder.stdout is not None and holder.stdout.readline().strip() == "held"
+        ExportFilesService(ws, host_files=True).listed()
+        assert (folder / f"{STEM_PART}.mp3").read_bytes() == b"torn"
+    finally:
+        assert holder.stdin is not None
+        holder.stdin.write("\n")
+        holder.stdin.close()
+        holder.wait(10)
+
+
+def test_a_listing_with_no_journal_takes_no_lock_and_writes_nothing(
+    ws, folder, monkeypatch
+) -> None:
+    def forbidden(*_a, **_k):
+        raise AssertionError("the render lock must not be taken")
+
+    monkeypatch.setattr(export_files_module, "render_lock", forbidden)
+    before = {p.name: p.stat().st_mtime_ns for p in folder.iterdir()}
+
+    ExportFilesService(ws, host_files=True).listed()
+
+    assert {p.name: p.stat().st_mtime_ns for p in folder.iterdir()} == before
+
+
+def test_a_listing_logs_and_carries_on_when_recovery_is_refused(
+    ws, folder, monkeypatch, caplog
+) -> None:
+    _interrupted_swap(folder)
+
+    def refuse(_export_dir: Path) -> list[str]:
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(export_files_module, "recover_replace_journals", refuse)
+
+    listed = ExportFilesService(ws, host_files=True).listed()
+
+    assert listed
+    assert "could not recover an interrupted part export" in caplog.text
+    assert len(_hidden(folder)) == 2

@@ -57,7 +57,12 @@ from podcast_mcp.services.pipeline.export_variant import (
 from podcast_mcp.services.pipeline.preview import render_preview_result, rerender_preview
 from podcast_mcp.services.pipeline.preview_results import PreviewRender
 from podcast_mcp.services.pipeline.run_intent import PipelineRetryUnavailable, PipelineRunIntent
-from podcast_mcp.util.coded_error import CodedFileExistsError, CodedValueError
+from podcast_mcp.util.atomic_render import recover_replace_journals
+from podcast_mcp.util.coded_error import (
+    CodedFileExistsError,
+    CodedPermissionError,
+    CodedValueError,
+)
 from podcast_mcp.util.model_missing import ModelMissing
 from podcast_mcp.util.owned_stage import owned_stage_supported
 from podcast_mcp.util.progress import (
@@ -596,13 +601,22 @@ class PipelineService:
         next number, picked under the render lock. A name that already has files is refused
         (``export_part_name_exists``) unless *overwrite*, which replaces every earlier file of that
         name, never the episode's own (``export_part_name_reserved``). ``edit_head_id`` goes to
-        ``artifacts/export_parts.json`` for staleness.
+        ``artifacts/export_parts.json`` for staleness. An overwrite an earlier process left half done
+        is rolled back or finished first (``recover_replace_journals``).
         """
         defaults = canonical_export_defaults(self._run_defaults(), formats)
         with resolve_progress_task(
             "export_part", "Exporting a part", total=2, prefer_parent=True
         ) as prog:
             with render_lock(self.ws.project, cancel_check=cancel_check):
+                try:
+                    recover_replace_journals(self.ws.project.export_dir())
+                except OSError as exc:
+                    raise CodedPermissionError(
+                        "An earlier part export was interrupted and its files could not be "
+                        "put back; they may be open in another program. Close it and export again.",
+                        code="export_part_recovery_failed",
+                    ) from exc
                 self.ws.checkpoint()
                 project = self.ws.project
                 validate_part_range(start_s, end_s, timeline_duration_sec(project))
