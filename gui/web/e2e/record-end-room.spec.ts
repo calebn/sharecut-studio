@@ -314,6 +314,12 @@ test.describe("End room from the Record header", () => {
           await createRecordRoom(host!, projectPath);
           await goToStage(host!, "record");
           await host!.setViewportSize(size);
+          // The header lays End room out by the room's data-width, which follows
+          // the viewport one render after the resize (#4851). Measure only once
+          // the phone layout is in, or End room's box is the desktop one.
+          await expect(
+            host!.locator(".sys-room-view[data-embedded]"),
+          ).toHaveAttribute("data-width", "phone");
           const end = headerEnd(host!);
           await expect(end).toBeVisible();
           const box = (await end.boundingBox())!;
