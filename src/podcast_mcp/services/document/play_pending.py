@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import math
@@ -21,6 +20,7 @@ from podcast_mcp.edits.pending_preview import (
     PendingPreviewWindow,
     apply_for_suggested,
     resolve_pending_preview,
+    suggested_transcript_digest,
 )
 from podcast_mcp.engines.effect_filters import ADAPTIVE_EFFECTS
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
@@ -367,9 +367,7 @@ class _PlayPending(_PlayCompose, _PlayHeadroom):
                 # The Suggested side re-optimizes the cut against every track's words.
                 "transcripts": None
                 if side == "current"
-                else hashlib.sha256(
-                    self.project.transcript_data.model_dump_json().encode()
-                ).hexdigest(),
+                else suggested_transcript_digest(self.project, edit, window, self._defaults),
                 "defaults": self._defaults,
                 "room_tone_pool": room_tone_pool_digest(self.project),
                 "room_tone_bed": room_tone_bed_digest(self.project),

@@ -26,6 +26,7 @@ import json
 import math
 import threading
 from bisect import bisect_left, bisect_right
+from collections import defaultdict
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -40,6 +41,7 @@ from podcast_mcp.edits.cut_placement import (
     CutRejected,
     HeldPauseSpan,
     held_pause_observation_span,
+    inspect_source_remove_placement,
     is_pad_record,
     pad_sample_range,
     pad_sample_recording,
@@ -57,10 +59,14 @@ from podcast_mcp.engines.clips_ops import (
     crossfade_ms_at_join,
     join_render_fields,
 )
-from podcast_mcp.engines.session_timeline import SessionTimeline, clip_timeline_overlap_to_source
+from podcast_mcp.engines.session_timeline import (
+    SessionTimeline,
+    clip_timeline_overlap_to_source,
+    origin_resolver,
+)
 from podcast_mcp.engines.timed_pieces import expand_timed_clips
 from podcast_mcp.engines.timeline_render import shell_micro_fade_ms
-from podcast_mcp.models import ClipJoinMode, FadeCurve
+from podcast_mcp.models import ClipJoinMode, EditDecisionType, FadeCurve
 from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.fingerprint import file_stamp
 
@@ -68,7 +74,7 @@ if TYPE_CHECKING:
     from podcast_mcp.edits.cut_placement import CutScopeHold
     from podcast_mcp.edits.cut_safety import SourceCutObservations
     from podcast_mcp.edits.cut_speech import CutSpeechConfirmation
-    from podcast_mcp.models import Clip, EditDecision, EpisodeProject
+    from podcast_mcp.models import Clip, EditDecision, EpisodeProject, Transcript, TranscriptWord
 
 ENABLE_ENV = "PODCAST_VERDICT_CACHE"
 VERIFY_ENV = "PODCAST_VERDICT_VERIFY"
@@ -223,6 +229,101 @@ def check_reach_sec(
     return _reach_sec(
         project, edit, span, defaults, _held_pause_span(project, edit, span, defaults)
     )
+
+
+def suggested_preview_words(
+    project: EpisodeProject,
+    edit: EditDecision,
+    span: tuple[float, float],
+    defaults: dict,
+) -> list[TranscriptWord] | None:
+    """Words to fingerprint in full for a source-backed session remove's Suggested preview.
+
+    The preview still keys globally on timings, mute/audibility flags, and archive
+    state. This read window limits the text and recognition scores taken from active
+    words. Use the full transcript when a different approval path or clip geometry
+    can read words through a different source or beyond this window.
+    """
+    if (
+        edit.type != EditDecisionType.REMOVE
+        or edit.timebase != "source"
+        or edit.scope != "session"
+        or edit.exact_range is not None
+        or _is_pause(edit)
+        or not any(clip.source_id is not None for clip in project.clips)
+    ):
+        return None
+    if edit.source_timeline_span is None:
+        # Legacy edits can preview an aggregate span; approval requires one
+        # continuous placement. Narrow only if both use the same placement.
+        placement = inspect_source_remove_placement(project, edit)
+        if placement != span:
+            return None
+
+    reach = _reach_sec(project, edit, span, defaults, None)
+    lo, hi = span[0] - reach, span[1] + reach
+    ranges: dict[tuple[str, str | None], set[tuple[float, float]]] = defaultdict(set)
+    explicit_tracks = set()
+    origin = origin_resolver(project)
+    for clip in project.clips:
+        explicit_tracks.add(clip.track_id)
+        if (
+            origin(clip) != clip.track_id
+            or clip.bleed_restore is not None
+            or clip.join_in_mode != ClipJoinMode.FADE
+            or any(ms > LONG_FADE_NO_CACHE_SEC * 1000 for ms in _ramps_in_window(clip, lo, hi))
+        ):
+            return None
+        key = (clip.track_id, clip.source_id)
+        in_window = clip.timeline_start < hi and clip.timeline_end > lo
+        if in_window:
+            source = clip_timeline_overlap_to_source(clip, lo, hi)
+            if source is None:
+                return None
+            ranges[key].add((source[0] - 1.0, source[1] + 1.0))
+        if clip.timeline_end < lo:
+            continue
+        # The written-result check also looks at ramps outside the cut window.
+        opens, closes = _outside_ramp_edges(
+            clip, not in_window or clip.timeline_start < lo, not in_window or clip.timeline_end > hi
+        )
+        if opens:
+            ranges[key].add(_ramp_word_range(clip.source_start, clip.fade_in_ms))
+        if closes:
+            ranges[key].add(_ramp_word_range(clip.source_end, clip.fade_out_ms))
+
+    if not ranges or any(
+        track.id not in explicit_tracks and track.media is not None and not track.timeline_empty
+        for track in project.tracks
+    ):
+        return None
+
+    words: list[TranscriptWord] = []
+    for (track_id, source_id), bounds in sorted(ranges.items(), key=lambda item: repr(item[0])):
+        transcript = project.transcript_for_source(track_id, source_id)
+        if transcript is not None:
+            for first, last in sorted(bounds):
+                words.extend(_words_and_neighbours(transcript, first, last))
+    return words
+
+
+def _words_and_neighbours(
+    transcript: Transcript, first: float, last: float
+) -> list[TranscriptWord]:
+    """Words overlapping the range and its nearest kept word on either side."""
+    found = []
+    before = after = None
+    for word in transcript.words:
+        start, end = word.start, word.end
+        if start <= last and end >= first:
+            found.append(word)
+        elif not word.ignored and not word.suppressed:
+            if end < first and (before is None or end > before.end):
+                before = word
+            if start > last and (after is None or start < after.start):
+                after = word
+    found.extend(word for word in (before, after) if word is not None)
+    return found
 
 
 def batch_cuts_read(
@@ -637,15 +738,9 @@ def _outside_ramps(
     """The fade ends of a clip lying outside the window, on the source clock, with their words."""
 
     def edge(at: float, fade_ms: int) -> list[Any]:
-        return [
-            at,
-            fade_ms,
-            near(clip.track_id, clip.source_id, at - fade_ms / 1000 - 1, at + fade_ms / 1000 + 1),
-        ]
+        return [at, fade_ms, near(clip.track_id, clip.source_id, *_ramp_word_range(at, fade_ms))]
 
-    # A non-fade join is hashed with the in-edge: it is a ramp the check assesses too.
-    ramp_in = opens and (clip.fade_in_ms or clip.join_in_mode != ClipJoinMode.FADE)
-    ramp_out = closes and clip.fade_out_ms
+    ramp_in, ramp_out = _outside_ramp_edges(clip, opens, closes)
     if not (ramp_in or ramp_out):
         return None
     in_curve = [] if clip.fade_in_curve is FadeCurve.LINEAR else [clip.fade_in_curve.value]
@@ -659,6 +754,18 @@ def _outside_ramps(
         [*edge(clip.source_end, clip.fade_out_ms), *out_curve] if ramp_out else None,
         *([clip.gain_db] if clip.gain_db else []),
     ]
+
+
+def _outside_ramp_edges(clip: Clip, opens: bool, closes: bool) -> tuple[bool, bool]:
+    # A non-fade join is hashed with the in-edge: it is a ramp the check assesses too.
+    return (
+        opens and (bool(clip.fade_in_ms) or clip.join_in_mode != ClipJoinMode.FADE),
+        closes and bool(clip.fade_out_ms),
+    )
+
+
+def _ramp_word_range(at: float, fade_ms: int) -> tuple[float, float]:
+    return at - fade_ms / 1000 - 1, at + fade_ms / 1000 + 1
 
 
 def _disk_stamps(project: EpisodeProject) -> list[list[str]]:

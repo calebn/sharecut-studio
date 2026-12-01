@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import math
+from contextlib import suppress
 from dataclasses import dataclass
 
 from podcast_mcp.config.defaults import EffectiveConfig
+from podcast_mcp.edits import verdict_cache
 from podcast_mcp.edits.audio_check_override import audio_check_override
 from podcast_mcp.edits.timeline_span import map_source_span_fields, source_remove_timeline_spans
 from podcast_mcp.engines.session_timeline import SessionTimeline
@@ -172,6 +175,46 @@ def _suggest_reason(type_val: str, mappable: bool) -> str | None:
     if not mappable:
         return SUGGEST_REASON_UNMAPPED
     return None
+
+
+def suggested_transcript_digest(
+    project: EpisodeProject,
+    edit: EditDecision,
+    window: PendingPreviewWindow,
+    defaults: EffectiveConfig,
+) -> str:
+    """The live approval and render transcript dependencies of a cached Suggested WAV."""
+    local_words = None
+    if window.suggest_reason is None:
+        # A project with unresolved geometry still uses the full transcript.
+        with suppress(OSError, ValueError, KeyError):
+            local_words = verdict_cache.suggested_preview_words(
+                project, edit, (window.timeline_start, window.timeline_end), defaults
+            )
+    if local_words is None:
+        return hashlib.sha256(project.transcript_data.model_dump_json().encode()).hexdigest()
+
+    # Corrections also change recognition scores and set user_edited. The scores
+    # remain keyed in full at the approval edges. user_edited is used when
+    # replacing transcripts, and the combined transcript is rebuilt output.
+    # Keep all active words' other fields and the whole archive: outside this
+    # window they can still affect the level profile, gate, and room-tone pad.
+    wide = project.transcript_data.model_dump_json(
+        exclude={
+            "per_track": {
+                "__all__": {
+                    "user_edited": True,
+                    "words": {"__all__": {"text", "confidence", "alignment_score"}},
+                },
+            },
+            "combined": True,
+        },
+        exclude_defaults=True,
+    )
+    digest = hashlib.sha256(wide.encode())
+    for word in local_words:
+        digest.update(word.model_dump_json().encode())
+    return digest.hexdigest()
 
 
 def apply_for_suggested(
