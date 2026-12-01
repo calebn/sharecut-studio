@@ -172,6 +172,29 @@ def test_a_backup_that_cannot_be_deleted_does_not_undo_the_published_set(
     assert not (tmp_path / "a.chapters.json").exists()
 
 
+def test_a_published_file_that_cannot_be_removed_does_not_stop_the_restore(
+    tmp_path: Path, old_set: list[Path]
+) -> None:
+    dests = [tmp_path / "a.mp3", tmp_path / "b.srt"]
+    real = Path.unlink
+
+    def unlink(self: Path, missing_ok: bool = False) -> None:
+        if self.name == "a.mp3" and self.read_bytes() == b"new1":
+            raise PermissionError("cannot remove")
+        real(self, missing_ok=missing_ok)
+
+    def render(temps: list[Path]) -> None:
+        temps[0].write_bytes(b"new1")
+        temps[1].write_bytes(b"new2")
+
+    (tmp_path / "b.srt").write_bytes(b"taken")
+    with patch.object(Path, "unlink", unlink), pytest.raises(FileExistsError):
+        render_atomic_replace_all(dests, render, replace=old_set)
+
+    assert all(p.read_bytes() == b"old-" + p.suffix.encode() for p in old_set)
+    assert not [p for p in tmp_path.iterdir() if p.name.endswith(".replaced")]
+
+
 def test_a_backup_name_stays_within_the_file_name_limit(tmp_path: Path) -> None:
     from podcast_mcp.export.names import MAX_EXPORT_STEM_BYTES
 
