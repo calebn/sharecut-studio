@@ -452,6 +452,7 @@ _VERDICT_VERIFY_COUNTS_CHECKS = (
     "test_held_recheck_window.py::test_a_hold_outside_every_window_reruns_nothing",
     "test_held_recheck_window.py::test_a_hold_inside_a_window_reruns_the_cut_that_read_it",
     "test_held_recheck_window.py::test_the_propose_check_lists_every_hold_in_one_pass",
+    "test_held_recheck_window.py::test_a_resumed_pass_leaves_what_a_replayed_pass_leaves",
     "test_pause_policy_measurement_red.py::test_nonpause_selected_bed_is_consumed_once_and_tiles_with_literal_outer_fades",
     "test_source_identity_consumers.py::test_partial_approval_drops_held_source_from_next_batch",
     "test_source_remove_geometry.py::test_new_id_cannot_remove_a_source_span_consumed_by_an_earlier_cut",

@@ -100,18 +100,29 @@ def test_a_hold_inside_a_window_reruns_the_cut_that_read_it(
     assert runs == {"held": 1, "ok-a": 2, "ok-b": ok_b_runs}
 
 
-def test_a_resumed_pass_leaves_what_a_replayed_pass_leaves(tmp_path, monkeypatch):
-    cuts = (_cut("ok-a", 3, 3.4), _cut("held", 1.2, 1.6), _cut("ok-b", 30, 30.4))
-
-    def approved(marks: int) -> list[tuple]:
+@pytest.mark.parametrize(
+    "cuts",
+    [
+        # ok-a read the held cut: the pass resumes at ok-a.
+        (("ok-a", 3, 3.4), ("held", 1.2, 1.6), ("ok-b", 30, 30.4)),
+        # lean sits right beside the held cut: it is checked again, then waits with it.
+        (("lean", 1.7, 2.0), ("held", 1.2, 1.6), ("ok-b", 30, 30.4)),
+    ],
+)
+def test_a_resumed_pass_leaves_what_a_replayed_pass_leaves(tmp_path, monkeypatch, cuts):
+    def approved(marks: int) -> tuple:
         monkeypatch.setattr(cut_application, "_RESUME_MARKS", marks)
-        project = _project(tmp_path / str(marks), *cuts)
-        _approve_all(project, monkeypatch)
-        return [
+        project = _project(tmp_path / str(marks), *(_cut(*c) for c in cuts))
+        count, held, runs = _approve_all(project, monkeypatch)
+        clips = [
             (c.track_id, c.source_start, c.source_end, c.timeline_start) for c in project.clips
-        ] + [(e.id,) for e in project.edit_decisions]
+        ]
+        log = [(r.decision_ids, r.operation) for r in project.editorial.edit_log]
+        return count, held, runs["ok-b"], clips, [e.id for e in project.edit_decisions], log
 
-    assert approved(24) == approved(0)
+    resumed, replayed = approved(24), approved(0)
+    assert resumed[2] == 1
+    assert resumed[:2] + resumed[3:] == replayed[:2] + replayed[3:]
 
 
 def test_the_propose_check_lists_every_hold_in_one_pass(tmp_path, monkeypatch):
