@@ -1444,9 +1444,10 @@ def _window_clear_of_blends(
     clip's borrowed head. A window that cuts that crossfade cannot rebuild it from the part
     it keeps, so it renders from a little before the blend (or to a little after it) and
     keeps only its own samples. The margin keeps a rounded grid frame from shortening the
-    borrow, and a widened edge that lands in another blend widens again. An edge that cuts
-    into a clip's fade, or keeps too little of the clip for its other fade, moves to that
-    clip's edge. Every move is outward, so the loop ends.
+    borrow, and a widened edge that lands in another blend widens again. A widened edge
+    that cuts into a clip's fade, or keeps too little of the clip for its other fade, moves
+    to that clip's edge; an edge the caller chose keeps the window's local fades. Every
+    move is outward, so the loop ends.
     """
     pieces, _holes, _ordinals = expand_timed_pieces(
         sorted(clips, key=lambda clip: clip.timeline_start),
@@ -1464,20 +1465,33 @@ def _window_clear_of_blends(
         if borrow[index] > 0
     ]
     margin = _BLEND_WINDOW_MARGIN_SEC
-    declick = shell_micro_fade_ms(clips, defaults) / 1000
+    micro_fade_ms = shell_micro_fade_ms(clips, defaults)
+    gap_in, gap_out = edges_facing_gaps(pieces)
 
     def fades(index: int) -> tuple[float, float]:
-        # The longest fade the render can give either edge: none at a blended seam (the
-        # blend takes its place), else the stored fade or the declick fade an edge facing a
-        # gap gets at least.
+        # Each edge's fade as the whole-track placement gives it: none at a blended seam or
+        # a cut join, the declick at least where the edge faces a short gap, else the
+        # stored fade.
         piece = pieces[index]
+        prev = pieces[index - 1] if index else None
+        nxt = pieces[index + 1] if index + 1 < len(pieces) else None
         blended_out = index + 1 < len(blends) and blends[index + 1] > 0
-        return (
-            0.0 if blends[index] > 0 else max(piece.fade_in_ms / 1000, declick),
-            0.0 if blended_out else max(piece.fade_out_ms / 1000, declick),
+        fade_in = (
+            _gap_edge_fade(piece.fade_in_ms, piece, micro_fade_ms)
+            if gap_in[index]
+            else _segment_fade_in(prev, piece, first=True, blended=blends[index] > 0)
         )
+        fade_out = (
+            _gap_edge_fade(piece.fade_out_ms, piece, micro_fade_ms)
+            if gap_out[index]
+            else _segment_fade_out(piece, nxt, last=True, blended=blended_out)
+        )
+        return fade_in, fade_out
 
     start, end = window
+    # Only an edge the blend rule has moved follows the fades: an edge the caller chose
+    # keeps a window's own local fades, as every window render does (Rev 14).
+    start_moved = end_moved = False
     moved = True
     while moved:
         moved = False
@@ -1485,22 +1499,31 @@ def _window_clear_of_blends(
             # Within a margin either side: an edge half a frame from the blend rounds onto
             # a grid frame inside it and changes the borrow by one.
             if low - margin < start < high + margin and (wider := max(0.0, low - margin)) < start:
-                start, moved = wider, True
+                start, moved, start_moved = wider, True, True
             if low - margin < end < high + margin and (wider := high + margin) > end:
-                end, moved = wider, True
+                end, moved, end_moved = wider, True, True
         for index, piece in enumerate(pieces):
             fade_in, fade_out = fades(index)
             # A clip the window cuts plays no fade at the cut, and a fade at its kept edge is
-            # capped at half of what it keeps, so an edge that cuts into a fade, or keeps less
-            # than twice the other edge's fade, takes the whole clip.
-            if piece.timeline_start < start < piece.timeline_end and (
-                start < piece.timeline_start + fade_in + margin
-                or piece.timeline_end - start < 2 * fade_out + margin
+            # capped at half of what it keeps, so a moved edge that cuts into a fade, or
+            # keeps less than twice the other edge's fade, takes the whole clip. An edge with
+            # no fade needs neither move.
+            if (
+                start_moved
+                and piece.timeline_start < start < piece.timeline_end
+                and (
+                    (fade_in > 0 and start < piece.timeline_start + fade_in + margin)
+                    or (fade_out > 0 and piece.timeline_end - start < 2 * fade_out + margin)
+                )
             ):
                 start, moved = piece.timeline_start, True
-            if piece.timeline_start < end < piece.timeline_end and (
-                end > piece.timeline_end - fade_out - margin
-                or end - piece.timeline_start < 2 * fade_in + margin
+            if (
+                end_moved
+                and piece.timeline_start < end < piece.timeline_end
+                and (
+                    (fade_out > 0 and end > piece.timeline_end - fade_out - margin)
+                    or (fade_in > 0 and end - piece.timeline_start < 2 * fade_in + margin)
+                )
             ):
                 end, moved = piece.timeline_end, True
     return start, end
@@ -1518,16 +1541,7 @@ def _keep_window_samples(
     first = delay_frames(window[0], rate) - delay_frames(wide_start, rate)
     count = delay_frames(window[1], rate) - delay_frames(window[0], rate)
     trim = f"atrim=start_sample={first}:end_sample={first + count},asetpts=PTS-STARTPTS"
-    cmd = [
-        eng.ffmpeg,
-        "-y",
-        "-i",
-        str(wide_path),
-        "-af",
-        f"{trim},apad=whole_len={count}",
-        str(output_path),
-    ]
-    run(cmd, check=True, capture_output=True)
+    eng.filter_audio(wide_path, output_path, f"{trim},apad=whole_len={count}")
 
 
 def render_track_segment(

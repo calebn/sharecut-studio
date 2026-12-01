@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from podcast_mcp.engines.audio import delay_frames
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.timeline_render import render_track_from_timeline, render_track_segment
 from podcast_mcp.models import (
@@ -369,6 +370,8 @@ def test_window_edge_inside_a_blend_plays_the_stems_blend(
     left, right = project.timeline.clips
     if window[0] < left.timeline_start:
         pytest.skip("the window starts before the left clip in this layout")
+    if left.timeline_start < window[0] < left.timeline_start + left.fade_in_ms / 1000 - 0.15:
+        pytest.skip("a start the caller chose inside a fade keeps the window's local fade")
     assert crossfade_borrow_sec(project, left, right) > 0.04
     stem_path = tmp_path / "stem.wav"
     render_track_from_timeline(project, project.tracks[0], stem_path, {}, engine=eng)
@@ -376,9 +379,11 @@ def test_window_edge_inside_a_blend_plays_the_stems_blend(
     segment_path = tmp_path / "segment.wav"
     render_track_segment(project, "host", window[0], window[1], segment_path, {}, engine=eng)
     got = _read_pcm(segment_path)
-    first = round(window[0] * rate)
+    # The window keeps the stem's own grid frames, so a time half a frame off the lattice
+    # rounds the same way at both edges.
+    first = delay_frames(window[0], rate)
     expected = stem[first : first + len(got)]
-    assert len(got) == round((window[1] - window[0]) * rate)
+    assert len(got) == delay_frames(window[1], rate) - first
     assert _best_lag(got, stem, first) == 0
     residual = float(np.sum((got - expected) ** 2))
     assert 10 * math.log10((residual + 1e-12) / float(np.sum(expected**2))) < -100
@@ -429,10 +434,8 @@ def _plain_clips_project(root: Path, clips: list[Clip]) -> EpisodeProject:
     return project
 
 
-def test_a_window_edge_that_keeps_too_little_for_a_fade_takes_the_whole_clip(
-    tmp_path: Path,
-) -> None:
-    """A cut clip's kept fade is capped at half its length, so the window keeps the clip whole."""
+def test_a_window_edge_the_caller_chose_keeps_its_local_fades(tmp_path: Path) -> None:
+    """Away from a blend, an edge in a fade stays put: a window keeps its own local fades."""
     from podcast_mcp.engines.timeline_render import _window_clear_of_blends
 
     clip = Clip(
@@ -446,9 +449,8 @@ def test_a_window_edge_that_keeps_too_little_for_a_fade_takes_the_whole_clip(
     )
     project = _plain_clips_project(tmp_path, [clip])
     track = project.tracks[0]
-    assert _window_clear_of_blends(project, track, [clip], (9.0, 10.3), {}) == (9.0, 12.0)
-    assert _window_clear_of_blends(project, track, [clip], (10.1, 13.0), {}) == (10.0, 13.0)
-    assert _window_clear_of_blends(project, track, [clip], (10.6, 11.4), {}) == (10.6, 11.4)
+    for window in [(9.0, 10.3), (10.1, 13.0), (10.6, 11.4), (11.9, 13.0)]:
+        assert _window_clear_of_blends(project, track, [clip], window, {}) == window
 
 
 def test_a_blend_near_the_timeline_start_widens_to_zero_and_stops(tmp_path: Path) -> None:
