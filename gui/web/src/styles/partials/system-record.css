@@ -1413,7 +1413,8 @@
   margin-inline-end: 0;
 }
 
-.sys-room-view[data-width="phone-landscape"][data-embedded] .sys-room-view-status {
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-room-view-status {
   display: flex;
   flex: 0 1 auto;
   flex-wrap: wrap;
@@ -1427,13 +1428,15 @@
   margin-inline-start: auto;
 }
 
-.sys-room-view[data-width="phone-landscape"][data-embedded] .sys-target-trigger {
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-target-trigger {
   white-space: nowrap;
   min-inline-size: 0;
   max-inline-size: 100%;
 }
 
-.sys-room-view[data-width="phone-landscape"][data-embedded] .sys-target-trigger > span {
+.sys-room-view[data-width="phone-landscape"][data-embedded]
+  .sys-target-trigger > span {
   min-inline-size: 0;
   overflow: hidden;
   text-overflow: ellipsis;

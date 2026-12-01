@@ -195,6 +195,15 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
   short phone in every phase. [recording-session.md](recording-session.md)
   describes the shipped behavior.
 
+- [#4660](https://github.com/calebn/sharecut-studio/issues/4660) also lets the
+  host's phone-landscape Record header take a second row (more at large text)
+  when the session name (kept at 6 rem or its own width), the session target
+  chip, the status pill and End room do not fit in one row. The frozen
+  [Record spec](design/stages/spec-record.md) (line 197) says one 48 px header
+  row; the precedent is line 205. The pill and End room wrap together to a
+  right-aligned row rather than squeezing the name. This needs Caleb's amendment
+  of the spec; the code follows the readable name until then.
+
 - [#2312](https://github.com/calebn/sharecut-studio/issues/2312) found shell prose
   in the [stage inventory](design/stages/inventory.md) that the stage shell
   replaced. The inventory still names `layout/` files and stories, which no

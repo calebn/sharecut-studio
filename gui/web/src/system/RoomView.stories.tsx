@@ -1251,7 +1251,7 @@ const IDLE_SLOTS = ["more", "mute"];
 const LIVE_SLOTS = ["more", "mute", "comment", "pause"];
 const PAUSED_SLOTS = ["more", "mute", "comment", "stop"];
 const RAIL_NOTE =
-  "The embedded host on a short landscape phone: a one-row header, four tiles sized by the height left, the Comments peek under them and a 2x3 rail on the right edge (Mute, Record and Pause or Stop on the thumb side; More and Comment beside them). The tab bar has folded into the header's Stage menu.";
+  "The embedded host on a short landscape phone: a header of one row when its parts fit (a second row when they do not), four tiles sized by the height left, the Comments peek under them and a 2x3 rail on the right edge (Mute, Record and Pause or Stop on the thumb side; More and Comment beside them). The tab bar has folded into the header's Stage menu.";
 
 export const HostLandscapeEmbeddedIdle: Story = hostLandscape(
   35.5,
