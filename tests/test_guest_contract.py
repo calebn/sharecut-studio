@@ -397,9 +397,6 @@ PROBES: dict[tuple[str, str], Probe] = {
     ("POST", "/api/review/{token}/daw/transcript/export"): Probe(
         Site(TranscriptService, "export"), {"json": {}}
     ),
-    ("GET", "/api/review/{token}/daw/transcript/exports"): Probe(
-        Site(TranscriptService, "exported")
-    ),
     ("GET", "/api/review/{token}/daw/document/state"): Probe(_review("DocumentSyncService")),
     ("POST", "/api/review/{token}/daw/boundary/context"): Probe(
         _review("EditService"),
@@ -529,7 +526,6 @@ TOOLS: dict[str, tuple[Site | None, dict[str, object]]] = {
         },
     ),
     "guest_transcript_export": (Site(TranscriptService, "export"), {}),
-    "guest_transcript_exports": (Site(TranscriptService, "exported"), {}),
     "guest_edit_impact": (Site(guest_insight_ops, "edit_impact_report"), {}),
     "guest_social_clips": (Site(guest_insight_ops, "list_social_clips"), {}),
     **{

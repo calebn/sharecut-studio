@@ -211,10 +211,6 @@ _ROUTE_NOTES: dict[tuple[str, str], tuple[str, str]] = {
         "Editor",
         "Write or preview the transcript as txt, md, srt or vtt in the project's export folder; no file paths returned",
     ),
-    ("GET", "/api/review/{token}/daw/transcript/exports"): (
-        "Editor",
-        "List the transcript files already exported (names and whether current; no paths)",
-    ),
     ("POST", "/api/review/{token}/daw/speaker/split"): (
         "Editor",
         "Start a speaker split of one track; a missing speaker model is 409 model_needed, nothing is downloaded (opt-in PODCAST_GUEST_RENDER)",
@@ -367,7 +363,6 @@ _ROUTE_AGENT: dict[tuple[str, str], str] = {
         "/api/review/{token}/daw/transcript/word-timing-context",
     ): "guest_transcript_word_timing_context",
     ("POST", "/api/review/{token}/daw/transcript/export"): "guest_transcript_export",
-    ("GET", "/api/review/{token}/daw/transcript/exports"): "guest_transcript_exports",
     ("POST", "/api/review/{token}/daw/speaker/split"): "guest_speaker_split",
     ("GET", "/api/review/{token}/daw/speaker/status"): "guest_speaker_status",
     ("GET", "/api/review/{token}/daw/speaker/jobs/{job_id}"): "guest_speaker_job",

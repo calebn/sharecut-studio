@@ -50,7 +50,6 @@ from podcast_mcp.services.collaboration import (
     guest_cancel_job,
     guest_edit_impact_view,
     guest_export_transcript,
-    guest_exports,
     guest_job_status_view,
     guest_move_lane_span,
     guest_owner_route,
@@ -228,7 +227,6 @@ WordTimingContextWorkspace = Annotated[
     ProjectWorkspace, Depends(guest_route("transcript_word_timing_context"))
 ]
 TranscriptExportActor = Annotated[GuestActor, Depends(guest_actor_route("transcript_export"))]
-TranscriptExportsWorkspace = Annotated[ProjectWorkspace, Depends(guest_route("transcript_exports"))]
 SpeakerSplitActor = Annotated[GuestActor, Depends(guest_actor_route("speaker_split"))]
 SpeakerStatusWorkspace = Annotated[ProjectWorkspace, Depends(guest_route("speaker_status"))]
 SpeakerJobScope = Annotated[
@@ -512,12 +510,6 @@ def post_daw_transcript_export(
             dry_run=req.dry_run,
             with_text=req.with_text,
         )
-
-
-@router.get("/api/review/{token}/daw/transcript/exports")
-def get_daw_transcript_exports(ws: TranscriptExportsWorkspace) -> list[dict[str, Any]]:
-    with _guest_call("review transcript exports"):
-        return guest_exports(ws)
 
 
 @router.post("/api/review/{token}/daw/speaker/split", status_code=202)

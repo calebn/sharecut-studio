@@ -889,11 +889,11 @@ route answers 400.
   (`format`, `name`, `bytes`, `language`, `written`, `current`; the listing: `name`, `format`,
   `mime`, `language`, `bytes`, `modified`, `current`).
 
-The nine transcript twins are also MCP tools for an Editor on a guest MCP session, offered by the
+The eight transcript twins are also MCP tools for an Editor on a guest MCP session, offered by the
 same gate (`edit_commands_allowed`): `guest_transcript_vocabulary_get` and `_vocabulary_put`,
 `guest_transcript_refine_status`, `_refine_done` and `_refine_waive`,
 `guest_transcript_replacement_preview`, `guest_transcript_word_timing_context`,
-`guest_transcript_export` and `guest_transcript_exports`. A Viewer or Commenter is not offered
+and `guest_transcript_export`. A Viewer or Commenter is not offered
 them and gets the fixed `share_capability_required` refusal (`-32003`). Each runs the same core as
 its row (not an HTTP call): the `Guest*Request` model is the tool's argument schema (an unknown or
 out-of-bound argument is `-32602`), the answers are the same allowlisted views, and a refusal is

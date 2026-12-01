@@ -38,7 +38,6 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.collaboration.guest_transcript_ops import (
         guest_export_transcript,
-        guest_exports,
         guest_refine_done,
         guest_refine_status,
         guest_refine_waive,
@@ -212,7 +211,6 @@ __all__ = [
     "guest_cancel_job",
     "guest_edit_impact_view",
     "guest_export_transcript",
-    "guest_exports",
     "guest_job_status_view",
     "guest_move_lane_span",
     "guest_only_keys",
@@ -303,7 +301,6 @@ _MODULE_BY_NAME = {
     "guest_refine_waive": "guest_transcript_ops",
     "guest_refine_status": "guest_transcript_ops",
     "guest_refine_done": "guest_transcript_ops",
-    "guest_exports": "guest_transcript_ops",
     "guest_export_transcript": "guest_transcript_ops",
     "guest_edit_impact_view": "guest_insight_ops",
     "guest_social_clip_view": "guest_insight_ops",

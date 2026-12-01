@@ -26,7 +26,6 @@ from podcast_mcp.services.collaboration import guest_transcript_ops
 from podcast_mcp.services.collaboration.guest_routes import GUEST_OWNER_ROUTES
 from podcast_mcp.services.collaboration.guest_transcript_ops import (
     GUEST_EXPORT_FILE_KEYS,
-    GUEST_EXPORTED_KEYS,
     GUEST_NOTE_PREFIX,
     GUEST_VOCABULARY_KEYS,
 )
@@ -67,7 +66,6 @@ OWNER = {
     "transcript_replacement_preview": ("POST", "/api/transcript/replacement-preview"),
     "transcript_word_timing_context": ("POST", "/api/transcript/word-timing-context"),
     "transcript_export": ("POST", "/api/transcript/export"),
-    "transcript_exports": ("GET", "/api/transcript/exports"),
 }
 VOCABULARY = {"terms": ["Sharecut"], "guest_names": ["Ana"], "base_revision": "current"}
 BODIES = {
@@ -182,9 +180,6 @@ def test_every_transcript_row_is_mounted_and_none_needs_the_render_flag() -> Non
 
 @pytest.mark.parametrize("name", sorted(TWINS))
 def test_no_twin_answers_with_a_host_path(world, name) -> None:
-    if name == "transcript_exports":
-        _guest(world, "transcript_export", {"formats": ["md"]})
-
     res = _guest(world, name)
 
     assert res.status_code == 200, res.text
@@ -500,19 +495,6 @@ def test_an_export_replaces_a_same_named_host_file(world) -> None:
 
     assert res.status_code == 200
     assert "hand-edited" not in (_export_dir(world) / name).read_text()
-
-
-def test_the_listing_names_the_files_and_whether_they_are_current(world) -> None:
-    assert _guest(world, "transcript_exports").json() == []
-    _guest(world, "transcript_export", {"formats": ["txt", "vtt"]})
-
-    guest, owner = _pair(world, "transcript_exports")
-
-    expected = [{k: row[k] for k in GUEST_EXPORTED_KEYS} for row in owner.json()]
-    assert guest.json() == expected
-    assert {row["format"] for row in guest.json()} == {"txt", "vtt"}
-    assert all(row["current"] for row in guest.json())
-    assert _leaks(world, guest.text) == []
 
 
 @pytest.mark.usefixtures("live_review_view")

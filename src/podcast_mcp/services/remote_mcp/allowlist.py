@@ -117,7 +117,6 @@ TRANSCRIPT_TOOLS: frozenset[str] = frozenset(
         "guest_transcript_replacement_preview",
         "guest_transcript_word_timing_context",
         "guest_transcript_export",
-        "guest_transcript_exports",
     }
 )
 EDITOR_PROJECT_TOOLS: frozenset[str] = (
