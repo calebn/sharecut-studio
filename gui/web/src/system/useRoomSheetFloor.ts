@@ -7,8 +7,8 @@ import {
 import { useResizeObserver } from "../ui/useResizeObserver";
 
 const MODE = "data-room-sheet";
-/** The least a sheet may be left with under the room header. */
-const SHEET_MIN_REM = 7;
+/** The shortest slot measured to keep the sheet's header off the dock; below it the usual slot stands. */
+const SHEET_MIN_REM = 4;
 
 /**
  * The pan `useViewportPan` published and `layout.css` applies to the frame;
@@ -62,8 +62,8 @@ export function useRoomSheetFloor(
     }
     const { clientWidth, clientHeight } = root;
     // An embedded host's sheet starts under the room's own header, at every
-    // detent, so End room stays a tap away; at large text, where that would
-    // leave the sheet less than SHEET_MIN_REM tall, it keeps its usual slot.
+    // detent, so End room stays a tap away; a slot under SHEET_MIN_REM keeps
+    // the usual one.
     const header = embedded ? getHeader()?.getBoundingClientRect() : null;
     const foot = rect.width > clientWidth / 2 ? rect.top : rect.bottom;
     const minimum =

@@ -10,6 +10,7 @@ import { CHROMIUM_FAKE_MEDIA_ARGS } from "./launchOptions";
 import { LAPTOP, LIVE_PILL, withLiveTake } from "./recordLiveTake";
 import {
   createRecordRoom,
+  ensureHostRecordCommand,
   joinAsGuest,
   markSharecutE2e,
   recordParticipantId,
@@ -17,7 +18,9 @@ import {
   stopHostTake,
   waitForTakeLanded,
 } from "./recordRoom";
+import { inRoom, phoneAt } from "./recordRoomPages";
 import { withShareableProject } from "./shareableProject";
+import { settleSheet } from "./sheetSettle";
 import { goToStage, openProject, openProjectDialog } from "./stageNav";
 import { withBrowserPages } from "./twoBrowserPages";
 
@@ -349,6 +352,15 @@ test.describe("End room from the Record header", () => {
       });
     });
   }
+  const hitsSelf = (target: Locator) =>
+    target.evaluate((button) => {
+      const r = button.getBoundingClientRect();
+      const hit = document.elementFromPoint(
+        r.left + r.width / 2,
+        r.top + r.height / 2,
+      );
+      return hit !== null && button.contains(hit);
+    });
   const hitsEndRoom = (host: Page) =>
     headerEnd(host).evaluate((button) => {
       const r = button.getBoundingClientRect();
@@ -429,4 +441,280 @@ test.describe("End room from the Record header", () => {
       });
     });
   }
+  /** Edges of the room and of every control in the open Comments sheet. */
+  const sheetEdges = (host: Page) =>
+    host.evaluate(() => {
+      const box = (element: Element | null) => {
+        const r = element!.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom };
+      };
+      const panel = document.querySelector(".bottom-sheet.sys-room-comments")!;
+      const button = (label: string) =>
+        [...panel.querySelectorAll("button")].find(
+          (b) => b.getAttribute("aria-label") === label,
+        ) ?? null;
+      return {
+        headerFoot: box(document.querySelector(".sys-room-view-header")).bottom,
+        dockTop: box(document.querySelector(".sys-room-view-dock")).top,
+        topVar:
+          document.documentElement.style.getPropertyValue("--room-sheet-top"),
+        panel: box(panel),
+        panelX: {
+          left: panel.getBoundingClientRect().left,
+          right: panel.getBoundingClientRect().right,
+        },
+        dockLeft: document
+          .querySelector(".sys-room-view-dock")!
+          .getBoundingClientRect().left,
+        header: box(panel.querySelector(".bottom-sheet-header")),
+        close: box(button("Close")),
+        resize: box(panel.querySelector(".bottom-sheet-resize-action")),
+        body: box(panel.querySelector(".bottom-sheet-body")),
+        firstTab: box(panel.querySelector(".sys-room-view-tabs button")),
+      };
+    });
+
+  /** The host's live phase at a phone size with the Comments sheet open. */
+  async function inLiveSheet(
+    browser: Browser,
+    size: readonly [number, number],
+    percent: number,
+    run: (ctx: { host: Page; sheet: Locator }) => Promise<void>,
+  ) {
+    await inRoom(
+      browser,
+      { host: phoneAt(...size), guest: LAPTOP },
+      async ({ host, guest, projectPath, room }) => {
+        await joinAsGuest(guest, room.guest.token, "Ava");
+        await expect(host.locator(".sys-room-view-peek")).toBeVisible();
+        await ensureHostRecordCommand(host, projectPath, "Start", "recording");
+        await expect(headerEnd(host)).toBeVisible();
+        await host.evaluate((value) => {
+          document.documentElement.style.fontSize = `${value}%`;
+        }, percent);
+        await host.locator(".sys-room-view-peek").click();
+        const sheet = host.getByRole("dialog", {
+          name: "Comments and takes",
+        });
+        await expect(sheet).toBeVisible();
+        await run({ host, sheet });
+      },
+    );
+  }
+
+  async function atDetent(sheet: Locator, index: number, detent: string) {
+    await sheet.locator(".bottom-sheet-detent").fill(String(index));
+    await expect(sheet).toHaveClass(new RegExp(`bottom-sheet--${detent}`));
+    await settleSheet(sheet);
+  }
+
+  const DETENTS = ["peek", "half", "full"];
+
+  test("360x480 live phase at 100% text: the Comments sheet keeps to the slot under the header at every detent", async ({
+    browser,
+  }: {
+    browser: Browser;
+  }) => {
+    test.slow();
+    await inLiveSheet(browser, [360, 480], 100, async ({ host, sheet }) => {
+      for (const [index, detent] of DETENTS.entries()) {
+        await atDetent(sheet, index, detent);
+        const e = await sheetEdges(host);
+        const within = (
+          name: string,
+          edge: { top: number; bottom: number },
+        ) => {
+          expect(
+            edge.top,
+            `${detent}: ${name} is below the header foot`,
+          ).toBeGreaterThanOrEqual(e.headerFoot - 1);
+          expect(
+            edge.bottom,
+            `${detent}: ${name} is above the dock`,
+          ).toBeLessThanOrEqual(e.dockTop + 1);
+        };
+        expect(e.topVar, `${detent}: the sheet's top is published`).not.toBe(
+          "",
+        );
+        within("the sheet", e.panel);
+        within("the sheet header", e.header);
+        within("Close", e.close);
+        within("the resize button", e.resize);
+        within("the body", e.body);
+        // The body is a strip this short: the tab row starts inside it and is
+        // only partly visible (the body scrolls); at least 24 px of it shows.
+        expect(
+          e.firstTab.top,
+          `${detent}: the first tab starts inside the body`,
+        ).toBeGreaterThanOrEqual(e.body.top - 1);
+        expect(
+          Math.min(e.firstTab.bottom, e.body.bottom) - e.firstTab.top,
+          `${detent}: at least 24 px of the first tab shows`,
+        ).toBeGreaterThanOrEqual(24);
+        const endRoom = await headerEnd(host).boundingBox();
+        expect(
+          endRoom!.y + endRoom!.height,
+          `${detent}: End room is above the sheet`,
+        ).toBeLessThanOrEqual(e.panel.top + 1);
+        await expect.poll(() => hitsEndRoom(host)).toBe(true);
+        expect(
+          await hitsSelf(sheet.getByRole("button", { name: "Close" })),
+          `${detent}: Close is what a tap reaches`,
+        ).toBe(true);
+      }
+      await sheet.getByRole("button", { name: "Close" }).click();
+      await expect(sheet).toHaveCount(0);
+      await expect.poll(() => hitsEndRoom(host)).toBe(true);
+    });
+  });
+
+  /** End room scrolled into view, with whether the sheet sits over it. */
+  async function endRoomState(host: Page, sheetTop: number) {
+    await headerEnd(host).evaluate((b) =>
+      b.scrollIntoView({ block: "center" }),
+    );
+    const box = (await headerEnd(host).boundingBox())!;
+    return {
+      overlaps: box.y + box.height > sheetTop,
+      covered: !(await hitsEndRoom(host)),
+    };
+  }
+
+  // Documented limit (pinned so a change to it is deliberate): at 150% and 200%
+  // the stacked header leaves a slot under 4 rem (66 px and 88 px), so the sheet
+  // keeps its usual slot, starts above the header's foot and covers End room.
+  // The sheet's own header and Close still stay above the dock.
+  for (const percent of [150, 200]) {
+    test(`360x480 live phase at ${percent}% text: the sheet keeps its usual slot and covers End room`, async ({
+      browser,
+    }: {
+      browser: Browser;
+    }) => {
+      test.slow();
+      await inLiveSheet(
+        browser,
+        [360, 480],
+        percent,
+        async ({ host, sheet }) => {
+          for (const [index, detent] of DETENTS.entries()) {
+            await atDetent(sheet, index, detent);
+            await expect
+              .poll(async () => (await sheetEdges(host)).topVar)
+              .toBe("");
+            const e = await sheetEdges(host);
+            const rem = await host.evaluate(() =>
+              Number.parseFloat(
+                getComputedStyle(document.documentElement).fontSize,
+              ),
+            );
+            expect(
+              e.dockTop - e.headerFoot,
+              `${detent}: the slot is under a peek's own 4 rem`,
+            ).toBeLessThan(4 * rem);
+            expect(
+              e.panel.top,
+              `${detent}: the panel top is above the header foot`,
+            ).toBeLessThan(e.headerFoot);
+            for (const [name, edge] of [
+              ["the sheet", e.panel],
+              ["the sheet header", e.header],
+              ["Close", e.close],
+            ] as const) {
+              expect(
+                edge.bottom,
+                `${detent}: ${name} is above the dock`,
+              ).toBeLessThanOrEqual(e.dockTop + 1);
+            }
+            expect(
+              await hitsSelf(sheet.getByRole("button", { name: "Close" })),
+              `${detent}: Close is what a tap reaches`,
+            ).toBe(true);
+            const state = await endRoomState(
+              host,
+              (await sheetEdges(host)).panel.top,
+            );
+            expect(state, `${detent}: the sheet covers End room`).toEqual({
+              overlaps: true,
+              covered: true,
+            });
+          }
+          await sheet.getByRole("button", { name: "Close" }).click();
+          await expect(sheet).toHaveCount(0);
+          await expect.poll(() => hitsEndRoom(host)).toBe(true);
+        },
+      );
+    });
+  }
+
+  test("320x568 live phase at 100% text: the sheet keeps to the slot under the header", async ({
+    browser,
+  }: {
+    browser: Browser;
+  }) => {
+    test.slow();
+    await inLiveSheet(browser, [320, 568], 100, async ({ host, sheet }) => {
+      for (const [index, detent] of DETENTS.entries()) {
+        await atDetent(sheet, index, detent);
+        const e = await sheetEdges(host);
+        expect(e.topVar, `${detent}: the sheet's top is published`).not.toBe(
+          "",
+        );
+        for (const [name, edge] of [
+          ["the sheet", e.panel],
+          ["the sheet header", e.header],
+          ["Close", e.close],
+        ] as const) {
+          expect(
+            edge.top,
+            `${detent}: ${name} is below the header foot`,
+          ).toBeGreaterThanOrEqual(e.headerFoot - 1);
+          expect(
+            edge.bottom,
+            `${detent}: ${name} is above the dock`,
+          ).toBeLessThanOrEqual(e.dockTop + 1);
+        }
+        await expect.poll(() => hitsEndRoom(host)).toBe(true);
+        expect(
+          await hitsSelf(sheet.getByRole("button", { name: "Close" })),
+          `${detent}: Close is what a tap reaches`,
+        ).toBe(true);
+      }
+    });
+  });
+
+  test("568x320 landscape live phase at 150% text: the sheet keeps to the slot beside the rail", async ({
+    browser,
+  }: {
+    browser: Browser;
+  }) => {
+    test.slow();
+    await inLiveSheet(browser, [568, 320], 150, async ({ host, sheet }) => {
+      for (const [index, detent] of DETENTS.entries()) {
+        await atDetent(sheet, index, detent);
+        const e = await sheetEdges(host);
+        expect(e.topVar, `${detent}: the sheet's top is published`).not.toBe(
+          "",
+        );
+        for (const [name, edge] of [
+          ["the sheet", e.panel],
+          ["the sheet header", e.header],
+          ["Close", e.close],
+        ] as const) {
+          expect(
+            edge.top,
+            `${detent}: ${name} is below the header foot`,
+          ).toBeGreaterThanOrEqual(e.headerFoot - 1);
+        }
+        expect(
+          e.panelX.right,
+          `${detent}: the sheet is left of the rail`,
+        ).toBeLessThanOrEqual(e.dockLeft + 1);
+        await expect.poll(() => hitsEndRoom(host)).toBe(true);
+        expect(
+          await hitsSelf(sheet.getByRole("button", { name: "Close" })),
+          `${detent}: Close is what a tap reaches`,
+        ).toBe(true);
+      }
+    });
+  });
 });
