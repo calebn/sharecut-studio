@@ -280,6 +280,22 @@ describe("App styles", () => {
     expect(column).not.toMatch(/height|margin/);
   });
 
+  it("adds the Safari viewport pan to the host Room sheet's top under a coarse pointer (#4660)", () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const css = readFileSync(
+      join(here, "styles/partials/bottom-sheet.css"),
+      "utf8",
+    );
+    const coarse = css.match(
+      /@media \(pointer: coarse\)\s*\{\s*html\[data-viewport-pan\]\[data-room-sheet\]\[data-shell="phone"\]:not\(\s*\[data-keyboard="open"\]\s*\)\s+\.bottom-sheet-root:has\(> \.bottom-sheet\.sys-room-comments\)\s*\{([^}]*)}/,
+    )?.[1];
+    expect(coarse, "a coarse pan rule on the room sheet's root").toBeTruthy();
+    expect(coarse).toMatch(/top:\s*calc\(/);
+    expect(coarse).toContain("--room-sheet-top");
+    expect(coarse).toContain("--frame-header-end");
+    expect(coarse).toMatch(/\+\s*var\(--viewport-pan-top\)/);
+  });
+
   describe("the host phone peek's unread badge (#4660)", () => {
     const here = dirname(fileURLToPath(import.meta.url));
     const css = readFileSync(

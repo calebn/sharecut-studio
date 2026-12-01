@@ -7,6 +7,7 @@ import { useRoomSheetFloor } from "./useRoomSheetFloor";
 const BOTTOM = "--room-sheet-bottom";
 const END = "--room-sheet-end";
 const FLOOR = "--room-sheet-floor";
+const TOP = "--room-sheet-top";
 const root = document.documentElement;
 
 function rect(left: number, top: number, right: number, bottom: number) {
@@ -28,16 +29,21 @@ function Room({
   withDock = true,
   revision = 0,
   embedded = false,
+  withHeader = false,
 }: {
   open: boolean;
   withDock?: boolean;
   revision?: number;
   embedded?: boolean;
+  withHeader?: boolean;
 }) {
   const roomRef = useRef<HTMLDivElement>(null);
   useRoomSheetFloor(roomRef, open, embedded);
   return (
     <div ref={roomRef} data-revision={revision}>
+      {withHeader ? (
+        <div className="sys-room-view-header" data-testid="header" />
+      ) : null}
       {withDock ? (
         <div className="sys-room-view-dock" data-testid="dock" />
       ) : null}
@@ -61,7 +67,10 @@ afterEach(() => {
   root.style.removeProperty(BOTTOM);
   root.style.removeProperty(END);
   root.style.removeProperty(FLOOR);
+  root.style.removeProperty(TOP);
+  root.style.removeProperty("--viewport-pan-top");
   root.removeAttribute("data-room-sheet");
+  root.removeAttribute("data-viewport-pan");
   root.removeAttribute("dir");
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -238,5 +247,53 @@ describe("useRoomSheetFloor", () => {
     expect(value(BOTTOM)).toBe("");
     expect(root.hasAttribute("data-room-sheet")).toBe(false);
     expect(FakeResizeObserver.all).toHaveLength(0);
+  });
+
+  describe("the embedded host's sheet top (#4660)", () => {
+    const coarse = (matches: boolean) =>
+      vi.stubGlobal(
+        "matchMedia",
+        vi.fn((query: string) => ({
+          matches: matches && query.includes("pointer: coarse"),
+          media: query,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        })),
+      );
+    // A 568x320 room, header foot at 139 viewport px, dock column 45..316.
+    function open(headerBottom: number) {
+      size(568, 320);
+      const view = render(<Room open={false} embedded withHeader />);
+      vi.spyOn(
+        screen.getByTestId("header"),
+        "getBoundingClientRect",
+      ).mockReturnValue(rect(0, headerBottom - 44, 447, headerBottom));
+      vi.spyOn(
+        screen.getByTestId("dock"),
+        "getBoundingClientRect",
+      ).mockReturnValue(rect(447, 45, 568, 316));
+      view.rerender(<Room open embedded withHeader revision={1} />);
+      return view;
+    }
+
+    it("publishes the header's foot relative to the frame, not the viewport, under a coarse pan", () => {
+      coarse(true);
+      root.setAttribute("data-viewport-pan", "on");
+      root.style.setProperty("--viewport-pan-top", "50px");
+      open(139);
+      expect(value(TOP)).toBe("89px");
+    });
+
+    it("publishes the plain foot with no pan, or when the pointer is not coarse", () => {
+      coarse(true);
+      const view = open(89);
+      expect(value(TOP)).toBe("89px");
+      view.unmount();
+      coarse(false);
+      root.setAttribute("data-viewport-pan", "on");
+      root.style.setProperty("--viewport-pan-top", "50px");
+      open(139);
+      expect(value(TOP)).toBe("139px");
+    });
   });
 });
