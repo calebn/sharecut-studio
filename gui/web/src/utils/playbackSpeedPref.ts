@@ -1,5 +1,5 @@
 // Device-wide listening speed (#3816); only setPlaybackSpeed writes it, so scan and follow rates never persist.
-import { readLocal, writeLocal } from "./storage";
+import { isLocalStorageEvent, readLocal, writeLocal } from "./storage";
 
 export const PLAYBACK_SPEEDS = [1, 1.25, 1.5, 2] as const;
 
@@ -40,6 +40,9 @@ export function onPlaybackSpeedPrefChange(
   onChange: (speed: PlaybackSpeed) => void,
 ): () => void {
   const listener = (event: StorageEvent) => {
+    if (!isLocalStorageEvent(event)) {
+      return;
+    }
     if (event.key === PLAYBACK_SPEED_STORAGE_KEY || event.key === null) {
       onChange(parsePlaybackSpeed(event.newValue));
     }

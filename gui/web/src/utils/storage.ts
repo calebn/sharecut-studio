@@ -34,3 +34,12 @@ export function removeLocal(key: string): void {
     /* SecurityError: nothing to clear */
   }
 }
+
+/** Whether a `storage` event is about this origin's localStorage (not sessionStorage). */
+export function isLocalStorageEvent(event: StorageEvent): boolean {
+  try {
+    return event.storageArea === globalThis.localStorage;
+  } catch {
+    return false;
+  }
+}

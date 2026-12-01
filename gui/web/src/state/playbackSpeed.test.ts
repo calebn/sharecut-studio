@@ -339,7 +339,13 @@ describe("a speed chosen in another tab", () => {
   afterEach(() => off());
 
   const otherTab = (key: string | null, newValue: string | null) =>
-    window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key,
+        newValue,
+        storageArea: window.localStorage,
+      }),
+    );
 
   it("moves a playback at the chosen speed, without storing or announcing it again", () => {
     useDawStore.setState({ statusAnnouncement: "" });

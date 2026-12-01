@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { playbackPositionSec } from "../audio/playbackClock";
 import {
   expectedPlayheadSec,
+  followerPlayRate,
   leaderRate,
   type NudgeClock,
   planCorrection,
@@ -118,8 +119,10 @@ export function useFollowTransport(): void {
             s.setPlaybackRate(baseRate);
           } else {
             s.setPlaybackRate(
-              baseRate *
-                (1 + playbackPhase.direction * STARTUP_RATE_ADJUSTMENT),
+              followerPlayRate(
+                baseRate *
+                  (1 + playbackPhase.direction * STARTUP_RATE_ADJUSTMENT),
+              ),
             );
           }
           return;
@@ -132,7 +135,11 @@ export function useFollowTransport(): void {
           nudgeClock,
         );
         if (plan.action === "seek") s.setPlayheadSec(plan.toSec);
-        s.setPlaybackRate(baseRate * (plan.action === "nudge" ? plan.rate : 1));
+        s.setPlaybackRate(
+          followerPlayRate(
+            baseRate * (plan.action === "nudge" ? plan.rate : 1),
+          ),
+        );
       } else if (!t.playing) {
         if (Math.abs(s.playheadSec - t.playhead_sec) > 0.05) {
           s.setPlayheadSec(t.playhead_sec);
