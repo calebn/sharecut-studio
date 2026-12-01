@@ -308,6 +308,13 @@ test.describe("headphones in the record room", () => {
             .getByRole("dialog")
             .filter({ has: phone.getByRole("textbox", { name: "Your name" }) });
           await sheet.getByRole("button", { name: "Allow microphone" }).click();
+          // The microphone row grows a "Waiting for your browser" line once the
+          // prompt starts. Measure the headphone choice only after that, or the
+          // row can push it down under the measured box and the tap misses
+          // (#4792).
+          await expect(
+            sheet.locator('[data-step="mic"] .sys-status-detail'),
+          ).toHaveText(/Waiting for your browser/);
           await sheet.locator(".sys-join-dialog").evaluate((panel) => {
             panel.scrollTop = 0;
           });
