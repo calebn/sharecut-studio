@@ -1752,16 +1752,6 @@ describe("RoomView, host phone Comments sheet during a take (#4660)", () => {
       expect(slots()).toEqual(["mute", "comment", "stop", "notes", "more"]);
     });
 
-    it("hides the dock's Comments button in the rail by CSS, since the peek is the door", () => {
-      const css = readFileSync(
-        join(SRC_ROOT, "styles/partials/system-record.css"),
-        "utf8",
-      );
-      expect(css).toMatch(
-        /\[data-width="phone-landscape"\]\[data-embedded\]\s+\.sys-dock\[data-seat="host"\]\s+\.sys-dock-notes\s*\{\s*display: none;/,
-      );
-    });
-
     it("leaves a guest in phone landscape with no peek and the Notes button", () => {
       renderRoom({ viewerWidth: "phone-landscape", notes: NOTES });
       expect(document.querySelector(".sys-room-view-peek")).toBeNull();

@@ -58,12 +58,12 @@ export function savingFraction(done: number, total: number): number {
   return total > 0 ? clamp01(done / total) : 0;
 }
 
-/** Whole clips only; anything negative, fractional or not a number is tidied. */
 /** What a count of clips means to a listener: "clipped 1 time". Shared by the tile's name and the takes tray. */
 export function clippedTimes(count: number): string {
   return `clipped ${count} ${count === 1 ? "time" : "times"}`;
 }
 
+/** Whole clips only; anything negative, fractional or not a number is tidied. */
 export function clipCount(clipped: number | undefined): number {
   return Number.isFinite(clipped) ? Math.max(0, Math.floor(clipped ?? 0)) : 0;
 }

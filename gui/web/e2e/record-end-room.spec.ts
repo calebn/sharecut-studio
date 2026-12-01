@@ -408,6 +408,14 @@ test.describe("End room from the Record header", () => {
           });
           await expect(sheet).toBeVisible();
           await expect.poll(() => hitsEndRoom(host!)).toBe(true);
+          // At the full detent the sheet fills its slot, which starts under the room's header.
+          await sheet
+            .getByRole("button", { name: /^Expand to full height/i })
+            .click();
+          await expect(
+            sheet.getByRole("button", { name: /^Collapse to / }),
+          ).toBeVisible();
+          await expect.poll(() => hitsEndRoom(host!)).toBe(true);
           await sheet.getByRole("button", { name: "Close" }).click();
           await expect(sheet).toHaveCount(0);
           await expect.poll(() => hitsEndRoom(host!)).toBe(true);

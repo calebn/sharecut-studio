@@ -174,6 +174,31 @@ describe("the embedded host's room on a short landscape phone", () => {
           ).toBe(true);
         }
 
+        // Tab order is the DOM's: the rail reads row by row to match it.
+        const buttons = [
+          ...room.querySelectorAll<HTMLElement>(
+            ".sys-dock button, .sys-dock [data-slot]",
+          ),
+        ].filter(
+          (el, i, all) =>
+            all.indexOf(el) === i && getComputedStyle(el).display !== "none",
+        );
+        const visual = [...buttons].sort(
+          (x, y) =>
+            Math.round(rect(x).top) - Math.round(rect(y).top) ||
+            rect(x).left - rect(y).left,
+        );
+        expect(
+          visual.map((el) => el.dataset.slot ?? el.className),
+          "the rail's reading order is the tab order",
+        ).toEqual(buttons.map((el) => el.dataset.slot ?? el.className));
+        const notes = room.querySelector(".sys-dock-notes");
+        if (notes) {
+          expect(getComputedStyle(notes).display, "the peek is the door").toBe(
+            "none",
+          );
+        }
+
         const peek = room.querySelector(".sys-room-view-peek") as HTMLElement;
         const label = peek.querySelector(
           ".sys-room-view-peek-label",
@@ -238,6 +263,14 @@ describe("the embedded host's room on a short landscape phone", () => {
       expect(hits(end)).toBe(true);
       const pill = room.querySelector(".sys-pill") as Element;
       expect(rect(pill).right).toBeLessThanOrEqual(rect(end).left + 0.5);
+      const chipText = room.querySelector(
+        ".sys-target-chip--locked > span[title]",
+      ) as HTMLElement;
+      expect(chipText.title).toBe(chipText.textContent);
+      expect(
+        chipText.scrollWidth,
+        "the name gives way before the chip",
+      ).toBeLessThanOrEqual(chipText.clientWidth + 1);
     });
 
     it(`has no horizontal overflow and keeps every control a scroll away at 200% text, ${width}x${height}`, async () => {

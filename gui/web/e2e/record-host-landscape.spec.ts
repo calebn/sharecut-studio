@@ -145,10 +145,10 @@ async function expectLandscapeRoom(page: Page, phase: Phase) {
     rail.left + 0.5,
   );
 
-  // Inner column: More (and Comment); outer: Mute (and Pause or Stop).
+  // Tab order is row by row: Mute then Comment, Record, Pause or Stop, then More.
   const more = await rectOf(slot(page, "more"));
   const mute = await rectOf(slot(page, "mute"));
-  expect(mute.left).toBeGreaterThanOrEqual(more.right - 0.5);
+  expect(more.top).toBeGreaterThan(mute.top);
   expect(more.left).toBeGreaterThanOrEqual(rail.left);
   expect(mute.right).toBeLessThanOrEqual(rail.right);
   for (const name of ["more", "mute", "comment", "pause", "stop"]) {
