@@ -43,10 +43,11 @@ export function useShellAttributes(
   return shell;
 }
 
-/** `html[data-player="dock"]` while the Listen dock shows, so the sheets and the toast rest on it (stage-frame.css). */
+/** `html[data-player="dock"]` while the Listen dock shows and `"none"` while no Player is mounted, so the sheets and the toast rest on what is really there (stage-frame.css). */
 export function usePlayerPlacementAttribute(placement: PlayerPlacement) {
   useEffect(() => {
-    if (placement === "dock") document.documentElement.dataset.player = "dock";
+    if (placement === "dock" || placement === "none")
+      document.documentElement.dataset.player = placement;
     return () => {
       delete document.documentElement.dataset.player;
     };

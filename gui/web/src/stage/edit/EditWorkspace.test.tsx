@@ -108,9 +108,15 @@ describe("EditWorkspace regions", () => {
       .getState()
       .hydrate(PROJECT_PATH, minimalProject({ tracks: [] }));
     render(<EditWorkspace />);
+    let result: Awaited<ReturnType<typeof execute>> | undefined;
     await act(async () => {
-      await execute("view.scriptFocus");
+      result = await execute("view.scriptFocus");
     });
+    expect(result).toEqual({
+      status: "disabled",
+      reason: "Import audio first.",
+    });
+    expect(useDawStore.getState().scriptFocus).toBe(false);
     expect(document.querySelector(".edit-script")).toBeNull();
     expect(screen.queryByRole("region", { name: "Script" })).toBeNull();
     expect(screen.getByRole("button", { name: /^Import audio/ })).toBeVisible();
@@ -720,8 +726,13 @@ describe("EditWorkspace with no tracks", () => {
     hydrateEmpty({ scriptFocus: true });
     render(<EditWorkspace />);
     expectOnlyTheDropTarget();
-    expect(document.querySelector(".edit-timeline-col")).not.toHaveAttribute(
-      "hidden",
+    const column = document.querySelector(".edit-timeline-col");
+    expect(column).not.toHaveAttribute("hidden");
+    expect(column?.querySelector(".empty-session-target")).not.toBeNull();
+    expect(document.querySelector(".edit-workspace--script-focus")).toBeNull();
+    expect(document.querySelector(".edit-workspace")).toHaveAttribute(
+      "data-state",
+      "ingest",
     );
   });
 
@@ -791,6 +802,25 @@ describe("EditWorkspace with no tracks", () => {
     expect(screen.getByRole("button", { name: /^Import audio/ })).toHaveFocus();
   });
 
+  it("returns focus to Import audio when the last track is removed on a phone", () => {
+    stubViewportShell("phone");
+    hydrateWithTracks();
+    render(<EditWorkspace />);
+    const owner = document.querySelector<HTMLElement>(
+      ".edit-workspace--phone button",
+    );
+    if (!owner) throw new Error("no phone control to focus");
+    owner.focus();
+    expect(owner).toHaveFocus();
+    act(() => {
+      useDawStore
+        .getState()
+        .hydrate(PROJECT_PATH, minimalProject({ tracks: [] }));
+      useDawStore.setState({ stage: "edit" });
+    });
+    expect(screen.getByRole("button", { name: /^Import audio/ })).toHaveFocus();
+  });
+
   it("leaves focus alone when it sits outside the workspace", () => {
     stubViewportShell("desktop");
     hydrateEmpty();
@@ -808,6 +838,37 @@ describe("EditWorkspace with no tracks", () => {
       useDawStore.setState({ stage: "edit", scriptFocus: false });
     });
     expect(screen.getByRole("button", { name: "Elsewhere" })).toHaveFocus();
+  });
+
+  it.each(SHELLS)(
+    "disables Record with its reason for a guest Editor on a %s shell",
+    (shell) => {
+      stubViewportShell(shell);
+      useDawStore
+        .getState()
+        .hydrate("share:review-token", minimalProject({ tracks: [] }));
+      useDawStore.setState({
+        stage: "edit",
+        guestMode: "edit",
+        shareCapabilities: ["edit"],
+      });
+      render(<EditWorkspace />);
+      const record = screen.getByRole("button", { name: /^Record/ });
+      expect(record).toHaveAttribute("aria-disabled", "true");
+      expect(record).toHaveTextContent("Not available on this link");
+      expect(
+        screen.getByRole("button", { name: /^Import audio/ }),
+      ).toBeVisible();
+    },
+  );
+
+  it("keeps Record live for the host", () => {
+    stubViewportShell("desktop");
+    hydrateEmpty();
+    render(<EditWorkspace />);
+    expect(screen.getByRole("button", { name: /^Record/ })).not.toHaveAttribute(
+      "aria-disabled",
+    );
   });
 
   it("resets a persisted text surface to lanes on a phone", () => {

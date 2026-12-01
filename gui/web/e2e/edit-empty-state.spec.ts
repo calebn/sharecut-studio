@@ -244,3 +244,102 @@ for (const vp of VIEWPORTS) {
     }
   });
 }
+
+const LARGE_TEXT_VIEWPORTS = [
+  { name: "320 by 568", width: 320, height: 568 },
+  { name: "844 by 390", width: 844, height: 390 },
+];
+
+for (const vp of LARGE_TEXT_VIEWPORTS) {
+  test.describe(`empty Edit stage at 200% text on ${vp.name}`, () => {
+    test.use({
+      viewport: { width: vp.width, height: vp.height },
+      hasTouch: true,
+      isMobile: true,
+    });
+
+    test("keeps the whole drop target reachable", async ({ page }) => {
+      await withEmptyEdit(page, async () => {
+        await page.addStyleTag({
+          content: "html { font-size: 200% !important; }",
+        });
+        const main = page.getByRole("main", { name: "Edit" });
+        await expect(main.locator(".sys-start--import")).toBeVisible();
+        const reach = await page.evaluate(() => {
+          const scrollerOf = (el: Element): HTMLElement | null => {
+            for (let node = el.parentElement; node; node = node.parentElement) {
+              const overflow = getComputedStyle(node).overflowY;
+              if (overflow === "auto" || overflow === "scroll") return node;
+            }
+            return null;
+          };
+          const body = document.querySelector(".stage-frame-body");
+          if (!body) throw new Error("no stage body");
+          const result: Record<string, boolean> = {};
+          for (const [name, selector] of [
+            ["import", ".sys-start--import"],
+            ["record", ".sys-start--record"],
+            ["hint", ".empty-session-hint"],
+          ] as const) {
+            const el = document.querySelector(selector);
+            if (!el) throw new Error(`no ${name}`);
+            const scroller = scrollerOf(el);
+            const frame = body.getBoundingClientRect();
+            const view = scroller?.getBoundingClientRect() ?? frame;
+            const top = Math.max(frame.top, view.top) - 1;
+            const bottom = Math.min(frame.bottom, view.bottom) + 1;
+            if (scroller) scroller.scrollTop = 0;
+            const atTop = el.getBoundingClientRect().top >= top;
+            if (scroller) scroller.scrollTop = scroller.scrollHeight;
+            const atBottom = el.getBoundingClientRect().bottom <= bottom;
+            result[name] = atTop && atBottom;
+          }
+          return result;
+        });
+        expect(reach).toEqual({ import: true, record: true, hint: true });
+      });
+    });
+  });
+}
+
+const SHEET_STAGES = ["edit", "prepare", "deliver"] as const;
+
+for (const vp of [
+  { name: "phone", width: 390, height: 844, phone: true },
+  { name: "iPad", width: 820, height: 1180, phone: false },
+]) {
+  test.describe(`bottom chrome with no tracks on ${vp.name}`, () => {
+    test.use({
+      viewport: { width: vp.width, height: vp.height },
+      hasTouch: true,
+      isMobile: vp.phone,
+    });
+
+    test("rests sheets, toasts and the jog on the tab bar or the screen edge", async ({
+      page,
+    }) => {
+      await withEmptyEdit(page, async () => {
+        for (const stage of SHEET_STAGES) {
+          await goToStage(page, stage);
+          await expect(page.locator(".stage-frame-player")).toHaveCount(0);
+          const rest = await page.evaluate(() => {
+            const probe = document.createElement("div");
+            probe.style.cssText =
+              "position:fixed;left:0;width:1px;height:1px;bottom:var(--frame-bottom-chrome)";
+            document.body.append(probe);
+            const bottom = probe.getBoundingClientRect().bottom;
+            probe.remove();
+            const tabs = document.querySelector(".stage-frame-tabs");
+            return {
+              bottom,
+              limit: tabs
+                ? tabs.getBoundingClientRect().top
+                : window.innerHeight,
+            };
+          });
+          expect(Math.abs(rest.bottom - rest.limit)).toBeLessThanOrEqual(1);
+        }
+      });
+    });
+  });
+}

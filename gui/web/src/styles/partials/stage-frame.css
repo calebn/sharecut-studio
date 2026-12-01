@@ -48,6 +48,23 @@ html[data-frame-short][data-shell="phone"] {
   );
 }
 
+/* No Player mounted (nothing to play, or Record): nothing to rest above but
+   the tab bar on a phone. */
+html[data-player="none"] {
+  --frame-bottom-chrome: env(safe-area-inset-bottom);
+}
+
+html[data-player="none"][data-shell="phone"] {
+  --frame-bottom-chrome: calc(
+    var(--tab-bar-height) +
+    env(safe-area-inset-bottom)
+  );
+}
+
+html[data-player="none"][data-frame-short][data-shell="phone"] {
+  --frame-bottom-chrome: env(safe-area-inset-bottom);
+}
+
 /* A phone Viewer or Commenter has no tab bar, and the Listen dock is the
    Player: sheets and the toast rest on the dock alone. */
 html[data-player="dock"] {

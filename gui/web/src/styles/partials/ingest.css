@@ -63,9 +63,8 @@
 .empty-session-wrap {
   flex: 1;
   display: flex;
-  align-items: center;
-  justify-content: center;
   min-block-size: 0;
+  overflow-y: auto;
   padding: var(--space-5);
 }
 
@@ -75,6 +74,7 @@
   align-items: center;
   justify-content: center;
   gap: var(--space-4);
+  margin: auto;
   inline-size: min(100%, 35rem);
   max-block-size: 20rem;
   padding: var(--space-6);
