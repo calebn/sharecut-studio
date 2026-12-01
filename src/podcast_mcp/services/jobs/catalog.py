@@ -118,29 +118,37 @@ class JobCatalog:
         finished), since a failed download is the only job carrying a failure cause.
         """
         with self._lock:
-            ordered: list[Job] = []
             seen: set[str] = set()
-            downloads = [self._bootstrap_job] if self._bootstrap_job is not None else []
-            downloads.extend(reversed(self._bootstrap_finished.values()))
-            for download in downloads[:_BOOTSTRAP_RECENT]:
-                if download.id not in seen:
+            downloads: list[Job] = []
+            candidates = [self._bootstrap_job] if self._bootstrap_job is not None else []
+            candidates.extend(reversed(self._bootstrap_finished.values()))
+            for download in candidates:
+                if download.id not in seen and len(downloads) < _BOOTSTRAP_RECENT:
                     seen.add(download.id)
-                    ordered.append(download)
+                    downloads.append(download)
+            live: list[Job] = []
+            for job in self._running_jobs_locked():
+                if job.id not in seen:
+                    seen.add(job.id)
+                    live.append(job)
+            if self._job is not None and self._job.id not in seen:
+                seen.add(self._job.id)
+                live.append(self._job)
+            for job in self._agent_live.values():
+                if job.id not in seen:
+                    seen.add(job.id)
+                    live.append(job)
+            finished: list[Job] = []
             for job_id in reversed(self._finished_order):
                 archived = self._finished.get(job_id)
                 if archived is None or archived.id in seen:
                     continue
                 seen.add(archived.id)
-                ordered.append(archived)
-            for job in self._running_jobs_locked():
-                if job.id not in seen:
-                    seen.add(job.id)
-                    ordered.append(job)
-            if self._job is not None and self._job.id not in seen:
-                ordered.append(self._job)
-            for job in self._agent_live.values():
-                if job.id not in seen:
-                    ordered.append(job)
+                finished.append(archived)
+            # Running jobs are what a stuck-job report is about: they never lose their place
+            # to older finished ones when the list is capped.
+            room = max(0, limit - len(downloads) - len(live))
+            ordered = [*downloads, *finished[:room], *live]
             return [job.snapshot() for job in ordered[:limit]]
 
     def listening_job(self, task_id: str) -> Job | None:
