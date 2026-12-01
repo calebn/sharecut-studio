@@ -16,9 +16,10 @@ from podcast_mcp.engines.ffmpeg import (
     LateMpegAudioError,
 )
 from podcast_mcp.models.episode import workspace_artifacts_dir
+from podcast_mcp.util import host_platform
 from podcast_mcp.util.body_limits import env_max_bytes
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.process import CalledProcessError, TimeoutExpired
+from podcast_mcp.util.process import CalledProcessError, SpawnUnavailableError, TimeoutExpired
 
 log = logging.getLogger(__name__)
 
@@ -185,6 +186,12 @@ def _finalize_upload(workspace_dir: Path, dest: Path) -> dict[str, Any]:
     try:
         probe = FFmpegEngine().probe(dest, untrusted=True)
         duration = probe.require_duration_sec(maximum_sec=MAX_PROBED_AUDIO_EXTENT_SEC)
+    except SpawnUnavailableError as exc:
+        dest.unlink(missing_ok=True)
+        log.warning("Upload %s not probed: media tools are unavailable", dest.name, exc_info=True)
+        raise CodedValueError(
+            host_platform.MEDIA_UNAVAILABLE, code="media_tools_unavailable"
+        ) from exc
     except (CalledProcessError, TimeoutExpired, ValueError) as exc:
         dest.unlink(missing_ok=True)
         if isinstance(exc, LateMpegAudioError):

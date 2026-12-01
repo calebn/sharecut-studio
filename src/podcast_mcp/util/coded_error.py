@@ -50,6 +50,7 @@ _GUEST_MESSAGES = {
     "invalid_audio": "This upload is not a playable audio file. Choose a supported audio file and try again.",
     "invalid_lease": "Your recording access is no longer valid. Ask the host to reconnect you.",
     "job_not_found": "That job isn't available. Refresh and try again.",
+    "media_tools_unavailable": "ShareCut can't process audio on this device yet.",
     "mix_out_of_date": "The mix is out of date. Ask the host to refresh it before playing this range.",
     "model_needed": "The host needs to download a model first; ask the host to open ShareCut Studio.",
     "move_busy_jobs": "This episode is busy with a run or export. Move it when that finishes.",

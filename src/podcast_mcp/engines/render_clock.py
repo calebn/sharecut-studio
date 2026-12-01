@@ -30,7 +30,7 @@ from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.fingerprint import FileStamp, file_stamp
 from podcast_mcp.util.parallel import run_parallel
-from podcast_mcp.util.process import CalledProcessError, run
+from podcast_mcp.util.process import SPAWN_ERRORS, run
 from podcast_mcp.util.wav import open_wav
 
 # Line-anchored: FFmpeg indents multi-line tag values in its metadata dump, so a forged
@@ -211,7 +211,7 @@ def _native_format(ffmpeg: str, path: Path) -> ObservedAudio:
             text=True,
             check=True,
         )
-    except CalledProcessError as error:
+    except SPAWN_ERRORS as error:
         raise _NoDecodedFrame(path) from error
     formats = {
         ObservedAudio(int(match["rate"]), 0, match["fmt"], match["layout"])
@@ -383,7 +383,7 @@ def negotiated_rates(
         raise CodedValueError(
             f"Cannot read the sample rate of {error.path.name}", code="render_rate_unresolved"
         ) from error
-    except (CalledProcessError, KeyError) as error:
+    except (*SPAWN_ERRORS, KeyError) as error:
         raise CodedValueError(
             "Cannot read the sample rate the render graph negotiates",
             code="render_rate_unresolved",

@@ -50,7 +50,7 @@ from podcast_mcp.util.hardware import cpu_budget
 from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.parallel import run_parallel
 from podcast_mcp.util.pcm_stream import NoAudioDecodedError
-from podcast_mcp.util.process import CalledProcessError
+from podcast_mcp.util.process import CalledProcessError, SpawnUnavailableError
 from podcast_mcp.util.progress import (
     ProgressReporter,
     raise_if_cancel_requested,
@@ -411,6 +411,9 @@ def measure_window_rms_db(
         )
     except (ValueError, CalledProcessError):
         return None
+    except SpawnUnavailableError:
+        _LOG.warning("Window level not measured: media tools are unavailable", exc_info=True)
+        return None
     if window.size == 0:
         return None
     return rms_db(window, floor_db=floor_db)
@@ -432,6 +435,9 @@ def _speech_rms_from_file(
             path, start_sec=start_sec, duration_sec=dur, sample_rate=sample_rate, antialias=True
         )
     except (ValueError, CalledProcessError):
+        return None
+    except SpawnUnavailableError:
+        _LOG.warning("Window level not measured: media tools are unavailable", exc_info=True)
         return None
     if window.size == 0:
         return None

@@ -37,7 +37,7 @@ from podcast_mcp.services.document_sync import (
     command_context_for_role,
     document_command_from_body,
 )
-from podcast_mcp.util.process import CalledProcessError
+from podcast_mcp.util.process import SPAWN_ERRORS
 from podcast_mcp.util.project_state import ProjectBusyError
 from podcast_mcp.util.sqlite_tx import is_sqlite_busy
 from podcast_mcp.util.write_failure import ProjectWriteFailedError
@@ -256,7 +256,7 @@ def pending_preview_audio(
         raise coded_exception_error(404, exc, code="pending_edit_not_found") from exc
     except ValueError as exc:
         raise bad_request_error(exc) from exc
-    except CalledProcessError as exc:
+    except SPAWN_ERRORS as exc:
         log.exception("pending preview render failed")
         raise coded_http_error(
             500,

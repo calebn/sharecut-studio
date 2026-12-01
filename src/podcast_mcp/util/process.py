@@ -310,6 +310,9 @@ class SpawnUnavailableError(OSError):
     """
 
 
+SPAWN_ERRORS = (CalledProcessError, SpawnUnavailableError)
+
+
 class Streams(NamedTuple):
     """The backend's ends of the three streams; ``None`` is /dev/null."""
 
