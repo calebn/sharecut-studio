@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import errno
-import json
 from pathlib import Path
 
 import pytest
@@ -536,13 +535,12 @@ def client() -> TestClient:
     return TestClient(create_app())
 
 
-def test_routes_are_host_only(ws, client):
+def test_the_route_is_host_only(ws, client):
     relayed = {"x-sharecut-relayed": "1"}
-    listed = client.get("/api/transcript/exports", params={"path": str(ws.path)}, headers=relayed)
     posted = client.post(
         "/api/transcript/export", json={"path": str(ws.path), "formats": ["txt"]}, headers=relayed
     )
-    assert (listed.status_code, posted.status_code) == (403, 403)
+    assert posted.status_code == 403
     assert not list(_export_dir(ws).glob("*.txt"))
 
 
@@ -552,7 +550,7 @@ def test_export_persists_a_combined_transcript_it_had_to_build(ws):
     assert load_project(ws.path).combined_transcript is not None
 
 
-def test_route_export_and_list(ws, client):
+def test_route_export(ws, client):
     path = str(ws.path)
     dry = client.post("/api/transcript/export", json={"path": path, "dry_run": True})
     assert dry.status_code == 200 and dry.json()["files"] == []
@@ -564,11 +562,9 @@ def test_route_export_and_list(ws, client):
     body = res.json()
     assert [f["format"] for f in body["files"]] == ["txt", "vtt"]
     assert body["text"]
-    listed = client.get("/api/transcript/exports", params={"path": path})
-    assert listed.status_code == 200
-    assert [e["format"] for e in listed.json()] == ["txt", "vtt"]
-    assert all(e["current"] for e in listed.json())
-    json.dumps(listed.json())
+    listed = TranscriptService(ws).exported()
+    assert [e.format for e in listed] == ["txt", "vtt"]
+    assert all(e.current for e in listed)
 
 
 def test_route_default_formats_are_md_and_srt(ws, client):

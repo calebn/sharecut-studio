@@ -77,7 +77,6 @@ using MCP; REST `/comments*` is the HTTP twin for clients that do not use docume
 | `POST` | `…/daw/speaker/split` | `Editor` | Start a speaker split of one track; a missing speaker model is 409 model_needed, nothing is downloaded (opt-in PODCAST_GUEST_RENDER) |
 | `GET` | `…/daw/speaker/status` | `Editor` | Read the share project's speaker split jobs (fixed copy, no host paths) |
 | `POST` | `…/daw/transcript/export` | `Editor` | Write or preview the transcript as txt, md, srt or vtt in the project's export folder; no file paths returned |
-| `GET` | `…/daw/transcript/exports` | `Editor` | List the transcript files already exported (names and whether current; no paths) |
 | `POST` | `…/daw/transcript/refine/done` | `Editor` | Mark the transcript checked as this link; 409 if the transcript changed since the fingerprint |
 | `GET` | `…/daw/transcript/refine/status` | `Editor` | Read the transcript check (pending, done or waived); the host's notes are not shown |
 | `POST` | `…/daw/transcript/refine/waive` | `Editor` | Waive the transcript check as this link, with a short reason |

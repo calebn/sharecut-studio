@@ -130,7 +130,6 @@ _ROUTES = (
         "read",
     ),
     GuestRoute("transcript_export", "POST", "/api/review/{token}/daw/transcript/export", "mutate"),
-    GuestRoute("transcript_exports", "GET", "/api/review/{token}/daw/transcript/exports", "read"),
     GuestRoute(
         "speaker_split",
         "POST",

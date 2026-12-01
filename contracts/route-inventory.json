@@ -894,12 +894,6 @@
     },
     {
       "gate": "guest",
-      "handler": "podcast_mcp.gui.routes.review_editor:get_daw_transcript_exports",
-      "method": "GET",
-      "path": "/api/review/{token}/daw/transcript/exports"
-    },
-    {
-      "gate": "guest",
       "handler": "podcast_mcp.gui.routes.review_editor:post_daw_transcript_refine_done",
       "method": "POST",
       "path": "/api/review/{token}/daw/transcript/refine/done"
@@ -1197,12 +1191,6 @@
       "handler": "podcast_mcp.gui.routes.export_routes:export_transcript",
       "method": "POST",
       "path": "/api/transcript/export"
-    },
-    {
-      "gate": "host",
-      "handler": "podcast_mcp.gui.routes.export_routes:list_exported_transcripts",
-      "method": "GET",
-      "path": "/api/transcript/exports"
     },
     {
       "gate": "host",

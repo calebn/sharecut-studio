@@ -189,7 +189,6 @@ def test_the_registry_rows_are_editor_twins_under_the_daw_prefix() -> None:
         "transcript_replacement_preview",
         "transcript_word_timing_context",
         "transcript_export",
-        "transcript_exports",
         "speaker_split",
         "speaker_status",
         "speaker_job_status",

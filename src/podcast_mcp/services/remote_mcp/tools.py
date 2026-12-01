@@ -19,7 +19,6 @@ from podcast_mcp.services.collaboration import (
     guest_cancel_job,
     guest_edit_impact_view,
     guest_export_transcript,
-    guest_exports,
     guest_job_status_view,
     guest_move_lane_span,
     guest_projected_job,
@@ -617,12 +616,6 @@ def guest_transcript_export(req: GuestTranscriptExportRequest) -> dict[str, Any]
     )
 
 
-def guest_transcript_exports() -> list[dict[str, Any]]:
-    """The transcript files already exported (names and whether current; no paths)."""
-    _require_tool("guest_transcript_exports")
-    return guest_exports(get_remote_mcp_context().workspace)
-
-
 TOOL_HANDLERS: dict[str, Any] = {
     "guest_get_review_summary": guest_get_review_summary,
     "guest_get_project": guest_get_project,
@@ -664,7 +657,6 @@ TOOL_HANDLERS: dict[str, Any] = {
     "guest_transcript_replacement_preview": guest_transcript_replacement_preview,
     "guest_transcript_word_timing_context": guest_transcript_word_timing_context,
     "guest_transcript_export": guest_transcript_export,
-    "guest_transcript_exports": guest_transcript_exports,
     "guest_edit_impact": guest_edit_impact,
     "guest_social_clips": guest_social_clips,
 }
@@ -752,9 +744,6 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
     ),
     "guest_transcript_export": (
         "Write or preview transcript formats, including readable.txt, in the project's export folder; no file paths returned (requires edit)."
-    ),
-    "guest_transcript_exports": (
-        "The transcript files already exported (names and whether current; no paths)."
     ),
     "guest_edit_impact": (
         "Seconds cut and edits applied or pending, per track, with the segments behind them "

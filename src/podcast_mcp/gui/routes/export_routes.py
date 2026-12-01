@@ -146,16 +146,6 @@ def export_transcript(
     return asdict(result)
 
 
-@router.get("/api/transcript/exports", dependencies=_HOST_GATE)
-def list_exported_transcripts(
-    request: Request,
-    path: str = Query(...),
-) -> list[dict[str, Any]]:
-    """Transcript files already written next to the audio, with ``current`` per file."""
-    ws = ProjectWorkspace.open(resolve_project(path, request))
-    return [asdict(f) for f in TranscriptService(ws).exported()]
-
-
 @router.get("/api/export/files", dependencies=_HOST_GATE)
 def list_export_files(
     request: Request,

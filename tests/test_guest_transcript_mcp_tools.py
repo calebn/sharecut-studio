@@ -71,7 +71,6 @@ ARGS = {
     "guest_transcript_replacement_preview": {"search": "there", "replacement": "here"},
     "guest_transcript_word_timing_context": TIMING,
     "guest_transcript_export": {"formats": ["md", "srt"]},
-    "guest_transcript_exports": {},
 }
 WRITES = {
     "guest_transcript_vocabulary_put",
@@ -131,7 +130,7 @@ def _body(tool: str, world) -> dict:
     return _put(world) if tool == "guest_transcript_vocabulary_put" else ARGS[tool]
 
 
-def test_the_tool_set_is_the_nine_transcript_rows() -> None:
+def test_the_tool_set_is_the_eight_transcript_rows() -> None:
     rows = {name for name in GUEST_OWNER_ROUTES if name.startswith("transcript_")}
 
     assert set(ARGS) == TRANSCRIPT_TOOLS
@@ -278,7 +277,7 @@ def test_guest_can_select_readable_transcript_export(world) -> None:
     assert result["files"][0]["name"].endswith(".readable.txt")
 
 
-def test_the_export_writes_the_project_files_and_the_listing_names_them(world, caplog) -> None:
+def test_the_export_writes_the_project_files(world, caplog) -> None:
     with caplog.at_level(logging.INFO, logger=guest_transcript_ops.__name__):
         got = mcp_ok(call_tool(world, "guest_transcript_export", {"formats": ["md", "srt"]}))
 
@@ -287,9 +286,6 @@ def test_the_export_writes_the_project_files_and_the_listing_names_them(world, c
         assert set(row) == set(guest_transcript_ops.GUEST_EXPORT_FILE_KEYS)
         assert row["written"] and row["current"]
     assert _exported(world) == sorted(f["name"] for f in got["files"])
-    listing = mcp_ok(call_tool(world, "guest_transcript_exports"))
-    assert sorted(row["name"] for row in listing) == _exported(world)
-    assert all(set(row) == set(guest_transcript_ops.GUEST_EXPORTED_KEYS) for row in listing)
     assert f"by=share:{share_id(world)}" in caplog.text
     assert world.tokens["editor"] not in caplog.text
 

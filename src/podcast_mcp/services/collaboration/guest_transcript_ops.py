@@ -60,7 +60,6 @@ GUEST_REFINE_KEYS = (
 )
 GUEST_EXPORT_KEYS = ("language", "turns", "duration_sec", "preview", "cue_sample", "files", "text")
 GUEST_EXPORT_FILE_KEYS = ("format", "name", "bytes", "language", "written", "current")
-GUEST_EXPORTED_KEYS = ("format", "name", "mime", "language", "bytes", "modified", "current")
 # A transcript write is refused, not queued, while two are running; a dry run writes nothing.
 EXPORT_SLOTS = threading.BoundedSemaphore(2)
 
@@ -199,10 +198,3 @@ def guest_export_transcript(
     view = guest_only_keys(asdict(result), GUEST_EXPORT_KEYS)
     view["files"] = [guest_only_keys(row, GUEST_EXPORT_FILE_KEYS) for row in view["files"]]
     return view
-
-
-def guest_exports(ws: ProjectWorkspace) -> list[dict[str, Any]]:
-    return [
-        guest_only_keys(asdict(row), GUEST_EXPORTED_KEYS)
-        for row in TranscriptService(ws).exported()
-    ]

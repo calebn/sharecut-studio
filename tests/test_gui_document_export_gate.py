@@ -22,7 +22,6 @@ ROUTES = [
     ("GET", "/api/export/files"),
     ("POST", "/api/export/files/reveal"),
     ("POST", "/api/transcript/export"),
-    ("GET", "/api/transcript/exports"),
 ]
 
 LEFT_OFF_THE_GATE = [
@@ -111,12 +110,3 @@ def test_a_loopback_host_caller_lists_export_files(minimal_project) -> None:
 
     assert res.status_code == 200
     assert res.json()["files"] == []
-
-
-def test_a_loopback_host_caller_lists_transcript_exports(minimal_project) -> None:
-    client = TestClient(create_app(), client=("127.0.0.1", 50000))
-
-    res = client.get("/api/transcript/exports", params={"path": str(minimal_project)})
-
-    assert res.status_code == 200
-    assert res.json() == []
