@@ -240,6 +240,15 @@ export function usePrepareModel(): PrepareModel {
         new Set(newTracks.map((t) => t.id)),
       )
     : null;
+  const scanTime =
+    cfg?.enabled_steps.includes(SOUND_SCAN_STEP) &&
+    getByPath(cfg.config, SOUND_SCAN_PATH) === true &&
+    sourcesNow.length > 0 &&
+    sourcesNow.every((t) => t.duration_sec != null)
+      ? soundScanTime(
+          sourcesNow.reduce((sum, t) => sum + (t.duration_sec ?? 0), 0),
+        )
+      : null;
   const plan: RerunPlan | null = planShown
     ? {
         newNames: newTracks.map((t) => nameOfTrack(t.id)),
@@ -259,13 +268,7 @@ export function usePrepareModel(): PrepareModel {
         skipped: skippedRows,
         settings: cfg,
         settingsError: workingSet.loadError,
-        soundScanTime:
-          cfg?.enabled_steps.includes(SOUND_SCAN_STEP) &&
-          getByPath(cfg.config, SOUND_SCAN_PATH) === true
-            ? soundScanTime(
-                sourcesNow.reduce((sum, t) => sum + (t.duration_sec ?? 0), 0),
-              )
-            : null,
+        soundScanTime: scanTime,
       }
     : null;
   const rows = readyRows({
@@ -284,6 +287,7 @@ export function usePrepareModel(): PrepareModel {
     wordTimingUnsupported: run.wordTimingUnsupported,
     keepFixes: run.keepFixes,
     plan,
+    soundScanTime: scanTime,
   });
   const stoppedRun: StoppedRun | undefined =
     !planShown &&

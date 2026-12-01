@@ -222,7 +222,7 @@ One icon per verb, everywhere (principle 10, 11). Labels stay as accessible name
 - **Fate:** replace with NEW Prepare stage.
 - **Spec:**
   - Layout desktop: three columns inside the stage frame, 24 px gutters. Left (360 px) **Sources**: one Source card per file, grouped by recording session ("Session 1 · 25 Oct", "Session 2 · 2 Nov"), and an "Add audio" Source tile (80 px) plus "Record another session" Source tile at the bottom. Center (flex) **Getting ready**: the Ready list (see "Import and transcription flow"). Right (320 px) **Help the transcriber**: vocabulary chips (CMP-VOCAB) and **Cleanup**: "How tight" segmented Light / Medium / Tight (default Medium) and "Loudness" segmented Podcast −16 / Broadcast −23 / Streaming −14 (default Podcast). At the bottom right of the center column, the Stage hand-off button.
-  - Primary action: none while processing (the work is automatic). When processing finishes, the hand-off button becomes the primary: "Review 14 suggestions" (or "Edit" when there are none).
+  - Primary action: "Prepare audio" is the one filled primary while nothing has run. The hand-off button stays secondary until processing finishes, then it becomes the primary: "Review 14 suggestions" (or "Edit" when there are none).
   - Anticipated next: name the speakers while transcription runs (Source cards have the name field focused-ready, Tab moves between them), then go to Review.
   - Direct manipulation: drop files on the Sources column to add; drag Source cards between sessions is not allowed (sessions are recordings); drag to reorder tracks within a session.
   - Keyboard: ⌘I add audio, Tab through speaker names, ⌘Enter takes the hand-off.
