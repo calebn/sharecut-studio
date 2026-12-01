@@ -693,6 +693,10 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
           if (kind === "link" && onRow) {
             // The row selects the whole link for the keyboard.
             setBlockedKey(key);
+            setCopiedKey(null);
+            announce(
+              `Your browser would not copy the ${label.toLowerCase()}, so it is selected: copy it with the keyboard.`,
+            );
           } else {
             setError(
               `Your browser would not copy the ${label.toLowerCase()}. Copy it by hand: ${text}`,
