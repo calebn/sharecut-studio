@@ -613,6 +613,19 @@ def test_one_unsure_line_for_list_brief_and_status(minimal_project):
 
 
 @pytest.mark.refine_gate
+def test_gate_status_key_order_is_the_gate_report_then_the_unsure_word_pair(minimal_project):
+    _with_words(minimal_project)
+    svc = TranscriptRefineService(ProjectWorkspace.open(minimal_project))
+    gate_keys = list(REFINE_GATE.report(svc.ws.project, defaults=load_defaults()))
+    assert list(svc.gate_status()) == [
+        *gate_keys,
+        "low_confidence_words",
+        "low_confidence_threshold",
+    ]
+    assert list(svc.mark_checked()) == list(svc.gate_status())
+
+
+@pytest.mark.refine_gate
 def test_mark_checked_is_idempotent_and_beats_a_waiver(minimal_project):
     _with_words(minimal_project)
     svc = TranscriptRefineService(ProjectWorkspace.open(minimal_project))

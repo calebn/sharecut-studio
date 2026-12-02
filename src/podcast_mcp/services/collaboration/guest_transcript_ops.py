@@ -69,7 +69,7 @@ def _guest_note(text: str | None) -> str | None:
     return f"{GUEST_NOTE_PREFIX}{stripped}" if stripped else None
 
 
-def _refine_view(report: dict[str, Any]) -> dict[str, Any]:
+def _refine_view(report: Mapping[str, Any]) -> dict[str, Any]:
     source = report.get("source")
     guest = isinstance(source, str) and source.startswith(SHARE_ACTOR_PREFIX)
     missing = [key for key in GUEST_REFINE_KEYS if key not in report]
