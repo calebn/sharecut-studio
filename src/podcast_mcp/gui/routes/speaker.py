@@ -70,11 +70,13 @@ def speaker_move_lane_span(
     project_path = resolve_project(body.path, request)
     ws = ProjectWorkspace.open(project_path)
     try:
-        return SpeakerService(ws).move_lane_span(
-            body.from_lane,
-            body.to_lane,
-            timeline_start=body.timeline_start,
-            timeline_end=body.timeline_end,
+        return dict(
+            SpeakerService(ws).move_lane_span(
+                body.from_lane,
+                body.to_lane,
+                timeline_start=body.timeline_start,
+                timeline_end=body.timeline_end,
+            )
         )
     except CodedValueError as exc:
         raise coded_http_error(400, str(exc), code=exc.code) from exc

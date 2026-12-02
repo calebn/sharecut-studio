@@ -10,10 +10,12 @@ from unittest.mock import patch
 import pytest
 
 from podcast_mcp.engines.speaker_id import MockSpeakerBackend, WindowScore, speaker_doctor
+from podcast_mcp.engines.speaker_split import SpeakerAttribution, SpeakerTurn
 from podcast_mcp.project.transcript_context import TranscriptContext
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.media.speaker import SpeakerService
+from podcast_mcp.services.media.speaker import SpeakerService, _attribution_summary
 from podcast_mcp.services.media.speaker_results import (
+    AttributionSummary,
     CompareError,
     PairComparison,
     SpeakerCountSaved,
@@ -49,6 +51,7 @@ def _score(track_id: str = "host") -> WindowScore:
 
 def test_typed_dicts_are_total():
     for typed in (
+        AttributionSummary,
         SpeakerDoctor,
         SpeakerCountSaved,
         SpeakerEnrollment,
@@ -160,3 +163,82 @@ def test_compare_pair_error_shape(tmp_path, sample_wav, scores):
     assert list(result) == _keys(CompareError)
     assert set(result) != set(_keys(PairComparison))
     assert type(result["error"]) is str and result["error"]
+
+
+def test_attribution_summary_matches_the_typed_dict():
+    attribution = SpeakerAttribution(
+        speaker_count=2,
+        duration=10.0,
+        turns=(
+            SpeakerTurn(0.0, 4.0, (0,), 0.9),
+            SpeakerTurn(4.0, 6.5, (1, 0), 0.3),
+        ),
+        backend="mock",
+        method="cluster",
+    )
+    result = _attribution_summary(attribution, ["Ann", "Ben"])
+    assert type(result) is dict
+    assert list(result) == _keys(AttributionSummary)
+    assert result == {
+        "dry_run": True,
+        "speakers": ["Ann", "Ben"],
+        "method": "cluster",
+        "backend": "mock",
+        "turns": 2,
+        "seconds_by_speaker": {"Ann": 4.0, "Ben": 2.5},
+        "crosstalk_sec": 2.5,
+        "low_confidence_sec": 2.5,
+    }
+    assert json.loads(json.dumps(result)) == result
+
+
+@pytest.mark.parametrize(
+    ("turns", "expected_counts"),
+    [
+        pytest.param(
+            (
+                SpeakerTurn(0.0, 3.0, (0,), 0.9),
+                SpeakerTurn(3.0, 5.5, (1, 0), 0.8),
+            ),
+            {
+                "turns": 2,
+                "seconds_by_speaker": {"Ann": 3.0, "Ben": 2.5},
+                "crosstalk_sec": 2.5,
+            },
+            id="turns-none-low-confidence",
+        ),
+        pytest.param(
+            (),
+            {
+                "turns": 0,
+                "seconds_by_speaker": {"Ann": 0.0, "Ben": 0.0},
+                "crosstalk_sec": 0.0,
+            },
+            id="zero-turns",
+        ),
+    ],
+)
+def test_attribution_summary_without_low_confidence_turns(turns, expected_counts):
+    attribution = SpeakerAttribution(
+        speaker_count=2,
+        duration=10.0,
+        turns=turns,
+        backend="mock",
+        method="enroll",
+    )
+    result = _attribution_summary(attribution, ["Ann", "Ben"])
+    expected: dict[str, Any] = {
+        "dry_run": True,
+        "speakers": ["Ann", "Ben"],
+        "method": "enroll",
+        "backend": "mock",
+        **expected_counts,
+        "low_confidence_sec": 0,
+    }
+    assert type(result) is dict
+    assert list(result) == _keys(AttributionSummary)
+    assert result == expected
+    assert result["low_confidence_sec"] == 0
+    # The runtime zero's int/float type is not pinned here; only the values and key order.
+    expected["low_confidence_sec"] = result["low_confidence_sec"]
+    assert json.dumps(result) == json.dumps(expected)
