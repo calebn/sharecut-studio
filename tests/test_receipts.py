@@ -7,6 +7,7 @@ import os
 import stat
 import subprocess
 import sys
+from dataclasses import replace
 from collections.abc import Callable
 from pathlib import Path
 
@@ -21,6 +22,7 @@ OTHER_HEAD = "b" * 40
 REPO = "octo/studio"
 PR = 7
 REQUIRED = receipts.branches.load().required_jobs
+BASE = receipts.branches.load().base
 
 GH_STUB = f"""#!{sys.executable}
 import os, sys
@@ -53,8 +55,16 @@ class Gh:
     def __init__(self, fixtures: Path) -> None:
         self.fixtures = fixtures
 
-    def pull(self, *, head: str = HEAD, state: str = "open", draft: bool = False) -> None:
-        body = {"state": state, "draft": draft, "merged": False, "head": {"sha": head}}
+    def pull(
+        self, *, head: str = HEAD, state: str = "open", draft: bool = False, base: str = BASE
+    ) -> None:
+        body = {
+            "state": state,
+            "draft": draft,
+            "merged": False,
+            "head": {"sha": head},
+            "base": {"ref": base},
+        }
         self._write(f"repos/{REPO}/pulls/{PR}", json.dumps(body))
 
     def checks(self, runs: list[Check], head: str = HEAD) -> None:
@@ -320,7 +330,7 @@ def test_a_draft_pr_refuses(run: Run, repo: Path, gh: Gh) -> None:
 
 def test_a_null_draft_flag_refuses(run: Run, repo: Path, gh: Gh) -> None:
     full_ledger(run, repo)
-    body = {"state": "open", "draft": None, "merged": False, "head": {"sha": HEAD}}
+    body = {"state": "open", "draft": None, "merged": False, "head": {"sha": HEAD}, "base": {"ref": BASE}}
     gh._write(f"repos/{REPO}/pulls/{PR}", json.dumps(body))
 
     assert reasons(gate(run)[2]) == [f"PR #{PR} is a draft"]
@@ -904,3 +914,30 @@ def test_a_repo_flag_equal_to_origin_in_other_case_passes(run: Run, repo: Path, 
     code, _, err = run("gate", 1, "--pr", PR, "--head", HEAD, "--repo", REPO.upper())
 
     assert (code, err) == (0, "")
+
+
+def test_a_pr_targeting_another_branch_refuses(run: Run, repo: Path, gh: Gh) -> None:
+    full_ledger(run, repo)
+    gh.pull(base="release-x")
+    before = lines(repo)
+
+    code, _, err = gate(run)
+
+    assert code == 1
+    assert reasons(err) == [f"PR #{PR} targets release-x, not {BASE}"]
+    assert lines(repo) == before
+
+
+def test_an_empty_required_jobs_list_refuses(
+    run: Run, repo: Path, gh: Gh, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    full_ledger(run, repo)
+    config = replace(receipts.branches.load(), required_jobs=())
+    monkeypatch.setattr(receipts.branches, "load", lambda: config)
+    before = lines(repo)
+
+    code, _, err = gate(run)
+
+    assert code == 1
+    assert reasons(err) == ["no required_jobs are configured, so no check can be required"]
+    assert lines(repo) == before
