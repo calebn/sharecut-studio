@@ -353,16 +353,21 @@ def _weighted_median(values: list[float], weights: list[float]) -> float:
 
 
 class BleedRef(NamedTuple):
-    """Reference-side bleed data: it depends only on the reference words, n and min_confidence."""
+    """Reference-side bleed data: it depends only on the reference words, n and min_confidence.
 
-    parts: list[tuple[str, float, float]]  # (normalized text, start, end) per kept word
-    grams: list[str]  # the n-gram starting at each part, in order
+    Fields: ``parts`` is (normalized text, start, end) per kept word; ``grams`` is the n-gram
+    starting at each part, in order; ``counts`` is the multiplicity of each n-gram.
+    """
+
+    parts: list[tuple[str, float, float]]
+    grams: list[str]
     counts: collections.Counter[str]
 
 
 def build_bleed_ref(
     tokens: list[WordToken], *, n: int = NGRAM_N, min_confidence: float = 0.5
 ) -> BleedRef:
+    """Index the reference words' bleed parts and n-grams for reuse across clips."""
     parts = bleed_parts(tokens, min_confidence=min_confidence)
     grams = [" ".join(p[0] for p in parts[i : i + n]) for i in range(len(parts) - n + 1)]
     return BleedRef(parts, grams, collections.Counter(grams))
@@ -1065,7 +1070,7 @@ def _own_speech_intervals(
     """Own-speech islands after dropping long ASR tokens and peer bleed n-grams.
 
     ``peer_ngrams`` must be ``peer_ngram_set`` of the long-word-filtered peers
-    (see ``_track_peer_ngrams``); when given, ``peers`` is not read.
+    (see ``_long_filtered_peer_ngrams``); when given, ``peers`` is not read.
     """
     tokens_occ = filter_long_tokens(tokens, max_word_sec=max_word_sec)
     if peer_ngrams is None:
