@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PSTACK_RELATIVE = (".cursor/rules/pstack-models.mdc",)
 _FORBIDDEN_EFFORT = frozenset({"fast", "xhigh", "max"})
+_SHARED_PROSE = ("AGENTS.md", ".agents/README.md", ".agents/skills/sharecut-poteto")
+_TIER_WORDS = re.compile(r"\b(haiku|sonnet|opus|fable)\b", re.IGNORECASE)
 
 
 def _pstack_text() -> str:
@@ -30,23 +33,37 @@ def _role_slugs(text: str) -> list[str]:
     return slugs
 
 
-def test_pstack_models_files_exist_with_budget_and_swarm() -> None:
+def test_pstack_models_file_has_budget_and_swarm() -> None:
     text = _pstack_text()
     assert "description: pstack per-role model choices (overrides skill defaults)" in text
     assert "alwaysApply: true" in text
     assert "# budget: medium (high)" in text
     assert "swarm workers: grok-4.7-high" in text
-    tracked = subprocess.run(
-        ["git", "-C", str(ROOT), "ls-files", "-z", "--", *PSTACK_RELATIVE],
+
+
+def _tracked(*pathspecs: str) -> list[str]:
+    out = subprocess.run(
+        ["git", "-C", str(ROOT), "ls-files", "-z", "--", *pathspecs],
         check=True,
         capture_output=True,
         text=True,
-    ).stdout.split("\0")
-    assert [path for path in tracked if path] == list(PSTACK_RELATIVE)
+    ).stdout
+    return [path for path in out.split("\0") if path]
 
 
-def test_shared_agent_bundle_holds_no_harness_model_setup() -> None:
-    assert not (ROOT / ".agents/rules/pstack-models.mdc").exists()
+def test_only_cursor_tracks_a_pstack_models_file() -> None:
+    assert _tracked("*pstack-models*") == [".cursor/rules/pstack-models.mdc"]
+
+
+def test_shared_prose_names_no_models() -> None:
+    slugs = set(_role_slugs(_pstack_text()))
+    assert "grok-4.7-high" in slugs
+    hits: list[str] = []
+    for rel in _tracked(*_SHARED_PROSE):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        hits += [f"{rel}: {slug}" for slug in sorted(slugs) if slug in text]
+        hits += [f"{rel}: {m.group(0)}" for m in _TIER_WORDS.finditer(text)]
+    assert hits == []
 
 
 def test_pstack_models_forbid_fast_xhigh_max_effort() -> None:
