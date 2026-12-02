@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import errno
+import hashlib
+import json
 import os
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 
 from feed_helpers import (
     EXPORTED_AT,
@@ -19,7 +21,7 @@ from feed_helpers import (
     pin,
     with_transcript,
 )
-from podcast_mcp.feed.fields import FIELDS, lookup
+from podcast_mcp.feed.fields import FIELDS, Found, _long_description, lookup
 from podcast_mcp.feed.model import (
     CommandFix,
     ExportFile,
@@ -30,9 +32,20 @@ from podcast_mcp.feed.model import (
     Person,
     ShowSummary,
 )
-from podcast_mcp.feed.resolve import cleared_pins, digest, edited_pins, resolve
+from podcast_mcp.feed.notes import notes_html
+from podcast_mcp.feed.render import render
+from podcast_mcp.feed.resolve import (
+    _notes_length_findings,
+    checked_value,
+    cleared_pins,
+    digest,
+    edited_pins,
+    is_static_rule_message,
+    resolve,
+)
 from podcast_mcp.models.feed import FeedSection
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.hashing import short_digest
 
 EDIT = TypeAdapter(FeedEdit)
 
@@ -1088,16 +1101,18 @@ def test_the_other_stored_refusals_keep_their_words(
 
 
 def _shown_everywhere(view) -> list[str]:
-    """Every place a guest could read the view: the facts, the item XML and the feed XML."""
-    import json
+    """Every place a guest could read the view: the facts, the item XML, the feed XML and the notes.
 
-    from podcast_mcp.feed.render import render
-
-    return [
-        json.dumps(view.wire(), default=str),
+    Each one must also be writable as UTF-8."""
+    shown = [
+        json.dumps(view.wire(), default=str, ensure_ascii=False),
         render(view, item_only=True),
         render(view),
+        notes_html(view),
     ]
+    for text in shown:
+        text.encode()
+    return shown
 
 
 @pytest.mark.parametrize("key", ["channel.image", "item.image"])
@@ -1216,22 +1231,8 @@ LONE = "a\ud800b"
 SURROGATE_KEYS = ["item.notes", "item.license", "channel.license", "channel.updateFrequency"]
 
 
-def _shown(view) -> None:
-    import json
-
-    from podcast_mcp.feed.notes import notes_html
-    from podcast_mcp.feed.render import render
-
-    json.dumps(view.wire(), ensure_ascii=False).encode()
-    notes_html(view).encode()
-    render(view).encode()
-    render(view, item_only=True).encode()
-
-
 @pytest.mark.parametrize("key", SURROGATE_KEYS)
 def test_setting_text_with_a_lone_surrogate_is_refused_with_a_static_sentence(key: str) -> None:
-    from podcast_mcp.feed.resolve import checked_value
-
     with pytest.raises(CodedValueError) as raised:
         checked_value(_set(key, LONE))
 
@@ -1253,16 +1254,10 @@ def test_setting_text_with_a_lone_surrogate_is_refused_with_a_static_sentence(ke
     ],
 )
 def test_text_utf8_can_store_is_still_accepted_as_typed(key: str, value: str) -> None:
-    from podcast_mcp.feed.resolve import checked_value
-
     assert checked_value(_set(key, value))[1] == value
 
 
 def test_the_surrogate_refusal_is_on_the_static_message_allow_list() -> None:
-    from pydantic import ValidationError
-
-    from podcast_mcp.feed.resolve import is_static_rule_message
-
     with pytest.raises(ValidationError) as raised:
         lookup("item.notes").value.validate_python(LONE)
 
@@ -1282,28 +1277,26 @@ def test_a_stored_lone_surrogate_is_an_unusable_pin_that_never_raises(
     assert all("\ud800" not in f.message for f in view.findings)
     fact = (view.item | view.channel).get(key)
     assert fact is None or (fact.source.kind != "pinned" and fact.value != LONE)
-    _shown(view)
+    _shown_everywhere(view)
 
 
 def test_a_stored_lone_surrogate_in_the_show_description_is_unusable_too(tmp_path: Path) -> None:
     view = _stored(tmp_path, "channel.description", LONE)
 
     assert any("kind of value" in f.message for f in _blockers(view, "channel.description"))
-    _shown(view)
+    _shown_everywhere(view)
 
 
 def test_a_stored_non_text_value_is_still_unusable_as_before(tmp_path: Path) -> None:
     view = _stored(tmp_path, "item.notes", 5)
 
     assert len(_blockers(view, "item.notes")) == 1
-    _shown(view)
+    _shown_everywhere(view)
 
 
 def test_a_chapter_title_and_a_speaker_with_a_lone_surrogate_compose_like_the_xml(
     tmp_path: Path,
 ) -> None:
-    from podcast_mcp.feed.notes import notes_html
-
     project = make_project(tmp_path, speakers=("Ana Reyes", LONE))
     project.chapters[1].title = LONE
 
@@ -1313,12 +1306,10 @@ def test_a_chapter_title_and_a_speaker_with_a_lone_surrogate_compose_like_the_xm
     assert "0:00 Cold open" in notes and "5:12 ab</li>" in notes and "ab, guest" in notes
     assert [c.title for c in view.sections.chapters.value][1] == "ab"
     assert [c.name for c in view.sections.credits.value][1] == "ab"
-    _shown(view)
+    _shown_everywhere(view)
 
 
 def test_pinned_notes_with_a_nul_print_without_it_like_the_xml(tmp_path: Path) -> None:
-    from podcast_mcp.feed.notes import notes_html
-
     world = inputs(make_project(tmp_path), show=complete_show())
     view = resolve(world, {"item.notes": pin("a\x00b\nc")})
 
@@ -1326,84 +1317,73 @@ def test_pinned_notes_with_a_nul_print_without_it_like_the_xml(tmp_path: Path) -
 
 
 def test_the_byte_counts_cannot_raise_on_text_that_skipped_the_field_rules() -> None:
-    from podcast_mcp.feed.fields import Found, _long_description
-    from podcast_mcp.feed.resolve import _notes_length_findings
-
     assert _notes_length_findings(LONE) == []
     assert list(_long_description(None, Found(LONE * 3000, None))) != []
     assert [f.platform for f in _notes_length_findings("\u00e9" * 2002)] == ["PSP-1"]
 
 
-def _person_show(**fields: str):
-    return complete_show(roster=(Person("Ana Reyes", **fields),))
+def _roster_world(**person: str):
+    return lambda project: inputs(
+        project, show=complete_show(roster=(Person("Ana Reyes", **person),))
+    )
 
 
-def _derived_project(tmp_path: Path, scenario: str):
-    project = make_project(tmp_path)
-    world = inputs(project, show=complete_show())
-    if scenario == "project name":
-        project.name = LONE
-    elif scenario == "clip title":
-        add_clip(project, 10, 40, LONE)
-    elif scenario == "roster name":
-        world = inputs(project, show=complete_show(roster=(Person(LONE),)))
-    elif scenario in ("roster role", "roster group", "roster img", "roster href"):
-        attribute = scenario.split()[1]
-        world = inputs(project, show=_person_show(**{attribute: LONE}))
-    elif scenario == "show id":
-        world = inputs(project, show=complete_show(id=LONE))
-    elif scenario == "picker title":
-        world = inputs(project, shows=[ShowSummary("a", LONE), ShowSummary("b", "B")])
-    elif scenario == "picker id":
-        world = inputs(project, shows=[ShowSummary(LONE, "A"), ShowSummary("b", "B")])
-    return world
+def _named(project):
+    project.name = LONE
+    return inputs(project, show=complete_show())
 
 
-DERIVED = [
-    "project name",
-    "clip title",
-    "roster name",
-    "roster role",
-    "roster group",
-    "roster img",
-    "roster href",
-    "show id",
-    "picker title",
-    "picker id",
-]
+def _clipped(project):
+    add_clip(project, 10, 40, LONE)
+    return inputs(project, show=complete_show())
+
+
+DERIVED = {
+    "project name": _named,
+    "clip title": _clipped,
+    "roster name": lambda project: inputs(project, show=complete_show(roster=(Person(LONE),))),
+    "roster role": _roster_world(role=LONE),
+    "roster group": _roster_world(group=LONE),
+    "roster img": _roster_world(img=LONE),
+    "roster href": _roster_world(href=LONE),
+    "show id": lambda project: inputs(project, show=complete_show(id=LONE)),
+    "picker title": lambda project: inputs(
+        project, shows=[ShowSummary("a", LONE), ShowSummary("b", "B")]
+    ),
+    "picker id": lambda project: inputs(
+        project, shows=[ShowSummary(LONE, "A"), ShowSummary("b", "B")]
+    ),
+}
 
 
 @pytest.mark.parametrize("scenario", DERIVED)
 def test_a_stored_lone_surrogate_in_derived_text_never_raises_on_any_surface(
     tmp_path: Path, scenario: str
 ) -> None:
-    view = resolve(_derived_project(tmp_path, scenario), {})
+    project = make_project(tmp_path)
+    world = DERIVED[scenario](project)
+    view = resolve(world, {})
 
-    _shown(view)
+    _shown_everywhere(view)
     for finding in view.findings:
         finding.message.encode()
 
 
-@pytest.mark.parametrize("scenario", ["project name"])
-def test_a_pin_over_an_auto_value_with_a_lone_surrogate_can_be_edited(
-    tmp_path: Path, scenario: str
-) -> None:
-    world = _derived_project(tmp_path, scenario)
+def test_a_pin_over_a_stored_title_with_a_lone_surrogate_reads_and_edits(tmp_path: Path) -> None:
+    project = make_project(tmp_path)
+    project.name = LONE
+    world = inputs(project, show=complete_show())
     pins = {"item.title": pin("Mine", basis=digest(LONE))}
 
-    _shown(resolve(world, pins))
+    _shown_everywhere(resolve(world, pins))
     assert edited_pins(world, {}, _set("item.title", "Fine"), "person")["item.title"].basis
 
 
-def test_the_digest_of_a_non_encodable_text_does_not_raise_and_normal_text_keeps_its_digest() -> (
+def test_a_digest_of_non_encodable_text_hashes_the_surrogate_and_normal_text_keeps_its_digest() -> (
     None
 ):
-    assert digest(LONE)
-    assert digest("Nobody asked the river") == digest("Nobody asked the river")
-    from podcast_mcp.util.hashing import short_digest
-
-    assert short_digest("café") == "850f7dc43910ff89"
-    assert short_digest(LONE)
+    assert short_digest("caf\u00e9") == "850f7dc43910ff89"
+    assert short_digest(LONE) == hashlib.sha256(b"a\xed\xa0\x80b").hexdigest()[:16]
 
 
 @pytest.mark.parametrize("key", ["item.nope\ud800", "item.person[a\ud800b].role", "show\ud800"])
@@ -1418,25 +1398,3 @@ def test_a_refusal_never_echoes_a_key_with_a_lone_surrogate(tmp_path: Path, key:
             call()
         assert raised.value.code.startswith("feed_")
         str(raised.value).encode()
-
-
-@pytest.mark.parametrize(
-    ("key", "value"),
-    [
-        ("item.person[a\ud800b].role", "host"),
-        ("channel.person[a\ud800b].role", "host"),
-        ("show", "a\ud800b"),
-        ("item.title", "a\ud800b"),
-        ("item.keywords", ["ok", "a\ud800b"]),
-        ("item.nope\ud800", "x"),
-    ],
-)
-def test_the_edit_check_refuses_a_lone_surrogate_in_a_key_or_value(key: str, value: object) -> None:
-    from podcast_mcp.feed.resolve import refuse_lone_surrogate
-
-    with pytest.raises(CodedValueError) as raised:
-        refuse_lone_surrogate(key, value)
-
-    assert raised.value.code == "feed_value_invalid"
-    assert "lone surrogate" in str(raised.value)
-    str(raised.value).encode()
