@@ -254,23 +254,23 @@ def test_history_undo_redo_restores_archive_and_active_words(
     assert redone.transcripts[0].archived_words == []
 
 
+def _timed_clip(source_end: float = 20.0) -> Clip:
+    return Clip.model_validate(
+        {
+            "id": "timed",
+            "track_id": "host",
+            "source_start": 0,
+            "source_end": source_end,
+            "timeline_start": 0,
+            "timing": {"steps": [{"at": 4, "delta_sec": -3, "quiet": {"start_s": 4, "end_s": 7}}]},
+        }
+    )
+
+
 @pytest.mark.parametrize("operation", ["ripple", "batch", "punch"])
 def test_cut_does_not_archive_words_in_a_timing_skip(minimal_project, operation):
     project = _episode(minimal_project)
-    project.clips = [
-        Clip.model_validate(
-            {
-                "id": "timed",
-                "track_id": "host",
-                "source_start": 0,
-                "source_end": 20,
-                "timeline_start": 0,
-                "timing": {
-                    "steps": [{"at": 4, "delta_sec": -3, "quiet": {"start_s": 4, "end_s": 7}}]
-                },
-            }
-        )
-    ]
+    project.clips = [_timed_clip()]
     transcript = project.transcripts[0]
     transcript.words = [
         TranscriptWord(text=text, start=at, end=at + 0.4)
@@ -290,4 +290,22 @@ def test_cut_does_not_archive_words_in_a_timing_skip(minimal_project, operation)
     assert [(entry.word.text, entry.word.start) for entry in transcript.archived_words] == [
         ("before", 3.2),
         ("after", 7.2),
+    ]
+
+
+def test_trim_restores_only_words_in_playable_source_pieces(minimal_project):
+    project = _episode(minimal_project)
+    project.clips = [_timed_clip(source_end=18.0)]
+    transcript = project.transcripts[0]
+    transcript.words = [
+        TranscriptWord(text="still skipped", start=5.2, end=5.6),
+        TranscriptWord(text="newly exposed", start=18.2, end=18.6),
+    ]
+    apply_source_transcript_removes(project, {"host": [(5.2, 5.6), (18.2, 18.6)]})
+
+    trim(project, "timed", "out", 19.0)
+
+    assert [(word.text, word.start) for word in transcript.words] == [("newly exposed", 18.2)]
+    assert [(entry.word.text, entry.word.start) for entry in transcript.archived_words] == [
+        ("still skipped", 5.2)
     ]
