@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -879,11 +880,56 @@ def test_a_stored_art_file_that_is_gone_is_reported_missing_not_refused(tmp_path
 def test_a_stored_art_file_that_exists_is_not_refused(tmp_path: Path) -> None:
     art = tmp_path / "cover.png"
     art.write_bytes(b"png")
+    project = make_project(tmp_path)
+    base = complete_show()
+    show = complete_show(pins={**base.pins, "channel.image": pin(str(art))})
+    view = resolve(replace(inputs(project, show=show), show_art=ExportFile("cover.png", 3)), {})
+
+    assert _blockers(view, "channel.image") == []
+    assert not any("missing" in f.message for f in view.findings if f.key == "channel.image")
+    assert "is missing" not in getattr(view.channel["channel.image"].source, "why", "")
+
+
+def test_a_stored_art_file_with_a_wrong_extension_is_refused_even_when_it_exists(
+    tmp_path: Path,
+) -> None:
+    art = tmp_path / "cover.gif"
+    art.write_bytes(b"gif")
 
     view = _stored(tmp_path, "channel.image", str(art))
 
-    assert _blockers(view, "channel.image") == []
-    assert "cover.png is missing" in view.channel["channel.image"].source.why
+    found = _blockers(view, "channel.image")
+    assert len(found) == 1
+    assert "is not valid: " in found[0].message
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        " https://cdn.example.test/x.jpg?token=SECRET",
+        "ftp://cdn.example.test/x.jpg?token=SECRET",
+        "javascript:alert(1)//x.png?token=SECRET",
+        "http:cdn.example.test/x.png?token=SECRET",
+        "/tmp/x.png?token=SECRET",
+        "/tmp/x.png#SECRET",
+        "/tmp/x.png ",
+    ],
+)
+def test_a_stored_art_value_that_is_not_a_plain_local_path_is_refused_and_never_leaks(
+    tmp_path: Path, value: str
+) -> None:
+    view = _stored(tmp_path, "channel.image", value)
+
+    found = _blockers(view, "channel.image")
+    assert len(found) == 1
+    assert all("SECRET" not in f.message for f in view.findings)
+    assert "SECRET" not in getattr(view.channel["channel.image"].source, "why", "")
+
+
+def test_a_local_path_in_the_episode_image_is_not_exempt(tmp_path: Path) -> None:
+    view = _stored(tmp_path, "item.image", str(tmp_path / "gone.png"))
+
+    assert len(_blockers(view, "item.image")) == 1
 
 
 @pytest.mark.parametrize("key", ["item.funding", "item.value", "channel.chat", "channel.trailer"])

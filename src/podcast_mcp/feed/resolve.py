@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ValidationError
 
@@ -47,7 +49,7 @@ from podcast_mcp.feed.model import (
 )
 from podcast_mcp.feed.notes import NOTES_KEY, notes_html
 from podcast_mcp.feed.render import render
-from podcast_mcp.feed.urls import is_local_art
+from podcast_mcp.feed.urls import ART_EXTENSIONS, is_local_art
 from podcast_mcp.models.feed import Pin, PinAuthor
 from podcast_mcp.util.coded_error import GENERIC_GUEST_MESSAGE, CodedValueError
 from podcast_mcp.util.hashing import short_digest
@@ -145,11 +147,24 @@ def _stored_refusal_phrase(exc: ValidationError) -> str | None:
     return f"is not valid: {str(first['msg']).removeprefix('Value error, ')}"
 
 
+def _is_missing_local_art(value: object) -> bool:
+    """A plain local path to a .jpg or .png that is not there: no URL scheme, space, query or fragment."""
+    if not isinstance(value, str) or not is_local_art(value) or value != value.strip():
+        return False
+    if len(urlsplit(value).scheme) > 1 or "?" in value or "#" in value:
+        return False
+    path = Path(value)
+    return path.suffix.lower() in ART_EXTENSIONS and not path.expanduser().is_file()
+
+
 def _usable_pin(spec: FieldSpec, pin: Pin, res: Resolution) -> bool:
     """False when a stored pin is the wrong kind of value, such as a number where text belongs.
 
     A value of the right kind that its field refuses stays visible, with a blocker saying why.
-    A show artwork file that has gone missing is not refused: it is reported as missing.
+    The one exception is ``channel.image`` holding a plain local path with a .jpg or .png name
+    whose file is missing: that is reported as missing, not refused. Any other refused value,
+    such as a wrong extension, a URL scheme, spaces, a query or a fragment, is refused like
+    every other row.
     """
     try:
         spec.value.validate_python(pin.value)
@@ -157,7 +172,7 @@ def _usable_pin(spec: FieldSpec, pin: Pin, res: Resolution) -> bool:
         if (phrase := _stored_limit_phrase(exc)) is not None:
             res.refused_pins[spec.key] = phrase
             return True
-        if spec.key == "channel.image" and isinstance(pin.value, str) and is_local_art(pin.value):
+        if spec.key == "channel.image" and _is_missing_local_art(pin.value):
             return True
         if (phrase := _stored_refusal_phrase(exc)) is not None:
             res.refused_pins[spec.key] = phrase
