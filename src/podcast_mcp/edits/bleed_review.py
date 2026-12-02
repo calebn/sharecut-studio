@@ -8,9 +8,13 @@ from typing import Any
 from podcast_mcp.edits.range_target import build_range_target, range_geometry
 from podcast_mcp.engines.bleed_gate import bleed_gate_geometry
 from podcast_mcp.engines.media_probe import probe_first_audio_duration_sec
-from podcast_mcp.engines.session_timeline import clip_timeline_overlap_to_source
+from podcast_mcp.engines.ranges import SPAN_EPS_S
+from podcast_mcp.engines.session_timeline import (
+    clip_timeline_overlap_to_source,
+    map_timeline_spans_over_clips,
+)
 from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
-from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models import Clip, EpisodeProject
 from podcast_mcp.models.episode import RangeInterval
 from podcast_mcp.util.intervals import (
     HalfOpenIntervalIndex,
@@ -31,6 +35,20 @@ class BleedReviewPreview:
     reasons: tuple[str, ...]
     truncated: bool
     exclusions_truncated: bool = False
+
+
+def _review_windows(clip: Clip, spans: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    merged = merge_intervals(spans)
+    if clip.timing is None:
+        return merged
+    return [
+        (start, end)
+        for source_start, source_end, timeline_start in clip.virtual_pieces()
+        for start, end in intersect_intervals(
+            merged, [(timeline_start, timeline_start + (source_end - source_start))]
+        )
+        if end - start > SPAN_EPS_S
+    ]
 
 
 def bleed_review_candidates(
@@ -199,7 +217,7 @@ def bleed_review_candidates(
     windows = sorted(
         (a, b, clip_id, peer)
         for (clip_id, peer), spans in grouped.items()
-        for a, b in merge_intervals(spans)
+        for a, b in _review_windows(by_id[clip_id], spans)
     )
     for a, b, clip_id, peer in windows:
         while a < b:
@@ -216,10 +234,11 @@ def bleed_review_candidates(
                 truncated = True
                 break
             clip = by_id[clip_id]
-            source = clip_timeline_overlap_to_source(clip, a, last)
-            if source is None:
+            sources = map_timeline_spans_over_clips([clip], [(a, last)], merge_gap=SPAN_EPS_S)
+            if len(sources) != 1:
                 reasons.add("unavailable_review_mapping")
                 break
+            (source,) = sources
             target = build_range_target(project, [RangeInterval(start=a, end=last)], [track_id])
             rows.append(
                 {

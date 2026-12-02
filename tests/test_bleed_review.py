@@ -6,7 +6,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from podcast_mcp.edits.range_target import range_is_current
 from podcast_mcp.models import Clip, EpisodeProject, MediaAsset, Track, Transcript, TranscriptWord
+from podcast_mcp.models.clip_timing import ClipTiming
 from podcast_mcp.models.episode import ExactRangeTarget
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import AnalysisService
@@ -91,6 +93,38 @@ def review(ws: ProjectWorkspace, start: float = 0, end: float = 3) -> dict:
     return AnalysisService(ws).apply_bleed_mute(
         track_id="host", start_sec=start, end_sec=end, apply=False, align_retained_bleed=False
     )
+
+
+@pytest.mark.parametrize(
+    ("delta", "expected"),
+    [
+        (-0.1, [(0.5, 0.65, 0.5, 0.65), (0.65, 0.8, 0.75, 0.9)]),
+        (0.1, [(0.5, 0.65, 0.5, 0.65), (0.75, 1.0, 0.65, 0.9)]),
+    ],
+)
+def test_review_targets_stay_in_playable_receiver_pieces(tmp_path, delta, expected):
+    ws = stereo_project(tmp_path)
+    ws.project.clips[0].timing = ClipTiming.model_validate(
+        {"steps": [{"at": 0.65, "delta_sec": delta, "quiet": {"start_s": 0.65, "end_s": 0.75}}]}
+    )
+    ws.save()
+    before = ws.project.model_dump(mode="json")
+    rows = review(ws, 0.45, 1.05)["review_candidates"]
+
+    assert len(rows) == len(expected)
+    for row, bounds in zip(rows, expected, strict=True):
+        timeline_start, timeline_end, _, _ = bounds
+        assert (
+            row["timeline_start"],
+            row["timeline_end"],
+            row["source_start"],
+            row["source_end"],
+        ) == pytest.approx(bounds)
+        target = ExactRangeTarget.model_validate(row["target"])
+        (interval,) = target.intervals
+        assert (interval.start, interval.end) == pytest.approx((timeline_start, timeline_end))
+        assert range_is_current(ws.project, target)
+    assert ws.project.model_dump(mode="json") == before
 
 
 def read_pcm(path: Path) -> np.ndarray:
