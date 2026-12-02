@@ -1953,3 +1953,31 @@ def test_an_unusable_hosting_pin_is_one_blocker_on_its_key(
 
     assert len(_blockers(view, "channel.mediaUrl")) == 1
     assert "not the kind of value" in _blockers(view, "channel.mediaUrl")[0].message
+
+
+@pytest.mark.parametrize("pinned", [7, ["x"], True], ids=["int", "list", "bool"])
+def test_an_unusable_hosting_pin_never_falls_back_to_the_stored_address(
+    tmp_path: Path, pinned: object
+) -> None:
+    from podcast_mcp.feed.resolve import _resolve_rows
+
+    cover = tmp_path / "cover.png"
+    cover.write_bytes(b"png")
+    base = complete_show()
+    pins = {
+        **base.pins,
+        "channel.mediaUrl": pin(pinned),
+        "channel.image": pin(str(cover)),
+    }
+    world = _hosted_world(tmp_path, pins=pins, media_url="https://stored-host.example.test/{file}")
+    world = replace(world, show_art=ExportFile("cover.png", 3))
+
+    res, _ = _resolve_rows(world, {})
+    view = resolve(world, {})
+
+    assert res.facts["channel.mediaUrl"].why == "The show's hosting address cannot be used."
+    for key in ("item.enclosure.url", "channel.feedUrl", "channel.podcastGuid", "channel.image"):
+        assert not isinstance(res.facts[key], Found), key
+    assert len(_blockers(view, "channel.mediaUrl")) == 1
+    for text in _shown_everywhere(view):
+        assert "stored-host" not in text

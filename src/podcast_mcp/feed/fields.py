@@ -514,7 +514,7 @@ def effective_template(res: Resolution) -> str | None:
 
 
 def _media_url(res: Resolution) -> Auto:
-    if "channel.mediaUrl" in res.refused_pins:
+    if "channel.mediaUrl" in res.refused_pins or "channel.mediaUrl" in res.unusable_pins:
         return Missing(
             "The show's hosting address cannot be used.", InputFix(key="channel.mediaUrl")
         )
@@ -546,7 +546,11 @@ def _channel_image(res: Resolution, value: str) -> Auto:
     if res.inputs.show_art is None:
         return Missing(f"The artwork file {Path(value).name} is missing.", _CHOOSE_ART)
     template = effective_template(res)
-    if template is None or "channel.mediaUrl" in res.refused_pins:
+    if (
+        template is None
+        or "channel.mediaUrl" in res.refused_pins
+        or "channel.mediaUrl" in res.unusable_pins
+    ):
         return Missing("Where will this be hosted?", InputFix(key="channel.mediaUrl"))
     name = cover_file_name(res.inputs.project.name, value)
     return Found(
