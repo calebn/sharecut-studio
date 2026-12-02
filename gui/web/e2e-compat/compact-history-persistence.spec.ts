@@ -1,6 +1,7 @@
 import { expect } from "@playwright/test";
 import { openAt, railHistory, SIZES, test } from "../e2e/compactChromeFixture";
 import { newFinger } from "../e2e/finger";
+import { settleAnimations } from "../e2e/motion";
 import { inspectSelection } from "../e2e/stageNav";
 import { centerOf, lane } from "../e2e/touchTimeline";
 
@@ -56,6 +57,7 @@ for (const name of ["portrait", "landscape"] as const) {
             await grip.focus();
             await page.keyboard.press(key);
             await expect(sheet).toHaveAttribute("data-detent", detent);
+            await settleAnimations(sheet);
             for (const button of ["Undo", "Redo"]) {
               const control = railHistory(page).getByRole("button", {
                 name: button,
