@@ -91,9 +91,23 @@ export function EpisodeFile({
       (exportState.phase === "cancelled" && !exportState.when));
   const wasRunning = useRef(running);
   useEffect(() => {
-    if (dock && running && !wasRunning.current)
-      runningBlock.current?.scrollIntoView?.({ block: "center" });
+    const starting = running && !wasRunning.current;
     wasRunning.current = running;
+    const block = runningBlock.current;
+    if (!starting || !block) return;
+    if (dock) {
+      block.scrollIntoView?.({ block: "center" });
+      return;
+    }
+    const scrollport = block.closest(".dv-page");
+    if (!scrollport) return;
+    const viewport = scrollport.getBoundingClientRect();
+    const bounds = block.getBoundingClientRect();
+    if (bounds.top < viewport.top) {
+      scrollport.scrollTop += bounds.top - viewport.top;
+    } else if (bounds.bottom > viewport.bottom) {
+      scrollport.scrollTop += bounds.bottom - viewport.bottom;
+    }
   }, [running, dock]);
   const asking = exportState.phase === "needs-model";
   const needPanel = useModelNeedFocus(asking);

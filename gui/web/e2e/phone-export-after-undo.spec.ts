@@ -5,9 +5,9 @@ import { openPhoneTimeline } from "./phoneTimeline";
 import { withShareableProject } from "./shareableProject";
 import {
   deliverPage,
+  goToStage,
   openProject,
   runPaletteCommand,
-  startExport,
 } from "./stageNav";
 
 const PHONE_VIEWPORTS = [
@@ -128,7 +128,18 @@ for (const viewport of PHONE_VIEWPORTS) {
 
       await page.setViewportSize(viewport);
       try {
-        await startExport(page);
+        await goToStage(page, "deliver");
+        const exportButton = page.getByRole("button", {
+          name: "Export",
+          exact: true,
+        });
+        if (viewport.width > viewport.height) {
+          // Start from the short scroller position where progress was clipped above Export.
+          await exportButton.evaluate((el) =>
+            el.scrollIntoView({ block: "start" }),
+          );
+        }
+        await exportButton.click();
         const deliver = deliverPage(page);
 
         await expect(deliver.getByText(/Starting export…/)).toBeVisible();
