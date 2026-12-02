@@ -357,6 +357,40 @@ for (const size of [
   });
 }
 
+test("a real server refusal keeps the phone comment draft available to retry", async ({
+  browser,
+}) => {
+  const size = { width: 390, height: 844 };
+  await withNamedGuest(browser, size, "Riley", async (guest, dock) => {
+    const { field, post } = fields(dock);
+    // One character beyond the server's review comment limit.
+    const draft = "a".repeat(8_001);
+    const commentResponse = () =>
+      guest.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname.endsWith("/comments"),
+      );
+
+    await field.fill(draft);
+    const refused = commentResponse();
+    await post.tap();
+    expect((await refused).status()).toBe(422);
+    await expect(dock.getByRole("alert")).toBeVisible();
+    await expect(field).toHaveValue(draft);
+    await expect(post).toBeEnabled();
+    await expectInView(post);
+
+    await field.fill("A shorter comment");
+    const accepted = commentResponse();
+    await post.tap();
+    const response = await accepted;
+    expect(response.ok()).toBe(true);
+    expect((await response.json()).comment.body).toBe("A shorter comment");
+    await expectPosted(guest, size, field);
+  });
+});
+
 test("a phone guest meets no text field until Comment is tapped, and no name field until then", async ({
   browser,
 }) => {
