@@ -29,7 +29,7 @@ When a host reviews an unsure transcript word in the Queue, its card shows up to
 
 A Viewer or Commenter link on a phone shows the app header (the role chip is an icon only), the transcript (or, when the link has none, the chapter list or a cover) filling the middle, one 3 rem comments row (only while the link holds comments, suggestions or something needing attention), and the Listen dock. On a Commenter link no text field is on screen until the guest taps **Comment**; a Viewer link never has one. A Commenter link's Script has a one-row header with the Follow pin, and **Clear selection** beside it while words are selected. The header carries no label, since the Role chip says what the link allows, so nothing moves when a selection starts or clears. A Viewer link's Script has no header row, only a *Read only* caption line.
 
-Tap a row in the **Chapters** sheet to jump to that chapter and close the sheet. The chapter list shown in place of a transcript also jumps to the chosen chapter. Chapter editing lives in Deliver.
+Tap a row in the **Chapters** sheet to jump to that chapter and close the sheet. The chapter list shown in place of a transcript also jumps to the chosen chapter. In Deliver, you can edit chapter titles in the chapter list.
 
 ```
 ┌─ Project title            ◉ ☾ ⌕ ┐
