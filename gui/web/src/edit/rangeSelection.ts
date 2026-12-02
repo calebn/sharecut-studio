@@ -6,6 +6,7 @@ import type {
   ProjectView,
   Selection,
   TimelineSpan,
+  TranscriptWordView,
 } from "../types/project";
 import { clipFadeCurves } from "../utils/fadeCurves";
 import { sourceSecOnClipToTimeline } from "../utils/timebase";
@@ -212,9 +213,58 @@ export function isScriptRange(selection: Selection): boolean {
   return selection?.kind === "range" && fromScriptWords.has(selection);
 }
 
+type RangeFragment = { start: number; end: number; placements: ClipRow[] };
+
+const POINT_WORD_PAD_SEC = 0.001;
+
+function pointWordFragment(
+  clips: ClipRow[],
+  word: TranscriptWordView,
+): RangeFragment | null {
+  const point = word.start;
+  const forward = clips.filter(
+    (clip) =>
+      clip.source_start < point + POINT_WORD_PAD_SEC && clip.source_end > point,
+  );
+  const [clip, repeated] = forward.length
+    ? forward
+    : clips.filter(
+        (clip) =>
+          clip.source_start < point &&
+          clip.source_end > point - POINT_WORD_PAD_SEC,
+      );
+  if (
+    !clip ||
+    repeated ||
+    clip.timing ||
+    clip.timing_steps ||
+    (!forward.length && clip.source_end !== point) ||
+    word.timeline_start == null ||
+    word.timeline_end == null ||
+    !(word.timeline_end > word.timeline_start)
+  ) {
+    return null;
+  }
+  const start = forward.length
+    ? Math.max(clip.source_start, point)
+    : Math.max(clip.source_start, point - POINT_WORD_PAD_SEC);
+  const end = forward.length
+    ? Math.min(clip.source_end, point + POINT_WORD_PAD_SEC)
+    : point;
+  if (
+    Math.abs(sourceSecOnClipToTimeline(clip, start) - word.timeline_start) >
+      1e-6 ||
+    Math.abs(sourceSecOnClipToTimeline(clip, end) - word.timeline_end) > 1e-6
+  ) {
+    return null;
+  }
+  return { start, end, placements: [clip] };
+}
+
 export function resolveSelectionRange(
   project: ProjectView,
   selection: Selection,
+  { paintPointWord = false }: { paintPointWord?: boolean } = {},
 ): RangeResolution {
   if (selection?.kind === "range") {
     if (
@@ -247,6 +297,14 @@ export function resolveSelectionRange(
     return { targets: [], reason: TRANSCRIPT_REFRESHING, refreshing: true };
   if (!words.length)
     return { targets: [], reason: "No audible words in this selection" };
+  const firstWord = words[0];
+  const pointWord =
+    paintPointWord &&
+    selection.startWordIndex === selection.endWordIndex &&
+    firstWord?.mappable === true &&
+    firstWord.start === firstWord.end
+      ? firstWord
+      : null;
   const sources = new Map<string | null, TimelineSpan>();
   for (const word of words) {
     const source = word.timing_target?.source_id ?? null;
@@ -258,14 +316,21 @@ export function resolveSelectionRange(
   }
   type Placement = { spans: TimelineSpan[]; tracks: string[] };
   let candidates: Placement[] = [{ spans: [], tracks: [] }];
-  const fragments: { start: number; end: number; placements: ClipRow[] }[] = [];
+  const fragments: RangeFragment[] = [];
   for (const [source, phrase] of sources) {
-    const clips = rangeClips(project).filter(
+    const recordingClips = rangeClips(project).filter(
       (clip) =>
         (clip.origin_track_id ?? clip.track_id) === selection.trackId &&
-        clip.source_id === source &&
-        clip.source_start < phrase.end &&
-        clip.source_end > phrase.start,
+        clip.source_id === source,
+    );
+    if (pointWord) {
+      const fragment = pointWordFragment(recordingClips, pointWord);
+      if (fragment) fragments.push(fragment);
+      continue;
+    }
+    const clips = recordingClips.filter(
+      (clip) =>
+        clip.source_start < phrase.end && clip.source_end > phrase.start,
     );
     const edges = [
       ...new Set([
