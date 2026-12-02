@@ -60,7 +60,7 @@ def pipeline_get_config(
     path: str = Query(...),
 ) -> dict[str, Any]:
     project_path = resolve_project(path, request)
-    return build_config_payload(project_path)
+    return dict(build_config_payload(project_path))
 
 
 @router.put("/api/pipeline/config", dependencies=_HOST_GATE)
@@ -79,7 +79,7 @@ def pipeline_put_config(
         )
     except ValueError as exc:
         raise bad_request_error(exc) from exc
-    return build_config_payload(project_path)
+    return dict(build_config_payload(project_path))
 
 
 @router.post("/api/pipeline/analyze", dependencies=_HOST_GATE)

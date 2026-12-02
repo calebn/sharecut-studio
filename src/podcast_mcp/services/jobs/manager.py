@@ -820,7 +820,7 @@ class JobManager:
                 apply=bool(cfg.get("apply")),
                 cancel_check=cancel_check,
             )
-            return "Analyze complete", result
+            return "Analyze complete", dict(result)
         svc = PipelineService(ws)
         if job.kind == "export":
             cfg = job.config or {}
