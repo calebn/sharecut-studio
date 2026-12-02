@@ -190,17 +190,25 @@ function SetupBody({
   }
   if (state === "tools-missing") {
     const showGuide = !desktop && !onPhone;
+    const versionDetail =
+      showGuide && versionProblem
+        ? versionProblemSentence(versionProblem)
+        : null;
     return (
       <Card title={TITLE}>
         <StatusRow
           state="needs-you"
-          title={desktop ? DESKTOP_TOOLS_MISSING : TOOLS_MISSING}
+          title={
+            desktop
+              ? DESKTOP_TOOLS_MISSING
+              : versionDetail
+                ? "Audio tools need a compatible version."
+                : TOOLS_MISSING
+          }
           detail={
             desktop
               ? TOOLS_MISSING_DESKTOP_DETAIL
-              : versionProblem && showGuide
-                ? versionProblemSentence(versionProblem)
-                : TOOLS_MISSING_REINSTALL_DETAIL
+              : (versionDetail ?? TOOLS_MISSING_REINSTALL_DETAIL)
           }
           action={{ label: "Check again", onAction: onRetry }}
         />
