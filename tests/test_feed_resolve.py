@@ -1332,3 +1332,111 @@ def test_the_byte_counts_cannot_raise_on_text_that_skipped_the_field_rules() -> 
     assert _notes_length_findings(LONE) == []
     assert list(_long_description(None, Found(LONE * 3000, None))) != []
     assert [f.platform for f in _notes_length_findings("\u00e9" * 2002)] == ["PSP-1"]
+
+
+def _person_show(**fields: str):
+    return complete_show(roster=(Person("Ana Reyes", **fields),))
+
+
+def _derived_project(tmp_path: Path, scenario: str):
+    project = make_project(tmp_path)
+    world = inputs(project, show=complete_show())
+    if scenario == "project name":
+        project.name = LONE
+    elif scenario == "clip title":
+        add_clip(project, 10, 40, LONE)
+    elif scenario == "roster name":
+        world = inputs(project, show=complete_show(roster=(Person(LONE),)))
+    elif scenario in ("roster role", "roster group", "roster img", "roster href"):
+        attribute = scenario.split()[1]
+        world = inputs(project, show=_person_show(**{attribute: LONE}))
+    elif scenario == "show id":
+        world = inputs(project, show=complete_show(id=LONE))
+    elif scenario == "picker title":
+        world = inputs(project, shows=[ShowSummary("a", LONE), ShowSummary("b", "B")])
+    elif scenario == "picker id":
+        world = inputs(project, shows=[ShowSummary(LONE, "A"), ShowSummary("b", "B")])
+    return world
+
+
+DERIVED = [
+    "project name",
+    "clip title",
+    "roster name",
+    "roster role",
+    "roster group",
+    "roster img",
+    "roster href",
+    "show id",
+    "picker title",
+    "picker id",
+]
+
+
+@pytest.mark.parametrize("scenario", DERIVED)
+def test_a_stored_lone_surrogate_in_derived_text_never_raises_on_any_surface(
+    tmp_path: Path, scenario: str
+) -> None:
+    view = resolve(_derived_project(tmp_path, scenario), {})
+
+    _shown(view)
+    for finding in view.findings:
+        finding.message.encode()
+
+
+@pytest.mark.parametrize("scenario", ["project name"])
+def test_a_pin_over_an_auto_value_with_a_lone_surrogate_can_be_edited(
+    tmp_path: Path, scenario: str
+) -> None:
+    world = _derived_project(tmp_path, scenario)
+    pins = {"item.title": pin("Mine", basis=digest(LONE))}
+
+    _shown(resolve(world, pins))
+    assert edited_pins(world, {}, _set("item.title", "Fine"), "person")["item.title"].basis
+
+
+def test_the_digest_of_a_non_encodable_text_does_not_raise_and_normal_text_keeps_its_digest() -> (
+    None
+):
+    assert digest(LONE)
+    assert digest("Nobody asked the river") == digest("Nobody asked the river")
+    from podcast_mcp.util.hashing import short_digest
+
+    assert short_digest("café") == "850f7dc43910ff89"
+    assert short_digest(LONE)
+
+
+@pytest.mark.parametrize("key", ["item.nope\ud800", "item.person[a\ud800b].role", "show\ud800"])
+def test_a_refusal_never_echoes_a_key_with_a_lone_surrogate(tmp_path: Path, key: str) -> None:
+    world = inputs(make_project(tmp_path), show=complete_show())
+
+    for call in (
+        lambda: edited_pins(world, {}, _set(key, "x"), "person"),
+        lambda: cleared_pins(world, {}, key),
+    ):
+        with pytest.raises(CodedValueError) as raised:
+            call()
+        assert raised.value.code.startswith("feed_")
+        str(raised.value).encode()
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("item.person[a\ud800b].role", "host"),
+        ("channel.person[a\ud800b].role", "host"),
+        ("show", "a\ud800b"),
+        ("item.title", "a\ud800b"),
+        ("item.keywords", ["ok", "a\ud800b"]),
+        ("item.nope\ud800", "x"),
+    ],
+)
+def test_the_edit_check_refuses_a_lone_surrogate_in_a_key_or_value(key: str, value: object) -> None:
+    from podcast_mcp.feed.resolve import refuse_lone_surrogate
+
+    with pytest.raises(CodedValueError) as raised:
+        refuse_lone_surrogate(key, value)
+
+    assert raised.value.code == "feed_value_invalid"
+    assert "lone surrogate" in str(raised.value)
+    str(raised.value).encode()

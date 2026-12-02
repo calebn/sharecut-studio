@@ -234,7 +234,7 @@ _CHOOSE_ART = CommandFix(command="choose_art")
 
 
 def _title(res: Resolution) -> Auto:
-    name = res.inputs.project.name.strip()
+    name = clean_text(res.inputs.project.name).strip()
     if not name:
         return Missing("The episode needs a name.", InputFix(key="item.title"))
     return Found(name, Derived(rule="the project name"))
@@ -342,7 +342,7 @@ def _transcripts(res: Resolution) -> Auto:
 
 def _soundbites(res: Resolution) -> Auto:
     clips = [
-        Soundbite(title=(c.title_suggestion or "")[:NAME_MAX], start=c.start, end=c.end)
+        Soundbite(title=clean_text(c.title_suggestion or "")[:NAME_MAX], start=c.start, end=c.end)
         for c in res.inputs.project.social_clip_candidates
         if c.approved
     ]
@@ -360,7 +360,7 @@ def person_key(name: str, attr: str) -> str:
 
 
 def _roster(res: Resolution) -> dict[str, Any]:
-    return {p.name.casefold(): p for p in (res.show.roster if res.show else ())}
+    return {clean_text(p.name).casefold(): p for p in (res.show.roster if res.show else ())}
 
 
 def speakers(res: Resolution) -> list[str]:
@@ -390,10 +390,10 @@ def _credits(res: Resolution) -> Auto:
         people.append(
             Credit(
                 name=name,
-                role=str(merged["role"]),
-                group=None if merged["group"] == "cast" else str(merged["group"]),
-                img=merged["img"] if isinstance(merged["img"], str) else None,
-                href=merged["href"] if isinstance(merged["href"], str) else None,
+                role=clean_text(str(merged["role"])),
+                group=None if merged["group"] == "cast" else clean_text(str(merged["group"])),
+                img=clean_text(merged["img"]) if isinstance(merged["img"], str) else None,
+                href=clean_text(merged["href"]) if isinstance(merged["href"], str) else None,
             )
         )
     return Found(people, Derived(rule=_plural(len(people), "speaker")))
@@ -528,7 +528,9 @@ def _roster_names(res: Resolution) -> Auto:
     roster = res.show.roster if res.show else ()
     if not roster:
         return Missing("Add the people who host the show.", None)
-    return Found([f"{p.name} ({p.role})" for p in roster], Derived(rule="the show's host list"))
+    return Found(
+        [clean_text(f"{p.name} ({p.role})") for p in roster], Derived(rule="the show's host list")
+    )
 
 
 def _episode_number(res: Resolution) -> Auto:

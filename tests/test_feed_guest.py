@@ -410,3 +410,28 @@ def test_a_guest_text_with_a_lone_surrogate_is_refused_not_a_server_error(
     assert res.headers["X-Sharecut-Error-Code"] == "feed_value_invalid"
     assert "lone surrogate" in res.json()["detail"]
     assert _pins(episode) == {}
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        {"op": "set", "key": "channel.person[a\ud800b].role", "value": "host"},
+        {"op": "unset", "key": "channel.person[a\ud800b].role"},
+        {"op": "set", "key": "item.nope\ud800", "value": "x"},
+    ],
+)
+def test_a_guest_feed_edit_with_a_lone_surrogate_in_a_key_is_coded_and_never_echoed(
+    episode: Path, published_share: Share, edit: dict
+) -> None:
+    token = _token(published_share, "editor")
+
+    res = TestClient(create_app()).post(
+        f"/api/review/{token}/feed/edit",
+        content=json.dumps({"edit": edit}),
+        headers={"content-type": "application/json"},
+    )
+
+    assert res.status_code == 400, res.text
+    assert res.headers["X-Sharecut-Error-Code"].startswith("feed_")
+    assert "ud800" not in res.text
+    assert _pins(episode) == {}
