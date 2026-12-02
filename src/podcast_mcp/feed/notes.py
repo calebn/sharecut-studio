@@ -29,7 +29,7 @@ _ILLEGAL = re.compile("[^\t\n\r -\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
 
 
 def clean_text(text: str) -> str:
-    """The text without what XML 1.0 cannot carry: a lone surrogate, NUL and the other control characters."""
+    """XML 1.0 cannot carry a lone surrogate or most control characters."""
     return _ILLEGAL.sub("", text)
 
 

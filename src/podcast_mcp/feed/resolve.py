@@ -509,7 +509,7 @@ def _file_state(view: FeedView, feed_xml: str | None) -> FileState:
 
 
 def refuse_lone_surrogate(key: str, value: object = None) -> None:
-    """Refuse an edit whose key or text UTF-8 cannot store; the sentence never quotes it."""
+    """The refusal never quotes the text."""
     texts = [key, *(value if isinstance(value, list) else [value])]
     if not all(is_utf8(t) for t in texts if isinstance(t, str)):
         raise FeedValueInvalidError("That text has a lone surrogate, which UTF-8 cannot store")
