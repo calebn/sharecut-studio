@@ -17,7 +17,7 @@ import {
   reduce,
   toolsOf,
 } from "./controller";
-import type { ModelFailure } from "./types";
+import type { ModelFailure, ModelFailures } from "./types";
 
 function row(over: Partial<ModelStatus> & { id: string }): ModelStatus {
   return {
@@ -33,10 +33,24 @@ function row(over: Partial<ModelStatus> & { id: string }): ModelStatus {
 }
 
 const ROWS: ModelStatus[] = [
-  row({ id: "whisper", tier: "required", model: "large-v3-turbo" }),
-  row({ id: "rnnoise", tier: "recommended" }),
-  row({ id: "word-aligner", model: "onnx-base", state: "update_needed" }),
-  row({ id: "speaker-ecapa", state: "installed" }),
+  row({
+    id: "whisper",
+    label: "Whisper speech model",
+    tier: "required",
+    model: "large-v3-turbo",
+  }),
+  row({ id: "rnnoise", label: "Noise reduction (RNNoise)" }),
+  row({
+    id: "word-aligner",
+    label: "wav2vec2 base (ONNX, English)",
+    model: "onnx-base",
+    state: "update_needed",
+  }),
+  row({
+    id: "speaker-ecapa",
+    label: "Speaker recognition (ECAPA, ONNX)",
+    state: "installed",
+  }),
 ];
 
 function status(over: Partial<BootstrapStatus> = {}): BootstrapStatus {
@@ -360,6 +374,21 @@ describe("jobFailures", () => {
     status: 404,
     plain: "The server has no RNNoise.",
   };
+  const missingModels = ROWS.map((model) => ({
+    ...model,
+    state: "missing" as const,
+  }));
+
+  function displayedFailure(
+    failures: ModelFailures,
+    id: string,
+    models: ModelStatus[] = missingModels,
+  ): ModelFailure | undefined {
+    const state = overlay(status({ models }), null, failures).find(
+      (model) => model.id === id,
+    )?.state;
+    return state?.kind === "failed" ? state.failure : undefined;
+  }
 
   it("reads a typed failure from the per-component result", () => {
     const failures = jobFailures(
@@ -399,7 +428,7 @@ describe("jobFailures", () => {
         }),
         ["whisper"],
       );
-      expect(failures["whisper/large-v3-turbo"]).toEqual({
+      expect(displayedFailure(failures, "whisper")).toEqual({
         kind: "pin_mismatch",
         plain: "The downloaded model is not the expected version.",
       });
@@ -426,7 +455,7 @@ describe("jobFailures", () => {
         }),
         ["speaker-ecapa"],
       );
-      const plain = failures["speaker-ecapa/"]?.plain ?? "";
+      const plain = displayedFailure(failures, "speaker-ecapa")?.plain ?? "";
       expect(plain).toContain("Speaker split");
       expect(plain).not.toContain("ECAPA");
       expect(plain).not.toContain("ONNX");
@@ -448,8 +477,9 @@ describe("jobFailures", () => {
       }),
       ["speaker-ecapa"],
     );
-    expect(failures["speaker-ecapa/"]?.plain).toContain("Speaker split");
-    expect(failures["speaker-ecapa/"]?.plain).not.toContain("ECAPA");
+    expect(displayedFailure(failures, "speaker-ecapa")?.plain).toBe(
+      "Speaker split is not installed.",
+    );
   });
 
   it("falls back to the plain error text when no failure is typed", () => {
@@ -481,9 +511,13 @@ describe("jobFailures", () => {
       }),
       ["whisper", "rnnoise"],
     );
-    expect(failures).toEqual({
-      "whisper/large-v3-turbo": { kind: "network", plain: "No connection." },
-      "rnnoise/": { kind: "network", plain: "No connection." },
+    expect(displayedFailure(failures, "whisper")).toEqual({
+      kind: "network",
+      plain: "No connection.",
+    });
+    expect(displayedFailure(failures, "rnnoise")).toEqual({
+      kind: "network",
+      plain: "No connection.",
     });
   });
 
@@ -492,11 +526,110 @@ describe("jobFailures", () => {
       job({ status: "error", error: "The download could not be completed." }),
       ["whisper"],
     );
-    expect(failures).toEqual({
-      "whisper/large-v3-turbo": {
-        kind: null,
-        plain: "The download could not be completed.",
-      },
+    expect(displayedFailure(failures, "whisper")).toEqual({
+      kind: null,
+      plain: "The download could not be completed.",
+    });
+  });
+
+  it.each([
+    ["whisper", "Transcription"],
+    ["word-aligner", "Word timing"],
+    ["rnnoise", "Noise reduction"],
+  ])("names %s by the sheet label in a component failure", (id, name) => {
+    const model = ROWS.find((model) => model.id === id)!;
+    const plain = `The download server couldn't provide ${model.label}.`;
+    const failures = jobFailures(
+      job({
+        status: "error",
+        result: {
+          results: {
+            [id]: { ok: false, failure: { kind: "http", plain } },
+          },
+        },
+      }),
+      [id],
+    );
+    expect(displayedFailure(failures, id)).toEqual({
+      kind: "http",
+      plain: `The download server couldn't provide ${name}.`,
+    });
+  });
+
+  it.each(["typed", "plain"])(
+    "keeps a known model's %s job failure off unrelated rows",
+    (source) => {
+      const text =
+        "The download server refused access to Speaker recognition (ECAPA, ONNX).";
+      const kind = source === "typed" ? "http" : null;
+      const failures = jobFailures(
+        job({
+          status: "error",
+          error: text,
+          failure:
+            source === "typed"
+              ? { kind: "http", status: 403, plain: text }
+              : null,
+          result: null,
+        }),
+        ["speaker-ecapa", "whisper", "future-model"],
+      );
+      const models = [
+        ...missingModels,
+        row({ id: "future-model", label: "Future speech engine" }),
+      ];
+      expect(displayedFailure(failures, "speaker-ecapa", models)).toEqual({
+        kind,
+        plain: "The download server refused access to Speaker split.",
+      });
+      expect(displayedFailure(failures, "whisper", models)).toEqual({
+        kind,
+        plain: "The download failed.",
+      });
+      expect(displayedFailure(failures, "future-model", models)).toEqual({
+        kind,
+        plain: "The download failed.",
+      });
+    },
+  );
+
+  it("preserves an unknown component's own text", () => {
+    const label = "Future $$ speech engine";
+    const text = `${label} could not be installed.`;
+    const failures = jobFailures(
+      job({
+        status: "error",
+        result: { results: { "future-model": { ok: false, error: text } } },
+      }),
+      ["future-model"],
+    );
+    expect(
+      displayedFailure(failures, "future-model", [
+        ...missingModels,
+        row({ id: "future-model", label }),
+      ]),
+    ).toEqual({ kind: null, plain: text });
+  });
+
+  it("labels a retained failure after the first status read succeeds", () => {
+    const error =
+      "The download server couldn't provide Noise reduction (RNNoise).";
+    const failures = jobFailures(
+      job({
+        status: "error",
+        result: { results: { rnnoise: { ok: false, error } } },
+      }),
+      ["rnnoise"],
+    );
+    const waiting = reduce(initialState, { type: "failed", failures });
+    expect(waiting.status).toBeNull();
+    const recovered = reduce(waiting, {
+      type: "statusLoaded",
+      status: status({ models: missingModels }),
+    });
+    expect(displayedFailure(recovered.failures, "rnnoise")).toEqual({
+      kind: null,
+      plain: "The download server couldn't provide Noise reduction.",
     });
   });
 

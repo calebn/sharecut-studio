@@ -13,7 +13,10 @@ export type ModelFailure = {
 };
 
 export type ModelFailureKey = `${string}/${string}`;
-export type ModelFailures = Partial<Record<ModelFailureKey, ModelFailure>>;
+export type StoredModelFailure = ModelFailure & { jobWide?: true };
+export type ModelFailures = Partial<
+  Record<ModelFailureKey, StoredModelFailure>
+>;
 
 export type ModelState =
   | { kind: "checking" }
