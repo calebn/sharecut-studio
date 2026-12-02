@@ -23,7 +23,14 @@ from podcast_mcp.feed.model import (
     UnsetEdit,
 )
 from podcast_mcp.feed.render import render
-from podcast_mcp.feed.resolve import checked_value, cleared_pins, clears, edited_pins, resolve
+from podcast_mcp.feed.resolve import (
+    checked_value,
+    cleared_pins,
+    clears,
+    edited_pins,
+    refuse_lone_surrogate,
+    resolve,
+)
 from podcast_mcp.feed.show_store import ShowFile, ShowStore, default_directory, show_id_for
 from podcast_mcp.feed.writer import FeedWrite, write_feed
 from podcast_mcp.models import EpisodeProject
@@ -155,6 +162,7 @@ class FeedService:
         An episode value is a document command, so it undoes and syncs like any episode edit.
         A show value is saved in the show store under its lock. ``show`` links or creates the show.
         """
+        refuse_lone_surrogate(edit.key, getattr(edit, "value", None))
         with _progress("edit", "Saving the change"):
             if edit.key == SHOW_KEY:
                 return self._choose_show(edit, by)
@@ -272,6 +280,8 @@ class FeedService:
         self.ws.mutate("before minting the episode id", "after minting the episode id", stamp)
 
     def set_field(self, key: str, value: FieldValue, by: PinAuthor) -> FeedFieldPinResult:
+        refuse_lone_surrogate(key, value)
+
         def pin(project: EpisodeProject) -> FeedFieldPinResult:
             project.feed.pins = dict(self._pins_after(project, SetEdit(key=key, value=value), by))
             return FeedFieldPinResult(key=key, pinned=key in project.feed.pins)
@@ -279,6 +289,8 @@ class FeedService:
         return self.ws.mutate("before set listing field", "after set listing field", pin)
 
     def clear_field(self, key: str) -> FeedFieldPinResult:
+        refuse_lone_surrogate(key)
+
         def clear(project: EpisodeProject) -> FeedFieldPinResult:
             project.feed.pins = cleared_pins(self._inputs(project), project.feed.pins, key)
             return FeedFieldPinResult(key=key, pinned=False)

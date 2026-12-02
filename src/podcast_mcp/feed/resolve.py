@@ -50,7 +50,7 @@ from podcast_mcp.feed.model import (
     inherited,
     usable_ledger,
 )
-from podcast_mcp.feed.notes import NOTES_KEY, notes_html
+from podcast_mcp.feed.notes import NOTES_KEY, clean_text, notes_html
 from podcast_mcp.feed.render import render
 from podcast_mcp.feed.urls import ART_EXTENSIONS, check_media_template, is_local_art
 from podcast_mcp.models.feed import Pin, PinAuthor
@@ -300,9 +300,11 @@ def _resolve_rows(
 
 def _show_state(inputs: FeedInputs, credits: list[Credit]) -> NoShow | ChooseShow | ReadyShow:
     if inputs.show is not None:
-        return ReadyShow(id=inputs.show.id)
+        return ReadyShow(id=clean_text(inputs.show.id))
     if len(inputs.shows) > 1 or inputs.show_unreadable is not None:
-        return ChooseShow(shows=[ShowChoice(id=s.id, title=s.title) for s in inputs.shows])
+        return ChooseShow(
+            shows=[ShowChoice(id=clean_text(s.id), title=clean_text(s.title)) for s in inputs.shows]
+        )
     transcripts = inputs.project.transcripts
     code = transcripts[0].language.lower() if transcripts else "en"
     language = _LANGUAGE_NAMES.get(code.split("-")[0], code)
@@ -506,6 +508,13 @@ def _file_state(view: FeedView, feed_xml: str | None) -> FileState:
     return "current" if render(view) == feed_xml else "stale"
 
 
+def refuse_lone_surrogate(key: str, value: object = None) -> None:
+    """Refuse an edit whose key or text UTF-8 cannot store; the sentence never quotes it."""
+    texts = [key, *(value if isinstance(value, list) else [value])]
+    if not all(is_utf8(t) for t in texts if isinstance(t, str)):
+        raise FeedValueInvalidError("That text has a lone surrogate, which UTF-8 cannot store")
+
+
 def clears(edit: FeedEdit) -> bool:
     """An unset, or a set of nothing but whitespace: both hand the value back to automatic."""
     return isinstance(edit, UnsetEdit) or (isinstance(edit.value, str) and not edit.value.strip())
@@ -552,7 +561,9 @@ def pin_row(key: str) -> FieldSpec:
     """The row ``key`` names when a pin edits it, or the coded refusal that says why not."""
     spec = lookup(key)
     if spec is None:
-        raise CodedValueError(f"{key} is not a listing field", code="feed_field_unknown")
+        raise CodedValueError(
+            f"{clean_text(key)} is not a listing field", code="feed_field_unknown"
+        )
     if isinstance(spec.edit, AtSource):
         raise CodedValueError(spec.edit.where, code="feed_field_edit_at_source")
     if spec.edit != "pin":
@@ -590,7 +601,9 @@ def edited_pins(
         )
     if clears(edit):
         if spec is None and isinstance(edit, SetEdit) and edit.key not in pins:
-            raise CodedValueError(f"{edit.key} is not a listing field", code="feed_field_unknown")
+            raise CodedValueError(
+                f"{clean_text(edit.key)} is not a listing field", code="feed_field_unknown"
+            )
         return {k: p for k, p in pins.items() if k != edit.key}
     assert isinstance(edit, SetEdit)
     _, value = checked_value(edit)
@@ -606,7 +619,9 @@ def cleared_pins(inputs: FeedInputs, pins: Mapping[str, Pin], key: str) -> dict[
     """The pins without ``key``. A key that names nothing is refused, so a typo is not silent."""
     if key not in pins:
         if lookup(key) is None:
-            raise CodedValueError(f"{key} is not a listing field", code="feed_field_unknown")
+            raise CodedValueError(
+                f"{clean_text(key)} is not a listing field", code="feed_field_unknown"
+            )
         _require_speaker(inputs, key)
     return edited_pins(inputs, pins, UnsetEdit(key=key), "person")
 
@@ -615,5 +630,6 @@ def _require_speaker(inputs: FeedInputs, key: str) -> None:
     match = PERSON_KEY.match(key)
     if match is not None and match["name"] not in speakers(Resolution(inputs=inputs, pins={})):
         raise CodedValueError(
-            f"{match['name']} is not a speaker on this episode", code="feed_field_unknown"
+            f"{clean_text(match['name'])} is not a speaker on this episode",
+            code="feed_field_unknown",
         )

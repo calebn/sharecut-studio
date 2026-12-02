@@ -934,6 +934,61 @@ def test_cli_set_refuses_a_lone_surrogate_in_notes_with_its_code(episode: Path) 
     assert load_project(episode).feed.pins == {}
 
 
+def test_cli_set_and_unset_refuse_a_lone_surrogate_in_a_key_or_the_show_name(
+    episode: Path,
+) -> None:
+    for args in (
+        ("set", "item.person[a\udcffb].role", "host"),
+        ("unset", "item.person[a\udcffb].role"),
+        ("set", "show", "a\udcffb"),
+    ):
+        out = _cli(*args, "-p", str(episode), code=1)
+        assert "feed_value_invalid" in out and "lone surrogate" in out, args
+        assert "Error serializing" not in out and "Traceback" not in out, args
+    assert load_project(episode).feed.pins == {}
+
+
+def test_mcp_feed_set_and_unset_refuse_a_lone_surrogate_in_a_key(episode: Path) -> None:
+    for call in (
+        lambda: mcp_feed.feed_set(str(episode), "item.person[a\ud800b].role", "host"),
+        lambda: mcp_feed.feed_unset(str(episode), "item.nope\ud800"),
+        lambda: mcp_feed.feed_set(str(episode), "show", LONE),
+    ):
+        with pytest.raises(CodedValueError) as raised:
+            call()
+        assert raised.value.code == "feed_value_invalid"
+        str(raised.value).encode()
+
+
+def test_host_http_refuses_a_lone_surrogate_in_a_key_on_the_edit_and_the_command_route(
+    episode: Path,
+) -> None:
+    client = TestClient(create_app(), client=("127.0.0.1", 50000))
+    edit = {"op": "set", "key": "item.person[a\ud800b].role", "value": "host"}
+
+    res = client.post(
+        "/api/feed/edit", content=_wire({"path": str(episode), "edit": edit}), headers=JSON
+    )
+    command = client.post(
+        "/api/document/command",
+        params={"path": str(episode)},
+        content=_wire(
+            {
+                "type": "ClearFeedField",
+                "payload": {"key": "item.nope\ud800"},
+                "client_id": "host-tab",
+                "role": "agent",
+                "client_seq": 1,
+            }
+        ),
+        headers=JSON,
+    )
+
+    assert res.status_code == 400 and res.headers[CODE] == "feed_value_invalid", res.text
+    assert command.status_code == 422, command.text
+    assert load_project(episode).feed.pins == {}
+
+
 def test_mcp_feed_set_refuses_a_lone_surrogate_with_its_code(episode: Path) -> None:
     with pytest.raises(CodedValueError) as raised:
         mcp_feed.feed_set(str(episode), "item.notes", LONE)

@@ -173,7 +173,7 @@ def _sections(item: ET.Element, view: FeedView) -> None:
             element.set("language", transcript.language)
     for person in sections.credits.value or []:
         element = ET.SubElement(item, "podcast:person")
-        element.set("role", person.role)
+        element.set("role", clean_text(person.role))
         for name, attribute in (
             ("group", person.group),
             ("img", person.img),
