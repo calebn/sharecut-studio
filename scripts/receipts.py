@@ -111,7 +111,9 @@ CHECK_RUNS_JQ = '.check_runs[]|[.id,.name,.status,(.conclusion//""),(.app.slug//
 CHECK_APP = "github-actions"
 EVIDENCE_REF = re.compile(r"commit:[0-9a-f]{7,40}|pr:\d+|https://github\.com/\S+")
 BLOB_NAME = re.compile(r"[0-9a-f]{64}")
-ORIGIN_REPO = re.compile(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$")
+ORIGIN_REPO = re.compile(
+    r"(?:(?:https?|ssh|git)://(?:[^/@]*@)?|[^/@:]+@)?github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?"
+)
 
 
 class Refusal(Exception):
@@ -509,9 +511,9 @@ def pr_reasons(repo: str, pr: int, head: str) -> list[str]:
     reasons = []
     if state != "open":
         reasons.append(f"PR #{pr} is {state}, not open")
-    if draft:
+    if draft is not False:
         reasons.append(f"PR #{pr} is a draft")
-    if merged:
+    if merged is not False:
         reasons.append(f"PR #{pr} is already merged")
     if sha != head:
         reasons.append(f"PR #{pr} head is {sha}, not {head}")
@@ -539,7 +541,7 @@ def check_reasons(repo: str, head: str, required: tuple[str, ...]) -> list[str]:
 
 def origin_repo() -> str:
     url = git("remote", "get-url", "origin")
-    match = ORIGIN_REPO.search(url)
+    match = ORIGIN_REPO.fullmatch(url)
     if match is None:
         raise UsageError(f"cannot read OWNER/NAME from origin {url}; pass --repo")
     return match.group(1)
