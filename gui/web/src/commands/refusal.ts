@@ -1,12 +1,8 @@
 import { useDawStore } from "../state/dawStore";
 import { errorMessage } from "../utils/apiError";
-import { COMMANDS } from "./catalog";
 import type { ExecuteResult } from "./types";
 
-export function announceRefusal(
-  result: ExecuteResult,
-  commandId?: string,
-): ExecuteResult {
+export function announceRefusal(result: ExecuteResult): ExecuteResult {
   if (
     result.status === "disabled" &&
     !result.told &&
@@ -14,10 +10,7 @@ export function announceRefusal(
   ) {
     useDawStore
       .getState()
-      .announceStatus(
-        result.reason,
-        commandId && COMMANDS[commandId]?.quietRefusal ? {} : { tone: "error" },
-      );
+      .announceStatus(result.reason, result.hint ? {} : { tone: "error" });
   }
   return result;
 }
@@ -32,7 +25,6 @@ export function announceFailure(label: string, error: unknown): void {
 
 export async function runAndAnnounceRefusal(
   run: () => Promise<ExecuteResult>,
-  commandId?: string,
 ): Promise<ExecuteResult> {
-  return announceRefusal(await run(), commandId);
+  return announceRefusal(await run());
 }

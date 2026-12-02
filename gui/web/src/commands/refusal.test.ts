@@ -26,27 +26,17 @@ describe("runAndAnnounceRefusal", () => {
     expect(told()).toEqual({ text: "Refresh already running", tone: "error" });
   });
 
-  it("announces a quiet-refusal command's refusal in the status tone", async () => {
-    const result = await runAndAnnounceRefusal(
-      async () => ({
-        status: "disabled",
-        reason: "Select a suggestion, then press B to hear it applied.",
-      }),
-      "edit.hearAfter",
-    );
+  it("announces a hint in the status tone", async () => {
+    const result = await runAndAnnounceRefusal(async () => ({
+      status: "disabled",
+      reason: "Select a suggestion to hear it applied.",
+      hint: true,
+    }));
     expect(result.status).toBe("disabled");
     expect(told()).toEqual({
-      text: "Select a suggestion, then press B to hear it applied.",
+      text: "Select a suggestion to hear it applied.",
       tone: "status",
     });
-  });
-
-  it("keeps the error tone for a command without the quiet flag", async () => {
-    await runAndAnnounceRefusal(
-      async () => ({ status: "disabled", reason: "Refresh already running" }),
-      "edit.hearBefore",
-    );
-    expect(told().tone).toBe("error");
   });
 
   it("escalates a matching status message when the command refuses", async () => {

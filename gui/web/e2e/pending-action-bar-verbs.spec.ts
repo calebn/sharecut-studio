@@ -222,22 +222,38 @@ test.describe("desktop: Keep, a refused Cut and an edge drag still settling", ()
       await expect(cut).toBeEnabled();
     });
   });
-  test("B with nothing selected says so calmly, and plays once a suggestion is selected", async ({
-    page,
-  }) => {
-    const calm = "Select a suggestion, then press B to hear it applied.";
-    const toast = page.locator(".ui-toast-region--app .ui-toast");
-    await openProject(page, e2eProjectPath);
-    await page.keyboard.press("b");
-    await expect(toast.getByText(calm, { exact: true })).toBeVisible();
-    await expect(page.locator(".ui-toast--error")).toHaveCount(0);
-    await withSuggestion(page, false, async () => {
-      const preview = page.waitForRequest((request) =>
-        request.url().includes("/api/pending-preview?"),
-      );
+});
+
+for (const shell of [
+  { name: "desktop", width: 1280, height: 800, touch: false },
+  { name: "phone", width: 390, height: 844, touch: true },
+]) {
+  test.describe(`${shell.name}: B with nothing selected`, () => {
+    test.use({
+      viewport: { width: shell.width, height: shell.height },
+      hasTouch: shell.touch,
+      isMobile: shell.touch,
+    });
+
+    test("says so calmly, and plays once a suggestion is selected", async ({
+      page,
+    }) => {
+      const calm = "Select a suggestion to hear it applied.";
+      const toast = page.locator(".ui-toast-region--app .ui-toast");
+      await openProject(page, e2eProjectPath);
       await page.keyboard.press("b");
-      await preview;
+      const sentence = toast.getByText(calm, { exact: true });
+      await expect(sentence).toBeVisible();
+      await expect(sentence).toBeInViewport();
       await expect(page.locator(".ui-toast--error")).toHaveCount(0);
+      if (shell.touch) return;
+      await withSuggestion(page, false, async () => {
+        const preview = page.waitForRequest((request) =>
+          request.url().includes("/api/pending-preview?"),
+        );
+        await page.keyboard.press("b");
+        await preview;
+      });
     });
   });
-});
+}

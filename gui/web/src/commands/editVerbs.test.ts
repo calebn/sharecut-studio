@@ -2065,12 +2065,16 @@ describe("comment, bleed and social verbs", () => {
     host(null);
     expect(await runEditVerb("hearAfter", factsOf()!)).toMatchObject({
       status: "disabled",
-      reason: "Select a suggestion, then press B to hear it applied.",
+      reason: "Select a suggestion to hear it applied.",
+      hint: true,
     });
     expect(await runEditVerb("hearBefore", factsOf()!)).toMatchObject({
       status: "disabled",
       reason: "Select a suggestion to hear it",
     });
+    expect(await runEditVerb("hearBefore", factsOf()!)).not.toHaveProperty(
+      "hint",
+    );
     expect(playRange).not.toHaveBeenCalled();
   });
 

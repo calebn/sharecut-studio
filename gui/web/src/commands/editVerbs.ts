@@ -115,6 +115,7 @@ const disabled = (reason: string): ExecuteResult => ({
   status: "disabled",
   reason,
 });
+const SELECT_TO_HEAR_APPLIED = "Select a suggestion to hear it applied.";
 const OK: ExecuteResult = { status: "ok" };
 
 type DawState = ReturnType<typeof useDawStore.getState>;
@@ -278,11 +279,9 @@ async function hearSide(
   if (facts.kind === "bleed") return hearBleed(side === "current");
   const s = useDawStore.getState();
   if (facts.kind !== "suggestion" || s.selection?.kind !== "pending")
-    return disabled(
-      side === "suggested"
-        ? "Select a suggestion, then press B to hear it applied."
-        : "Select a suggestion to hear it",
-    );
+    return side === "suggested"
+      ? { status: "disabled", reason: SELECT_TO_HEAR_APPLIED, hint: true }
+      : disabled("Select a suggestion to hear it");
   const id = s.selection.id;
   const mode =
     side ??

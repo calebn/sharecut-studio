@@ -294,7 +294,6 @@ export const COMMANDS: Record<string, CommandDef> = {
     keywords: ["suggested", "edited"],
     when: "editStage",
     announcesRefusal: true,
-    quietRefusal: true,
     notes: "B: the selected suggestion applied",
   },
   "edit.keep": {
