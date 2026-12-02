@@ -147,6 +147,7 @@ export function registerHostCommands(): void {
         };
       }
       if (started.mode === "job") {
+        useDawStore.getState().setRenderPreviewOwnJobId(started.job.id);
         seedStudioJob(started.job);
         const done = await waitForPipelineJob(started.job.id);
         if (done.status === "error") {

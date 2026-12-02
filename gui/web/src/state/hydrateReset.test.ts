@@ -40,6 +40,7 @@ const RESET_ON_SWITCH: Reset = {
   highlightStaleRender: false,
   renderPreviewBusy: false,
   renderPreviewManual: false,
+  renderPreviewOwnJobId: null,
   chapterAddPending: false,
   joinMutationInFlight: false,
   pendingDecisionInFlight: null,

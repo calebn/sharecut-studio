@@ -552,9 +552,17 @@ chip copy for that job until project reset, including progress, success, errors
 and cancellation.
 The automatic mix rebuild (`render_preview`) is left out of that chip copy:
 `useMixUpdateAnnouncement`, also mounted by `StatusLive`, speaks one settled
-session per burst ("Updating the mix" only if still running after 2 s, then
-"Mix ready" or "Mix update stopped" after 2 s of quiet, silent when fast or
-when the refresh was manual), and a failure from another client at once.
+session per burst: "Updating the mix" only when one rebuild has itself been
+running for 2 s (a quick rebuild stays silent, also later in the same burst),
+then "Mix ready" or "Mix update stopped" once nothing has run for 3.5 s and the
+refresh command is idle, even if another job took the status chip meanwhile.
+A manual Refresh mix keeps the refresh command's own lines. A failure started
+elsewhere (agent, MCP, another tab) is spoken at once as "The mix couldn't
+update." and, for a missing model, its plain "is not downloaded" line, never
+the server text; this tab's own failure is told by the refresh command alone
+("Refresh failed: ..."), and a finished failure older than 30 s that arrives
+with the first status is not replayed. Guests still hear the raw progress of
+their progress-plane jobs.
 Each failure fragment is sanitized before joining trusted progress, with one
 sentence boundary between fragments. Only verified fragments enter the success toast.
 Failures use their existing row while mounted and reach the shell's live region
