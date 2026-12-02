@@ -475,12 +475,16 @@ for (const { title, pending, latched } of [
     await page.clock.runFor(HOLD_MS);
     await expect(chooser(page)).toHaveCount(0);
     await touch(cdp, "touchEnd");
+    await page.clock.runFor(HOLD_MS);
+    await expect(chooser(page)).toHaveCount(0);
 
     await touch(cdp, "touchStart", [at]);
     await expect(chooser(page)).toBeVisible();
     await interrupt(latched);
     await expect(chooser(page)).toHaveCount(0);
     await touch(cdp, "touchEnd");
+    await page.clock.runFor(HOLD_MS);
+    await expect(chooser(page)).toHaveCount(0);
 
     expect(await openAt(cdp, page, at)).toBe(true);
     await page.keyboard.press("Escape");
