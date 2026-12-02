@@ -80,8 +80,11 @@ class TranscriptRefineService(ReviewGateService):
                     raise TranscriptGateMovedError(
                         "The transcript check was changed since. Nothing was undone."
                     )
-                self.gate.mark_pending(self.ws.project, source="user", notes="Reopened from Undo")
-                self.ws.save()
+                self._stamp(
+                    lambda: self.gate.mark_pending(
+                        self.ws.project, source="user", notes="Reopened from Undo"
+                    )
+                )
         return self.gate_status()
 
     def _require_unchanged(self, expected_fingerprint: str | None) -> None:
