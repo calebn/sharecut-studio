@@ -1308,6 +1308,103 @@ def test_manifest_reuses_encodes_and_keeps_distinct_recording_bindings(
     assert all(not path.exists() for path in paths[:3])
 
 
+@pytest.mark.parametrize("removal_order", [("host", "peer"), ("peer", "host")])
+@pytest.mark.parametrize("mode", ["stub", "real", "copy"])
+def test_later_context_shares_proxy_bytes_after_reopen(
+    workspace, gentle_wav, request, monkeypatch, removal_order, mode
+):
+    if mode != "real":
+        request.getfixturevalue("fast_encode")
+    if mode == "copy":
+        link = os.link
+
+        def refuse_accepted_link(source, destination):
+            if destination.name == ".link":
+                raise OSError("synthetic hard-link refusal")
+            return link(source, destination)
+
+        monkeypatch.setattr(os, "link", refuse_accepted_link)
+    ws = workspace
+    (ws.project.raw_dir() / "take.wav").write_bytes(gentle_wav.read_bytes())
+    with ws.transaction() as project:
+        project.sources = [SourceRecording(id="take", path="raw/take.wav")]
+        project.tracks.append(
+            Track(id="control", label="Control", media=MediaAsset(path="raw/host.wav"))
+        )
+        project.clips = [
+            Clip(
+                id="host-take",
+                track_id="host",
+                source_id="take",
+                source_start=0,
+                source_end=1,
+                timeline_start=0,
+            )
+        ]
+    first = pv.ensure_proxy_manifest(ws)
+    host = first.artifacts[first.occurrences["host-take"].artifact_id]
+    original_identity = _chunk(ws, host).stat()
+
+    ws = ProjectWorkspace.open(ws.path)
+    with ws.transaction() as project:
+        project.tracks.append(Track(id="peer", label="Peer", media=MediaAsset(path="raw/host.wav")))
+        project.clips.append(
+            Clip(
+                id="peer-take",
+                track_id="peer",
+                source_id="take",
+                source_start=0,
+                source_end=1,
+                timeline_start=1,
+            )
+        )
+    second = pv.ensure_proxy_manifest(ws)
+    assert second.occurrences["host-take"].artifact_id == host.hash
+    peer = second.artifacts[second.occurrences["peer-take"].artifact_id]
+    assert host.context_track_id == "host"
+    assert peer.context_track_id == "peer"
+    assert peer.chunk_sha256 == host.chunk_sha256
+
+    ws = ProjectWorkspace.open(ws.path)
+    for index, expected in enumerate(host.chunk_sha256):
+        host_path = pv.accepted_proxy_chunk_path(ws, "host", index, expected_hash=host.hash)
+        peer_path = pv.accepted_proxy_chunk_path(ws, "peer", index, expected_hash=peer.hash)
+        assert host_path != peer_path
+        assert sha256_file(host_path) == sha256_file(peer_path) == expected
+        assert os.path.samefile(host_path, peer_path) == (mode != "copy")
+    assert os.path.samestat(_chunk(ws, host).stat(), original_identity)
+
+    artifacts = {"host": host, "peer": peer}
+    for index, context in enumerate(removal_order):
+        removed = artifacts[context]
+        removed_path = _chunk(ws, removed)
+        with ws.transaction() as project:
+            project.clips = [clip for clip in project.clips if clip.track_id != context]
+            project.tracks = [track for track in project.tracks if track.id != context]
+        pv.ensure_proxy_manifest(ws)
+        retained = pv.accepted_proxy_chunk_path(ws, context, 0, expected_hash=removed.hash)
+        assert sha256_file(retained) == removed.chunk_sha256[0]
+        with ws.transaction() as project:
+            project.processing_chains = [
+                ProcessingChain(
+                    track_id="control",
+                    effects=[
+                        ProcessingEffect(effect="highpass", params={"frequency": 200 + index * 100})
+                    ],
+                )
+            ]
+        pv.ensure_proxy_manifest(ws)
+        assert not removed_path.parent.exists()
+        ws = ProjectWorkspace.open(ws.path)
+        if index == 0:
+            survivor = artifacts[removal_order[1]]
+            surviving_path = pv.accepted_proxy_chunk_path(
+                ws, survivor.context_track_id, 0, expected_hash=survivor.hash
+            )
+            assert sha256_file(surviving_path) == survivor.chunk_sha256[0]
+    assert all(not _chunk(ws, artifact).parent.exists() for artifact in artifacts.values())
+
+
 def test_proxy_manifest_releases_pcm_before_rendering_the_next_recording(
     workspace, monkeypatch, gentle_wav
 ):

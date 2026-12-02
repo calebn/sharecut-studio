@@ -463,6 +463,36 @@ class _EncodedChunks:
     digests: tuple[str, ...]
 
 
+def _share_accepted_chunks(
+    project: EpisodeProject,
+    artifact: ProxyPublishedArtifact,
+    private: Path,
+    accepted: list[ProxyPublishedArtifact],
+) -> None:
+    for donor in accepted:
+        if (
+            donor.context_track_id == artifact.context_track_id
+            or donor.chunk_sha256 != artifact.chunk_sha256
+            or _geometry(donor) != _geometry(artifact)
+        ):
+            continue
+        try:
+            _verify(project, donor)
+        except (CodedValueError, CodedKeyError, OSError):
+            continue
+        source = artifact_directory(project, donor.context_track_id, donor.hash)
+        staged_link = private / ".link"
+        for index in range(artifact.chunk_count):
+            name = f"{index:05d}.mp3"
+            try:
+                os.link(source / name, staged_link)
+            except OSError:
+                # The already encoded private copy remains available.
+                continue
+            os.replace(staged_link, private / name)
+        return
+
+
 def _prepare(
     project: EpisodeProject,
     inputs: SourceProxyInputs,
@@ -575,7 +605,6 @@ def _prepare(
         digests = _measure(private, descriptor)
         if donor is not None and tuple(digests) != donor.digests:
             raise _damaged()
-        _sync_directory(private)
         descriptor.hash = _content_hash(input_hash, descriptor, digests)
         artifact = ProxyPublishedArtifact(
             **descriptor.model_dump(),
@@ -583,6 +612,9 @@ def _prepare(
             input_hash=input_hash,
             chunk_sha256=digests,
         )
+        if donor is None:
+            _share_accepted_chunks(project, artifact, private, accepted)
+        _sync_directory(private)
         if encodes is not None and encode_key is not None and donor is None:
             encodes[encode_key] = _EncodedChunks(private, tuple(digests))
         return _PreparedArtifact(inputs, artifact, private)
