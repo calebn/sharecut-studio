@@ -117,7 +117,9 @@ async function noRowOverStrip(
   await finger.up();
   await inspectSelection(page);
   await expect(page.locator(".sys-inspector--phone")).toBeVisible();
-  await page.waitForTimeout(600);
+  await expect
+    .poll(() => stacking(page))
+    .toMatchObject({ stripEdge: "strip", rowMiddle: "row" });
   await shot("1-strip");
   const resting = await stacking(page);
 

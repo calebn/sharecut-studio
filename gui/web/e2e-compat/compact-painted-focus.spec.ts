@@ -3,6 +3,7 @@ import { emptyEnvelopeProject } from "../e2e/envelopeCreationEvidence";
 import {
   controlGeometry,
   pointerControl,
+  waitForSettledLayout,
 } from "../e2e/inspectorResponsiveEvidence";
 import { test } from "../e2e/interactionEvidence";
 import { rememberInspectorDetent } from "../e2e/phoneTimeline";
@@ -123,7 +124,7 @@ for (const { cell: width, theme } of withAppearance([667, 767])) {
             if (!id || seen.has(id)) continue;
             seen.add(id);
             await expect(active).toBeFocused();
-            await page.waitForTimeout(50);
+            await waitForSettledLayout(active);
             // The takeover dialog's body paints the ring inside the control
             // as an inset box-shadow (#184), not an outline.
             const insetRing = await active.evaluate((element) => {

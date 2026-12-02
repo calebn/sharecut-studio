@@ -215,7 +215,7 @@ export async function captureInspector(
   });
 }
 
-async function waitForSettledLayout(target: Locator) {
+export async function waitForSettledLayout(target: Locator) {
   const settled = await target.evaluate(async (element) => {
     const read = () => {
       const { x, y, width, height } = element.getBoundingClientRect();
