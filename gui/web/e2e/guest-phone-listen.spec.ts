@@ -295,6 +295,33 @@ test("a Commenter can scrub a folded dock with Chapters at 32 px text on a 320 p
       await expect
         .poll(async () => Number(await overview.getAttribute("aria-valuenow")))
         .toBeGreaterThan(0);
+
+      let failAudio = true;
+      await guest.route(
+        (url) => /\/daw\/proxy\/[^/]+\/[^/]+\/\d+$/.test(url.pathname),
+        (route) => (failAudio ? route.abort("failed") : route.continue()),
+      );
+      await overview.press("Home");
+      await expect(overview).toHaveAttribute("aria-valuenow", "0");
+      await play.tap();
+      await expect(
+        guest.locator(".sys-player-pill.sys-pill--danger"),
+      ).toHaveAttribute("title", "Audio failed to load");
+      const retry = guest.getByRole("button", { name: "Retry", exact: true });
+      await expectReached(guest.locator(".sys-listen-dock-elapsed"));
+      for (const control of [
+        overview,
+        play,
+        chapters,
+        commentButton(guest),
+        retry,
+      ]) {
+        await expectReached(control);
+        await expectTouchTarget(control);
+      }
+      failAudio = false;
+      await retry.tap();
+      await expect(retry).toHaveCount(0);
     },
   );
 });

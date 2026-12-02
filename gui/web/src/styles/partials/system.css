@@ -2043,6 +2043,23 @@ html[data-frame-short] .sys-listen-dock-comment {
     inline-size: calc(var(--listen-dock-target) + var(--space-0));
     block-size: calc(var(--listen-dock-target) + var(--space-0));
   }
+
+  html[data-frame-short] .sys-listen-dock:has(.sys-player-retry) {
+    column-gap: 0;
+  }
+
+  html[data-frame-short] .sys-listen-dock-centre:has(.sys-player-retry) {
+    flex-direction: column;
+    gap: 0;
+  }
+
+  html[data-frame-short]
+    .sys-listen-dock-centre:has(.sys-player-retry)
+    :is(.sys-player-retry, .sys-listen-dock-status-btn) {
+    min-inline-size: var(--listen-dock-target);
+    min-block-size: var(--listen-dock-target);
+    padding: 0 var(--space-0);
+  }
 }
 
 /* The tab bar folds into the header's stage menu, and the Edit rows and the
