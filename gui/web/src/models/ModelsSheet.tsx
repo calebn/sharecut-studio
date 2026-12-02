@@ -11,6 +11,7 @@ import {
   TOOLS_MISSING_DESKTOP_DETAIL,
   TOOLS_MISSING_REINSTALL_DETAIL,
   unsupportedSentence,
+  versionProblemSentence,
 } from "./unsupported";
 import { useModels } from "./useModels";
 import { WhisperSize } from "./WhisperSize";
@@ -73,7 +74,9 @@ export function ModelsSheet({ open, onClose }: Props) {
               detail={
                 desktop
                   ? TOOLS_MISSING_DESKTOP_DETAIL
-                  : TOOLS_MISSING_REINSTALL_DETAIL
+                  : !onPhone && tools.versionProblem
+                    ? versionProblemSentence(tools.versionProblem)
+                    : TOOLS_MISSING_REINSTALL_DETAIL
               }
               action={
                 desktop

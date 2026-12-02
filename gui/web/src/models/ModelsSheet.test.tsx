@@ -34,6 +34,17 @@ vi.mock("../api", async (importOriginal) => {
 
 const fetchStatus = vi.mocked(api.fetchBootstrapStatus);
 
+const oldAudioTools = {
+  state: "missing",
+  source: "unavailable",
+  hint: "Private path /tmp/audio-tools/ffmpeg",
+  version_problem: {
+    kind: "unsupported",
+    found: { ffmpeg: "7.1.5", ffprobe: "7.1.5" },
+    needed: "9.0.2",
+  },
+} satisfies BootstrapStatus["tools"]["ffmpeg"];
+
 afterEach(() => {
   fetchStatus.mockReset();
   tauri.on = false;
@@ -573,17 +584,29 @@ describe("ModelsSheet", () => {
     ).toBeTruthy();
   });
 
+  it("names the installed and required audio tool versions in a narrow browser", () => {
+    mount(
+      registryRows(),
+      {
+        status: modelStatus(registryRows(), {
+          tools: { ffmpeg: oldAudioTools },
+        }),
+      },
+      "phone",
+    );
+    expect(
+      screen.getByText(
+        "This computer has FFmpeg 7.1.5 and FFprobe 7.1.5, but ShareCut needs 9.0.2 or a later 9.x.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/Reinstall ShareCut Studio/)).toBeNull();
+    expect(screen.queryByText(/Private path/)).toBeNull();
+  });
+
   it("says plainly to download the app again in the desktop app", () => {
     tauri.on = true;
     const status = modelStatus(registryRows());
-    status.tools = {
-      ffmpeg: {
-        state: "missing",
-        source: "unavailable",
-        hint: null,
-        version_problem: null,
-      },
-    };
+    status.tools = { ffmpeg: oldAudioTools };
     render(<ModelsSheet open onClose={vi.fn()} />, {
       wrapper: modelsWrapper(modelsApi({ status })),
     });
@@ -593,6 +616,7 @@ describe("ModelsSheet", () => {
     ).toBeTruthy();
     expect(screen.queryByText("Audio tools are unavailable")).toBeNull();
     expect(screen.queryByText(/Reinstall ShareCut Studio/)).toBeNull();
+    expect(screen.queryByText(/This computer has FFmpeg/)).toBeNull();
   });
 
   it("offers Check again on the desktop row and refreshes the status", async () => {
@@ -622,14 +646,7 @@ describe("ModelsSheet", () => {
       host: IOS_HOST,
       whisper_model: "small.en-q5_1",
       whisper_models: IOS_WHISPER_CATALOG,
-      tools: {
-        ffmpeg: {
-          state: "missing",
-          source: "unavailable",
-          hint: null,
-          version_problem: null,
-        },
-      },
+      tools: { ffmpeg: oldAudioTools },
     });
     render(<ModelsSheet open onClose={vi.fn()} />, {
       wrapper: modelsWrapper(modelsApi({ status })),
@@ -639,6 +656,7 @@ describe("ModelsSheet", () => {
       screen.getByText("Reinstall ShareCut Studio to restore them."),
     ).toBeTruthy();
     expect(screen.queryByText(/Download ShareCut Studio again/)).toBeNull();
+    expect(screen.queryByText(/This computer has FFmpeg/)).toBeNull();
   });
 
   it("is the full-height bottom sheet on a phone", () => {
