@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -302,7 +302,7 @@ describe("SetupCard checking", () => {
         onNotNow={noop}
       />,
     );
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
     act(() => {
       vi.advanceTimersByTime(300);
     });
@@ -327,7 +327,14 @@ describe("SetupCard checking", () => {
     act(() => {
       vi.advanceTimersByTime(8000);
     });
-    expect(screen.getByText("Couldn't check what's installed.")).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Couldn't check what's installed.",
+    );
+    expect(
+      within(
+        screen.getByRole("region", { name: "Get ShareCut ready" }),
+      ).getByText("Couldn't check what's installed."),
+    ).toBeVisible();
     screen.getByRole("button", { name: "Try again" }).click();
     expect(onRetry).toHaveBeenCalledOnce();
   });
@@ -383,3 +390,61 @@ describe("SetupCard cancel", () => {
     ).toHaveFocus();
   });
 });
+
+it("returns focus to Get ready when Check again finds the audio tools", async () => {
+  function Harness() {
+    const [state, setState] = useState<"tools-missing" | "needed">(
+      "tools-missing",
+    );
+    return (
+      <SetupCard
+        state={state}
+        sizeLabel="about 2 GB"
+        onGetReady={noop}
+        onChoose={noop}
+        onCancel={noop}
+        onRetry={() => setState("needed")}
+        onNotNow={noop}
+      />
+    );
+  }
+
+  render(<Harness />);
+  const user = userEvent.setup();
+  screen.getByRole("button", { name: "Check again" }).focus();
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("button", { name: "Get ready" })).toHaveFocus();
+});
+
+it.each([false, true])(
+  "recovers Check again after a missing-tools retry unless focus moved (%s)",
+  async (moveFocus) => {
+    const card = (state: "tools-missing" | "checking") => (
+      <>
+        <button type="button">Other action</button>
+        <SetupCard
+          state={state}
+          sizeLabel="about 2 GB"
+          onGetReady={noop}
+          onChoose={noop}
+          onCancel={noop}
+          onRetry={noop}
+          onNotNow={noop}
+        />
+      </>
+    );
+
+    const { rerender } = render(card("tools-missing"));
+    const user = userEvent.setup();
+    const retry = screen.getByRole("button", { name: "Check again" });
+    retry.focus();
+    await user.keyboard("{Enter}");
+    const other = screen.getByRole("button", { name: "Other action" });
+    if (moveFocus) other.focus();
+    rerender(card("checking"));
+    rerender(card("tools-missing"));
+    expect(
+      moveFocus ? other : screen.getByRole("button", { name: "Check again" }),
+    ).toHaveFocus();
+  },
+);
