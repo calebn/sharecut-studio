@@ -215,6 +215,60 @@ export async function captureInspector(
   });
 }
 
+async function waitForSettledLayout(target: Locator) {
+  const settled = await target.evaluate(async (element) => {
+    const read = () => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return [x, y, width, height, element.scrollLeft, element.scrollTop];
+    };
+    let previous = read();
+    let consecutive = 0;
+    for (let frame = 0; frame < 120; frame += 1) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const current = read();
+      consecutive = current.every(
+        (value, index) => Math.abs(value - previous[index]) < 0.25,
+      )
+        ? consecutive + 1
+        : 0;
+      if (consecutive === 3) return true;
+      previous = current;
+    }
+    return false;
+  });
+  expect(settled, "Inspector target or scroll position did not settle").toBe(
+    true,
+  );
+}
+
+async function wheelAndSettle(page: Page, scroller: Locator, delta: number) {
+  const direction = Math.sign(delta);
+  const before = await scroller.evaluate((element, sign) => {
+    const top = element.scrollTop;
+    const room =
+      sign < 0 ? top : element.scrollHeight - element.clientHeight - top;
+    return {
+      top,
+      canMove:
+        sign !== 0 &&
+        room > 1 &&
+        /auto|scroll/.test(getComputedStyle(element).overflowY),
+    };
+  }, direction);
+  await page.mouse.wheel(0, delta);
+  if (before.canMove) {
+    await expect
+      .poll(
+        async () =>
+          ((await scroller.evaluate((element) => element.scrollTop)) -
+            before.top) *
+          direction,
+      )
+      .toBeGreaterThan(0);
+  }
+  await waitForSettledLayout(scroller);
+}
+
 export async function wheelInspector(
   page: Page,
   receipts: InteractionReceipt[],
@@ -261,8 +315,7 @@ export async function wheelInspector(
   expect(anchor.usable, JSON.stringify(anchor)).toBe(true);
   const { point } = anchor;
   await page.mouse.move(point.x, point.y);
-  await page.mouse.wheel(0, delta);
-  await page.waitForTimeout(100);
+  await wheelAndSettle(page, body, delta);
 }
 
 export async function exposeControl(
@@ -337,7 +390,8 @@ export async function pointerControl(
       observation: geometry,
     });
     for (let step = 0; step < 20 && !geometry.fullyVisible; step++) {
-      const timeline = await controlGeometry(page.locator(".timeline-scroll"));
+      const scroller = page.locator(".timeline-scroll");
+      const timeline = await controlGeometry(scroller);
       const area = timeline.measured[0];
       const left = Math.max(area.rect.left, area.clip.left),
         right = Math.min(area.rect.right, area.clip.right);
@@ -356,21 +410,11 @@ export async function pointerControl(
         observation: { point, delta, timeline },
       });
       await page.mouse.move(point.x, point.y);
-      await page.mouse.wheel(0, delta);
-      await page.waitForTimeout(100);
+      await wheelAndSettle(page, scroller, delta);
       geometry = await controlGeometry(control, true);
     }
   }
-  for (let step = 0; step < 12; step++) {
-    const prior = geometry;
-    await page.waitForTimeout(80);
-    geometry = await controlGeometry(control, identity);
-    if (
-      Math.abs(geometry.rect.x - prior.rect.x) < 0.25 &&
-      Math.abs(geometry.rect.y - prior.rect.y) < 0.25
-    )
-      break;
-  }
+  await waitForSettledLayout(control);
   await page.screenshot();
   geometry = await controlGeometry(control, identity);
   receipts.push({
