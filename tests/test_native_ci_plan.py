@@ -559,7 +559,7 @@ def test_workload_direct_sources_and_actions_select_their_consumers() -> None:
         (["gui/web/src/App.tsx"], 1, 0),
         (["src/podcast_mcp/edits/tighten/propose.py"], 4, 1),
         (["contracts/test-wait-allowlist.json"], 0, 0),
-        (["contracts/ffmpeg-artifacts.json"], 6, 1),
+        (["contracts/ffmpeg-artifacts.json"], 7, 1),
         ([], 12, 1),
     ],
 )
