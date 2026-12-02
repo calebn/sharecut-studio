@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { deferred } from "../src/test/deferred";
 import { expectPageAxeClean } from "./axe";
 import { hostList } from "./guestLink";
 import { createRecordRoom } from "./recordRoom";
@@ -102,23 +103,29 @@ test.describe("Invite sheet", () => {
     await withShareableProject(async (projectPath) => {
       const sheet = await openInvite(page, projectPath);
       let creates = 0;
+      const allowCreate = deferred();
       await page.route("**/api/shares", async (route) => {
         if (route.request().method() !== "POST") return route.fallback();
         creates += 1;
-        await new Promise((resolve) => setTimeout(resolve, 800));
+        await allowCreate.promise;
         await route.fallback();
       });
-      await sheet
-        .getByRole("button", { name: "Copy new Commenter link" })
-        .click();
-      const making = sheet.getByRole("button", {
-        name: "Making link… new Commenter link",
-      });
-      await expect(making).toBeVisible({ timeout: 100 });
-      await expect(making).toHaveAttribute("aria-disabled", "true");
-      await expect(making).toBeFocused();
-      await making.click({ force: true });
-      await page.keyboard.press("Enter");
+      try {
+        await sheet
+          .getByRole("button", { name: "Copy new Commenter link" })
+          .click();
+        const making = sheet.getByRole("button", {
+          name: "Making link… new Commenter link",
+        });
+        await expect(making).toBeVisible();
+        await expect(making).toHaveAttribute("aria-disabled", "true");
+        await expect(making).toBeFocused();
+        await expect.poll(() => creates).toBe(1);
+        await making.click({ force: true });
+        await page.keyboard.press("Enter");
+      } finally {
+        allowCreate.resolve();
+      }
       await expect(
         sheet.getByRole("button", { name: "Copied Commenter link" }),
       ).toBeVisible();
