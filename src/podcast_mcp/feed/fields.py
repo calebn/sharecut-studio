@@ -507,7 +507,7 @@ def cover_file_name(project_name: str, source: str) -> str:
 
 def _channel_image(res: Resolution, value: str) -> Auto:
     """Show artwork named by an address stands as is; a file here is hosted beside the audio."""
-    if not is_local_art(value):
+    if not is_local_art(value) or "channel.image" in res.refused_pins:
         return Found(value, Derived(rule="the address"))
     if res.inputs.show_art is None:
         return Missing(f"The artwork file {Path(value).name} is missing.", _CHOOSE_ART)
