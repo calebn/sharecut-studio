@@ -319,17 +319,24 @@ test("a visible timed clip mounts waveform pieces on its first frames", async ({
         true,
       );
 
-      const scroller = page.locator(".timeline-scroll");
-      const viewportWidth = await scroller.evaluate((node) => node.clientWidth);
+      const mountedPieces = page
+        .locator('[data-clip-id="timed"]')
+        .getByTestId(timelineTestIds.waveformPiece);
+      await expect(mountedPieces).toHaveCount(TIMED_PIECES);
+
+      const viewportWidth = await page
+        .locator(".timeline-scroll")
+        .evaluate((node) => node.clientWidth);
       await zoomTimelineIn(page, {
         maxSteps: 16,
         minRangePx: viewportWidth * 3,
       });
-      const mountedPieces = page
-        .locator('[data-clip-id="timed"]')
-        .getByTestId(timelineTestIds.waveformPiece);
-      await expect.poll(() => mountedPieces.count()).toBeLessThan(TIMED_PIECES);
-      await expect(mountedPieces.first()).toBeAttached();
+      await expect
+        .poll(async () => {
+          const count = await mountedPieces.count();
+          return count > 0 && count < TIMED_PIECES;
+        })
+        .toBe(true);
     },
     switchE2eProject,
     createManyPieceProject,
