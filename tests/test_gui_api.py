@@ -1656,6 +1656,108 @@ def test_api_project_create_and_open(tmp_path, monkeypatch) -> None:
     assert client.post("/api/project/open", json={"path": project_path}).status_code == 403
 
 
+def _create_client(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from podcast_mcp.gui.server import create_app
+
+    monkeypatch.setattr(
+        "podcast_mcp.gui.routes.project.peer_host",
+        lambda _request: "127.0.0.1",
+    )
+    return TestClient(create_app(served_project=None), raise_server_exceptions=False)
+
+
+def test_api_project_create_refuses_relative_workspace_dir(tmp_path, monkeypatch) -> None:
+    pytest.importorskip("fastapi")
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)
+    monkeypatch.setenv("PODCAST_WORKSPACE_ROOT", str(tmp_path / "ws"))
+    client = _create_client(monkeypatch)
+
+    res = client.post("/api/project/create", json={"workspace_dir": "relative/dir"})
+
+    assert res.status_code == 400, res.text
+    assert res.headers["X-Sharecut-Error-Code"] == "project_path_invalid"
+    assert "is not an absolute folder path" in res.text
+    assert "relative/dir" in res.text
+    assert list(cwd.iterdir()) == []
+
+
+def test_api_project_create_relative_surrogate_is_400_not_500(tmp_path, monkeypatch) -> None:
+    pytest.importorskip("fastapi")
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)
+    client = _create_client(monkeypatch)
+
+    res = client.post(
+        "/api/project/create",
+        content=b'{"workspace_dir": "rel/\\udc80dir"}',
+        headers={"Content-Type": "application/json"},
+    )
+
+    assert res.status_code == 400, res.text
+    assert res.headers["X-Sharecut-Error-Code"] == "project_path_invalid"
+    assert "udc80" in res.text
+    assert list(cwd.iterdir()) == []
+
+
+def test_api_project_create_expands_tilde_workspace_dir(tmp_path, monkeypatch) -> None:
+    pytest.importorskip("fastapi")
+    from pathlib import Path
+
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    client = _create_client(monkeypatch)
+
+    res = client.post("/api/project/create", json={"workspace_dir": "~/something"})
+
+    assert res.status_code == 200, res.text
+    project_path = Path(res.json()["project_path"])
+    assert project_path == (home / "something" / "episode.sharecut").resolve()
+    assert project_path.exists()
+
+
+def test_api_project_create_empty_workspace_dir_uses_default(tmp_path, monkeypatch) -> None:
+    pytest.importorskip("fastapi")
+    from pathlib import Path
+
+    root = tmp_path / "ws"
+    monkeypatch.setenv("PODCAST_WORKSPACE_ROOT", str(root))
+    client = _create_client(monkeypatch)
+
+    res = client.post("/api/project/create", json={"workspace_dir": "", "name": "Demo"})
+
+    assert res.status_code == 200, res.text
+    assert Path(res.json()["project_path"]).parent == (root / "Demo").resolve()
+
+
+def test_api_project_create_no_home_is_400_not_500(tmp_path, monkeypatch) -> None:
+    pytest.importorskip("fastapi")
+    from pathlib import Path
+
+    def _no_home(self):
+        raise RuntimeError("Could not determine home directory.")
+
+    monkeypatch.setenv("PODCAST_WORKSPACE_ROOT", str(tmp_path / "ws"))
+    client = _create_client(monkeypatch)
+    monkeypatch.setattr(Path, "expanduser", _no_home)
+
+    res = client.post("/api/project/create", json={"workspace_dir": "~/something"})
+
+    assert res.status_code == 400, res.text
+    assert res.headers["X-Sharecut-Error-Code"] == "project_path_invalid"
+    assert "Could not expand" in res.text
+    assert "no home folder was found for it" in res.text
+    assert "Use a full path such as /home/you/episodes." in res.text
+    assert not (tmp_path / "ws").exists()
+    assert not (tmp_path / "something").exists()
+
+
 def test_api_project_pick(tmp_path, monkeypatch) -> None:
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
