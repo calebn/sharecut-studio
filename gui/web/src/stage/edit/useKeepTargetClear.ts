@@ -1,9 +1,12 @@
 /**
  * The phone Inspector sheet covers the lower part of a phone held upright, so
  * while it is open for a timeline target (a clip, a pending edit, an envelope
- * point, a chapter or an automatic-reduction band) this scrolls the target above
- * the sheet, and again whenever the sheet resizes (a detent, a rotation) or the
- * bands arrive. A timeline drag leaves the page where it is until release.
+ * point, a chapter or an automatic-reduction band) or for Script words, this
+ * scrolls the target above the sheet when it opens, when it changes height (a
+ * detent, a rotation), when the bands arrive, and when another word or range is
+ * picked. Once the sheet reaches the top of the Script body the Script is not
+ * scrolled further for it, and lowering the sheet reveals the word. A timeline
+ * drag leaves the page where it is until release.
  */
 import { useLayoutEffect, useSyncExternalStore } from "react";
 import { clipBleedSession } from "../../edit/clipBleedSession";
@@ -20,9 +23,22 @@ export function bandLocator(selection: Selection): string | null {
     : `[data-clip-id=${JSON.stringify(selection.id)}]`;
 }
 
+/** Selector of the selected Script words (a range keeps all of them marked). */
+export function scriptLocator(selection: Selection): string | null {
+  return selection?.kind === "transcriptRange" || selection?.kind === "range"
+    ? ".sys-script-body [data-selected]"
+    : null;
+}
+
+/** Changes when another word or range is picked, which the locator cannot tell. */
+export function scriptRevealKey(selection: Selection): string | null {
+  return scriptLocator(selection) ? JSON.stringify(selection) : null;
+}
+
 export function useKeepTargetClear(
   locate: string | null,
   paused = false,
+  key: string | null = null,
 ): void {
   // The bands render once the session reads them; a new read re-aims the scroll.
   const snapshot = useSyncExternalStore(
@@ -33,7 +49,7 @@ export function useKeepTargetClear(
   const active = locate !== null && !paused;
   useLayoutEffect(() => {
     if (active && locate) keepTargetClear(locate);
-  }, [active, locate, snapshot]);
+  }, [active, locate, snapshot, key]);
   useLayoutEffect(() => {
     if (!locate) return;
     return clearClearance;

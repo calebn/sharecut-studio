@@ -6343,6 +6343,7 @@ button.sys-scope:hover {
 
 .sys-script[data-layout="phone"] .sys-script-body {
   padding-inline: var(--space-4);
+  padding-block-end: calc(var(--space-5) + var(--sheet-clearance, 0rem));
   font-size: var(--font-size-reading-phone);
   line-height: 1.65;
 }

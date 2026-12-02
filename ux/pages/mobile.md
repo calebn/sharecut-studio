@@ -160,6 +160,8 @@ Escape also cancels an active clip body or chapter/social marker preview.
 Canceled pointer ownership cannot save on later held movement or release.
 Completed edits retain their existing command and Undo behavior.
 
+On a phone, the timeline scrolls the selected clip above the inspector sheet when the sheet opens or changes height, and the Script scrolls the selected words above it when the sheet opens, when it changes height, and when another word or range is picked; when the sheet reaches the top of the Script body, the Script is not scrolled further for it, and lowering the sheet reveals the word.
+
 Use Close or Escape to dismiss an inspector sheet. Closing the inspector
 clears that clip selection. While the sheet is open, Escape does not also
 run the timeline's clear-selection shortcut. A compact-to-regular inspector remount keeps the Cut anyway button
