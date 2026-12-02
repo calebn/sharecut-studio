@@ -1148,6 +1148,29 @@ def test_remove_whisper_counts_blob_payload_without_snapshot_links(tmp_path: Pat
     assert not folder.exists()
 
 
+def test_remove_whisper_also_frees_a_copy_under_the_former_repo_name(tmp_path: Path) -> None:
+    """A turbo copy that could not be moved to its new repo name (#3773) is removed too."""
+    from podcast_mcp.config.defaults import whisper_cache_dir
+    from podcast_mcp.engines.models.registry import remove_model
+    from podcast_mcp.engines.models.whisper import WHISPER_PINS
+
+    pin = WHISPER_PINS["large-v3-turbo"]
+    root = whisper_cache_dir()
+    folders = [
+        root / f"models--{repo.replace('/', '--')}" for repo in (pin.hf_repo, *pin.former_repos)
+    ]
+    assert len(folders) == 2
+    for folder in folders:
+        (folder / "blobs").mkdir(parents=True)
+        (folder / "blobs" / "weights").write_bytes(b"w" * 10)
+    other = root / "models--Systran--faster-whisper-large-v3"
+    (other / "blobs").mkdir(parents=True)
+
+    assert remove_model("whisper", "large-v3-turbo") == 20
+    assert not any(folder.exists() for folder in folders)
+    assert other.exists()
+
+
 @pytest.mark.parametrize("location", ["inside", "outside"])
 def test_remove_aligner_refuses_user_supplied_directory(tmp_path, monkeypatch, location):
     from podcast_mcp.config.defaults import word_aligner_cache_dir

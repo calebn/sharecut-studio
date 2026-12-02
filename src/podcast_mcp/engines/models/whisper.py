@@ -168,7 +168,9 @@ WHISPER_PINS: dict[str, PinnedSnapshot] = {
         ),
     ),
     "large-v3-turbo": PinnedSnapshot(
-        hf_repo="mobiuslabsgmbh/faster-whisper-large-v3-turbo",
+        # Moved from mobiuslabsgmbh to dropbox-dash (#3773); the commit and files are the same,
+        # so a copy cached under the old name is moved rather than downloaded again.
+        hf_repo="dropbox-dash/faster-whisper-large-v3-turbo",
         revision="0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf",
         file_sha256=(
             ("config.json", "b0253ea6c0d3bea6b1e19e91a02acfd3b53f4467362efcb5a3e6b16c9b3a9b7e"),
@@ -177,6 +179,7 @@ WHISPER_PINS: dict[str, PinnedSnapshot] = {
             ("tokenizer.json", _V3_TURBO_TOKENIZER_SHA256),
             ("vocabulary.json", _V3_VOCABULARY_SHA256),
         ),
+        former_repos=("mobiuslabsgmbh/faster-whisper-large-v3-turbo",),
     ),
     "large-v3": PinnedSnapshot(
         hf_repo="Systran/faster-whisper-large-v3",

@@ -67,6 +67,7 @@ from podcast_mcp.util.model_assets import (
     rnnoise_override,
     rnnoise_pin_mismatch,
 )
+from podcast_mcp.util.model_manifest import repo_cache_folder
 from podcast_mcp.util.model_missing import ModelMissing
 
 SetupTier = Literal["required", "recommended"]
@@ -271,7 +272,14 @@ def _whisper_downloaded(variant: str | None) -> list[Path]:
         raise ModelNotRemovable("The model cache is linked elsewhere, so Studio leaves it alone.")
     pin = WHISPER_PINS.get(model)
     if pin is not None:
-        return [root / f"models--{pin.hf_repo.replace('/', '--')}"]
+        # A copy still under a former repo name (one that could not be moved) is this
+        # model too, so Remove frees it; a linked one (symlink or junction) is the person's and
+        # stays.
+        return [repo_cache_folder(root, pin.hf_repo)] + [
+            folder
+            for folder in (repo_cache_folder(root, former) for former in pin.former_repos)
+            if folder.is_dir() and not _is_removal_link(folder)
+        ]
     return [entry for entry in root.iterdir() if cache_path_matches_model(f"{entry.name}/", model)]
 
 
