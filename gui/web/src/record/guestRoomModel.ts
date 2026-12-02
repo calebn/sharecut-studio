@@ -259,6 +259,7 @@ export function guestRoomPhase(
   snapshot: RecordSnapshot | null,
   options: {
     elapsedSinceSnapshotMs?: number;
+    producer?: boolean;
     upload?: RecordUploadProgress | null;
     /** Segments this device holds for the take. */
     localSegments: number | null;
@@ -274,6 +275,10 @@ export function guestRoomPhase(
     elapsedSinceSnapshotMs: options.elapsedSinceSnapshotMs,
     dropped: options.connected === false,
   });
+  const takeStopped = phase.kind === "saving" || phase.kind === "saved";
+  if (takeStopped && options.producer) {
+    return { kind: "recording-ended" };
+  }
   const { upload, localSegments } = options;
   const scan = deviceScan(
     options.localUnreadable,
@@ -311,7 +316,7 @@ export function guestRoomPhase(
     const host = guestHostName(snapshot);
     return host ? { kind: "waiting", host } : { kind: "waiting" };
   }
-  if (phase.kind === "saving" || phase.kind === "saved") {
+  if (takeStopped) {
     if (!upload || acknowledged) {
       return { kind: "saved" };
     }

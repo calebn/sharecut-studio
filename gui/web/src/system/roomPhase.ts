@@ -19,10 +19,13 @@ export type RoomPhase =
       failed?: boolean;
     }
   | { kind: "saved" }
+  | { kind: "recording-ended" }
   /** This page's room socket dropped on a live take. Recording goes on. */
   | { kind: "reconnecting"; paused: false; clockSec: number }
   /** This page's room socket dropped on a paused take. */
   | { kind: "reconnecting"; paused: true };
+
+export const RECORDING_ENDED_LABEL = "Recording ended.";
 
 export type Rendering = { state: StatusState; text: string; progress?: number };
 
@@ -109,6 +112,8 @@ export function roomPillRendering(
     }
     case "saved":
       return { state: "done", text: "Saved" };
+    case "recording-ended":
+      return { state: "not-yet", text: RECORDING_ENDED_LABEL };
     case "reconnecting":
       return {
         state: "offline",
