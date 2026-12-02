@@ -155,6 +155,7 @@ if TYPE_CHECKING:
         PREVIEW_POOL_WAIT_SEC,
         RoomToneMeasuringError,
         await_room_tone_pools,
+        require_approval_room_tone,
         require_room_tone_pools,
     )
     from podcast_mcp.services.document.segment_capture import parse_range, save_segment
@@ -389,6 +390,7 @@ __all__ = [
     "queue_room_tone_pools",
     "report_kit_offer",
     "report_segment_drift",
+    "require_approval_room_tone",
     "require_room_tone_pools",
     "run_comment_mutation_with_file_revisions",
     "save_segment",
@@ -433,6 +435,7 @@ _MODULE_BY_NAME = {
     "PREVIEW_POOL_WAIT_SEC": "room_tone_wait",
     "RoomToneMeasuringError": "room_tone_wait",
     "await_room_tone_pools": "room_tone_wait",
+    "require_approval_room_tone": "room_tone_wait",
     "require_room_tone_pools": "room_tone_wait",
     "EditService": "edit",
     "AppliedEditsWithRestore": "edit_wire_results",
