@@ -5,6 +5,7 @@ import {
   defaultScope,
   makeRangeTarget,
   resolveSelectionRange,
+  resolveTranscriptLaneTarget,
   SPAN_STEP_SEC,
 } from "../edit/rangeSelection";
 import { TrackToggleRow } from "../inspector/TrackToggleRow";
@@ -50,13 +51,18 @@ export function RangeFields({
     setAgentRangeScope: s.setAgentRangeScope,
   }));
   const { project, selection, rangeArmed, rangeDraft, sessionRegion } = state;
-  const resolution = useMemo(
-    () =>
-      project
-        ? resolveSelectionRange(project, selection)
-        : { targets: [], reason: null },
-    [project, selection],
-  );
+  const resolution = useMemo(() => {
+    if (!project) return { targets: [], reason: null };
+    const range = resolveSelectionRange(project, selection);
+    return selection?.kind === "transcriptRange" &&
+      range.targets.length === 0 &&
+      resolveTranscriptLaneTarget(project, selection)
+      ? {
+          ...range,
+          reason: "Select a range with a duration to use range actions.",
+        }
+      : range;
+  }, [project, selection]);
   const target =
     resolution.targets.length === 1 ? resolution.targets[0]! : null;
   if (

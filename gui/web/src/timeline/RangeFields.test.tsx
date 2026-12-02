@@ -191,6 +191,50 @@ describe("range fields", () => {
     expect(screen.queryByRole("group", { name: /word/i })).toBeNull();
     expect(screen.queryByRole("button")).toBeNull();
   });
+  it("explains why a highlighted point word has no range actions", () => {
+    useDawStore.setState({
+      project: {
+        ...project,
+        transcript: {
+          utterances: [
+            {
+              track_id: "a",
+              speaker: "Speaker",
+              start: 1,
+              end: 3,
+              text: "Point",
+              words: [
+                {
+                  text: "Point",
+                  word_index: 0,
+                  start: 2,
+                  end: 2,
+                  mappable: true,
+                  timeline_start: 2,
+                  timeline_end: 2.001,
+                },
+              ],
+            },
+          ],
+        },
+      },
+      selection: {
+        kind: "transcriptRange",
+        trackId: "a",
+        startWordIndex: 0,
+        endWordIndex: 0,
+      },
+    });
+
+    render(<RangeFields sheet always />);
+
+    expect(
+      screen.getByText("Select a range with a duration to use range actions."),
+    ).toBeVisible();
+    expect(screen.queryByText(/no audible timeline placement/)).toBeNull();
+    expect(screen.queryByRole("spinbutton")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
   it("adopts the agent range on the tracks nothing narrowed", async () => {
     const user = userEvent.setup();
     useDawStore.setState({

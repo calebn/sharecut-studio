@@ -14,6 +14,7 @@ import {
   rangeIsCurrent,
   rangeTargetsEqual,
   resolveSelectionRange,
+  resolveTranscriptLaneTarget,
   TRANSCRIPT_REFRESHING,
 } from "./rangeSelection";
 
@@ -106,23 +107,21 @@ describe("a zero-duration Script word", () => {
     "paints only the retained placement at source $at",
     ({ at, start, end }) => {
       const view = pointProject([kept], at, { start, end });
-      const { targets } = resolveSelectionRange(view, pointSelection, {
-        paintPointWord: true,
-      });
+      const target = resolveTranscriptLaneTarget(view, pointSelection);
 
-      expect(targets).toHaveLength(1);
-      expect(targets[0]?.track_ids).toEqual(["speaker"]);
-      expect(targets[0]?.intervals).toHaveLength(1);
-      expect(targets[0]?.intervals[0]?.start).toBeCloseTo(start, 6);
-      expect(targets[0]?.intervals[0]?.end).toBeCloseTo(end, 6);
+      expect(target?.track_ids).toEqual(["speaker"]);
+      expect(target?.intervals).toHaveLength(1);
+      expect(target?.intervals[0]?.start).toBeCloseTo(start, 6);
+      expect(target?.intervals[0]?.end).toBeCloseTo(end, 6);
       expect(resolveSelectionRange(view, pointSelection).targets).toEqual([]);
     },
   );
 
-  it("leaves removed, repeated, and timing-map points without a paint target", () => {
+  it("leaves removed, moved, repeated, and timing-map points without a paint target", () => {
     const mapped = { start: 21.75, end: 21.751 };
     const views = [
       pointProject([kept], 1, null),
+      pointProject([{ ...kept, track_id: "destination" }], 4.25, mapped),
       pointProject([kept, placement("repeat", 2.5, 5.5, 26)], 4.25, {
         start: mapped.start,
         end: 27.751,
@@ -131,10 +130,7 @@ describe("a zero-duration Script word", () => {
     ];
 
     for (const view of views) {
-      expect(
-        resolveSelectionRange(view, pointSelection, { paintPointWord: true })
-          .targets,
-      ).toEqual([]);
+      expect(resolveTranscriptLaneTarget(view, pointSelection)).toBeUndefined();
     }
   });
 });
