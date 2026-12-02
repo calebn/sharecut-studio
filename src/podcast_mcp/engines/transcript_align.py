@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -180,6 +181,104 @@ def raise_if_cancelled(cancel_check: Callable[[], bool] | None) -> None:
         raise RuntimeError("Pipeline cancelled")
 
 
+class TurnTakingScorer:
+    __slots__ = (
+        "_built",
+        "_descents",
+        "_fast",
+        "_ref",
+        "_reference",
+        "_source",
+        "_src",
+        "_starts",
+        "_total",
+    )
+
+    _ref: list[tuple[float, float]]
+    _src: list[tuple[float, float]]
+    _starts: list[float]
+    _descents: list[int]
+    _fast: bool
+    _total: float
+
+    def __init__(
+        self,
+        reference: list[tuple[float, float]],
+        source: list[tuple[float, float]],
+    ) -> None:
+        self._reference = reference
+        self._source = source
+        self._built = False
+
+    def _build(self) -> None:
+        reference = self._reference
+        source = self._source
+        source_total = interval_duration(source)
+        self._total = interval_duration(reference) + source_total
+        self._ref = sorted(reference, key=lambda x: x[0])
+        order = sorted(range(len(source)), key=lambda k: source[k][0])
+        self._src = [source[k] for k in order]
+        self._starts = [iv[0] for iv in self._src]
+        self._descents = [k for k in range(len(order) - 1) if order[k] > order[k + 1]]
+        self._fast = not any(s != s for s in self._starts)
+        self._built = True
+
+    def _overlap(self, offset_sec: float) -> float:
+        starts = self._starts
+        if (
+            not self._fast
+            or not math.isfinite(offset_sec)
+            or (
+                self._descents
+                and any(
+                    starts[k] + offset_sec == starts[k + 1] + offset_sec for k in self._descents
+                )
+            )
+        ):
+            return overlap_duration(
+                self._reference, [(s + offset_sec, e + offset_sec) for s, e in self._source]
+            )
+        aa = self._ref
+        bb = self._src
+        na = len(aa)
+        nb = len(bb)
+        total = 0.0
+        i = 0
+        j = 0
+        if na and nb:
+            as_, ae = aa[0]
+            bs, be = bb[0]
+            bs = bs + offset_sec
+            be = be + offset_sec
+            while True:
+                lo = bs if bs > as_ else as_
+                hi = be if be < ae else ae
+                if hi > lo:
+                    total += hi - lo
+                if ae < be:
+                    i += 1
+                    if i == na:
+                        break
+                    as_, ae = aa[i]
+                else:
+                    j += 1
+                    if j == nb:
+                        break
+                    bs, be = bb[j]
+                    bs = bs + offset_sec
+                    be = be + offset_sec
+        return total
+
+    def score(self, offset_sec: float) -> tuple[float, float]:
+        if not self._reference or not self._source:
+            return 0.0, 0.0
+        if not self._built:
+            self._build()
+        both = self._overlap(offset_sec)
+        solo = self._total - 2 * both
+        return solo - 2.0 * both - 0.2 * abs(offset_sec), both
+
+
 def turn_taking_score_at(
     reference: list[tuple[float, float]],
     source: list[tuple[float, float]],
@@ -188,10 +287,7 @@ def turn_taking_score_at(
     """Return ``(score, overlap_sec)`` for source islands shifted by offset."""
     if not reference or not source:
         return 0.0, 0.0
-    shifted = [(s + offset_sec, e + offset_sec) for s, e in source]
-    both = overlap_duration(reference, shifted)
-    solo = interval_duration(reference) + interval_duration(source) - 2 * both
-    return solo - 2.0 * both - 0.2 * abs(offset_sec), both
+    return TurnTakingScorer(reference, source).score(offset_sec)
 
 
 def offset_turn_taking_score(
@@ -212,10 +308,11 @@ def offset_turn_taking_score(
     if not ref or not src:
         return TranscriptAlignResult(0.0, 0.0, 0.0, method="turn_taking")
     at_zero = overlap_duration(ref, src)
+    scorer = TurnTakingScorer(ref, src)
 
     def score_at(offset: float) -> tuple[float, float]:
         raise_if_cancelled(cancel_check)
-        return turn_taking_score_at(ref, src, offset)
+        return scorer.score(offset)
 
     best_offset = 0.0
     best_score, best_overlap = score_at(0.0)
