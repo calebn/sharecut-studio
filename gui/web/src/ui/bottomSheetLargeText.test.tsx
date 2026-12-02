@@ -9,13 +9,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeResizeObserver, stubResizeObserver } from "../test/resizeObserver";
 import { BottomSheet, LARGE_TEXT_ROOT_PX } from "./BottomSheet";
 
-/**
- * At 250% and 300% text the header (title and three touch-min buttons) fills the
- * Half detent and the body is 0 px tall (#3787). A drawer whose slot cannot leave
- * a touch row of body under the header at Half therefore sits at Full. jsdom has
- * no layout, so the slot height (the `.bottom-sheet-root` box), the header height
- * and the root font size are the inputs this test sets.
- */
 interface Layout {
   slot: number;
   chrome: (panel: HTMLElement) => number;
