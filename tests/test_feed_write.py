@@ -1069,3 +1069,18 @@ def test_a_refused_hosting_address_set_changes_neither_the_address_nor_a_stale_p
     profile = store.profile(show_id)
     assert profile.pins["channel.mediaUrl"].value == "http://cdn.example.test/{file}"
     assert profile.media_url == complete_show().media_url
+
+
+def test_a_refused_value_on_a_roster_entry_the_tool_cannot_reach_does_not_block_the_write(
+    episode: Path, store: ShowStore
+) -> None:
+    show_id = _complete(store)
+    store.update(
+        show_id, lambda show: show.roster.append(Person("Ana]B", img="ftp://x.example.test/a"))
+    )
+    directory = _export(episode, mp3=b"x" * 10)
+
+    _service(episode).write()
+
+    assert (directory / "test_episode.feed.xml").exists()
+    assert "ftp://" not in (directory / "test_episode.feed.xml").read_text()
