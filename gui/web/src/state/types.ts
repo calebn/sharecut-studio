@@ -431,7 +431,6 @@ export interface DawState {
   /** Refresh-mix / render_preview in flight. */
   renderPreviewBusy: boolean;
   renderPreviewManual: boolean;
-  /** The mix rebuild job this tab started, whose failure the refresh command tells. */
   renderPreviewOwnJobId: string | null;
   /** Audio import / track ingest in flight. */
   ingestBusy: boolean;
