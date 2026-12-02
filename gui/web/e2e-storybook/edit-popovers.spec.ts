@@ -585,7 +585,7 @@ async function largeTextFan(
   };
 }
 
-/** The chip diameter the math picks: the touch minimum, or what five fit between 16 px gutters. */
+/** The chip diameter the math picks: the touch minimum, or what `count` chips fit between 16 px gutters. */
 const expectedChip = (count: number, boxWidth: number) =>
   Math.max(
     44,
@@ -661,7 +661,7 @@ for (const width of [320, 393]) {
   });
 }
 
-test(`Stages/Edit/TargetChooser at a ${LARGE_ROOT_PX} px root draws four 66 px chips, the inner ones 70 px above the finger, in a 393 px phone`, async ({
+test(`Stages/Edit/TargetChooser at a ${LARGE_ROOT_PX} px root draws four 66 px chips, the inner ones 69 px above the finger and the outer ones 61 px, in a 393 px phone`, async ({
   browser,
 }) => {
   const fan = await largeTextFan(browser, `${CHOOSER}--large-text`, 393);
@@ -679,11 +679,13 @@ test(`Stages/Edit/TargetChooser at a ${LARGE_ROOT_PX} px root draws four 66 px c
   expect(pitches.every((pitch) => pitch >= 78 - 0.5)).toBe(true);
   expect(fan.scrolls).toBe(false);
   const press = fan.surface.y + 256;
-  for (const chip of plain) {
-    const rise = press - centre(chip).y;
-    expect(rise).toBeGreaterThanOrEqual(70 - 9 - 0.5);
-    expect(rise).toBeLessThanOrEqual(70 + 0.5);
-  }
+  const rises = [...fan.chips]
+    .sort((a, b) => a.x - b.x)
+    .map((chip) => press - centre(chip).y);
+  expect(rises).toHaveLength(4);
+  [61, 69, 69, 61].forEach((rise, i) => {
+    expect(Math.abs(rises[i] - rise)).toBeLessThan(1);
+  });
 });
 
 test("Stages/Edit/TargetChooser at a 24 px root in a short box shrinks the chips and keeps the fan and caption inside it", async ({

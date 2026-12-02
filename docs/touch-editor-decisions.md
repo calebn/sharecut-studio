@@ -819,7 +819,7 @@ and a 10 px slop, after the iOS and Android long-press defaults it cites.
   swing from a side edge the nearer one clears it by more). In a box too narrow
   or too short for the fan and its caption the chips shrink toward 44 px, never
   under it, and the caption is capped at its root-font width or the box width
-  minus the 16 px gutters, whichever is smaller (so a box under 272 px gets the
+  minus the 16 px gutters, whichever is smaller (so a box under 272 px at the 16 px root, 392 px at 24 px, gets the
   narrower cap even at the 16 px root). The leaf reads the root size once as it
   opens. Chips and caption stay inside the timeline's
   visible box (a box too short even for 44 px chips is the exception), clear
