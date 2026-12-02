@@ -116,12 +116,12 @@ export async function exerciseCommentUndo(
     await expect(undo).toBeEnabled();
     await undo.focus();
     await expect(undo).toBeFocused();
-    // The queue and card scroll together in the stage body on a desktop and in the host's panel on a phone.
+    // The queue column scrolls on a desktop and the host's panel scrolls on a phone.
     const scroller = await panel.evaluateHandle((element) => {
       const scrolls = (node: Element) =>
         node.scrollHeight - node.clientHeight > 200 &&
         ["auto", "scroll"].includes(getComputedStyle(node).overflowY);
-      let current: Element | null = element.querySelector(".rv-main");
+      let current: Element | null = element.querySelector(".rv-queue");
       if (current && scrolls(current)) return current;
       for (current = element; current; current = current.parentElement)
         if (scrolls(current)) return current;
@@ -135,7 +135,7 @@ export async function exerciseCommentUndo(
         current = current.parentElement
       )
         elements.push(current);
-      return [...elements, ...element.querySelectorAll(".rv-main")];
+      return [...elements, ...element.querySelectorAll(".rv-queue, .rv-card")];
     });
     const observe = () =>
       ancestors.evaluate((elements) => ({
