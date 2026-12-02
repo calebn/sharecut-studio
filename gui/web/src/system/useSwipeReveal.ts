@@ -4,6 +4,8 @@ import {
   type PointerEvent as ReactPointerEvent,
   type RefObject,
   useEffect,
+  useEffectEvent,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -59,6 +61,12 @@ export function useSwipeReveal(
     holder.current = null;
     setOffset(null);
   };
+
+  // A refresh can turn the row into a moved card while the finger is down.
+  const cancelDisabledSwipe = useEffectEvent(cancel);
+  useLayoutEffect(() => {
+    if (!enabled) cancelDisabledSwipe();
+  }, [enabled]);
 
   // A row that stops being swipeable (its folder moved) must not stay open.
   if (!enabled && revealed) setRevealed(false);

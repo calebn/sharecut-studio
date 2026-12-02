@@ -439,6 +439,47 @@ describe("ProjectCardList actions", () => {
       expect(row).not.toHaveAttribute("data-revealed");
     });
 
+    it("drops an active swipe as soon as a row becomes moved", () => {
+      const healthy = PROJECTS[0];
+      const props = {
+        label: "Recent episodes",
+        variant: "row" as const,
+        onOpen: vi.fn(),
+        actions: { onReveal: vi.fn(), onDuplicate: vi.fn(), onRemove: vi.fn() },
+      };
+      const { rerender } = render(
+        <ProjectCardList projects={[healthy]} {...props} />,
+      );
+      vi.spyOn(swipeButton(), "offsetWidth", "get").mockReturnValue(96);
+      const slide = screen
+        .getByRole("button", { name: new RegExp(`^${healthy.name}`) })
+        .closest(".sys-project-slide") as HTMLElement;
+      const at = (x: number) => ({
+        pointerId: 1,
+        pointerType: "touch",
+        isPrimary: true,
+        clientX: x,
+        clientY: 10,
+      });
+      fireEvent.pointerDown(slide, at(200));
+      fireEvent.pointerMove(slide, at(120));
+      expect(slide).toHaveAttribute("data-dragging", "true");
+      expect(slide.style.getPropertyValue("--project-swipe")).toBe("-80px");
+
+      rerender(
+        <ProjectCardList
+          projects={[{ ...healthy, folderMissing: true }]}
+          {...props}
+        />,
+      );
+      expect(slide).not.toHaveAttribute("data-dragging");
+      expect(slide.style.getPropertyValue("--project-swipe")).toBe("");
+      fireEvent.pointerMove(slide, at(100));
+      fireEvent.pointerUp(slide, at(100));
+      expect(slide).not.toHaveAttribute("data-dragging");
+      expect(swipeButton(0)).toBeUndefined();
+    });
+
     it("drops data-revealed when a revealed row turns moved", () => {
       const healthy = PROJECTS[0];
       const props = {
