@@ -128,16 +128,17 @@ def timeline_removes_by_transcript(
 
 
 def restore_archived_words(project: EpisodeProject, track_ids: set[str]) -> None:
-    """Restore archived words only when their entire source span is present again."""
+    """Restore archived words only when their entire source span is playable again."""
     for transcript in project.transcripts:
         if transcript.track_id not in track_ids or not transcript.archived_words:
             continue
         coverage = merge_intervals(
             [
-                (clip.source_start, clip.source_end)
+                (start, end)
                 for clip in project.clips
                 if clip.track_id == transcript.track_id
                 and project.transcript_for_source(clip.track_id, clip.source_id) is transcript
+                for start, end, _ in clip.virtual_pieces()
             ],
             gap=1e-9,
         )
