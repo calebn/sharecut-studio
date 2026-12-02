@@ -200,7 +200,11 @@ def test_every_native_consumer_uses_catalog_importer_without_compilation():
         assert "scripts/build_ffmpeg.py" not in path.read_text()
         assert "PODCAST_FFMPEG_TOOLCHAIN_PATH" not in path.read_text()
     assert consumers == {
-        "desktop.yml": ["project-commit-lock-windows", "ffmpeg-native-payload"],
+        "desktop.yml": [
+            "ffmpeg-resolver-windows",
+            "project-commit-lock-windows",
+            "ffmpeg-native-payload",
+        ],
         "registry-backup-windows.yml": ["native-registry-backup"],
         "test.yml": ["pytest-shard", "pytest-python-floor", "frontend-e2e-suites"],
         "release-desktop-build.yml": ["prepare-extension-runtime", "bundle"],
