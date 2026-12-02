@@ -247,6 +247,19 @@ def test_window_opening_just_before_a_clip_after_a_gap_equals_the_stem(
     assert 10 * math.log10((residual + 1e-12) / float(np.sum(expected**2))) < -100
 
 
+def _filled_mute_project(root: Path, rate: int, end: float = 5.0) -> EpisodeProject:
+    from podcast_mcp.models import ClipMuteRegion, RoomToneFill
+
+    project = _layout_project(root, rate=rate, first_start=0.0, gap_before={}, highpass=False)
+    clip = Clip(id="m", track_id="host", source_start=0.0, source_end=10.0, timeline_start=0.0)
+    clip.mute_regions = [
+        ClipMuteRegion(start_s=3.0, end_s=end, fill=RoomToneFill(start_s=20.0, end_s=20.45))
+    ]
+    project.timeline.clips = [clip]
+    project.timeline.duration_sec = 10.0
+    return project
+
+
 @pytest.mark.parametrize("rate", [48_000, 44_100])
 @pytest.mark.parametrize(
     "window", [(3.0, 4.0), (3.5, 4.5), (3.6, 4.6), (8.0, 9.0), (2.5, 3.5), (2.6, 3.6)]
@@ -255,18 +268,10 @@ def test_window_through_a_filled_mute_plays_the_stems_room_tone_tiles(
     tmp_path: Path, rate: int, window: tuple[float, float]
 ) -> None:
     """The fill's tiles are laid out over the whole mute, so a window cuts them, not re-tiles (#2498)."""
-    from podcast_mcp.models import ClipMuteRegion, RoomToneFill
-
     eng = FFmpegEngine()
     if not eng.check_available()[0]:
         pytest.skip("ffmpeg not available")
-    project = _layout_project(tmp_path, rate=rate, first_start=0.0, gap_before={}, highpass=False)
-    clip = Clip(id="m", track_id="host", source_start=0.0, source_end=10.0, timeline_start=0.0)
-    clip.mute_regions = [
-        ClipMuteRegion(start_s=3.0, end_s=5.0, fill=RoomToneFill(start_s=20.0, end_s=20.45))
-    ]
-    project.timeline.clips = [clip]
-    project.timeline.duration_sec = 10.0
+    project = _filled_mute_project(tmp_path, rate)
     stem_path = tmp_path / "stem.wav"
     render_track_from_timeline(project, project.tracks[0], stem_path, {}, engine=eng)
     stem = _read_pcm(stem_path)
@@ -279,6 +284,34 @@ def test_window_through_a_filled_mute_plays_the_stems_room_tone_tiles(
     assert _best_lag(got, stem, first) == 0
     residual = float(np.sum((got - expected) ** 2))
     assert 10 * math.log10((residual + 1e-12) / float(np.sum(expected**2))) < -100
+
+
+@pytest.mark.parametrize(
+    ("rate", "mute_end", "window"),
+    [
+        (48_000, 5.0, (3.0025, 4.0025)),
+        (48_000, 5.0, (2.0025, 3.0025)),
+        (48_000, 5.0, (4.9975, 5.9975)),
+        (48_000, 5.0, (3.9975, 4.9975)),
+        (44_100, 5.0, (4.9975, 5.9975)),
+        (48_000, 3.006, (3.0015, 3.0045)),
+    ],
+)
+def test_window_edge_inside_a_stored_fill_ramp_plays_the_stems_samples(
+    tmp_path: Path, rate: int, mute_end: float, window: tuple[float, float]
+) -> None:
+    engine = FFmpegEngine()
+    if not engine.check_available()[0]:
+        pytest.skip("ffmpeg not available")
+    project = _filled_mute_project(tmp_path, rate, mute_end)
+    stem_path = tmp_path / "stem.wav"
+    render_track_from_timeline(project, project.tracks[0], stem_path, {}, engine=engine)
+    stem = _read_pcm(stem_path)
+    segment = _read_pcm(
+        render_track_segment(project, "host", *window, tmp_path / "segment.wav", {}, engine=engine)
+    )
+    first, last = (round(edge * rate) for edge in window)
+    np.testing.assert_array_equal(segment, stem[first:last])
 
 
 def _blended_pair_project(

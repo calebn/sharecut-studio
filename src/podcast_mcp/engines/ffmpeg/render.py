@@ -261,9 +261,25 @@ class RenderMixin:
             path = source_paths[i]
             seek = seeks[path]
             dur = seg.src_end - seg.src_start
-            chain = self._fade_chain(
-                dur, seg.fade_in_sec, seg.fade_out_sec, seg.fade_in_curve, seg.fade_out_curve
-            )
+            stored_fades = seg.stored_fill_fades
+            if stored_fades is None:
+                chain = self._fade_chain(
+                    dur, seg.fade_in_sec, seg.fade_out_sec, seg.fade_in_curve, seg.fade_out_curve
+                )
+            else:
+                chain = self._fade_chain(dur, seg.fade_in_sec, 0.0, seg.fade_in_curve)
+                chain.extend(["asettb=1/sr", f"asetpts=N+{stored_fades.elapsed_frames}"])
+                chain.extend(
+                    self._fade_chain(
+                        stored_fades.tile_duration_sec,
+                        stored_fades.fade_in_sec,
+                        stored_fades.fade_out_sec,
+                    )
+                )
+                chain.append("asetpts=N")
+                chain.extend(
+                    self._fade_chain(dur, 0.0, seg.fade_out_sec, fade_out_curve=seg.fade_out_curve)
+                )
             if seg.mute_spans:
                 if path not in source_rates:
                     source_rates[path] = self.probe(path).sample_rate
