@@ -127,6 +127,26 @@ def test_review_targets_stay_in_playable_receiver_pieces(tmp_path, delta, expect
     assert ws.project.model_dump(mode="json") == before
 
 
+@pytest.mark.parametrize("delta", [0.1, -0.1])
+def test_review_requires_playable_peer_coverage(tmp_path, delta):
+    ws = stereo_project(tmp_path)
+    ws.project.clips[1].timing = ClipTiming.model_validate(
+        {"steps": [{"at": 0.65, "delta_sec": delta, "quiet": {"start_s": 0.65, "end_s": 0.75}}]}
+    )
+    ws.save()
+    result = review(ws, 0.45, 1.0)
+
+    if delta > 0:
+        assert result["review_candidates"] == []
+        assert {"track_id": "host", "reason": "unavailable_peer_review_media"} in result[
+            "review_reasons"
+        ]
+    else:
+        assert [
+            (row["timeline_start"], row["timeline_end"]) for row in result["review_candidates"]
+        ] == [(0.5, 0.9)]
+
+
 def read_pcm(path: Path) -> np.ndarray:
     with wave.open(str(path), "rb") as audio:
         return np.frombuffer(audio.readframes(audio.getnframes()), dtype="<i2").reshape(-1, 2)
