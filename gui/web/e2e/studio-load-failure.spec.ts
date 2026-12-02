@@ -37,6 +37,7 @@ const GUEST_TITLE = "The transcript didn't load";
 const HOST_TITLE = "Could not load the project";
 const ASLEEP_TITLE = "The host's computer is asleep";
 const OFFLINE_TITLE = "You're offline";
+const SERVED_LONG_NAME = "Interview".concat("x".repeat(60));
 const NOT_SERVED_TITLE = "This episode isn't open on this computer";
 
 const SERVER_SENTENCE =
@@ -765,13 +766,89 @@ test.describe("a host whose computer is open on another episode", () => {
           );
           expect(await matchMediaMatches(page, "(pointer: fine)")).toBe(true);
           const primary = await tokenPixels(page, "--target-primary-phone");
+          const control = await tokenPixels(page, "--control-height");
+          expect(control).toBe(32);
           const open = main.getByRole("button", { name: /^Open / });
+          const home = main.getByRole("button", { name: "All projects" });
           expect(
             heightMatches((await open.boundingBox())?.height ?? 0, primary),
+          ).toBe(true);
+          expect(
+            heightMatches((await home.boundingBox())?.height ?? 0, control),
           ).toBe(true);
           expect((await open.boundingBox())?.width).toBeGreaterThan(300);
         } finally {
           await switchE2eProject(projectPath);
+          removeRelocatedE2eProject(other.workspaceDir);
+        }
+      });
+    });
+  });
+
+  test.describe("at phone width with long episode names", () => {
+    test.use({
+      viewport: { width: 390, height: 844 },
+      hasTouch: false,
+    });
+
+    test("the sentence and the Open button wrap inside the screen and the page does not scroll sideways", async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      await withShareableProject(async (projectPath) => {
+        const requested = createRelocatedE2eProject("r".repeat(60));
+        const other = createRelocatedE2eProject("sharecut-e2e-other-");
+        try {
+          const data = JSON.parse(
+            fs.readFileSync(other.projectPath, "utf8"),
+          ) as { meta: { name?: string } };
+          data.meta.name = SERVED_LONG_NAME;
+          fs.writeFileSync(other.projectPath, JSON.stringify(data));
+          await switchE2eProject(other.projectPath);
+          await page.goto(
+            `/?project=${encodeURIComponent(requested.projectPath)}`,
+          );
+          const main = page.getByRole("main");
+          await expect(main.getByRole("heading", { level: 1 })).toHaveText(
+            NOT_SERVED_TITLE,
+          );
+          const sentence = main.locator(".sys-cover-text");
+          await expect(sentence).toHaveText(
+            `The link is for "${hostName(requested.projectPath)}", but this computer is open on "${SERVED_LONG_NAME}".`,
+          );
+          const open = main.getByRole("button", { name: /^Open / });
+          await expect(open).toHaveText(`Open ${SERVED_LONG_NAME}`);
+          const reach = await page.evaluate(() => {
+            const inside = (el: Element) => {
+              const box = el.getBoundingClientRect();
+              return {
+                left: box.left,
+                right: box.right,
+                overflow: el.scrollWidth - el.clientWidth,
+              };
+            };
+            const query = (selector: string) => {
+              const el = document.querySelector(selector);
+              if (!el) throw new Error(`${selector} is missing`);
+              return inside(el);
+            };
+            return {
+              page: document.documentElement.scrollWidth,
+              view: document.documentElement.clientWidth,
+              sentence: query("main .sys-cover-text"),
+              open: query("main .sys-cover-actions .primary"),
+            };
+          });
+          expect(reach.page).toBeLessThanOrEqual(reach.view);
+          expect(reach.sentence.left).toBeGreaterThanOrEqual(0);
+          expect(reach.sentence.right).toBeLessThanOrEqual(reach.view);
+          expect(reach.sentence.overflow).toBeLessThanOrEqual(0);
+          expect(reach.open.left).toBeGreaterThanOrEqual(0);
+          expect(reach.open.right).toBeLessThanOrEqual(reach.view);
+          expect(reach.open.overflow).toBeLessThanOrEqual(0);
+        } finally {
+          await switchE2eProject(projectPath);
+          removeRelocatedE2eProject(requested.workspaceDir);
           removeRelocatedE2eProject(other.workspaceDir);
         }
       });
