@@ -12,7 +12,7 @@ from podcast_mcp.engines.session_timeline import map_timeline_spans_over_clips
 from podcast_mcp.models import Clip, EpisodeProject
 from podcast_mcp.models.episode import ClipBleedRestore, SourceSpan
 from podcast_mcp.util.coded_error import CodedError
-from podcast_mcp.util.intervals import merge_intervals, subtract_intervals
+from podcast_mcp.util.intervals import intersect_intervals, subtract_intervals
 
 BleedRegionKind = Literal["late_gate", "bleed_mute:off_speaker"]
 OccurrenceKind = Literal["explicit", "implicit"]
@@ -95,16 +95,12 @@ def late_source_regions(clip: Clip, spans: Iterable[tuple[float, float]]) -> lis
 def region_fragments(
     clip: Clip, region: SourceSpan, saved: Iterable[SourceSpan]
 ) -> tuple[list[SourceSpan], list[SourceSpan]]:
-    start = max(clip.source_start, region.start_s)
-    end = min(clip.source_end, region.end_s)
-    if end <= start:
-        return [], []
-    coverage = merge_intervals(
-        (max(start, span.start_s), min(end, span.end_s))
-        for span in saved
-        if min(end, span.end_s) > max(start, span.start_s)
+    playable = intersect_intervals(
+        [(region.start_s, region.end_s)],
+        ((start, end) for start, end, _ in clip.virtual_pieces()),
     )
-    remaining = subtract_intervals([(start, end)], coverage)
+    coverage = intersect_intervals(playable, ((span.start_s, span.end_s) for span in saved))
+    remaining = subtract_intervals(playable, coverage)
     return (
         [SourceSpan(start_s=lo, end_s=hi) for lo, hi in coverage],
         [SourceSpan(start_s=lo, end_s=hi) for lo, hi in remaining],
