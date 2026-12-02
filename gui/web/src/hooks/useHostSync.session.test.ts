@@ -61,3 +61,44 @@ it("opens the host socket with no token in its URL when the page has no session 
     "role",
   ]);
 });
+
+it("publishes the false state again once an agent play refused on Record releases the publish hold", async () => {
+  vi.useFakeTimers();
+  try {
+    useDawStore.setState({ stage: "record", isPlaying: false });
+    const snapshot = () => ({
+      playhead_sec: 1,
+      is_playing: useDawStore.getState().isPlaying,
+    });
+    const { rerender } = renderHook(
+      ({ suppress }) =>
+        useHostSync(
+          "/tmp/ep.project.json",
+          vi.fn(),
+          snapshot,
+          suppress,
+          0,
+          null,
+          false,
+          "k",
+          true,
+        ),
+      { initialProps: { suppress: true } },
+    );
+    await vi.advanceTimersByTimeAsync(500);
+    const viewerStates = () =>
+      FakeWebSocket.instances
+        .flatMap((socket) => socket.sent)
+        .map((frame) => JSON.parse(frame))
+        .filter((frame) => frame.type === "ViewerState");
+    expect(viewerStates()).toHaveLength(0);
+    rerender({ suppress: false });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(viewerStates().at(-1)?.snapshot).toMatchObject({
+      is_playing: false,
+    });
+  } finally {
+    vi.useRealTimers();
+    useDawStore.setState({ stage: "edit" });
+  }
+});

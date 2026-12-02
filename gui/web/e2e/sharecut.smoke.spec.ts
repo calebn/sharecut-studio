@@ -36,7 +36,7 @@ test.describe("ShareCut Studio smoke", () => {
 
     await expectPageAxeClean(page);
   });
-  test("Record has no Player: playing stops on entry, L cannot start it, and leaving never resumes it", async ({
+  test("Record has no Player: playing stops on entry, L is refused with a calm status, and leaving never resumes it", async ({
     page,
   }) => {
     await openProject(page, e2eProjectPath);
@@ -51,7 +51,9 @@ test.describe("ShareCut Studio smoke", () => {
 
     await goToStage(page, "record");
     await page.keyboard.press("l");
-    await page.keyboard.press("Space");
+    await expect(
+      page.locator('.stage-frame .sr-only[role="status"]'),
+    ).toHaveText("Record has no player.");
     await goToStage(page, "edit");
 
     await expect(playButton(page)).toBeVisible();
@@ -60,7 +62,17 @@ test.describe("ShareCut Studio smoke", () => {
     expect(parseTimecodeSec(held)).toBeGreaterThan(
       start + PLAYBACK_ADVANCE_SEC,
     );
-    await expect(clock).toHaveText(held);
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          let frames = 0;
+          const step = () =>
+            ++frames >= 60 ? resolve() : requestAnimationFrame(step);
+          step();
+        }),
+    );
+    await expect(page.getByRole("button", { name: "Pause" })).toHaveCount(0);
+    expect(await clock.innerText()).toBe(held);
   });
 
   test("shows a queued host comment without a false submission error", async ({

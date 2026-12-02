@@ -127,6 +127,7 @@ describe("useProxyTransport", () => {
   });
 
   afterEach(() => {
+    useDawStore.setState({ stage: "edit" });
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
@@ -258,6 +259,19 @@ describe("useProxyTransport", () => {
     expect(useDawStore.getState().isPlaying).toBe(true);
     act(() => onSystemPlay?.());
     expect(useDawStore.getState().isPlaying).toBe(true);
+  });
+
+  it("declines a system resume on Record and leaves the playback session", async () => {
+    useDawStore.setState({ isPlaying: false, stage: "record" });
+    renderHook(() => useProxyTransport());
+    await ready();
+    const onSystemPlay = vi
+      .mocked(ProxyEngine)
+      .mock.calls.at(-1)?.[2].onSystemPlay;
+    vi.mocked(leavePlaybackSession).mockClear();
+    act(() => onSystemPlay?.());
+    expect(useDawStore.getState().isPlaying).toBe(false);
+    expect(leavePlaybackSession).toHaveBeenCalledTimes(1);
   });
 
   it.each(["path", "epoch"] as const)(

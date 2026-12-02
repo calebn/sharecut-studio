@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearRegisteredCommands, execute } from "../commands/execute";
 import { registerDawCommands } from "../commands/register";
 import { minimalProject, sampleTrack } from "../test/fixtures";
@@ -42,6 +42,12 @@ function agentSession(isPlaying: boolean, serverSeq: number): SessionState {
     solo_tracks: {},
   } as SessionState;
 }
+
+const realStopFollow = useDawStore.getState().stopFollow;
+
+afterEach(() => {
+  useDawStore.setState({ stopFollow: realStopFollow });
+});
 
 beforeEach(() => {
   clearRegisteredCommands();
@@ -104,6 +110,22 @@ describe("episode transport on Record", () => {
     expect(s().playUntilSec).toBeNull();
     expect(s().lastAppliedRevision).toBe(41);
     expect(s().playheadSec).toBe(12);
+  });
+
+  it("refuses to start following on Record, by the command and by the store", async () => {
+    expect(await execute("presence.follow", { clientId: "leader" })).toEqual({
+      status: "disabled",
+      reason: "Leave Record to follow.",
+    });
+    expect(s().followingClientId).toBeNull();
+    s().startFollow("leader");
+    expect(s().followingClientId).toBeNull();
+    expect(s().statusAnnouncement).toBe("Leave Record to follow.");
+    useDawStore.setState({ stage: "edit" });
+    expect(await execute("presence.follow", { clientId: "leader" })).toEqual({
+      status: "ok",
+    });
+    expect(s().followingClientId).toBe("leader");
   });
 
   it("an agent play off Record still plays", () => {

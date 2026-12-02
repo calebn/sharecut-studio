@@ -1,6 +1,6 @@
 import { isShareProjectKey } from "../shareMode";
 import { transportAvailability } from "../state/transportAvailability";
-import type { DawState } from "../state/types";
+import type { DawStore } from "../state/types";
 import { SKIP_SEC } from "../utils/time";
 import { episodeDurationSec } from "./proxyMath";
 
@@ -84,12 +84,12 @@ export function projectOsMediaSession(
   };
 }
 
-const guestCanPlay = (state: DawState): boolean =>
+const guestCanPlay = (state: DawStore): boolean =>
   isShareProjectKey(state.projectPath) &&
   transportAvailability(state).togglePlay === undefined;
 
 export function osTransportInput(
-  state: DawState,
+  state: DawStore,
   positionSec: number,
   started: boolean,
 ): OsTransportInput {
@@ -110,7 +110,7 @@ export function osTransportInput(
 }
 
 /** True when no store field the change key reads has been replaced, so the key need not be built. */
-export function sameOsInputs(a: DawState, b: DawState): boolean {
+export function sameOsInputs(a: DawStore, b: DawStore): boolean {
   return (
     a.projectPath === b.projectPath &&
     a.project === b.project &&
@@ -128,7 +128,7 @@ export function sameOsInputs(a: DawState, b: DawState): boolean {
  * playhead writes are not among them: the OS advances the position itself from
  * the declared rate.
  */
-export function osDiscontinuityKey(state: DawState): string {
+export function osDiscontinuityKey(state: DawStore): string {
   return JSON.stringify([
     state.projectPath,
     state.playheadSeekRevision,

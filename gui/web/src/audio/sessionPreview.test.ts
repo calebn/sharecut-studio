@@ -50,6 +50,17 @@ describe("session pickup preview", () => {
     expect(url).toContain("take_index=2");
   });
 
+  it("refuses on Record before it makes a blob URL", async () => {
+    open();
+    useDawStore.setState({ stage: "record" });
+    expect(await playSessionPreview(PATH, "ss-1", "suggested")).toEqual({
+      status: "disabled",
+      reason: "Record has no player.",
+    });
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    expect(useDawStore.getState().sourcePreview).toBeNull();
+  });
+
   it("refuses a session the project no longer lists, without a request", async () => {
     open(false);
     expect(await playSessionPreview(PATH, "ss-1", "current")).toEqual({

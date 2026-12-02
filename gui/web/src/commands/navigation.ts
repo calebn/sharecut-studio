@@ -8,7 +8,11 @@ import { canManageProjects, guestHearsMixOnly } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { playbackSpeedRefusal } from "../state/playbackSpeed";
 import { playheadScrollRegistry } from "../state/playheadScrollRegistry";
-import { transportAvailability } from "../state/transportAvailability";
+import {
+  FOLLOW_ON_RECORD_REASON,
+  transportAvailability,
+} from "../state/transportAvailability";
+import { episodeTransportBlocked } from "../state/transportSlice";
 import type { AuditionMode } from "../state/types";
 import { errorMessage } from "../utils/apiError";
 import { GUESTS_HEAR_FULL_MIX } from "../utils/auditionModes";
@@ -131,6 +135,9 @@ export function registerNavigationCommands(): void {
     if (s.followingClientId === clientId) {
       s.stopFollow("local");
       return { status: "ok" };
+    }
+    if (episodeTransportBlocked(s)) {
+      return { status: "disabled", reason: FOLLOW_ON_RECORD_REASON };
     }
     s.startFollow(clientId);
     return { status: "ok" };

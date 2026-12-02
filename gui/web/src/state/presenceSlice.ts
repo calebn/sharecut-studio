@@ -10,6 +10,7 @@ import { guestHearsMixOnly } from "../shareMode";
 import type { SessionState, ViewerSessionSnapshot } from "../types/session";
 import { effectiveChosen } from "./playbackSpeed";
 import { selectionPatch } from "./selectionSlice";
+import { FOLLOW_ON_RECORD_REASON } from "./transportAvailability";
 import {
   episodeTransportBlocked,
   playStartPatch,
@@ -124,6 +125,10 @@ export const createPresenceSlice: StateCreator<
   },
   startFollow: (clientId) => {
     const s = get();
+    if (episodeTransportBlocked(s)) {
+      s.announceStatus(FOLLOW_ON_RECORD_REASON, { toast: false });
+      return;
+    }
     const target = rosterEntry(s.sessionClients, clientId);
     const name = target?.meta?.display_name || target?.label || clientId;
     set({ followingClientId: clientId });

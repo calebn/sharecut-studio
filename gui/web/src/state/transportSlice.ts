@@ -79,9 +79,7 @@ export function unshuttledRate(
     : {};
 }
 
-export function episodeTransportBlocked(
-  s: Partial<Pick<DawStore, "stage">>,
-): boolean {
+export function episodeTransportBlocked(s: Pick<DawStore, "stage">): boolean {
   return s.stage === "record";
 }
 

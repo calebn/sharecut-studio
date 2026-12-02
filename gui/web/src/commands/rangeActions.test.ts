@@ -344,6 +344,23 @@ describe("shared range action policy and commands", () => {
     vi.unstubAllGlobals();
   });
 
+  it("refuses to play a range on Record before it makes audio", async () => {
+    useDawStore.setState({ stage: "record" });
+    const createObjectURL = vi.fn(() => "blob:range");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: true, blob: async () => ({}) })),
+    );
+    vi.stubGlobal("URL", { ...URL, createObjectURL, revokeObjectURL: vi.fn() });
+    expect(await runRangeAction("play")).toEqual({
+      status: "disabled",
+      reason: "Record has no player.",
+    });
+    expect(createObjectURL).not.toHaveBeenCalled();
+    expect(useDawStore.getState().sourcePreview).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
   it("marks a current-epoch range playback failure as already announced", async () => {
     vi.stubGlobal(
       "fetch",

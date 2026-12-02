@@ -14,6 +14,7 @@ const STALE = {
 } as const;
 
 beforeEach(() => {
+  useDawStore.setState({ stage: "edit" });
   clearRegisteredCommands();
   registerDawCommands();
 });
@@ -92,6 +93,16 @@ describe("usePlayerProps status for a guest", () => {
     join("view");
     useDawStore.setState({ guestMode: null });
     expect(props().status).toBeUndefined();
+  });
+
+  it("tells the host Play is unavailable on Record and again available off it", () => {
+    join(null);
+    useDawStore.setState({ stage: "record" });
+    const p = props();
+    expect(p.status).toBe("Record has no player.");
+    expect(p.playUnavailable).toBe(true);
+    useDawStore.setState({ stage: "edit" });
+    expect(props().playUnavailable).toBe(false);
   });
 
   it("keeps the mix status for the host", () => {
