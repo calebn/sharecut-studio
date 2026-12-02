@@ -12,6 +12,7 @@ import {
   createRecordRoom,
   ensureHostRecordCommand,
   joinAsGuest,
+  joinAsProducer,
   markSharecutE2e,
   recordParticipantId,
   roomPill,
@@ -22,6 +23,7 @@ import { inRoom, phoneAt } from "./recordRoomPages";
 import { withShareableProject } from "./shareableProject";
 import { settleSheet } from "./sheetSettle";
 import { goToStage, openProject, openProjectDialog } from "./stageNav";
+import { withAppearance } from "./theme";
 import { withBrowserPages } from "./twoBrowserPages";
 
 test.use({
@@ -142,6 +144,60 @@ test.describe("End room from the Record header", () => {
       );
     });
   });
+
+  for (const { cell, theme, reducedMotion } of withAppearance([
+    { name: "phone", peer: phoneAt(360, 740) },
+    { name: "laptop", peer: LAPTOP },
+  ])) {
+    test(`a connected producer sees the ended cover on ${cell.name}`, async ({
+      browser,
+    }, info) => {
+      await withShareableProject(async (projectPath) => {
+        await withBrowserPages(
+          browser,
+          [
+            LAPTOP,
+            {
+              ...cell.peer,
+              colorScheme: theme,
+              reducedMotion: reducedMotion ? "reduce" : "no-preference",
+            },
+          ],
+          async ([host, producer]) => {
+            await markSharecutE2e(host!);
+            await openProject(host!, projectPath, { query: "&e2e=1" });
+            const room = await createRecordRoom(host!, projectPath);
+            await goToStage(host!, "record");
+            await joinAsProducer(producer!, room.producer.token, "Ari");
+            await recordParticipantId(host!, projectPath, "Ari");
+
+            await headerEnd(host!).click();
+            const dialog = host!.getByRole("dialog", {
+              name: "End room?",
+              exact: true,
+            });
+            await dialog
+              .getByRole("button", { name: "End room", exact: true })
+              .click();
+            await expect(toast(host!)).toContainText("Room ended.");
+
+            await expect(
+              producer!.getByRole("heading", {
+                level: 1,
+                name: "This session has ended",
+              }),
+            ).toBeVisible();
+            await expect(
+              producer!.getByRole("button", { name: "Save my recording" }),
+            ).toHaveCount(0);
+            await producer!.screenshot({
+              path: info.outputPath("producer-ended-cover.png"),
+            });
+          },
+        );
+      });
+    });
+  }
 
   test("a live take is stopped and landed before the room is revoked, and a failed revoke retries in one tap", async ({
     browser,
