@@ -1012,7 +1012,9 @@ def test_every_message_a_field_rule_raises_is_on_the_refusal_allow_list() -> Non
 
     root = Path(module.__file__).parent
     unlisted = []
-    for path in (root / name for name in ("extras.py", "fields.py", "urls.py")):
+    scanned = [root / name for name in ("extras.py", "fields.py", "urls.py")]
+    scanned.append(root.parent / "models" / "feed.py")
+    for path in scanned:
         for node in ast.walk(ast.parse(path.read_text())):
             if not (
                 isinstance(node, ast.Raise)
@@ -1083,3 +1085,128 @@ def test_the_other_stored_refusals_keep_their_words(
     found = _blockers(_stored(tmp_path, key, value), key)
 
     assert len(found) == 1 and phrase in found[0].message
+
+
+def _shown_everywhere(view) -> list[str]:
+    """Every place a guest could read the view: the facts, the item XML and the feed XML."""
+    import json
+
+    from podcast_mcp.feed.render import render
+
+    return [
+        json.dumps(view.wire(), default=str),
+        render(view, item_only=True),
+        render(view),
+    ]
+
+
+@pytest.mark.parametrize("key", ["channel.image", "item.image"])
+@pytest.mark.parametrize(
+    "where",
+    ["cover.gif", "SECRETDIR/cover.gif", "SECRETDIR/cover.png?t=1", "SECRETDIR/cover.jpg "],
+    ids=["gif-here", "gif-in-secret-dir", "query-in-secret-dir", "space-in-secret-dir"],
+)
+def test_a_refused_local_art_path_never_reaches_the_facts_or_the_feed_xml(
+    tmp_path: Path, key: str, where: str
+) -> None:
+    target = tmp_path / where.rstrip(" ").split("?")[0]
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(b"gif")
+    value = str(tmp_path / where)
+
+    view = _stored(tmp_path, key, value)
+
+    assert len(_blockers(view, key)) == 1
+    for text in _shown_everywhere(view):
+        assert "SECRETDIR" not in text and str(tmp_path) not in text
+    assert all(str(tmp_path) not in f.message for f in view.findings)
+
+
+def test_a_missing_art_file_with_a_wrong_extension_is_refused(tmp_path: Path) -> None:
+    view = _stored(tmp_path, "channel.image", str(tmp_path / "cover.gif"))
+
+    found = _blockers(view, "channel.image")
+    assert len(found) == 1 and "is not valid: " in found[0].message
+    assert "gone" not in getattr(view.channel["channel.image"].source, "why", "")
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "secret"),
+    [
+        ("channel.link", "https://[SECRETQ/x", "SECRETQ"),
+        ("channel.image", "~nouser/SECRETDIR/x.png", "SECRETDIR"),
+        ("channel.image", "//[SECRETQ.png", "SECRETQ"),
+    ],
+)
+def test_a_set_the_parser_cannot_read_gives_the_rule_and_never_the_value(
+    key: str, value: str, secret: str
+) -> None:
+    from podcast_mcp.feed.model import SetEdit
+    from podcast_mcp.feed.resolve import FeedValueInvalidError, checked_value
+
+    with pytest.raises(FeedValueInvalidError) as raised:
+        checked_value(SetEdit(key=key, value=value))
+
+    sentence = str(raised.value)
+    assert secret not in sentence and "~nouser" not in sentence
+    assert "must be an https address" in sentence
+
+
+def test_an_art_check_the_system_cannot_complete_gives_the_art_rule(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from podcast_mcp.feed import urls
+
+    def refuse(self: Path, *args: Any, **kwargs: Any) -> Path:
+        raise OSError(errno.ELOOP, f"Too many levels of symbolic links: '{self}'")
+
+    monkeypatch.setattr(Path, "resolve", refuse)
+
+    with pytest.raises(ValueError) as raised:
+        urls.check_art_ref("/SECRETDIR/x.png")
+    assert str(raised.value) == urls.ART_RULE
+
+    def loop(self: Path, *args: Any, **kwargs: Any) -> Path:
+        raise RuntimeError(f"Symlink loop from '{self}'")
+
+    monkeypatch.setattr(Path, "resolve", loop)
+
+    with pytest.raises(ValueError) as raised:
+        urls.check_art_ref("/SECRETDIR/x.png")
+    assert str(raised.value) == urls.ART_RULE
+
+
+@pytest.mark.parametrize(
+    "template",
+    ["https://[x/{file}", "https://a℀b/{file}", "http://cdn.example.test/{file}"],
+    ids=["bracket", "nfkc-netloc", "http"],
+)
+def test_a_stored_hosting_address_the_show_cannot_use_is_a_blocker_and_makes_no_guid(
+    tmp_path: Path, template: str
+) -> None:
+    from podcast_mcp.feed.render import render
+
+    project = make_project(tmp_path)
+    view = resolve(inputs(project, show=complete_show(media_url=template)), {})
+
+    found = _blockers(view, "channel.mediaUrl")
+    assert len(found) == 1
+    assert found[0].message.startswith("The stored hosting address template is not valid: ")
+    assert "cdn.example.test" not in found[0].message and "[x" not in found[0].message
+    assert "podcast:guid" not in render(view)
+
+
+def test_the_art_and_https_rules_are_on_the_allow_list_and_a_refused_art_path_says_the_art_rule(
+    tmp_path: Path,
+) -> None:
+    from podcast_mcp.feed import resolve as module
+    from podcast_mcp.feed.urls import ART_RULE, HTTPS_RULE
+
+    assert module.is_static_rule_message(ART_RULE) and module.is_static_rule_message(HTTPS_RULE)
+    assert module.is_static_rule_message("must be a Podcast Taxonomy role: co-host, co-writer")
+
+    found = _blockers(
+        _stored(tmp_path, "channel.image", str(tmp_path / "cover.gif")), "channel.image"
+    )
+
+    assert ART_RULE in found[0].message

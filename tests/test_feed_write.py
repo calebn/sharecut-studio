@@ -932,3 +932,20 @@ def test_the_cli_prints_podcast_commands_as_fixes_and_the_show_after_choosing_on
     assert chosen.exit_code == 0, chosen.output
     assert '"fact": null' not in chosen.stdout
     assert '"kind": "ready"' in chosen.stdout
+
+
+@pytest.mark.parametrize("template", ["https://[x/{file}", "http://cdn.example.test/{file}"])
+def test_a_stored_hosting_address_the_show_cannot_use_stops_the_write(
+    episode: Path, store: ShowStore, template: str
+) -> None:
+    _complete(store, media_url=template)
+    directory = _export(episode, mp3=b"x" * 10)
+    project = load_project(episode)
+
+    with pytest.raises(CodedValueError) as raised:
+        write_feed(project, store, persist=lambda: None)
+
+    assert raised.value.code == "feed_blocked"
+    assert "hosting address template is not valid" in str(raised.value)
+    assert "cdn.example.test" not in str(raised.value)
+    assert not (directory / "test_episode.feed.xml").exists()
