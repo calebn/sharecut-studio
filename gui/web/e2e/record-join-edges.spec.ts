@@ -10,17 +10,21 @@ import {
 } from "@playwright/test";
 import { CHROMIUM_FAKE_MEDIA_ARGS } from "./launchOptions";
 import {
+  clickHostTransport,
   createRecordRoom,
   fillDisplayNameField,
   hostRecordSnapshot,
   joinAsProducer,
   markSharecutE2e,
+  openHostRecordRoom,
   openRecordLink,
   roomPill,
   roomTile,
+  stopHostTake,
 } from "./recordRoom";
 import { withShareableProject } from "./shareableProject";
 import { goToStage, openProject } from "./stageNav";
+import { withAppearance } from "./theme";
 import { withBrowserPages } from "./twoBrowserPages";
 
 test.use({ launchOptions: { args: [...CHROMIUM_FAKE_MEDIA_ARGS] } });
@@ -496,5 +500,74 @@ for (const [name, options] of [
         },
       );
     });
+  });
+}
+
+for (const { cell, theme, reducedMotion } of withAppearance([
+  { name: "phone", peer: PHONE },
+  { name: "laptop", peer: LAPTOP },
+])) {
+  test(`a declined guest can rejoin only after the live take stops on ${cell.name}`, async ({
+    browser,
+  }, info) => {
+    await withRoom(
+      browser,
+      {
+        ...cell.peer,
+        colorScheme: theme,
+        reducedMotion: reducedMotion ? "reduce" : "no-preference",
+      },
+      async ({ host, guest, token, projectPath }) => {
+        await installMicProbe(guest);
+        await declineBeforeConnect(guest, token);
+        await expect
+          .poll(() => guestConsent(host, projectPath, "Guest"))
+          .toBe(false);
+        const rejoin = guest.getByRole("button", {
+          name: "Join recording",
+          exact: true,
+        });
+        const holdReason = guest.getByText("You can join after this take.");
+        await expect(rejoin).toBeEnabled();
+
+        const record = await openHostRecordRoom(host);
+        await clickHostTransport(
+          host,
+          record.getByRole("button", { name: "Record", exact: true }),
+          projectPath,
+          "Start",
+          "recording",
+        );
+        await expect(roomPill(guest)).toHaveText(/^\d+:\d{2} · Take \d+$/);
+        await expect(rejoin).toBeDisabled();
+        await expect(holdReason).toBeVisible();
+        await expect.poll(() => liveStreams(guest)).toBe(0);
+        await guest.screenshot({
+          path: info.outputPath("declined-during-take.png"),
+        });
+
+        await clickHostTransport(
+          host,
+          record.getByRole("button", { name: "Pause take", exact: true }),
+          projectPath,
+          "Pause",
+          "paused",
+        );
+        await expect(roomPill(guest)).toHaveText(/^Paused · \d+:\d{2}$/);
+        await expect(rejoin).toBeDisabled();
+        await expect(holdReason).toBeVisible();
+
+        await clickHostTransport(
+          host,
+          record.getByRole("button", { name: "Resume recording", exact: true }),
+          projectPath,
+          "Resume",
+          "recording",
+        );
+        await stopHostTake(host, record, projectPath);
+        await expect(rejoin).toBeEnabled();
+        await expect(holdReason).toHaveCount(0);
+      },
+    );
   });
 }
