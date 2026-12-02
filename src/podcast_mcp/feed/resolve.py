@@ -47,6 +47,7 @@ from podcast_mcp.feed.model import (
 )
 from podcast_mcp.feed.notes import NOTES_KEY, notes_html
 from podcast_mcp.feed.render import render
+from podcast_mcp.feed.urls import is_local_art
 from podcast_mcp.models.feed import Pin, PinAuthor
 from podcast_mcp.util.coded_error import GENERIC_GUEST_MESSAGE, CodedValueError
 from podcast_mcp.util.hashing import short_digest
@@ -136,10 +137,19 @@ def _stored_limit_phrase(exc: ValidationError) -> str | None:
     return None
 
 
+def _stored_refusal_phrase(exc: ValidationError) -> str | None:
+    """A value the field's own rule refuses, in the rule's words; never the value, which may hold a secret."""
+    first = exc.errors()[0]
+    if first["type"] != "value_error":
+        return None
+    return f"is not valid: {str(first['msg']).removeprefix('Value error, ')}"
+
+
 def _usable_pin(spec: FieldSpec, pin: Pin, res: Resolution) -> bool:
     """False when a stored pin is the wrong kind of value, such as a number where text belongs.
 
-    A value of the right kind that breaks a limit stays visible, with a blocker saying which limit.
+    A value of the right kind that its field refuses stays visible, with a blocker saying why.
+    A show artwork file that has gone missing is not refused: it is reported as missing.
     """
     try:
         spec.value.validate_python(pin.value)
@@ -147,7 +157,12 @@ def _usable_pin(spec: FieldSpec, pin: Pin, res: Resolution) -> bool:
         if (phrase := _stored_limit_phrase(exc)) is not None:
             res.refused_pins[spec.key] = phrase
             return True
-        return exc.errors()[0]["type"] == "value_error"
+        if spec.key == "channel.image" and isinstance(pin.value, str) and is_local_art(pin.value):
+            return True
+        if (phrase := _stored_refusal_phrase(exc)) is not None:
+            res.refused_pins[spec.key] = phrase
+            return True
+        return False
     return True
 
 
@@ -232,11 +247,14 @@ def resolve(inputs: FeedInputs, pins: Mapping[str, Pin]) -> FeedView:
             (channel if spec.scope == "show" else item)[spec.key] = _fact(fact)
         if spec.scope == "show" and not show_ready:
             continue
-        findings.extend(_row_findings(spec, fact, res))
+        row = _row_findings(spec, fact, res)
+        findings.extend(row)
         if spec.key in res.unusable_pins:
             findings.append(_unusable_pin_finding(spec))
         if spec.key in res.refused_pins:
-            findings.append(_refused_pin_finding(spec, res.refused_pins[spec.key]))
+            already = f"The stored {spec.label} is not valid:"
+            if not any(f.message.startswith(already) for f in row):
+                findings.append(_refused_pin_finding(spec, res.refused_pins[spec.key]))
         if isinstance(fact, Found) and isinstance(fact.source, Pinned) and fact.source.drifted:
             drift_detail[spec.key] = spec.drift_hint or DEFAULT_DRIFT_HINT
     view = FeedView(
