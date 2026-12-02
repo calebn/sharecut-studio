@@ -77,6 +77,68 @@ test.describe("Home states", () => {
     });
   });
 
+  test("a tap on Remove from list takes a moved row off Home, and a failed remove puts it back", async ({
+    page,
+  }) => {
+    const MOVED_ROW = {
+      ...RECENT,
+      path: `${EPISODE}.moved`,
+      name: "Moved interview",
+      folder_missing: true,
+    };
+    let listed: object[] = [RECENT, MOVED_ROW];
+    let failNext = false;
+    const forgotten: string[] = [];
+    await mockBootstrap(page);
+    await page.route(
+      (url) => url.pathname === "/api/projects/recent",
+      async (route) => {
+        if (route.request().method() !== "DELETE") {
+          return route.fulfill({ json: { projects: listed } });
+        }
+        if (failNext) {
+          return route.fulfill({ status: 500, json: { detail: "no" } });
+        }
+        const path = new URL(route.request().url()).searchParams.get("path");
+        forgotten.push(path ?? "");
+        listed = listed.filter(
+          (row) => (row as { path: string }).path !== path,
+        );
+        return route.fulfill({ json: { removed: true } });
+      },
+    );
+    await openHome(page);
+    const remove = page.getByRole("button", {
+      name: "Remove from list, Moved interview",
+    });
+    await expect(remove).toBeVisible();
+    const box = (await remove.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(43.5);
+    expect(box.width).toBeGreaterThanOrEqual(43.5);
+    failNext = true;
+    await remove.tap();
+    await expect(
+      page.getByText("That episode is still listed. Try again."),
+    ).toBeVisible();
+    await expect(remove).toBeVisible();
+    await expect(
+      page.getByText("Removed from list: Moved interview."),
+    ).toHaveCount(0);
+    failNext = false;
+    await remove.tap();
+    await expect(remove).toHaveCount(0);
+    expect(forgotten).toEqual([MOVED_ROW.path]);
+    await expect(
+      page.getByText("Removed from list: Moved interview."),
+    ).toBeAttached();
+    await expect(
+      page.getByText("That episode is still listed. Try again."),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: /^Rosa and Maya/ }),
+    ).toBeVisible();
+  });
+
   test("opening a card marks it busy and moves nothing", async ({ page }) => {
     await mockBootstrap(page);
     await mockRecents(page, [RECENT]);
@@ -203,6 +265,9 @@ test.describe("Home Recent rows at a large root font", () => {
     },
   ];
 
+  /** Index of the moved row in ROWS. */
+  const MOVED = 1;
+
   type Box = { x: number; y: number; r: number; b: number };
 
   async function measureRows(page: Page) {
@@ -223,6 +288,7 @@ test.describe("Home Recent rows at a large root font", () => {
             ["name", ".sys-project-name"],
             ["meta", ".sys-project-meta"],
             ["chip", ".sys-pill-text"],
+            ["forget", ".sys-project-forget"],
             ["find", ".sys-project-find"],
           ] as const
         )
@@ -248,11 +314,23 @@ test.describe("Home Recent rows at a large root font", () => {
             );
           })
           .map(([label]) => label);
-        const text = parts.filter(([label]) => label !== "find");
+        const isAction = (label: string) =>
+          label === "find" || label === "forget";
+        const text = parts.filter(([label]) => !isAction(label));
+        const actions = parts.filter(([label]) => isAction(label));
+        const actionOverlaps = actions.flatMap(([label, action]) => [
+          ...text
+            .filter(([, el]) => hits(box(el), box(action)))
+            .map(([l]) => `${label}:${l}`),
+          ...actions
+            .filter(
+              ([other, el]) => other > label && hits(box(el), box(action)),
+            )
+            .map(([l]) => `${label}:${l}`),
+        ]);
+        const forget = parts.find(([label]) => label === "forget");
         const find = parts.find(([label]) => label === "find");
-        const findOverlaps = find
-          ? text.filter(([, el]) => hits(box(el), box(find[1]))).map(([l]) => l)
-          : [];
+        const meta = row.querySelector(".sys-project-meta");
         const targets = [...row.querySelectorAll("button")]
           .filter((b) => b.offsetParent)
           .map((b) => {
@@ -263,19 +341,27 @@ test.describe("Home Recent rows at a large root font", () => {
           height: rowBox.b - rowBox.y,
           clipped,
           outside,
-          findOverlaps,
-          findBelowText: find
-            ? box(find[1]).y >=
-              Math.max(...text.map(([, el]) => box(el).b)) - 0.5
-            : true,
+          actionOverlaps,
+          actionsBelowText: actions.every(
+            ([, el]) =>
+              box(el).y >= Math.max(...text.map(([, el]) => box(el).b)) - 0.5,
+          ),
+          hasActions: actions.length > 0,
+          hasForget: !!forget,
           hasFind: !!find,
+          forgetBeforeFind:
+            !!forget && !!find ? box(forget[1]).x < box(find[1]).x : true,
+          // The 21rem container query makes meta wrap; it governs healthy rows.
+          metaWraps: meta
+            ? getComputedStyle(meta).whiteSpace === "normal"
+            : false,
           targets,
         };
       });
     });
   }
 
-  test("rows show the whole name, meta and chip, and Find sits under them", async ({
+  test("rows show the whole name, meta and chip, and Remove from list and Find sit under them", async ({
     page,
   }, info) => {
     await mockBootstrap(page);
@@ -284,9 +370,23 @@ test.describe("Home Recent rows at a large root font", () => {
     const list = page.locator(".sys-project--row");
     await expect(list).toHaveCount(ROWS.length);
     const normal = await measureRows(page);
-    expect(normal.map((row) => row.height)).toEqual(ROWS.map(() => 74));
+    // Healthy rows are 74 px. The moved row stacks its actions under the text at every
+    // width (a deliberate change from the single 72 px line of the frozen spec), so it is taller.
+    expect(
+      normal.filter((_, i) => i !== MOVED).map((row) => row.height),
+    ).toEqual(ROWS.filter((_, i) => i !== MOVED).map(() => 74));
+    // About 108 px (fine) to 126 px (coarse) at a 16 px root: taller than healthy, still compact.
+    expect(normal[MOVED]!.height).toBeGreaterThan(74);
+    expect(normal[MOVED]!.height).toBeLessThan(140);
     for (const [i, row] of normal.entries()) {
-      if (row.hasFind) expect(row.findBelowText).toBe(false);
+      expect(row.hasForget).toBe(i === MOVED);
+      expect(row.hasFind).toBe(i === MOVED);
+      if (i === MOVED) {
+        expect(row.actionsBelowText).toBe(true);
+        expect(row.actionOverlaps).toEqual([]);
+        expect(row.outside).toEqual([]);
+        expect(row.forgetBeforeFind).toBe(true);
+      }
       // At 100% names and the long-token row's meta ellipsize by design; only the large layout wraps them.
       const ellipsized = i === ROWS.length - 1 ? ["name", "meta"] : ["name"];
       expect(row.clipped.filter((part) => !ellipsized.includes(part))).toEqual(
@@ -302,12 +402,13 @@ test.describe("Home Recent rows at a large root font", () => {
       .poll(async () => (await measureRows(page))[0]!.height)
       .toBeGreaterThan(normal[0]!.height * 1.5);
     const large = await measureRows(page);
-    expect(large.some((row) => row.hasFind)).toBe(true);
+    expect(large.some((row) => row.hasForget && row.hasFind)).toBe(true);
     for (const row of large) {
       expect(row.clipped).toEqual([]);
       expect(row.outside).toEqual([]);
-      expect(row.findOverlaps).toEqual([]);
-      expect(row.findBelowText).toBe(true);
+      expect(row.actionOverlaps).toEqual([]);
+      expect(row.actionsBelowText).toBe(true);
+      expect(row.forgetBeforeFind).toBe(true);
       expect(row.targets.every((t) => t.h >= 43.5 && t.w >= 43.5)).toBe(true);
     }
     await page.screenshot({ path: info.outputPath("home-rows-200.png") });
@@ -328,26 +429,23 @@ test.describe("Home Recent rows at a large root font", () => {
       await page.locator(".sys-home").evaluate((el) => el.clientWidth),
     ).toBe(390);
 
-    const findRows = async () =>
-      (await measureRows(page)).filter((row) => row.hasFind);
-    const expectFindBelowText = async (below: boolean) => {
-      await expect
-        .poll(async () => {
-          const rows = await findRows();
-          return (
-            rows.length > 0 && rows.every((r) => r.findBelowText === below)
-          );
-        })
-        .toBe(true);
+    // The moved row's actions are under its text at every width; the 21rem query is
+    // observed on a healthy row, whose meta line wraps only inside it.
+    const healthy = async () => (await measureRows(page))[0]!;
+    const expectWrapping = async (wraps: boolean) => {
+      await expect.poll(async () => (await healthy()).metaWraps).toBe(wraps);
+      const moved = (await measureRows(page))[MOVED]!;
+      expect(moved.actionsBelowText).toBe(true);
+      expect(moved.actionOverlaps).toEqual([]);
     };
 
-    await expectFindBelowText(false);
+    await expectWrapping(false);
     await setRootFontSize(page, 18.5);
-    await expectFindBelowText(false);
+    await expectWrapping(false);
     await setRootFontSize(page, 18.75);
-    await expectFindBelowText(true);
+    await expectWrapping(true);
     await setRootFontSize(page, 20);
-    await expectFindBelowText(true);
+    await expectWrapping(true);
   });
 
   test("rows keep their 100% height on a phone", async ({ page }) => {
@@ -359,6 +457,185 @@ test.describe("Home Recent rows at a large root font", () => {
     expect((await row.boundingBox())!.height).toBe(74);
   });
 });
+
+// The moved card (240 x 152 at 100%) holds name, meta, chip and one action band. The worst
+// case is a two-line name; the band must not touch any of them, fine or coarse pointer, at
+// 100% and at a 32px root. The fixed 15rem card is the tightest the fluid grid ever gives.
+const LONG_MOVED = {
+  ...RECENT,
+  path: `${EPISODE}.long`,
+  name: "Live from the studio with a very long guest name that wraps",
+  folder_missing: true,
+  duration_sec: 3870,
+};
+
+for (const pointer of ["fine", "coarse"] as const) {
+  test.describe(`Home moved card, ${pointer} pointer`, () => {
+    test.use({
+      viewport: { width: 1280, height: 900 },
+      hasTouch: pointer === "coarse",
+      isMobile: pointer === "coarse",
+    });
+
+    for (const root of [16, 32]) {
+      test(`Remove from list and Find stay clear of the name, meta and chip at a ${root}px root`, async ({
+        page,
+      }) => {
+        await mockBootstrap(page);
+        await mockRecents(page, [RECENT, LONG_MOVED]);
+        await openHome(page);
+        await page.addStyleTag({
+          content:
+            ".sys-home .sys-project-list--card{grid-template-columns:repeat(auto-fill,15rem)!important}",
+        });
+        if (root !== 16) await setRootFontSize(page, root);
+        const card = page.locator(".sys-project--card[data-missing]");
+        await expect(card).toBeVisible();
+        const m = await card.evaluate((el) => {
+          const rect = (selector: string) =>
+            el.querySelector(selector)!.getBoundingClientRect();
+          const hits = (a: DOMRect, b: DOMRect) =>
+            a.left < b.right - 0.5 &&
+            b.left < a.right - 0.5 &&
+            a.top < b.bottom - 0.5 &&
+            b.top < a.bottom - 0.5;
+          const card = el.getBoundingClientRect();
+          const text = [".sys-project-name", ".sys-project-meta", ".sys-pill"];
+          const buttons = [".sys-project-forget", ".sys-project-find"];
+          const forget = el.querySelector<HTMLElement>(".sys-project-forget")!;
+          const name = el.querySelector<HTMLElement>(".sys-project-name")!;
+          const probe = document.createElement("span");
+          probe.style.color = "var(--color-text-secondary)";
+          document.body.append(probe);
+          const secondary = getComputedStyle(probe).color;
+          probe.remove();
+          const style = getComputedStyle(forget);
+          return {
+            width: card.width,
+            height: card.height,
+            overlaps: buttons.flatMap((b) =>
+              [...text, ...buttons.filter((o) => o > b)]
+                .filter((t) => hits(rect(b), rect(t)))
+                .map((t) => `${b} x ${t}`),
+            ),
+            outside: [...text, ...buttons].filter((s) => {
+              const r = rect(s);
+              return (
+                r.left < card.left - 0.5 ||
+                r.right > card.right + 0.5 ||
+                r.bottom > card.bottom + 0.5
+              );
+            }),
+            nameClipped: name.scrollHeight > name.clientHeight + 0.5,
+            sizes: buttons.map((b) => {
+              const r = rect(b);
+              return { w: r.width, h: r.height };
+            }),
+            forgetColor: style.color,
+            secondary,
+            decoration: style.textDecorationLine,
+            stripDisplay: getComputedStyle(
+              el.querySelector(".sys-project-strip")!,
+            ).display,
+          };
+        });
+        const rem = root;
+        expect(m.width).toBeCloseTo(15 * rem, 0);
+        expect(m.height).toBeCloseTo(9.5 * rem, 0);
+        expect(m.overlaps).toEqual([]);
+        expect(m.outside).toEqual([]);
+        expect(m.nameClipped).toBe(false);
+        expect(m.stripDisplay).toBe("none");
+        // Quiet: the secondary text colour and no underline until hover or focus.
+        expect(m.forgetColor).toBe(m.secondary);
+        expect(m.decoration).toBe("none");
+        for (const size of m.sizes) {
+          // 24px (1.5rem) fine floor, 44px (2.75rem) coarse floor, both scaled by the root.
+          const floor = pointer === "coarse" ? 2.75 * rem : 1.5 * rem;
+          expect(size.h).toBeGreaterThanOrEqual(floor - 0.5);
+        }
+      });
+    }
+  });
+}
+
+// The fluid grid can hand the moved card less than 15rem (iPad 820 wide at a 32px root), and
+// then the Remove from list / Find band wraps to two rows. The card must grow, not clip.
+// The phone shows rows, so there the same box checks run on the moved row.
+const SCREENS = [
+  { name: "iPad", width: 820, height: 1180, touch: true },
+  { name: "phone", width: 390, height: 844, touch: true },
+  { name: "desktop", width: 1280, height: 900, touch: false },
+] as const;
+
+for (const screen of SCREENS) {
+  test.describe(`Home moved card in the fluid grid, ${screen.name} ${screen.width}px`, () => {
+    test.use({
+      viewport: { width: screen.width, height: screen.height },
+      hasTouch: screen.touch,
+      isMobile: screen.touch,
+    });
+
+    for (const root of [16, 32]) {
+      test(`keeps both buttons whole inside the card at a ${root}px root`, async ({
+        page,
+      }) => {
+        await mockBootstrap(page);
+        await mockRecents(page, [RECENT, LONG_MOVED]);
+        await openHome(page);
+        if (root !== 16) await setRootFontSize(page, root);
+        const card = page.locator(".sys-project[data-missing]");
+        await expect(card).toBeVisible();
+        const m = await card.evaluate((el) => {
+          const rect = (selector: string) =>
+            el.querySelector(selector)!.getBoundingClientRect();
+          const hits = (a: DOMRect, b: DOMRect) =>
+            a.left < b.right - 0.5 &&
+            b.left < a.right - 0.5 &&
+            a.top < b.bottom - 0.5 &&
+            b.top < a.bottom - 0.5;
+          const box = el.getBoundingClientRect();
+          const text = [".sys-project-name", ".sys-project-meta", ".sys-pill"];
+          const buttons = [".sys-project-forget", ".sys-project-find"];
+          return {
+            width: box.width,
+            height: box.height,
+            rem: Number.parseFloat(
+              getComputedStyle(document.documentElement).fontSize,
+            ),
+            outside: buttons.filter((b) => {
+              const r = rect(b);
+              return (
+                r.left < box.left - 0.5 ||
+                r.right > box.right + 0.5 ||
+                r.top < box.top - 0.5 ||
+                r.bottom > box.bottom + 0.5
+              );
+            }),
+            overlaps: buttons.flatMap((b) =>
+              [...text, ...buttons.filter((o) => o > b)]
+                .filter((t) => hits(rect(b), rect(t)))
+                .map((t) => `${b} x ${t}`),
+            ),
+            clipped: el.scrollHeight - el.clientHeight,
+          };
+        });
+        expect(m.rem).toBe(root);
+        expect(m.outside).toEqual([]);
+        expect(m.overlaps).toEqual([]);
+        expect(m.clipped).toBeLessThanOrEqual(0.5);
+        // A card never shrinks below its 9.5rem; the phone shows a row, which has no such floor.
+        if (screen.width > 600) {
+          expect(m.height).toBeGreaterThanOrEqual(9.5 * root - 0.5);
+        }
+        test.info().annotations.push({
+          type: "size",
+          description: `${m.width.toFixed(1)} x ${m.height.toFixed(1)}`,
+        });
+      });
+    }
+  });
+}
 
 test("a Recent card named Recording does not make Home's Record tile ambiguous", async ({
   page,

@@ -511,7 +511,36 @@ export function HomeScreen() {
     [guarded],
   );
 
+  const recentsRef = useRef(recents);
+  useEffect(() => {
+    recentsRef.current = recents;
+  }, [recents]);
+  const reloadRef = useRef(reload);
+  useEffect(() => {
+    reloadRef.current = reload;
+  }, [reload]);
+  const removedSeq = useRef(0);
+  const [removed, setRemoved] = useState<
+    { text: string; seq: number; reload: number } | undefined
+  >();
+  // The "Removed from list" line is spoken once: it goes at the next remove,
+  // when Recent reloads, or after a few seconds, so it never lingers.
+  const removedLine =
+    removed && removed.reload === reload
+      ? { text: removed.text, seq: removed.seq }
+      : undefined;
+  // Keyed on the sequence number, so re-binding the line to a new reload keeps its timer.
+  const removedSeqNow = removed?.seq;
+  useEffect(() => {
+    if (removedSeqNow === undefined) return;
+    const timer = window.setTimeout(() => setRemoved(undefined), 6000);
+    return () => window.clearTimeout(timer);
+  }, [removedSeqNow]);
+
   const remove = useCallback(async (id: string) => {
+    const name = recentsRef.current?.find((entry) => entry.path === id)?.name;
+    setNotice(undefined);
+    setRemoved(undefined);
     setRead((current) =>
       current.recents
         ? {
@@ -522,9 +551,24 @@ export function HomeScreen() {
     );
     try {
       await forgetRecentProject(id);
+      if (name)
+        setRemoved({
+          text: `Removed from list: ${name}.`,
+          seq: ++removedSeq.current,
+          reload: reloadRef.current,
+        });
     } catch {
       setNotice(NOT_REMOVED);
-      setReload((n) => n + 1);
+      // This reload only restores the card. A later removal's line is still current, so it
+      // moves to the new reload instead of being wiped by it.
+      const next = reloadRef.current + 1;
+      reloadRef.current = next;
+      setRemoved((current) =>
+        current && current.reload === next - 1
+          ? { ...current, reload: next }
+          : current,
+      );
+      setReload(next);
     }
   }, []);
 
@@ -614,6 +658,7 @@ export function HomeScreen() {
         }
         working={working}
         busyId={busyId}
+        removedAnnouncement={removedLine}
         canOpenOther={models.canPickFolder}
         openOther={openOther}
         onRetryLoad={() => setReload((n) => n + 1)}

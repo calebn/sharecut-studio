@@ -23,7 +23,7 @@ export type ProjectCardData = {
   chip: { text: string; state: StatusState };
   /** Whole-episode peak heights, 0 to 1. */
   peaks: number[];
-  /** The folder moved: the card offers Find instead of opening. */
+  /** The folder moved: the card offers Find… and Remove from list instead of opening. */
   folderMissing?: boolean;
 };
 
@@ -44,7 +44,7 @@ type ProjectCardProps = {
   /** The card being opened: marked busy until the open settles. */
   busy?: boolean;
   onOpen: (id: string, stage: ProjectCardData["stage"]) => void;
-  /** Shown beside the card button when the folder is missing. */
+  /** Find…, shown with Remove from list under the card when the folder is missing. */
   onFind?: (id: string) => void;
   actions?: ProjectCardActions;
   onKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void;
@@ -74,7 +74,7 @@ function ProjectCard({
   const pointerType = useRef("");
   const cardRef = useRef<HTMLDivElement>(null);
   const swipe = useSwipeReveal(
-    variant === "row" && actions !== undefined,
+    variant === "row" && actions !== undefined && !missing,
     cardRef,
   );
   const longPress = useLongPress(() => setMenuOpen(true));
@@ -151,10 +151,25 @@ function ProjectCard({
       </span>
     </button>
   );
+  const forget =
+    missing && remove ? (
+      <Button
+        variant="link"
+        className="sys-project-forget"
+        tabIndex={tabIndex}
+        onClick={() => remove(project.id)}
+        onKeyDown={onKeyDown}
+        onFocus={onFocus}
+        aria-label={`Remove from list, ${project.name}`}
+      >
+        Remove from list
+      </Button>
+    ) : null;
   const find =
     missing && onFind ? (
       <Button
         className="sys-project-find"
+        tabIndex={tabIndex}
         onClick={() => onFind(project.id)}
         onKeyDown={onKeyDown}
         onFocus={onFocus}
@@ -162,6 +177,13 @@ function ProjectCard({
       >
         Find…
       </Button>
+    ) : null;
+  const missingActions =
+    forget || find ? (
+      <div className="sys-project-missing-actions">
+        {forget}
+        {find}
+      </div>
     ) : null;
   if (!actions) {
     return (
@@ -172,7 +194,7 @@ function ProjectCard({
       >
         <div className="sys-project-slide">
           {openButton()}
-          {find}
+          {missingActions}
         </div>
       </div>
     );
@@ -187,10 +209,10 @@ function ProjectCard({
       className={`sys-project sys-project--${variant}`}
       data-busy={busy || undefined}
       data-missing={missing || undefined}
-      data-revealed={swipe.revealed || undefined}
+      data-revealed={(swipe.revealed && !missing) || undefined}
       ref={cardRef}
     >
-      {variant === "row" ? (
+      {variant === "row" && !missing ? (
         <button
           type="button"
           className="sys-project-remove"
@@ -239,7 +261,7 @@ function ProjectCard({
         >
           {menu}
         </Menu>
-        {find}
+        {missingActions}
       </div>
     </div>
   );
@@ -254,7 +276,7 @@ export type ProjectCardListProps = {
   busyId?: string;
   onOpen: (id: string, stage: ProjectCardData["stage"]) => void;
   onFind?: (id: string) => void;
-  /** Right-click or long-press menu, and on the row layout a swipe to Remove from list. */
+  /** Right-click or long-press menu, and on a healthy row a swipe to Remove from list; a moved card also shows Remove from list. */
   actions?: ProjectCardActions;
 };
 

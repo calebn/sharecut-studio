@@ -60,6 +60,9 @@ export function useSwipeReveal(
     setOffset(null);
   };
 
+  // A row that stops being swipeable (its folder moved) must not stay open.
+  if (!enabled && revealed) setRevealed(false);
+
   useEffect(() => {
     if (!revealed) return;
     const away = (event: PointerEvent) => {
