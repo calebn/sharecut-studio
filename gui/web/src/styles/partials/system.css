@@ -2008,6 +2008,43 @@ html[data-frame-short] .sys-listen-dock-comment {
   margin-inline-start: 0;
 }
 
+@container sys-player (width < 20rem) {
+  html[data-frame-short] .sys-listen-dock {
+    --listen-dock-target: min(var(--touch-min), 14cqi);
+    grid-template-columns:
+      minmax(0, max-content) minmax(var(--listen-dock-target), 1fr)
+      max-content max-content;
+    column-gap: var(--space-0);
+    padding-inline: var(--space-0);
+  }
+
+  html[data-frame-short] .sys-listen-dock-transport {
+    gap: var(--space-0);
+  }
+
+  html[data-frame-short] .sys-listen-dock-elapsed {
+    overflow-wrap: anywhere;
+  }
+
+  html[data-frame-short]
+    .sys-listen-dock
+    :is(.sys-play .sys-play-btn, .sys-icon-btn, .sys-listen-dock-comment) {
+    inline-size: var(--listen-dock-target);
+    min-inline-size: var(--listen-dock-target);
+    padding-inline: 0;
+  }
+
+  html[data-frame-short] .sys-listen-dock .sys-play .sys-play-btn {
+    block-size: var(--listen-dock-target);
+    min-block-size: var(--listen-dock-target);
+  }
+
+  html[data-frame-short] .sys-listen-dock .sys-play-ring {
+    inline-size: calc(var(--listen-dock-target) + var(--space-0));
+    block-size: calc(var(--listen-dock-target) + var(--space-0));
+  }
+}
+
 /* The tab bar folds into the header's stage menu, and the Edit rows and the
    corner into its Tools button, so the stage keeps the height. The project
    title gives way to the stage name; the Project menu keeps it in its name. */
