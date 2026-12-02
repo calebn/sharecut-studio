@@ -514,11 +514,198 @@ describe("HomeView empty, loading and drop", () => {
     }
   });
 
-  it("keeps the tiles while loading on a wide Home", () => {
-    setup({ phase: "loading", projects: [] });
-    expect(
-      screen.getByRole("button", { name: /^Import audio/ }),
-    ).toBeInTheDocument();
+  describe("holding a wide Home's first load", () => {
+    const tiles = () => document.querySelector(".sys-home-tiles");
+    const head = () => document.querySelector(".sys-home-recent-head");
+    const setupHold = () => document.querySelector(".sys-home-hold--setup");
+
+    it("keeps the tile row and the Recent head mounted, held, before the first answer", () => {
+      setup({ phase: "loading", projects: [], loadingElapsedMs: 1000 });
+      expect(tiles()).toHaveAttribute("data-held");
+      expect(tiles()).toHaveAttribute("inert");
+      expect(tiles()?.querySelector(".sys-start--160")).not.toBeNull();
+      expect(tiles()?.querySelector(".sys-start--primary")).toBeNull();
+      expect(head()).toHaveAttribute("data-held");
+      expect(head()).not.toHaveAttribute("inert");
+      expect(document.querySelector("#home-recent")).toHaveTextContent(
+        "Recent",
+      );
+      expect(
+        document
+          .querySelector(".sys-home-recent")
+          ?.getAttribute("aria-labelledby"),
+      ).toBe("home-recent");
+    });
+
+    it("draws the skeleton inside Home with the row counts of the answer's layout", () => {
+      setup({ phase: "loading", projects: [], loadingElapsedMs: 1000 });
+      const blocks = document.querySelector(
+        ".sys-home .sys-skeleton-blocks--cards",
+      );
+      expect(blocks?.querySelectorAll(".sys-skeleton-block")).toHaveLength(6);
+      expect(
+        document.querySelector(".sys-home-recent .sys-skeleton"),
+      ).not.toBeNull();
+    });
+
+    it("shows the tiles and head at the slow load, as the desktop twin of the phone bar", async () => {
+      setup({ phase: "loading", projects: [], loadingElapsedMs: 5000 });
+      await waitFor(() => expect(tiles()).not.toHaveAttribute("data-held"));
+      expect(tiles()).not.toHaveAttribute("inert");
+      expect(head()).not.toHaveAttribute("data-held");
+      expect(tiles()?.querySelector(".sys-start--160")).not.toBeNull();
+      expect(tiles()?.querySelector(".sys-start--primary")).toBeNull();
+    });
+
+    it("releases the hold with the answer: 220 primary when empty, 160 default when ready", () => {
+      const first = render(
+        phoneView("loading", [], { loadingElapsedMs: 1000 }),
+      );
+      expect(tiles()).toHaveAttribute("data-held");
+      first.rerender(phoneView("empty", []));
+      expect(tiles()).not.toHaveAttribute("data-held");
+      expect(tiles()).not.toHaveAttribute("inert");
+      expect(tiles()?.querySelector(".sys-start--220")).not.toBeNull();
+      expect(tiles()?.querySelector(".sys-start--primary")).not.toBeNull();
+      first.unmount();
+      const second = render(
+        phoneView("loading", [], { loadingElapsedMs: 1000 }),
+      );
+      second.rerender(phoneView("ready", RECENTS));
+      expect(tiles()).not.toHaveAttribute("data-held");
+      expect(tiles()?.querySelector(".sys-start--160")).not.toBeNull();
+      expect(head()).not.toHaveAttribute("data-held");
+    });
+
+    it("keeps the same tile row element through the hold and the answer", () => {
+      const view = render(phoneView("loading", [], { loadingElapsedMs: 1000 }));
+      const before = tiles();
+      view.rerender(phoneView("ready", RECENTS));
+      expect(tiles()).toBe(before);
+    });
+
+    it("never holds again once it has answered or failed, so Try again keeps the tiles", () => {
+      const view = render(phoneView("error", []));
+      expect(tiles()).not.toHaveAttribute("data-held");
+      view.rerender(phoneView("loading", [], { loadingElapsedMs: 1000 }));
+      expect(tiles()).not.toHaveAttribute("data-held");
+      expect(tiles()).not.toHaveAttribute("inert");
+      expect(head()).not.toHaveAttribute("data-held");
+      view.rerender(phoneView("ready", RECENTS));
+      view.rerender(phoneView("loading", [], { loadingElapsedMs: 1000 }));
+      expect(tiles()).not.toHaveAttribute("data-held");
+    });
+
+    it("holds the Setup card body that is checking or needed, but not its status or an actionable state", () => {
+      const view = render(
+        phoneView("loading", [], {
+          loadingElapsedMs: 1000,
+          setup: { state: "needed", sizeLabel: "about 2 GB" },
+        }),
+      );
+      expect(setupHold()).toHaveAttribute("data-held");
+      expect(setupHold()).not.toHaveAttribute("inert");
+      expect(
+        setupHold()?.querySelector(".sys-setup > .sr-only"),
+      ).not.toBeNull();
+      view.rerender(
+        phoneView("loading", [], {
+          loadingElapsedMs: 1000,
+          setup: { state: "checking", sizeLabel: "about 2 GB" },
+        }),
+      );
+      expect(setupHold()).toHaveAttribute("data-held");
+      for (const state of [
+        "downloading",
+        "failed",
+        "check-error",
+        "tools-missing",
+        "tools-unsupported",
+      ] as const) {
+        view.rerender(
+          phoneView("loading", [], {
+            loadingElapsedMs: 1000,
+            setup: { state, sizeLabel: "about 2 GB" },
+          }),
+        );
+        expect(setupHold()).not.toHaveAttribute("data-held");
+      }
+    });
+
+    it("keeps the Setup card in one element when the hold ends", () => {
+      const props = {
+        loadingElapsedMs: 1000,
+        setup: { state: "needed", sizeLabel: "about 2 GB" },
+      } satisfies Partial<HomeViewProps>;
+      const view = render(phoneView("loading", [], props));
+      const card = document.querySelector(".sys-setup");
+      view.rerender(phoneView("ready", RECENTS, props));
+      expect(document.querySelector(".sys-setup")).toBe(card);
+      expect(setupHold()).not.toHaveAttribute("data-held");
+    });
+
+    it("holds the install hint inertly until the answer or the slow load", () => {
+      const view = render(
+        phoneView("loading", [], {
+          loadingElapsedMs: 1000,
+          showInstallHint: true,
+        }),
+      );
+      const hold = () =>
+        document.querySelector(".sys-home-hold:not(.sys-home-hold--setup)");
+      expect(hold()).toHaveAttribute("data-held");
+      expect(hold()).toHaveAttribute("inert");
+      view.rerender(phoneView("ready", RECENTS, { showInstallHint: true }));
+      expect(hold()).not.toHaveAttribute("data-held");
+      expect(hold()).not.toHaveAttribute("inert");
+    });
+
+    it("keeps the working status outside the hold so an import started while loading is announced", () => {
+      setup({
+        phase: "loading",
+        projects: [],
+        loadingElapsedMs: 1000,
+        working: "Importing 2 files",
+      });
+      const status = screen.getByText("Importing 2 files");
+      expect(status).toHaveAttribute("role", "status");
+      expect(status.parentElement).toBe(head());
+      expect(status.closest("[inert]")).toBeNull();
+    });
+
+    it("shows the drop overlay while the tiles are held", () => {
+      setup({
+        phase: "loading",
+        projects: [],
+        loadingElapsedMs: 1000,
+        dropActive: true,
+      });
+      expect(
+        screen.getAllByText("Drop to start an episode").length,
+      ).toBeGreaterThan(0);
+    });
+
+    it("does not hold a phone's loading skeleton rows", () => {
+      const rect = vi
+        .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+        .mockReturnValue({ width: 390 } as DOMRect);
+      try {
+        render(
+          phoneView("loading", [], {
+            loadingElapsedMs: 1000,
+            setup: { state: "needed", sizeLabel: "about 2 GB" },
+          }),
+        );
+        expect(document.querySelector("[data-held]")).toBeNull();
+        expect(
+          document.querySelectorAll(
+            ".sys-home .sys-skeleton-blocks--list .sys-skeleton-block",
+          ),
+        ).toHaveLength(4);
+      } finally {
+        rect.mockRestore();
+      }
+    });
   });
 
   it("leaves the drop line to the Import tile on a wide empty Home", () => {

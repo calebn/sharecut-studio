@@ -195,11 +195,19 @@ export const PhoneFolderMoved: Story = {
 export const DropHover: Story = { args: { dropActive: true, dropCount: 3 } };
 export const Loading: Story = {
   args: { phase: "loading", projects: [], loadingElapsedMs: 1000 },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const importTile = canvas.getByRole("button", { name: /^Import audio/ });
+    await expect(importTile.closest("[inert]")).not.toBeNull();
+  },
 };
 export const LoadingSlow: Story = {
   args: { phase: "loading", projects: [], loadingElapsedMs: 5000 },
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByRole("button", { name: /^Import audio/ }),
+    ).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
     await expect(args.onRetryLoad).toHaveBeenCalledOnce();
   },

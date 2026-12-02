@@ -218,6 +218,38 @@ describe("App styles", () => {
     expect(rule("\\.sys-home-nowrap")).toMatch(/white-space:\s*nowrap/);
   });
 
+  it("draws Home's loading skeleton at the card list's columns, gaps and heights", () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const css = readFileSync(join(here, "styles/partials/system.css"), "utf8");
+    const columns = [
+      ...css.matchAll(
+        /\.sys-home \.sys-project-list--card,\s*\.sys-home \.sys-skeleton-blocks--cards\s*\{\s*grid-template-columns:\s*repeat\((\d), minmax\(0, 1fr\)\);/g,
+      ),
+    ].map((found) => Number(found[1]));
+    expect(columns).toEqual([2, 3, 4]);
+    const rule = (selector: string) =>
+      [...css.matchAll(new RegExp(`\\n${selector}\\s*\\{([^}]*)}`, "g"))]
+        .map((found) => found[1])
+        .join("\n");
+    expect(rule("\\.sys-home \\.sys-skeleton")).toMatch(/padding:\s*0;/);
+    expect(rule("\\.sys-home \\.sys-skeleton-blocks--cards")).toMatch(
+      /gap:\s*var\(--space-5\)/,
+    );
+    expect(rule("\\.sys-home \\.sys-skeleton-blocks--list")).toMatch(
+      /gap:\s*var\(--space-3\)/,
+    );
+    const card = rule("\\.sys-project--card").match(
+      /block-size:\s*([\d.]+rem)/,
+    )?.[1];
+    expect(card).toBe("9.5rem");
+    expect(
+      rule("\\.sys-home \\.sys-skeleton-blocks--cards \\.sys-skeleton-block"),
+    ).toContain(`block-size: ${card}`);
+    expect(
+      rule("\\.sys-home \\.sys-skeleton-blocks--list \\.sys-skeleton-block"),
+    ).toContain("block-size: 4.625rem");
+  });
+
   it("gives Dismiss all its 44 px for every pointer, and wraps the group head instead of pushing it off the edge", () => {
     const here = dirname(fileURLToPath(import.meta.url));
     const css = readFileSync(
