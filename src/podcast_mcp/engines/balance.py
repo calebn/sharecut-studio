@@ -5,8 +5,15 @@ import json
 import math
 from pathlib import Path
 
+from podcast_mcp.engines.ffmpeg.render_filters import track_filter_af
 from podcast_mcp.engines.media_probe import has_several_audio_streams
 from podcast_mcp.models.episode import EpisodeProject, Track
+from podcast_mcp.util.binaries import (
+    FFmpegPairResolutionError,
+    in_process_identity,
+    resolve_ffmpeg_pair,
+)
+from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.project_state import file_revision
 
 BALANCE_SEMANTICS_REVISION = 1
@@ -30,6 +37,32 @@ def kept_speech_intervals(
     return intersect_intervals(speech, kept) or None
 
 
+def _measurement_identity() -> dict[str, object]:
+    """What besides the track's own inputs decides the measured loudness.
+
+    The gating constants of ``util.loudness`` (read at call time) and the FFmpeg build that
+    runs ebur128 and the chain filters. The binary's path is left out so a moved project
+    keeps its basis; its size and mtime stand in for a same-version rebuild.
+    """
+    from podcast_mcp.util import loudness
+
+    gating = [
+        loudness.ABS_GATE_LUFS,
+        loudness.REL_GATE_LU,
+        loudness.BLOCK_SEC,
+        loudness.MIN_SPEECH_BLOCKS,
+    ]
+    try:
+        pair = resolve_ffmpeg_pair()
+        if pair.is_in_process:
+            ffmpeg: object = list(in_process_identity())
+        else:
+            ffmpeg = [list(pair.version), list(file_stamp(Path(pair.ffmpeg)).content)]
+    except (FFmpegPairResolutionError, OSError):
+        ffmpeg = None  # no usable FFmpeg: nothing can be measured or reused anyway
+    return {"gating": gating, "ffmpeg": ffmpeg}
+
+
 def balance_basis_digest(project: EpisodeProject, track_id: str) -> str | None:
     track = project.track_by_id(track_id)
     if track is None or track.media is None:
@@ -46,8 +79,9 @@ def balance_basis_digest(project: EpisodeProject, track_id: str) -> str | None:
         "revision": BALANCE_SEMANTICS_REVISION,
         "track_id": track_id,
         "media_revision": revision,
-        "effects": [effect.model_dump(mode="json") for effect in chain.effects] if chain else [],
+        "af": track_filter_af(chain),
         "kept_speech": kept_speech_intervals(project, track_id),
+        "measurement": _measurement_identity(),
     }
     if has_several_audio_streams(path):
         payload["audio_stream"] = 0

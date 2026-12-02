@@ -326,12 +326,19 @@ A track whose loudness can't be measured (ffmpeg error, no momentary blocks), or
 `gain_db` and is listed as `not measured, gain kept` in the summary. Gains are applied only
 after every track is measured, so a cancel changes nothing. `gain_db` reflects the FX chain
 at measurement time. The track stores a `balance_basis` record with the measured LUFS,
-whether speech gating succeeded, and a digest of the media file revision, ordered FX chain,
-exact kept speech intervals, and measurement semantics revision. For media with several
+whether speech gating succeeded, and a digest of the media file revision, the rendered
+filter graph of the chain (bypassed and unrenderable effects drop out), exact kept speech
+intervals, the gating constants of `util/loudness.py`, the FFmpeg build (version, binary size
+and mtime, not its path), and the measurement semantics revision. For media with several
 audio streams the digest also carries a first-audio-stream term (#2110), so a gain measured
 on the default stream reads as stale; single-stream digests are unchanged. Render status reports the
 flag as unknown before the first successful measurement, false when the basis still matches,
-and true when it differs. Re-run `balance_tracks` after changing those inputs. The flag does
+and true when it differs. Re-run `balance_tracks` after changing those inputs. A run reuses the stored
+`measured_lufs` and `speech_gated` of a track whose digest still matches and whose stored
+loudness is finite, without calling FFmpeg, and recomputes `gain_db` from the current target;
+only tracks whose digest moved are measured again, and the summary is the same as a full run's.
+The first run after the digest gained the filter graph, gating constants and FFmpeg build
+re-measures every track once, and existing bases read as stale until then. The flag does
 not compare the requested LUFS target because a target supplied only for one run is not
 persisted. `check_loudness_tool` includes the same per-dialogue-track state in its `balance`
 map when it measures tracked project audio, so an agent can spot a stale balance while

@@ -18,7 +18,7 @@ from podcast_mcp.engines.ffmpeg.diagnostics import (
     _annotate_vf,
     _escape_drawtext,
 )
-from podcast_mcp.engines.ffmpeg.render_filters import _effect_filter
+from podcast_mcp.engines.ffmpeg.render_filters import _effect_filter, track_filter_af
 from podcast_mcp.engines.mastering import LoudnormPlan
 from podcast_mcp.models import (
     AutomationEnvelope,
@@ -53,6 +53,23 @@ from podcast_mcp.util.coded_error import CodedValueError
 )
 def test_extracted_effect_filter_exact_contract(effect, params, expected):
     assert _effect_filter(ProcessingEffect(effect=effect, params=params)) == expected
+
+
+def test_track_filter_af_is_what_the_engine_renders_without_automation():
+    effects = [
+        ProcessingEffect(effect="highpass", params={"frequency": 80}),
+        ProcessingEffect(effect="unknown"),
+        ProcessingEffect(effect="deesser", bypass=True),
+        ProcessingEffect(effect="afftdn"),
+    ]
+    for chain in (
+        None,
+        ProcessingChain(track_id="t", effects=[]),
+        ProcessingChain(track_id="t", effects=effects),
+    ):
+        assert track_filter_af(chain) == FFmpegEngine().build_track_filter(chain, None)
+    assert track_filter_af(None) == "anull"
+    assert track_filter_af(ProcessingChain(track_id="t", effects=effects)).count(",") == 1
 
 
 @desktop_ffmpeg("probes real media metadata")
