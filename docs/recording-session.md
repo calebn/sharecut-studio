@@ -1091,6 +1091,11 @@ captures when a new `round` names them, `useGuestRoomTone`; a round already in t
 first snapshot, as for a late joiner or a reload, is not caught up, #2490), and `room_tone` stays in the snapshot after Start, so consumers
 should show a countdown only while the state is `lobby` or `stopped`; this command only announces the round. A capture in flight, on the host or a guest, is cancelled when a take starts.
 
+Redoing a round does not replace the existing bed by itself. When a different
+room-tone recording for the same participant and room finishes uploading, it
+supersedes the previous acknowledged upload. If the old bed was already in the
+project, the next successful land replaces it with the new recording.
+
 Rollback note: a build older than this command cannot replay a `RoomToneCountdown` ledger row.
 
 ## Quiet please pre-roll
