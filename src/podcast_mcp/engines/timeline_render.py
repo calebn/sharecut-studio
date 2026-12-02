@@ -30,6 +30,7 @@ from podcast_mcp.engines.audio import (
     StoredFillFades,
     delay_frames,
     duration,
+    fade_duration,
     postorder,
     rendered_sources,
     sources,
@@ -1510,11 +1511,11 @@ def _window_clear_of_blends(
         indices = {id(piece): index for index, piece in enumerate(pieces)}
         for hole in holes.values():
             left, right = hole.left, hole.right
-            fade_out = min(
-                fades(indices[id(left)])[1], (left.timeline_end - left.timeline_start) / 2
+            fade_out = fade_duration(
+                left.timeline_end - left.timeline_start, fades(indices[id(left)])[1]
             )
-            fade_in = min(
-                fades(indices[id(right)])[0], (right.timeline_end - right.timeline_start) / 2
+            fade_in = fade_duration(
+                right.timeline_end - right.timeline_start, fades(indices[id(right)])[0]
             )
             if fade_out > 0:
                 anchor = left.timeline_end
@@ -1545,7 +1546,11 @@ def _window_clear_of_blends(
     while moved:
         moved = False
         for low, high, support_lo, support_hi in hole_ramps:
-            if low < start < high or low < end < high:
+            if start >= high or end <= low:
+                continue
+            kept = min(end, support_hi) - max(start, support_lo)
+            needed = min(support_hi - support_lo, 2 * (high - low))
+            if start > low or end < high or kept < needed:
                 if support_lo < start:
                     start, moved, start_moved = support_lo, True, True
                 if support_hi > end:
