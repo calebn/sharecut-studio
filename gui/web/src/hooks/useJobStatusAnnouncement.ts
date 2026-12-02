@@ -34,7 +34,7 @@ export function useJobStatusAnnouncement(): void {
   const chipTerminal = jobStatus != null && isTerminalJobStatus(jobStatus);
 
   const observation = useMemo<JobChipObservation | null>(() => {
-    if (!jobStatus) return null;
+    if (!jobStatus || jobKind === "render_preview") return null;
     const detail = jobStatus === "cancelled" ? "" : jobMessage;
     return {
       id: jobId,

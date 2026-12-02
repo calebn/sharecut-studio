@@ -89,6 +89,36 @@ describe("render.refreshMix project ownership", () => {
     expect(useDawStore.getState().renderPreviewBusy).toBe(false);
   });
 
+  it("marks the refresh manual unless it is the automatic rebuild", async () => {
+    const manualStart = deferred<{ mode: "sync"; ok: boolean }>();
+    const autoStart = deferred<{ mode: "sync"; ok: boolean }>();
+    vi.mocked(api.startRenderPreview)
+      .mockReturnValueOnce(manualStart.promise)
+      .mockReturnValueOnce(autoStart.promise);
+    vi.mocked(loadDocumentState).mockResolvedValue({
+      server_seq: 0,
+      state_token: "a".repeat(64),
+      project: mixable(),
+    });
+
+    const manualRun = execute("render.refreshMix", {}, { skipWhen: true });
+    expect(useDawStore.getState().renderPreviewManual).toBe(true);
+    manualStart.resolve({ mode: "sync", ok: true });
+    await manualRun;
+    expect(useDawStore.getState().renderPreviewManual).toBe(false);
+
+    const autoRun = execute(
+      "render.refreshMix",
+      { auto: true },
+      { skipWhen: true },
+    );
+    expect(useDawStore.getState().renderPreviewBusy).toBe(true);
+    expect(useDawStore.getState().renderPreviewManual).toBe(false);
+    autoStart.resolve({ mode: "sync", ok: true });
+    await autoRun;
+    expect(useDawStore.getState().renderPreviewBusy).toBe(false);
+  });
+
   it("tells a thrown failure in its own words and marks it told", async () => {
     vi.mocked(api.startRenderPreview).mockRejectedValue(new Error("disk full"));
 

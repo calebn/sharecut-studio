@@ -1,4 +1,5 @@
 import { useJobStatusAnnouncement } from "../../hooks/useJobStatusAnnouncement";
+import { useMixUpdateAnnouncement } from "../../hooks/useMixUpdateAnnouncement";
 import { useDaw } from "../../state/useDaw";
 import { StatusLiveRegion } from "../../ui/StatusLiveRegion";
 import { useLateWordFailure } from "./useLateWordFailure";
@@ -10,6 +11,7 @@ export function StatusLive() {
     seq: s.statusAnnouncementSeq,
   }));
   useJobStatusAnnouncement();
+  useMixUpdateAnnouncement();
   useLateWordFailure();
   return <StatusLiveRegion message={message} seq={seq} />;
 }

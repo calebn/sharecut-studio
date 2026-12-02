@@ -307,6 +307,7 @@ describe("dawStore listen-first transport", () => {
       playUntilSec: 10,
       highlightStaleRender: true,
       renderPreviewBusy: true,
+      renderPreviewManual: true,
       joinMutationInFlight: true,
     });
     useDawStore.getState().hydrate("/tmp/other.json", minimalProject());
@@ -323,7 +324,19 @@ describe("dawStore listen-first transport", () => {
     expect(s.playUntilSec).toBeNull();
     expect(s.highlightStaleRender).toBe(false);
     expect(s.renderPreviewBusy).toBe(false);
+    expect(s.renderPreviewManual).toBe(false);
     expect(s.joinMutationInFlight).toBe(false);
+  });
+
+  it("marks a refresh as manual only while it is busy and asked for", () => {
+    const store = useDawStore.getState();
+    store.setRenderPreviewBusy(true);
+    expect(useDawStore.getState().renderPreviewManual).toBe(false);
+    store.setRenderPreviewBusy(true, true);
+    expect(useDawStore.getState().renderPreviewManual).toBe(true);
+    store.setRenderPreviewBusy(false, true);
+    expect(useDawStore.getState().renderPreviewBusy).toBe(false);
+    expect(useDawStore.getState().renderPreviewManual).toBe(false);
   });
 
   it("publishes a project switch as one consistent cross-slice snapshot", () => {

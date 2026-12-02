@@ -133,7 +133,7 @@ export function registerHostCommands(): void {
     const projectEpoch = s.projectEpoch;
     const isCurrentProject = () =>
       useDawStore.getState().projectEpoch === projectEpoch;
-    s.setRenderPreviewBusy(true);
+    s.setRenderPreviewBusy(true, !quiet);
     if (!quiet) {
       s.announceStatus("Refreshing mix preview…");
     }

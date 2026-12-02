@@ -39,6 +39,7 @@ const RESET_ON_SWITCH: Reset = {
   playUntilSec: null,
   highlightStaleRender: false,
   renderPreviewBusy: false,
+  renderPreviewManual: false,
   chapterAddPending: false,
   joinMutationInFlight: false,
   pendingDecisionInFlight: null,

@@ -873,3 +873,34 @@ describe("public feedback beside job reconciliation", () => {
     expect(store().feedbackToast).toBeNull();
   });
 });
+
+it("leaves a mix rebuild's progress to the mix update announcement", () => {
+  render(
+    <DawProvider projectPath="/tmp/p.json" initialProject={minimalProject()}>
+      <Probe />
+    </DawProvider>,
+  );
+  const seq = useDawStore.getState().statusAnnouncementSeq;
+  act(() => {
+    useDawStore.setState({
+      activityJob: pipelineJobSnapshot({
+        id: "rp1",
+        kind: "render_preview",
+        status: "running",
+        message: "Rendering preview",
+      }),
+    });
+  });
+  act(() => {
+    useDawStore.setState({
+      activityJob: pipelineJobSnapshot({
+        id: "rp1",
+        kind: "render_preview",
+        status: "ok",
+        message: "Assembled timeline",
+      }),
+    });
+  });
+  expect(useDawStore.getState().statusAnnouncementSeq).toBe(seq);
+  expect(useDawStore.getState().statusAnnouncement).toBe("");
+});
