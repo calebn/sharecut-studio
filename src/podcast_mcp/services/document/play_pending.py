@@ -36,7 +36,11 @@ from podcast_mcp.engines.room_tone import (
     room_tone_pool_digest,
 )
 from podcast_mcp.engines.room_tone_synth import room_tone_synth_digest
-from podcast_mcp.engines.timeline_render import render_track_segment, timeline_duration_sec
+from podcast_mcp.engines.timeline_render import (
+    WINDOW_RENDER_SEMANTICS_REV,
+    render_track_segment,
+    timeline_duration_sec,
+)
 from podcast_mcp.engines.vad_silero import get_shared_vad
 from podcast_mcp.models import EpisodeProject, Track
 from podcast_mcp.services.document.warm_preview_results import (
@@ -357,6 +361,7 @@ class _PlayPending(_PlayCompose, _PlayHeadroom):
                 "pad_sec": round(window.pad_sec, 3),
                 # Bump when a side renders differently for the same inputs.
                 "render_rev": 8 if side == "current" else 7,
+                "window_render_rev": WINDOW_RENDER_SEMANTICS_REV,
                 # The Current side is cut from a fresh premix, else adaptive tracks from fresh stems.
                 "premix": master_source_hash(self.project)
                 if side == "current" and self._fresh_premix() is not None
