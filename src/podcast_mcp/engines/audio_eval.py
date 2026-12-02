@@ -142,6 +142,8 @@ def plan_audio(
     for node in postorder(audio):
         match node:
             case SourceAudio():
+                if node.stored_fill_fades is not None:
+                    return None
                 stack.append(_source(node, reader, seek, sample_rate))
             case SilenceAudio():
                 size = int(node.duration_sec * sample_rate)

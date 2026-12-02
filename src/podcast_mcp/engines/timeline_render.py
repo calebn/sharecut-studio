@@ -27,6 +27,7 @@ from podcast_mcp.engines.audio import (
     SequenceAudio,
     SourceAudio,
     SourceMuteEnvelope,
+    StoredFillFades,
     delay_frames,
     duration,
     postorder,
@@ -65,7 +66,7 @@ from podcast_mcp.util.workspace_paths import resolve_under_workspace
 if TYPE_CHECKING:
     from podcast_mcp.engines.bleed_gate import BleedGatePlan
 
-RENDER_SEMANTICS_REV = 27
+RENDER_SEMANTICS_REV = 28
 _MAX_GRID_RATE = 192_000
 
 
@@ -113,6 +114,7 @@ def _tile_at(
     edge_in: float,
     edge_out: float,
     gain_db: float = 0.0,
+    stored_fades: StoredFillFades | None = None,
 ) -> At:
     """A room-tone tile; a tile edge that blends into its neighbour ramps over the blend, any
     other edge takes ``edge_in`` / ``edge_out``."""
@@ -130,6 +132,7 @@ def _tile_at(
             reach_in=tile.reach_in,
             reach_out=tile.reach_out,
             gain_db=gain_db,
+            stored_fill_fades=stored_fades,
         ),
     )
 
@@ -204,6 +207,16 @@ def _room_tone_cut_to_window(
             if cut is None:
                 continue
             tile, start_sec, cut_in, cut_out = cut
+            edge_in = env.fade_out_sec if index == 0 and env.start >= 0 else 0.0
+            edge_out = env.fade_in_sec if last and env.end <= stem_dur + 1e-6 else 0.0
+            stored_fades = None
+            if grid is not None and (cut_in or cut_out) and (edge_in or edge_out):
+                seek = _tile_seek(path, grid)
+                whole_start = whole.source_start - whole.reach_in
+                whole_end = whole.source_start + whole.length + whole.reach_out
+                elapsed = seek.first_sample(tile.source_start - tile.reach_in, grid.rate)
+                elapsed -= seek.first_sample(whole_start, grid.rate)
+                stored_fades = StoredFillFades(whole_end - whole_start, elapsed, edge_in, edge_out)
             tiles.append(
                 _tile_at(
                     path,
@@ -211,15 +224,10 @@ def _room_tone_cut_to_window(
                     start_sec,
                     clip_id=clip.id,
                     source_id=fill.source_id,
-                    edge_in=env.fade_out_sec
-                    if index == 0 and env.start >= 0 and not cut_in
-                    else 0.0,
-                    edge_out=(
-                        env.fade_in_sec
-                        if last and env.end <= stem_dur + 1e-6 and not cut_out
-                        else 0.0
-                    ),
+                    edge_in=edge_in if stored_fades is None and not cut_in else 0.0,
+                    edge_out=edge_out if stored_fades is None and not cut_out else 0.0,
                     gain_db=gain_db,
+                    stored_fades=stored_fades,
                 )
             )
     return tiles
@@ -234,6 +242,10 @@ def _hole_fill_paths(project: EpisodeProject, track: Track) -> dict[Path, None]:
 
 
 _CUT_EPS_SEC = 1e-9
+
+
+def _tile_seek(path: Path, grid: TrackGrid) -> MediaSeek:
+    return grid.seeks.get(path) or MediaSeek.at(0.0, lead_sec=audio_start_sec(path))
 
 
 def _cut_tile(
@@ -265,7 +277,7 @@ def _cut_tile(
         if seen_hi - seen_lo <= _CUT_EPS_SEC:
             return None
     else:
-        seek = grid.seeks.get(path) or MediaSeek.at(0.0, lead_sec=audio_start_sec(path))
+        seek = _tile_seek(path, grid)
         first = grid.frame(lo)
         src = seek.first_sample(src_lo, grid.rate)
         size = seek.first_sample(src_hi, grid.rate) - src

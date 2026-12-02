@@ -74,6 +74,16 @@ def fade_duration(segment_duration: float, requested: float) -> float:
 
 
 @dataclass(frozen=True)
+class StoredFillFades:
+    """The uncropped tile clock for stored room-tone ramps in a playback window."""
+
+    tile_duration_sec: float
+    elapsed_frames: int
+    fade_in_sec: float
+    fade_out_sec: float
+
+
+@dataclass(frozen=True)
 class SourceAudio:
     path: Path
     src_start: float
@@ -91,6 +101,7 @@ class SourceAudio:
     is_fill: bool = False
     reach_in: float = field(default=0.0, compare=False)
     reach_out: float = field(default=0.0, compare=False)
+    stored_fill_fades: StoredFillFades | None = None
 
     @property
     def nominal_start(self) -> float:
