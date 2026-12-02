@@ -51,7 +51,7 @@ from podcast_mcp.feed.model import (
 )
 from podcast_mcp.feed.notes import NOTES_KEY, notes_html
 from podcast_mcp.feed.render import render
-from podcast_mcp.feed.urls import ART_EXTENSIONS, is_local_art
+from podcast_mcp.feed.urls import ART_EXTENSIONS, check_media_template, is_local_art
 from podcast_mcp.models.feed import Pin, PinAuthor
 from podcast_mcp.util.coded_error import GENERIC_GUEST_MESSAGE, CodedValueError
 from podcast_mcp.util.hashing import short_digest
@@ -154,7 +154,7 @@ _STATIC_RULE_MESSAGES = (
         r"|an https address with ASCII characters only"
         r"|an https address or an existing \.jpg or \.png file"
         r"|at most \d+ characters|between 1 and \d+"
-        r"|a Podcast Taxonomy role: [\w, ]+)"
+        r"|a Podcast Taxonomy role: [\w, -]+)"
     ),
     re.compile(
         r"must (start with a feed guid, such as the guid in the other show's feed"
@@ -180,13 +180,29 @@ def is_static_rule_message(message: str) -> bool:
     return any(rule.fullmatch(message) for rule in _STATIC_RULE_MESSAGES)
 
 
+def _refusal_words(message: str) -> str:
+    return f"is not valid: {message if is_static_rule_message(message) else _GENERIC_REFUSAL}"
+
+
 def _stored_refusal_phrase(exc: ValidationError) -> str | None:
     """A value the field's own rule refuses, in the rule's words; never the value, which may hold a secret."""
     first = exc.errors()[0]
     if first["type"] != "value_error":
         return None
-    message = str(first["msg"]).removeprefix("Value error, ")
-    return f"is not valid: {message if is_static_rule_message(message) else _GENERIC_REFUSAL}"
+    return _refusal_words(str(first["msg"]).removeprefix("Value error, "))
+
+
+def _unusable_hosting_address(res: Resolution) -> None:
+    """Record why the show's stored hosting address cannot be used, in words that hold no part of it."""
+    template = res.show.media_url if res.show else None
+    if template is None:
+        return
+    try:
+        check_media_template(template)
+    except ValueError as exc:
+        res.refused_pins["channel.mediaUrl"] = _refusal_words(str(exc))
+    except (RuntimeError, OSError):
+        res.refused_pins["channel.mediaUrl"] = f"is not valid: {_GENERIC_REFUSAL}"
 
 
 def _is_missing_local_art(value: object) -> bool:
@@ -209,6 +225,13 @@ def _is_missing_local_art(value: object) -> bool:
             return True
     except (ValueError, RuntimeError, OSError):
         return False
+
+
+_ART_KEYS = ("channel.image", "item.image")
+
+
+def _is_path(value: object) -> bool:
+    return isinstance(value, str) and is_local_art(value)
 
 
 def _usable_pin(spec: FieldSpec, pin: Pin, res: Resolution) -> bool:
@@ -244,14 +267,20 @@ def _resolve_rows(
     res = Resolution(inputs=inputs, pins=pins)
     autos: dict[str, Auto] = {}
     show_pins = inputs.show.pins if inputs.show else {}
+    if "channel.mediaUrl" not in show_pins:
+        _unusable_hosting_address(res)
     for spec in FIELDS:
-        auto = autos[spec.key] = _auto(spec, res)
         pin = (show_pins if spec.scope == "show" else pins).get(spec.key)
+        auto = autos[spec.key] = _auto(spec, res)
         if pin is None or spec.edit != "pin":
             res.facts[spec.key] = auto
             continue
         if not _usable_pin(spec, pin, res):
             res.unusable_pins.add(spec.key)
+            res.facts[spec.key] = auto
+            continue
+        if spec.key in _ART_KEYS and spec.key in res.refused_pins and _is_path(pin.value):
+            # Kept with its blocker but never shown: a host's path must not reach a guest's view.
             res.facts[spec.key] = auto
             continue
         pinned = Pinned(by=pin.by, drifted=_drifted(pin, auto))

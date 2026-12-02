@@ -487,6 +487,10 @@ def _media_url(res: Resolution) -> Auto:
     template = res.show.media_url if res.show else None
     if template is None:
         return Missing("Where will this be hosted?", InputFix(key="channel.mediaUrl"))
+    if "channel.mediaUrl" in res.refused_pins:
+        return Missing(
+            "The show's hosting address cannot be used.", InputFix(key="channel.mediaUrl")
+        )
     return Found(template, Derived(rule="the show's hosting address"))
 
 
@@ -512,7 +516,7 @@ def _channel_image(res: Resolution, value: str) -> Auto:
     if res.inputs.show_art is None:
         return Missing(f"The artwork file {Path(value).name} is missing.", _CHOOSE_ART)
     template = res.show.media_url if res.show else None
-    if template is None:
+    if template is None or "channel.mediaUrl" in res.refused_pins:
         return Missing("Where will this be hosted?", InputFix(key="channel.mediaUrl"))
     name = cover_file_name(res.inputs.project.name, value)
     return Found(
@@ -541,7 +545,7 @@ def _podcast_guid(res: Resolution) -> Auto:
         return Missing("Made from the feed address.", None)
     try:
         return Found(podcast_guid(url), Derived(rule="the feed address"))
-    except ValueError:  # a stored hosting address its field refuses; that row carries the blocker
+    except ValueError:  # a feed address too malformed to read; no guid is made from it
         return Missing("Made from the feed address.", None)
 
 
