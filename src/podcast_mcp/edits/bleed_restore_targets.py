@@ -7,7 +7,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from podcast_mcp.engines.session_timeline import clip_timeline_overlap_to_source
+from podcast_mcp.engines.session_timeline import map_timeline_spans_over_clips
 from podcast_mcp.models import Clip, EpisodeProject
 from podcast_mcp.models.episode import ClipBleedRestore, SourceSpan
 from podcast_mcp.util.coded_error import CodedError
@@ -84,12 +84,11 @@ def selected_occurrence(
 
 
 def late_source_regions(clip: Clip, spans: Iterable[tuple[float, float]]) -> list[SourceSpan]:
-    mapped = []
-    for start, end in spans:
-        source = clip_timeline_overlap_to_source(clip, start, end)
-        if source is not None:
-            mapped.append(source)
-    return [SourceSpan(start_s=start, end_s=end) for start, end in mapped]
+    return [
+        SourceSpan(start_s=start, end_s=end)
+        for span in spans
+        for start, end in map_timeline_spans_over_clips([clip], [span], merge_gap=0.0)
+    ]
 
 
 def region_fragments(

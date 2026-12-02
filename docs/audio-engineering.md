@@ -1589,6 +1589,8 @@ commands, PCM, and render identities unchanged. Detector cache serialization and
 direct clip payloads omit empty automatic fields and always exclude Restore.
 Nonempty automatic state participates in detector and render dependencies.
 Changed recording bytes deactivate bypass while retaining authored automatic mutes.
+When a late-gate interval crosses skipped source audio in a timed clip, inspection
+offers separate Restore choices for the playable pieces on either side.
 
 `inspect_clip_bleed` reports the late plan, artifact freshness, and
 saved choice separately. It maps actual automatic regions into the selected

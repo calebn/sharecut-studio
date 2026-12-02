@@ -10,6 +10,7 @@ from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.bleed_restore_targets import BleedRestoreChangedError
 from podcast_mcp.engines.bleed_gate import BleedGatePlan
 from podcast_mcp.models import Clip, ClipOffSpeakerMuteRegion, EpisodeProject, MediaAsset, Track
+from podcast_mcp.models.clip_timing import ClipTiming
 from podcast_mcp.models.episode import (
     ClipBleedRestore,
     SourceRecording,
@@ -60,6 +61,27 @@ def test_inspection_maps_actual_plan_and_does_not_change_project(workspace):
     assert (region.timeline.start, region.timeline.end) == (11, 15)
     assert region.target.expected_head_id == "root"
     assert workspace.project.model_dump(mode="json") == before
+
+
+def test_late_restore_across_a_timing_skip_saves_only_the_selected_piece(workspace):
+    workspace.project.clips[0].timing = ClipTiming.model_validate(
+        {"steps": [{"at": 4, "delta_sec": -2, "quiet": {"start_s": 4, "end_s": 6}}]}
+    )
+    workspace.save()
+    initial = inspect_clip_bleed(workspace, "selected", track_id="host")
+    assert [
+        (region.source.start_s, region.source.end_s, region.timeline.start, region.timeline.end)
+        for region in initial.regions
+    ] == [(3, 4, 11, 12), (6, 8, 12, 14)]
+
+    restore_clip_bleed(workspace, initial.regions[0].target)
+    reopened = ProjectWorkspace.open(workspace.path)
+    assert reopened.project.clips[1].bleed_restore is None
+    restored = inspect_clip_bleed(reopened, "selected", track_id="host")
+    assert [
+        (region.source.start_s, region.source.end_s, region.restore_state)
+        for region in restored.regions
+    ] == [(3, 4, "saved"), (6, 8, "available")]
 
 
 def test_authored_mask_is_actionable_when_late_gate_is_disabled(workspace):
