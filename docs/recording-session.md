@@ -1629,6 +1629,11 @@ its local copy waits to be reclaimed, a recording the keeper store can still sav
 recover shows the didn't-finish-saving Cover with **Save my recording** and **Try saving
 again** (and **Join again**, below), and anything else says "You can close this page."
 
+On a guest or producer's landscape phone, the right-edge dock fits its
+controls. Saving and saved status text wraps inside the dock. If the controls
+need more height, the first action stays at the top and the dock scrolls to
+the lower actions.
+
 ### Decision: Not now before connect closes the sheet and queues the decline
 
 <!-- decision
