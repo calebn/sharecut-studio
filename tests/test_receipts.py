@@ -281,6 +281,18 @@ def test_a_changed_evidence_file_is_caught(run: Run, repo: Path, gh: Gh) -> None
     assert f"row 10: evidence file {sha} changed" in reasons(err)
 
 
+def test_a_torn_blob_is_rewritten_instead_of_trusted(run: Run, repo: Path) -> None:
+    claim(run)
+    evidence = repo / "evidence.txt"
+    evidence.write_text("hello")
+    blobs = repo / ".git" / "receipts" / "1"
+    blobs.mkdir(parents=True)
+    (blobs / receipts.digest(b"hello")).write_text("hel")
+
+    assert try_step(run, "bound", "a", "done", str(evidence))[0] == 0
+    assert run("verify", 1)[1] == "OK: 2 rows verified\n"
+
+
 def test_a_missing_evidence_file_is_caught(run: Run, repo: Path, gh: Gh) -> None:
     full_ledger(run, repo)
     sha = json.loads(lines(repo)[9])["evidence"]["sha256"]

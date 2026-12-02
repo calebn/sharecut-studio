@@ -273,9 +273,14 @@ class Ledger:
         data = source.read_bytes()
         sha = digest(data)
         blob = self.blob(sha)
-        if not blob.exists():
+        if not blob.is_file() or digest(blob.read_bytes()) != sha:
             blob.parent.mkdir(parents=True, exist_ok=True)
-            blob.write_bytes(data)
+            tmp = blob.with_name(f"{sha}.tmp")
+            with tmp.open("wb") as out:
+                out.write(data)
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(tmp, blob)
         return Evidence(ref=str(source), sha256=sha)
 
 
