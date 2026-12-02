@@ -271,7 +271,6 @@ def _usable_pin(spec: FieldSpec, value: object, res: Resolution) -> bool:
 
 
 def _check_stored_people(res: Resolution) -> None:
-    """Hold each person attribute a hand edit left in a pin or the host list to the rule that sets it."""
     for name in speakers(res):
         if (out := res.pins.get(person_key(name, "exclude"))) and out.value is True:
             continue
@@ -443,7 +442,6 @@ def _row_findings(spec: FieldSpec, fact: Auto, res: Resolution) -> list[Finding]
 
 
 def _addressable_roster_keys(res: Resolution) -> set[str]:
-    """The host-list keys ``feed set`` and ``feed unset`` can reach: a plain, unique name the key grammar takes."""
     roster = res.show.roster if res.show else ()
     names = [p.name for p in roster]
     keys: set[str] = set()
@@ -458,11 +456,7 @@ def _addressable_roster_keys(res: Resolution) -> set[str]:
 
 
 def _person_findings(res: Resolution, show_ready: bool) -> list[Finding]:
-    """One blocker for each stored person attribute that is refused or of the wrong kind.
-
-    A host-list entry the edit routes cannot reach is a single warning instead, since no
-    blocker on it could be cleared with the tool.
-    """
+    """An unreachable host-list entry is one warning, since no blocker on it could be cleared with the tool."""
     found: list[Finding] = []
     reachable = _addressable_roster_keys(res)
     unreachable = False
