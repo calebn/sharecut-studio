@@ -9,6 +9,28 @@ test("Export started right after Undo waits for the mix rebuild and finishes", a
   await page.addInitScript((key) => {
     window.localStorage.setItem(key, "on");
   }, AUTO_MIX_PREF_KEY);
+  await page.addInitScript(() => {
+    const spoken: string[] = [];
+    (window as unknown as { __liveLog: string[] }).__liveLog = spoken;
+    const watch = () => {
+      const region = document.querySelector(
+        '[role="status"][aria-live="polite"][aria-atomic="true"]',
+      );
+      if (!region) {
+        requestAnimationFrame(watch);
+        return;
+      }
+      new MutationObserver(() => {
+        const text = region.textContent?.trim();
+        if (text) spoken.push(text);
+      }).observe(region, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+    };
+    watch();
+  });
   await withShareableProject(async (projectPath) => {
     const pathParam = encodeURIComponent(projectPath);
     await page.goto(`/?project=${pathParam}`);
@@ -58,5 +80,28 @@ test("Export started right after Undo waits for the mix rebuild and finishes", a
     await expect(deliver).toContainText(/Exported \d+ files? to export\//);
     await expect(deliver).not.toContainText(/Export failed|pipeline-slot/);
     expect(exportStatuses).toEqual([200]);
+
+    await expect(page.locator(".sys-player-mix")).toHaveCount(0);
+    const heard = () =>
+      page.evaluate(
+        () => (window as unknown as { __liveLog: string[] }).__liveLog,
+      );
+    await expect
+      .poll(async () => {
+        const log = await heard();
+        const mix = log.filter((line) =>
+          /^(Updating the mix|Mix ready)$/.test(line),
+        );
+        const orderOk =
+          mix.length <= 2 &&
+          mix.every((line, i) => line === ["Updating the mix", "Mix ready"][i]);
+        const jargon = log.some((line) =>
+          /Render preview|Rendering preview|Assembled|Mixed music|Reconcil|status updates/.test(
+            line,
+          ),
+        );
+        return { orderOk, jargon };
+      })
+      .toEqual({ orderOk: true, jargon: false });
   });
 });

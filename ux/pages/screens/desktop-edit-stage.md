@@ -32,6 +32,8 @@ With timeline follow on, Left, Right, Home and End bring an off-screen playhead 
 
 A polite status message announces the **Back to playhead** pill once when it appears. If the same scroll ends Presence Follow, the app says "Stopped following".
 
+When the mix rebuilds after an edit, a screen reader hears at most "Updating the mix" (only if the rebuild is still running after about 2 seconds) and then "Mix ready" or "Mix update stopped"; a quick rebuild is silent, and a failure from another client is spoken at once as "The mix couldn't update." with a plain reason.
+
 In the desktop transcript, Shift-click extends a range from the original word on the same track. Shift-click on another track selects that word and starts a new range. Mouse dragging ignores other tracks and resumes when the pointer returns to its starting track.
 
 With words selected, **Clear selection** in the Script header

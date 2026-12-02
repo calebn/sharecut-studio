@@ -287,6 +287,7 @@ type UiSlice = Pick<
   DawStore,
   | "highlightStaleRender"
   | "renderPreviewBusy"
+  | "renderPreviewManual"
   | "ingestBusy"
   | "ingestFileCount"
   | "ingestDropTrackId"
@@ -441,6 +442,7 @@ export function uiProjectInitial() {
     ...composerPatch(initialSession),
     highlightStaleRender: false,
     renderPreviewBusy: false,
+    renderPreviewManual: false,
     chapterAddPending: false,
     timelineFollowPlayhead: true,
     joinMutationInFlight: false,
@@ -492,7 +494,11 @@ export const createUiSlice: StateCreator<DawStore, [], [], UiSlice> = (
     statusAnnouncementSeq: 0,
     setHighlightStaleRender: (highlightStaleRender) =>
       set({ highlightStaleRender }),
-    setRenderPreviewBusy: (renderPreviewBusy) => set({ renderPreviewBusy }),
+    setRenderPreviewBusy: (renderPreviewBusy, manual = false) =>
+      set({
+        renderPreviewBusy,
+        renderPreviewManual: renderPreviewBusy && manual,
+      }),
     setIngestBusy: (ingestBusy, ingestFileCount = 0) =>
       set({ ingestBusy, ingestFileCount }),
     setIngestDropTrackId: (ingestDropTrackId) => set({ ingestDropTrackId }),

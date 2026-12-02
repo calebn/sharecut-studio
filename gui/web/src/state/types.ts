@@ -430,6 +430,8 @@ export interface DawState {
   highlightStaleRender: boolean;
   /** Refresh-mix / render_preview in flight. */
   renderPreviewBusy: boolean;
+  /** The in-flight refresh was asked for by the person, not the automatic rebuild. */
+  renderPreviewManual: boolean;
   /** Audio import / track ingest in flight. */
   ingestBusy: boolean;
   /** Files being imported while `ingestBusy`. */
@@ -616,7 +618,7 @@ export interface DawState {
   setJoinDraft: (draft: ClipRow | null) => void;
   setRippleTrim: (trim: RippleTrim | null) => void;
   setHighlightStaleRender: (on: boolean) => void;
-  setRenderPreviewBusy: (on: boolean) => void;
+  setRenderPreviewBusy: (on: boolean, manual?: boolean) => void;
   setIngestBusy: (on: boolean, fileCount?: number) => void;
   setIngestDropTrackId: (trackId: string | null) => void;
   rememberPerson: (person: KnownPerson) => void;

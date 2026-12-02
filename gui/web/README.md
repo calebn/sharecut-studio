@@ -550,6 +550,11 @@ copy in one live-region write. A failure replaces progress for that job while
 other jobs' copy survives. A delivered receipt failure suppresses later generic
 chip copy for that job until project reset, including progress, success, errors
 and cancellation.
+The automatic mix rebuild (`render_preview`) is left out of that chip copy:
+`useMixUpdateAnnouncement`, also mounted by `StatusLive`, speaks one settled
+session per burst ("Updating the mix" only if still running after 2 s, then
+"Mix ready" or "Mix update stopped" after 2 s of quiet, silent when fast or
+when the refresh was manual), and a failure from another client at once.
 Each failure fragment is sanitized before joining trusted progress, with one
 sentence boundary between fragments. Only verified fragments enter the success toast.
 Failures use their existing row while mounted and reach the shell's live region
