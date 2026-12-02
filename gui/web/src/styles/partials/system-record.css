@@ -1177,13 +1177,8 @@
   padding-inline: var(--space-4);
 }
 
-/* On a portrait phone the symbol stands for the brand so the episode title, which
-   proves the guest is in the right room, gets the width: up to two lines inside
-   the same 44 px, and only a pill too long for the rest gives way. */
-.sys-room-view[data-width="phone"]:not([data-embedded]) .sys-room-view-header {
-  flex-wrap: nowrap;
-}
-
+/* On a portrait phone the brand symbol leaves room for up to two title lines.
+   The status takes its own row when the title and status cannot fit together. */
 .sys-room-view[data-width="phone"]:not([data-embedded]) .sys-room-view-symbol {
   display: block;
   flex: none;
@@ -1208,8 +1203,9 @@
 }
 
 .sys-room-view[data-width="phone"]:not([data-embedded]) .sys-pill {
-  flex: 0 1 auto;
-  min-inline-size: 0;
+  flex: none;
+  max-inline-size: 100%;
+  margin-inline-start: auto;
 }
 
 .sys-room-view[data-width="phone"]:not([data-embedded]) .sys-pill-text {

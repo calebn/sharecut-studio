@@ -132,6 +132,35 @@ async function expectPhoneRoom(page: Page, titleText: string, width: number) {
   await expectCueClearsAvatar(page);
 }
 
+test("the live and paused status stays readable at 200% text on a narrow phone", async ({
+  browser,
+}) => {
+  await inRoom(
+    browser,
+    { guest: phoneAt(320, 640), crowd: ["Ava"], title: LONG_TITLE },
+    async ({ host, guest: producer, projectPath, room }) => {
+      await joinAsProducer(producer, room.producer.token, "Pat");
+      await producer.evaluate(() => {
+        document.documentElement.style.fontSize = "32px";
+      });
+
+      const status = roomPill(producer);
+      const expectReadableStatus = async (text: RegExp) => {
+        await expect(status).toHaveText(text);
+        expect(
+          await status.evaluate((node) => node.scrollWidth - node.clientWidth),
+        ).toBeLessThanOrEqual(1);
+        await expect(status).toBeInViewport({ ratio: 1 });
+      };
+
+      await ensureHostRecordCommand(host, projectPath, "Start", "recording");
+      await expectReadableStatus(/^\d+:\d{2} · Take 1$/);
+      await ensureHostRecordCommand(host, projectPath, "Pause", "paused");
+      await expectReadableStatus(/^Paused · \d+:\d{2}$/);
+    },
+  );
+});
+
 test.describe("record room on a phone", () => {
   for (const [width, titleText] of [
     [390, LONG_TITLE],
