@@ -615,6 +615,47 @@ def test_an_unparseable_line_is_reported(run: Run, repo: Path) -> None:
     assert reasons(run("verify", 1)[2]) == ["line 10: unparseable"]
 
 
+def test_a_row_with_a_wrong_field_type_is_one_unparseable_line(run: Run, repo: Path) -> None:
+    log_steps(run)
+    row = json.loads(lines(repo)[0])
+    row["ts"] = 5
+    with ledger_file(repo).open("a") as handle:
+        handle.write(json.dumps(row) + "\n")
+
+    code, _, err = run("verify", 1)
+
+    assert (code, err) == (1, "REFUSE: line 10: unparseable\n")
+
+
+def test_a_non_utf8_byte_is_one_unparseable_line(run: Run, repo: Path) -> None:
+    log_steps(run)
+    with ledger_file(repo).open("ab") as handle:
+        handle.write(b"\xff\xfe\n")
+
+    code, _, err = run("verify", 1)
+
+    assert (code, err) == (1, "REFUSE: line 10: unparseable\n")
+
+
+def test_a_hung_gh_is_a_usage_error(
+    run: Run, repo: Path, gh: Gh, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    full_ledger(run, repo)
+
+    real_run = subprocess.run
+
+    def hang(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        if cmd[0] == "gh":
+            raise subprocess.TimeoutExpired("gh", 120)
+        return real_run(cmd, **kwargs)  # type: ignore[call-overload,no-any-return]
+
+    monkeypatch.setattr(receipts.subprocess, "run", hang)
+
+    code, _, err = gate(run)
+
+    assert (code, err) == (2, f"error: gh api repos/{REPO}/pulls/{PR} timed out\n")
+
+
 def test_a_gh_failure_is_a_usage_error_and_never_a_pass(run: Run, repo: Path) -> None:
     full_ledger(run, repo)
     before = lines(repo)
