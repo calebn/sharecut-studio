@@ -585,7 +585,7 @@ async function largeTextFan(
   };
 }
 
-/** The chip diameter the math picks: the touch minimum, or what `count` chips fit between 16 px gutters. */
+/** The chip diameter the math picks in a tall box: the touch minimum, or what `count` chips fit between 16 px gutters, never under 44 px. A short box shrinks it further. */
 const expectedChip = (count: number, boxWidth: number) =>
   Math.max(
     44,
@@ -649,6 +649,8 @@ for (const width of [320, 393]) {
       surface.x + surface.width - 15.5,
     );
     expect(fan.scrolls).toBe(false);
+    // A caption limited only by the box's right edge would be at most as wide
+    // as that distance from its centre; a wider one is limited by its own cap.
     const cap = fan.caption;
     const capLeft = cap?.left ?? 0;
     const capRight = cap?.right ?? 0;

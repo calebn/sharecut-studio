@@ -810,12 +810,13 @@ and a 10 px slop, after the iOS and Android long-press defaults it cites.
   chooser (`stages/edit/TargetChooser.tsx`, hosted by
   `timeline/TimelineChooser.tsx`); one target, or a surface, is grabbed and the
   drag continues on it, and released in place it is a slow tap. Chips of
-  `--touch-min` fan out on an arc above the finger, below it when there
-  is no room above, and swing away from side edges
-  (`stages/edit/chooserMath.ts`). At the 16 px root the chips are 44 px; the middle
-  chip of a three- or five-chip fan sits 56 px above the finger (to its
-  centre), the outer chips 50 px, so the outer chips' lower edge is 28 px from
-  the finger. At larger text the chips grow with `--touch-min`, the
+  `--touch-min` fan out on an arc above the finger, below it when the room
+  above is short of the fan and its caption and there is more room below, and
+  swing away from side edges (`stages/edit/chooserMath.ts`). At the 16 px root
+  the chips are 44 px; in a fan centred on the press point (not swung from a
+  side edge) the middle chip of a three- or five-chip fan sits 56 px above the
+  finger (to its centre) and the outer chips 50 px. The farthest outer chip's
+  lower edge is always 28 px from the finger. At larger text the chips grow with `--touch-min`, the
   gap, sag and rise grow with them and the caption room follows the root font,
   while the farther outer chip's lower edge stays 28 px from the finger (after a
   swing from a side edge the nearer one clears it by more). In a box too narrow
