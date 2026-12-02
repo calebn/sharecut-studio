@@ -467,6 +467,17 @@ describe("OpenOther", () => {
     return userEvent.setup();
   };
 
+  it("asks the phone keyboard to leave the path alone and shows an example", () => {
+    renderOpen();
+    const field = screen.getByRole("textbox", {
+      name: "Folder of the episode",
+    });
+    expect(field).toHaveAttribute("autocapitalize", "off");
+    expect(field).toHaveAttribute("autocorrect", "off");
+    expect(field).toHaveAttribute("spellcheck", "false");
+    expect(field).toHaveAttribute("placeholder", "~/ShareCut/My episode");
+  });
+
   it("closes on Esc from the field and focuses the trigger", async () => {
     const user = renderOpen();
     await user.click(

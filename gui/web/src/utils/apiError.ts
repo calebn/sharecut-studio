@@ -1,4 +1,5 @@
 import type { PipelineJobSnapshot } from "../types/pipeline";
+import { EPISODE_PROJECT_FILENAME } from "./projectFile";
 
 export const PROJECT_WRITE_FAILED_CODE = "project_write_failed";
 export const TRANSCRIPT_REFINE_REQUIRED_CODE = "transcript_refine_required";
@@ -98,6 +99,8 @@ export function writeFailureReason(failure: ApiError): string | null {
 }
 
 export const PROJECT_NOT_FOUND_CODE = "project_not_found";
+export const PROJECT_FOLDER_MISSING_CODE = "project_folder_missing";
+export const PROJECT_NOT_A_FOLDER_CODE = "project_not_a_folder";
 export const PROJECT_UNREADABLE_CODE = "project_unreadable";
 export const PROJECT_VERSION_NEWER_CODE = "project_version_newer";
 export const PROJECT_VERSION_UNSUPPORTED_CODE = "project_version_unsupported";
@@ -120,6 +123,21 @@ export function projectUnavailableReason(
     return "The project file is missing, so nothing can be saved. Reopen the project from Home, or restore the file from a backup.";
   }
   return null;
+}
+
+/** The open error for a folder path that does not exist. */
+export const FOLDER_NOT_FOUND =
+  "Studio couldn't find that folder. Check the path, then try again.";
+
+/** The open error for a path that is a file, not a folder. */
+export const PATH_IS_FILE = `That path is a file, not a folder. Choose the folder that holds ${EPISODE_PROJECT_FILENAME}.`;
+
+/** Plain words for a path the server says is missing or is a file, else undefined. */
+export function openPathFailure(error: unknown): string | undefined {
+  if (!(error instanceof ApiError)) return undefined;
+  if (error.code === PROJECT_FOLDER_MISSING_CODE) return FOLDER_NOT_FOUND;
+  if (error.code === PROJECT_NOT_A_FOLDER_CODE) return PATH_IS_FILE;
+  return undefined;
 }
 
 /** An abort from an AbortSignal: a DOMException or any Error named "AbortError". */

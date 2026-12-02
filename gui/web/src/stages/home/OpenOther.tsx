@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import { Button, InlineError } from "../../ui";
+import { FOLDER_NOT_FOUND, PATH_IS_FILE } from "../../utils/apiError";
 import { EPISODE_PROJECT_FILENAME } from "../../utils/projectFile";
 
 export type OpenOtherProps = {
@@ -25,6 +26,8 @@ export type OpenOtherProps = {
 
 /** The error copy for a folder with no episode in it. */
 export const NOT_AN_EPISODE = `That folder has no ShareCut episode. Choose the folder that holds ${EPISODE_PROJECT_FILENAME}.`;
+
+export { FOLDER_NOT_FOUND, PATH_IS_FILE };
 
 /**
  * "Open other…" opens the OS folder picker or shows a path form under the button.
@@ -90,8 +93,11 @@ export function OpenOther({
               type="text"
               className="sys-open-field"
               aria-label="Folder of the episode"
-              placeholder="Folder of the episode"
+              placeholder="~/ShareCut/My episode"
               autoComplete="off"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
               value={path}
               aria-invalid={error ? true : undefined}
               aria-describedby={error ? errorId : undefined}

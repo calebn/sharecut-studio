@@ -15,7 +15,7 @@ import { canIngestMedia, isShareProjectKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { selectedTrackIdsOf } from "../state/selection";
 import { withAbortTimeout } from "../utils/abortTimeout";
-import { errorMessage } from "../utils/apiError";
+import { errorMessage, openPathFailure } from "../utils/apiError";
 import { homeUrl, projectUrl } from "../utils/projectUrl";
 import { registerCommand } from "./execute";
 import { enqueueTrackMutate } from "./trackMutation";
@@ -204,7 +204,7 @@ export function registerProjectMediaCommands(): void {
             path = picked.project_path;
           }
         } catch (err) {
-          const reason = errorMessage(err);
+          const reason = openPathFailure(err) ?? errorMessage(err);
           useDawStore
             .getState()
             .announceStatus(`Open failed: ${reason}`, { tone: "error" });
@@ -235,7 +235,7 @@ export function registerProjectMediaCommands(): void {
             projectUrl(window.location.href, out.project_path),
           );
         } catch (err) {
-          const reason = errorMessage(err);
+          const reason = openPathFailure(err) ?? errorMessage(err);
           useDawStore
             .getState()
             .announceStatus(`Open failed: ${reason}`, { tone: "error" });

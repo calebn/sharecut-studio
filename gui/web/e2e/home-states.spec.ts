@@ -66,7 +66,7 @@ test.describe("Home states", () => {
       .fill(path.join(path.dirname(e2eProjectPath), "Unopened episode"));
     await form.getByRole("button", { name: "Open" }).tap();
     await expect(form.getByRole("alert")).toHaveText(
-      /That folder has no ShareCut episode/,
+      /Studio couldn't find that folder/,
     );
     const formBox = (await form.boundingBox())!;
     const recentBox = (await recent.boundingBox())!;

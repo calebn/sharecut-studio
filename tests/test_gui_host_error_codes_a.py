@@ -64,15 +64,26 @@ def test_project_switch_refused_for_remote_peer(remote):
 
 
 def test_open_project_bad_paths(local, tmp_path):
-    _assert(
-        local.post("/api/project/open", json={"path": str(tmp_path / "nope.json")}),
-        400,
-        "project_path_invalid",
-    )
+    missing_folder = local.post("/api/project/open", json={"path": str(tmp_path / "nope")})
+    _assert(missing_folder, 400, "project_folder_missing")
+    assert str(tmp_path) not in missing_folder.text
+    clip = tmp_path / "clip.wav"
+    clip.write_bytes(b"RIFF")
+    clip_res = local.post("/api/project/open", json={"path": str(clip)})
+    _assert(clip_res, 400, "project_not_a_folder")
+    assert str(tmp_path) not in clip_res.text
+    _assert(local.post("/api/project/open", json={"path": str(tmp_path)}), 404, "project_not_found")
     missing = tmp_path / "episode.sharecut"
     _assert(local.post("/api/project/open", json={"path": str(missing)}), 404, "project_not_found")
     missing.write_text("not json")
     _assert(local.post("/api/project/open", json={"path": str(missing)}), 400, "project_unreadable")
+
+
+def test_open_project_expands_home_and_relative_paths(local, tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    for path in ("~/nope", "nope"):
+        _assert(local.post("/api/project/open", json={"path": path}), 400, "project_folder_missing")
 
 
 def _retired_project_dir(minimal_project):

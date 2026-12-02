@@ -37,6 +37,7 @@ import { StatusLiveRegion } from "../../ui/StatusLiveRegion";
 import {
   ApiError,
   errorMessage,
+  openPathFailure,
   PROJECT_VERSION_NEWER_CODE,
   PROJECT_VERSION_UNSUPPORTED_CODE,
 } from "../../utils/apiError";
@@ -87,7 +88,7 @@ const NO_FILE_MANAGER = "This computer couldn't open its file manager.";
 const NOT_REVEALED = "Studio couldn't show that folder. Try again.";
 const NOT_DUPLICATED = "That episode didn't copy. Try again.";
 const FOLDER_MOVED =
-  "That episode's folder has moved. Find it with Open other…, or remove the card.";
+  "That episode's folder has moved. Use Find… on its card to choose the new folder, or remove the card.";
 const FOLDER_MOVED_NO_PICKER =
   "That episode's folder has moved. Remove the card.";
 const COPY_NAME_RESERVED =
@@ -97,7 +98,7 @@ const DUPLICATING = "Copying the episode…";
 const OPENING = "Opening…";
 const STARTING = "Starting an episode…";
 const NO_PICKER =
-  "Choose the moved folder with Open other…, then it replaces this card.";
+  "Type the moved folder's path in the field, then press Open. It replaces this card.";
 const NOT_AN_EPISODE_CODES = new Set([
   "project_path_invalid",
   "project_not_found",
@@ -158,6 +159,8 @@ function openFailure(error: unknown): string {
   if (error instanceof ApiError && error.code === OLD_FILENAME_CODE) {
     return OLD_FILENAME;
   }
+  const pathFailure = openPathFailure(error);
+  if (pathFailure) return pathFailure;
   if (error instanceof ApiError && NOT_AN_EPISODE_CODES.has(error.code ?? "")) {
     return NOT_AN_EPISODE;
   }
@@ -478,7 +481,9 @@ export function HomeScreen() {
     try {
       await revealRecentProject(id);
     } catch (error) {
-      setNotice(revealFailure(error));
+      const message = revealFailure(error);
+      setNotice(message);
+      if (message === FOLDER_MOVED) setReload((n) => n + 1);
     }
   }, []);
 
@@ -490,7 +495,11 @@ export function HomeScreen() {
           setReload((n) => n + 1);
           return undefined;
         },
-        (error) => setNotice(duplicateFailure(error)),
+        (error) => {
+          const message = duplicateFailure(error);
+          setNotice(message);
+          if (message === FOLDER_MOVED) setReload((n) => n + 1);
+        },
         DUPLICATING,
       ),
     [guarded],

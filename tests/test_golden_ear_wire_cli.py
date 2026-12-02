@@ -1016,8 +1016,8 @@ EXPECTED = {
         "tree": {"tree": [], "pair_frames": {}, "present": ["pair_frames", "tree"]},
         "cli": {
             "raised": {
-                "type": "ValueError",
-                "code": None,
+                "type": "CodedValueError",
+                "code": "project_folder_missing",
                 "message": "expected episode.sharecut, got 'golden-ear-project'",
             },
             "stdout": "",

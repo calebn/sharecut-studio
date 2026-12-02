@@ -1,7 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
-import { NOT_AN_EPISODE, OpenOther } from "./OpenOther";
+import {
+  FOLDER_NOT_FOUND,
+  NOT_AN_EPISODE,
+  OpenOther,
+  PATH_IS_FILE,
+} from "./OpenOther";
 
 const meta: Meta<typeof OpenOther> = {
   title: "Stages/Home/OpenOther",
@@ -52,5 +57,21 @@ export const PathError: Story = {
     path: "/Users/maya/Podcast/notes",
     defaultOpen: true,
     error: NOT_AN_EPISODE,
+  },
+};
+export const PathFolderMissing: Story = {
+  args: {
+    mode: "path",
+    path: "/Users/maya/Podcast/Unopened episode",
+    defaultOpen: true,
+    error: FOLDER_NOT_FOUND,
+  },
+};
+export const PathNotAFile: Story = {
+  args: {
+    mode: "path",
+    path: "/Users/maya/Podcast/notes.txt",
+    defaultOpen: true,
+    error: PATH_IS_FILE,
   },
 };
