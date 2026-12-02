@@ -421,7 +421,7 @@ def lane_reasons(ledger: Ledger, rows: list[Row], head: str) -> list[str]:
         latest: dict[str, Row] = {}
         for r in at_head:
             if r.name == lane:
-                latest[r.focus] = r
+                latest[r.focus.strip().lower()] = r
         if not latest:
             reasons.append(f"no {lane} lane at head")
         elif lane == "audit" and len(latest) < MIN_AUDIT_FOCI:
@@ -595,6 +595,8 @@ def cmd_lane(args: argparse.Namespace) -> int:
     def build(rows: list[Row]) -> Draft:
         playbook = require_claim(rows)
         reasons = agent_reasons(args.agent)
+        if not args.focus.strip():
+            reasons.append("focus is required")
         key = agent_key(args.agent)
         if key in implementers(rows):
             reasons.append(f"agent {args.agent} implemented this issue and may not run a lane")
