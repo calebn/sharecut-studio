@@ -1,5 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { postDocumentCommand } from "./documentCommand";
+import {
+  historyHead,
+  postDocumentCommand,
+  postHistoryMove,
+} from "./documentCommand";
 import {
   checkMixGeometry,
   checkNativeMixEdits,
@@ -16,7 +20,7 @@ import {
   runPaletteCommand,
   stageTab,
 } from "./stageNav";
-import { withAppearance } from "./theme";
+import { setTheme, withAppearance } from "./theme";
 
 for (const { cell: viewport, theme } of withAppearance([
   { width: 320, height: 640 },
@@ -76,6 +80,112 @@ test("phone Mix persists native edits, keeps S private and undoes saved changes"
     await checkNativeMixEdits(page, projectPath);
   });
 });
+for (const { cell: viewport, theme, reducedMotion } of withAppearance([
+  { width: 360, height: 740 },
+  { width: 390, height: 844 },
+])) {
+  test(`phone Mix restores the fader after a rejected save in ${theme}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await page.emulateMedia({
+      reducedMotion: reducedMotion ? "reduce" : "no-preference",
+    });
+    await withShareableProject(async (projectPath) => {
+      await openProject(page, projectPath);
+      await setTheme(page, theme);
+      const mix = await openPhoneMix(page);
+      const before = await savedMix(page, projectPath);
+      const headBefore = await historyHead(page, projectPath);
+      const fader = mix.getByRole("spinbutton", {
+        name: `Volume ${before[0].label}`,
+        exact: true,
+      });
+      const fillWidth = () =>
+        fader
+          .locator(".sys-scrub-fill")
+          .evaluate((fill) => fill.getBoundingClientRect().width);
+      const beforeFill = await fillWidth();
+      const initialDb = String(before[0].db);
+      const drag = async () => {
+        const box = await fader.boundingBox();
+        if (!box) throw new Error("Mix fader has no box");
+        const x = box.x + box.width * 0.6;
+        const y = box.y + box.height * 0.5;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x - 60, y, { steps: 8 });
+        await expect(fader).not.toHaveAttribute("aria-valuenow", initialDb);
+        await expect.poll(fillWidth).toBeLessThan(beforeFill);
+      };
+
+      let attempts = 0;
+      let releaseRefusal!: () => void;
+      const release = new Promise<void>((resolve) => {
+        releaseRefusal = resolve;
+      });
+      await page.route("**/api/document/command?*", async (route) => {
+        if (
+          route.request().postDataJSON()?.type !== "SetTrackFader" ||
+          ++attempts !== 1
+        ) {
+          await route.continue();
+          return;
+        }
+        await release;
+        await route.fulfill({
+          status: 409,
+          contentType: "application/json",
+          json: { detail: "Rejected Mix fader save" },
+        });
+      });
+      const refused = page.waitForResponse(
+        (response) =>
+          response.status() === 409 &&
+          new URL(response.url()).pathname === "/api/document/command" &&
+          response.request().postDataJSON()?.type === "SetTrackFader",
+      );
+      try {
+        await drag();
+        expect(await savedMix(page, projectPath)).toEqual(before);
+        await page.mouse.up();
+        await expect.poll(() => attempts).toBe(1);
+        await expect(fader).not.toHaveAttribute("aria-valuenow", initialDb);
+      } finally {
+        releaseRefusal();
+      }
+
+      await refused;
+      await expect(fader).toHaveAttribute("aria-valuenow", initialDb);
+      await expect.poll(fillWidth).toBeCloseTo(beforeFill, 1);
+      expect(await savedMix(page, projectPath)).toEqual(before);
+      expect(await historyHead(page, projectPath)).toBe(headBefore);
+
+      await drag();
+      await page.mouse.up();
+      await expect
+        .poll(async () => {
+          const db = (await savedMix(page, projectPath))[0].db;
+          return (
+            db < before[0].db &&
+            String(db) === (await fader.getAttribute("aria-valuenow"))
+          );
+        })
+        .toBe(true);
+      expect(attempts).toBe(2);
+      expect(await historyHead(page, projectPath)).not.toBe(headBefore);
+      await postHistoryMove(
+        page,
+        "mix-refusal-undo",
+        "UndoHistory",
+        projectPath,
+      );
+      await expect(fader).toHaveAttribute("aria-valuenow", initialDb);
+      expect(await savedMix(page, projectPath)).toEqual(before);
+    });
+  });
+}
+
 /** A Viewer link opens Review only, so there is no Mix sheet: it neither changes the saved mix nor gets a way to. */
 test("viewer link has no Mix sheet and cannot override saved mute", async ({
   page,
