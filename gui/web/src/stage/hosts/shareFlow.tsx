@@ -73,6 +73,7 @@ import {
 import { useTunnelStatus } from "./useTunnelStatus";
 
 const COPIED_MS = 2000;
+const BLOCKED_MS = 30_000;
 const OTHER_ROOM_ONLY =
   "Invite ends an earlier room. End the current room with End room in the Record header.";
 const NOTHING_TO_UNDO: HostRevoked = {
@@ -170,6 +171,17 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const blockedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const blockedLabel = useRef("Link");
+
+  const clearBlocked = useCallback(() => {
+    if (blockedTimer.current) {
+      clearTimeout(blockedTimer.current);
+      blockedTimer.current = null;
+    }
+    setBlockedKey(null);
+  }, []);
+
   const copyTurn = useRef(0);
 
   const beginCopy = useCallback(() => {
@@ -181,11 +193,11 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
     (key: ShareCopiedKey) => {
       copyTurn.current += 1;
       clearCopiedTimer();
-      setBlockedKey(null);
+      clearBlocked();
       setCopiedKey(key);
       copiedTimer.current = setTimeout(() => setCopiedKey(null), COPIED_MS);
     },
-    [clearCopiedTimer],
+    [clearBlocked, clearCopiedTimer],
   );
 
   const refuseCopy = useCallback((turn: number) => {
@@ -200,6 +212,23 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       announceStatus(message, shareUndoOpen() ? { toast: false } : undefined);
     },
     [announceStatus],
+  );
+
+  const markBlocked = useCallback(
+    (key: ShareCopiedKey, label: string, message: string) => {
+      clearBlocked();
+      blockedLabel.current = label;
+      setBlockedKey(key);
+      announce(message);
+      blockedTimer.current = setTimeout(() => {
+        blockedTimer.current = null;
+        setBlockedKey(null);
+        setStatus((now) => (now === message ? null : now));
+        if (useDawStore.getState().statusAnnouncement === message)
+          announceStatus("");
+      }, BLOCKED_MS);
+    },
+    [announce, announceStatus, clearBlocked],
   );
 
   const scopeNow = useCallback((): Scope => {
@@ -238,10 +267,10 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       setCreatingReview(kind === "create-review");
       setError(null);
       setStatus(null);
-      setBlockedKey(null);
+      clearBlocked();
       return owner;
     },
-    [isCurrent],
+    [clearBlocked, isCurrent],
   );
 
   const finish = useCallback(
@@ -322,7 +351,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
     setError(null);
     setStatus(null);
     setCopiedKey(null);
-    setBlockedKey(null);
+    clearBlocked();
     setRecovery({ kind: "idle" });
     setRefreshFor(null);
     setChoices(SHARE_DEFAULTS);
@@ -331,7 +360,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       setLoaded(false);
       setListFailed(false);
     }
-  }, [projectPath, projectEpoch, onDeliver, clearCopiedTimer]);
+  }, [projectPath, projectEpoch, onDeliver, clearCopiedTimer, clearBlocked]);
 
   useLayoutEffect(() => {
     const end = endFocus.current;
@@ -366,11 +395,41 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
     return () => {
       mounted.current = false;
       clearCopiedTimer();
+      clearBlocked();
       generation.current += 1;
       loadGeneration.current += 1;
       busyOwner.current = null;
     };
-  }, [clearCopiedTimer]);
+  }, [clearBlocked, clearCopiedTimer]);
+
+  useEffect(() => {
+    if (!blockedKey) return;
+    const onCopy = () => {
+      const selection = window.getSelection();
+      if (
+        !selection ||
+        selection.isCollapsed ||
+        !selection.anchorNode ||
+        !selection.focusNode
+      )
+        return;
+      const { anchorNode, focusNode } = selection;
+      const picked = selection.toString().trim();
+      const whole = Array.from(
+        document.querySelectorAll(".sys-link-text[data-selected]"),
+      ).some(
+        (link) =>
+          link.contains(anchorNode) &&
+          link.contains(focusNode) &&
+          picked === (link.textContent ?? "").trim(),
+      );
+      if (!whole) return;
+      markCopied(blockedKey);
+      announce(`${blockedLabel.current} copied`);
+    };
+    document.addEventListener("copy", onCopy);
+    return () => document.removeEventListener("copy", onCopy);
+  }, [announce, blockedKey, markCopied]);
 
   const reload = useCallback(() => void load(scopeNow()), [load, scopeNow]);
 
@@ -441,8 +500,9 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
         } catch {
           if (!isCurrent(request.scope)) return;
           if (refuseCopy(turn)) {
-            setBlockedKey(shareCopyKey("link", share.token));
-            announce(
+            markBlocked(
+              shareCopyKey("link", share.token),
+              linkNameOf(request),
               `${linkNameOf(request)} created. Your browser would not copy it, so it is selected: copy it with the keyboard.`,
             );
           } else {
@@ -456,7 +516,16 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       const warning = shareWarning(share);
       if (warning && isCurrent(request.scope)) setError(warning);
     },
-    [announce, beginCopy, isCurrent, load, markCopied, refuseCopy, relist],
+    [
+      announce,
+      beginCopy,
+      isCurrent,
+      load,
+      markBlocked,
+      markCopied,
+      refuseCopy,
+      relist,
+    ],
   );
 
   const startCreate = useCallback(
@@ -725,7 +794,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       const scope = scopeNow();
       if (!text || !isCurrent(scope)) return;
       setError(null);
-      setBlockedKey(null);
+      clearBlocked();
       const turn = beginCopy();
       void (async () => {
         try {
@@ -742,8 +811,9 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
             );
             if (kind === "link" && onRow) {
               // The row selects the whole link for the keyboard.
-              setBlockedKey(key);
-              announce(
+              markBlocked(
+                key,
+                label,
                 `Your browser would not copy the ${label.toLowerCase()}, so it is selected: copy it with the keyboard.`,
               );
             } else {
@@ -758,7 +828,9 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
     [
       announce,
       beginCopy,
+      clearBlocked,
       isCurrent,
+      markBlocked,
       markCopied,
       refuseCopy,
       scopeNow,

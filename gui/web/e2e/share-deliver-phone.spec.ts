@@ -394,3 +394,73 @@ for (const themeName of ["light", "dark"] as const) {
     });
   }
 }
+
+const BLOCKED_VIEWPORTS = [
+  { width: 390, height: 844 },
+  { width: 320, height: 568 },
+] as const;
+const LONG_LINK = `https://sharecut.studio/r/${"a1b2c3d4e5f6".repeat(40)}`;
+
+for (const viewport of BLOCKED_VIEWPORTS) {
+  test.describe(`blocked copy ${viewport.width}x${viewport.height} root ${LARGE_ROOT_PX}px`, () => {
+    test.use({ viewport, isMobile: true, hasTouch: true });
+
+    test("the whole link stays selectable inside a capped row with no sideways scroll", async ({
+      page,
+    }) => {
+      await withShareableProject(async (projectPath) => {
+        const sheet = await openLargeInvite(
+          page,
+          projectPath,
+          "light",
+          false,
+          LARGE_ROOT_PX,
+        );
+        await sheet
+          .getByRole("button", { name: "Copy new Commenter link" })
+          .click();
+        const copied = sheet.getByRole("button", {
+          name: "Copied Commenter link",
+        });
+        await expect(copied).toBeVisible();
+        await copied.evaluate((button) => {
+          Object.defineProperty(navigator.clipboard, "writeText", {
+            configurable: true,
+            value: () => Promise.reject(new Error("NotAllowedError")),
+          });
+          (button as HTMLButtonElement).click();
+        });
+        await expect(
+          sheet.getByRole("button", { name: "Press Ctrl C Commenter link" }),
+        ).toBeVisible();
+        const text = sheet.locator(".sys-link-text[data-selected]");
+        await expect(text).toHaveCount(1);
+        const address = (await text.textContent()) ?? "";
+        expect(address).toMatch(/^https?:\/\//);
+        expect(
+          await page.evaluate(() => window.getSelection()?.toString()),
+        ).toBe(address);
+        await text.evaluate((el, link) => {
+          el.textContent = link;
+        }, LONG_LINK);
+        const rootPx = await page.evaluate(() =>
+          Number.parseFloat(
+            getComputedStyle(document.documentElement).fontSize,
+          ),
+        );
+        const spanHeight = await text.evaluate(
+          (el) => el.getBoundingClientRect().height,
+        );
+        expect(spanHeight).toBeLessThanOrEqual(8 * rootPx);
+        expect(
+          await text.evaluate((el) => el.scrollHeight > el.clientHeight),
+        ).toBe(true);
+        const { scroll, inner } = await page.evaluate(() => ({
+          scroll: document.documentElement.scrollWidth,
+          inner: window.innerWidth,
+        }));
+        expect(scroll).toBeLessThanOrEqual(inner);
+      });
+    });
+  });
+}

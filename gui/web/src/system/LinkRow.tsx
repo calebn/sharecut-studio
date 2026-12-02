@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Avatar, Button } from "../ui";
 import { Menu, MenuItem } from "../ui/Menu";
 import type { LinkRole } from "./linkRoles";
@@ -81,6 +81,14 @@ export function LinkRow({
   onCopy,
 }: LinkRowProps) {
   const [moreOpen, setMoreOpen] = useState(false);
+  const textRef = useRef<HTMLSpanElement>(null);
+  const blocked = copyState === "blocked";
+  useEffect(() => {
+    if (!blocked) return;
+    const text = textRef.current;
+    const selection = window.getSelection?.();
+    if (text && selection) selection.selectAllChildren(text);
+  }, [blocked]);
   if (noMix) {
     return (
       <div className="sys-link" data-state="no-mix">
@@ -118,6 +126,8 @@ export function LinkRow({
           className="sys-link-text sys-mono"
           data-selected={copyState === "blocked" || undefined}
           title={link ?? undefined}
+          ref={textRef}
+          tabIndex={blocked ? 0 : undefined}
         >
           {link
             ? copyState === "blocked"

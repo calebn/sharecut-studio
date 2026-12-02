@@ -504,6 +504,143 @@ describe("creating a link", () => {
     expect(flow.copiedKey).toBeNull();
   });
 
+  describe("a blocked copy", () => {
+    let link: HTMLSpanElement;
+    let elsewhere: HTMLParagraphElement;
+
+    beforeEach(() => {
+      link = document.createElement("span");
+      link.className = "sys-link-text";
+      link.setAttribute("data-selected", "");
+      link.textContent = liveRow.url;
+      elsewhere = document.createElement("p");
+      elsewhere.textContent = "somewhere else";
+      document.body.append(link, elsewhere);
+    });
+
+    afterEach(() => {
+      window.getSelection()?.removeAllRanges();
+      link.remove();
+      elsewhere.remove();
+    });
+
+    const select = (node: Node) => {
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      selection?.addRange(range);
+    };
+
+    async function block() {
+      setClipboard({
+        writeText: vi.fn().mockRejectedValue(new Error("NotAllowedError")),
+      });
+      createHostShare.mockResolvedValue(liveRow);
+      listHostShares.mockResolvedValue(listed([liveRow]));
+      mount();
+      act(() => flow.create());
+      await waitFor(() =>
+        expect(flow.blockedKey).toBe(`link:${liveRow.token}`),
+      );
+    }
+
+    it("shows Copied when the selected link is copied by keyboard", async () => {
+      await block();
+      select(link);
+      act(() => {
+        document.dispatchEvent(new Event("copy", { bubbles: true }));
+      });
+      expect(flow.blockedKey).toBeNull();
+      expect(flow.copiedKey).toBe(`link:${liveRow.token}`);
+      expect(announcement()).toBe("Review link copied");
+    });
+
+    it("stays blocked when only a fragment of the link is copied", async () => {
+      await block();
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      const range = document.createRange();
+      const text = link.firstChild as Text;
+      range.setStart(text, 2);
+      range.setEnd(text, 8);
+      selection?.addRange(range);
+      act(() => {
+        document.dispatchEvent(new Event("copy", { bubbles: true }));
+      });
+      expect(flow.blockedKey).toBe(`link:${liveRow.token}`);
+      expect(flow.copiedKey).toBeNull();
+    });
+
+    it("accepts the whole link when another link row is also on the page", async () => {
+      await block();
+      const other = document.createElement("span");
+      other.className = "sys-link-text";
+      other.setAttribute("data-selected", "");
+      other.textContent = "https://example.test/other";
+      document.body.prepend(other);
+      select(link);
+      act(() => {
+        document.dispatchEvent(new Event("copy", { bubbles: true }));
+      });
+      other.remove();
+      expect(flow.copiedKey).toBe(`link:${liveRow.token}`);
+    });
+
+    it("names the Listen link in the blocked announcement and the keyboard copy", async () => {
+      setClipboard({
+        writeText: vi.fn().mockRejectedValue(new Error("NotAllowedError")),
+      });
+      createHostShare.mockResolvedValue(liveRow);
+      listHostShares.mockResolvedValue(listed([liveRow]));
+      mount();
+      act(() => flow.create(LISTEN_CHOICES));
+      await waitFor(() =>
+        expect(flow.blockedKey).toBe(`link:${liveRow.token}`),
+      );
+      expect(announcement()).toMatch(/^Listen link created\. /);
+      select(link);
+      act(() => {
+        document.dispatchEvent(new Event("copy", { bubbles: true }));
+      });
+      expect(announcement()).toBe("Listen link copied");
+    });
+
+    it("keeps a newer status when the 30 s fallback fires", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      await block();
+      const newer = "Something newer happened";
+      act(() => useDawStore.getState().announceStatus(newer));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_100);
+      });
+      expect(flow.blockedKey).toBeNull();
+      expect(announcement()).toBe(newer);
+    });
+
+    it("stays blocked when the copy is of a selection elsewhere", async () => {
+      await block();
+      select(elsewhere);
+      act(() => {
+        document.dispatchEvent(new Event("copy", { bubbles: true }));
+      });
+      expect(flow.blockedKey).toBe(`link:${liveRow.token}`);
+      expect(flow.copiedKey).toBeNull();
+    });
+
+    it("falls back to idle after 30 s and drops the blocked status line", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      await block();
+      expect(announcement()).toMatch(/would not copy/);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_100);
+      });
+      expect(flow.blockedKey).toBeNull();
+      expect(flow.copiedKey).toBeNull();
+      expect(announcement()).not.toMatch(/would not copy/);
+    });
+  });
+
   it("tells the host when the bucket has no CORS rule for the share origin", async () => {
     createHostShare.mockResolvedValue({
       ...liveRow,

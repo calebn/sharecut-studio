@@ -21,15 +21,7 @@ type Props = {
  * first Copy.
  */
 export function InviteBody({ options, at = null }: Props) {
-  const {
-    error,
-    status,
-    recovery,
-    tunnel,
-    tunnelUnreadable,
-    blockedKey,
-    rows,
-  } = options;
+  const { error, status, recovery, tunnel, tunnelUnreadable } = options;
   const reviewId = useId();
   const recordId = useId();
   const listenId = useId();
@@ -57,16 +49,6 @@ export function InviteBody({ options, at = null }: Props) {
       cancelAnimationFrame(inner);
     };
   }, [at]);
-
-  // A copy the browser refused leaves the link selected, ready for Mod+C.
-  useEffect(() => {
-    if (!blockedKey) return;
-    const text = document.querySelector<HTMLElement>(
-      ".sys-link-text[data-selected]",
-    );
-    const selection = window.getSelection?.();
-    if (text && selection) selection.selectAllChildren(text);
-  }, [blockedKey, rows]);
 
   const headings = {
     review: reviewHeading,

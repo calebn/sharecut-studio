@@ -26,6 +26,54 @@ describe("RoleChip", () => {
 });
 
 describe("LinkRow", () => {
+  it("selects the whole address once when blocked and not again on unrelated changes", () => {
+    const view = render(
+      <LinkRow
+        access="editor"
+        link={LINK}
+        copyState="blocked"
+        onCopy={() => {}}
+      />,
+    );
+    const text = document.querySelector(".sys-link-text[data-selected]");
+    expect(text).not.toBeNull();
+    expect(window.getSelection()?.toString()).toBe(LINK);
+    window.getSelection()?.removeAllRanges();
+    view.rerender(
+      <LinkRow
+        access="editor"
+        link={LINK}
+        copyState="blocked"
+        openedCount={2}
+        onCopy={() => {}}
+      />,
+    );
+    expect(window.getSelection()?.toString()).toBe("");
+  });
+
+  it("keeps the address as the name of the focusable blocked link", () => {
+    render(
+      <LinkRow
+        access="editor"
+        link={LINK}
+        copyState="blocked"
+        onCopy={() => {}}
+      />,
+    );
+    const text = document.querySelector(".sys-link-text") as HTMLElement;
+    expect(text).toHaveAttribute("tabindex", "0");
+    expect(text).not.toHaveAttribute("aria-label");
+    expect(text).not.toHaveAttribute("role");
+    expect(text.textContent).toBe(LINK);
+  });
+
+  it("is not focusable and has no selection when idle", () => {
+    render(<LinkRow access="editor" link={LINK} onCopy={() => {}} />);
+    const text = document.querySelector(".sys-link-text") as HTMLElement;
+    expect(text).not.toHaveAttribute("tabindex");
+    expect(window.getSelection()?.toString()).toBe("");
+  });
+
   it("reads Copied, not Making link…, when the copy is done while making is still set", () => {
     render(
       <LinkRow
