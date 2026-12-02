@@ -8,7 +8,6 @@ Canonical agent configuration for **any** MCP-capable client (Cursor, Claude Cod
 | [rules/engineering-standards.md](rules/engineering-standards.md) | SOLID/DRY, tests-as-you-go, docs-in-sync |
 | [Git policy](skills/sharecut-poteto/references/git-workflow.md) | Feature branch → PR → the base branch in `config/branches.json` (no direct pushes to `main`) |
 | [rules/gui-styling.md](rules/gui-styling.md) | Theme tokens, rem, `@container`, consent-gated CSS exceptions |
-| [rules/pstack-models.mdc](rules/pstack-models.mdc) | pstack per-role models (identical to `.cursor/rules/pstack-models.mdc`; Autopilot/cloud bake-in) |
 | [Issue claims](skills/sharecut-poteto/references/issue-claims.md) | Claiming GitHub issues (`in-progress`, `pipeline:*` stage labels, claim comment + 6-hour heartbeat) so agents don't collide |
 | [skills/](skills/) | Episode workflows and the [native Poteto companion](skills/sharecut-poteto/SKILL.md) |
 | [defaults/pipeline.yaml](defaults/pipeline.yaml) | Shared pipeline thresholds |
@@ -23,17 +22,22 @@ Canonical agent configuration for **any** MCP-capable client (Cursor, Claude Cod
 
 See [docs/setup.md](../docs/setup.md) for details.
 
-## pstack models (Cursor Autopilot / cloud)
+## Model setup per harness
 
-Cursor Autopilot cloud VMs have no `~/.cursor/rules/`. The committed
-[`.cursor/rules/pstack-models.mdc`](../.cursor/rules/pstack-models.mdc) is the
-workspace alwaysApply rule those checkouts inject. [rules/pstack-models.mdc](rules/pstack-models.mdc)
-is the same body in this bundle — keep the two files identical.
+Model names, effort and panel makeup differ by harness, so each harness keeps
+its own setup and this shared bundle holds none. The shared skills and
+[Poteto companion](skills/sharecut-poteto/SKILL.md) stay model-agnostic.
 
-Native poteto skills still `Read` `~/.cursor/rules/pstack-models.mdc`. Autopilot
-and cloud owners copy workspace `.cursor/rules/pstack-models.mdc` to
-`~/.cursor/rules/pstack-models.mdc` before spawning Task. Do not add a second
-copy helper here.
+| Harness | Where its model setup lives | In this repo |
+|---------|-----------------------------|--------------|
+| Cursor | [`.cursor/rules/pstack-models.mdc`](../.cursor/rules/pstack-models.mdc), an alwaysApply rule | Yes |
+| Codex | `~/.agents/pstack-models.md` and the Codex model-routing profile under `~/.agents/model-routing/` | No, per machine |
+| Claude Code | `pstack-models.md` in the Claude project docs (Haiku, Sonnet and Opus panel seats) | No, per project |
+
+Native poteto reads `~/.cursor/rules/pstack-models.mdc` in Cursor. Autopilot and
+cloud VMs have no `~/.cursor/rules/`, so copy the workspace
+`.cursor/rules/pstack-models.mdc` there before spawning Task. Do not copy Cursor
+model names into another harness's setup, or another harness's into the Cursor rule.
 
 ## Feature docs (for agents)
 

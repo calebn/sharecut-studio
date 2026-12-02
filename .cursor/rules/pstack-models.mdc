@@ -6,7 +6,7 @@ alwaysApply: true
 # `inherit-parent` or `auto`: omit Task model (parent chat).
 # budget: medium (high)
 # Never Fast (`*-fast`). Never xhigh or max. Override native poteto-mode defaults.
-# Keep `.cursor/rules/pstack-models.mdc` and `.agents/rules/pstack-models.mdc` identical.
+# Cursor only. Other harnesses keep their own model setup (see .agents/README.md).
 feature, refactoring: composer-2.5
 bug-fix: composer-2.5
 perf-issue: composer-2.5
