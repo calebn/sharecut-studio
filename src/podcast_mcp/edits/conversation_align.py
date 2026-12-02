@@ -118,6 +118,7 @@ NGRAM_N = 3
 MIN_OWN_SPEECH_ISLANDS = 3
 CLEARLY_BETTER_SCORE_MARGIN = 2.0
 WEAK_OFFSET_CAP_SEC = 2.0
+BLEED_MIN_CONFIDENCE = 0.5
 MAX_WORD_AUDIBILITY_SEC = 2.0  # drop Whisper silence hallucinations from occupancy
 UTTERANCE_MERGE_GAP_SEC = 2.5  # merge close islands into one first utterance
 LATE_JOIN_SILENCE_PAD_SEC = 0.3
@@ -1046,6 +1047,13 @@ def filter_long_tokens(
     return [t for t in tokens if (t.end - t.start) <= max_word_sec]
 
 
+def _long_filtered_peer_ngrams(
+    peers: list[list[WordToken]], *, ngram_n: int, max_word_sec: float
+) -> set[str]:
+    peers_occ = [filter_long_tokens(p, max_word_sec=max_word_sec) for p in peers]
+    return peer_ngram_set(peers_occ, n=ngram_n)
+
+
 def _own_speech_intervals(
     tokens: list[WordToken],
     peers: list[list[WordToken]],
@@ -1061,8 +1069,7 @@ def _own_speech_intervals(
     """
     tokens_occ = filter_long_tokens(tokens, max_word_sec=max_word_sec)
     if peer_ngrams is None:
-        peers_occ = [filter_long_tokens(p, max_word_sec=max_word_sec) for p in peers]
-        peer_ngrams = peer_ngram_set(peers_occ, n=ngram_n)
+        peer_ngrams = _long_filtered_peer_ngrams(peers, ngram_n=ngram_n, max_word_sec=max_word_sec)
     own = own_speech_tokens(tokens_occ, [], n=ngram_n, peer_ngrams=peer_ngrams)
     return speech_intervals(own)
 
@@ -1076,8 +1083,7 @@ def _track_peer_ngrams(
 ) -> set[str]:
     """Bleed n-grams of every other track's units, as ``_own_speech_intervals`` builds them."""
     peers = [tok for t, _c, tok, _d in units if t.id != track_id]
-    peers_occ = [filter_long_tokens(p, max_word_sec=max_word_sec) for p in peers]
-    return peer_ngram_set(peers_occ, n=ngram_n)
+    return _long_filtered_peer_ngrams(peers, ngram_n=ngram_n, max_word_sec=max_word_sec)
 
 
 def _first_utterance_from_intervals(
@@ -1374,6 +1380,7 @@ def _score_one_clip(
     min_bleed_share: float = BLEED_MIN_SHARE,
     peer_ngrams: set[str] | None = None,
     bleed_ref_index: BleedRef | None = None,
+    min_confidence: float = BLEED_MIN_CONFIDENCE,
 ) -> ClipAlignPlan:
     own_iv = _own_speech_intervals(
         tokens,
@@ -1383,14 +1390,17 @@ def _score_one_clip(
         peer_ngrams=peer_ngrams,
     )
 
-    bleed_ref = list(bleed_ref_tokens) if bleed_ref_tokens is not None else []
-    if not bleed_ref:
-        for pt in peers_tokens:
-            bleed_ref.extend(pt)
+    bleed_ref: list[WordToken] = []
+    if bleed_ref_index is None:
+        bleed_ref = list(bleed_ref_tokens) if bleed_ref_tokens is not None else []
+        if not bleed_ref:
+            for pt in peers_tokens:
+                bleed_ref.extend(pt)
     bleed_off, _bleed_all, bleed_detail = bleed_phrase_offsets(
         bleed_ref,
         tokens,
         n=ngram_n,
+        min_confidence=min_confidence,
         ref_index=bleed_ref_index,
         min_matches=min_bleed,
         min_share=min_bleed_share,
@@ -1605,7 +1615,11 @@ def plan_conversation_alignment(
             peer_ngrams_by_track[track.id] = grams
         return grams
 
-    ref_bleed_index = build_bleed_ref(ref_tokens, n=ngram_n) if ref_tokens else None
+    ref_bleed_index = (
+        build_bleed_ref(ref_tokens, n=ngram_n, min_confidence=BLEED_MIN_CONFIDENCE)
+        if ref_tokens
+        else None
+    )
 
     def placed_intervals(
         track: Track, tokens: list[WordToken], offset: float
@@ -1691,6 +1705,7 @@ def plan_conversation_alignment(
                     min_bleed_share=min_bleed_share,
                     peer_ngrams=peer_ngrams_for(track),
                     bleed_ref_index=ref_bleed_index,
+                    min_confidence=BLEED_MIN_CONFIDENCE,
                 )
                 scored = _confirm_large_move(
                     scored,

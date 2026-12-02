@@ -2504,6 +2504,74 @@ def _many_clip_project(
     return p
 
 
+def _gaps_project(tmp_path: Path) -> EpisodeProject:
+    """Three tracks taking turns, guests shifted off the host clock, with partial host copies."""
+    rnd = random.Random(2891)
+    total = 240.0
+    shifts = {"host": 0.0, "guest": 7.0, "guest2": -5.0}
+    turns: list[tuple[str, float, int]] = []
+    t = 2.0
+    k = 0
+    while t < total - 12:
+        speaker = "host" if k % 2 == 0 else ["guest", "guest2"][(k // 2) % 2]
+        n = rnd.randint(8, 16)
+        turns.append((speaker, t, n))
+        t += n * 0.4 + rnd.uniform(1.0, 3.0)
+        k += 1
+    p = EpisodeProject(meta=ProjectMeta(name="gaps", workspace_dir=str(tmp_path)))
+    host_words: list[tuple[str, float]] = []
+    for ti, tid in enumerate(["host", "guest", "guest2"]):
+        words = [
+            (f"{tid[0]}{rnd.randrange(60)}", t0 + i * 0.4)
+            for speaker, t0, n in turns
+            if speaker == tid
+            for i in range(n)
+        ]
+        if tid == "host":
+            host_words = words
+        else:
+            for _ in range(20):
+                src = rnd.randrange(0, len(host_words) - 10)
+                dst = rnd.randrange(0, len(words) - 10)
+                for j in range(10):
+                    words[dst + j] = (host_words[src + j][0], words[dst + j][1])
+        dur = total + ti * 11.0
+        p.tracks.append(
+            Track(
+                id=tid,
+                label=tid,
+                role=TrackRole.DIALOGUE,
+                speaker=tid,
+                media=MediaAsset(path=f"raw/{tid}.wav", duration_sec=dur),
+            )
+        )
+        p.clips.append(
+            Clip(id=f"c_{tid}", track_id=tid, source_start=0, source_end=dur, timeline_start=0)
+        )
+        p.transcripts.append(
+            Transcript(
+                track_id=tid,
+                words=[
+                    TranscriptWord(
+                        text=w,
+                        start=s - shifts[tid],
+                        end=s - shifts[tid] + 0.3,
+                        confidence=0.9,
+                    )
+                    for w, s in words
+                ],
+            )
+        )
+    return p
+
+
+def _plan_gaps_project(tmp_path: Path) -> AlignResult:
+    return plan_conversation_alignment(
+        _gaps_project(tmp_path),
+        defaults={**load_defaults(), "_align_acoustic_confirm_fn": _confirm(residual=0.0)},
+    )
+
+
 def _plan_snapshot(result: AlignResult) -> dict[str, Any]:
     return {
         "reference": result.reference_track_id,
@@ -2688,10 +2756,13 @@ def test_hoisted_peer_ngrams_never_cross_a_peer_list_boundary() -> None:
     assert grams == {"a b", "b c", "x y"}
 
 
-def test_plan_normalizes_each_word_a_bounded_number_of_times(tmp_path: Path) -> None:
+@pytest.mark.parametrize("shared_source", [False, True])
+def test_plan_normalizes_each_word_a_bounded_number_of_times(
+    tmp_path: Path, shared_source: bool
+) -> None:
     from podcast_mcp.edits import conversation_align as ca
 
-    p = _many_clip_project(tmp_path, clips_per_track=6, words=60)
+    p = _many_clip_project(tmp_path, clips_per_track=6, words=60, shared_source=shared_source)
     calls = 0
     real = ca.normalize_token
 
@@ -2702,8 +2773,9 @@ def test_plan_normalizes_each_word_a_bounded_number_of_times(tmp_path: Path) -> 
 
     with patch.object(ca, "normalize_token", counting):
         ca.plan_conversation_alignment(p, defaults=load_defaults())
-    words = sum(len(t.words) for t in p.transcripts)
-    assert calls <= 40 * words, (calls, words)
+    sizes = {(t.track_id, t.source_id): len(t.words) for t in p.transcripts}
+    words = sum(sizes[(c.track_id, c.source_id)] for c in p.clips)
+    assert calls <= 12 * words, (calls, words)
 
 
 _GOLDEN_PLANS = json.loads(
@@ -2718,3 +2790,9 @@ def test_plan_matches_pre_hoist_golden(tmp_path: Path, shape: str) -> None:
     project = _many_clip_project(tmp_path, **_PLAN_SHAPES[shape])
     result = plan_conversation_alignment(project, defaults=load_defaults())
     assert json.loads(json.dumps(_plan_snapshot(result))) == _GOLDEN_PLANS[shape]
+
+
+def test_gaps_plan_matches_pre_hoist_golden(tmp_path: Path) -> None:
+    result = _plan_gaps_project(tmp_path)
+    assert {p.method for p in result.plans if p.track_id != "host"} == {"gaps"}
+    assert json.loads(json.dumps(_plan_snapshot(result))) == _GOLDEN_PLANS["gaps"]
