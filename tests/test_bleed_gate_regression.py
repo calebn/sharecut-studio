@@ -606,7 +606,7 @@ def test_empty_source_transcript_enrollment_invalidates_gated_stem(tmp_path: Pat
 
 TOUCH_PAIR_SHA = "5893024ef20f97ea41fffc15f563b578c316df77826b4774acd00886527179bd"
 TOUCH_CHAIN_SHA = "d142bba8a521acbbb7ec68cf0eacdf5392053101e9980264567f90810a032587"
-TOUCH_PAIR_HASH = "636939d79892415b"
+TOUCH_PAIR_HASH = "3481492ad8e3917b"
 OVERLAP_DEVELOP_HASH = "c1c81b5d8b621774"  # same lane on develop, before the clock marker
 
 

@@ -101,7 +101,7 @@ class SourceAudio:
     is_fill: bool = False
     reach_in: float = field(default=0.0, compare=False)
     reach_out: float = field(default=0.0, compare=False)
-    stored_fill_fades: StoredFillFades | None = None
+    stored_fill_fades: StoredFillFades | None = field(default=None, repr=False)
 
     @property
     def nominal_start(self) -> float:
