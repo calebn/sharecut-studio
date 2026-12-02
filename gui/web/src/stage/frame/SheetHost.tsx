@@ -22,12 +22,16 @@ const TITLES: Record<StageSheet, string> = {
  * elsewhere. History, Invite and Chapters (the composer session's surface, opened
  * from the Listen dock) are hosted here; the stage hosts hand in Mix and Tools.
  * The Comments sheet is the Listen layout's own (it needs the queue's state). The
- * phone's Mix sheet closes when a dialog opens over it.
+ * phone's Mix sheet closes when a dialog opens over it. On a folded frame the
+ * Tools sheet opens full, since half hides the controls it holds, until the
+ * person picks a height.
  */
 export function SheetHost({
   content,
+  folded = false,
 }: {
   content?: Partial<Record<StageSheet, ReactNode>>;
+  folded?: boolean;
 }) {
   const { openSheet, setOpenSheet, shell, chaptersOpen } = useDawStore(
     useShallow((s) => ({
@@ -38,6 +42,18 @@ export function SheetHost({
     })),
   );
   const [detent, setDetent] = useState<DrawerDetent>("half");
+  const [touched, setTouched] = useState(false);
+  const [openedAs, setOpenedAs] = useState(openSheet);
+  if (openedAs !== openSheet) {
+    setOpenedAs(openSheet);
+    setTouched(false);
+  }
+  const shown: DrawerDetent =
+    folded && !touched && openSheet === "tools" ? "full" : detent;
+  const pick = (next: DrawerDetent) => {
+    setTouched(true);
+    setDetent(next);
+  };
   const modal = useModalOpen();
   // The phone's Mix sheet yields to any dialog that opens over it (Export
   // options, say) and does not come back when that dialog closes.
@@ -76,8 +92,8 @@ export function SheetHost({
     <Sheet
       form={shell === "phone" ? "bottom" : "centered"}
       title={TITLES[openSheet]}
-      detent={detent}
-      onDetentChange={setDetent}
+      detent={shown}
+      onDetentChange={pick}
       onClose={() => setOpenSheet(null)}
     >
       {body}
