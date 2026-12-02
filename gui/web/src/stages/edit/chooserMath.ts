@@ -19,7 +19,7 @@ export const CHOOSER_RISE_PX = 56;
 export const CHOOSER_GAP_PX = 8;
 /**
  * How far the outermost chips bend back toward the press point. With the rise
- * and the chip, the outer chips' lower edge is 28 px from the press point, 8 px
+ * and the chip, the outer chips' edge nearer the press point is 28 px from it, 8 px
  * clear of an assumed 20 px fingertip contact radius.
  */
 export const CHOOSER_SAG_PX = 6;
@@ -30,7 +30,7 @@ export const CHOOSER_ROOM_PX = 48;
 /** Half the caption's widest line (15 rem at 16 px). */
 export const CHOOSER_CAPTION_HALF_PX = 120;
 /**
- * The farther outer chip's lower edge is exactly this far from the press point
+ * The farther outer chip's edge nearer the press point is exactly this far from it
  * at every text size (the nearer one at least this far): a fingertip does not
  * grow with the root font.
  */
@@ -123,8 +123,8 @@ export function layoutChips(
     { length: shown },
     (_, i) => finger.x + (i - half) * pitch + shift,
   );
-  // The farther outer chip is always t = +-1, so its lower edge is exactly
-  // CHOOSER_CLEAR_PX from the press point for two to five chips. After
+  // The farther outer chip is always t = +-1, so its edge nearer the press point is
+  // exactly CHOOSER_CLEAR_PX from it for two to five chips. After
   // a side shift the nearer outer chip sags less and clears the point by more.
   const reach = Math.max(...xs.map((x) => Math.abs(x - finger.x)));
   const centers = xs.map((x) => {
