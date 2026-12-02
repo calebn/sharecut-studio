@@ -8,7 +8,11 @@ import {
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BootstrapJobSnapshot, RecentProject } from "../../api";
+import type {
+  BootstrapJobSnapshot,
+  RecentProject,
+  VersionProblem,
+} from "../../api";
 import * as api from "../../api";
 import * as kitsApi from "../../api/kits";
 import * as segments from "../../api/segments";
@@ -1442,7 +1446,7 @@ describe("HomeScreen", () => {
     });
 
     describe("with no audio tools", () => {
-      const noTools = () =>
+      const noTools = (versionProblem: VersionProblem | null = null) =>
         modelsApi({
           status: modelStatus(
             registryRows().map((r) => ({ ...r, state: "installed" as const })),
@@ -1453,6 +1457,7 @@ describe("HomeScreen", () => {
                   state: "missing",
                   source: "not found",
                   hint: "Cannot run 'ffprobe' ... set PODCAST_MCP_FFMPEG",
+                  version_problem: versionProblem,
                 },
               },
             },
@@ -1482,6 +1487,32 @@ describe("HomeScreen", () => {
         );
         expect(models.refresh).toHaveBeenCalled();
         expect(models.download).not.toHaveBeenCalled();
+      });
+
+      it("names the wrong FFmpeg version instead of saying to reinstall", async () => {
+        window.sessionStorage.setItem(SETUP_DISMISSED_KEY, "1");
+        const models = noTools({
+          kind: "unsupported",
+          found: { ffmpeg: "8.0.1", ffprobe: null },
+          needed: "9.0.2",
+        });
+        rtlRender(
+          <ModelsContext.Provider value={models}>
+            <HomeScreen />
+          </ModelsContext.Provider>,
+        );
+        expect(
+          await screen.findByText(
+            "This computer has FFmpeg 8.0.1, but ShareCut needs 9.0.2 or a later 9.x.",
+          ),
+        ).toBeInTheDocument();
+        expect(
+          screen.queryByText("Reinstall ShareCut Studio to restore them."),
+        ).not.toBeInTheDocument();
+        expect(document.body).not.toHaveTextContent("PODCAST_MCP_FFMPEG");
+        expect(
+          screen.getByRole("link", { name: "Setup guide for the audio tools" }),
+        ).toBeInTheDocument();
       });
 
       it("says plainly to download the app again, with no link, in the desktop app", async () => {

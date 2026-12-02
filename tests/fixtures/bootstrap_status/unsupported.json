@@ -59,7 +59,8 @@
     "ffmpeg": {
       "hint": "ShareCut can't process audio on this device yet.",
       "source": "not found",
-      "state": "unsupported"
+      "state": "unsupported",
+      "version_problem": null
     }
   },
   "whisper_model": "large-v3-turbo",

@@ -39,6 +39,7 @@ export {
   TOOLS_MISSING_DESKTOP_DETAIL,
   TOOLS_MISSING_REINSTALL_DETAIL,
   unsupportedSentence,
+  versionProblemSentence,
 } from "./unsupported";
 export { useModelNeed } from "./useModelNeed";
 export { useModelNeedFocus } from "./useModelNeedFocus";

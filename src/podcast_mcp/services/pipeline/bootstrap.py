@@ -42,10 +42,12 @@ from podcast_mcp.util import host_platform, native_whisper
 from podcast_mcp.util.asset_sources import DOWNLOAD_TASK_ID, DownloadProgress, cdn_base_configured
 from podcast_mcp.util.binaries import (
     FFmpegPairResolutionError,
+    FFmpegVersionProblem,
     in_process_problem,
     resolve_ffmpeg_pair,
 )
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.ffmpeg_policy import ffmpeg_policy
 from podcast_mcp.util.progress import (
     CancelledProgress,
     ProgressReporter,
@@ -141,16 +143,46 @@ def uninstall_model(model_id: str, variant: str | None = None) -> UninstallModel
     return {"ok": True, "freed_bytes": freed, "model": record}
 
 
+class VersionProblemFound(TypedDict):
+    ffmpeg: str | None
+    ffprobe: str | None
+
+
+class VersionProblemStatus(TypedDict):
+    kind: str
+    found: VersionProblemFound
+    needed: str
+
+
+def _version_problem(exc: FFmpegPairResolutionError) -> VersionProblemStatus | None:
+    if not isinstance(exc, FFmpegVersionProblem):
+        return None
+
+    def text(version: tuple[int, int, int] | None) -> str | None:
+        return None if version is None else ".".join(map(str, version))
+
+    return {
+        "kind": exc.kind,
+        "found": {
+            "ffmpeg": text(exc.found.get("ffmpeg")),
+            "ffprobe": text(exc.found.get("ffprobe")),
+        },
+        "needed": ".".join(map(str, ffmpeg_policy()["minimum_version"])),
+    }
+
+
 def component_status(*, whisper_model: str | None = None) -> dict[str, Any]:
     """Return GUI first-run readiness without downloads."""
     model = resolve_whisper_model(requested=whisper_model)
     host = host_platform.current()
     ffmpeg_error = None
+    version_problem = None
     try:
         ffmpeg_pair = resolve_ffmpeg_pair(force_refresh=True)
     except FFmpegPairResolutionError as exc:
         ffmpeg_pair = None
         ffmpeg_error = str(exc)
+        version_problem = _version_problem(exc)
     if ffmpeg_pair is not None and ffmpeg_pair.is_in_process:
         ffmpeg_error = in_process_problem()
         ffmpeg_ok = ffmpeg_error is None
@@ -185,6 +217,7 @@ def component_status(*, whisper_model: str | None = None) -> dict[str, Any]:
                 "state": ffmpeg_state,
                 "source": ffmpeg_pair.source if ffmpeg_pair else "not found",
                 "hint": ffmpeg_error,
+                "version_problem": version_problem,
             }
         },
         "models": models,

@@ -6,6 +6,7 @@ export type {
   BootstrapJobSnapshot,
   BootstrapStatus,
   ModelStatus,
+  VersionProblem,
   WhisperModelChoice,
 } from "./api/bootstrap";
 export {

@@ -89,6 +89,7 @@ def test_bootstrap_status_reports_unsupported_components_and_the_host(host) -> N
         "state": "unsupported",
         "source": "not found",
         "hint": "ShareCut can't process audio on this device yet.",
+        "version_problem": None,
     }
 
 

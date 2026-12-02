@@ -324,7 +324,12 @@ describe("ModelsSheet", () => {
         resolveStatus(
           modelStatus(registryRows(), {
             tools: {
-              ffmpeg: { state: "missing", source: "unavailable", hint: null },
+              ffmpeg: {
+                state: "missing",
+                source: "unavailable",
+                hint: null,
+                version_problem: null,
+              },
             },
           }),
         );
@@ -551,7 +556,12 @@ describe("ModelsSheet", () => {
   it("says when the audio tools are unavailable", () => {
     const status = modelStatus(registryRows());
     status.tools = {
-      ffmpeg: { state: "missing", source: "unavailable", hint: null },
+      ffmpeg: {
+        state: "missing",
+        source: "unavailable",
+        hint: null,
+        version_problem: null,
+      },
     };
     const api = modelsApi({ status });
     render(<ModelsSheet open onClose={vi.fn()} />, {
@@ -567,7 +577,12 @@ describe("ModelsSheet", () => {
     tauri.on = true;
     const status = modelStatus(registryRows());
     status.tools = {
-      ffmpeg: { state: "missing", source: "unavailable", hint: null },
+      ffmpeg: {
+        state: "missing",
+        source: "unavailable",
+        hint: null,
+        version_problem: null,
+      },
     };
     render(<ModelsSheet open onClose={vi.fn()} />, {
       wrapper: modelsWrapper(modelsApi({ status })),
@@ -584,7 +599,12 @@ describe("ModelsSheet", () => {
     tauri.on = true;
     const status = modelStatus(registryRows());
     status.tools = {
-      ffmpeg: { state: "missing", source: "unavailable", hint: null },
+      ffmpeg: {
+        state: "missing",
+        source: "unavailable",
+        hint: null,
+        version_problem: null,
+      },
     };
     const models = modelsApi({ status });
     render(<ModelsSheet open onClose={vi.fn()} />, {
@@ -603,7 +623,12 @@ describe("ModelsSheet", () => {
       whisper_model: "small.en-q5_1",
       whisper_models: IOS_WHISPER_CATALOG,
       tools: {
-        ffmpeg: { state: "missing", source: "unavailable", hint: null },
+        ffmpeg: {
+          state: "missing",
+          source: "unavailable",
+          hint: null,
+          version_problem: null,
+        },
       },
     });
     render(<ModelsSheet open onClose={vi.fn()} />, {

@@ -26,10 +26,18 @@ export type ModelStatus = PipelineComponentStatus &
     size_bytes: number | null;
   };
 
+/** Parsed versions only, never a path: set when FFmpeg or FFprobe runs but is the wrong release. */
+export type VersionProblem = {
+  kind: "unsupported" | "mismatch";
+  found: { ffmpeg: string | null; ffprobe: string | null };
+  needed: string;
+};
+
 export type BootstrapToolStatus = {
   state: ModelInstallState;
   source: string;
   hint: string | null;
+  version_problem?: VersionProblem | null;
 };
 
 /** What this device can do, as the engine reports it (`host_platform.HostPlatform`). */

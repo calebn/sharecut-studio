@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import type { VersionProblem } from "../../api";
 import { useAfter } from "../../hooks/useAfter";
 import {
   NOT_ON_THIS_DEVICE,
   TOOLS_MISSING_DESKTOP_DETAIL,
   TOOLS_MISSING_REINSTALL_DETAIL,
+  versionProblemSentence,
 } from "../../models";
 import { Card } from "../../system/Card";
 import { StatusRow } from "../../system/StatusRow";
@@ -28,6 +30,8 @@ export type SetupCardProps = {
   detail?: string;
   /** The download size in words: "about 2 GB". */
   sizeLabel: string;
+  /** Why the tools are unusable when they run but are the wrong release; the browser card says it instead of "Reinstall". */
+  versionProblem?: VersionProblem;
   onPhone?: boolean;
   desktop?: boolean;
   onGetReady: () => void;
@@ -116,7 +120,7 @@ function NotNowMenu({ onNotNow }: Pick<SetupCardProps, "onNotNow">) {
  * offers Get ready and Choose…; the other states are one StatusRow. Missing audio
  * tools offer no download: the packaged desktop app says to download it again,
  * an iPhone to reinstall, and a browser or source install links the setup
- * guide. Raw error text never shows: the caller logs it for the Help
+ * guide and, for a wrong FFmpeg release, names the versions. Raw error text never shows: the caller logs it for the Help
  * diagnostics bundle.
  */
 function SetupBody({
@@ -124,6 +128,7 @@ function SetupBody({
   progress,
   detail,
   sizeLabel,
+  versionProblem,
   onPhone,
   desktop,
   onGetReady,
@@ -199,7 +204,9 @@ function SetupBody({
           detail={
             desktop
               ? TOOLS_MISSING_DESKTOP_DETAIL
-              : TOOLS_MISSING_REINSTALL_DETAIL
+              : versionProblem && showGuide
+                ? versionProblemSentence(versionProblem)
+                : TOOLS_MISSING_REINSTALL_DETAIL
           }
           action={{ label: "Check again", onAction: onRetry }}
         />

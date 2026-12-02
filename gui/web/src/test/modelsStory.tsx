@@ -98,7 +98,7 @@ function storyModelsApi(over: Partial<ModelsApi> = {}): ModelsApi {
       kind: models === null ? "checking" : "current",
       generation: 1,
     },
-    tools: { ffmpeg: "installed", hint: null },
+    tools: { ffmpeg: "installed", hint: null, versionProblem: null },
     canPickFolder: true,
     onPhone: false,
     ready: models?.every((m) => m.state.kind === "installed") ?? false,

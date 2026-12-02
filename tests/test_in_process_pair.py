@@ -59,6 +59,7 @@ def test_the_sentinel_pair_never_reports_ready_or_installed(monkeypatch, host):
         "state": "missing",
         "source": "in_process",
         "hint": IN_PROCESS_NOT_LINKED,
+        "version_problem": None,
     }
     assert config.component_status()["ffmpeg"] == {
         "state": "missing",
@@ -112,13 +113,22 @@ def test_a_desktop_row_keeps_its_build_id_and_status_payloads(monkeypatch, host,
     assert ungated_audio.ffmpeg_build_id() == ("/x/ffmpeg", (9, 0, 2), "stamp-content")
     status = bootstrap.component_status()
     assert status["ready"] is True
-    assert status["tools"] == {"ffmpeg": {"state": "installed", "source": "explicit", "hint": None}}
+    assert status["tools"] == {
+        "ffmpeg": {
+            "state": "installed",
+            "source": "explicit",
+            "hint": None,
+            "version_problem": None,
+        }
+    }
     assert config.component_status()["ffmpeg"] == {"state": "installed", "path": "/x/ffmpeg"}
 
     monkeypatch.setattr(binaries.shutil, "which", lambda _command: None)
     status = bootstrap.component_status()
     assert status["ready"] is False
-    assert status["tools"] == {"ffmpeg": {"state": "missing", "source": "explicit", "hint": None}}
+    assert status["tools"] == {
+        "ffmpeg": {"state": "missing", "source": "explicit", "hint": None, "version_problem": None}
+    }
     assert config.component_status()["ffmpeg"] == {
         "state": "missing",
         "path": "/x/ffmpeg",

@@ -76,7 +76,14 @@ function status(
       },
       { id: "small.en", label: "Balanced", size: "~500 MB", description: "" },
     ],
-    tools: { ffmpeg: { state: "installed", source: "bundled", hint: null } },
+    tools: {
+      ffmpeg: {
+        state: "installed",
+        source: "bundled",
+        hint: null,
+        version_problem: null,
+      },
+    },
     models,
     ...over,
   };
@@ -164,7 +171,11 @@ describe("ModelsProvider", () => {
     ]);
     expect(result.current.busy).toBe(false);
     expect(result.current.ready).toBe(false);
-    expect(result.current.tools).toEqual({ ffmpeg: "installed", hint: null });
+    expect(result.current.tools).toEqual({
+      ffmpeg: "installed",
+      hint: null,
+      versionProblem: null,
+    });
     expect(result.current.whisper.variant).toBe("large-v3-turbo");
     expect(result.current.whisper.variants).toHaveLength(2);
   });

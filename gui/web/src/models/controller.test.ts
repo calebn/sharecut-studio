@@ -46,7 +46,14 @@ function status(over: Partial<BootstrapStatus> = {}): BootstrapStatus {
     whisper_model: "large-v3-turbo",
     whisper_models: [],
     host: DESKTOP_HOST,
-    tools: { ffmpeg: { state: "installed", source: "bundled", hint: null } },
+    tools: {
+      ffmpeg: {
+        state: "installed",
+        source: "bundled",
+        hint: null,
+        version_problem: null,
+      },
+    },
     models: ROWS,
     ...over,
   };
@@ -289,12 +296,61 @@ describe("toolsOf", () => {
       toolsOf(
         status({
           tools: {
-            ffmpeg: { state: "missing", source: "x", hint: "Reinstall." },
+            ffmpeg: {
+              state: "missing",
+              source: "x",
+              hint: "Reinstall.",
+              version_problem: {
+                kind: "mismatch",
+                found: { ffmpeg: "9.0.2", ffprobe: "9.1.0" },
+                needed: "9.0.2",
+              },
+            },
           },
         }),
       ),
-    ).toEqual({ ffmpeg: "missing", hint: "Reinstall." });
-    expect(toolsOf(null)).toEqual({ ffmpeg: "missing", hint: null });
+    ).toEqual({
+      ffmpeg: "missing",
+      hint: "Reinstall.",
+      versionProblem: {
+        kind: "mismatch",
+        found: { ffmpeg: "9.0.2", ffprobe: "9.1.0" },
+        needed: "9.0.2",
+      },
+    });
+    expect(toolsOf(null)).toEqual({
+      ffmpeg: "missing",
+      hint: null,
+      versionProblem: null,
+    });
+  });
+
+  it("treats a missing, unknown or empty version problem as none", () => {
+    const tools = (version_problem: unknown) =>
+      toolsOf(
+        status({
+          tools: {
+            ffmpeg: {
+              state: "missing",
+              source: "x",
+              hint: null,
+              ...(version_problem === undefined ? {} : { version_problem }),
+            } as never,
+          },
+        }),
+      ).versionProblem;
+    expect(tools(undefined)).toBeNull();
+    expect(tools(null)).toBeNull();
+    expect(
+      tools({ kind: "other", found: { ffmpeg: "8.0.1" }, needed: "9.0.2" }),
+    ).toBeNull();
+    expect(
+      tools({
+        kind: "unsupported",
+        found: { ffmpeg: null, ffprobe: null },
+        needed: "9.0.2",
+      }),
+    ).toBeNull();
   });
 });
 

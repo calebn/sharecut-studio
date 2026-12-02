@@ -1,3 +1,5 @@
+import type { VersionProblem } from "../api";
+
 /** Said when the server marks a tool or model unsupported without a sentence. It is the server's own wording for audio tools. */
 export const NOT_ON_THIS_DEVICE =
   "ShareCut can't process audio on this device yet.";
@@ -11,3 +13,16 @@ export const TOOLS_MISSING_DESKTOP_DETAIL =
 
 export const TOOLS_MISSING_REINSTALL_DETAIL =
   "Reinstall ShareCut Studio to restore them.";
+
+export function versionProblemSentence(problem: VersionProblem): string {
+  const { kind, found, needed } = problem;
+  const wanted = `${needed} or a later ${needed.split(".")[0]}.x`;
+  if (kind === "mismatch") {
+    return `FFmpeg ${found.ffmpeg} and FFprobe ${found.ffprobe} don't match. ShareCut needs a matching pair, ${wanted}.`;
+  }
+  const have = [
+    found.ffmpeg ? `FFmpeg ${found.ffmpeg}` : null,
+    found.ffprobe ? `FFprobe ${found.ffprobe}` : null,
+  ].filter((part) => part !== null);
+  return `This computer has ${have.join(" and ")}, but ShareCut needs ${wanted}.`;
+}
