@@ -3862,6 +3862,10 @@ html[data-shell="phone"] .sys-toast-dock {
   color: var(--color-accent-text);
 }
 
+.sys-setup .sys-status[data-state="needs-you"] .sys-status-detail {
+  font-family: var(--font-family-sans);
+}
+
 .sys-setup-line {
   margin: 0;
 }
