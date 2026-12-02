@@ -503,6 +503,60 @@ def test_a_kept_plan_with_a_skipped_reason_is_not_relabelled(tmp_path: Path) -> 
     assert plan.method == "bleed_lag_kept"
 
 
+def test_a_hold_plan_at_a_recorded_bleed_lag_placement_is_relabelled_with_its_offset(
+    tmp_path: Path,
+) -> None:
+    project = _placed_by(tmp_path, "bleed_lag")
+    before = project.clips[0].model_dump()
+    plan = ClipAlignPlan("t", "c", 0.0, "hold")
+
+    _apply(project, plan)
+
+    assert (plan.method, plan.offset_sec, plan.timing) == ("bleed_lag", -0.12, None)
+    assert project.clips[0].model_dump() == before
+    assert _recorded_method(project) == "bleed_lag"
+
+
+def test_a_hold_plan_over_a_timed_clip_is_not_relabelled(tmp_path: Path) -> None:
+    project = _placed_by(tmp_path, "bleed_lag", timed=True)
+    plan = ClipAlignPlan("t", "c", 0.0, "hold")
+
+    _apply(project, plan)
+
+    assert (plan.method, plan.offset_sec) == ("hold", 0.0)
+
+
+def test_a_manual_plan_stays_manual_at_a_recorded_bleed_lag_placement(tmp_path: Path) -> None:
+    project = _placed_by(tmp_path, "bleed_lag")
+    plan = ClipAlignPlan("t", "c", 0.0, "manual")
+
+    _apply(project, plan)
+
+    assert plan.method == "manual"
+    assert _recorded_method(project) == "bleed_lag"
+
+
+def test_a_hold_plan_carrying_a_candidate_stays_hold(tmp_path: Path) -> None:
+    project = _placed_by(tmp_path, "bleed_lag")
+    plan = ClipAlignPlan("t", "c", 0.0, "hold", candidate_offset_sec=0.3)
+
+    _apply(project, plan)
+
+    assert (plan.method, plan.offset_sec) == ("hold", 0.0)
+
+
+def test_a_hold_plan_off_its_recorded_placement_by_more_than_the_tolerance_stays_hold(
+    tmp_path: Path,
+) -> None:
+    project = _placed_by(tmp_path, "bleed_lag")
+    project.clips[0].timeline_start += 0.5
+    plan = ClipAlignPlan("t", "c", 0.0, "hold")
+
+    _apply(project, plan)
+
+    assert plan.method == "hold"
+
+
 def test_a_legacy_piece_whose_edge_cuts_the_quiet_span_gets_no_timing() -> None:
     segments = [_segment(0.0, -0.12), _segment(182.81, -0.2, (152.5, 213.0))]
 

@@ -2380,12 +2380,18 @@ def apply_alignment_plans(
                     shift, align_method=plan.method
                 )
             elif (
-                plan.method == BLEED_LAG_KEPT_METHOD
+                plan.method in (BLEED_LAG_KEPT_METHOD, "hold")
                 and not plan.skipped_reason
+                and plan.candidate_offset_sec is None
                 and recorded.align_method == BLEED_LAG_METHOD
+                and (plan.method == BLEED_LAG_KEPT_METHOD or clip.timing is None)
             ):
+                if plan.method == "hold":
+                    plan.offset_sec = shift - _reference_shift_at(clip, ref_clips)
+                    plan.timing = None
+                else:
+                    plan.timing = clip.timing.model_copy(deep=True) if clip.timing else None
                 plan.method = BLEED_LAG_METHOD
-                plan.timing = clip.timing.model_copy(deep=True) if clip.timing else None
 
     project.meta.ingest_alignment = align_meta or None
     refresh_timeline_duration(project)

@@ -412,3 +412,55 @@ def test_only_the_prose_free_digest_is_written(tmp_path: Path) -> None:
 
     assert payload["accepted_plan_digest"] == _digest(*rows)
     assert payload["accepted_plan_digest"] != _legacy(rows)
+
+
+@pytest.fixture
+def held(tmp_path: Path) -> ProjectWorkspace:
+    """Equal-length files: the same-length lock plans `hold` and the latency stage moves it."""
+    audio = bh.tracks(bleed={"caleb": {"audra": 0.0}}, latency={"audra": LAG_SEC}, gated=("audra",))
+    return bh.workspace(tmp_path, audio)
+
+
+def _audra_row(ws: ProjectWorkspace) -> dict[str, Any]:
+    return next(r for r in _rows(ws) if r["track_id"] == "audra")
+
+
+def test_a_held_lane_rerun_reproduces_method_offset_summary_and_digest(
+    held: ProjectWorkspace,
+) -> None:
+    first = _align(held)
+    row, digest = _audra_row(held), _plan_digest(_artifact(held))
+
+    second = _align(held)
+
+    assert (row["method"], row["offset_sec"]) == ("bleed_lag", pytest.approx(-LAG_SEC))
+    assert _audra_row(held) == row
+    assert second == first
+    assert _plan_digest(_artifact(held)) == digest
+
+
+def test_an_unattended_rerun_does_not_waive_a_held_lane_s_bleed_lag_move(
+    held: ProjectWorkspace,
+) -> None:
+    defaults = load_defaults()
+    for _ in range(2):
+        _align(held, large_move_sec=SMALL_LARGE_MOVE_SEC)
+        with pytest.raises(AlignAcceptRequiredError):
+            ALIGN_GATE.require_or_waive_unattended(held.project, defaults=defaults, unattended=True)
+
+
+def test_an_accept_made_between_held_lane_runs_survives_the_second(held: ProjectWorkspace) -> None:
+    accepted = _accept(held)
+
+    _align(held)
+
+    assert _gate(held) == accepted
+    assert ALIGN_GATE.is_clear(held.project)
+
+
+def test_a_held_lane_never_moved_by_bleed_lag_stays_hold_at_zero(tmp_path: Path) -> None:
+    ws = bh.workspace(tmp_path, bh.tracks(bleed={"caleb": {"audra": 0.0}}, gated=("audra",)))
+    for _ in range(2):
+        _align(ws)
+        row = _audra_row(ws)
+        assert (row["method"], row["offset_sec"]) == ("hold", 0.0)
