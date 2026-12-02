@@ -274,8 +274,10 @@ def _usable_pin(spec: FieldSpec, value: object, res: Resolution) -> bool:
 
 
 def _check_stored_people(res: Resolution) -> None:
+    left_out: set[str] = set()
     for name in speakers(res):
         if (out := res.pins.get(person_key(name, "exclude"))) and out.value is True:
+            left_out.add(name.casefold())
             continue
         for attr in _PERSON_CHECKED:
             key = person_key(name, attr)
@@ -284,6 +286,8 @@ def _check_stored_people(res: Resolution) -> None:
             ):
                 res.unusable_pins.add(key)
     for person in res.show.roster if res.show else ():
+        if clean_text(person.name).casefold() in left_out:
+            continue
         for attr in _PERSON_CHECKED:
             value = getattr(person, attr)
             if not isinstance(value, str) or not (cleaned := clean_text(value)):
