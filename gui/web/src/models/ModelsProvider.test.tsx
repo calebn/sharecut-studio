@@ -902,7 +902,15 @@ describe("an adopted Whisper job", () => {
         .getByRole("button", { name: "Get Transcription" })
         .closest("li");
       expect(bestRow).not.toBeNull();
-      expect(bestRow?.querySelector(".sys-need-cancel")).toBeNull();
+      expect(
+        within(bestRow as HTMLElement).queryByRole("button", {
+          name: /^Cancel .* download$/,
+        }),
+      ).toBeNull();
+      const fastCancel = within(fastRow).getByRole("button", {
+        name: /^Cancel .* download$/,
+      });
+      expect(within(fastCancel).getByText("Cancel")).toBeVisible();
       if (phase === "downloading") {
         expect(within(fastRow).getByRole("progressbar")).toHaveAttribute(
           "aria-valuenow",

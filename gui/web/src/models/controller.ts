@@ -6,7 +6,7 @@ import type {
 } from "../api";
 import type { ModelInstallState } from "../types/pipeline";
 import { isTerminalJobStatus } from "../utils/pipeline";
-import { WHISPER_SIZES } from "./capability";
+import { capabilityOf, WHISPER_SIZES } from "./capability";
 import type {
   ModelFailure,
   ModelFailureKey,
@@ -312,13 +312,28 @@ type ComponentResult = {
   failure?: { kind?: ModelFailure["kind"]; plain?: string };
 };
 
-function guiFailure(kind: ModelFailure["kind"], plain: string): ModelFailure {
+const ENGINE_LABELS: Record<string, string> = {
+  "speaker-ecapa": "Speaker recognition (ECAPA, ONNX)",
+};
+
+function rowLabelled(id: string, plain: string): string {
+  const engine = ENGINE_LABELS[id];
+  return engine
+    ? plain.split(engine).join(capabilityOf(id, engine).name)
+    : plain;
+}
+
+function guiFailure(
+  kind: ModelFailure["kind"],
+  plain: string,
+  id: string,
+): ModelFailure {
   return {
     kind,
     plain:
       kind === "pin_mismatch"
         ? "The downloaded model is not the expected version."
-        : plain,
+        : rowLabelled(id, plain),
   };
 }
 
@@ -338,14 +353,19 @@ export function jobFailures(
     job.result as { results?: Record<string, ComponentResult> } | null
   )?.results;
   if (!results) {
-    const failure: ModelFailure = job.failure
-      ? guiFailure(job.failure.kind, job.failure.plain)
-      : {
-          kind: null,
-          plain: job.error ?? job.message ?? "The download failed.",
-        };
     return Object.fromEntries(
-      ids.map((id) => [failureKey(id, job.whisper_model), failure]),
+      ids.map((id) => [
+        failureKey(id, job.whisper_model),
+        job.failure
+          ? guiFailure(job.failure.kind, job.failure.plain, id)
+          : {
+              kind: null,
+              plain: rowLabelled(
+                id,
+                job.error ?? job.message ?? "The download failed.",
+              ),
+            },
+      ]),
     );
   }
   const out: ModelFailures = {};
@@ -354,11 +374,12 @@ export function jobFailures(
       out[failureKey(id, job.whisper_model)] = guiFailure(
         result.failure.kind ?? null,
         result.failure.plain,
+        id,
       );
     } else if (result.ok === false) {
       out[failureKey(id, job.whisper_model)] = {
         kind: null,
-        plain: result.error ?? "The download failed.",
+        plain: rowLabelled(id, result.error ?? "The download failed."),
       };
     }
   }
