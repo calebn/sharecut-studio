@@ -304,16 +304,17 @@ test.describe("short landscape viewport", () => {
   });
 });
 
-for (const [width, height, split] of [
-  [1366, 768, true],
-  [1280, 600, true],
-  [1280, 500, false],
-  [844, 390, false],
+for (const [width, height] of [
+  [1366, 768],
+  [1280, 600],
+  [1280, 500],
+  [844, 390],
+  [860, 500],
 ] as const) {
   test.describe(`${width}x${height} window`, () => {
     test.use({ viewport: { width, height } });
 
-    test(`the queue and card ${split ? "scroll apart" : "share one scroller"} and the decision card is whole`, async ({
+    test("the queue and card scroll apart, the verb stays in reach and the decision card is whole", async ({
       page,
     }) => {
       await withShareableProject(
@@ -324,22 +325,39 @@ for (const [width, height, split] of [
             page
               .locator(selector)
               .evaluate((el) => getComputedStyle(el).overflowY);
-          expect(await overflow(".rv-card")).toBe(split ? "auto" : "visible");
-          expect(await overflow(".rv-queue")).toBe(split ? "auto" : "visible");
+          expect(await overflow(".rv-card")).toBe("auto");
+          expect(await overflow(".rv-queue")).toBe("auto");
+          const queueBox = await page.locator(".rv-queue").boundingBox();
+          const cardBox = await page.locator(".rv-card").boundingBox();
+          if (!queueBox || !cardBox) throw new Error("no queue or card box");
+          const split = queueBox.x + queueBox.width <= cardBox.x + 1;
           const decision = page.locator(".rv-stage .sys-decision");
           const whole = await decision.evaluate(
             (el) => el.getBoundingClientRect().height >= el.scrollHeight - 2,
           );
           expect(whole).toBe(true);
-          const primary = decision
+          const primary = (
+            split ? decision : page.locator(".rv-stage .rv-card .sys-actions")
+          )
             .getByRole("button", { name: /^(Cut|Looks right)/ })
             .first();
-          await primary.scrollIntoViewIfNeeded();
+          if (split) await primary.scrollIntoViewIfNeeded();
           const box = await primary.boundingBox();
           if (!box) throw new Error("no primary box");
           expect(box.y).toBeGreaterThanOrEqual(0);
           expect(box.y + box.height).toBeLessThanOrEqual(height);
+          expect(box.x + box.width).toBeLessThanOrEqual(width);
           await primary.click({ trial: true });
+          if (!split) {
+            expect(
+              await page.locator(".rv-card").evaluate((el) => el.scrollTop),
+            ).toBe(0);
+            expect(
+              await page.evaluate(
+                () => document.documentElement.scrollWidth <= innerWidth,
+              ),
+            ).toBe(true);
+          }
         },
         undefined,
         longProject,
