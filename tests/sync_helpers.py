@@ -27,6 +27,13 @@ from podcast_mcp.services.session_sync.service import sync_db_path
 from podcast_mcp.services.session_sync.snapshot import apply_command, empty_snapshot
 
 
+def flush_hub_delivery(loop: asyncio.AbstractEventLoop) -> None:
+    """Run the callbacks already queued on the receiver's event loop."""
+    marker = loop.create_future()
+    loop.call_soon(marker.set_result, None)
+    loop.run_until_complete(marker)
+
+
 @contextmanager
 def _hub_delivery_fence(
     loop: asyncio.AbstractEventLoop, monkeypatch: pytest.MonkeyPatch
@@ -55,9 +62,7 @@ def _hub_delivery_fence(
         batch = tuple(scheduled)
         scheduled.clear()
         assert batch, "no hub delivery was scheduled"
-        marker = loop.create_future()
-        loop.call_soon(marker.set_result, None)
-        loop.run_until_complete(marker)
+        flush_hub_delivery(loop)
         for completed in batch:
             assert completed.done(), "scheduled hub delivery did not complete"
             completed.result()

@@ -7,7 +7,6 @@ import gc
 import logging
 import multiprocessing as mp
 import threading
-import time
 import weakref
 from urllib.parse import quote
 
@@ -33,7 +32,13 @@ from podcast_mcp.services.session_sync.commands import SyncCommand
 from podcast_mcp.services.session_sync.hub import get_hub
 from podcast_mcp.services.session_sync.service import SessionSyncService
 from process_helpers import reap
-from sync_helpers import _foreign_document_write, _foreign_session_write, drain, receive_host_plane
+from sync_helpers import (
+    _foreign_document_write,
+    _foreign_session_write,
+    drain,
+    flush_hub_delivery,
+    receive_host_plane,
+)
 
 _CTX = mp.get_context("spawn")
 
@@ -123,7 +128,7 @@ def test_watcher_tick_publishes_foreign_session_and_document_heads(minimal_proje
         _foreign_document_write(proj)
 
         watcher.tick()
-        loop.run_until_complete(asyncio.sleep(0))
+        flush_hub_delivery(loop)
 
         session_event = q_session.get_nowait()
         assert session_event["type"] == "Applied"
@@ -141,7 +146,7 @@ def test_watcher_tick_publishes_foreign_session_and_document_heads(minimal_proje
         assert "project" in document_event["snapshot"]
 
         watcher.tick()
-        loop.run_until_complete(asyncio.sleep(0))
+        flush_hub_delivery(loop)
         with pytest.raises(asyncio.QueueEmpty):
             q_session.get_nowait()
         with pytest.raises(asyncio.QueueEmpty):
@@ -178,7 +183,7 @@ def test_watcher_does_not_republish_in_process_writes(minimal_project):
             )
         )
         watcher.tick()
-        loop.run_until_complete(asyncio.sleep(0))
+        flush_hub_delivery(loop)
 
         session_count = 0
         while True:
@@ -228,7 +233,7 @@ def test_watcher_tick_logs_and_continues_when_a_plane_fails(minimal_project, mon
 
         with caplog.at_level(logging.WARNING):
             watcher.tick()
-        loop.run_until_complete(asyncio.sleep(0))
+        flush_hub_delivery(loop)
 
         assert any("session" in r.message for r in caplog.records)
         document_event = q_document.get_nowait()
@@ -342,7 +347,7 @@ def test_watcher_bridges_a_seek_from_another_process(minimal_project):
         assert child.exitcode == 0
 
         watcher.tick()
-        loop.run_until_complete(asyncio.sleep(0))
+        flush_hub_delivery(loop)
         event = q.get_nowait()
         assert event["type"] == "Applied"
         assert event["snapshot"]["playhead_sec"] == 4.0
@@ -445,6 +450,20 @@ def test_document_ws_pushes_a_foreign_write_once_and_never_repeats_own_writes(
     from podcast_mcp.services.document_sync.commands import DocumentCommand
 
     monkeypatch.setattr(cross_process_sync, "CROSS_PROCESS_POLL_S", 0.02)
+    watch_own_write = threading.Event()
+    quiet_ticks_finished = threading.Event()
+    quiet_ticks = 0
+    tick = CrossProcessWatcher.tick
+
+    def observe_tick(watcher):
+        nonlocal quiet_ticks
+        tick(watcher)
+        if watcher._project_path == minimal_project and watch_own_write.is_set():
+            quiet_ticks += 1
+            if quiet_ticks == 3:
+                quiet_ticks_finished.set()
+
+    monkeypatch.setattr(CrossProcessWatcher, "tick", observe_tick)
     client = TestClient(create_app())
     url = f"/api/host/ws?document_client_id=doc-test&path={quote(str(minimal_project))}&client_id=live-doc&role=viewer"
     with client.websocket_connect(url) as ws:
@@ -464,7 +483,8 @@ def test_document_ws_pushes_a_foreign_write_once_and_never_repeats_own_writes(
         assert first["type"] == "Applied"
         assert first["server_seq"] == own_seq
 
-        time.sleep(0.2)  # let several watcher ticks pass with nothing foreign
+        watch_own_write.set()
+        assert quiet_ticks_finished.wait(timeout=5), "no quiet watcher ticks after the own write"
 
         proj = load_project(minimal_project)
         _foreign_document_write(proj)
@@ -492,7 +512,7 @@ def test_watcher_bridges_an_mcp_notify_from_another_process(minimal_project):
         assert child.exitcode == 0
 
         watcher.tick()
-        loop.run_until_complete(asyncio.sleep(0))
+        flush_hub_delivery(loop)
         event = q.get_nowait()
         assert event["command"]["type"] == "ExternalMutate"
     finally:
@@ -526,7 +546,7 @@ def test_watcher_publishes_a_foreign_agent_row_an_in_process_write_landed_on(min
         )
 
         watcher.tick()
-        loop.run_until_complete(asyncio.sleep(0))
+        flush_hub_delivery(loop)
         events = drain(q, "Applied")
 
         assert [e["command"]["command_id"] for e in events] == [
@@ -541,7 +561,7 @@ def test_watcher_publishes_a_foreign_agent_row_an_in_process_write_landed_on(min
         assert bridged["snapshot"]["is_playing"] is True
 
         watcher.tick()
-        loop.run_until_complete(asyncio.sleep(0))
+        flush_hub_delivery(loop)
         assert drain(q, "Applied") == []
     finally:
         hub.unsubscribe(session_key, q)
@@ -573,7 +593,7 @@ def test_watcher_reports_the_agent_row_when_two_foreign_writers_collapse(minimal
         )
 
         watcher.tick()
-        loop.run_until_complete(asyncio.sleep(0))
+        flush_hub_delivery(loop)
         events = drain(q, "Applied")
 
         assert len(events) == 1
@@ -610,7 +630,7 @@ def test_watcher_publishes_a_foreign_document_row_an_in_process_write_landed_on(
         )
 
         watcher.tick()
-        loop.run_until_complete(asyncio.sleep(0))
+        flush_hub_delivery(loop)
         events = drain(q, "Applied")
 
         assert len(events) == 2
@@ -670,7 +690,7 @@ def test_cross_process_lease_releases_a_lease_acquired_after_cancellation(
 
         async def _body() -> None:
             async with cross_process_sync.cross_process_lease(ws):
-                await asyncio.sleep(10)
+                await asyncio.Event().wait()
 
         task = asyncio.ensure_future(_body())
         await asyncio.to_thread(started.wait, 5)

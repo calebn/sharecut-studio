@@ -8,7 +8,6 @@ import logging
 import sqlite3
 import subprocess
 import sys
-import time
 import weakref
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -41,7 +40,12 @@ from podcast_mcp.services.session_sync.viewer import (
     publish_agent_play,
     publish_viewer_snapshot,
 )
-from sync_helpers import _foreign_session_write, _hub_delivery_fence, receive_host_plane
+from sync_helpers import (
+    _foreign_session_write,
+    _hub_delivery_fence,
+    flush_hub_delivery,
+    receive_host_plane,
+)
 
 
 def test_play_os_vs_audition_commands(minimal_project) -> None:
@@ -801,7 +805,7 @@ def test_session_publish_cross_process_head(minimal_project) -> None:
         assert event["snapshot"]["playhead_sec"] == 4.5
         assert event["server_seq"] == row["server_seq"]
 
-        loop.run_until_complete(asyncio.sleep(0))
+        flush_hub_delivery(loop)
         assert queue.qsize() >= 1
 
         assert svc.publish_cross_process_head() is None
@@ -1482,8 +1486,13 @@ def test_owner_ws_presence_drops_invalid_playhead(minimal_project) -> None:
 
     client = TestClient(create_app())
     url = f"/api/host/ws?document_client_id=doc-test&path={quote(str(minimal_project))}&client_id=ws-ph&role=viewer"
-    with client.websocket_connect(url) as ws:
+    observer_url = url.replace("ws-ph", "observer")
+    with (
+        client.websocket_connect(url) as ws,
+        client.websocket_connect(observer_url) as observer,
+    ):
         receive_host_plane(ws, "session")
+        receive_host_plane(observer, "session")
         ws.send_json({"type": "Presence", "client_seq": 1, "playhead_sec": 3.0})
         ws.send_text('{"type":"Presence","client_seq":2,"playhead_sec":NaN}')
         ws.send_text('{"type":"Presence","client_seq":3,"playhead_sec":Infinity}')
@@ -1496,17 +1505,31 @@ def test_owner_ws_presence_drops_invalid_playhead(minimal_project) -> None:
                 "meta": {"cursor": {"t_sec": 7.25}},
             }
         )
-        mine = None
+        # The final cursor update is a wire acknowledgement that the server
+        # processed all five frames. Read the resulting snapshot only then.
         for _ in range(50):
-            with client.websocket_connect(url.replace("ws-ph", "observer")) as obs:
-                snap = receive_host_plane(obs, "session")["snapshot"]
-            for c in snap.get("clients") or []:
-                if c["client_id"] == "ws-ph" and (c.get("meta") or {}).get("cursor"):
-                    mine = c
-            if mine:
+            event = receive_host_plane(observer, "session")
+            if (
+                event["type"] == "PresenceDelta"
+                and event["author_client_id"] == "ws-ph"
+                and (event["changes"].get("meta") or {}).get("cursor")
+            ):
                 break
-            time.sleep(0.05)
-        assert mine is not None, snap.get("clients")
+            if event["type"] == "Presence" and any(
+                row["client_id"] == "ws-ph" and (row.get("meta") or {}).get("cursor")
+                for row in event.get("clients", [])
+            ):
+                break
+        else:
+            pytest.fail("observer did not receive the final cursor update")
+
+        with client.websocket_connect(url.replace("ws-ph", "snapshot")) as snapshot:
+            snap = receive_host_plane(snapshot, "session")["snapshot"]
+        mine = next(
+            (row for row in snap.get("clients", []) if row["client_id"] == "ws-ph"),
+            None,
+        )
+        assert mine is not None and mine["meta"]["cursor"], snap.get("clients")
         assert mine["playhead_sec"] == 3.0
 
 
