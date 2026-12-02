@@ -810,9 +810,15 @@ and a 10 px slop, after the iOS and Android long-press defaults it cites.
   chooser (`stages/edit/TargetChooser.tsx`, hosted by
   `timeline/TimelineChooser.tsx`); one target, or a surface, is grabbed and the
   drag continues on it, and released in place it is a slow tap. Chips of
-  `--touch-min` fan out on an arc 56 px above the finger, below it when there
+  `--touch-min` fan out on an arc above the finger, below it when there
   is no room above, and swing away from side edges
-  (`stages/edit/chooserMath.ts`). Chips and caption stay inside the timeline's
+  (`stages/edit/chooserMath.ts`). At the 16 px root the chips are 44 px, 56 px
+  above the finger. At larger text the chips grow with `--touch-min` and the
+  gap, sag, rise and caption room grow with them, while the outer chips' lower
+  edge stays 28 px from the finger. In a box too narrow for five of them the
+  chips shrink toward 44 px, never under it, and the caption is cut to the box
+  minus its 16 px gutters. The leaf reads the root size once as it opens.
+  Chips and caption stay inside the timeline's
   visible box, clear of the transport bar, tabs and sheets. Each chip shows its
   object kind's icon (clip, seam, comment, suggestion, envelope point, chapter,
   social clip) in a ring of its track's colour, with no leader line to the real
