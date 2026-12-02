@@ -105,6 +105,7 @@ MIN_AUDIT_FOCI = 2
 MIN_SKIP_REASON = 12
 GENESIS = "GENESIS"
 SKIP_PREFIX = "skipped:"
+SKIP_RESULT = re.compile(rf"(?i)skipped: \S.{{{MIN_SKIP_REASON - 1},}}")
 CHECK_RUNS_JQ = '.check_runs[]|[.id,.name,.status,(.conclusion//""),(.app.slug//"")]|@tsv'
 CHECK_APP = "github-actions"
 EVIDENCE_REF = re.compile(r"commit:[0-9a-f]{7,40}|pr:\d+|https://github\.com/\S+")
@@ -355,11 +356,12 @@ def agent_reasons(agent: str) -> list[str]:
 
 
 def skip_reasons(name: str, result: str) -> list[str]:
-    if not result.startswith(SKIP_PREFIX):
+    text = result.strip()
+    if not text.lower().startswith(SKIP_PREFIX):
         return []
     if name not in SKIPPABLE:
         return [f"step {name} may not be skipped"]
-    if len(result[len(SKIP_PREFIX) :].strip()) < MIN_SKIP_REASON:
+    if not SKIP_RESULT.match(text):
         return [f"skip of {name} needs a reason of at least {MIN_SKIP_REASON} characters"]
     return []
 
