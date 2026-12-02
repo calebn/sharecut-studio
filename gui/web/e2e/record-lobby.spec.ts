@@ -2214,7 +2214,7 @@ test.describe("join sheet on a phone", () => {
   });
 
   for (const colorScheme of ["light", "dark"] as const) {
-    test(`the short phone join sheet shows a scroll cue before its footer is visible in ${colorScheme}`, async ({
+    test(`the short phone join sheet shades the scroll edge until the end in ${colorScheme}`, async ({
       browser,
     }) => {
       const size = { width: 360, height: 640 };
@@ -2265,6 +2265,17 @@ test.describe("join sheet on a phone", () => {
           }
           await expect(decline).toBeFocused();
           await expect(decline).toBeInViewport({ ratio: 1 });
+          const { x, y, width, height } = await boxOf(panel);
+          await guest.mouse.move(x + width / 2, y + height / 2);
+          await guest.mouse.wheel(0, height);
+          await expect
+            .poll(() =>
+              panel.evaluate(
+                (node) =>
+                  node.scrollHeight - node.clientHeight - node.scrollTop,
+              ),
+            )
+            .toBeLessThanOrEqual(1);
           expect(await edgeIsShaded()).toBe(false);
           await guest.keyboard.press("Enter");
           await expect(panel).toBeHidden();
