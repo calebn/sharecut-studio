@@ -131,6 +131,11 @@ test("dragging to scroll scrolls and activates nothing", async ({
       commands.length = 0;
       await touchDrag(cdp, p, at, await dragDelta(p));
       await p.clock.runFor(600);
+      await expect
+        .poll(async () =>
+          Math.round(Math.abs((await scrollOffset(p)).x - scrollBefore.x)),
+        )
+        .toBeGreaterThanOrEqual(60);
       const after = await pickState(p);
       const scrollAfter = await scrollOffset(p);
       const changed = Object.fromEntries(

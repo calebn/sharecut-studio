@@ -110,29 +110,38 @@ for (const phone of [false, true]) {
         .getAttribute("aria-valuenow");
       await scroller.hover();
       await page.mouse.wheel(50000, 0);
+      const readScrollGeometry = () =>
+        scroller.evaluate((el) => {
+          const needle = el
+            .querySelector(".recording-overlay-needle")!
+            .getBoundingClientRect();
+          const bounds = el.getBoundingClientRect();
+          return {
+            left: el.scrollLeft,
+            needleLeft: needle.left,
+            needleRight: needle.right,
+            viewportLeft: bounds.left,
+            viewportRight: bounds.right,
+            children: Array.from(
+              el.querySelector(".timeline-lock-inner")!.children,
+            ).map((child) => ({
+              cls: (child as HTMLElement).className,
+              width: (child as HTMLElement).getBoundingClientRect().width,
+              scrollWidth: (child as HTMLElement).scrollWidth,
+            })),
+          };
+        });
       await expect
-        .poll(() => scroller.evaluate((el) => el.scrollLeft))
-        .toBeGreaterThan(before.left);
-      const scrollDebug = await scroller.evaluate((el) => {
-        const needle = el
-          .querySelector(".recording-overlay-needle")!
-          .getBoundingClientRect();
-        const bounds = el.getBoundingClientRect();
-        return {
-          left: el.scrollLeft,
-          needleLeft: needle.left,
-          needleRight: needle.right,
-          viewportLeft: bounds.left,
-          viewportRight: bounds.right,
-          children: Array.from(
-            el.querySelector(".timeline-lock-inner")!.children,
-          ).map((child) => ({
-            cls: (child as HTMLElement).className,
-            width: (child as HTMLElement).getBoundingClientRect().width,
-            scrollWidth: (child as HTMLElement).scrollWidth,
-          })),
-        };
-      });
+        .poll(async () => {
+          const geometry = await readScrollGeometry();
+          return (
+            geometry.left > before.left &&
+            geometry.needleLeft >= geometry.viewportLeft &&
+            geometry.needleRight <= geometry.viewportRight
+          );
+        })
+        .toBe(true);
+      const scrollDebug = await readScrollGeometry();
       expect(scrollDebug.left).toBeGreaterThan(before.left);
       expect(scrollDebug.needleLeft).toBeGreaterThanOrEqual(
         scrollDebug.viewportLeft,
