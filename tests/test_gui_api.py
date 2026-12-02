@@ -1753,7 +1753,7 @@ def test_api_project_create_no_home_is_400_not_500(tmp_path, monkeypatch) -> Non
     assert res.headers["X-Sharecut-Error-Code"] == "project_path_invalid"
     assert "Could not expand" in res.text
     assert "no home folder was found for it" in res.text
-    assert "Use a full path such as /home/you/episodes." in res.text
+    assert "Use a full path such as ~/episodes." in res.text
     assert not (tmp_path / "ws").exists()
     assert not (tmp_path / "something").exists()
 
@@ -4697,3 +4697,41 @@ def test_api_pipeline_run_rejects_force_with_retime_words(minimal_project, monke
     )
     assert res.status_code == 400
     assert seen == []
+
+
+def test_api_project_create_symlink_loop_says_a_link_loops(tmp_path, monkeypatch) -> None:
+    pytest.importorskip("fastapi")
+    from pathlib import Path
+
+    real = Path.resolve
+
+    def resolve(self, *args, **kwargs):
+        if "loopy" in str(self):
+            raise RuntimeError(f"Symlink loop from {str(self)!r}")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setenv("PODCAST_WORKSPACE_ROOT", str(tmp_path / "ws"))
+    client = _create_client(monkeypatch)
+    monkeypatch.setattr(Path, "resolve", resolve)
+
+    res = client.post("/api/project/create", json={"workspace_dir": str(tmp_path / "loopy")})
+
+    assert res.status_code == 400, res.text
+    assert res.headers["X-Sharecut-Error-Code"] == "project_path_invalid"
+    assert "loops" in res.text
+    assert "no home folder" not in res.text
+    assert not (tmp_path / "loopy").exists()
+
+
+def test_api_project_create_unknown_user_names_the_user(tmp_path, monkeypatch) -> None:
+    pytest.importorskip("fastapi")
+    monkeypatch.setenv("PODCAST_WORKSPACE_ROOT", str(tmp_path / "ws"))
+    client = _create_client(monkeypatch)
+
+    res = client.post("/api/project/create", json={"workspace_dir": "~nosuchuser2168q/eps"})
+
+    assert res.status_code == 400, res.text
+    assert res.headers["X-Sharecut-Error-Code"] == "project_path_invalid"
+    assert "nosuchuser2168q" in res.text
+    assert "no home folder" not in res.text
+    assert not (tmp_path / "ws").exists()

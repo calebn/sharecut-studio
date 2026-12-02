@@ -1,10 +1,11 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { CUT_ANYWAY_REASON } from "../inspector/TranscriptRefineRecovery";
 import { reviewContent } from "../storybook/reviewContent";
 import { QUEUE_WITHOUT_CHECKS } from "../storybook/reviewFixtures";
+import { ReviewStageHarness } from "../storybook/reviewHarness";
 import { expectNoA11yViolations } from "../test/a11y";
 import { offlineConflict } from "../test/fixtures";
 import { DocumentCommand } from "../types/documentCommands.generated";
@@ -1297,5 +1298,282 @@ describe("ReviewQueue", () => {
       error.mock.calls.filter((call) => String(call[0]).includes("key")),
     ).toEqual([]);
     error.mockRestore();
+  });
+});
+
+describe("ReviewQueue selection follows", () => {
+  let ROW = 40;
+  let VIEW = 300;
+  const items: ReviewItem[] = Array.from({ length: 30 }, (_, i) => ({
+    id: `f${i}`,
+    kind: "filler" as const,
+    at: 10 + i,
+    savedSeconds: 0.4,
+  }));
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    ROW = 40;
+    VIEW = 300;
+  });
+
+  function installLayout() {
+    const tops = new WeakMap<Element, number>();
+    const isQueue = (el: Element) => el.classList.contains("rv-queue");
+    const queue = () => document.querySelector(".rv-queue") as HTMLElement;
+    const rows = () => [...queue().querySelectorAll(".sys-queue-row")];
+    const top = () => tops.get(queue()) ?? 0;
+    vi.spyOn(Element.prototype, "scrollTop", "get").mockImplementation(
+      function (this: Element) {
+        return tops.get(this) ?? 0;
+      },
+    );
+    vi.spyOn(Element.prototype, "scrollTop", "set").mockImplementation(
+      function (this: Element, value: number) {
+        tops.set(this, Math.max(0, value));
+      },
+    );
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(
+      function (this: Element) {
+        return isQueue(this) ? VIEW : 0;
+      },
+    );
+    const rect = (y: number, height: number) =>
+      ({
+        top: y,
+        bottom: y + height,
+        left: 0,
+        right: 200,
+        width: 200,
+        height,
+        x: 0,
+        y,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      function (this: HTMLElement) {
+        if (isQueue(this)) return rect(0, VIEW);
+        const row = this.closest(".sys-queue-row");
+        const index = row ? rows().indexOf(row) : -1;
+        return index < 0 ? rect(0, 0) : rect(index * ROW - top(), ROW);
+      },
+    );
+    return { top, rows, queue };
+  }
+
+  const props = {
+    items,
+    content: reviewContent,
+    filter: "all" as const,
+    onFilter: vi.fn(),
+    onSelect: vi.fn(),
+    sort: "time" as const,
+    onSort: vi.fn(),
+  };
+
+  const inView = (index: number, top: number) => {
+    expect(index * ROW - top).toBeGreaterThanOrEqual(0);
+    expect(index * ROW + ROW - top).toBeLessThanOrEqual(VIEW);
+  };
+
+  it("scrolls only the queue column to reveal a newly selected row below the fold", () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    const layout = installLayout();
+    const view = render(<ReviewQueue {...props} selectedId="f0" />);
+    expect(layout.rows().length).toBeGreaterThan(20);
+    expect(layout.top()).toBe(0);
+
+    view.rerender(<ReviewQueue {...props} selectedId="f12" />);
+
+    expect(layout.top()).toBeGreaterThan(0);
+    inView(12, layout.top());
+    expect(document.documentElement.scrollTop).toBe(0);
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it("scrolls back up when the selection moves above the visible rows", () => {
+    const layout = installLayout();
+    const view = render(<ReviewQueue {...props} selectedId="f0" />);
+    view.rerender(<ReviewQueue {...props} selectedId="f20" />);
+    const down = layout.top();
+    expect(down).toBeGreaterThan(0);
+    view.rerender(<ReviewQueue {...props} selectedId="f2" />);
+    expect(layout.top()).toBeLessThan(down);
+    inView(2, layout.top());
+  });
+
+  it("reveals a selected row below the fold on the first ready render", () => {
+    const layout = installLayout();
+    render(<ReviewQueue {...props} selectedId="f20" />);
+    expect(layout.top()).toBeGreaterThan(0);
+    inView(20, layout.top());
+  });
+
+  it("waits for the ready state before revealing", () => {
+    const layout = installLayout();
+    const view = render(
+      <ReviewQueue {...props} state="loading" selectedId="f20" />,
+    );
+    expect(layout.top()).toBe(0);
+    view.rerender(<ReviewQueue {...props} selectedId="f20" />);
+    inView(20, layout.top());
+  });
+
+  it("reveals the selected row again when the queue comes back from loading", () => {
+    const layout = installLayout();
+    const view = render(<ReviewQueue {...props} selectedId="f20" />);
+    inView(20, layout.top());
+    view.rerender(<ReviewQueue {...props} state="loading" selectedId="f20" />);
+    layout.queue().scrollTop = 0;
+    view.rerender(<ReviewQueue {...props} selectedId="f20" />);
+    expect(layout.top()).toBeGreaterThan(0);
+    inView(20, layout.top());
+  });
+
+  it("leaves a manual scroll alone when the queue re-renders with the same selection", () => {
+    const layout = installLayout();
+    const view = render(<ReviewQueue {...props} selectedId="f20" />);
+    expect(layout.top()).toBeGreaterThan(0);
+    layout.queue().scrollTop = 0;
+    view.rerender(
+      <ReviewQueue {...props} items={[...items]} selectedId="f20" />,
+    );
+    expect(layout.top()).toBe(0);
+  });
+
+  it("reveals the selected row once its item arrives", () => {
+    const layout = installLayout();
+    const view = render(<ReviewQueue {...props} items={[]} selectedId="f20" />);
+    expect(layout.top()).toBe(0);
+    view.rerender(<ReviewQueue {...props} selectedId="f20" />);
+    expect(layout.top()).toBeGreaterThan(0);
+    inView(20, layout.top());
+  });
+
+  it("keeps a gap between the revealed row and the queue edge for its focus ring", () => {
+    ROW = 50;
+    VIEW = 300;
+    const layout = installLayout();
+    const view = render(<ReviewQueue {...props} selectedId="f0" />);
+    view.rerender(<ReviewQueue {...props} selectedId="f5" />);
+    const gap = VIEW - (5 * ROW + ROW - layout.top());
+    expect(gap).toBeGreaterThanOrEqual(4);
+  });
+
+  it("leaves the scroll alone when the selected row is already visible", () => {
+    const layout = installLayout();
+    const view = render(<ReviewQueue {...props} selectedId="f3" />);
+    expect(layout.top()).toBe(0);
+    view.rerender(<ReviewQueue {...props} selectedId="f6" />);
+    expect(layout.top()).toBe(0);
+  });
+
+  it("reveals the selected row again when the filter changes", () => {
+    const mixed: ReviewItem[] = [
+      ...Array.from({ length: 20 }, (_, i) => ({
+        id: `c${i}`,
+        kind: "comment" as const,
+        at: i,
+        savedSeconds: 0,
+      })),
+      ...items,
+    ];
+    const layout = installLayout();
+    const base = { ...props, items: mixed, selectedId: "f10" };
+    const view = render(<ReviewQueue {...base} filter="comments" />);
+    expect(layout.top()).toBe(0);
+    view.rerender(<ReviewQueue {...base} filter="all" />);
+    const row = layout
+      .rows()
+      .findIndex((el) => el.hasAttribute("data-selected"));
+    expect(row).toBeGreaterThan(5);
+    expect(layout.top()).toBeGreaterThan(0);
+    inView(row, layout.top());
+  });
+
+  it("reveals a selected comment row", () => {
+    const comments: ReviewItem[] = Array.from({ length: 30 }, (_, i) => ({
+      id: `c${i}`,
+      kind: "comment" as const,
+      at: i,
+      savedSeconds: 0,
+    }));
+    const layout = installLayout();
+    const base = { ...props, items: comments };
+    const view = render(<ReviewQueue {...base} selectedId="c0" />);
+    view.rerender(<ReviewQueue {...base} selectedId="c15" />);
+    const row = layout
+      .rows()
+      .findIndex((el) => el.hasAttribute("data-selected"));
+    expect(row).toBeGreaterThan(10);
+    expect(layout.top()).toBeGreaterThan(0);
+    inView(row, layout.top());
+  });
+});
+
+describe("ReviewStage queue follows the arrow keys", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("keeps the selected row on screen through eight real ArrowDown presses", () => {
+    const ROW = 40;
+    const VIEW = 300;
+    const many: ReviewItem[] = Array.from({ length: 30 }, (_, i) => ({
+      id: `k${i}`,
+      kind: "filler" as const,
+      at: 10 + i,
+      savedSeconds: 0.4,
+    }));
+    const tops = new WeakMap<Element, number>();
+    vi.spyOn(Element.prototype, "scrollTop", "get").mockImplementation(
+      function (this: Element) {
+        return tops.get(this) ?? 0;
+      },
+    );
+    vi.spyOn(Element.prototype, "scrollTop", "set").mockImplementation(
+      function (this: Element, value: number) {
+        tops.set(this, Math.max(0, value));
+      },
+    );
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(
+      function (this: Element) {
+        return this.classList.contains("rv-queue") ? VIEW : 0;
+      },
+    );
+    const view = render(
+      <ReviewStageHarness
+        initialItems={many}
+        content={reviewContent}
+        duration={3000}
+        initialSelectedId="k0"
+      />,
+    );
+    const stage = view.container.querySelector(".rv-stage") as HTMLElement;
+    const queue = view.container.querySelector(".rv-queue") as HTMLElement;
+    const rows = () => [...queue.querySelectorAll(".sys-queue-row")];
+    const rect = (y: number, height: number) =>
+      ({ top: y, bottom: y + height, height, toJSON: () => ({}) }) as DOMRect;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      function (this: HTMLElement) {
+        if (this === queue) return rect(0, VIEW);
+        const row = this.closest(".sys-queue-row");
+        const index = row ? rows().indexOf(row) : -1;
+        return index < 0
+          ? rect(0, 0)
+          : rect(index * ROW - (tops.get(queue) ?? 0), ROW);
+      },
+    );
+    for (let press = 1; press <= 8; press += 1) {
+      fireEvent.keyDown(stage, { key: "ArrowDown" });
+      const index = rows().findIndex((el) => el.hasAttribute("data-selected"));
+      expect(index, `selected after press ${press}`).toBe(press);
+      const top = index * ROW - (tops.get(queue) ?? 0);
+      expect(top, `row ${press} top`).toBeGreaterThanOrEqual(0);
+      expect(top + ROW, `row ${press} bottom`).toBeLessThanOrEqual(VIEW);
+    }
+    expect(tops.get(queue) ?? 0).toBeGreaterThan(0);
   });
 });

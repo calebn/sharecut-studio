@@ -3,13 +3,16 @@ from __future__ import annotations
 from mcp.server import MCPServer
 
 from podcast_mcp.mcp.tools.agent_notify import notify_after_mutation
-from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.app import ProjectWorkspace, resolve_workspace_dir
 from podcast_mcp.services.document import EpisodeService
 
 
 def episode_create(workspace_dir: str, name: str = "episode") -> str:
-    """Create a new episode project in a workspace directory and return its path."""
-    ws = ProjectWorkspace.create(workspace_dir, name=name)
+    """Create a new episode project in a workspace folder and return its path.
+
+    ``workspace_dir`` must be a full path (``~`` is allowed); a relative one is refused.
+    """
+    ws = ProjectWorkspace.create(resolve_workspace_dir(workspace_dir), name=name)
     return str(ws.path)
 
 

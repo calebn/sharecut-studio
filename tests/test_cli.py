@@ -486,3 +486,45 @@ def test_render_preview_reports_render_busy_error(minimal_project, monkeypatch) 
     assert result.exit_code == 1
     assert "Error: " in result.stderr
     assert "another render of this project is in progress" in result.stderr
+
+
+def _loop_on_resolve(monkeypatch, marker):
+    from pathlib import Path
+
+    real = Path.resolve
+
+    def resolve(self, *args, **kwargs):
+        if marker in str(self):
+            raise RuntimeError(f"Symlink loop from {str(self)!r}")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "resolve", resolve)
+
+
+def test_episode_init_refuses_relative_dir(tmp_path, monkeypatch):
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)
+    result = runner.invoke(app, ["episode", "init", "--dir", "relative/dir"])
+    assert result.exit_code == 1
+    assert "project_path_invalid" in result.output
+    assert "relative/dir" in result.output
+    assert list(cwd.iterdir()) == []
+
+
+def test_episode_init_unknown_user_dir_names_the_user(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["episode", "init", "--dir", "~baduser2168q/x"])
+    assert result.exit_code == 1
+    assert "project_path_invalid" in result.output
+    assert "baduser2168q" in result.output
+
+
+def test_episode_init_symlink_loop_dir_is_refused(tmp_path, monkeypatch):
+    _loop_on_resolve(monkeypatch, "loopy")
+    ws = tmp_path / "loopy"
+    result = runner.invoke(app, ["episode", "init", "--dir", str(ws)])
+    assert result.exit_code == 1
+    assert "project_path_invalid" in result.output
+    assert "loops" in result.output
+    assert not ws.exists()

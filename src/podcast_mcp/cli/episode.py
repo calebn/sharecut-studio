@@ -6,7 +6,7 @@ from pathlib import Path
 import typer
 
 from podcast_mcp.project.upgrade import upgrade_workspace
-from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.app import ProjectWorkspace, resolve_workspace_dir
 from podcast_mcp.services.document import EpisodeService, TimelineService, TranscriptService
 from podcast_mcp.services.pipeline import WHISPER_MODEL_IDS
 
@@ -15,10 +15,12 @@ episode_app = typer.Typer(help="Manage episode projects.")
 
 @episode_app.command("init")
 def episode_init(
-    dir: Path = typer.Option(..., "--dir", help="Episode workspace directory"),
+    dir: Path = typer.Option(
+        ..., "--dir", help="Episode workspace folder, as a full path (~ allowed)"
+    ),
     name: str = typer.Option("episode", "--name", help="Episode display name"),
 ) -> None:
-    ws = ProjectWorkspace.create(dir, name=name)
+    ws = ProjectWorkspace.create(resolve_workspace_dir(dir), name=name)
     typer.echo(f"Created {ws.path}")
 
 

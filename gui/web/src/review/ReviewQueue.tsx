@@ -1,4 +1,11 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { focusComposerFromKey } from "../commands/composerFocus";
 import { useNowSec } from "../hooks/useNowSec";
 import { ModelNeedRow } from "../models";
@@ -582,6 +589,8 @@ function quietNoun(items: readonly ReviewItem[]): string {
   return items.length === 1 ? noun : `${noun}s`;
 }
 
+const REVEAL_MARGIN = 4;
+
 export function ReviewQueue({
   items,
   content,
@@ -660,6 +669,28 @@ export function ReviewQueue({
       ? commentLine(items)
       : `${items.length} ${quietNoun(items)}`;
   const reason = useDisabledReasonNote(guest ? undefined : findMoreDisabled);
+
+  const queueRef = useRef<HTMLElement>(null);
+  const revealedFor = useRef<string | null>(null);
+  const revealKey = `${selectedId}|${filter}|${speaker}|${sort}`;
+  useLayoutEffect(() => {
+    if (state !== "ready") {
+      revealedFor.current = null;
+      return;
+    }
+    if (revealedFor.current === revealKey) return;
+    const box = queueRef.current;
+    const row = box?.querySelector<HTMLElement>(
+      ".sys-queue-row[data-selected], .rv-check[data-selected]",
+    );
+    if (!box || !row) return;
+    revealedFor.current = revealKey;
+    const top = box.getBoundingClientRect().top + box.clientTop + REVEAL_MARGIN;
+    const bottom = top + box.clientHeight - 2 * REVEAL_MARGIN;
+    const rect = row.getBoundingClientRect();
+    if (rect.top < top) box.scrollTop -= top - rect.top;
+    else if (rect.bottom > bottom) box.scrollTop += rect.bottom - bottom;
+  });
 
   if (state !== "ready") {
     return (
@@ -846,7 +877,7 @@ export function ReviewQueue({
   };
 
   return (
-    <section className="rv-queue" aria-label="Review queue">
+    <section className="rv-queue" aria-label="Review queue" ref={queueRef}>
       {header}
       {reason.note}
       {job?.needs ? (

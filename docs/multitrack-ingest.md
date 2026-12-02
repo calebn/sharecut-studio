@@ -290,7 +290,7 @@ podcast ingest verify \
   --fail-on-warn
 
 # Build one WAV per speaker
-podcast episode init --dir ./my_episode --name "Episode"
+podcast episode init --dir "$PWD/my_episode" --name "Episode"
 podcast ingest consolidate \
   --audio-dir "/path/to/Audio Files" \
   --manifest ingest.yaml \
