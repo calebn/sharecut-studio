@@ -324,6 +324,7 @@ export function ProjectCardList({
   const current = found < 0 ? 0 : found;
 
   const move = (event: KeyboardEvent<HTMLButtonElement>) => {
+    pendingRemoval.current?.abort();
     // Alt+Left is the browser's Back; modified arrows are not ours.
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
       return;
@@ -374,7 +375,6 @@ export function ProjectCardList({
           },
           options,
         );
-        document.addEventListener("keydown", stop, options);
         document.addEventListener("pointerdown", stop, options);
         window.addEventListener("blur", stop, { signal: guard.signal });
       }
