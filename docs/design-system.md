@@ -432,7 +432,7 @@ Chapters rows, each naming a registry command and its args, built by
 (the view lists them as the Stages and Help groups when Search is empty, after
 the category sections, and flat with the group name when searching) and gives a
 row its verb icon (`icon`, from `system/verbs.ts`; the stage icons for Go to
-<stage>) drawn as a decorative `SystemIcon`. The Gestures group (a `gestures` prop, touch pointer only) is one view row per
+<stage>) drawn as a decorative `SystemIcon`. The Gestures group (a `gestures` prop, set only on a touch-capable device and filtered by who can use each gesture) is one view row per
 gesture; Tab on a keyed row opens its key field in place.
 The live `EditCorner` and `CommandPalette` adapters read
 DAW state and dispatch through `execute`.
