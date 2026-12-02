@@ -819,11 +819,13 @@ and a 10 px slop, after the iOS and Android long-press defaults it cites.
   swing from a side edge the nearer one clears it by more). In a box too narrow
   or too short for the fan and its caption the chips shrink toward 44 px, never
   under it, and the caption is capped at its root-font width or the box width
-  minus the 16 px gutters, whichever is smaller (so a box under 272 px at the 16 px root, 392 px at 24 px, gets the
-  narrower cap even at the 16 px root). The leaf reads the root size once as it
-  opens. Chips and caption stay inside the timeline's
-  visible box (a box too short even for 44 px chips is the exception), clear
-  of the transport bar, tabs and sheets. Each chip shows its
+  minus the 16 px gutters, whichever is smaller (the narrower cap applies below
+  272 px at the 16 px root and below 392 px at 24 px). The leaf reads the root
+  size once as it opens. Chips and caption stay inside the timeline's visible
+  box, clear of the transport bar, tabs and sheets. Two boxes are the
+  exception: one too short for the fan and its caption even with 44 px chips,
+  and one narrower than about 284 px, which cannot hold five 44 px chips (252
+  px) inside the gutters. Each chip shows its
   object kind's icon (clip, seam, comment, suggestion, envelope point, chapter,
   social clip) in a ring of its track's colour, with no leader line to the real
   position; trims, fades and the crossfade end share the clip icon, and the

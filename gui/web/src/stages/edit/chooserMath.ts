@@ -124,7 +124,7 @@ export function layoutChips(
     (_, i) => finger.x + (i - half) * pitch + shift,
   );
   // The farther outer chip is always t = +-1, so its lower edge is exactly
-  // CHOOSER_CLEAR_PX from the press point for every count, two included. After
+  // CHOOSER_CLEAR_PX from the press point for two to five chips. After
   // a side shift the nearer outer chip sags less and clears the point by more.
   const reach = Math.max(...xs.map((x) => Math.abs(x - finger.x)));
   const centers = xs.map((x) => {

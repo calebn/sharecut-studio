@@ -132,7 +132,7 @@ describe("layoutChips", () => {
 });
 
 describe("chooserChipPx", () => {
-  it("keeps the touch minimum while five chips fit and shrinks toward 44 px in a narrow box", () => {
+  it("keeps the touch minimum for three or four chips at 393 px and shrinks five toward 44 px in a narrow box", () => {
     expect([5, 4, 3].map((n) => chooserChipPx(n, 320, 66))).toEqual([
       50, 63, 66,
     ]);
@@ -140,7 +140,8 @@ describe("chooserChipPx", () => {
     expect(chooserChipPx(5, 393, 66)).toBe(63);
   });
 
-  it("is 44 px at the 16 px root in every box from 284 px up", () => {
+  it("is the 44 px touch minimum at the 16 px root in every box from 284 px up, where the width fit alone is also 44", () => {
+    expect(chooserChipPx(5, 284, 1000)).toBe(44);
     for (let width = 284; width <= 1200; width += 7) {
       expect(chooserChipPx(5, width, 44)).toBe(44);
     }
@@ -263,6 +264,9 @@ describe("chooserChipPx in a short box", () => {
 
   it("changes nothing at the 16 px root in a box tall enough", () => {
     expect(chooserChipPx(5, 400, 44, { room: 176, rem: 16 })).toBe(44);
+    expect(chooserChipPx(5, 400, 66, { room: 176, rem: 16 })).toBe(
+      chooserChipPx(5, 400, 66),
+    );
   });
 
   it("keeps the fan and caption inside a box that a smaller chip can fit", () => {
