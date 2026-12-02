@@ -396,3 +396,17 @@ export function resolveSelectionRange(
       : "Selected words have no audible timeline placement",
   };
 }
+
+export function resolveTranscriptLaneTarget(
+  project: ProjectView,
+  selection: Extract<Selection, { kind: "transcriptRange" }>,
+): ExactRangeTarget | undefined {
+  const { targets } = resolveSelectionRange(project, selection, {
+    paintPointWord: true,
+  });
+  const target = targets.length === 1 ? targets[0] : undefined;
+  return target?.track_ids.length === 1 &&
+    target.track_ids[0] === selection.trackId
+    ? target
+    : undefined;
+}

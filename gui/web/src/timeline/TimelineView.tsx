@@ -30,7 +30,7 @@ import {
   trackIdFromPoint,
 } from "../edit/clipMove";
 import { cancelClipPlacement, useClipPlacement } from "../edit/clipPlacement";
-import { resolveSelectionRange } from "../edit/rangeSelection";
+import { resolveTranscriptLaneTarget } from "../edit/rangeSelection";
 import { useShortTouchScreen } from "../hooks/useShortTouchScreen";
 import { presenceColorVar } from "../presence/colors";
 import { useProsodyOverlayViews } from "../prosody/useProsodyOverlay";
@@ -230,14 +230,8 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
   const laneSelection = useMemo(() => {
     if (selection?.kind !== "transcriptRange" || !scriptProject)
       return selection;
-    const { targets } = resolveSelectionRange(scriptProject, selection, {
-      paintPointWord: true,
-    });
-    const target = targets.length === 1 ? targets[0] : undefined;
-    return target?.track_ids.length === 1 &&
-      target.track_ids[0] === selection.trackId
-      ? { kind: "range" as const, target }
-      : selection;
+    const target = resolveTranscriptLaneTarget(scriptProject, selection);
+    return target ? { kind: "range" as const, target } : selection;
   }, [scriptProject, selection]);
   const bleedInspection = useSyncExternalStore(
     clipBleedSession.subscribe,
