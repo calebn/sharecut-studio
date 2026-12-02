@@ -27,6 +27,22 @@ export function formatEdited(editedAt: string | null, now: Date): string {
   return ago === "just now" ? "edited just now" : `edited ${ago}`;
 }
 
+/** The chip text the server gives an episode whose setup run has not started (tests/test_setup_runs.py pins it). */
+export const WAITING_FOR_SETUP_CHIP = "Waiting for setup";
+
+export function waitingForSetupCount(
+  recents: readonly { chip: { text: string } }[],
+): number {
+  return recents.filter(({ chip }) => chip.text === WAITING_FOR_SETUP_CHIP)
+    .length;
+}
+
+export function waitingForSetupLine(count: number): string {
+  return count === 1
+    ? "1 episode is waiting for setup."
+    : `${count} episodes are waiting for setup.`;
+}
+
 const STATE_OF = new Set<string>(Object.keys(STATUS_TEXT));
 
 function chipState(state: string): ProjectCardData["chip"]["state"] {

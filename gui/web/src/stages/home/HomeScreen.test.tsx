@@ -1633,6 +1633,255 @@ describe("HomeScreen", () => {
       }
     });
 
+    describe("the line that brings the Setup card back", () => {
+      const waiting = (path = EP, name = "Rosa and Maya") =>
+        recent({
+          path,
+          name,
+          stage: "prepare",
+          chip: { text: "Waiting for setup", state: "needs-you" },
+        });
+      const LINE = /episodes? (is|are) waiting for setup\./;
+      const needed = () =>
+        modelsApi({ status: modelStatus(registryRows(), { ready: false }) });
+      const checking = () => ({
+        ...modelsApi({ status: modelStatus(registryRows()) }),
+        models: null,
+      });
+      const mount = (models: ReturnType<typeof modelsApi>) =>
+        rtlRender(
+          <ModelsContext.Provider value={models}>
+            <HomeScreen />
+          </ModelsContext.Provider>,
+        );
+
+      beforeEach(() => {
+        window.sessionStorage.setItem(SETUP_DISMISSED_KEY, "1");
+        list.mockResolvedValue([waiting()]);
+      });
+
+      it("says one episode waits and offers Show setup after Not now", async () => {
+        mount(needed());
+        expect(
+          await screen.findByText("1 episode is waiting for setup."),
+        ).toBeVisible();
+        expect(
+          screen.getByRole("button", { name: "Show setup" }),
+        ).toHaveAccessibleDescription("1 episode is waiting for setup.");
+        expect(screen.queryByText("Get ShareCut ready")).toBeNull();
+      });
+
+      it("counts every waiting episode", async () => {
+        list.mockResolvedValue([
+          waiting("/ws/a/episode.sharecut", "A"),
+          waiting("/ws/b/episode.sharecut", "B"),
+          recent(),
+        ]);
+        mount(needed());
+        expect(
+          await screen.findByText("2 episodes are waiting for setup."),
+        ).toBeVisible();
+      });
+
+      it("shows no line when no episode waits or the card is showing", async () => {
+        list.mockResolvedValue([recent()]);
+        const { unmount } = mount(needed());
+        await screen.findByRole("list", { name: "Recent episodes" });
+        expect(screen.queryByText(LINE)).toBeNull();
+        unmount();
+        window.sessionStorage.clear();
+        list.mockResolvedValue([waiting()]);
+        mount(needed());
+        expect(
+          await screen.findByRole("button", { name: "Get ready" }),
+        ).toBeVisible();
+        expect(screen.queryByText(LINE)).toBeNull();
+      });
+
+      it("keeps the card and no line for a failed download", async () => {
+        mount(
+          modelsApi({
+            status: modelStatus(registryRows(), { ready: false }),
+            failures: {
+              "whisper/large-v3-turbo": { kind: "network", plain: "x" },
+            },
+          }),
+        );
+        expect(
+          await screen.findByText("The download didn't finish."),
+        ).toBeVisible();
+        expect(screen.queryByText(LINE)).toBeNull();
+      });
+
+      it("keeps the card and no line while a download runs", async () => {
+        const base = needed();
+        const running = {
+          ...base,
+          models: (base.models ?? []).map((m) =>
+            m.id === "whisper"
+              ? {
+                  ...m,
+                  state: { kind: "downloading" as const, bytes: 1, total: 2 },
+                }
+              : m,
+          ),
+        };
+        running.downloads = running.models;
+        mount(running);
+        expect(await screen.findByText("Getting ShareCut ready")).toBeVisible();
+        expect(screen.queryByText(LINE)).toBeNull();
+      });
+
+      it("shows the line when the status read failed, and reopens Try again", async () => {
+        const user = userEvent.setup();
+        mount({ ...checking(), loadError: "Offline." });
+        await user.click(
+          await screen.findByRole("button", { name: "Show setup" }),
+        );
+        const retry = await screen.findByRole("button", { name: "Try again" });
+        await waitFor(() => expect(retry).toHaveFocus());
+        expect(screen.queryByText(LINE)).toBeNull();
+      });
+
+      it("shows nothing while the read is checking, then the line at 8 s", async () => {
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        try {
+          mount(checking());
+          await act(async () => vi.advanceTimersByTimeAsync(7900));
+          expect(
+            screen.getByRole("list", { name: "Recent episodes" }),
+          ).toBeVisible();
+          expect(screen.queryByText(LINE)).toBeNull();
+          await act(async () => vi.advanceTimersByTimeAsync(100));
+          expect(
+            screen.getByText("1 episode is waiting for setup."),
+          ).toBeVisible();
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it("times the 8 s from the read, not from when the episodes arrive", async () => {
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        try {
+          const late = deferred<RecentProject[]>();
+          list.mockReturnValue(late.promise);
+          mount(checking());
+          await act(async () => vi.advanceTimersByTimeAsync(6000));
+          await act(async () => late.resolve([waiting()]));
+          await act(async () => vi.advanceTimersByTimeAsync(1900));
+          expect(
+            screen.getByRole("list", { name: "Recent episodes" }),
+          ).toBeVisible();
+          expect(screen.queryByText(LINE)).toBeNull();
+          await act(async () => vi.advanceTimersByTimeAsync(100));
+          expect(
+            screen.getByText("1 episode is waiting for setup."),
+          ).toBeVisible();
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it("drops the line when a slow read returns ready", async () => {
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        try {
+          const view = mount(checking());
+          await act(async () => vi.advanceTimersByTimeAsync(8100));
+          expect(
+            screen.getByText("1 episode is waiting for setup."),
+          ).toBeVisible();
+          view.rerender(
+            <ModelsContext.Provider
+              value={modelsApi({
+                status: modelStatus(registryRows(), { ready: true }),
+              })}
+            >
+              <HomeScreen />
+            </ModelsContext.Provider>,
+          );
+          expect(screen.queryByText(LINE)).toBeNull();
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it("brings the card back with its Get ready focused, clears the flag, and loops", async () => {
+        const user = userEvent.setup();
+        mount(needed());
+        await user.click(
+          await screen.findByRole("button", { name: "Show setup" }),
+        );
+        const getReady = await screen.findByRole("button", {
+          name: "Get ready",
+        });
+        await waitFor(() => expect(getReady).toHaveFocus());
+        expect(window.sessionStorage.getItem(SETUP_DISMISSED_KEY)).toBeNull();
+        expect(screen.queryByText(LINE)).toBeNull();
+        await user.click(
+          screen.getByRole("button", { name: "More about setup" }),
+        );
+        await user.click(
+          await screen.findByRole("menuitem", { name: "Not now" }),
+        );
+        const again = await screen.findByRole("button", { name: "Show setup" });
+        await waitFor(() => expect(again).toHaveFocus());
+        expect(window.sessionStorage.getItem(SETUP_DISMISSED_KEY)).toBe("1");
+        await user.click(again);
+        await waitFor(() =>
+          expect(
+            screen.getByRole("button", { name: "Get ready" }),
+          ).toHaveFocus(),
+        );
+      });
+
+      it("focuses the first episode when Not now leaves no line", async () => {
+        window.sessionStorage.clear();
+        list.mockResolvedValue([recent()]);
+        const user = userEvent.setup();
+        mount(needed());
+        await user.click(
+          await screen.findByRole("button", { name: "More about setup" }),
+        );
+        await user.click(
+          await screen.findByRole("menuitem", { name: "Not now" }),
+        );
+        await waitFor(() =>
+          expect(
+            screen.getByRole("button", { name: /Rosa and Maya/ }),
+          ).toHaveFocus(),
+        );
+      });
+
+      it("keeps the line across a remount while the tab remembers Not now", async () => {
+        const first = mount(needed());
+        await screen.findByRole("button", { name: "Show setup" });
+        first.unmount();
+        mount(needed());
+        expect(
+          await screen.findByRole("button", { name: "Show setup" }),
+        ).toBeVisible();
+      });
+
+      it("moves focus to the first episode when the chip clears under the focused line", async () => {
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        try {
+          mount(needed());
+          await act(async () => vi.advanceTimersByTimeAsync(0));
+          const line = screen.getByRole("button", { name: "Show setup" });
+          line.focus();
+          list.mockResolvedValue([recent()]);
+          await act(async () => vi.advanceTimersByTimeAsync(5000));
+          expect(screen.queryByText(LINE)).toBeNull();
+          expect(
+            screen.getByRole("button", { name: /Rosa and Maya/ }),
+          ).toHaveFocus();
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+    });
+
     describe("on a device that cannot have audio tools", () => {
       const sentence = UNSUPPORTED_SENTENCE;
       const unsupported = () => modelsApi({ status: UNSUPPORTED_STATUS });

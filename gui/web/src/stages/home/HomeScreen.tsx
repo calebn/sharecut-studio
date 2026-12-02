@@ -53,7 +53,7 @@ import {
   RETIRED_PROJECT_FILENAME,
 } from "../../utils/projectFile";
 import { OPEN_OTHER_QUERY_PARAM, projectUrl } from "../../utils/projectUrl";
-import { getTab, setTab } from "../../utils/tabStorage";
+import { getTab, removeTab, setTab } from "../../utils/tabStorage";
 import { applySoundScanStart } from "../prepare/applySoundScanStart";
 import { HomeView } from "./HomeView";
 import {
@@ -67,8 +67,10 @@ import {
   toolsMissing,
   toolsUnsupportedSentence,
   untitledEpisodeName,
+  waitingForSetupCount,
 } from "./homeModel";
 import { NOT_AN_EPISODE, type OpenOtherProps } from "./OpenOther";
+import { CHECKING_GIVE_UP_MS } from "./SetupCard";
 import { useHeldTotals } from "./useHeldTotals";
 import { useHomeKeys } from "./useHomeKeys";
 import { useSecondsLeft } from "./useSecondsLeft";
@@ -252,11 +254,10 @@ export function HomeScreen() {
     registerDawCommands();
   }, []);
 
-  const hasActiveEpisode =
-    recents?.some(
-      ({ chip }) =>
-        chip.text === "Waiting for setup" || chip.state === "running",
-    ) ?? false;
+  const hasActiveEpisode = recents
+    ? waitingForSetupCount(recents) > 0 ||
+      recents.some(({ chip }) => chip.state === "running")
+    : false;
   useEffect(() => {
     const controller = new AbortController();
     let timer: number | undefined;
@@ -628,6 +629,32 @@ export function HomeScreen() {
     setTab(SETUP_DISMISSED_KEY, "1");
     setSetupDismissed(true);
   }, []);
+  const reopenSetup = useCallback(() => {
+    removeTab(SETUP_DISMISSED_KEY);
+    setSetupDismissed(false);
+  }, []);
+  const checking = setup?.state === "checking";
+  const [checkingLong, setCheckingLong] = useState(false);
+  useEffect(() => {
+    if (!checking) return;
+    const timer = window.setTimeout(
+      () => setCheckingLong(true),
+      CHECKING_GIVE_UP_MS,
+    );
+    return () => {
+      window.clearTimeout(timer);
+      setCheckingLong(false);
+    };
+  }, [checking]);
+  const waiting = recents ? waitingForSetupCount(recents) : 0;
+  const setupLine =
+    setupDismissed &&
+    waiting > 0 &&
+    (setup?.state === "needed" ||
+      setup?.state === "check-error" ||
+      (checking && checkingLong))
+      ? { count: waiting }
+      : null;
 
   const projects = useMemo(
     () => (recents ? cardsOf(recents, now) : []),
@@ -674,6 +701,7 @@ export function HomeScreen() {
               ? { ...setup, desktop, onPhone: models.onPhone }
               : setup
         }
+        setupLine={setupLine}
         showInstallHint={hintShown}
         dropActive={drop.active}
         dropCount={drop.count}
@@ -722,6 +750,7 @@ export function HomeScreen() {
             : getReady()
         }
         onDismissSetup={dismissSetup}
+        onReopenSetup={reopenSetup}
         onDismissHint={() => {
           dismissHomeScreenHint();
           setHintShown(false);

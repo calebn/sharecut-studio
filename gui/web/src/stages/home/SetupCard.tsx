@@ -11,6 +11,7 @@ import { Card } from "../../system/Card";
 import { StatusRow } from "../../system/StatusRow";
 import { SystemIcon } from "../../system/SystemIcon";
 import { Button, Menu, MenuItem } from "../../ui";
+import { focusSetupAction } from "./setupFocus";
 
 export type SetupState =
   | "checking"
@@ -51,7 +52,7 @@ const TOOLS_GUIDE =
 /** The first status read has not come back: nothing for 300 ms, then static grey blocks. */
 const CHECKING_BLANK_MS = 300;
 /** A status read this late is a failed check: say so and offer Try again. */
-const CHECKING_GIVE_UP_MS = 8000;
+export const CHECKING_GIVE_UP_MS = 8000;
 
 function CheckFailedCard({ onRetry }: Pick<SetupCardProps, "onRetry">) {
   return (
@@ -254,19 +255,6 @@ function SetupBody({
 
 /** A card that changes later for another reason is not the Cancel the person pressed. */
 const CANCEL_FOCUS_MS = 5000;
-
-function focusSetupAction(root: HTMLElement, preferStatusAction: boolean) {
-  const next =
-    (preferStatusAction
-      ? root.querySelector<HTMLElement>(".sys-status-actions button")
-      : null) ??
-    root.querySelector<HTMLElement>(".sys-setup-actions button") ??
-    root.querySelector<HTMLElement>("h1, h2, h3, h4, [role='heading']");
-  if (next) {
-    if (!next.matches("button")) next.tabIndex = -1;
-    next.focus();
-  }
-}
 
 function SetupStatus({ state, desktop, detail }: SetupCardProps) {
   const [message, setMessage] = useState("");

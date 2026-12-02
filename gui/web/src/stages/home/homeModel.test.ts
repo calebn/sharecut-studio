@@ -19,6 +19,9 @@ import {
   toolsMissing,
   toolsUnsupportedSentence,
   untitledEpisodeName,
+  WAITING_FOR_SETUP_CHIP,
+  waitingForSetupCount,
+  waitingForSetupLine,
 } from "./homeModel";
 
 const NOW = new Date(2026, 9, 27, 15, 30);
@@ -634,5 +637,29 @@ describe("live bootstrap component order", () => {
         downloadTotals(project({ ...failed, download: null })),
       ),
     ).toMatchObject({ bytes: 10_000_000, total: 360_000_000 });
+  });
+});
+
+describe("waiting for setup", () => {
+  const chip = (text: string) => ({ chip: { text } });
+
+  it("counts the episodes whose chip says they wait, and nothing else", () => {
+    expect(WAITING_FOR_SETUP_CHIP).toBe("Waiting for setup");
+    expect(waitingForSetupCount([])).toBe(0);
+    expect(
+      waitingForSetupCount([
+        chip("Waiting for setup"),
+        chip("Processing"),
+        chip("Folder moved"),
+        chip("waiting for setup"),
+        chip("Waiting for setup"),
+      ]),
+    ).toBe(2);
+  });
+
+  it("words the line with digits and the right verb", () => {
+    expect(waitingForSetupLine(1)).toBe("1 episode is waiting for setup.");
+    expect(waitingForSetupLine(2)).toBe("2 episodes are waiting for setup.");
+    expect(waitingForSetupLine(12)).toBe("12 episodes are waiting for setup.");
   });
 });

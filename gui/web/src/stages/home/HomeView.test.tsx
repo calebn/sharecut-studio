@@ -1,5 +1,6 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { StartTile } from "../../system/StartTile";
 import { HomeView, type HomeViewProps } from "./HomeView";
@@ -31,6 +32,7 @@ function phoneView(
       onCancelSetup={vi.fn()}
       onRetrySetup={vi.fn()}
       onDismissSetup={vi.fn()}
+      onReopenSetup={vi.fn()}
       onDismissHint={vi.fn()}
       onSettings={vi.fn()}
       onConnectAgent={vi.fn()}
@@ -62,6 +64,7 @@ function setup(props: Partial<HomeViewProps> = {}) {
     onCancelSetup: vi.fn(),
     onRetrySetup: vi.fn(),
     onDismissSetup: vi.fn(),
+    onReopenSetup: vi.fn(),
     onDismissHint: vi.fn(),
     onSettings: vi.fn(),
     onConnectAgent: vi.fn(),
@@ -79,6 +82,44 @@ function setup(props: Partial<HomeViewProps> = {}) {
     />,
   );
   return { ...handlers, user: userEvent.setup() };
+}
+
+/** A caller that keeps the dismissed flag the way Home's screen does. */
+function Flow({
+  initial,
+  waiting,
+}: {
+  initial: "card" | "line";
+  waiting: number;
+}) {
+  const [dismissed, setDismissed] = useState(initial === "line");
+  return (
+    <HomeView
+      phase="ready"
+      projects={RECENTS}
+      setup={dismissed ? null : { state: "needed", sizeLabel: "about 2 GB" }}
+      setupLine={dismissed && waiting > 0 ? { count: waiting } : null}
+      showInstallHint={false}
+      dropActive={false}
+      onOpenProject={vi.fn()}
+      onRevealProject={vi.fn()}
+      onDuplicateProject={vi.fn()}
+      onRemoveProject={vi.fn()}
+      onImport={vi.fn()}
+      onRecord={vi.fn()}
+      onOpenOther={vi.fn()}
+      onGetReady={vi.fn()}
+      onChooseModels={vi.fn()}
+      onCancelSetup={vi.fn()}
+      onRetrySetup={vi.fn()}
+      onDismissSetup={() => setDismissed(true)}
+      onReopenSetup={() => setDismissed(false)}
+      onDismissHint={vi.fn()}
+      onSettings={vi.fn()}
+      onConnectAgent={vi.fn()}
+      onHelp={vi.fn()}
+    />
+  );
 }
 
 /** The drop line; the removal line is a separate status node. */
@@ -212,6 +253,66 @@ describe("HomeView", () => {
     await user.click(screen.getByRole("button", { name: "More about setup" }));
     await user.click(screen.getByRole("menuitem", { name: "Not now" }));
     expect(onDismissSetup).toHaveBeenCalledOnce();
+  });
+
+  it("shows the waiting line with its count and reopens the card", async () => {
+    const { user, onReopenSetup } = setup({ setupLine: { count: 1 } });
+    expect(screen.getByText("1 episode is waiting for setup.")).toBeTruthy();
+    const button = screen.getByRole("button", { name: "Show setup" });
+    expect(button.getAttribute("aria-describedby")).toBe(
+      screen.getByText("1 episode is waiting for setup.").id,
+    );
+    await user.click(button);
+    expect(onReopenSetup).toHaveBeenCalledOnce();
+  });
+
+  it("counts several waiting episodes and shows no line without a prop", () => {
+    const { unmount } = render(<Flow initial="line" waiting={3} />);
+    expect(screen.getByText("3 episodes are waiting for setup.")).toBeTruthy();
+    unmount();
+    setup();
+    expect(screen.queryByRole("button", { name: "Show setup" })).toBeNull();
+  });
+
+  it("moves focus to the line after Not now and to Get ready after Show setup", async () => {
+    const user = userEvent.setup();
+    render(<Flow initial="card" waiting={2} />);
+    await user.click(screen.getByRole("button", { name: "More about setup" }));
+    await user.click(screen.getByRole("menuitem", { name: "Not now" }));
+    const line = await screen.findByRole("button", { name: "Show setup" });
+    await waitFor(() => expect(document.activeElement).toBe(line));
+    await user.keyboard("{Enter}");
+    const getReady = await screen.findByRole("button", { name: "Get ready" });
+    await waitFor(() => expect(document.activeElement).toBe(getReady));
+    await user.click(screen.getByRole("button", { name: "More about setup" }));
+    await user.click(screen.getByRole("menuitem", { name: "Not now" }));
+    const again = await screen.findByRole("button", { name: "Show setup" });
+    await waitFor(() => expect(document.activeElement).toBe(again));
+  });
+
+  it("falls to the first episode when Not now leaves no line", async () => {
+    const user = userEvent.setup();
+    render(<Flow initial="card" waiting={0} />);
+    await user.click(screen.getByRole("button", { name: "More about setup" }));
+    await user.click(screen.getByRole("menuitem", { name: "Not now" }));
+    await waitFor(() =>
+      expect(document.activeElement?.hasAttribute("data-project-open")).toBe(
+        true,
+      ),
+    );
+  });
+
+  it("moves focus off a line that unmounts while it holds focus", async () => {
+    const { rerender } = render(<Flow initial="line" waiting={1} />);
+    const line = screen.getByRole("button", { name: "Show setup" });
+    line.focus();
+    rerender(<Flow initial="line" waiting={0} />);
+    expect(screen.queryByRole("button", { name: "Show setup" })).toBeNull();
+    await waitFor(() =>
+      expect(document.activeElement?.hasAttribute("data-project-open")).toBe(
+        true,
+      ),
+    );
   });
 
   it("folds Help and More into the wordmark's app menu", async () => {
