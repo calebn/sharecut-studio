@@ -647,6 +647,41 @@ def test_e2big_is_render_command_too_long(
     assert error.value.__cause__ is refusal
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="requires Windows CreateProcess")
+def test_windows_native_command_limit_maps_to_render_error() -> None:
+    command = [sys.executable, "-c", "pass", "x" * 33_000]
+    with pytest.raises(CodedValueError) as error:
+        render_clock.spawn_or_too_long(subprocess.run, command, check=True)
+    assert error.value.code == "render_command_too_long"
+    cause = error.value.__cause__
+    assert isinstance(cause, OSError)
+    assert getattr(cause, "winerror", None) == 206
+
+
+def test_native_ffmpeg_reads_file_backed_long_filter_graph(tmp_path: Path) -> None:
+    source = _impulse(tmp_path / "source.wav", 48000)
+    output = tmp_path / "output.wav"
+    graph = "[0:a]anull[out]" + " " * 33_000
+    filter_args = render_clock.filter_complex_args(graph, tmp_path)
+    assert filter_args[0] == "-/filter_complex"
+    subprocess.run(
+        [
+            FFmpegEngine().ffmpeg,
+            "-v",
+            "error",
+            "-i",
+            str(source),
+            *filter_args,
+            "-map",
+            "[out]",
+            str(output),
+        ],
+        check=True,
+    )
+    assert _read_wav(output)[0] == 48000
+    assert np.array_equal(_read_wav(output)[1], _read_wav(source)[1])
+
+
 class _WindowsTooLong(FileNotFoundError):
     winerror = 206
 

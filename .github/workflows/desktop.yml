@@ -162,6 +162,15 @@ jobs:
           tests/test_binaries.py
           tests/test_verify_ffmpeg_baseline.py
           tests/test_ffmpeg_diagnostics.py
+      - uses: ./.github/actions/setup-ffmpeg
+        with:
+          owner-cdn-base: ${{ vars.SHARECUT_OWNER_CDN_BASE }}
+      - name: Windows render command and filter-file tests
+        run: >-
+          python -m pytest -q --no-cov
+          --basetemp "${{ env.SHARECUT_PROOF_ROOT }}/render-command-pytest"
+          tests/test_adelay_placement.py
+          -k "windows_native_command_limit or native_ffmpeg_reads_file_backed"
       - *cleanup-windows-storage
 
   # Run the cross-process project commit-lock tests (history + commit transaction,
