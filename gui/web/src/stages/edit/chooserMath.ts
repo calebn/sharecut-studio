@@ -13,7 +13,7 @@ import type { Bounds, Point } from "./createMenuLayout";
  * not; the caption room and width follow the root font.
  */
 export const CHOOSER_CHIP_PX = 44;
-/** How far the middle of the fan sits from the press point, to a chip's centre, for the base chip: the clearance, the sag and half a chip. */
+/** How far the middle of an unswung fan sits from the press point, to a chip's centre, at the base chip: the clearance, the sag and half a chip. */
 export const CHOOSER_RISE_PX = 56;
 /** Space between two neighbouring chips. */
 export const CHOOSER_GAP_PX = 8;

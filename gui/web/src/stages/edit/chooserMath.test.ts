@@ -20,7 +20,7 @@ const finger = { x: 160, y: 300 };
 const HALF_CHIP = CHOOSER_CHIP_PX / 2;
 
 describe("the chooser's numbers", () => {
-  it("are the spec's: 44 px chips 56 px above the finger, 8 px apart, 16 px from the edges, at most five", () => {
+  it("are the chooser's numbers: spec-edit POP-CHOOSER gives 44 px and 56 px; the 8 px gap, 16 px edge and five-chip cap are the chooser's own", () => {
     expect(CHOOSER_CHIP_PX).toBe(44);
     expect(CHOOSER_RISE_PX).toBe(56);
     expect(CHOOSER_GAP_PX).toBe(8);
@@ -136,6 +136,7 @@ describe("chooserChipPx", () => {
     expect([5, 4, 3].map((n) => chooserChipPx(n, 320, 66))).toEqual([
       50, 63, 66,
     ]);
+    expect(chooserChipPx(3, 393, 66)).toBe(66);
     expect(chooserChipPx(4, 393, 66)).toBe(66);
     expect(chooserChipPx(5, 393, 66)).toBe(63);
   });
