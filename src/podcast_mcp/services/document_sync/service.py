@@ -119,6 +119,9 @@ def document_hub_key(project: EpisodeProject) -> str:
     return f"document:{project.workspace_path()}"
 
 
+_APPLIES_CUTS = frozenset({"ApproveEdits", "ApplySuggestedActions"})
+
+
 def document_submit_lock(project: EpisodeProject) -> threading.RLock:
     """Return the in-process read lock for document snapshots.
 
@@ -798,6 +801,12 @@ class DocumentSyncService:
             authorize_document_command(capabilities, command.type)
             authorize_document_payload(capabilities, command.type, command.payload)
             command.payload = stamp_guest_payload(command.type, command.payload)
+        if command.type in _APPLIES_CUTS:
+            # Before any lock: a cut fills from the room-tone pool its preview played, so a
+            # pool still being measured is waited for here, not under the project lock (#4874).
+            from podcast_mcp.engines.room_tone import APPROVE_POOL_WAIT_SEC, await_room_tone_pools
+
+            await_room_tone_pools(self.ws.project, wait_sec=APPROVE_POOL_WAIT_SEC)
 
         from podcast_mcp.services.document_sync.projections import projection_for_command
 

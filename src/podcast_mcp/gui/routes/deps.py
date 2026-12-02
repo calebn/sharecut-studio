@@ -90,6 +90,18 @@ def document_conflict_error(exc: DocumentConflictError) -> HTTPException:
     return coded_http_error(409, {"detail": str(exc), "conflict": True}, code=exc.code)
 
 
+def room_tone_measuring_error(exc: Exception) -> HTTPException:
+    """503 ``room_tone_measuring`` with ``Retry-After``: ask again once the room tone is measured (#4874)."""
+    from podcast_mcp.services.document import MEASURING_RETRY_AFTER_SEC
+
+    return coded_http_error(
+        503,
+        str(exc),
+        code="room_tone_measuring",
+        headers={"Retry-After": str(MEASURING_RETRY_AFTER_SEC), "Cache-Control": "no-store"},
+    )
+
+
 def coded_exception_error(status_code: int, exc: Exception, *, code: str) -> HTTPException:
     """HTTP error carrying *exc*'s message; a ``CodedError`` sends its own code, else *code*.
 

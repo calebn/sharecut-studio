@@ -96,6 +96,7 @@ _GUEST_MESSAGES = {
     "replacement_token_invalid": "Each replacement word needs a letter or number.",
     "review_version_not_found": "This link's audio isn't available right now. Ask the host to check it.",
     "roll_needs_abutting_clips": "These clips need to touch before their join can be rolled. Move one clip to the other or trim an edge.",
+    "room_tone_measuring": "Room tone is still being measured for this episode. Try again in a moment.",
     "share_acl_denied": "Your account is not on this link's guest list. Ask the host to invite you.",
     "share_capability_required": "This action isn't available on this link. Ask the host to update its access.",
     "share_not_found": "This link isn't available right now; ask the host to check it.",

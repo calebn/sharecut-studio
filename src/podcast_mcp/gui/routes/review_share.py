@@ -26,7 +26,7 @@ from podcast_mcp.feed.resolve import pin_row
 from podcast_mcp.gui.audio import pending_preview_headers, pinned_audio_response
 from podcast_mcp.gui.middleware_host_binding import origin_is_loopback
 from podcast_mcp.gui.routes.boundary import BoundaryContextInput
-from podcast_mcp.gui.routes.deps import NO_STORE, coded_http_error
+from podcast_mcp.gui.routes.deps import NO_STORE, coded_http_error, room_tone_measuring_error
 from podcast_mcp.gui.routes.document import RangeAudioInput
 from podcast_mcp.gui.routes.feed_routes import served as served_feed
 from podcast_mcp.gui.routes.guest_errors import guest_boundary, guest_http_error, guest_ws_error
@@ -115,6 +115,7 @@ from podcast_mcp.services.document import (
     EditService,
     FeedService,
     PublishedFeedService,
+    RoomToneMeasuringError,
     cross_process_lease,
 )
 from podcast_mcp.services.document_sync import (
@@ -446,9 +447,12 @@ def get_daw_pending_preview(
     """
     _check_token(token)
     with guest_boundary(log, "review preview cache"):
-        cached = share_pending_preview_wav_cached(
-            token, edit_id=edit_id, mode=mode, pad_sec=pad_sec
-        )
+        try:
+            cached = share_pending_preview_wav_cached(
+                token, edit_id=edit_id, mode=mode, pad_sec=pad_sec
+            )
+        except RoomToneMeasuringError as exc:
+            raise room_tone_measuring_error(exc) from exc
     if cached is None:
         _rate_limit(token, "mutate")
     with guest_boundary(log, "review request"):

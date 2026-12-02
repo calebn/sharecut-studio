@@ -65,6 +65,7 @@ from podcast_mcp.engines.ungated_audio import held_mono_full
 from podcast_mcp.models import Clip, EpisodeProject, Track, TrackRole
 from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.batch_scope import scoped, unscoped
+from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, bool_runs, frame_rms_db_stream, rms_db
 from podcast_mcp.util.intervals import subtract_intervals
 from podcast_mcp.util.parallel import run_parallel
@@ -586,8 +587,9 @@ def _warm_floors(project: EpisodeProject) -> None:
 def ensure_room_tone_pools(project: EpisodeProject, track_ids: Sequence[str]) -> None:
     """Record the pool of each track that has none, now, and return when all are recorded.
 
-    Ingest and background warming record pools. Cut requests only read existing pools
-    or select live room tone without recording it. Unreadable tracks are skipped. A pool
+    Ingest and background warming record pools. A cut's preview and approval wait for a
+    missing one (``await_room_tone_pools``, #4874); other cut requests only read existing
+    pools or select live room tone without recording it. Unreadable tracks are skipped. A pool
     being recorded in the background is waited for, not recorded twice. The tracks' pools
     are recorded side by side, each a pure function of its own recording and its peers'.
     """
@@ -756,6 +758,67 @@ def schedule_room_tone_pool(project: EpisodeProject, track_id: str) -> bool:
     is still reviewing, not at their first Approve or Play around. True when queued.
     """
     return schedule_room_tone_pools(project, [track_id]) == 1
+
+
+PREVIEW_POOL_WAIT_SEC = 8.0
+"""How long a preview request waits for missing room-tone pools before it answers
+``room_tone_measuring`` (the caller shows "Measuring room tone…" and asks again)."""
+APPROVE_POOL_WAIT_SEC = 60.0
+"""How long Approve waits for missing room-tone pools before it refuses with ``room_tone_measuring``."""
+MEASURING_RETRY_AFTER_SEC = 2
+
+
+class RoomToneMeasuringError(CodedError, RuntimeError):
+    """A track's room tone is still being measured, so a cut would pick it live (#4874)."""
+
+    code = "room_tone_measuring"
+
+
+def await_room_tone_pools(
+    project: EpisodeProject, track_ids: Sequence[str] | None = None, *, wait_sec: float
+) -> list[str]:
+    """Have the missing pools of these tracks (None: every dialogue track) recorded, and wait.
+
+    A cut's preview and its approval pick room tone from the pool; with no pool they pick
+    live, a different sample, so the first preview and an early approval would not match a
+    later one (#4874). This queues the missing pools in the background (joining a recording
+    already running) and waits up to ``wait_sec`` for them, holding no project lock. Returns
+    the tracks whose pool is still being recorded when the wait ends. A pool that cannot be
+    recorded now (no voice detector, an unreadable recording) is not waited for: that track
+    picks live, as before. Costs one file read per track when every pool exists.
+    """
+    wanted = (
+        [t.id for t in project.tracks if t.role == TrackRole.DIALOGUE and t.media is not None]
+        if track_ids is None
+        else list(dict.fromkeys(track_ids))
+    )
+    keys: dict[str, PoolKey] = {}
+    for track_id in wanted:
+        key = _pool_key(project, track_id)
+        if key is not None and _stored_pool(project, key) is None:
+            keys[track_id] = key
+    if not keys:
+        return []
+    schedule_room_tone_pools(project, list(keys))
+
+    def measuring() -> list[str]:
+        return [track_id for track_id, key in keys.items() if key in _PENDING_POOLS]
+
+    with _POOLS_DONE:
+        _POOLS_DONE.wait_for(lambda: not measuring(), timeout=max(0.0, wait_sec))
+        return measuring()
+
+
+def require_room_tone_pools(
+    project: EpisodeProject,
+    track_ids: Sequence[str] | None = None,
+    *,
+    wait_sec: float,
+    message: str = "Measuring room tone…",
+) -> None:
+    """``await_room_tone_pools``, raising ``RoomToneMeasuringError`` while one is still measured."""
+    if await_room_tone_pools(project, track_ids, wait_sec=wait_sec):
+        raise RoomToneMeasuringError(message)
 
 
 def room_tone_pool_digest(project: EpisodeProject, track_id: str | None = None) -> str:

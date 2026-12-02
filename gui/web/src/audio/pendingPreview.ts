@@ -5,12 +5,39 @@ import { hasShareCapability, isShareProjectKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import type { DawStore } from "../state/types";
 import type { PendingEditView, ProjectView } from "../types/project";
-import { errorMessage, readApiFailure } from "../utils/apiError";
+import { ApiError, errorMessage, readApiFailure } from "../utils/apiError";
 import type { PreviewMode } from "../utils/playRange";
 import { parseWavHeader, wavDurationSec } from "./wavHeader";
 
 export const PENDING_PREVIEW_STALE_REASON =
   "This edit changed while its preview rendered. Play it again.";
+
+/** The host is still measuring room tone the preview would use (#4874). */
+export const ROOM_TONE_MEASURING_CODE = "room_tone_measuring";
+export const ROOM_TONE_MEASURING_STATUS = "Measuring room tone…";
+/** How long Play keeps asking while room tone is measured, before it gives up. */
+export const ROOM_TONE_WAIT_CAP_MS = 180_000;
+export const ROOM_TONE_GAVE_UP_REASON =
+  "Room tone is still being measured. Play it again in a moment.";
+
+function measuringRetryMs(error: unknown): number | null {
+  if (!(error instanceof ApiError) || error.code !== ROOM_TONE_MEASURING_CODE)
+    return null;
+  return Math.max(1, error.retryAfterSec ?? 2) * 1000;
+}
+
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve();
+    const timer = setTimeout(done, ms);
+    function done() {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    }
+    signal.addEventListener("abort", done);
+  });
+}
 
 export type PendingPreviewOutcome =
   | { status: "ok" }
@@ -192,17 +219,41 @@ export async function playPendingPreview(
       return withPath;
     };
     const init = { signal: request.controller.signal };
-    const response = isShareProjectKey(projectPath)
-      ? await apiSend(
-          projectPath,
-          { guest: `/daw/pending-preview?${query}` },
-          init,
-        )
-      : await hostFetch(
-          `/api/pending-preview?${hostQuery(query, projectPath)}`,
-          init,
-        );
-    if (!response.ok) throw await readApiFailure(response);
+    const fetchPreview = async (): Promise<Response> => {
+      const response = isShareProjectKey(projectPath)
+        ? await apiSend(
+            projectPath,
+            { guest: `/daw/pending-preview?${query}` },
+            init,
+          )
+        : await hostFetch(
+            `/api/pending-preview?${hostQuery(query, projectPath)}`,
+            init,
+          );
+      if (!response.ok) throw await readApiFailure(response);
+      return response;
+    };
+    // While the host measures room tone, Play waits (saying so once) and asks
+    // again, so the first preview already plays the take Approve will use.
+    const deadline = Date.now() + ROOM_TONE_WAIT_CAP_MS;
+    let announced = false;
+    let response: Response | null = null;
+    while (response === null) {
+      try {
+        response = await fetchPreview();
+      } catch (error) {
+        const retryMs = measuringRetryMs(error);
+        if (retryMs === null || request.controller.signal.aborted) throw error;
+        if (Date.now() + retryMs > deadline)
+          return { status: "disabled", reason: ROOM_TONE_GAVE_UP_REASON };
+        if (!announced) {
+          announced = true;
+          useDawStore.getState().announceStatus(ROOM_TONE_MEASURING_STATUS);
+        }
+        await sleep(retryMs, request.controller.signal);
+        if (request.controller.signal.aborted) return { status: "superseded" };
+      }
+    }
     const blob = await response.blob();
     const durationSec = wavDurationSec(
       parseWavHeader(await blob.arrayBuffer()),
