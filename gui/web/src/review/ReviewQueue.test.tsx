@@ -1302,8 +1302,8 @@ describe("ReviewQueue", () => {
 });
 
 describe("ReviewQueue selection follows", () => {
-  const ROW = 40;
-  const VIEW = 300;
+  let ROW = 40;
+  let VIEW = 300;
   const items: ReviewItem[] = Array.from({ length: 30 }, (_, i) => ({
     id: `f${i}`,
     kind: "filler" as const,
@@ -1314,6 +1314,8 @@ describe("ReviewQueue selection follows", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    ROW = 40;
+    VIEW = 300;
   });
 
   function installLayout() {
@@ -1417,6 +1419,47 @@ describe("ReviewQueue selection follows", () => {
     expect(layout.top()).toBe(0);
     view.rerender(<ReviewQueue {...props} selectedId="f20" />);
     inView(20, layout.top());
+  });
+
+  it("reveals the selected row again when the queue comes back from loading", () => {
+    const layout = installLayout();
+    const view = render(<ReviewQueue {...props} selectedId="f20" />);
+    inView(20, layout.top());
+    view.rerender(<ReviewQueue {...props} state="loading" selectedId="f20" />);
+    layout.queue().scrollTop = 0;
+    view.rerender(<ReviewQueue {...props} selectedId="f20" />);
+    expect(layout.top()).toBeGreaterThan(0);
+    inView(20, layout.top());
+  });
+
+  it("leaves a manual scroll alone when the queue re-renders with the same selection", () => {
+    const layout = installLayout();
+    const view = render(<ReviewQueue {...props} selectedId="f20" />);
+    expect(layout.top()).toBeGreaterThan(0);
+    layout.queue().scrollTop = 0;
+    view.rerender(
+      <ReviewQueue {...props} items={[...items]} selectedId="f20" />,
+    );
+    expect(layout.top()).toBe(0);
+  });
+
+  it("reveals the selected row once its item arrives", () => {
+    const layout = installLayout();
+    const view = render(<ReviewQueue {...props} items={[]} selectedId="f20" />);
+    expect(layout.top()).toBe(0);
+    view.rerender(<ReviewQueue {...props} selectedId="f20" />);
+    expect(layout.top()).toBeGreaterThan(0);
+    inView(20, layout.top());
+  });
+
+  it("keeps a gap between the revealed row and the queue edge for its focus ring", () => {
+    ROW = 50;
+    VIEW = 300;
+    const layout = installLayout();
+    const view = render(<ReviewQueue {...props} selectedId="f0" />);
+    view.rerender(<ReviewQueue {...props} selectedId="f5" />);
+    const gap = VIEW - (5 * ROW + ROW - layout.top());
+    expect(gap).toBeGreaterThanOrEqual(4);
   });
 
   it("leaves the scroll alone when the selected row is already visible", () => {
