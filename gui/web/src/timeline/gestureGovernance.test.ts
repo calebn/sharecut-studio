@@ -177,6 +177,8 @@ const SURFACE_GESTURES: Record<string, string> = {
     "two-finger tap is Undo (the Two-finger tap row in commands/gestures.ts), read from window pointers",
   "hooks/usePointerType.ts":
     "reads the last pointer kind to pick touch or mouse copy; it starts no gesture",
+  "hooks/useTouchCapable.ts":
+    "remembers that a touch pointer was seen so the palette lists the gestures; it starts no gesture",
   "hooks/useUserScrollIntent.ts":
     "tells a wheel or press scroll from the follow-playhead scroll; it starts no gesture",
   "hooks/useTimelineFocusRegion.ts":
