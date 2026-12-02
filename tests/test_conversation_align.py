@@ -2,14 +2,21 @@
 
 from __future__ import annotations
 
+import collections
+import dataclasses
+import json
+import random
+import statistics
 import wave
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import numpy as np
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits import conversation_align as _ca
 from podcast_mcp.edits.conversation_align import (
     REFERENCE_METHOD,
     UNCONFIRMED_HOLD,
@@ -50,6 +57,7 @@ from podcast_mcp.models import (
     Transcript,
     TranscriptWord,
 )
+from podcast_mcp.util.wer import normalize_token
 
 
 def _project(
@@ -2390,3 +2398,323 @@ def test_write_alignment_artifact_records_clip_placement(tmp_path: Path) -> None
     row = json.loads(write_alignment_artifact(proj, result).read_text())["plans"][0]
     assert (row["source_id"], row["source_start"], row["source_end"]) == (None, 0.0, 10.0)
     assert row["rel_drift_sec"] == pytest.approx(-2.0)
+
+
+_PLAN_SHAPES: dict[str, dict[str, Any]] = {
+    "many_clip": {},
+    "shared_source": {"shared_source": True},
+    "bleed_copies": {"copy_host": True, "long_p": 0.0, "low_p": 0.0},
+    "long_words": {"long_p": 0.35},
+    "low_confidence": {"low_p": 0.5},
+    "punctuation_only": {"punct_p": 0.3},
+    "empty_reference": {"empty_ref": True},
+}
+
+
+def _many_clip_project(
+    tmp_path: Path,
+    *,
+    clips_per_track: int = 4,
+    words: int = 90,
+    shared_source: bool = False,
+    copy_host: bool = False,
+    long_p: float = 0.03,
+    low_p: float = 0.04,
+    punct_p: float = 0.0,
+    empty_ref: bool = False,
+) -> EpisodeProject:
+    """Three tracks, cross-track copies of one speech stream, one source per clip by default."""
+    rnd = random.Random(2890)
+    extra = random.Random(28900)
+    vocab = [f"w{i}" for i in range(40)] + ["The", "and,", "I'm", "Okay.", "3", "42%", "café", "--"]
+    stream = [rnd.choice(vocab) for _ in range(words * clips_per_track)]
+    p = EpisodeProject(meta=ProjectMeta(name="many", workspace_dir=str(tmp_path)))
+    for ti, tid in enumerate(["host", "guest", "guest2"]):
+        dur = words * clips_per_track * 0.4 + 20 + ti * 37.0
+        p.tracks.append(
+            Track(
+                id=tid,
+                label=tid,
+                role=TrackRole.DIALOGUE,
+                speaker=tid,
+                media=MediaAsset(path=f"raw/{tid}.wav", duration_sec=dur),
+            )
+        )
+        t = ti * 3.0
+        track_words: list[TranscriptWord] = []
+        for i, w in enumerate(stream):
+            own = (i // 10) % 3 == ti
+            text = w if own or rnd.random() < 0.4 else rnd.choice(vocab)
+            if copy_host and ti > 0:
+                text = w if extra.random() < 0.9 else rnd.choice(vocab)
+            long_word = rnd.random() < long_p
+            conf = 0.3 if rnd.random() < low_p else 0.9
+            if punct_p and extra.random() < punct_p:
+                text = extra.choice(["...", "--", ",", "?!", "'"])
+            track_words.append(
+                TranscriptWord(
+                    text=text, start=t, end=t + (3.0 if long_word else 0.3), confidence=conf
+                )
+            )
+            t += 0.4
+        if empty_ref and tid == "host":
+            track_words = []
+        if shared_source:
+            p.transcripts.append(Transcript(track_id=tid, words=track_words))
+            seg = words * 0.4
+            for c in range(clips_per_track):
+                p.clips.append(
+                    Clip(
+                        id=f"c_{tid}_{c}",
+                        track_id=tid,
+                        source_start=c * seg,
+                        source_end=(c + 1) * seg,
+                        timeline_start=c * seg,
+                    )
+                )
+            continue
+        for c in range(clips_per_track):
+            sl = track_words[c * words : (c + 1) * words]
+            t0 = sl[0].start if sl else ti * 3.0 + c * words * 0.4
+            sid = f"s_{tid}_{c}"
+            sl = [
+                TranscriptWord(
+                    text=w.text, start=w.start - t0, end=w.end - t0, confidence=w.confidence
+                )
+                for w in sl
+            ]
+            p.sources.append(
+                SourceRecording(
+                    id=sid,
+                    path=f"raw/{sid}.wav",
+                    duration_sec=words * 0.4 + 1 + ti * 3 + c * 0.37,
+                )
+            )
+            p.transcripts.append(Transcript(track_id=tid, source_id=sid, words=sl))
+            p.clips.append(
+                Clip(
+                    id=f"c_{tid}_{c}",
+                    track_id=tid,
+                    source_id=sid,
+                    source_start=0,
+                    source_end=words * 0.4,
+                    timeline_start=t0,
+                )
+            )
+    return p
+
+
+def _plan_snapshot(result: AlignResult) -> dict[str, Any]:
+    return {
+        "reference": result.reference_track_id,
+        "skipped": result.skipped_reason,
+        "summary": result.summary(),
+        "latency": repr(result.latency),
+        "lag_segments": repr(result.lag_segments),
+        "plans": [
+            tuple(repr(getattr(p, f.name)) for f in dataclasses.fields(p)) for p in result.plans
+        ],
+    }
+
+
+# Pre-hoist bodies (develop 37c578386), kept as the oracle for the hoisted paths.
+def _inline_own_speech_tokens(
+    tokens: list[WordToken],
+    peers: list[list[WordToken]],
+    *,
+    n: int = _ca.NGRAM_N,
+    min_confidence: float = 0.5,
+) -> list[WordToken]:
+    """Drop tokens that belong to n-grams shared with a peer (bleed copies)."""
+    peer_ngrams: set[str] = set()
+    for peer in peers:
+        parts = [normalize_token(w.text) for w in peer if w.confidence >= min_confidence]
+        parts = [p for p in parts if p]
+        for i in range(len(parts) - n + 1):
+            peer_ngrams.add(" ".join(parts[i : i + n]))
+
+    if not peer_ngrams:
+        return [w for w in tokens if w.confidence >= min_confidence]
+
+    keep = [False] * len(tokens)
+    parts = [normalize_token(w.text) for w in tokens]
+    conf_ok = [w.confidence >= min_confidence for w in tokens]
+    for i, _w in enumerate(tokens):
+        if not conf_ok[i] or not parts[i]:
+            continue
+        is_bleed = False
+        for start in range(max(0, i - n + 1), i + 1):
+            end = start + n
+            if end > len(parts):
+                continue
+            if not all(conf_ok[j] and parts[j] for j in range(start, end)):
+                continue
+            gram = " ".join(parts[start:end])
+            if gram in peer_ngrams:
+                is_bleed = True
+                break
+        if not is_bleed:
+            keep[i] = True
+    return [w for i, w in enumerate(tokens) if keep[i]]
+
+
+def _inline_bleed_phrase_offsets(
+    reference: list[WordToken],
+    source: list[WordToken],
+    *,
+    n: int = _ca.NGRAM_N,
+    min_confidence: float = 0.5,
+    agree_sec: float = _ca.BLEED_AGREE_SEC,
+    min_matches: int = _ca.MIN_BLEED_MATCHES,
+    min_share: float = _ca.BLEED_MIN_SHARE,
+) -> tuple[float | None, list[float], str | None]:
+    ref_parts = [
+        (normalize_token(w.text), w.start, w.end)
+        for w in reference
+        if w.confidence >= min_confidence and normalize_token(w.text)
+    ]
+    src_parts = [
+        (normalize_token(w.text), w.start, w.end)
+        for w in source
+        if w.confidence >= min_confidence and normalize_token(w.text)
+    ]
+    if len(ref_parts) < n or len(src_parts) < n:
+        return None, [], None
+
+    src_index: dict[str, list[tuple[float, float]]] = {}
+    for i in range(len(src_parts) - n + 1):
+        gram = " ".join(p[0] for p in src_parts[i : i + n])
+        src_index.setdefault(gram, []).append((src_parts[i][1], src_parts[i + n - 1][2]))
+
+    ref_counts: collections.Counter[str] = collections.Counter()
+    matches: list[tuple[str, float, list[tuple[float, float]]]] = []
+    for i in range(len(ref_parts) - n + 1):
+        gram = " ".join(p[0] for p in ref_parts[i : i + n])
+        ref_counts[gram] += 1
+        hits = src_index.get(gram)
+        if not hits:
+            continue
+        matches.append((gram, ref_parts[i][1], hits))
+
+    if len(matches) < min_matches:
+        return None, [], None
+
+    provisional: list[float] = []
+    for _gram, ref_start, hits in matches:
+        if len(hits) == 1:
+            provisional.append(ref_start - hits[0][0])
+    seed = float(statistics.median(provisional)) if provisional else 0.0
+
+    deltas: list[float] = []
+    weights: list[float] = []
+    samples: list[str] = []
+    for gram, ref_start, hits in matches:
+        best_hit = min(hits, key=lambda h: abs((ref_start - h[0]) - seed))
+        delta = ref_start - best_hit[0]
+        deltas.append(delta)
+        w = 1.0 / (ref_counts[gram] * len(hits))
+        weights.append(w * _ca.COMMON_NGRAM_WEIGHT if _is_common_ngram(gram) else w)
+        if len(samples) < 5:
+            samples.append(f"'{gram}' Δ={delta:+.2f}s")
+
+    if len(deltas) < min_matches:
+        return None, deltas, None
+
+    center = _weighted_median(deltas, weights)
+    keep = [i for i, d in enumerate(deltas) if abs(d - center) <= agree_sec]
+    clustered = [deltas[i] for i in keep]
+    total_w = sum(weights) or 1.0
+    share = sum(weights[i] for i in keep) / total_w
+    if len(clustered) < min_matches or share < min_share:
+        return (
+            None,
+            deltas,
+            (
+                f"bleed rejected: {len(clustered)}/{len(deltas)} n-grams agree "
+                f"(weighted share {share:.0%}; need >= {min_matches} and >= {min_share:.0%})"
+            ),
+        )
+    med = _weighted_median(clustered, [weights[i] for i in keep])
+    detail = f"{len(clustered)}/{len(deltas)} bleed n-grams (share {share:.0%}); " + "; ".join(
+        samples
+    )
+    return med, clustered, detail
+
+
+def _random_tokens(rnd: random.Random, n: int, vocab: list[str]) -> list[WordToken]:
+    out = []
+    for i in range(n):
+        text = rnd.choice(vocab)
+        conf = 0.3 if rnd.random() < 0.15 else 0.9
+        out.append(WordToken(text, i * 0.4 + rnd.random() * 0.05, i * 0.4 + 0.3, conf))
+    return out
+
+
+def test_hoisted_paths_match_inline_oracle_on_random_token_lists() -> None:
+    from podcast_mcp.edits.conversation_align import build_bleed_ref, peer_ngram_set
+
+    rnd = random.Random(2890)
+    vocab = ["a", "b", "c", "The", "the,", "I'm", "...", "--", "x1", "42%", "i", "don't", "know"]
+    for trial in range(120):
+        n = rnd.choice([2, 3, 4])
+        tokens = _random_tokens(rnd, rnd.randint(0, 40), vocab)
+        peers = [_random_tokens(rnd, rnd.randint(0, 30), vocab) for _ in range(rnd.randint(0, 3))]
+        grams = peer_ngram_set(peers, n=n)
+        want = _inline_own_speech_tokens(tokens, peers, n=n)
+        assert own_speech_tokens(tokens, peers, n=n) == want, trial
+        assert own_speech_tokens(tokens, [], n=n, peer_ngrams=grams) == want, trial
+
+        ref = _random_tokens(rnd, rnd.randint(0, 40), vocab)
+        src = _random_tokens(rnd, rnd.randint(0, 40), vocab)
+        kw: dict[str, Any] = {
+            "n": n,
+            "min_matches": rnd.choice([1, 2, 3]),
+            "min_share": rnd.choice([0.1, 0.3]),
+        }
+        want_b = _inline_bleed_phrase_offsets(ref, src, **kw)
+        assert bleed_phrase_offsets(ref, src, **kw) == want_b, trial
+        assert bleed_phrase_offsets([], src, ref_index=build_bleed_ref(ref, n=n), **kw) == want_b, (
+            trial
+        )
+
+
+def test_hoisted_peer_ngrams_never_cross_a_peer_list_boundary() -> None:
+    from podcast_mcp.edits.conversation_align import peer_ngram_set
+
+    def toks(text: str, conf: float = 0.9) -> list[WordToken]:
+        return [WordToken(w, i * 0.4, i * 0.4 + 0.3, conf) for i, w in enumerate(text.split())]
+
+    grams = peer_ngram_set([toks("a b c"), toks("x y"), toks("c d", 0.2), toks("")], n=2)
+    assert grams == {"a b", "b c", "x y"}
+
+
+def test_plan_normalizes_each_word_a_bounded_number_of_times(tmp_path: Path) -> None:
+    from podcast_mcp.edits import conversation_align as ca
+
+    p = _many_clip_project(tmp_path, clips_per_track=6, words=60)
+    calls = 0
+    real = ca.normalize_token
+
+    def counting(text: str) -> str:
+        nonlocal calls
+        calls += 1
+        return real(text)
+
+    with patch.object(ca, "normalize_token", counting):
+        ca.plan_conversation_alignment(p, defaults=load_defaults())
+    words = sum(len(t.words) for t in p.transcripts)
+    assert calls <= 40 * words, (calls, words)
+
+
+_GOLDEN_PLANS = json.loads(
+    (
+        Path(__file__).parent / "fixtures" / "conversation_align" / "golden_plans_2890.json"
+    ).read_text(encoding="utf-8")
+)
+
+
+@pytest.mark.parametrize("shape", sorted(_PLAN_SHAPES))
+def test_plan_matches_pre_hoist_golden(tmp_path: Path, shape: str) -> None:
+    project = _many_clip_project(tmp_path, **_PLAN_SHAPES[shape])
+    result = plan_conversation_alignment(project, defaults=load_defaults())
+    assert json.loads(json.dumps(_plan_snapshot(result))) == _GOLDEN_PLANS[shape]

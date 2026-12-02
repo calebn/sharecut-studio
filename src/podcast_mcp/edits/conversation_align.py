@@ -275,20 +275,37 @@ def transcript_for_clip(
     return words_to_tokens(list(chosen.words or []))
 
 
-def own_speech_tokens(
-    tokens: list[WordToken],
+def peer_ngram_set(
     peers: list[list[WordToken]],
     *,
     n: int = NGRAM_N,
     min_confidence: float = 0.5,
-) -> list[WordToken]:
-    """Drop tokens that belong to n-grams shared with a peer (bleed copies)."""
+) -> set[str]:
+    """Normalized n-grams of every peer list (grams never cross a list boundary)."""
     peer_ngrams: set[str] = set()
     for peer in peers:
         parts = [normalize_token(w.text) for w in peer if w.confidence >= min_confidence]
         parts = [p for p in parts if p]
         for i in range(len(parts) - n + 1):
             peer_ngrams.add(" ".join(parts[i : i + n]))
+    return peer_ngrams
+
+
+def own_speech_tokens(
+    tokens: list[WordToken],
+    peers: list[list[WordToken]],
+    *,
+    n: int = NGRAM_N,
+    min_confidence: float = 0.5,
+    peer_ngrams: set[str] | None = None,
+) -> list[WordToken]:
+    """Drop tokens that belong to n-grams shared with a peer (bleed copies).
+
+    ``peer_ngrams`` is the precomputed ``peer_ngram_set(peers, n=n, min_confidence=...)``;
+    when given, ``peers`` is not read.
+    """
+    if peer_ngrams is None:
+        peer_ngrams = peer_ngram_set(peers, n=n, min_confidence=min_confidence)
 
     if not peer_ngrams:
         return [w for w in tokens if w.confidence >= min_confidence]
@@ -334,12 +351,40 @@ def _weighted_median(values: list[float], weights: list[float]) -> float:
     return float(pairs[-1][0])
 
 
+class BleedRef(NamedTuple):
+    """Reference-side bleed data: it depends only on the reference words, n and min_confidence."""
+
+    parts: list[tuple[str, float, float]]  # (normalized text, start, end) per kept word
+    grams: list[str]  # the n-gram starting at each part, in order
+    counts: collections.Counter[str]
+
+
+def build_bleed_ref(
+    tokens: list[WordToken], *, n: int = NGRAM_N, min_confidence: float = 0.5
+) -> BleedRef:
+    parts = bleed_parts(tokens, min_confidence=min_confidence)
+    grams = [" ".join(p[0] for p in parts[i : i + n]) for i in range(len(parts) - n + 1)]
+    return BleedRef(parts, grams, collections.Counter(grams))
+
+
+def bleed_parts(
+    tokens: list[WordToken], *, min_confidence: float = 0.5
+) -> list[tuple[str, float, float]]:
+    """(normalized text, start, end) of each confident, non-empty word."""
+    out: list[tuple[str, float, float]] = []
+    for w in tokens:
+        if w.confidence >= min_confidence and (norm := normalize_token(w.text)):
+            out.append((norm, w.start, w.end))
+    return out
+
+
 def bleed_phrase_offsets(
     reference: list[WordToken],
     source: list[WordToken],
     *,
     n: int = NGRAM_N,
     min_confidence: float = 0.5,
+    ref_index: BleedRef | None = None,
     agree_sec: float = BLEED_AGREE_SEC,
     min_matches: int = MIN_BLEED_MATCHES,
     min_share: float = BLEED_MIN_SHARE,
@@ -356,17 +401,14 @@ def bleed_phrase_offsets(
     ``agree_sec`` of the weighted median **and** carry at least ``min_share`` of
     the total weight. Weight is ``1/(ref_count*src_count)`` per n-gram, times
     ``COMMON_NGRAM_WEIGHT`` for filler-only n-grams ("i don't know").
+
+    ``ref_index`` is the precomputed ``build_bleed_ref(reference, n=n, min_confidence=...)``;
+    when given, ``reference`` is not read.
     """
-    ref_parts = [
-        (normalize_token(w.text), w.start, w.end)
-        for w in reference
-        if w.confidence >= min_confidence and normalize_token(w.text)
-    ]
-    src_parts = [
-        (normalize_token(w.text), w.start, w.end)
-        for w in source
-        if w.confidence >= min_confidence and normalize_token(w.text)
-    ]
+    if ref_index is None:
+        ref_index = build_bleed_ref(reference, n=n, min_confidence=min_confidence)
+    ref_parts, ref_grams, ref_counts = ref_index
+    src_parts = bleed_parts(source, min_confidence=min_confidence)
     if len(ref_parts) < n or len(src_parts) < n:
         return None, [], None
 
@@ -375,11 +417,8 @@ def bleed_phrase_offsets(
         gram = " ".join(p[0] for p in src_parts[i : i + n])
         src_index.setdefault(gram, []).append((src_parts[i][1], src_parts[i + n - 1][2]))
 
-    ref_counts: collections.Counter[str] = collections.Counter()
     matches: list[tuple[str, float, list[tuple[float, float]]]] = []
-    for i in range(len(ref_parts) - n + 1):
-        gram = " ".join(p[0] for p in ref_parts[i : i + n])
-        ref_counts[gram] += 1
+    for i, gram in enumerate(ref_grams):
         hits = src_index.get(gram)
         if not hits:
             continue
@@ -1013,12 +1052,32 @@ def _own_speech_intervals(
     *,
     ngram_n: int = NGRAM_N,
     max_word_sec: float = MAX_WORD_AUDIBILITY_SEC,
+    peer_ngrams: set[str] | None = None,
 ) -> list[tuple[float, float]]:
-    """Own-speech islands after dropping long ASR tokens and peer bleed n-grams."""
+    """Own-speech islands after dropping long ASR tokens and peer bleed n-grams.
+
+    ``peer_ngrams`` must be ``peer_ngram_set`` of the long-word-filtered peers
+    (see ``_track_peer_ngrams``); when given, ``peers`` is not read.
+    """
     tokens_occ = filter_long_tokens(tokens, max_word_sec=max_word_sec)
-    peers_occ = [filter_long_tokens(p, max_word_sec=max_word_sec) for p in peers]
-    own = own_speech_tokens(tokens_occ, peers_occ, n=ngram_n)
+    if peer_ngrams is None:
+        peers_occ = [filter_long_tokens(p, max_word_sec=max_word_sec) for p in peers]
+        peer_ngrams = peer_ngram_set(peers_occ, n=ngram_n)
+    own = own_speech_tokens(tokens_occ, [], n=ngram_n, peer_ngrams=peer_ngrams)
     return speech_intervals(own)
+
+
+def _track_peer_ngrams(
+    units: Sequence[tuple[Track, Clip, list[WordToken], float]],
+    track_id: str,
+    *,
+    ngram_n: int,
+    max_word_sec: float,
+) -> set[str]:
+    """Bleed n-grams of every other track's units, as ``_own_speech_intervals`` builds them."""
+    peers = [tok for t, _c, tok, _d in units if t.id != track_id]
+    peers_occ = [filter_long_tokens(p, max_word_sec=max_word_sec) for p in peers]
+    return peer_ngram_set(peers_occ, n=ngram_n)
 
 
 def _first_utterance_from_intervals(
@@ -1313,12 +1372,15 @@ def _score_one_clip(
     cancel_check: Callable[[], bool] | None = None,
     bleed_ref_tokens: list[WordToken] | None = None,
     min_bleed_share: float = BLEED_MIN_SHARE,
+    peer_ngrams: set[str] | None = None,
+    bleed_ref_index: BleedRef | None = None,
 ) -> ClipAlignPlan:
     own_iv = _own_speech_intervals(
         tokens,
         peers_tokens,
         ngram_n=ngram_n,
         max_word_sec=max_word_sec,
+        peer_ngrams=peer_ngrams,
     )
 
     bleed_ref = list(bleed_ref_tokens) if bleed_ref_tokens is not None else []
@@ -1329,6 +1391,7 @@ def _score_one_clip(
         bleed_ref,
         tokens,
         n=ngram_n,
+        ref_index=bleed_ref_index,
         min_matches=min_bleed,
         min_share=min_bleed_share,
     )
@@ -1533,11 +1596,27 @@ def plan_conversation_alignment(
         if t.id == ref_track.id:
             ref_tokens.extend(tok)
 
+    peer_ngrams_by_track: dict[str, set[str]] = {}
+
+    def peer_ngrams_for(track: Track) -> set[str]:
+        grams = peer_ngrams_by_track.get(track.id)
+        if grams is None:
+            grams = _track_peer_ngrams(units, track.id, ngram_n=ngram_n, max_word_sec=max_word_sec)
+            peer_ngrams_by_track[track.id] = grams
+        return grams
+
+    ref_bleed_index = build_bleed_ref(ref_tokens, n=ngram_n) if ref_tokens else None
+
     def placed_intervals(
         track: Track, tokens: list[WordToken], offset: float
     ) -> list[tuple[float, float]]:
-        peers = [tok for t, _c, tok, _d in units if t.id != track.id]
-        own_iv = _own_speech_intervals(tokens, peers, ngram_n=ngram_n, max_word_sec=max_word_sec)
+        own_iv = _own_speech_intervals(
+            tokens,
+            [],
+            ngram_n=ngram_n,
+            max_word_sec=max_word_sec,
+            peer_ngrams=peer_ngrams_for(track),
+        )
         return [(s + offset, e + offset) for s, e in own_iv]
 
     def rebuild_placed() -> dict[tuple[str, str], list[tuple[float, float]]]:
@@ -1610,6 +1689,8 @@ def plan_conversation_alignment(
                     cancel_check=cancel_check,
                     bleed_ref_tokens=ref_tokens,
                     min_bleed_share=min_bleed_share,
+                    peer_ngrams=peer_ngrams_for(track),
+                    bleed_ref_index=ref_bleed_index,
                 )
                 scored = _confirm_large_move(
                     scored,
