@@ -987,7 +987,6 @@ CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
             "CutRange",
             "DeleteClip",
             "FadeJoins",
-            "FillRoomTone",
             "MoveClips",
             "RollClipJoin",
             "SetClipFade",
@@ -1011,6 +1010,7 @@ CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
     "SetEnvelope": Cannot("the player applies volume envelopes over the artifacts"),
     "SetJoinFadeLimit": Cannot("caps only fades the automatic join writers pick later"),
     "SetTrackFader": Cannot("the player applies the mix fader"),
+    "SetTrackMeta": Cannot("the voice track's clips still play its primary recording", DIALOGUE),
     "SetTrackMute": Cannot("the player applies the mix mute"),
     "VerifyTranscript": Cannot(WORD_TEXT),
 }

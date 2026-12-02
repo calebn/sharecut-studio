@@ -1798,17 +1798,16 @@ reuse the accepted generation without saving or rendering. Preparation failures
 log a host warning and preserve best-effort sharing. Later edits can require a new
 generation. Standalone `ensure_track_proxy` still grants no aggregate authority.
 
-The manifest's project basis records the history head as provenance and binds
-render hashes and complete clip rows to occurrence artifact references; the client
-matches on the render hashes and clip rows only. `select_manifest` names what a full
-manifest builds (a legacy artifact per dialogue track, an occurrence per restored clip,
-a recording per origin track and source that is not that track's own media), and
-`_ensure` captures exactly that selection for a full manifest. `project_basis` records in `render_hashes`, for every track
-those artifacts read, of any role, a digest of its `proxy_render_hash`, its
-`track_render_hash` and its part of the selection (whether it has a legacy artifact, which
-recordings and which restored clips read it), so a role change that adds or drops an
-artifact moves the key even when no hash input changed. An effect on a music
-track with its own sourced clips therefore moves the music entry. Suppressed words
+The manifest's project basis records the history head as provenance. The client
+matches on the render hashes and complete clip rows. `select_manifest` includes
+a primary proxy for every dialogue track and for each other track whose primary
+media a clip plays. An explicit source ID that resolves to the same media uses
+that primary proxy. A distinct source uses a recording proxy, and a restored
+clip uses its occurrence proxy. `_ensure` captures the selected artifacts.
+`project_basis` combines each track's `proxy_render_hash`, `track_render_hash`,
+and selected artifacts in its `render_hashes` entry. A role change preserves
+the key when it leaves the inputs and selection the same. An effect on a music
+track whose media a clip plays changes the music entry. Suppressed words
 enter `proxy_render_hash` only on a gated track, since only the transcript gate reads
 them, so suppressing a word on an ungated track leaves its artifacts and the key as
 they were.

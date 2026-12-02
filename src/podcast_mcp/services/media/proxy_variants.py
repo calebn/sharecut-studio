@@ -147,10 +147,6 @@ def project_basis(project: EpisodeProject, defaults: EffectiveConfig) -> ProxyPr
 
 @dataclass(frozen=True)
 class ManifestSelection:
-    """What a full manifest builds: a legacy artifact per dialogue track, an occurrence per
-    restored clip, and a recording per (origin track, source) another clip plays when that
-    source is not its origin track's own media."""
-
     legacy: tuple[str, ...]
     restored: tuple[str, ...]
     recordings: dict[str, tuple[str, str]]
@@ -170,29 +166,31 @@ def select_manifest(
 
 
 def _select(project: EpisodeProject, origin: Callable[[Clip], str]) -> ManifestSelection:
-    legacy = tuple(dialogue_track_ids(project))
+    legacy = dict.fromkeys(dialogue_track_ids(project))
     restored: list[str] = []
     recordings: dict[str, tuple[str, str]] = {}
-    reads = list(legacy)
+    reads = dict.fromkeys(legacy)
     plays_primary: dict[tuple[str, str], bool] = {}
     for clip in project.clips:
+        context = origin(clip)
+        reads[context] = None
         if clip.bleed_restore is not None and clip.bleed_restore.regions:
             restored.append(clip.id)
-            reads += [origin(clip), clip.track_id]
+            reads[clip.track_id] = None
             continue
-        if clip.source_id is None:
-            continue
-        key = origin(clip), clip.source_id
-        if key not in plays_primary:
-            plays_primary[key] = None in project.equivalent_source_ids(*key)
-        if not plays_primary[key]:
-            recordings[clip.id] = key
-            reads.append(key[0])
+        if clip.source_id is not None:
+            key = context, clip.source_id
+            if key not in plays_primary:
+                plays_primary[key] = None in project.equivalent_source_ids(*key)
+            if not plays_primary[key]:
+                recordings[clip.id] = key
+                continue
+        legacy[context] = None
     return ManifestSelection(
-        legacy=legacy,
+        legacy=tuple(legacy),
         restored=tuple(restored),
         recordings=recordings,
-        track_ids=tuple(dict.fromkeys(reads)),
+        track_ids=tuple(reads),
     )
 
 
