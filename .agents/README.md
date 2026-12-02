@@ -70,15 +70,17 @@ Each `SKILL.md` YAML `description` is the **discovery field** for clients that l
 `scripts/receipts.py` gives lanes without Claude's tooling a ledger and a local pre-merge check. It sits beside `scripts/poteto_issue_gate.py`, which checks the claim and the PR, and does not replace it. Receipts are **self-attested**: the ledger is a hash chain in the clone's git common dir (`receipts/<issue>.jsonl`), so anyone with write access can forge or delete it. The check is **local and advisory**. No CI job reads it and it posts nothing.
 
 ```bash
-python3 scripts/receipts.py claim ISSUE --playbook feature --agent AGENT
-python3 scripts/receipts.py step ISSUE implement --agent AGENT --evidence commit:SHA --result done
+python3 scripts/receipts.py claim ISSUE --playbook feature --agent IMPLEMENTER
+python3 scripts/receipts.py step ISSUE implement --agent IMPLEMENTER --evidence commit:SHA --result done
 python3 scripts/receipts.py lane ISSUE --head SHA40 --lane audit --focus security \
-  --agent AGENT --result PASS --output lane-output.txt
+  --agent LANE_AGENT --result PASS --output lane-output.txt
 python3 scripts/receipts.py show ISSUE
 python3 scripts/receipts.py gate ISSUE --pr N --head SHA40
 ```
 
-`gate` reads the PR and its check runs with GET requests, prints every reason it refuses, and on a pass appends a `gate` row and prints `expectedHeadSha`. The ledger is per clone, so run the gate where the lanes were logged. Exit codes: 0 pass, 1 refusal, 2 usage or environment error.
+`ISSUE`, `N`, `SHA` (a commit, 7 to 40 hex) and `SHA40` (the full 40-hex PR head) are placeholders. The agent that implemented or reviewed an issue may not run a lane, so each lane needs an agent id of its own. The gate needs, for the claimed playbook, every step in `PLAYBOOKS` in the script that has no `?` (`feature`: `bound`, `how`, `architect` or `arena`, `implement`, `self-proof`, `deslop`, `no-comments`, `interrogate`), then one lane each of `gates`, `live`, `regression` and `audit` (two distinct foci) at the PR head. Run `show ISSUE` to see what is still missing.
+
+`gate` reads the PR and its check runs with GET requests, refuses unless `--repo` (optional) equals the origin repo, the PR targets the base branch in `config/branches.json` and `required_jobs` is not empty. It prints every reason it refuses, and on a pass appends a `gate` row and prints `expectedHeadSha`. The ledger is per clone, so run the gate where the lanes were logged. Exit codes: 0 pass, 1 refusal, 2 usage or environment error.
 
 Accepted risks:
 
