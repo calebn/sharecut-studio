@@ -26,6 +26,7 @@ import { plainError } from "../utils/plainError";
 import type { NeedTarget } from "./capability";
 import {
   canPickFolderOf,
+  displayModelFailure,
   downloadRows,
   engineOf,
   failureKey,
@@ -432,13 +433,20 @@ export function ModelsProvider({ children }: { children: ReactNode }) {
         const failure = state.failures[failureKey(target.id, target.variant)];
         if (
           row &&
+          status &&
           failure &&
           observation.kind !== "current" &&
           row.state.kind !== "queued" &&
           row.state.kind !== "downloading"
         ) {
           return {
-            row: { ...row, state: { kind: "failed", failure } },
+            row: {
+              ...row,
+              state: {
+                kind: "failed",
+                failure: displayModelFailure(failure, row, status.models),
+              },
+            },
             observation,
           };
         }

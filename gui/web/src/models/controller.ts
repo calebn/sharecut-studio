@@ -14,6 +14,7 @@ import type {
   ModelObservation,
   ModelState,
   ModelView,
+  StoredModelFailure,
   VariantStatuses,
 } from "./types";
 import { unsupportedSentence } from "./unsupported";
@@ -248,7 +249,7 @@ export function overlay(
     const state = rowState(row, {
       live,
       foreign,
-      failure,
+      failure: failure && displayModelFailure(failure, row, status.models),
       starting: startingModelIds.includes(row.id),
       readState,
       variant,
@@ -312,28 +313,37 @@ type ComponentResult = {
   failure?: { kind?: ModelFailure["kind"]; plain?: string };
 };
 
-const ENGINE_LABELS: Record<string, string> = {
-  "speaker-ecapa": "Speaker recognition (ECAPA, ONNX)",
-};
+type ModelLabel = Pick<BootstrapStatus["models"][number], "id" | "label">;
+const DOWNLOAD_FAILED = "The download failed.";
 
-function rowLabelled(id: string, plain: string): string {
-  const engine = ENGINE_LABELS[id];
-  return engine
-    ? plain.split(engine).join(capabilityOf(id, engine).name)
-    : plain;
+function guiFailure(kind: ModelFailure["kind"], plain: string): ModelFailure {
+  if (kind === "pin_mismatch") {
+    return { kind, plain: "The downloaded model is not the expected version." };
+  }
+  return { kind, plain };
 }
 
-function guiFailure(
-  kind: ModelFailure["kind"],
-  plain: string,
-  id: string,
+export function displayModelFailure(
+  { kind, plain, jobWide }: StoredModelFailure,
+  model: ModelLabel,
+  models: readonly ModelLabel[],
 ): ModelFailure {
+  if (jobWide) {
+    const subjects = models.filter(
+      ({ id, label }) =>
+        label && capabilityOf(id, "").name && plain.includes(label),
+    );
+    if (subjects.length === 1 && subjects[0]?.id !== model.id) {
+      return { kind, plain: DOWNLOAD_FAILED };
+    }
+  }
+  const name = capabilityOf(model.id, model.label).name;
   return {
     kind,
     plain:
-      kind === "pin_mismatch"
-        ? "The downloaded model is not the expected version."
-        : rowLabelled(id, plain),
+      model.label && name !== model.label
+        ? plain.replaceAll(model.label, () => name)
+        : plain,
   };
 }
 
@@ -353,19 +363,15 @@ export function jobFailures(
     job.result as { results?: Record<string, ComponentResult> } | null
   )?.results;
   if (!results) {
+    const failure: StoredModelFailure = {
+      ...guiFailure(
+        job.failure?.kind ?? null,
+        job.failure?.plain ?? job.error ?? job.message ?? DOWNLOAD_FAILED,
+      ),
+      jobWide: true,
+    };
     return Object.fromEntries(
-      ids.map((id) => [
-        failureKey(id, job.whisper_model),
-        job.failure
-          ? guiFailure(job.failure.kind, job.failure.plain, id)
-          : {
-              kind: null,
-              plain: rowLabelled(
-                id,
-                job.error ?? job.message ?? "The download failed.",
-              ),
-            },
-      ]),
+      ids.map((id) => [failureKey(id, job.whisper_model), failure]),
     );
   }
   const out: ModelFailures = {};
@@ -374,13 +380,12 @@ export function jobFailures(
       out[failureKey(id, job.whisper_model)] = guiFailure(
         result.failure.kind ?? null,
         result.failure.plain,
-        id,
       );
     } else if (result.ok === false) {
-      out[failureKey(id, job.whisper_model)] = {
-        kind: null,
-        plain: rowLabelled(id, result.error ?? "The download failed."),
-      };
+      out[failureKey(id, job.whisper_model)] = guiFailure(
+        null,
+        result.error ?? DOWNLOAD_FAILED,
+      );
     }
   }
   return out;
@@ -425,7 +430,7 @@ export function downloadRows(
           ...row,
           state: {
             kind: "failed",
-            failure: { kind: null, plain: "The download failed." },
+            failure: { kind: null, plain: DOWNLOAD_FAILED },
           },
         },
       ];
