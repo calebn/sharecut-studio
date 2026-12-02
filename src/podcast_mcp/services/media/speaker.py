@@ -34,6 +34,13 @@ from podcast_mcp.engines.waveform_media import schedule_track_waveforms
 from podcast_mcp.models import SpeakerSplitCrosstalk
 from podcast_mcp.project.transcript_context import context_lock, load_transcript_context
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media.speaker_results import (
+    CompareError,
+    PairComparison,
+    SpeakerCountSaved,
+    SpeakerDoctor,
+    SpeakerEnrollment,
+)
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.progress import (
     ProgressReporter,
@@ -45,16 +52,24 @@ from podcast_mcp.util.timebase import TimelineSec
 from podcast_mcp.util.tracks import track_audio_path
 
 
+def _doctor_report() -> SpeakerDoctor:
+    report = speaker_doctor()
+    return {
+        "available_backends": report["available_backends"],
+        "recommended": report["recommended"],
+    }
+
+
 class SpeakerService:
     def __init__(self, workspace: ProjectWorkspace) -> None:
         self.ws = workspace
 
     @staticmethod
-    def doctor_static() -> dict[str, Any]:
-        return speaker_doctor()
+    def doctor_static() -> SpeakerDoctor:
+        return _doctor_report()
 
-    def doctor(self) -> dict[str, Any]:
-        return speaker_doctor()
+    def doctor(self) -> SpeakerDoctor:
+        return _doctor_report()
 
     def profiles(self) -> list[dict[str, Any]]:
         return list_profiles(self.ws.project)
@@ -64,7 +79,7 @@ class SpeakerService:
         count: int,
         *,
         source: str = "user",
-    ) -> dict[str, Any]:
+    ) -> SpeakerCountSaved:
         workspace = self.ws.project.workspace_path()
         with context_lock(workspace):
             ctx = load_transcript_context(workspace)
@@ -89,7 +104,7 @@ class SpeakerService:
         end_sec: float | None = None,
         home_track_id: str | None = None,
         progress: ProgressReporter | None = None,
-    ) -> dict[str, Any]:
+    ) -> SpeakerEnrollment:
         ctx = load_transcript_context(self.ws.project.workspace_path())
         backend = resolve_speaker_backend()
         enrolled: list[str] = []
@@ -177,7 +192,7 @@ class SpeakerService:
         track_b: str,
         start_b: float,
         end_b: float,
-    ) -> dict[str, Any]:
+    ) -> PairComparison | CompareError:
         ctx = load_transcript_context(self.ws.project.workspace_path())
         backend = resolve_speaker_backend()
         wa = score_window(self.ws.project, track_a, start_a, end_a, ctx.speaker_id, backend)
@@ -456,7 +471,7 @@ class SpeakerService:
 
 def coerce_enrollment(
     raw: Mapping[str, Sequence[Sequence[float]]] | None,
-) -> dict[str, list[tuple[float, float]]] | None:
+) -> Mapping[str, list[tuple[float, float]]] | None:
     """An enrollment map from JSON-shaped ``[[start, end], ...]`` spans to what ``split_speakers`` takes."""
     if not raw:
         return None

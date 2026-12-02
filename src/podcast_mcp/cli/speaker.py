@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 import typer
 
@@ -73,6 +75,7 @@ def speaker_compare_cmd(
 ) -> None:
     ws = ProjectWorkspace.open(project)
     svc = SpeakerService(ws)
+    result: Mapping[str, Any]
     if (
         track_a
         and track_b
