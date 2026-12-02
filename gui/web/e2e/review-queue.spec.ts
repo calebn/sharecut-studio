@@ -65,6 +65,10 @@ test("Keep, then Undo from the toast returns the row selected with focus on the 
   await withShareableProject(
     async (projectPath) => {
       await openQueue(page, projectPath);
+      // Wait for the transcript check before Keep chooses the next row.
+      await expect(
+        page.getByRole("button", { name: "Checks, 1" }),
+      ).toBeVisible();
       await page.locator(".sys-queue-main", { hasText: "0:02" }).click();
       await expect(selectedRow(page)).toContainText("0:02");
       await page
