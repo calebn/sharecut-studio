@@ -816,9 +816,9 @@ and a 10 px slop, after the iOS and Android long-press defaults it cites.
   the chips are 44 px; in a fan centred on the press point (not swung from a
   side edge) the middle chip of a three- or five-chip fan sits 56 px above the
   finger (to its centre) and the outer chips 50 px. The farthest outer chip's
-  lower edge is always 28 px from the finger. At larger text the chips grow with `--touch-min`, the
+  edge nearer the finger (its lower edge when the fan opens above, its upper edge when it opens below) is always 28 px from the finger. At larger text the chips grow with `--touch-min`, the
   gap, sag and rise grow with them and the caption room follows the root font,
-  while the farther outer chip's lower edge stays 28 px from the finger (after a
+  while the farther outer chip's edge nearer the finger stays 28 px from it (after a
   swing from a side edge the nearer one clears it by more). In a box too narrow
   or too short for the fan and its caption the chips shrink toward 44 px, never
   under it, and the caption is capped at its root-font width or the box width
