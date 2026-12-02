@@ -55,6 +55,7 @@ from podcast_mcp.project.io import (
 )
 from podcast_mcp.services.app import recent_peaks
 from podcast_mcp.services.app.recent_cards_results import RecentCard, RecentCardBase, RecentChip
+from podcast_mcp.services.app.workspace import resolve_workspace_dir
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.atomic_file import atomic_write
 from podcast_mcp.util.coded_error import CodedError
@@ -474,7 +475,16 @@ def default_workspace_dir(name: str) -> Path:
     ``com1``) is refused with ``project_name_reserved``, never renamed.
     """
     root = settings.text("PODCAST_WORKSPACE_ROOT")
-    base = (Path(root).expanduser() if root else host_platform.data_roots().workspace).resolve()
+    if root:
+        try:
+            base = resolve_workspace_dir(root)
+        except CodedError as exc:
+            raise CodedError(
+                f"PODCAST_WORKSPACE_ROOT is set to {root!a}, which cannot be used: {exc}",
+                code="project_path_invalid",
+            ) from exc
+    else:
+        base = host_platform.data_roots().workspace.resolve()
     clean = "".join(c for c in name if c not in '/\\:*?"<>|\0').strip(" .") or "episode"
     word = clean.split(".", 1)[0]
     if word.upper() in _WINDOWS_RESERVED:
