@@ -4,7 +4,8 @@ import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 import { timelineTestIds } from "../src/timeline/selectors";
 import { e2eProjectPath } from "./env";
-import { withShareableProject } from "./shareableProject";
+import { createScriptRecordingIdentityProject } from "./scriptRecordingIdentityProject";
+import { switchE2eProject, withShareableProject } from "./shareableProject";
 import {
   createReviewShare,
   openGuestShare,
@@ -230,4 +231,107 @@ test.describe("pyramid waveforms", () => {
       }
     });
   });
+});
+
+const TIMED_PIECES = 31;
+
+function createManyPieceProject(prefix: string) {
+  const created = createScriptRecordingIdentityProject(prefix);
+  const project = JSON.parse(fs.readFileSync(created.projectPath, "utf8"));
+  project.timeline.clips = [
+    {
+      id: "timed",
+      track_id: "host",
+      source_id: "primary",
+      source_start: 0,
+      source_end: 8,
+      timeline_start: 0,
+      fade_in_ms: 0,
+      fade_out_ms: 0,
+      join_in_mode: "fade",
+      mute_regions: [],
+      timing: {
+        kind: "step",
+        method: "bleed_lag",
+        steps: Array.from({ length: TIMED_PIECES - 1 }, (_, i) => ({
+          at: (i + 1) * 0.25,
+          delta_sec: 0.1,
+        })),
+      },
+    },
+  ];
+  project.timeline.duration_sec = 8 + (TIMED_PIECES - 1) * 0.1;
+  fs.writeFileSync(created.projectPath, JSON.stringify(project));
+  return created;
+}
+
+test("a visible timed clip mounts waveform pieces on its first frames", async ({
+  page,
+}) => {
+  await withShareableProject(
+    async (projectPath) => {
+      await page.addInitScript(
+        ({ clipId, pieceId }) => {
+          const state = window as Window & { pieceCounts?: number[] };
+          const pieceCounts: number[] = [];
+          state.pieceCounts = pieceCounts;
+          function sample() {
+            const clip = document.querySelector(
+              '[data-clip-id="timed"][data-testid="' + clipId + '"]',
+            );
+            const timeline = document.querySelector(".timeline-scroll");
+            if (clip && timeline) {
+              const visible = timeline.getBoundingClientRect();
+              const bounds = clip.getBoundingClientRect();
+              if (
+                visible.width > 0 &&
+                visible.height > 0 &&
+                bounds.width > 0 &&
+                bounds.right > visible.left &&
+                bounds.left < visible.right &&
+                bounds.bottom > visible.top &&
+                bounds.top < visible.bottom
+              ) {
+                pieceCounts.push(
+                  clip.querySelectorAll('[data-testid="' + pieceId + '"]')
+                    .length,
+                );
+              }
+            }
+            if (pieceCounts.length < 8) requestAnimationFrame(sample);
+          }
+          requestAnimationFrame(sample);
+        },
+        {
+          clipId: timelineTestIds.clip,
+          pieceId: timelineTestIds.waveformPiece,
+        },
+      );
+      await openProject(page, projectPath);
+      const counts = () =>
+        page.evaluate(
+          () =>
+            (window as Window & { pieceCounts?: number[] }).pieceCounts ?? [],
+        );
+      await expect.poll(async () => (await counts()).length).toBe(8);
+      const frames = await counts();
+      expect(frames.every((count) => count > 0 && count <= TIMED_PIECES)).toBe(
+        true,
+      );
+
+      const scroller = page.locator(".timeline-scroll");
+      const viewportWidth = await scroller.evaluate((node) => node.clientWidth);
+      await zoomTimelineIn(page, {
+        maxSteps: 16,
+        minRangePx: viewportWidth * 3,
+      });
+      const mountedPieces = page
+        .locator('[data-clip-id="timed"]')
+        .getByTestId(timelineTestIds.waveformPiece);
+      await expect.poll(() => mountedPieces.count()).toBeLessThan(TIMED_PIECES);
+      await expect(mountedPieces.first()).toBeAttached();
+    },
+    switchE2eProject,
+    createManyPieceProject,
+  );
 });
