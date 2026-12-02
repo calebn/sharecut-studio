@@ -342,6 +342,7 @@ export function prepareSessions(input: SessionsInput): PrepareSession[] {
 
 export type ReadyInput = {
   sourceCount: number;
+  enabledSteps?: readonly string[];
   ingestBusy: boolean;
   transcribed: boolean;
   /** The job was seen with the audio on the tracks now, so it covered every source. */
@@ -845,10 +846,16 @@ function idleTranscribeDetail(
 ): string {
   const status =
     job && input.jobCoversMedia ? "Not transcribed yet" : "Not started";
-  const what =
-    input.sourceCount === 1
+  const promisedSteps = ["transcribe_tracks", "clean_audio", "balance_tracks"];
+  if (input.sourceCount > 1) promisedSteps.push("align_tracks");
+  const enabledSteps = input.enabledSteps;
+  const hasAllPromisedSteps =
+    !enabledSteps || promisedSteps.every((step) => enabledSteps.includes(step));
+  const what = hasAllPromisedSteps
+    ? input.sourceCount === 1
       ? "Transcribes your audio, then cleans and levels it."
-      : "Transcribes your audio, then lines up, cleans and levels the tracks.";
+      : "Transcribes your audio, then lines up, cleans and levels the tracks."
+    : "Runs the steps selected in Advanced.";
   return `${status}. ${what} Time depends on this computer.`;
 }
 

@@ -273,6 +273,7 @@ export function usePrepareModel(): PrepareModel {
     : null;
   const rows = readyRows({
     sourceCount,
+    enabledSteps: cfg?.enabled_steps,
     ingestBusy,
     transcribed: sourceCount > 0 && untranscribed.length === 0,
     jobCoversMedia,
