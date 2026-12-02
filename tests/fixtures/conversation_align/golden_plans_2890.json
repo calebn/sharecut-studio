@@ -1321,5 +1321,59 @@
   "reference": "host",
   "skipped": null,
   "summary": "12 clips; all near identity (ref=host); held unconfirmed guest:-3.00s, guest:-3.00s, guest:-3.00s, guest:-3.00s, guest2:-6.00s, guest2:-6.00s, +2 more"
+ },
+ "gaps": {
+  "reference": "host",
+  "skipped": null,
+  "summary": "2 moved (guest:+5.82s/gaps, guest2:-2.16s/gaps); ref=host",
+  "latency": "None",
+  "lag_segments": "{}",
+  "plans": [
+   [
+    "'host'",
+    "'c_host'",
+    "0.0",
+    "'reference'",
+    "'reference track'",
+    "None",
+    "None",
+    "False",
+    "None",
+    "None",
+    "None",
+    "None",
+    "None"
+   ],
+   [
+    "'guest'",
+    "'c_guest'",
+    "5.82",
+    "'gaps'",
+    "'gap score; islands=9; bleed rejected: 5/52 n-grams agree (weighted share 11%; need >= 5 and >= 30%); confirmed by acoustic median=+0.000s'",
+    "5.82",
+    "None",
+    "False",
+    "5.82",
+    "True",
+    "None",
+    "None",
+    "None"
+   ],
+   [
+    "'guest2'",
+    "'c_guest2'",
+    "-2.16",
+    "'gaps'",
+    "'gap score; islands=6; bleed rejected: 2/48 n-grams agree (weighted share 3%; need >= 5 and >= 30%); confirmed by acoustic median=+0.000s'",
+    "-2.16",
+    "None",
+    "False",
+    "-2.16",
+    "True",
+    "None",
+    "None",
+    "None"
+   ]
+  ]
  }
 }
