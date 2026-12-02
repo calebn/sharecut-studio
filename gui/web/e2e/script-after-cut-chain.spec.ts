@@ -64,7 +64,7 @@ async function holdAppliedWordCut(page: Page) {
 
 async function walkChain(page: Page, settled: boolean) {
   await servePendingEditsCleared(page);
-  let allowDetail: ReturnType<typeof deferred> | undefined;
+  let allowDetail: ReturnType<typeof deferred<void>> | undefined;
   let detailHeld = false;
   if (!settled) {
     await page.route(
