@@ -121,6 +121,7 @@ async function trimEndAt(page: Page, finger: Finger, clip: Clip) {
   await finger.up();
   const handle = page.locator(trimEnd(clip));
   await expect(handle).toBeVisible();
+  await expect(handle).toHaveCSS("pointer-events", "auto");
   await waitForSettledLayout(handle);
   return centerOf(page, trimEnd(clip));
 }
@@ -147,7 +148,7 @@ test("jog: moves a trim end exactly one 10 ms step and saves it", async ({
   );
   await expect(page.locator("[data-hit-armed]")).toHaveCount(1);
   await expect(precisionLayer(page)).toHaveAttribute("data-mode", "precision");
-  await waitForSettledLayout(precisionLayer(page));
+  await waitForSettledLayout(page.locator(".precision-jog"));
   await frame(page, info, `precision-${variant}-armed-${browserName}`);
   await finger.up();
   const pad = await page.locator(".precision-jog-pad").boundingBox();
