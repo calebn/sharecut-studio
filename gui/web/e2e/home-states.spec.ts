@@ -50,6 +50,30 @@ test.describe("Home states", () => {
     await expectNoHorizontalScroll(page);
   });
 
+  test("Home Setup recovery prose fits narrow phones at large text", async ({
+    page,
+  }) => {
+    await mockBootstrap(page, { ffmpeg: "missing" });
+    await mockRecents(page, []);
+    await openHome(page, { dismissSetup: false });
+    await setRootFontSize(page, 32);
+    const setup = page.locator(".sys-setup");
+    const detail = setup.getByText(
+      "Reinstall ShareCut Studio to restore them.",
+    );
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(detail).toHaveCSS("font-family", /IBM Plex Sans/);
+      await expect(
+        setup.getByRole("button", { name: "Check again" }),
+      ).toBeVisible();
+      await expectNoHorizontalScroll(page);
+      expect(await detail.evaluate((node) => node.scrollHeight)).toBe(
+        await detail.evaluate((node) => node.clientHeight),
+      );
+    }
+  });
+
   test("Home setup retry keeps keyboard focus on the available action", async ({
     page,
   }) => {
