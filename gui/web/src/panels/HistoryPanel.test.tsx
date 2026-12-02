@@ -254,6 +254,18 @@ describe("HistoryPanel list", () => {
     expect(container.querySelector(".history-diff")).toBeNull();
   });
 
+  it("removes a diff alert when its selected step leaves History", async () => {
+    vi.mocked(loadHistoryDiff).mockRejectedValueOnce(new Error("diff failed"));
+    const { container } = renderList();
+    fireEvent.click(rowAt(container, 2)!);
+    expect(await screen.findByRole("alert")).toHaveTextContent("diff failed");
+
+    replaceGroupAfterId(2, "replaced");
+    expect(screen.queryByRole("alert")).toBeNull();
+    replaceGroupAfterId(2, "after-2");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it.each(["diff", "undo"] as const)(
     "shows the later failure when %s fails first during concurrent history work",
     async (first) => {
@@ -282,6 +294,11 @@ describe("HistoryPanel list", () => {
       );
       expect(screen.getByText(`${second} failed`)).toBeVisible();
       expect(screen.queryByText(`${first} failed`)).toBeNull();
+
+      replaceGroupAfterId(2, "replaced");
+      expect(screen.queryByRole("alert")?.textContent ?? null).toBe(
+        second === "undo" ? "undo failed" : null,
+      );
     },
   );
 
