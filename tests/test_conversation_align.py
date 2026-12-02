@@ -30,6 +30,7 @@ from podcast_mcp.edits.conversation_align import (
     acoustic_clip_offset,
     apply_alignment_plans,
     bleed_phrase_offsets,
+    build_bleed_ref,
     durations_match,
     first_utterance_end,
     ingest_alignment_key,
@@ -474,6 +475,35 @@ def test_plan_bleed_preferred(tmp_path: Path) -> None:
     apply_alignment_plans(proj, result, defaults=load_defaults())
     gclip = next(c for c in proj.clips if c.track_id == "guest")
     assert abs(gclip.timeline_start - 5.02) < 0.01
+
+
+def test_reference_index_uses_default_min_confidence(tmp_path: Path) -> None:
+    def words(spec: list[tuple[str, float]], conf: float) -> list[TranscriptWord]:
+        return [TranscriptWord(text=t, start=s, end=s + 0.3, confidence=conf) for t, s in spec]
+
+    shared = ["hello", "there", "friend", "yes", "indeed", "okay"]
+    host_spec = [(w, 10.0 + 0.3 * i) for i, w in enumerate(shared)]
+    guest_spec = [(w, 5.0 + 0.3 * i) for i, w in enumerate(shared)]
+    tokens = [WordToken(t, s, s + 0.3, 0.7) for t, s in host_spec]
+    default_ref = build_bleed_ref(tokens)
+    strict_ref = build_bleed_ref(tokens, min_confidence=0.9)
+    assert default_ref.grams
+    assert not strict_ref.grams
+    assert default_ref != strict_ref
+
+    proj = _project(
+        tmp_path,
+        [
+            ("host", 100.0, words(host_spec, 0.7)),
+            ("guest", 90.0, words(guest_spec, 0.9)),
+        ],
+    )
+    result = plan_conversation_alignment(
+        proj,
+        defaults={"align": {"min_bleed_matches": 2}, "_align_acoustic_confirm_fn": _confirm()},
+    )
+    guest = next(p for p in result.plans if p.track_id == "guest")
+    assert guest.method == "bleed"
 
 
 def test_large_bleed_move_without_confirmation_is_held(tmp_path: Path) -> None:
