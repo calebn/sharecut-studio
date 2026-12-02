@@ -213,6 +213,16 @@ def test_window_preserves_timing_hole_shell_declick(
     _assert_slice(window, stem, start, end)
 
 
+def test_crossfaded_timing_hole_keeps_following_shell_on_grid(tmp_path: Path) -> None:
+    clip = _lane([{"at": 1.0, "delta_sec": 2.0}])
+    project = _project(tmp_path, [clip], _source(room=0.02))
+    with _pool((5.0, 6.2)):
+        stem = _render(project, tmp_path)
+        window = _segment(project, tmp_path, 2.995, 3.015)
+    assert len(stem) == _frames(6.0)
+    _assert_slice(window, stem, 2.995, 3.015)
+
+
 @pytest.mark.parametrize(
     ("delta", "sample"),
     [(2.0, (5.0, 6.2)), (1.2, (5.0, 5.5))],
