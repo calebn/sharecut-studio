@@ -209,7 +209,10 @@ export function useDawKeymapListener(): void {
           ) {
             useDawStore
               .getState()
-              .announceStatus(result.reason, { tone: "error" });
+              .announceStatus(
+                result.reason,
+                def.quietRefusal ? {} : { tone: "error" },
+              );
           }
           return;
         }

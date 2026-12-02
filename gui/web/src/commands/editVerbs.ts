@@ -278,7 +278,11 @@ async function hearSide(
   if (facts.kind === "bleed") return hearBleed(side === "current");
   const s = useDawStore.getState();
   if (facts.kind !== "suggestion" || s.selection?.kind !== "pending")
-    return disabled("Select a suggestion to hear it");
+    return disabled(
+      side === "suggested"
+        ? "Select a suggestion, then press B to hear it applied."
+        : "Select a suggestion to hear it",
+    );
   const id = s.selection.id;
   const mode =
     side ??

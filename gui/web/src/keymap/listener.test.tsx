@@ -9,6 +9,7 @@ import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { redoHistory, undoHistory } from "../api";
+import { playPendingPreview } from "../audio/pendingPreview";
 import { startBounce } from "../commands/bounceRunnerHandle";
 import { registerComposerFocus } from "../commands/composerFocus";
 import { clearRegisteredCommands, execute } from "../commands/execute";
@@ -21,7 +22,12 @@ import { useDawStore } from "../state/dawStore";
 import { trackEditSave } from "../state/documentSendOrder";
 import { setRoomKeys } from "../state/roomKeys";
 import { setChrome } from "../test/chrome";
-import { clipRow, minimalProject, sampleTrack } from "../test/fixtures";
+import {
+  clipRow,
+  minimalProject,
+  pendingEditView,
+  sampleTrack,
+} from "../test/fixtures";
 import { BottomSheet } from "../ui/BottomSheet";
 import { Dialog } from "../ui/Dialog";
 import { Menu, MenuItem } from "../ui/Menu";
@@ -41,6 +47,10 @@ vi.mock("../commands/execute", async (importOriginal) => {
 
 vi.mock("../commands/bounceRunnerHandle", () => ({
   startBounce: vi.fn(async () => ({ status: "ok" })),
+}));
+vi.mock("../audio/pendingPreview", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../audio/pendingPreview")>()),
+  playPendingPreview: vi.fn(async () => ({ status: "ok" })),
 }));
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
@@ -957,6 +967,65 @@ it("announces the reason at error tone when a disabled result was not told", asy
   const s = useDawStore.getState();
   expect(s.statusAnnouncement).toBe("Generic reason");
   expect(s.feedbackToast?.tone).toBe("error");
+});
+
+async function pressRealKey(key: string, code: string) {
+  vi.mocked(execute).mockImplementation(actualExecute);
+  useDawStore.setState({ statusAnnouncement: "", feedbackToast: null });
+  await act(async () => {
+    fireEvent.keyDown(screen.getByTestId("canvas"), { key, code });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+it("says B has nothing to hear in the status tone, not as an error", async () => {
+  render(<KeymapHost />);
+  useDawStore.setState({ stage: "edit", selection: null });
+  await pressRealKey("b", "KeyB");
+  const s = useDawStore.getState();
+  expect(s.statusAnnouncement).toBe(
+    "Select a suggestion, then press B to hear it applied.",
+  );
+  expect(s.feedbackToast?.message).toBe(s.statusAnnouncement);
+  expect(s.feedbackToast?.tone).not.toBe("error");
+});
+
+it("keeps the error tone for another command that announces its refusal", async () => {
+  render(<KeymapHost />);
+  useDawStore.setState({ stage: "edit", selection: null });
+  vi.mocked(execute).mockImplementation(async () => ({
+    status: "disabled",
+    reason: "Nothing to inspect",
+  }));
+  useDawStore.setState({ statusAnnouncement: "", feedbackToast: null });
+  await act(async () => {
+    fireEvent.keyDown(screen.getByTestId("canvas"), { key: "i", code: "KeyI" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  const s = useDawStore.getState();
+  expect(s.statusAnnouncement).toBe("Nothing to inspect");
+  expect(s.feedbackToast?.tone).toBe("error");
+});
+
+it("plays the suggestion and says nothing when B has one selected", async () => {
+  render(<KeymapHost />);
+  useDawStore.setState({
+    stage: "edit",
+    project: {
+      ...minimalProject(),
+      pending_edits: [pendingEditView({ id: "pending-1" })],
+    },
+    selection: { kind: "pending", id: "pending-1", trackId: "mira-voice" },
+  });
+  await pressRealKey("b", "KeyB");
+  const s = useDawStore.getState();
+  expect(playPendingPreview).toHaveBeenCalledWith(
+    "/tmp/keymap-project",
+    "pending-1",
+    "suggested",
+  );
+  expect(s.statusAnnouncement).toBe("");
+  expect(s.feedbackToast).toBeNull();
 });
 
 it.each([
