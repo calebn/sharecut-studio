@@ -101,3 +101,34 @@ def test_implicit_occurrence_is_narrow_and_read_only(tmp_path):
 def test_digest_is_deterministic_and_covers_authoritative_values():
     assert state_digest({"a": 1, "b": 2}) == state_digest({"b": 2, "a": 1})
     assert state_digest({"a": 1}) != state_digest({"a": 2})
+
+
+@pytest.mark.parametrize("delta", [2.0, -1e-6])
+def test_late_regions_ignore_rounding_gaps_but_preserve_real_skips(delta: float) -> None:
+    step_at = 4.103166034230716
+    clip = Clip.model_validate(
+        {
+            "id": "timed",
+            "track_id": "host",
+            "source_start": 2.2360480897374346,
+            "source_end": 8.396058242610897,
+            "timeline_start": 3600.1549722708024,
+            "timing": {
+                "steps": [
+                    {
+                        "at": step_at,
+                        "delta_sec": delta,
+                        "quiet": {"start_s": step_at, "end_s": step_at + 0.5},
+                    }
+                ]
+            },
+        }
+    )
+    regions = late_source_regions(clip, [(clip.timeline_start, clip.timeline_end)])
+    assert regions[0].start_s == pytest.approx(clip.source_start)
+    assert regions[-1].end_s == pytest.approx(clip.source_end)
+    if delta > 0:
+        assert len(regions) == 1
+    else:
+        assert len(regions) == 2
+        assert regions[1].start_s - regions[0].end_s == pytest.approx(-delta, abs=1e-9)

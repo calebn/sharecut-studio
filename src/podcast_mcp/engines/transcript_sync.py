@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.engines.ranges import overlaps_remove_range
+from podcast_mcp.engines.ranges import SPAN_EPS_S, overlaps_remove_range
 from podcast_mcp.engines.session_timeline import (
     map_timeline_spans_over_clips,
     word_source_span,
@@ -119,7 +119,7 @@ def timeline_removes_by_transcript(
             continue
         key = (transcript.track_id, transcript.source_id)
         for timeline_span in timeline_removes:
-            spans = map_timeline_spans_over_clips([clip], [timeline_span], merge_gap=0.0)
+            spans = map_timeline_spans_over_clips([clip], [timeline_span], merge_gap=SPAN_EPS_S)
             if spans:
                 ranges.setdefault(key, []).extend(
                     (float(start), float(end)) for start, end in spans
