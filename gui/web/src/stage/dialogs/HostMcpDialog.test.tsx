@@ -73,6 +73,12 @@ describe("localHostMcpUrl", () => {
       "http://[::1]:54321/mcp",
     );
   });
+
+  it("copies the IPv4 backend address from a Vite page on IPv6 loopback", () => {
+    expect(localHostMcpUrl(new URL("http://[::1]:5173/"))).toBe(
+      "http://127.0.0.1:8765/mcp",
+    );
+  });
 });
 
 describe("HostMcpDialog", () => {
