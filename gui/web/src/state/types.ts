@@ -431,6 +431,8 @@ export interface DawState {
   /** Refresh-mix / render_preview in flight. */
   renderPreviewBusy: boolean;
   renderPreviewManual: boolean;
+  /** The mix rebuild job this tab started, whose failure the refresh command tells. */
+  renderPreviewOwnJobId: string | null;
   /** Audio import / track ingest in flight. */
   ingestBusy: boolean;
   /** Files being imported while `ingestBusy`. */
@@ -618,6 +620,7 @@ export interface DawState {
   setRippleTrim: (trim: RippleTrim | null) => void;
   setHighlightStaleRender: (on: boolean) => void;
   setRenderPreviewBusy: (on: boolean, manual?: boolean) => void;
+  setRenderPreviewOwnJobId: (id: string | null) => void;
   setIngestBusy: (on: boolean, fileCount?: number) => void;
   setIngestDropTrackId: (trackId: string | null) => void;
   rememberPerson: (person: KnownPerson) => void;

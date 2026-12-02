@@ -188,6 +188,7 @@ describe("render.refreshMix project ownership", () => {
     expect(useDawStore.getState().activityJob?.error_model).toEqual(
       failedJob.error_model,
     );
+    expect(useDawStore.getState().renderPreviewOwnJobId).toBe("r1");
   });
 });
 

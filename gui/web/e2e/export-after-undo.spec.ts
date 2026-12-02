@@ -12,24 +12,30 @@ test("Export started right after Undo waits for the mix rebuild and finishes", a
   await page.addInitScript(() => {
     const spoken: string[] = [];
     (window as unknown as { __liveLog: string[] }).__liveLog = spoken;
-    const watch = () => {
+    let bound: Element | null = null;
+    let observer: MutationObserver | null = null;
+    const bind = () => {
       const region = document.querySelector(
-        '[role="status"][aria-live="polite"][aria-atomic="true"]',
+        '.stage-frame > [role="status"][aria-live="polite"][aria-atomic="true"]',
       );
-      if (!region) {
-        requestAnimationFrame(watch);
-        return;
-      }
-      new MutationObserver(() => {
+      if (!region || region === bound) return;
+      observer?.disconnect();
+      bound = region;
+      observer = new MutationObserver(() => {
         const text = region.textContent?.trim();
         if (text) spoken.push(text);
-      }).observe(region, {
+      });
+      observer.observe(region, {
         childList: true,
         characterData: true,
         subtree: true,
       });
     };
-    watch();
+    new MutationObserver(bind).observe(document, {
+      childList: true,
+      subtree: true,
+    });
+    bind();
   });
   await withShareableProject(async (projectPath) => {
     const pathParam = encodeURIComponent(projectPath);
@@ -81,27 +87,36 @@ test("Export started right after Undo waits for the mix rebuild and finishes", a
     await expect(deliver).not.toContainText(/Export failed|pipeline-slot/);
     expect(exportStatuses).toEqual([200]);
 
-    await expect(page.locator(".sys-player-mix")).toHaveCount(0);
     const heard = () =>
       page.evaluate(
         () => (window as unknown as { __liveLog: string[] }).__liveLog,
       );
     await expect
+      .poll(async () => (await heard()).some((line) => /Exported/.test(line)))
+      .toBe(true);
+    await expect(page.locator(".sys-player-mix")).toHaveCount(0);
+    const mixLines = async () =>
+      (await heard()).filter((line) =>
+        /^(Updating the mix|Mix ready)$/.test(line),
+      );
+    await expect
       .poll(async () => {
-        const log = await heard();
-        const mix = log.filter((line) =>
-          /^(Updating the mix|Mix ready)$/.test(line),
+        const mix = await mixLines();
+        return (
+          mix.length === 0 ||
+          (mix.length === 2 &&
+            mix[0] === "Updating the mix" &&
+            mix[1] === "Mix ready")
         );
-        const orderOk =
-          mix.length <= 2 &&
-          mix.every((line, i) => line === ["Updating the mix", "Mix ready"][i]);
-        const jargon = log.some((line) =>
-          /Render preview|Rendering preview|Assembled|Mixed music|Reconcil|status updates/.test(
-            line,
-          ),
-        );
-        return { orderOk, jargon };
       })
-      .toEqual({ orderOk: true, jargon: false });
+      .toBe(true);
+    const log = await heard();
+    expect(
+      log.filter((line) =>
+        /Render preview|Rendering preview|Assembled|Mixed music|Reconcil|status updates/.test(
+          line,
+        ),
+      ),
+    ).toEqual([]);
   });
 });
