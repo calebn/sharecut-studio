@@ -284,8 +284,7 @@ open them. Each dialog remains independently inspectable and closable.
 Their `play` functions open the dialog with
 `openDialogViaLauncher` (`src/storybook/openDialog.ts`), which clicks the
 launcher only when the named dialog is not already open. They cover an
-open episode, the no-episode warning, the gesture sheet's callback handoff
-to Commands and shortcuts, and a 360px phone viewport without app or network
+open episode, the no-episode warning, the Gestures rows in Commands and shortcuts (`GesturesHome`), and a 360px phone viewport without app or network
 context.
 
 `Stages/Frame/InviteSheet` renders the Invite sheet: Link rows grouped Review
