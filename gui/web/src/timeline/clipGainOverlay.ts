@@ -7,13 +7,18 @@ import {
   renderedFadeSec,
   type VolumePoint,
 } from "../audio/gainCurve";
-import { expandTimedRows } from "../audio/timedShells";
+import {
+  expandTimedRows,
+  gapEdgeFadeSec,
+  shellGapEdges,
+} from "../audio/timedShells";
 import {
   blendsIn,
   clipIdsBeforeBlend,
   clipIdsBeforeCut,
   isCutJoin,
 } from "../edit/joinRender";
+import { SPLIT_MICRO_FADE_MS } from "../types/limits.generated";
 import type { ClipRow } from "../types/project";
 
 export interface ClipGainPoint {
@@ -49,17 +54,21 @@ export function clipGainDips(
   volume: readonly VolumePoint[],
 ): ClipGainDip[] {
   const shells = expandTimedRows(clips);
+  const { gapIn, gapOut, microFadeMsOf } = shellGapEdges(clips, shells);
   const beforeCut = clipIdsBeforeCut(shells.rows);
   const blendedLeft = clipIdsBeforeBlend(shells.rows);
   const out: ClipGainDip[] = [];
   for (const clip of shells.rows) {
     const clipId = shells.parentOf.get(clip.id) ?? clip.id;
-    const crossfadeIn = blendsIn(clip);
-    const fadeInSec =
-      isCutJoin(clip) || crossfadeIn ? 0 : Math.max(0, clip.fade_in_ms) / 1000;
-    const crossfadeOut = blendedLeft.has(clip.id);
-    const fadeOutSec =
-      beforeCut.has(clip.id) || crossfadeOut
+    const microFadeMs = microFadeMsOf.get(clip.track_id) ?? SPLIT_MICRO_FADE_MS;
+    const fadeInSec = gapIn.has(clip.id)
+      ? gapEdgeFadeSec(clip, clip.fade_in_ms, microFadeMs)
+      : isCutJoin(clip) || blendsIn(clip)
+        ? 0
+        : Math.max(0, clip.fade_in_ms) / 1000;
+    const fadeOutSec = gapOut.has(clip.id)
+      ? gapEdgeFadeSec(clip, clip.fade_out_ms, microFadeMs)
+      : beforeCut.has(clip.id) || blendedLeft.has(clip.id)
         ? 0
         : Math.max(0, clip.fade_out_ms) / 1000;
     const mute = muteSpansOf([

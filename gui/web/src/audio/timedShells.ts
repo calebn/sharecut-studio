@@ -1,3 +1,4 @@
+import { edgesFacingGaps } from "../edit/joinRender";
 import type { ClipRow } from "../types/project";
 import { clipVirtualPieces } from "../utils/clipTiming";
 
@@ -69,4 +70,32 @@ export function expandTimedRows(rows: readonly ClipRow[]): TimedShells {
   });
   rewired.sort((a, b) => a.timeline_start - b.timeline_start);
   return { rows: rewired, parentOf, firstOf, lastOf };
+}
+
+/** Map gaps between authored clips to their external shells. An internal timing hole keeps its own ramps. */
+export function shellGapEdges(clips: readonly ClipRow[], shells: TimedShells) {
+  const edges = edgesFacingGaps(clips);
+  const microFadeMsOf = new Map<string, number>();
+  for (const row of clips) {
+    if (row.timing && !microFadeMsOf.has(row.track_id))
+      microFadeMsOf.set(row.track_id, row.timing.micro_fade_ms);
+  }
+  return {
+    gapIn: new Set([...edges.gapIn].map((id) => shells.firstOf.get(id) ?? id)),
+    gapOut: new Set([...edges.gapOut].map((id) => shells.lastOf.get(id) ?? id)),
+    microFadeMsOf,
+  };
+}
+
+/** Mirror timeline_render._gap_edge_fade; preserve a longer authored fade. */
+export function gapEdgeFadeSec(
+  clip: ClipRow,
+  storedMs: number,
+  microFadeMs: number,
+): number {
+  const declick = Math.min(
+    microFadeMs / 1000,
+    (clip.timeline_end - clip.timeline_start) / 2,
+  );
+  return Math.max(Math.max(0, storedMs) / 1000, declick);
 }
