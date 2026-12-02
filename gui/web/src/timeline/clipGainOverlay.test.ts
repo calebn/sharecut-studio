@@ -402,6 +402,89 @@ describe("clipGainDips on the timed shells", () => {
   });
 });
 
+describe("clipGainDips at a short authored gap", () => {
+  const left = clip({
+    id: "left",
+    timeline_end: 3.2,
+    source_end: 3,
+    timing: {
+      method: "bleed_lag",
+      micro_fade_ms: 10,
+      steps: [{ at: 1, delta_sec: 0.2 }],
+    },
+  });
+  const right = clip({
+    id: "right",
+    source_start: 4,
+    source_end: 7,
+    timeline_start: 3.22,
+    timeline_end: 6.22,
+    join_in_mode: "cut",
+    join_left_clip_id: "left",
+  });
+  const rounded = (dips: ReturnType<typeof clipGainDips>) =>
+    dips.map(({ clipId, points }) => [
+      clipId,
+      Math.round(points[0]!.time * 1000),
+      Math.round(points.at(-1)!.time * 1000),
+    ]);
+
+  it("adds only external gap ramps to the timed shells and keeps the internal ramps", () => {
+    expect(rounded(clipGainDips([left, right], unity))).toEqual([
+      ["left", 990, 1000],
+      ["left", 1200, 1210],
+      ["left", 3190, 3200],
+      ["right", 3220, 3230],
+    ]);
+  });
+
+  it.each([3.2, 3.28])(
+    "does not add gap ramps for a seam or long gap at %s",
+    (start) => {
+      expect(
+        rounded(
+          clipGainDips(
+            [
+              { ...left },
+              {
+                ...right,
+                timeline_start: start,
+                timeline_end: start + 3,
+              },
+            ],
+            unity,
+          ),
+        ),
+      ).toEqual([
+        ["left", 990, 1000],
+        ["left", 1200, 1210],
+      ]);
+    },
+  );
+
+  it("keeps longer authored fades and respects a zero lane minimum", () => {
+    const noMinimum = {
+      ...left,
+      timing: { ...left.timing!, micro_fade_ms: 0 },
+    };
+    expect(
+      rounded(
+        clipGainDips(
+          [
+            noMinimum,
+            {
+              ...right,
+              fade_in_ms: 25,
+              fade_in_curve: "s",
+            },
+          ],
+          unity,
+        ),
+      ),
+    ).toEqual([["right", 3220, 3245]]);
+  });
+});
+
 describe("clipGainDips with fade curves", () => {
   const gainAt = (over: Partial<ClipRow>, time: number) => {
     const dip = clipGainDips([clip({ fade_in_ms: 1000, ...over })], unity)[0];

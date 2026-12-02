@@ -1,8 +1,4 @@
-import {
-  clipIdsBeforeCut,
-  edgesFacingGaps,
-  isCutJoin,
-} from "../edit/joinRender";
+import { clipIdsBeforeCut, isCutJoin } from "../edit/joinRender";
 import { DocumentCommand } from "../types/documentCommands.generated";
 import { SPLIT_MICRO_FADE_MS } from "../types/limits.generated";
 import type { ClipRow, FadeCurve, ProjectView } from "../types/project";
@@ -17,7 +13,7 @@ import {
   type VolumePoint,
 } from "./gainCurve";
 import { placeLikeRender } from "./renderClock";
-import { expandTimedRows } from "./timedShells";
+import { expandTimedRows, gapEdgeFadeSec, shellGapEdges } from "./timedShells";
 
 export interface ProxyArtifactManifest {
   readonly hash: string;
@@ -414,24 +410,6 @@ export function offsetInChunk(
   return Math.max(0, srcSec - chunkFileStartSec(idx, chunkSec, overlapMs));
 }
 
-/**
- * `timeline_render._gap_edge_fade`: an edge facing a gap keeps its own fade,
- * but never less than the declick fade, capped at half the clip. The declick
- * is the default length, or the lane's `micro_fade_ms` once a clip on it has
- * a timing map (`shell_micro_fade_ms`).
- */
-function gapEdgeFadeSec(
-  clip: ClipRow,
-  storedMs: number,
-  microFadeMs: number,
-): number {
-  const declick = Math.min(
-    microFadeMs / 1000,
-    (clip.timeline_end - clip.timeline_start) / 2,
-  );
-  return Math.max(Math.max(0, storedMs) / 1000, declick);
-}
-
 export function buildSchedule(
   authoredClips: readonly ClipRow[],
   windowStartSec: number,
@@ -450,18 +428,7 @@ export function buildSchedule(
     borrowOut,
   } = placeLikeRender(shells.rows);
   const beforeCut = clipIdsBeforeCut([...clips]);
-  const edges = edgesFacingGaps(authoredClips);
-  const gapIn = new Set(
-    [...edges.gapIn].map((id) => shells.firstOf.get(id) ?? id),
-  );
-  const gapOut = new Set(
-    [...edges.gapOut].map((id) => shells.lastOf.get(id) ?? id),
-  );
-  const microFadeMsOf = new Map<string, number>();
-  for (const row of authoredClips) {
-    if (row.timing && !microFadeMsOf.has(row.track_id))
-      microFadeMsOf.set(row.track_id, row.timing.micro_fade_ms);
-  }
+  const { gapIn, gapOut, microFadeMsOf } = shellGapEdges(authoredClips, shells);
   for (const placedClip of clips) {
     // A blending join plays `borrow` seconds of the recording beyond each edge.
     const lead = borrowIn.get(placedClip.id) ?? 0;
