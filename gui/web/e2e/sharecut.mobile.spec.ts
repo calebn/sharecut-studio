@@ -546,13 +546,14 @@ test.describe("ShareCut Studio mobile smoke", () => {
       y: box!.y + box!.height / 2,
       id: 1,
     };
+    await page.clock.install();
     await cdp.send("Input.dispatchTouchEvent", {
       type: "touchStart",
       touchPoints: [point],
     });
     // Hold past the shared threshold; the recognizer fires only on release,
     // so there is no earlier UI state to poll for.
-    await page.waitForTimeout(LONG_PRESS_MS + 150);
+    await page.clock.runFor(LONG_PRESS_MS + 150);
     await cdp.send("Input.dispatchTouchEvent", {
       type: "touchEnd",
       touchPoints: [],
