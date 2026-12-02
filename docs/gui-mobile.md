@@ -405,7 +405,7 @@ sheets retain their existing header spacing.
 
 Ordinary noncompact modifier inspector sheets and range-armed ordinary noncompact sheets use one scroll owner for their content, including sheet chrome, actions, fields, errors, and audition footer. The content has natural height, so enlarged headers cannot compress a separate field scroller. Scroll to the top to reach **Close**. The phone Inspector sheet keeps its Action bar dock (dock, half and full detents; the grip toggles) outside the scrolling body, where feedback and fields share the body scroller. Desktop modifier inspectors also scroll as one aside; their fields and errors flow with the header and footer. Envelope focus transitions reveal the current control within its sheet or inspector without scrolling the page or timeline. The taller half peek applies to ordinary noncompact modifier inspectors and range-armed ordinary noncompact sheets. Sheets remain transient with no stacking. Deferred mutation errors across shell remount, Firefox layout CI, and overlapping Approve remain in [ROADMAP.md § Follow-up](../ROADMAP.md#follow-up).
 
-**More → Mix** opens one full-height non-modal sheet for every role. Rows follow
+**Mix** (the Edit bar's Mix button, or the Edit tools sheet) opens one full-height non-modal sheet for every role. Rows follow
 project order and show lane initials, names, M, S, and saved Volume. M and Volume
 save through the existing mix commands for hosts and guests with `edit`; other
 guests use local M and see disabled Volume with its permission reason. S stays
@@ -421,21 +421,21 @@ column. Many rows scroll together with the explanatory copy. Text
 scaling moves Volume onto a third line without clipping controls.
 
 Opening Mix clears the prior selection and armed range. Close, Escape, and
-scrim dismissal leave More open and restore focus to its literal Mix trigger.
+scrim dismissal restore focus to the Mix button that opened it.
 Close initially receives focus when the sheet opens. The shared
 `openerControl` fallback uses the last clicked control when a browser leaves
 focus on the page body or a container around that control. The existing
 `e2e-compat/phone-mix.spec.ts` core flow also checks the pointer case where
-the Commands and shortcuts row held keyboard focus.
+the Mix button held keyboard focus.
 Navigation keeps focus on the chosen nav control. Project, follow, destination,
-selection, or range changes invalidate Mix permanently; returning to More does
-not reopen it. Mix and Inspector share one keyed sheet. Other global dialogs also
+selection, or range changes invalidate Mix permanently; returning to the Mix button
+does not reopen it. Mix and Inspector share one keyed sheet. Other global dialogs also
 invalidate Mix, and so does Export options, which the Mix sheet yields to. Committed writes continue through the shared
 mix queue after closing. A swipe overlay remains deferred.
 
-`e2e-compat/phone-mix.spec.ts` checks pointer opening after Commands and shortcuts has
+`e2e-compat/phone-mix.spec.ts` checks pointer opening after the Mix button has
 keyboard focus, the initial Close focus, restoration after Close, Escape, or
-scrim dismissal, and keyboard navigation away from and back to More. These
+scrim dismissal, and keyboard navigation away from and back to the Mix button. These
 focus scenarios run in the existing core flow alongside its native mix edit
 and touch geometry checks.
 
