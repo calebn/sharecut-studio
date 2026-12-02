@@ -690,3 +690,70 @@ for (const viewport of BLOCKED_VIEWPORTS) {
     });
   });
 }
+
+const HUGE_ROOTS = [40, 48] as const;
+const TOUCH_MIN_REM = 2.75;
+
+for (const rootPx of HUGE_ROOTS) {
+  for (const viewport of BLOCKED_VIEWPORTS) {
+    test.describe(`huge text root ${rootPx}px ${viewport.width}x${viewport.height}`, () => {
+      test.use({
+        viewport,
+        isMobile: true,
+        hasTouch: true,
+        permissions: ["clipboard-read", "clipboard-write"],
+      });
+
+      test("the Invite sheet opens with a touch row of body and every control reachable", async ({
+        page,
+      }) => {
+        await withShareableProject(async (projectPath) => {
+          const sheet = await openLargeInvite(
+            page,
+            projectPath,
+            "light",
+            false,
+            rootPx,
+          );
+          await expect(sheet).toHaveClass(/bottom-sheet--full/);
+          await expect(sheet).toHaveAttribute("data-tight", "");
+          await expect(
+            sheet.locator(".bottom-sheet-resize-action"),
+          ).toHaveCount(0);
+          await expect(
+            sheet.locator(".bottom-sheet-header-actions button"),
+          ).toHaveCount(1);
+          await expect(sheet.locator(".dialog-close")).toBeVisible();
+          const body = page.locator(".bottom-sheet-body");
+          const bodyHeight = await body.evaluate(
+            (el) => el.getBoundingClientRect().height,
+          );
+          expect(bodyHeight).toBeGreaterThanOrEqual(TOUCH_MIN_REM * rootPx);
+          const close = sheet.locator(".dialog-close");
+          const box = await close.boundingBox();
+          const inner = await page.evaluate(() => ({
+            width: window.innerWidth,
+            height: window.innerHeight,
+          }));
+          expect(box).not.toBeNull();
+          expect(box?.x).toBeGreaterThanOrEqual(0);
+          expect(box?.y).toBeGreaterThanOrEqual(0);
+          expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(
+            inner.width,
+          );
+          expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(
+            inner.height,
+          );
+          await sheet
+            .getByRole("button", { name: "Copy new Commenter link" })
+            .click({ timeout: 5000 });
+          const { scroll, width } = await page.evaluate(() => ({
+            scroll: document.documentElement.scrollWidth,
+            width: window.innerWidth,
+          }));
+          expect(scroll).toBeLessThanOrEqual(width);
+        });
+      });
+    });
+  }
+}

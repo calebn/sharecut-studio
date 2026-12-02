@@ -27,6 +27,10 @@ export const DRAWER_MOTION_ATTR = "data-drawer-motion";
 
 export const DETENT_MOTION_ATTR = "data-detent-motion";
 
+export const OVER_HEADER_ATTR = "data-over-header";
+
+const DETENT_CLASS = /(?:^|\s)bottom-sheet--(peek|half|full)(?=\s|$)/;
+
 interface Swipe {
   panel: HTMLElement;
   pointerId: number;
@@ -79,18 +83,27 @@ function detentHeights(
   drawer: SheetDrawer,
   stripPx: number | null,
 ): (readonly [DrawerDetent, number])[] {
-  const current = `bottom-sheet--${drawer.detent}`;
-  return drawer.detents.map((detent) => {
-    if (detent === drawer.detent) return [detent, restingHeight(panel)];
+  const original = panel.className;
+  const drawn =
+    (DETENT_CLASS.exec(original)?.[1] as DrawerDetent | undefined) ??
+    drawer.detent;
+  const current = `bottom-sheet--${drawn}`;
+  const lifted = panel.hasAttribute(OVER_HEADER_ATTR);
+  const heights = drawer.detents.map((detent) => {
+    if (detent === drawn) return [detent, restingHeight(panel)] as const;
     if (detent === "peek") {
       const header = panel.querySelector<HTMLElement>(".bottom-sheet-chrome");
-      return [detent, stripPx ?? header?.offsetHeight ?? 0];
+      return [detent, stripPx ?? header?.offsetHeight ?? 0] as const;
     }
     panel.classList.replace(current, `bottom-sheet--${detent}`);
+    if (detent === "half") panel.removeAttribute(OVER_HEADER_ATTR);
     const px = restingHeight(panel);
     panel.classList.replace(`bottom-sheet--${detent}`, current);
-    return [detent, px];
+    if (lifted) panel.setAttribute(OVER_HEADER_ATTR, "");
+    return [detent, px] as const;
   });
+  panel.className = original;
+  return heights;
 }
 
 /** True when every detent measures the same height in this slot; unmeasurable (0 height) is false, mid-motion is null. */
