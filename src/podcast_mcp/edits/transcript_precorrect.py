@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from typing import Any
+
+from typing_extensions import TypedDict
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.transcript_correct import apply_transcript_corrections
@@ -26,6 +29,16 @@ from podcast_mcp.util.progress import ProgressReporter, resolve_progress_task
 from podcast_mcp.util.wer import normalize_token
 
 
+class PrecorrectOutcome(TypedDict):
+    applied: bool
+    glossary_applied: int
+    cross_track_applied: int
+    speaker_ran: bool
+    speaker_skipped_reason: str | None
+    report_path: str | None
+    report: Mapping[str, Any]
+
+
 @dataclass
 class PrecorrectResult:
     applied: bool = False
@@ -36,7 +49,7 @@ class PrecorrectResult:
     report_path: str | None = None
     report: dict[str, Any] = field(default_factory=dict)
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> PrecorrectOutcome:
         return {
             "applied": self.applied,
             "glossary_applied": self.glossary_applied,
