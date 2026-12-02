@@ -775,7 +775,11 @@ class RoomToneMeasuringError(CodedError, RuntimeError):
 
 
 def await_room_tone_pools(
-    project: EpisodeProject, track_ids: Sequence[str] | None = None, *, wait_sec: float
+    project: EpisodeProject,
+    track_ids: Sequence[str] | None = None,
+    *,
+    wait_sec: float,
+    schedule: bool = True,
 ) -> list[str]:
     """Have the missing pools of these tracks (None: every dialogue track) recorded, and wait.
 
@@ -785,7 +789,10 @@ def await_room_tone_pools(
     already running) and waits up to ``wait_sec`` for them, holding no project lock. Returns
     the tracks whose pool is still being recorded when the wait ends. A pool that cannot be
     recorded now (no voice detector, an unreadable recording) is not waited for: that track
-    picks live, as before. Costs one file read per track when every pool exists.
+    picks live, as before, and so is one the scheduler could not queue (the project lock
+    busy past its 2 s). With ``schedule=False`` nothing is queued: only a pool already being
+    recorded is waited for, which is what a caller holding the project lock asks. Costs a
+    file stat per track and peer when every pool exists.
     """
     wanted = (
         [t.id for t in project.tracks if t.role == TrackRole.DIALOGUE and t.media is not None]
@@ -793,13 +800,19 @@ def await_room_tone_pools(
         else list(dict.fromkeys(track_ids))
     )
     keys: dict[str, PoolKey] = {}
-    for track_id in wanted:
-        key = _pool_key(project, track_id)
-        if key is not None and _stored_pool(project, key) is None:
-            keys[track_id] = key
+    try:
+        for track_id in wanted:
+            key = _pool_key(project, track_id)
+            if key is not None and _stored_pool(project, key) is None:
+                keys[track_id] = key
+    except RuntimeError:
+        # The project changed under this unlocked read (a realign); wait for nothing.
+        log.debug("room tone pools not awaited: the project changed", exc_info=True)
+        return []
     if not keys:
         return []
-    schedule_room_tone_pools(project, list(keys))
+    if schedule:
+        schedule_room_tone_pools(project, list(keys))
 
     def measuring() -> list[str]:
         return [track_id for track_id, key in keys.items() if key in _PENDING_POOLS]
@@ -814,10 +827,11 @@ def require_room_tone_pools(
     track_ids: Sequence[str] | None = None,
     *,
     wait_sec: float,
+    schedule: bool = True,
     message: str = "Measuring room tone…",
 ) -> None:
     """``await_room_tone_pools``, raising ``RoomToneMeasuringError`` while one is still measured."""
-    if await_room_tone_pools(project, track_ids, wait_sec=wait_sec):
+    if await_room_tone_pools(project, track_ids, wait_sec=wait_sec, schedule=schedule):
         raise RoomToneMeasuringError(message)
 
 
