@@ -389,18 +389,34 @@ export function ReviewStage({
     const enter = () => {
       engaged.current = true;
     };
+    const reclaim = () => {
+      const active = document.activeElement;
+      if (
+        engaged.current &&
+        el?.isConnected &&
+        (!active || active === document.body)
+      ) {
+        el.focus({ preventScroll: true });
+      }
+    };
     const leave = (event: FocusEvent) => {
       if (event.relatedTarget && !el?.contains(event.relatedTarget as Node)) {
         engaged.current = false;
+      } else if (!event.relatedTarget) {
+        requestAnimationFrame(reclaim);
       }
     };
     const outside = (event: PointerEvent) => {
       if (!el?.contains(event.target as Node)) engaged.current = false;
     };
+    const queue = el?.querySelector(".rv-queue");
+    const resize = queue ? new ResizeObserver(reclaim) : null;
+    if (queue) resize?.observe(queue);
     el?.addEventListener("focusin", enter);
     el?.addEventListener("focusout", leave);
     document.addEventListener("pointerdown", outside);
     return () => {
+      resize?.disconnect();
       el?.removeEventListener("focusin", enter);
       el?.removeEventListener("focusout", leave);
       document.removeEventListener("pointerdown", outside);
