@@ -62,18 +62,19 @@ def align_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> StepSumma
 
     clips = [clip.model_copy(deep=True) for clip in project.clips]
     try:
-        result = run_conversation_align(project, defaults=defaults)
-        if result.skipped_reason:
-            ALIGN_GATE.mark_done(
-                project,
-                source="align",
-                notes=f"skipped: {result.skipped_reason}",
-            )
-        else:
-            ALIGN_GATE.mark_pending(project, notes="after align_tracks")
-        # Judges everything before it changes words or comments, so a failure here
-        # leaves them as they were and only the clips need restoring.
-        onsets = flag_clipped_word_starts(project, defaults)
+        with batch_scope():
+            result = run_conversation_align(project, defaults=defaults)
+            if result.skipped_reason:
+                ALIGN_GATE.mark_done(
+                    project,
+                    source="align",
+                    notes=f"skipped: {result.skipped_reason}",
+                )
+            else:
+                ALIGN_GATE.mark_pending(project, notes="after align_tracks")
+            # Judges everything before it changes words or comments, so a failure here
+            # leaves them as they were and only the clips need restoring.
+            onsets = flag_clipped_word_starts(project, defaults)
     except Exception:
         project.clips = clips
         raise
