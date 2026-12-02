@@ -424,38 +424,70 @@ test("cancel paths close with no change; an early move edits nothing", async ({
   });
 });
 
-test("interrupted phone touches do not open or commit a chooser", async ({
-  page,
-}) => {
-  const cdp = await page.context().newCDPSession(page);
-  const commands = watchCommands(page);
-  await openProject(page, projectPath);
-  await buildFixture(page);
-  await openTimeline(page, "phone", "dark");
-  await setZoom(page, 0);
-  const at = await clusterPoint(page, "edge");
-  const before = await editedProject(page);
-  commands.length = 0;
+for (const { title, pending, latched } of [
+  {
+    title: "interrupted phone touches do not open or commit a chooser",
+    pending: "blur",
+    latched: "orientationchange",
+  },
+  {
+    title: "pagehide cancels pending and latched phone chooser touches",
+    pending: "pagehide",
+    latched: "pagehide",
+  },
+  {
+    title: "a hidden tab cancels pending and latched phone chooser touches",
+    pending: "hidden",
+    latched: "hidden",
+  },
+]) {
+  test(title, async ({ page }) => {
+    const cdp = await page.context().newCDPSession(page);
+    const commands = watchCommands(page);
+    await openProject(page, projectPath);
+    await buildFixture(page);
+    await openTimeline(page, "phone", "dark");
+    await setZoom(page, 0);
+    const at = await clusterPoint(page, "edge");
+    const before = await editedProject(page);
+    commands.length = 0;
 
-  await touch(cdp, "touchStart", [at]);
-  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
-  await page.clock.runFor(HOLD_MS);
-  await expect(chooser(page)).toHaveCount(0);
-  await touch(cdp, "touchEnd");
+    const interrupt = (kind: string) =>
+      page.evaluate((event) => {
+        if (event !== "hidden") {
+          window.dispatchEvent(new Event(event));
+          return;
+        }
+        Object.defineProperty(document, "visibilityState", {
+          configurable: true,
+          value: "hidden",
+        });
+        try {
+          document.dispatchEvent(new Event("visibilitychange"));
+        } finally {
+          Reflect.deleteProperty(document, "visibilityState");
+          document.dispatchEvent(new Event("visibilitychange"));
+        }
+      }, kind);
 
-  await touch(cdp, "touchStart", [at]);
-  await expect(chooser(page)).toBeVisible();
-  await page.evaluate(() =>
-    window.dispatchEvent(new Event("orientationchange")),
-  );
-  await expect(chooser(page)).toHaveCount(0);
-  await touch(cdp, "touchEnd");
+    await touch(cdp, "touchStart", [at]);
+    await interrupt(pending);
+    await page.clock.runFor(HOLD_MS);
+    await expect(chooser(page)).toHaveCount(0);
+    await touch(cdp, "touchEnd");
 
-  expect(await openAt(cdp, page, at)).toBe(true);
-  await page.keyboard.press("Escape");
-  expect(commands.map((command) => command.type)).toEqual([]);
-  expect(await editedProject(page)).toEqual(before);
-});
+    await touch(cdp, "touchStart", [at]);
+    await expect(chooser(page)).toBeVisible();
+    await interrupt(latched);
+    await expect(chooser(page)).toHaveCount(0);
+    await touch(cdp, "touchEnd");
+
+    expect(await openAt(cdp, page, at)).toBe(true);
+    await page.keyboard.press("Escape");
+    expect(commands.map((command) => command.type)).toEqual([]);
+    expect(await editedProject(page)).toEqual(before);
+  });
+}
 
 test("a right click on the dimmed timeline closes the fan and selects nothing under it", async ({
   page,
