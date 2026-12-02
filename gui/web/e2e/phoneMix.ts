@@ -47,15 +47,27 @@ export async function checkMixGeometry(
       const nav = document
         .querySelector(".stage-frame-tabs")
         ?.getBoundingClientRect();
-      const rows = [...el.querySelectorAll(".track-mix-row")].map(
-        (row) => row.getBoundingClientRect().height,
-      );
+      const rowElements = [...el.querySelectorAll(".track-mix-row")];
+      const rows = rowElements.map((row) => row.getBoundingClientRect().height);
+      const rowFor = (name: string) =>
+        rowElements.find(
+          (row) => row.querySelector(".track-mix-name")?.textContent === name,
+        );
       const rowHeight = (name: string) =>
-        [...el.querySelectorAll(".track-mix-row")]
-          .find(
-            (row) => row.querySelector(".track-mix-name")?.textContent === name,
-          )
-          ?.getBoundingClientRect().height;
+        rowFor(name)?.getBoundingClientRect().height;
+      const rowLayouts = rowElements.map((row) => {
+        const firstButton = row
+          .querySelector(".trk-btn")
+          ?.getBoundingClientRect();
+        return {
+          nameBottom: row
+            .querySelector(".track-mix-name")
+            ?.getBoundingClientRect().bottom,
+          firstButtonTop: firstButton?.top,
+          muteLeft: firstButton?.left,
+        };
+      });
+      const longName = rowFor(names.long)?.querySelector(".track-mix-name");
       const targets = [
         ...el.querySelectorAll(
           ".track-mix button,.track-mix input,.dialog-close",
@@ -72,6 +84,13 @@ export async function checkMixGeometry(
         mixWidth: el.clientWidth,
         mixScrollWidth: el.scrollWidth,
         rows,
+        rowLayouts,
+        rootFontSize: parseFloat(
+          getComputedStyle(document.documentElement).fontSize,
+        ),
+        rowWidth: rowElements[0]?.getBoundingClientRect().width,
+        longNameScrollHeight: longName?.scrollHeight,
+        longNameClientHeight: longName?.clientHeight,
         longNameHeight: rowHeight(names.long),
         shortNameHeight: rowHeight(names.short),
         targets,
@@ -84,7 +103,25 @@ export async function checkMixGeometry(
   expect(geometry.sheetBottom).toBeLessThanOrEqual((geometry.navTop ?? 0) + 1);
   expect(geometry.rows.every((height) => height >= 56)).toBe(true);
   expect(geometry.longNameHeight).toBeDefined();
-  expect(geometry.longNameHeight).toBe(geometry.shortNameHeight);
+  const nameGrowth = geometry.longNameHeight! - geometry.shortNameHeight!;
+  expect(nameGrowth).toBeGreaterThanOrEqual(0);
+  expect(nameGrowth).toBeLessThan(60);
+  const stackedMaxRem = 28;
+  const isStacked = geometry.rowWidth! / geometry.rootFontSize <= stackedMaxRem;
+  if (isStacked) {
+    for (const layout of geometry.rowLayouts) {
+      expect(layout.nameBottom!).toBeLessThanOrEqual(
+        layout.firstButtonTop! + 1,
+      );
+    }
+    const muteLefts = geometry.rowLayouts.map((layout) => layout.muteLeft!);
+    expect(Math.max(...muteLefts) - Math.min(...muteLefts)).toBeLessThanOrEqual(
+      1,
+    );
+    expect(geometry.longNameScrollHeight!).toBeLessThanOrEqual(
+      geometry.longNameClientHeight! + 1,
+    );
+  }
   for (const target of geometry.targets) {
     expect(target.width).toBeGreaterThanOrEqual(44);
     expect(target.height).toBeGreaterThanOrEqual(44);
