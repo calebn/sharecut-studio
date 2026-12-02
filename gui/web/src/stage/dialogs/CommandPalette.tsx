@@ -58,6 +58,7 @@ export function CommandPalette({
     shellBreakpoint,
     shareCapabilities,
     frozenReview,
+    handheld,
   } = useDaw((s) => ({
     // The roster only feeds People rows, so a closed palette ignores presence frames.
     sessionClients: s.chrome.commandPaletteOpen
@@ -71,6 +72,7 @@ export function CommandPalette({
     shellBreakpoint: s.shellBreakpoint,
     shareCapabilities: s.shareCapabilities,
     frozenReview: s.frozenReview,
+    handheld: s.handheldLandscape,
   }));
   const stage = useDawStore((s) => s.stage);
   // Values unused: separate selectors re-render on a switch between the two busy states.
@@ -142,6 +144,7 @@ export function CommandPalette({
                   guestMode,
                   shareCapabilities,
                   frozenReview,
+                  handheld,
                 },
                 homeRowLayout,
               ),
