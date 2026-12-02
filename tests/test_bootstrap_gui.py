@@ -1628,6 +1628,7 @@ def _tools_status(tmp_path: Path, monkeypatch, ffmpeg: str, ffprobe: str) -> dic
     ("ffmpeg", "ffprobe", "kind", "found"),
     [
         ("8.0.1", "9.0.2", "unsupported", {"ffmpeg": "8.0.1", "ffprobe": None}),
+        ("8.0.1", "garbage", "unsupported", {"ffmpeg": "8.0.1", "ffprobe": None}),
         ("9.0.2", "8.0.1", "unsupported", {"ffmpeg": None, "ffprobe": "8.0.1"}),
         ("6.1.1", "7.1.0", "unsupported", {"ffmpeg": "6.1.1", "ffprobe": "7.1.0"}),
         ("9.0.2", "9.1.0", "mismatch", {"ffmpeg": "9.0.2", "ffprobe": "9.1.0"}),
@@ -1669,12 +1670,4 @@ def test_an_unreadable_ffmpeg_release_keeps_the_reinstall_line(
     tool = _tools_status(tmp_path, monkeypatch, release, probe)
 
     assert tool["state"] == "missing"
-    assert tool["version_problem"] is None
-
-
-def test_an_unreadable_ffprobe_after_an_old_ffmpeg_reports_no_problem(
-    tmp_path: Path, monkeypatch
-) -> None:
-    tool = _tools_status(tmp_path, monkeypatch, "8.0.1", "garbage")
-
     assert tool["version_problem"] is None

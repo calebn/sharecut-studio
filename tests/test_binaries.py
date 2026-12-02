@@ -456,10 +456,8 @@ def test_a_wrong_release_carries_the_parsed_versions_of_each_tool(
     assert raised.value.found == found
 
 
-@pytest.mark.parametrize(
-    ("ffmpeg", "ffprobe"), [("garbage", "9.0.2"), ("8.0.1", "garbage"), ("9.0.2-rc1", "8.0.1")]
-)
-def test_an_unreadable_release_carries_no_version_problem(tmp_path, ffmpeg, ffprobe):
+@pytest.mark.parametrize(("ffmpeg", "ffprobe"), [("garbage", "9.0.2"), ("9.0.2-rc1", "8.0.1")])
+def test_an_unreadable_ffmpeg_release_carries_no_version_problem(tmp_path, ffmpeg, ffprobe):
     paths = executable_pair(tmp_path / "explicit", ffmpeg, ffprobe)
     with pytest.raises(FFmpegPairResolutionError) as raised:
         resolve_ffmpeg_pair(*map(str, paths))
@@ -476,9 +474,12 @@ def test_the_bundle_wrapper_carries_no_version_problem(tmp_path, monkeypatch):
 
 def test_an_old_ffmpeg_with_an_unreadable_ffprobe_surfaces_the_ffmpeg_error(tmp_path):
     paths = executable_pair(tmp_path / "explicit", "8.0.1", "garbage")
-    with pytest.raises(FFmpegPairResolutionError, match=r"reports unsupported 8\.0\.1") as raised:
+    with pytest.raises(FFmpegVersionProblem, match=r"reports unsupported 8\.0\.1") as raised:
         resolve_ffmpeg_pair(*map(str, paths))
-    assert not isinstance(raised.value, FFmpegVersionProblem)
+    assert raised.value.kind == "unsupported"
+    assert raised.value.found == {"ffmpeg": (8, 0, 1)}
+    assert isinstance(raised.value.__cause__, FFmpegPairResolutionError)
+    assert "did not report a numeric ffprobe 9 release" in str(raised.value.__cause__)
 
 
 def test_an_unsupported_ffprobe_beats_a_mismatch(tmp_path):

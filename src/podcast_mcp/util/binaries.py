@@ -285,10 +285,10 @@ def _validate(ffmpeg: str, ffprobe: str, source: SelectionSource) -> FFmpegPair:
         raise FFmpegVersionProblem(
             f"{ffmpeg_problem} {exc}", "unsupported", {**ffmpeg_problem.found, **exc.found}
         ) from exc
-    except FFmpegPairResolutionError:
+    except FFmpegPairResolutionError as exc:
         if ffmpeg_problem is None:
             raise
-        raise FFmpegPairResolutionError(str(ffmpeg_problem)) from None
+        raise ffmpeg_problem from exc
     if ffmpeg_problem is not None:
         raise ffmpeg_problem
     if version != probe_version:
