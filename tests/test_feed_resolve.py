@@ -1386,7 +1386,11 @@ def test_a_digest_of_non_encodable_text_hashes_the_surrogate_and_normal_text_kee
     assert short_digest(LONE) == hashlib.sha256(b"a\xed\xa0\x80b").hexdigest()[:16]
 
 
-@pytest.mark.parametrize("key", ["item.nope\ud800", "item.person[a\ud800b].role", "show\ud800"])
+@pytest.mark.parametrize(
+    "key",
+    ["item.nope\ud800", "item.person[a\ud800b].role", "show\ud800"],
+    ids=["unknown-key", "person-key", "show-key"],
+)
 def test_a_refusal_never_echoes_a_key_with_a_lone_surrogate(tmp_path: Path, key: str) -> None:
     world = inputs(make_project(tmp_path), show=complete_show())
 
