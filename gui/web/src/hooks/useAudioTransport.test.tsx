@@ -477,6 +477,63 @@ describe("useAudioTransport project transitions", () => {
     unmount();
   });
 
+  it.each([1, 2.25])(
+    "stops Original at the timeline audition boundary %s beside a source skip",
+    async (untilSec) => {
+      const frames: FrameRequestCallback[] = [];
+      vi.stubGlobal(
+        "requestAnimationFrame",
+        (callback: FrameRequestCallback) => {
+          frames.push(callback);
+          return frames.length;
+        },
+      );
+      vi.stubGlobal("cancelAnimationFrame", () => {});
+      const timed = clipRow({
+        track_id: "host",
+        source_start: 5,
+        source_end: 8,
+        timeline_start: 0,
+        timeline_end: 2.25,
+        timing: {
+          method: "manual",
+          micro_fade_ms: 8,
+          steps: [{ at: 6, delta_sec: -0.75 }],
+        },
+      });
+      const state = useDawStore.getState();
+      state.setProject({
+        ...trackProject("raw/host.wav"),
+        clips: { tracks: { host: [timed] }, clip_count: 1 },
+      });
+      state.setAuditionMode("raw");
+      const { unmount } = renderHook(() => useAudioTransport());
+      act(() => state.beginAudition({ playheadSec: 0, untilSec }));
+      await act(async () => {});
+      const player = FakeAudio.instances[0]!;
+      const advanceTo = (sourceSec: number) => {
+        player.currentTime = sourceSec;
+        act(() => {
+          for (const frame of frames.splice(0)) frame(0);
+        });
+      };
+      advanceTo(5.95);
+      expect(player.paused).toBe(false);
+      advanceTo(6.2);
+      if (untilSec > 1) {
+        expect(player.paused).toBe(false);
+        expect(useDawStore.getState().playheadSec).toBe(1);
+        advanceTo(7.95);
+        expect(player.paused).toBe(false);
+        advanceTo(7.99);
+      }
+      expect(player.paused).toBe(true);
+      expect(useDawStore.getState().playheadSec).toBe(untilSec);
+      expect(useDawStore.getState().playUntilSec).toBeNull();
+      unmount();
+    },
+  );
+
   it("does not restart clock updates when an old play promise resolves after project change", async () => {
     let finishPlay: (() => void) | undefined;
     const pending = new Promise<void>((resolve) => {
