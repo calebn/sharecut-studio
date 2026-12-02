@@ -59,6 +59,33 @@ it("speaks a failed job's message without its internals", () => {
   });
 });
 
+it("speaks a refused transcript gate plainly and keeps the failure prefix", () => {
+  render(
+    <DawProvider projectPath="/tmp/p.json" initialProject={minimalProject()}>
+      <Probe />
+    </DawProvider>,
+  );
+  useDawStore.setState({
+    pipelineJob: pipelineJobSnapshot({
+      id: "j3",
+      kind: "pipeline",
+      status: "error",
+      message:
+        "Transcript refine is required. Run podcast-transcript-refine, then use the command palette.",
+      error: "Transcript refine is required.",
+      error_code: "transcript_refine_required",
+    }),
+  });
+  return Promise.resolve().then(() => {
+    const said = useDawStore.getState().statusAnnouncement;
+    expect(said).toContain("Pipeline failed.");
+    expect(said).toContain(
+      "The transcript isn't checked yet. Check it, then try again.",
+    );
+    expect(said).not.toMatch(/command palette|podcast-/);
+  });
+});
+
 it("speaks a missing model plainly, not the command its raw text carries", () => {
   render(
     <DawProvider projectPath="/tmp/p.json" initialProject={minimalProject()}>

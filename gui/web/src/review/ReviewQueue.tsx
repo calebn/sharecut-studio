@@ -37,6 +37,7 @@ import {
   reviewCompletenessOf,
   reviewSubsetCount,
 } from "./reviewCompleteness";
+import { CHECK_ID } from "./reviewItems";
 import {
   type AttentionRow,
   attentionLabelOf,
@@ -117,6 +118,7 @@ export type QueueJob = {
   title: string;
   progress?: number;
   error?: string;
+  gated?: boolean;
   /** The model the run stopped on: its Model need row shows here and the run resumes when it lands. */
   needs?: ModelNeeded;
 };
@@ -889,9 +891,16 @@ export function ReviewQueue({
           title="Could not find more suggestions"
           details={job.error}
           action={
-            onFindMore && !findMoreDisabled
-              ? { label: "Try again", onAction: onFindMore }
-              : undefined
+            job.gated &&
+            !guest &&
+            shown.some((i) => i.id === CHECK_ID && i.result === undefined)
+              ? {
+                  label: "Check the transcript",
+                  onAction: () => onSelect(CHECK_ID),
+                }
+              : onFindMore && !findMoreDisabled
+                ? { label: "Try again", onAction: onFindMore }
+                : undefined
           }
         />
       ) : job ? (

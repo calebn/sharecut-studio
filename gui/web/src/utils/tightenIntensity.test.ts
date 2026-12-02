@@ -7,6 +7,7 @@ import {
   currentTightenIntensity,
   findHitsConfirm,
   findHitsRunError,
+  findHitsRunGated,
   tightenProposeRunOptions,
 } from "./tightenIntensity";
 
@@ -101,5 +102,25 @@ describe("findHitsRunError", () => {
     expect(findHitsRunError("j1", snap({ error: null }))).toBe(
       "Finding more suggestions failed.",
     );
+  });
+
+  it("reads a refused transcript gate plainly", () => {
+    const gate = snap({
+      error: "Run podcast transcript refine-done",
+      error_code: "transcript_refine_required",
+    });
+    expect(findHitsRunError("j1", gate)).toBe(
+      "The transcript isn't checked yet. Check it, then try again.",
+    );
+  });
+
+  it("flags only this run's failed gate as gated", () => {
+    const gate = snap({ error_code: "transcript_refine_required" });
+    expect(findHitsRunGated("j1", gate)).toBe(true);
+    expect(findHitsRunGated("other", gate)).toBe(false);
+    expect(findHitsRunGated(null, gate)).toBe(false);
+    expect(findHitsRunGated("j1", { ...gate, status: "running" })).toBe(false);
+    expect(findHitsRunGated("j1", snap())).toBe(false);
+    expect(findHitsRunGated("j1", null)).toBe(false);
   });
 });

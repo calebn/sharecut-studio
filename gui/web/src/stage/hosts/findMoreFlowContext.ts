@@ -9,6 +9,7 @@ export type FindMoreRun = {
   path: string;
   jobId: string | null;
   error: string | null;
+  gated?: boolean;
 };
 
 export type FindMoreRequest = {

@@ -402,6 +402,29 @@ describe("jobErrorText", () => {
     expect(modelNeededOfJob(job)?.id).toBe("rnnoise");
   });
 
+  it("reads a refused transcript gate as one plain sentence without the command text", () => {
+    const job = pipelineJobSnapshot({
+      status: "error",
+      error:
+        "Transcript refine is required. Run podcast-transcript-refine, then `podcast transcript refine-done`.",
+      error_code: TRANSCRIPT_REFINE_REQUIRED_CODE,
+    });
+    expect(jobErrorText(job)).toBe(
+      "The transcript isn't checked yet. Check it, then try again.",
+    );
+  });
+
+  it("reads the gate sentence even when the job carries no error text", () => {
+    const job = pipelineJobSnapshot({
+      status: "error",
+      error: null,
+      error_code: TRANSCRIPT_REFINE_REQUIRED_CODE,
+    });
+    expect(jobErrorText(job)).toBe(
+      "The transcript isn't checked yet. Check it, then try again.",
+    );
+  });
+
   it("passes every other error through", () => {
     const job = pipelineJobSnapshot({ status: "error", error: "boom" });
     expect(jobErrorText(job)).toBe("boom");

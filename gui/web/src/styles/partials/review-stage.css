@@ -15,6 +15,10 @@
   box-sizing: border-box;
 }
 
+.rv-queue > .sys-status {
+  flex-shrink: 0;
+}
+
 .rv-head {
   display: flex;
   flex-direction: column;

@@ -4,7 +4,7 @@ import type {
   PipelineConfigResponse,
   PipelineJobSnapshot,
 } from "../types/pipeline";
-import { jobErrorText } from "./apiError";
+import { jobErrorText, TRANSCRIPT_REFINE_REQUIRED_CODE } from "./apiError";
 import { getByPath, setByPath } from "./configPath";
 
 export const TIGHTEN_INTENSITY_PATH = "tighten.intensity";
@@ -75,4 +75,16 @@ export function findHitsRunError(
 ): string | null {
   if (!jobId || job?.id !== jobId || job.status !== "error") return null;
   return jobErrorText(job) || fallback;
+}
+
+export function findHitsRunGated(
+  jobId: string | null,
+  job: PipelineJobSnapshot | null,
+): boolean {
+  return (
+    !!jobId &&
+    job?.id === jobId &&
+    job.status === "error" &&
+    job.error_code === TRANSCRIPT_REFINE_REQUIRED_CODE
+  );
 }

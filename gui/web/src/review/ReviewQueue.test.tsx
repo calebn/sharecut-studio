@@ -419,6 +419,113 @@ describe("ReviewQueue", () => {
     expect(onFindMore).toHaveBeenCalledOnce();
   });
 
+  describe("a failed Find more that the transcript check gated", () => {
+    const GATE = "The transcript isn't checked yet. Check it, then try again.";
+    const checkItem: ReviewItem = {
+      id: "check:transcript",
+      kind: "check",
+      at: Number.NEGATIVE_INFINITY,
+      savedSeconds: 0,
+      transcript: true,
+    };
+    const openDetails = () =>
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "Details for Could not find more suggestions",
+        }),
+      );
+    const base = (over: Partial<ReviewQueueProps> = {}): ReviewQueueProps => ({
+      items: [checkItem, ...QUEUE_WITHOUT_CHECKS],
+      content: reviewContent,
+      selectedId: null,
+      filter: "all",
+      onFilter: vi.fn(),
+      onSelect: vi.fn(),
+      onFindMore: vi.fn(),
+      job: { title: "", error: GATE, gated: true },
+      ...over,
+    });
+
+    it("offers Check the transcript instead of Try again and selects the Check row", () => {
+      const onSelect = vi.fn();
+      const onFindMore = vi.fn();
+      render(<ReviewQueue {...base({ onSelect, onFindMore })} />);
+      openDetails();
+      expect(screen.getByText(GATE)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Check the transcript" }),
+      );
+      expect(onSelect).toHaveBeenCalledWith("check:transcript");
+      expect(onFindMore).not.toHaveBeenCalled();
+    });
+
+    it("keeps Try again once the Check row is gone", () => {
+      const onFindMore = vi.fn();
+      render(
+        <ReviewQueue {...base({ items: QUEUE_WITHOUT_CHECKS, onFindMore })} />,
+      );
+      openDetails();
+      expect(screen.getByText(GATE)).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Check the transcript" }),
+      ).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(onFindMore).toHaveBeenCalledOnce();
+    });
+
+    it("keeps Try again once the Check row is decided", () => {
+      const onFindMore = vi.fn();
+      render(
+        <ReviewQueue
+          {...base({
+            items: [
+              { ...checkItem, result: "applied" },
+              ...QUEUE_WITHOUT_CHECKS,
+            ],
+            onFindMore,
+          })}
+        />,
+      );
+      expect(
+        screen.queryByRole("button", { name: "Check the transcript" }),
+      ).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(onFindMore).toHaveBeenCalledOnce();
+    });
+
+    it("keeps Try again while a filter hides the Check row", () => {
+      const onFindMore = vi.fn();
+      render(<ReviewQueue {...base({ filter: "suggestions", onFindMore })} />);
+      expect(
+        screen.queryByRole("button", { name: "Check the transcript" }),
+      ).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(onFindMore).toHaveBeenCalledOnce();
+    });
+
+    it("keeps Try again for a guest", () => {
+      render(<ReviewQueue {...base({ guest: true })} />);
+      expect(
+        screen.queryByRole("button", { name: "Check the transcript" }),
+      ).toBeNull();
+    });
+
+    it("keeps Try again for an error that was not the gate", () => {
+      const onSelect = vi.fn();
+      render(
+        <ReviewQueue
+          {...base({ onSelect, job: { title: "", error: "Crashed." } })}
+        />,
+      );
+      expect(
+        screen.queryByRole("button", { name: "Check the transcript" }),
+      ).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(onSelect).not.toHaveBeenCalled();
+    });
+  });
+
   it("keeps the standalone Cutting row out of a filter that does not hold its kind", () => {
     const props = {
       items: [],

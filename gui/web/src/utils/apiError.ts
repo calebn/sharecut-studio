@@ -9,6 +9,9 @@ export const REFINE_GATE_GUI_MESSAGE =
 export const FROZEN_REVIEW_VIEW_CODE = "frozen_review_view";
 export const CUT_SCOPE_CHANGED_CODE = "cut_scope_changed";
 
+export const TRANSCRIPT_REFINE_PLAIN =
+  "The transcript isn't checked yet. Check it, then try again.";
+
 export const TRANSCRIPT_REFINE_REFUSAL =
   "This is blocked until transcript refinement is done. A host can review the transcript or waive it with a reason.";
 
@@ -61,6 +64,12 @@ export class ApiError extends Error {
     this.body = body;
     this.retryAfterSec = retryAfterSec;
   }
+}
+
+export function isRefineGate(error: unknown): boolean {
+  return (
+    error instanceof ApiError && error.code === TRANSCRIPT_REFINE_REQUIRED_CODE
+  );
 }
 
 export function isModelNeeded(
@@ -279,7 +288,10 @@ export function notDownloadedLine(model: ModelNeeded): string {
 /** What to show for a failed job: a missing model reads plainly, never as the CLI command its raw text carries. */
 export function jobErrorText(job: PipelineJobSnapshot): string | null {
   const model = modelNeededOfJob(job);
-  return model ? notDownloadedLine(model) : job.error;
+  if (model) return notDownloadedLine(model);
+  return job.error_code === TRANSCRIPT_REFINE_REQUIRED_CODE
+    ? TRANSCRIPT_REFINE_PLAIN
+    : job.error;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {

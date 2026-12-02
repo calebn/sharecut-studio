@@ -6,7 +6,12 @@ import type { QueueJob } from "../../review/ReviewQueue";
 import { useDawStore } from "../../state/dawStore";
 import { useDaw } from "../../state/useDaw";
 import { BUSY_REASON } from "../../ui/disabledReason";
-import { errorMessage, isModelNeeded } from "../../utils/apiError";
+import {
+  errorMessage,
+  isModelNeeded,
+  isRefineGate,
+  TRANSCRIPT_REFINE_PLAIN,
+} from "../../utils/apiError";
 import {
   isPipelineKindJob,
   isPipelineRunning,
@@ -18,6 +23,7 @@ import {
   currentTightenIntensity,
   findHitsConfirm,
   findHitsRunError,
+  findHitsRunGated,
   tightenProposeRunOptions,
 } from "../../utils/tightenIntensity";
 
@@ -98,7 +104,13 @@ export function useFindMore(enabled: boolean) {
       ) {
         return;
       }
-      setRun({ path, jobId: null, error: errorMessage(e) });
+      const gated = isRefineGate(e);
+      setRun({
+        path,
+        jobId: null,
+        error: gated ? TRANSCRIPT_REFINE_PLAIN : errorMessage(e),
+        gated,
+      });
       if (current())
         useDawStore
           .getState()
@@ -121,13 +133,15 @@ export function useFindMore(enabled: boolean) {
       pipelineJob,
       "Finding more suggestions failed.",
     );
+  const gated =
+    mine?.gated ?? findHitsRunGated(mine?.jobId ?? null, pipelineJob);
   const running =
     isPipelineKindJob(pipelineJob) && isPipelineRunning(pipelineJob);
   const percent = pipelineProgressPercent(pipelineJob);
   const job: QueueJob | undefined = needs
     ? { title: "Finding more suggestions", needs }
     : error
-      ? { title: "", error }
+      ? { title: "", error, gated }
       : running
         ? {
             title:
