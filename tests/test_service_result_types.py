@@ -51,7 +51,6 @@ DICT_RETURNS: dict[str, int] = {
     "document_sync/snapshot_cache.py": 1,
     "jobs/job.py": 6,
     "jobs/manager.py": 2,
-    "media/ingest.py": 6,
     "media/speaker.py": 14,
     "media/transcript_precorrect.py": 6,
     "media/transcript_refine.py": 2,
