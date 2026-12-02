@@ -806,29 +806,43 @@ describe("JoinSheet producer", () => {
     expect(onDecline).toHaveBeenCalledTimes(3);
   });
 
-  it("shows the notice, and says when nothing has answered for a while", async () => {
+  it("updates the mounted slow-Join status after four seconds on each attempt", async () => {
     vi.useFakeTimers();
     try {
-      render(
-        <Harness
-          seat="producer"
-          name="Rosa"
-          joining
-          notice="Try again soon."
-        />,
+      const { rerender } = render(
+        <Harness seat="producer" name="Rosa" notice="Try again soon." />,
       );
       expect(screen.getByRole("alert")).toHaveTextContent("Try again soon.");
-      expect(screen.queryByText(/Still connecting/)).toBeNull();
+      const status = screen.getByRole("status");
+      expect(status).toBeEmptyDOMElement();
+
+      rerender(<Harness seat="producer" name="Rosa" joining />);
       await act(async () => {
         await vi.advanceTimersByTimeAsync(3999);
       });
-      expect(screen.queryByRole("status")).toBeNull();
+      expect(screen.getByRole("status")).toBe(status);
+      expect(status).toBeEmptyDOMElement();
       await act(async () => {
         await vi.advanceTimersByTimeAsync(1);
       });
-      expect(screen.getByRole("status")).toHaveTextContent(
-        "Still connecting to the room. Choose Not now to stop trying.",
-      );
+      expect(screen.getByRole("status")).toBe(status);
+      const warning =
+        "Still connecting to the room. Choose Not now to stop trying.";
+      expect(status).toHaveTextContent(warning);
+
+      rerender(<Harness seat="producer" name="Rosa" />);
+      expect(screen.getByRole("status")).toBe(status);
+      expect(status).toBeEmptyDOMElement();
+      rerender(<Harness seat="producer" name="Rosa" joining />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3999);
+      });
+      expect(status).toBeEmptyDOMElement();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(screen.getByRole("status")).toBe(status);
+      expect(status).toHaveTextContent(warning);
     } finally {
       vi.useRealTimers();
     }
