@@ -13,7 +13,6 @@
     "gui/web/e2e-compat/transcript-touch-range.spec.ts": 2,
     "gui/web/e2e/editor-workloads.spec.ts": 4,
     "gui/web/e2e/finger.ts": 1,
-    "gui/web/e2e/inspectorResponsiveEvidence.ts": 3,
     "gui/web/e2e/playback.ts": 1,
     "gui/web/e2e/record-host-reconnect.spec.ts": 2,
     "gui/web/e2e/touchTimeline.ts": 3,
