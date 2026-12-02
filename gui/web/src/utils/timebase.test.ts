@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ClipRow } from "../types/project";
 import {
   clipsForOriginTrack,
+  originalLaunchSourceSec,
   sourceIdPointToTimeline,
   sourcePointToTimeline,
   sourceSecInClipToTimeline,
@@ -156,5 +157,48 @@ describe("sourceIdPointToTimeline", () => {
     const tracks = { t1: [later] };
     expect(sourceIdPointToTimeline(tracks, "other", 15)).toBeNull();
     expect(sourceIdPointToTimeline(tracks, src, 50)).toBeNull();
+  });
+});
+
+describe("Original launch inside inserted silence", () => {
+  const timed = clip({
+    source_start: 5,
+    source_end: 10,
+    timeline_start: 3,
+    timeline_end: 8,
+    timing: {
+      steps: [
+        { at: 6, delta_sec: -0.75, quiet: { start_s: 6, end_s: 6.75 } },
+        { at: 8, delta_sec: 0.75, quiet: { start_s: 8, end_s: 8 } },
+      ],
+    },
+  });
+
+  it("uses the source join after an earlier skip and maps normally around it", () => {
+    expect(originalLaunchSourceSec([timed], 5, false)).toBe(7.75);
+    expect(timelinePointToSource([timed], 5.5)).toBeNull();
+    expect(originalLaunchSourceSec([timed], 5.25, false)).toBe(8);
+    expect(originalLaunchSourceSec([timed], 5.5, false)).toBe(8);
+    expect(originalLaunchSourceSec([timed], 6, false)).toBe(8);
+    expect(originalLaunchSourceSec([timed], 6.25, false)).toBe(8.25);
+  });
+
+  it("leaves bounded playback, explicit sources, and ordinary gaps unchanged", () => {
+    expect(originalLaunchSourceSec([timed], 5.5, true)).toBe(5.5);
+    expect(
+      originalLaunchSourceSec([{ ...timed, source_id: "take" }], 5.5, false),
+    ).toBe(5.5);
+    expect(originalLaunchSourceSec([timed], 2.5, false)).toBe(2.5);
+  });
+
+  it("uses a playable overlapping clip and does not guess among occurrences", () => {
+    const overlap = clip({
+      source_start: 10,
+      source_end: 11,
+      timeline_start: 5,
+      timeline_end: 6,
+    });
+    expect(originalLaunchSourceSec([timed, overlap], 5.5, false)).toBe(10.5);
+    expect(originalLaunchSourceSec([timed, ...clips], 5.5, false)).toBe(5.5);
   });
 });

@@ -1,18 +1,24 @@
 import fs from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
-import { playButton } from "./playback";
+import { playButton, seekTo } from "./playback";
 import { createScriptRecordingIdentityProject } from "./scriptRecordingIdentityProject";
 import { switchE2eProject, withShareableProject } from "./shareableProject";
 import { openProject, setAudition } from "./stageNav";
 
 type Sample = { time: number; clock: string };
-type ProbeWindow = Window & { mediaSamples?: Sample[]; rawPauses?: number[] };
+type ProbeWindow = Window & {
+  mediaSamples?: Sample[];
+  rawPauses?: number[];
+  rawStarts?: number[];
+};
 
 async function observeOriginal(page: Page): Promise<void> {
   await page.addInitScript(() => {
     const samples: Sample[] = [];
     const watched = new WeakSet<HTMLMediaElement>();
     const pauses: number[] = [];
+    const starts: number[] = [];
+    (window as ProbeWindow).rawStarts = starts;
     (window as ProbeWindow).rawPauses = pauses;
     (window as ProbeWindow).mediaSamples = samples;
     const observe = (el: HTMLMediaElement) => {
@@ -48,6 +54,7 @@ async function observeOriginal(page: Page): Promise<void> {
             !url.searchParams.has("source_id") &&
             !watched.has(element)
           ) {
+            starts.push(element.currentTime);
             watched.add(element);
             requestAnimationFrame(() => observe(element));
           }
@@ -91,10 +98,15 @@ test("keeps the Original timeline clock at the join while source audio plays thr
   );
 });
 
-function timedProject(prefix: string, sourceStart: number) {
+function timedProject(
+  prefix: string,
+  sourceStart: number,
+  delta = -0.75,
+  offset = 1,
+) {
   const created = createScriptRecordingIdentityProject(prefix);
   const project = JSON.parse(fs.readFileSync(created.projectPath, "utf8"));
-  const at = sourceStart + 1;
+  const at = sourceStart + offset;
   project.timeline.clips = [
     {
       id: "timed",
@@ -104,12 +116,12 @@ function timedProject(prefix: string, sourceStart: number) {
       timeline_start: 0,
       timing: {
         steps: [
-          { at, delta_sec: -0.75, quiet: { start_s: at, end_s: at + 0.75 } },
+          { at, delta_sec: delta, quiet: { start_s: at, end_s: at + 0.75 } },
         ],
       },
     },
   ];
-  project.timeline.duration_sec = 8 - sourceStart - 0.75;
+  project.timeline.duration_sec = 8 - sourceStart + delta;
   fs.writeFileSync(created.projectPath, JSON.stringify(project));
   return created;
 }
@@ -137,5 +149,31 @@ test("Original Hear plays the selected clip to its mapped endpoint across a skip
     },
     switchE2eProject,
     (prefix) => timedProject(prefix, 5),
+  );
+});
+
+test("Original launch from an inserted timing hole", async ({ page }) => {
+  await withShareableProject(
+    async (path) => {
+      await observeOriginal(page);
+      await openProject(page, path);
+      await setAudition(page, "raw");
+      await seekTo(page, 1);
+      await expect(
+        page.locator(".stage-frame-player .sys-player-now"),
+      ).toHaveText("00:01.000");
+      await playButton(page).click();
+      const samples = () =>
+        page.evaluate(() => (window as ProbeWindow).mediaSamples ?? []);
+      await expect
+        .poll(async () => (await samples()).length)
+        .toBeGreaterThan(0);
+      const [start] = await page.evaluate(
+        () => (window as ProbeWindow).rawStarts ?? [],
+      );
+      expect(start).toBeCloseTo(5.75, 2);
+    },
+    switchE2eProject,
+    (prefix) => timedProject(prefix, 5, 0.75, 0.75),
   );
 });

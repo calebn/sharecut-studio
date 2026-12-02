@@ -27,6 +27,7 @@ import {
 } from "../utils/projectMedia";
 import {
   clipsForOriginTrack,
+  originalLaunchSourceSec,
   sourcePointToTimeline,
   sourceSecInClipToTimeline,
   timelinePointToSource,
@@ -320,6 +321,7 @@ export function useAudioTransport(enabled = true): void {
       preview: startingPreview,
       previewUrl: startingPreviewUrl,
       playheadSec: startingPlayhead,
+      playUntilSec: startingStop,
     } = playbackInputs();
     if (!project) {
       return;
@@ -404,7 +406,11 @@ export function useAudioTransport(enabled = true): void {
     for (const [key, el] of players) {
       const mediaSec =
         !startingPreview && auditionMode === "raw" && key !== "premix"
-          ? (rawSourceSec(project, key, t) ?? t)
+          ? originalLaunchSourceSec(
+              clipsForOriginTrack(project.clips.tracks, key),
+              t,
+              startingStop != null,
+            )
           : t;
       const apply = () => {
         seekElement(el, mediaSec);
@@ -542,6 +548,7 @@ export function useAudioTransport(enabled = true): void {
     const {
       preview: ownedPreview,
       playheadSec: startingPlayhead,
+      playUntilSec: startingStop,
       project: proj,
       auditionMode: mode,
     } = playbackInputs();
@@ -578,7 +585,11 @@ export function useAudioTransport(enabled = true): void {
           }
           let mediaSec = startAt;
           if (!ownedPreview && mode === "raw" && key !== "premix" && proj) {
-            mediaSec = rawSourceSec(proj, key, startAt) ?? startAt;
+            mediaSec = originalLaunchSourceSec(
+              clipsForOriginTrack(proj.clips.tracks, key),
+              startAt,
+              startingStop != null,
+            );
           }
           const target = Math.min(mediaSec, el.duration || mediaSec);
           if (Math.abs(el.currentTime - target) > 0.05) {
