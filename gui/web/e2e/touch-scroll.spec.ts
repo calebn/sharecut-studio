@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { e2eProjectPath } from "./env";
 import {
   createRelocatedE2eProject,
@@ -32,6 +32,16 @@ import {
 
 const CLIENT_ID = "e2e-touch-scroll";
 const RUN = process.env.TOUCH_SCROLL_RUN ?? "after";
+
+const clockInstalled = new WeakSet<BrowserContext>();
+async function touchClock(context: BrowserContext) {
+  const touchPage = await newTouchPage(context);
+  if (!clockInstalled.has(context)) {
+    await touchPage.page.clock.install();
+    clockInstalled.add(context);
+  }
+  return touchPage;
+}
 
 test.use({ hasTouch: true, isMobile: true });
 test.describe.configure({ timeout: 600_000 });
@@ -106,7 +116,7 @@ test("dragging to scroll scrolls and activates nothing", async ({
   const rows: Record<string, unknown>[] = [];
   for (const viewport of Object.keys(VIEWPORTS) as ViewportName[]) {
     for (const [start, locate] of Object.entries(STARTS)) {
-      const { page: p, cdp } = await newTouchPage(context);
+      const { page: p, cdp } = await touchClock(context);
       const commands = watchCommands(p);
       await openTimeline(p, projectPath, viewport, "dark");
       await setZoom(p, 3);
@@ -120,7 +130,7 @@ test("dragging to scroll scrolls and activates nothing", async ({
       const scrollBefore = await scrollOffset(p);
       commands.length = 0;
       await touchDrag(cdp, p, at, await dragDelta(p));
-      await p.waitForTimeout(600);
+      await p.clock.runFor(600);
       const after = await pickState(p);
       const scrollAfter = await scrollOffset(p);
       const changed = Object.fromEntries(
@@ -163,13 +173,13 @@ test("a tap still selects or opens what it lands on", async ({
   const rows: Record<string, unknown>[] = [];
   for (const viewport of Object.keys(VIEWPORTS) as ViewportName[]) {
     for (const start of ["clip body", "lone envelope point", "seam diamond"]) {
-      const { page: p, cdp } = await newTouchPage(context);
+      const { page: p, cdp } = await touchClock(context);
       await openTimeline(p, projectPath, viewport, "dark");
       await setZoom(p, 3);
       const at = await STARTS[start](p);
       if (!at) throw new Error(`${start} not on screen`);
       await touchDrag(cdp, p, at, { x: 0, y: 0 }, { steps: 1, stepMs: 60 });
-      await p.waitForTimeout(600);
+      await p.clock.runFor(600);
       const after = await pickState(p);
       rows.push({
         viewport,
@@ -215,13 +225,13 @@ test("a held, sliding finger starts no text selection or callout", async ({
   await buildFixture(page, projectPath, CLIENT_ID);
   const rows: Record<string, unknown>[] = [];
   for (const viewport of Object.keys(VIEWPORTS) as ViewportName[]) {
-    const { page: p, cdp } = await newTouchPage(context);
+    const { page: p, cdp } = await touchClock(context);
     await openTimeline(p, projectPath, viewport, "dark");
     await setZoom(p, 3);
     const at = await centerOf(p, `${lane} .clip-label`);
     await watchSelection(p);
     await touchDrag(cdp, p, at, { x: 60, y: 0 }, { holdMs: 900 });
-    await p.waitForTimeout(400);
+    await p.clock.runFor(400);
     rows.push({
       viewport,
       style: await p

@@ -352,13 +352,14 @@ test("phone pending controls stay clear of handles and dense labels follow layou
     },
     { timeout: 15_000 },
   );
+  await page.clock.install();
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Input.dispatchTouchEvent", {
     type: "touchStart",
     touchPoints: [touchPoint],
   });
   // The touch grammar: a long press arms the handle before it drags.
-  await page.waitForTimeout(750);
+  await page.clock.runFor(750);
   for (const delta of [5, 12, 20]) {
     await cdp.send("Input.dispatchTouchEvent", {
       type: "touchMove",

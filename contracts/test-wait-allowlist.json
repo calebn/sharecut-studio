@@ -17,12 +17,8 @@
     "gui/web/e2e/finger.ts": 1,
     "gui/web/e2e/host-tab-selection.spec.ts": 4,
     "gui/web/e2e/inspectorResponsiveEvidence.ts": 4,
-    "gui/web/e2e/pending-edge-controls.spec.ts": 1,
     "gui/web/e2e/playback.ts": 1,
     "gui/web/e2e/record-host-reconnect.spec.ts": 2,
-    "gui/web/e2e/record-timeline-preview.spec.ts": 2,
-    "gui/web/e2e/sharecut.mobile.spec.ts": 1,
-    "gui/web/e2e/touch-scroll.spec.ts": 3,
     "gui/web/e2e/touchTimeline.ts": 4,
     "tests/conftest.py": 1
   }

@@ -67,6 +67,7 @@ for (const phone of [false, true]) {
         (device) => device.kind === "audioinput" && device.label !== "",
       ),
     );
+    await page.clock.install();
     send("recording", 1);
     const overlay = page.getByRole("img", { name: /provisional recording/ });
     await expect(overlay).toBeAttached();
@@ -109,7 +110,9 @@ for (const phone of [false, true]) {
         .getAttribute("aria-valuenow");
       await scroller.hover();
       await page.mouse.wheel(50000, 0);
-      await page.waitForTimeout(150);
+      await expect
+        .poll(() => scroller.evaluate((el) => el.scrollLeft))
+        .toBeGreaterThan(before.left);
       const scrollDebug = await scroller.evaluate((el) => {
         const needle = el
           .querySelector(".recording-overlay-needle")!
@@ -149,7 +152,7 @@ for (const phone of [false, true]) {
     const frozen = await page
       .locator(".recording-overlay-band")
       .evaluate((el) => el.getBoundingClientRect().width);
-    await page.waitForTimeout(100);
+    await page.clock.runFor(100);
     expect(
       await page
         .locator(".recording-overlay-band")
