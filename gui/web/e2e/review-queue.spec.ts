@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { createRelocatedE2eProject } from "./liveProject";
 import { withShareableProject } from "./shareableProject";
@@ -30,6 +31,22 @@ function queueProject(prefix: string) {
   fs.writeFileSync(copy.projectPath, `${JSON.stringify(data, null, 2)}\n`);
   return copy;
 }
+
+function checkOnlyProject(prefix: string) {
+  const copy = createRelocatedE2eProject(prefix);
+  const data = JSON.parse(fs.readFileSync(copy.projectPath, "utf8"));
+  data.editorial.edit_decisions = [];
+  data.editorial.edit_log = [];
+  fs.writeFileSync(copy.projectPath, `${JSON.stringify(data, null, 2)}\n`);
+  fs.rmSync(
+    path.join(copy.workspaceDir, "artifacts", "transcript_refine_status.json"),
+    { force: true },
+  );
+  return copy;
+}
+
+const CHECKED_MEANS =
+  "Checked means you read the words and they are right. It does not check the audio or how the cuts sound.";
 
 const UNSURE_WORD = 15;
 
@@ -124,6 +141,28 @@ test("Lower on a laugh writes a lowered span into the clip", async ({
         return (JSON.stringify(clips).match(/"gain_db":-?\d/g) ?? []).length;
       }, projectPath);
       expect(lowered).toBeGreaterThan(0);
+    },
+    undefined,
+    queueProject,
+  );
+});
+
+test("ArrowDown moves the selection to the next item and the legend says it is for later", async ({
+  page,
+}) => {
+  await withShareableProject(
+    async (projectPath) => {
+      await openQueue(page, projectPath);
+      const rows = page.locator(".rv-queue .sys-queue-main");
+      await expect(rows.nth(1)).toBeAttached();
+      await rows.first().click();
+      await expect(rows.first()).toHaveAttribute("aria-current", "true");
+      await expect(page.locator(".sys-decision-keys")).toContainText(
+        "↓ for later",
+      );
+      await page.keyboard.press("ArrowDown");
+      await expect(rows.nth(1)).toHaveAttribute("aria-current", "true");
+      await expect(selectedRow(page)).toHaveCount(1);
     },
     undefined,
     queueProject,
@@ -424,4 +463,75 @@ test("a Find more refused by the unchecked transcript says so plainly and Check 
     undefined,
     queueProject,
   );
+});
+
+test.describe("a check-only queue", () => {
+  test.describe("on a laptop", () => {
+    test.use({ viewport: { width: 1280, height: 800 } });
+
+    test("says All decided once, Checked in the row and toast, and what checked means", async ({
+      page,
+    }) => {
+      await withShareableProject(
+        async (projectPath) => {
+          await openQueue(page, projectPath);
+          const card = page.locator(".rv-stage .rv-card");
+          await expect(card.getByText(CHECKED_MEANS)).toBeVisible();
+          await expect(page.locator(".sys-decision-keys")).toContainText(
+            "\u2193 for later",
+          );
+          await expect(page.locator(".sys-decision-keys")).not.toContainText(
+            "Tab",
+          );
+          await card
+            .getByRole("button", { name: "Mark as checked", exact: true })
+            .click();
+          await expect(page.locator(".rv-progress")).toHaveText("All decided");
+          await expect(
+            page.getByText("All decided", { exact: true }),
+          ).toHaveCount(1);
+          await expect(page.getByText("Nothing to decide")).toHaveCount(1);
+          await expect(
+            page.locator(".ui-toast-region--app .ui-toast"),
+          ).toContainText("Checked");
+          await page.getByRole("button", { name: /^Decided/ }).click();
+          await expect(
+            page.locator(".rv-group[aria-label=Decided]"),
+          ).toContainText("Checked");
+        },
+        undefined,
+        checkOnlyProject,
+      );
+    });
+  });
+
+  test.describe("on a phone", () => {
+    test.use({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    });
+
+    test("the queue button reads All decided after Mark as checked", async ({
+      page,
+    }) => {
+      await withShareableProject(
+        async (projectPath) => {
+          await openQueue(page, projectPath);
+          const pill = page
+            .locator(".rv-phone-top")
+            .getByRole("button", { name: /^\d+ of \d+$|^All decided$/ });
+          await expect(pill).toHaveText("1 of 1");
+          await expect(page.getByText(CHECKED_MEANS)).toBeVisible();
+          await page
+            .getByRole("button", { name: "Mark as checked", exact: true })
+            .click();
+          await expect(pill).toHaveText("All decided");
+          await expect(page.getByText("Nothing to decide")).toHaveCount(1);
+        },
+        undefined,
+        checkOnlyProject,
+      );
+    });
+  });
 });

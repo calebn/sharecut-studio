@@ -244,7 +244,7 @@ function UnsureWord({
 
 /** The keys, said once per session in the card's footer and then only on hover; X leaves a Leave card's audio as it is. */
 const keysLine = (leave: boolean) =>
-  `Enter decides · X ${leave ? "leaves it" : "keeps"} · Tab for later · A and B hear it · Space plays · E opens it in Edit · C comments · Shift+Enter does the whole group`;
+  `Enter decides · X ${leave ? "leaves it" : "keeps"} · ↓ for later · A and B hear it · Space plays · E opens it in Edit · C comments · Shift+Enter does the whole group`;
 
 let keysIntroSeen = false;
 

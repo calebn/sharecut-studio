@@ -216,7 +216,7 @@ export const VERBS = [
     id: "later",
     label: "Later",
     icon: "chevron-down",
-    keys: [k("Tab"), k("ArrowDown")],
+    keys: [k("ArrowDown"), k("Tab")],
     touch: "swipe-up",
     surfaces: ["decision-card", "review-dock"],
     status: "conflict",

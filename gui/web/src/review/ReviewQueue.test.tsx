@@ -695,6 +695,35 @@ describe("ReviewQueue", () => {
     );
   });
 
+  it("says all decided once, with no queue empty state, and words a decided check as Checked", async () => {
+    const items: typeof QUEUE_WITHOUT_CHECKS = [
+      {
+        id: "check",
+        kind: "check",
+        at: Number.NEGATIVE_INFINITY,
+        savedSeconds: 0,
+        transcript: true,
+        result: "applied",
+      },
+    ];
+    render(
+      <ReviewQueue
+        items={items}
+        content={reviewContent}
+        selectedId={null}
+        filter="all"
+        onFilter={vi.fn()}
+        onSelect={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("All decided")).toBeVisible();
+    expect(screen.queryByText("Nothing to decide")).toBeNull();
+    const toggle = screen.getByRole("button", { name: /Decided/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(toggle);
+    expect(screen.getByText("Checked")).toBeVisible();
+  });
+
   it("lets a resolved comment be selected from Decided but not a decided cut", async () => {
     const onSelect = vi.fn();
     const items: typeof QUEUE_WITHOUT_CHECKS = [

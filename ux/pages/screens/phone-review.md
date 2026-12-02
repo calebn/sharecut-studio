@@ -25,6 +25,8 @@ Hear original’s menu (Full mix / Without mix processing / Original) is on ever
 
 When a host reviews an unsure transcript word in the Queue, its card shows up to four indexed words on either side from the same utterance. Suppressed words and edge-suppressed attachments stop the excerpt. The card underlines only the selected word. If word details are unavailable or the target is missing or ambiguous, the card keeps its existing text.
 
+On a phone the host's queue button reads "N of M" (the selected item's place) and "All decided" once nothing is left.
+
 ### Phone guest: Listen
 
 A Viewer or Commenter link on a phone shows the app header (the role chip is an icon only), the transcript (or, when the link has none, the chapter list or a cover) filling the middle, one 3 rem comments row (only while the link holds comments, suggestions or something needing attention), and the Listen dock. On a Commenter link no text field is on screen until the guest taps **Comment**; a Viewer link never has one. A Commenter link's Script has a one-row header with the Follow pin, and **Clear selection** beside it while words are selected. The header carries no label, since the Role chip says what the link allows, so nothing moves when a selection starts or clears. A Viewer link's Script has no header row, only a *Read only* caption line.

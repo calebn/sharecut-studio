@@ -462,6 +462,9 @@ function entryOf(
 
 export const CHECK_ID = "check:transcript";
 
+export const CHECKED_MEANS =
+  "Checked means you read the words and they are right. It does not check the audio or how the cuts sound.";
+
 export function checkEntryOf(
   status: TranscriptCheckStatus,
   activeWordCount: number | null,
@@ -484,7 +487,11 @@ export function checkEntryOf(
     content: {
       row: { snippet: title, time: "" },
       check: { title, detail, actionLabel: "Review" },
-      card: { title, time: "", why: detail },
+      card: {
+        title,
+        time: "",
+        why: detail ? `${detail}. ${CHECKED_MEANS}` : CHECKED_MEANS,
+      },
     },
   };
 }

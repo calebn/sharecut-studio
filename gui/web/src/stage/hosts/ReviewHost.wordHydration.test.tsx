@@ -730,7 +730,7 @@ it("keeps Deliver secondary until a word-free queue is authoritatively ready", a
   );
 
   expect(await screen.findByText(/0 of 0 decided/)).toBeVisible();
-  expect(screen.getAllByText("Nothing to decide")).toHaveLength(2);
+  expect(screen.getAllByText("Nothing to decide")).toHaveLength(1);
   expect(deliver).toHaveClass("primary");
 });
 

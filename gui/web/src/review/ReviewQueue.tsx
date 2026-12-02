@@ -139,6 +139,7 @@ export type ReviewQueueProps = {
   guest?: boolean;
   /** Without it the queue is comments only: no bulk verbs, Cut or Keep, swipes. */
   canDecide?: boolean;
+  emptyInCard?: boolean;
   state?: "ready" | "loading" | "error";
   detailKind?: ReviewDetailKind;
   /** A share guest's edits that did not apply. */
@@ -604,6 +605,7 @@ export function ReviewQueue({
   bulkRunning,
   guest = false,
   canDecide = !guest,
+  emptyInCard = true,
   state = "ready",
   detailKind,
   attention,
@@ -962,7 +964,11 @@ export function ReviewQueue({
       {groups.length === 0 &&
       inTime.length === 0 &&
       !cuttingAlone &&
-      !showAttention ? (
+      !showAttention &&
+      (counts[filter] === null ||
+        filter !== "all" ||
+        !canDecide ||
+        !emptyInCard) ? (
         <EmptyState as="div" role="status">
           {counts[filter] === null
             ? completeness.unavailableMessage
