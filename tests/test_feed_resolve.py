@@ -1396,5 +1396,7 @@ def test_a_refusal_never_echoes_a_key_with_a_lone_surrogate(tmp_path: Path, key:
     ):
         with pytest.raises(CodedValueError) as raised:
             call()
+        message = str(raised.value)
         assert raised.value.code.startswith("feed_")
-        str(raised.value).encode()
+        assert "\ud800" not in message and key not in message
+        message.encode()

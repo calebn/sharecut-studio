@@ -559,3 +559,22 @@ def test_the_document_handlers_return_plain_dicts_not_the_model(episode: Path) -
 
     assert type(pinned) is dict and pinned == PIN_RESULT
     assert type(cleared) is dict and cleared == CLEAR_RESULT
+
+
+def test_feed_set_repairs_a_stored_lone_surrogate_in_a_show_value(
+    episode: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.feed.show_store import ShowStore
+    from podcast_mcp.models.feed import Pin
+
+    store = ShowStore(tmp_path / "shows")
+    monkeypatch.setattr(feed_service, "default_show_source", lambda: store)
+    _service(episode).apply(SetEdit(key="show", value="Fresh Show"), "person")
+    store.update(
+        "fresh-show", lambda show: show.pins.__setitem__("channel.license", Pin(value="a\ud800b"))
+    )
+
+    view = _service(episode).apply(SetEdit(key="channel.license", value="CC-BY"), "person")
+
+    assert view.channel["channel.license"].value == "CC-BY"
+    assert store.profile("fresh-show").pins["channel.license"].value == "CC-BY"
