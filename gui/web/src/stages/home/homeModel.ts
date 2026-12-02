@@ -259,7 +259,13 @@ export function setupOf(
   if (unsupported !== null) {
     return { state: "tools-unsupported", sizeLabel: "", detail: unsupported };
   }
-  if (toolsMissing(api)) return { state: "tools-missing", sizeLabel: "" };
+  if (toolsMissing(api)) {
+    return {
+      state: "tools-missing",
+      sizeLabel: "",
+      versionProblem: api.tools.versionProblem ?? undefined,
+    };
+  }
   if (ready) return null;
   const toGet = modelsToGet(models);
   if (toGet.length === 0) return null;

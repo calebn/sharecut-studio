@@ -1,4 +1,5 @@
 import { createContext, useContext } from "react";
+import type { VersionProblem } from "../api";
 import type { ModelInstallState } from "../types/pipeline";
 import type { NeedTarget } from "./capability";
 import type {
@@ -19,7 +20,11 @@ export type ModelsApi = {
   observation: ModelObservation;
   lookup: (target: Pick<NeedTarget, "id" | "variant">) => TargetObservation;
   observe: (target: Pick<NeedTarget, "id" | "variant">) => Promise<void>;
-  tools: { ffmpeg: ModelInstallState; hint: string | null };
+  tools: {
+    ffmpeg: ModelInstallState;
+    hint: string | null;
+    versionProblem: VersionProblem | null;
+  };
   /** False on a device with no OS folder picker; Home then offers no Open other. */
   canPickFolder: boolean;
   /** True on an iPhone, where transcription runs on the device itself. */
@@ -54,7 +59,7 @@ export const INERT_MODELS: ModelsApi = {
   models: null,
   downloads: [],
   observation: { kind: "checking", generation: 0 },
-  tools: { ffmpeg: "missing", hint: null },
+  tools: { ffmpeg: "missing", hint: null, versionProblem: null },
   canPickFolder: true,
   onPhone: false,
   ready: false,

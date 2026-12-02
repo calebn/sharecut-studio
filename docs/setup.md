@@ -223,7 +223,7 @@ scanning](testing.md#credential-history-scanning)).
 `hint` and a `bootstrap` command. A pin mismatch (Whisper, word aligner or speaker model) is `update_needed`, the
 mismatch is the `hint`, and the `--upgrade` `bootstrap` command names the model. The bootstrap route
 lists the records as `models`, in registry order, and puts FFmpeg under `tools.ffmpeg`
-(`state`, `source`, `hint`); `ready` is FFmpeg plus every `required` model installed. The Pipeline
+(`state`, `source`, `hint`, `version_problem`); `version_problem` is `null` unless a discovered or explicit FFmpeg or FFprobe runs but is the wrong release (never for a bundle), then `{kind: "unsupported" | "mismatch", found: {ffmpeg, ffprobe}, needed}` with parsed versions only (a tool that is fine is `null`) and no path; `ready` is FFmpeg plus every `required` model installed. The Pipeline
 config `components` map is the same record keyed by id. `ok`, `pin_mismatch`, `required_for_first_run`,
 `opt_in` and the `components`, `default_components`, `optional_components` and `opt_in_components`
 lists are gone. `sharecut setup` prints `update needed` for an `update_needed` model.

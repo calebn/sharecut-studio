@@ -131,6 +131,32 @@ export const ToolsMissing: Story = {
   },
 };
 
+export const ToolsWrongVersion: Story = {
+  args: {
+    state: "tools-missing",
+    sizeLabel: "",
+    versionProblem: {
+      kind: "unsupported",
+      found: { ffmpeg: "8.0.1", ffprobe: null },
+      needed: "9.0.2",
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByText(
+        "This computer has FFmpeg 8.0.1, but ShareCut needs 9.0.2 or a later 9.x.",
+      ),
+    ).toBeVisible();
+    await expect(
+      canvas.queryByText("Reinstall ShareCut Studio to restore them."),
+    ).toBeNull();
+    await expect(
+      canvas.getByRole("link", { name: "Setup guide for the audio tools" }),
+    ).toHaveAttribute("href", expect.stringContaining("setup.md"));
+  },
+};
+
 export const ToolsMissingDesktop: Story = {
   args: { state: "tools-missing", sizeLabel: "", desktop: true },
   play: async ({ args, canvasElement }) => {

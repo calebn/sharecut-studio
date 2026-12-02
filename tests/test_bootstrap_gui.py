@@ -45,7 +45,12 @@ def test_component_status_reports_structure(tmp_path: Path, monkeypatch) -> None
     assert status["ready"] is False
     assert status["cdn_base"] is False
     assert status["tools"] == {
-        "ffmpeg": {"state": "missing", "source": "not found", "hint": None},
+        "ffmpeg": {
+            "state": "missing",
+            "source": "not found",
+            "hint": None,
+            "version_problem": None,
+        },
     }
     assert [row["id"] for row in status["models"]] == [spec.id for spec in MODELS]
     by_id = {row["id"]: row for row in status["models"]}
@@ -1594,3 +1599,82 @@ def test_run_bootstrap_cli_path_still_runs_non_catalog_size(monkeypatch) -> None
     out = boot.run_bootstrap(["whisper"], whisper_model="distil-large-v3")
     assert out["ok"] is True
     assert seen["model"] == "distil-large-v3"
+
+
+def _tool_pair(directory: Path, ffmpeg: str, ffprobe: str) -> tuple[Path, Path]:
+    directory.mkdir(parents=True)
+    paths = []
+    for name, release in (("ffmpeg", ffmpeg), ("ffprobe", ffprobe)):
+        path = directory / name
+        path.write_text(f"#!/bin/sh\nprintf '%s\\n' '{name} version {release}'\n")
+        path.chmod(0o755)
+        paths.append(path)
+    return paths[0], paths[1]
+
+
+def _tools_status(tmp_path: Path, monkeypatch, ffmpeg: str, ffprobe: str) -> dict:
+    from podcast_mcp.services.pipeline import bootstrap as boot
+
+    first, second = _tool_pair(tmp_path / "with spaces" / "C:\\Tools" / "bin", ffmpeg, ffprobe)
+    monkeypatch.setenv("PODCAST_MCP_FFMPEG", str(first))
+    monkeypatch.setenv("PODCAST_MCP_FFPROBE", str(second))
+    monkeypatch.setattr(
+        boot, "model_status", lambda *_a, **_k: {"id": "whisper", "state": "installed"}
+    )
+    return boot.component_status()["tools"]["ffmpeg"]
+
+
+@pytest.mark.parametrize(
+    ("ffmpeg", "ffprobe", "kind", "found"),
+    [
+        ("8.0.1", "9.0.2", "unsupported", {"ffmpeg": "8.0.1", "ffprobe": None}),
+        ("9.0.2", "8.0.1", "unsupported", {"ffmpeg": None, "ffprobe": "8.0.1"}),
+        ("6.1.1", "7.1.0", "unsupported", {"ffmpeg": "6.1.1", "ffprobe": "7.1.0"}),
+        ("9.0.2", "9.1.0", "mismatch", {"ffmpeg": "9.0.2", "ffprobe": "9.1.0"}),
+        ("9.0.2", "9.0.1", "unsupported", {"ffmpeg": None, "ffprobe": "9.0.1"}),
+        ("8.0.1-1ubuntu1", "8.0.1", "unsupported", {"ffmpeg": "8.0.1", "ffprobe": "8.0.1"}),
+    ],
+)
+def test_a_wrong_ffmpeg_release_reports_the_versions_and_no_path(
+    tmp_path: Path, monkeypatch, ffmpeg, ffprobe, kind, found
+) -> None:
+    import json
+
+    tool = _tools_status(tmp_path, monkeypatch, ffmpeg, ffprobe)
+
+    assert tool["state"] == "missing"
+    assert tool["version_problem"] == {"kind": kind, "found": found, "needed": "9.0.2"}
+    wire = json.dumps(tool["version_problem"])
+    assert "/" not in wire and "\\" not in wire and "'" not in wire and "spaces" not in wire
+    assert str(tmp_path) not in wire
+
+
+def test_the_needed_ffmpeg_version_comes_from_the_policy(tmp_path: Path, monkeypatch) -> None:
+    from podcast_mcp.services.pipeline import bootstrap as boot
+
+    real = boot.ffmpeg_policy()
+    monkeypatch.setattr(boot, "ffmpeg_policy", lambda: {**real, "minimum_version": [9, 3, 1]})
+
+    tool = _tools_status(tmp_path, monkeypatch, "8.0.1", "8.0.1")
+
+    assert tool["version_problem"]["needed"] == "9.3.1"
+
+
+@pytest.mark.parametrize(
+    ("release", "probe"), [("garbage", "9.0.2"), ("9.0.2-rc1", "9.0.2"), ("garbage", "8.0.1")]
+)
+def test_an_unreadable_ffmpeg_release_keeps_the_reinstall_line(
+    tmp_path: Path, monkeypatch, release, probe
+) -> None:
+    tool = _tools_status(tmp_path, monkeypatch, release, probe)
+
+    assert tool["state"] == "missing"
+    assert tool["version_problem"] is None
+
+
+def test_an_unreadable_ffprobe_after_an_old_ffmpeg_reports_no_problem(
+    tmp_path: Path, monkeypatch
+) -> None:
+    tool = _tools_status(tmp_path, monkeypatch, "8.0.1", "garbage")
+
+    assert tool["version_problem"] is None

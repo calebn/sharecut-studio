@@ -143,6 +143,20 @@ class FFmpegPairResolutionError(RuntimeError):
     """A missing, invalid, or unsupported native executable pair."""
 
 
+class FFmpegVersionProblem(FFmpegPairResolutionError):
+    """A pair whose readable versions are wrong, carrying only parsed version tuples."""
+
+    def __init__(
+        self,
+        message: str,
+        kind: Literal["unsupported", "mismatch"],
+        found: dict[str, tuple[int, int, int] | None],
+    ) -> None:
+        super().__init__(message)
+        self.kind = kind
+        self.found = found
+
+
 _INSTALL_HINT = (
     "Install matching FFmpeg and FFprobe 9.0.2 or later 9.x, or build the pinned pair "
     "with `python scripts/build_ffmpeg.py --output <directory>` and set "
@@ -246,8 +260,10 @@ def _version(command: str, name: str) -> tuple[int, int, int]:
         )
     version = (int(match[2]), int(match[3]), int(match[4] or 0))
     if not _supported_version(version):
-        raise FFmpegPairResolutionError(
-            f"{command!r} reports unsupported {'.'.join(map(str, version))}. {_INSTALL_HINT}"
+        raise FFmpegVersionProblem(
+            f"{command!r} reports unsupported {'.'.join(map(str, version))}. {_INSTALL_HINT}",
+            "unsupported",
+            {name: version},
         )
     return version
 
@@ -255,12 +271,32 @@ def _version(command: str, name: str) -> tuple[int, int, int]:
 def _validate(ffmpeg: str, ffprobe: str, source: SelectionSource) -> FFmpegPair:
     ffmpeg = str(Path(shutil.which(ffmpeg) or ffmpeg).absolute())
     ffprobe = str(Path(shutil.which(ffprobe) or ffprobe).absolute())
-    version = _version(ffmpeg, "ffmpeg")
-    probe_version = _version(ffprobe, "ffprobe")
+    version: tuple[int, int, int] | None = None
+    ffmpeg_problem: FFmpegVersionProblem | None = None
+    try:
+        version = _version(ffmpeg, "ffmpeg")
+    except FFmpegVersionProblem as exc:
+        ffmpeg_problem = exc
+    try:
+        probe_version = _version(ffprobe, "ffprobe")
+    except FFmpegVersionProblem as exc:
+        if ffmpeg_problem is None:
+            raise
+        raise FFmpegVersionProblem(
+            f"{ffmpeg_problem} {exc}", "unsupported", {**ffmpeg_problem.found, **exc.found}
+        ) from exc
+    except FFmpegPairResolutionError:
+        if ffmpeg_problem is None:
+            raise
+        raise FFmpegPairResolutionError(str(ffmpeg_problem)) from None
+    if ffmpeg_problem is not None:
+        raise ffmpeg_problem
     if version != probe_version:
-        raise FFmpegPairResolutionError(
+        raise FFmpegVersionProblem(
             f"FFmpeg and FFprobe releases must match: {ffmpeg!r} reports {version}, "
-            f"{ffprobe!r} reports {probe_version}. {_INSTALL_HINT}"
+            f"{ffprobe!r} reports {probe_version}. {_INSTALL_HINT}",
+            "mismatch",
+            {"ffmpeg": version, "ffprobe": probe_version},
         )
     return FFmpegPair(
         str(Path(shutil.which(ffmpeg) or ffmpeg).absolute()),
@@ -303,14 +339,20 @@ def _automatic_candidates() -> Iterator[tuple[tuple[str, str] | None, SelectionS
 
 def _automatic_pair() -> FFmpegPair:
     failures: list[str] = []
+    first_problem: FFmpegVersionProblem | None = None
     for commands, source in _automatic_candidates():
         if commands is not None:
             try:
                 return _validate(*commands, source)
             except FFmpegPairResolutionError as exc:
                 failures.append(str(exc))
+                if first_problem is None and isinstance(exc, FFmpegVersionProblem):
+                    first_problem = exc
     detail = " ".join(failures) or "FFmpeg and FFprobe were not found as an executable pair."
-    raise FFmpegPairResolutionError(f"{detail} {_INSTALL_HINT}")
+    message = f"{detail} {_INSTALL_HINT}"
+    if first_problem is not None:
+        raise FFmpegVersionProblem(message, first_problem.kind, first_problem.found)
+    raise FFmpegPairResolutionError(message)
 
 
 def _explicit_value(value: str | None, variable: str) -> str | None:

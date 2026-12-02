@@ -2,6 +2,7 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { VersionProblem } from "../../api";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { SetupCard } from "./SetupCard";
 
@@ -59,7 +60,11 @@ describe("SetupCard needed on an iPhone", () => {
 });
 
 describe("SetupCard with the audio tools missing", () => {
-  const card = (over: { desktop?: boolean; onPhone?: boolean }) => (
+  const card = (over: {
+    desktop?: boolean;
+    onPhone?: boolean;
+    versionProblem?: VersionProblem;
+  }) => (
     <SetupCard
       state="tools-missing"
       sizeLabel=""
@@ -106,6 +111,87 @@ describe("SetupCard with the audio tools missing", () => {
     expect(screen.getByText(REINSTALL)).toBeVisible();
     expect(screen.queryByRole("link")).toBeNull();
     expect(screen.getByRole("button", { name: "Check again" })).toBeVisible();
+  });
+});
+
+describe("SetupCard with the audio tools at the wrong version", () => {
+  const card = (over: {
+    desktop?: boolean;
+    onPhone?: boolean;
+    versionProblem: VersionProblem;
+  }) => (
+    <SetupCard
+      state="tools-missing"
+      sizeLabel=""
+      {...over}
+      onGetReady={noop}
+      onChoose={noop}
+      onCancel={noop}
+      onRetry={noop}
+      onNotNow={noop}
+    />
+  );
+  const REINSTALL = "Reinstall ShareCut Studio to restore them.";
+  const needed = "9.0.2";
+
+  it.each([
+    [
+      "ffmpeg",
+      { ffmpeg: "8.0.1", ffprobe: null },
+      "This computer has FFmpeg 8.0.1, but ShareCut needs 9.0.2 or a later 9.x.",
+    ],
+    [
+      "ffprobe",
+      { ffmpeg: null, ffprobe: "8.0.1" },
+      "This computer has FFprobe 8.0.1, but ShareCut needs 9.0.2 or a later 9.x.",
+    ],
+    [
+      "both",
+      { ffmpeg: "8.0.1", ffprobe: "7.1.0" },
+      "This computer has FFmpeg 8.0.1 and FFprobe 7.1.0, but ShareCut needs 9.0.2 or a later 9.x.",
+    ],
+  ])(
+    "names the %s version in a browser and keeps the guide link",
+    (_n, found, sentence) => {
+      render(card({ versionProblem: { kind: "unsupported", found, needed } }));
+      expect(screen.getByText(sentence)).toBeVisible();
+      expect(screen.queryByText(REINSTALL)).toBeNull();
+      expect(
+        screen.getByRole("link", { name: "Setup guide for the audio tools" }),
+      ).toBeVisible();
+    },
+  );
+
+  it("says the two releases do not match", () => {
+    render(
+      card({
+        versionProblem: {
+          kind: "mismatch",
+          found: { ffmpeg: "9.0.2", ffprobe: "9.1.0" },
+          needed,
+        },
+      }),
+    );
+    expect(
+      screen.getByText(
+        "FFmpeg 9.0.2 and FFprobe 9.1.0 don't match. ShareCut needs a matching pair, 9.0.2 or a later 9.x.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("leaves the desktop and iPhone copy alone", () => {
+    const versionProblem: VersionProblem = {
+      kind: "unsupported",
+      found: { ffmpeg: "8.0.1", ffprobe: null },
+      needed,
+    };
+    const { unmount } = render(card({ desktop: true, versionProblem }));
+    expect(screen.getByText(/Download ShareCut Studio again/)).toBeVisible();
+    expect(screen.queryByText(/FFmpeg 8\.0\.1/)).toBeNull();
+    unmount();
+    render(card({ onPhone: true, versionProblem }));
+    expect(screen.getByText(REINSTALL)).toBeVisible();
+    expect(screen.queryByText(/FFmpeg 8\.0\.1/)).toBeNull();
   });
 });
 

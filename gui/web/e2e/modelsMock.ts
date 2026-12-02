@@ -250,6 +250,7 @@ export async function mockBootstrap(
             state: options.ffmpeg ?? "installed",
             source: "bundled",
             hint: null,
+            version_problem: null,
           },
         },
         models: rows,

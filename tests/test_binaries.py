@@ -4,7 +4,12 @@ from pathlib import Path
 
 import pytest
 
-from podcast_mcp.util.binaries import FFmpegPairResolutionError, resolve_ffmpeg, resolve_ffmpeg_pair
+from podcast_mcp.util.binaries import (
+    FFmpegPairResolutionError,
+    FFmpegVersionProblem,
+    resolve_ffmpeg,
+    resolve_ffmpeg_pair,
+)
 
 
 def executable_pair(directory: Path, version: str, probe_version: str | None = None):
@@ -158,7 +163,7 @@ def test_inferred_sibling_identity_invalidates_explicit_pair_cache(tmp_path, mon
     with pytest.raises(FFmpegPairResolutionError, match="match"):
         resolve_ffmpeg_pair(**{provided: str(command)})
     assert sum(call[0] == str(sibling) for call in calls) == 2
-    assert len(calls) == (4 if provided == "ffmpeg" else 3)
+    assert len(calls) == 4
 
 
 @pytest.mark.parametrize("suffix", ["1ubuntu1", "essentials_build"])
@@ -430,3 +435,75 @@ def test_the_build_id_is_the_command_release_and_file_stamp_content(tmp_path, mo
     monkeypatch.setenv("PODCAST_MCP_FFMPEG", str(paths[0]))
     monkeypatch.setenv("PODCAST_MCP_FFPROBE", str(paths[1]))
     assert ffmpeg_build_id() == (str(paths[0]), (9, 0, 2), file_stamp(paths[0]).content)
+
+
+@pytest.mark.parametrize(
+    ("ffmpeg", "ffprobe", "kind", "found"),
+    [
+        ("8.0.1", "9.0.2", "unsupported", {"ffmpeg": (8, 0, 1)}),
+        ("9.0.2", "8.0.1", "unsupported", {"ffprobe": (8, 0, 1)}),
+        ("6.1.1", "7.1.0", "unsupported", {"ffmpeg": (6, 1, 1), "ffprobe": (7, 1, 0)}),
+        ("9.0.2", "9.1.0", "mismatch", {"ffmpeg": (9, 0, 2), "ffprobe": (9, 1, 0)}),
+    ],
+)
+def test_a_wrong_release_carries_the_parsed_versions_of_each_tool(
+    tmp_path, ffmpeg, ffprobe, kind, found
+):
+    paths = executable_pair(tmp_path / "explicit", ffmpeg, ffprobe)
+    with pytest.raises(FFmpegVersionProblem) as raised:
+        resolve_ffmpeg_pair(*map(str, paths))
+    assert raised.value.kind == kind
+    assert raised.value.found == found
+
+
+@pytest.mark.parametrize(
+    ("ffmpeg", "ffprobe"), [("garbage", "9.0.2"), ("8.0.1", "garbage"), ("9.0.2-rc1", "8.0.1")]
+)
+def test_an_unreadable_release_carries_no_version_problem(tmp_path, ffmpeg, ffprobe):
+    paths = executable_pair(tmp_path / "explicit", ffmpeg, ffprobe)
+    with pytest.raises(FFmpegPairResolutionError) as raised:
+        resolve_ffmpeg_pair(*map(str, paths))
+    assert not isinstance(raised.value, FFmpegVersionProblem)
+
+
+def test_the_bundle_wrapper_carries_no_version_problem(tmp_path, monkeypatch):
+    paths = executable_pair(tmp_path / "bundle", "9.0.2", "8.0.1")
+    monkeypatch.setenv("PODCAST_MCP_FFMPEG_BUNDLE", str(paths[0].parent))
+    with pytest.raises(FFmpegPairResolutionError, match="Invalid FFmpeg bundle") as raised:
+        resolve_ffmpeg_pair()
+    assert not isinstance(raised.value, FFmpegVersionProblem)
+
+
+def test_an_old_ffmpeg_with_an_unreadable_ffprobe_surfaces_the_ffmpeg_error(tmp_path):
+    paths = executable_pair(tmp_path / "explicit", "8.0.1", "garbage")
+    with pytest.raises(FFmpegPairResolutionError, match=r"reports unsupported 8\.0\.1") as raised:
+        resolve_ffmpeg_pair(*map(str, paths))
+    assert not isinstance(raised.value, FFmpegVersionProblem)
+
+
+def test_an_unsupported_ffprobe_beats_a_mismatch(tmp_path):
+    paths = executable_pair(tmp_path / "explicit", "9.0.2", "9.0.1")
+    with pytest.raises(FFmpegVersionProblem) as raised:
+        resolve_ffmpeg_pair(*map(str, paths))
+    assert raised.value.kind == "unsupported"
+    assert raised.value.found == {"ffprobe": (9, 0, 1)}
+
+
+def test_automatic_discovery_reports_the_first_version_failure(tmp_path, monkeypatch):
+    first = executable_pair(tmp_path / "first", "8.0.1")
+    second = executable_pair(tmp_path / "second", "6.1.1")
+    monkeypatch.setenv("PATH", os.pathsep.join(map(str, (first[0].parent, second[0].parent))))
+    with pytest.raises(FFmpegVersionProblem) as raised:
+        resolve_ffmpeg_pair()
+    assert raised.value.found == {"ffmpeg": (8, 0, 1), "ffprobe": (8, 0, 1)}
+
+
+def test_automatic_discovery_keeps_the_version_problem_after_an_unreadable_candidate(
+    tmp_path, monkeypatch
+):
+    first = executable_pair(tmp_path / "first", "garbage")
+    second = executable_pair(tmp_path / "second", "8.0.1")
+    monkeypatch.setenv("PATH", os.pathsep.join(map(str, (first[0].parent, second[0].parent))))
+    with pytest.raises(FFmpegVersionProblem) as raised:
+        resolve_ffmpeg_pair()
+    assert raised.value.found == {"ffmpeg": (8, 0, 1), "ffprobe": (8, 0, 1)}

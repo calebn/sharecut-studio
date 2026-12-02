@@ -177,7 +177,14 @@ export function modelStatus(
     whisper_model: "large-v3-turbo",
     whisper_models: WHISPER_CATALOG,
     host: DESKTOP_HOST,
-    tools: { ffmpeg: { state: "installed", source: "bundled", hint: null } },
+    tools: {
+      ffmpeg: {
+        state: "installed",
+        source: "bundled",
+        hint: null,
+        version_problem: null,
+      },
+    },
     models,
     ...over,
   };

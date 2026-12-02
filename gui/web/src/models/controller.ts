@@ -2,6 +2,7 @@ import type {
   BootstrapHost,
   BootstrapJobSnapshot,
   BootstrapStatus,
+  VersionProblem,
 } from "../api";
 import type { ModelInstallState } from "../types/pipeline";
 import { isTerminalJobStatus } from "../utils/pipeline";
@@ -285,9 +286,24 @@ export function canPickFolderOf(status: BootstrapStatus | null): boolean {
 export function toolsOf(status: BootstrapStatus | null): {
   ffmpeg: ModelInstallState;
   hint: string | null;
+  versionProblem: VersionProblem | null;
 } {
   const ffmpeg = status?.tools.ffmpeg;
-  return { ffmpeg: ffmpeg?.state ?? "missing", hint: ffmpeg?.hint ?? null };
+  return {
+    ffmpeg: ffmpeg?.state ?? "missing",
+    hint: ffmpeg?.hint ?? null,
+    versionProblem: readableVersionProblem(ffmpeg?.version_problem),
+  };
+}
+
+function readableVersionProblem(
+  problem: VersionProblem | null | undefined,
+): VersionProblem | null {
+  if (!problem || typeof problem.needed !== "string") return null;
+  const { ffmpeg, ffprobe } = problem.found ?? {};
+  if (problem.kind === "unsupported" && (ffmpeg || ffprobe)) return problem;
+  if (problem.kind === "mismatch" && ffmpeg && ffprobe) return problem;
+  return null;
 }
 
 type ComponentResult = {

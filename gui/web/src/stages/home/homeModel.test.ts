@@ -159,7 +159,7 @@ describe("setupOf", () => {
   const base = {
     ready: false,
     loadError: null,
-    tools: { ffmpeg: "installed" as const, hint: null },
+    tools: { ffmpeg: "installed" as const, hint: null, versionProblem: null },
   };
   it("is checking while the first status is on its way", () => {
     expect(setupOf(setupApi({ ...base, models: null }))).toEqual({
@@ -273,7 +273,11 @@ describe("setupOf", () => {
   });
   it("names missing audio tools with nothing to download", () => {
     const models = [model({ state: { kind: "installed" } })];
-    const tools = { ffmpeg: "missing" as const, hint: "Cannot run ffprobe" };
+    const tools = {
+      ffmpeg: "missing" as const,
+      hint: "Cannot run ffprobe",
+      versionProblem: null,
+    };
     expect(setupOf(setupApi({ ...base, tools, models }))).toEqual({
       state: "tools-missing",
       sizeLabel: "",
@@ -282,11 +286,26 @@ describe("setupOf", () => {
     expect(toolsMissing({ tools, models: null })).toBe(false);
     expect(toolsMissing({ tools: base.tools, models })).toBe(false);
   });
+  it("carries the wrong version of the audio tools to the card", () => {
+    const models = [model({ state: { kind: "installed" } })];
+    const versionProblem = {
+      kind: "unsupported" as const,
+      found: { ffmpeg: "8.0.1", ffprobe: null },
+      needed: "9.0.2",
+    };
+    const tools = { ffmpeg: "missing" as const, hint: null, versionProblem };
+    expect(setupOf(setupApi({ ...base, tools, models }))).toEqual({
+      state: "tools-missing",
+      sizeLabel: "",
+      versionProblem,
+    });
+  });
   it("names unsupported audio tools with the server's sentence and nothing to download", () => {
     const models = [model({ state: { kind: "unsupported", hint: "x" } })];
     const tools = {
       ffmpeg: "unsupported" as const,
       hint: "ShareCut can't process audio on this device yet.",
+      versionProblem: null,
     };
     expect(setupOf(setupApi({ ...base, tools, models }))).toEqual({
       state: "tools-unsupported",
@@ -302,14 +321,18 @@ describe("setupOf", () => {
       setupOf(
         setupApi({
           ...base,
-          tools: { ffmpeg: "unsupported", hint: null },
+          tools: { ffmpeg: "unsupported", hint: null, versionProblem: null },
           models,
         }),
       )?.detail,
     ).toBe("ShareCut can't process audio on this device yet.");
   });
   it("puts a running download ahead of missing audio tools", () => {
-    const tools = { ffmpeg: "missing" as const, hint: null };
+    const tools = {
+      ffmpeg: "missing" as const,
+      hint: null,
+      versionProblem: null,
+    };
     const models = [model({ state: { kind: "queued" } })];
     expect(setupOf(setupApi({ ...base, tools, models }))?.state).toBe(
       "downloading",
@@ -410,7 +433,7 @@ describe("downloadTotals across the bundle", () => {
         setupApi({
           ready: false,
           loadError: null,
-          tools: { ffmpeg: "installed", hint: null },
+          tools: { ffmpeg: "installed", hint: null, versionProblem: null },
           models: bundle(current, bytes, total),
         }),
         null,
