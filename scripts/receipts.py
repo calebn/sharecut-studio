@@ -406,9 +406,9 @@ def lane_reasons(ledger: Ledger, rows: list[Row], head: str) -> list[str]:
     return reasons
 
 
-def local_reasons(ledger: Ledger, head: str) -> list[str]:
-    """Every gate rule that needs only the ledger."""
-    rows, reasons = ledger.audit()
+def local_reasons(ledger: Ledger, rows: list[Row], problems: list[str], head: str) -> list[str]:
+    """Every gate rule that needs only the ledger, so it can run again on locked rows."""
+    reasons = list(problems)
     if not rows or rows[0].kind != "claim" or rows[0].name not in PLAYBOOKS:
         reasons.append("row 1 is not a claim with a known playbook")
         return reasons
@@ -590,14 +590,14 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
 def cmd_show(args: argparse.Namespace) -> int:
     ledger = open_ledger(args.issue)
-    rows, _ = ledger.read()
+    rows, problems = ledger.audit()
     for r in rows:
         print(
             f"{r.n:>3}  {r.ts}  {r.kind:<5} {r.name:<14} {r.focus:<12} {r.agent:<16} "
             f"{(r.head or '-')[:8]:<8}  {r.result}"
         )
     lanes = [r.head for r in rows if r.kind == "lane" and r.head]
-    reasons = local_reasons(ledger, lanes[-1] if lanes else "")
+    reasons = local_reasons(ledger, rows, problems, lanes[-1] if lanes else "")
     print("gate (local checks only): " + ("would pass" if not reasons else "would refuse"))
     for reason in reasons:
         print(f"  {reason}")
@@ -608,13 +608,16 @@ def cmd_gate(args: argparse.Namespace) -> int:
     ledger = open_ledger(args.issue)
     repo = args.repo or origin_repo()
     required = branches.load().required_jobs
-    reasons = local_reasons(ledger, args.head)
+    rows, problems = ledger.audit()
+    reasons = local_reasons(ledger, rows, problems, args.head)
     reasons += pr_reasons(repo, args.pr, args.head)
     reasons += check_reasons(repo, args.head, required)
     if reasons:
         raise Refusal(reasons)
 
     def build(rows: list[Row]) -> Draft:
+        if again := local_reasons(ledger, rows, [], args.head):
+            raise Refusal(again)
         return Draft("gate", "gate", "gate", f"PASS tip={rows[-1].hash}", head=args.head)
 
     row = append(ledger, build)
