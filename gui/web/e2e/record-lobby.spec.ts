@@ -2227,6 +2227,9 @@ test.describe("join sheet on a phone", () => {
             document.documentElement.style.fontSize = "32px";
           });
           const panel = await settledPanel(guest);
+          await expect(
+            panel.getByRole("heading", { name: "Host is here" }),
+          ).toBeVisible();
           const decline = panel.getByRole("button", { name: "Not now" });
           await expect(decline).not.toBeInViewport();
 
