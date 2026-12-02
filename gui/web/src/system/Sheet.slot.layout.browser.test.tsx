@@ -27,11 +27,13 @@ afterEach(() => {
     "--room-sheet-top",
     "--room-sheet-bottom",
     "--frame-header-end",
+    "--keyboard-inset",
   ]) {
     html.style.removeProperty(name);
   }
   html.removeAttribute("data-shell");
   html.removeAttribute("data-room-sheet");
+  html.removeAttribute("data-keyboard");
 });
 
 const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
@@ -61,7 +63,11 @@ function setSlot(slot: Slot) {
   html.style.setProperty("--room-sheet-bottom", `${slot.bottom}px`);
 }
 
-async function openSheet(slot: Slot, detent: DrawerDetent = "half") {
+async function openSheet(
+  slot: Slot,
+  detent: DrawerDetent = "half",
+  pinned = false,
+) {
   await page.viewport(slot.width, slot.height);
   const html = document.documentElement;
   html.setAttribute("data-shell", "phone");
@@ -82,7 +88,13 @@ async function openSheet(slot: Slot, detent: DrawerDetent = "half") {
         detent={current}
         onDetentChange={setCurrent}
       >
-        <div>
+        <div className={pinned ? "modifier-inspector" : undefined}>
+          {pinned ? (
+            <label>
+              Comment
+              <input type="text" data-testid="field" />
+            </label>
+          ) : null}
           {Array.from({ length: 12 }, (_, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list of identical rows
             <p key={i}>Comment {i}</p>
@@ -208,4 +220,38 @@ describe("the host Room's Comments sheet header at large text (#4660)", () => {
       expect(e.fits, "the header's content fits its box").toBe(true);
     });
   }
+
+  it("scrolls a focused field clear of the pinned header while the controls are gone", async () => {
+    await openSheet(
+      { width: 360, height: 480, percent: 100, top: 235, bottom: 157 },
+      "half",
+      true,
+    );
+    expect(controls().length).toBe(0);
+    document.documentElement.setAttribute("data-keyboard", "open");
+    document.documentElement.style.setProperty("--keyboard-inset", "392px");
+    await frame();
+    await frame();
+    expect(controls().length, "still one strip with the keyboard up").toBe(0);
+    const scroller = panel();
+    const chrome = scroller.querySelector(
+      ".bottom-sheet-chrome",
+    ) as HTMLElement;
+    expect(getComputedStyle(chrome).position).toBe("sticky");
+    expect(scroller.scrollHeight).toBeGreaterThan(scroller.clientHeight);
+    const field = scroller.querySelector(
+      '[data-testid="field"]',
+    ) as HTMLInputElement;
+    scroller.scrollTop =
+      field.getBoundingClientRect().top - rect(scroller).top - 8;
+    await frame();
+    expect(field.getBoundingClientRect().top).toBeLessThan(
+      chrome.getBoundingClientRect().bottom,
+    );
+    field.focus({ preventScroll: true });
+    await frame();
+    expect(field.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      chrome.getBoundingClientRect().bottom - 1,
+    );
+  });
 });

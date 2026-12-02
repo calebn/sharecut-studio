@@ -1153,6 +1153,24 @@ describe("BottomSheet in a slot with one real height (#4660)", () => {
     }
   });
 
+  it("counts a difference of exactly 1px as different, and less than 1px as equal", () => {
+    const one = layOut({ slot: 88, peek: 88, half: 89, full: 88 });
+    try {
+      render(<Sheet />);
+      expect(controls().length).toBeGreaterThan(0);
+    } finally {
+      one.restore();
+    }
+    cleanup();
+    const under = layOut({ slot: 88, peek: 88, half: 88.9, full: 88 });
+    try {
+      render(<Sheet />);
+      expect(controls()).toHaveLength(0);
+    } finally {
+      under.restore();
+    }
+  });
+
   it("keeps the controls when nothing is laid out (a measure of 0 is unknown)", () => {
     const lay = layOut({ slot: 0, peek: 0, half: 0, full: 0 });
     try {
@@ -1269,6 +1287,30 @@ describe("BottomSheet in a slot with one real height (#4660)", () => {
       expect(commits).toBe(settled);
       expect(controls()).toHaveLength(0);
       expect(settled).toBeLessThan(6);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("measures a slot that changed while fixed with the controls shown again", () => {
+    stubResizeObserver();
+    let slot = 88;
+    const spy = vi
+      .spyOn(HTMLElement.prototype, "offsetHeight", "get")
+      .mockImplementation(function (this: HTMLElement) {
+        if (this.classList.contains("bottom-sheet-root")) return slot;
+        if (this.classList.contains("bottom-sheet--peek")) {
+          return this.querySelector(".bottom-sheet-resize-action") ? slot : 60;
+        }
+        return this.classList.contains("bottom-sheet") ? slot : 0;
+      });
+    try {
+      render(<Sheet />);
+      expect(controls()).toHaveLength(0);
+      slot = 100;
+      const root = document.querySelector(".bottom-sheet-root") as Element;
+      act(() => FakeResizeObserver.of(root).fire(root));
+      expect(controls()).toHaveLength(0);
     } finally {
       spy.mockRestore();
     }
