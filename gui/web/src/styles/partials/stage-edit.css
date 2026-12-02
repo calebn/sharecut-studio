@@ -178,6 +178,16 @@
   max-inline-size: none;
 }
 
+/* On the phone the corner floats over the bottom lane: a tap on blank panel
+   (padding, gaps, the wrapped row's empty end) reaches the clip below. */
+.phone-edit-lanes > .edit-corner {
+  pointer-events: none;
+}
+
+.phone-edit-lanes > .edit-corner :is(.edit-corner-btn, .sys-coach-tip) {
+  pointer-events: auto;
+}
+
 /* The dock's Inspect grip hangs above the bar; in the sheet that is over the
    row before it, so the bar leaves room for it. */
 .tools-sheet .sys-actions--dock-grip {
