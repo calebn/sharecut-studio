@@ -581,7 +581,7 @@ def _methods(ws: ProjectWorkspace) -> dict[str, str]:
 
 
 def test_rerun_keeps_the_pieces_where_they_are(stepped: ProjectWorkspace) -> None:
-    PipelineService(stepped).run(only_step="align_tracks", unattended=True)
+    first = PipelineService(stepped).run(only_step="align_tracks", unattended=True)
     once = _clips(stepped, "audra")
     methods = _methods(stepped)
     labels = [entry.label for entry in stepped.project.history.entries]
@@ -589,7 +589,7 @@ def test_rerun_keeps_the_pieces_where_they_are(stepped: ProjectWorkspace) -> Non
     result = PipelineService(stepped).run(only_step="align_tracks", unattended=True)
 
     assert _clips(stepped, "audra") == once
-    assert "kept audra" in (result.steps[-1].message or "")
+    assert result.steps[-1].message == first.steps[-1].message
     # Nothing moved, so the pieces keep the method that placed them and no undo entry is added.
     assert _methods(stepped) == methods
     assert sorted(set(methods.values())) == ["bleed_lag", "hold", "reference"]

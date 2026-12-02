@@ -2379,6 +2379,13 @@ def apply_alignment_plans(
                 align_meta[key] = SpeakerIngestAlignment.from_source_to_timeline_shift(
                     shift, align_method=plan.method
                 )
+            elif (
+                plan.method == BLEED_LAG_KEPT_METHOD
+                and not plan.skipped_reason
+                and recorded.align_method == BLEED_LAG_METHOD
+            ):
+                plan.method = BLEED_LAG_METHOD
+                plan.timing = clip.timing.model_copy(deep=True) if clip.timing else None
 
     project.meta.ingest_alignment = align_meta or None
     refresh_timeline_duration(project)
