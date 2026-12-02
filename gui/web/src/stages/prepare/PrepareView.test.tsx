@@ -745,7 +745,7 @@ describe("PrepareView focus", () => {
     const list = () =>
       screen.getByRole("list", { name: "Getting ready", hidden: true });
 
-    it("opens at mount so the Start button is in reach", () => {
+    it("opens at mount so the Prepare audio button is in reach", () => {
       atWidth(PHONE_WIDTH);
       render(<PrepareView {...idle()} />);
       expect(screen.getByRole("button", { name: SUMMARY })).toHaveAttribute(
@@ -799,7 +799,7 @@ describe("PrepareView focus", () => {
       );
     });
 
-    it("does not reopen a closed list when Start resolves within the same visit", async () => {
+    it("does not reopen a closed list when Prepare audio resolves within the same visit", async () => {
       atWidth(PHONE_WIDTH);
       const user = userEvent.setup();
       const { rerender } = render(<PrepareView {...idle()} />);
@@ -812,7 +812,7 @@ describe("PrepareView focus", () => {
       );
     });
 
-    it("leaves a queued run with no Start button shut", () => {
+    it("leaves a queued run with no Prepare audio button shut", () => {
       atWidth(PHONE_WIDTH);
       render(
         <PrepareView {...props({ phase: "not-started", rows: ROWS.queued })} />,
@@ -836,7 +836,7 @@ describe("PrepareView focus", () => {
       );
     });
 
-    it("leaves a busy import shut, where no row offers Start", () => {
+    it("leaves a busy import shut, where no row offers Prepare audio", () => {
       atWidth(PHONE_WIDTH);
       const rows = ROWS.notStarted.map((row) => ({
         ...row,

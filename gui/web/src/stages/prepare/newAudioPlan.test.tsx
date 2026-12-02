@@ -552,8 +552,16 @@ describe("the sound-scan time gate", () => {
     expect(suggestOf(render().result.current.view)).not.toMatch(/about/);
   });
 
-  it("shows no time on the idle row when sound actions are off", () => {
+  it("shows no time on the idle row when the sound-actions setting is off, with the step enabled", () => {
+    config.enabled = STEPS;
     config.sounds = false;
+    useDawStore.setState({ project: project([MAYA, ANNEKE], []) });
+    expect(suggestOf(render().result.current.view)).not.toMatch(/about/);
+  });
+
+  it("shows no time on the idle row when the sound-actions step is off, with the setting on", () => {
+    config.enabled = STEPS.filter((id) => id !== "apply_sound_actions");
+    config.sounds = true;
     useDawStore.setState({ project: project([MAYA, ANNEKE], []) });
     expect(suggestOf(render().result.current.view)).not.toMatch(/about/);
   });
