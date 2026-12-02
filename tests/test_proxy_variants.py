@@ -178,6 +178,54 @@ def test_project_basis_tracks_selected_restored_clip_id(workspace, monkeypatch):
     assert second.render_hashes["host"] != first.render_hashes["host"]
 
 
+@pytest.mark.parametrize(
+    ("role", "source_id"),
+    [
+        (TrackRole.MUSIC, None),
+        (TrackRole.SFX, None),
+        (TrackRole.INTRO, None),
+        (TrackRole.OUTRO, None),
+        (TrackRole.MUSIC, "primary-alias"),
+    ],
+)
+def test_manifest_keeps_primary_clip_audio_when_voice_changes_kind(workspace, role, source_id):
+    ws = workspace
+    ws.project.tracks.extend(
+        Track(id=track_id, label=track_id, role=TrackRole.MUSIC)
+        for track_id in ("destination", "unused")
+    )
+    track_id = "host"
+    if source_id:
+        ws.project.sources = [SourceRecording(id=source_id, path="raw/host.wav")]
+        track_id = "destination"
+    ws.project.clips = [
+        Clip(
+            id="selected",
+            track_id=track_id,
+            source_id=source_id,
+            source_start=0.2,
+            source_end=1.4,
+            timeline_start=3,
+        )
+    ]
+    ws.save()
+    before = pv.ensure_proxy_manifest(ws)
+
+    with ws.transaction() as project:
+        project.track_by_id("host").role = role
+        ws.save()
+    after = pv.ensure_proxy_manifest(ws)
+
+    assert set(after.tracks) == {"host"}
+    assert after.tracks == before.tracks
+    assert after.project_basis.render_hashes == before.project_basis.render_hashes
+    assert after.project_basis.clips["selected"].origin_track_id == "host"
+    assert after.project_basis.clips["selected"].track_id == track_id
+    assert not after.occurrences
+    chunk = pv.accepted_proxy_chunk_path(ws, "host", 0, expected_hash=after.tracks["host"].hash)
+    assert FFmpegEngine().probe(chunk).duration_sec == pytest.approx(2, abs=0.1)
+
+
 def test_restored_occurrence_reads_non_dialogue_origin_and_lane(workspace):
     ws = workspace
     host = ws.project.track_by_id("host")
