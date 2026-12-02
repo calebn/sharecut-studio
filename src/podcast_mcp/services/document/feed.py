@@ -304,6 +304,7 @@ def _edit_show(show: ShowFile, key: str, value: Any, by: PinAuthor) -> None:
         _edit_roster(show, match["name"].strip(), match["attr"], value)
     elif key == "channel.mediaUrl":
         show.media_url = value
+        show.pins.pop(key, None)
     elif value is None:
         show.pins.pop(key, None)
     else:
