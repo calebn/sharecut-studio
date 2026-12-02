@@ -558,8 +558,12 @@ def _channel_image(res: Resolution, value: str) -> Auto:
     )
 
 
+def named_roster(res: Resolution) -> list[Any]:
+    return [p for p in (res.show.roster if res.show else ()) if clean_text(p.name).strip()]
+
+
 def _roster_names(res: Resolution) -> Auto:
-    roster = res.show.roster if res.show else ()
+    roster = named_roster(res)
     if not roster:
         return Missing("Add the people who host the show.", None)
     return Found(
