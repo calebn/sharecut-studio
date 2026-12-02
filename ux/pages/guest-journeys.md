@@ -49,9 +49,9 @@ The comment fields fit narrow phones without horizontal page scrolling.
 
 ## 2. Suggest a cut (Commenter)
 
-Live Commenters and Editors turn on transcript **Select** and pick words (for
-example a stray "Um."), or select a timeline passage, then choose the intended
-occurrence when it repeats. A Commenter sees **Play full mix, Suggest cut,
+Live Commenters and Editors select words in the Script, for example a stray
+"Um." Editors can also select a timeline passage. Choose the intended occurrence
+when it repeats. A live Commenter sees **Play full mix, Suggest cut,
 Suggest mute, Comment**; the suggestion leaves clips unchanged until the
 host or an Editor selects the pending edit and approves it. On a frozen Viewer or Commenter link this is refused with `frozen_review_view` (see docs/gui-viewer.md, Frozen review view), so a frozen Commenter is not offered Suggest cut, Suggest mute or a retime of its own suggestion, and a refusal that still arrives is answered inline rather than filed under Needs attention (a refused offline replay is still filed); Editors, the host, play-only links and versions with no snapshot behave as before. An Editor sees **Cut** and
 **Mute** instead, and they apply at once, exactly as for the host. Either way one
@@ -197,7 +197,7 @@ Product still needs polished “link died” copy and a free-tier story ([Backlo
 |--------------|-------------------|-----|
 | Hear the mix + comment | Commenter (default) | ShareCut Studio guest |
 | See timeline / transcript | Viewer | ShareCut Studio guest |
-| Propose cuts (transcript Select or timeline range) | Live Commenter | ShareCut Studio guest |
+| Propose cuts from selected Script words | Live Commenter | ShareCut Studio guest |
 | Apply cuts directly, approve cuts | Editor | ShareCut Studio guest (transcript Select, Timeline, inspector) |
 | Edit anything the host edits on the episode: transcript, chapters, social clips, effects, cuts (not share links, record rooms, project files, sign-in or keys, publishing credentials, diagnostics, raw stems, custom export folders, deleting the episode) | Editor | ShareCut Studio guest |
 | Start a pipeline run (steps only, no export; the host's settings apply, and attended runs are the host's to start), see its progress and stop it, the way the host can; starting needs the host's `PODCAST_GUEST_RENDER` opt-in | Editor | ShareCut Studio guest; guest MCP `guest_pipeline_run`, `guest_pipeline_status`, `guest_pipeline_job`, `guest_pipeline_job_cancel` |
