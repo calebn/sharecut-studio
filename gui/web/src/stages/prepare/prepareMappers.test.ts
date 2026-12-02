@@ -640,12 +640,31 @@ describe("the idle Transcribe row", () => {
   ])(
     "labels it Prepare audio and says what happens for %i sources",
     (sourceCount, rest) => {
-      expect(transcribeOf({ sourceCount })).toMatchObject({
+      const enabledSteps = [
+        "transcribe_tracks",
+        "clean_audio",
+        "balance_tracks",
+      ];
+      if (sourceCount > 1) enabledSteps.push("align_tracks");
+      expect(transcribeOf({ sourceCount, enabledSteps })).toMatchObject({
         detail: `Not started. ${rest}`,
         action: { label: "Prepare audio", run: "try-again" },
       });
     },
   );
+
+  it("describes the Advanced selection when alignment is off for multiple sources", () => {
+    expect(
+      transcribeOf({
+        sourceCount: 2,
+        enabledSteps: ["transcribe_tracks", "clean_audio", "balance_tracks"],
+        job: stoppedJob,
+        jobCoversMedia: true,
+      })?.detail,
+    ).toBe(
+      "Not transcribed yet. Runs the steps selected in Advanced. Time depends on this computer.",
+    );
+  });
 
   it("never counts tracks", () => {
     for (const sourceCount of [1, 2, 3, 7]) {
