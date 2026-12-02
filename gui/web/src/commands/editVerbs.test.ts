@@ -2061,6 +2061,19 @@ describe("comment, bleed and social verbs", () => {
     expect(playRange).not.toHaveBeenCalled();
   });
 
+  it("says how to hear the suggestion applied when B has nothing selected, and keeps A's sentence", async () => {
+    host(null);
+    expect(await runEditVerb("hearAfter", factsOf()!)).toMatchObject({
+      status: "disabled",
+      reason: "Select a suggestion, then press B to hear it applied.",
+    });
+    expect(await runEditVerb("hearBefore", factsOf()!)).toMatchObject({
+      status: "disabled",
+      reason: "Select a suggestion to hear it",
+    });
+    expect(playRange).not.toHaveBeenCalled();
+  });
+
   it("restores the selected region through the Restore command on Keep", async () => {
     host(BLEED);
     const restore = vi.fn(() => ({ status: "ok" as const }));

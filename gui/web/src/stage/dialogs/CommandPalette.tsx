@@ -171,8 +171,9 @@ export function CommandPalette({
         setRecent(rememberPaletteRecent(entry.id));
         setCommandPaletteOpen(false);
         // Re-check the command's gate now: the row was built when the palette opened.
-        void runAndAnnounceRefusal(() =>
-          execute(entry.commandId, entry.args),
+        void runAndAnnounceRefusal(
+          () => execute(entry.commandId, entry.args),
+          entry.commandId,
         ).catch((error: unknown) =>
           announceFailure(
             COMMANDS[entry.commandId]?.label ?? entry.commandId,
@@ -189,7 +190,7 @@ export function CommandPalette({
         setRecent(rememberPaletteRecent(id));
         // Close first: a command may open its own dialog, and dialogs never stack.
         setCommandPaletteOpen(false);
-        void runAndAnnounceRefusal(() => executePointerCommand(id)).catch(
+        void runAndAnnounceRefusal(() => executePointerCommand(id), id).catch(
           (error: unknown) => announceFailure(COMMANDS[id]?.label ?? id, error),
         );
       }}

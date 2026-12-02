@@ -3,7 +3,7 @@ import { postDocumentCommand } from "./documentCommand";
 import { e2eProjectPath } from "./env";
 import { openSuggestedPendingEdit } from "./pendingEdit";
 import { openPhoneTimeline } from "./phoneTimeline";
-import { inspectSelection } from "./stageNav";
+import { inspectSelection, openProject } from "./stageNav";
 
 async function pendingIds(page: Page): Promise<string[]> {
   const response = await page.request.get(
@@ -220,6 +220,24 @@ test.describe("desktop: Keep, a refused Cut and an edge drag still settling", ()
       releaseSnap();
       await expect.poll(() => sent).toEqual(["UpdatePendingEdit"]);
       await expect(cut).toBeEnabled();
+    });
+  });
+  test("B with nothing selected says so calmly, and plays once a suggestion is selected", async ({
+    page,
+  }) => {
+    const calm = "Select a suggestion, then press B to hear it applied.";
+    const toast = page.locator(".ui-toast-region--app .ui-toast");
+    await openProject(page, e2eProjectPath);
+    await page.keyboard.press("b");
+    await expect(toast.getByText(calm, { exact: true })).toBeVisible();
+    await expect(page.locator(".ui-toast--error")).toHaveCount(0);
+    await withSuggestion(page, false, async () => {
+      const preview = page.waitForRequest((request) =>
+        request.url().includes("/api/pending-preview?"),
+      );
+      await page.keyboard.press("b");
+      await preview;
+      await expect(page.locator(".ui-toast--error")).toHaveCount(0);
     });
   });
 });
