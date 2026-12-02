@@ -1485,8 +1485,10 @@ shared Menu of inputs, one choice checked ("Can't change while a take is running
 disables the chip during a take; Join sheet and Device sheet share `system/MicRow`).
 A blocked mic reads "Microphone blocked" with **How to allow**, which retries; a
 lost device reads "Your microphone isn't
-available." with **Retry**. A browser prompt nobody has answered after 10 seconds
-turns the row to "Still waiting. Check your browser's permission prompt." with
+available." with **Retry**. In Devices, if the focused microphone action disappears
+when the input opens, focus moves to the enabled **Input** picker or to the
+microphone row when the picker is unavailable. When a browser prompt has no
+answer after 10 seconds, the row shows "Still waiting. Check your browser's permission prompt." with
 **Retry**. The guest Join sheet and the Devices sheet announce that sentence
 through a polite live region. **Retry** asks the browser
 again and drops the first request: a late answer to the first request is stopped,

@@ -83,6 +83,14 @@ export function DeviceSheet({
     tone,
     output,
   });
+  const micRow = useRef<HTMLDivElement>(null);
+  useFocusRescue(micRow, (target) => {
+    if (!target.matches(".sys-join-control > button")) return () => null;
+    return () =>
+      micRow.current?.querySelector<HTMLButtonElement>(
+        '.sys-mic-input:not(:disabled):not([aria-disabled="true"])',
+      ) ?? micRow.current;
+  });
   const toneControls = useRef<HTMLDivElement>(null);
   const { note: toneNote, describedBy: toneDescribedBy } =
     useDisabledReasonNote(tone.disabledReason);
@@ -113,6 +121,7 @@ export function DeviceSheet({
     >
       <div className="sys-join" data-state={model.state}>
         <SheetRow
+          ref={micRow}
           row={model.mic}
           onAction={(kind) => {
             if (kind !== "blocker") onMicAction?.(kind);

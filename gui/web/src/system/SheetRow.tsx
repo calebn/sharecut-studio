@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { Button } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
 import type { JoinRow, JoinRowAction } from "./joinSheetModel";
@@ -6,10 +6,12 @@ import { StatusRow } from "./StatusRow";
 
 /** One row: the status line, then its controls on the row's left edge. */
 export function SheetRow({
+  ref,
   row,
   onAction,
   children,
 }: {
+  ref?: Ref<HTMLDivElement>;
   row: Omit<JoinRow, "key"> & { key?: JoinRow["key"] };
   onAction?: (kind: JoinRowAction["kind"]) => void;
   children?: ReactNode;
@@ -17,6 +19,7 @@ export function SheetRow({
   const { action } = row;
   return (
     <div
+      ref={ref}
       className="sys-join-row"
       data-step={row.key}
       tabIndex={-1}
