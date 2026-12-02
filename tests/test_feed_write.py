@@ -698,6 +698,24 @@ def test_a_stored_enclosure_address_the_field_refuses_stops_the_write(
     assert not (directory / "test_episode.feed.xml").exists()
 
 
+def test_a_stored_lone_surrogate_in_notes_refuses_the_write_instead_of_raising(
+    episode: Path, store: ShowStore
+) -> None:
+    from podcast_mcp.models.feed import Pin
+
+    _complete(store)
+    directory = _export(episode, mp3=b"x" * 10)
+    project = load_project(episode)
+    project.feed.pins["item.notes"] = Pin(value="a\ud800b")
+
+    with pytest.raises(CodedValueError) as raised:
+        write_feed(project, store, persist=lambda: None)
+
+    assert raised.value.code == "feed_blocked"
+    assert "notes" in str(raised.value) and "ud800" not in str(raised.value)
+    assert not (directory / "test_episode.feed.xml").exists()
+
+
 def test_a_blocker_that_appears_while_the_identity_is_saved_stops_the_write(
     episode: Path, store: ShowStore
 ) -> None:

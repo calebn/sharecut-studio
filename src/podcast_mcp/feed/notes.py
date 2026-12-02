@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import math
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -24,8 +25,16 @@ def clock(seconds: float) -> str:
     return f"{hours}:{minutes:02}:{secs:02}" if hours else f"{minutes}:{secs:02}"
 
 
+_ILLEGAL = re.compile("[^\t\n\r -\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
+
+
+def clean_text(text: str) -> str:
+    """The text without what XML 1.0 cannot carry: a lone surrogate, NUL and the other control characters."""
+    return _ILLEGAL.sub("", text)
+
+
 def _text(value: str) -> str:
-    return html.escape(value, quote=False)
+    return html.escape(clean_text(value), quote=False)
 
 
 def transcript_href(
@@ -61,7 +70,7 @@ def compose_notes(parts: NotesParts) -> str:
         items = "".join(f"<li>{_text(c.name)}, {_text(c.role)}</li>" for c in parts.credits)
         blocks.append(f"<p>With</p><ul>{items}</ul>")
     if parts.transcript_href:
-        href = html.escape(parts.transcript_href, quote=True)
+        href = html.escape(clean_text(parts.transcript_href), quote=True)
         blocks.append(f'<p><a href="{href}">Transcript</a></p>')
     return "".join(blocks)
 

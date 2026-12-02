@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -384,3 +385,28 @@ def test_a_guest_agent_edits_through_the_generic_command_tool_only_as_an_editor(
     assert rejected["error"]["code"] == -32003
     viewer = _token(published_share, "viewer", mcp=True)
     assert _rpc(viewer, "guest_submit_document_command", command)["error"]["code"] == -32003
+
+
+def test_a_guest_text_with_a_lone_surrogate_is_refused_not_a_server_error(
+    episode: Path, published_share: Share
+) -> None:
+    token = _token(published_share, "editor")
+
+    body = {
+        "type": "SetFeedField",
+        "payload": {"key": "item.notes", "value": "a\ud800b"},
+        "client_id": "guest-tab",
+        "client_seq": 1,
+        "role": "guest",
+    }
+
+    res = TestClient(create_app()).post(
+        f"/api/review/{token}/daw/document/command",
+        content=json.dumps(body),
+        headers={"content-type": "application/json"},
+    )
+
+    assert res.status_code == 400, res.text
+    assert res.headers["X-Sharecut-Error-Code"] == "feed_value_invalid"
+    assert "lone surrogate" in res.json()["detail"]
+    assert _pins(episode) == {}
