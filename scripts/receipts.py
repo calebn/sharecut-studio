@@ -672,7 +672,10 @@ def cmd_show(args: argparse.Namespace) -> int:
 
 def cmd_gate(args: argparse.Namespace) -> int:
     ledger = open_ledger(args.issue)
-    repo = args.repo or origin_repo()
+    origin = origin_repo()
+    if args.repo and args.repo.lower() != origin.lower():
+        raise UsageError(f"--repo {args.repo} is not the origin repo {origin}")
+    repo = origin
     required = branches.load().required_jobs
     rows, problems = ledger.audit()
     reasons = local_reasons(ledger, rows, problems, args.head)
@@ -703,6 +706,12 @@ def positive_int(text: str) -> int:
 def sha40(text: str) -> str:
     if not re.fullmatch(r"[0-9a-f]{40}", text):
         raise argparse.ArgumentTypeError("must be a 40-character lowercase commit sha")
+    return text
+
+
+def repo_slug(text: str) -> str:
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", text):
+        raise argparse.ArgumentTypeError("must look like OWNER/NAME")
     return text
 
 
@@ -741,7 +750,7 @@ def build_parser() -> argparse.ArgumentParser:
     gate = command("gate", cmd_gate)
     gate.add_argument("--pr", type=positive_int, required=True)
     gate.add_argument("--head", type=sha40, required=True)
-    gate.add_argument("--repo")
+    gate.add_argument("--repo", type=repo_slug)
     return parser
 
 

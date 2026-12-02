@@ -874,3 +874,33 @@ def test_credentials_in_git_stderr_are_not_echoed(monkeypatch: pytest.MonkeyPatc
     assert str(caught.value) == (
         "git fetch failed: fatal: unable to access 'https://ghe.example.com/o/r.git/'"
     )
+
+
+@pytest.mark.parametrize("bad", ["evil", "a/b/c", "a/../../x", "a b/c", "/x", "a/"])
+def test_a_malformed_repo_flag_exits_2(run: Run, repo: Path, gh: Gh, bad: str) -> None:
+    full_ledger(run, repo)
+
+    with pytest.raises(SystemExit) as caught:
+        run("gate", 1, "--pr", PR, "--head", HEAD, "--repo", bad)
+
+    assert caught.value.code == 2
+
+
+def test_a_repo_flag_other_than_origin_exits_2_and_appends_nothing(
+    run: Run, repo: Path, gh: Gh
+) -> None:
+    full_ledger(run, repo)
+    before = lines(repo)
+
+    code, _, err = run("gate", 1, "--pr", PR, "--head", HEAD, "--repo", "attacker/fork")
+
+    assert (code, err) == (2, f"error: --repo attacker/fork is not the origin repo {REPO}\n")
+    assert lines(repo) == before
+
+
+def test_a_repo_flag_equal_to_origin_in_other_case_passes(run: Run, repo: Path, gh: Gh) -> None:
+    full_ledger(run, repo)
+
+    code, _, err = run("gate", 1, "--pr", PR, "--head", HEAD, "--repo", REPO.upper())
+
+    assert (code, err) == (0, "")
