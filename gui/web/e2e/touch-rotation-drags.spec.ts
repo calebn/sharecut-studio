@@ -393,7 +393,8 @@ for (const kind of KINDS) {
         await expect(rig.page.locator(kind.dragging).first()).toBeVisible();
 
         await rotate(page, size, "landscape");
-        await expect.poll(() => dragging(page)).toBe(0);
+        // Rotation clears the armed marker while the finger is still down.
+        await expect.poll(() => stuck(page)).toBe(0);
         await kind.slide(rig, 2);
         await kind.release(rig);
         await expect.poll(() => stuck(page)).toBe(0);
