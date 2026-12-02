@@ -93,14 +93,7 @@ function detentHeights(
   });
 }
 
-/**
- * Whether the detents are really different heights in this slot (#4660). Each
- * detent, the strip included, is measured by trying its class, as a drag does.
- * `fixed` is true only when the slot and every detent are laid out and none
- * differs from another by 1px: a 0 anywhere (not rendered, or no layout, as in
- * jsdom) is unknown, not equal. A drag or a settle owns the panel's height, so
- * it measures nothing then (`null`).
- */
+/** True when every detent measures the same height in this slot; unmeasurable (0 height) is false, mid-motion is null. */
 export function measureSlotFixed(
   panel: HTMLElement,
   detents: readonly DrawerDetent[],
