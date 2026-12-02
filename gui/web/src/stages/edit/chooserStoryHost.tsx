@@ -189,7 +189,7 @@ export function ChooserDemo({
                     left: 0,
                     top: 0,
                     right: width,
-                    bottom: CHOOSER_BOX_HEIGHT,
+                    bottom: height,
                   }}
                   over={over}
                   onPick={(id) => {
