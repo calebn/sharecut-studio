@@ -56,7 +56,6 @@ export function HistoryPanel() {
     guestMode,
     shareCapabilities,
   });
-  const { busy, error, run, setError } = useProjectMutation();
   const [view, setView] = useState<DiffView>({
     selected: null,
     diff: null,
@@ -91,6 +90,11 @@ export function HistoryPanel() {
   const selectionStale = selectedKey !== null && selectedIndex === -1;
   const shownDiff = selectionStale ? null : diff;
   const diffLoading = loading && !selectionStale;
+  const activeDiffRequest = selectionStale ? undefined : view.selected?.request;
+  const { busy, error, run, setError } = useProjectMutation(
+    undefined,
+    activeDiffRequest,
+  );
   // A step that left the list takes its selection, diff and pending load with
   // it, so a reload that brings the same key back starts unselected.
   if (selectionStale) {
@@ -162,7 +166,7 @@ export function HistoryPanel() {
           ? { ...current, diff: null, loading: false }
           : current,
       );
-      setError(errorMessage(e, "Could not load the history diff"));
+      setError(errorMessage(e, "Could not load the history diff"), request);
     }
   };
 
