@@ -24,6 +24,7 @@ from podcast_mcp.services.jobs.events import (
     job_listener_count,
     publish_job_event,
 )
+from podcast_mcp.services.jobs.job_results import GuestJob, GuestJobsStatus
 from podcast_mcp.services.pipeline import PipelineRetryUnavailable, PipelineRunIntent
 from podcast_mcp.util.asset_sources import DOWNLOAD_TASK_ID
 from podcast_mcp.util.coded_error import CodedError
@@ -567,7 +568,7 @@ def guest_job_done(job: Job) -> bool:
     return job.status in GUEST_JOB_VIEW[job.kind].terminal
 
 
-def _guest_projection(snap: Mapping[str, Any]) -> dict[str, Any]:
+def _guest_projection(snap: Mapping[str, Any]) -> GuestJob:
     view = GUEST_JOB_VIEW[snap["kind"]]
     status = snap["status"]
     return {
@@ -580,14 +581,12 @@ def _guest_projection(snap: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def guest_job_projection(job: Job) -> dict[str, Any]:
+def guest_job_projection(job: Job) -> GuestJob:
     """The guest view of a job the caller just started for the guest's own project."""
     return _guest_projection(job.snapshot())
 
 
-def guest_job_view(
-    job: Job | None, project_path: Path, kinds: Collection[str]
-) -> dict[str, Any] | None:
+def guest_job_view(job: Job | None, project_path: Path, kinds: Collection[str]) -> GuestJob | None:
     """Expose only safe status for a job of one of *kinds* belonging to this guest project."""
     visible = guest_visible_job(job, project_path, kinds)
     return None if visible is None else _guest_projection(visible.snapshot())
@@ -595,7 +594,7 @@ def guest_job_view(
 
 def guest_status_view(
     status: Mapping[str, Any], project_path: Path, kinds: Collection[str]
-) -> dict[str, Any]:
+) -> GuestJobsStatus:
     """Project an unscoped ``JobManager.status`` to this project's jobs of *kinds*.
 
     The project is matched here by resolved path, so a symlinked share path agrees with
