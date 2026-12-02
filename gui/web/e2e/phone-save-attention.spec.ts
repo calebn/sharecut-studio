@@ -166,6 +166,9 @@ async function retryKeepsTheStage(
 ) {
   await page.emulateMedia({ colorScheme: scheme });
   await openProject(page, e2eProjectPath, { stage: "edit" });
+  const original = (await page.locator(".sys-header-project").innerText())
+    .trim()
+    .split("\n")[0];
   let failing = true;
   let sent = 0;
   await page.route(COMMAND, (route) => {
@@ -191,6 +194,8 @@ async function retryKeepsTheStage(
   await expect(status).toContainText("Saved", { timeout: 15000 });
   await expect(activeStage(page)).toContainText("Edit");
   await expect(page.getByRole("main", { name: "Edit" })).toBeVisible();
+  await rename(page, original);
+  await expect(status).toContainText("Saved", { timeout: 15000 });
 }
 
 test.describe("Retry on a failed save, laptop", () => {
