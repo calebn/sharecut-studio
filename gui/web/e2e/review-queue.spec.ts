@@ -50,6 +50,21 @@ function groupProject(prefix: string) {
   return copy;
 }
 
+function longProject(prefix: string) {
+  const copy = createRelocatedE2eProject(prefix);
+  const data = JSON.parse(fs.readFileSync(copy.projectPath, "utf8"));
+  data.editorial.edit_decisions = Array.from({ length: 14 }, (_, i) => ({
+    ...DECISION,
+    id: `long-${i}`,
+    start: 1 + i * 1.5,
+    end: 1.2 + i * 1.5,
+    reason: "filler:um",
+  }));
+  data.editorial.edit_log = [];
+  fs.writeFileSync(copy.projectPath, `${JSON.stringify(data, null, 2)}\n`);
+  return copy;
+}
+
 async function openQueue(page: Page, projectPath: string) {
   await openProject(page, projectPath, { stage: "review" });
   await openPanel(page, "queue");
@@ -144,4 +159,105 @@ test("Cut all cuts the group's sure cuts at once, leaves the unsure one, and one
     undefined,
     groupProject,
   );
+});
+
+test.describe("long queue on a laptop", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test("wheeling over the queue scrolls the queue and keeps the decision button on screen", async ({
+    page,
+  }) => {
+    await withShareableProject(
+      async (projectPath) => {
+        await openQueue(page, projectPath);
+        const rows = page.locator(".rv-queue .sys-queue-main");
+        await expect(rows.nth(11)).toBeAttached();
+        await rows.first().click();
+        const primary = page
+          .locator(".rv-stage .sys-decision")
+          .getByRole("button", { name: /^(Cut|Looks right)/ })
+          .first();
+        await expect(primary).toBeVisible();
+        const queueBox = await page.locator(".rv-queue").boundingBox();
+        if (!queueBox) throw new Error("no queue box");
+        await page.mouse.move(
+          queueBox.x + queueBox.width / 2,
+          Math.max(queueBox.y, 0) + 300,
+        );
+        await page.mouse.wheel(0, 900);
+        await page.waitForTimeout(300);
+        const box = await primary.boundingBox();
+        if (!box) throw new Error("no primary box");
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        expect(box.y + box.height).toBeLessThanOrEqual(800);
+        expect(
+          await page.locator(".rv-queue").evaluate((el) => el.scrollTop),
+        ).toBeGreaterThan(0);
+      },
+      undefined,
+      longProject,
+    );
+  });
+
+  test("arrowing down eight rows keeps the selected row on screen", async ({
+    page,
+  }) => {
+    await withShareableProject(
+      async (projectPath) => {
+        await openQueue(page, projectPath);
+        const rows = page.locator(".rv-queue .sys-queue-main");
+        await expect(rows.nth(11)).toBeAttached();
+        await rows.first().click();
+        await expect(selectedRow(page)).toBeVisible();
+        for (let press = 1; press <= 8; press += 1) {
+          await page.keyboard.press("ArrowDown");
+          await expect(selectedRow(page)).toHaveCount(1);
+          await expect(async () => {
+            const box = await selectedRow(page).boundingBox();
+            if (!box) throw new Error("no selected row box");
+            expect(box.y, `row after press ${press}`).toBeGreaterThanOrEqual(0);
+            expect(
+              box.y + box.height,
+              `row after press ${press}`,
+            ).toBeLessThanOrEqual(800);
+          }).toPass({ timeout: 1000 });
+        }
+      },
+      undefined,
+      longProject,
+    );
+  });
+});
+
+test.describe("short landscape viewport", () => {
+  test.use({ viewport: { width: 844, height: 390 } });
+
+  test("the decision buttons stay reachable by wheel", async ({ page }) => {
+    await withShareableProject(
+      async (projectPath) => {
+        await openQueue(page, projectPath);
+        await page.locator(".rv-queue .sys-queue-main").first().click();
+        const primary = page
+          .locator(".rv-stage .sys-decision")
+          .getByRole("button", { name: /^(Cut|Looks right)/ })
+          .first();
+        await expect(primary).toBeAttached();
+        const card = await page.locator(".rv-card").boundingBox();
+        if (!card) throw new Error("no card box");
+        await page.mouse.move(card.x + card.width / 2, 200);
+        let box = await primary.boundingBox();
+        for (let step = 0; step < 60 && box; step += 1) {
+          if (box.y >= 0 && box.y + box.height <= 390) break;
+          await page.mouse.wheel(0, box.y < 0 ? -80 : 80);
+          await page.waitForTimeout(60);
+          box = await primary.boundingBox();
+        }
+        if (!box) throw new Error("no primary box");
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        expect(box.y + box.height).toBeLessThanOrEqual(390);
+      },
+      undefined,
+      longProject,
+    );
+  });
 });
