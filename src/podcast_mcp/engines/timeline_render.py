@@ -67,7 +67,7 @@ if TYPE_CHECKING:
     from podcast_mcp.engines.bleed_gate import BleedGatePlan
 
 RENDER_SEMANTICS_REV = 28
-WINDOW_RENDER_SEMANTICS_REV = 1
+WINDOW_RENDER_SEMANTICS_REV = 2
 _MAX_GRID_RATE = 192_000
 
 
@@ -1452,7 +1452,7 @@ def _window_clear_of_blends(
     window: tuple[float, float],
     defaults: EffectiveConfig,
 ) -> tuple[float, float]:
-    """``window`` widened so neither edge falls inside a blended crossfade (#4900).
+    """``window`` widened so the render keeps crossing blends and timing-hole ramps (#4900).
 
     The stem plays a blend as one crossfade of the left clip's borrowed tail and the right
     clip's borrowed head. A window that cuts that crossfade cannot rebuild it from the part
@@ -1463,7 +1463,7 @@ def _window_clear_of_blends(
     to that clip's edge; an edge the caller chose keeps the window's local fades. Every
     move is outward, so the loop ends.
     """
-    pieces, _holes, _ordinals = expand_timed_pieces(
+    pieces, holes, _ordinals = expand_timed_pieces(
         sorted(clips, key=lambda clip: clip.timeline_start),
         micro_fade_ms=shell_micro_fade_ms(clips, defaults),
     )
@@ -1502,6 +1502,41 @@ def _window_clear_of_blends(
         )
         return fade_in, fade_out
 
+    # A hole's source ramps belong to its actual adjacent shells, even when
+    # other clips sort between those shells. Retain enough source for FFmpeg's
+    # half-segment fade cap without rendering the whole shell.
+    hole_ramps = []
+    if holes:
+        indices = {id(piece): index for index, piece in enumerate(pieces)}
+        for hole in holes.values():
+            left, right = hole.left, hole.right
+            fade_out = min(
+                fades(indices[id(left)])[1], (left.timeline_end - left.timeline_start) / 2
+            )
+            fade_in = min(
+                fades(indices[id(right)])[0], (right.timeline_end - right.timeline_start) / 2
+            )
+            if fade_out > 0:
+                anchor = left.timeline_end
+                hole_ramps.append(
+                    (
+                        anchor - fade_out,
+                        anchor,
+                        max(left.timeline_start, anchor - 2 * fade_out - margin),
+                        anchor,
+                    )
+                )
+            if fade_in > 0:
+                anchor = right.timeline_start
+                hole_ramps.append(
+                    (
+                        anchor,
+                        anchor + fade_in,
+                        anchor,
+                        min(right.timeline_end, anchor + 2 * fade_in + margin),
+                    )
+                )
+
     start, end = window
     # Only an edge the blend rule has moved follows the fades: an edge the caller chose
     # keeps a window's own local fades, as every window render does (Rev 14).
@@ -1509,6 +1544,12 @@ def _window_clear_of_blends(
     moved = True
     while moved:
         moved = False
+        for low, high, support_lo, support_hi in hole_ramps:
+            if low < start < high or low < end < high:
+                if support_lo < start:
+                    start, moved, start_moved = support_lo, True, True
+                if support_hi > end:
+                    end, moved, end_moved = support_hi, True, True
         for low, high in zones:
             # Within a margin either side: an edge half a frame from the blend rounds onto
             # a grid frame inside it and changes the borrow by one.

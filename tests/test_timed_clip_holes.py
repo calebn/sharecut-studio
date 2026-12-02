@@ -187,6 +187,30 @@ def test_a_window_that_cuts_a_hole_matches_the_stem_slice(
     _assert_slice(window, stem, start, end)
 
 
+@pytest.mark.parametrize("filled", [False, True])
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [
+        (0.995, 1.03),
+        (0.97, 0.995),
+        (1.205, 1.23),
+        (1.17, 1.205),
+        (0.998, 0.999),
+        (1.201, 1.202),
+        (0.6, 0.72),
+    ],
+)
+def test_window_preserves_timing_hole_shell_declick(
+    tmp_path: Path, filled: bool, start: float, end: float
+) -> None:
+    clip = _lane([{"at": 1.0, "delta_sec": 0.2}])
+    project = _project(tmp_path, [clip], _source(room=0.02))
+    with _pool((5.0, 7.0)) if filled else _no_pool():
+        stem = _render(project, tmp_path)
+        window = _segment(project, tmp_path, start, end)
+    _assert_slice(window, stem, start, end)
+
+
 def test_a_window_hole_tone_tiles_from_the_stems_origin_without_a_grid(tmp_path: Path) -> None:
     clip = _lane([{"at": 1.0, "delta_sec": 2.0}])
     project = _project(tmp_path, [clip], _source(room=0.02))
