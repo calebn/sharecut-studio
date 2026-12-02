@@ -20,7 +20,7 @@ import {
   type ReviewItem,
 } from "../../review/reviewQueueModel";
 import { canComment } from "../../shareMode";
-import { ChaptersList } from "../../stage/frame/ChaptersList";
+import { PlayerChaptersList } from "../../stage/frame/PlayerChaptersList";
 import { useDawStore } from "../../state/dawStore";
 import { Cover } from "../../system/Cover";
 import { DecisionCard } from "../../system/DecisionCard";
@@ -179,7 +179,7 @@ export function GuestListen({ review, script, scriptState }: GuestListenProps) {
     layout.middle.kind === "script" ? (
       script
     ) : layout.middle.kind === "chapters" ? (
-      <ChaptersList />
+      <PlayerChaptersList />
     ) : (
       <Cover size="region" glyph="headphones" title={projectName}>
         Press play to listen.

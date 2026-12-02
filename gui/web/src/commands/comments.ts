@@ -2,7 +2,7 @@ import { commentDraftFromRange } from "../comments/commentAnchor";
 import { selectionSpan } from "../edit/editSelection";
 import { resolveSelectionRange } from "../edit/rangeSelection";
 import { useDawStore } from "../state/dawStore";
-import { listenLayoutOf } from "../state/stageRoutes";
+import { usesListenLayout } from "../state/stageRoutes";
 import type { CommentDraft, DawState } from "../state/types";
 import { clampToSession } from "../utils/time";
 import { dispatchComposer } from "./composer";
@@ -22,7 +22,7 @@ export function openCommentDraft(draft: CommentDraft, replacePin = true): void {
     type: "open",
     anchor: draft,
     replacePin,
-    listen: listenLayoutOf(shellBreakpoint, guestMode, handheldLandscape),
+    listen: usesListenLayout(shellBreakpoint, guestMode, handheldLandscape),
   });
   useDawStore.getState().openStage("review", { section: "queue" });
 }

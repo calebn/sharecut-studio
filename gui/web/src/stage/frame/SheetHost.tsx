@@ -7,8 +7,8 @@ import { Sheet } from "../../system/Sheet";
 import type { StageSheet } from "../../types/stage";
 import type { DrawerDetent } from "../../ui/BottomSheet";
 import { useModalOpen } from "../../ui/useModalOpen";
-import { ChaptersList } from "./ChaptersList";
 import { InviteSheet } from "./InviteSheet";
+import { PlayerChaptersList } from "./PlayerChaptersList";
 
 const TITLES: Record<StageSheet, string> = {
   history: "History",
@@ -54,7 +54,7 @@ export function SheetHost({
         detent="fit"
         onClose={hide}
       >
-        <ChaptersList onPicked={hide} />
+        <PlayerChaptersList onPicked={hide} />
       </Sheet>
     );
   }

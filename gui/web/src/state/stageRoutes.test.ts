@@ -4,13 +4,13 @@ import { STAGE_IDS, type StageId, type StageRole } from "../types/stage";
 import {
   type LandingInput,
   landingStage,
-  listenLayoutOf,
   listensOn,
   mobileModeForStage,
   STAGE_FOR_TAB,
   stageRoleOf,
   stagesForRole,
   tabForStage,
+  usesListenLayout,
 } from "./stageRoutes";
 
 const TABS: PresenceTab[] = [
@@ -156,11 +156,11 @@ describe("listensOn", () => {
         expect(listensOn(shell, role, handheld)).toBe(false);
   });
 
-  it("listenLayoutOf reads the role from the share mode", () => {
-    expect(listenLayoutOf("tablet", "comment", true)).toBe(true);
-    expect(listenLayoutOf("tablet", "view", true)).toBe(true);
-    expect(listenLayoutOf("tablet", "edit", true)).toBe(false);
-    expect(listenLayoutOf("tablet", null, true)).toBe(false);
-    expect(listenLayoutOf("tablet", "comment", false)).toBe(false);
+  it("usesListenLayout reads the role from the share mode", () => {
+    expect(usesListenLayout("tablet", "comment", true)).toBe(true);
+    expect(usesListenLayout("tablet", "view", true)).toBe(true);
+    expect(usesListenLayout("tablet", "edit", true)).toBe(false);
+    expect(usesListenLayout("tablet", null, true)).toBe(false);
+    expect(usesListenLayout("tablet", "comment", false)).toBe(false);
   });
 });
