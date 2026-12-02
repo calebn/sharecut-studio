@@ -165,6 +165,38 @@ test("Cut all cuts the group's sure cuts at once, leaves the unsure one, and one
   );
 });
 
+test("a held Cut all says so, puts focus on Cut anyway, and Enter then cuts", async ({
+  page,
+}) => {
+  await withShareableProject(
+    async (projectPath) => {
+      await openQueue(page, projectPath);
+      const fillers = page.getByRole("region", { name: "Fillers" });
+      const rows = fillers.locator(".sys-queue-main");
+      await expect(rows).toHaveCount(3);
+      await expect(
+        page.getByText("Check the transcript before cutting", { exact: true }),
+      ).toBeVisible();
+      await fillers.getByRole("button", { name: "Cut all 2" }).click();
+      const toast = page.locator(".ui-toast-region--app");
+      await expect(
+        toast.getByText(
+          "2 edits wait for the transcript check. Cut anyway, or check the transcript first.",
+          { exact: true },
+        ),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Cut anyway" }),
+      ).toBeFocused();
+      await expect(rows).toHaveCount(3);
+      await page.keyboard.press("Enter");
+      await expect(rows).toHaveCount(1);
+    },
+    undefined,
+    groupProject,
+  );
+});
+
 test.describe("long queue on a laptop", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
