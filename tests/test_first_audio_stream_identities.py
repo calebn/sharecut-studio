@@ -30,13 +30,13 @@ from podcast_mcp.engines.prosody import parselmouth_version
 from podcast_mcp.engines.transcribe import TranscriptionEngine
 from podcast_mcp.models import EpisodeProject, GateFill, GateFillSource, MediaAsset, Track
 from podcast_mcp.services.document.play_stems import _PlayStems
-from podcast_mcp.util.fingerprint import file_stamp
+from podcast_mcp.util.fingerprint import FileStamp, file_stamp
 from podcast_mcp.util.hashing import short_digest
 from podcast_mcp.util.project_state import file_revision_key
 
 MAIN_MEDIA_KEY = "aaa47cb2e786ca55e370"
 MAIN_SILENCE_FINGERPRINT = "bdfa08a23038fd29f56cb4216a1ef6b3f352a2292fdfa83c195ee14c3949948f"
-MAIN_BALANCE_DIGEST = "71aece118c71b4cc216593022be320c885a339225a0f37572d1b49060ca05247"
+MAIN_BALANCE_DIGEST = "d8833be5f2d5c5bcc4ee2df530a65ed2dd61c5069f0d073c37a55f7393bf9dd8"
 RENDER_DIGESTS = {
     "stem": "1a9320782c59a3daa3601538e8e7a5a05b37c95649c7bf640dbdb15d373a1efd",
     "proxy": "22bea67c70ce597bf5350ba8067ad3e266978d291e6bf94b6ed5d12692b01d05",
@@ -162,7 +162,7 @@ def test_several_stream_render_hashes_carry_the_first_stream(
 def test_balance_digest_adds_a_term_for_several_streams_only(
     tmp_path: Path, mono_wav: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(balance, "file_revision", lambda _path: (1, 2, 3, 4))
+    monkeypatch.setattr(balance, "file_stamp", lambda _path: FileStamp(1, 2, 3, 4, 5))
     monkeypatch.setattr(
         balance, "_measurement_identity", lambda: {"gating": [-70.0], "ffmpeg": [[9, 0, 2]]}
     )
