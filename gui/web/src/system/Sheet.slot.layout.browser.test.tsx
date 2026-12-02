@@ -178,3 +178,34 @@ describe("the host Room's Comments sheet in a one-strip slot (#4660)", () => {
     expect(document.activeElement).toBe(closeButton());
   });
 });
+
+describe("the host Room's Comments sheet header at large text (#4660)", () => {
+  // The usual slot (top unpublished: under the 4 rem floor), as measured in the Record room.
+  for (const slot of [
+    { width: 375, height: 667, percent: 150, headerEnd: 139, bottom: 179 },
+    { width: 375, height: 667, percent: 200, headerEnd: 281, bottom: 120 },
+    { width: 320, height: 568, percent: 150, headerEnd: 139, bottom: 35 },
+    { width: 320, height: 568, percent: 200, headerEnd: 281, bottom: 70 },
+    { width: 360, height: 480, percent: 150, headerEnd: 139, bottom: 0 },
+    { width: 360, height: 480, percent: 200, headerEnd: 281, bottom: 26 },
+  ] as const) {
+    it(`${slot.width}x${slot.height} at ${slot.percent}% text, half: the whole header and Close are inside the panel and above the dock`, async () => {
+      await openSheet(slot, "half");
+      const e = edges();
+      expect(
+        e.panel.bottom - e.panel.top,
+        "the panel is as tall as its header",
+      ).toBeGreaterThanOrEqual(e.chrome.bottom - e.chrome.top - 1);
+      expect(e.chrome.bottom, "header inside the panel").toBeLessThanOrEqual(
+        e.panel.bottom + 1,
+      );
+      expect(e.chrome.bottom, "header above the dock").toBeLessThanOrEqual(
+        e.slot.bottom + 1,
+      );
+      expect(e.close.bottom, "Close above the dock").toBeLessThanOrEqual(
+        e.slot.bottom + 1,
+      );
+      expect(e.fits, "the header's content fits its box").toBe(true);
+    });
+  }
+});
