@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { executePointerCommand } from "../../commands/pointer";
 import {
   OPEN_REVIEW_ATTENTION_EVENT,
@@ -9,6 +9,7 @@ import {
   selectRecoveryOutcome,
   useOfflineAttention,
 } from "../../services/offlineQueue/offlineAttention";
+import { requestHostDrainLazy } from "../../services/offlineQueue/requestDrainLazy";
 import { isShareProjectKey, shareTokenFromKey } from "../../shareMode";
 import { useHostCause } from "../../state/hostReach";
 import { useReadsSavedCopy } from "../../state/savedCopy";
@@ -22,6 +23,8 @@ export type SaveAttention =
   | { kind: "button"; activate: () => void };
 
 const FOCUS_FRAMES = 30;
+
+export const RETRY_HOLD_MS = 800;
 
 function focusWhenMounted(id: string, frames = FOCUS_FRAMES) {
   const target = document.getElementById(id);
@@ -49,6 +52,7 @@ function focusAttention() {
 export function useSaveState(): {
   state: SaveState | null;
   attention: SaveAttention;
+  retriesInPlace: boolean;
 } {
   const projectPath = useDaw((s) => s.projectPath);
   const guest = isShareProjectKey(projectPath);
@@ -58,7 +62,10 @@ export function useSaveState(): {
   const hostCause = useHostCause(token);
   const attention = useOfflineAttention(projectPath || null);
   const storage = useStorageHealth();
-  const state = !projectPath
+  const [retrying, setRetrying] = useState(false);
+  const holdTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(holdTimer.current), []);
+  const realState = !projectPath
     ? null
     : saveStateOf({
         busy,
@@ -73,6 +80,7 @@ export function useSaveState(): {
         settling: attention.settling,
         storage,
       });
+  const state: SaveState | null = retrying ? { kind: "saving" } : realState;
   const latest = latestSaveOutcome(attention.conflicts);
   const showsDismissedOutcome = latest?.dismissed && latest.kind === "unknown";
 
@@ -82,24 +90,47 @@ export function useSaveState(): {
     }
   }, [attention.recoverySelection]);
 
+  const sendsAgainInPlace =
+    realState?.kind === "unknown" &&
+    realState.recovery === "retry-same-command" &&
+    !guest &&
+    !showsDismissedOutcome &&
+    !!projectPath;
+
+  const retryInPlace = useCallback(() => {
+    if (holdTimer.current !== undefined || !projectPath) return;
+    setRetrying(true);
+    holdTimer.current = window.setTimeout(() => {
+      holdTimer.current = undefined;
+      setRetrying(false);
+    }, RETRY_HOLD_MS);
+    requestHostDrainLazy(projectPath);
+  }, [projectPath]);
+
   return {
     state,
+    retriesInPlace: sendsAgainInPlace,
     attention:
-      state?.kind === "failed" && state.cause === "unreadable"
-        ? guest && projectPath
+      realState?.kind === "failed" && realState.cause === "unreadable"
+        ? projectPath
           ? {
               kind: "button",
               activate: () => refreshOfflineAttention(projectPath),
             }
           : { kind: "passive" }
-        : {
-            kind: "button",
-            activate: () => {
-              if (projectPath && latest && showsDismissedOutcome) {
-                selectRecoveryOutcome(projectPath, latest);
-              }
-              focusAttention();
+        : sendsAgainInPlace
+          ? {
+              kind: "button",
+              activate: retryInPlace,
+            }
+          : {
+              kind: "button",
+              activate: () => {
+                if (projectPath && latest && showsDismissedOutcome) {
+                  selectRecoveryOutcome(projectPath, latest);
+                }
+                focusAttention();
+              },
             },
-          },
   };
 }

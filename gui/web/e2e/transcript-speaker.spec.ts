@@ -76,7 +76,7 @@ test("queued speaker save stays visible and reports pending delivery", async ({
       })
       .first(),
   ).toBeVisible();
-  // The aborted send leaves an unknown outcome, so the dot says Save failed; its Retry opens the queue.
+  // The aborted send leaves an unknown outcome, so the dot says Save failed; the queue drains by itself.
   await expect(saveStatus(page)).toContainText("Save failed");
   await expectFeedback(page, "Track metadata change queued. Still sending.", {
     superseded: true,

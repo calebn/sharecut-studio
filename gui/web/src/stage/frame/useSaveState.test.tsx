@@ -1,5 +1,13 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { clearRegisteredCommands } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
 import { ReviewQueue } from "../../review/ReviewQueue";
@@ -20,7 +28,7 @@ import { SaveIndicator } from "../../system/SaveIndicator";
 import { minimalProject, offlineConflict } from "../../test/fixtures";
 import { useReviewAttention } from "../hosts/useReviewAttention";
 import { saveIndicatorOf } from "./useSaveIndicator";
-import { useSaveState } from "./useSaveState";
+import { RETRY_HOLD_MS, useSaveState } from "./useSaveState";
 
 const offlineStore = vi.hoisted(() => {
   const state = {
@@ -60,11 +68,15 @@ const PATH = "/tmp/save-state-1448.json";
 
 /** The save state as the header shows it, plus what pressing it does. */
 function SaveDot() {
-  const { state, attention } = useSaveState();
+  const { state, attention, retriesInPlace } = useSaveState();
   return (
     <>
       <span data-testid="attention" data-kind={attention.kind} />
-      {state ? <SaveIndicator {...saveIndicatorOf(state, attention)} /> : null}
+      {state ? (
+        <SaveIndicator
+          {...saveIndicatorOf(state, attention, false, retriesInPlace)}
+        />
+      ) : null}
     </>
   );
 }
@@ -235,6 +247,105 @@ describe("useSaveState", () => {
     target.remove();
   });
 
+  describe("when the server's answer to the last edit is not known", () => {
+    const unknownRetry = offlineConflict({
+      kind: "unknown",
+      reason:
+        "The server may have applied this edit. Retrying will reuse the same command.",
+      recovery: "retry-same-command",
+      command: { command_id: "cmd-unknown", type: "RenameProject" },
+    });
+
+    it("sends the kept edit again from Retry and stays on the stage", async () => {
+      offlineStore.loadHostCommandCount.mockResolvedValue(1);
+      offlineStore.loadHostConflicts.mockResolvedValue([unknownRetry]);
+      const target = mountAttentionTarget();
+      onTestFinished(() => target.remove());
+      useDawStore.setState({ stage: "edit" });
+      render(<SaveDot />);
+      await settle();
+      expect(useDawStore.getState().stage).toBe("edit");
+      fireEvent.click(screen.getByRole("button", { name: /Retry/ }));
+      await settle();
+      expect(drain.requestHostDrain).toHaveBeenCalledWith(PATH);
+      expect(useDawStore.getState().stage).toBe("edit");
+      expect(target).not.toHaveFocus();
+    });
+
+    it("alerts with one plain kept sentence for screen readers only", async () => {
+      offlineStore.loadHostCommandCount.mockResolvedValue(1);
+      offlineStore.loadHostConflicts.mockResolvedValue([unknownRetry]);
+      render(<SaveDot />);
+      await settle();
+      const alert = screen.getByRole("alert");
+      expect(alert).toHaveTextContent("Save failed");
+      expect(document.querySelector(".sys-save")).not.toHaveAttribute("title");
+      expect(
+        document.querySelector(".sys-save-alert .sr-only"),
+      ).toHaveTextContent("Your change is kept. Retry sends it again.");
+    });
+
+    it("holds Saving for a moment after Retry, ignores more clicks, then shows the real state", async () => {
+      offlineStore.loadHostCommandCount.mockResolvedValue(1);
+      offlineStore.loadHostConflicts.mockResolvedValue([unknownRetry]);
+      render(<SaveDot />);
+      await settle();
+      fireEvent.click(screen.getByRole("button", { name: /Retry/ }));
+      await settle();
+      expect(drain.requestHostDrain).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("status")).toHaveTextContent("Saving");
+      expect(screen.queryByRole("alert")).toBeNull();
+      await settle(RETRY_HOLD_MS - 100);
+      expect(screen.getByRole("status")).toHaveTextContent("Saving");
+      await settle(150);
+      expect(screen.getByRole("alert")).toHaveTextContent("Save failed");
+      expect(drain.requestHostDrain).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps Saving until the hold ends even when the queue is already clear", async () => {
+      offlineStore.loadHostCommandCount.mockResolvedValue(1);
+      offlineStore.loadHostConflicts.mockResolvedValue([unknownRetry]);
+      render(<SaveDot />);
+      await settle();
+      fireEvent.click(screen.getByRole("button", { name: /Retry/ }));
+      offlineStore.loadHostCommandCount.mockResolvedValue(0);
+      offlineStore.loadHostConflicts.mockResolvedValue([]);
+      await settle(RETRY_HOLD_MS - 100);
+      expect(document.querySelector(".sys-save")).toHaveTextContent("Saving");
+      await settle(2500);
+      expect(document.querySelector(".sys-save")).toHaveTextContent("Saved");
+    });
+
+    it("does not claim the kept edit is resent when Retry opens Review", async () => {
+      offlineStore.loadHostCommandCount.mockResolvedValue(0);
+      offlineStore.loadHostConflicts.mockResolvedValue([
+        offlineConflict({
+          kind: "unknown",
+          reason: "Undo may have applied.",
+          recovery: "inspect-history",
+          command: { command_id: "cmd-undo", type: "Undo" },
+        }),
+      ]);
+      render(<SaveDot />);
+      await settle();
+      expect(screen.getByRole("alert")).toHaveTextContent("Save failed");
+      expect(document.querySelector(".sys-save-alert .sr-only")).toBeNull();
+    });
+
+    it("keeps an alert for a blocked save", async () => {
+      offlineStore.loadHostConflicts.mockResolvedValue([
+        {
+          ...offlineConflict({ reason: "The project file is missing." }),
+          blocksSave: true,
+        } as OfflineConflict,
+      ]);
+      render(<SaveDot />);
+      await settle();
+      expect(screen.getByRole("alert")).toHaveTextContent("Save failed");
+      expect(document.querySelector(".sys-save-alert .sr-only")).toBeNull();
+    });
+  });
+
   it("asks a phone Review stage to open its queue while the group is not mounted yet", async () => {
     const blocking = {
       ...offlineConflict({ reason: "The project file is missing." }),
@@ -255,9 +366,11 @@ describe("useSaveState", () => {
     window.removeEventListener(OPEN_REVIEW_ATTENTION_EVENT, asked);
   });
 
-  it("fails on unreadable saved edits, is not pressable, and the queue offers Retry", async () => {
+  it("fails on unreadable saved edits and its Retry reads the queue again", async () => {
     offlineStore.loadHostCommandCount.mockRejectedValueOnce(new Error("idb"));
     const target = mountAttentionTarget();
+    onTestFinished(() => target.remove());
+    useDawStore.setState({ stage: "edit" });
     render(
       <>
         <SaveDot />
@@ -268,14 +381,17 @@ describe("useSaveState", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Save failed");
     expect(screen.getByTestId("attention")).toHaveAttribute(
       "data-kind",
-      "passive",
+      "button",
     );
-    fireEvent.click(screen.getAllByRole("button", { name: /^Retry/ })[0]);
-    expect(target).not.toHaveFocus();
-    target.remove();
+    offlineStore.loadHostCommandCount.mockClear();
     offlineStore.loadHostCommandCount.mockResolvedValue(0);
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getAllByRole("button", { name: /^Retry/ })[0]);
     await settle();
+    expect(offlineStore.loadHostCommandCount).toHaveBeenCalledWith(PATH);
+    expect(target).not.toHaveFocus();
+    expect(useDawStore.getState().stage).toBe("edit");
+    target.remove();
+    expect(drain.requestHostDrain).not.toHaveBeenCalled();
     expect(document.querySelector(".sys-save")).toHaveTextContent("Saved");
     expect(
       screen.queryByRole("group", { name: /Needs attention/ }),
