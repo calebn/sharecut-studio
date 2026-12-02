@@ -10,6 +10,7 @@ import {
 } from "@playwright/test";
 import { PCM_WAV_HEADER_BYTES } from "../src/audio/wavHeader";
 import { KEEPER_OPFS_ROOT } from "../src/record/keeper/opfsPath";
+import { deferred } from "../src/test/deferred";
 import { expectSurfaceAxeClean } from "./axe";
 import {
   keeperWavBytes,
@@ -1712,6 +1713,65 @@ test.describe("a producer looks in before joining", () => {
       },
     );
   });
+});
+
+test("the desktop headphones focus stays visible when microphone inputs arrive", async ({
+  browser,
+}) => {
+  await withJoinRoom(
+    browser,
+    { viewport: { width: 1280, height: 720 }, reducedMotion: "reduce" },
+    async (guest, token) => {
+      const devices = deferred();
+      await guest.exposeFunction("waitForJoinInputs", () => devices.promise);
+      await guest.addInitScript(() => {
+        const media = navigator.mediaDevices;
+        const enumerate = media.enumerateDevices.bind(media);
+        media.enumerateDevices = async () => {
+          await (
+            window as unknown as { waitForJoinInputs: () => Promise<void> }
+          ).waitForJoinInputs();
+          return enumerate();
+        };
+      });
+      try {
+        await openRecordLink(guest, token);
+        const panel = await settledPanel(guest);
+        await expect(
+          panel.getByRole("heading", { name: "Host is here" }),
+        ).toBeVisible();
+        await expect(joinNameField(guest)).toBeFocused();
+        await guest.keyboard.type("Ava");
+        await guest.keyboard.press("Tab");
+        await expect(
+          panel.getByRole("button", { name: "Allow microphone" }),
+        ).toBeFocused();
+        await guest.keyboard.press("Enter");
+        const headphones = panel.getByRole("button", {
+          name: "I'm wearing headphones",
+        });
+        const input = panel.getByRole("button", { name: /^Input:/ });
+        await expect(headphones).toBeFocused();
+        await expect(headphones).toBeInViewport({ ratio: 0.99 });
+        await expect(input).toHaveCount(0);
+        const footer = panel.locator(".command-palette-footer");
+        const pinned = await boxOf(footer);
+
+        devices.resolve();
+        await expect(input).toBeAttached();
+        await expect(headphones).toBeFocused();
+        await expect(headphones).toBeInViewport({ ratio: 1 });
+        expect(await boxOf(footer)).toEqual(pinned);
+        await guest.keyboard.press("Enter");
+        await expect(headphones).toHaveAttribute("aria-pressed", "true");
+        await expect(
+          panel.getByRole("button", { name: "Join and record" }),
+        ).toBeEnabled();
+      } finally {
+        devices.resolve();
+      }
+    },
+  );
 });
 
 test.describe("join sheet on a phone", () => {
