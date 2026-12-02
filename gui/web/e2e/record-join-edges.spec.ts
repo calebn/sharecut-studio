@@ -13,13 +13,14 @@ import {
   createRecordRoom,
   fillDisplayNameField,
   hostRecordSnapshot,
+  joinAsProducer,
   markSharecutE2e,
   openRecordLink,
   roomPill,
   roomTile,
 } from "./recordRoom";
 import { withShareableProject } from "./shareableProject";
-import { goToStage } from "./stageNav";
+import { goToStage, openProject } from "./stageNav";
 import { withBrowserPages } from "./twoBrowserPages";
 
 test.use({ launchOptions: { args: [...CHROMIUM_FAKE_MEDIA_ARGS] } });
@@ -385,3 +386,115 @@ test.describe("a microphone prompt answered late or refused", () => {
     });
   });
 });
+
+const UNKNOWN_INVITE = "unused-synthetic-record-invite";
+
+for (const [name, options] of [
+  ["phone", PHONE],
+  ["laptop", LAPTOP],
+] as const) {
+  test.describe(`invalid Record invite on ${name}`, () => {
+    for (const colorScheme of ["light", "dark"] as const) {
+      test.describe(colorScheme, () => {
+        test.use({ ...options, colorScheme });
+
+        test("shows recovery guidance after the room bootstrap returns not found", async ({
+          page,
+        }, info) => {
+          const bootstrap = page.waitForResponse(
+            (response) =>
+              new URL(response.url()).pathname ===
+              `/api/rec/${UNKNOWN_INVITE}/bootstrap`,
+          );
+          const shell = await page.goto(`/rec/${UNKNOWN_INVITE}`);
+          expect(shell?.status()).toBe(200);
+          expect(shell?.headers()["content-type"]).toContain("text/html");
+          expect((await bootstrap).status()).toBe(404);
+
+          await expect(
+            page.getByRole("heading", {
+              level: 1,
+              name: "This link doesn't open a room",
+            }),
+          ).toBeVisible();
+          await expect(
+            page.getByText("Ask the person who invited you for a new link."),
+          ).toBeVisible();
+          await expect(
+            page.getByRole("button", { name: "Try again", exact: true }),
+          ).toHaveCount(0);
+          await page.screenshot({ path: info.outputPath("invalid-cover.png") });
+        });
+      });
+    }
+  });
+}
+
+for (const [name, options] of [
+  ["phone", { ...PHONE, colorScheme: "light" }],
+  ["laptop", { ...LAPTOP, colorScheme: "dark" }],
+] as const) {
+  test(`a producer can retry after a full room frees a slot on ${name}`, async ({
+    browser,
+  }, info) => {
+    await withShareableProject(async (projectPath) => {
+      await withBrowserPages(
+        browser,
+        [LAPTOP, LAPTOP, LAPTOP, options],
+        async ([host, first, second, waiting]) => {
+          await markSharecutE2e(host!);
+          await openProject(host!, projectPath, { query: "&e2e=1" });
+          const room = await createRecordRoom(host!, projectPath);
+          await goToStage(host!, "record");
+
+          await joinAsProducer(first!, room.producer.token, "Ari");
+          await joinAsProducer(second!, room.producer.token, "Bea");
+          await openRecordLink(waiting!, room.producer.token);
+          await fillDisplayNameField(waiting!, "Cam");
+          const join = waiting!.getByRole("button", { name: "Join to listen" });
+          await join.click();
+
+          const full = waiting!.getByRole("heading", {
+            level: 1,
+            name: "The room is full",
+          });
+          await expect(full).toBeVisible();
+          await expect(
+            waiting!.getByText(/make space or send you a new link/),
+          ).toBeVisible();
+          await waiting!.screenshot({
+            path: info.outputPath("full-cover.png"),
+          });
+
+          await first!.context().close();
+          await expect
+            .poll(async () => {
+              const state = await hostRecordSnapshot(host!, projectPath);
+              return state.participants.find(
+                (person) => person.display_name === "Ari",
+              )?.connected;
+            })
+            .toBe(false);
+          await waiting!
+            .getByRole("button", { name: "Try again", exact: true })
+            .click();
+          await expect(full).toBeHidden();
+          await expect(join).toBeVisible();
+          await fillDisplayNameField(waiting!, "Cam");
+          await join.click();
+          await expect(roomPill(waiting!)).toHaveText(
+            /^Waiting for .+ to start$/,
+          );
+          await expect
+            .poll(async () => {
+              const state = await hostRecordSnapshot(host!, projectPath);
+              return state.participants.find(
+                (person) => person.display_name === "Cam",
+              )?.connected;
+            })
+            .toBe(true);
+        },
+      );
+    });
+  });
+}
