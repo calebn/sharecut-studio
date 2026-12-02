@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { keepTargetClear } from "./keepTargetClear";
+import { clearClearance, keepTargetClear } from "./keepTargetClear";
 
 function place(el: Element, top: number, bottom: number) {
   el.getBoundingClientRect = () =>
@@ -70,5 +70,86 @@ describe("keepTargetClear", () => {
     );
     keepTargetClear('[data-clip-id="c2"]');
     expect(scroller.scrollTop).toBe(34);
+  });
+
+  describe("the Script", () => {
+    function mountScript(words: [number, number][], sheetTop: number) {
+      document.body.innerHTML = `
+        <div class="sys-script-body">${words.map(() => "<button data-selected></button>").join("")}</div>
+        <div class="bottom-sheet-root"><div class="sys-inspector--phone"></div></div>`;
+      const body = document.querySelector<HTMLElement>(".sys-script-body")!;
+      place(body, 100, 700);
+      document
+        .querySelectorAll("[data-selected]")
+        .forEach((word, i) => place(word, ...words[i]));
+      place(document.querySelector(".bottom-sheet-root")!, 0, 748);
+      Object.defineProperty(
+        document.querySelector(".sys-inspector--phone"),
+        "offsetHeight",
+        { value: 748 - sheetTop },
+      );
+      return body;
+    }
+
+    it("scrolls a word under the sheet above it and pads the body as deep as the sheet", () => {
+      const body = mountScript([[487, 515]], 388);
+      keepTargetClear(".sys-script-body [data-selected]");
+      expect(body.scrollTop).toBe(135);
+      expect(body.style.getPropertyValue("--sheet-clearance")).toBe("312px");
+    });
+
+    it("leaves a word that is already clear of the sheet where it is", () => {
+      const body = mountScript([[272, 300]], 388);
+      keepTargetClear(".sys-script-body [data-selected]");
+      expect(body.scrollTop).toBe(0);
+    });
+
+    it("keeps a range clear as one block and stops its top at the body top", () => {
+      const body = mountScript(
+        [
+          [420, 448],
+          [600, 628],
+        ],
+        388,
+      );
+      keepTargetClear(".sys-script-body [data-selected]");
+      // The block is 420-628; its bottom would need 248, its top allows 320.
+      expect(body.scrollTop).toBe(248);
+      const tall = mountScript(
+        [
+          [150, 178],
+          [680, 708],
+        ],
+        388,
+      );
+      keepTargetClear(".sys-script-body [data-selected]");
+      // The bottom would need 328, the top at 150 may rise only 50.
+      expect(tall.scrollTop).toBe(50);
+    });
+
+    it("sets the padding but does not scroll when the sheet reaches the top of the body", () => {
+      const body = mountScript([[487, 515]], 108);
+      keepTargetClear(".sys-script-body [data-selected]");
+      expect(body.scrollTop).toBe(0);
+      expect(body.style.getPropertyValue("--sheet-clearance")).toBe("592px");
+    });
+
+    it("replaces an earlier smaller clearance with the larger one", () => {
+      const body = mountScript([[487, 515]], 388);
+      body.style.setProperty("--sheet-clearance", "100px");
+      keepTargetClear(".sys-script-body [data-selected]");
+      expect(body.style.getPropertyValue("--sheet-clearance")).toBe("312px");
+      const covered = mountScript([[487, 515]], 108);
+      covered.style.setProperty("--sheet-clearance", "312px");
+      keepTargetClear(".sys-script-body [data-selected]");
+      expect(covered.style.getPropertyValue("--sheet-clearance")).toBe("592px");
+    });
+
+    it("drops the padding of a Script body when asked to clear", () => {
+      const body = mountScript([[487, 515]], 388);
+      keepTargetClear(".sys-script-body [data-selected]");
+      clearClearance();
+      expect(body.style.getPropertyValue("--sheet-clearance")).toBe("");
+    });
   });
 });

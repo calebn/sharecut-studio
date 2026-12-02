@@ -48,7 +48,12 @@ import { rangeSection } from "./rangeSection";
 import { useSelectionSections } from "./selectionSections";
 import { timelineCorner } from "./timelineCorner";
 import type { InspectorOpen, InspectorShell } from "./useInspectorOpen";
-import { bandLocator, useKeepTargetClear } from "./useKeepTargetClear";
+import {
+  bandLocator,
+  scriptLocator,
+  scriptRevealKey,
+  useKeepTargetClear,
+} from "./useKeepTargetClear";
 import { useRevealEditedLane } from "./useRevealEditedLane";
 import { useSelectionAnchor } from "./useSelectionAnchor";
 
@@ -674,9 +679,10 @@ export function InspectorHost({
     !rangeArmed && project ? compactTarget(project, selection, hit) : null;
   useKeepTargetClear(
     shell === "phone" && sheet.open
-      ? (target?.locate ?? bandLocator(selection))
+      ? (target?.locate ?? bandLocator(selection) ?? scriptLocator(selection))
       : null,
     dragging,
+    scriptRevealKey(selection),
   );
   if (!sheet.open) return null;
   return (

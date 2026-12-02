@@ -369,7 +369,11 @@ finger's speed to the nearest detent (reduced motion lands it without the
 slide). A tap on the grip toggles half and dock (full steps down to half); the
 arrow keys, Home and End step it from the keyboard or a screen reader. There
 are no Expand or Collapse buttons. The timeline scrolls the selection above the
-sheet (`useKeepTargetClear`, `--sheet-clearance`). Undo and Redo stay in the App
+sheet when it opens and when it changes height, and the Script scrolls the
+selected words above it when it opens, when it changes height, and when
+another word or range is picked (`useKeepTargetClear`, `--sheet-clearance`). When the sheet reaches the top of
+the Script body, the Script is not scrolled further for it, and lowering the
+sheet reveals the word. Undo and Redo stay in the App
 header, which the sheet never covers; the sheet carries no history controls.
 The saved-edit toast docks above the sheet's grip.
 
