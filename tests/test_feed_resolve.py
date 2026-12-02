@@ -2018,3 +2018,12 @@ def test_a_host_list_entry_with_a_blank_name_is_ignored_and_never_listed(
     assert _person_blockers(view) == []
     assert [f for f in view.findings if f.severity == "warn" and f.key is None] == []
     assert view.channel["channel.roster"].value == [f"{ANA} (host)"]
+
+
+def test_a_host_list_name_with_a_character_the_feed_can_carry_still_gets_a_blocker(
+    tmp_path: Path,
+) -> None:
+    view = _people(tmp_path, roster=(Person(ANA), Person("Ana\tB", img="ftp://x")))
+
+    assert [k for k, _ in _person_blockers(view)] == ["channel.person[Ana\tB].img"]
+    assert [f for f in view.findings if f.severity == "warn" and f.key is None] == []
