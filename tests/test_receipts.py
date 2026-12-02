@@ -7,8 +7,8 @@ import os
 import stat
 import subprocess
 import sys
-from dataclasses import replace
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -330,7 +330,13 @@ def test_a_draft_pr_refuses(run: Run, repo: Path, gh: Gh) -> None:
 
 def test_a_null_draft_flag_refuses(run: Run, repo: Path, gh: Gh) -> None:
     full_ledger(run, repo)
-    body = {"state": "open", "draft": None, "merged": False, "head": {"sha": HEAD}, "base": {"ref": BASE}}
+    body = {
+        "state": "open",
+        "draft": None,
+        "merged": False,
+        "head": {"sha": HEAD},
+        "base": {"ref": BASE},
+    }
     gh._write(f"repos/{REPO}/pulls/{PR}", json.dumps(body))
 
     assert reasons(gate(run)[2]) == [f"PR #{PR} is a draft"]
