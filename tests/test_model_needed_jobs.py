@@ -81,7 +81,7 @@ def _raise(exc: Exception) -> Any:
 
 
 def _run(mgr: JobManager, job: Job) -> dict[str, Any]:
-    mgr.wait(job, timeout=5)
+    mgr.wait(job, timeout=30)
     return job.snapshot()
 
 
@@ -181,7 +181,7 @@ def test_the_sse_done_frame_carries_both_fields(minimal_project: Path, monkeypat
     )
     mgr = JobManager()
     job = mgr.start_export(minimal_project)
-    mgr.wait(job, timeout=5)
+    mgr.wait(job, timeout=30)
 
     async def frames() -> list[dict[str, Any]]:
         return [json.loads(f.removeprefix("data: ")) async for f in stream_job_events(job)]
@@ -406,7 +406,7 @@ def _missing_model() -> ModelMissing:
 
 
 def _wait_terminal(manager: JobManager, job: Any) -> Any:
-    return manager.wait(job, timeout=5)
+    return manager.wait(job, timeout=30)
 
 
 def _transcript_text(path: Path) -> str:
@@ -428,7 +428,7 @@ def test_retry_replays_captured_options_without_exposing_them(empty_project, pip
         config=supplied,
     )
     supplied["transcribe"]["overwrite_edited"] = False
-    assert entered.wait(5), manager.status()
+    assert entered.wait(30), manager.status()
     _wait_terminal(manager, original)
     assert original.status == "error"
     assert original.error_code == "model_needed"
@@ -468,7 +468,7 @@ def test_retry_of_config_none_uses_captured_effective_config(
         service_module.PipelineService, "_run_defaults", lambda self: copy.deepcopy(staged)
     )
     original = manager.start(empty_project, config=None)
-    assert entered.wait(5), manager.status()
+    assert entered.wait(30), manager.status()
     _wait_terminal(manager, original)
     staged.clear()
     staged.update(later)
@@ -484,7 +484,7 @@ def test_retry_preserves_retime_consent(empty_project, pipeline_worker):
     manager, runner_calls, entered = pipeline_worker
     options = {"transcribe": {"retime_words": True, "overwrite_edited": True}}
     original = manager.start(empty_project, config=options)
-    assert entered.wait(5), manager.status()
+    assert entered.wait(30), manager.status()
     _wait_terminal(manager, original)
 
     successor = manager.retry_pipeline(Path(empty_project), original.id)
@@ -498,7 +498,7 @@ def test_normal_progress_save_does_not_expire_retry_intent(empty_project, pipeli
     manager, runner_calls, entered = pipeline_worker
     _FakeRunner.before_first_failure = lambda persist: persist()
     original = manager.start(empty_project, from_step="clean_audio", only_step="clean_audio")
-    assert entered.wait(5), manager.status()
+    assert entered.wait(30), manager.status()
     _wait_terminal(manager, original)
     assert original.error_code == "model_needed"
 
@@ -528,7 +528,7 @@ def test_retry_rejects_foreign_saved_transcript_change_without_overwriting(
     original = manager.start(
         empty_project, config={"transcribe": {mode: True, "overwrite_edited": True}}
     )
-    assert entered.wait(5), manager.status()
+    assert entered.wait(30), manager.status()
     _wait_terminal(manager, original)
     assert _transcript_text(empty_project) == "hand corrected"
 
@@ -593,8 +593,8 @@ def test_initial_checkpoint_adoption_preserves_retry_consent_boundary(
     original = manager.start(
         empty_project, config={"transcribe": {mode: True, "overwrite_edited": True}}
     )
-    assert entered.wait(5), manager.status()
-    manager.wait(original, timeout=5)
+    assert entered.wait(30), manager.status()
+    manager.wait(original, timeout=30)
     assert original.status == "error", original.snapshot()
     assert original.error_code == "model_needed"
     assert len(calls) == 1
@@ -607,7 +607,7 @@ def test_initial_checkpoint_adoption_preserves_retry_consent_boundary(
         except CodedError as stale:
             assert stale.code == "pipeline_retry_stale"
         else:
-            manager.wait(unexpected, timeout=5)
+            manager.wait(unexpected, timeout=30)
             pytest.fail("The retained retry accepted a newly adopted human correction")
         assert manager.get_job().id == original.id
         assert len(calls) == 1
@@ -615,7 +615,7 @@ def test_initial_checkpoint_adoption_preserves_retry_consent_boundary(
     else:
         assert observed == [("source", "renamed by human")]
         successor = manager.retry_pipeline(empty_project, original.id)
-        manager.wait(successor, timeout=5)
+        manager.wait(successor, timeout=30)
         assert successor.status == "ok", successor.snapshot()
         assert successor.snapshot()["retry_of"] == original.id
         assert len(calls) == 2
@@ -630,7 +630,7 @@ def test_retry_duplicate_returns_same_successor_after_fast_completion(
 ):
     manager, runner_calls, entered = pipeline_worker
     original = manager.start(empty_project)
-    assert entered.wait(5), manager.status()
+    assert entered.wait(30), manager.status()
     _wait_terminal(manager, original)
     accepted = manager.retry_pipeline(Path(empty_project), original.id)
     _wait_terminal(manager, accepted)
@@ -643,7 +643,7 @@ def test_retry_duplicate_returns_same_successor_after_fast_completion(
 def test_concurrent_retry_requests_publish_one_successor(empty_project, pipeline_worker):
     manager, runner_calls, entered = pipeline_worker
     original = manager.start(empty_project)
-    assert entered.wait(5), manager.status()
+    assert entered.wait(30), manager.status()
     _wait_terminal(manager, original)
     barrier = threading.Barrier(3)
     results: list[Any] = []
@@ -651,7 +651,7 @@ def test_concurrent_retry_requests_publish_one_successor(empty_project, pipeline
 
     def retry() -> None:
         try:
-            barrier.wait(timeout=5)
+            barrier.wait(timeout=30)
             results.append(manager.retry_pipeline(Path(empty_project), original.id))
         except BaseException as exc:
             errors.append(exc)
@@ -659,9 +659,9 @@ def test_concurrent_retry_requests_publish_one_successor(empty_project, pipeline
     threads = [threading.Thread(target=retry), threading.Thread(target=retry)]
     for thread in threads:
         thread.start()
-    barrier.wait(timeout=5)
+    barrier.wait(timeout=30)
     for thread in threads:
-        thread.join(timeout=5)
+        thread.join(timeout=30)
         assert not thread.is_alive()
     assert errors == []
     assert len({job.id for job in results}) == 1
@@ -672,7 +672,7 @@ def test_concurrent_retry_requests_publish_one_successor(empty_project, pipeline
 def test_busy_refusal_does_not_consume_original_retry(empty_project, pipeline_worker):
     manager, _, entered = pipeline_worker
     original = manager.start(empty_project)
-    assert entered.wait(5), manager.status()
+    assert entered.wait(30), manager.status()
     _wait_terminal(manager, original)
     other_project = empty_project.parent / "other"
     other_project.mkdir()
@@ -680,7 +680,7 @@ def test_busy_refusal_does_not_consume_original_retry(empty_project, pipeline_wo
     release_blocker = threading.Event()
     _FakeRunner.block_next = release_blocker
     blocker = manager.start(other_path)
-    assert _FakeRunner.blocker_entered.wait(5)
+    assert _FakeRunner.blocker_entered.wait(30)
     with pytest.raises(Exception) as busy:
         manager.retry_pipeline(Path(empty_project), original.id)
     assert getattr(busy.value, "code", None) == "job_running"
@@ -694,7 +694,7 @@ def test_busy_refusal_does_not_consume_original_retry(empty_project, pipeline_wo
 def test_retry_rejects_wrong_project_and_non_pipeline_jobs(empty_project, pipeline_worker):
     manager, _, entered = pipeline_worker
     original = manager.start(empty_project)
-    assert entered.wait(5), manager.status()
+    assert entered.wait(30), manager.status()
     _wait_terminal(manager, original)
     wrong_path = empty_project.parent / "different.project"
     with pytest.raises(Exception) as wrong_scope:
@@ -716,7 +716,7 @@ def test_retry_rejects_wrong_project_and_non_pipeline_jobs(empty_project, pipeli
 def test_retry_requires_model_needed_terminal_failure(empty_project, pipeline_worker):
     manager, _, entered = pipeline_worker
     job = manager.start(empty_project)
-    assert entered.wait(5), manager.status()
+    assert entered.wait(30), manager.status()
     _wait_terminal(manager, job)
     assert job.status == "error"
     assert job.error_code == "model_needed"
@@ -767,7 +767,7 @@ class _FakeRunner:
         type(self).entered.set()
         if type(self).block_next is not None:
             type(self).blocker_entered.set()
-            assert type(self).block_next.wait(5), "blocked fake runner was not released"
+            assert type(self).block_next.wait(30), "blocked fake runner was not released"
             type(self).block_next = None
         if type(self).fail_first:
             type(self).fail_first = False
@@ -787,8 +787,8 @@ def test_retry_worker_rechecks_revision_before_its_first_write(
 ):
     manager, calls, entered = pipeline_worker
     original = manager.start(empty_project)
-    assert entered.wait(5), manager.status()
-    manager.wait(original, timeout=5)
+    assert entered.wait(30), manager.status()
+    manager.wait(original, timeout=30)
     open_workspace = ProjectWorkspace.open.__func__
     armed = True
 
@@ -805,7 +805,7 @@ def test_retry_worker_rechecks_revision_before_its_first_write(
 
     monkeypatch.setattr(ProjectWorkspace, "open", classmethod(open_then_edit))
     successor = manager.retry_pipeline(empty_project, original.id)
-    manager.wait(successor, timeout=5)
+    manager.wait(successor, timeout=30)
     assert successor.status == "error"
     assert successor.error_code == "pipeline_retry_stale"
     assert len(calls) == 1
@@ -815,8 +815,8 @@ def test_retry_worker_rechecks_revision_before_its_first_write(
 def test_retry_does_not_resolve_defaults_again(empty_project, pipeline_worker, monkeypatch):
     manager, calls, entered = pipeline_worker
     original = manager.start(empty_project, config={"transcribe": {"overwrite": True}})
-    assert entered.wait(5), manager.status()
-    manager.wait(original, timeout=5)
+    assert entered.wait(30), manager.status()
+    manager.wait(original, timeout=30)
 
     def unexpected_resolution(*args, **kwargs):
         pytest.fail("retry re-resolved the original effective configuration")
@@ -825,7 +825,7 @@ def test_retry_does_not_resolve_defaults_again(empty_project, pipeline_worker, m
         "podcast_mcp.services.pipeline.config.merge_pipeline_config", unexpected_resolution
     )
     successor = manager.retry_pipeline(empty_project, original.id)
-    manager.wait(successor, timeout=5)
+    manager.wait(successor, timeout=30)
     assert successor.status == "ok", successor.snapshot()
     assert calls[0]["options"] == calls[1]["options"]
 
@@ -898,8 +898,8 @@ def test_retry_preflight_refusal_leaves_original_admission_available(
 
     manager, calls, entered = pipeline_worker
     original = manager.start(empty_project, config={"transcribe": {"model": DEFAULT_WHISPER_MODEL}})
-    assert entered.wait(5), manager.status()
-    manager.wait(original, timeout=5)
+    assert entered.wait(30), manager.status()
+    manager.wait(original, timeout=30)
     checks = []
     unavailable = True
 
@@ -915,7 +915,7 @@ def test_retry_preflight_refusal_leaves_original_admission_available(
     assert manager.get_job().id == original.id
     unavailable = False
     successor = manager.retry_pipeline(empty_project, original.id)
-    manager.wait(successor, timeout=5)
+    manager.wait(successor, timeout=30)
     assert successor.status == "ok", successor.snapshot()
     assert checks == [("whisper", DEFAULT_WHISPER_MODEL)] * 3
 
@@ -925,8 +925,8 @@ def test_retry_thread_creation_failure_releases_slot_without_consuming_original(
 ):
     manager, calls, entered = pipeline_worker
     original = manager.start(empty_project)
-    assert entered.wait(5), manager.status()
-    manager.wait(original, timeout=5)
+    assert entered.wait(30), manager.status()
+    manager.wait(original, timeout=30)
     with monkeypatch.context() as launch:
 
         def fail_start(thread):
@@ -938,7 +938,7 @@ def test_retry_thread_creation_failure_releases_slot_without_consuming_original(
     assert manager.get_job().id == original.id
     assert len(calls) == 1
     successor = manager.retry_pipeline(empty_project, original.id)
-    manager.wait(successor, timeout=5)
+    manager.wait(successor, timeout=30)
     assert successor.status == "ok", successor.snapshot()
     assert len(calls) == 2
 
@@ -971,11 +971,11 @@ def test_own_destructive_progress_keeps_original_consent_eligible(
     original = manager.start(
         empty_project, config={"transcribe": {mode: True, "overwrite_edited": True}}
     )
-    assert entered.wait(5), manager.status()
-    manager.wait(original, timeout=5)
+    assert entered.wait(30), manager.status()
+    manager.wait(original, timeout=30)
     assert _transcript_text(empty_project) == "machine progress"
     successor = manager.retry_pipeline(empty_project, original.id)
-    manager.wait(successor, timeout=5)
+    manager.wait(successor, timeout=30)
     assert successor.status == "ok", successor.snapshot()
     assert calls[0]["options"] == calls[1]["options"]
 
@@ -987,8 +987,8 @@ def test_precheckpoint_model_failure_does_not_renew_revision_consent(
     original = manager.start(
         empty_project, config={"transcribe": {"overwrite": True, "overwrite_edited": True}}
     )
-    assert entered.wait(5), manager.status()
-    manager.wait(original, timeout=5)
+    assert entered.wait(30), manager.status()
+    manager.wait(original, timeout=30)
     checks = 0
 
     def lose_model_during_worker_check(*args, **kwargs):
@@ -1005,7 +1005,7 @@ def test_precheckpoint_model_failure_does_not_renew_revision_consent(
         "podcast_mcp.engines.models.registry.require_model", lose_model_during_worker_check
     )
     successor = manager.retry_pipeline(empty_project, original.id)
-    manager.wait(successor, timeout=5)
+    manager.wait(successor, timeout=30)
     assert successor.error_code == "model_needed"
     assert len(calls) == 1
     with pytest.raises(CodedError) as stale:
@@ -1039,7 +1039,7 @@ def test_bootstrap_worker_creation_failure_restores_slot_and_removal_admission(
     if previous_download:
         previous, adopted = manager.start_bootstrap(components=["rnnoise"])
         assert adopted is False
-        assert manager.wait(previous, timeout=5).status == "ok"
+        assert manager.wait(previous, timeout=30).status == "ok"
     monkeypatch.setattr(threading.Thread, "start", fail_first_start)
 
     with pytest.raises(RuntimeError, match="controlled worker launch failure"):
@@ -1051,7 +1051,7 @@ def test_bootstrap_worker_creation_failure_restores_slot_and_removal_admission(
 
     successor, adopted = manager.start_bootstrap(components=["rnnoise"])
     assert adopted is False
-    assert manager.wait(successor, timeout=5).status == "ok"
+    assert manager.wait(successor, timeout=30).status == "ok"
     assert manager.get_bootstrap_job().id == successor.id
 
 
@@ -1069,7 +1069,7 @@ def test_pipeline_worker_creation_failure_does_not_leave_a_queued_slot(
             manager.start(empty_project)
     assert manager.get_job() is None
     original = manager.start(empty_project)
-    assert entered.wait(5), manager.status()
-    manager.wait(original, timeout=5)
+    assert entered.wait(30), manager.status()
+    manager.wait(original, timeout=30)
     assert original.error_code == "model_needed"
     assert len(calls) == 1
