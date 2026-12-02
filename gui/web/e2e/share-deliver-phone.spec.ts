@@ -373,6 +373,232 @@ for (const { cell, theme } of withAppearance(CELLS)) {
   });
 }
 
+const DELIVER_ROOT_PXS = [16, LARGE_ROOT_PX, 40, 48] as const;
+const TOAST_MAX_SHARE = 0.3;
+const MIN_SCROLLER_PX = 54;
+const PLAYER_COVERS_CLICK = (width: number, root: number) =>
+  width <= 320 && root >= 48;
+
+function measureDeliver(page: Page) {
+  return page.evaluate(() => {
+    const innerWidth = window.innerWidth;
+    const innerHeight = window.innerHeight;
+    const rootPx = Number.parseFloat(
+      getComputedStyle(document.documentElement).fontSize,
+    );
+    const dvPage = document.querySelector<HTMLElement>(".dv-page")!;
+    const describe = (el: Element) =>
+      `${el.tagName.toLowerCase()}.${String(el.className).split(" ")[0]}[${(el.getAttribute("aria-label") ?? el.textContent ?? "").trim().slice(0, 20)}] right=${Math.round(el.getBoundingClientRect().right)}`;
+    const offenders = [dvPage, ...dvPage.querySelectorAll("*")]
+      .filter((el) => !el.closest(".sr-only"))
+      .filter((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.right > innerWidth + 0.5;
+      })
+      .map(describe);
+    let scroller: HTMLElement = dvPage;
+    for (let el: HTMLElement | null = dvPage; el; el = el.parentElement) {
+      const oy = getComputedStyle(el).overflowY;
+      if (oy === "auto" || oy === "scroll") {
+        scroller = el;
+        break;
+      }
+    }
+    const px = (value: string) => Number.parseFloat(value) || 0;
+    const valueWhiteSpace = [
+      ...dvPage.querySelectorAll<HTMLElement>(".fd-value"),
+    ].map((el) => getComputedStyle(el).whiteSpace);
+    const controlMinInline = [
+      ...dvPage.querySelectorAll<HTMLElement>(".ui-control"),
+    ]
+      .filter((el) => el.getBoundingClientRect().width > 0)
+      .map((el) => px(getComputedStyle(el).minInlineSize));
+    const segmentedWrap = [
+      ...dvPage.querySelectorAll<HTMLElement>(".ui-segmented"),
+    ].map((el) => getComputedStyle(el).flexWrap);
+    const toast = document.querySelector<HTMLElement>(
+      ".ui-toast-region--app .ui-toast",
+    );
+    const toastActions = toast
+      ? [...toast.querySelectorAll<HTMLElement>("button")].map((el) => {
+          const r = el.getBoundingClientRect();
+          const x = r.left + r.width / 2;
+          const y = r.top + r.height / 2;
+          const hit = document.elementFromPoint(x, y);
+          return {
+            name: (el.textContent ?? "").trim(),
+            inView:
+              r.left >= 0 &&
+              r.right <= innerWidth + 0.5 &&
+              r.top >= 0 &&
+              r.bottom <= innerHeight + 0.5,
+            hittable: hit !== null && el.contains(hit),
+          };
+        })
+      : [];
+    const message = toast?.querySelector<HTMLElement>(".ui-toast-message");
+    const toastRect = toast?.getBoundingClientRect() ?? null;
+    const covered: string[] = [];
+    if (toast) {
+      for (const el of document.querySelectorAll<HTMLElement>(
+        "button, a[href], input, select, textarea, [role=button], [role=tab]",
+      )) {
+        if (toast.contains(el) || el.closest(".sr-only")) continue;
+        if (!dvPage.contains(el)) continue;
+        const coveredAt = (block: ScrollLogicalPosition) => {
+          el.scrollIntoView({ block });
+          const r = el.getBoundingClientRect();
+          const x =
+            Math.max(0, r.left) +
+            (Math.min(innerWidth, r.right) - Math.max(0, r.left)) / 2;
+          const y =
+            Math.max(0, r.top) +
+            (Math.min(innerHeight, r.bottom) - Math.max(0, r.top)) / 2;
+          if (r.width === 0 || r.height === 0 || x < 0 || y < 0) return false;
+          const hit = document.elementFromPoint(x, y);
+          return hit !== null && toast.contains(hit);
+        };
+        const atStart = coveredAt("start");
+        const settledAtTop =
+          el.getBoundingClientRect().top <=
+          scroller.getBoundingClientRect().top + 2;
+        if (atStart && settledAtTop) covered.push(describe(el));
+      }
+    }
+    return {
+      rootPx,
+      innerWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+      offenders,
+      scroller: `${scroller.tagName.toLowerCase()}.${String(scroller.className).split(" ")[0]}`,
+      scrollerClientHeight: scroller.clientHeight,
+      pageClientHeight: dvPage.clientHeight,
+      toastHeight: toastRect?.height ?? null,
+      toastShare: toastRect ? toastRect.height / innerHeight : null,
+      messageShare: message
+        ? message.getBoundingClientRect().height / innerHeight
+        : null,
+      covered,
+      valueWhiteSpace,
+      controlMinInline,
+      segmentedWrap,
+      toastActions,
+    };
+  });
+}
+
+for (const { cell, theme } of withAppearance(CELLS)) {
+  for (const rootPx of DELIVER_ROOT_PXS) {
+    test.describe(`deliver page ${cell.name} ${cell.width}x${cell.height} root ${rootPx}px ${theme}`, () => {
+      test.use({
+        viewport: { width: cell.width, height: cell.height },
+        isMobile: true,
+        hasTouch: true,
+        colorScheme: theme,
+        permissions: ["clipboard-read", "clipboard-write"],
+      });
+
+      test("the Deliver page wraps instead of clipping and the toast leaves controls reachable", async ({
+        page,
+      }) => {
+        await withShareableProject(async (projectPath) => {
+          await openProject(page, projectPath);
+          await createReviewShare(page, projectPath, "viewer");
+          await setRootFontSize(page, rootPx);
+          await setTheme(page, theme);
+          await goToStage(page, "deliver");
+          const region = deliverPage(page).getByRole("region", {
+            name: "Listen link",
+          });
+          await region.scrollIntoViewIfNeeded();
+          await expect(region).toBeVisible();
+          await region.getByRole("button", { name: /^Copy/ }).first().tap();
+          await expect(
+            region.getByRole("button", { name: /^Copied .*link/ }),
+          ).toBeVisible();
+          const toast = page.locator(".ui-toast-region--app .ui-toast");
+          await expect(toast).toBeVisible();
+          const m = await measureDeliver(page);
+          test.info().annotations.push({
+            type: "measure",
+            description: JSON.stringify(m),
+          });
+          expect
+            .soft(m.offenders, `elements past innerWidth ${m.innerWidth}`)
+            .toEqual([]);
+          expect.soft(m.scrollWidth).toBeLessThanOrEqual(m.innerWidth);
+          expect
+            .soft(
+              m.scrollerClientHeight,
+              `scroller ${m.scroller} client height`,
+            )
+            .toBeGreaterThanOrEqual(MIN_SCROLLER_PX);
+          if ((m.toastShare ?? 1) <= TOAST_MAX_SHARE)
+            expect
+              .soft(
+                m.covered,
+                `controls hit-testing to the toast (scroller ${m.scrollerClientHeight}px, toast ${m.toastHeight}px)`,
+              )
+              .toEqual([]);
+          expect
+            .soft(m.messageShare ?? 0, "toast message share of the screen")
+            .toBeLessThanOrEqual(TOAST_MAX_SHARE);
+          expect(m.toastActions.length).toBeGreaterThan(0);
+          for (const action of m.toastActions) {
+            expect.soft(action.inView, `${action.name} in view`).toBe(true);
+            expect.soft(action.hittable, `${action.name} hittable`).toBe(true);
+          }
+          expect(m.valueWhiteSpace.length).toBeGreaterThan(0);
+          expect
+            .soft(
+              m.valueWhiteSpace.filter((w) => w !== "pre-wrap"),
+              "fd-value keeps its line breaks",
+            )
+            .toEqual([]);
+          expect
+            .soft(
+              m.controlMinInline.filter((w) => w < 2.75 * m.rootPx - 0.5),
+              "Deliver controls keep the touch minimum width",
+            )
+            .toEqual([]);
+          const wraps = new Set(m.segmentedWrap);
+          expect(m.segmentedWrap.length).toBeGreaterThan(0);
+          if (rootPx === 16) expect.soft([...wraps]).toEqual(["nowrap"]);
+          else expect.soft([...wraps]).toEqual(["wrap"]);
+          await region.scrollIntoViewIfNeeded();
+          for (const button of await region
+            .locator(".sys-link-side button:enabled")
+            .all()) {
+            await button.scrollIntoViewIfNeeded();
+            const box = (await button.boundingBox())!;
+            expect.soft(box.x).toBeGreaterThanOrEqual(0);
+            expect
+              .soft(box.x + box.width)
+              .toBeLessThanOrEqual(cell.width + SLACK);
+            expect.soft(box.y).toBeGreaterThanOrEqual(0);
+            expect
+              .soft(box.y + box.height)
+              .toBeLessThanOrEqual(cell.height + SLACK);
+            if (
+              PLAYER_COVERS_CLICK(cell.width, rootPx) ||
+              (m.toastShare ?? 1) > TOAST_MAX_SHARE
+            )
+              continue;
+            await button.click({ trial: true, timeout: 3000 }).catch((e) => {
+              expect
+                .soft(
+                  String(e).split("\n").slice(0, 12).join(" | "),
+                  "normal click blocked",
+                )
+                .toBe("");
+            });
+          }
+        });
+      });
+    });
+  }
+}
+
 const ROOTS = [16, LARGE_ROOT_PX] as const;
 
 for (const themeName of ["light", "dark"] as const) {

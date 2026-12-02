@@ -781,6 +781,10 @@ html[data-shell="phone"] .ui-menu-shortcut {
 
 .ui-toast-message {
   flex: 1 1 auto;
+  min-inline-size: 0;
+  max-block-size: max(2lh, calc(30svh - 2 * var(--touch-min) - var(--space-6)));
+  overflow-y: auto;
+  overflow-wrap: anywhere;
 }
 
 .ui-toast-icon {
@@ -802,6 +806,9 @@ html[data-shell="phone"] .ui-menu-shortcut {
 .ui-toast-note {
   flex: 1 0 100%;
   margin: 0;
+  max-block-size: 3lh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
   color: var(--color-text-secondary);
   font-size: var(--font-size-small);
 }
