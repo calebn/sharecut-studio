@@ -64,3 +64,18 @@ podcast setup --global-skills
 ```
 
 Each `SKILL.md` YAML `description` is the **discovery field** for clients that load this pack (WHAT + WHEN, trigger phrases, sibling contrast). Agents that connect only `podcast-mcp` rely on MCP tool docstrings instead — write WHEN/NOT there for confusable tools. See [rules/engineering-standards.md](rules/engineering-standards.md) § Skill and MCP descriptions.
+
+## Receipts and the merge gate for Codex and Cursor lanes
+
+`scripts/receipts.py` gives lanes without Claude's tooling a ledger and a local pre-merge check. It sits beside `scripts/poteto_issue_gate.py`, which checks the claim and the PR, and does not replace it. Receipts are **self-attested**: the ledger is a hash chain in the clone's git common dir (`receipts/<issue>.jsonl`), so anyone with write access can forge or delete it. The check is **local and advisory**. No CI job reads it and it posts nothing.
+
+```bash
+python3 scripts/receipts.py claim ISSUE --playbook feature --agent AGENT
+python3 scripts/receipts.py step ISSUE implement --agent AGENT --evidence commit:SHA --result done
+python3 scripts/receipts.py lane ISSUE --head SHA40 --lane audit --focus security \
+  --agent AGENT --result PASS --output lane-output.txt
+python3 scripts/receipts.py show ISSUE
+python3 scripts/receipts.py gate ISSUE --pr N --head SHA40
+```
+
+`gate` reads the PR and its check runs with GET requests, prints every reason it refuses, and on a pass appends a `gate` row and prints `expectedHeadSha`. The ledger is per clone, so run the gate where the lanes were logged. Exit codes: 0 pass, 1 refusal, 2 usage or environment error.
