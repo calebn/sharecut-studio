@@ -429,8 +429,7 @@ focus on the page body or a container around that control. The existing
 the Commands and shortcuts row held keyboard focus.
 Navigation keeps focus on the chosen nav control. Project, follow, destination,
 selection, or range changes invalidate Mix permanently; returning to More does
-not reopen it. Mix and Inspector share one keyed sheet. Gestures closes Mix
-before opening its existing dialog. Other global dialogs also
+not reopen it. Mix and Inspector share one keyed sheet. Other global dialogs also
 invalidate Mix, and so does Export options, which the Mix sheet yields to. Committed writes continue through the shared
 mix queue after closing. A swipe overlay remains deferred.
 

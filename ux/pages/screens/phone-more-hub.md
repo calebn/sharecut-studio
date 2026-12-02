@@ -22,9 +22,10 @@ all commands, including unavailable ones; Enter runs only an available command.
 With Search empty, Commands and shortcuts lists Recent, then the commands by
 category, then a **Stages** group (Go to Record, Prepare, Edit, Review and
 Deliver; a stage the link cannot enter shows its reason), then Projects, People
-and Chapters, a **Gestures** group (touch screen; Home lists Home gestures: one row per gesture), and a **Help**
+and Chapters, and a **Help**
 group (Report a problem…, shown disabled with its reason on guest and review
-links). Searching lists matches in one ranked list; "stages" and "help" find
+links). On a touch screen a **Gestures** group follows the list (Home lists Home
+gestures: one row per gesture). Searching lists matches in one ranked list; "stages" and "help" find
 those rows. Commands with a verb icon, and every stage, show a small decorative
 icon before the label; it adds nothing to the option's accessible name.
 
