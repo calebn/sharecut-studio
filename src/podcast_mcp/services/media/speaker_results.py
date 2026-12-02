@@ -1,5 +1,5 @@
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Literal
 
 from typing_extensions import TypedDict
 
@@ -28,3 +28,14 @@ class PairComparison(TypedDict):
 
 class CompareError(TypedDict):
     error: str
+
+
+class AttributionSummary(TypedDict):
+    dry_run: bool
+    speakers: list[str]
+    method: Literal["enroll", "cluster"]
+    backend: str
+    turns: int
+    seconds_by_speaker: dict[str, float]
+    crosstalk_sec: float
+    low_confidence_sec: float

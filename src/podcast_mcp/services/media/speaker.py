@@ -35,6 +35,7 @@ from podcast_mcp.models import SpeakerSplitCrosstalk
 from podcast_mcp.project.transcript_context import context_lock, load_transcript_context
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.speaker_results import (
+    AttributionSummary,
     CompareError,
     PairComparison,
     SpeakerCountSaved,
@@ -151,7 +152,7 @@ class SpeakerService:
         track_id: str,
         start_sec: float,
         end_sec: float,
-    ) -> dict[str, Any]:
+    ) -> Mapping[str, Any]:
         ctx = load_transcript_context(self.ws.project.workspace_path())
         backend = resolve_speaker_backend()
         ws = score_window(
@@ -172,7 +173,7 @@ class SpeakerService:
         end_sec: float,
         *,
         track_ids: list[str] | None = None,
-    ) -> dict[str, Any]:
+    ) -> Mapping[str, Any]:
         ctx = load_transcript_context(self.ws.project.workspace_path())
         backend = resolve_speaker_backend()
         return compare_window(
@@ -211,7 +212,7 @@ class SpeakerService:
         track_id: str,
         start_sec: float,
         end_sec: float,
-    ) -> dict[str, Any]:
+    ) -> Mapping[str, Any]:
         """Preview what labelling the window would change; writes nothing.
 
         Applying goes through the ``LabelSpeakerWindow`` document command (#1849).
@@ -234,7 +235,7 @@ class SpeakerService:
         track_id: str | None = None,
         dry_run: bool = True,
         progress: ProgressReporter | None = None,
-    ) -> dict[str, Any]:
+    ) -> Mapping[str, Any]:
         ctx = load_transcript_context(self.ws.project.workspace_path())
         backend = resolve_speaker_backend()
         track_ids = [track_id] if track_id else None
@@ -269,7 +270,7 @@ class SpeakerService:
         *,
         dry_run: bool = True,
         progress: ProgressReporter | None = None,
-    ) -> dict[str, Any]:
+    ) -> Mapping[str, Any]:
         ctx = load_transcript_context(self.ws.project.workspace_path())
 
         def mutate(p):
@@ -349,7 +350,7 @@ class SpeakerService:
         dry_run: bool = True,
         progress: ProgressReporter | None = None,
         cancel_check: Callable[[], bool] | None = None,
-    ) -> dict[str, Any]:
+    ) -> Mapping[str, Any]:
         """Attribute ``track_id``'s recording to its speakers, then split it into lanes.
 
         The speaker count is the caller's or the one the user set
@@ -432,7 +433,7 @@ class SpeakerService:
         source_end: float | None = None,
         timeline_start: float | None = None,
         timeline_end: float | None = None,
-    ) -> dict[str, Any]:
+    ) -> Mapping[str, Any]:
         """Move a source span from one speaker-split lane to a sibling lane (one undo step)."""
         project = self.ws.project
         if source_start is None or source_end is None:
@@ -516,7 +517,9 @@ def _speaker_names(count: int, names: Sequence[str] | None, enrolled: list[str])
     return enrolled + [f"Speaker {i + 1}" for i in range(len(enrolled), count)]
 
 
-def _attribution_summary(attribution: SpeakerAttribution, speakers: list[str]) -> dict[str, Any]:
+def _attribution_summary(
+    attribution: SpeakerAttribution, speakers: list[str]
+) -> AttributionSummary:
     seconds = dict.fromkeys(speakers, 0.0)
     crosstalk = 0.0
     for turn in attribution.turns:

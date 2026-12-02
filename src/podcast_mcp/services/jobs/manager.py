@@ -809,7 +809,7 @@ class JobManager:
                 progress=reporter,
                 cancel_check=cancel_check,
             )
-            return "Split complete", split
+            return "Split complete", dict(split)
         if job.kind == "analyze":
             from podcast_mcp.services.pipeline import analyze_working_set
 
