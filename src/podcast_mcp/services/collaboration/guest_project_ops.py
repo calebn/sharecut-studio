@@ -99,7 +99,7 @@ def guest_cancel_job(
 def guest_job_status_view(
     jobs: JobManager, ws: ProjectWorkspace, kinds: frozenset[str]
 ) -> dict[str, Any]:
-    return guest_status_view(jobs.status(), ws.path, kinds)
+    return dict(guest_status_view(jobs.status(), ws.path, kinds))
 
 
 def _check_steps(

@@ -6,12 +6,22 @@ refactor (#1819) can move them without changing a byte the browser or MCP sees.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 
+from host_session_helpers import untrusted_app
 from job_event_helpers import JobEventTap
 from podcast_mcp.engines.models.whisper import DEFAULT_WHISPER_MODEL
 from podcast_mcp.services.jobs import GUEST_RENDER_KINDS, Job, JobManager, guest_job_view
-from podcast_mcp.services.jobs.job import cancelled_copy
+from podcast_mcp.services.jobs.job import (
+    GUEST_JOB_VIEW,
+    cancelled_copy,
+    guest_job_projection,
+    guest_status_view,
+)
+from podcast_mcp.services.jobs.job_results import GuestJob, GuestJobsStatus
 
 PIPELINE_SNAPSHOT_KEYS = {
     "id",
@@ -133,8 +143,6 @@ def test_bootstrap_job_defaults_and_snapshot_shape() -> None:
 
 
 def test_guest_job_view_projection_shape() -> None:
-    from pathlib import Path
-
     job = Job(
         id="r1",
         project_path=str(Path("/tmp/guest.json").resolve()),
@@ -152,6 +160,136 @@ def test_guest_job_view_projection_shape() -> None:
         "error": None,
     }
     assert guest_job_view(job, Path("/tmp/other.json"), GUEST_RENDER_KINDS) is None
+
+
+GUEST_KEYS = ["id", "status", "current", "total", "message", "error"]
+HOST_TEXTS = (
+    "host label",
+    "host says /home/host/secret.wav",
+    "host failed /home/host/secret.wav",
+    "host-tool",
+    "host result text",
+    "host model text",
+    "host-retry-of",
+)
+
+
+def _host_texted_job(kind: str, status: str, project: Path) -> Job:
+    return Job(
+        id=f"g-{kind}-{status}",
+        project_path=str(project.resolve()),
+        kind=kind,
+        status=status,
+        label=HOST_TEXTS[0],
+        message=HOST_TEXTS[1],
+        error=HOST_TEXTS[2],
+        tool_id=HOST_TEXTS[3],
+        result={"note": HOST_TEXTS[4]},
+        error_model={"detail": HOST_TEXTS[5]},
+        retry_of=HOST_TEXTS[6],
+        current=1,
+        total=2,
+    )
+
+
+@pytest.mark.parametrize("status", ["queued", "running", "ok", "error", "cancelled"])
+@pytest.mark.parametrize("kind", sorted(GUEST_JOB_VIEW))
+def test_guest_projections_expose_only_the_six_safe_keys(kind, status, tmp_path) -> None:
+    project = tmp_path / "guest.json"
+    job = _host_texted_job(kind, status, project)
+    view = GUEST_JOB_VIEW[kind]
+    status_view = guest_status_view({"jobs": [job.snapshot()]}, project, {kind})
+    rows = [
+        guest_job_projection(job),
+        guest_job_view(job, project, {kind}),
+        *status_view["jobs"],
+    ]
+    assert len(rows) == 3
+    for row in rows:
+        assert list(row) == GUEST_KEYS == list(GuestJob.__annotations__)
+        assert row["id"] == job.id
+        assert row["status"] == status
+        assert (row["current"], row["total"]) == (1, 2)
+        assert row["message"] == (view.running if status not in view.terminal else None)
+        assert row["error"] == (view.failed if status == "error" else None)
+        dumped = json.dumps(row)
+        assert not [text for text in HOST_TEXTS if text in dumped]
+
+
+def test_guest_status_view_shape_and_exclusions(tmp_path) -> None:
+    project = tmp_path / "guest.json"
+    other = tmp_path / "other.json"
+    assert list(GuestJobsStatus.__annotations__) == ["running", "job", "jobs"]
+    kinds = {*GUEST_JOB_VIEW, "agent", "bootstrap", "bounce", "daw_export", "analyze"}
+    assert guest_status_view({"jobs": []}, project, kinds) == {
+        "running": False,
+        "job": None,
+        "jobs": [],
+    }
+    done = _host_texted_job("pipeline", "ok", project)
+    done.id = "done"
+    live = _host_texted_job("export", "running", project)
+    live.id = "live"
+    foreign = _host_texted_job("pipeline", "running", other)
+    foreign.id = "foreign"
+    hidden = [
+        Job(id=f"hid-{kind}", project_path=str(project.resolve()), kind=kind, status="running")
+        for kind in ("agent", "bounce", "daw_export", "analyze")
+    ]
+    snaps = [job.snapshot() for job in (done, live, foreign, *hidden)]
+    snaps.append(Job.bootstrap("boot", ["whisper"]).snapshot())
+    status = guest_status_view({"jobs": snaps}, project, kinds)
+    assert list(status) == ["running", "job", "jobs"]
+    assert [row["id"] for row in status["jobs"]] == ["done", "live"]
+    assert status["running"] is True
+    assert status["job"] == status["jobs"][1]
+    only_done = guest_status_view({"jobs": [done.snapshot()]}, project, kinds)
+    assert only_done["running"] is False
+    assert only_done["job"] == only_done["jobs"][0]
+    pipeline_only = guest_status_view({"jobs": snaps}, project, {"pipeline"})
+    assert [row["id"] for row in pipeline_only["jobs"]] == ["done"]
+    assert pipeline_only["running"] is False
+    assert pipeline_only["job"] == pipeline_only["jobs"][0]
+    newer = _host_texted_job("pipeline", "ok", project)
+    newer.id = "newer"
+    older = _host_texted_job("pipeline", "error", project)
+    older.id = "older"
+    no_live = guest_status_view({"jobs": [newer.snapshot(), older.snapshot()]}, project, kinds)
+    assert [row["id"] for row in no_live["jobs"]] == ["newer", "older"]
+    assert no_live["running"] is False
+    assert no_live["job"] is not None
+    assert no_live["job"]["id"] == "newer"
+
+
+def test_guest_projections_keep_none_fields_for_a_default_queued_job(tmp_path) -> None:
+    project = tmp_path / "guest.json"
+    job = Job(id="q1", project_path=str(project.resolve()), from_step=None, only_step=None)
+    expected = {
+        "id": "q1",
+        "status": "queued",
+        "current": None,
+        "total": None,
+        "message": GUEST_JOB_VIEW["pipeline"].running,
+        "error": None,
+    }
+    projected = guest_job_projection(job)
+    status = guest_status_view({"jobs": [job.snapshot()]}, project, {"pipeline"})
+    assert list(projected) == list(status["jobs"][0]) == GUEST_KEYS
+    assert projected == status["jobs"][0] == expected
+    assert status["job"] == expected
+    assert status["running"] is True
+
+
+def test_review_status_routes_keep_the_open_object_schema() -> None:
+    paths = untrusted_app().openapi()["paths"]
+    for name in ("pipeline", "export", "speaker"):
+        schema = paths[f"/api/review/{{token}}/daw/{name}/status"]["get"]["responses"]["200"][
+            "content"
+        ]["application/json"]["schema"]
+        assert {k: v for k, v in schema.items() if k != "title"} == {
+            "additionalProperties": True,
+            "type": "object",
+        }
 
 
 class _RenderSvc:
