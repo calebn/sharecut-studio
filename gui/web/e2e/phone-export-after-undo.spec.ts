@@ -63,6 +63,21 @@ async function cutThenUndo(
       )
     );
   };
+  const waitForIdlePipeline = () =>
+    expect
+      .poll(
+        async () => {
+          const response = await page.request.get("/api/pipeline/status");
+          if (!response.ok()) return false;
+          const status = (await response.json()) as {
+            running: boolean;
+            running_count: number;
+          };
+          return !status.running && status.running_count === 0;
+        },
+        { timeout: 60_000 },
+      )
+      .toBe(true);
   const before = await clipCount();
   await page.getByRole("slider", { name: "Timeline position" }).focus();
   await page.keyboard.press("ArrowRight");
@@ -72,7 +87,16 @@ async function cutThenUndo(
   // A phone has no Alt key: the palette runs the same split at the playhead.
   await runPaletteCommand(page, "Blade cut");
   await expect.poll(clipCount).toBeGreaterThan(before);
+  await waitForIdlePipeline();
+  const preview = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/pipeline/render-preview" &&
+      response.request().method() === "POST",
+  );
+  await runPaletteCommand(page, "Refresh mix");
+  expect((await preview).ok()).toBe(true);
   await expect.poll(mixCurrent, { timeout: 60_000 }).toBe(true);
+  await waitForIdlePipeline();
   await beforeUndo();
   await page
     .locator(".sys-header-history")
@@ -87,7 +111,7 @@ for (const viewport of PHONE_VIEWPORTS) {
   }) => {
     await page.setViewportSize(PHONE_VIEWPORTS[0]);
     await page.addInitScript((key) => {
-      window.localStorage.setItem(key, "on");
+      window.localStorage.setItem(key, "off");
     }, AUTO_MIX_PREF_KEY);
     await withShareableProject(async (projectPath) => {
       await openProject(page, projectPath);
@@ -102,6 +126,7 @@ for (const viewport of PHONE_VIEWPORTS) {
         releaseExport = resolve;
       });
       let armed = false;
+      const autoRebuildStatuses: number[] = [];
       await page.route("**/api/pipeline/render-preview", async (route) => {
         if (!armed) {
           await route.fallback();
@@ -109,12 +134,17 @@ for (const viewport of PHONE_VIEWPORTS) {
         }
         try {
           const response = await route.fetch();
+          autoRebuildStatuses.push(response.status());
           await route.fulfill({ response });
         } finally {
           rebuildStarted();
         }
       });
       await cutThenUndo(page, encodeURIComponent(projectPath), async () => {
+        await page.evaluate(
+          (key) => localStorage.setItem(key, "on"),
+          AUTO_MIX_PREF_KEY,
+        );
         armed = true;
       });
       const exportStatuses: number[] = [];
@@ -153,6 +183,7 @@ for (const viewport of PHONE_VIEWPORTS) {
         );
         await expectFitsViewport(page, cancel);
         await expectFitsViewport(page, reason);
+        await expect.poll(() => autoRebuildStatuses).toEqual([200]);
       } finally {
         releaseExport();
       }
