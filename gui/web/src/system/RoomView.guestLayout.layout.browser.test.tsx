@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { RoomView, type RoomViewProps } from "./RoomView";
 import type { RoomPhase } from "./roomPhase";
@@ -100,6 +100,66 @@ const LIVE = { kind: "live", take: 1, clockSec: 60 } as const;
 const CLEAR_PX = 9;
 
 describe("the own tile's Devices cue on the guest page", () => {
+  it.each([
+    { clipped: 0, alert: false },
+    { clipped: 12, alert: false },
+    { clipped: 100, alert: true },
+  ])(
+    "keeps Devices readable with $clipped clips at 200% text",
+    async (badges) => {
+      const zoom = document.documentElement.style.fontSize;
+      document.documentElement.style.fontSize = "200%";
+      const openDevices = vi.fn();
+      try {
+        const room = await render(320, 640, {
+          seat: "guest",
+          phase: LIVE,
+          viewerWidth: "phone",
+          people: [{ ...ME, ...badges }, OTHERS[0] as RoomPerson],
+          onSelfPress: openDevices,
+        });
+        const tile = room.querySelector(
+          ".sys-room-tile:has(.sys-room-devices)",
+        ) as Element;
+        const cue = tile.querySelector(".sys-room-devices") as Element;
+        const label = document.createRange();
+        label.selectNode(cue.lastChild as Node);
+        const text = label.getBoundingClientRect();
+
+        expect(rect(cue).left).toBeGreaterThan(rect(tile).left);
+        expect(rect(cue).right).toBeLessThan(rect(tile).right);
+        expect(text.left).toBeGreaterThanOrEqual(rect(cue).left);
+        expect(text.right).toBeLessThanOrEqual(rect(cue).right);
+        const badgeRow = tile.querySelector(".sys-room-badges");
+        expect(Boolean(badgeRow)).toBe(badges.clipped > 0);
+        if (badgeRow) {
+          const face = tile.querySelector(".sys-room-face") as Element;
+          expect(rect(cue).bottom).toBeLessThan(rect(badgeRow).top);
+          expect(rect(badgeRow).left).toBeGreaterThan(rect(tile).left);
+          expect(rect(badgeRow).right).toBeLessThan(rect(tile).right);
+          expect(rect(face).top - rect(badgeRow).bottom).toBeGreaterThanOrEqual(
+            CLEAR_PX * 2,
+          );
+          expect(badgeRow.querySelector(".sys-room-clip")?.textContent).toBe(
+            `Clipped ${badges.clipped}`,
+          );
+          expect(Boolean(badgeRow.querySelector(".sys-room-alert"))).toBe(
+            badges.alert,
+          );
+          expect(tile.getAttribute("aria-label")).toContain(
+            `clipped ${badges.clipped} times`,
+          );
+        }
+        await page
+          .getByRole("button", { name: "Devices", exact: true })
+          .click();
+        expect(openDevices).toHaveBeenCalledOnce();
+      } finally {
+        document.documentElement.style.fontSize = zoom;
+      }
+    },
+  );
+
   for (const [width, height] of [
     [768, 1024],
     [800, 1000],
