@@ -135,7 +135,7 @@ The compact inspector keeps its header and actions pinned outside one bounded
 body scroller. Feedback and fields scroll together below that header. Its half
 height leaves room for the timeline, with a minimum height for its controls on
 short screens. Drag its header or use the **Expand** and **Collapse** icon buttons to resize it.
-The Tools sheet on a phone held sideways or at large text opens at full height, so
+The Tools sheet on a folded frame (a phone held sideways, or a small phone at large text) opens at full height, so
 **Inspect** and the verbs are within reach; drag it down to see the timeline again.
 On the Prepare stage, resizing the window
 keeps the focused control in view.
