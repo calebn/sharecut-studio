@@ -658,7 +658,7 @@ Clients that load project agents from `.agents/` (including Cursor) pick up rule
 **Connecting an external agent?** Copy-paste configurations for Claude Code,
 Claude Desktop, Cursor, Windsurf, and Cline: [mcp-setup.md](mcp-setup.md).
 
-**Local connection address (recommended when the DAW is open).** Run `podcast gui` and open an episode. Open **Connect agent…** from the Project menu, or use **Connect agent** in the ShareCut app menu on Home to copy the address before opening an episode. Choose **Copy address** and paste it into your AI app's MCP or connector settings. The default is `http://127.0.0.1:8765/mcp`. Keep ShareCut Studio running. Host MCP is loopback-only, accepts POST (GET/HEAD return 405), and does not use a sticky `Mcp-Session-Id` header; stdio and guest/share-token MCP are unchanged. Details: [gui-integration.md](gui-integration.md) § Local host MCP.
+**Local connection address (recommended when the DAW is open).** Run `podcast gui` and open an episode. Open **Connect agent…** from the Project menu, or use **Connect agent** in the ShareCut app menu on Home to copy the address before opening an episode. Choose **Copy address** and paste it into your AI app's MCP or connector settings. The default is `http://127.0.0.1:8765/mcp`. If you open Studio on IPv6 loopback, the copied address uses `[::1]` with the local port. Keep ShareCut Studio running. Host MCP is loopback-only, accepts POST (GET/HEAD return 405), and does not use a sticky `Mcp-Session-Id` header; stdio and guest/share-token MCP are unchanged. Details: [gui-integration.md](gui-integration.md) § Local host MCP.
 
 ### Transcription vocabulary
 

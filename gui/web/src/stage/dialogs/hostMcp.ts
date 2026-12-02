@@ -3,8 +3,9 @@
 export function localHostMcpUrl(
   loc: Pick<Location, "protocol" | "hostname" | "port"> = window.location,
 ): string {
+  const host = loc.hostname === "[::1]" ? "[::1]" : "127.0.0.1";
   const port = loc.port === "5173" || loc.port === "" ? "8765" : loc.port;
-  return `http://127.0.0.1:${port}/mcp`;
+  return `http://${host}:${port}/mcp`;
 }
 
 export function mcpClientSnippet(url: string): string {
