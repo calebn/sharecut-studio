@@ -11,6 +11,7 @@ import { AppMenuItems, type AppMenuRow } from "../../system/AppMenuItems";
 import { Card } from "../../system/Card";
 import { DropOverlay } from "../../system/DropOverlay";
 import {
+  type ProjectCardActions,
   type ProjectCardData,
   ProjectCardList,
 } from "../../system/ProjectCard";
@@ -61,7 +62,7 @@ export type HomeViewProps = {
   /** The card menu: Reveal in folder, Duplicate, Remove from list (also the phone swipe on a healthy row and the visible button on a moved card). */
   onRevealProject: (id: string) => void;
   onDuplicateProject: (id: string) => void;
-  onRemoveProject: (id: string) => void;
+  onRemoveProject: ProjectCardActions["onRemove"];
   onImport: () => void;
   onRecord: () => void;
   onOpenOther: () => void;

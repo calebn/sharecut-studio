@@ -557,6 +557,7 @@ export function HomeScreen() {
           seq: ++removedSeq.current,
           reload: reloadRef.current,
         });
+      return "removed" as const;
     } catch {
       setNotice(NOT_REMOVED);
       // This reload only restores the card. A later removal's line is still current, so it
@@ -569,6 +570,7 @@ export function HomeScreen() {
           : current,
       );
       setReload(next);
+      return "refused" as const;
     }
   }, []);
 
@@ -680,7 +682,7 @@ export function HomeScreen() {
         onFindProject={models.canPickFolder ? (id) => void pick(id) : undefined}
         onRevealProject={(id) => void reveal(id)}
         onDuplicateProject={(id) => void duplicate(id)}
-        onRemoveProject={(id) => void remove(id)}
+        onRemoveProject={remove}
         onImport={onImport}
         onRecord={onRecord}
         onOpenOther={() => void pick()}

@@ -2,6 +2,7 @@ import {
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type Ref,
+  useEffect,
   useRef,
   useState,
 } from "react";
@@ -32,7 +33,7 @@ export type ProjectCardActions = {
   onReveal: (id: string) => void;
   onDuplicate: (id: string) => void;
   /** Takes the card off the list; the episode and its folder stay. */
-  onRemove: (id: string) => void;
+  onRemove: (id: string) => void | Promise<"removed" | "refused">;
 };
 
 type ProjectCardProps = {
@@ -156,6 +157,7 @@ function ProjectCard({
       <Button
         variant="link"
         className="sys-project-forget"
+        data-project-remove=""
         tabIndex={tabIndex}
         onClick={() => remove(project.id)}
         onKeyDown={onKeyDown}
@@ -292,6 +294,30 @@ export function ProjectCardList({
 }: ProjectCardListProps) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const pendingRemoval = useRef<AbortController | null>(null);
+  const [refused, setRefused] = useState<{
+    id: string;
+    fallback: HTMLButtonElement;
+    guard: AbortController;
+  } | null>(null);
+
+  useEffect(() => () => pendingRemoval.current?.abort(), []);
+  useEffect(() => {
+    if (!refused || refused.guard.signal.aborted) return;
+    const item = [
+      ...(listRef.current?.querySelectorAll<HTMLButtonElement>(
+        "[data-project-open]",
+      ) ?? []),
+    ].find((button) => button.dataset.projectId === refused.id);
+    if (!item) return;
+    const remove = item
+      .closest("li")
+      ?.querySelector<HTMLButtonElement>("[data-project-remove]");
+    const ownsFocus = document.activeElement === refused.fallback;
+    refused.guard.abort();
+    if (ownsFocus && remove && !remove.disabled) remove.focus();
+  }, [projects, refused]);
+
   const found = projects.findIndex((project) => project.id === activeId);
   const current = found < 0 ? 0 : found;
 
@@ -320,17 +346,59 @@ export function ProjectCardList({
   const cardActions: ProjectCardActions | undefined = actions && {
     ...actions,
     onRemove: (id) => {
+      pendingRemoval.current?.abort();
       const index = projects.findIndex((project) => project.id === id);
       const next = projects[index + 1] ?? projects[index - 1];
+      const origin = document.activeElement;
+      const fromRemove =
+        origin?.hasAttribute("data-project-remove") &&
+        listRef.current?.contains(origin) &&
+        origin.closest("li")?.querySelector<HTMLElement>("[data-project-open]")
+          ?.dataset.projectId === id;
       setActiveId(next?.id ?? null);
-      actions.onRemove(id);
+      const outcome = actions.onRemove(id);
       if (!next) return;
+
+      const guard = fromRemove && outcome ? new AbortController() : null;
+      let fallback: HTMLButtonElement | undefined;
+      if (guard) {
+        pendingRemoval.current = guard;
+        const stop = () => guard.abort();
+        const options = { capture: true, signal: guard.signal };
+        document.addEventListener(
+          "focusin",
+          (event) => {
+            if (event.target !== fallback) stop();
+          },
+          options,
+        );
+        document.addEventListener("keydown", stop, options);
+        document.addEventListener("pointerdown", stop, options);
+        window.addEventListener("blur", stop, { signal: guard.signal });
+      }
       requestAnimationFrame(() => {
-        for (const button of listRef.current?.querySelectorAll<HTMLElement>(
-          "[data-project-id]",
-        ) ?? []) {
-          if (button.dataset.projectId === next.id) button.focus();
+        if (guard?.signal.aborted) return;
+        fallback = [
+          ...(listRef.current?.querySelectorAll<HTMLButtonElement>(
+            "[data-project-open]",
+          ) ?? []),
+        ].find((button) => button.dataset.projectId === next.id);
+        fallback?.focus();
+        if (!guard || !outcome) return;
+        if (!fallback || document.activeElement !== fallback) {
+          guard.abort();
+          return;
         }
+        const target = fallback;
+        void outcome.then(
+          (result) => {
+            if (guard.signal.aborted) return;
+            if (result === "refused")
+              setRefused({ id, fallback: target, guard });
+            else guard.abort();
+          },
+          () => guard.abort(),
+        );
       });
     },
   };

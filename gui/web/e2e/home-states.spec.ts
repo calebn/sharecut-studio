@@ -114,6 +114,8 @@ test.describe("Home states", () => {
     };
     let listed: object[] = [RECENT, MOVED_ROW];
     let failNext = false;
+    let heldFailure: Promise<void> | undefined;
+    let releaseFailure = () => {};
     const forgotten: string[] = [];
     await mockBootstrap(page);
     await page.route(
@@ -123,6 +125,7 @@ test.describe("Home states", () => {
           return route.fulfill({ json: { projects: listed } });
         }
         if (failNext) {
+          await heldFailure;
           return route.fulfill({ status: 500, json: { detail: "no" } });
         }
         const path = new URL(route.request().url()).searchParams.get("path");
@@ -141,15 +144,42 @@ test.describe("Home states", () => {
     const box = (await remove.boundingBox())!;
     expect(box.height).toBeGreaterThanOrEqual(43.5);
     expect(box.width).toBeGreaterThanOrEqual(43.5);
+    const neighbour = page.getByRole("button", { name: /^Rosa and Maya/ });
     failNext = true;
-    await remove.tap();
+    heldFailure = new Promise<void>((resolve) => {
+      releaseFailure = resolve;
+    });
+    await remove.focus();
+    await page.keyboard.press("Enter");
+    try {
+      await expect(neighbour).toBeFocused();
+    } finally {
+      releaseFailure();
+    }
+    await expect(
+      page.getByText("That episode is still listed. Try again."),
+    ).toBeVisible();
+    await expect(remove).toBeFocused();
+    await expect(
+      page.getByText("Removed from list: Moved interview."),
+    ).toHaveCount(0);
+    heldFailure = new Promise<void>((resolve) => {
+      releaseFailure = resolve;
+    });
+    await page.keyboard.press("Enter");
+    try {
+      await expect(neighbour).toBeFocused();
+      await page.getByRole("button", { name: "Import audio" }).focus();
+      await neighbour.focus();
+    } finally {
+      releaseFailure();
+    }
     await expect(
       page.getByText("That episode is still listed. Try again."),
     ).toBeVisible();
     await expect(remove).toBeVisible();
-    await expect(
-      page.getByText("Removed from list: Moved interview."),
-    ).toHaveCount(0);
+    await expect(neighbour).toBeFocused();
+
     failNext = false;
     await remove.tap();
     await expect(remove).toHaveCount(0);
@@ -160,9 +190,7 @@ test.describe("Home states", () => {
     await expect(
       page.getByText("That episode is still listed. Try again."),
     ).toHaveCount(0);
-    await expect(
-      page.getByRole("button", { name: /^Rosa and Maya/ }),
-    ).toBeVisible();
+    await expect(neighbour).toBeFocused();
   });
 
   test("opening a card marks it busy and moves nothing", async ({ page }) => {
