@@ -326,10 +326,15 @@ A track whose loudness can't be measured (ffmpeg error, no momentary blocks), or
 `gain_db` and is listed as `not measured, gain kept` in the summary. Gains are applied only
 after every track is measured, so a cancel changes nothing. `gain_db` reflects the FX chain
 at measurement time. The track stores a `balance_basis` record with the measured LUFS,
-whether speech gating succeeded, and a digest of the media file revision, the rendered
-filter graph of the chain (bypassed and unrenderable effects drop out), exact kept speech
-intervals, the gating constants of `util/loudness.py`, the FFmpeg build (version, binary size
-and mtime, not its path), and the measurement semantics revision. For media with several
+whether speech gated, and a digest of the media file revision (device, inode, size, mtime
+and ctime, so a same-size rewrite that restores the mtime still moves it), the rendered
+filter graph of the chain (bypassed effects and unknown effect names drop out), the stamp
+(size, mtime, ctime) of each active `arnndn` model file, resolved as the formatter resolves
+it, exact kept speech intervals, the gating constants of `util/loudness.py`, the FFmpeg
+build (version and the binary's size, mtime and ctime, not its path), and the measurement
+semantics revision. A chain that cannot render (`arnndn` without its model, an effect whose
+parameters fail validation) gives the digest `unrenderable-chain`: readers report the track
+stale instead of raising, and `balance_tracks` raises for that track as it did before. For media with several
 audio streams the digest also carries a first-audio-stream term (#2110), so a gain measured
 on the default stream reads as stale; single-stream digests are unchanged. Render status reports the
 flag as unknown before the first successful measurement, false when the basis still matches,
@@ -338,7 +343,9 @@ and true when it differs. Re-run `balance_tracks` after changing those inputs. A
 loudness is finite, without calling FFmpeg, and recomputes `gain_db` from the current target;
 only tracks whose digest moved are measured again, and the summary is the same as a full run's.
 The first run after the digest gained the filter graph, gating constants and FFmpeg build
-re-measures every track once, and existing bases read as stale until then. The flag does
+re-measures every track once, and existing bases read as stale until then. A byte-identical
+copy of the workspace re-measures once too (the media revision includes the device and inode).
+The flag does
 not compare the requested LUFS target because a target supplied only for one run is not
 persisted. `check_loudness_tool` includes the same per-dialogue-track state in its `balance`
 map when it measures tracked project audio, so an agent can spot a stale balance while

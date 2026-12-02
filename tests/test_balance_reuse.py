@@ -12,6 +12,8 @@ import pytest
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.engines import balance as balance_mod
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.engines.play_audit import premix_path
+from podcast_mcp.engines.render_status import render_status_report
 from podcast_mcp.models import (
     EpisodeProject,
     MediaAsset,
@@ -22,10 +24,15 @@ from podcast_mcp.models import (
     Transcript,
     TranscriptWord,
     load_project,
+    save_project,
 )
 from podcast_mcp.pipeline import steps
 from podcast_mcp.pipeline.helpers import ensure_dialogue_clips
+from podcast_mcp.services.app.workspace import ProjectWorkspace
+from podcast_mcp.services.document import AnalysisService
 from podcast_mcp.util import binaries, loudness
+from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.model_missing import ModelMissing
 from podcast_mcp.util.progress import CancelledProgress
 
 pytestmark = pytest.mark.unscoped_ok
@@ -266,7 +273,112 @@ def test_digest_moves_with_the_rendered_filter_even_when_stored_effects_are_unch
         ProcessingChain(track_id="host", effects=[ProcessingEffect(effect="afftdn")])
     ]
     base = balance_mod.balance_basis_digest(proj, "host")
-    monkeypatch.setattr(
-        "podcast_mcp.engines.ffmpeg.render_filters.format_effect", lambda *_a: "afftdn=nr=3"
-    )
+    monkeypatch.setattr(balance_mod, "track_filter_af", lambda _chain: "afftdn=nr=3")
+    assert balance_mod.balance_basis_digest(proj, "host") != base
+
+
+_UNRENDERABLE = {
+    "arnndn_without_model": ProcessingEffect(effect="arnndn"),
+    "invalid_param": ProcessingEffect(effect="highpass", params={"frequency": 0}),
+}
+
+
+@pytest.fixture
+def unrenderable_chain(proj, request, monkeypatch, tmp_path):
+    monkeypatch.setenv("PODCAST_MCP_RNNOISE_MODEL", str(tmp_path / "absent.rnnn"))
+    _run(proj)
+    proj.processing_chains = [
+        ProcessingChain(track_id="host", effects=[_UNRENDERABLE[request.param]])
+    ]
+    return proj
+
+
+@pytest.mark.parametrize("unrenderable_chain", list(_UNRENDERABLE), indirect=True)
+def test_readers_report_stale_for_a_chain_that_cannot_render(unrenderable_chain):
+    proj = unrenderable_chain
+    assert balance_mod.balance_basis_digest(proj, "host") == balance_mod.UNRENDERABLE_CHAIN
+    assert balance_mod.balance_status(proj, proj.track_by_id("host"))["stale"] is True
+    report = render_status_report(proj, defaults=load_defaults())
+    assert report["tracks"]["host"]["balance_stale"] is True
+    assert report["tracks"]["guest"]["balance_stale"] is False
+
+
+@pytest.mark.parametrize("unrenderable_chain", list(_UNRENDERABLE), indirect=True)
+def test_check_loudness_reports_stale_for_a_chain_that_cannot_render(
+    unrenderable_chain, minimal_project, sample_wav
+):
+    proj = unrenderable_chain
+    premix = premix_path(proj)
+    premix.parent.mkdir(parents=True, exist_ok=True)
+    premix.write_bytes(sample_wav.read_bytes())
+    save_project(proj, minimal_project)
+    report = AnalysisService(ProjectWorkspace.open(minimal_project)).check_loudness()
+    assert report.balance["host"].stale is True
+    assert report.balance["guest"].stale is False
+
+
+@pytest.mark.parametrize("unrenderable_chain", list(_UNRENDERABLE), indirect=True)
+def test_the_step_still_raises_for_a_chain_that_cannot_render(unrenderable_chain):
+    with pytest.raises((ModelMissing, CodedValueError)):
+        steps.balance_tracks(unrenderable_chain, _defaults())
+
+
+def _model_chain(proj: EpisodeProject, model: Path, bypass: bool = False) -> None:
+    proj.processing_chains = [
+        ProcessingChain(
+            track_id="host",
+            effects=[
+                ProcessingEffect(effect="arnndn", params={"model": str(model)}, bypass=bypass)
+            ],
+        )
+    ]
+
+
+def _rewrite_in_place(path: Path, data: bytes) -> None:
+    """Replace the bytes of ``path`` at the same size, inode and mtime."""
+    stat = path.stat()
+    with path.open("r+b") as handle:
+        handle.write(data)
+    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    assert path.stat().st_mtime_ns == stat.st_mtime_ns
+
+
+def test_digest_moves_when_an_arnndn_model_is_rewritten_in_place(proj, tmp_path):
+    model = tmp_path / "model.rnnn"
+    model.write_bytes(b"a" * 64)
+    _model_chain(proj, model)
+    base = balance_mod.balance_basis_digest(proj, "host")
+    _rewrite_in_place(model, b"b" * 64)
+    assert balance_mod.balance_basis_digest(proj, "host") != base
+
+
+def test_digest_ignores_a_bypassed_arnndn_model(proj, tmp_path):
+    model = tmp_path / "model.rnnn"
+    model.write_bytes(b"a" * 64)
+    _model_chain(proj, model, bypass=True)
+    base = balance_mod.balance_basis_digest(proj, "host")
+    _rewrite_in_place(model, b"b" * 64)
+    assert balance_mod.balance_basis_digest(proj, "host") == base
+
+
+def test_digest_moves_when_media_is_rewritten_in_place_with_mtime_restored(proj):
+    base = balance_mod.balance_basis_digest(proj, "host")
+    path = proj.workspace_path() / proj.track_by_id("host").media.path
+    original = path.read_bytes()
+    _rewrite_in_place(path, original[:-8] + bytes(8))
+    assert path.read_bytes() != original
+    assert balance_mod.balance_basis_digest(proj, "host") != base
+
+
+def test_digest_moves_when_the_ffmpeg_binary_is_rewritten_with_mtime_restored(
+    proj, tmp_path, monkeypatch
+):
+    from dataclasses import replace
+
+    binary = tmp_path / "ffmpeg"
+    binary.write_bytes(b"a" * 64)
+    pair = replace(binaries.resolve_ffmpeg_pair(), ffmpeg=str(binary))
+    monkeypatch.setattr(balance_mod, "resolve_ffmpeg_pair", lambda *_a, **_k: pair)
+    base = balance_mod.balance_basis_digest(proj, "host")
+    _rewrite_in_place(binary, b"b" * 64)
     assert balance_mod.balance_basis_digest(proj, "host") != base
