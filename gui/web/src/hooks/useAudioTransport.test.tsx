@@ -12,7 +12,12 @@ import { registerDawCommands } from "../commands/register";
 import { patchTrackMix } from "../document/projectPatch";
 import { shareProjectKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
-import { minimalProject, sampleComment, sampleTrack } from "../test/fixtures";
+import {
+  clipRow,
+  minimalProject,
+  sampleComment,
+  sampleTrack,
+} from "../test/fixtures";
 import type { ProjectView, TrackView } from "../types/project";
 import { NO_PREVIEW_ERROR } from "../utils/audioErrorLabel";
 import { useAudioTransport } from "./useAudioTransport";
@@ -361,6 +366,56 @@ describe("useAudioTransport project transitions", () => {
     unmount();
     clearRegisteredCommands();
   });
+
+  it.each(["primary", "alternate", "repeated"])(
+    "maps Original's display through a timing skip only for a unique primary clip (%s)",
+    async (placement) => {
+      const timed = clipRow({
+        track_id: "host",
+        source_id: placement === "alternate" ? "alternate" : null,
+        source_start: 1,
+        source_end: 8,
+        timeline_start: 0,
+        timeline_end: 6.25,
+        timing: {
+          method: "manual",
+          micro_fade_ms: 8,
+          steps: [{ at: 2, delta_sec: -0.75 }],
+        },
+      });
+      const clips =
+        placement === "repeated"
+          ? [
+              timed,
+              {
+                ...timed,
+                id: "repeated",
+                timeline_start: 10,
+                timeline_end: 16.25,
+              },
+            ]
+          : [timed];
+      const state = useDawStore.getState();
+      state.setProject({
+        ...trackProject("raw/host.wav"),
+        clips: { tracks: { host: clips }, clip_count: clips.length },
+      });
+      state.setAuditionMode("raw");
+      const { unmount } = renderHook(() => useAudioTransport());
+      const player = FakeAudio.instances[0];
+      player.readyState = 4;
+      act(() => useDawStore.getState().setIsPlaying(true));
+      await act(async () => {});
+      player.currentTime = 1.75;
+      expect(playbackPositionSec()).toBe(0.75);
+      player.currentTime = 2.5;
+      expect(playbackPositionSec()).toBe(placement === "primary" ? 1 : 2.5);
+      expect(player.currentTime).toBe(2.5);
+      player.currentTime = 3;
+      expect(playbackPositionSec()).toBe(1.25);
+      unmount();
+    },
+  );
 
   it("withholds meter work until the primary has future data", async () => {
     meterClock.mockReset();

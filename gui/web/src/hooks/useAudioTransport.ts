@@ -28,6 +28,7 @@ import {
 import {
   clipsForOriginTrack,
   sourcePointToTimeline,
+  sourceSecInClipToTimeline,
   timelinePointToSource,
 } from "../utils/timebase";
 import { useStableCallback } from "../utils/useStableCallback";
@@ -99,20 +100,33 @@ function seekPlayersToTimeline(
   }
 }
 
-function masterTimelineSec(
+function masterClocks(
   master: HTMLAudioElement,
   masterKey: string,
-  project: ProjectView,
+  project: ProjectView | null,
   auditionMode: string,
-): number {
-  if (auditionMode !== "raw" || masterKey === "premix") {
-    return master.currentTime;
+): { transport: number; displayed: number } {
+  const sourceSec = master.currentTime;
+  if (!project || auditionMode !== "raw" || masterKey === "premix") {
+    return { transport: sourceSec, displayed: sourceSec };
   }
   const clips = clipsForOriginTrack(project.clips.tracks, masterKey);
-  if (clips.length === 0) {
-    return master.currentTime;
+  const mapped = sourcePointToTimeline(clips, sourceSec);
+  if (mapped !== null) {
+    return { transport: mapped, displayed: mapped };
   }
-  return sourcePointToTimeline(clips, master.currentTime) ?? master.currentTime;
+  const [clip] = clips;
+  // Original plays the recording through a skip. Hold the display at the
+  // join without using that stationary time to drive other media.
+  const join =
+    clips.length === 1 &&
+    clip?.source_id === null &&
+    clip.timing?.steps.some(
+      ({ at, delta_sec }) => sourceSec >= at && sourceSec < at - delta_sec,
+    )
+      ? sourceSecInClipToTimeline(clip, sourceSec)
+      : null;
+  return { transport: sourceSec, displayed: join ?? sourceSec };
 }
 
 function pickMaster(
@@ -665,12 +679,14 @@ export function useAudioTransport(enabled = true): void {
           return;
         }
         if (master && !master.paused && !master.ended) {
-          const t =
-            projNow != null
-              ? masterTimelineSec(master, masterKey, projNow, modeNow)
-              : master.currentTime;
+          const { transport: t, displayed } = masterClocks(
+            master,
+            masterKey,
+            projNow,
+            modeNow,
+          );
           drivingPlayheadRef.current = true;
-          setPlayheadSec(t, "playback");
+          setPlayheadSec(displayed, "playback");
           // Keep the flag through React's playhead effect (sync clear was a no-op).
           queueMicrotask(() => {
             drivingPlayheadRef.current = false;
@@ -753,7 +769,7 @@ export function useAudioTransport(enabled = true): void {
         picked[1].seeking
       )
         return null;
-      return masterTimelineSec(picked[1], picked[0], projectNow, mode);
+      return masterClocks(picked[1], picked[0], projectNow, mode).displayed;
     });
   }, [enabled, projectEpoch, modeKey, playbackInputs]);
   useEffect(() => {
@@ -790,7 +806,7 @@ export function useAudioTransport(enabled = true): void {
           playbackInputs();
         const master = pickMaster(playersRef.current);
         if (!currentProject || !master) return [];
-        const timelineSec = masterTimelineSec(
+        const { transport: timelineSec } = masterClocks(
           master[1],
           master[0],
           currentProject,
