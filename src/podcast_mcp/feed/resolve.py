@@ -273,11 +273,18 @@ def _usable_pin(spec: FieldSpec, value: object, res: Resolution) -> bool:
     return True
 
 
+def _left_out(res: Resolution) -> set[str]:
+    """Speakers (by folded name) listed for nobody: their refused host-list values are withheld but raise no finding."""
+    return {
+        name.casefold()
+        for name in speakers(res)
+        if (out := res.pins.get(person_key(name, "exclude"))) and out.value is True
+    }
+
+
 def _check_stored_people(res: Resolution) -> None:
-    left_out: set[str] = set()
     for name in speakers(res):
-        if (out := res.pins.get(person_key(name, "exclude"))) and out.value is True:
-            left_out.add(name.casefold())
+        if name.casefold() in _left_out(res):
             continue
         for attr in _PERSON_CHECKED:
             key = person_key(name, attr)
@@ -286,8 +293,6 @@ def _check_stored_people(res: Resolution) -> None:
             ):
                 res.unusable_pins.add(key)
     for person in res.show.roster if res.show else ():
-        if clean_text(person.name).casefold() in left_out:
-            continue
         for attr in _PERSON_CHECKED:
             value = getattr(person, attr)
             if not isinstance(value, str) or not (cleaned := clean_text(value)):
@@ -454,7 +459,7 @@ def _addressable_roster_keys(res: Resolution) -> set[str]:
     keys: set[str] = set()
     for name in names:
         plain = name == clean_text(name) == name.strip()
-        twins = sum(other.casefold() == name.casefold() for other in names)
+        twins = sum(clean_text(other).casefold() == clean_text(name).casefold() for other in names)
         for attr in _PERSON_CHECKED:
             key = show_person_key(name, attr)
             if plain and twins == 1 and SHOW_PERSON_KEY.fullmatch(key):
@@ -466,10 +471,19 @@ def _person_findings(res: Resolution, show_ready: bool) -> list[Finding]:
     """An unreachable host-list entry is one warning, since no blocker on it could be cleared with the tool."""
     found: list[Finding] = []
     reachable = _addressable_roster_keys(res)
+    left_out = _left_out(res)
+    unlisted = {
+        show_person_key(p.name, attr)
+        for p in (res.show.roster if res.show else ())
+        if clean_text(p.name).casefold() in left_out
+        for attr in _PERSON_CHECKED
+    }
     unreachable = False
     for key in sorted((res.refused_pins.keys() | res.unusable_pins) - FIELD_BY_KEY.keys()):
         match = _PERSON_ATTR_KEY.match(key)
         if match is None or (key.startswith("channel.") and not show_ready):
+            continue
+        if key in unlisted:
             continue
         if key.startswith("channel.") and key not in reachable:
             unreachable = True
