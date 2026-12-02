@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import errno
 import logging
+import os
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -23,6 +25,7 @@ from podcast_mcp.project.history.rollback import (
 from podcast_mcp.project.io import (
     RETIRED_PROJECT_FILENAME,
     adopt_retired_entry_file,
+    ensure_utf8_path,
     open_project,
     resolve_project_path,
 )
@@ -38,6 +41,7 @@ from podcast_mcp.project.merge import (
 from podcast_mcp.project.store import (
     ProjectStore,
 )
+from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.project_state import (
     FileRevision,
     file_revision,
@@ -61,6 +65,58 @@ def _read_in_place(project_path: Path | str) -> Path:
         if retired.is_file():
             return retired
     return entry
+
+
+def resolve_workspace_dir(requested: Path | str) -> Path:
+    """The absolute, resolved folder for a requested workspace, or ``project_path_invalid``.
+
+    ``~`` is expanded first. A relative folder is refused rather than read against the
+    working directory, and each way the expansion or resolution can fail has its own message.
+    """
+    text = str(requested)
+    try:
+        expanded = Path(text).expanduser()
+    except ValueError as exc:
+        raise CodedValueError(
+            f"{text!a} is not a usable folder path: it contains a character a path cannot hold.",
+            code="project_path_invalid",
+        ) from exc
+    except RuntimeError as exc:
+        user = text[1:].replace("\\", "/").split("/", 1)[0] if text.startswith("~") else ""
+        reason = f"there is no user named {user!a}" if user else "no home folder was found for it"
+        raise CodedValueError(
+            f"Could not expand {text!a}: {reason}. Use a full path such as /home/you/episodes.",
+            code="project_path_invalid",
+        ) from exc
+    if not expanded.is_absolute():
+        raise CodedValueError(
+            f"{text!a} is not an absolute folder path. "
+            "Use a full path such as /home/you/episodes or ~/episodes.",
+            code="project_path_invalid",
+        )
+    loop = CodedValueError(
+        f"{text!a} loops back on itself through a symbolic link. Use a full path that does not.",
+        code="project_path_invalid",
+    )
+    try:
+        target = expanded.resolve()
+    except RuntimeError as exc:
+        raise loop from exc
+    except ValueError as exc:
+        raise CodedValueError(
+            f"{text!a} is not a usable folder path: it contains a character a path cannot hold.",
+            code="project_path_invalid",
+        ) from exc
+    try:
+        os.stat(target)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise loop from exc
+    try:
+        ensure_utf8_path(target)
+    except ValueError as exc:
+        raise CodedValueError(str(exc), code="project_path_invalid") from exc
+    return target
 
 
 class ProjectWorkspace:

@@ -106,7 +106,7 @@ VARIABLES: tuple[Variable, ...] = (
         ),
         (
             "PODCAST_WORKSPACE_ROOT",
-            "Folder that holds episodes Home creates when no folder is named.",
+            "Folder that holds episodes Home creates when no folder is named. It must be a full path (`~` is expanded); a relative one is refused when Home creates an episode.",
             _DESKTOP_ROOTS.workspace.as_posix(),
         ),
         ("PODCAST_MCP_PROJECT", "Project path the MCP tools use when none is passed."),

@@ -532,3 +532,30 @@ def test_cut_text_match_returns_its_own_staged_cut_when_another_writer_commits_a
         mcp_edits.cut_text_match_tool(path, "beta", track_id="host", use_inaudible_opt=False)
     )
     assert any(e["reason"].startswith("nl:match") for e in returned)
+
+
+@pytest.mark.asyncio
+async def test_episode_create_unknown_user_names_the_user(tmp_path):
+    from mcp.client import Client
+
+    async with Client(mcp_server.mcp) as client:
+        result = await client.call_tool("episode_create", {"workspace_dir": "~baduser2168q/x"})
+    assert result.is_error is True
+    assert result.structured_content["error_code"] == "project_path_invalid"
+    assert "baduser2168q" in result.structured_content["error"]
+
+
+@pytest.mark.asyncio
+async def test_episode_create_refuses_relative_workspace_dir(tmp_path, monkeypatch):
+    from mcp.client import Client
+
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)
+    async with Client(mcp_server.mcp) as client:
+        result = await client.call_tool("episode_create", {"workspace_dir": "relative/dir"})
+    assert result.is_error is True
+    assert result.structured_content["ok"] is False
+    assert result.structured_content["error_code"] == "project_path_invalid"
+    assert "relative/dir" in result.structured_content["error"]
+    assert list(cwd.iterdir()) == []

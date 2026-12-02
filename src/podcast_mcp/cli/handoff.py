@@ -224,7 +224,10 @@ def plan_handoff(root: Command, argv: list[str], cwd: Path) -> HandoffPlan | Non
     leaf, top, leaf_tokens = resolved
     if top in NOT_HANDED_OFF:
         return None
-    absolutized = _absolutize(leaf, leaf_tokens, cwd)
+    try:
+        absolutized = _absolutize(leaf, leaf_tokens, cwd)
+    except RuntimeError:
+        return None
     if absolutized is None or absolutized[1] is None:
         return None
     named = tokens[: len(tokens) - len(leaf_tokens)]

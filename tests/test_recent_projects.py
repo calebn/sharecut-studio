@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -893,3 +894,112 @@ def test_a_desktop_host_keeps_a_relative_path_with_dots_as_written(tmp_path):
         encoding="utf-8",
     )
     assert [e.path for e in recent.read_recent()] == ["../x/episode.sharecut"]
+
+
+def test_default_workspace_dir_unknown_user_root_is_a_coded_error(monkeypatch):
+    from podcast_mcp.util.coded_error import CodedError
+
+    monkeypatch.setenv("PODCAST_WORKSPACE_ROOT", "~nosuchuser2168q")
+    with pytest.raises(CodedError) as caught:
+        recent.default_workspace_dir("Pilot")
+    assert caught.value.code == "project_path_invalid"
+    assert "nosuchuser2168q" in str(caught.value)
+
+
+def test_resolve_workspace_dir_accepts_absolute_and_expands_tilde(tmp_path, monkeypatch):
+    from podcast_mcp.services.app.workspace import resolve_workspace_dir
+
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    assert resolve_workspace_dir(str(tmp_path / "a" / ".." / "b")) == (tmp_path / "b").resolve()
+    assert resolve_workspace_dir("~/eps") == (home / "eps").resolve()
+
+
+@pytest.mark.parametrize(
+    ("requested", "reason_text"),
+    [
+        ("relative/dir", "not an absolute"),
+        ("~nosuchuser2168q/eps", "nosuchuser2168q"),
+        ("/tmp/loopy", "loops"),
+    ],
+    ids=["relative", "unknown_user", "symlink_loop"],
+)
+def test_resolve_workspace_dir_refuses_with_a_reason_per_cause(requested, reason_text, monkeypatch):
+    from podcast_mcp.services.app.workspace import resolve_workspace_dir
+    from podcast_mcp.util.coded_error import CodedError
+
+    real = Path.resolve
+
+    def resolve(self, *args, **kwargs):
+        if "loopy" in str(self):
+            raise RuntimeError(f"Symlink loop from {str(self)!r}")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "resolve", resolve)
+    with pytest.raises(CodedError) as caught:
+        resolve_workspace_dir(requested)
+    assert caught.value.code == "project_path_invalid"
+    assert reason_text in str(caught.value)
+    assert "no home folder" not in str(caught.value)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows expands ~user differently")
+def test_resolve_workspace_dir_unknown_user_names_the_user():
+    from podcast_mcp.services.app.workspace import resolve_workspace_dir
+    from podcast_mcp.util.coded_error import CodedError
+
+    with pytest.raises(CodedError) as caught:
+        resolve_workspace_dir("~baduser2168q/eps")
+    assert caught.value.code == "project_path_invalid"
+    assert "baduser2168q" in str(caught.value)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs symlink privilege on Windows")
+def test_resolve_workspace_dir_real_symlink_loop_is_refused(tmp_path):
+    from podcast_mcp.services.app.workspace import resolve_workspace_dir
+    from podcast_mcp.util.coded_error import CodedError
+
+    a, b = tmp_path / "a", tmp_path / "b"
+    os.symlink(b, a)
+    os.symlink(a, b)
+    with pytest.raises(CodedError) as caught:
+        resolve_workspace_dir(str(a / "eps"))
+    assert caught.value.code == "project_path_invalid"
+    assert "loops" in str(caught.value)
+
+
+def test_resolve_workspace_dir_nul_in_path_is_refused(tmp_path):
+    from podcast_mcp.services.app.workspace import resolve_workspace_dir
+    from podcast_mcp.util.coded_error import CodedError
+
+    with pytest.raises(CodedError) as caught:
+        resolve_workspace_dir(str(tmp_path) + "/a\0b")
+    assert caught.value.code == "project_path_invalid"
+    assert "cannot hold" in str(caught.value)
+
+
+def test_default_workspace_dir_relative_root_names_the_variable(monkeypatch):
+    from podcast_mcp.util.coded_error import CodedError
+
+    monkeypatch.setenv("PODCAST_WORKSPACE_ROOT", "relative/root")
+    with pytest.raises(CodedError) as caught:
+        recent.default_workspace_dir("Pilot")
+    assert caught.value.code == "project_path_invalid"
+    assert "PODCAST_WORKSPACE_ROOT" in str(caught.value)
+    assert "not an absolute" in str(caught.value)
+
+
+def test_resolve_workspace_dir_no_home_keeps_the_home_folder_message(monkeypatch):
+    from podcast_mcp.services.app.workspace import resolve_workspace_dir
+    from podcast_mcp.util.coded_error import CodedError
+
+    def no_home(self):
+        raise RuntimeError("Could not determine home directory.")
+
+    monkeypatch.setattr(Path, "expanduser", no_home)
+    with pytest.raises(CodedError) as caught:
+        resolve_workspace_dir("~/something")
+    assert caught.value.code == "project_path_invalid"
+    assert "no home folder was found for it" in str(caught.value)
