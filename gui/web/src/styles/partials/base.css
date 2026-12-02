@@ -58,6 +58,14 @@ html {
   font-size: var(--font-size-field);
 }
 
+/* Placeholder ink: the UA default grey is 4.06:1 on the dark field, and
+   Firefox dims it with opacity. Disabled and locked inputs are inactive
+   components (WCAG 1.4.3) and take no special case. */
+:where(input, textarea)::placeholder {
+  color: var(--color-placeholder);
+  opacity: 1;
+}
+
 :where(input, select, textarea):focus-visible {
   outline: var(--focus-ring-width) solid var(--color-accent);
   outline-offset: 1px;

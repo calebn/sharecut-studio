@@ -20,6 +20,7 @@ THEME_DARK = ROOT / "gui/web/src/styles/theme/theme-dark.css"
 THEME_LIGHT = ROOT / "gui/web/src/styles/theme/theme-light.css"
 PRIMITIVES_CSS = ROOT / "gui/web/src/styles/theme/primitives.css"
 LAYOUT_CSS = ROOT / "gui/web/src/styles/partials/layout.css"
+BASE_CSS = ROOT / "gui/web/src/styles/partials/base.css"
 
 SHARED_COLOR_ROLES: tuple[str, ...] = (
     "--color-bg-canvas",
@@ -501,6 +502,24 @@ def _partial_rule_body(path: Path, selector: str) -> str:
     bodies = [body for sel, body in _RULE_RE.findall(css) if sel.strip() == selector]
     assert len(bodies) == 1, f"expected exactly one {selector!r} rule, found {len(bodies)}"
     return bodies[0]
+
+
+def test_placeholder_role_is_defined_in_both_light_and_dark_and_painted_by_base_css() -> None:
+    """#5078: inputs and textareas paint `--color-placeholder` at full opacity.
+    Contrast of the values is checked in `placeholderContrast.test.ts` (it also
+    covers light-auto, which `_studio_roles` does not read)."""
+    assert "--color-placeholder" in _studio_roles("dark")
+    assert "--color-placeholder" in _studio_roles("light")
+    light_css = THEME_LIGHT.read_text(encoding="utf-8")
+    auto = _prefers_light_root_body(light_css, missing="theme-light.css")
+    assert "--color-placeholder" in _color_props(auto)
+    body = re.sub(
+        r"\s+",
+        " ",
+        _partial_rule_body(BASE_CSS, ":where(input, textarea)::placeholder"),
+    )
+    assert "color: var(--color-placeholder);" in body
+    assert "opacity: 1;" in body
 
 
 @pytest.mark.parametrize("theme", ["dark", "light"])

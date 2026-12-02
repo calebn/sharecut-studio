@@ -36,10 +36,16 @@
      muted lane; one green step darker reaches 4.539:1 (normal-text AA).
      Also the light muted clip fill under white labels (5.4:1). */
   --primitive-neutral-650: #5f6e68;
+  /* Light placeholder ink (--color-placeholder). The lightest step that holds
+     4.5:1 on the command palette Remap input, which paints at 0.85 opacity
+     over the hover-tinted row: 4.72 there, 5.28 to 6.73 on every static
+     ground (white, canvas, base, sunken, chip, hover over sunken), and 2.44
+     against typed ink #1a211e. #5f6e68 gives 3.95 on that row. */
+  --primitive-neutral-700: #505f59;
   --primitive-neutral-600: #6f6963; /* twin: --color-border-strong (dark) */
   --primitive-neutral-500: #7d8a84; /* twin: --color-border-strong (light) */
   --primitive-neutral-475: #8f887f; /* dark unmapped transcript */
-  --primitive-neutral-425: #aaa39a; /* dark timeline text */
+  --primitive-neutral-425: #aaa39a; /* dark timeline text and placeholder ink */
   --primitive-neutral-400: #b5aea6; /* twin: --color-text-secondary (dark) */
   --primitive-neutral-250: #ccd4d0; /* light timeline hairlines */
   --primitive-neutral-225: #d5dbd8; /* twin: --color-border (light); light muted track */
