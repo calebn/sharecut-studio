@@ -649,17 +649,12 @@ for (const width of [320, 393]) {
       surface.x + surface.width - 15.5,
     );
     expect(fan.scrolls).toBe(false);
-    // Where the gutters leave room for the 15 rem cap (360 px at this root),
-    // the cap alone sets the caption's width.
+    // A long caption is as wide as the layout allows: the 15 rem cap, or the
+    // box less both gutters. It is not squeezed to the room right of its centre.
     const cap = fan.caption;
-    const capLeft = cap?.left ?? 0;
-    const capRight = cap?.right ?? 0;
-    const boxRight = surface.x + surface.width;
-    const edgeLimit = 2 * (boxRight - 16 - (capLeft + capRight) / 2);
-    const capPx = 15 * LARGE_ROOT_PX;
-    if (edgeLimit >= capPx) {
-      expect(Math.abs(capRight - capLeft - capPx)).toBeLessThan(1);
-    }
+    const captionWidth = (cap?.right ?? 0) - (cap?.left ?? 0);
+    const allowed = Math.min(15 * LARGE_ROOT_PX, surface.width - 32);
+    expect(Math.abs(captionWidth - allowed)).toBeLessThan(1);
   });
 }
 
