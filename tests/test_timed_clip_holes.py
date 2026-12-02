@@ -213,6 +213,36 @@ def test_window_preserves_timing_hole_shell_declick(
     _assert_slice(window, stem, start, end)
 
 
+@pytest.mark.parametrize(
+    ("delta", "sample"),
+    [(2.0, (5.0, 6.2)), (1.2, (5.0, 5.5))],
+    ids=["crossfaded", "butt-spliced"],
+)
+def test_window_preserves_clipped_timing_hole_tile_fades(
+    tmp_path: Path, delta: float, sample: tuple[float, float]
+) -> None:
+    clip = _lane([{"at": 1.0, "delta_sec": delta}])
+    project = _project(tmp_path, [clip], _source(room=0.02))
+    first_tile = tile_span(*sample, delta, seed_sec=1.0)[0]
+    seam = 1.0 + first_tile.length
+    windows = [
+        (seam - 0.005, seam + 0.050),
+        (seam - 0.050, seam + 0.005),
+        (seam - 0.050, seam + 0.050),
+        (seam + 0.050, seam + 0.110),
+        (1.00125, 1.00375),
+        (1.0 + delta - 0.005, 1.0 + delta - 0.00125),
+    ]
+    if first_tile.reach_out:
+        windows.extend([(seam - 0.006, seam - 0.004), (seam + 0.004, seam + 0.006)])
+    with _pool(sample):
+        stem = _render(project, tmp_path)
+        for low, high in windows:
+            start, end = round(low * RATE) / RATE, round(high * RATE) / RATE
+            window = _segment(project, tmp_path, start, end)
+            _assert_slice(window, stem, start, end)
+
+
 def test_a_window_hole_tone_tiles_from_the_stems_origin_without_a_grid(tmp_path: Path) -> None:
     clip = _lane([{"at": 1.0, "delta_sec": 2.0}])
     project = _project(tmp_path, [clip], _source(room=0.02))
