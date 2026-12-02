@@ -27,7 +27,7 @@ const NEVER = { mounted: true, last_request_at: null, age_seconds: null };
 const READ_FAILED = "Couldn't check when an app last used this address.";
 
 describe("localHostMcpUrl", () => {
-  it("always copies loopback and maps Vite 5173 to 8765", () => {
+  it("uses IPv4 loopback for IPv4, localhost and off-loopback pages", () => {
     expect(
       localHostMcpUrl({
         protocol: "http:",
@@ -56,6 +56,19 @@ describe("localHostMcpUrl", () => {
         port: "54321",
       }),
     ).toBe("http://127.0.0.1:54321/mcp");
+    expect(
+      localHostMcpUrl({
+        protocol: "https:",
+        hostname: "relay.example.com",
+        port: "",
+      }),
+    ).toBe("http://127.0.0.1:8765/mcp");
+  });
+
+  it("copies the bracketed IPv6 loopback that serves the page", () => {
+    expect(localHostMcpUrl(new URL("http://[::1]:54321/"))).toBe(
+      "http://[::1]:54321/mcp",
+    );
   });
 });
 
