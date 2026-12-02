@@ -379,10 +379,11 @@ rename to the system. Don't do drive-by renames across the codebase.
 
 `--mix-row-height`, `--mix-identity-size`, and `--mix-volume-width` set the
 normal row, initials chip, and compact fader widths. M/S/range targets use
-`--touch-min`. The named `track-mix` container moves Volume below the controls
-when available width shrinks under text scaling. Rows grow rather than clip.
-Track names wrap to two lines and then ellipsise, and the full name is in the
-name's title.
+`--touch-min`. The named `track-mix` container puts the name on its own line
+above M, S and Volume at 28rem and under, and moves Volume to a third line at
+14rem and under (text scaling reaches both). Rows grow rather than clip. Track
+names wrap to two lines in the single row and three lines when stacked, then
+ellipsise, and the full name is in the name's title.
 
 The compact Volume field reserves room for its reset control inside the Mix
 column. Its number field and reset both keep the `--touch-min` target floor,
