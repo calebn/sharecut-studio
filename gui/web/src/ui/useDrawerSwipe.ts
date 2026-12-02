@@ -107,11 +107,6 @@ function detentHeights(
   panel.className = original;
   return heights;
 }
-
-/**
- * The height the CSS gives `detent` in this slot, read by trying its class on
- * the panel and putting the drawn one back; null while a detent change is
- * animating, since a transition would answer with the height it left.
  */
 export function measureDetentHeight(
   panel: HTMLElement,
