@@ -7,9 +7,9 @@
  */
 import type { Bounds, Point } from "./createMenuLayout";
 
-/** A chip is a 44 px circle (2.75 rem). */
+/** At the 16 px root a chip is a 44 px circle (2.75 rem); the other numbers below are for that size and scale with the chip. */
 export const CHOOSER_CHIP_PX = 44;
-/** How far the middle of the fan sits from the press point, to a chip's centre. */
+/** How far the middle of the fan sits from the press point, to a chip's centre, for the base chip: the clearance, the sag and half a chip. */
 export const CHOOSER_RISE_PX = 56;
 /** Space between two neighbouring chips. */
 export const CHOOSER_GAP_PX = 8;
@@ -23,11 +23,15 @@ export const CHOOSER_SAG_PX = 6;
 export const CHOOSER_EDGE_PX = 16;
 /** Room for the caption on the side of the arc away from the press point. */
 export const CHOOSER_ROOM_PX = 48;
-/**
- * Half the caption's widest line (15 rem at 16 px). The layout adds the 16 px
- * edge gutter, so the caption's centre clamps at 136 px from a side.
- */
+/** Half the caption's widest line (15 rem at 16 px). */
 export const CHOOSER_CAPTION_HALF_PX = 120;
+/**
+ * The outer chips' lower edge stays this far from the press point at every
+ * text size: a fingertip does not grow with the root font.
+ */
+export const CHOOSER_CLEAR_PX = 28;
+/** The root font size the base numbers above are written for. */
+export const CHOOSER_BASE_REM_PX = 16;
 /** The most chips drawn at once; the host keeps the best-ranked. */
 export const CHOOSER_MAX_CHIPS = 5;
 
@@ -39,19 +43,55 @@ type ChipLayout = {
   centers: Point[];
   /** The caption's bottom centre above the arc, or its top centre below it. */
   caption: Point;
+  /** The widest the caption may be, so it stays inside the box's gutters. */
+  captionMax: number;
 };
 
-/** Centres for `count` chips (at most five) around `finger`, inside `bounds`. */
+type ChipScale = {
+  /** The chip's diameter in px. */
+  chip?: number;
+  /** The root font size in px. */
+  rem?: number;
+};
+
+/**
+ * The chip diameter for `count` chips in a box `width` px wide: the touch
+ * minimum at the current text size, shrunk toward 44 px only when five of them
+ * would not fit between the gutters.
+ */
+export function chooserChipPx(
+  count: number,
+  width: number,
+  touchMin: number,
+): number {
+  const shown = Math.min(count, CHOOSER_MAX_CHIPS);
+  const spans = shown + ((shown - 1) * CHOOSER_GAP_PX) / CHOOSER_CHIP_PX;
+  const fit = Math.floor((width - 2 * CHOOSER_EDGE_PX) / spans);
+  return Math.max(CHOOSER_CHIP_PX, Math.min(touchMin, fit));
+}
+
+/**
+ * Centres for `count` chips (at most five) around `finger`, inside `bounds`.
+ * `chip` and `rem` default to the 16 px root; the gap, sag and rise follow the
+ * chip and the caption room follows the root, but the clearance from the press
+ * point does not.
+ */
 export function layoutChips(
   count: number,
   finger: Point,
   bounds: Bounds,
+  { chip = CHOOSER_CHIP_PX, rem = CHOOSER_BASE_REM_PX }: ChipScale = {},
 ): ChipLayout {
   const shown = Math.min(count, CHOOSER_MAX_CHIPS);
-  const pitch = CHOOSER_CHIP_PX + CHOOSER_GAP_PX;
+  const scale = chip / CHOOSER_CHIP_PX;
+  const gap = CHOOSER_GAP_PX * scale;
+  const sag = CHOOSER_SAG_PX * scale;
+  const riseBy = CHOOSER_CLEAR_PX + sag + chip / 2;
+  const roomBy = (CHOOSER_ROOM_PX * rem) / CHOOSER_BASE_REM_PX;
+  const pitch = chip + gap;
   const half = (shown - 1) / 2;
-  const minX = bounds.left + CHOOSER_EDGE_PX + CHOOSER_CHIP_PX / 2;
-  const maxX = bounds.right - CHOOSER_EDGE_PX - CHOOSER_CHIP_PX / 2;
+  const minX = bounds.left + CHOOSER_EDGE_PX + chip / 2;
+  const maxX = bounds.right - CHOOSER_EDGE_PX - chip / 2;
   const first = finger.x - half * pitch;
   const last = finger.x + half * pitch;
   const shift =
@@ -61,45 +101,44 @@ export function layoutChips(
         ? Math.max(minX - first, maxX - last)
         : 0;
   // Each side needs the rise, half a chip and the caption past the press point.
-  const need = CHOOSER_RISE_PX + CHOOSER_CHIP_PX / 2 + CHOOSER_ROOM_PX;
+  const need = riseBy + chip / 2 + roomBy;
   const roomAbove = finger.y - bounds.top - CHOOSER_EDGE_PX;
   const roomBelow = bounds.bottom - CHOOSER_EDGE_PX - finger.y;
   const placement: ChipPlacement =
     roomAbove >= need || roomAbove >= roomBelow ? "above" : "below";
-  const rise = placement === "above" ? -CHOOSER_RISE_PX : CHOOSER_RISE_PX;
+  const rise = placement === "above" ? -riseBy : riseBy;
   const xs = Array.from(
     { length: shown },
     (_, i) => finger.x + (i - half) * pitch + shift,
   );
   // The outermost chip is always t = +-1, so its lower edge is exactly
-  // CHOOSER_RISE_PX - CHOOSER_SAG_PX - half a chip = 28 px from the press point
-  // for every count, two included.
+  // CHOOSER_CLEAR_PX from the press point for every count, two included.
   const reach = Math.max(...xs.map((x) => Math.abs(x - finger.x)));
   const centers = xs.map((x) => {
     const t = (x - finger.x) / reach;
     return {
       x,
-      y: finger.y + rise - Math.sign(rise) * CHOOSER_SAG_PX * t * t,
+      y: finger.y + rise - Math.sign(rise) * sag * t * t,
     };
   });
   const middle = (xs[0] + xs[xs.length - 1]) / 2;
-  const captionHalf = CHOOSER_CAPTION_HALF_PX + CHOOSER_EDGE_PX;
+  const captionHalf = Math.min(
+    (CHOOSER_CAPTION_HALF_PX * rem) / CHOOSER_BASE_REM_PX,
+    (bounds.right - bounds.left) / 2 - CHOOSER_EDGE_PX,
+  );
   return {
     placement,
     centers,
+    captionMax: 2 * captionHalf,
     caption: {
       x: Math.min(
-        bounds.right - captionHalf,
-        Math.max(bounds.left + captionHalf, middle),
+        bounds.right - CHOOSER_EDGE_PX - captionHalf,
+        Math.max(bounds.left + CHOOSER_EDGE_PX + captionHalf, middle),
       ),
       y:
         placement === "above"
-          ? Math.min(...centers.map((c) => c.y)) -
-            CHOOSER_CHIP_PX / 2 -
-            CHOOSER_GAP_PX
-          : Math.max(...centers.map((c) => c.y)) +
-            CHOOSER_CHIP_PX / 2 +
-            CHOOSER_GAP_PX,
+          ? Math.min(...centers.map((c) => c.y)) - chip / 2 - gap
+          : Math.max(...centers.map((c) => c.y)) + chip / 2 + gap,
     },
   };
 }
