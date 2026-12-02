@@ -460,6 +460,11 @@ def local_reasons(ledger: Ledger, rows: list[Row], problems: list[str], head: st
     for r in rows:
         if r.kind == "step":
             reasons.extend(skip_reasons(r.name, r.result))
+    built = [r.n for r in rows if r.kind == "step" and r.name == "implement"]
+    for need in ("deslop", "no-comments"):
+        done = [r.n for r in rows if r.kind == "step" and r.name == need]
+        if built and done and max(done) < min(built):
+            reasons.append(f"every {need} row comes before the implement row")
     impl, reviewing = implementers(rows), reviewers(rows)
     for r in rows:
         key = agent_key(r.agent)

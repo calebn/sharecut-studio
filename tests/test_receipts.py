@@ -497,6 +497,27 @@ def test_the_implementer_may_not_review_their_own_work(run: Run, repo: Path, gh:
     assert "implementer impl-agent also logged step deslop" in reasons(gate(run)[2])
 
 
+def test_review_steps_logged_before_the_implement_row_refuse(run: Run, repo: Path, gh: Gh) -> None:
+    claim(run)
+    for name, agent in (
+        ("bound", "planner"),
+        ("how", "planner"),
+        ("architect", "planner"),
+        ("deslop", "reviewer"),
+        ("no-comments", "reviewer"),
+        ("implement", "impl-agent"),
+        ("self-proof", "impl-agent"),
+        ("interrogate", "reviewer"),
+    ):
+        step(run, name, agent)
+    ok_lanes(run, repo)
+
+    assert reasons(gate(run)[2]) == [
+        "every deslop row comes before the implement row",
+        "every no-comments row comes before the implement row",
+    ]
+
+
 def test_an_agent_cannot_serve_two_heads(run: Run, repo: Path) -> None:
     log_steps(run)
     ok_lane(run, repo, "gates", "main", "lane-gates")
