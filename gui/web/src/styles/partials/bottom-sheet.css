@@ -152,6 +152,16 @@ html[data-shell="phone"] .bottom-sheet-root {
   height: min(50%, 26.25rem);
 }
 
+/* The host Room's Comments sheet at half (#4660). At large text its header wraps
+   to two rows (the title, then the actions), about 4.6 rem tall, and the slot
+   under a short phone's room is about 8 rem: half of it is shorter than the
+   header, which then spills past the panel and puts Close under the dock. Half
+   keeps a header and a strip of body. The slot caps it, so a slot with no more
+   than that (the one strip) keeps its single height. */
+.bottom-sheet--half.sys-room-comments {
+  min-block-size: min(6rem, 100%);
+}
+
 .bottom-sheet--half:has(.modifier-inspector),
 .bottom-sheet--half:has(.range-actions--sheet) {
   height: min(75%, 32rem);

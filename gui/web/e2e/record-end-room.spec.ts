@@ -764,6 +764,77 @@ test.describe("End room from the Record header", () => {
     });
   }
 
+  // The half detent at large text (#4660): the sheet's header wraps to two rows
+  // (title, then its 44 px-per-rem actions), so a half panel shorter than that
+  // header lets it and Close spill under the dock. Every size that keeps the
+  // usual slot must hold the whole header, Close included, above the dock.
+  for (const [width, height, percent] of [
+    [375, 667, 150],
+    [375, 667, 200],
+    [320, 568, 150],
+    [320, 568, 200],
+    [360, 480, 150],
+    [360, 480, 200],
+  ] as const) {
+    test(`${width}x${height} live phase at ${percent}% text: the sheet holds its whole header and Close above the dock`, async ({
+      browser,
+    }: {
+      browser: Browser;
+    }) => {
+      test.slow();
+      await inLiveSheet(
+        browser,
+        [width, height],
+        percent,
+        async ({ host, sheet }) => {
+          await settleSheet(sheet);
+          await expect(sheet).toHaveClass(/bottom-sheet--half/);
+          const e = await sheetEdges(host);
+          const chrome = await sheet
+            .locator(".bottom-sheet-chrome")
+            .evaluate((el) => ({
+              height: el.getBoundingClientRect().height,
+              fits: el.scrollHeight <= el.clientHeight + 1,
+            }));
+          expect(
+            e.panel.bottom - e.panel.top,
+            "the panel is at least as tall as the sheet's header",
+          ).toBeGreaterThanOrEqual(chrome.height - 1);
+          for (const [name, edge] of [
+            ["the sheet", e.panel],
+            ["the sheet header", e.header],
+            ["Close", e.close],
+          ] as const) {
+            expect(
+              edge.bottom,
+              `${name} is above the dock`,
+            ).toBeLessThanOrEqual(e.dockTop + 1);
+          }
+          expect(
+            e.header.bottom,
+            "the sheet header ends inside the panel",
+          ).toBeLessThanOrEqual(e.panel.bottom + 1);
+          expect(chrome.fits, "the header's content fits its box").toBe(true);
+          expect(
+            await hitsSelf(sheet.getByRole("button", { name: "Close" })),
+            "Close is what a tap reaches, whole",
+          ).toBe(true);
+          const lower = await sheet
+            .getByRole("button", { name: "Close" })
+            .evaluate((button) => {
+              const r = button.getBoundingClientRect();
+              const hit = document.elementFromPoint(
+                r.left + r.width / 2,
+                r.bottom - 2,
+              );
+              return hit !== null && button.contains(hit);
+            });
+          expect(lower, "Close's lower edge is not under the dock").toBe(true);
+        },
+      );
+    });
+  }
+
   test("320x568 live phase at 100% text: the sheet is one strip and keeps to the slot under the header", async ({
     browser,
   }: {
