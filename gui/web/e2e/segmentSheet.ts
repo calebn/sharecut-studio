@@ -52,7 +52,6 @@ export async function expectActionsInBody(
   }
 }
 
-/** Large text on a short phone: Full over the app header, Close only, the slider kept. */
 export async function expectFullWithoutResizeButtons(sheet: Locator) {
   await expect(sheet).toHaveClass(/bottom-sheet--full/);
   await expect(sheet.locator(".bottom-sheet-resize-action")).toHaveCount(0);
