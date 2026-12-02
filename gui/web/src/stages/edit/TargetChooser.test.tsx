@@ -326,6 +326,15 @@ describe("TargetChooser keyboard and focus", () => {
     expect(onPick.mock.calls).toEqual([["comment-1"]]);
   });
 
+  it("picks the focused chip with Space alone", async () => {
+    const user = userEvent.setup();
+    const onPick = vi.fn();
+    render(<TargetChooser {...props({ onPick })} />);
+    await waitFor(() => expect(chips()[0]).toHaveFocus());
+    await user.keyboard("{ArrowRight} ");
+    expect(onPick.mock.calls).toEqual([["comment-1"]]);
+  });
+
   it("picks once per open: a second activation after the first does nothing", async () => {
     const onPick = vi.fn();
     render(<TargetChooser {...props({ onPick })} />);
