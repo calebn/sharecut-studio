@@ -1393,6 +1393,17 @@
   border-inline-start: 1px solid var(--color-border);
 }
 
+/* The standalone rail takes its width from the controls and wraps long status
+   text. When the viewport is short, its first action stays in the scroll area. */
+.sys-room-view[data-width="phone-landscape"]:not([data-embedded]) {
+  grid-template-columns: minmax(0, 1fr) fit-content(40%);
+
+  .sys-room-view-dock > .sys-dock {
+    container-type: normal;
+    justify-content: safe center;
+  }
+}
+
 .sys-room-view[data-width="phone-landscape"] .sys-dock-center {
   flex-direction: column;
   flex-wrap: nowrap;

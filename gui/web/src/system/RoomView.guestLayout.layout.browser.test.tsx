@@ -297,6 +297,89 @@ describe("the labelled dock on a portrait phone", () => {
   });
 });
 
+describe("the side dock on a landscape phone", () => {
+  it.each([
+    { seat: "guest", text: 100, first: "Mute" },
+    { seat: "guest", text: 200, first: "Mute" },
+    { seat: "producer", text: 200, first: "Comment" },
+  ] as const)(
+    "keeps every $seat action reachable at $text% text",
+    async ({ seat, text, first }) => {
+      const zoom = document.documentElement.style.fontSize;
+      document.documentElement.style.fontSize = `${text}%`;
+      try {
+        const room = await render(568, 320, {
+          seat,
+          viewerWidth: "phone-landscape",
+          phase: LIVE,
+          people: [OTHERS[0] as RoomPerson, ME],
+          page: true,
+        });
+        const dock = room.querySelector<HTMLElement>(".sys-dock")!;
+        const group = page.getByRole("group", { name: "Recording controls" });
+        const actions = [
+          first,
+          ...(seat === "guest" ? ["Comment"] : []),
+          "Comments",
+          "Leave room",
+        ];
+        expect(dock.scrollWidth).toBe(dock.clientWidth);
+        (
+          page.getByRole("heading", { level: 1 }).element() as HTMLElement
+        ).focus();
+        for (const name of actions) {
+          const action = group.getByRole("button", { name, exact: true });
+          await userEvent.tab();
+          if (
+            document.activeElement?.getAttribute("aria-label") === "Devices"
+          ) {
+            await userEvent.tab();
+          }
+          await expect.element(action).toHaveFocus();
+          const button = action.element();
+          const target = rect(button);
+          const rail = rect(dock);
+          expect(target.left).toBeGreaterThanOrEqual(rail.left);
+          expect(target.right).toBeLessThanOrEqual(rail.right);
+          expect(target.top).toBeGreaterThanOrEqual(rail.top);
+          expect(target.bottom).toBeLessThanOrEqual(rail.bottom);
+          const hit = document.elementFromPoint(
+            target.left + target.width / 2,
+            target.top + target.height / 2,
+          );
+          expect(hit?.closest("button")).toBe(button);
+        }
+      } finally {
+        document.documentElement.style.fontSize = zoom;
+      }
+    },
+  );
+
+  it("wraps the saving status within the rail at 200% text", async () => {
+    const zoom = document.documentElement.style.fontSize;
+    document.documentElement.style.fontSize = "200%";
+    try {
+      const room = await render(568, 320, {
+        seat: "guest",
+        viewerWidth: "phone-landscape",
+        phase: { kind: "saving", savedPeople: 0, totalPeople: 2, percent: 0 },
+        device: { uploading: true },
+        page: true,
+      });
+      const dock = room.querySelector<HTMLElement>(".sys-dock")!;
+      const status = room.querySelector<HTMLElement>(".sys-dock-status")!;
+      expect(status.textContent).toContain("keep this page open");
+      expect(status.scrollWidth).toBe(status.clientWidth);
+      expect(rect(status).left).toBeGreaterThanOrEqual(rect(dock).left);
+      expect(rect(status).right).toBeLessThanOrEqual(rect(dock).right);
+      const stage = room.querySelector(".sys-room-view-stage")!;
+      expect(rect(stage).width).toBeGreaterThan(rect(dock).width);
+    } finally {
+      document.documentElement.style.fontSize = zoom;
+    }
+  });
+});
+
 // The saving line starts at or below the last dock button's bottom edge at every
 // width: stacked by the container query up to 40rem (gap 28 px, dock 109.8 px), and
 // by flex wrap above it (gap 3.2 px, dock 101 px). The heights are what guard it.
