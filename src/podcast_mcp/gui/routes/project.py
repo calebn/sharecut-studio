@@ -134,12 +134,27 @@ def create_project(
     try:
         if requested:
             ensure_utf8_path(name)
-            target = Path(requested).expanduser().resolve()
+            expanded = Path(requested).expanduser()
+            if not expanded.is_absolute():
+                raise ValueError(
+                    f"{requested!a} is not an absolute folder path. "
+                    "Use a full path such as /home/you/episodes or ~/episodes."
+                )
+            target = expanded.resolve()
             ensure_utf8_path(target)
             if not os.path.lexists(target):
                 created_here = target
     except ValueError as exc:
         raise coded_exception_error(400, exc, code="project_path_invalid") from exc
+    except RuntimeError as exc:
+        raise coded_exception_error(
+            400,
+            ValueError(
+                f"Could not expand {requested!a}: no home folder was found for it. "
+                "Use a full path such as /home/you/episodes."
+            ),
+            code="project_path_invalid",
+        ) from exc
     try:
         if requested:
             workspace_dir = requested
