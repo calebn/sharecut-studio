@@ -167,9 +167,11 @@ describe("Original launch inside inserted silence", () => {
     timeline_start: 3,
     timeline_end: 8,
     timing: {
+      method: "test",
+      micro_fade_ms: 5,
       steps: [
-        { at: 6, delta_sec: -0.75, quiet: { start_s: 6, end_s: 6.75 } },
-        { at: 8, delta_sec: 0.75, quiet: { start_s: 8, end_s: 8 } },
+        { at: 6, delta_sec: -0.75 },
+        { at: 8, delta_sec: 0.75 },
       ],
     },
   });
