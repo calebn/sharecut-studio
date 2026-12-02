@@ -58,6 +58,13 @@ async function openFullInvite(page: Page) {
     // A slot with one height (667x360 at 200% text) has no Expand: every
     // detent already fills it (#4660).
     await expect(sheet.locator(".bottom-sheet-detent")).toHaveCount(0);
+    await expect(sheet.locator(".bottom-sheet-resize-action")).toHaveCount(0);
+    const heights = await sheet.evaluate((element) => ({
+      panel: element.getBoundingClientRect().height,
+      slot: (element.parentElement as HTMLElement).getBoundingClientRect()
+        .height,
+    }));
+    expect(Math.abs(heights.panel - heights.slot)).toBeLessThanOrEqual(1);
   }
   await sheet.evaluate(async (element) => {
     await Promise.all(

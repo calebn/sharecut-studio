@@ -139,7 +139,7 @@ export function BottomSheet({
   const headingRef = useRef<HTMLHeadingElement>(null);
   const swipe = useDrawerSwipe(panelRef, open ? drawer : undefined);
   const chromeRef = useRef<HTMLDivElement>(null);
-  const hasDrawer = drawer != null;
+  const pinsChrome = requested != null;
   const host = useSheetHost();
   // The slot's height when `fixed` was last decided, and a count that asks for
   // another decision. A drawer is measured only with its controls shown: the
@@ -196,7 +196,7 @@ export function BottomSheet({
   // does not do for a field it counts as partly in view.
   useEffect(() => {
     const panel = panelRef.current;
-    if (!open || !hasDrawer || !panel) return;
+    if (!open || !pinsChrome || !panel) return;
     const reveal = (event: FocusEvent) => {
       const chrome = chromeRef.current;
       if (chrome && event.target instanceof HTMLElement) {
@@ -205,7 +205,7 @@ export function BottomSheet({
     };
     panel.addEventListener("focusin", reveal);
     return () => panel.removeEventListener("focusin", reveal);
-  }, [open, hasDrawer, className]);
+  }, [open, pinsChrome, className]);
   // Dropping to the lowest detent, or opening there, shows the body's top. The
   // body keeps the scroll it had at a taller detent, which a short, large-text
   // screen would clamp to its end, leaving the first nudge out of view (#1762).

@@ -73,6 +73,12 @@ export async function expectResizes(
     // The cramped slot is one strip: every detent is as tall as the slot, so the
     // sheet offers no way to resize it (#4660).
     await expectNoResizeControls(sheet);
+    const heights = await sheet.evaluate((element) => ({
+      panel: element.getBoundingClientRect().height,
+      slot: (element.parentElement as HTMLElement).getBoundingClientRect()
+        .height,
+    }));
+    expect(Math.abs(heights.panel - heights.slot)).toBeLessThanOrEqual(1);
     await reached();
     return;
   }
