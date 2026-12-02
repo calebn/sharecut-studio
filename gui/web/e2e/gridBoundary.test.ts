@@ -64,6 +64,11 @@ const AXIS_LOOPS: Record<string, { loops: number; reason: string }> = {
     reason:
       "the proof screenshots of the unsent cover with Join again are filed per theme, so both are the subject (#3834)",
   },
+  "record-join-edges.spec.ts": {
+    loops: 2,
+    reason:
+      "the invalid invite cover review captures both themes per viewport; the full-room cover pairs one theme with each viewport (#3834)",
+  },
   "guest-seek.spec.ts": {
     loops: 1,
     reason:
