@@ -2213,6 +2213,109 @@ test.describe("join sheet on a phone", () => {
     }
   });
 
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`the short phone join sheet shows a scroll cue before its footer is visible in ${colorScheme}`, async ({
+      browser,
+    }) => {
+      const size = { width: 360, height: 640 };
+      await withJoinRoom(
+        browser,
+        { ...PHONE_GUEST, viewport: size, screen: size, colorScheme },
+        async (guest, token) => {
+          await openRecordLink(guest, token);
+          await guest.evaluate(() => {
+            document.documentElement.style.fontSize = "32px";
+          });
+          const panel = await settledPanel(guest);
+          const decline = panel.getByRole("button", { name: "Not now" });
+          await expect(decline).not.toBeInViewport();
+
+          const edgeIsShaded = async () => {
+            const { x, y, width, height } = await boxOf(panel);
+            const clip = {
+              x: Math.floor(x + width / 2),
+              y: Math.floor(y + height) - 4,
+              width: 1,
+              height: 1,
+            };
+            const edge = await guest.screenshot({ clip, scale: "css" });
+            const previous = await panel.evaluate((node) => {
+              const previous = node.style.backgroundImage;
+              node.style.backgroundImage = "none";
+              return previous;
+            });
+            try {
+              const unshaded = await guest.screenshot({ clip, scale: "css" });
+              return !edge.equals(unshaded);
+            } finally {
+              await panel.evaluate((node, value) => {
+                node.style.backgroundImage = value;
+              }, previous);
+            }
+          };
+
+          expect(await edgeIsShaded()).toBe(true);
+          for (
+            let tab = 0;
+            tab < 12 &&
+            !(await decline.evaluate((el) => el === document.activeElement));
+            tab += 1
+          ) {
+            await guest.keyboard.press("Tab");
+          }
+          await expect(decline).toBeFocused();
+          await expect(decline).toBeInViewport({ ratio: 1 });
+          expect(await edgeIsShaded()).toBe(false);
+          await guest.keyboard.press("Enter");
+          await expect(panel).toBeHidden();
+        },
+      );
+    });
+  }
+
+  test("large text keeps both phone headphone labels inside their buttons", async ({
+    browser,
+  }) => {
+    const size = { width: 320, height: 568 };
+    await withJoinRoom(
+      browser,
+      { ...PHONE_GUEST, viewport: size, screen: size },
+      async (guest, token) => {
+        await openRecordLink(guest, token);
+        await guest.evaluate(() => {
+          document.documentElement.style.fontSize = "32px";
+        });
+        const headphones = guest.getByRole("group", {
+          name: "Wearing headphones",
+        });
+        const buttons = headphones.getByRole("button");
+        await expect(buttons).toHaveCount(2);
+
+        const sizes = await buttons.evaluateAll((elements) =>
+          elements.map((element) => {
+            const button = element.getBoundingClientRect();
+            const label = document.createRange();
+            label.selectNodeContents(element);
+            return {
+              top: button.top,
+              height: button.height,
+              contentsFit: [...label.getClientRects()].every(
+                (rect) =>
+                  rect.left >= button.left &&
+                  rect.right <= button.right &&
+                  rect.top >= button.top &&
+                  rect.bottom <= button.bottom,
+              ),
+            };
+          }),
+        );
+        expect(sizes.map((item) => item.contentsFit)).toEqual([true, true]);
+        expect(sizes[0].top).toBe(sizes[1].top);
+        expect(sizes.every((item) => item.height >= TOUCH_MIN)).toBe(true);
+      },
+    );
+  });
+
   test("the consent sentence is never clipped and Details is in view beside Join and record", async ({
     browser,
   }: {
