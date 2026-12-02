@@ -35,6 +35,18 @@ sys.stdout.write(fixture.read_text())
 """
 
 Run = Callable[..., tuple[int, str, str]]
+Check = tuple[int, str, str, str, str]
+LANE_PLAN = (
+    ("gates", "main", "lane-gates"),
+    ("live", "main", "lane-live"),
+    ("regression", "main", "lane-regression"),
+    ("audit", "security", "lane-audit-a"),
+    ("audit", "design", "lane-audit-b"),
+)
+
+
+def passing(jobs: tuple[str, ...], start: int = 1) -> list[Check]:
+    return [(i, job, "completed", "success", "github-actions") for i, job in enumerate(jobs, start)]
 
 
 class Gh:
@@ -45,7 +57,7 @@ class Gh:
         body = {"state": state, "draft": draft, "merged": False, "head": {"sha": head}}
         self._write(f"repos/{REPO}/pulls/{PR}", json.dumps(body))
 
-    def checks(self, runs: list[tuple[int, str, str, str, str]], head: str = HEAD) -> None:
+    def checks(self, runs: list[Check], head: str = HEAD) -> None:
         lines = [
             "\t".join((str(i), name, status, concl, app)) for i, name, status, concl, app in runs
         ]
@@ -54,12 +66,7 @@ class Gh:
         )
 
     def green(self) -> None:
-        self.checks(
-            [
-                (i, job, "completed", "success", "github-actions")
-                for i, job in enumerate(REQUIRED, 1)
-            ]
-        )
+        self.checks(passing(REQUIRED))
 
     def _write(self, path: str, text: str) -> None:
         (self.fixtures / path.replace("/", "__")).write_text(text)
@@ -113,11 +120,19 @@ def lines(repo: Path, issue: int = 1) -> list[str]:
     return ledger_file(repo, issue).read_text().splitlines()
 
 
-def step(run: Run, name: str, agent: str, result: str = "done", issue: int = 1) -> None:
-    code, _, err = run(
-        "step", issue, name, "--agent", agent, "--evidence", "commit:abc1234", "--result", result
-    )
+def try_step(
+    run: Run, name: str, agent: str, result: str = "done", evidence: str = "commit:abc1234"
+) -> tuple[int, str, str]:
+    return run("step", 1, name, "--agent", agent, "--evidence", evidence, "--result", result)
+
+
+def step(run: Run, name: str, agent: str, result: str = "done") -> None:
+    code, _, err = try_step(run, name, agent, result)
     assert code == 0, err
+
+
+def claim(run: Run) -> None:
+    assert run("claim", 1, "--playbook", "feature", "--agent", "impl-agent")[0] == 0
 
 
 def lane(
@@ -139,9 +154,9 @@ def lane(
     )  # fmt: skip
 
 
-def log_steps(run: Run, *, skip: tuple[str, ...] = ()) -> None:
-    assert run("claim", 1, "--playbook", "feature", "--agent", "impl-agent")[0] == 0
-    for name in ("bound", "how", "architect", "implement", "self-proof"):
+def log_steps(run: Run, *, skip: tuple[str, ...] = (), planning: str = "architect") -> None:
+    claim(run)
+    for name in ("bound", "how", planning, "implement", "self-proof"):
         if name not in skip:
             step(run, name, "impl-agent" if name in ("implement", "self-proof") else "planner")
     for name in ("deslop", "no-comments", "interrogate", "swarm"):
@@ -154,13 +169,14 @@ def ok_lane(run: Run, repo: Path, name: str, focus: str, agent: str) -> None:
     assert code == 0, err
 
 
+def ok_lanes(run: Run, repo: Path, plan: tuple[tuple[str, str, str], ...] = LANE_PLAN) -> None:
+    for name, focus, agent in plan:
+        ok_lane(run, repo, name, focus, agent)
+
+
 def full_ledger(run: Run, repo: Path) -> None:
     log_steps(run)
-    ok_lane(run, repo, "gates", "main", "lane-gates")
-    ok_lane(run, repo, "live", "main", "lane-live")
-    ok_lane(run, repo, "regression", "main", "lane-regression")
-    ok_lane(run, repo, "audit", "security", "lane-audit-a")
-    ok_lane(run, repo, "audit", "design", "lane-audit-b")
+    ok_lanes(run, repo)
 
 
 def gate(run: Run, head: str = HEAD) -> tuple[int, str, str]:
@@ -271,9 +287,7 @@ def test_a_draft_pr_refuses(run: Run, repo: Path, gh: Gh) -> None:
 
 def test_a_pending_rerun_hides_an_older_success(run: Run, repo: Path, gh: Gh) -> None:
     full_ledger(run, repo)
-    runs = [(i, job, "completed", "success", "github-actions") for i, job in enumerate(REQUIRED, 1)]
-    runs.append((99, REQUIRED[0], "in_progress", "", "github-actions"))
-    gh.checks(runs)
+    gh.checks([*passing(REQUIRED), (99, REQUIRED[0], "in_progress", "", "github-actions")])
 
     assert reasons(gate(run)[2]) == [f"required check {REQUIRED[0]} is in_progress"]
 
@@ -281,11 +295,7 @@ def test_a_pending_rerun_hides_an_older_success(run: Run, repo: Path, gh: Gh) ->
 def test_a_failed_required_check_refuses(run: Run, repo: Path, gh: Gh) -> None:
     full_ledger(run, repo)
     gh.checks(
-        [(1, REQUIRED[0], "completed", "failure", "github-actions")]
-        + [
-            (i, job, "completed", "success", "github-actions")
-            for i, job in enumerate(REQUIRED[1:], 2)
-        ]
+        [(1, REQUIRED[0], "completed", "failure", "github-actions"), *passing(REQUIRED[1:], 2)]
     )
 
     assert reasons(gate(run)[2]) == [f"required check {REQUIRED[0]} is failure"]
@@ -293,37 +303,21 @@ def test_a_failed_required_check_refuses(run: Run, repo: Path, gh: Gh) -> None:
 
 def test_a_missing_required_check_refuses(run: Run, repo: Path, gh: Gh) -> None:
     full_ledger(run, repo)
-    gh.checks(
-        [
-            (i, job, "completed", "success", "github-actions")
-            for i, job in enumerate(REQUIRED[1:], 1)
-        ]
-    )
+    gh.checks(passing(REQUIRED[1:]))
 
     assert reasons(gate(run)[2]) == [f"required check {REQUIRED[0]} is missing"]
 
 
 def test_a_same_named_run_from_another_app_is_ignored(run: Run, repo: Path, gh: Gh) -> None:
     full_ledger(run, repo)
-    runs = [
-        (i, job, "completed", "success", "github-actions") for i, job in enumerate(REQUIRED[1:], 1)
-    ]
-    runs.append((99, REQUIRED[0], "completed", "success", "some-other-app"))
-    gh.checks(runs)
+    gh.checks([*passing(REQUIRED[1:]), (99, REQUIRED[0], "completed", "success", "some-other-app")])
 
     assert reasons(gate(run)[2]) == [f"required check {REQUIRED[0]} is missing"]
 
 
 def test_a_missing_step_refuses(run: Run, repo: Path, gh: Gh) -> None:
     log_steps(run, skip=("how",))
-    for name, focus, agent in (
-        ("gates", "main", "lane-gates"),
-        ("live", "main", "lane-live"),
-        ("regression", "main", "lane-regression"),
-        ("audit", "security", "lane-audit-a"),
-        ("audit", "design", "lane-audit-b"),
-    ):
-        ok_lane(run, repo, name, focus, agent)
+    ok_lanes(run, repo)
 
     code, _, err = gate(run)
 
@@ -334,19 +328,8 @@ def test_a_missing_step_refuses(run: Run, repo: Path, gh: Gh) -> None:
 def test_an_optional_step_is_not_required_and_either_alternative_counts(
     run: Run, repo: Path, gh: Gh
 ) -> None:
-    assert run("claim", 1, "--playbook", "feature", "--agent", "impl-agent")[0] == 0
-    for name in ("bound", "how", "arena", "implement", "self-proof"):
-        step(run, name, "impl-agent" if name == "implement" else "planner")
-    for name in ("deslop", "no-comments", "interrogate", "swarm"):
-        step(run, name, "reviewer")
-    for name, focus, agent in (
-        ("gates", "main", "lane-gates"),
-        ("live", "main", "lane-live"),
-        ("regression", "main", "lane-regression"),
-        ("audit", "security", "lane-audit-a"),
-        ("audit", "design", "lane-audit-b"),
-    ):
-        ok_lane(run, repo, name, focus, agent)
+    log_steps(run, planning="arena")
+    ok_lanes(run, repo)
 
     assert gate(run)[0] == 0
 
@@ -360,17 +343,12 @@ def test_a_step_logged_after_the_first_lane_does_not_count(run: Run, repo: Path,
 
 
 def test_only_ui_proof_and_lab_may_be_skipped(run: Run, repo: Path) -> None:
-    assert run("claim", 1, "--playbook", "feature", "--agent", "impl-agent")[0] == 0
+    claim(run)
 
-    code, _, err = run(
-        "step", 1, "deslop", "--agent", "a", "--evidence", "commit:abc1234",
-        "--result", "skipped: not needed this time around",
-    )  # fmt: skip
+    code, _, err = try_step(run, "deslop", "a", "skipped: not needed this time around")
     assert (code, reasons(err)) == (1, ["step deslop may not be skipped"])
 
-    code, _, err = run(
-        "step", 1, "lab", "--agent", "a", "--evidence", "commit:abc1234", "--result", "skipped: no"
-    )
+    code, _, err = try_step(run, "lab", "a", "skipped: no")
     assert (code, reasons(err)) == (1, ["skip of lab needs a reason of at least 12 characters"])
 
     step(run, "lab", "a", "skipped: no audio change in this diff")
@@ -385,25 +363,19 @@ def test_a_forged_illegal_skip_is_caught_at_the_gate(run: Run, repo: Path, gh: G
 
 
 def test_reserved_step_names_are_refused(run: Run, repo: Path) -> None:
-    assert run("claim", 1, "--playbook", "feature", "--agent", "impl-agent")[0] == 0
+    claim(run)
 
     for name in ("claim", "gate"):
-        code, _, err = run(
-            "step", 1, name, "--agent", "a", "--evidence", "commit:abc1234", "--result", "x"
-        )
+        code, _, err = try_step(run, name, "a", "x")
         assert (code, reasons(err)) == (1, [f"step name {name} is reserved"])
 
 
 def test_a_step_needs_a_claim_and_real_evidence(run: Run, repo: Path) -> None:
-    code, _, err = run(
-        "step", 1, "bound", "--agent", "a", "--evidence", "commit:abc1234", "--result", "x"
-    )
+    code, _, err = try_step(run, "bound", "a", "x")
     assert (code, reasons(err)) == (1, ["row 1 must be a claim; run `claim` first"])
 
-    assert run("claim", 1, "--playbook", "feature", "--agent", "impl-agent")[0] == 0
-    code, _, err = run(
-        "step", 1, "bound", "--agent", "a", "--evidence", "nowhere.txt", "--result", "x"
-    )
+    claim(run)
+    code, _, err = try_step(run, "bound", "a", "x", evidence="nowhere.txt")
     assert code == 1
     assert "nowhere.txt is not a non-empty file" in err
 
@@ -433,14 +405,7 @@ def test_a_forged_implementer_audit_is_caught_at_the_gate(run: Run, repo: Path, 
 def test_the_implementer_may_not_review_their_own_work(run: Run, repo: Path, gh: Gh) -> None:
     log_steps(run)
     step(run, "deslop", "impl-agent")
-    for name, focus, agent in (
-        ("gates", "main", "lane-gates"),
-        ("live", "main", "lane-live"),
-        ("regression", "main", "lane-regression"),
-        ("audit", "security", "lane-audit-a"),
-        ("audit", "design", "lane-audit-b"),
-    ):
-        ok_lane(run, repo, name, focus, agent)
+    ok_lanes(run, repo)
 
     assert "implementer impl-agent also logged step deslop" in reasons(gate(run)[2])
 
@@ -465,7 +430,7 @@ def test_a_duplicate_output_is_refused_even_with_different_whitespace(run: Run, 
 
 
 def test_a_lane_warns_about_steps_not_yet_logged(run: Run, repo: Path) -> None:
-    assert run("claim", 1, "--playbook", "feature", "--agent", "impl-agent")[0] == 0
+    claim(run)
 
     code, _, err = lane(run, repo, "gates", "main", "lane-gates")
 
@@ -478,10 +443,7 @@ def test_a_lane_warns_about_steps_not_yet_logged(run: Run, repo: Path) -> None:
 
 def test_one_audit_focus_is_not_enough(run: Run, repo: Path, gh: Gh) -> None:
     log_steps(run)
-    ok_lane(run, repo, "gates", "main", "lane-gates")
-    ok_lane(run, repo, "live", "main", "lane-live")
-    ok_lane(run, repo, "regression", "main", "lane-regression")
-    ok_lane(run, repo, "audit", "security", "lane-audit-a")
+    ok_lanes(run, repo, LANE_PLAN[:-1])
 
     assert reasons(gate(run)[2]) == ["audit needs 2 distinct focus values, found 1"]
 
@@ -501,10 +463,7 @@ def test_an_error_rerun_by_a_fresh_agent_passes(run: Run, repo: Path, gh: Gh) ->
     log_steps(run)
     assert lane(run, repo, "gates", "main", "lane-flaky", "ERROR")[0] == 0
     ok_lane(run, repo, "gates", "main", "lane-fresh")
-    ok_lane(run, repo, "live", "main", "lane-live")
-    ok_lane(run, repo, "regression", "main", "lane-regression")
-    ok_lane(run, repo, "audit", "security", "lane-audit-a")
-    ok_lane(run, repo, "audit", "design", "lane-audit-b")
+    ok_lanes(run, repo, LANE_PLAN[1:])
 
     assert gate(run)[0] == 0
 
@@ -520,10 +479,7 @@ def test_an_error_rerun_by_the_same_agent_refuses(run: Run, repo: Path, gh: Gh) 
     log_steps(run)
     assert lane(run, repo, "gates", "main", "lane-gates", "ERROR")[0] == 0
     assert lane(run, repo, "gates", "main", "lane-gates", text="second try, green")[0] == 0
-    ok_lane(run, repo, "live", "main", "lane-live")
-    ok_lane(run, repo, "regression", "main", "lane-regression")
-    ok_lane(run, repo, "audit", "security", "lane-audit-a")
-    ok_lane(run, repo, "audit", "design", "lane-audit-b")
+    ok_lanes(run, repo, LANE_PLAN[1:])
 
     assert reasons(gate(run)[2]) == ["agent lane-gates has lane rows 11 and 12 at head"]
 
@@ -542,7 +498,7 @@ def test_every_reason_is_reported_together(run: Run, repo: Path, gh: Gh) -> None
 
 
 def test_claim_is_idempotent(run: Run, repo: Path) -> None:
-    assert run("claim", 1, "--playbook", "feature", "--agent", "impl-agent")[0] == 0
+    claim(run)
     code, out, _ = run("claim", 1, "--playbook", "feature", "--agent", "someone-else")
 
     assert (code, out) == (0, "issue 1 is already claimed as feature\n")
@@ -550,7 +506,7 @@ def test_claim_is_idempotent(run: Run, repo: Path) -> None:
 
 
 def test_a_second_claim_with_another_playbook_refuses(run: Run, repo: Path) -> None:
-    assert run("claim", 1, "--playbook", "feature", "--agent", "impl-agent")[0] == 0
+    claim(run)
 
     code, _, err = run("claim", 1, "--playbook", "bug-fix", "--agent", "impl-agent")
 
@@ -581,9 +537,7 @@ def test_a_broken_chain_refuses_new_rows(run: Run, repo: Path) -> None:
     path = ledger_file(repo)
     path.write_text(path.read_text().replace("planner", "intruder", 1))
 
-    code, _, err = run(
-        "step", 1, "pin", "--agent", "a", "--evidence", "commit:abc1234", "--result", "x"
-    )
+    code, _, err = try_step(run, "pin", "a", "x")
 
     assert code == 1
     assert reasons(err) == ["ledger is broken, not appending: row 2: hash mismatch, row was edited"]
@@ -648,7 +602,7 @@ def test_the_ledger_is_shared_by_every_worktree_of_a_clone(
     )
     linked = tmp_path / "linked"
     subprocess.run(["git", "worktree", "add", "-q", str(linked)], cwd=repo, check=True)
-    assert run("claim", 1, "--playbook", "feature", "--agent", "impl-agent")[0] == 0
+    claim(run)
 
     monkeypatch.chdir(linked)
 
