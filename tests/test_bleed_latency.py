@@ -295,7 +295,8 @@ def test_realign_lands_on_the_latency_and_then_makes_no_move(
     again = run_conversation_align(late_audra.project, defaults=rescored)
 
     assert (aligned, once, bh.geometry(late_audra, "audra")) == ((0.12, 240.0, 0.0),) * 3
-    assert "kept audra, lana (bleed lag inside the deadband; not moved)" in again.summary()
+    assert "1 moved (audra:-0.12s/bleed_lag)" in again.summary()
+    assert "kept lana (bleed lag inside the deadband; not moved)" in again.summary()
 
 
 def test_align_settings_override_tolerance_and_deadband(tmp_path: Path) -> None:

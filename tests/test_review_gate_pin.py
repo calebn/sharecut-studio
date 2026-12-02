@@ -482,13 +482,25 @@ def test_align_done_records_plan_digest_and_goes_stale_with_the_artifact(
 ) -> None:
     p = _project(tmp_path)
     plans: list[dict[str, Any]] = [
-        {"track_id": "a", "clip_id": "c1", "method": "bleed", "offset_sec": 0.5}
+        {
+            "track_id": "a",
+            "clip_id": "c1",
+            "method": "bleed",
+            "offset_sec": 0.5,
+            "detail": "matched 4 phrases",
+            "proposal": None,
+        }
     ]
     _write_artifact(p, plans)
     payload = ALIGN_GATE.mark_done(p)
-    digest = hashlib.sha256(json.dumps(plans, sort_keys=True, separators=(",", ":")).encode())
+    prose_free = [
+        {k: v for k, v in row.items() if k not in ("detail", "proposal")} for row in plans
+    ]
+    digest = hashlib.sha256(json.dumps(prose_free, sort_keys=True, separators=(",", ":")).encode())
     assert payload["accepted_plan_digest"] == digest.hexdigest()
     assert list(payload)[-2:] == ["accepted_drift", "accepted_plan_digest"]
+    assert ALIGN_GATE.is_clear(p) is True
+    _write_artifact(p, [{**plans[0], "detail": "matched 5 phrases"}])
     assert ALIGN_GATE.is_clear(p) is True
     _write_artifact(p, [{**plans[0], "offset_sec": 3.0}])
     assert ALIGN_GATE.is_clear(p) is False

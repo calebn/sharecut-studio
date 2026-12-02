@@ -75,11 +75,23 @@ def _plan_move_sec(p: dict[str, Any]) -> float:
     return float(p.get("offset_sec") or 0.0)
 
 
-def _plan_digest(payload: dict[str, Any]) -> str:
-    """Identity of the candidate set accepted by a person, independent of clip edits."""
-    plans = payload.get("plans") or []
+_PROSE_FIELDS = frozenset({"detail", "proposal"})
+
+
+def _digest_of(plans: list[Any]) -> str:
     encoded = json.dumps(plans, sort_keys=True, separators=(",", ":")).encode()
     return hashlib.sha256(encoded).hexdigest()
+
+
+def _plan_digest(payload: dict[str, Any]) -> str:
+    """Identity of the candidate set accepted by a person, independent of clip edits and prose."""
+    plans = payload.get("plans") or []
+    return _digest_of([{k: v for k, v in p.items() if k not in _PROSE_FIELDS} for p in plans])
+
+
+def _digest_covers(stored: object, payload: dict[str, Any]) -> bool:
+    """Whether ``stored`` is this artifact's digest, or the whole-row one older accepts wrote."""
+    return stored in (_plan_digest(payload), _digest_of(payload.get("plans") or []))
 
 
 def _accept_covers_current_artifact(project: EpisodeProject, data: dict[str, Any] | None) -> bool:
@@ -89,7 +101,7 @@ def _accept_covers_current_artifact(project: EpisodeProject, data: dict[str, Any
     digest = (data or {}).get("accepted_plan_digest")
     if artifact is None:
         return digest is None  # old status written when no artifact existed
-    return digest == _plan_digest(artifact)
+    return _digest_covers(digest, artifact)
 
 
 def large_align_moves(plans: list[dict[str, Any]], *, threshold: float) -> list[dict[str, Any]]:
@@ -343,7 +355,7 @@ def alignment_drift_report(
             for tid, rel in found.drift.items()
         ]
         status_data = ALIGN_GATE.load(project) or {}
-        if status_data.get("accepted_plan_digest") != _plan_digest(payload):
+        if not _digest_covers(status_data.get("accepted_plan_digest"), payload):
             findings += [
                 f"Track '{p.get('track_id')}' clip '{p.get('clip_id')}' has an unconfirmed "
                 f"{_plan_move_sec(p):+.1f}s align candidate held at 0 and the alignment "

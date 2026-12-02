@@ -62,6 +62,16 @@ def align_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> StepSumma
 
     clips = [clip.model_copy(deep=True) for clip in project.clips]
     try:
+        before = ALIGN_GATE.load(project)
+    except ValueError:
+        before = None
+    was_reviewed = (
+        (before or {}).get("status") in ("done", "waived")
+        and (before or {}).get("source") not in ("align", "unattended")
+        and not (defaults.get("align") or {}).get("realign")
+        and ALIGN_GATE.data_is_clear(project, before)
+    )
+    try:
         result = run_conversation_align(project, defaults=defaults)
         if result.skipped_reason:
             ALIGN_GATE.mark_done(
@@ -69,7 +79,7 @@ def align_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> StepSumma
                 source="align",
                 notes=f"skipped: {result.skipped_reason}",
             )
-        else:
+        elif not (was_reviewed and ALIGN_GATE.data_is_clear(project, before)):
             ALIGN_GATE.mark_pending(project, notes="after align_tracks")
         # Judges everything before it changes words or comments, so a failure here
         # leaves them as they were and only the clips need restoring.

@@ -422,6 +422,87 @@ def test_a_timed_rerun_over_the_same_lane_is_kept_and_a_changed_lane_is_not(
     assert again.offset_sec == pytest.approx(-0.12)
 
 
+def _recorded_method(project: EpisodeProject) -> str:
+    return next(iter((project.meta.ingest_alignment or {}).values())).align_method
+
+
+def _placed_by(tmp_path: Path, method: str, *, timed: bool = False) -> EpisodeProject:
+    project = _lane(tmp_path)
+    plan = ClipAlignPlan("t", "c", -0.12, method, timing=_skip_step() if timed else None)
+    assert _apply(project, plan) == 1
+    return project
+
+
+def test_a_kept_plan_at_a_recorded_bleed_lag_placement_is_relabelled_bleed_lag(
+    tmp_path: Path,
+) -> None:
+    project = _placed_by(tmp_path, "bleed_lag")
+    (clip,) = project.clips
+    before = clip.model_dump()
+    plan = ClipAlignPlan("t", "c", -0.12, "bleed_lag_kept", detail="within the deadband")
+
+    assert _apply(project, plan) == 1
+
+    assert (plan.method, plan.offset_sec, plan.timing) == ("bleed_lag", -0.12, None)
+    assert project.clips[0].model_dump() == before
+    assert _recorded_method(project) == "bleed_lag"
+
+
+def test_a_relabelled_kept_plan_leaves_a_timed_clip_as_it_is(
+    tmp_path: Path,
+) -> None:
+    project = _placed_by(tmp_path, "bleed_lag", timed=True)
+    before = project.clips[0].model_dump()
+    plan = ClipAlignPlan("t", "c", 0.0, "bleed_lag_kept")
+
+    _apply(project, plan)
+
+    (clip,) = project.clips
+    assert plan.method == "bleed_lag"
+    assert clip.model_dump() == before
+    assert clip.timing is not None
+    assert plan.timing == clip.timing and plan.timing is not clip.timing
+
+
+def test_a_kept_plan_stays_kept_at_a_record_another_method_made(tmp_path: Path) -> None:
+    project = _placed_by(tmp_path, "bleed")
+    before = project.clips[0].model_dump()
+    plan = ClipAlignPlan("t", "c", -0.12, "bleed_lag_kept")
+
+    _apply(project, plan)
+
+    assert plan.method == "bleed_lag_kept"
+    assert project.clips[0].model_dump() == before
+
+
+def test_a_kept_plan_stays_kept_when_the_clip_sits_off_its_recorded_placement(
+    tmp_path: Path,
+) -> None:
+    project = _placed_by(tmp_path, "bleed_lag")
+    project.clips[0].timeline_start += 0.5
+    plan = ClipAlignPlan("t", "c", -0.12, "bleed_lag_kept")
+
+    _apply(project, plan)
+
+    assert plan.method == "bleed_lag_kept"
+    assert _recorded_method(project) == "bleed_lag_kept"
+
+
+def test_a_kept_plan_with_a_skipped_reason_is_not_relabelled(tmp_path: Path) -> None:
+    project = _placed_by(tmp_path, "bleed_lag")
+    plan = ClipAlignPlan(
+        "t",
+        "c",
+        -0.12,
+        "bleed_lag_kept",
+        skipped_reason="timing map unusable; track left unchanged",
+    )
+
+    _apply(project, plan)
+
+    assert plan.method == "bleed_lag_kept"
+
+
 def test_a_legacy_piece_whose_edge_cuts_the_quiet_span_gets_no_timing() -> None:
     segments = [_segment(0.0, -0.12), _segment(182.81, -0.2, (152.5, 213.0))]
 
