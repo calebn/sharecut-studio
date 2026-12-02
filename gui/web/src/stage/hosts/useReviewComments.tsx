@@ -43,7 +43,7 @@ import {
   restoreOutbox,
   waitingSlot,
 } from "../../state/outboxStore";
-import { listenLayoutOf } from "../../state/stageRoutes";
+import { usesListenLayout } from "../../state/stageRoutes";
 import { useUnsentText } from "../../state/unsentText";
 import { useDaw } from "../../state/useDaw";
 import { CommentCard } from "../../system/CommentCard";
@@ -123,7 +123,7 @@ export function useReviewComments(guest: boolean) {
   const mayAction = canSetAction(projectPath, capabilities);
   // The phone Viewer and Commenter page opens the field from the dock, closes
   // it without losing the text, and plays on again if the dock paused it.
-  const listen = listenLayoutOf(shell, guestMode, handheld);
+  const listen = usesListenLayout(shell, guestMode, handheld);
   // Any other guest always has the field, docked at the foot on a phone.
   const showComposer =
     mayComment && (commentDraft !== null || (guest && !listen));

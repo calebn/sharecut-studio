@@ -1,5 +1,5 @@
 import { canApplyPass12, canComment, guestMayRange } from "../shareMode";
-import { listenLayoutOf } from "../state/stageRoutes";
+import { usesListenLayout } from "../state/stageRoutes";
 import type { ShellBreakpoint } from "../state/types";
 import type { TouchGestureId } from "../timeline/inputContract";
 import type { ProjectView } from "../types/project";
@@ -218,7 +218,7 @@ export function gestureNeeds(
     project != null &&
     canApplyPass12(projectPath, guestMode, shareCapabilities);
   const timeline =
-    project != null && (edit || !listenLayoutOf(shell, guestMode, handheld));
+    project != null && (edit || !usesListenLayout(shell, guestMode, handheld));
   const decide = project != null && guestMode == null;
   return {
     edit,

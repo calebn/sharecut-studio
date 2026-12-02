@@ -19,7 +19,7 @@ import { GuestListen } from "../../stages/guest/GuestListen";
 import { listenScriptOf } from "../../stages/guest/listenLayout";
 import { useGuestReading } from "../../stages/guest/useGuestReading";
 import { useDawStore } from "../../state/dawStore";
-import { listenLayoutOf, stageRoleOf } from "../../state/stageRoutes";
+import { stageRoleOf, usesListenLayout } from "../../state/stageRoutes";
 import { Skeleton } from "../../system/Skeleton";
 import { GuestPlayerCard } from "../frame/GuestPlayerCard";
 import { playerPlacementOf } from "../frame/playerPlacement";
@@ -98,7 +98,7 @@ function ReviewHostAdapter({
     handheld,
     hasAudio: true,
   });
-  const listening = listenLayoutOf(shell, guestMode, handheld);
+  const listening = usesListenLayout(shell, guestMode, handheld);
   useLayoutEffect(() => {
     dispatchComposer({ type: "layout", listen: listening });
   }, [listening]);

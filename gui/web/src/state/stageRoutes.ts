@@ -48,7 +48,7 @@ export function listensOn(
   );
 }
 
-export function listenLayoutOf(
+export function usesListenLayout(
   shell: ShellBreakpoint,
   guestMode: string | null,
   handheld: boolean,
