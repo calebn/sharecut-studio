@@ -39,7 +39,7 @@ Episode numbers are automatic: the first `feed_write` of an episode takes the sh
 
 ## Write the feed file
 
-`feed_read` first. When no finding is a `blocker`, `feed_write(project_path)` writes the file and the export job keeps it current. A `blocker` names what is missing (the hosting address, an exported MP3, the show details); fix those, not the file. `file` in the view says `stale` when the file no longer matches the listing.
+`feed_read` first. When no finding is a `blocker`, `feed_write(project_path)` writes the file and the export job keeps it current. A `blocker` names what is missing (the hosting address, an exported MP3, the show details); fix those, not the file. `file` in the view says `stale` when the file no longer matches the listing. A stored person attribute (role, group, picture or link) or hand-written `channel.mediaUrl` pin that its rule refuses also blocks writing; fix a person attribute with `feed_set` or `feed_unset` on the key the blocker names, and tell the person a bad `channel.mediaUrl` pin must be removed from the show file by hand.
 
 ## Write the intro
 
