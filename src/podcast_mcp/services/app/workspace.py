@@ -85,13 +85,12 @@ def resolve_workspace_dir(requested: Path | str) -> Path:
         user = text[1:].replace("\\", "/").split("/", 1)[0] if text.startswith("~") else ""
         reason = f"there is no user named {user!a}" if user else "no home folder was found for it"
         raise CodedValueError(
-            f"Could not expand {text!a}: {reason}. Use a full path such as /home/you/episodes.",
+            f"Could not expand {text!a}: {reason}. Use a full path such as ~/episodes.",
             code="project_path_invalid",
         ) from exc
     if not expanded.is_absolute():
         raise CodedValueError(
-            f"{text!a} is not an absolute folder path. "
-            "Use a full path such as /home/you/episodes or ~/episodes.",
+            f"{text!a} is not an absolute folder path. Use a full path such as ~/episodes.",
             code="project_path_invalid",
         )
     loop = CodedValueError(

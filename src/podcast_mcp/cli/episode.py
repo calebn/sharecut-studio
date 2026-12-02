@@ -6,8 +6,7 @@ from pathlib import Path
 import typer
 
 from podcast_mcp.project.upgrade import upgrade_workspace
-from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.app.workspace import resolve_workspace_dir
+from podcast_mcp.services.app import ProjectWorkspace, resolve_workspace_dir
 from podcast_mcp.services.document import EpisodeService, TimelineService, TranscriptService
 from podcast_mcp.services.pipeline import WHISPER_MODEL_IDS
 

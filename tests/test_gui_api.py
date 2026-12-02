@@ -1753,7 +1753,7 @@ def test_api_project_create_no_home_is_400_not_500(tmp_path, monkeypatch) -> Non
     assert res.headers["X-Sharecut-Error-Code"] == "project_path_invalid"
     assert "Could not expand" in res.text
     assert "no home folder was found for it" in res.text
-    assert "Use a full path such as /home/you/episodes." in res.text
+    assert "Use a full path such as ~/episodes." in res.text
     assert not (tmp_path / "ws").exists()
     assert not (tmp_path / "something").exists()
 

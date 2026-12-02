@@ -3,8 +3,7 @@ from __future__ import annotations
 from mcp.server import MCPServer
 
 from podcast_mcp.mcp.tools.agent_notify import notify_after_mutation
-from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.app.workspace import resolve_workspace_dir
+from podcast_mcp.services.app import ProjectWorkspace, resolve_workspace_dir
 from podcast_mcp.services.document import EpisodeService
 
 
