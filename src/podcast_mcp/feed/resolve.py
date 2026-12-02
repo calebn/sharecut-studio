@@ -27,6 +27,7 @@ from podcast_mcp.feed.fields import (
     Resolution,
     effective_template,
     lookup,
+    named_roster,
     person_key,
     person_spec,
     show_person_key,
@@ -292,7 +293,7 @@ def _check_stored_people(res: Resolution) -> None:
                 person_spec("episode", key, attr), stored.value, res
             ):
                 res.unusable_pins.add(key)
-    for person in res.show.roster if res.show else ():
+    for person in named_roster(res):
         for attr in _PERSON_CHECKED:
             value = getattr(person, attr)
             if not isinstance(value, str) or not (cleaned := clean_text(value)):

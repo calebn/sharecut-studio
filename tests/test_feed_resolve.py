@@ -2007,3 +2007,14 @@ def test_roster_twins_are_counted_on_the_cleaned_name_like_the_key(tmp_path: Pat
 
     assert _person_blockers(view) == []
     assert len([f for f in view.findings if f.severity == "warn" and f.key is None]) == 1
+
+
+@pytest.mark.parametrize("name", ["", "   ", "\x01 "], ids=["empty", "spaces", "control-and-space"])
+def test_a_host_list_entry_with_a_blank_name_is_ignored_and_never_listed(
+    tmp_path: Path, name: str
+) -> None:
+    view = _people(tmp_path, roster=(Person(ANA), Person(name, role="Wizard", img="ftp://x")))
+
+    assert _person_blockers(view) == []
+    assert [f for f in view.findings if f.severity == "warn" and f.key is None] == []
+    assert view.channel["channel.roster"].value == [f"{ANA} (host)"]
