@@ -245,7 +245,7 @@ for (const shell of [
       const sentence = toast.getByText(calm, { exact: true });
       await expect(sentence).toBeVisible();
       await expect(sentence).toBeInViewport();
-      await expect(page.locator(".ui-toast--error")).toHaveCount(0);
+      await expect(toast.filter({ hasText: calm })).toHaveClass("ui-toast");
       if (shell.touch) return;
       await withSuggestion(page, false, async () => {
         const preview = page.waitForRequest((request) =>

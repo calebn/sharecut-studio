@@ -985,7 +985,7 @@ it("says B has nothing to hear in the status tone, not as an error", async () =>
   const s = useDawStore.getState();
   expect(s.statusAnnouncement).toBe("Select a suggestion to hear it applied.");
   expect(s.feedbackToast?.message).toBe(s.statusAnnouncement);
-  expect(s.feedbackToast?.tone).not.toBe("error");
+  expect(s.feedbackToast?.tone).toBe("status");
 });
 
 it("keeps the error tone for another command that announces its refusal", async () => {
