@@ -1,4 +1,11 @@
-import { useEffect, useId, useRef, useState } from "react";
+import {
+  Fragment,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { type GuestLoadFailure, guestLoadCover } from "../../guestLoadFailure";
 import { useShortLayoutViewport } from "../../hooks/useShortLayoutViewport";
 import type { UnsentText } from "../../state/unsentText";
@@ -8,7 +15,11 @@ import {
   TRYING_LABEL,
   useCoverPress,
 } from "../../system/useCoverPress";
-import { NOT_SERVED_TITLE, type NotServed } from "../../utils/notServed";
+import {
+  NOT_SERVED_TITLE,
+  type NotServed,
+  notServedSentenceParts,
+} from "../../utils/notServed";
 
 const COPIED_MS = 3_000;
 const COPY_FAILED =
@@ -190,28 +201,56 @@ export function GuestPageCover({
   );
 }
 
+const OPEN_SERVED_ACTION = "open-served";
+
 export function NotServedCover({
   notServed,
+  requestedName = "",
   onNavigate,
 }: {
   notServed: NotServed;
+  requestedName?: string;
   onNavigate: (href: string) => void;
 }) {
+  const mainRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const main = mainRef.current;
+    if (!main) return;
+    const { activeElement, body } = main.ownerDocument;
+    if (!activeElement || activeElement === body) {
+      main
+        .querySelector<HTMLButtonElement>(
+          `[data-cover-action="${OPEN_SERVED_ACTION}"]`,
+        )
+        ?.focus();
+    }
+  }, []);
   return (
-    <Cover
-      size="page"
-      glyph="folder-open"
-      title={NOT_SERVED_TITLE}
-      primary={{
-        label: `Open ${notServed.name}`,
-        onClick: () => onNavigate(notServed.openHref),
-      }}
-      secondary={{
-        label: "All projects",
-        onClick: () => onNavigate(notServed.homeHref),
-      }}
-    >
-      {`This computer is open on ${notServed.name}.`}
-    </Cover>
+    <main ref={mainRef}>
+      <Cover
+        size="page"
+        glyph="folder-open"
+        title={NOT_SERVED_TITLE}
+        headingLevel="h1"
+        primary={{
+          label: `Open ${notServed.name}`,
+          onClick: () => onNavigate(notServed.openHref),
+          actionId: OPEN_SERVED_ACTION,
+          describedBySentence: true,
+        }}
+        secondary={{
+          label: "All projects",
+          onClick: () => onNavigate(notServed.homeHref),
+        }}
+      >
+        {notServedSentenceParts(requestedName, notServed.name).map((part) =>
+          part.name ? (
+            <bdi key={part.key}>{part.text}</bdi>
+          ) : (
+            <Fragment key={part.key}>{part.text}</Fragment>
+          ),
+        )}
+      </Cover>
+    </main>
   );
 }

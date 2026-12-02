@@ -2631,6 +2631,28 @@ html[data-shell="phone"] .sys-toast-dock {
   gap: var(--space-3);
 }
 
+/* Laptop: text buttons take the control height, the primary the desktop primary (36) and, on a page-size cover, the page-level primary (40). Touch sizes come from ui.css (coarse) and the phone rule below, which comes later and wins at equal specificity. */
+@media (pointer: fine) {
+  .sys-cover-actions .ui-control {
+    min-block-size: var(--control-height);
+  }
+
+  .sys-cover-actions .ui-control.primary {
+    min-block-size: var(--target-primary-desktop);
+  }
+
+  :where(.sys-cover--page) .sys-cover-actions .ui-control.primary {
+    min-block-size: var(--target-primary-page);
+  }
+}
+
+/* A long episode name in a button label wraps instead of widening the cover. */
+.sys-cover-actions .ui-control {
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
 .sys-cover-actions--status {
   --sys-cover-status-line: calc(var(--font-size-body) * 1.4);
 }

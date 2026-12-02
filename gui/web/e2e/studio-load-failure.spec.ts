@@ -3,6 +3,7 @@ import path from "node:path";
 import { inflateRawSync } from "node:zlib";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { expectPageAxeClean } from "./axe";
+import { heightMatches, tokenPixels } from "./coverHeights";
 import { assertDisposableE2eProject, e2eProjectPath } from "./env";
 import { fontsReady } from "./fontsReady";
 import {
@@ -112,6 +113,10 @@ async function openHostWithoutProject(page: Page, projectPath: string) {
   assertDisposableE2eProject(projectPath);
   await page.goto(`/?project=${encodeURIComponent(projectPath)}`);
   await waitForFrame(page);
+}
+
+async function matchMediaMatches(page: Page, query: string) {
+  return page.evaluate((q) => window.matchMedia(q).matches, query);
 }
 
 async function pressOn(cover: Locator, name: string, size: Size) {
@@ -676,6 +681,139 @@ test.describe("a host whose computer is open on another episode", () => {
       } finally {
         removeRelocatedE2eProject(other.workspaceDir);
       }
+    });
+  });
+
+  test.describe("on a laptop, for a link to an episode this computer is not open on", () => {
+    test.use({
+      viewport: { width: SIZES[1].width, height: SIZES[1].height },
+      hasTouch: false,
+    });
+
+    test("names the episode, focuses Open, sizes its buttons and opens the open one on Enter", async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      await withShareableProject(async (projectPath) => {
+        const other = createRelocatedE2eProject("sharecut-e2e-other-");
+        try {
+          assertDisposableE2eProject(projectPath);
+          await switchE2eProject(other.projectPath);
+          await page.goto(`/?project=${encodeURIComponent(projectPath)}`);
+          const main = page.getByRole("main");
+          await expect(main.getByRole("heading", { level: 1 })).toHaveText(
+            NOT_SERVED_TITLE,
+          );
+          const sentence = main.locator(".sys-cover-text");
+          const open = main.getByRole("button", { name: /^Open / });
+          await expect(open).toBeFocused();
+          const served = (await open.innerText()).replace(/^Open /, "");
+          await expect(sentence).toHaveText(
+            `The link is for "${hostName(projectPath)}", but this computer is open on "${served}".`,
+          );
+          expect(await sentence.textContent()).not.toMatch(/[\\/]/);
+          await expect(open).toHaveAccessibleDescription(
+            await sentence.innerText(),
+          );
+
+          const home = main.getByRole("button", { name: "All projects" });
+          expect(await matchMediaMatches(page, "(pointer: fine)")).toBe(true);
+          const primary = await tokenPixels(page, "--target-primary-page");
+          const control = await tokenPixels(page, "--control-height");
+          expect(primary).toBe(40);
+          expect(control).toBe(32);
+          expect(
+            heightMatches((await open.boundingBox())?.height ?? 0, primary),
+          ).toBe(true);
+          expect(
+            heightMatches((await home.boundingBox())?.height ?? 0, control),
+          ).toBe(true);
+          await expectPageAxeClean(page);
+
+          await page.keyboard.press("Enter");
+          await expect(page).toHaveURL(
+            new RegExp(
+              `project=${encodeURIComponent(other.projectPath).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`,
+            ),
+          );
+        } finally {
+          await switchE2eProject(projectPath);
+          removeRelocatedE2eProject(other.workspaceDir);
+        }
+      });
+    });
+  });
+
+  test.describe("at phone width with a mouse", () => {
+    test.use({
+      viewport: { width: 390, height: 844 },
+      hasTouch: false,
+    });
+
+    test("the 48 px phone primary still wins over the laptop sizes", async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      await withShareableProject(async (projectPath) => {
+        const other = createRelocatedE2eProject("sharecut-e2e-other-");
+        try {
+          await switchE2eProject(other.projectPath);
+          await page.goto(`/?project=${encodeURIComponent(projectPath)}`);
+          const main = page.getByRole("main");
+          await expect(main.getByRole("heading", { level: 1 })).toHaveText(
+            NOT_SERVED_TITLE,
+          );
+          expect(await matchMediaMatches(page, "(pointer: fine)")).toBe(true);
+          const primary = await tokenPixels(page, "--target-primary-phone");
+          const open = main.getByRole("button", { name: /^Open / });
+          expect(
+            heightMatches((await open.boundingBox())?.height ?? 0, primary),
+          ).toBe(true);
+          expect((await open.boundingBox())?.width).toBeGreaterThan(300);
+        } finally {
+          await switchE2eProject(projectPath);
+          removeRelocatedE2eProject(other.workspaceDir);
+        }
+      });
+    });
+  });
+
+  test.describe("at phone width with a finger", () => {
+    test.use({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    });
+
+    test("keeps the 48 px primary and the 44 px floor", async ({ page }) => {
+      test.setTimeout(120_000);
+      await withShareableProject(async (projectPath) => {
+        const other = createRelocatedE2eProject("sharecut-e2e-other-");
+        try {
+          await switchE2eProject(other.projectPath);
+          await page.goto(`/?project=${encodeURIComponent(projectPath)}`);
+          const main = page.getByRole("main");
+          await expect(main.getByRole("heading", { level: 1 })).toHaveText(
+            NOT_SERVED_TITLE,
+          );
+          expect(await matchMediaMatches(page, "(pointer: coarse)")).toBe(true);
+          const primary = await tokenPixels(page, "--target-primary-phone");
+          const floor = await tokenPixels(page, "--touch-min");
+          expect(primary).toBe(48);
+          expect(floor).toBe(44);
+          const open = main.getByRole("button", { name: /^Open / });
+          const home = main.getByRole("button", { name: "All projects" });
+          expect(
+            heightMatches((await open.boundingBox())?.height ?? 0, primary),
+          ).toBe(true);
+          expect((await home.boundingBox())?.height).toBeGreaterThanOrEqual(
+            floor - 0.5,
+          );
+        } finally {
+          await switchE2eProject(projectPath);
+          removeRelocatedE2eProject(other.workspaceDir);
+        }
+      });
     });
   });
 

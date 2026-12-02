@@ -27,10 +27,11 @@ const meta: Meta<typeof NotServedCover> = {
   tags: ["autodocs"],
   args: {
     notServed: {
-      name: "Rosa and Maya",
+      name: "Maya",
       openHref: "/?project=%2Fep%2Fepisode.sharecut",
       homeHref: "/?home=1",
     },
+    requestedName: "Rosa and Maya",
     onNavigate: fn(),
   },
   parameters: {
@@ -39,7 +40,7 @@ const meta: Meta<typeof NotServedCover> = {
       ...viewportStoryParameters.docs,
       description: {
         component:
-          'The Status cover for the ways a page has nothing to open: a bad or revoked review link, a review link that did not load (the host\'s computer is asleep or busy, this device has no connection, the link is busy, restricted, unavailable, needing a sign-in, behind a network sign-in page, or failing), and a project this server does not serve. A press on the button is answered on the button ("Trying…") and in a status line that says whether it is still failing. A 32 px symbol, a 48 px glyph for the case (broken link, moon, cloud with a slash, folder), a 20/24 title, one sentence, one primary button and at most one text button. The server answers the not-served case with the app (HTTP 403), never its own page.',
+          'The Status cover for the ways a page has nothing to open: a bad or revoked review link, a review link that did not load (the host\'s computer is asleep or busy, this device has no connection, the link is busy, restricted, unavailable, needing a sign-in, behind a network sign-in page, or failing), and a link to a project this server does not serve (it names the episode the link is for and the one this computer is open on, never a path, and puts focus on Open). A press on the button is answered on the button ("Trying…") and in a status line that says whether it is still failing. Buttons are 36 px (primary, 40 on a page cover) and 32 px with a mouse, 48 px primary on a phone. A 32 px symbol, a 48 px glyph for the case (broken link, moon, cloud with a slash, folder), a 20/24 title, one sentence, one primary button and at most one text button. The server answers the not-served case with the app (HTTP 403), never its own page.',
       },
     },
   },
@@ -301,14 +302,51 @@ export const NotServed: Story = {
         name: "This episode isn't open on this computer",
       }),
     ).toBeVisible();
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Open Rosa and Maya" }),
+    const open = canvas.getByRole("button", { name: "Open Maya" });
+    await expect(open).toHaveAccessibleDescription(
+      'The link is for "Rosa and Maya", but this computer is open on "Maya".',
     );
+    await expect(open).toHaveFocus();
+    await userEvent.click(open);
     await expect(args.onNavigate).toHaveBeenLastCalledWith(
       "/?project=%2Fep%2Fepisode.sharecut",
     );
     await userEvent.click(canvas.getByRole("button", { name: "All projects" }));
     await expect(args.onNavigate).toHaveBeenLastCalledWith("/?home=1");
+  },
+};
+
+export const NotServedSameName: Story = {
+  args: { requestedName: "maya" },
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByRole("button", { name: "Open Maya" }),
+    ).toHaveAccessibleDescription('This computer is open on "Maya".');
+  },
+};
+
+const LONG_NAME = "Rosa".repeat(20);
+
+export const NotServedLongName: Story = {
+  args: {
+    notServed: {
+      name: LONG_NAME,
+      openHref: "/?project=%2Fep%2Fepisode.sharecut",
+      homeHref: "/?home=1",
+    },
+    requestedName: "Maya".repeat(20),
+  },
+  beforeEach: largeText,
+  globals: { viewport: { value: "phone", isRotated: false } },
+  play: async ({ canvasElement }) => {
+    const open = within(canvasElement).getByRole("button", {
+      name: `Open ${LONG_NAME}`,
+    });
+    await expect(open).toHaveFocus();
+    const box = open.getBoundingClientRect();
+    if (box.width === 0) return;
+    await expect(box.left).toBeGreaterThanOrEqual(0);
+    await expect(box.right).toBeLessThanOrEqual(window.innerWidth);
   },
 };
 

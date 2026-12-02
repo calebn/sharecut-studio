@@ -486,4 +486,66 @@ describe("Cover", () => {
       /margin-block-end:\s*auto/,
     );
   });
+
+  it("describes only an action that opts in by the sentence", () => {
+    render(
+      <Cover
+        size="page"
+        glyph="eye-off"
+        title="Title"
+        primary={{ label: "Go", onClick: vi.fn(), describedBySentence: true }}
+        secondary={{ label: "Back", onClick: vi.fn() }}
+      >
+        The sentence.
+      </Cover>,
+    );
+    expect(
+      screen.getByRole("button", { name: "Go" }),
+    ).toHaveAccessibleDescription("The sentence.");
+    expect(screen.getByRole("button", { name: "Back" })).not.toHaveAttribute(
+      "aria-describedby",
+    );
+  });
+
+  it("describes no button without an opt-in", () => {
+    render(
+      <Cover
+        size="region"
+        glyph="eye-off"
+        title="Title"
+        primary={{ label: "Go", onClick: vi.fn() }}
+        secondary={{ label: "Back", onClick: vi.fn() }}
+        tertiary={{ label: "More", onClick: vi.fn() }}
+      >
+        The sentence.
+      </Cover>,
+    );
+    for (const button of screen.getAllByRole("button")) {
+      expect(button).not.toHaveAttribute("aria-describedby");
+    }
+  });
+
+  it("gives a mouse the control height, the desktop primary and the page primary, ahead of the phone rule so it still wins", () => {
+    const css = partial("system.css");
+    const fine = /@media \(pointer: fine\) \{([\s\S]*?)\n\}/.exec(css);
+    expect(fine).not.toBeNull();
+    const block = fine?.[1] ?? "";
+    expect(block).toMatch(
+      /\.sys-cover-actions \.ui-control \{\s*min-block-size: var\(--control-height\)/,
+    );
+    expect(block).toMatch(
+      /\.sys-cover-actions \.ui-control\.primary \{\s*min-block-size: var\(--target-primary-desktop\)/,
+    );
+    expect(block).toMatch(
+      /:where\(\.sys-cover--page\) \.sys-cover-actions \.ui-control\.primary \{\s*min-block-size: var\(--target-primary-page\)/,
+    );
+    expect(
+      css.indexOf("@media (pointer: fine) {\n  .sys-cover-actions"),
+    ).toBeLessThan(css.indexOf("@container sys-cover (max-width: 40rem)"));
+    expect(
+      css.indexOf("@media (pointer: fine) {\n  .sys-cover-actions"),
+    ).toBeLessThan(
+      css.indexOf('.sys-cover-actions .ui-control[data-working="true"]'),
+    );
+  });
 });

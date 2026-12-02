@@ -16,7 +16,7 @@ import {
 } from "./guestLoadFailure";
 import { withAbortTimeout } from "./utils/abortTimeout";
 import { ApiError } from "./utils/apiError";
-import { readNotServed } from "./utils/notServed";
+import { readNotServed, requestedEpisodeName } from "./utils/notServed";
 import { isSavedCopyFresh } from "./utils/savedCopyAge";
 import "./styles/daw.css";
 import "./stage/edit/script/registerTranscriptSelectionFollower";
@@ -707,12 +707,11 @@ export default function App({ bootName = null }: { bootName?: string | null }) {
   const notServed = readNotServed();
   if (notServed) {
     return (
-      <main>
-        <NotServedCover
-          notServed={notServed}
-          onNavigate={(href) => window.location.assign(href)}
-        />
-      </main>
+      <NotServedCover
+        notServed={notServed}
+        requestedName={requestedEpisodeName(window.location.search)}
+        onNavigate={(href) => window.location.assign(href)}
+      />
     );
   }
   const inner = <AppInner bootName={bootName} />;

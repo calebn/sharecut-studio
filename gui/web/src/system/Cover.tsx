@@ -17,6 +17,8 @@ type CoverAction = {
   busyLabel?: string;
   /** Names the action in the markup, so a caller can find it after the cover changes. */
   actionId?: string;
+  /** Reads the cover's sentence with the button, so a screen reader hears it on arrival without a Tab. */
+  describedBySentence?: boolean;
 };
 
 const Spinner = () => (
@@ -57,9 +59,13 @@ function ActionLabel({
   );
 }
 
-function pressProps({ busy, busyLabel, onClick, actionId }: CoverAction) {
+function pressProps(
+  { busy, busyLabel, onClick, actionId, describedBySentence }: CoverAction,
+  sentenceId: string,
+) {
   return {
     "data-cover-action": actionId,
+    "aria-describedby": describedBySentence ? sentenceId : undefined,
     // Only a button that shows its busy label looks like it is working; one
     // that is busy without a label keeps the shared disabled look.
     "data-working": busy && busyLabel ? "true" : undefined,
@@ -110,6 +116,7 @@ export function Cover({
   titleRef,
 }: CoverProps) {
   const titleId = useId();
+  const sentenceId = useId();
   return (
     <section
       className={`sys-cover sys-cover--${size}`}
@@ -129,7 +136,9 @@ export function Cover({
           >
             {title}
           </Heading>
-          <p className="sys-cover-text">{children}</p>
+          <p id={sentenceId} className="sys-cover-text">
+            {children}
+          </p>
           {extra}
         </div>
         {primary || secondary || tertiary ? (
@@ -137,17 +146,17 @@ export function Cover({
             className={`sys-cover-actions${status !== undefined ? " sys-cover-actions--status" : ""}`}
           >
             {primary ? (
-              <Button variant="primary" {...pressProps(primary)}>
+              <Button variant="primary" {...pressProps(primary, sentenceId)}>
                 <ActionLabel {...primary} spinner />
               </Button>
             ) : null}
             {secondary ? (
-              <Button variant="link" {...pressProps(secondary)}>
+              <Button variant="link" {...pressProps(secondary, sentenceId)}>
                 <ActionLabel {...secondary} />
               </Button>
             ) : null}
             {tertiary ? (
-              <Button variant="link" {...pressProps(tertiary)}>
+              <Button variant="link" {...pressProps(tertiary, sentenceId)}>
                 <ActionLabel {...tertiary} />
               </Button>
             ) : null}

@@ -5,6 +5,7 @@ import type { GuestLoadFailure } from "../../guestLoadFailure";
 import type { UnsentText } from "../../state/unsentText";
 import { HELD_BUSY_MS } from "../../system/useHeldBusy";
 import { expectNoA11yViolations } from "../../test/a11y";
+import { NOT_SERVED_TITLE } from "../../utils/notServed";
 import { GuestPageCover, NotServedCover } from "./StatusCovers";
 
 describe("NotServedCover", () => {
@@ -33,6 +34,101 @@ describe("NotServedCover", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "All projects" }));
     expect(onNavigate).toHaveBeenLastCalledWith("/?home=1&session_token=t");
+    await expectNoA11yViolations(container);
+  });
+});
+
+describe("NotServedCover for a link to another episode", () => {
+  const notServed = {
+    name: "Maya",
+    openHref: "/?project=%2Fm.sharecut&session_token=t",
+    homeHref: "/?home=1&session_token=t",
+  };
+
+  it("names the episode the link is for and the one this computer is open on, in isolated names", () => {
+    render(
+      <NotServedCover
+        notServed={notServed}
+        requestedName="Rosa"
+        onNavigate={vi.fn()}
+      />,
+    );
+    const sentence = screen.getByText(/The link is for/);
+    expect(sentence).toHaveTextContent(
+      'The link is for "Rosa", but this computer is open on "Maya".',
+    );
+    expect(
+      Array.from(sentence.querySelectorAll("bdi")).map((el) => el.textContent),
+    ).toEqual(["Rosa", "Maya"]);
+    expect(sentence.textContent).not.toMatch(/[\\/]/);
+  });
+
+  it("falls back to the open episode when no name is given or it is the same", () => {
+    const { rerender } = render(
+      <NotServedCover notServed={notServed} onNavigate={vi.fn()} />,
+    );
+    expect(screen.getByText(/This computer is open on/)).toHaveTextContent(
+      'This computer is open on "Maya".',
+    );
+    rerender(
+      <NotServedCover
+        notServed={notServed}
+        requestedName="maya"
+        onNavigate={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/This computer is open on/)).toHaveTextContent(
+      'This computer is open on "Maya".',
+    );
+  });
+
+  it("owns the page's main with the title as its h1", () => {
+    render(<NotServedCover notServed={notServed} onNavigate={vi.fn()} />);
+    expect(screen.getAllByRole("main")).toHaveLength(1);
+    expect(
+      screen.getByRole("heading", { level: 1, name: NOT_SERVED_TITLE }),
+    ).toBeInTheDocument();
+  });
+
+  it("focuses Open on arrival, describes it by the sentence, and opens the served episode on Enter", async () => {
+    const onNavigate = vi.fn();
+    render(
+      <NotServedCover
+        notServed={notServed}
+        requestedName="Rosa"
+        onNavigate={onNavigate}
+      />,
+    );
+    const open = screen.getByRole("button", { name: "Open Maya" });
+    expect(open).toHaveFocus();
+    expect(open).toHaveAccessibleDescription(
+      'The link is for "Rosa", but this computer is open on "Maya".',
+    );
+    expect(
+      screen.getByRole("button", { name: "All projects" }),
+    ).not.toHaveAttribute("aria-describedby");
+    await userEvent.keyboard("{Enter}");
+    expect(onNavigate).toHaveBeenLastCalledWith(notServed.openHref);
+  });
+
+  it("leaves focus where it already is", () => {
+    const other = document.createElement("button");
+    document.body.append(other);
+    other.focus();
+    render(<NotServedCover notServed={notServed} onNavigate={vi.fn()} />);
+    expect(other).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Open Maya" })).not.toHaveFocus();
+    other.remove();
+  });
+
+  it("has no accessibility violations", async () => {
+    const { container } = render(
+      <NotServedCover
+        notServed={notServed}
+        requestedName="Rosa"
+        onNavigate={vi.fn()}
+      />,
+    );
     await expectNoA11yViolations(container);
   });
 });
