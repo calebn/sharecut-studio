@@ -3701,21 +3701,80 @@ html[data-shell="phone"] .sys-toast-dock {
   display: none;
 }
 
-.sys-home .sys-project-list--card {
+.sys-home .sys-project-list--card,
+.sys-home .sys-skeleton-blocks--cards {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 @container sys-home (min-width: 60rem) {
-  .sys-home .sys-project-list--card {
+  .sys-home .sys-project-list--card,
+  .sys-home .sys-skeleton-blocks--cards {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
 /* The 65rem column holds four 15rem cards and three gaps. */
 @container sys-home (min-width: 65rem) {
-  .sys-home .sys-project-list--card {
+  .sys-home .sys-project-list--card,
+  .sys-home .sys-skeleton-blocks--cards {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
+}
+
+/*
+ * Home's loading skeleton draws the answer's geometry: the same columns as the
+ * card list, a card-height block (9.5rem, .sys-project--card) or a row-height
+ * block (4.625rem, a 4.5rem row plus its 1px border each side), and the list gaps.
+ */
+.sys-home .sys-skeleton {
+  padding: 0;
+}
+
+.sys-home .sys-skeleton-blocks--cards {
+  gap: var(--space-5);
+}
+
+.sys-home .sys-skeleton-blocks--list {
+  gap: var(--space-3);
+}
+
+.sys-home .sys-skeleton-blocks--cards .sys-skeleton-block {
+  block-size: 9.5rem;
+}
+
+.sys-home .sys-skeleton-blocks--list .sys-skeleton-block {
+  block-size: 4.625rem;
+}
+
+/*
+ * While a wide Home waits for its first answer the Start tiles, the Recent
+ * head, the Setup card and the install hint keep their place and are drawn
+ * hidden, so the skeleton sits where the list lands and nothing visible moves.
+ * The working status stays visible, and the Setup card's own status stays in
+ * the accessibility tree, so neither is inert.
+ */
+.sys-home-tiles[data-held] {
+  visibility: hidden;
+}
+
+.sys-home-recent-head[data-held] > :not(.sys-home-working) {
+  visibility: hidden;
+}
+
+.sys-home-hold {
+  display: contents;
+}
+
+.sys-home-hold[data-held]:not(.sys-home-hold--setup) {
+  visibility: hidden;
+}
+
+.sys-home-hold--setup[data-held] .sys-setup {
+  visibility: hidden;
+}
+
+.sys-home-hold--setup[data-held] .sys-setup > .sr-only {
+  visibility: visible;
 }
 
 @container sys-home (min-width: 60rem) {

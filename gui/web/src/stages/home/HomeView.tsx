@@ -243,6 +243,11 @@ export function HomeView({
   const empty = phase === "empty";
   const [slowLoad, setSlowLoad] = useState(false);
   const showBar = narrow && !empty && (phase !== "loading" || slowLoad);
+  const [answered, setAnswered] = useState(phase !== "loading");
+  if (phase !== "loading" && !answered) setAnswered(true);
+  const held = !narrow && phase === "loading" && !slowLoad && !answered;
+  const setupHeld =
+    held && (setup?.state === "checking" || setup?.state === "needed");
   const movedTileFocus = useRef<string | null>(null);
   const startTiles = useCallback((node: HTMLDivElement | null) => {
     if (!node) return;
@@ -268,7 +273,7 @@ export function HomeView({
         .querySelector<HTMLButtonElement>(selector)
         ?.focus({ preventScroll: true });
     }
-  }, [empty, narrow, showBar]);
+  }, [empty, narrow, showBar, held]);
   const setupFocus = useRef<SetupFocus | null>(null);
   const lineButton = useRef<HTMLButtonElement | null>(null);
   const lineId = useId();
@@ -401,6 +406,8 @@ export function HomeView({
               className={
                 narrow ? "sys-home-tiles sys-start-pair" : "sys-home-tiles"
               }
+              data-held={held || undefined}
+              inert={held}
             >
               {tiles}
             </div>
@@ -409,17 +416,22 @@ export function HomeView({
             <p className="sys-home-drop">Drop a file anywhere to start.</p>
           ) : null}
           {setup ? (
-            <SetupCard
-              {...setup}
-              onGetReady={onGetReady}
-              onChoose={onChooseModels}
-              onCancel={onCancelSetup}
-              onRetry={onRetrySetup}
-              onNotNow={() => {
-                setupFocus.current = "dismiss";
-                onDismissSetup();
-              }}
-            />
+            <div
+              className="sys-home-hold sys-home-hold--setup"
+              data-held={setupHeld || undefined}
+            >
+              <SetupCard
+                {...setup}
+                onGetReady={onGetReady}
+                onChoose={onChooseModels}
+                onCancel={onCancelSetup}
+                onRetry={onRetrySetup}
+                onNotNow={() => {
+                  setupFocus.current = "dismiss";
+                  onDismissSetup();
+                }}
+              />
+            </div>
           ) : null}
           {setupLine ? (
             <div className="sys-setup-next">
@@ -441,7 +453,7 @@ export function HomeView({
             </div>
           ) : null}
           <section className="sys-home-recent" aria-labelledby="home-recent">
-            <div className="sys-home-recent-head">
+            <div className="sys-home-recent-head" data-held={held || undefined}>
               <h2 id="home-recent" className="sys-home-recent-title">
                 Recent
               </h2>
@@ -456,22 +468,28 @@ export function HomeView({
             </div>
             <InlineError message={notice} />
             {showInstallHint ? (
-              <Card
-                tone="hint"
-                title={
-                  <span className="sys-home-hint">
-                    For full screen, tap{" "}
-                    <span className="sys-home-nowrap">
-                      <ShareGlyph /> Share,
-                    </span>{" "}
-                    then Add to Home Screen.
-                  </span>
-                }
-                dismissLabel="Dismiss: Add to Home Screen hint"
-                onDismiss={onDismissHint}
+              <div
+                className="sys-home-hold"
+                data-held={held || undefined}
+                inert={held}
               >
-                {null}
-              </Card>
+                <Card
+                  tone="hint"
+                  title={
+                    <span className="sys-home-hint">
+                      For full screen, tap{" "}
+                      <span className="sys-home-nowrap">
+                        <ShareGlyph /> Share,
+                      </span>{" "}
+                      then Add to Home Screen.
+                    </span>
+                  }
+                  dismissLabel="Dismiss: Add to Home Screen hint"
+                  onDismiss={onDismissHint}
+                >
+                  {null}
+                </Card>
+              </div>
             ) : null}
             {recent}
           </section>
