@@ -393,9 +393,12 @@ def require_claim(rows: list[Row]) -> str:
     return rows[0].name
 
 
-def implementer(rows: list[Row]) -> str | None:
-    agents = [r.agent for r in rows if r.kind == "step" and r.name == "implement"]
-    return agent_key(agents[-1]) if agents else None
+def implementers(rows: list[Row]) -> set[str]:
+    return {agent_key(r.agent) for r in rows if r.kind == "step" and r.name == "implement"}
+
+
+def reviewers(rows: list[Row]) -> set[str]:
+    return {agent_key(r.agent) for r in rows if r.kind == "step" and r.name in IMPL_EXCLUDED}
 
 
 def missing_steps(rows: list[Row], playbook: str, before: int) -> list[str]:
@@ -457,15 +460,15 @@ def local_reasons(ledger: Ledger, rows: list[Row], problems: list[str], head: st
     for r in rows:
         if r.kind == "step":
             reasons.extend(skip_reasons(r.name, r.result))
-    impl = implementer(rows)
-    if impl is not None:
-        for r in rows:
-            if agent_key(r.agent) != impl:
-                continue
-            if r.kind == "lane":
-                reasons.append(f"implementer {r.agent} also ran lane {r.name}/{r.focus}")
-            elif r.kind == "step" and r.name in IMPL_EXCLUDED:
-                reasons.append(f"implementer {r.agent} also logged step {r.name}")
+    impl, reviewing = implementers(rows), reviewers(rows)
+    for r in rows:
+        key = agent_key(r.agent)
+        if r.kind == "lane" and key in impl:
+            reasons.append(f"implementer {r.agent} also ran lane {r.name}/{r.focus}")
+        elif r.kind == "lane" and key in reviewing:
+            reasons.append(f"reviewer {r.agent} also ran lane {r.name}/{r.focus}")
+        elif r.kind == "step" and r.name in IMPL_EXCLUDED and key in impl:
+            reasons.append(f"implementer {r.agent} also logged step {r.name}")
     return reasons + lane_reasons(ledger, rows, head)
 
 
@@ -588,8 +591,10 @@ def cmd_lane(args: argparse.Namespace) -> int:
         playbook = require_claim(rows)
         reasons = agent_reasons(args.agent)
         key = agent_key(args.agent)
-        if key == implementer(rows):
+        if key in implementers(rows):
             reasons.append(f"agent {args.agent} implemented this issue and may not run a lane")
+        elif key in reviewers(rows):
+            reasons.append(f"agent {args.agent} reviewed this issue and may not run a lane")
         elsewhere = [
             r for r in rows if r.head not in (None, args.head) and agent_key(r.agent) == key
         ]

@@ -445,6 +445,39 @@ def test_the_implementer_may_not_run_a_lane(run: Run, repo: Path) -> None:
     )
 
 
+def test_an_earlier_implementer_may_not_run_a_lane_after_a_handover(run: Run, repo: Path) -> None:
+    log_steps(run)
+    step(run, "implement", "impl2")
+
+    code, _, err = lane(run, repo, "gates", "main", "impl-agent")
+
+    assert (code, reasons(err)) == (
+        1,
+        ["agent impl-agent implemented this issue and may not run a lane"],
+    )
+
+
+def test_an_agent_that_reviewed_may_not_run_a_lane(run: Run, repo: Path) -> None:
+    log_steps(run)
+
+    code, _, err = lane(run, repo, "gates", "main", "planner")
+
+    assert (code, reasons(err)) == (
+        1,
+        ["agent planner reviewed this issue and may not run a lane"],
+    )
+
+
+def test_an_earlier_implementer_who_reviews_is_caught_at_the_gate(
+    run: Run, repo: Path, gh: Gh
+) -> None:
+    full_ledger(run, repo)
+    step(run, "implement", "impl2")
+    step(run, "deslop", "impl-agent")
+
+    assert "implementer impl-agent also logged step deslop" in reasons(gate(run)[2])
+
+
 def test_a_forged_implementer_audit_is_caught_at_the_gate(run: Run, repo: Path, gh: Gh) -> None:
     full_ledger(run, repo)
     forged = receipts.Draft(
