@@ -41,19 +41,34 @@ def _bypass_whisper_run_gate(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def _wait_pipeline_idle(client, timeout_s: float = 10.0) -> None:
-    """Block until the single-flight pipeline slot is free.
+def _wait_for_job(client, job_id: str) -> None:
+    """Wait for the matching terminal event on the public job stream."""
+    import json
 
-    ``/api/pipeline/run`` returns as soon as the job thread starts, so a
-    follow-up run can hit 409 while a stubbed job is still finishing on a
-    loaded worker.
-    """
-    import time
+    response = client.get("/api/pipeline/events", params={"job_id": job_id})
+    assert response.status_code == 200, response.text
+    events = [
+        json.loads(line.removeprefix("data: "))
+        for line in response.text.splitlines()
+        if line.startswith("data: ")
+    ]
+    assert events and events[-1]["type"] == "done"
+    assert events[-1]["job"]["id"] == job_id
+    assert events[-1]["job"]["status"] in {"ok", "error", "cancelled"}
 
-    deadline = time.monotonic() + timeout_s
-    while client.get("/api/pipeline/status").json()["running"]:
-        assert time.monotonic() < deadline, "pipeline job did not finish"
-        time.sleep(0.02)
+
+def _finished_pipeline_status(client, job_id: str) -> dict:
+    _wait_for_job(client, job_id)
+    job = client.get("/api/pipeline/status").json()["job"]
+    assert job is not None and job["id"] == job_id
+    return job
+
+
+def _wait_pipeline_idle(client) -> None:
+    """Wait for the current single-flight pipeline job, if any."""
+    status = client.get("/api/pipeline/status").json()
+    if status["running"]:
+        _wait_for_job(client, status["job"]["id"])
 
 
 def _minimal() -> EpisodeProject:
@@ -2286,7 +2301,6 @@ def test_api_pipeline_status_scopes_to_served_project(minimal_project, tmp_path)
 def test_api_pipeline_run_and_events(minimal_project, monkeypatch) -> None:
     pytest.importorskip("fastapi")
     import json
-    import time
 
     from fastapi.testclient import TestClient
 
@@ -2332,11 +2346,7 @@ def test_api_pipeline_run_and_events(minimal_project, monkeypatch) -> None:
     assert res.status_code == 200
     job_id = res.json()["job"]["id"]
 
-    for _ in range(50):
-        st = client.get("/api/pipeline/status").json()
-        if st["job"] and st["job"]["status"] in ("ok", "error"):
-            break
-        time.sleep(0.05)
+    _wait_for_job(client, job_id)
     st = client.get("/api/pipeline/status").json()
     assert st["job"]["id"] == job_id
     assert st["job"]["status"] == "ok"
@@ -2497,12 +2507,11 @@ def test_api_pipeline_events_two_subscribers_both_get_done(minimal_project, monk
     pytest.importorskip("fastapi")
     import json
     import threading
-    import time
 
     from fastapi.testclient import TestClient
 
     from podcast_mcp.gui.server import create_app
-    from podcast_mcp.services.jobs import job_listener_count
+    from podcast_mcp.services.jobs import job_events_hub, job_listener_count
 
     started = threading.Event()
     release = threading.Event()
@@ -2534,6 +2543,17 @@ def test_api_pipeline_events_two_subscribers_both_get_done(minimal_project, monk
         assert started.wait(timeout=2)
 
         bodies: list[str] = []
+        subscribed = threading.Event()
+        hub = job_events_hub()
+        subscribe = hub.subscribe
+
+        def track_subscription(key, loop):
+            queue = subscribe(key, loop)
+            if key == job_id and job_listener_count(job_id) == 2:
+                subscribed.set()
+            return queue
+
+        monkeypatch.setattr(hub, "subscribe", track_subscription)
 
         def _stream() -> None:
             resp = client.get("/api/pipeline/events", params={"job_id": job_id})
@@ -2543,14 +2563,13 @@ def test_api_pipeline_events_two_subscribers_both_get_done(minimal_project, monk
         for t in threads:
             t.start()
 
-        deadline = time.monotonic() + 5.0
-        while job_listener_count(job_id) < 2 and time.monotonic() < deadline:
-            time.sleep(0.02)
-        assert job_listener_count(job_id) == 2
-
-        release.set()
-        for t in threads:
-            t.join(timeout=5)
+        try:
+            assert subscribed.wait(timeout=5)
+            assert job_listener_count(job_id) == 2
+        finally:
+            release.set()
+            for t in threads:
+                t.join(timeout=5)
 
     assert len(bodies) == 2
     for body in bodies:
@@ -2569,7 +2588,6 @@ def test_api_pipeline_events_two_subscribers_both_get_done(minimal_project, monk
 
 def test_api_pipeline_render_preview(minimal_project, monkeypatch) -> None:
     pytest.importorskip("fastapi")
-    import time
 
     from fastapi.testclient import TestClient
 
@@ -2598,11 +2616,7 @@ def test_api_pipeline_render_preview(minimal_project, monkeypatch) -> None:
     assert res.status_code == 200
     job = res.json()["job"]
     assert job["kind"] == "render_preview"
-    for _ in range(50):
-        st = client.get("/api/pipeline/status").json()
-        if st["job"] and st["job"]["status"] in ("ok", "error"):
-            break
-        time.sleep(0.05)
+    _wait_for_job(client, job["id"])
     st = client.get("/api/pipeline/status").json()
     assert st["job"]["status"] == "ok"
     assert st["job"]["kind"] == "render_preview"
@@ -2611,7 +2625,6 @@ def test_api_pipeline_render_preview(minimal_project, monkeypatch) -> None:
 
 def test_api_export_bounce(minimal_project, monkeypatch) -> None:
     pytest.importorskip("fastapi")
-    import time
 
     from fastapi.testclient import TestClient
 
@@ -2635,15 +2648,7 @@ def test_api_export_bounce(minimal_project, monkeypatch) -> None:
     job_id = body["job_id"]
     assert body["job"]["id"] == job_id
     assert body["job"]["kind"] == "bounce"
-    job = None
-    for _ in range(50):
-        st = client.get("/api/pipeline/status").json()
-        cand = st.get("job")
-        if cand and cand["id"] == job_id and cand["status"] in ("ok", "error"):
-            job = cand
-            break
-        time.sleep(0.05)
-    assert job is not None
+    job = _finished_pipeline_status(client, job_id)
     assert job["kind"] == "bounce"
     assert job["status"] == "ok"
     assert job["result"]["paths"][0].endswith("x.wav")
@@ -2694,7 +2699,6 @@ def test_api_export_bounce_validation_error_is_400(minimal_project) -> None:
 
 def test_api_export_deliverables(minimal_project, monkeypatch) -> None:
     pytest.importorskip("fastapi")
-    import time
 
     from fastapi.testclient import TestClient
 
@@ -2713,15 +2717,7 @@ def test_api_export_deliverables(minimal_project, monkeypatch) -> None:
     )
     assert res.status_code == 200
     job_id = res.json()["job_id"]
-    job = None
-    for _ in range(50):
-        st = client.get("/api/pipeline/status").json()
-        cand = st.get("job")
-        if cand and cand["id"] == job_id and cand["status"] in ("ok", "error"):
-            job = cand
-            break
-        time.sleep(0.05)
-    assert job is not None
+    job = _finished_pipeline_status(client, job_id)
     assert job["kind"] == "export"
     assert job["status"] == "ok"
     assert job["result"]["paths"][0].endswith("demo.wav")
@@ -2729,7 +2725,6 @@ def test_api_export_deliverables(minimal_project, monkeypatch) -> None:
 
 def test_api_export_deliverables_reports_merge_conflict(minimal_project, monkeypatch) -> None:
     pytest.importorskip("fastapi")
-    import time
 
     from fastapi.testclient import TestClient
 
@@ -2744,14 +2739,7 @@ def test_api_export_deliverables_reports_merge_conflict(minimal_project, monkeyp
     res = client.post("/api/export/deliverables", json={"path": str(minimal_project)})
     assert res.status_code == 200
     job_id = res.json()["job_id"]
-    job = None
-    for _ in range(50):
-        cand = client.get("/api/pipeline/status").json().get("job")
-        if cand and cand["id"] == job_id and cand["status"] in ("ok", "error"):
-            job = cand
-            break
-        time.sleep(0.05)
-    assert job is not None
+    job = _finished_pipeline_status(client, job_id)
     assert job["status"] == "error"
     assert "re-run it" in job["error"]
     assert "Traceback" not in job["error"]
@@ -2761,7 +2749,6 @@ def test_api_pipeline_render_preview_marks_error_when_ok_false(
     minimal_project, monkeypatch
 ) -> None:
     pytest.importorskip("fastapi")
-    import time
 
     from fastapi.testclient import TestClient
 
@@ -2782,15 +2769,7 @@ def test_api_pipeline_render_preview_marks_error_when_ok_false(
     )
     assert res.status_code == 200
     job_id = res.json()["job"]["id"]
-    final = None
-    for _ in range(50):
-        st = client.get("/api/pipeline/status").json()
-        job = st.get("job")
-        if job and job["id"] == job_id and job["status"] in ("ok", "error"):
-            final = job
-            break
-        time.sleep(0.05)
-    assert final is not None
+    final = _finished_pipeline_status(client, job_id)
     assert final["status"] == "error"
     assert final["error"]
 
@@ -2798,7 +2777,6 @@ def test_api_pipeline_render_preview_marks_error_when_ok_false(
 def test_api_pipeline_render_preview_conflict(minimal_project, monkeypatch) -> None:
     pytest.importorskip("fastapi")
     import threading
-    import time
 
     from fastapi.testclient import TestClient
 
@@ -2830,16 +2808,11 @@ def test_api_pipeline_render_preview_conflict(minimal_project, monkeypatch) -> N
     )
     assert conflict.status_code == 409
     release.set()
-    for _ in range(50):
-        st = client.get("/api/pipeline/status").json()
-        if st["job"] and st["job"]["status"] in ("ok", "error"):
-            break
-        time.sleep(0.05)
+    _wait_for_job(client, first.json()["job"]["id"])
 
 
 def test_pipeline_job_manager_retains_finished_for_get_job(minimal_project, monkeypatch) -> None:
     pytest.importorskip("fastapi")
-    import time
 
     from fastapi.testclient import TestClient
 
@@ -2860,11 +2833,7 @@ def test_pipeline_job_manager_retains_finished_for_get_job(minimal_project, monk
         json={"path": str(minimal_project)},
     )
     job_id = first.json()["job"]["id"]
-    for _ in range(50):
-        st = client.get("/api/pipeline/status").json()
-        if st["job"] and st["job"]["status"] in ("ok", "error"):
-            break
-        time.sleep(0.05)
+    _wait_for_job(client, job_id)
     retained = app.state.jobs.get_job(job_id)
     assert retained is not None
     assert retained.status == "ok"
@@ -2875,11 +2844,7 @@ def test_pipeline_job_manager_retains_finished_for_get_job(minimal_project, monk
     )
     assert second.status_code == 200
     assert second.json()["job"]["id"] != job_id
-    for _ in range(50):
-        st = client.get("/api/pipeline/status").json()
-        if st["job"] and st["job"]["status"] in ("ok", "error"):
-            break
-        time.sleep(0.05)
+    _wait_for_job(client, second.json()["job"]["id"])
     still = app.state.jobs.get_job(job_id)
     assert still is not None
     assert still.id == job_id
@@ -2898,7 +2863,6 @@ def test_pipeline_job_manager_retains_finished_for_get_job(minimal_project, monk
 def test_api_pipeline_run_conflict(minimal_project, monkeypatch) -> None:
     pytest.importorskip("fastapi")
     import threading
-    import time
 
     from fastapi.testclient import TestClient
 
@@ -2932,11 +2896,7 @@ def test_api_pipeline_run_conflict(minimal_project, monkeypatch) -> None:
     )
     assert second.status_code == 409
     release.set()
-    for _ in range(50):
-        st = client.get("/api/pipeline/status").json()
-        if not st["running"]:
-            break
-        time.sleep(0.05)
+    _wait_for_job(client, first.json()["job"]["id"])
 
 
 def test_api_pipeline_rejects_unknown_filler_pad_mode(minimal_project) -> None:
@@ -3043,7 +3003,6 @@ def test_api_pipeline_config_and_analyze(minimal_project, monkeypatch) -> None:
 def test_api_pipeline_analyze_job_cancel_and_slot(minimal_project, monkeypatch) -> None:
     pytest.importorskip("fastapi")
     import threading
-    import time
 
     from fastapi.testclient import TestClient
 
@@ -3087,21 +3046,15 @@ def test_api_pipeline_analyze_job_cancel_and_slot(minimal_project, monkeypatch) 
     assert cancel_res.status_code == 200
     release.set()
 
+    _wait_for_job(client, job_id)
     jobs = client.app.state.jobs
     job = jobs.get_job(job_id)
-    jobs.wait(job, timeout=5)
     assert job.status == "cancelled"
     assert job.snapshot()["message"] == "Analyze cancelled"
     assert job.snapshot()["result"] is None
 
     cfg = client.get("/api/pipeline/config", params={"path": path}).json()["config"]
     assert cfg["balance"]["dialogue_lufs"] != -19.0
-
-    for _ in range(50):
-        st = client.get("/api/pipeline/status").json()
-        if not st["running"]:
-            break
-        time.sleep(0.05)
 
 
 @pytest.mark.parametrize("enabled,limit", [(True, 400), (True, 10), (False, 400)])
@@ -3556,7 +3509,6 @@ def test_api_pipeline_run_validation_and_cancel(minimal_project, monkeypatch) ->
 
 def test_api_pipeline_run_passes_unattended(minimal_project, monkeypatch) -> None:
     pytest.importorskip("fastapi")
-    import time
 
     from fastapi.testclient import TestClient
 
@@ -3585,15 +3537,11 @@ def test_api_pipeline_run_passes_unattended(minimal_project, monkeypatch) -> Non
         },
     )
     assert res.status_code == 200
-    for _ in range(50):
-        st = client.get("/api/pipeline/status").json()
-        if not st["running"]:
-            break
-        time.sleep(0.05)
+    job = _finished_pipeline_status(client, res.json()["job"]["id"])
     assert seen.get("unattended") is True
     assert "merge_transcript" in (seen.get("skip_steps") or [])
     assert seen.get("config")["balance"]["dialogue_lufs"] == -17.0
-    assert st["job"]["result"] is None
+    assert job["result"] is None
 
 
 def test_project_meta_helper(minimal_project) -> None:
@@ -4551,7 +4499,6 @@ def test_api_transcript_vocabulary_busy_lock_returns_503(minimal_project, monkey
 
 def test_api_pipeline_run_force_transcribe_is_run_only(minimal_project, monkeypatch) -> None:
     pytest.importorskip("fastapi")
-    import time
 
     from fastapi.testclient import TestClient
 
@@ -4574,10 +4521,7 @@ def test_api_pipeline_run_force_transcribe_is_run_only(minimal_project, monkeypa
         json={"path": str(minimal_project), "force_transcribe": True, "overwrite_edited": True},
     )
     assert res.status_code == 200
-    for _ in range(100):
-        if not client.get("/api/pipeline/status").json()["running"]:
-            break
-        time.sleep(0.05)
+    _wait_for_job(client, res.json()["job"]["id"])
     assert seen and seen[0]["transcribe"]["overwrite"] is True
     assert seen[0]["transcribe"]["overwrite_edited"] is True
     working = config_store().get(Path(str(minimal_project)))
@@ -4588,7 +4532,6 @@ def test_api_pipeline_run_force_transcribe_is_run_only(minimal_project, monkeypa
 
 def test_api_pipeline_run_retime_words_is_run_only(minimal_project, monkeypatch) -> None:
     pytest.importorskip("fastapi")
-    import time
 
     from fastapi.testclient import TestClient
 
@@ -4614,10 +4557,7 @@ def test_api_pipeline_run_retime_words_is_run_only(minimal_project, monkeypatch)
         json={"path": str(minimal_project), "retime_words": True, "overwrite_edited": True},
     )
     assert res.status_code == 200
-    for _ in range(100):
-        if not client.get("/api/pipeline/status").json()["running"]:
-            break
-        time.sleep(0.05)
+    _wait_for_job(client, res.json()["job"]["id"])
     assert seen and seen[0]["transcribe"]["retime_words"] is True
     assert seen[0]["transcribe"]["forced_alignment"]["enabled"] is True
     assert seen[0]["transcribe"]["overwrite_edited"] is True
