@@ -167,7 +167,7 @@ function StageFrameAdapter({
             />
           ) : null
         }
-        sheet={<SheetHost content={sheets} />}
+        sheet={<SheetHost content={sheets} folded={shortFrame} />}
         live={<StatusLive />}
         overlay={<PresenceGhostLayer rootRef={rootRef} />}
         bindings={{
