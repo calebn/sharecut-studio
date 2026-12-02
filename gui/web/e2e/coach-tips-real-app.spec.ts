@@ -46,8 +46,6 @@ async function tapWord(page: Page) {
 
 const INERT_COLUMNS = 16;
 const INERT_ROWS = 8;
-// Chromium snaps a touch to a control within about this many pixels, so take
-// the widest clearance the layout allows.
 const INERT_REACHES = [24, 12, 0];
 const NOT_INERT = [
   "button",
