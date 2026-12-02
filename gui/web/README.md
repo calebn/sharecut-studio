@@ -149,8 +149,7 @@ dialog derives its local URL as before.
 Standalone Canvas stories and isolated autodocs frames open their dialogs
 through Canvas play functions, so each can be inspected independently.
 Play functions share
-`openDialogViaLauncher` from `src/storybook/openDialog.ts`. The gesture callback closes its sheet and
-hands off to the live shortcuts owner; the story does not render that owner.
+`openDialogViaLauncher` from `src/storybook/openDialog.ts`. The palette's Gestures rows are non-interactive, so the stories need no callback for them.
 `Stages/Edit/Corner` and `Templates/CommandPalette` show the production
 `EditCornerView` and `CommandPaletteView`, each driven by a local-state
 preview so toggling the touch range-arm button, or
