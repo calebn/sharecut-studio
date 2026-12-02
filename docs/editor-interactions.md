@@ -194,6 +194,24 @@ Physical devices, assistive technology and heard splice quality remain manual
 gaps. #950 envelope creation/discovery and #951 touch-first work are separately
 sequenced follow-ups.
 
+## #1034 automated reconciliation
+
+This follow-up preserves the earlier #878 failure and the representative
+matrix. New checks are scoped to the combinations in each row.
+
+| Earlier gap | Automated evidence and limits |
+| --- | --- |
+| Selected pair exact saved placement and Undo | The desktop light `inventory-audit.spec.ts` case uses real Chromium mouse input. Both selected clips preview forward and reverse together, without a write. Stopping short of the snap target saves the complete clip list with only the selected starts changed from 3/23 s to exactly 7/27 s, in one `MoveClips`. One keyboard Undo restores the original list. Exact group placement here uses snapping. A free drag preserves the pointer-derived offset at the current zoom and can land between whole seconds. For an exact single-clip start without a snap target, type the time in the Clip inspector's Start field. The earlier unsnapped fractional result remains in the record. This does not verify exact touch placement. |
+| Extra pointers and gesture intersections | `touch-chooser.spec.ts` checks that a second CDP contact before the hold threshold does not open a chooser. `ClipBlock.test.tsx`, `useRangeGesture.test.tsx`, and `ScrubField.test.tsx` cover specific second-pointer ownership or late-release cases for clip move, trim, fade, range and Mix. These unit checks are not additional browser input sessions. |
+| Mix cancel and rejected delivery | `phone-mix.spec.ts` covers guest permission differences, Escape before release, and rejected host saves across the light and dark phone viewports. Both interruption and rejection restore visible and accessible fader values and retain persisted Mix and History before a fresh save and Undo. `ScrubField.test.tsx` covers Escape followed by a fresh drag and the additional synthetic page lifecycle cases. |
+| Rotation, backgrounding and release | `touch-rotation-drags.spec.ts` covers both shell layouts for rotation, and the retained shell for synthetic blur, page hide and tab hide during fade, direct trim, jog trim and envelope drags. `touch-chooser.spec.ts` covers page and tab hide before and after latching, including the late release and fresh-gesture control. `touch-move-rotation.spec.ts` covers moving a clip during rotation. |
+| Other owners and responsive or permission profiles | The interaction-family table retains the original role, input and profile samples for range, markers, ruler, envelope, Script, timeline and word timing. The [touch decision record](touch-editor-decisions.md#automated-interruption-and-placement-follow-up-1034) distinguishes each browser or unit follow-up. No exhaustive controller-by-profile matrix is claimed. |
+
+Physical device and operating-system interruptions, assistive technology,
+comparative task efficiency, and heard splice quality are outside this
+automated evidence. Their tracking stays with the existing device, comparison,
+and audition records.
+
 ## Bounded #951 sheet decision
 
 The #951 touch-editor decision record is [touch-editor-decisions.md](touch-editor-decisions.md).

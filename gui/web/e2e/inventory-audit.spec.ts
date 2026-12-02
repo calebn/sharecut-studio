@@ -123,7 +123,10 @@ function saved(projectPath: string) {
       : null,
   };
 }
-function factory(movable: boolean, exactSnap = false) {
+function factory(
+  movable: boolean,
+  exactSnap: "single" | "pair" | false = false,
+) {
   return (prefix: string) => {
     const fixture = createRelocatedE2eProject(prefix);
     const project = read(fixture.projectPath);
@@ -135,12 +138,21 @@ function factory(movable: boolean, exactSnap = false) {
       clip.id = "inventory-move";
       clip.source_start = 0;
       clip.source_end = 10;
-      clip.timeline_start = exactSnap ? 7 : 5;
+      clip.timeline_start = exactSnap === "pair" ? 3 : exactSnap ? 7 : 5;
       if (exactSnap) {
         const snapTarget = project.timeline.clips.find(
           (row) => row.track_id !== track,
         )!;
-        snapTarget.timeline_start = 27;
+        snapTarget.timeline_start = exactSnap === "pair" ? 7 : 27;
+        if (exactSnap === "pair") {
+          project.timeline.clips.push({
+            ...clip,
+            id: "inventory-pair",
+            source_start: 12,
+            source_end: 22,
+            timeline_start: 23,
+          });
+        }
       }
     }
     project.editorial.chapters = [{ time: 12, title: "Inventory chapter" }];
@@ -263,7 +275,7 @@ async function audit(
   profile: (typeof profiles)[number],
   movable: boolean,
   run: (projectPath: string, commands: Command[]) => Promise<void>,
-  exactSnap = false,
+  exactSnap: "single" | "pair" | false = false,
 ) {
   await withShareableProject(
     async (projectPath) => {
@@ -419,7 +431,82 @@ for (const profile of profiles) {
               before.timeline.clips,
             );
           },
+          "single",
+        );
+      });
+      test("F01 the selected pair saves exact 7 and 27 second positions", async ({
+        page,
+      }, info) => {
+        await audit(
+          page,
+          info,
+          profile,
           true,
+          async (projectPath, commands) => {
+            const ids = ["inventory-move", "inventory-pair"];
+            const [first, second] = ids.map((id) =>
+              page.locator(
+                `[data-testid="timeline-clip"][data-clip-id="${id}"]`,
+              ),
+            );
+            const { point: start } = await prepareMoveBody(page, info, first);
+            await first.locator(".clip-hit").click();
+            await second
+              .locator(".clip-hit")
+              .click({ modifiers: ["ControlOrMeta"] });
+            await expect(first).toHaveClass(/\bselected\b/);
+            await expect(second).toHaveClass(/\bselected\b/);
+            const before = saved(projectPath);
+            const selectedStarts = () =>
+              ids.map(
+                (id) =>
+                  read(projectPath).timeline.clips.find((row) => row.id === id)!
+                    .timeline_start,
+              );
+            expect(selectedStarts()).toEqual([3, 23]);
+            const firstOrigin = await drawn(first);
+            const secondOrigin = await drawn(second);
+            const pxPerSec = firstOrigin.width / 10;
+            await page.mouse.move(start.x, start.y);
+            await page.mouse.down();
+            await page.mouse.move(start.x + 4 * pxPerSec + 12, start.y, {
+              steps: 8,
+            });
+            await expect
+              .poll(async () => (await drawn(first)).x)
+              .toBeGreaterThan(firstOrigin.x);
+            await expect
+              .poll(async () => (await drawn(second)).x)
+              .toBeGreaterThan(secondOrigin.x);
+            const forward = [await drawn(first), await drawn(second)];
+            await page.mouse.move(start.x + 4 * pxPerSec - 2, start.y, {
+              steps: 4,
+            });
+            await expect
+              .poll(async () => (await drawn(first)).x)
+              .toBeLessThan(forward[0].x);
+            await expect
+              .poll(async () => (await drawn(second)).x)
+              .toBeLessThan(forward[1].x);
+            expect(saved(projectPath)).toEqual(before);
+            await page.mouse.up();
+            await expect.poll(selectedStarts).toEqual([7, 27]);
+            const expected = before.timeline.clips.map((clip) => {
+              const index = ids.indexOf(clip.id);
+              return index < 0
+                ? clip
+                : { ...clip, timeline_start: [7, 27][index] };
+            });
+            expect(saved(projectPath).timeline.clips).toEqual(expected);
+            expect(
+              commands.filter((command) => command.type === "MoveClips"),
+            ).toHaveLength(1);
+            await page.keyboard.press("ControlOrMeta+z");
+            await expect
+              .poll(() => saved(projectPath).timeline.clips)
+              .toEqual(before.timeline.clips);
+          },
+          "pair",
         );
       });
     }
