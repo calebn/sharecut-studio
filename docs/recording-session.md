@@ -1583,9 +1583,11 @@ reads Left, so no alert is raised), "You can't hear the room. Recording is
 fine." (**Retry**), "You're clipping. Move back a little." (after the third clip in 30 s)
 and "You're muted." (after 10 s of speech while muted). Hidden screen-reader lines
 announce "Recording in full quality on this device.", "Hearing the room.", joins, leaves
-and other people's new comments. **Leave** is held while a take runs ("You can leave after
-this take.") until this page has seen the host gone for 60 seconds while its own
-connection is up. That wait is a timer on this page: it starts over when the host
+and other people's new comments. On a desktop-width guest or producer page, Comments
+leaves room for the participant tiles. If larger text narrows the stage, the tiles
+stack in one scrollable column beside Comments. **Leave** is held while a take
+runs ("You can leave after this take.") until this page has seen the host gone
+for 60 seconds while its own connection is up. That wait is a timer on this page: it starts over when the host
 returns, when this page's connection drops and on a reload, and the server's
 host-offline stamp is not read. Once it ends Leave is open on a live or paused
 take and its description is the warning "Leaving stops recording on this
