@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
@@ -66,6 +66,51 @@ describe("DeviceSheet", () => {
     expect(screen.getByRole("button", { name: /^Input:/ })).toBeDisabled();
     rerender(sheet({ mic: lost }));
     expect(screen.getByRole("button", { name: /^Input:/ })).toBeEnabled();
+  });
+
+  it.each([
+    { mic: READY, target: "Input: USB Mic", role: "button" },
+    { mic: { ...READY, devices: [] }, target: "Microphone", role: "group" },
+    {
+      mic: { ...READY, inputLocked: true },
+      target: "Microphone",
+      role: "group",
+    },
+  ])(
+    "hands focus from the recovered microphone action to $target",
+    async ({ mic, target, role }) => {
+      const onMicAction = vi.fn();
+      const { rerender } = render(
+        sheet({ mic: { status: "lost" }, onMicAction }),
+      );
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Close" })).toHaveFocus(),
+      );
+      const retry = screen.getByRole("button", { name: "Retry microphone" });
+      retry.focus();
+      await userEvent.keyboard("{Enter}");
+      expect(onMicAction).toHaveBeenCalledWith("retry");
+
+      rerender(sheet({ mic, onMicAction }));
+      expect(screen.getByRole(role, { name: target })).toHaveFocus();
+    },
+  );
+
+  it("preserves focus that moved to another control during microphone recovery", async () => {
+    const onMicAction = vi.fn();
+    const { rerender } = render(
+      sheet({ mic: { status: "lost" }, onMicAction }),
+    );
+    const retry = screen.getByRole("button", { name: "Retry microphone" });
+    const close = screen.getByRole("button", { name: "Close" });
+    await waitFor(() => expect(close).toHaveFocus());
+    retry.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(onMicAction).toHaveBeenCalledWith("retry");
+    close.focus();
+
+    rerender(sheet({ onMicAction }));
+    expect(close).toHaveFocus();
   });
 
   it("announces the slow prompt once and clears it when the mic opens", async () => {
