@@ -127,10 +127,7 @@ export function BottomSheet({
 }: Props) {
   const column = placement === "column";
   const requested = column ? undefined : requestedDrawer;
-  // A slot where every detent measures the same height (a small phone, text at
-  // 100%, under the room's header) has nothing to resize: the controls would
-  // announce a change that does nothing, so the drawer is dropped from the
-  // chrome. The parent's detent is untouched; it returns with a taller slot.
+  // No resizable detents in this slot: drop the drawer chrome, keep the parent's detent.
   const [fixed, setFixed] = useState(false);
   const drawer = fixed ? undefined : requested;
   const titleId = useId();
@@ -141,12 +138,7 @@ export function BottomSheet({
   const chromeRef = useRef<HTMLDivElement>(null);
   const pinsChrome = requested != null;
   const host = useSheetHost();
-  // The slot's height when `fixed` was last decided, and a count that asks for
-  // another decision. A drawer is measured only with its controls shown: the
-  // strip is as tall as its content, header included, and the controls change
-  // the header's height, so a measure taken without them could flip the answer
-  // and the controls with it, on and on. A slot that resizes while they are
-  // gone shows them again, measures, and then decides in the same commit.
+  // Measure only with the controls shown (they change the strip's height), else the answer can flip forever.
   const decidedSlot = useRef(0);
   const fixedRef = useRef(false);
   fixedRef.current = fixed;
@@ -172,7 +164,7 @@ export function BottomSheet({
     if (measured === null) return;
     decidedSlot.current = panel.parentElement?.offsetHeight ?? 0;
     if (measured) {
-      // Focus on a control about to leave goes to Close, not to the body.
+      // A focused control about to leave hands focus to Close.
       const active = document.activeElement;
       if (
         active instanceof HTMLElement &&
