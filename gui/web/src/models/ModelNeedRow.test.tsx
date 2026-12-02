@@ -78,6 +78,51 @@ describe("ModelNeedRowView, need placement", () => {
     expect(onCancel).toHaveBeenCalledOnce();
   });
 
+  it("draws a visible bar and a visible Cancel word on a downloading sheet row", () => {
+    render(
+      <ModelNeedRowView
+        placement="list"
+        model={WHISPER}
+        state={{
+          kind: "downloading",
+          bytes: 420_000_000,
+          total: 1_600_000_000,
+        }}
+        onGet={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    const bar = screen.getByRole("progressbar", {
+      name: "Getting Transcription",
+    });
+    expect(bar).toHaveClass("sys-status-bar");
+    expect(bar).not.toHaveClass("sr-only");
+    const fill = bar.querySelector("span") as HTMLElement;
+    expect(fill.style.inlineSize).toBe("26.25%");
+    const cancel = screen.getByRole("button", {
+      name: "Cancel Transcription download",
+    });
+    expect(cancel).toHaveTextContent("Cancel");
+    expect(
+      within(cancel).getByText("Cancel", { selector: ":not(.sr-only)" }),
+    ).toBeVisible();
+  });
+
+  it("labels Cancel on a Waiting sheet row too", () => {
+    render(
+      <ModelNeedRowView
+        placement="list"
+        model={WHISPER}
+        state={{ kind: "queued" }}
+        onGet={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Cancel Transcription download" }),
+    ).toHaveTextContent("Cancel");
+  });
+
   it("keeps a progressbar and a spoken failure in the sheet row", () => {
     const { rerender } = render(
       <ModelNeedRowView

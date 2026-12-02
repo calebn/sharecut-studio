@@ -554,9 +554,17 @@ describe("ModelsSheet", () => {
     const get = screen.getByRole("button", { name: "Get Noise reduction" });
     expect(get).toBeDisabled();
     expect(get).toHaveAccessibleDescription("Another download is running");
-    expect(
-      screen.getByRole("button", { name: "Cancel Transcription download" }),
-    ).toBeEnabled();
+    const cancel = screen.getByRole("button", {
+      name: "Cancel Transcription download",
+    });
+    expect(cancel).toBeEnabled();
+    expect(cancel).toHaveTextContent("Cancel");
+    const bars = screen.getAllByRole("progressbar", {
+      name: "Getting Transcription",
+    });
+    expect(bars).toHaveLength(1);
+    expect(bars[0]).toHaveClass("sys-status-bar");
+    expect(bars[0]).not.toHaveClass("sr-only");
     expect(
       within(screen.getByRole("group", { name: "Size" })).getAllByRole(
         "button",

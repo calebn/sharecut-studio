@@ -1,11 +1,13 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { openHome } from "./home";
+import { chooseHomeMenuItem, openHome } from "./home";
 import {
   expectNoHorizontalScroll,
   expectTouchTargets,
   type ModelRow,
   mockBootstrap,
   prepare,
+  row,
+  runningJob,
   shot,
 } from "./modelsMock";
 import { setRootFontSize } from "./rootFontSize";
@@ -197,3 +199,205 @@ for (const size of SIZES) {
     });
   });
 }
+
+async function openBusyModels(page: Page, theme: "light" | "dark") {
+  await prepare(page, theme, true);
+  await mockBootstrap(page, { job: runningJob(["whisper"]) });
+  await openHome(page, { dismissSetup: false });
+  await chooseHomeMenuItem(page, "Settings");
+  await page
+    .getByRole("dialog", { name: "Settings" })
+    .getByRole("button", { name: "Models" })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Models" });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+async function pickerTops(dialog: Locator): Promise<number[]> {
+  const buttons = dialog
+    .getByRole("group", { name: "Size" })
+    .getByRole("button");
+  await expect(buttons).toHaveCount(3);
+  return buttons.evaluateAll((els) =>
+    els.map((el) => Math.round(el.getBoundingClientRect().top)),
+  );
+}
+
+async function expectSelectedCue(dialog: Locator): Promise<void> {
+  const group = dialog.getByRole("group", { name: "Size" });
+  const read = (name: RegExp) =>
+    group.getByRole("button", { name }).evaluate((el) => {
+      const s = getComputedStyle(el);
+      return {
+        shadow: s.boxShadow,
+        outline: `${s.outlineStyle} ${s.outlineWidth}`,
+        border: `${s.borderTopStyle} ${s.borderTopWidth}`,
+        weight: s.fontWeight,
+        decoration: s.textDecorationLine,
+      };
+    });
+  const selected = await read(/^Best/);
+  const other = await read(/^Fast/);
+  expect(selected).not.toEqual(other);
+}
+
+async function expectListRowDownloading(dialog: Locator): Promise<void> {
+  const transcription = row(dialog, "Transcription");
+  const bar = transcription.locator(".sys-status-bar");
+  await expect(bar).toBeVisible();
+  const box = await bar.boundingBox();
+  expect(box?.width ?? 0).toBeGreaterThan(20);
+  expect(box?.height ?? 0).toBeGreaterThan(0);
+  const fill = await bar
+    .locator("span")
+    .evaluate((el) => el.getBoundingClientRect().width);
+  expect(fill).toBeGreaterThan(0);
+  const cancel = transcription.getByRole("button", {
+    name: "Cancel Transcription download",
+  });
+  await expect(cancel).toBeVisible();
+  expect(await cancel.innerText()).toMatch(/Cancel/);
+}
+
+test.describe("models sheet picker, bar and Cancel at 390 touch (#4025)", () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+    deviceScaleFactor: 2,
+  });
+
+  test("Fast, Balanced and Best share one row, wrap at 32px text, and the row shows its bar and Cancel (light)", async ({
+    page,
+  }) => {
+    const dialog = await openBusyModels(page, "light");
+    const tops = await pickerTops(dialog);
+    expect(new Set(tops).size).toBe(1);
+    await expectListRowDownloading(dialog);
+    await expectSelectedCue(dialog);
+    await expectNoHorizontalScroll(page);
+    await setRootFontSize(page, 32);
+    const large = await pickerTops(dialog);
+    expect(new Set(large).size).toBeGreaterThan(1);
+    await expectNoHorizontalScroll(page);
+  });
+
+  test("the selected size differs from the others by more than fill (dark)", async ({
+    page,
+  }) => {
+    const dialog = await openBusyModels(page, "dark");
+    await expectSelectedCue(dialog);
+    await expectListRowDownloading(dialog);
+  });
+});
+
+async function expectPickerFits(page: Page, dialog: Locator): Promise<void> {
+  const group = dialog.getByRole("group", { name: "Size" });
+  const buttons = group.getByRole("button");
+  await expect(buttons).toHaveCount(3);
+  for (let i = 0; i < 3; i++) {
+    await expectInside(buttons.nth(i), group);
+    await expectInside(buttons.nth(i), dialog);
+    await expectNoClippedText(buttons.nth(i));
+  }
+  await expectNoHorizontalScroll(page);
+}
+
+const DIALOG_HOSTS = [
+  { name: "820 touch", width: 820, height: 1180, touch: true },
+  { name: "1280 mouse", width: 1280, height: 800, touch: false },
+] as const;
+
+for (const host of DIALOG_HOSTS) {
+  test.describe(`models Dialog host at ${host.name} (#4025)`, () => {
+    test.use({
+      viewport: { width: host.width, height: host.height },
+      hasTouch: host.touch,
+      isMobile: host.touch,
+    });
+
+    test("the picker fits its Dialog at 32px root text with no horizontal overflow", async ({
+      page,
+    }) => {
+      const dialog = await openBusyModels(page, "light");
+      await expectPickerFits(page, dialog);
+      await setRootFontSize(page, 32);
+      await expectPickerFits(page, dialog);
+      await expectListRowDownloading(dialog);
+      await shot(
+        page,
+        `models-${host.name.replace(" ", "-")}-32px`,
+        "light",
+        "busy",
+      );
+    });
+  });
+}
+
+test.describe("models sheet selected size in forced colors (#4025)", () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+    forcedColors: "active",
+  });
+
+  test("the selected size keeps a visible border cue", async ({ page }) => {
+    const dialog = await openBusyModels(page, "light");
+    const group = dialog.getByRole("group", { name: "Size" });
+    const edge = (name: RegExp) =>
+      group.getByRole("button", { name }).evaluate((el) => {
+        const s = getComputedStyle(el);
+        return {
+          style: s.borderBlockEndStyle,
+          width: Number.parseFloat(s.borderBlockEndWidth),
+          color: s.borderBlockEndColor,
+        };
+      });
+    const selected = await edge(/^Best/);
+    const other = await edge(/^Fast/);
+    expect(selected.style).toBe("solid");
+    expect(selected.width).toBeGreaterThan(other.width);
+    expect(selected.color).not.toBe(other.color);
+    await shot(page, "models-390-touch", "forced", "busy");
+  });
+});
+
+test.describe("models sheet picker on a laptop at 16px text (#4025)", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test("keeps its flex basis, nowrap track and zero minimum", async ({
+    page,
+  }) => {
+    const dialog = await openBusyModels(page, "light");
+    expect(
+      await page.evaluate(() => matchMedia("(pointer: coarse)").matches),
+    ).toBe(false);
+    const metrics = await dialog
+      .getByRole("group", { name: "Size" })
+      .evaluate((group) => {
+        const button = group.querySelector("button") as HTMLElement;
+        const b = getComputedStyle(button);
+        const g = getComputedStyle(group);
+        return {
+          wrap: g.flexWrap,
+          basis: b.flexBasis,
+          grow: b.flexGrow,
+          minInline: b.minInlineSize,
+          direction: b.flexDirection,
+          nowrap: b.whiteSpace,
+        };
+      });
+    expect(metrics).toEqual({
+      wrap: "nowrap",
+      basis: "0px",
+      grow: "1",
+      minInline: "0px",
+      direction: "column",
+      nowrap: "nowrap",
+    });
+    const tops = await pickerTops(dialog);
+    expect(new Set(tops).size).toBe(1);
+  });
+});

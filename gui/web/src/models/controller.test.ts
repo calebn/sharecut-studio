@@ -406,6 +406,52 @@ describe("jobFailures", () => {
     },
   );
 
+  it.each(["component", "job"])(
+    "names the speaker row by its sheet label in a %s failure",
+    (source) => {
+      const failure = {
+        kind: "http",
+        status: 404,
+        plain:
+          "Speaker recognition (ECAPA, ONNX) could not be downloaded: not found.",
+      } as const;
+      const failures = jobFailures(
+        job({
+          status: "error",
+          failure,
+          result:
+            source === "component"
+              ? { results: { "speaker-ecapa": { ok: false, failure } } }
+              : null,
+        }),
+        ["speaker-ecapa"],
+      );
+      const plain = failures["speaker-ecapa/"]?.plain ?? "";
+      expect(plain).toContain("Speaker split");
+      expect(plain).not.toContain("ECAPA");
+      expect(plain).not.toContain("ONNX");
+    },
+  );
+
+  it("names the speaker row by its sheet label in a plain component error", () => {
+    const failures = jobFailures(
+      job({
+        status: "error",
+        result: {
+          results: {
+            "speaker-ecapa": {
+              ok: false,
+              error: "Speaker recognition (ECAPA, ONNX) is not installed.",
+            },
+          },
+        },
+      }),
+      ["speaker-ecapa"],
+    );
+    expect(failures["speaker-ecapa/"]?.plain).toContain("Speaker split");
+    expect(failures["speaker-ecapa/"]?.plain).not.toContain("ECAPA");
+  });
+
   it("falls back to the plain error text when no failure is typed", () => {
     const failures = jobFailures(
       job({

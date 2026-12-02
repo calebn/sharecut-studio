@@ -58,17 +58,9 @@
   gap: var(--space-3);
 }
 
-.sys-need-cancel {
-  position: relative;
-  min-inline-size: var(--touch-min);
-  justify-content: center;
-}
-
-.sys-need-cancel > svg:last-child {
-  position: absolute;
-  inset-block-start: 50%;
-  inset-inline-start: 50%;
-  translate: -50% -50%;
+.sys-need-line > .sys-status-bar {
+  order: 1;
+  flex: 0 0 100%;
 }
 
 .sys-need-extra {
@@ -76,6 +68,7 @@
     0rem,
     min(calc(1.25rem + var(--space-4)), 9vw, calc(100vw - 15rem))
   );
+  container: need-extra / inline-size;
 }
 
 .sys-need-extra .ui-segmented {
@@ -92,16 +85,31 @@
   white-space: nowrap;
 }
 
-/* On a touch device under text zoom the sizes stack instead of clipping. */
 @media (pointer: coarse) {
+  .sys-need-extra .ui-segmented > .ui-control {
+    flex: 1 1 5.5rem;
+    min-inline-size: min-content;
+    padding-inline: var(--space-1);
+  }
+}
+
+@container need-extra (max-width: 16rem) {
   .sys-need-extra .ui-segmented {
     flex-wrap: wrap;
   }
 
   .sys-need-extra .ui-segmented > .ui-control {
     flex: 1 1 8rem;
-    min-inline-size: min-content;
-    padding-inline: var(--space-1);
+  }
+}
+
+.sys-need-extra .ui-control[aria-pressed="true"] {
+  box-shadow: inset 0 -0.1875rem 0 0 var(--color-accent);
+}
+
+@media (forced-colors: active) {
+  .sys-need-extra .ui-control[aria-pressed="true"] {
+    border-block-end: 0.1875rem solid SelectedItem;
   }
 }
 

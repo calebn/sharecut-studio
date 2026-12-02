@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { percentOf } from "../system/progress";
+import { clampUnit, percentOf } from "../system/progress";
 import { StatusRow } from "../system/StatusRow";
 import { SystemIcon } from "../system/SystemIcon";
 import { Button, Menu, MenuItem } from "../ui";
@@ -131,14 +131,18 @@ function ListRow({
         </div>
         {state.kind === "downloading" ? (
           <span
-            className="sr-only"
+            className="sys-status-bar"
             role="progressbar"
             aria-label={`Getting ${name}`}
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={known === undefined ? undefined : percentOf(known)}
             aria-valuetext={progressText(state)}
-          />
+          >
+            {known === undefined ? null : (
+              <span style={{ inlineSize: `${clampUnit(known) * 100}%` }} />
+            )}
+          </span>
         ) : null}
         <span className="sr-only" role="status">
           {state.kind === "failed"
@@ -155,12 +159,11 @@ function ListRow({
             </Button>
           ) : working ? (
             <Button
-              className="sys-need-cancel"
               aria-label={`Cancel ${name} download`}
               onClick={act(onCancel)}
             >
-              <SystemIcon name="progress-ring" size={20} progress={known} />
               <SystemIcon name="x" size={14} />
+              Cancel
             </Button>
           ) : getting ? (
             <Button
