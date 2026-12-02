@@ -84,7 +84,7 @@ for (const { cell: viewport, theme, reducedMotion } of withAppearance([
   { width: 360, height: 740 },
   { width: 390, height: 844 },
 ])) {
-  test(`phone Mix restores the fader after a rejected save in ${theme}`, async ({
+  test(`phone Mix restores the fader after Escape and after a rejected save in ${theme}`, async ({
     page,
   }) => {
     await page.setViewportSize(viewport);
@@ -146,6 +146,15 @@ for (const { cell: viewport, theme, reducedMotion } of withAppearance([
           response.request().postDataJSON()?.type === "SetTrackFader",
       );
       try {
+        await drag();
+        await page.keyboard.press("Escape");
+        await expect(fader).toHaveAttribute("aria-valuenow", initialDb);
+        await expect.poll(fillWidth).toBeCloseTo(beforeFill, 1);
+        await page.mouse.up();
+        expect(attempts).toBe(0);
+        expect(await savedMix(page, projectPath)).toEqual(before);
+        expect(await historyHead(page, projectPath)).toBe(headBefore);
+
         await drag();
         expect(await savedMix(page, projectPath)).toEqual(before);
         await page.mouse.up();
