@@ -49,6 +49,32 @@ test.describe("Home states", () => {
     await expectNoHorizontalScroll(page);
   });
 
+  test("Home setup retry keeps keyboard focus on the available action", async ({
+    page,
+  }) => {
+    const status: { ffmpeg: "missing" | "installed" } = { ffmpeg: "missing" };
+    await mockBootstrap(page, status);
+    await mockRecents(page, []);
+    await openHome(page, { dismissSetup: false });
+    const retry = page.getByRole("button", { name: "Check again" });
+    const checked = () =>
+      page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === "/api/bootstrap/status",
+      );
+    await retry.focus();
+    const stillMissing = checked();
+    await page.keyboard.press("Enter");
+    await stillMissing;
+    await expect(retry).toBeFocused();
+
+    status.ffmpeg = "installed";
+    const toolsFound = checked();
+    await page.keyboard.press("Enter");
+    await toolsFound;
+    await expect(page.getByRole("button", { name: "Get ready" })).toBeFocused();
+  });
+
   test("an Open other path error stays above Recent on a phone", async ({
     page,
   }, info) => {
@@ -875,3 +901,45 @@ test.describe("Home when the Recent list never answers on a phone", () => {
     await expectNoHorizontalScroll(page);
   });
 });
+
+for (const { width, height, theme } of [
+  { width: 1280, height: 800, theme: "light" },
+  { width: 1280, height: 800, theme: "dark" },
+  { width: 390, height: 844, theme: "light" },
+] as const) {
+  test(`Home setup announces retry and result at ${width} in ${theme}`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ colorScheme: theme });
+    const status: { ffmpeg: "missing" | "installed" } = { ffmpeg: "missing" };
+    await mockBootstrap(page, status);
+    await mockRecents(page, []);
+    await openHome(page, { dismissSetup: false });
+    const setup = page.locator(".sys-setup");
+    await setup.screenshot({ path: info.outputPath("before-retry.png") });
+    const retry = setup.getByRole("button", { name: "Check again" });
+    const announcement = setup.getByRole("status");
+    const original = await announcement.elementHandle({ timeout: 3000 });
+    let release = () => {};
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/api/bootstrap/status*", async (route) => {
+      await pending;
+      await route.fallback();
+    });
+    await retry.focus();
+    await page.keyboard.press("Enter");
+    try {
+      await expect(announcement).toHaveText("Reading the setup status");
+      await setup.screenshot({ path: info.outputPath("retry-pending.png") });
+    } finally {
+      release();
+    }
+    await expect(announcement).toHaveText("Audio tools are missing.");
+    await expect(retry).toBeFocused();
+    expect(await original?.evaluate((node) => node.isConnected)).toBe(true);
+    await setup.screenshot({ path: info.outputPath("retry-result.png") });
+  });
+}

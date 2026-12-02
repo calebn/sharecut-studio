@@ -42,6 +42,9 @@ export type SetupCardProps = {
 };
 
 const TITLE = "Get ShareCut ready";
+const CHECK_FAILED = "Couldn't check what's installed.";
+const TOOLS_MISSING = "Audio tools are missing.";
+const DESKTOP_TOOLS_MISSING = "ShareCut's audio tools are missing.";
 const TOOLS_GUIDE =
   "https://github.com/calebn/sharecut-studio/blob/main/docs/setup.md#acquire-the-pinned-ffmpeg-pair";
 
@@ -55,7 +58,7 @@ function CheckFailedCard({ onRetry }: Pick<SetupCardProps, "onRetry">) {
     <Card title={TITLE}>
       <StatusRow
         state="failed"
-        title="Couldn't check what's installed."
+        title={CHECK_FAILED}
         action={{ label: "Try again", onAction: onRetry }}
       />
     </Card>
@@ -69,15 +72,10 @@ function CheckingSkeleton({ onRetry }: Pick<SetupCardProps, "onRetry">) {
   return (
     <div className="sys-setup-checking">
       {shown ? (
-        <>
-          <p className="sr-only" role="status">
-            Reading the setup status
-          </p>
-          <div className="sys-card" aria-hidden="true">
-            <span className="sys-skeleton-block sys-setup-skeleton-title" />
-            <span className="sys-skeleton-block sys-setup-skeleton-line" />
-          </div>
-        </>
+        <div className="sys-card" aria-hidden="true">
+          <span className="sys-skeleton-block sys-setup-skeleton-title" />
+          <span className="sys-skeleton-block sys-setup-skeleton-line" />
+        </div>
       ) : null}
     </div>
   );
@@ -196,11 +194,7 @@ function SetupBody({
       <Card title={TITLE}>
         <StatusRow
           state="needs-you"
-          title={
-            desktop
-              ? "ShareCut's audio tools are missing."
-              : "Audio tools are missing."
-          }
+          title={desktop ? DESKTOP_TOOLS_MISSING : TOOLS_MISSING}
           detail={
             desktop
               ? TOOLS_MISSING_DESKTOP_DETAIL
@@ -253,9 +247,9 @@ function SetupBody({
 /** A card that changes later for another reason is not the Cancel the person pressed. */
 const CANCEL_FOCUS_MS = 5000;
 
-function focusAfterCancel(root: HTMLElement, state: SetupState) {
+function focusSetupAction(root: HTMLElement, preferStatusAction: boolean) {
   const next =
-    (state === "failed"
+    (preferStatusAction
       ? root.querySelector<HTMLElement>(".sys-status-actions button")
       : null) ??
     root.querySelector<HTMLElement>(".sys-setup-actions button") ??
@@ -266,22 +260,98 @@ function focusAfterCancel(root: HTMLElement, state: SetupState) {
   }
 }
 
+function SetupStatus({ state, desktop, detail }: SetupCardProps) {
+  const [message, setMessage] = useState("");
+  const wasChecking = useRef(false);
+  useEffect(() => {
+    if (state === "checking") {
+      wasChecking.current = true;
+      setMessage("");
+      const waiting = window.setTimeout(
+        () => setMessage("Reading the setup status"),
+        CHECKING_BLANK_MS,
+      );
+      const failed = window.setTimeout(
+        () => setMessage(CHECK_FAILED),
+        CHECKING_GIVE_UP_MS,
+      );
+      return () => {
+        window.clearTimeout(waiting);
+        window.clearTimeout(failed);
+      };
+    }
+    if (!wasChecking.current) {
+      setMessage("");
+      return;
+    }
+    wasChecking.current = false;
+    switch (state) {
+      case "tools-missing":
+        setMessage(desktop ? DESKTOP_TOOLS_MISSING : TOOLS_MISSING);
+        break;
+      case "tools-unsupported":
+        setMessage(detail ?? NOT_ON_THIS_DEVICE);
+        break;
+      case "check-error":
+        setMessage(CHECK_FAILED);
+        break;
+      case "needed":
+        setMessage(TITLE);
+        break;
+      default:
+        setMessage("");
+    }
+  }, [state, desktop, detail]);
+  return (
+    <p className="sr-only" role="status">
+      {message}
+    </p>
+  );
+}
+
 export function SetupCard(props: SetupCardProps) {
   const root = useRef<HTMLDivElement>(null);
   const cancelledAt = useRef<number | null>(null);
-  const { state, onCancel } = props;
+  const retryTrigger = useRef<HTMLElement | null>(null);
+  const { state, onCancel, onRetry } = props;
+  useEffect(() => {
+    const trigger = retryTrigger.current;
+    const card = root.current;
+    if (!trigger || !card || state === "checking") return;
+    retryTrigger.current = null;
+    if (trigger.isConnected || document.activeElement !== document.body) return;
+    focusSetupAction(card, true);
+  }, [state]);
   useEffect(() => {
     const at = cancelledAt.current;
     if (at === null || state === "downloading") return;
     cancelledAt.current = null;
     if (Date.now() - at < CANCEL_FOCUS_MS && root.current) {
-      focusAfterCancel(root.current, state);
+      focusSetupAction(root.current, state === "failed");
     }
   }, [state]);
   return (
-    <div className="sys-setup" ref={root}>
+    <div
+      className="sys-setup"
+      ref={root}
+      onBlurCapture={(event) => {
+        if (event.relatedTarget) retryTrigger.current = null;
+      }}
+    >
+      <SetupStatus {...props} />
       <SetupBody
         {...props}
+        onRetry={() => {
+          const active = document.activeElement;
+          if (
+            (state === "tools-missing" || state === "check-error") &&
+            active instanceof HTMLElement &&
+            root.current?.contains(active)
+          ) {
+            retryTrigger.current = active;
+          }
+          onRetry();
+        }}
         onCancel={() => {
           cancelledAt.current = Date.now();
           onCancel();
