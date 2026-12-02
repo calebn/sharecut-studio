@@ -1,4 +1,7 @@
-import type { DawState } from "./types";
+import { episodeTransportBlocked } from "./transportSlice";
+import type { DawState, DawStore } from "./types";
+
+export const RECORD_NO_PLAYER_REASON = "Record has no player.";
 
 export type TransportAvailability = Readonly<{
   togglePlay: string | undefined;
@@ -6,8 +9,15 @@ export type TransportAvailability = Readonly<{
 }>;
 
 export function transportAvailability(
-  state: Readonly<Pick<DawState, "project" | "isPlaying" | "playStartSec">>,
+  state: Readonly<
+    Pick<DawState, "project" | "isPlaying" | "playStartSec"> &
+      Partial<Pick<DawStore, "stage">>
+  >,
 ): TransportAvailability {
+  if (episodeTransportBlocked(state)) {
+    const reason = RECORD_NO_PLAYER_REASON;
+    return { togglePlay: reason, stop: reason };
+  }
   if (state.project === null) {
     const reason = "Loading…";
     return { togglePlay: reason, stop: reason };

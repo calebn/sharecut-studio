@@ -121,4 +121,16 @@ describe("playPendingPreview while room tone is measured (#4874)", () => {
     expect(hostFetch).toHaveBeenCalledTimes(1);
     expect(announce).not.toHaveBeenCalled();
   });
+
+  it("refuses on Record before it makes a blob URL", async () => {
+    useDawStore.setState({ stage: "record" });
+    vi.mocked(hostFetch).mockResolvedValueOnce(wav());
+    const outcome = await playPendingPreview(PATH, "cut", "suggested");
+    expect(outcome).toEqual({
+      status: "disabled",
+      reason: "Record has no player.",
+    });
+    expect(globalThis.URL.createObjectURL).not.toHaveBeenCalled();
+    expect(begin).not.toHaveBeenCalled();
+  });
 });

@@ -10,7 +10,11 @@ import { guestHearsMixOnly } from "../shareMode";
 import type { SessionState, ViewerSessionSnapshot } from "../types/session";
 import { effectiveChosen } from "./playbackSpeed";
 import { selectionPatch } from "./selectionSlice";
-import { playStartPatch, unshuttledRate } from "./transportSlice";
+import {
+  episodeTransportBlocked,
+  playStartPatch,
+  unshuttledRate,
+} from "./transportSlice";
 import type { DawState, DawStore } from "./types";
 
 type PresenceSlice = Pick<
@@ -182,6 +186,8 @@ export const createPresenceSlice: StateCreator<
     // selection-ish fields without stomping local play/pause or auto-stop.
     // Guests hear Full mix only — never copy host audition / mute / solo maps.
     if (fromAgent) {
+      const playing =
+        Boolean(state.is_playing) && !episodeTransportBlocked(get());
       set({
         suppressPublish: true,
         _suppressTimer: timer,
@@ -191,11 +197,10 @@ export const createPresenceSlice: StateCreator<
         playheadSeekRevision: get().playheadSeekRevision + 1,
         lastAgentQuery: state.query,
         sessionRegion: state.region,
-        playUntilSec:
-          state.region && state.is_playing ? state.region.end_sec : null,
-        isPlaying: Boolean(state.is_playing),
-        ...(state.is_playing ? {} : unshuttledRate(get())),
-        ...playStartPatch(get(), Boolean(state.is_playing), state.playhead_sec),
+        playUntilSec: state.region && playing ? state.region.end_sec : null,
+        isPlaying: playing,
+        ...(playing ? {} : unshuttledRate(get())),
+        ...playStartPatch(get(), playing, state.playhead_sec),
         sourcePreview: null,
         sourcePreviewGeneration: get().sourcePreviewGeneration + 1,
         ...hear,

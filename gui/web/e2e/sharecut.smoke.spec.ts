@@ -4,7 +4,7 @@ import type { ProjectView } from "../src/types/project";
 import { expectPageAxeClean } from "./axe";
 import { e2eProjectPath } from "./env";
 import { hostOfflineQueueCount } from "./offlineQueue";
-import { PAUSE_HOLD_MS, PLAYBACK_ADVANCE_SEC, playButton } from "./playback";
+import { PLAYBACK_ADVANCE_SEC, playButton } from "./playback";
 import { interceptCommentCommands, postHostComment } from "./queuedComment";
 import { createScriptRecordingIdentityProject } from "./scriptRecordingIdentityProject";
 import { withShareableProject } from "./shareableProject";
@@ -36,7 +36,7 @@ test.describe("ShareCut Studio smoke", () => {
 
     await expectPageAxeClean(page);
   });
-  test("entering Record pauses playback in place and leaving never resumes it", async ({
+  test("Record has no Player: playing stops on entry, L cannot start it, and leaving never resumes it", async ({
     page,
   }) => {
     await openProject(page, e2eProjectPath);
@@ -50,13 +50,17 @@ test.describe("ShareCut Studio smoke", () => {
       .toBeGreaterThan(start + PLAYBACK_ADVANCE_SEC);
 
     await goToStage(page, "record");
+    await page.keyboard.press("l");
+    await page.keyboard.press("Space");
     await goToStage(page, "edit");
 
     await expect(playButton(page)).toBeVisible();
-    const held = parseTimecodeSec(await clock.innerText());
-    expect(held).toBeGreaterThan(start + PLAYBACK_ADVANCE_SEC);
-    await page.waitForTimeout(PAUSE_HOLD_MS);
-    expect(parseTimecodeSec(await clock.innerText())).toBe(held);
+    await expect(page.getByRole("button", { name: "Pause" })).toHaveCount(0);
+    const held = await clock.innerText();
+    expect(parseTimecodeSec(held)).toBeGreaterThan(
+      start + PLAYBACK_ADVANCE_SEC,
+    );
+    await expect(clock).toHaveText(held);
   });
 
   test("shows a queued host comment without a false submission error", async ({

@@ -79,6 +79,13 @@ export function unshuttledRate(
     : {};
 }
 
+/** Record has no Player, so nothing may start the episode there. */
+export function episodeTransportBlocked(
+  s: Partial<Pick<DawStore, "stage">>,
+): boolean {
+  return s.stage === "record";
+}
+
 /** Where Stop leaves the playhead: the play start, clamped to the current timeline. */
 export function stopTargetSec(
   s: Pick<DawStore, "playStartSec" | "playheadSec" | "project">,
@@ -158,6 +165,7 @@ export const createTransportSlice: StateCreator<
     get().setPlaybackSpeed(nextPlaybackSpeed(get().chosenPlaybackRate)),
   sourcePreviewGeneration: 0,
   beginSourcePreview: (request) => {
+    if (episodeTransportBlocked(get())) return;
     // Starting a source-preview Hear is strong local navigation: it ends follow.
     get().stopFollow("local");
     set((s) => ({
@@ -216,19 +224,24 @@ export const createTransportSlice: StateCreator<
       ...playStartPatch(s, s.isPlaying, playheadSec),
     })),
   setIsPlaying: (isPlaying) =>
-    set((s) => ({
-      sourcePreview: null,
-      sourcePreviewGeneration: s.sourcePreviewGeneration + 1,
-      isPlaying,
-      ...(isPlaying === s.isPlaying ? {} : afterTransport(s, isPlaying)),
-      ...(isPlaying ? {} : unshuttledRate(s)),
-      ...playStartPatch(s, isPlaying, s.playheadSec),
-      // Local transport owns the clock — clear agent audition auto-stop.
-      playUntilSec: isPlaying ? null : s.playUntilSec,
-    })),
+    set((s) =>
+      isPlaying && episodeTransportBlocked(s)
+        ? {}
+        : {
+            sourcePreview: null,
+            sourcePreviewGeneration: s.sourcePreviewGeneration + 1,
+            isPlaying,
+            ...(isPlaying === s.isPlaying ? {} : afterTransport(s, isPlaying)),
+            ...(isPlaying ? {} : unshuttledRate(s)),
+            ...playStartPatch(s, isPlaying, s.playheadSec),
+            // Local transport owns the clock — clear agent audition auto-stop.
+            playUntilSec: isPlaying ? null : s.playUntilSec,
+          },
+    ),
   togglePlaying: () =>
     set((s) => {
       const next = !s.isPlaying;
+      if (next && episodeTransportBlocked(s)) return {};
       return {
         sourcePreview: null,
         sourcePreviewGeneration: s.sourcePreviewGeneration + 1,
@@ -268,17 +281,21 @@ export const createTransportSlice: StateCreator<
     })),
   setPlayUntilSec: (playUntilSec) => set({ playUntilSec }),
   beginAudition: ({ playheadSec, untilSec }) =>
-    set((s) => ({
-      sourcePreview: null,
-      sourcePreviewGeneration: s.sourcePreviewGeneration + 1,
-      playheadSec,
-      playheadSeekRevision: s.playheadSeekRevision + 1,
-      isPlaying: true,
-      ...(s.isPlaying ? {} : afterTransport(s, true)),
-      ...unshuttledRate(s),
-      playStartSec: playheadSec,
-      playUntilSec: untilSec,
-    })),
+    set((s) =>
+      episodeTransportBlocked(s)
+        ? {}
+        : {
+            sourcePreview: null,
+            sourcePreviewGeneration: s.sourcePreviewGeneration + 1,
+            playheadSec,
+            playheadSeekRevision: s.playheadSeekRevision + 1,
+            isPlaying: true,
+            ...(s.isPlaying ? {} : afterTransport(s, true)),
+            ...unshuttledRate(s),
+            playStartSec: playheadSec,
+            playUntilSec: untilSec,
+          },
+    ),
   setAudioError: (audioError) => set({ audioError }),
   clearSessionRegion: () =>
     set({

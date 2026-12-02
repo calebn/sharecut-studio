@@ -22,6 +22,8 @@ import {
 } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { isRangeSelection } from "../state/selection";
+import { RECORD_NO_PLAYER_REASON } from "../state/transportAvailability";
+import { episodeTransportBlocked } from "../state/transportSlice";
 import type { DawState } from "../state/types";
 import { DocumentCommand } from "../types/documentCommands.generated";
 import type { ExactRangeTarget } from "../types/project";
@@ -340,6 +342,9 @@ export async function runRangeAction(
         return { status: "disabled", reason, told: true };
       }
       return { status: "disabled", reason };
+    }
+    if (episodeTransportBlocked(live)) {
+      return { status: "disabled", reason: RECORD_NO_PLAYER_REASON };
     }
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     previewUrl = URL.createObjectURL(blob);

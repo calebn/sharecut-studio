@@ -3,6 +3,8 @@ import { apiSend } from "../api/http";
 import { rangeIsCurrent, rangeTargetsEqual } from "../edit/rangeSelection";
 import { hasShareCapability, isShareProjectKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
+import { RECORD_NO_PLAYER_REASON } from "../state/transportAvailability";
+import { episodeTransportBlocked } from "../state/transportSlice";
 import type { DawStore } from "../state/types";
 import type { PendingEditView, ProjectView } from "../types/project";
 import { ApiError, errorMessage, readApiFailure } from "../utils/apiError";
@@ -272,6 +274,8 @@ export async function playPendingPreview(
       !canPlayPendingPreview(live, projectPath)
     )
       return { status: "disabled", reason: PENDING_PREVIEW_STALE_REASON };
+    if (episodeTransportBlocked(live))
+      return { status: "disabled", reason: RECORD_NO_PLAYER_REASON };
     request.url = URL.createObjectURL(blob);
     live.beginSourcePreview({
       ownerId: request.ownerId,
@@ -394,6 +398,8 @@ export async function playSessionPreview(
       !sessionStillPending(suggestionId)
     )
       return { status: "disabled", reason: SESSION_PREVIEW_STALE_REASON };
+    if (episodeTransportBlocked(live))
+      return { status: "disabled", reason: RECORD_NO_PLAYER_REASON };
     request.url = URL.createObjectURL(blob);
     live.beginSourcePreview({
       ownerId: request.ownerId,

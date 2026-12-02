@@ -21,21 +21,61 @@ describe("stageSlice", () => {
     });
   });
 
-  it("pauses playback once on entering Record without moving the playhead", () => {
-    useDawStore.setState({ isPlaying: true, playheadSec: 7.5 });
+  it("entering Record stops the episode in one write and keeps the playhead", () => {
+    useDawStore.setState({
+      isPlaying: true,
+      playheadSec: 7.5,
+      playStartSec: 3,
+      playUntilSec: 9,
+      followingClientId: "other",
+    });
+    st().beginSourcePreview({
+      ownerId: "wordbar",
+      media: { kind: "raw", trackId: "t", sourceId: "s", cacheKey: "k" },
+      startSec: 1,
+      endSec: 2,
+    });
+    const seen: Array<[string, boolean, boolean]> = [];
+    const stop = useDawStore.subscribe((s) => {
+      if (s.stage === "record")
+        seen.push([s.stage, s.isPlaying, s.sourcePreview !== null]);
+    });
     st().openStage("record");
-    expect(st().stage).toBe("record");
-    expect(st().isPlaying).toBe(false);
+    stop();
+    expect(seen).toEqual([["record", false, false]]);
     expect(st().playheadSec).toBe(7.5);
-    st().setIsPlaying(true);
+    expect(st().playStartSec).toBe(3);
+    expect(st().playUntilSec).toBeNull();
+    expect(st().followingClientId).toBeNull();
+  });
+
+  it("entering Record clears a source preview that played alone", () => {
+    st().beginSourcePreview({
+      ownerId: "wordbar",
+      media: { kind: "raw", trackId: "t", sourceId: "s", cacheKey: "k" },
+      startSec: 1,
+      endSec: 2,
+    });
+    expect(st().isPlaying).toBe(false);
+    st().openStage("record");
+    expect(st().sourcePreview).toBeNull();
+  });
+
+  it("reopening Record changes nothing and leaving it never resumes", () => {
+    st().openStage("record");
+    const before = st();
+    st().openStage("record");
+    expect(st().isPlaying).toBe(before.isPlaying);
+    expect(st().sourcePreviewGeneration).toBe(before.sourcePreviewGeneration);
+    useDawStore.setState({ isPlaying: true });
     st().openStage("record");
     expect(st().isPlaying).toBe(true);
-    st().openStage("edit");
-    expect(st().isPlaying).toBe(true);
-    st().setIsPlaying(false);
+    useDawStore.setState({ isPlaying: false, stage: "edit" });
+    useDawStore.setState({ isPlaying: true });
     st().openStage("record");
     st().openStage("edit");
     expect(st().isPlaying).toBe(false);
+    expect(st().sourcePreview).toBeNull();
   });
 
   it("starts on Edit with nothing saved", () => {
