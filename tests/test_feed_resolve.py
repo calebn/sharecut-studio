@@ -1981,3 +1981,11 @@ def test_an_unusable_hosting_pin_never_falls_back_to_the_stored_address(
     assert len(_blockers(view, "channel.mediaUrl")) == 1
     for text in _shown_everywhere(view):
         assert "stored-host" not in text
+
+
+def test_a_refused_host_list_value_of_an_excluded_speaker_blocks_nothing(tmp_path: Path) -> None:
+    roster = (Person(ANA, role="Wizard", img="ftp://x"), Person("Bo Chen", role="Wizard"))
+
+    view = _people(tmp_path, roster=roster, pins={f"item.person[{ANA}].exclude": True})
+
+    assert [k for k, _ in _person_blockers(view)] == ["channel.person[Bo Chen].role"]
