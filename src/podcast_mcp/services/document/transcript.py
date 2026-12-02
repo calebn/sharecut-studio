@@ -222,7 +222,7 @@ class TranscriptService(WorkspaceService):
         # Same transcribe.* settings as pipeline_run (staged working set, else defaults).
         self._engine.options = asr_options_for(self.ws.path)
         require_model("whisper", self._engine.model_size)
-        defaults = run_defaults_for(self.ws.path)
+        defaults = dict(run_defaults_for(self.ws.path))
         # Same fail-fast as transcribe_tracks: forced alignment explicitly on needs a model
         # that verifies and loads, before any transcript changes.
         self._engine.options.forced_alignment.require()

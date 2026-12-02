@@ -232,7 +232,7 @@ class PipelineService:
         """The config a run or export uses: the Pipeline tab's staged working set, else shipped defaults."""
         from podcast_mcp.services.pipeline.config import run_defaults_for
 
-        return run_defaults_for(self.ws.path)
+        return dict(run_defaults_for(self.ws.path))
 
     def run(
         self,
@@ -242,13 +242,15 @@ class PipelineService:
         skip_steps: list[str] | None = None,
         progress: ProgressReporter | None = None,
         unattended: bool = False,
-        config: dict | None = None,
+        config: Mapping[str, Any] | None = None,
         cancel_check=None,
         on_model_wait: Callable[[PipelineRunIntent | PipelineRetryUnavailable], None] | None = None,
     ) -> PipelineRunResult:
         from podcast_mcp.services.pipeline.config import merge_pipeline_config
 
-        defaults = merge_pipeline_config(config) if config is not None else self._run_defaults()
+        defaults = (
+            dict(merge_pipeline_config(config)) if config is not None else self._run_defaults()
+        )
         return self._run_effective(
             defaults=copy.deepcopy(defaults),
             from_step=from_step,

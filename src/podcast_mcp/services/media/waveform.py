@@ -220,7 +220,7 @@ def media_index(project_path: Path) -> MediaIndex:
     watch_sig = _watch_signature(watch_paths)  # before collecting: a later change misses next time
     from podcast_mcp.services.pipeline import run_defaults_for
 
-    refs = collect_media_refs(project, defaults=run_defaults_for(project_path))
+    refs = collect_media_refs(project, defaults=dict(run_defaults_for(project_path)))
     index = MediaIndex(
         artifacts_dir=_artifacts_dir(project_path),
         refs=refs.refs,
@@ -338,7 +338,7 @@ def waveform_status(project_path: Path, kind: MediaKind) -> WaveformStatusResult
         log.warning("waveform pyramid GC failed for %s", project_path, exc_info=True)
     from podcast_mcp.services.pipeline import run_defaults_for
 
-    defaults = run_defaults_for(project_path)
+    defaults = dict(run_defaults_for(project_path))
     media: dict[str, WaveformEntry] = {}
     for ref, entry in index.refs.items():
         if entry.kind == kind:

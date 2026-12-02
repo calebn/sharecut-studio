@@ -48,7 +48,7 @@ if TYPE_CHECKING:
     from podcast_mcp.engines.prosody import ProsodyParams
 
 
-def whitelist_overrides(overrides: dict[str, Any] | None) -> dict[str, Any]:
+def whitelist_overrides(overrides: Mapping[str, Any] | None) -> Mapping[str, Any]:
     """Keep only ``ALLOWED_CONFIG_TOP_KEYS``. MCP ``config`` / GUI config PUT use this
     filter only; ``effects`` may name custom presets. CLI ``--set`` validates further
     (``parse_config_assignments``).
@@ -59,10 +59,10 @@ def whitelist_overrides(overrides: dict[str, Any] | None) -> dict[str, Any]:
 
 
 def merge_pipeline_config(
-    overrides: dict[str, Any] | None = None,
+    overrides: Mapping[str, Any] | None = None,
     *,
     base: dict[str, Any] | None = None,
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     """Defaults (or ``base``) with whitelisted ``overrides`` merged on top, validated.
 
     The one place MCP ``config``, GUI config PUT / run, the CLI and the working-set
@@ -70,19 +70,19 @@ def merge_pipeline_config(
     instead of reaching the pipeline.
     """
     root = copy.deepcopy(base) if base is not None else load_defaults()
-    merged = deep_merge(root, whitelist_overrides(overrides))
+    merged = deep_merge(root, dict(whitelist_overrides(overrides)))
     filler_pad_mode(merged)
     validate_speech_energy_on_conflict(merged)
     return merged
 
 
 def transcribe_run_config(
-    config: dict[str, Any] | None,
+    config: Mapping[str, Any] | None,
     *,
     force: bool,
     overwrite_edited: bool = False,
     retime_words: bool = False,
-) -> dict[str, Any] | None:
+) -> Mapping[str, Any] | None:
     """Run-only config for one pipeline run (never persisted); ``config`` unchanged unless
     ``force`` or ``retime_words``.
 
@@ -106,7 +106,7 @@ def transcribe_run_config(
     if retime_words:
         transcribe["retime_words"] = True
         transcribe["forced_alignment"] = {"enabled": True}
-    return deep_merge(merge_pipeline_config(config), {"transcribe": transcribe})
+    return deep_merge(dict(merge_pipeline_config(config)), {"transcribe": transcribe})
 
 
 FOCUS_STEPS = ("analyze_focus_cuts", "focus_from_transcript")
@@ -244,7 +244,7 @@ def skip_steps_from_enabled(enabled: list[str] | set[str]) -> list[str]:
     return [n for n in unique if n not in enabled_set]
 
 
-def _selected_whisper_model(config: dict[str, Any] | None, *, resolved: bool = False) -> str:
+def _selected_whisper_model(config: Mapping[str, Any] | None, *, resolved: bool = False) -> str:
     """Model id the runner would use for this config (merged defaults).
 
     Matches ``PipelineRunner`` / ``load_defaults``: YAML ``transcribe.model``
@@ -268,7 +268,7 @@ def _selected_whisper_model(config: dict[str, Any] | None, *, resolved: bool = F
 
 def ensure_whisper_cached_for_run(
     *,
-    config: dict[str, Any] | None = None,
+    config: Mapping[str, Any] | None = None,
     from_step: str | None = None,
     only_step: str | None = None,
     skip_steps: list[str] | None = None,
@@ -290,7 +290,7 @@ def ensure_whisper_cached_for_run(
 
 
 def ensure_word_aligner_for_run(
-    config: dict[str, Any] | None = None,
+    config: Mapping[str, Any] | None = None,
     *,
     from_step: str | None = None,
     only_step: str | None = None,
@@ -304,12 +304,12 @@ def ensure_word_aligner_for_run(
     """
     if _transcribes(from_step, only_step, skip_steps):
         AsrOptions.from_defaults(
-            config if resolved and config is not None else merge_pipeline_config(config)
+            dict(config if resolved and config is not None else merge_pipeline_config(config))
         ).forced_alignment.require()
 
 
 def ensure_word_aligner_override_supported_for_run(
-    config: dict[str, Any] | None = None,
+    config: Mapping[str, Any] | None = None,
     *,
     from_step: str | None = None,
     only_step: str | None = None,
@@ -447,7 +447,7 @@ class PipelineConfigStore:
         self,
         project_path: Path | str,
         *,
-        config: dict[str, Any] | None = None,
+        config: Mapping[str, Any] | None = None,
         enabled_steps: list[str] | None = None,
         unattended: bool | None = None,
         reset: bool = False,
@@ -466,13 +466,17 @@ class PipelineConfigStore:
         self,
         key: str,
         *,
-        config: dict[str, Any] | None,
+        config: Mapping[str, Any] | None,
         enabled_steps: list[str] | None,
         unattended: bool | None,
         reset: bool,
     ) -> WorkingSet:
         """``put`` body; caller holds ``self._lock``."""
-        merged = merge_pipeline_config(config, base=load_defaults()) if config is not None else None
+        merged = (
+            dict(merge_pipeline_config(config, base=load_defaults()))
+            if config is not None
+            else None
+        )
         if reset or key not in self._by_path:
             base = load_defaults()
             self._by_path[key] = WorkingSet(
@@ -534,7 +538,7 @@ def config_store() -> PipelineConfigStore:
     return _STORE
 
 
-def _staged_config(project_path: Path | str) -> dict[str, Any] | None:
+def _staged_config(project_path: Path | str) -> Mapping[str, Any] | None:
     """The config staged by an explicit write, or ``None`` (never creates a working set).
 
     A working set that ``get()`` auto-created for a read (``GET /api/pipeline/config``,
@@ -544,7 +548,7 @@ def _staged_config(project_path: Path | str) -> dict[str, Any] | None:
     return staged.config if staged is not None and staged.edited else None
 
 
-def run_defaults_for(project_path: Path | str) -> dict[str, Any]:
+def run_defaults_for(project_path: Path | str) -> Mapping[str, Any]:
     """Config ``pipeline_run`` would use: the staged working set, else shipped defaults."""
     staged = _staged_config(project_path)
     return copy.deepcopy(staged) if staged is not None else load_defaults()
@@ -555,7 +559,7 @@ def asr_options_for(project_path: Path | str) -> AsrOptions:
 
     Read-only: an unstaged project gets no working-set entry.
     """
-    return AsrOptions.from_defaults(run_defaults_for(project_path))
+    return AsrOptions.from_defaults(dict(run_defaults_for(project_path)))
 
 
 def prosody_params_for(project_path: Path | str) -> ProsodyParams | None:
@@ -571,7 +575,7 @@ def prosody_params_for(project_path: Path | str) -> ProsodyParams | None:
     from podcast_mcp.engines.prosody import ProsodyParams
 
     staged = _staged_config(project_path)
-    return ProsodyParams.from_defaults(staged) if staged is not None else None
+    return ProsodyParams.from_defaults(dict(staged)) if staged is not None else None
 
 
 def build_config_payload(project_path: Path | str) -> ConfigPayload:
@@ -914,7 +918,7 @@ def suggest_pipeline_tuning(
         patches["effects"] = effects
 
     return {
-        "proposed_config": merge_pipeline_config(patches, base=base),
+        "proposed_config": dict(merge_pipeline_config(patches, base=base)),
         "patches": patches,
         "reasons": reasons,
         "report_summary": {
@@ -999,7 +1003,7 @@ def _require_known_mapping_leaves(
             )
 
 
-def parse_config_assignments(assignments: Sequence[str]) -> dict[str, Any]:
+def parse_config_assignments(assignments: Sequence[str]) -> Mapping[str, Any]:
     """Parse ``path=value`` CLI/agent overrides (``--set``) into a nested override dict.
 
     ``value`` is parsed as a YAML scalar or flow value (``true``, ``-36``, ``[0.0, 0.2]``,

@@ -178,7 +178,7 @@ class JobManager:
         only_step: str | None = None,
         skip_steps: list[str] | None = None,
         unattended: bool = False,
-        config: dict[str, Any] | None = None,
+        config: Mapping[str, Any] | None = None,
     ) -> Job:
         return self._spawn(
             project_path,
@@ -187,7 +187,7 @@ class JobManager:
             only_step=only_step,
             skip_steps=skip_steps,
             unattended=unattended,
-            config=config,
+            config=None if config is None else dict(config),
         )
 
     def start_render_preview(self, project_path: Path) -> Job:

@@ -122,6 +122,7 @@ def test_pipeline_run_set_passes_run_only_overrides(tmp_path):
             ],
         )
     assert result.exit_code == 0, result.stdout
+    assert type(mock_run.call_args.kwargs["config"]) is dict
     assert mock_run.call_args.kwargs["config"] == {
         "focus": {"enabled": True},
         "align": {"realign": True},
