@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   type ComposerEvent,
   type ComposerSession,
-  commentDraftOf,
+  composerPatch,
   initialSession,
   reduceComposer,
 } from "./composerSession";
@@ -234,14 +234,14 @@ describe("close", () => {
       [{ type: "layout", listen: false }, { playing: true }],
     ]);
     expect(effects).toEqual(["pause", "play"]);
-    expect(commentDraftOf(state)).toBeNull();
+    expect(composerPatch(state).commentDraft).toBeNull();
 
     const reopened = run(state, [
       [{ type: "layout", listen: true }],
       [{ type: "open", anchor: at(40), replacePin: false, listen: true }],
     ]).state;
     expect(reopened.draft?.text).toBe("");
-    expect(commentDraftOf(reopened)).toEqual(at(40));
+    expect(composerPatch(reopened).commentDraft).toEqual(at(40));
   });
 
   it("discard drops the text too", () => {
@@ -278,7 +278,7 @@ describe("type", () => {
   it("keeps text typed while no anchor can be known, and pins on the next keystroke that resolves", () => {
     const first = run(session(), [[{ type: "type", text: "a", fresh: null }]]);
     expect(first.state.draft).toMatchObject({ text: "a", anchor: null });
-    expect(commentDraftOf(first.state)).toBeNull();
+    expect(composerPatch(first.state).commentDraft).toBeNull();
     const still = run(first.state, [
       [{ type: "type", text: "ab", fresh: null }],
     ]);
@@ -485,14 +485,14 @@ describe("show", () => {
       ]);
       expect(converted.state.surface).toBe("wideComposer");
       expect(converted.state.draft).toEqual(draft("too loud", 5));
-      expect(commentDraftOf(converted.state)).toEqual(at(5));
+      expect(composerPatch(converted.state).commentDraft).toEqual(at(5));
       expect(converted.effects).toEqual([]);
       const { state, effects } = run(converted.state, [
         [{ type: "transport", playing: true }],
         [{ type: "layout", listen: true }],
       ]);
       expect(state.surface).toBe("none");
-      expect(commentDraftOf(state)).toBeNull();
+      expect(composerPatch(state).commentDraft).toBeNull();
       expect(state.draft).toEqual(draft("too loud", 5));
       expect(effects).toEqual([]);
     }
@@ -504,7 +504,7 @@ describe("show", () => {
       [[{ type: "close" }], [{ type: "layout", listen: false }]],
     ).state;
     expect(closed.surface).toBe("none");
-    expect(commentDraftOf(closed)).toBeNull();
+    expect(composerPatch(closed).commentDraft).toBeNull();
     const back = run(
       session({ surface: "none", draft: draft("too loud", 5) }),
       [
@@ -526,7 +526,7 @@ describe("show", () => {
       ],
     ).state;
     expect(wide.draft?.text).toBe("   ");
-    expect(commentDraftOf(wide)).toEqual(at(5));
+    expect(composerPatch(wide).commentDraft).toEqual(at(5));
 
     const { state, effects } = run(wide, [
       [{ type: "layout", listen: true }, { playing: true }],
@@ -537,7 +537,7 @@ describe("show", () => {
       [{ type: "open", anchor: at(40), replacePin: false, listen: true }],
     ]).state;
     expect(reopened.draft?.text).toBe("");
-    expect(commentDraftOf(reopened)).toEqual(at(40));
+    expect(composerPatch(reopened).commentDraft).toEqual(at(40));
   });
 
   it("clears the wide composer when posting its held draft succeeds", () => {
@@ -639,12 +639,15 @@ describe("open with listen false keeps a held pause", () => {
   });
 });
 
-describe("commentDraftOf", () => {
+describe("composerPatch", () => {
   it("shows the anchor only while the composer is open", () => {
     expect(
-      commentDraftOf(session({ surface: "composer", draft: draft("a", 5) })),
+      composerPatch(session({ surface: "composer", draft: draft("a", 5) }))
+        .commentDraft,
     ).toEqual(at(5));
-    expect(commentDraftOf(session({ draft: draft("a", 5) }))).toBeNull();
-    expect(commentDraftOf(initialSession)).toBeNull();
+    expect(
+      composerPatch(session({ draft: draft("a", 5) })).commentDraft,
+    ).toBeNull();
+    expect(composerPatch(initialSession).commentDraft).toBeNull();
   });
 });
