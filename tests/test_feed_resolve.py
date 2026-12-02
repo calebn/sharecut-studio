@@ -4,6 +4,7 @@ import errno
 import hashlib
 import json
 import os
+import re
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -1404,3 +1405,467 @@ def test_a_refusal_never_echoes_a_key_with_a_lone_surrogate(tmp_path: Path, key:
         assert raised.value.code.startswith("feed_")
         assert "\ud800" not in message and key not in message
         message.encode()
+
+
+SECRET = "SECRETBEARER123"
+ANA = "Ana Reyes"
+HTTPS_RULE_TEXT = "must be an https address with no spaces or special characters"
+LONG_HTTPS = "https://x.example.test/" + "a" * 2100
+TAXONOMY_HEAD = "must be a Podcast Taxonomy role: "
+
+
+def _people_world(
+    tmp_path: Path,
+    pins: dict[str, object] | None = None,
+    roster: tuple[Person, ...] | None = None,
+    show_pins: dict[str, object] | None = None,
+    speakers: tuple[str, ...] = (ANA,),
+    **show: object,
+):
+    project = make_project(tmp_path, speakers=speakers)
+    overrides = dict(show)
+    if roster is not None:
+        overrides["roster"] = roster
+    if show_pins:
+        overrides["pins"] = {**complete_show().pins, **{k: pin(v) for k, v in show_pins.items()}}
+    world = inputs(project, show=complete_show(**overrides))
+    return world, {k: pin(v) for k, v in (pins or {}).items()}
+
+
+def _people(tmp_path: Path, **kwargs: Any):
+    world, pins = _people_world(tmp_path, **kwargs)
+    return resolve(world, pins)
+
+
+def _person_tags(view) -> list[str]:
+    return re.findall(r"<podcast:person[^>]*>[^<]*</podcast:person>", render(view, item_only=True))
+
+
+def _person_blockers(view) -> list[tuple[str | None, str]]:
+    return [(f.key, f.message) for f in view.findings if f.severity == "blocker"]
+
+
+def _blocker_text(noun: str, phrase: str) -> str:
+    return f"The stored {noun} {phrase}. Set it again or unset it."
+
+
+IMG_REFUSED = {
+    "ftp": "ftp://x.example.test/a.png",
+    "javascript": "javascript:alert(1)",
+    "http": "http://x.example.test/a.png",
+    "relative": "/a.png",
+    "newline": "https://x.example.test/a\n.png",
+}
+HREF_REFUSED = {
+    "mailto": "mailto:a@b.example",
+    "http": "http://x.example.test/a",
+    "relative": "a/b",
+    "newline": "https://x.example.test/a\nb",
+}
+
+
+@pytest.mark.parametrize(
+    ("attr", "word", "value", "phrase"),
+    [
+        *[("img", "picture", v, f"is not valid: {HTTPS_RULE_TEXT}") for v in IMG_REFUSED.values()],
+        ("img", "picture", LONG_HTTPS, "is not valid: must be at most 2000 characters"),
+        *[("href", "link", v, f"is not valid: {HTTPS_RULE_TEXT}") for v in HREF_REFUSED.values()],
+        ("href", "link", LONG_HTTPS, "is not valid: must be at most 2000 characters"),
+    ],
+    ids=[
+        *[f"img-{k}" for k in IMG_REFUSED],
+        "img-over-2000",
+        *[f"href-{k}" for k in HREF_REFUSED],
+        "href-over-2000",
+    ],
+)
+def test_a_stored_episode_person_picture_or_link_the_rule_refuses_is_a_blocker_and_is_dropped(
+    tmp_path: Path, attr: str, word: str, value: str, phrase: str
+) -> None:
+    key = f"item.person[{ANA}].{attr}"
+
+    view = _people(tmp_path, pins={key: value})
+
+    assert _person_blockers(view) == [(key, _blocker_text(f"person's {word}", phrase))]
+    assert getattr(view.sections.credits.value[0], attr) is None
+    assert f"{attr}=" not in _person_tags(view)[0]
+    assert view.sections.credits.value[0].name == ANA
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["Wizard", "guest" * 200, "host\nguest"],
+    ids=["unknown-role", "over-long", "newline"],
+)
+@pytest.mark.parametrize("listed", [None, "producer"], ids=["unlisted", "roster-producer"])
+def test_a_stored_episode_person_role_the_rule_refuses_falls_back_to_the_roster_then_guest(
+    tmp_path: Path, value: str, listed: str | None
+) -> None:
+    key = f"item.person[{ANA}].role"
+    roster = (Person(ANA, role=listed),) if listed else ()
+
+    view = _people(tmp_path, pins={key: value}, roster=roster)
+
+    found = _person_blockers(view)
+    assert [k for k, _ in found] == [key]
+    assert found[0][1].startswith("The stored person's role is not valid: ")
+    assert found[0][1].endswith("Set it again or unset it.")
+    assert view.sections.credits.value[0].role == (listed or "guest")
+    assert f'role="{listed or "guest"}"' in _person_tags(view)[0]
+    for text in _shown_everywhere(view):
+        assert "Wizard" not in text
+
+
+def test_a_stored_episode_person_group_over_the_limit_is_a_blocker_and_is_dropped(
+    tmp_path: Path,
+) -> None:
+    key = f"item.person[{ANA}].group"
+
+    view = _people(tmp_path, pins={key: "x" * 200})
+
+    assert _person_blockers(view) == [
+        (key, "The stored person's group is too long. Set it again or unset it.")
+    ]
+    assert view.sections.credits.value[0].group is None
+    assert "group=" not in _person_tags(view)[0]
+
+
+def test_a_refused_episode_img_over_a_valid_roster_img_shows_the_roster_img(
+    tmp_path: Path,
+) -> None:
+    key = f"item.person[{ANA}].img"
+    listed = "https://roster.example.test/ana.png"
+
+    view = _people(
+        tmp_path, pins={key: "ftp://x.example.test/a.png"}, roster=(Person(ANA, img=listed),)
+    )
+
+    assert [k for k, _ in _person_blockers(view)] == [key]
+    assert view.sections.credits.value[0].img == listed
+    assert f'img="{listed}"' in _person_tags(view)[0]
+
+
+@pytest.mark.parametrize(
+    ("attr", "value"),
+    [("img", 5), ("role", "a\ud800b"), ("group", ["x"]), ("href", "https://h.example/\ud800")],
+    ids=["int-img", "surrogate-role", "list-group", "surrogate-href"],
+)
+def test_a_stored_person_pin_of_the_wrong_kind_is_an_unusable_blocker_that_never_raises(
+    tmp_path: Path, attr: str, value: object
+) -> None:
+    key = f"item.person[{ANA}].{attr}"
+
+    view = _people(tmp_path, pins={key: value})
+
+    assert _person_blockers(view) == [
+        (
+            key,
+            f"The stored person's {'picture' if attr == 'img' else 'link' if attr == 'href' else attr} "
+            "is not the kind of value this setting takes. Set it again or unset it.",
+        )
+    ]
+    for text in _shown_everywhere(view):
+        assert "ud800" not in text and "&#x27;x" not in text
+    assert f'{attr}="5"' not in _person_tags(view)[0]
+
+
+def test_a_pin_for_someone_who_is_not_a_speaker_is_ignored_and_blocks_nothing(
+    tmp_path: Path,
+) -> None:
+    pins = {"item.person[Mx Absent].img": "ftp://x", "item.person[Mx Absent].role": "Wizard"}
+
+    view = _people(tmp_path, pins=pins)
+
+    assert _person_blockers(view) == []
+    assert all("Absent" not in text for text in _shown_everywhere(view))
+
+
+def test_a_roster_entry_the_rules_refuse_is_a_blocker_per_attribute_and_falls_back_to_the_default(
+    tmp_path: Path,
+) -> None:
+    bad = Person(
+        ANA,
+        role="Wizard",
+        group="x" * 200,
+        img="ftp://x.example.test/a.png",
+        href="mailto:a@b.example",
+    )
+    other = Person("Bo Chen", role="Wizard")
+
+    view = _people(tmp_path, roster=(bad, other))
+
+    blockers = dict(_person_blockers(view))
+    assert set(blockers) == {
+        f"channel.person[{ANA}].role",
+        f"channel.person[{ANA}].group",
+        f"channel.person[{ANA}].img",
+        f"channel.person[{ANA}].href",
+        "channel.person[Bo Chen].role",
+    }
+    assert blockers[f"channel.person[{ANA}].group"] == (
+        "The stored host's group is too long. Set it again or unset it."
+    )
+    assert blockers[f"channel.person[{ANA}].img"].startswith(
+        "The stored host's picture is not valid: "
+    )
+    assert blockers[f"channel.person[{ANA}].href"].startswith(
+        "The stored host's link is not valid: "
+    )
+    assert blockers[f"channel.person[{ANA}].role"].startswith(
+        "The stored host's role is not valid: "
+    )
+    credit = view.sections.credits.value[0]
+    assert (credit.role, credit.group, credit.img, credit.href) == ("host", None, None, None)
+    assert view.channel["channel.roster"].value == [f"{ANA} (host)", "Bo Chen (host)"]
+    assert _person_tags(view) == [f'<podcast:person role="host">{ANA}</podcast:person>']
+    for text in _shown_everywhere(view):
+        assert "Wizard" not in text
+
+
+@pytest.mark.parametrize(
+    "person",
+    [
+        Person(ANA, img="https://h.example/a\ud800b.png"),
+        Person(ANA, img="\ud800"),
+        Person(ANA, href="\ud800"),
+        Person(ANA, role="\ud800"),
+        Person(ANA, group="\ud800"),
+    ],
+    ids=["img-valid-after-cleaning", "img-empty", "href-empty", "role-empty", "group-empty"],
+)
+def test_a_roster_value_cleaned_first_is_checked_and_an_empty_one_is_unset(
+    tmp_path: Path, person: Person
+) -> None:
+    view = _people(tmp_path, roster=(person,))
+
+    assert _person_blockers(view) == []
+    _shown_everywhere(view)
+
+
+def test_a_roster_value_that_is_invalid_only_after_cleaning_is_refused(tmp_path: Path) -> None:
+    view = _people(tmp_path, roster=(Person(ANA, role="gu\ud800est!"),))
+
+    assert [k for k, _ in _person_blockers(view)] == [f"channel.person[{ANA}].role"]
+
+
+MEDIA_PIN_REFUSED = {
+    "http": "http://cdn.example.test/r/{file}",
+    "ftp": "ftp://cdn.example.test/r/{file}",
+    "no-slot": "https://cdn.example.test/r/",
+    "over-2000": "https://cdn.example.test/" + "a" * 2100 + "/{file}",
+    "newline": "https://cdn.example.test/r\n/{file}",
+    "relative": "/r/{file}",
+    "javascript": "javascript:alert(1)//{file}",
+    "non-ascii-host": "https://café.example.test/{file}",
+}
+
+
+def _hosted_world(tmp_path: Path, **kwargs: Any):
+    project = make_project(tmp_path)
+    with_transcript(project)
+    world = inputs(
+        project,
+        show=complete_show(**kwargs),
+        files=ExportFiles(audio=mp3(), transcripts=(ExportFile("nobody_asked_the_river.vtt", 5),)),
+    )
+    return world
+
+
+@pytest.mark.parametrize("value", list(MEDIA_PIN_REFUSED.values()), ids=list(MEDIA_PIN_REFUSED))
+def test_a_stored_channel_media_url_pin_the_rule_refuses_is_missing_and_hosts_nothing(
+    tmp_path: Path, value: str
+) -> None:
+    from podcast_mcp.feed.resolve import _resolve_rows
+
+    base = complete_show()
+    pinned = _hosted_world(
+        tmp_path, pins={**base.pins, "channel.mediaUrl": pin(value)}, media_url=None
+    )
+    res, _ = _resolve_rows(pinned, {})
+
+    assert res.facts["channel.mediaUrl"].why == "The show's hosting address cannot be used."
+    for key in ("item.enclosure.url", "channel.feedUrl", "channel.podcastGuid"):
+        assert not isinstance(res.facts[key], Found), key
+    view = resolve(pinned, {})
+    xml, item_xml = render(view), render(view, item_only=True)
+    for text in (xml, item_xml):
+        assert "<enclosure url=" not in text and "podcast:guid" not in text
+        assert "podcast:chapters" not in text and "podcast:transcript" not in text
+        assert "atom:link" not in text
+    assert (
+        "cdn.example.test" not in notes_html(view) and "transcript" not in notes_html(view).lower()
+    )
+    ours = [f for f in view.findings if f.message.startswith("The stored hosting address")]
+    assert len(ours) == 1 and ours[0].key == "channel.mediaUrl"
+
+    stored = resolve(_hosted_world(tmp_path, media_url=value), {})
+    assert [(f.key, f.severity, f.message) for f in view.findings] == [
+        (f.key, f.severity, f.message) for f in stored.findings
+    ]
+
+
+def test_a_refused_media_url_pin_never_falls_back_to_the_valid_stored_address(
+    tmp_path: Path,
+) -> None:
+    from podcast_mcp.feed.resolve import _resolve_rows
+
+    base = complete_show()
+    pins = {**base.pins, "channel.mediaUrl": pin("http://cdn.example.test/r/{file}")}
+
+    res, _ = _resolve_rows(_hosted_world(tmp_path, pins=pins), {})
+
+    assert res.facts["channel.mediaUrl"].why == "The show's hosting address cannot be used."
+    assert not isinstance(res.facts["item.enclosure.url"], Found)
+
+
+def test_a_valid_media_url_pin_beats_a_bad_stored_address_and_hosts_the_artwork(
+    tmp_path: Path,
+) -> None:
+    base = complete_show()
+    cover = tmp_path / "cover.png"
+    cover.write_bytes(b"png")
+    pins = {
+        **base.pins,
+        "channel.mediaUrl": pin("https://pinned.example.test/r/{file}"),
+        "channel.image": pin(str(cover)),
+    }
+    world = _hosted_world(tmp_path, pins=pins, media_url="http://bad.example.test/{file}")
+    world = replace(world, show_art=ExportFile("cover.png", 3))
+
+    view = resolve(world, {})
+
+    assert [f for f in view.findings if "hosting address" in f.message] == []
+    xml = render(view)
+    assert "https://pinned.example.test/r/nobody_asked_the_river.mp3" in xml
+    assert "https://pinned.example.test/r/Nobody_asked_the_river.cover.png" in xml
+    assert "bad.example.test" not in xml
+
+
+CANARY_WORLDS = {
+    "episode-img": dict(pins={f"item.person[{ANA}].img": f"ftp://{SECRET}.example.test/a"}),
+    "episode-href": dict(pins={f"item.person[{ANA}].href": f"https://{SECRET}.example.test/a b"}),
+    "episode-role": dict(pins={f"item.person[{ANA}].role": SECRET}),
+    "episode-group": dict(pins={f"item.person[{ANA}].group": SECRET * 20}),
+    "roster-img": dict(roster=(Person(ANA, img=f"ftp://{SECRET}.example.test/a"),)),
+    "roster-href": dict(roster=(Person(ANA, href=f"mailto:{SECRET}@x.example"),)),
+    "roster-role": dict(roster=(Person(ANA, role=SECRET),)),
+    "media-pin": dict(show_pins={"channel.mediaUrl": f"http://cdn.example.test/{SECRET}/{{file}}"}),
+}
+
+
+@pytest.mark.parametrize("world", list(CANARY_WORLDS))
+def test_a_refused_stored_person_or_hosting_value_never_reaches_any_surface_or_message(
+    tmp_path: Path, world: str
+) -> None:
+    kwargs = dict(CANARY_WORLDS[world])
+    if "show_pins" in kwargs:
+        kwargs["media_url"] = None
+    view = _people(tmp_path, **kwargs)
+
+    assert _person_blockers(view) or any(f.key == "channel.mediaUrl" for f in view.findings)
+    for text in _shown_everywhere(view):
+        assert SECRET not in text
+    assert all(SECRET not in f.message and SECRET not in (f.key or "") for f in view.findings)
+
+
+FINDING_SHAPE = re.compile(
+    r"The stored (?:person|host)'s (?:picture|link|role|group) "
+    r"(?:is too long|is not valid: (?P<rule>.+)|is not the kind of value this setting takes)\. "
+    r"Set it again or unset it\."
+)
+
+
+def test_every_new_person_and_hosting_finding_uses_a_static_allow_listed_rule(
+    tmp_path: Path,
+) -> None:
+    from podcast_mcp.feed.urls import check_media_template
+
+    bad = Person(ANA, role="Wizard", group="x" * 200, img="ftp://x", href="mailto:a@b.example")
+    view = _people(
+        tmp_path,
+        roster=(bad,),
+        pins={f"item.person[{ANA}].img": "http://x", f"item.person[{ANA}].role": 3},
+    )
+    messages = [m for _, m in _person_blockers(view)]
+    assert len(messages) == 6
+    for message in messages:
+        match = FINDING_SHAPE.fullmatch(message)
+        assert match, message
+        if match["rule"] is not None:
+            assert is_static_rule_message(match["rule"].removesuffix("."))
+    from podcast_mcp.feed.fields import _PERSON_VALUES
+
+    for attr in ("role", "img", "href"):
+        with pytest.raises(ValidationError) as raised:
+            _PERSON_VALUES[attr].validate_python("ftp://x" if attr != "role" else "Wizard")
+        assert is_static_rule_message(
+            str(raised.value.errors()[0]["msg"]).removeprefix("Value error, ")
+        )
+    for bad_template in ("https://x.example.test/", "http://x.example.test/{file}"):
+        with pytest.raises(ValueError) as template:
+            check_media_template(bad_template)
+        assert is_static_rule_message(str(template.value))
+
+
+def test_a_set_of_a_refused_person_attribute_still_answers_feed_value_invalid(
+    tmp_path: Path,
+) -> None:
+    world, _ = _people_world(tmp_path)
+
+    for attr, value, sentence in [
+        ("img", "ftp://x.example.test/a.png", f"A person's picture {HTTPS_RULE_TEXT}."),
+        ("href", "mailto:a@b.example", f"A person's link {HTTPS_RULE_TEXT}."),
+    ]:
+        with pytest.raises(CodedValueError, match="person's") as raised:
+            edited_pins(world, {}, _set(f"item.person[{ANA}].{attr}", value), "person")
+        assert raised.value.code == "feed_value_invalid" and str(raised.value) == sentence
+    with pytest.raises(CodedValueError) as role:
+        edited_pins(world, {}, _set(f"item.person[{ANA}].role", "Wizard"), "person")
+    assert role.value.code == "feed_value_invalid"
+    assert str(role.value).startswith("A person's role must be a Podcast Taxonomy role: ")
+    with pytest.raises(CodedValueError) as template:
+        checked_value(_set("channel.mediaUrl", "http://cdn.example.test/{file}"))
+    assert template.value.code == "feed_value_invalid"
+
+
+def test_a_valid_set_succeeds_beside_a_bad_roster_value_and_an_unset_clears_the_blocker(
+    tmp_path: Path,
+) -> None:
+    world, _ = _people_world(tmp_path, roster=(Person(ANA, href="mailto:a@b.example"),))
+    key = f"item.person[{ANA}].img"
+
+    pins = edited_pins(world, {}, _set(key, "https://x.example.test/a.png"), "person")
+    assert pins[key].value == "https://x.example.test/a.png"
+
+    bad = {f"item.person[{ANA}].href": pin("ftp://x")}
+    assert sorted(k for k, _ in _person_blockers(resolve(world, bad))) == [
+        f"channel.person[{ANA}].href",
+        f"item.person[{ANA}].href",
+    ]
+    cleared = cleared_pins(world, bad, f"item.person[{ANA}].href")
+    assert [k for k, _ in _person_blockers(resolve(world, cleared))] == [
+        f"channel.person[{ANA}].href"
+    ]
+
+
+def test_valid_stored_person_values_and_a_2000_character_picture_render_as_before(
+    tmp_path: Path,
+) -> None:
+    edge = "https://x.example.test/" + "a" * (2000 - len("https://x.example.test/"))
+    assert len(edge) == 2000
+    pins = {
+        f"item.person[{ANA}].role": "co-host",
+        f"item.person[{ANA}].group": "crew",
+        f"item.person[{ANA}].img": edge,
+        f"item.person[{ANA}].href": "https://x.example.test/ana",
+    }
+
+    view = _people(
+        tmp_path, pins=pins, roster=(Person(ANA, role="host", href="https://r.example.test/a"),)
+    )
+
+    assert _person_blockers(view) == []
+    assert [f.key for f in view.findings if f.key and "person" in f.key] == []
+    assert _person_tags(view) == [
+        f'<podcast:person role="co-host" group="crew" img="{edge}" href="https://x.example.test/ana">{ANA}</podcast:person>'
+    ]
