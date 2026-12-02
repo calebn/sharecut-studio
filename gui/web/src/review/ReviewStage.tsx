@@ -443,9 +443,11 @@ export function ReviewStage({
         }
       : undefined;
   const unsureWords = openOf(items, "unsure-word").length;
-  const checkLabel = completeness.wordsKnown
-    ? `Check ${unsureWords} ${unsureWords === 1 ? "word" : "words"}`
-    : "Check words";
+  const checkLabel = !completeness.wordsKnown
+    ? "Check words"
+    : unsureWords === 0
+      ? "Check the transcript"
+      : `Check ${unsureWords} ${unsureWords === 1 ? "word" : "words"}`;
   const position = selected
     ? fullOrder(items, sort).findIndex((i) => i.id === selected.id) + 1
     : 0;
