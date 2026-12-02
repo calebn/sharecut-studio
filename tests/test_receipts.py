@@ -215,6 +215,26 @@ def test_a_refused_gate_appends_nothing(run: Run, repo: Path, gh: Gh) -> None:
     assert lines(repo) == before
 
 
+def test_a_lane_logged_while_gh_is_being_read_still_refuses(
+    run: Run, repo: Path, gh: Gh, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    full_ledger(run, repo)
+
+    def racing_checks(*_: object) -> list[str]:
+        assert lane(run, repo, "gates", "g1", "late-agent", "FAIL")[0] == 0
+        return []
+
+    monkeypatch.setattr(receipts, "check_reasons", racing_checks)
+    before = len(lines(repo))
+
+    code, _, err = gate(run)
+
+    assert code == 1
+    assert reasons(err) == ["FAIL at head: gates/g1 (row 16)"]
+    assert len(lines(repo)) == before + 1
+    assert json.loads(lines(repo)[-1])["kind"] == "lane"
+
+
 def test_an_edited_row_breaks_the_chain(run: Run, repo: Path, gh: Gh) -> None:
     full_ledger(run, repo)
     path = ledger_file(repo)
