@@ -7,11 +7,14 @@ import { ApiError, errorMessage } from "../utils/apiError";
 /**
  * Shared busy/error wrapper for inspector/panel mutations that hit the project API.
  */
-export function useProjectMutation(scope?: string): {
+export function useProjectMutation<ErrorOwner extends string | number = never>(
+  scope?: string,
+  activeErrorOwner?: ErrorOwner,
+): {
   busy: boolean;
   error: string | null;
   errorCode: string | null;
-  setError: (msg: string | null) => void;
+  setError: (msg: string | null, owner?: ErrorOwner) => void;
   run: <T>(fn: () => Promise<T>) => Promise<T | undefined>;
   refresh: () => Promise<ProjectView>;
   projectPath: string;
@@ -22,11 +25,14 @@ export function useProjectMutation(scope?: string): {
     message: string;
     code: string | null;
     scope: string | undefined;
+    owner?: ErrorOwner;
   } | null>(null);
 
   const setError = useCallback(
-    (message: string | null) => {
-      setFailure(message === null ? null : { message, code: null, scope });
+    (message: string | null, owner?: ErrorOwner) => {
+      setFailure(
+        message === null ? null : { message, code: null, scope, owner },
+      );
     },
     [scope],
   );
@@ -59,7 +65,12 @@ export function useProjectMutation(scope?: string): {
     [scope],
   );
 
-  const visible = failure !== null && failure.scope === scope ? failure : null;
+  const visible =
+    failure !== null &&
+    failure.scope === scope &&
+    (failure.owner === undefined || failure.owner === activeErrorOwner)
+      ? failure
+      : null;
 
   return {
     busy: scope === undefined ? pending.length > 0 : pending.includes(scope),
