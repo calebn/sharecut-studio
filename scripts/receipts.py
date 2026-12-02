@@ -293,8 +293,8 @@ class Ledger:
         )
         return rows, problems
 
-    def store(self, source: Path) -> Evidence:
-        data = source.read_bytes()
+    def store(self, source: Path, data: bytes | None = None) -> Evidence:
+        data = source.read_bytes() if data is None else data
         sha = digest(data)
         blob = self.blob(sha)
         if not blob.is_file() or digest(blob.read_bytes()) != sha:
@@ -614,7 +614,8 @@ def cmd_lane(args: argparse.Namespace) -> int:
         output = Path(args.output)
         if not non_empty_file(output):
             raise Refusal([*reasons, f"output {args.output} is not a non-empty file"])
-        sha = normalised_digest(output.read_bytes())
+        data = output.read_bytes()
+        sha = normalised_digest(data)
         reasons.extend(
             f"output duplicates row {r.n} ({r.name}/{r.focus}) at this head"
             for r in rows
@@ -631,7 +632,7 @@ def cmd_lane(args: argparse.Namespace) -> int:
             args.result,
             focus=args.focus,
             head=args.head,
-            evidence=ledger.store(output),
+            evidence=ledger.store(output, data),
         )
 
     row = append(ledger, build)
