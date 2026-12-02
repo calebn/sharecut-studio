@@ -12,6 +12,7 @@ export function saveIndicatorOf(
   state: SaveState,
   attention: SaveAttention,
   justSaved = false,
+  retriesInPlace = false,
 ): SaveIndicatorProps {
   switch (state.kind) {
     case "saving":
@@ -29,9 +30,10 @@ export function saveIndicatorOf(
       return { state: "unkept", storageCause: state.cause };
     case "away":
       return { state: "away", cause: state.cause, waiting: state.count };
-    case "failed":
     case "unknown":
+    case "failed":
       return {
+        ...(state.kind === "unknown" && retriesInPlace ? { kept: true } : {}),
         state: "failed",
         onRetry: attention.kind === "button" ? attention.activate : undefined,
       };
@@ -40,7 +42,7 @@ export function saveIndicatorOf(
 
 /** Null when there is nothing to say: a queue not read yet. */
 export function useSaveIndicator(): SaveIndicatorProps | null {
-  const { state, attention } = useSaveState();
+  const { state, attention, retriesInPlace } = useSaveState();
   const savedAt = useSavedCopyDate();
   const [justSaved, setJustSaved] = useState(false);
   const previous = useRef<SaveState["kind"] | null>(null);
@@ -58,7 +60,12 @@ export function useSaveIndicator(): SaveIndicatorProps | null {
     return () => window.clearTimeout(timer);
   }, [kind]);
   if (!state) return null;
-  const indicator = saveIndicatorOf(state, attention, justSaved);
+  const indicator = saveIndicatorOf(
+    state,
+    attention,
+    justSaved,
+    retriesInPlace,
+  );
   return state.kind === "unreachable" && savedAt !== null
     ? { ...indicator, savedAt }
     : indicator;

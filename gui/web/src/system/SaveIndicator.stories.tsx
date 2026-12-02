@@ -160,6 +160,15 @@ export const Failed: Story = {
     await expect(args.onDownload).toHaveBeenCalledOnce();
   },
 };
+export const FailedKept: Story = {
+  args: { state: "failed", kept: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("alert")).toHaveTextContent(
+      "Your change is kept. Retry sends it again.",
+    );
+  },
+};
 export const FailedCompact: Story = {
   args: { state: "failed", compact: true },
   play: async ({ canvasElement }) => {

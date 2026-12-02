@@ -22,6 +22,7 @@ export type SaveIndicatorProps = {
   justSaved?: boolean;
   /** Offline, unreachable or away: edits waiting to send. */
   waiting?: number;
+  kept?: boolean;
   savedAt?: number;
   /**
    * Narrow chrome: glyph, a count and Retry only. The App header gets the same
@@ -32,6 +33,8 @@ export type SaveIndicatorProps = {
   onDownload?: () => void;
 };
 
+const KEPT_SENTENCE = "Your change is kept. Retry sends it again.";
+
 const SAVED_COPY_TEXT =
   "Showing a saved copy because the host can't be reached. It is read-only.";
 
@@ -40,6 +43,7 @@ export function SaveIndicator({
   state,
   justSaved,
   waiting,
+  kept,
   savedAt,
   cause = "host",
   storageCause = "blocked",
@@ -63,7 +67,10 @@ export function SaveIndicator({
             size={16}
             className="sys-tone-danger"
           />
-          <span className="sys-save-text">Save failed</span>
+          <span className="sys-save-text">
+            Save failed
+            {kept ? <span className="sr-only">. {KEPT_SENTENCE}</span> : null}
+          </span>
         </span>
         <button type="button" className="sys-text-btn" onClick={onRetry}>
           Retry<span className="sr-only"> saving</span>

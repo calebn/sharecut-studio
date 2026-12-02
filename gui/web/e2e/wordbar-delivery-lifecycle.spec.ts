@@ -118,7 +118,7 @@ for (const delivery of ["409", "abort-replay"] as const)
         await expect(block.locator(".clip-fade-line")).toHaveCount(0);
       } else {
         await expect.poll(() => hostOfflineQueueCount(page, p)).toBe(1);
-        // The aborted send leaves an unknown outcome, so the dot says Save failed; its Retry opens the queue.
+        // The aborted send leaves an unknown outcome, so the dot says Save failed; the queue drains by itself.
         await expect(saveStatus(page)).toContainText("Save failed");
         expect(snapshot(p)).toEqual(origin);
         const first = attempts[0];
