@@ -120,3 +120,50 @@ def test_the_preview_route_answers_measuring_with_a_retry(tmp_path, monkeypatch)
 
 def test_guests_get_their_own_measuring_copy():
     assert "Try again in a moment" in guest_message_for_code("room_tone_measuring")
+
+
+def test_approve_inside_the_lock_queues_nothing_and_refuses_only_a_pool_being_recorded(
+    tmp_path, monkeypatch
+):
+    project = _two_speakers(tmp_path)
+    queued: list[list[str]] = []
+    monkeypatch.setattr(
+        room_tone, "schedule_room_tone_pools", lambda _p, ids: queued.append(ids) or 0
+    )
+    require_room_tone_pools(project, wait_sec=0.0, schedule=False)
+    assert queued == []
+
+    key = room_tone._pool_key(project, "host")
+    with room_tone._POOLS_LOCK:
+        room_tone._PENDING_POOLS.add(key)
+    with pytest.raises(RoomToneMeasuringError):
+        require_room_tone_pools(project, wait_sec=0.0, schedule=False)
+    assert queued == []
+
+
+def test_a_host_approve_refused_while_measuring_carries_the_code(tmp_path, monkeypatch):
+    from podcast_mcp.models import save_project
+    from podcast_mcp.services.document import EditService
+
+    def measuring(*_args, **_kwargs):
+        raise RoomToneMeasuringError(
+            "Measuring room tone for this episode. Approve again in a moment."
+        )
+
+    monkeypatch.setattr(EditService, "approve", measuring)
+    path = save_project(EpisodeProject.create("measuring", str(tmp_path)))
+    res = TestClient(create_app(), raise_server_exceptions=False).post(
+        "/api/document/command",
+        params={"path": str(path)},
+        json={
+            "type": "ApproveEdits",
+            "payload": {"ids": ["x"]},
+            "client_id": "c1",
+            "client_seq": 1,
+            "role": "viewer",
+        },
+    )
+
+    assert res.status_code == 503, res.text
+    assert res.headers[ERROR_CODE_HEADER] == "room_tone_measuring"
+    assert "Approve again in a moment" in res.json()["detail"]

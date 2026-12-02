@@ -20,6 +20,7 @@ from podcast_mcp.gui.routes.deps import (
     host_gate,
     require_authz,
     resolve_project,
+    room_tone_measuring_error,
 )
 from podcast_mcp.gui.routes.project import pin_served_if_allowed
 from podcast_mcp.gui.schemas import DocumentCommandRequest
@@ -29,6 +30,7 @@ from podcast_mcp.services.document import (
     PENDING_PREVIEW_PAD_MAX_SEC,
     PENDING_PREVIEW_PAD_MIN_SEC,
     SESSION_HEAR_PUBLIC_EXCLUDE,
+    RoomToneMeasuringError,
     SessionHearResult,
 )
 from podcast_mcp.services.document_sync import (
@@ -119,6 +121,8 @@ def post_document_command(
         )
     except DocumentConflictError as exc:
         raise document_conflict_error(exc) from exc
+    except RoomToneMeasuringError as exc:
+        raise room_tone_measuring_error(exc) from exc
     except ProjectWriteFailedError as exc:
         raise coded_http_error(exc.status, str(exc), code=exc.code) from exc
     except TranscriptRefineRequiredError as exc:
@@ -228,12 +232,10 @@ def pending_preview_audio(
     Ask ``mode=current`` and ``mode=suggested`` for the A and B files of an audition.
     """
     from podcast_mcp.gui.audio import pending_preview_headers, pinned_audio_response
-    from podcast_mcp.gui.routes.deps import room_tone_measuring_error
     from podcast_mcp.services.app import ProjectWorkspace
     from podcast_mcp.services.document import (
         PREVIEW_POOL_WAIT_SEC,
         PlayService,
-        RoomToneMeasuringError,
         require_room_tone_pools,
     )
     from podcast_mcp.util.project_state import render_lock

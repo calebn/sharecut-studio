@@ -252,6 +252,8 @@ export async function playPendingPreview(
         }
         await sleep(retryMs, request.controller.signal);
         if (request.controller.signal.aborted) return { status: "superseded" };
+        if (!livePendingEdit(useDawStore.getState(), projectPath, editId))
+          return { status: "disabled", reason: PENDING_PREVIEW_STALE_REASON };
       }
     }
     const blob = await response.blob();

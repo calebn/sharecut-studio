@@ -400,7 +400,6 @@ class EditService(CutMutatingService):
         asked_out: list[AskedEdits] | None = None,
         override_peer_holds: set[str] | None = None,
         unsure_out: list[HeldEdit] | None = None,
-        pool_wait_sec: float = 0.0,
     ) -> int | CutSpeechConfirmation:
         """Apply pending edits with fresh complete-effect assessment.
 
@@ -412,10 +411,11 @@ class EditService(CutMutatingService):
         reason ``unsure_word``; the rest apply as one history step.
 
         A dialogue track whose room tone is still being measured refuses with
-        ``room_tone_measuring`` after ``pool_wait_sec``, so the cut fills from the same pool its
-        preview played (#4874). Wait outside the project lock: callers that hold it pass 0.
+        ``room_tone_measuring``, so the cut fills from the same pool its preview played (#4874).
+        This only checks: callers wait first, outside the project lock
+        (``await_room_tone_pools``), which also queues a missing pool.
         """
-        self._require_room_tone(pool_wait_sec)
+        self._require_room_tone()
         line = unsure_word_confidence(self.ws.effective_config())
         if unsure_out is not None:
             with self.ws.transaction():  # the saved words decide, not the caller's view
@@ -480,12 +480,14 @@ class EditService(CutMutatingService):
                 raise held.for_delivery("saved") from held
             raise
 
-    def _require_room_tone(self, wait_sec: float) -> None:
+    def _require_room_tone(self) -> None:
+        """Refuse while a pool is being recorded; queue nothing and wait for nothing."""
         from podcast_mcp.engines.room_tone import require_room_tone_pools
 
         require_room_tone_pools(
             self.ws.project,
-            wait_sec=wait_sec,
+            wait_sec=0.0,
+            schedule=False,
             message="Measuring room tone for this episode. Approve again in a moment.",
         )
 
@@ -497,7 +499,6 @@ class EditService(CutMutatingService):
         revise: bool = False,
         application_intent: CutIntent = CutIntent.PROGRAMMATIC,
         skip_unsure: bool = False,
-        pool_wait_sec: float = 0.0,
     ) -> SuggestedActionsApplied:
         """Apply every pending sound's own suggested action in one undoable step.
 
@@ -542,7 +543,7 @@ class EditService(CutMutatingService):
                 and (decision_policy(e) is not None)
             )
 
-        self._require_room_tone(pool_wait_sec)
+        self._require_room_tone()
         result = SuggestedActionsResult()
         with self.ws.transaction() as project:
             listed = [e for e in project.edit_decisions if pending(e)]
