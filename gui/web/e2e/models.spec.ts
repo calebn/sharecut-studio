@@ -351,6 +351,88 @@ test.describe("models palette command 1440x900", () => {
   }
 });
 
+test.describe("models download progress on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("an unknown total has a visible marker without a numeric value", async ({
+    page,
+  }) => {
+    const mock = await mockBootstrap(page, {
+      job: {
+        ...runningJob(["whisper", "word-aligner"]),
+        download: { component: "whisper", bytes: 420_000_000, total: null },
+      },
+    });
+    await openHome(page);
+    await chooseHomeMenuItem(page, "Settings");
+    await page
+      .getByRole("dialog", { name: "Settings" })
+      .getByRole("button", { name: "Models" })
+      .click();
+    const models = page.getByRole("dialog", { name: "Models" });
+    const transcription = row(models, "Transcription");
+    const bar = transcription.getByRole("progressbar", {
+      name: "Getting Transcription",
+    });
+    await expect(bar).toBeVisible();
+    await expect(bar).not.toHaveAttribute("aria-valuenow");
+    await expect(bar).toHaveAttribute("aria-valuetext", "420 MB downloaded");
+    const cancel = transcription.getByRole("button", {
+      name: "Cancel Transcription download",
+    });
+    await expect(cancel).toBeEnabled();
+    await expect(
+      row(models, "Word timing").getByRole("progressbar"),
+    ).toHaveCount(0);
+    const readMarker = () =>
+      bar.evaluate((track) => {
+        const marker = getComputedStyle(track, "::after");
+        return {
+          content: marker.content,
+          width: Number.parseFloat(marker.inlineSize),
+          start: Number.parseFloat(marker.insetInlineStart),
+          trackWidth: track.getBoundingClientRect().width,
+          border: Number.parseFloat(marker.borderBlockEndWidth),
+          borderColor: marker.borderBlockEndColor,
+          background: marker.backgroundColor,
+          trackColor: getComputedStyle(track).backgroundColor,
+          animation: marker.animationName,
+        };
+      });
+    const expectCenteredMarker = async () => {
+      const marker = await readMarker();
+      expect(marker.content).not.toBe("none");
+      expect(marker.width).toBeGreaterThan(0);
+      expect(marker.start).toBeGreaterThan(0);
+      expect(marker.start + marker.width).toBeLessThan(marker.trackWidth);
+      expect(marker.background).not.toBe(marker.trackColor);
+      expect(marker.animation).toBe("none");
+    };
+    await page.emulateMedia({
+      reducedMotion: "no-preference",
+      forcedColors: "none",
+    });
+    await expectCenteredMarker();
+    await page.emulateMedia({ reducedMotion: "reduce", forcedColors: "none" });
+    await expectCenteredMarker();
+    await page.emulateMedia({
+      reducedMotion: "reduce",
+      forcedColors: "active",
+    });
+    const forced = await readMarker();
+    expect(forced.border).toBeGreaterThan(0);
+    expect(forced.borderColor).not.toBe(forced.trackColor);
+    const cancellation = page.waitForRequest(
+      (request) =>
+        request.method() === "POST" &&
+        new URL(request.url()).pathname === "/api/bootstrap/cancel",
+    );
+    await cancel.click();
+    expect((await cancellation).postDataJSON()).toEqual({ job_id: "job-1" });
+    expect(mock.runs).toEqual([]);
+  });
+});
+
 test.describe("models sheet in a project on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
