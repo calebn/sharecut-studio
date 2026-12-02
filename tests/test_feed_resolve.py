@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import errno
+import os
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pydantic import TypeAdapter
@@ -935,19 +938,36 @@ def test_a_stored_art_value_urlsplit_cannot_parse_is_a_blocker_not_a_crash(
     assert len(_blockers(view, "channel.image")) == 1
 
 
-@pytest.mark.parametrize(
-    "value",
-    ["~nouser/SECRETDIR/x.png", "/tmp/SECRETDIR/" + "a" * 5000 + ".png"],
-    ids=["no-such-home", "name-too-long"],
-)
-@pytest.mark.parametrize("key", ["channel.image", "item.image"])
-def test_a_stored_art_path_the_system_cannot_resolve_is_a_blocker_that_never_leaks(
-    tmp_path: Path, key: str, value: str
+def test_a_stored_art_path_for_a_home_that_does_not_exist_is_a_blocker_that_never_leaks(
+    tmp_path: Path,
 ) -> None:
-    view = _stored(tmp_path, key, value)
+    view = _stored(tmp_path, "channel.image", "~nouser/SECRETDIR/x.png")
+
+    assert len(_blockers(view, "channel.image")) == 1
+    assert all("SECRETDIR" not in f.message for f in view.findings)
+
+
+@pytest.mark.parametrize("key", ["channel.image", "item.image"])
+def test_a_stored_art_path_the_filesystem_refuses_is_a_blocker_that_never_leaks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, key: str
+) -> None:
+    """The failure is forced, so the result does not depend on the filesystem's name limit
+    or on how a Python version treats the error (3.14's ``is_file`` swallows it)."""
+    real_stat = Path.stat
+
+    def refuse(self: Path, *args: Any, **kwargs: Any) -> os.stat_result:
+        if "SECRETDIR" in str(self):
+            raise OSError(errno.ENAMETOOLONG, f"File name too long: '{self}'")
+        return real_stat(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", refuse)
+
+    view = _stored(tmp_path, key, "/SECRETDIR/x.png")
 
     assert len(_blockers(view, key)) == 1
-    assert all("SECRETDIR" not in f.message and "/tmp" not in f.message for f in view.findings)
+    assert all("SECRETDIR" not in f.message for f in view.findings)
+    shown = view.channel.get(key)
+    assert "SECRETDIR" not in getattr(getattr(shown, "source", None), "why", "")
 
 
 HOSTILE = [

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import stat
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -198,7 +199,14 @@ def _is_missing_local_art(value: object) -> bool:
         if len(urlsplit(value).scheme) > 1:
             return False
         path = Path(value)
-        return path.suffix.lower() in ART_EXTENSIONS and not path.expanduser().is_file()
+        if path.suffix.lower() not in ART_EXTENSIONS:
+            return False
+        # Not is_file(): Python 3.14 turns every OSError into False there, which would call a
+        # path the system cannot resolve "missing". Only "not there" counts as missing.
+        try:
+            return not stat.S_ISREG(path.expanduser().stat().st_mode)
+        except (FileNotFoundError, NotADirectoryError):
+            return True
     except (ValueError, RuntimeError, OSError):
         return False
 
