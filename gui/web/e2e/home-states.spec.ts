@@ -1,6 +1,7 @@
 import path from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { e2eProjectPath } from "./env";
+import { fontsReady } from "./fontsReady";
 import { dismissSetupCard, expectHome, homeRecordTile, openHome } from "./home";
 import { expectNoHorizontalScroll, mockBootstrap } from "./modelsMock";
 import { setRootFontSize } from "./rootFontSize";
@@ -477,6 +478,7 @@ test.describe("Home Recent rows at a large root font", () => {
     await openHome(page);
     const list = page.locator(".sys-project--row");
     await expect(list).toHaveCount(ROWS.length);
+    await fontsReady(page);
     const normal = await measureRows(page);
     // Healthy rows are 74 px. The moved row stacks its actions under the text at every
     // width (a deliberate change from the single 72 px line of the frozen spec), so it is taller.
@@ -566,9 +568,6 @@ test.describe("Home Recent rows at a large root font", () => {
   });
 });
 
-// The moved card (240 x 152 at 100%) holds name, meta, chip and one action band. The worst
-// case is a two-line name; the band must not touch any of them, fine or coarse pointer, at
-// 100% and at a 32px root. The fixed 15rem card is the tightest the fluid grid ever gives.
 const LONG_MOVED = {
   ...RECENT,
   path: `${EPISODE}.long`,
@@ -599,6 +598,7 @@ for (const pointer of ["fine", "coarse"] as const) {
         if (root !== 16) await setRootFontSize(page, root);
         const card = page.locator(".sys-project--card[data-missing]");
         await expect(card).toBeVisible();
+        await fontsReady(page);
         const m = await card.evaluate((el) => {
           const rect = (selector: string) =>
             el.querySelector(selector)!.getBoundingClientRect();
@@ -662,6 +662,20 @@ for (const pointer of ["fine", "coarse"] as const) {
           const floor = pointer === "coarse" ? 2.75 * rem : 1.5 * rem;
           expect(size.h).toBeGreaterThanOrEqual(floor - 0.5);
         }
+
+        if (pointer === "fine" && root === 16) {
+          const remove = card.getByRole("button", {
+            name: `Remove from list, ${LONG_MOVED.name}`,
+            exact: true,
+          });
+          await remove.hover();
+          await expect(remove).toHaveCSS("text-decoration-line", "underline");
+          await page.mouse.move(0, 0);
+          await expect(remove).toHaveCSS("text-decoration-line", "none");
+          await card.locator("[data-project-open]").press("Tab");
+          await expect(remove).toBeFocused();
+          await expect(remove).toHaveCSS("text-decoration-line", "underline");
+        }
       });
     }
   });
@@ -694,6 +708,7 @@ for (const screen of SCREENS) {
         if (root !== 16) await setRootFontSize(page, root);
         const card = page.locator(".sys-project[data-missing]");
         await expect(card).toBeVisible();
+        await fontsReady(page);
         const m = await card.evaluate((el) => {
           const rect = (selector: string) =>
             el.querySelector(selector)!.getBoundingClientRect();

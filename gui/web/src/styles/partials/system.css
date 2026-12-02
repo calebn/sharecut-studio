@@ -3366,8 +3366,6 @@ html[data-shell="phone"] .sys-toast-dock {
   display: none;
 }
 
-/* The fluid grid can give a moved card less than 15rem, and the band then wraps to two rows.
-   The card keeps its 9.5rem as a floor and grows to hold them; grid rows stretch siblings. */
 .sys-project--card[data-missing] {
   block-size: auto;
   min-block-size: 9.5rem;
