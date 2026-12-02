@@ -23,6 +23,8 @@ type ChooserDemoProps = {
   over?: string | null;
   /** False starts closed, so the first long-press is what opens the fan. */
   initialOpen?: boolean;
+  /** True drops the page padding, so the box is as wide as the phone, as the timeline's is. */
+  flush?: boolean;
 };
 
 const box: CSSProperties = {
@@ -67,6 +69,7 @@ export function ChooserDemo({
   at,
   over: startOver,
   initialOpen = true,
+  flush = false,
 }: ChooserDemoProps) {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const press = useRef<Press | null>(null);
@@ -113,7 +116,7 @@ export function ChooserDemo({
   };
 
   return (
-    <div style={{ padding: "var(--space-4)" }}>
+    <div style={{ padding: flush ? 0 : "var(--space-4)" }}>
       <Measured>
         {(measured) => {
           // The box has a 1 px border on each side.

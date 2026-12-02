@@ -1,4 +1,5 @@
 import { devices, expect, test } from "@playwright/test";
+import { expectStoryAxeClean } from "../e2e/axe";
 import { newFinger } from "../e2e/finger";
 import { storybookUrl } from "./server";
 import { storyUrl } from "./storyUrl";
@@ -538,6 +539,127 @@ test("Stages/Edit/TargetChooser ellipsizes a long caption inside 15 rem on a pho
   expect(measured.width).toBeLessThanOrEqual(240);
   expect(measured.left).toBeGreaterThanOrEqual(0);
   expect(measured.right).toBeLessThanOrEqual(360);
+});
+
+const LARGE_ROOT_PX = 24;
+
+/** Opens a large-text chooser story in a `width` px phone and measures its geometry. */
+async function largeTextFan(
+  browser: import("@playwright/test").Browser,
+  id: string,
+  width: number,
+) {
+  const { context, page } = await touchPage(browser, id, width);
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  await expect(page.getByRole("menu")).toBeVisible();
+  const surface = await box(page);
+  const chips = await chipRects(page);
+  const caption = await page
+    .locator(".edit-target-chooser-caption")
+    .evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return {
+        left: r.left,
+        right: r.right,
+        clipped: el.scrollWidth > el.clientWidth,
+      };
+    })
+    .catch(() => null);
+  const page_ = await page.evaluate(() => ({
+    rootPx: Number.parseFloat(
+      getComputedStyle(document.documentElement).fontSize,
+    ),
+    scrolls:
+      document.documentElement.scrollWidth >
+      document.documentElement.clientWidth,
+  }));
+  return { context, page, surface, chips, caption, ...page_ };
+}
+
+/** The chip diameter the math picks: the touch minimum, or what five fit between 16 px gutters. */
+const expectedChip = (count: number, boxWidth: number) =>
+  Math.max(
+    44,
+    Math.min(
+      2.75 * LARGE_ROOT_PX,
+      Math.floor((boxWidth - 32) / (count + ((count - 1) * 2) / 11)),
+    ),
+  );
+
+for (const width of [320, 393]) {
+  test(`Stages/Edit/TargetChooser at a ${LARGE_ROOT_PX} px root in a ${width} px phone scales the fan with its chips: no overlap, 28 px clear, inside the gutters`, async ({
+    browser,
+  }) => {
+    const fan = await largeTextFan(
+      browser,
+      `${CHOOSER}--phone-large-text`,
+      width,
+    );
+    await expectStoryAxeClean(fan.page);
+    await fan.context.close();
+    const { chips, surface } = fan;
+    expect(fan.rootPx).toBe(LARGE_ROOT_PX);
+    expect(chips).toHaveLength(5);
+    const size = expectedChip(5, surface.width);
+    expect(size).toBeLessThanOrEqual(66);
+    expect(size).toBeGreaterThanOrEqual(44);
+    if (width === 320) expect(size).toBe(49);
+    const press = { x: surface.x + 160, y: surface.y + 256 };
+    const edge = (chip: Rect) => ({
+      left: chip.x,
+      right: chip.x + chip.width,
+      top: chip.y,
+      bottom: chip.y + chip.height,
+    });
+    for (const [i, chip] of chips.entries()) {
+      const over = chip.id === "word-1";
+      expect(chip.width).toBeCloseTo(over ? size * 1.12 : size, 0);
+      expect(chip.x - surface.x).toBeGreaterThanOrEqual(15.5);
+      expect(
+        surface.x + surface.width - (chip.x + chip.width),
+      ).toBeGreaterThanOrEqual(15.5);
+      for (const other of chips.slice(i + 1)) {
+        const a = edge(chip);
+        const b = edge(other);
+        const apart =
+          a.right <= b.left ||
+          b.right <= a.left ||
+          a.bottom <= b.top ||
+          b.bottom <= a.top;
+        expect(apart, `${chip.id} and ${other.id} overlap`).toBe(true);
+      }
+    }
+    const outer = [chips[0], chips[4]];
+    const clear = outer.map((chip) => press.y - (chip.y + chip.height));
+    expect(Math.min(...clear)).toBeGreaterThanOrEqual(27.5);
+    expect(Math.min(...clear)).toBeLessThanOrEqual(28.5);
+    expect(fan.caption).not.toBeNull();
+    expect(fan.caption?.clipped).toBe(true);
+    expect(fan.caption?.left ?? 0).toBeGreaterThanOrEqual(surface.x + 15.5);
+    expect(fan.caption?.right ?? 1e9).toBeLessThanOrEqual(
+      surface.x + surface.width - 15.5,
+    );
+    expect(fan.scrolls).toBe(false);
+  });
+}
+
+test(`Stages/Edit/TargetChooser at a ${LARGE_ROOT_PX} px root draws four 66 px chips 70 px above the finger in a 393 px phone`, async ({
+  browser,
+}) => {
+  const fan = await largeTextFan(browser, `${CHOOSER}--large-text`, 393);
+  await fan.context.close();
+  expect(fan.chips).toHaveLength(4);
+  const size = expectedChip(4, fan.surface.width);
+  expect(size).toBe(66);
+  const seam = fan.chips.find((chip) => chip.id === "seam-1");
+  const plain = fan.chips.filter((chip) => chip.id !== "seam-1");
+  expect(seam?.width).toBeCloseTo(66 * 1.12, 0);
+  for (const chip of plain) expect(chip.width).toBeCloseTo(66, 0);
+  const pitches = plain
+    .slice(1)
+    .map((chip, i) => centre(chip).x - centre(plain[i]).x);
+  expect(pitches.every((pitch) => pitch >= 78 - 0.5)).toBe(true);
+  expect(fan.scrolls).toBe(false);
 });
 
 test("Stages/Edit/TargetChooser outlines the chip under a finger in the system highlight colour under forced colors, and keeps a visible border", async ({
