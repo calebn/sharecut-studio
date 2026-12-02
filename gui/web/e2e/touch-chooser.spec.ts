@@ -1,5 +1,11 @@
 import { AxeBuilder } from "@axe-core/playwright";
-import { type CDPSession, expect, type Page, test } from "@playwright/test";
+import {
+  type BrowserContext,
+  type CDPSession,
+  expect,
+  type Page,
+  test,
+} from "@playwright/test";
 import { LONG_PRESS_MS } from "../src/hooks/gestureConstants";
 import { STUDIO_AXE_DISABLED_RULES } from "./axe";
 import { rulerWidthPx } from "./deepZoom";
@@ -79,7 +85,7 @@ const editedProject = async (page: Page) => {
 };
 // Kept pinned: a cluster is targets within one touch radius of each other (a Seam diamond in a
 // lane's top gutter, the trim strips below it), which only holds at the 104 px touch lane.
-const clockInstalled = new WeakSet<Page>();
+const clockInstalled = new WeakSet<BrowserContext>();
 const openTimeline = async (
   page: Page,
   viewport: ViewportName,
@@ -87,9 +93,10 @@ const openTimeline = async (
 ) => {
   await pinFixedLaneHeight(page);
   await openTouchTimeline(page, projectPath, viewport, theme);
-  if (!clockInstalled.has(page)) {
+  const context = page.context();
+  if (!clockInstalled.has(context)) {
     await page.clock.install();
-    clockInstalled.add(page);
+    clockInstalled.add(context);
   }
 };
 
