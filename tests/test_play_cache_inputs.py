@@ -9,10 +9,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from tests.conftest import _lavfi_wav
 from tests.test_services_extended import _dialogue_workspace
 
 import podcast_mcp.services.document.play_stems as play_stems
+from conftest import _lavfi_wav
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.effects.presets import apply_preset_to_chain
 from podcast_mcp.engines import room_tone
