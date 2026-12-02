@@ -1129,6 +1129,19 @@ describe("ReviewStage host seams", () => {
     expect(props.onDecide).not.toHaveBeenCalled();
   });
 
+  it("opens the transcript check when there are no unsure words", async () => {
+    const props = stageProps(
+      QUEUE_ITEMS.filter((item) => item.kind !== "unsure-word"),
+    );
+    const view = render(<ReviewStage {...props} />);
+    press(view, "Enter");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Check the transcript" }),
+    );
+    expect(props.onSelect).toHaveBeenCalledWith("c1");
+    expect(props.onDecide).not.toHaveBeenCalled();
+  });
+
   it("uses an uncounted Check words until Detail can supply a count", async () => {
     const retry = vi.fn();
     const props = stageProps(QUEUE_ITEMS);

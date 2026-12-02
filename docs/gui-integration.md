@@ -362,9 +362,10 @@ If a refresh removes the last Fix word, an armed approval keeps its note and
 focus while the same undecided proposal stays selected. Review disables
 confirmation and shows the reason when none of the requested suggestions can
 be applied. Review exposes the normal Detail retry without replacing the card
-and labels the prompt's check
-action **Check words** until the count is known. Deliver keeps the unsure check
-actionable with an unknown count until Detail succeeds. This does not block export.
+and labels the prompt's check action **Check words** until the count is known.
+When the count is zero, **Check the transcript** opens the transcript check.
+Deliver keeps the unsure check actionable with an unknown count until Detail
+succeeds. This does not block export.
 
 ### Transcript check routes
 
