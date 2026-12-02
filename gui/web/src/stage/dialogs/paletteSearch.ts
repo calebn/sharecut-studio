@@ -3,7 +3,12 @@
  * shortcut when it has one, and why it cannot run here. `commandPaletteRows.ts`
  * builds the rows from the live catalog and keymap; the view searches them.
  */
-import { gestureLabel, MOBILE_GESTURES } from "../../commands/gestures";
+import {
+  type GestureDef,
+  type GestureNeed,
+  gesturesFor,
+  MOBILE_GESTURES,
+} from "../../commands/gestures";
 import type { CommandCategory } from "../../commands/types";
 import type { SystemIconName } from "../../system/icons";
 
@@ -185,30 +190,47 @@ export function groupPaletteEntries(
 }
 
 export type PaletteGesture = {
-  /** Stable row key, e.g. "gesture:Two-finger tap". */
+  /** Stable row key, e.g. "gesture:two-finger-tap". */
   id: string;
-  /** What the hand does, drawn where a command shows its keys. */
+  /** What the hand does, shown first. */
   gesture: string;
-  /** What it does: the catalog label(s), or the gesture's own label. */
-  action: string;
-  description: string;
+  /** What happens, in the app's verbs. */
+  result: string;
+  /** Extra search words; never shown. */
+  keywords: readonly string[];
 };
 
 export const PALETTE_GESTURES_LABEL = "Gestures";
 
-export const PALETTE_GESTURES: readonly PaletteGesture[] = MOBILE_GESTURES.map(
-  (g) => ({
-    id: `gesture:${g.gesture}`,
-    gesture: g.gesture,
-    action: gestureLabel(g),
-    description: g.description,
-  }),
-);
+const paletteGestureOf = (def: GestureDef): PaletteGesture => ({
+  id: `gesture:${def.id}`,
+  gesture: def.gesture,
+  result: def.result,
+  keywords: def.keywords ?? [],
+});
+
+/** Every project-scope row, unfiltered (stories and coverage); the palette lists `paletteGestures`. */
+export const PALETTE_GESTURES: readonly PaletteGesture[] =
+  MOBILE_GESTURES.filter((def) => def.scope === "project").map(
+    paletteGestureOf,
+  );
+
+/** Every Home row, unfiltered. */
+export const PALETTE_HOME_GESTURES: readonly PaletteGesture[] =
+  MOBILE_GESTURES.filter((def) => def.scope === "home").map(paletteGestureOf);
+
+/** The rows of `scope` that work for this link and shell. */
+export function paletteGestures(
+  scope: "project" | "home",
+  can: Readonly<Record<GestureNeed, boolean>>,
+): PaletteGesture[] {
+  return gesturesFor(scope, can).map(paletteGestureOf);
+}
 
 /**
- * Gestures whose action, gesture name, "gestures" or "touch" contains every
- * query word, action matches first. The description stays out: its prose
- * would match nearly any query.
+ * Gestures whose gesture name, result, keywords, "gestures" or "touch" contains
+ * every query word. Rows whose gesture starts with the query come first, then
+ * rows whose result does, then list order.
  */
 export function searchPaletteGestures(
   gestures: readonly PaletteGesture[],
@@ -221,21 +243,19 @@ export function searchPaletteGestures(
   const words = q.split(/\s+/);
   return gestures
     .map((gesture, index) => {
-      const action = gesture.action.toLowerCase();
-      const haystack = `${action} ${gesture.gesture.toLowerCase()} ${PALETTE_GESTURES_LABEL.toLowerCase()} touch`;
+      const name = gesture.gesture.toLowerCase();
+      const result = gesture.result.toLowerCase();
+      const haystack =
+        `${name} ${result} ${gesture.keywords.join(" ")} ${PALETTE_GESTURES_LABEL} touch`.toLowerCase();
       return {
         gesture,
         index,
-        action,
+        rank: name.startsWith(q) ? 0 : result.startsWith(q) ? 1 : 2,
         hit: words.every((w) => haystack.includes(w)),
       };
     })
     .filter((r) => r.hit)
-    .sort(
-      (a, b) =>
-        Number(!a.action.startsWith(q)) - Number(!b.action.startsWith(q)) ||
-        a.index - b.index,
-    )
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
     .map((r) => r.gesture);
 }
 

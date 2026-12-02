@@ -25,6 +25,7 @@ import { ModelsContext, useModels } from "../../models/useModels";
 import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { deferred } from "../../test/deferred";
+import { stubMatchMedia } from "../../test/matchMedia";
 import { pipelineConfig } from "../../test/pipelineConfigFixture";
 import {
   modelStatus,
@@ -1967,6 +1968,48 @@ describe("HomeScreen", () => {
   });
 
   describe("command palette on Home", () => {
+    it("lists the Home gestures on a touch screen when opened with ?", async () => {
+      stubMatchMedia(true);
+      try {
+        const user = userEvent.setup();
+        render(<HomeScreen />);
+        await screen.findByRole("list", { name: "Recent episodes" });
+        await user.keyboard("?");
+        const palette = await screen.findByRole("dialog", {
+          name: "Commands and shortcuts",
+        });
+        const group = within(palette).getByRole("group", { name: "Gestures" });
+        expect(within(group).getAllByRole("listitem")[0]).toHaveTextContent(
+          "Hold a project: Open its menu",
+        );
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it("lists the Home gestures on a touch screen when opened from the Help row", async () => {
+      stubMatchMedia(true);
+      try {
+        const user = userEvent.setup();
+        render(<HomeScreen />);
+        await screen.findByRole("list", { name: "Recent episodes" });
+        await chooseAppMenuRow(user, "Help");
+        await user.click(
+          await screen.findByRole("button", { name: /Shortcuts and gestures/ }),
+        );
+        const palette = await screen.findByRole("dialog", {
+          name: "Commands and shortcuts",
+        });
+        expect(
+          within(
+            within(palette).getByRole("group", { name: "Gestures" }),
+          ).getAllByRole("listitem")[0],
+        ).toHaveTextContent("Hold a project: Open its menu");
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
     it("opens on ? with the Help group first and only the commands that fit Home", async () => {
       const user = userEvent.setup();
       render(<HomeScreen />);

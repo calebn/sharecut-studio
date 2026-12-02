@@ -391,7 +391,7 @@ export async function openProjectDialog(
   }
 }
 
-/** Open the palette as a touch user does: the last pointer is a finger, so the Gestures rows show. */
+/** Open the palette as a touch user does: a finger has touched the page, so the Gestures rows show. */
 export async function openPaletteAsTouch(page: Page): Promise<void> {
   await page.evaluate(() =>
     window.dispatchEvent(

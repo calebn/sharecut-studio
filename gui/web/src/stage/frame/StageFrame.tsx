@@ -1,11 +1,11 @@
 import { memo, type ReactNode, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
+import { twoFingerUndoAvailable } from "../../commands/gestures";
 import { useShortViewport } from "../../hooks/useShortViewport";
 import { useTimelineFocusRegion } from "../../hooks/useTimelineFocusRegion";
 import { useTwoFingerTap } from "../../hooks/useTwoFingerTap";
 import { PresenceGhostLayer } from "../../presence/PresenceGhostLayer";
 import { usePresenceCursorSource } from "../../presence/usePresenceCursorSource";
-import { canApplyPass12 } from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
 import { stageRoleOf } from "../../state/stageRoutes";
 import { AppHeader } from "../../system/AppHeader";
@@ -80,12 +80,7 @@ function StageFrameAdapter({
   const shortFrame = useShortFrame(rootRef);
   useFrameHeaderBoundary(rootRef, shell);
   const toolsRef = useRef<HTMLButtonElement | null>(null);
-  const undoEnabled = useDawStore(
-    (s) =>
-      s.project != null &&
-      canApplyPass12(s.projectPath, s.guestMode, s.shareCapabilities),
-  );
-  const twoFingerUndo = shell === "phone" && undoEnabled;
+  const twoFingerUndo = useDawStore((s) => twoFingerUndoAvailable(shell, s));
   useTwoFingerTap(rootRef, { enabled: twoFingerUndo });
   // A link shows one coach tip at a time.
   const roleHintUp = headerProps.guest?.hint?.shown ?? false;

@@ -54,7 +54,7 @@ export interface CommandPaletteViewProps {
   onRemap: (id: string, trimmedKey: string) => void;
   /** Projects, People and Chapters rows (see `paletteEntries`); none by default. */
   entries?: readonly PaletteEntry[];
-  /** Touch gesture rows (`PALETTE_GESTURES` on a coarse pointer); none by default. */
+  /** Touch gesture rows that work here (`paletteGestures` on a touch-capable device); none by default. */
   gestures?: readonly PaletteGesture[];
   /** Ids (command ids or entry ids) last run, newest first; shown as Recent when Search is empty. */
   recent?: readonly string[];
@@ -378,16 +378,12 @@ export function CommandPaletteView({
           <ul className="command-palette-gesture-list">
             {gesturesShown.map((gesture) => (
               <li key={gesture.id} className="command-palette-gesture-item">
-                <span className="command-palette-option-main">
-                  <span className="command-palette-label">
-                    {gesture.action}
-                  </span>{" "}
-                  <span className="command-palette-gesture">
-                    {gesture.gesture}
-                  </span>
-                </span>{" "}
-                <span className="command-palette-note">
-                  {gesture.description}
+                <span className="command-palette-gesture-name">
+                  {gesture.gesture}
+                </span>
+                <span className="sr-only">: </span>
+                <span className="command-palette-gesture-result">
+                  {gesture.result}
                 </span>
               </li>
             ))}

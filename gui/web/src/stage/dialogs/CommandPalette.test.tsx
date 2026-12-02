@@ -6,7 +6,9 @@ import { listRecentProjects } from "../../api";
 import { COMMANDS } from "../../commands/catalog";
 import { registerCommand } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
+import { resetTouchSeenForTests } from "../../hooks/useTouchCapable";
 import { getKeymapOverride } from "../../keymap/remaps";
+import { shareProjectKey } from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
 import { presenceProjectInitial } from "../../state/presenceSlice";
 import { DawProvider } from "../../state/store";
@@ -17,6 +19,7 @@ import {
   sessionClient,
   sessionRoster,
 } from "../../test/fixtures";
+import { stubMatchMedia } from "../../test/matchMedia";
 import { stubViewportShell } from "../../test/viewportShell";
 import { useShellAttributes } from "../frame/useShellAttributes";
 import { CommandPalette } from "./CommandPalette";
@@ -84,7 +87,7 @@ describe("CommandPalette", () => {
     useDawStore.getState().hydrate("/tmp/p.json", minimalProject());
     useDawStore.getState().setCommandPaletteOpen(true);
     setChrome({ exportRequested: false });
-    useDawStore.setState({ pointerKind: "fine" });
+    resetTouchSeenForTests();
     useDawStore.setState({
       stage: "edit",
       statusAnnouncement: "",
@@ -365,18 +368,106 @@ describe("CommandPalette", () => {
     await waitFor(() => expect(useDawStore.getState().stage).toBe("deliver"));
   });
 
-  it.each([
-    ["coarse", undefined, true],
-    ["fine", undefined, false],
-    ["coarse", "home" as const, false],
-  ] as const)(
-    "with a %s pointer on %s shows the Gestures rows: %s",
-    (kind, scope, shown) => {
-      useDawStore.setState({ pointerKind: kind });
-      renderPalette("/tmp/p.json", scope);
-      expect(!!screen.queryByRole("group", { name: "Gestures" })).toBe(shown);
-    },
-  );
+  describe("Gestures group", () => {
+    const rowNames = () =>
+      within(screen.getByRole("group", { name: "Gestures" }))
+        .getAllByRole("listitem")
+        .map(
+          (row) =>
+            row.querySelector(".command-palette-gesture-name")?.textContent,
+        );
+    const touchPointerdown = () =>
+      act(() => {
+        const event = new Event("pointerdown", { bubbles: true });
+        Object.defineProperty(event, "pointerType", { value: "touch" });
+        window.dispatchEvent(event);
+      });
+    beforeEach(() => {
+      resetTouchSeenForTests();
+      useDawStore.setState({ shellBreakpoint: "phone" });
+    });
+
+    it("shows on a coarse device whatever the last pointer was", () => {
+      stubMatchMedia(true);
+      useDawStore.setState({ pointerKind: "fine" });
+      renderPalette();
+      expect(rowNames()).toContain("Two-finger tap");
+    });
+
+    it("ignores the last pointer on a device that is not touch", () => {
+      stubMatchMedia(false);
+      useDawStore.setState({ pointerKind: "coarse" });
+      renderPalette();
+      expect(screen.queryByRole("group", { name: "Gestures" })).toBeNull();
+    });
+
+    it("appears after a touch pointerdown on a device that reports no touch", () => {
+      stubMatchMedia(false);
+      renderPalette();
+      expect(screen.queryByRole("group", { name: "Gestures" })).toBeNull();
+      touchPointerdown();
+      expect(rowNames()).toContain("Pinch");
+    });
+
+    it("lists the Home gestures on Home, the row-layout swipe only on that layout", () => {
+      stubMatchMedia(true);
+      const { unmount } = render(
+        <DawProvider
+          projectPath="/tmp/p.json"
+          initialProject={minimalProject()}
+        >
+          <CommandPalette scope="home" />
+        </DawProvider>,
+      );
+      expect(rowNames()).toEqual(["Hold a project"]);
+      unmount();
+      render(
+        <DawProvider
+          projectPath="/tmp/p.json"
+          initialProject={minimalProject()}
+        >
+          <CommandPalette scope="home" homeRowLayout />
+        </DawProvider>,
+      );
+      expect(rowNames()).toEqual(["Hold a project", "Swipe left on a project"]);
+    });
+
+    it("lists Two-finger tap on a phone host and not on a tablet", () => {
+      stubMatchMedia(true);
+      const { unmount } = renderPalette();
+      expect(rowNames()).toContain("Two-finger tap");
+      unmount();
+      act(() => useDawStore.setState({ shellBreakpoint: "tablet" }));
+      renderPalette();
+      expect(rowNames()).not.toContain("Two-finger tap");
+      expect(rowNames()).not.toContain("Swipe up on a Review card");
+    });
+
+    it("leaves Swipe right on a comment out for an Editor link", () => {
+      stubMatchMedia(true);
+      render(
+        <DawProvider
+          projectPath={shareProjectKey("tok")}
+          initialProject={minimalProject()}
+          guestMode="edit"
+          shareCapabilities={[
+            "play",
+            "view",
+            "comment",
+            "reply",
+            "action",
+            "suggest",
+            "edit",
+          ]}
+        >
+          <CommandPalette />
+        </DawProvider>,
+      );
+      act(() => useDawStore.setState({ shellBreakpoint: "phone" }));
+      expect(rowNames()).toContain("Double-tap a word");
+      expect(rowNames()).not.toContain("Swipe right on a comment");
+    });
+  });
 
   it("hides Projects, People and Chapters when there is no data", () => {
     renderPalette();
@@ -642,7 +733,11 @@ describe("CommandPalette", () => {
     await user.keyboard("{ArrowDown}{ArrowDown}");
     expect(screen.getByText(/Enter: Go to Ana/)).toBeTruthy();
     const selected = search.getAttribute("aria-activedescendant");
-    act(() => useDawStore.setState({ pointerKind: "coarse" }));
+    act(() => {
+      const event = new Event("pointerdown", { bubbles: true });
+      Object.defineProperty(event, "pointerType", { value: "touch" });
+      window.dispatchEvent(event);
+    });
     expect(search).toHaveValue("Ana");
     expect(search).toHaveAttribute("aria-activedescendant", selected);
     expect(screen.getByText(/Enter: Go to Ana/)).toBeTruthy();

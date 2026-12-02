@@ -2,12 +2,14 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { type ComponentProps, useState } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { recordMobileViewport } from "../../record/recordStoryDecorator";
+import { rootFontSize } from "../../storybook/largeText";
 import { openDialogViaLauncher } from "../../storybook/openDialog";
 import { isolatedStoryParameters } from "../../storybook/storyLayout";
 import { Button } from "../../ui";
 import { CommandPaletteView } from "./CommandPaletteView";
 import {
   PALETTE_GESTURES,
+  PALETTE_HOME_GESTURES,
   type PaletteCommand,
   type PaletteEntry,
 } from "./paletteSearch";
@@ -243,9 +245,7 @@ export const Groups: Story = {
     const gestures = within(dialog).getByRole("group", { name: "Gestures" });
     await expect(within(gestures).queryAllByRole("option")).toHaveLength(0);
     const undo = within(gestures).getAllByRole("listitem")[0];
-    await expect(undo).toHaveTextContent(
-      "Undo Two-finger tap Undo the last action. Optional ShareCut shortcut.",
-    );
+    await expect(undo).toHaveTextContent("Two-finger tap: Undo");
     await userEvent.click(undo);
     await expect(args.onRun).toHaveBeenCalledTimes(1);
   },
@@ -374,6 +374,12 @@ export const Remap: Story = {
   },
 };
 
+async function openGestureRows(canvasElement: HTMLElement) {
+  const dialog = await openDialogViaLauncher(canvasElement, LAUNCHER, TITLE);
+  const group = await within(dialog).findByRole("group", { name: "Gestures" });
+  return within(group).getAllByRole("listitem");
+}
+
 export const Phone: Story = {
   args: { gestures: PALETTE_GESTURES },
   parameters: recordMobileViewport.parameters,
@@ -387,5 +393,50 @@ export const Phone: Story = {
     await expect(
       within(dialog).getByRole("group", { name: "Gestures" }),
     ).toBeInTheDocument();
+  },
+};
+
+const intersects = (a: DOMRect, b: DOMRect) =>
+  a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+export const PhoneLargeText: Story = {
+  args: { gestures: PALETTE_GESTURES },
+  parameters: recordMobileViewport.parameters,
+  globals: recordMobileViewport.globals,
+  beforeEach: rootFontSize(24),
+  play: async ({ canvasElement, viewMode }) => {
+    if (viewMode === "docs") return;
+    const rows = await openGestureRows(canvasElement);
+    if (canvasElement.getBoundingClientRect().width === 0) return;
+    for (const row of rows) {
+      const box = row.getBoundingClientRect();
+      const name = row
+        .querySelector(".command-palette-gesture-name")
+        ?.getBoundingClientRect();
+      const result = row
+        .querySelector(".command-palette-gesture-result")
+        ?.getBoundingClientRect();
+      if (!name || !result) throw new Error("A gesture row lost a part");
+      await expect(intersects(name, result)).toBe(false);
+      for (const part of [name, result]) {
+        await expect(part.left).toBeGreaterThanOrEqual(box.left - 0.5);
+        await expect(part.right).toBeLessThanOrEqual(box.right + 0.5);
+      }
+    }
+    const root = document.documentElement;
+    await expect(root.scrollWidth).toBeLessThanOrEqual(root.clientWidth);
+  },
+};
+
+export const GesturesHome: Story = {
+  args: {
+    commands: HOME_COMMANDS,
+    leadGroup: "help",
+    gestures: PALETTE_HOME_GESTURES,
+  },
+  play: async ({ canvasElement, viewMode }) => {
+    if (viewMode === "docs") return;
+    const rows = await openGestureRows(canvasElement);
+    await expect(rows[0]).toHaveTextContent("Hold a project: Open its menu");
   },
 };

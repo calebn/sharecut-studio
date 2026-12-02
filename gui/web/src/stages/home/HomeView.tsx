@@ -86,6 +86,8 @@ export type HomeViewProps = {
   /** The card being opened while `working` shows. */
   busyId?: string;
   library?: (layout: "table" | "list") => ReactNode;
+  /** Whether Home is on its row layout, so the palette can say what a swipe does. */
+  onNarrowChange?: (narrow: boolean) => void;
 };
 
 /** The picker form: the path fallback needs wiring, so Home shows the picker. */
@@ -217,9 +219,13 @@ export function HomeView({
   working,
   busyId,
   library,
+  onNarrowChange,
 }: HomeViewProps) {
   const host = useRef<HTMLDivElement>(null);
   const narrow = useNarrow(host);
+  useEffect(() => {
+    onNarrowChange?.(narrow);
+  }, [narrow, onNarrowChange]);
   const empty = phase === "empty";
   const [slowLoad, setSlowLoad] = useState(false);
   const showBar = narrow && !empty && (phase !== "loading" || slowLoad);

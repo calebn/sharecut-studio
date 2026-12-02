@@ -16,7 +16,7 @@ import {
 } from "../../edit/rangeSelection";
 import { useShortViewport } from "../../hooks/useShortViewport";
 import { useViewportClass } from "../../hooks/useViewportClass";
-import { canComment, rangeEditMode } from "../../shareMode";
+import { guestMayRange, rangeEditMode } from "../../shareMode";
 import { GuestScript } from "../../stages/guest/GuestScript";
 import { lastStartedWordAt } from "../../stages/guest/guestLogic";
 import {
@@ -89,9 +89,12 @@ function GuestScriptHostAdapter({
   });
   const { wordStarts, words } = script;
   const rangeMode = rangeEditMode(projectPath, capabilities, frozenReview);
-  const mayRange =
-    rangeMode !== "none" ||
-    (frozenReview && canComment(projectPath, guestMode, capabilities));
+  const mayRange = guestMayRange(
+    projectPath,
+    guestMode,
+    capabilities,
+    frozenReview,
+  );
   const listening =
     playerPlacementOf({
       stage: "review",

@@ -253,10 +253,27 @@ html[data-shell="phone"]
 .command-palette-gesture-item {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-3);
+  align-items: baseline;
+  gap: var(--space-0) var(--space-3);
   padding: var(--space-3);
   border-bottom: 1px solid var(--color-border-subtle);
+}
+
+/* The gesture leads: what the hand does, at command-label weight. */
+.command-palette-gesture-name {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+/* The result shares the line when it fits, else wraps whole below the name. */
+.command-palette-gesture-result {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  font-size: var(--font-size-ui);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
 }
 
 .command-palette-option-main {
@@ -292,8 +309,7 @@ html[data-shell="phone"]
   color: var(--color-text-secondary);
 }
 
-.command-palette-option-main kbd,
-.command-palette-gesture {
+.command-palette-option-main kbd {
   flex: none;
   font-size: var(--font-size-ui);
   color: var(--color-text-secondary);

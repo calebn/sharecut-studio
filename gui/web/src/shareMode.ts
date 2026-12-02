@@ -143,6 +143,19 @@ export function rangeEditMode(
   return "none";
 }
 
+/** A guest may select a range of Script words: a range-capable link, or a Commenter on a frozen review. */
+export function guestMayRange(
+  projectPath: string,
+  guestMode: string | null,
+  capabilities: string[] | null | undefined,
+  frozenReview: boolean,
+): boolean {
+  return (
+    rangeEditMode(projectPath, capabilities, frozenReview) !== "none" ||
+    (frozenReview && canComment(projectPath, guestMode, capabilities))
+  );
+}
+
 /**
  * Mirrors the server's ``authorize_pending_update``: host or Editor retimes any
  * pending edit; a Commenter retimes only edits its own share authored

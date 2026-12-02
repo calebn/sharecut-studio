@@ -560,6 +560,7 @@ export function HomeScreen() {
   if (recents) phase = recents.length ? "ready" : "empty";
   else if (loadFailed) phase = "error";
   const [libraryPinned, setLibraryPinned] = useState(false);
+  const [homeRowLayout, setHomeRowLayout] = useState(false);
   const libraryGate =
     phase === "ready" ||
     phase === "error" ||
@@ -650,8 +651,9 @@ export function HomeScreen() {
         onSettings={() => runPointerCommand("settings.open")}
         onConnectAgent={() => setHostMcpDialogOpen(true)}
         onHelp={() => setHelpDialogOpen(true, "menu")}
+        onNarrowChange={setHomeRowLayout}
       />
-      <CommandPalette scope="home" />
+      <CommandPalette scope="home" homeRowLayout={homeRowLayout} />
       <HostMcpDialog
         open={mcpOpen}
         onClose={() => setHostMcpDialogOpen(false)}

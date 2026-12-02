@@ -739,26 +739,16 @@ describe("CommandPaletteView", () => {
       const group = screen.getByRole("group", { name: "Gestures" });
       expect(within(group).queryAllByRole("option")).toHaveLength(0);
       const rows = within(group).getAllByRole("listitem");
-      expect(
-        rows.map((r) => r.querySelector(".command-palette-label")?.textContent),
-      ).toEqual([
-        "Undo",
-        "Open inspector",
-        "Zoom in / Zoom out",
-        "Extend transcript range",
-        "Edit focused transcript word",
-      ]);
-      expect(
-        rows.map(
-          (r) => r.querySelector(".command-palette-gesture")?.textContent,
-        ),
-      ).toEqual([
-        "Two-finger tap",
-        "Long-press",
-        "Pinch",
-        "Hold a word, then drag",
-        "Double-tap word",
-      ]);
+      expect(rows).toHaveLength(PALETTE_GESTURES.length);
+      for (const row of rows) {
+        expect(
+          row.querySelectorAll(".command-palette-gesture-name"),
+        ).toHaveLength(1);
+        expect(
+          row.querySelectorAll(".command-palette-gesture-result"),
+        ).toHaveLength(1);
+        expect(row.querySelector(".command-palette-note")).toBeNull();
+      }
       unmount();
       renderPalette({ entries: ENTRIES });
       expect(groupNames()).not.toContain("Gestures");
@@ -766,13 +756,11 @@ describe("CommandPaletteView", () => {
 
     it("lists two-finger Undo as an optional ShareCut shortcut among the gesture rows", () => {
       renderPalette({ gestures: PALETTE_GESTURES });
-      expect(
-        within(screen.getByRole("group", { name: "Gestures" })).getAllByRole(
-          "listitem",
-        )[0],
-      ).toHaveTextContent(
-        "Undo Two-finger tap Undo the last action. Optional ShareCut shortcut.",
-      );
+      const rows = within(
+        screen.getByRole("group", { name: "Gestures" }),
+      ).getAllByRole("listitem");
+      expect(rows[0]).toHaveTextContent("Two-finger tap: Undo");
+      expect(rows[0].textContent).toBe("Two-finger tap: Undo");
     });
 
     it("finds a gesture by name; the row is not an option, is skipped by the arrows and Enter does nothing", async () => {

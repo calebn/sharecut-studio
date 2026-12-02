@@ -438,19 +438,42 @@ test.describe("ShareCut Studio mobile smoke", () => {
       "",
     );
     const gestures = palette.getByRole("group", { name: "Gestures" });
-    await expect(gestures.getByRole("listitem")).toHaveCount(5);
+    const items = gestures.getByRole("listitem");
+    await expect(items).toHaveCount(11);
     await expect(gestures.getByRole("option")).toHaveCount(0);
-    for (const name of ["Two-finger tap", "Long-press", "Pinch"]) {
-      await expect(
-        gestures.getByRole("listitem").filter({ hasText: name }),
-      ).not.toContainText("Soon");
+    for (const name of [
+      "Two-finger tap",
+      "Pinch",
+      "Hold a clip or handle, then drag",
+      "Swipe right on a comment",
+    ]) {
+      await expect(items.filter({ hasText: name })).toHaveCount(1);
     }
     await expect(
-      gestures
-        .getByRole("listitem")
-        .filter({ hasText: "Optional ShareCut shortcut." }),
-    ).toBeVisible();
+      items.filter({ hasText: "Swipe right on a comment" }),
+    ).toContainText("Resolve it");
+    await expect(items.filter({ hasText: /inspector/i })).toHaveCount(0);
     await expect(page.getByRole("dialog", { name: "Gestures" })).toHaveCount(0);
+  });
+
+  test("the Gestures rows stay after a later mouse click, since a touch was seen", async ({
+    page,
+  }) => {
+    await openProject(page, e2eProjectPath);
+    await openPaletteAsTouch(page);
+    const palette = page.getByRole("dialog", {
+      name: "Commands and shortcuts",
+    });
+    await expect(
+      palette.getByRole("group", { name: "Gestures" }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(palette).toBeHidden();
+    await page.mouse.click(2, 2);
+    await page.keyboard.press("?");
+    await expect(
+      palette.getByRole("group", { name: "Gestures" }),
+    ).toBeVisible();
   });
 
   test("a sequential two-finger tap sends UndoHistory through the command bus", async ({

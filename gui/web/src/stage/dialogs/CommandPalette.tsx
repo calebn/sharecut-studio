@@ -3,8 +3,10 @@ import { listRecentProjects, type RecentProject } from "../../api";
 import { COMMANDS } from "../../commands/catalog";
 import { buildCommandContext } from "../../commands/context";
 import { execute } from "../../commands/execute";
+import { gestureNeeds } from "../../commands/gestures";
 import { executePointerCommand } from "../../commands/pointer";
 import { announceFailure, runAndAnnounceRefusal } from "../../commands/refusal";
+import { useTouchCapable } from "../../hooks/useTouchCapable";
 import { bareKeyConflict } from "../../keymap/registry";
 import { clearKeymapOverride, setKeymapOverride } from "../../keymap/remaps";
 import { disambiguatedNames } from "../../presence/colors";
@@ -17,7 +19,7 @@ import type { SessionClient } from "../../types/session";
 import { CommandPaletteView } from "./CommandPaletteView";
 import { paletteCommands, paletteEntries } from "./commandPaletteRows";
 import { readPaletteRecent, rememberPaletteRecent } from "./paletteRecent";
-import { PALETTE_GESTURES, type PaletteEntry } from "./paletteSearch";
+import { type PaletteEntry, paletteGestures } from "./paletteSearch";
 
 const NO_CLIENTS: SessionClient[] = [];
 const NO_GESTURES: readonly never[] = [];
@@ -27,15 +29,22 @@ const NO_GESTURES: readonly never[] = [];
  * searchable, with its keys. Open via ?, Transport Menu → Help, or the phone
  * More hub. Rows are rebuilt each time it opens so their reasons match now.
  * On Home (`scope="home"`) it lists only the commands that make sense with no
- * project open, and opens on its Help group. A touch pointer adds the Gestures
- * rows, except on Home, which has no timeline to gesture on.
+ * project open, and opens on its Help group. A touch-capable device adds the
+ * Gestures rows that work here: Home lists Home gestures. `homeRowLayout` says
+ * whether Home is on its row layout, where a project swipes to Remove.
  */
-export function CommandPalette({ scope }: { scope?: "home" }) {
-  const { commandPaletteOpen, setCommandPaletteOpen, coarse } = useDaw((s) => ({
+export function CommandPalette({
+  scope,
+  homeRowLayout = false,
+}: {
+  scope?: "home";
+  homeRowLayout?: boolean;
+}) {
+  const { commandPaletteOpen, setCommandPaletteOpen } = useDaw((s) => ({
     commandPaletteOpen: s.chrome.commandPaletteOpen,
     setCommandPaletteOpen: s.setCommandPaletteOpen,
-    coarse: s.pointerKind === "coarse",
   }));
+  const touch = useTouchCapable();
   // A remap writes localStorage only; this re-reads the shown key.
   const [, keymapChanged] = useReducer((n: number) => n + 1, 0);
 
@@ -47,6 +56,8 @@ export function CommandPalette({ scope }: { scope?: "home" }) {
     projectPath,
     guestMode,
     shellBreakpoint,
+    shareCapabilities,
+    frozenReview,
   } = useDaw((s) => ({
     // The roster only feeds People rows, so a closed palette ignores presence frames.
     sessionClients: s.chrome.commandPaletteOpen
@@ -58,6 +69,8 @@ export function CommandPalette({ scope }: { scope?: "home" }) {
     projectPath: s.projectPath,
     guestMode: s.guestMode,
     shellBreakpoint: s.shellBreakpoint,
+    shareCapabilities: s.shareCapabilities,
+    frozenReview: s.frozenReview,
   }));
   const stage = useDawStore((s) => s.stage);
   // Values unused: separate selectors re-render on a switch between the two busy states.
@@ -117,7 +130,24 @@ export function CommandPalette({ scope }: { scope?: "home" }) {
     <CommandPaletteView
       open={commandPaletteOpen}
       entries={entries}
-      gestures={scope !== "home" && coarse ? PALETTE_GESTURES : NO_GESTURES}
+      gestures={
+        touch
+          ? paletteGestures(
+              scope ?? "project",
+              gestureNeeds(
+                shellBreakpoint,
+                {
+                  project,
+                  projectPath,
+                  guestMode,
+                  shareCapabilities,
+                  frozenReview,
+                },
+                homeRowLayout,
+              ),
+            )
+          : NO_GESTURES
+      }
       recent={recent}
       onRunEntry={(entry: PaletteEntry) => {
         setRecent(rememberPaletteRecent(entry.id));
