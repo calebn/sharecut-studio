@@ -140,14 +140,13 @@ describe("chooserChipPx", () => {
     expect(chooserChipPx(5, 393, 66)).toBe(63);
   });
 
-  it("is the 44 px touch minimum at the 16 px root in every box from 284 px up, where the width fit alone is also 44", () => {
-    expect(chooserChipPx(5, 284, 1000)).toBe(44);
+  it("is 44 px at the 16 px root in every box from 284 px up", () => {
     for (let width = 284; width <= 1200; width += 7) {
       expect(chooserChipPx(5, width, 44)).toBe(44);
     }
   });
 
-  it("follows the width fit when the touch minimum is larger, down to 44 px", () => {
+  it("follows the width fit when the touch minimum is larger: the fit alone is 44 from 284 to 289 px and 45 at 290 px", () => {
     expect(chooserChipPx(5, 284, 66)).toBe(44);
     expect(chooserChipPx(5, 289, 66)).toBe(44);
     expect(chooserChipPx(5, 290, 66)).toBe(45);
