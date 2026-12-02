@@ -1933,11 +1933,17 @@ def share_pending_preview_wav_cached(
     mode: str = "suggested",
     pad_sec: float = DEFAULT_PAD_SEC,
 ) -> Path | None:
-    """Return cached listen-first WAV if present. Requires ``play`` + ``view``."""
+    """Return cached listen-first WAV if present. Requires ``play`` + ``view``.
+
+    Waits briefly for room tone still being measured, as the host's preview does, and raises
+    ``RoomToneMeasuringError`` when it is not ready (#4874).
+    """
+    from podcast_mcp.engines.room_tone import PREVIEW_POOL_WAIT_SEC, require_room_tone_pools
     from podcast_mcp.services.document import PlayService
 
     kind = _normalize_pending_preview_mode(mode)
     _, ws = _require_pending_preview_caps(token)
+    require_room_tone_pools(ws.project, wait_sec=PREVIEW_POOL_WAIT_SEC)
     return PlayService(ws).pending_preview_cached_wav(edit_id, mode=kind, pad_sec=pad_sec)
 
 

@@ -228,12 +228,21 @@ def pending_preview_audio(
     Ask ``mode=current`` and ``mode=suggested`` for the A and B files of an audition.
     """
     from podcast_mcp.gui.audio import pending_preview_headers, pinned_audio_response
+    from podcast_mcp.gui.routes.deps import room_tone_measuring_error
     from podcast_mcp.services.app import ProjectWorkspace
-    from podcast_mcp.services.document import PlayService
+    from podcast_mcp.services.document import (
+        PREVIEW_POOL_WAIT_SEC,
+        PlayService,
+        RoomToneMeasuringError,
+        require_room_tone_pools,
+    )
     from podcast_mcp.util.project_state import render_lock
 
     ws = ProjectWorkspace.open(resolve_project(path, request))
     try:
+        # Before any lock or cache read: a preview plays the room-tone pool Approve will use,
+        # so a pool still being measured is waited for, briefly (#4874).
+        require_room_tone_pools(ws.project, wait_sec=PREVIEW_POOL_WAIT_SEC)
         play = PlayService(ws)
         # A preview already rendered (by the warm) is a file read: it waits for no render,
         # approve or other holder of the lock.
@@ -250,6 +259,8 @@ def pending_preview_audio(
             filename=audio.name,
             headers=pending_preview_headers(span),
         )
+    except RoomToneMeasuringError as exc:
+        raise room_tone_measuring_error(exc) from exc
     except RangeChangedError as exc:
         raise coded_exception_error(409, exc, code="range_changed") from exc
     except KeyError as exc:

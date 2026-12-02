@@ -274,6 +274,10 @@ def edit_approve_cmd(
                 unsure_out=unsure if bulk else None,
             )
 
+    from podcast_mcp.services.document import POOL_WAIT_SEC, await_room_tone_pools
+
+    # Measure missing room tone first, outside the project lock, so the cuts fill as they preview (#4874).
+    await_room_tone_pools(ws.project, wait_sec=POOL_WAIT_SEC)
     n = require_cut_applied(lambda: apply_external_document_edit(ws, approve))
     typer.echo(f"Approved {n} edit(s).")
     _echo_held([*held, *unsure], asked)
@@ -378,6 +382,9 @@ def edit_apply_suggested_cmd(
     # Every pending sound or several ids is a bulk apply: cuts over an unsure word stay pending
     # (name one with --ids <id>). A revise re-applies the latest batch and keeps its own cuts.
     bulk = not revise and (id_list is None or len(set(id_list)) > 1)
+    from podcast_mcp.services.document import POOL_WAIT_SEC, await_room_tone_pools
+
+    await_room_tone_pools(ws.project, wait_sec=POOL_WAIT_SEC)  # outside the lock (#4874)
     with cli_override(override_checks):
         result = apply_external_document_edit(
             ws,

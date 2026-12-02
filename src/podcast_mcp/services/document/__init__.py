@@ -148,6 +148,15 @@ if TYPE_CHECKING:
         RollUnchangedResult,
     )
     from podcast_mcp.services.document.room_tone_bed import RoomToneBedReply, RoomToneBedService
+    from podcast_mcp.services.document.room_tone_wait import (
+        APPROVE_POOL_WAIT_SEC,
+        MEASURING_RETRY_AFTER_SEC,
+        POOL_WAIT_SEC,
+        PREVIEW_POOL_WAIT_SEC,
+        RoomToneMeasuringError,
+        await_room_tone_pools,
+        require_room_tone_pools,
+    )
     from podcast_mcp.services.document.segment_capture import parse_range, save_segment
     from podcast_mcp.services.document.segment_drift import report_segment_drift
     from podcast_mcp.services.document.segment_insert import (
@@ -225,12 +234,16 @@ if TYPE_CHECKING:
     from podcast_mcp.services.document.warm_preview_results import WarmPreviewResult
 
 __all__ = [
+    "APPROVE_POOL_WAIT_SEC",
     "DEFAULT_LIMIT",
     "HISTORY_RERENDER_ERRORS",
     "LISTEN_DIRNAME",
+    "MEASURING_RETRY_AFTER_SEC",
     "PENDING_PREVIEW_PAD_DEFAULT_SEC",
     "PENDING_PREVIEW_PAD_MAX_SEC",
     "PENDING_PREVIEW_PAD_MIN_SEC",
+    "POOL_WAIT_SEC",
+    "PREVIEW_POOL_WAIT_SEC",
     "SESSION_HEAR_PUBLIC_EXCLUDE",
     "SHOW_KEY",
     "AcceptHeldWire",
@@ -319,6 +332,7 @@ __all__ = [
     "RollUnchangedResult",
     "RoomToneBedReply",
     "RoomToneBedService",
+    "RoomToneMeasuringError",
     "SegmentInsertApplied",
     "SegmentInsertPreview",
     "SelectTakeWire",
@@ -362,6 +376,7 @@ __all__ = [
     "WordTimingContext",
     "WordTimingTarget",
     "WordsIgnoredResult",
+    "await_room_tone_pools",
     "build_golden_ear",
     "cross_process_bridge",
     "cross_process_lease",
@@ -374,6 +389,7 @@ __all__ = [
     "queue_room_tone_pools",
     "report_kit_offer",
     "report_segment_drift",
+    "require_room_tone_pools",
     "run_comment_mutation_with_file_revisions",
     "save_segment",
     "score_golden_ear",
@@ -411,6 +427,13 @@ _MODULE_BY_NAME = {
     "cross_process_lease": "cross_process_sync",
     "warm_in_background": "approval_warm",
     "queue_room_tone_pools": "approval_warm",
+    "APPROVE_POOL_WAIT_SEC": "room_tone_wait",
+    "MEASURING_RETRY_AFTER_SEC": "room_tone_wait",
+    "POOL_WAIT_SEC": "room_tone_wait",
+    "PREVIEW_POOL_WAIT_SEC": "room_tone_wait",
+    "RoomToneMeasuringError": "room_tone_wait",
+    "await_room_tone_pools": "room_tone_wait",
+    "require_room_tone_pools": "room_tone_wait",
     "EditService": "edit",
     "AppliedEditsWithRestore": "edit_wire_results",
     "EditImpactReport": "edit_wire_results",
