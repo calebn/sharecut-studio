@@ -190,7 +190,7 @@ export async function exerciseInviteAffordances(run: TouchRun): Promise<void> {
         palette
           .getByRole("group", { name: "Gestures" })
           .getByRole("listitem")
-          .filter({ hasText: "Optional ShareCut shortcut." }),
+          .filter({ hasText: "Pinch: Zoom the timeline" }),
       ).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(palette).toHaveCount(0);

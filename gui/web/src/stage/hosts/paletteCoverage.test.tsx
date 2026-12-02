@@ -28,9 +28,11 @@ import {
   sampleTrack,
   sessionRoster,
 } from "../../test/fixtures";
+import { stubMatchMedia } from "../../test/matchMedia";
 import { stubViewportShell } from "../../test/viewportShell";
 import { CommandPalette } from "../dialogs/CommandPalette";
 import { paletteCommands } from "../dialogs/commandPaletteRows";
+import { PALETTE_GESTURES } from "../dialogs/paletteSearch";
 import { EditCorner } from "../edit/EditCorner";
 import { EDIT_SHEETS } from "../edit/editSheets";
 import { PlusMenu } from "../edit/PlusMenu";
@@ -244,18 +246,26 @@ const mixSheet: Probe = async () => {
 
 const gesturesRows: Probe = async () => {
   asHost("edit");
-  useDawStore.setState({ pointerKind: "coarse" });
+  stubMatchMedia(true);
   useDawStore.getState().setCommandPaletteOpen(true);
   render(
     <DawProvider projectPath={HOST_PATH} initialProject={minimalProject()}>
       <CommandPalette />
     </DawProvider>,
   );
+  const rows = within(
+    screen.getByRole("group", { name: "Gestures" }),
+  ).getAllByRole("listitem");
+  const phoneOnly = ["Two-finger tap", "Swipe up on a Review card"];
   expect(
-    within(screen.getByRole("group", { name: "Gestures" })).getAllByRole(
-      "listitem",
+    rows.map(
+      (row) => row.querySelector(".command-palette-gesture-name")?.textContent,
     ),
-  ).toHaveLength(5);
+  ).toEqual(
+    PALETTE_GESTURES.map((g) => g.gesture).filter(
+      (g) => !phoneOnly.includes(g),
+    ),
+  );
 };
 
 const exportButton: Probe = async (user) => {

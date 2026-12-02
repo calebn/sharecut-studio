@@ -1,48 +1,181 @@
 import { describe, expect, it } from "vitest";
+import { shareProjectKey } from "../shareMode";
 import { COMMANDS } from "./catalog";
 import {
-  gestureLabel,
+  type GestureNeed,
+  gestureNeeds,
+  gesturesFor,
   MOBILE_GESTURES,
   referencedGestureCommandIds,
+  twoFingerUndoAvailable,
 } from "./gestures";
 
+const NEEDS: GestureNeed[] = [
+  "edit",
+  "timeline",
+  "phoneUndo",
+  "create",
+  "selectWords",
+  "decide",
+  "decidePhone",
+  "homeRowLayout",
+];
+const allNeeds = (value: boolean) =>
+  Object.fromEntries(NEEDS.map((need) => [need, value])) as Record<
+    GestureNeed,
+    boolean
+  >;
+const pairs = (scope: "project" | "home", can = allNeeds(true)) =>
+  gesturesFor(scope, can).map((g) => [g.gesture, g.result]);
+
 describe("MOBILE_GESTURES", () => {
+  it("lists the project rows in order, gesture first", () => {
+    expect(pairs("project")).toEqual([
+      ["Two-finger tap", "Undo"],
+      ["Pinch", "Zoom the timeline"],
+      ["Hold a clip or handle, then drag", "Move, trim or fade it"],
+      ["Hold where items overlap", "Choose which one"],
+      ["Hold empty timeline", "Open the Create menu"],
+      ["Hold a word, then drag", "Select a range of words"],
+      ["Double-tap a word", "Fix its text"],
+      ["Swipe right on a comment", "Resolve it"],
+      ["Swipe right on a suggestion", "Do its main action"],
+      ["Swipe left on a suggestion", "Keep or skip it"],
+      ["Swipe up on a Review card", "Later"],
+    ]);
+  });
+
+  it("lists the Home rows", () => {
+    expect(pairs("home")).toEqual([
+      ["Hold a project", "Open its menu"],
+      ["Swipe left on a project", "Show Remove from list"],
+    ]);
+  });
+
+  it("has unique ids", () => {
+    const ids = MOBILE_GESTURES.map((g) => g.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
   it("references only commands from the shared catalog", () => {
     for (const id of referencedGestureCommandIds()) {
       expect(COMMANDS[id], id).toBeDefined();
     }
   });
 
-  it("says the double-tap's Fix text is open to an Editor link", () => {
-    const doubleTap = MOBILE_GESTURES.find(
-      (gesture) => gesture.gesture === "Double-tap word",
-    );
-    expect(doubleTap?.description).toBe(
-      "Open Fix text on the word (hosts and Editor links). A single tap selects the word and moves the playhead to it.",
+  it("never mentions the inspector or a swipe left on a comment", () => {
+    for (const g of MOBILE_GESTURES) {
+      const text = `${g.gesture} ${g.result} ${g.keywords?.join(" ") ?? ""}`;
+      expect(text).not.toMatch(/inspector/i);
+      expect(text).not.toMatch(/swipe left on a comment/i);
+    }
+  });
+
+  it("keeps the Resolve row", () => {
+    expect(
+      MOBILE_GESTURES.some(
+        (g) =>
+          g.gesture === "Swipe right on a comment" && g.result === "Resolve it",
+      ),
+    ).toBe(true);
+  });
+});
+
+describe("gesturesFor", () => {
+  it("is empty in a project and holds one Home row when no need holds", () => {
+    expect(gesturesFor("project", allNeeds(false))).toEqual([]);
+    expect(pairs("home", allNeeds(false))).toEqual([
+      ["Hold a project", "Open its menu"],
+    ]);
+  });
+
+  it("lists all 11 project rows when every need holds", () => {
+    expect(gesturesFor("project", allNeeds(true))).toHaveLength(11);
+  });
+});
+
+describe("gestureNeeds and twoFingerUndoAvailable", () => {
+  const host = {
+    project: {},
+    projectPath: "/episodes/a",
+    guestMode: null,
+    shareCapabilities: null,
+    frozenReview: false,
+  };
+
+  it("offers Undo on a phone with an edit-capable project, not on a tablet", () => {
+    expect(twoFingerUndoAvailable("phone", host)).toBe(true);
+    expect(twoFingerUndoAvailable("tablet", host)).toBe(false);
+    expect(twoFingerUndoAvailable("phone", { ...host, project: null })).toBe(
+      false,
     );
   });
 
-  it("derives catalog action labels for shipped gestures", () => {
-    const undo = MOBILE_GESTURES.find(
-      (gesture) => gesture.gesture === "Two-finger tap",
-    );
-    const longPress = MOBILE_GESTURES.find(
-      (gesture) => gesture.gesture === "Long-press",
-    );
+  it("gives a host on a phone every project need and a tablet host no phone-only ones", () => {
+    expect(gestureNeeds("phone", host, false)).toMatchObject({
+      edit: true,
+      timeline: true,
+      phoneUndo: true,
+      create: true,
+      selectWords: true,
+      decide: true,
+      decidePhone: true,
+      homeRowLayout: false,
+    });
+    expect(gestureNeeds("tablet", host, true)).toMatchObject({
+      phoneUndo: false,
+      decidePhone: false,
+      decide: true,
+      homeRowLayout: true,
+    });
+  });
 
-    expect(longPress && gestureLabel(longPress)).toBe("Open inspector");
-    expect(undo && gestureLabel(undo)).toBe(COMMANDS["history.undo"].label);
-    const pinch = MOBILE_GESTURES.find(
-      (gesture) => gesture.gesture === "Pinch",
-    );
-    expect(pinch && gestureLabel(pinch)).toBe(
-      `${COMMANDS["view.zoomIn"].label} / ${COMMANDS["view.zoomOut"].label}`,
-    );
-    const doubleTap = MOBILE_GESTURES.find(
-      (gesture) => gesture.gesture === "Double-tap word",
-    );
-    expect(doubleTap && gestureLabel(doubleTap)).toBe(
-      COMMANDS["transcript.editWordInline"].label,
-    );
+  const guest = (
+    capabilities: string[],
+    frozenReview = false,
+    guestMode = "comment",
+  ) => ({
+    ...host,
+    projectPath: shareProjectKey("tok"),
+    guestMode,
+    shareCapabilities: capabilities,
+    frozenReview,
+  });
+
+  it("gives an Editor link the edit rows but no Review decisions", () => {
+    expect(
+      gestureNeeds(
+        "phone",
+        guest(["play", "view", "comment", "suggest", "edit"]),
+        false,
+      ),
+    ).toMatchObject({
+      edit: true,
+      phoneUndo: true,
+      create: true,
+      decide: false,
+      decidePhone: false,
+    });
+  });
+
+  it("gives a Commenter on a phone no timeline rows and words unless the review is frozen against it", () => {
+    const commenter = ["play", "view", "comment", "reply", "action", "suggest"];
+    expect(gestureNeeds("phone", guest(commenter), false)).toMatchObject({
+      edit: false,
+      timeline: false,
+      create: false,
+      phoneUndo: false,
+      selectWords: true,
+    });
+    expect(
+      gestureNeeds("phone", guest(["play", "view", "comment"], true), false)
+        .selectWords,
+    ).toBe(true);
+  });
+
+  it("gives a Viewer no words", () => {
+    expect(
+      gestureNeeds("phone", guest(["play", "view"]), false).selectWords,
+    ).toBe(false);
   });
 });

@@ -4,6 +4,7 @@ import {
   groupPaletteCommands,
   groupPaletteEntries,
   PALETTE_GESTURES,
+  PALETTE_HOME_GESTURES,
   type PaletteCommand,
   type PaletteEntry,
   searchPaletteCommands,
@@ -185,33 +186,67 @@ describe("group names in search", () => {
 });
 
 describe("PALETTE_GESTURES", () => {
-  it("has one row per MOBILE_GESTURES entry, the first being Undo", () => {
-    expect(PALETTE_GESTURES).toHaveLength(MOBILE_GESTURES.length);
+  it("has one row per project-scope gesture, the first being Undo", () => {
+    expect(PALETTE_GESTURES).toHaveLength(
+      MOBILE_GESTURES.filter((g) => g.scope === "project").length,
+    );
     expect(PALETTE_GESTURES[0]).toEqual({
-      id: "gesture:Two-finger tap",
+      id: "gesture:two-finger-tap",
       gesture: "Two-finger tap",
-      action: "Undo",
-      description: "Undo the last action. Optional ShareCut shortcut.",
+      result: "Undo",
+      keywords: ["undo"],
     });
+  });
+
+  it("keeps the Home rows apart", () => {
+    expect(PALETTE_HOME_GESTURES.map((g) => g.gesture)).toEqual([
+      "Hold a project",
+      "Swipe left on a project",
+    ]);
   });
 });
 
 describe("searchPaletteGestures", () => {
   const names = (q: string) =>
     searchPaletteGestures(PALETTE_GESTURES, q).map((g) => g.gesture);
+  const at = (...rows: number[]) =>
+    rows.map((n) => PALETTE_GESTURES[n - 1].gesture);
   it("returns every gesture for an empty query, the group name or touch", () => {
-    expect(names("")).toHaveLength(5);
-    expect(names("  ")).toHaveLength(5);
-    expect(names("gestures")).toHaveLength(5);
-    expect(names("touch")).toHaveLength(5);
+    expect(names("")).toHaveLength(11);
+    expect(names("  ")).toHaveLength(11);
+    expect(names("gestures")).toHaveLength(11);
+    expect(names("touch")).toHaveLength(11);
   });
-  it("finds a gesture by its name or its action", () => {
+  it("finds a gesture by its name, result or keyword", () => {
     expect(names("Pinch")).toEqual(["Pinch"]);
     expect(names("zoom")).toEqual(["Pinch"]);
     expect(names("two-finger tap")).toEqual(["Two-finger tap"]);
+    expect(names("resolve")).toEqual(at(8));
+    expect(names("create")).toEqual(at(5));
   });
-  it("rejects a word no gesture or action contains", () => {
+  it("finds the holds by long press and the swipes by swipe", () => {
+    expect(names("long press")).toEqual(at(3, 4, 5, 6));
+    expect(names("swipe")).toEqual(at(8, 9, 10, 11));
+  });
+  it("ranks a gesture name that starts with the query before a result that does", () => {
+    const rows = [
+      { id: "a", gesture: "Hold", result: "Open", keywords: [] },
+      { id: "b", gesture: "Open", result: "Hold", keywords: [] },
+      { id: "c", gesture: "Tap", result: "Hold it", keywords: ["x"] },
+    ];
+    expect(searchPaletteGestures(rows, "hold").map((r) => r.id)).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
+    expect(searchPaletteGestures(rows, "open").map((r) => r.id)).toEqual([
+      "b",
+      "a",
+    ]);
+  });
+  it("rejects a word no gesture, result or keyword contains", () => {
     expect(names("blade")).toEqual([]);
     expect(names("pinch blade")).toEqual([]);
+    expect(names("inspect")).toEqual([]);
   });
 });
