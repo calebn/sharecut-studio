@@ -571,8 +571,12 @@ test("System/InspectorSheet in dark the sheet, the grip bar and the text come fr
   const colors = await page.evaluate(() => {
     const surface = document.querySelector(".sys-inspector-surface");
     const bar = document.querySelector(".sys-inspector-grip-bar");
-    const rgb = (value: string) =>
-      (value.match(/\d+(\.\d+)?/g) ?? []).slice(0, 3).map(Number);
+    const rgb = (value: string) => {
+      const scale = value.startsWith("color(srgb") ? 255 : 1;
+      return (value.match(/\d+(\.\d+)?/g) ?? [])
+        .slice(0, 3)
+        .map((n) => Number(n) * scale);
+    };
     return {
       surface: rgb(surface ? getComputedStyle(surface).backgroundColor : ""),
       bar: rgb(bar ? getComputedStyle(bar).backgroundColor : ""),

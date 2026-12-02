@@ -8454,7 +8454,11 @@ button.sys-presence-hit:focus-visible > .sys-presence-flag {
 /* Inspector sheet (element 9a) */
 
 .sys-inspector {
-  --sys-inspector-bar: var(--color-border-strong);
+  --sys-inspector-bar: color-mix(
+    in srgb,
+    var(--color-text-secondary) 75%,
+    transparent
+  );
   --sys-inspector-focus: var(--color-accent);
   --sys-inspector-grip-hit: var(--touch-min);
   --sys-inspector-strip: var(--space-3);
