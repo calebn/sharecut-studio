@@ -503,14 +503,15 @@ def gh_get(*args: str) -> str:
     return proc.stdout
 
 
-def pr_reasons(repo: str, pr: int, head: str) -> list[str]:
+def pr_reasons(repo: str, pr: int, head: str, base: str) -> list[str]:
     try:
         data = json.loads(gh_get(f"repos/{repo}/pulls/{pr}"))
-        state, draft, merged, sha = (
+        state, draft, merged, sha, base_ref = (
             data["state"],
             data["draft"],
             data["merged"],
             data["head"]["sha"],
+            data["base"]["ref"],
         )
     except (ValueError, KeyError, TypeError) as err:
         raise UsageError(f"unexpected pull request response for #{pr}: {err!r}") from err
@@ -523,10 +524,14 @@ def pr_reasons(repo: str, pr: int, head: str) -> list[str]:
         reasons.append(f"PR #{pr} is already merged")
     if sha != head:
         reasons.append(f"PR #{pr} head is {sha}, not {head}")
+    if base_ref != base:
+        reasons.append(f"PR #{pr} targets {base_ref}, not {base}")
     return reasons
 
 
 def check_reasons(repo: str, head: str, required: tuple[str, ...]) -> list[str]:
+    if not required:
+        return ["no required_jobs are configured, so no check can be required"]
     out = gh_get(f"repos/{repo}/commits/{head}/check-runs", "--paginate", "--jq", CHECK_RUNS_JQ)
     runs: dict[str, tuple[int, str, str]] = {}
     for line in out.splitlines():
@@ -676,10 +681,11 @@ def cmd_gate(args: argparse.Namespace) -> int:
     if args.repo and args.repo.lower() != origin.lower():
         raise UsageError(f"--repo {args.repo} is not the origin repo {origin}")
     repo = origin
-    required = branches.load().required_jobs
+    config = branches.load()
+    required = config.required_jobs
     rows, problems = ledger.audit()
     reasons = local_reasons(ledger, rows, problems, args.head)
-    reasons += pr_reasons(repo, args.pr, args.head)
+    reasons += pr_reasons(repo, args.pr, args.head, config.base)
     reasons += check_reasons(repo, args.head, required)
     if reasons:
         raise Refusal(reasons)
