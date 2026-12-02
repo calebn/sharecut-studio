@@ -270,6 +270,49 @@ export function BottomSheet({
     settleSlot(short, (short && asked !== "peek") || over);
     if (over && portraitViewport()) panel.setAttribute(OVER_HEADER_ATTR, "");
   };
+  const measureSlotRef = useRef(measureSlot);
+  measureSlotRef.current = measureSlot;
+  const motionFrom = useRef<DrawerDetent | undefined>(undefined);
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    const from = motionFrom.current;
+    const rests = current === "half" || current === "full";
+    motionFrom.current =
+      open && panel && !column && rests ? current : undefined;
+    if (!panel) return;
+    if (
+      !animateDetent ||
+      column ||
+      !rests ||
+      !from ||
+      from === current ||
+      panel.hasAttribute(DRAWER_MOTION_ATTR)
+    ) {
+      panel.removeAttribute(DETENT_MOTION_ATTR);
+      return;
+    }
+    panel.setAttribute(DETENT_MOTION_ATTR, "");
+    let alive = true;
+    const frame = requestAnimationFrame(() => {
+      const running = (panel.getAnimations?.() ?? []).filter(
+        (animation) =>
+          "transitionProperty" in animation &&
+          animation.transitionProperty === "height",
+      );
+      void Promise.allSettled(
+        running.map((animation) => animation.finished),
+      ).then(() => {
+        if (!alive) return;
+        panel.removeAttribute(DETENT_MOTION_ATTR);
+        measureSlotRef.current();
+      });
+    });
+    return () => {
+      alive = false;
+      cancelAnimationFrame(frame);
+    };
+  }, [open, current, animateDetent, column]);
+
   useLayoutEffect(measureSlot, [watchSlot, asked, host, canFull, fixed]);
   const resized = useRef(false);
   useLayoutEffect(() => {
@@ -302,45 +345,6 @@ export function BottomSheet({
     if (measured) handFocusToClose(`${RESIZE_CONTROLS}, .bottom-sheet-detent`);
     setFixed(measured);
   }, [open, host, detentsKey, className, measures]);
-
-  const motionFrom = useRef<DrawerDetent | undefined>(undefined);
-  useLayoutEffect(() => {
-    const panel = panelRef.current;
-    const from = motionFrom.current;
-    const rests = current === "half" || current === "full";
-    motionFrom.current =
-      open && panel && !column && rests ? current : undefined;
-    if (!panel) return;
-    if (
-      !animateDetent ||
-      column ||
-      !rests ||
-      !from ||
-      from === current ||
-      panel.hasAttribute(DRAWER_MOTION_ATTR)
-    ) {
-      panel.removeAttribute(DETENT_MOTION_ATTR);
-      return;
-    }
-    panel.setAttribute(DETENT_MOTION_ATTR, "");
-    let alive = true;
-    const frame = requestAnimationFrame(() => {
-      const running = (panel.getAnimations?.() ?? []).filter(
-        (animation) =>
-          "transitionProperty" in animation &&
-          animation.transitionProperty === "height",
-      );
-      void Promise.allSettled(
-        running.map((animation) => animation.finished),
-      ).then(() => {
-        if (alive) panel.removeAttribute(DETENT_MOTION_ATTR);
-      });
-    });
-    return () => {
-      alive = false;
-      cancelAnimationFrame(frame);
-    };
-  }, [open, current, animateDetent, column]);
 
   const dismiss = useCallback(() => {
     onClose();
