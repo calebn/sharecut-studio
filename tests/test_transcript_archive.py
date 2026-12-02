@@ -252,3 +252,42 @@ def test_history_undo_redo_restores_archive_and_active_words(
     redone = load_project(minimal_project)
     assert [w.text for w in redone.transcripts[0].words] == ["cut"]
     assert redone.transcripts[0].archived_words == []
+
+
+@pytest.mark.parametrize("operation", ["ripple", "batch", "punch"])
+def test_cut_does_not_archive_words_in_a_timing_skip(minimal_project, operation):
+    project = _episode(minimal_project)
+    project.clips = [
+        Clip.model_validate(
+            {
+                "id": "timed",
+                "track_id": "host",
+                "source_start": 0,
+                "source_end": 20,
+                "timeline_start": 0,
+                "timing": {
+                    "steps": [{"at": 4, "delta_sec": -3, "quiet": {"start_s": 4, "end_s": 7}}]
+                },
+            }
+        )
+    ]
+    transcript = project.transcripts[0]
+    transcript.words = [
+        TranscriptWord(text=text, start=at, end=at + 0.4)
+        for text, at in [("before", 3.2), ("skipped", 5.2), ("after", 7.2), ("outside", 10.2)]
+    ]
+    if operation == "ripple":
+        ripple_cut(project, 3, 5, use_inaudible_opt=False)
+    elif operation == "batch":
+        ripple_cut_spans(project, [(3, 5)], use_inaudible_opt=False)
+    else:
+        _write_punch_delete(project, "host", 3, 5, defaults=load_defaults())
+
+    assert [(word.text, word.start) for word in transcript.words] == [
+        ("skipped", 5.2),
+        ("outside", 10.2),
+    ]
+    assert [(entry.word.text, entry.word.start) for entry in transcript.archived_words] == [
+        ("before", 3.2),
+        ("after", 7.2),
+    ]
