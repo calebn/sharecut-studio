@@ -5,6 +5,7 @@ import type {
   ExactRangeTarget,
   ProjectView,
   Selection,
+  TimelineSpan,
 } from "../types/project";
 import {
   isScriptRange,
@@ -69,6 +70,74 @@ const placement = (
     timeline_start: timeline,
     timeline_end: timeline + end - start,
   });
+
+describe("a zero-duration Script word", () => {
+  const pointSelection: Selection = {
+    kind: "transcriptRange",
+    trackId: "speaker",
+    startWordIndex: 0,
+    endWordIndex: 0,
+  };
+  const kept = placement("kept", 2.5, 5.5, 20);
+
+  function pointProject(
+    clips: ClipRow[],
+    at: number,
+    mapped: TimelineSpan | null,
+  ): ProjectView {
+    const view = project(clips);
+    const word = view.transcript?.utterances[0]?.words?.[0];
+    if (!word) throw new Error("Missing point fixture word");
+    Object.assign(word, {
+      start: at,
+      end: at,
+      mappable: mapped !== null,
+      timeline_start: mapped?.start ?? null,
+      timeline_end: mapped?.end ?? null,
+    });
+    return view;
+  }
+
+  it.each([
+    { at: 4.25, start: 21.75, end: 21.751 },
+    { at: 5.5, start: 22.999, end: 23 },
+    { at: 2.4995, start: 20, end: 20.0005 },
+  ])(
+    "paints only the retained placement at source $at",
+    ({ at, start, end }) => {
+      const view = pointProject([kept], at, { start, end });
+      const { targets } = resolveSelectionRange(view, pointSelection, {
+        paintPointWord: true,
+      });
+
+      expect(targets).toHaveLength(1);
+      expect(targets[0]?.track_ids).toEqual(["speaker"]);
+      expect(targets[0]?.intervals).toHaveLength(1);
+      expect(targets[0]?.intervals[0]?.start).toBeCloseTo(start, 6);
+      expect(targets[0]?.intervals[0]?.end).toBeCloseTo(end, 6);
+      expect(resolveSelectionRange(view, pointSelection).targets).toEqual([]);
+    },
+  );
+
+  it("leaves removed, repeated, and timing-map points without a paint target", () => {
+    const mapped = { start: 21.75, end: 21.751 };
+    const views = [
+      pointProject([kept], 1, null),
+      pointProject([kept, placement("repeat", 2.5, 5.5, 26)], 4.25, {
+        start: mapped.start,
+        end: 27.751,
+      }),
+      pointProject([{ ...kept, timing_steps: 1 }], 4.25, mapped),
+    ];
+
+    for (const view of views) {
+      expect(
+        resolveSelectionRange(view, pointSelection, { paintPointWord: true })
+          .targets,
+      ).toEqual([]);
+    }
+  });
+});
 
 describe("a transcript range while the words are refreshing", () => {
   const wordFree = (base: ProjectView): ProjectView => ({

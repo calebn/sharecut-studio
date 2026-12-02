@@ -230,7 +230,9 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
   const laneSelection = useMemo(() => {
     if (selection?.kind !== "transcriptRange" || !scriptProject)
       return selection;
-    const { targets } = resolveSelectionRange(scriptProject, selection);
+    const { targets } = resolveSelectionRange(scriptProject, selection, {
+      paintPointWord: true,
+    });
     const target = targets.length === 1 ? targets[0] : undefined;
     return target?.track_ids.length === 1 &&
       target.track_ids[0] === selection.trackId
