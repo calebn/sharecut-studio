@@ -313,7 +313,7 @@ def append(ledger: Ledger, build: Callable[[list[Row]], Draft]) -> Row:
         prev = rows[-1].hash if rows else GENESIS
         unsealed = Row(
             n=len(rows) + 1,
-            ts=now(),
+            ts=max(now(), rows[-1].ts) if rows else now(),
             kind=draft.kind,
             name=draft.name,
             focus=draft.focus,

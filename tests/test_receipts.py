@@ -572,6 +572,16 @@ def test_a_gate_without_a_ledger_says_so(run: Run, repo: Path, gh: Gh) -> None:
     ]
 
 
+def test_a_clock_that_steps_back_does_not_break_the_chain(
+    run: Run, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log_steps(run)
+    monkeypatch.setattr(receipts, "now", lambda: "2000-01-01T00:00:00.000000Z")
+
+    assert try_step(run, "pin", "a", "x")[0] == 0
+    assert run("verify", 1)[1] == "OK: 10 rows verified\n"
+
+
 def test_a_broken_chain_refuses_new_rows(run: Run, repo: Path) -> None:
     log_steps(run)
     path = ledger_file(repo)
