@@ -84,6 +84,37 @@ def test_late_restore_across_a_timing_skip_saves_only_the_selected_piece(workspa
     ] == [(3, 4, "saved"), (6, 8, "available")]
 
 
+def test_off_speaker_restore_only_offers_playable_source_across_a_skip(workspace):
+    workspace.project.tracks[0].transcript_gate = False
+    clip = workspace.project.clips[0]
+    clip.timing = ClipTiming.model_validate(
+        {"steps": [{"at": 4, "delta_sec": -2, "quiet": {"start_s": 4, "end_s": 6}}]}
+    )
+    clip.off_speaker_mute_regions = [
+        ClipOffSpeakerMuteRegion(start_s=3, end_s=7),
+        ClipOffSpeakerMuteRegion(start_s=4.5, end_s=5.5),
+    ]
+    workspace.save()
+
+    initial = inspect_clip_bleed(workspace, "selected", track_id="host")
+    assert [
+        (region.source.start_s, region.source.end_s, region.timeline.start, region.timeline.end)
+        for region in initial.regions
+    ] == [(3, 4, 11, 12), (6, 7, 12, 13)]
+    assert all(region.actual_source == SourceSpan(start_s=3, end_s=7) for region in initial.regions)
+
+    restore_clip_bleed(workspace, initial.regions[0].target)
+    reopened = ProjectWorkspace.open(workspace.path)
+    assert reopened.project.clips[0].off_speaker_mute_regions == clip.off_speaker_mute_regions
+    assert reopened.project.clips[1].bleed_restore is None
+    restored = inspect_clip_bleed(reopened, "selected", track_id="host")
+    assert restored.saved_source_regions == [SourceSpan(start_s=3, end_s=4)]
+    assert [
+        (region.source.start_s, region.source.end_s, region.restore_state)
+        for region in restored.regions
+    ] == [(3, 4, "saved"), (6, 7, "available")]
+
+
 def test_authored_mask_is_actionable_when_late_gate_is_disabled(workspace):
     workspace.project.tracks[0].transcript_gate = False
     workspace.project.clips[0].off_speaker_mute_regions = [
