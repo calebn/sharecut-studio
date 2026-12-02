@@ -1017,3 +1017,55 @@ def test_unsetting_a_refused_roster_attribute_clears_its_blocker(
     view = service.unset(key, "person")
 
     assert key not in [f.key for f in view.findings]
+
+
+def _stale_hosting_pin(store: ShowStore, show_id: str, value: str) -> None:
+    from podcast_mcp.models.feed import Pin
+
+    store.update(show_id, lambda show: show.pins.update({"channel.mediaUrl": Pin(value=value)}))
+
+
+def test_setting_the_hosting_address_replaces_a_stale_refused_pin(
+    episode: Path, store: ShowStore
+) -> None:
+    show_id = _complete(store)
+    _stale_hosting_pin(store, show_id, "http://cdn.example.test/{file}")
+    assert any(f.key == "channel.mediaUrl" for f in _service(episode).read().findings)
+
+    view = _service(episode).set("channel.mediaUrl", "https://cdn.example.test/lr/{file}", "person")
+
+    profile = store.profile(show_id)
+    assert "channel.mediaUrl" not in profile.pins
+    assert profile.media_url == "https://cdn.example.test/lr/{file}"
+    assert not any(f.key == "channel.mediaUrl" and f.severity == "blocker" for f in view.findings)
+    assert view.channel["channel.mediaUrl"].value == "https://cdn.example.test/lr/{file}"
+
+
+def test_unsetting_the_hosting_address_removes_a_stale_refused_pin(
+    episode: Path, store: ShowStore
+) -> None:
+    show_id = _complete(store)
+    _stale_hosting_pin(store, show_id, "http://cdn.example.test/{file}")
+
+    view = _service(episode).unset("channel.mediaUrl", "person")
+
+    profile = store.profile(show_id)
+    assert "channel.mediaUrl" not in profile.pins and profile.media_url is None
+    assert not any(
+        f.key == "channel.mediaUrl" and f.message.startswith("The stored") for f in view.findings
+    )
+
+
+def test_a_refused_hosting_address_set_changes_neither_the_address_nor_a_stale_pin(
+    episode: Path, store: ShowStore
+) -> None:
+    show_id = _complete(store)
+    _stale_hosting_pin(store, show_id, "http://cdn.example.test/{file}")
+
+    with pytest.raises(CodedValueError) as raised:
+        _service(episode).set("channel.mediaUrl", "http://other.example.test/{file}", "person")
+
+    assert raised.value.code == "feed_value_invalid"
+    profile = store.profile(show_id)
+    assert profile.pins["channel.mediaUrl"].value == "http://cdn.example.test/{file}"
+    assert profile.media_url == complete_show().media_url
