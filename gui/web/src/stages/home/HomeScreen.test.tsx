@@ -888,6 +888,9 @@ describe("HomeScreen", () => {
       const field = await screen.findByRole("textbox", {
         name: "Folder of the episode",
       });
+      expect(screen.getByRole("alert").textContent).toBe(
+        "Type the moved folder's path in the field, then press Open. It replaces this card.",
+      );
       await user.type(field, `${moved}{Enter}`);
       await waitFor(() => expect(assign).toHaveBeenCalled());
       expect(forget).toHaveBeenCalledWith(EP);
@@ -1976,6 +1979,7 @@ describe("HomeScreen", () => {
         }),
       );
       expect(await screen.findByRole("button", { name: /Find/ })).toBeVisible();
+      expect(list).toHaveBeenCalledTimes(2);
       expect(screen.getByRole("alert")).toHaveTextContent(
         "Use Find… on its card to choose the new folder",
       );
@@ -1996,6 +2000,7 @@ describe("HomeScreen", () => {
         }),
       );
       expect(await screen.findByRole("button", { name: /Find/ })).toBeVisible();
+      expect(list).toHaveBeenCalledTimes(2);
       expect(screen.getByRole("alert")).toHaveTextContent(
         "Use Find… on its card to choose the new folder",
       );
@@ -2015,6 +2020,7 @@ describe("HomeScreen", () => {
       expect(await screen.findByRole("alert")).toHaveTextContent(
         "That episode didn't copy. Try again.",
       );
+      expect(list).toHaveBeenCalledTimes(1);
     });
 
     it("duplicates the episode and reads the list again", async () => {
