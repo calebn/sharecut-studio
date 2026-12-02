@@ -36,32 +36,26 @@ const TIGHT_HEADER = ".bottom-sheet[data-tight] .bottom-sheet-header";
 const TIGHT_TITLE = ".bottom-sheet[data-tight] .bottom-sheet-title";
 
 describe("bottom sheet header at large text", () => {
-  it("wraps the header for every sheet and unwraps it only for a drawer that hid its buttons", () => {
+  it("wraps the header for every sheet and never unwraps it, so Close stays on screen", () => {
     const base = rules(".bottom-sheet-header");
     expect(base.filter((d) => /flex-wrap:\s*wrap;/.test(d))).toHaveLength(1);
-    expect(base.some((d) => /nowrap/.test(d))).toBe(false);
-    const tight = rules(TIGHT_HEADER);
-    expect(tight).toHaveLength(1);
-    expect(tight[0]).toMatch(/flex-wrap:\s*nowrap;/);
-    const unwrapped = allRules.filter((r) =>
-      /flex-wrap:\s*nowrap/.test(r.body),
-    );
-    const headerRules = unwrapped.filter((r) =>
-      r.selectors.some((s) => s.includes("bottom-sheet-header")),
-    );
-    expect(headerRules.length).toBeGreaterThan(0);
-    for (const r of headerRules) {
-      expect(r.selectors.every((s) => s.includes("[data-tight]"))).toBe(true);
-    }
+    expect(rules(TIGHT_HEADER)).toHaveLength(0);
+    expect(
+      allRules.some(
+        (r) =>
+          /flex-wrap:\s*nowrap/.test(r.body) &&
+          r.selectors.some((s) => s.includes("bottom-sheet-header")),
+      ),
+    ).toBe(false);
   });
 
-  it("keeps the title's own row by default and gives it a zero basis only when tight", () => {
+  it("keeps the title's own row by default and gives it a smaller basis when tight", () => {
     const base = rules(".bottom-sheet-title");
     expect(base).toHaveLength(1);
     expect(base[0]).toMatch(/flex:\s*1 1 8rem;/);
     const tight = rules(TIGHT_TITLE);
     expect(tight).toHaveLength(1);
-    expect(tight[0]).toMatch(/flex:\s*1 1 0;/);
+    expect(tight[0]).toMatch(/flex:\s*1 1 4rem;/);
   });
 
   it("lets the lift over the header outrank the viewport-pan top, in specificity and in order", () => {

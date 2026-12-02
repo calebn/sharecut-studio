@@ -340,12 +340,8 @@ html .bottom-sheet-root:has(> .bottom-sheet[data-over-header]) {
   overflow-wrap: anywhere;
 }
 
-.bottom-sheet[data-tight] .bottom-sheet-header {
-  flex-wrap: nowrap;
-}
-
 .bottom-sheet[data-tight] .bottom-sheet-title {
-  flex: 1 1 0;
+  flex: 1 1 4rem;
 }
 
 .bottom-sheet-title[tabindex="-1"]:focus {
