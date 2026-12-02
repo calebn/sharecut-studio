@@ -104,6 +104,7 @@ RESERVED_STEPS = ("claim", "gate")
 MIN_AUDIT_FOCI = 2
 MIN_SKIP_REASON = 12
 GENESIS = "GENESIS"
+SUBPROCESS_TIMEOUT = 120
 SKIP_PREFIX = "skipped:"
 SKIP_RESULT = re.compile(rf"(?i)skipped: \S.{{{MIN_SKIP_REASON - 1},}}")
 CHECK_RUNS_JQ = '.check_runs[]|[.id,.name,.status,(.conclusion//""),(.app.slug//"")]|@tsv'
@@ -171,6 +172,24 @@ def normalised_digest(data: bytes) -> str:
     return digest(" ".join(data.decode("utf-8", "replace").split()).encode())
 
 
+def parse_row(line: bytes) -> Row:
+    raw = json.loads(line)
+    evidence = raw.pop("evidence")
+    row = Row(evidence=Evidence(**evidence) if evidence else None, **raw)
+    texts = (row.ts, row.kind, row.name, row.focus, row.agent, row.result, row.prev, row.hash)
+    sha = row.evidence.sha256 if row.evidence else None
+    if (
+        type(row.n) is not int
+        or not all(isinstance(t, str) for t in texts)
+        or not (row.head is None or isinstance(row.head, str))
+        or not (evidence is None or isinstance(evidence, dict))
+        or (row.evidence is not None and not isinstance(row.evidence.ref, str))
+        or not (sha is None or (isinstance(sha, str) and BLOB_NAME.fullmatch(sha)))
+    ):
+        raise TypeError("row field has the wrong type")
+    return row
+
+
 def row_hash(row: Row) -> str:
     body = {k: v for k, v in asdict(row).items() if k != "hash"}
     text = json.dumps(body, sort_keys=True, separators=(",", ":"))
@@ -183,9 +202,13 @@ def now() -> str:
 
 def git(*args: str) -> str:
     try:
-        proc = subprocess.run(["git", *args], capture_output=True, text=True, check=False)
+        proc = subprocess.run(
+            ["git", *args], capture_output=True, text=True, check=False, timeout=SUBPROCESS_TIMEOUT
+        )
     except FileNotFoundError as err:
         raise UsageError("git not found on PATH") from err
+    except subprocess.TimeoutExpired as err:
+        raise UsageError(f"git {' '.join(args)} timed out") from err
     if proc.returncode:
         raise UsageError(f"git {' '.join(args)} failed: {proc.stderr.strip()}")
     return proc.stdout.strip()
@@ -222,11 +245,9 @@ class Ledger:
         if not self.exists():
             return rows, problems
         prev, prev_ts = GENESIS, ""
-        for i, line in enumerate(self.jsonl.read_text(encoding="utf-8").splitlines(), 1):
+        for i, line in enumerate(self.jsonl.read_bytes().splitlines(), 1):
             try:
-                raw = json.loads(line)
-                evidence = raw.pop("evidence")
-                row = Row(evidence=Evidence(**evidence) if evidence else None, **raw)
+                row = parse_row(line)
             except (ValueError, TypeError, KeyError, AttributeError):
                 problems.append(f"line {i}: unparseable")
                 break
@@ -450,9 +471,17 @@ def local_reasons(ledger: Ledger, rows: list[Row], problems: list[str], head: st
 
 def gh_get(*args: str) -> str:
     try:
-        proc = subprocess.run(["gh", "api", *args], capture_output=True, text=True, check=False)
+        proc = subprocess.run(
+            ["gh", "api", *args],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=SUBPROCESS_TIMEOUT,
+        )
     except FileNotFoundError as err:
         raise UsageError("gh not found on PATH") from err
+    except subprocess.TimeoutExpired as err:
+        raise UsageError(f"gh api {args[0]} timed out") from err
     if proc.returncode:
         raise UsageError(f"gh api {args[0]} failed: {proc.stderr.strip()}")
     return proc.stdout
@@ -703,7 +732,7 @@ def main(argv: list[str]) -> int:
         for reason in refusal.reasons:
             print(f"REFUSE: {reason}", file=sys.stderr)
         return 1
-    except UsageError as err:
+    except (UsageError, OSError) as err:
         print(f"error: {err}", file=sys.stderr)
         return 2
 
