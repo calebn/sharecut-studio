@@ -79,7 +79,6 @@ export function unshuttledRate(
     : {};
 }
 
-/** Record has no Player, so nothing may start the episode there. */
 export function episodeTransportBlocked(
   s: Partial<Pick<DawStore, "stage">>,
 ): boolean {
