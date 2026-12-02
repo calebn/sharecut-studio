@@ -302,54 +302,56 @@ class _Evidence:
 Run = tuple[int, int, int]
 
 
-def _spans(evidence: _Evidence, smallest: int) -> list[np.ndarray]:
-    """``spans[b - 1][a, k]``: the fit of blocks ``[a, b)`` at offset ``k``, inf where invalid.
-
-    Independent of the step cost, so one table serves every cost cross-validation tries.
-    """
-    spans = []
-    for b in range(1, evidence.count + 1):
-        a = np.arange(b)
-        best, valid = evidence.best(a, b, smallest)
-        span = np.full((b, evidence.fit.shape[1]), np.inf)
-        span[a[valid], best[valid]] = (evidence.fit[b] - evidence.fit[a])[a[valid], best[valid]]
-        spans.append(span)
-    return spans
+def _span_row(evidence: _Evidence, end: int, smallest: int) -> np.ndarray:
+    """Fit of blocks [start, end) at each offset, inf where invalid."""
+    starts = np.arange(end)
+    best, valid = evidence.best(starts, end, smallest)
+    rows, offsets = starts[valid], best[valid]
+    span = np.full((end, evidence.fit.shape[1]), np.inf)
+    span[rows, offsets] = evidence.fit[end, offsets] - evidence.fit[rows, offsets]
+    return span
 
 
-def _partition(spans: list[np.ndarray], largest: np.ndarray, step_cost: float) -> list[Run] | None:
-    """Blocks split into runs ``(first, end, offset)`` minimising fit plus ``step_cost`` per run.
+def _partitions(
+    evidence: _Evidence, largest: np.ndarray, smallest: int, penalties: Sequence[float]
+) -> list[list[Run] | None]:
+    """Fit one partition per finite penalty, sharing one span row at a time."""
+    count, size = evidence.count, evidence.fit.shape[1]
+    lags = np.arange(size)
+    offsets = np.abs(np.subtract.outer(lags, lags))
+    shape = (len(penalties), count + 1, size)
+    # entry[c, b, k]: best cost before stepping into offset k at block b.
+    # start and came carry the previous boundary and offset for traceback.
+    entry = np.full(shape, np.inf)
+    start = np.zeros(shape, dtype=int)
+    came = np.zeros(shape, dtype=int)
+    totals = np.full((len(penalties), size), np.inf)
+    entry[:, 0] = 0.0
+    for end in range(1, count + 1):
+        span = _span_row(evidence, end, smallest)
+        allowed = (offsets > 0) & (offsets <= largest[end]) if end < count else None
+        for c, penalty in enumerate(penalties):
+            options = entry[c, :end] + span
+            start[c, end] = np.argmin(options, axis=0)
+            totals[c] = options[start[c, end], lags] + penalty
+            if allowed is not None:
+                stepped = np.where(allowed, totals[c][None, :], np.inf)
+                came[c, end] = np.argmin(stepped, axis=1)
+                entry[c, end] = stepped[lags, came[c, end]]
 
-    A step may be any size its silence holds; whether it is worth applying is
-    :func:`_keep_steps`'s call, once each piece is measured against its real neighbours.
-    """
-    count, size = len(spans), spans[0].shape[1]
-    offsets = np.abs(np.subtract.outer(np.arange(size), np.arange(size)))
-    # total[b, k]: best cost of blocks [0, b) ending on offset k; entry[b, k]: best cost of
-    # blocks [0, b) followed by a step into offset k at block b (0 for b = 0).
-    total = np.full((count + 1, size), np.inf)
-    entry = np.full((count + 1, size), np.inf)
-    start = np.zeros((count + 1, size), dtype=int)
-    came = np.zeros((count + 1, size), dtype=int)
-    entry[0] = 0.0
-    for b in range(1, count + 1):
-        options = entry[:b] + spans[b - 1]
-        start[b] = np.argmin(options, axis=0)
-        total[b] = options[start[b], np.arange(size)] + step_cost
-        if b < count:
-            allowed = (offsets > 0) & (offsets <= largest[b])
-            stepped = np.where(allowed, total[b][None, :], np.inf)
-            came[b] = np.argmin(stepped, axis=1)
-            entry[b] = stepped[np.arange(size), came[b]]
-    b, k = count, int(np.argmin(total[count]))
-    if not np.isfinite(total[count, k]):
-        return None
-    runs: list[Run] = []
-    while b > 0:
-        a = int(start[b, k])
-        runs.append((a, b, k))
-        b, k = a, int(came[a, k])
-    return runs[::-1]
+    partitions: list[list[Run] | None] = []
+    for c, total in enumerate(totals):
+        end, lag = count, int(np.argmin(total))
+        if not np.isfinite(total[lag]):
+            partitions.append(None)
+            continue
+        runs: list[Run] = []
+        while end > 0:
+            first = int(start[c, end, lag])
+            runs.append((first, end, lag))
+            end, lag = first, int(came[c, first, lag])
+        partitions.append(runs[::-1])
+    return partitions
 
 
 def _keep_steps(
@@ -430,13 +432,12 @@ def _place_steps(runs: list[Run], evidence: _Evidence, largest: np.ndarray) -> l
 
 def _segment(
     evidence: _Evidence,
-    spans: list[np.ndarray],
+    runs: list[Run] | None,
     largest: np.ndarray,
     smallest: int,
     step_cost: float,
 ) -> list[Run]:
     """Runs at ``step_cost`` (one run at the whole lane's best offset when no step stands)."""
-    runs = _partition(spans, largest, step_cost) if np.isfinite(step_cost) else None
     if runs is not None:
         runs = _keep_steps(runs, evidence, largest, smallest, step_cost)
     if runs is None:
@@ -462,9 +463,9 @@ def _step_cost(folds: np.ndarray, largest: np.ndarray, smallest: int) -> float:
     for f in range(FOLDS):
         train = _Evidence.of(total - folds[:, f])
         test = np.diff(_Evidence.of(folds[:, f]).fit, axis=0)
-        spans = _spans(train, smallest)
-        for c, cost in enumerate(candidates):
-            for a, b, k in _segment(train, spans, largest, smallest, cost):
+        partitions = _partitions(train, largest, smallest, STEP_COSTS)
+        for c, (cost, runs) in enumerate(zip(candidates, [*partitions, None], strict=True)):
+            for a, b, k in _segment(train, runs, largest, smallest, cost):
                 held[c, a:b] += test[a:b, k]
     worse = held - held[int(np.argmin(held.sum(axis=1)))]
     noise = CONFIDENCE_Z * np.sqrt(worse.shape[1]) * worse.std(axis=1)
@@ -538,7 +539,8 @@ def lag_segments(
     if not np.isfinite(step_cost):
         return None
     lane = _Evidence.of(folds.sum(axis=1))
-    runs = _segment(lane, _spans(lane, smallest), largest, smallest, step_cost)
+    (partition,) = _partitions(lane, largest, smallest, (step_cost,))
+    runs = _segment(lane, partition, largest, smallest, step_cost)
     if len(runs) == 1:
         return None
     anchor = centres[0]
