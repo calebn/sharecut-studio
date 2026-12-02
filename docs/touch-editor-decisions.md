@@ -429,7 +429,7 @@ sheets without `onExpandedChange` remain fixed and show no resize affordance.
 
 Note (#4504): the `Sheet` bottom form is uncontrolled-capable. When a caller passes no `onDetentChange` it resizes itself (`detent` is the starting height, and it starts there again on each open), so Expand and Collapse work on every non-`fit` bottom sheet; with the handler the host stays in control. Earlier text above is left as written.
 
-The Undo gesture row reads **"Two-finger tap  Undo"** (#4947 replaced the earlier copy "Undo the last action. Optional ShareCut shortcut.").
+The Undo gesture row reads, for screen readers, **Two-finger tap: Undo** (#4947 replaced the earlier copy "Undo the last action. Optional ShareCut shortcut.").
 The inaccurate hook comment is removed. The implementation still calls
 `execute("history.undo")`. The recognizer and its tests are unchanged. No help copy claims an iOS convention or a
 particular visible Undo route. Source confirms More contains a History route in
