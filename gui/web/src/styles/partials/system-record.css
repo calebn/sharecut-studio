@@ -1680,6 +1680,20 @@ html:not([data-shell="phone"], [data-shell="tablet"])
   .command-palette-panel.sys-join-dialog {
     --sys-join-top: var(--space-3);
     overflow-y: auto;
+    /* The local surface cover hides the edge shadow at the end of the scroll. */
+    background-image:
+      linear-gradient(transparent, var(--color-bg-overlay) 70%),
+      radial-gradient(
+        farthest-side at 50% 100%,
+        var(--color-shadow),
+        transparent
+      );
+    background-position: bottom;
+    background-size:
+      100% 2rem,
+      100% 0.75rem;
+    background-repeat: no-repeat;
+    background-attachment: local, scroll;
   }
 
   .command-palette-panel.sys-join-dialog > .command-palette-body {
@@ -1778,6 +1792,24 @@ html:not([data-shell="phone"], [data-shell="tablet"])
   border: 1px solid var(--color-text-secondary);
   background: transparent;
   color: var(--color-text-primary);
+}
+
+@container sys-join (width < 20rem) {
+  .sys-join-dialog [data-step="headphones"] .sys-join-control {
+    padding-inline: 0;
+  }
+
+  .sys-join-dialog .sys-headphones-choice {
+    block-size: auto;
+    gap: var(--space-1);
+  }
+
+  .sys-join-dialog .sys-headphones-choice > .ui-control {
+    flex-direction: column;
+    gap: var(--space-1);
+    padding-inline: var(--space-1);
+    white-space: normal;
+  }
 }
 
 .sys-headphones-choice > .ui-control[aria-pressed="true"] {
