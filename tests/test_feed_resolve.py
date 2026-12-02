@@ -1210,3 +1210,125 @@ def test_the_art_and_https_rules_are_on_the_allow_list_and_a_refused_art_path_sa
     )
 
     assert ART_RULE in found[0].message
+
+
+LONE = "a\ud800b"
+SURROGATE_KEYS = ["item.notes", "item.license", "channel.license", "channel.updateFrequency"]
+
+
+def _shown(view) -> None:
+    import json
+
+    from podcast_mcp.feed.notes import notes_html
+    from podcast_mcp.feed.render import render
+
+    json.dumps(view.wire(), ensure_ascii=False).encode()
+    notes_html(view).encode()
+    render(view).encode()
+    render(view, item_only=True).encode()
+
+
+@pytest.mark.parametrize("key", SURROGATE_KEYS)
+def test_setting_text_with_a_lone_surrogate_is_refused_with_a_static_sentence(key: str) -> None:
+    from podcast_mcp.feed.resolve import checked_value
+
+    with pytest.raises(CodedValueError) as raised:
+        checked_value(_set(key, LONE))
+
+    assert raised.value.code == "feed_value_invalid"
+    assert "lone surrogate" in str(raised.value)
+    str(raised.value).encode()
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("item.notes", "a\x00b"),
+        ("item.notes", "caf\u00e9 \U0001f399 \u8a71"),
+        ("item.notes", " a\nb "),
+        ("channel.updateFrequency", "a\x00b"),
+        ("channel.updateFrequency", "caf\u00e9 \U0001f399"),
+        ("item.license", "a\x00b"),
+        ("channel.license", "a\x00b"),
+    ],
+)
+def test_text_utf8_can_store_is_still_accepted_as_typed(key: str, value: str) -> None:
+    from podcast_mcp.feed.resolve import checked_value
+
+    assert checked_value(_set(key, value))[1] == value
+
+
+def test_the_surrogate_refusal_is_on_the_static_message_allow_list() -> None:
+    from pydantic import ValidationError
+
+    from podcast_mcp.feed.resolve import is_static_rule_message
+
+    with pytest.raises(ValidationError) as raised:
+        lookup("item.notes").value.validate_python(LONE)
+
+    message = str(raised.value.errors()[0]["msg"]).removeprefix("Value error, ")
+    assert is_static_rule_message(message)
+
+
+@pytest.mark.parametrize("key", SURROGATE_KEYS)
+def test_a_stored_lone_surrogate_is_an_unusable_pin_that_never_raises(
+    tmp_path: Path, key: str
+) -> None:
+    view = _stored(tmp_path, key, LONE)
+
+    found = _blockers(view, key)
+    assert len(found) == 1
+    assert "is not the kind of value this setting takes" in found[0].message
+    assert all("\ud800" not in f.message for f in view.findings)
+    fact = (view.item | view.channel).get(key)
+    assert fact is None or (fact.source.kind != "pinned" and fact.value != LONE)
+    _shown(view)
+
+
+def test_a_stored_lone_surrogate_in_the_show_description_is_unusable_too(tmp_path: Path) -> None:
+    view = _stored(tmp_path, "channel.description", LONE)
+
+    assert any("kind of value" in f.message for f in _blockers(view, "channel.description"))
+    _shown(view)
+
+
+def test_a_stored_non_text_value_is_still_unusable_as_before(tmp_path: Path) -> None:
+    view = _stored(tmp_path, "item.notes", 5)
+
+    assert len(_blockers(view, "item.notes")) == 1
+    _shown(view)
+
+
+def test_a_chapter_title_and_a_speaker_with_a_lone_surrogate_compose_like_the_xml(
+    tmp_path: Path,
+) -> None:
+    from podcast_mcp.feed.notes import notes_html
+
+    project = make_project(tmp_path, speakers=("Ana Reyes", LONE))
+    project.chapters[1].title = LONE
+
+    view = resolve(inputs(project, show=complete_show()), {})
+
+    notes = notes_html(view)
+    assert "0:00 Cold open" in notes and "5:12 ab</li>" in notes and "ab, guest" in notes
+    assert [c.title for c in view.sections.chapters.value][1] == "ab"
+    assert [c.name for c in view.sections.credits.value][1] == "ab"
+    _shown(view)
+
+
+def test_pinned_notes_with_a_nul_print_without_it_like_the_xml(tmp_path: Path) -> None:
+    from podcast_mcp.feed.notes import notes_html
+
+    world = inputs(make_project(tmp_path), show=complete_show())
+    view = resolve(world, {"item.notes": pin("a\x00b\nc")})
+
+    assert notes_html(view) == "<p>ab</p><p>c</p>"
+
+
+def test_the_byte_counts_cannot_raise_on_text_that_skipped_the_field_rules() -> None:
+    from podcast_mcp.feed.fields import Found, _long_description
+    from podcast_mcp.feed.resolve import _notes_length_findings
+
+    assert _notes_length_findings(LONE) == []
+    assert list(_long_description(None, Found(LONE * 3000, None))) != []
+    assert [f.platform for f in _notes_length_findings("\u00e9" * 2002)] == ["PSP-1"]

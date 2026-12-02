@@ -7,7 +7,6 @@ their own feed.
 
 from __future__ import annotations
 
-import re
 import uuid
 import xml.etree.ElementTree as ET
 from email.utils import format_datetime
@@ -15,7 +14,7 @@ from email.utils import format_datetime
 from podcast_mcp.feed.extras import Element
 from podcast_mcp.feed.fields import FIELDS, FieldSpec, Tag, parse_moment
 from podcast_mcp.feed.model import FeedView, Measured, Soundbite
-from podcast_mcp.feed.notes import MEDIA_URL_KEY, NOTES_KEY
+from podcast_mcp.feed.notes import MEDIA_URL_KEY, NOTES_KEY, clean_text
 from podcast_mcp.feed.urls import (
     CHAPTERS_MIME,
     TRANSCRIPT_MIME,
@@ -30,11 +29,6 @@ NAMESPACES = {
     "xmlns:content": "http://purl.org/rss/1.0/modules/content/",
 }
 _DECLARATION = '<?xml version="1.0" encoding="UTF-8"?>\n'
-_ILLEGAL = re.compile("[^\t\n\r -퟿-�\U00010000-\U0010ffff]")
-
-
-def _clean(text: str) -> str:
-    return _ILLEGAL.sub("", text)
 
 
 def _number(value: float) -> str:
@@ -53,7 +47,7 @@ class _Builder:
 
     def finish(self, xml: str) -> str:
         for index, html in enumerate(self._cdata):
-            body = _clean(html).replace("]]>", "]]]]><![CDATA[>")
+            body = clean_text(html).replace("]]>", "]]]]><![CDATA[>")
             xml = xml.replace(f"@@{self._token}:{index}@@", f"<![CDATA[{body}]]>")
         return xml
 
@@ -87,15 +81,15 @@ def _rfc2822(iso: str) -> str | None:
 
 def _shaped(element: ET.Element, shape: Element) -> None:
     for name, attribute in shape.attrs.items():
-        element.set(name, _clean(attribute))
+        element.set(name, clean_text(attribute))
     if shape.text is not None:
-        element.text = _clean(shape.text)
+        element.text = clean_text(shape.text)
     for child in shape.children:
         node = ET.SubElement(element, child.path)
         for name, attribute in child.attrs.items():
-            node.set(name, _clean(attribute))
+            node.set(name, clean_text(attribute))
         if child.text is not None:
-            node.text = _clean(child.text)
+            node.text = clean_text(child.text)
 
 
 def _put(parent: ET.Element, tag: Tag, value: object, build: _Builder, *, notes: bool) -> None:
@@ -108,7 +102,7 @@ def _put(parent: ET.Element, tag: Tag, value: object, build: _Builder, *, notes:
         return
     if tag.attr is not None:
         element = _child(parent, tag.path)
-        element.set(tag.attr, _clean(_text(value)))
+        element.set(tag.attr, clean_text(_text(value)))
         for name, fixed in tag.fixed:
             element.set(name, fixed)
         return
@@ -118,7 +112,7 @@ def _put(parent: ET.Element, tag: Tag, value: object, build: _Builder, *, notes:
     if tag.cdata and notes:
         build.cdata(element, str(value))
     else:
-        element.text = _clean(_text(value))
+        element.text = clean_text(_text(value))
 
 
 def _scalars(parent: ET.Element, view: FeedView, scope: str, build: _Builder) -> None:
@@ -159,7 +153,7 @@ def _soundbite(parent: ET.Element, clip: Soundbite) -> None:
     element.set("startTime", _number(clip.start))
     element.set("duration", _number(clip.end - clip.start))
     if clip.title:
-        element.text = _clean(clip.title)
+        element.text = clean_text(clip.title)
 
 
 def _sections(item: ET.Element, view: FeedView) -> None:
@@ -186,8 +180,8 @@ def _sections(item: ET.Element, view: FeedView) -> None:
             ("href", person.href),
         ):
             if attribute:
-                element.set(name, _clean(attribute))
-        element.text = _clean(person.name)
+                element.set(name, clean_text(attribute))
+        element.text = clean_text(person.name)
     for clip in sections.soundbites.value or []:
         _soundbite(item, clip)
 

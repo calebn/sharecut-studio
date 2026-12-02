@@ -902,3 +902,104 @@ def test_a_failed_publish_is_a_500_for_the_host_and_an_editor_and_hides_the_fold
     assert as_guest.headers[CODE] == "feed_write_failed"
     assert str(writable.parent) not in as_guest.text
     assert "export" not in as_guest.text
+
+
+LONE = "a\ud800b"
+JSON = {"content-type": "application/json"}
+STORED = "placeholder-surrogate"
+
+
+def _wire(body: dict) -> str:
+    """The JSON a client sends for a lone surrogate: an escape, since httpx cannot encode the character."""
+    return json.dumps(body)
+
+
+def _hand_edit_surrogate(path: Path, key: str) -> None:
+    """Store a lone surrogate the way a hand edit of the .sharecut file does: the tools cannot write one."""
+    from podcast_mcp.models.feed import Pin
+
+    project = load_project(path)
+    project.feed.pins[key] = Pin(value=STORED)
+    save_project(project, path)
+    text = path.read_text(encoding="utf-8")
+    assert f'"{STORED}"' in text
+    path.write_text(text.replace(f'"{STORED}"', '"a\\ud800b"'), encoding="utf-8")
+
+
+def test_cli_set_refuses_a_lone_surrogate_in_notes_with_its_code(episode: Path) -> None:
+    out = _cli("set", "item.notes", "a\udcffb", "-p", str(episode), code=1)
+
+    assert "feed_value_invalid" in out and "lone surrogate" in out
+    assert "Error serializing" not in out and "Traceback" not in out
+    assert load_project(episode).feed.pins == {}
+
+
+def test_mcp_feed_set_refuses_a_lone_surrogate_with_its_code(episode: Path) -> None:
+    with pytest.raises(CodedValueError) as raised:
+        mcp_feed.feed_set(str(episode), "item.notes", LONE)
+
+    assert raised.value.code == "feed_value_invalid"
+    assert load_project(episode).feed.pins == {}
+
+
+def test_host_http_refuses_a_lone_surrogate_on_the_edit_and_the_command_route(
+    episode: Path,
+) -> None:
+    client = TestClient(create_app(), client=("127.0.0.1", 50000))
+    edit = {"op": "set", "key": "item.notes", "value": LONE}
+
+    res = client.post(
+        "/api/feed/edit", content=_wire({"path": str(episode), "edit": edit}), headers=JSON
+    )
+    command = client.post(
+        "/api/document/command",
+        params={"path": str(episode)},
+        content=_wire(
+            {
+                "type": "SetFeedField",
+                "payload": {"key": "item.notes", "value": LONE},
+                "client_id": "host-tab",
+                "role": "agent",
+                "client_seq": 1,
+            }
+        ),
+        headers=JSON,
+    )
+
+    assert res.status_code == 400, res.text
+    assert res.headers[CODE] == "feed_value_invalid"
+    assert command.status_code == 400, command.text
+    assert command.headers[CODE] == "feed_value_invalid"
+    assert load_project(episode).feed.pins == {}
+
+
+def test_a_stored_lone_surrogate_in_notes_is_a_blocker_on_every_surface(
+    writable: Path, published_share
+) -> None:
+    from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
+
+    token = published_share(capabilities=capabilities_for_role("viewer"))[2]["token"]
+    _hand_edit_surrogate(writable, "item.notes")
+    client = TestClient(create_app(), client=("127.0.0.1", 50000))
+    guest = TestClient(create_app(), client=("203.0.113.9", 50000))
+
+    shown = json.loads(_cli("show", "-p", str(writable), "--json"))
+    for flag in ("--notes", "--xml", "--check"):
+        result = runner.invoke(app, ["feed", "show", "-p", str(writable), flag])
+        assert result.exception is None or isinstance(result.exception, SystemExit), flag
+        assert "UnicodeEncodeError" not in result.output, flag
+    for view in ("facts", "notes_html", "item_xml", "feed_xml", "show"):
+        mcp_feed.feed_read(str(writable), view=view)
+    host = client.get("/api/feed", params={"path": str(writable)})
+    seen = guest.get(f"/api/review/{token}/feed")
+    refused = _cli("write", "-p", str(writable), code=1)
+    http = client.post("/api/feed/write", json={"path": str(writable)})
+
+    blocker = next(f for f in shown["findings"] if f["key"] == "item.notes")
+    assert blocker["severity"] == "blocker" and "kind of value" in blocker["message"]
+    assert "ud800" not in blocker["message"] and "a\ud800b" not in json.dumps(shown)
+    assert host.status_code == 200, host.text
+    assert seen.status_code == 200, seen.text
+    assert "feed_blocked" in refused
+    assert http.status_code == 400 and http.headers[CODE] == "feed_blocked"
+    assert not (writable.parent / "export" / "test_episode.feed.xml").exists()

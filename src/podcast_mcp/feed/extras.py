@@ -227,10 +227,26 @@ def short(value: Any) -> Element:
     return element
 
 
+def is_utf8(text: str) -> bool:
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def utf8_text(value: str) -> str:
+    """The text as typed, or the refusal for a lone surrogate, which no file or feed can hold."""
+    if not is_utf8(value):
+        raise ValueError("must be text UTF-8 can store, with no lone surrogate")
+    return value
+
+
 def checked(shape: Shape) -> Callable[[Any], Any]:
     """A validator that accepts exactly what ``shape`` can render and keeps the value as typed."""
 
     def check(value: Any) -> Any:
+        utf8_text(value)
         shape(value)
         return value
 

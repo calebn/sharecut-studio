@@ -231,6 +231,8 @@ def test_unsetting_what_holds_no_pin_writes_nothing(episode: Path) -> None:
         (SetEdit(key="item.person[Nobody].role", value="host"), "feed_field_unknown"),
         (SetEdit(key="item.person[Ana Reyes].role", value="bogus"), "feed_value_invalid"),
         (SetEdit(key="item.pubDate", value="garbage"), "feed_value_invalid"),
+        (SetEdit(key="item.notes", value="a\ud800b"), "feed_value_invalid"),
+        (SetEdit(key="item.license", value="a\ud800b"), "feed_value_invalid"),
     ],
 )
 def test_a_refused_edit_leaves_no_journal_row_and_no_history_step(

@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ValidationError
 
+from podcast_mcp.feed.extras import is_utf8
 from podcast_mcp.feed.fields import (
     COUNT_RANGE_RULE,
     FIELDS,
@@ -147,7 +148,7 @@ _GENERIC_REFUSAL = "does not meet the field rules"
 # cannot reach a finding. A test checks each raise in feed/*.py is listed here.
 _STATIC_RULE_MESSAGES = (
     re.compile(
-        r"must be (text|a whole number|yes or no|an ISO 8601 date or time"
+        r"must be (text|text UTF-8 can store, with no lone surrogate|a whole number|yes or no|an ISO 8601 date or time"
         r"|an email address with a name, an @ and a domain"
         r"|a language code of two or three letters, with an optional region"
         r"|an https address with no spaces or special characters"
@@ -243,6 +244,8 @@ def _usable_pin(spec: FieldSpec, pin: Pin, res: Resolution) -> bool:
     such as a wrong extension, a URL scheme, spaces, a query or a fragment, is refused like
     every other row.
     """
+    if isinstance(pin.value, str) and not is_utf8(pin.value):
+        return False
     try:
         spec.value.validate_python(pin.value)
     except ValidationError as exc:
@@ -484,7 +487,7 @@ def _notes_length_findings(notes: str) -> list[Finding]:
                 fix=None,
             )
         )
-    if len(notes.encode()) > PSP_NOTES_BYTES:
+    if len(notes.encode(errors="ignore")) > PSP_NOTES_BYTES:
         found.append(
             Finding(
                 key=NOTES_KEY,

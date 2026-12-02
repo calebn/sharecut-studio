@@ -41,7 +41,7 @@ from podcast_mcp.feed.model import (
     inherited,
     usable_ledger,
 )
-from podcast_mcp.feed.notes import NotesParts, compose_notes, transcript_href
+from podcast_mcp.feed.notes import NotesParts, clean_text, compose_notes, transcript_href
 from podcast_mcp.feed.urls import (
     art_extension,
     audio_mime,
@@ -325,7 +325,7 @@ def _plural(count: int, noun: str) -> str:
 
 def _chapters(res: Resolution) -> Auto:
     marks = sorted(res.inputs.project.chapters, key=lambda c: c.time)
-    chapters = [FeedChapter(at=c.time, title=c.title) for c in marks]
+    chapters = [FeedChapter(at=c.time, title=clean_text(c.title)) for c in marks]
     return Found(chapters, Derived(rule=_plural(len(chapters), "chapter")))
 
 
@@ -366,7 +366,7 @@ def _roster(res: Resolution) -> dict[str, Any]:
 def speakers(res: Resolution) -> list[str]:
     seen: dict[str, str] = {}
     for track in res.inputs.project.tracks:
-        name = (track.speaker or "").strip()
+        name = clean_text(track.speaker or "").strip()
         if track.role is TrackRole.DIALOGUE and name:
             seen.setdefault(name.casefold(), name)
     return list(seen.values())
@@ -438,7 +438,7 @@ def _long_title(_: Resolution, found: Found) -> Iterable[Finding]:
 
 
 def _long_description(_: Resolution, found: Found) -> Iterable[Finding]:
-    if len(found.value.encode()) > 4000:
+    if len(found.value.encode(errors="ignore")) > 4000:
         yield Finding(
             key="channel.description",
             severity="warn",
@@ -1181,7 +1181,7 @@ _CORE_FIELDS: tuple[FieldSpec, ...] = (
         scope="episode",
         label="notes",
         help="Show notes. Left alone they are the intro, chapters, credits and transcript link. Setting them pins the whole text.",
-        value=TypeAdapter(str),
+        value=TypeAdapter(Annotated[str, AfterValidator(extras.utf8_text)]),
         edit="pin",
         tags=(Tag("description", cdata=True), Tag("content:encoded", cdata=True)),
         derive=_notes,
