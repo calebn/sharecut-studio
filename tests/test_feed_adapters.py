@@ -92,6 +92,29 @@ def test_cli_xml_warns_and_exits_one_while_a_blocker_stands_and_is_quiet_when_no
     assert "Warning" not in quiet and quiet.startswith("<?xml")
 
 
+def test_cli_xml_exits_one_for_a_stored_person_attribute_the_rules_refuse(
+    episode: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.feed.model import Person
+
+    export = load_project(episode).export_dir()
+    export.mkdir(parents=True, exist_ok=True)
+    (export / "test_episode.mp3").write_bytes(b"x" * 10)
+
+    class Refused(OneShow):
+        def __init__(self) -> None:
+            self.profile_ = complete_show(
+                roster=(Person("Ana Reyes", img="ftp://x.example.test/a.png"),)
+            )
+
+    monkeypatch.setattr(feed_service, "default_show_source", Refused)
+
+    out = _cli("show", "-p", str(episode), "--xml", code=1)
+
+    assert "Warning: this feed is not valid yet (" in out
+    assert "ftp://" not in out
+
+
 def test_cli_show_refuses_two_views_at_once(episode: Path) -> None:
     out = _cli("show", "-p", str(episode), "--json", "--xml", code=2)
 

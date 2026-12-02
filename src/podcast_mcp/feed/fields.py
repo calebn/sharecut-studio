@@ -372,18 +372,40 @@ def speakers(res: Resolution) -> list[str]:
     return list(seen.values())
 
 
+def show_person_key(name: str, attr: str) -> str:
+    return f"channel.person[{clean_text(name)}].{attr}"
+
+
+_LISTED_DEFAULTS = {"role": "host", "group": "cast", "img": None, "href": None}
+
+
+def _listed_value(res: Resolution, person: Any, attr: str) -> Any:
+    """A host-list value once cleaned; its default when it is empty then or its rule refuses it."""
+    value = getattr(person, attr)
+    if not isinstance(value, str):
+        return _LISTED_DEFAULTS[attr]
+    key = show_person_key(person.name, attr)
+    if key in res.refused_pins or key in res.unusable_pins or not clean_text(value):
+        return _LISTED_DEFAULTS[attr]
+    return value
+
+
 def _credits(res: Resolution) -> Auto:
     roster = _roster(res)
     people: list[Credit] = []
     for name in speakers(res):
         listed = roster.get(name.casefold())
-        base = {
-            "role": listed.role if listed else "guest",
-            "group": listed.group if listed else "cast",
-            "img": listed.img if listed else None,
-            "href": listed.href if listed else None,
+        base = (
+            {a: _listed_value(res, listed, a) for a in _LISTED_DEFAULTS}
+            if listed
+            else {"role": "guest", "group": "cast", "img": None, "href": None}
+        )
+        withheld = res.refused_pins.keys() | res.unusable_pins
+        pinned = {
+            a: p.value
+            for a in base
+            if (p := res.pins.get(key := person_key(name, a))) and key not in withheld
         }
-        pinned = {a: p.value for a in base if (p := res.pins.get(person_key(name, a)))}
         if (out := res.pins.get(person_key(name, "exclude"))) and out.value is True:
             continue
         merged = {**base, **pinned}
@@ -483,14 +505,22 @@ def _language(res: Resolution) -> Auto:
     return Found(transcripts[0].language, Derived(rule="the transcript language"))
 
 
+def effective_template(res: Resolution) -> str | None:
+    """The show's hosting address: a ``channel.mediaUrl`` pin written by hand wins over the stored one."""
+    pinned = res.show.pins.get("channel.mediaUrl") if res.show else None
+    if pinned is not None and isinstance(pinned.value, str):
+        return pinned.value
+    return res.show.media_url if res.show else None
+
+
 def _media_url(res: Resolution) -> Auto:
-    template = res.show.media_url if res.show else None
-    if template is None:
-        return Missing("Where will this be hosted?", InputFix(key="channel.mediaUrl"))
     if "channel.mediaUrl" in res.refused_pins:
         return Missing(
             "The show's hosting address cannot be used.", InputFix(key="channel.mediaUrl")
         )
+    template = res.show.media_url if res.show else None
+    if template is None:
+        return Missing("Where will this be hosted?", InputFix(key="channel.mediaUrl"))
     return Found(template, Derived(rule="the show's hosting address"))
 
 
@@ -515,7 +545,7 @@ def _channel_image(res: Resolution, value: str) -> Auto:
         return Found(value, Derived(rule="the address"))
     if res.inputs.show_art is None:
         return Missing(f"The artwork file {Path(value).name} is missing.", _CHOOSE_ART)
-    template = res.show.media_url if res.show else None
+    template = effective_template(res)
     if template is None or "channel.mediaUrl" in res.refused_pins:
         return Missing("Where will this be hosted?", InputFix(key="channel.mediaUrl"))
     name = cover_file_name(res.inputs.project.name, value)
@@ -529,7 +559,8 @@ def _roster_names(res: Resolution) -> Auto:
     if not roster:
         return Missing("Add the people who host the show.", None)
     return Found(
-        [clean_text(f"{p.name} ({p.role})") for p in roster], Derived(rule="the show's host list")
+        [clean_text(f"{p.name} ({_listed_value(res, p, 'role')})") for p in roster],
+        Derived(rule="the show's host list"),
     )
 
 
@@ -1320,13 +1351,18 @@ def guest_pinnable(key: str, scope: Literal["show", "episode"], value: Any = Non
     )
 
 
+def person_spec(scope: Literal["show", "episode"], key: str, attr: str) -> FieldSpec:
+    """The row for one attribute of one person, checked by that attribute's rule."""
+    base = _SHOW_PERSON_PIN if scope == "show" else _PERSON_PIN
+    return replace(base, key=key, value=_PERSON_VALUES[attr])
+
+
 def lookup(key: str) -> FieldSpec | None:
     """The row for ``key``, including a per-person attribute such as ``item.person[Ana].href``."""
     if (spec := FIELD_BY_KEY.get(key)) is not None:
         return spec
     if (match := PERSON_KEY.match(key)) is not None:
-        return replace(_PERSON_PIN, key=key, value=_PERSON_VALUES[match["attr"]])
+        return person_spec("episode", key, match["attr"])
     if (match := SHOW_PERSON_KEY.match(key)) is not None:
-        attr = match["attr"]
-        return replace(_SHOW_PERSON_PIN, key=key, value=_PERSON_VALUES[attr or "role"])
+        return person_spec("show", key, match["attr"] or "role")
     return None

@@ -967,3 +967,53 @@ def test_a_stored_hosting_address_the_show_cannot_use_stops_the_write(
     assert "hosting address template is not valid" in str(raised.value)
     assert "cdn.example.test" not in str(raised.value)
     assert not (directory / "test_episode.feed.xml").exists()
+
+
+def _refuse_person_or_hosting(store: ShowStore, show_id: str, project, world: str) -> None:
+    from podcast_mcp.models.feed import Pin
+
+    if world == "episode-person":
+        project.feed.pins["item.person[Ana Reyes].img"] = Pin(value="ftp://x.example.test/a.png")
+    elif world == "roster-person":
+        store.update(
+            show_id, lambda show: show.roster.__setitem__(0, Person("Ana Reyes", role="Wizard"))
+        )
+    else:
+        store.update(
+            show_id,
+            lambda show: (
+                show.pins.update({"channel.mediaUrl": Pin(value="http://cdn.example.test/{file}")}),
+                setattr(show, "media_url", None),
+            ),
+        )
+
+
+@pytest.mark.parametrize("world", ["episode-person", "roster-person", "media-pin"])
+def test_a_stored_person_attribute_or_hosting_pin_the_rules_refuse_stops_the_write(
+    episode: Path, store: ShowStore, world: str
+) -> None:
+    directory = _export(episode, mp3=b"x" * 10)
+    project = load_project(episode)
+    _refuse_person_or_hosting(store, _complete(store), project, world)
+
+    with pytest.raises(CodedValueError) as raised:
+        write_feed(project, store, persist=lambda: None)
+
+    assert raised.value.code == "feed_blocked"
+    assert not (directory / "test_episode.feed.xml").exists()
+    assert project.feed.guid is None
+
+
+def test_unsetting_a_refused_roster_attribute_clears_its_blocker(
+    episode: Path, store: ShowStore
+) -> None:
+    project = load_project(episode)
+    show_id = _complete(store)
+    _refuse_person_or_hosting(store, show_id, project, "roster-person")
+    service = _service(episode)
+    key = "channel.person[Ana Reyes].role"
+    assert [f.key for f in service.read().findings if f.severity == "blocker"].count(key) == 1
+
+    view = service.unset(key, "person")
+
+    assert key not in [f.key for f in view.findings]

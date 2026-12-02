@@ -15,6 +15,7 @@ from pydantic import BaseModel, ValidationError
 from podcast_mcp.feed.extras import is_utf8
 from podcast_mcp.feed.fields import (
     COUNT_RANGE_RULE,
+    FIELD_BY_KEY,
     FIELDS,
     PERSON_KEY,
     SHOW_PERSON_KEY,
@@ -24,7 +25,11 @@ from podcast_mcp.feed.fields import (
     Found,
     Missing,
     Resolution,
+    effective_template,
     lookup,
+    person_key,
+    person_spec,
+    show_person_key,
     speakers,
 )
 from podcast_mcp.feed.model import (
@@ -195,7 +200,7 @@ def _stored_refusal_phrase(exc: ValidationError) -> str | None:
 
 def _unusable_hosting_address(res: Resolution) -> None:
     """Record why the show's stored hosting address cannot be used, in words that hold no part of it."""
-    template = res.show.media_url if res.show else None
+    template = effective_template(res)
     if template is None:
         return
     try:
@@ -229,13 +234,14 @@ def _is_missing_local_art(value: object) -> bool:
 
 
 _ART_KEYS = ("channel.image", "item.image")
+_PERSON_CHECKED = ("role", "group", "img", "href")
 
 
 def _is_path(value: object) -> bool:
     return isinstance(value, str) and is_local_art(value)
 
 
-def _usable_pin(spec: FieldSpec, pin: Pin, res: Resolution) -> bool:
+def _usable_pin(spec: FieldSpec, value: object, res: Resolution) -> bool:
     """False when a stored pin is the wrong kind of value, such as a number where text belongs.
 
     A value of the right kind that its field refuses stays visible, with a blocker saying why.
@@ -244,15 +250,15 @@ def _usable_pin(spec: FieldSpec, pin: Pin, res: Resolution) -> bool:
     such as a wrong extension, a URL scheme, spaces, a query or a fragment, is refused like
     every other row.
     """
-    if isinstance(pin.value, str) and not is_utf8(pin.value):
+    if isinstance(value, str) and not is_utf8(value):
         return False
     try:
-        spec.value.validate_python(pin.value)
+        spec.value.validate_python(value)
     except ValidationError as exc:
         if (phrase := _stored_limit_phrase(exc)) is not None:
             res.refused_pins[spec.key] = phrase
             return True
-        if spec.key == "channel.image" and _is_missing_local_art(pin.value):
+        if spec.key == "channel.image" and _is_missing_local_art(value):
             return True
         if (phrase := _stored_refusal_phrase(exc)) is not None:
             res.refused_pins[spec.key] = phrase
@@ -264,25 +270,46 @@ def _usable_pin(spec: FieldSpec, pin: Pin, res: Resolution) -> bool:
     return True
 
 
+def _check_stored_people(res: Resolution) -> None:
+    """Hold each person attribute a hand edit left in a pin or the host list to the rule that sets it."""
+    for name in speakers(res):
+        for attr in _PERSON_CHECKED:
+            key = person_key(name, attr)
+            if (stored := res.pins.get(key)) is not None and not _usable_pin(
+                person_spec("episode", key, attr), stored.value, res
+            ):
+                res.unusable_pins.add(key)
+    for person in res.show.roster if res.show else ():
+        for attr in _PERSON_CHECKED:
+            value = getattr(person, attr)
+            if not isinstance(value, str) or not (cleaned := clean_text(value)):
+                continue
+            key = show_person_key(person.name, attr)
+            if not _usable_pin(person_spec("show", key, attr), cleaned, res):
+                res.unusable_pins.add(key)
+
+
 def _resolve_rows(
     inputs: FeedInputs, pins: Mapping[str, Pin]
 ) -> tuple[Resolution, dict[str, Auto]]:
     res = Resolution(inputs=inputs, pins=pins)
     autos: dict[str, Auto] = {}
     show_pins = inputs.show.pins if inputs.show else {}
-    if "channel.mediaUrl" not in show_pins:
-        _unusable_hosting_address(res)
+    _unusable_hosting_address(res)
+    _check_stored_people(res)
     for spec in FIELDS:
         pin = (show_pins if spec.scope == "show" else pins).get(spec.key)
         auto = autos[spec.key] = _auto(spec, res)
         if pin is None or spec.edit != "pin":
             res.facts[spec.key] = auto
             continue
-        if not _usable_pin(spec, pin, res):
+        if not _usable_pin(spec, pin.value, res):
             res.unusable_pins.add(spec.key)
             res.facts[spec.key] = auto
             continue
-        if spec.key in _ART_KEYS and spec.key in res.refused_pins and _is_path(pin.value):
+        if spec.key in res.refused_pins and (
+            spec.key == "channel.mediaUrl" or (spec.key in _ART_KEYS and _is_path(pin.value))
+        ):
             # Kept with its blocker but never shown: a host's path must not reach a guest's view.
             res.facts[spec.key] = auto
             continue
@@ -363,6 +390,7 @@ def resolve(inputs: FeedInputs, pins: Mapping[str, Pin]) -> FeedView:
                 findings.append(_refused_pin_finding(spec, res.refused_pins[spec.key]))
         if isinstance(fact, Found) and isinstance(fact.source, Pinned) and fact.source.drifted:
             drift_detail[spec.key] = spec.drift_hint or DEFAULT_DRIFT_HINT
+    findings.extend(_person_findings(res, show_ready))
     view = FeedView(
         show=show,
         channel=channel,
@@ -412,12 +440,27 @@ def _row_findings(spec: FieldSpec, fact: Auto, res: Resolution) -> list[Finding]
     return found
 
 
+def _person_findings(res: Resolution, show_ready: bool) -> list[Finding]:
+    """One blocker for each stored person attribute that is refused or of the wrong kind."""
+    found: list[Finding] = []
+    for key in sorted((res.refused_pins.keys() | res.unusable_pins) - FIELD_BY_KEY.keys()):
+        match = _PERSON_ATTR_KEY.match(key)
+        if match is None or (key.startswith("channel.") and not show_ready):
+            continue
+        spec = person_spec("show" if key.startswith("channel.") else "episode", key, match["attr"])
+        if key in res.unusable_pins:
+            found.append(_unusable_pin_finding(spec))
+        else:
+            found.append(_refused_pin_finding(spec, res.refused_pins[key]))
+    return found
+
+
 def _unusable_pin_finding(spec: FieldSpec) -> Finding:
     return Finding(
         key=spec.key,
         severity="blocker",
         platform="RSS",
-        message=f"The stored {spec.label} is not the kind of value this setting takes. "
+        message=f"The stored {_noun(spec)[0]} is not the kind of value this setting takes. "
         "Set it again or unset it.",
         fix=None,
     )
@@ -428,7 +471,7 @@ def _refused_pin_finding(spec: FieldSpec, phrase: str) -> Finding:
         key=spec.key,
         severity="blocker",
         platform="RSS",
-        message=f"The stored {spec.label} {phrase}. Set it again or unset it.",
+        message=f"The stored {_noun(spec)[0]} {phrase}. Set it again or unset it.",
         fix=None,
     )
 
@@ -534,12 +577,19 @@ class FeedValueInvalidError(CodedValueError):
         return GENERIC_GUEST_MESSAGE if mentions_host_path(text) else text
 
 
+_PERSON_ATTR_KEY = re.compile(
+    r"^(?:item|channel)\.person\[.+\]\.(?P<attr>role|group|img|href)$", re.DOTALL
+)
 _PERSON_ATTR_WORDS = {"role": "role", "group": "group", "img": "picture", "href": "link"}
 
 
 def _noun(spec: FieldSpec) -> tuple[str, str]:
     """What a sentence is about and its article: the row's label, or ``host's link`` for one attribute of one person."""
-    match = PERSON_KEY.match(spec.key) or SHOW_PERSON_KEY.match(spec.key)
+    match = (
+        PERSON_KEY.match(spec.key)
+        or SHOW_PERSON_KEY.match(spec.key)
+        or _PERSON_ATTR_KEY.match(spec.key)
+    )
     if match is None:
         return spec.label, ""
     return f"{spec.label}'s {_PERSON_ATTR_WORDS.get(match['attr'] or 'role', 'setting')}", "A "
