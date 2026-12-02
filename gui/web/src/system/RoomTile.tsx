@@ -117,13 +117,17 @@ function TileBody({
           <SystemIcon name="record" size={12} />
         </span>
       ) : null}
-      {badges}
       {you && onPress ? (
-        <span className="sys-room-devices" aria-hidden="true">
-          <SystemIcon name="sliders-horizontal" size={14} />
-          {ROOM_TILE_TEXT.devices}
-        </span>
-      ) : null}
+        <div className="sys-room-cues">
+          <span className="sys-room-devices" aria-hidden="true">
+            <SystemIcon name="sliders-horizontal" size={14} />
+            {ROOM_TILE_TEXT.devices}
+          </span>
+          {badges}
+        </div>
+      ) : (
+        badges
+      )}
       {onPress ? (
         <button
           type="button"

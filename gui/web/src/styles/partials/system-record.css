@@ -410,6 +410,7 @@
 /* Room tile: the live form of the person tile. */
 
 .sys-room-tile {
+  --sys-room-cue-space: calc(var(--space-5) + var(--space-1));
   container: sys-room-tile / inline-size;
   position: relative;
   display: grid;
@@ -669,7 +670,71 @@
    clear the Devices cue and the speaking ring. A landscape phone has no cue. */
 .sys-room-view:not([data-embedded], [data-width="phone-landscape"])
   .sys-room-main {
-  margin-block-start: calc(var(--space-5) + var(--space-1));
+  margin-block-start: var(--sys-room-cue-space);
+}
+
+.sys-room-cues {
+  display: contents;
+}
+
+/* A guest can have both a Devices cue and a clipping badge. Give the pair a
+   header that can wrap while the avatar and name remain in their own rows. */
+.sys-room-view:not([data-embedded], [data-width="phone-landscape"])
+  .sys-room-tile:has(> .sys-room-cues > .sys-room-badges) {
+  grid-template-rows: max-content 1fr auto;
+
+  > .sys-room-cues {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: start;
+    align-items: start;
+    gap: var(--space-1);
+    min-block-size: var(--sys-room-cue-space);
+  }
+
+  > .sys-room-main {
+    margin-block-start: 0;
+  }
+
+  .sys-room-cues > :is(.sys-room-badges, .sys-room-devices) {
+    position: static;
+  }
+
+  .sys-room-badges {
+    margin-inline-start: auto;
+  }
+}
+
+@container sys-room-tile (max-width: 7.5rem) {
+  .sys-room-view:not([data-embedded], [data-width="phone-landscape"])
+    .sys-room-cues:has(> .sys-room-badges) {
+    /* Leave a gap below a wrapped badge, including the full level ring. */
+    padding-block-end: calc(var(--space-3) + var(--space-0));
+  }
+}
+
+@container sys-room-tile (max-width: 4.5rem) {
+  .sys-room-view:not([data-embedded], [data-width="phone-landscape"]) {
+    .sys-room-devices {
+      --sys-room-cue-inset: calc(var(--space-3) - var(--space-0));
+      inset-inline-start: var(--sys-room-cue-inset);
+      max-inline-size: calc(100% - 2 * var(--sys-room-cue-inset));
+      padding-inline: var(--space-0);
+      overflow-wrap: anywhere;
+    }
+
+    .sys-room-devices > svg {
+      display: none;
+    }
+
+    .sys-room-cues:has(> .sys-room-badges) {
+      margin-inline: calc(-1 * var(--space-0));
+
+      .sys-room-devices {
+        max-inline-size: 100%;
+      }
+    }
+  }
 }
 
 .sys-room-name {

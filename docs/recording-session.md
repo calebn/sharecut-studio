@@ -1011,8 +1011,9 @@ meter. Producers have no meter and no clipping alert.
 
 **Surfaces.** While a take records and the encoder has seen clipping, the
 person's own tile shows a clipping badge (the host's tiles also show each
-guest's count once their segments upload) and the room shows the alert "You're
-clipping. Move back a little." only after the third clipped span of the take starts
+guest's count once their segments upload). On a guest tile, the badge moves
+below the Devices cue when the two do not fit side by side. The room shows the
+alert "You're clipping. Move back a little." only after the third clipped span of the take starts
 within 30 s of the first of those three (`clippingGate` in `record/alertGates.ts`,
 fed the take's clip regions from `useTakeClipping`; guest, host and the away
 badge dot use the same gate). One or two clips, or three spread over more than
