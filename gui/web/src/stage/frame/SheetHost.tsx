@@ -23,8 +23,9 @@ const TITLES: Record<StageSheet, string> = {
  * from the Listen dock) are hosted here; the stage hosts hand in Mix and Tools.
  * The Comments sheet is the Listen layout's own (it needs the queue's state). The
  * phone's Mix sheet closes when a dialog opens over it. On a folded frame the
- * Tools sheet opens full, since half hides the controls it holds, until the
- * person picks a height.
+ * phone's Tools sheet opens full (half shows only its surface switch) and stays
+ * at the height the person picks until the sheet changes or closes. Only a pick
+ * is shared with the next sheet; the untouched full is not.
  */
 export function SheetHost({
   content,
