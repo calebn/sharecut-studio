@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { shareProjectKey } from "../shareMode";
+import { minimalProject } from "../test/fixtures";
 import { COMMANDS } from "./catalog";
 import {
   type GestureNeed,
@@ -96,7 +97,7 @@ describe("gesturesFor", () => {
 
 describe("gestureNeeds and twoFingerUndoAvailable", () => {
   const host = {
-    project: {},
+    project: minimalProject(),
     projectPath: "/episodes/a",
     guestMode: null,
     shareCapabilities: null,
@@ -191,5 +192,36 @@ describe("gestureNeeds and twoFingerUndoAvailable", () => {
     expect(
       gestureNeeds("tablet", { ...host, handheld: true }, false),
     ).toMatchObject({ timeline: true, create: true, edit: true });
+  });
+
+  it("lists no project-scope row when no project is loaded, whoever the link is", () => {
+    for (const session of [
+      { ...host, project: null },
+      {
+        ...guest(["play", "view", "comment", "reply", "action", "suggest"]),
+        project: null,
+      },
+      {
+        ...guest(["play", "view", "comment", "suggest", "edit"], false, "edit"),
+        project: null,
+      },
+    ]) {
+      for (const shell of ["phone", "tablet", "desktop"] as const) {
+        expect(
+          gesturesFor("project", gestureNeeds(shell, session, false)),
+        ).toEqual([]);
+      }
+    }
+  });
+
+  it("keeps Hold where items overlap for a read-only link with a timeline, since the chooser selects", () => {
+    const commenter = ["play", "view", "comment", "reply", "action", "suggest"];
+    const rows = (shell: "phone" | "tablet") =>
+      gesturesFor("project", gestureNeeds(shell, guest(commenter), false)).map(
+        (g) => g.id,
+      );
+    expect(rows("tablet")).toContain("hold-overlap");
+    expect(rows("tablet")).not.toContain("hold-drag");
+    expect(rows("phone")).not.toContain("hold-overlap");
   });
 });

@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useState } from "react";
+import { useEffect, useMemo, useReducer, useState } from "react";
 import { listRecentProjects, type RecentProject } from "../../api";
 import { COMMANDS } from "../../commands/catalog";
 import { buildCommandContext } from "../../commands/context";
@@ -109,6 +109,39 @@ export function CommandPalette({
     return () => controller.abort();
   }, [commandPaletteOpen, hostLink]);
 
+  const gestures = useMemo(
+    () =>
+      touch
+        ? paletteGestures(
+            scope ?? "project",
+            gestureNeeds(
+              shellBreakpoint,
+              {
+                project,
+                projectPath,
+                guestMode,
+                shareCapabilities,
+                frozenReview,
+                handheld,
+              },
+              homeRowLayout,
+            ),
+          )
+        : NO_GESTURES,
+    [
+      touch,
+      scope,
+      shellBreakpoint,
+      project,
+      projectPath,
+      guestMode,
+      shareCapabilities,
+      frozenReview,
+      handheld,
+      homeRowLayout,
+    ],
+  );
+
   let entries: PaletteEntry[] = [];
   if (commandPaletteOpen) {
     const names = disambiguatedNames(others);
@@ -132,25 +165,7 @@ export function CommandPalette({
     <CommandPaletteView
       open={commandPaletteOpen}
       entries={entries}
-      gestures={
-        touch
-          ? paletteGestures(
-              scope ?? "project",
-              gestureNeeds(
-                shellBreakpoint,
-                {
-                  project,
-                  projectPath,
-                  guestMode,
-                  shareCapabilities,
-                  frozenReview,
-                  handheld,
-                },
-                homeRowLayout,
-              ),
-            )
-          : NO_GESTURES
-      }
+      gestures={gestures}
       recent={recent}
       onRunEntry={(entry: PaletteEntry) => {
         setRecent(rememberPaletteRecent(entry.id));

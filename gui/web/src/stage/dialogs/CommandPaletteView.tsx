@@ -375,7 +375,7 @@ export function CommandPaletteView({
           >
             {PALETTE_GESTURES_LABEL}
           </div>
-          <ul className="command-palette-gesture-list">
+          <ul role="list" className="command-palette-gesture-list">
             {gesturesShown.map((gesture) => (
               <li key={gesture.id} className="command-palette-gesture-item">
                 <span className="command-palette-gesture-name">

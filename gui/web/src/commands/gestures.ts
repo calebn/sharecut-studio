@@ -2,6 +2,7 @@ import { canApplyPass12, canComment, guestMayRange } from "../shareMode";
 import { listenLayoutOf } from "../state/stageRoutes";
 import type { ShellBreakpoint } from "../state/types";
 import type { TouchGestureId } from "../timeline/inputContract";
+import type { ProjectView } from "../types/project";
 import { COMMANDS } from "./catalog";
 
 export type GestureNeed =
@@ -82,7 +83,7 @@ export const MOBILE_GESTURES: readonly GestureDef[] = [
     scope: "project",
     gesture: "Hold where items overlap",
     result: "Choose which one",
-    needs: "edit",
+    needs: "timeline",
     keywords: ["long-press", "long press", "chooser", "choose", "pick"],
   },
   {
@@ -181,7 +182,7 @@ export function gesturesFor(
 }
 
 type GestureSession = {
-  project: unknown;
+  project: ProjectView | null;
   projectPath: string;
   guestMode: string | null;
   shareCapabilities: string[] | null | undefined;
@@ -227,8 +228,9 @@ export function gestureNeeds(
       timeline &&
       (edit || canComment(projectPath, guestMode, shareCapabilities)),
     selectWords:
-      guestMode == null ||
-      guestMayRange(projectPath, guestMode, shareCapabilities, frozenReview),
+      project != null &&
+      (guestMode == null ||
+        guestMayRange(projectPath, guestMode, shareCapabilities, frozenReview)),
     decide,
     decidePhone: decide && shell === "phone",
     homeRowLayout,

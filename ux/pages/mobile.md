@@ -173,7 +173,7 @@ Tap outside a confirmation sheet to dismiss it. Hear original sits in the player
 | **Two-finger tap** | Undo | Phone, in a project, host or Editor link |
 | **Pinch** | Zoom the timeline | Wherever there is a timeline: host and Editor links, and any link on a tablet or desktop |
 | **Hold a clip or handle, then drag** | Move, trim or fade it | Host and Editor links |
-| **Hold where items overlap** | Choose which one | Host and Editor links |
+| **Hold where items overlap** | Choose which one (a Commenter or Viewer link can pick one to select it) | Wherever there is a timeline |
 | **Hold empty timeline** | Open the Create menu | Where there is a timeline, for a link that can edit or comment |
 | **Hold a word, then drag** | Select a range of words | Host, and links that can select a range |
 | **Double-tap a word** | Fix its text | Host and Editor links |
