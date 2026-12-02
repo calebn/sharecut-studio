@@ -16,7 +16,12 @@ import {
   KIND_NAMES,
   TARGET_ID_ATTR,
 } from "./chooserKinds";
-import { CHOOSER_MAX_CHIPS, chooserChipPx, layoutChips } from "./chooserMath";
+import {
+  CHOOSER_EDGE_PX,
+  CHOOSER_MAX_CHIPS,
+  chooserChipPx,
+  layoutChips,
+} from "./chooserMath";
 import type { Bounds, Point } from "./createMenuLayout";
 
 export type ChooserTarget = {
@@ -79,6 +84,13 @@ function Fan({ targets, anchor, bounds, over, onPick, onCancel }: FanProps) {
     shown.length,
     bounds.right - bounds.left,
     touchMin,
+    {
+      room: Math.max(
+        anchor.y - bounds.top - CHOOSER_EDGE_PX,
+        bounds.bottom - CHOOSER_EDGE_PX - anchor.y,
+      ),
+      rem,
+    },
   );
   const layout = layoutChips(shown.length, anchor, bounds, { chip, rem });
   const label =

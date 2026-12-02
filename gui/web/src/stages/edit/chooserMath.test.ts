@@ -245,3 +245,32 @@ describe("layoutChips at a larger chip and root", () => {
     expect(tiny.captionMax).toBe(228);
   });
 });
+
+describe("chooserChipPx in a short box", () => {
+  it("shrinks the chip so the fan and its caption fit the roomier side, never under 44 px", () => {
+    const rem = 24;
+    expect(chooserChipPx(3, 393, 66, { room: 164, rem })).toBe(56);
+    expect(chooserChipPx(3, 393, 66, { room: 100, rem })).toBe(44);
+    expect(chooserChipPx(3, 393, 66, { room: 1000, rem })).toBe(66);
+  });
+
+  it("changes nothing at the 16 px root in a box tall enough", () => {
+    expect(chooserChipPx(5, 400, 44, { room: 176, rem: 16 })).toBe(44);
+  });
+
+  it("keeps the fan and caption inside a box that a smaller chip can fit", () => {
+    const rem = 24;
+    const box = { left: 0, top: 0, right: 393, bottom: 260 };
+    const at = { x: 196, y: 180 };
+    const room = Math.max(at.y - 16, 260 - 16 - at.y);
+    const chip = chooserChipPx(3, 393, 66, { room, rem });
+    const { centers, caption, placement } = layoutChips(3, at, box, {
+      chip,
+      rem,
+    });
+    expect(placement).toBe("above");
+    const top = Math.min(...centers.map((c) => c.y)) - chip / 2;
+    expect(top).toBeGreaterThanOrEqual(16 + 48 * 1.5 - 0.001);
+    expect(caption.y).toBeLessThan(top);
+  });
+});

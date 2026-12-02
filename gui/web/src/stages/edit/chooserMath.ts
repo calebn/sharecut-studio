@@ -56,18 +56,25 @@ type ChipScale = {
 
 /**
  * The chip diameter for `count` chips in a box `width` px wide: the touch
- * minimum at the current text size, shrunk toward 44 px only when five of them
- * would not fit between the gutters.
+ * minimum at the current text size, shrunk toward 44 px when the chips would
+ * not fit between the gutters, or when the fan and its caption would not fit
+ * on the roomier side of the press point (`room`, past the edge gutter).
  */
 export function chooserChipPx(
   count: number,
   width: number,
   touchMin: number,
+  { room = Number.POSITIVE_INFINITY, rem = CHOOSER_BASE_REM_PX } = {},
 ): number {
   const shown = Math.min(count, CHOOSER_MAX_CHIPS);
   const spans = shown + ((shown - 1) * CHOOSER_GAP_PX) / CHOOSER_CHIP_PX;
   const fit = Math.floor((width - 2 * CHOOSER_EDGE_PX) / spans);
-  return Math.max(CHOOSER_CHIP_PX, Math.min(touchMin, fit));
+  // need = clearance + sag + chip + caption room, with the sag 6/44 of the chip.
+  const tall = Math.floor(
+    (room - CHOOSER_CLEAR_PX - (CHOOSER_ROOM_PX * rem) / CHOOSER_BASE_REM_PX) /
+      (1 + CHOOSER_SAG_PX / CHOOSER_CHIP_PX),
+  );
+  return Math.max(CHOOSER_CHIP_PX, Math.min(touchMin, fit, tall));
 }
 
 /**
@@ -111,8 +118,9 @@ export function layoutChips(
     { length: shown },
     (_, i) => finger.x + (i - half) * pitch + shift,
   );
-  // The outermost chip is always t = +-1, so its lower edge is exactly
-  // CHOOSER_CLEAR_PX from the press point for every count, two included.
+  // The farther outer chip is always t = +-1, so its lower edge is exactly
+  // CHOOSER_CLEAR_PX from the press point for every count, two included. After
+  // a side shift the nearer outer chip sags less and clears the point by more.
   const reach = Math.max(...xs.map((x) => Math.abs(x - finger.x)));
   const centers = xs.map((x) => {
     const t = (x - finger.x) / reach;

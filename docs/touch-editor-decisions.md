@@ -813,13 +813,17 @@ and a 10 px slop, after the iOS and Android long-press defaults it cites.
   `--touch-min` fan out on an arc above the finger, below it when there
   is no room above, and swing away from side edges
   (`stages/edit/chooserMath.ts`). At the 16 px root the chips are 44 px, 56 px
-  above the finger. At larger text the chips grow with `--touch-min` and the
-  gap, sag, rise and caption room grow with them, while the outer chips' lower
-  edge stays 28 px from the finger. In a box too narrow for five of them the
-  chips shrink toward 44 px, never under it, and the caption is cut to the box
-  minus its 16 px gutters. The leaf reads the root size once as it opens.
-  Chips and caption stay inside the timeline's
-  visible box, clear of the transport bar, tabs and sheets. Each chip shows its
+  above the finger. At larger text the chips grow with `--touch-min`, the
+  gap, sag and rise grow with them and the caption room follows the root font,
+  while the farther outer chip's lower edge stays 28 px from the finger (after a
+  swing from a side edge the nearer one clears it by more). In a box too narrow
+  or too short for the fan and its caption the chips shrink toward 44 px, never
+  under it, and the caption is capped at its root-font width or the box width
+  minus the 16 px gutters, whichever is smaller (so a box under 272 px gets the
+  narrower cap even at the 16 px root). The leaf reads the root size once as it
+  opens. Chips and caption stay inside the timeline's
+  visible box (a box too short even for 44 px chips is the exception), clear
+  of the transport bar, tabs and sheets. Each chip shows its
   object kind's icon (clip, seam, comment, suggestion, envelope point, chapter,
   social clip) in a ring of its track's colour, with no leader line to the real
   position; trims, fades and the crossfade end share the clip icon, and the
