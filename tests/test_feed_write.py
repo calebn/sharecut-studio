@@ -675,6 +675,29 @@ def test_a_failed_identity_save_publishes_nothing_and_mints_nothing(
     assert list(store.profile("the-long-river").ledger.values()) == [1]
 
 
+@pytest.mark.parametrize(
+    "value",
+    ["http://cdn.example.test/ep.mp3", "https://cdn.example.test/" + "a" * 2004],
+    ids=["http", "over-2000"],
+)
+def test_a_stored_enclosure_address_the_field_refuses_stops_the_write(
+    episode: Path, store: ShowStore, value: str
+) -> None:
+    from podcast_mcp.models.feed import Pin
+
+    _complete(store)
+    directory = _export(episode, mp3=b"x" * 10)
+    project = load_project(episode)
+    project.feed.pins["item.enclosure.url"] = Pin(value=value)
+
+    with pytest.raises(CodedValueError) as raised:
+        write_feed(project, store, persist=lambda: None)
+
+    assert raised.value.code == "feed_blocked"
+    assert "hosting address is not valid" in str(raised.value)
+    assert not (directory / "test_episode.feed.xml").exists()
+
+
 def test_a_blocker_that_appears_while_the_identity_is_saved_stops_the_write(
     episode: Path, store: ShowStore
 ) -> None:

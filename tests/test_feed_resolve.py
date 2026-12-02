@@ -784,3 +784,146 @@ def test_the_guest_sentence_of_a_refusal_never_carries_a_host_path() -> None:
     assert "/Users/host" not in leaky.guest_message()
     assert leaky.guest_message() == GENERIC_GUEST_MESSAGE
     assert plain.guest_message() == "Show title is too long."
+
+
+HTTP_URL = "http://cdn.example.test/private/ep.mp3?token=SECRET"
+LONG_URL = "https://cdn.example.test/" + "a" * 2004
+
+
+def _blockers(view, key: str):
+    return [f for f in view.findings if f.key == key and f.severity == "blocker"]
+
+
+def _stored(tmp_path: Path, key: str, value: object):
+    project = make_project(tmp_path)
+    if key.startswith("channel."):
+        base = complete_show()
+        show = complete_show(pins={**base.pins, key: pin(value)})
+        return resolve(inputs(project, show=show), {})
+    return resolve(inputs(project, show=complete_show()), {key: pin(value)})
+
+
+@pytest.mark.parametrize("value", [HTTP_URL, LONG_URL], ids=["http", "over-2000"])
+def test_a_stored_enclosure_address_the_field_refuses_is_a_blocker_and_stays_pinned(
+    tmp_path: Path, value: str
+) -> None:
+    view = _stored(tmp_path, "item.enclosure.url", value)
+
+    found = _blockers(view, "item.enclosure.url")
+    assert len(found) == 1
+    assert "The stored episode hosting address is not valid: " in found[0].message
+    assert found[0].message.endswith("Set it again or unset it.")
+    assert "SECRET" not in found[0].message and "cdn.example.test" not in found[0].message
+    assert view.item["item.enclosure.url"].value == value
+
+
+def test_the_blocker_names_the_https_rule_and_the_length_rule(tmp_path: Path) -> None:
+    http = _blockers(_stored(tmp_path, "item.enclosure.url", HTTP_URL), "item.enclosure.url")
+    long = _blockers(_stored(tmp_path, "item.enclosure.url", LONG_URL), "item.enclosure.url")
+
+    assert "https address" in http[0].message
+    assert "at most 2000 characters" in long[0].message
+
+
+def test_a_stored_enclosure_address_of_exactly_2000_characters_is_fine(tmp_path: Path) -> None:
+    value = "https://cdn.example.test/" + "a" * (2000 - len("https://cdn.example.test/"))
+    assert len(value) == 2000
+
+    view = _stored(tmp_path, "item.enclosure.url", value)
+
+    assert _blockers(view, "item.enclosure.url") == []
+    assert view.item["item.enclosure.url"].value == value
+
+
+def test_a_valid_stored_enclosure_address_stays_pinned_without_a_finding(tmp_path: Path) -> None:
+    value = "https://cdn.example.test/ep.mp3"
+
+    view = _stored(tmp_path, "item.enclosure.url", value)
+
+    assert [f for f in view.findings if f.key == "item.enclosure.url"] == []
+    assert view.item["item.enclosure.url"].value == value
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("channel.link", HTTP_URL),
+        ("channel.language", "not a code " + HTTP_URL),
+        ("channel.image", HTTP_URL),
+        ("channel.owner.email", "nope " + HTTP_URL),
+        ("channel.mediaUrl", "https://cdn.example.test/SECRET-no-slot"),
+        ("channel.newFeedUrl", HTTP_URL),
+        ("item.enclosure.url", HTTP_URL),
+        ("item.image", HTTP_URL),
+    ],
+    ids=lambda v: v if v.startswith(("channel.", "item.")) else "",
+)
+def test_a_stored_value_its_field_refuses_is_exactly_one_blocker_that_never_echoes_it(
+    tmp_path: Path, key: str, value: str
+) -> None:
+    view = _stored(tmp_path, key, value)
+
+    found = _blockers(view, key)
+    assert len(found) == 1
+    assert "is not valid: " in found[0].message
+    assert "SECRET" not in found[0].message and "cdn.example.test" not in found[0].message
+
+
+def test_a_stored_art_file_that_is_gone_is_reported_missing_not_refused(tmp_path: Path) -> None:
+    view = _stored(tmp_path, "channel.image", str(tmp_path / "gone.png"))
+
+    assert _blockers(view, "channel.image") == []
+    assert "gone.png is missing" in view.channel["channel.image"].source.why
+
+
+def test_a_stored_art_file_that_exists_is_not_refused(tmp_path: Path) -> None:
+    art = tmp_path / "cover.png"
+    art.write_bytes(b"png")
+
+    view = _stored(tmp_path, "channel.image", str(art))
+
+    assert _blockers(view, "channel.image") == []
+    assert "cover.png is missing" in view.channel["channel.image"].source.why
+
+
+@pytest.mark.parametrize("key", ["item.funding", "item.value", "channel.chat", "channel.trailer"])
+def test_an_optional_row_the_shape_check_already_blocks_gets_no_second_blocker(
+    tmp_path: Path, key: str
+) -> None:
+    value = "http://cdn.example.test/SECRET"
+
+    view = _stored(tmp_path, key, value)
+
+    found = _blockers(view, key)
+    assert len(found) == 1
+    assert "SECRET" not in found[0].message
+
+
+def test_a_stored_pub_date_that_is_not_a_time_is_a_blocker_and_is_not_rendered(
+    tmp_path: Path,
+) -> None:
+    from podcast_mcp.feed.render import render
+
+    view = _stored(tmp_path, "item.pubDate", "garbage")
+
+    found = _blockers(view, "item.pubDate")
+    assert len(found) == 1 and "is not valid: " in found[0].message
+    assert "<pubDate>" not in render(view)
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "phrase"),
+    [
+        ("item.season", 0, "outside the allowed range"),
+        ("item.title", "T" * 5000, "is too long"),
+        ("item.intro", "  ", "is blank"),
+        ("item.title", 5, "not the kind of value"),
+        ("item.enclosure.url", 5, "not the kind of value"),
+    ],
+)
+def test_the_other_stored_refusals_keep_their_words(
+    tmp_path: Path, key: str, value: object, phrase: str
+) -> None:
+    found = _blockers(_stored(tmp_path, key, value), key)
+
+    assert len(found) == 1 and phrase in found[0].message
