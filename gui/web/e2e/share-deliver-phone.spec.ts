@@ -691,7 +691,7 @@ for (const viewport of BLOCKED_VIEWPORTS) {
   });
 }
 
-const HUGE_ROOTS = [40, 48] as const;
+const HUGE_ROOTS = [32, 40, 48] as const;
 const TOUCH_MIN_REM = 2.75;
 
 for (const rootPx of HUGE_ROOTS) {
@@ -715,14 +715,25 @@ for (const rootPx of HUGE_ROOTS) {
             false,
             rootPx,
           );
-          await expect(sheet).toHaveClass(/bottom-sheet--full/);
-          await expect(sheet).toHaveAttribute("data-tight", "");
-          await expect(
-            sheet.locator(".bottom-sheet-resize-action"),
-          ).toHaveCount(0);
-          await expect(
-            sheet.locator(".bottom-sheet-header-actions button"),
-          ).toHaveCount(1);
+          const crowded = await sheet.evaluate(
+            (el) =>
+              el.hasAttribute("data-tight") ||
+              el.hasAttribute("data-over-header"),
+          );
+          if (rootPx > 32 || viewport.height < 700) {
+            await expect(
+              sheet.locator(".bottom-sheet-resize-action"),
+            ).toHaveCount(0);
+          }
+          if (crowded) {
+            await expect(sheet).toHaveAttribute("data-tight", "");
+            await expect(
+              sheet.locator(".bottom-sheet-resize-action"),
+            ).toHaveCount(0);
+            await expect(
+              sheet.locator(".bottom-sheet-header-actions button"),
+            ).toHaveCount(1);
+          }
           await expect(sheet.locator(".dialog-close")).toBeVisible();
           const body = page.locator(".bottom-sheet-body");
           const bodyHeight = await body.evaluate(

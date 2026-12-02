@@ -115,6 +115,7 @@ afterEach(() => {
 
 describe("BottomSheet at large text", () => {
   it.each([
+    [32, 290],
     [40, 382],
     [48, 290],
     [40, 212],
@@ -152,11 +153,11 @@ describe("BottomSheet at large text", () => {
     expect(panel).toHaveClass("bottom-sheet--peek");
   });
 
-  it("keeps the threshold at 250% of the default root size", () => {
-    expect(LARGE_TEXT_ROOT_PX).toBe(36);
+  it("keeps the threshold at 200% of the default root size", () => {
+    expect(LARGE_TEXT_ROOT_PX).toBe(32);
   });
 
-  it.each([16, 24, 32])(
+  it.each([16, 24, 28])(
     "leaves every drawer as it was at root %ipx, whatever the slot",
     (root) => {
       setRoot(root);
