@@ -425,8 +425,7 @@ test("menu rows press in place; standalone controls sink (#389)", async ({
     }
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
-    // Past --motion-press, so a pressed transform has fully applied.
-    await page.waitForTimeout(200);
+    await settleAnimations(control);
     const transform = await control.evaluate(
       (el) => getComputedStyle(el).transform,
     );
