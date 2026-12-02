@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.engines.timeline_render import WINDOW_RENDER_SEMANTICS_REV
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.bounded_cache import BoundedCache
@@ -43,7 +44,8 @@ def _cache_label(label: str) -> str:
 
 def _segment_window(start: float, end: float) -> str:
     """The window part of a segment name: 1 ms decimals plus a digest of the exact floats."""
-    return f"{start:.3f}_{end:.3f}_{short_digest(f'{float(start)!r}:{float(end)!r}', 8)}"
+    key = f"{float(start)!r}:{float(end)!r}:{WINDOW_RENDER_SEMANTICS_REV}"
+    return f"{start:.3f}_{end:.3f}_{short_digest(key, 8)}"
 
 
 @dataclass(frozen=True)

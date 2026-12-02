@@ -1170,6 +1170,8 @@ Dialogue cuts default to **fade joins** (`join_in_mode=fade`): independent clip 
 
 A windowed render (`render_track_segment`) is the same span of the stem, sample for sample, a blended crossfade under either edge included (#4900), and every clip plays at its timeline start, so a window that opens 1 to 49 ms before a clip that follows a pause keeps the pause and returns its full length (#2498, #2496). A filled mute's room tone is laid out over the whole stem range of its clip and cut to the window with `_cut_tile`, as a timing hole's is, so a window starting or ending inside the fill plays the stem's tiles. On a shared sample grid, a window that cuts the filled mute's own fade keeps the tile's original ramp timing and duration.
 
+For a track that uses float placement because its recordings have different sample rates, widening around a blend keeps the original window's requested duration. A shared sample grid keeps the existing endpoint frame count. The play-segment and pending-preview caches now use a separate window renderer revision, so older window files can be regenerated without invalidating the stem and proxy caches.
+
 Hard joins (`join_in_mode=cut`, zero fades) use independent clip placement without a crossfade. See [inaudible-cuts.md](inaudible-cuts.md).
 
 ## CLI / MCP

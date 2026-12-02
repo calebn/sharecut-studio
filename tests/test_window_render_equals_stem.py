@@ -16,6 +16,7 @@ from podcast_mcp.models import (
     MediaAsset,
     ProcessingChain,
     ProcessingEffect,
+    SourceRecording,
     Track,
     TrackRole,
 )
@@ -420,6 +421,45 @@ def test_window_edge_inside_a_blend_plays_the_stems_blend(
     assert _best_lag(got, stem, first) == 0
     residual = float(np.sum((got - expected) ** 2))
     assert 10 * math.log10((residual + 1e-12) / float(np.sum(expected**2))) < -100
+
+
+@pytest.mark.parametrize(
+    ("start_fraction", "length_fraction", "frames"),
+    [(0.25, 0.4, 4800), (0.6, 0.75, 4801), (0.25, 0.504, 4800)],
+)
+def test_mixed_rate_widened_window_keeps_float_sample_count(
+    tmp_path: Path, start_fraction: float, length_fraction: float, frames: int
+) -> None:
+    engine = FFmpegEngine()
+    if not engine.check_available()[0]:
+        pytest.skip("ffmpeg not available")
+    project = _blended_pair_project(tmp_path, rate=RATE, overlap=0.0)
+    other_rate = 44_100
+    with wave.open(str(tmp_path / "raw" / "second.wav"), "wb") as other:
+        other.setnchannels(1)
+        other.setsampwidth(2)
+        other.setframerate(other_rate)
+        other.writeframes(bytes(2 * other_rate * 2))
+    project.sources = [SourceRecording(id="second", path="raw/second.wav")]
+    project.timeline.clips.append(
+        Clip(
+            id="later",
+            track_id="host",
+            source_id="second",
+            timeline_start=30.0,
+            source_start=0.0,
+            source_end=2.0,
+        )
+    )
+    project.timeline.duration_sec = 32.0
+    length = (4800 + length_fraction) / RATE
+    for name, at in (("clear", 9.5), ("inside-blend", 10.45)):
+        start = at + start_fraction / RATE
+        out = tmp_path / f"{name}.wav"
+        render_track_segment(project, "host", start, start + length, out, {}, engine=engine)
+        with wave.open(str(out), "rb") as rendered:
+            assert rendered.getframerate() == RATE
+            assert rendered.getnframes() == frames, name
 
 
 @pytest.mark.parametrize(

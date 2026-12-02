@@ -67,6 +67,7 @@ if TYPE_CHECKING:
     from podcast_mcp.engines.bleed_gate import BleedGatePlan
 
 RENDER_SEMANTICS_REV = 28
+WINDOW_RENDER_SEMANTICS_REV = 1
 _MAX_GRID_RATE = 192_000
 
 
@@ -523,7 +524,7 @@ def render_track_from_timeline(
     env = project.volume_envelope_for(track.id)
     af = eng.build_track_filter(chain, env)
 
-    return _render_placed_track(
+    _render_placed_track(
         project,
         track,
         track_clips,
@@ -534,6 +535,7 @@ def render_track_from_timeline(
         dependencies=dependencies,
         defaults=defaults,
     )
+    return output_path
 
 
 def unfiltered_audio_decline(project: EpisodeProject, track: Track) -> str | None:
@@ -1116,7 +1118,7 @@ def _render_placed_track(
     staging_gain_db: float = 0.0,
     dependencies=None,
     defaults: EffectiveConfig,
-) -> Path:
+) -> TrackGrid | None:
     grid = track_grid(project, track, sorted_clips, eng, window=window, forced_rate=graph_rate(af))
     placed = placed_track_audio(
         project,
@@ -1358,7 +1360,7 @@ def _render_placed_track(
 
                 dependencies.validate(project, track.id, defaults=defaults)
                 publish_completed_file(baseline, output_path)
-    return output_path
+    return grid
 
 
 def source_fill_mix_filter(
@@ -1547,13 +1549,24 @@ def _keep_window_samples(
     wide_start: float,
     window: tuple[float, float],
     output_path: Path,
+    grid: TrackGrid | None,
 ) -> None:
-    """Copy the samples of ``window`` out of a render that starts at ``wide_start``."""
+    """Crop the widened render with the same duration rule as direct placement."""
     rate = eng.probe(wide_path).sample_rate
     first = delay_frames(window[0], rate) - delay_frames(wide_start, rate)
-    count = delay_frames(window[1], rate) - delay_frames(window[0], rate)
-    trim = f"atrim=start_sample={first}:end_sample={first + count},asetpts=PTS-STARTPTS"
-    eng.filter_audio(wide_path, output_path, f"{trim},apad=whole_len={count}")
+    if grid is None:
+        seconds = window[1] - window[0]
+        filters = (
+            f"atrim=start_sample={first},asetpts=PTS-STARTPTS,"
+            f"apad=whole_dur={seconds},atrim=duration={seconds}"
+        )
+    else:
+        count = delay_frames(window[1], rate) - delay_frames(window[0], rate)
+        filters = (
+            f"atrim=start_sample={first}:end_sample={first + count},asetpts=PTS-STARTPTS,"
+            f"apad=whole_len={count}"
+        )
+    eng.filter_audio(wide_path, output_path, filters)
 
 
 def render_track_segment(
@@ -1638,7 +1651,7 @@ def render_track_segment(
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".blend-window-", dir=output_path.parent) as directory:
         wide_path = Path(directory) / "wide.wav"
-        _render_placed_track(
+        grid = _render_placed_track(
             project,
             track,
             track_clips,
@@ -1651,5 +1664,5 @@ def render_track_segment(
             dependencies=dependencies,
             defaults=defaults,
         )
-        _keep_window_samples(eng, wide_path, wide[0], window, output_path)
+        _keep_window_samples(eng, wide_path, wide[0], window, output_path, grid)
     return output_path
