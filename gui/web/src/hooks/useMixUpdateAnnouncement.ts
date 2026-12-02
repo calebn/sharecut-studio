@@ -31,13 +31,6 @@ function failureCopy(job: PipelineJobSnapshot): string {
   return `${MIX_FAILED_PREFIX}${reason}`.trim();
 }
 
-/**
- * Speaks one settled session per burst of automatic mix rebuilds: "Updating the
- * mix" only when the rebuild is still running after a short settle, then "Mix
- * ready" or "Mix update stopped" once it has been quiet. A rebuild that ends
- * first is never spoken. A failure is spoken at once, unless this tab's own
- * rebuild command already says it.
- */
 export function useMixUpdateAnnouncement(): void {
   const { activityJob, renderPreviewBusy, renderPreviewManual, projectEpoch } =
     useDaw((s) => ({

@@ -430,7 +430,6 @@ export interface DawState {
   highlightStaleRender: boolean;
   /** Refresh-mix / render_preview in flight. */
   renderPreviewBusy: boolean;
-  /** The in-flight refresh was asked for by the person, not the automatic rebuild. */
   renderPreviewManual: boolean;
   /** Audio import / track ingest in flight. */
   ingestBusy: boolean;
