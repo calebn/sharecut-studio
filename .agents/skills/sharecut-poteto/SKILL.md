@@ -44,6 +44,15 @@ description: Use for Sharecut repository contributor work, issue implementation,
    capability need before choosing a premium model. Record the choice and reason.
    Preserve independent native review seats. Do not choose an expensive model
    automatically for a panel. Reuse valid evidence that still covers the current head.
+   Exception, Claude Code sessions only (Caleb, 2026-12-02): every design panel
+   (architect, arena, interrogate) is one Haiku, one Sonnet and one Opus seat,
+   never two seats on one model. Each seat is its own subagent with its own
+   agent id and its own `log.sh step` row naming that seat's model. An Opus
+   subagent judges (arena cross-judge, architect synthesis), logged as a
+   further row whose result starts with `judge`. Before launching the Opus
+   seat and the Opus judge, write one `log.sh reason` row for each. Codex
+   and other harnesses lack these models and keep their own panel lines in
+   `pstack-models.md`.
    Use Standard service when available. Do not use Fast service unless requested.
    Do not claim a service tier or execution model the harness does not expose.
    Native poteto still Reads `~/.cursor/rules/pstack-models.mdc`. Autopilot/cloud
