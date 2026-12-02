@@ -112,6 +112,20 @@ async function openCommentsSheet(width: number, height: number) {
   return host;
 }
 
+/** What useRoomSheetFloor measures: the room under the header up to the dock's foot (a row dock's top, a column dock's bottom), and the live root size its 4 rem floor is taken from. */
+function slotUnderHeader(host: HTMLElement) {
+  const header = rect(host.querySelector(".sys-room-view-header") as Element);
+  const dock = rect(host.querySelector(".sys-room-view-dock") as Element);
+  const foot =
+    dock.width > document.documentElement.clientWidth / 2
+      ? dock.top
+      : dock.bottom;
+  const rootPx = Number.parseFloat(
+    getComputedStyle(document.documentElement).fontSize,
+  );
+  return { slot: foot - header.bottom, rootPx };
+}
+
 const sheetRoot = () =>
   document.querySelector(
     ".bottom-sheet-root:has(> .bottom-sheet.sys-room-comments)",
@@ -150,10 +164,37 @@ describe("the host Room sheet under a Safari viewport pan (#4660)", () => {
     });
   }
 
-  it("falls back to the frame's header foot plus the pan at 200% text, 667x375", async () => {
+  it("publishes the header foot minus the pan at 200% text, 667x375, where the slot clears the 4 rem floor", async () => {
     document.documentElement.style.fontSize = "200%";
     setPan(50);
-    await openCommentsSheet(667, 375);
+    const host = await openCommentsSheet(667, 375);
+    const header = host.querySelector(".sys-room-view-header") as Element;
+    const { slot, rootPx } = slotUnderHeader(host);
+    expect(
+      slot,
+      "the slot under the header clears 4 rem",
+    ).toBeGreaterThanOrEqual(4 * rootPx);
+    expect(
+      Number.parseFloat(
+        document.documentElement.style.getPropertyValue("--room-sheet-top"),
+      ),
+      "the token is the header foot minus the pan",
+    ).toBeCloseTo(rect(header).bottom - 50, 0);
+    expect(sheetRoot(), "the Comments sheet is open").not.toBeNull();
+    expect(
+      Math.abs(rect(sheetRoot()).top - rect(header).bottom),
+      `sheet top ${rect(sheetRoot()).top} vs header foot ${rect(header).bottom}`,
+    ).toBeLessThanOrEqual(1);
+  });
+
+  it("falls back to the frame's header foot plus the pan when the slot is under 4 rem, 300% text, 667x375", async () => {
+    document.documentElement.style.fontSize = "300%";
+    setPan(50);
+    const host = await openCommentsSheet(667, 375);
+    const { slot, rootPx } = slotUnderHeader(host);
+    expect(slot, "the slot under the header is under 4 rem").toBeLessThan(
+      4 * rootPx,
+    );
     expect(
       document.documentElement.style.getPropertyValue("--room-sheet-top"),
       "the room has no space for the header floor, so the token is absent",
