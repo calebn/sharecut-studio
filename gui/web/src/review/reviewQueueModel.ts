@@ -326,7 +326,10 @@ function secondsSaved(items: readonly ReviewItem[]): number {
 export function progressLine(items: readonly ReviewItem[]): string {
   const decided = items.filter(isDecided).length;
   const saved = secondsSaved(items);
-  const base = `${decided} of ${items.length} decided`;
+  const base =
+    items.length > 0 && decided === items.length
+      ? "All decided"
+      : `${decided} of ${items.length} decided`;
   return hasCutsSaved(saved) ? `${base} · saves ${formatSpan(saved)}` : base;
 }
 
@@ -341,6 +344,8 @@ export function resultText(item: ReviewItem): string {
     return item.result === "kept"
       ? `Skipped Session ${item.pickup.number}`
       : `Added Session ${item.pickup.number}`;
+  if (item.kind === "check")
+    return item.result === "kept" ? "Not checked" : "Checked";
   if (isLeave(item) && item.result === "kept") return "Left alone";
   if (item.result === "kept") return "Kept";
   if (item.kind === "comment") return "Resolved";

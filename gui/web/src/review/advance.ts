@@ -92,7 +92,17 @@ export function planDecision(
       : [];
   const decidedIds = [...ids, ...checks.filter((id) => !settled.has(id))];
   const next = items.map((item) =>
-    decidedIds.includes(item.id) ? { ...item, result } : item,
+    !decidedIds.includes(item.id)
+      ? item
+      : {
+          ...item,
+          result:
+            checks.includes(item.id) && !settled.has(item.id)
+              ? waive
+                ? ("kept" as const)
+                : ("applied" as const)
+              : result,
+        },
   );
   const last = fullOrder(items, sort)
     .reverse()

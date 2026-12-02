@@ -60,6 +60,21 @@ describe("DecisionCard", () => {
     expect(screen.getByText(/Enter decides/).textContent).toContain("X keeps");
   });
 
+  it("the footer says the down arrow is for later, not Tab", () => {
+    render(<DecisionCard {...base()} />);
+    const keys = screen.getByText(/Enter decides/).textContent;
+    expect(keys).toContain("\u2193 for later");
+    expect(keys).not.toContain("Tab");
+  });
+
+  it("the Later button title leads with the down arrow", () => {
+    render(<DecisionCard {...base()} />);
+    expect(screen.getByRole("button", { name: "Later" })).toHaveAttribute(
+      "title",
+      "Later (\u2193)",
+    );
+  });
+
   it("puts Keep before the verb, and the verb last", () => {
     render(<DecisionCard {...base()} />);
     const names = within(screen.getByRole("group", { name: "Actions" }))

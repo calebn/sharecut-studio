@@ -49,6 +49,11 @@ describe("verb table", () => {
     expect(new Set(rows.map((v) => v.label)).size).toBe(rows.length);
   });
 
+  it("lists ArrowDown before Tab for Later so its tooltip leads with the arrow", () => {
+    const later = rows.find((v) => v.id === "later");
+    expect(later?.keys.map((spec) => spec.key)).toEqual(["ArrowDown", "Tab"]);
+  });
+
   it("does not repeat a chord inside one verb", () => {
     for (const verb of rows) {
       const chords = verb.keys.map(chordOf);

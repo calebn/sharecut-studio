@@ -262,6 +262,28 @@ describe("counts and progress", () => {
     );
   });
 
+  it("says all decided once nothing is open", () => {
+    expect(
+      progressLine([
+        item({ id: "a", savedSeconds: 0, result: "kept" }),
+        item({ id: "b", savedSeconds: 0, result: "kept" }),
+      ]),
+    ).toBe("All decided");
+  });
+
+  it("keeps the saving after all decided", () => {
+    expect(
+      progressLine([
+        item({ id: "a", savedSeconds: 7.8, result: "applied" }),
+        item({ id: "b", savedSeconds: 0, result: "kept" }),
+      ]),
+    ).toBe("All decided \u00b7 saves 7.8 s");
+  });
+
+  it("keeps 0 of 0 decided for an empty queue", () => {
+    expect(progressLine([])).toBe("0 of 0 decided");
+  });
+
   it("writes a comment sentence without savings", () => {
     expect(commentLine(QUEUE_ITEMS)).toBe("2 of 12 resolved");
   });
@@ -273,6 +295,27 @@ describe("resultText", () => {
       "Cut 0.8 s",
     );
     expect(resultText(item({ result: "kept" }))).toBe("Kept");
+  });
+
+  it("words an applied check as Checked", () => {
+    const check = item({
+      id: "check",
+      kind: "check",
+      savedSeconds: 0,
+      result: "applied",
+    });
+    expect(resultText(check)).toBe("Checked");
+    expect(decisionMessage([check], ["check"], "applied")).toBe("Checked");
+  });
+
+  it("words a check closed by Cut anyway as Not checked", () => {
+    const check = item({
+      id: "check",
+      kind: "check",
+      savedSeconds: 0,
+      result: "kept",
+    });
+    expect(resultText(check)).toBe("Not checked");
   });
 
   it("writes the figure by the cut-total rule", () => {

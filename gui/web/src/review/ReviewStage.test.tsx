@@ -751,6 +751,40 @@ describe("ReviewStage", () => {
       ).toBeInTheDocument();
     });
 
+    it("reads All decided on the queue button once every item is decided", () => {
+      setup({
+        layout: "phone",
+        initialItems: QUEUE_WITHOUT_CHECKS.map((item) => ({
+          ...item,
+          result: "kept" as const,
+        })),
+      });
+      expect(
+        screen.getByRole("button", { name: "All decided" }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^0 of/ })).toBeNull();
+    });
+
+    it("counts 0 of N when open items exist and nothing is selected", () => {
+      setup({
+        layout: "phone",
+        initialFilter: "checks",
+        initialSelectedId: undefined,
+      });
+      expect(
+        screen.getByRole("button", { name: /^0 of \d+$/ }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "All decided" })).toBeNull();
+    });
+
+    it("keeps the place count while items are open", () => {
+      setup({ layout: "phone" });
+      expect(
+        screen.getByRole("button", { name: /^\d+ of \d+$/ }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "All decided" })).toBeNull();
+    });
+
     it("adds nothing to the queue button without attention", () => {
       setup({ layout: "phone" });
       expect(

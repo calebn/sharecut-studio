@@ -93,6 +93,16 @@ describe("planDecision", () => {
     const last = planDecision(first.items, ["u2"], "applied");
     expect(last.decidedIds).toEqual(["u2", "c1"]);
     expect(last.items.find((i) => i.id === "c2")?.result).toBeUndefined();
+    expect(last.items.find((i) => i.id === "c1")?.result).toBe("applied");
+  });
+
+  it("closes the transcript check as applied when the last word is kept", () => {
+    const rows: ReviewItem[] = [
+      { id: "c1", kind: "check", at: 0, savedSeconds: 0, transcript: true },
+      { id: "u1", kind: "unsure-word", at: 2, savedSeconds: 0 },
+    ];
+    const plan = planDecision(rows, ["u1"], "kept");
+    expect(plan.items.find((i) => i.id === "c1")?.result).toBe("applied");
   });
 
   it("resolves only the transcript check with Cut anyway", () => {
@@ -104,6 +114,7 @@ describe("planDecision", () => {
     const plan = planDecision(rows, ["a"], "applied", { waive: true });
     expect(plan.decidedIds).toEqual(["a", "c1"]);
     expect(plan.items.find((i) => i.id === "c2")?.result).toBeUndefined();
+    expect(plan.items.find((i) => i.id === "c1")?.result).toBe("kept");
   });
 
   it("advances within the filter", () => {

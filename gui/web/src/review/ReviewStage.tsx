@@ -514,6 +514,7 @@ export function ReviewStage({
         bulkRunning={bulkRunning}
         guest={guest}
         canDecide={canDecide}
+        emptyInCard={!guestColumn}
         detailKind={wordDetail?.kind}
         attention={attention}
         state={state}
@@ -569,7 +570,11 @@ export function ReviewStage({
               <SystemIcon name="inbox" size={14} />
               {completeness.total === null
                 ? "Review queue"
-                : `${position} of ${completeness.total}`}
+                : canDecide &&
+                    completeness.total > 0 &&
+                    completeness.undecided === 0
+                  ? "All decided"
+                  : `${position} of ${completeness.total}`}
               {attentionVisible(attention, "all") ? " · Needs attention" : ""}
             </Button>
             <button

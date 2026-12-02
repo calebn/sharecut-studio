@@ -457,6 +457,9 @@ describe("checkEntryOf", () => {
     });
     expect(editIdOf(CHECK_ID)).toBeNull();
     expect(entry?.content.check?.detail).toBe("3 unsure words");
+    expect(entry?.content.card.why).toBe(
+      "3 unsure words. Checked means you read the words and they are right. It does not check the audio or how the cuts sound.",
+    );
   });
 
   it("words the detail as the count even when the server sends a hint", () => {
@@ -469,14 +472,18 @@ describe("checkEntryOf", () => {
     const entry = checkEntryOf(status({ low_confidence_words: 1 }), 0);
     expect(entry?.item.transcript).toBe(true);
     expect(entry?.content.check?.detail).toBeUndefined();
-    expect(entry?.content.card.why).toBeUndefined();
+    expect(entry?.content.card.why).toBe(
+      "Checked means you read the words and they are right. It does not check the audio or how the cuts sound.",
+    );
   });
 
   it("omits the numeric copy until the active word count is known", () => {
     expect(
       checkEntryOf(status({ low_confidence_words: 3 }), null)?.content.check,
     ).toMatchObject({ title: "Check the transcript before cutting" });
-    expect(checkEntryOf(status({}), null)?.content.card.why).toBeUndefined();
+    expect(checkEntryOf(status({}), null)?.content.card.why).toBe(
+      "Checked means you read the words and they are right. It does not check the audio or how the cuts sound.",
+    );
   });
 });
 

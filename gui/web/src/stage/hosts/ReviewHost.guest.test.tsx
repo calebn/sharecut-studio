@@ -168,6 +168,15 @@ describe("Review queue for a guest", () => {
       expect(screen.queryByRole("button", { name: label })).toBeNull();
   });
 
+  it("says Nothing to decide once for an Editor with nothing to decide", () => {
+    join("edit", [], []);
+    const { container } = render(<ReviewHost guestShare />);
+    expect(
+      container.querySelector(".rv-stage[data-guest-column]"),
+    ).not.toBeNull();
+    expect(screen.getAllByText("Nothing to decide")).toHaveLength(1);
+  });
+
   it("holds an unsure-flagged cut for an Editor with no unsure-word row, Fix or enabled Cut", () => {
     join(
       "edit",

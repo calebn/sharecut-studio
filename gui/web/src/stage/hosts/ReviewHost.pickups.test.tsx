@@ -328,7 +328,7 @@ describe("Review host pickups", () => {
       override_audio_checks: false,
     });
     expect(useDawStore.getState().feedbackToast?.undo).toBeTruthy();
-    expect(screen.getByText("1 of 1 decided")).toBeVisible();
+    expect(screen.getByText("All decided")).toBeVisible();
   });
 
   it("Accept on a replace sends the selected take, or the default one", async () => {
