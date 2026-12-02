@@ -76,7 +76,11 @@ export async function exerciseInviteAffordances(run: TouchRun): Promise<void> {
         sheet.getByRole("button", { name: `Collapse to ${name}`, exact: true });
       await settle(sheet);
       await expect(close).toBeFocused();
-      await expect(height).toHaveAttribute("aria-valuetext", "Half height");
+      const opensFull = viewport.textScale === true;
+      await expect(height).toHaveAttribute(
+        "aria-valuetext",
+        opensFull ? "Full height" : "Half height",
+      );
       const inviteEvidence: Record<string, unknown> = {
         viewport,
         theme,
@@ -85,96 +89,127 @@ export async function exerciseInviteAffordances(run: TouchRun): Promise<void> {
         opener: expectedOpenerBefore,
         focusBefore,
       };
-      inviteEvidence.halfInitial = await recordInviteGeometry(
-        page,
-        sheet,
-        "invite-half-initial",
-      );
-      await assertInviteGeometry(page, sheet, viewport, owner);
-      const initialHalf = await sheet.boundingBox();
-      if (!initialHalf)
-        throw new Error("The half Invite sheet has no geometry");
-      await expect(expand("full height")).toBeVisible();
-      await expect(collapse("strip")).toBeVisible();
-      inviteEvidence.initialTargets = await assertPaintedTargets([
-        close,
-        expand("full height"),
-        collapse("strip"),
-      ]);
+      if (opensFull) {
+        inviteEvidence.fullInitial = await recordInviteGeometry(
+          page,
+          sheet,
+          "invite-full-initial",
+        );
+        await assertInviteGeometry(page, sheet, viewport, owner);
+        await expect(height).toHaveValue("1");
+        await expect(height).toHaveAttribute("max", "1");
+        await page.keyboard.press("Escape");
+        await expect(dialog).toHaveCount(0);
+        await expect(expectedOpener).toBeFocused();
+        await openProjectDialog(page, "share");
+        await expect(dialog).toBeVisible();
+        await settle(sheet);
+        await expect(close).toBeFocused();
+        await expect(height).toHaveAttribute("aria-valuetext", "Full height");
+        await height.focus();
+        await height.press("ArrowDown");
+        await settleDrawer(sheet);
+        await expect(height).toHaveAttribute("aria-valuetext", "Strip");
+        await height.press("ArrowUp");
+        await settleDrawer(sheet);
+        await expect(height).toHaveAttribute("aria-valuetext", "Full height");
+        inviteEvidence.fullRestored = await recordInviteGeometry(
+          page,
+          sheet,
+          "invite-full-restored",
+        );
+      } else {
+        inviteEvidence.halfInitial = await recordInviteGeometry(
+          page,
+          sheet,
+          "invite-half-initial",
+        );
+        await assertInviteGeometry(page, sheet, viewport, owner);
+        const initialHalf = await sheet.boundingBox();
+        if (!initialHalf)
+          throw new Error("The half Invite sheet has no geometry");
+        await expect(expand("full height")).toBeVisible();
+        await expect(collapse("strip")).toBeVisible();
+        inviteEvidence.initialTargets = await assertPaintedTargets([
+          close,
+          expand("full height"),
+          collapse("strip"),
+        ]);
 
-      await page.keyboard.press("Escape");
-      await expect(dialog).toHaveCount(0);
-      await expect(expectedOpener).toBeFocused();
-      inviteEvidence.focusAfterEscape = await activeElement(page);
+        await page.keyboard.press("Escape");
+        await expect(dialog).toHaveCount(0);
+        await expect(expectedOpener).toBeFocused();
+        inviteEvidence.focusAfterEscape = await activeElement(page);
 
-      await openProjectDialog(page, "share");
-      await expect(dialog).toBeVisible();
-      await settle(sheet);
-      await expect(close).toBeFocused();
-      await expect(height).toHaveValue("1");
-      await height.focus();
-      await expect(height).toBeFocused();
-      await height.press("ArrowUp");
-      await settleDrawer(sheet);
-      await expect(height).toHaveValue("2");
-      await expect(height).toHaveAttribute("aria-valuetext", "Full height");
-      await height.press("ArrowDown");
-      await settleDrawer(sheet);
-      await expect(height).toHaveValue("1");
-      await expect(height).toHaveAttribute("aria-valuetext", "Half height");
-      await admittedPointerClick(page, expand("full height"));
-      await settleDrawer(sheet);
-      await expect(height).toHaveAttribute("aria-valuetext", "Full height");
-      inviteEvidence.full = await recordInviteGeometry(
-        page,
-        sheet,
-        "invite-full",
-      );
-      await assertInviteGeometry(page, sheet, viewport, owner);
-      const fullBox = await sheet.boundingBox();
-      if (!fullBox) throw new Error("The full Invite sheet has no geometry");
-      await admittedPointerClick(page, collapse("strip"));
-      await settleDrawer(sheet);
-      await expect(height).toHaveAttribute("aria-valuetext", "Strip");
-      await expect(height).toHaveValue("0");
-      await expect(expand("half height")).toBeVisible();
-      const peekBox = await sheet.boundingBox();
-      if (!peekBox) throw new Error("The peek Invite sheet has no geometry");
-      const peekBounds = await invitePeekBounds(page, sheet);
-      expect(peekBox.height).toBeGreaterThanOrEqual(peekBounds.minimum - 1);
-      expect(peekBox.height).toBeLessThanOrEqual(peekBounds.maximum + 1);
-      if (peekBounds.slotHeight > peekBounds.maximum + 1)
-        expect(peekBox.height).toBeLessThan(fullBox.height);
-      await assertInviteGeometry(page, sheet, viewport, owner);
-      inviteEvidence.peek = await recordInviteGeometry(
-        page,
-        sheet,
-        "invite-peek",
-      );
-      await expect(collapse("strip")).toHaveCount(0);
-      await admittedPointerClick(page, expand("half height"));
-      await settleDrawer(sheet);
-      await expect(height).toHaveAttribute("aria-valuetext", "Half height");
-      await expect(height).toHaveValue("1");
-      await expect(expand("full height")).toBeVisible();
-      const restoredHalf = await sheet.boundingBox();
-      if (!restoredHalf)
-        throw new Error("The half Invite sheet has no geometry");
-      expect(restoredHalf.height).toBeCloseTo(initialHalf.height, 0);
-      inviteEvidence.halfRestored = await recordInviteGeometry(
-        page,
-        sheet,
-        "invite-half-restored",
-      );
-      await admittedPointerClick(page, expand("full height"));
-      await settleDrawer(sheet);
-      await expect(height).toHaveAttribute("aria-valuetext", "Full height");
-      await expect(height).toHaveValue("2");
-      inviteEvidence.fullRestored = await recordInviteGeometry(
-        page,
-        sheet,
-        "invite-full-restored",
-      );
+        await openProjectDialog(page, "share");
+        await expect(dialog).toBeVisible();
+        await settle(sheet);
+        await expect(close).toBeFocused();
+        await expect(height).toHaveValue("1");
+        await height.focus();
+        await expect(height).toBeFocused();
+        await height.press("ArrowUp");
+        await settleDrawer(sheet);
+        await expect(height).toHaveValue("2");
+        await expect(height).toHaveAttribute("aria-valuetext", "Full height");
+        await height.press("ArrowDown");
+        await settleDrawer(sheet);
+        await expect(height).toHaveValue("1");
+        await expect(height).toHaveAttribute("aria-valuetext", "Half height");
+        await admittedPointerClick(page, expand("full height"));
+        await settleDrawer(sheet);
+        await expect(height).toHaveAttribute("aria-valuetext", "Full height");
+        inviteEvidence.full = await recordInviteGeometry(
+          page,
+          sheet,
+          "invite-full",
+        );
+        await assertInviteGeometry(page, sheet, viewport, owner);
+        const fullBox = await sheet.boundingBox();
+        if (!fullBox) throw new Error("The full Invite sheet has no geometry");
+        await admittedPointerClick(page, collapse("strip"));
+        await settleDrawer(sheet);
+        await expect(height).toHaveAttribute("aria-valuetext", "Strip");
+        await expect(height).toHaveValue("0");
+        await expect(expand("half height")).toBeVisible();
+        const peekBox = await sheet.boundingBox();
+        if (!peekBox) throw new Error("The peek Invite sheet has no geometry");
+        const peekBounds = await invitePeekBounds(page, sheet);
+        expect(peekBox.height).toBeGreaterThanOrEqual(peekBounds.minimum - 1);
+        expect(peekBox.height).toBeLessThanOrEqual(peekBounds.maximum + 1);
+        if (peekBounds.slotHeight > peekBounds.maximum + 1)
+          expect(peekBox.height).toBeLessThan(fullBox.height);
+        await assertInviteGeometry(page, sheet, viewport, owner);
+        inviteEvidence.peek = await recordInviteGeometry(
+          page,
+          sheet,
+          "invite-peek",
+        );
+        await expect(collapse("strip")).toHaveCount(0);
+        await admittedPointerClick(page, expand("half height"));
+        await settleDrawer(sheet);
+        await expect(height).toHaveAttribute("aria-valuetext", "Half height");
+        await expect(height).toHaveValue("1");
+        await expect(expand("full height")).toBeVisible();
+        const restoredHalf = await sheet.boundingBox();
+        if (!restoredHalf)
+          throw new Error("The half Invite sheet has no geometry");
+        expect(restoredHalf.height).toBeCloseTo(initialHalf.height, 0);
+        inviteEvidence.halfRestored = await recordInviteGeometry(
+          page,
+          sheet,
+          "invite-half-restored",
+        );
+        await admittedPointerClick(page, expand("full height"));
+        await settleDrawer(sheet);
+        await expect(height).toHaveAttribute("aria-valuetext", "Full height");
+        await expect(height).toHaveValue("2");
+        inviteEvidence.fullRestored = await recordInviteGeometry(
+          page,
+          sheet,
+          "invite-full-restored",
+        );
+      }
       inviteEvidence.scroll = await qualifyInviteScroll(page, sheet, viewport);
       if (ownsStudioAxe(owner))
         await expectPageAxeClean(page, ".bottom-sheet-chrome");
