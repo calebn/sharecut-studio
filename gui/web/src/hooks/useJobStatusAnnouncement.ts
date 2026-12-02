@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef } from "react";
 import { joinJobCopy } from "../state/jobCopy";
 import type { JobChipObservation } from "../state/types";
 import { useDaw } from "../state/useDaw";
-import { modelNeededOfJob, notDownloadedLine } from "../utils/apiError";
 import { isTerminalJobStatus } from "../utils/pipeline";
-import { jobHeadline, pipelineStateSentence } from "../utils/pipelineProgress";
-import { plainError } from "../utils/plainError";
+import {
+  jobFailureLine,
+  pipelineStateSentence,
+} from "../utils/pipelineProgress";
 
 export function useJobStatusAnnouncement(): void {
   const {
@@ -28,22 +29,13 @@ export function useJobStatusAnnouncement(): void {
   const chipJob = activityJob ?? pipelineJob;
   const jobId = chipJob?.id;
   const jobStatus = chipJob?.status;
-  const chipModel = chipJob ? modelNeededOfJob(chipJob) : null;
-  const modelFailed = chipModel !== null;
-  const jobMessage = chipModel
-    ? notDownloadedLine(chipModel)
-    : chipJob && jobHeadline(chipJob);
+  const jobMessage = chipJob && jobFailureLine(chipJob);
   const jobKind = chipJob?.kind;
   const chipTerminal = jobStatus != null && isTerminalJobStatus(jobStatus);
 
   const observation = useMemo<JobChipObservation | null>(() => {
     if (!jobStatus) return null;
-    const detail =
-      jobStatus === "error"
-        ? jobMessage && (modelFailed ? jobMessage : plainError(jobMessage))
-        : jobStatus === "cancelled"
-          ? ""
-          : jobMessage;
+    const detail = jobStatus === "cancelled" ? "" : jobMessage;
     return {
       id: jobId,
       kind: jobKind,
@@ -54,14 +46,7 @@ export function useJobStatusAnnouncement(): void {
         activityRunningCount > 1 && `${activityRunningCount} activities`,
       ]),
     };
-  }, [
-    jobId,
-    jobKind,
-    jobStatus,
-    jobMessage,
-    modelFailed,
-    activityRunningCount,
-  ]);
+  }, [jobId, jobKind, jobStatus, jobMessage, activityRunningCount]);
   const observed = useRef<{
     epoch: number;
     observation: JobChipObservation | null;

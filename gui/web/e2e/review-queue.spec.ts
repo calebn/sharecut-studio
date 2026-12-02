@@ -347,3 +347,63 @@ for (const [width, height, split] of [
     });
   });
 }
+
+test("a Find more refused by the unchecked transcript says so plainly and Check the transcript opens the check", async ({
+  page,
+}) => {
+  await withShareableProject(
+    async (projectPath) => {
+      await page.route("**/api/pipeline/run", async (route) => {
+        await route.fulfill({
+          status: 409,
+          contentType: "application/json",
+          headers: { "X-Sharecut-Error-Code": "transcript_refine_required" },
+          body: JSON.stringify({
+            detail:
+              "Transcript refine is required. Run podcast-transcript-refine, then `podcast transcript refine-done`.",
+          }),
+        });
+      });
+      await openQueue(page, projectPath);
+      await expect(
+        page.getByRole("button", { name: "Checks, 1" }),
+      ).toBeVisible();
+      const findMore = page.getByRole("button", {
+        name: "Find more",
+        exact: true,
+      });
+      await expect(findMore).toBeEnabled();
+      await findMore.click();
+      await page
+        .getByRole("dialog", { name: "Find more again?" })
+        .getByRole("button", { name: "Find more", exact: true })
+        .click();
+      await page
+        .getByRole("button", {
+          name: "Details for Could not find more suggestions",
+        })
+        .click();
+      await expect(
+        page.getByText(
+          "The transcript isn't checked yet. Check it, then try again.",
+        ),
+      ).toBeVisible();
+      await expect(page.locator("body")).not.toContainText(
+        /podcast-transcript|podcast transcript|command palette/,
+      );
+      await expect(
+        page.getByRole("button", { name: "Try again", exact: true }),
+      ).toHaveCount(0);
+      await page
+        .getByRole("button", { name: "Check the transcript", exact: true })
+        .click();
+      await expect(
+        page.getByRole("heading", {
+          name: "Check the transcript before cutting",
+        }),
+      ).toBeVisible();
+    },
+    undefined,
+    queueProject,
+  );
+});

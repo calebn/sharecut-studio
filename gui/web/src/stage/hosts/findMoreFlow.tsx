@@ -12,8 +12,10 @@ import { useDawStore } from "../../state/dawStore";
 import {
   errorMessage,
   isModelNeeded,
+  isRefineGate,
   type ModelNeeded,
   notDownloadedLine,
+  TRANSCRIPT_REFINE_PLAIN,
 } from "../../utils/apiError";
 import {
   type FindMoreFlow,
@@ -53,10 +55,13 @@ export function FindMoreFlowProvider({ children }: { children: ReactNode }) {
       }
     } catch (error) {
       if (!ownsRequest(request)) return;
+      const gated = isRefineGate(error);
       const refused = isModelNeeded(error)
         ? notDownloadedLine(error.model)
-        : errorMessage(error);
-      setRun({ path, jobId: null, error: refused });
+        : gated
+          ? TRANSCRIPT_REFINE_PLAIN
+          : errorMessage(error);
+      setRun({ path, jobId: null, error: refused, gated });
       store.announceStatus("Could not find more suggestions.", {
         tone: "error",
       });

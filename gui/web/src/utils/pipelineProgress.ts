@@ -1,5 +1,10 @@
 import type { PipelineJobSnapshot } from "../types/pipeline";
-import { modelNeededOfJob, notDownloadedLine } from "./apiError";
+import {
+  modelNeededOfJob,
+  notDownloadedLine,
+  TRANSCRIPT_REFINE_PLAIN,
+  TRANSCRIPT_REFINE_REQUIRED_CODE,
+} from "./apiError";
 import { isAnalyzeJob, isPipelineKindJob } from "./pipeline";
 import { plainError } from "./plainError";
 import { stepActivity } from "./prepareRows";
@@ -117,6 +122,18 @@ export function pipelineKindLabel(
   return "Activity";
 }
 
+export function jobFailureLine(job: PipelineJobSnapshot): string | undefined {
+  const model = modelNeededOfJob(job);
+  if (model) return notDownloadedLine(model);
+  if (
+    job.status === "error" &&
+    job.error_code === TRANSCRIPT_REFINE_REQUIRED_CODE
+  )
+    return TRANSCRIPT_REFINE_PLAIN;
+  const text = jobHeadline(job);
+  return text && job.status === "error" ? plainError(text) : text;
+}
+
 /** Compact chip text for a live job. */
 export function pipelineChromeLabel(
   job: PipelineJobSnapshot,
@@ -124,10 +141,8 @@ export function pipelineChromeLabel(
 ): string {
   const parts = [pipelineStateSentence(job)];
   if (job.status === "cancelled") return parts[0]!;
-  const model = modelNeededOfJob(job);
-  const text = model ? notDownloadedLine(model) : jobHeadline(job);
   const headline = truncateHeadline(
-    text && job.status === "error" && !model ? plainError(text) : text,
+    jobFailureLine(job),
     options?.headlineMax ?? 48,
   );
   if (headline) {

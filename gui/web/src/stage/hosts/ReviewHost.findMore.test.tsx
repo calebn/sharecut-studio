@@ -2,7 +2,11 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { loadPipelineConfig, startPipelineRun } from "../../api";
+import {
+  loadPipelineConfig,
+  loadTranscriptCheck,
+  startPipelineRun,
+} from "../../api";
 import type { Question } from "../../feedback/ask";
 import { useDawStore } from "../../state/dawStore";
 import { answerQuestions } from "../../test/ask";
@@ -26,6 +30,7 @@ const confirm = vi.fn<(question: Question) => boolean | null>();
 vi.mock("../../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api")>()),
   loadPipelineConfig: vi.fn(),
+  loadTranscriptCheck: vi.fn(),
   startPipelineRun: vi.fn(),
 }));
 
@@ -86,7 +91,38 @@ function mount(pending = [hit], guestMode: string | null = null) {
 const setJob = (next: PipelineJobSnapshot | null) =>
   act(() => useDawStore.getState().setPipelineJob(next));
 
+const openDetails = () =>
+  userEvent.click(
+    screen.getByRole("button", {
+      name: "Details for Could not find more suggestions",
+    }),
+  );
+
+const pendingCheck = () =>
+  vi
+    .mocked(loadTranscriptCheck)
+    .mockImplementation(async () => checkStatus("pending"));
+
+const GATE = "The transcript isn't checked yet. Check it, then try again.";
+
+const checkStatus = (status: "pending" | "done") => ({
+  status,
+  clear: status !== "pending",
+  fingerprint: "fp",
+  notes: "",
+  updated_at: `${status}-at`,
+  hint: "Run podcast transcript refine-done.",
+  low_confidence_words: 0,
+  low_confidence_threshold: 0.7,
+  stale: false,
+  mode: "waive_unattended" as const,
+  source: "user" as const,
+});
+
 beforeEach(() => {
+  vi.mocked(loadTranscriptCheck)
+    .mockReset()
+    .mockImplementation(async () => checkStatus("done"));
   answerQuestions(confirm.mockReset().mockReturnValue(true));
   vi.mocked(loadPipelineConfig)
     .mockReset()
@@ -449,5 +485,93 @@ describe("Find more in the Review host", () => {
     expect(screen.queryByRole("button", { name: "Find more" })).toBeNull();
     expect(loadPipelineConfig).not.toHaveBeenCalled();
     expect(startPipelineRun).not.toHaveBeenCalled();
+  });
+
+  const gateRefusal = () =>
+    new ApiError(
+      "Run podcast transcript refine-done.",
+      "transcript_refine_required",
+      409,
+    );
+
+  it("shows the plain gate sentence and Check the transcript when the run is refused before it starts", async () => {
+    vi.mocked(startPipelineRun).mockRejectedValueOnce(gateRefusal());
+    pendingCheck();
+    mount([]);
+    await waitFor(async () => expect(await button()).toBeEnabled());
+    await screen.findByRole("region", { name: "Checks" });
+    await userEvent.click(await button());
+    await screen.findByRole("button", { name: "Check the transcript" });
+    await openDetails();
+    expect(screen.getByText(GATE)).toBeVisible();
+    expect(document.body).not.toHaveTextContent(
+      /A host can review the transcript|podcast transcript/,
+    );
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Check the transcript" }),
+    );
+    expect(
+      await screen.findByRole("heading", {
+        name: "Check the transcript before cutting",
+      }),
+    ).toBeVisible();
+  });
+
+  it("shows the plain gate sentence and Check the transcript when the started job fails on the gate", async () => {
+    pendingCheck();
+    mount([]);
+    await waitFor(async () => expect(await button()).toBeEnabled());
+    await screen.findByRole("region", { name: "Checks" });
+    await userEvent.click(await button());
+    await waitFor(() =>
+      expect(useDawStore.getState().pipelineJob?.id).toBe("job1"),
+    );
+    setJob(
+      job({
+        status: "error",
+        error: "Transcript refine is required. Run podcast-transcript-refine.",
+        error_code: "transcript_refine_required",
+      }),
+    );
+    await screen.findByRole("button", { name: "Check the transcript" });
+    await openDetails();
+    expect(screen.getByText(GATE)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Check the transcript" }),
+    ).toBeVisible();
+  });
+
+  it("offers Try again with the plain sentence when the transcript is already checked", async () => {
+    vi.mocked(loadTranscriptCheck).mockImplementation(async () =>
+      checkStatus("done"),
+    );
+    vi.mocked(startPipelineRun).mockRejectedValueOnce(gateRefusal());
+    mount([]);
+    await waitFor(async () => expect(await button()).toBeEnabled());
+    await userEvent.click(await button());
+    await screen.findByRole("button", { name: "Try again" });
+    await openDetails();
+    expect(screen.getByText(GATE)).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Check the transcript" }),
+    ).toBeNull();
+  });
+
+  it("leaves an ordinary run failure with its own text and Try again", async () => {
+    vi.mocked(startPipelineRun).mockRejectedValueOnce(
+      new ApiError("Disk is full.", "disk_full", 500),
+    );
+    mount([]);
+    await waitFor(async () => expect(await button()).toBeEnabled());
+    await userEvent.click(await button());
+    await screen.findByRole("button", { name: "Try again" });
+    await openDetails();
+    expect(screen.getByText("Disk is full.")).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Check the transcript" }),
+    ).toBeNull();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
   });
 });
