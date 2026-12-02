@@ -156,7 +156,9 @@ def test_whisper_pins_cover_the_catalog() -> None:
     assert set(WHISPER_PINS) == set(WHISPER_MODEL_IDS)
     names_seen = set()
     for model_id, pin in WHISPER_PINS.items():
-        assert pin.hf_repo == fw_utils._MODELS[model_id]
+        # faster-whisper still names a repo that moved (#3773); Studio loads the pinned
+        # snapshot by path, so only the pin's former names must include it.
+        assert fw_utils._MODELS[model_id] in (pin.hf_repo, *pin.former_repos)
         assert len(pin.revision) == 40
         assert all(c in "0123456789abcdef" for c in pin.revision)
         names = [name for name, _ in pin.file_sha256]
@@ -501,3 +503,36 @@ def test_whisper_bootstrap_command() -> None:
         "podcast bootstrap --component whisper --whisper-model small.en"
     )
     assert whisper_bootstrap_command("small.en", upgrade=True).endswith("small.en --upgrade")
+
+
+def test_turbo_pin_moved_to_dropbox_dash_and_keeps_the_old_name() -> None:
+    """The turbo repo moved (#3773): same commit and files, old cache folder adopted."""
+    pin = WHISPER_PINS["large-v3-turbo"]
+    assert pin.hf_repo == "dropbox-dash/faster-whisper-large-v3-turbo"
+    assert pin.former_repos == ("mobiuslabsgmbh/faster-whisper-large-v3-turbo",)
+    assert pin.revision == "0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf"
+    assert all(
+        not other.former_repos for size, other in WHISPER_PINS.items() if size != "large-v3-turbo"
+    )
+
+
+def test_turbo_cached_under_the_old_repo_name_loads_without_a_download(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A turbo download from before the move (#3773) is moved, not fetched again."""
+    import dataclasses
+
+    from model_pin_helpers import write_fake_files
+
+    cache = tmp_path / "whisper"
+    pin = WHISPER_PINS["large-v3-turbo"]
+    old = cache / f"models--{pin.former_repos[0].replace('/', '--')}"
+    manifest = write_fake_files(old / "snapshots" / pin.revision, pin.allow_patterns)
+    monkeypatch.setitem(
+        WHISPER_PINS, "large-v3-turbo", dataclasses.replace(pin, file_sha256=manifest)
+    )
+    monkeypatch.setattr("podcast_mcp.config.defaults.whisper_cache_dir", lambda: cache)
+
+    new = cache / "models--dropbox-dash--faster-whisper-large-v3-turbo" / "snapshots" / pin.revision
+    assert resolve_whisper_model_path("large-v3-turbo") == str(new)
+    assert not old.exists()

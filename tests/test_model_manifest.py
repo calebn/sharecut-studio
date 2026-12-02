@@ -690,3 +690,112 @@ def test_plain_http_hub_many_threads_keep_every_access_under_the_lock(
     assert fake.values["HF_HUB_DISABLE_XET"] is False
     assert model_manifest._plain_http_depth == 0
     assert fake.unlocked == []
+
+
+# --- A pinned repo that moved keeps its downloads (#3773) ---
+
+_OLD = "old-org/model"
+_NEW = "new-org/model"
+_REV = "0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf"
+
+
+def _moved_pin(manifest) -> PinnedSnapshot:
+    return PinnedSnapshot(_NEW, _REV, manifest, former_repos=(_OLD,))
+
+
+def _plant_hub_cache(cache: Path, repo: str, files: dict[str, bytes], rev: str = _REV):
+    """A real huggingface_hub cache layout: content in blobs, relative links in the snapshot."""
+    folder = cache / f"models--{repo.replace('/', '--')}"
+    manifest = []
+    for name, data in files.items():
+        digest = _sha256(data)
+        _write(folder / "blobs", digest, data)
+        link = folder / "snapshots" / rev / name
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(Path("..") / ".." / "blobs" / digest)
+        manifest.append((name, digest))
+    return folder, tuple(manifest)
+
+
+def test_resolve_moves_a_cache_kept_under_the_former_name(tmp_path: Path) -> None:
+    cache = tmp_path / "cache"
+    old, manifest = _plant_hub_cache(cache, _OLD, {"model.bin": b"weights", "config.json": b"{}"})
+    path = resolve_pinned_snapshot(_moved_pin(manifest), cache)
+    assert path == cache / "models--new-org--model" / "snapshots" / _REV
+    assert not old.exists()
+    assert (path / "model.bin").read_bytes() == b"weights"
+    assert manifest_mismatch(path, manifest) is None
+
+
+def test_adopt_leaves_both_folders_when_the_new_one_exists(tmp_path: Path) -> None:
+    cache = tmp_path / "cache"
+    old, manifest = _plant_hub_cache(cache, _OLD, {"model.bin": b"weights"})
+    new, _ = _plant_hub_cache(cache, _NEW, {"model.bin": b"weights"})
+    model_manifest.adopt_former_cache(_moved_pin(manifest), cache)
+    assert old.is_dir() and new.is_dir()
+
+
+def test_adopt_skips_a_former_cache_at_another_revision(tmp_path: Path) -> None:
+    cache = tmp_path / "cache"
+    old, manifest = _plant_hub_cache(cache, _OLD, {"model.bin": b"weights"}, rev="1" * 40)
+    with pytest.raises(PinnedSnapshotMissingError):
+        resolve_pinned_snapshot(_moved_pin(manifest), cache)
+    assert old.is_dir()
+    assert not (cache / "models--new-org--model").exists()
+
+
+def test_adopt_renames_a_linked_former_cache_as_a_link(tmp_path: Path) -> None:
+    cache = tmp_path / "cache"
+    real, manifest = _plant_hub_cache(tmp_path / "elsewhere", _OLD, {"model.bin": b"weights"})
+    cache.mkdir()
+    (cache / real.name).symlink_to(real, target_is_directory=True)
+    path = resolve_pinned_snapshot(_moved_pin(manifest), cache)
+    moved = cache / "models--new-org--model"
+    assert moved.is_symlink() and moved.resolve() == real.resolve()
+    assert not (cache / real.name).exists()
+    assert (path / "model.bin").read_bytes() == b"weights"
+
+
+def test_adopt_ignores_a_folder_another_process_moved_first(tmp_path: Path, monkeypatch) -> None:
+    cache = tmp_path / "cache"
+    old, manifest = _plant_hub_cache(cache, _OLD, {"model.bin": b"weights"})
+
+    def gone(*_a):
+        raise FileNotFoundError("moved by another process")
+
+    monkeypatch.setattr(model_manifest.os, "rename", gone)
+    model_manifest.adopt_former_cache(_moved_pin(manifest), cache)
+    assert old.is_dir()
+
+
+def test_adopt_keeps_going_when_the_move_fails(tmp_path: Path, monkeypatch, caplog) -> None:
+    cache = tmp_path / "cache"
+    old, manifest = _plant_hub_cache(cache, _OLD, {"model.bin": b"weights"})
+
+    def in_use(*_a):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(model_manifest.os, "rename", in_use)
+    monkeypatch.setattr(model_manifest, "_ADOPT_FAILURES_LOGGED", set())
+    with caplog.at_level(logging.INFO, logger=model_manifest.__name__):
+        model_manifest.adopt_former_cache(_moved_pin(manifest), cache)
+        model_manifest.adopt_former_cache(_moved_pin(manifest), cache)
+    assert old.is_dir()
+    assert caplog.text.count("former name") == 1  # status polls retry; log it once
+
+
+def test_download_moves_the_former_cache_before_fetching(tmp_path: Path, monkeypatch) -> None:
+    cache = tmp_path / "cache"
+    _, manifest = _plant_hub_cache(cache, _OLD, {"model.bin": b"weights"})
+    seen: list[bool] = []
+
+    def fake(repo, **kwargs):
+        assert repo == _NEW
+        seen.append((cache / "models--new-org--model" / "snapshots" / _REV).is_dir())
+        return str(cache / "models--new-org--model" / "snapshots" / _REV)
+
+    monkeypatch.setattr("huggingface_hub.snapshot_download", fake, raising=False)
+    path, mismatch = download_pinned_snapshot(_moved_pin(manifest), cache)
+    assert seen == [True]
+    assert mismatch is None
+    assert path == cache / "models--new-org--model" / "snapshots" / _REV

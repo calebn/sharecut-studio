@@ -76,6 +76,9 @@ class PinnedSnapshot:
     hf_repo: str
     revision: str
     file_sha256: FileManifest
+    # Repos this pin was published under before (same commit, same files). A cache kept under
+    # a former name is moved to ``hf_repo``'s folder instead of being downloaded again.
+    former_repos: tuple[str, ...] = ()
 
     @property
     def allow_patterns(self) -> list[str]:
@@ -184,8 +187,48 @@ _INCOMPLETE = ".incomplete"
 _STALE_PARTIAL_SEC = 3600.0
 
 
+def repo_cache_folder(cache_dir: Path, hf_repo: str) -> Path:
+    """The huggingface_hub cache folder for ``hf_repo`` under ``cache_dir``."""
+    return Path(cache_dir) / f"models--{hf_repo.replace('/', '--')}"
+
+
 def _blobs_dir(pin: PinnedSnapshot, cache_dir: Path) -> Path:
-    return cache_dir / f"models--{pin.hf_repo.replace('/', '--')}" / "blobs"
+    return repo_cache_folder(cache_dir, pin.hf_repo) / "blobs"
+
+
+def adopt_former_cache(pin: PinnedSnapshot, cache_dir: Path) -> None:
+    """Move a cache kept under one of ``pin.former_repos`` to ``pin.hf_repo``'s folder.
+
+    A repo that moves keeps its commit, so a snapshot already downloaded under the old name
+    is the same files: renaming the folder saves downloading it again. Only a folder holding
+    the pinned revision moves, and only while the new folder does not exist yet. Snapshot
+    links are relative (``../../blobs``), so they still resolve after the move, and a linked
+    folder is renamed as a link, its target left where it is. Every file is
+    still checked against the manifest when it is loaded or downloaded. Best effort: a
+    folder that cannot be moved (in use on Windows, or another process moved it first) is
+    left alone and the model is fetched under its new name as before.
+    """
+    target = repo_cache_folder(cache_dir, pin.hf_repo)
+    for former in pin.former_repos:
+        if os.path.lexists(target):
+            return
+        source = repo_cache_folder(cache_dir, former)
+        # A linked folder (say, to another drive) is renamed as a link; its target stays put.
+        if not (source / "snapshots" / pin.revision).is_dir():
+            continue
+        try:
+            os.rename(source, target)
+        except FileNotFoundError:
+            continue  # another process moved it first
+        except OSError as exc:
+            if (former, str(exc)) not in _ADOPT_FAILURES_LOGGED:  # status polls retry often
+                _ADOPT_FAILURES_LOGGED.add((former, str(exc)))
+                logger.info("kept %s under its former name %s: %s", pin.hf_repo, former, exc)
+            continue
+        logger.info("moved the cached %s to its new name %s", former, pin.hf_repo)
+
+
+_ADOPT_FAILURES_LOGGED: set[tuple[str, str]] = set()
 
 
 def _incomplete_names(blobs: Path) -> set[str]:
@@ -478,6 +521,7 @@ def resolve_pinned_snapshot(pin: PinnedSnapshot, cache_dir: Path) -> Path:
     from huggingface_hub import snapshot_download
     from huggingface_hub.errors import LocalEntryNotFoundError
 
+    adopt_former_cache(pin, cache_dir)
     try:
         path = Path(
             snapshot_download(
@@ -688,6 +732,7 @@ def download_pinned_snapshot(
     from huggingface_hub import snapshot_download
 
     cache_dir = Path(cache_dir)
+    adopt_former_cache(pin, cache_dir)
     child_failed_on_xet = False
 
     def fetch(force_download: bool) -> Path:

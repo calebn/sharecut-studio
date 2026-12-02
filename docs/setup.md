@@ -216,6 +216,16 @@ generic API key; `.gitleaks.toml` allowlists the two pin shapes in
 and `("<file>", "…")` manifest entries), so keep new pins in one of those
 shapes ([docs/testing.md § Credential history
 scanning](testing.md#credential-history-scanning)).
+A pinned repo that moves on Hugging Face keeps its commit and files, so its
+`PinnedSnapshot` names the new repo in `hf_repo` and the old ones in `former_repos`
+(#3773: `large-v3-turbo` moved from `mobiuslabsgmbh/faster-whisper-large-v3-turbo` to
+`dropbox-dash/faster-whisper-large-v3-turbo`). Before any local lookup or download,
+`adopt_former_cache` renames a `models--<old>` cache folder that holds the pinned revision to
+`models--<new>`, as long as the new folder does not exist yet; snapshot links are relative,
+so they still resolve (a linked folder is renamed as a link), and every file is still
+checked against the manifest. A folder that
+cannot be renamed (for example in use on Windows) is left in place and the model downloads
+under its new name; **Remove** frees both folders.
 `GET /api/bootstrap/status` and the Pipeline tab's component badges read one record per registry model
 (`model_status`): `id`, `label`, `purpose`, `tier` (`required` or `recommended`), `model`
 (the variant), `size` and `size_bytes` (`null` when unpinned; the word aligner carries its approximate size, the speaker model its pinned size; Whisper follows `?whisper_model=`),
