@@ -851,7 +851,7 @@ class JobManager:
                     )
                 return "Export complete", serialized_variant
             canonical_export = svc.export_audio(cfg.get("formats"), cancel_check=cancel_check)
-            return "Export complete", canonical_export.job_result()
+            return "Export complete", dict(canonical_export.job_result())
         if job.kind == "render_preview":
             if job.cancel_requested:
                 raise CancelledProgress(cancelled_copy(job.kind))
@@ -885,7 +885,8 @@ class JobManager:
                 on_model_wait=capture_retry,
             )
         job.result_step = run_result.last_step
-        return "Pipeline complete", run_result.job_result()
+        job_result = run_result.job_result()
+        return "Pipeline complete", None if job_result is None else dict(job_result)
 
 
 _SHARED_JOBS: JobManager | None = None

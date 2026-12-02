@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from mcp.server import MCPServer
@@ -23,7 +23,7 @@ from podcast_mcp.util.project_state import current_cancel_check
 
 
 def _run_message(
-    last_step: str, job_result: dict[str, Any] | None, notices: Sequence[str] = ()
+    last_step: str, job_result: Mapping[str, Any] | None, notices: Sequence[str] = ()
 ) -> str:
     """`Completed through <step>`, the export QC verdict lines when this run exported, then notices."""
     qc = job_result or {}
