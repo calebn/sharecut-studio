@@ -846,3 +846,31 @@ def test_origin_repo_reads_https_and_ssh_remotes(repo: Path) -> None:
         check=True,
     )
     assert receipts.origin_repo() == REPO
+
+
+def test_credentials_in_an_unreadable_origin_url_are_not_echoed(repo: Path, run: Run) -> None:
+    subprocess.run(
+        ["git", "remote", "set-url", "origin", "https://user:tok123@ghe.example.com/o/r.git"],
+        cwd=repo,
+        check=True,
+    )
+
+    code, _, err = run("gate", 1, "--pr", PR, "--head", HEAD)
+
+    assert code == 2
+    assert "tok123" not in err
+    assert "https://ghe.example.com/o/r.git" in err
+
+
+def test_credentials_in_git_stderr_are_not_echoed(monkeypatch: pytest.MonkeyPatch) -> None:
+    failed = subprocess.CompletedProcess(
+        [], 128, "", "fatal: unable to access 'https://tok123@ghe.example.com/o/r.git/'"
+    )
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: failed)
+
+    with pytest.raises(receipts.UsageError) as caught:
+        receipts.git("fetch")
+
+    assert str(caught.value) == (
+        "git fetch failed: fatal: unable to access 'https://ghe.example.com/o/r.git/'"
+    )

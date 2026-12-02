@@ -111,6 +111,7 @@ CHECK_RUNS_JQ = '.check_runs[]|[.id,.name,.status,(.conclusion//""),(.app.slug//
 CHECK_APP = "github-actions"
 EVIDENCE_REF = re.compile(r"commit:[0-9a-f]{7,40}|pr:\d+|https://github\.com/\S+")
 BLOB_NAME = re.compile(r"[0-9a-f]{64}")
+USERINFO = re.compile(r"(?<=://)[^/@\s]*@")
 ORIGIN_REPO = re.compile(
     r"(?:(?:https?|ssh|git)://(?:[^/@]*@)?|[^/@:]+@)?github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?"
 )
@@ -202,6 +203,11 @@ def now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
+def redact(text: str) -> str:
+    """Drop `user:token@` from URLs so credentials never reach an error message."""
+    return USERINFO.sub("", text)
+
+
 def git(*args: str) -> str:
     try:
         proc = subprocess.run(
@@ -212,7 +218,7 @@ def git(*args: str) -> str:
     except subprocess.TimeoutExpired as err:
         raise UsageError(f"git {' '.join(args)} timed out") from err
     if proc.returncode:
-        raise UsageError(f"git {' '.join(args)} failed: {proc.stderr.strip()}")
+        raise UsageError(f"git {' '.join(args)} failed: {redact(proc.stderr.strip())}")
     return proc.stdout.strip()
 
 
@@ -543,7 +549,7 @@ def origin_repo() -> str:
     url = git("remote", "get-url", "origin")
     match = ORIGIN_REPO.fullmatch(url)
     if match is None:
-        raise UsageError(f"cannot read OWNER/NAME from origin {url}; pass --repo")
+        raise UsageError(f"cannot read OWNER/NAME from origin {redact(url)}; pass --repo")
     return match.group(1)
 
 
