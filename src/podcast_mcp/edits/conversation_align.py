@@ -2372,26 +2372,29 @@ def apply_alignment_plans(
             recorded = align_meta.get(key)
             # A clip already at its recorded placement keeps the method that put it there,
             # so a re-run that moves nothing changes nothing.
-            if (
-                recorded is None
-                or abs(recorded.source_to_timeline_shift_sec - shift) > DURATION_EPS_SEC
-            ):
-                align_meta[key] = SpeakerIngestAlignment.from_source_to_timeline_shift(
-                    shift, align_method=plan.method
-                )
-            elif (
-                plan.method in (BLEED_LAG_KEPT_METHOD, "hold")
+            carries_bleed_lag = (
+                recorded is not None
+                and recorded.align_method == BLEED_LAG_METHOD
+                and plan.method in (BLEED_LAG_KEPT_METHOD, "hold")
                 and not plan.skipped_reason
                 and plan.candidate_offset_sec is None
-                and recorded.align_method == BLEED_LAG_METHOD
                 and (plan.method == BLEED_LAG_KEPT_METHOD or clip.timing is None)
-            ):
+            )
+            at_record = (
+                recorded is not None
+                and abs(recorded.source_to_timeline_shift_sec - shift) <= DURATION_EPS_SEC
+            )
+            if carries_bleed_lag:
                 if plan.method == "hold":
                     plan.offset_sec = shift - _reference_shift_at(clip, ref_clips)
                     plan.timing = None
                 else:
                     plan.timing = clip.timing.model_copy(deep=True) if clip.timing else None
                 plan.method = BLEED_LAG_METHOD
+            if not at_record:
+                align_meta[key] = SpeakerIngestAlignment.from_source_to_timeline_shift(
+                    shift, align_method=plan.method
+                )
 
     project.meta.ingest_alignment = align_meta or None
     refresh_timeline_duration(project)

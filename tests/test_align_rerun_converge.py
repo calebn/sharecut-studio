@@ -26,6 +26,7 @@ from podcast_mcp.models import EpisodeProject, ProjectMeta, Transcript, Transcri
 from podcast_mcp.pipeline import steps
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document import TimelineService
 from podcast_mcp.services.pipeline.service import PipelineService
 
 # Audra's track plays this far behind her copy on Caleb's mic.
@@ -36,6 +37,8 @@ GATE_LATE_SEC = 0.15
 RESUMES_SEC = 212.9
 # Below the lane's 0.12 s move, so the gate counts it as a large one.
 SMALL_LARGE_MOVE_SEC = 0.05
+# Under the 0.02 s the lane still sits off the reference after a 0.1 s nudge back.
+RESIDUAL_LARGE_MOVE_SEC = 0.01
 # Seconds cut off the end of each lane's file.
 TAIL_SEC = {"caleb": 0, "audra": 5, "lana": 9}
 
@@ -464,3 +467,30 @@ def test_a_held_lane_never_moved_by_bleed_lag_stays_hold_at_zero(tmp_path: Path)
         _align(ws)
         row = _audra_row(ws)
         assert (row["method"], row["offset_sec"]) == ("hold", 0.0)
+
+
+def test_a_nudge_and_a_wide_deadband_do_not_launder_a_bleed_lag_move_into_a_locked_record(
+    lagged: ProjectWorkspace,
+) -> None:
+    defaults = load_defaults()
+
+    def waive() -> str:
+        return ALIGN_GATE.require_or_waive_unattended(
+            lagged.project, defaults=defaults, unattended=True
+        )
+
+    _align(lagged, large_move_sec=RESIDUAL_LARGE_MOVE_SEC)
+    with pytest.raises(AlignAcceptRequiredError):
+        waive()
+    clip = _audra(lagged)
+    TimelineService(lagged).move_clips(
+        [{"clip_id": clip.id, "track_id": "audra", "timeline_start": clip.timeline_start + 0.1}]
+    )
+
+    _align(lagged, large_move_sec=RESIDUAL_LARGE_MOVE_SEC, bleed_lag_deadband_sec=0.5)
+
+    methods = {k: v.align_method for k, v in (lagged.project.meta.ingest_alignment or {}).items()}
+    assert "bleed_lag" in methods.values()
+    assert "bleed_lag_kept" not in methods.values()
+    with pytest.raises(AlignAcceptRequiredError):
+        waive()
