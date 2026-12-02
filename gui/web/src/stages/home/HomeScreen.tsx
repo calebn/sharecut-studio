@@ -19,7 +19,7 @@ import { HelpHost } from "../../home/HelpHost";
 import { useWindowFileDrop } from "../../hooks/useWindowFileDrop";
 import { ingestIntoNewProject, pickAudioFiles } from "../../ingest/ingestFiles";
 import { KitLibrary, useKitLibrary } from "../../kits";
-import { ModelsSheet, useModels } from "../../models";
+import { ModelsSheet, useModels, versionProblemSentence } from "../../models";
 import {
   SegmentLibrary,
   SegmentLibrarySheet,
@@ -386,11 +386,17 @@ export function HomeScreen() {
   );
 
   const desktop = isTauri() && !models.onPhone;
-  const noToolsNotice = toolsMissing(models)
-    ? desktop
-      ? NO_TOOLS_DESKTOP
-      : NO_TOOLS
-    : toolsUnsupportedSentence(models);
+  let noToolsNotice = toolsUnsupportedSentence(models);
+  if (toolsMissing(models)) {
+    const problem = models.tools.versionProblem;
+    if (desktop) {
+      noToolsNotice = NO_TOOLS_DESKTOP;
+    } else if (!models.onPhone && problem) {
+      noToolsNotice = versionProblemSentence(problem);
+    } else {
+      noToolsNotice = NO_TOOLS;
+    }
+  }
 
   const startFromFiles = useCallback(
     (files: File[]) => {

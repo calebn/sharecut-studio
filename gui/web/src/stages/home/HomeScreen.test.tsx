@@ -1491,6 +1491,11 @@ describe("HomeScreen", () => {
     });
 
     describe("with no audio tools", () => {
+      const wrongVersion: VersionProblem = {
+        kind: "unsupported",
+        found: { ffmpeg: "8.0.1", ffprobe: null },
+        needed: "9.0.2",
+      };
       const noTools = (versionProblem: VersionProblem | null = null) =>
         modelsApi({
           status: modelStatus(
@@ -1536,11 +1541,7 @@ describe("HomeScreen", () => {
 
       it("names the wrong FFmpeg version instead of saying to reinstall", async () => {
         window.sessionStorage.setItem(SETUP_DISMISSED_KEY, "1");
-        const models = noTools({
-          kind: "unsupported",
-          found: { ffmpeg: "8.0.1", ffprobe: null },
-          needed: "9.0.2",
-        });
+        const models = noTools(wrongVersion);
         rtlRender(
           <ModelsContext.Provider value={models}>
             <HomeScreen />
@@ -1627,11 +1628,33 @@ describe("HomeScreen", () => {
         expect(assign).not.toHaveBeenCalled();
       });
 
+      it.each(["Import audio", "Record"])(
+        "%s names the incompatible version in a browser",
+        async (action) => {
+          const user = userEvent.setup();
+          rtlRender(
+            <ModelsContext.Provider value={noTools(wrongVersion)}>
+              <HomeScreen />
+            </ModelsContext.Provider>,
+          );
+          await user.click(
+            await screen.findByRole("button", {
+              name: new RegExp(`^${action}`),
+            }),
+          );
+          expect(await screen.findByRole("alert")).toHaveTextContent(
+            "This computer has FFmpeg 8.0.1, but ShareCut needs 9.0.2 or a later 9.x.",
+          );
+          expect(pickFiles).not.toHaveBeenCalled();
+          expect(create).not.toHaveBeenCalled();
+        },
+      );
+
       it("points Import to Check again in the desktop app", async () => {
         tauri.on = true;
         const user = userEvent.setup();
         rtlRender(
-          <ModelsContext.Provider value={noTools()}>
+          <ModelsContext.Provider value={noTools(wrongVersion)}>
             <HomeScreen />
           </ModelsContext.Provider>,
         );
@@ -1643,6 +1666,24 @@ describe("HomeScreen", () => {
             "Audio tools are missing, so an episode can't start yet. Use Check again in Get ShareCut ready, then try again.",
           ),
         ).toBeInTheDocument();
+        expect(create).not.toHaveBeenCalled();
+      });
+
+      it("keeps the existing Import refusal on an iPhone", async () => {
+        tauri.on = true;
+        const user = userEvent.setup();
+        const models = { ...noTools(wrongVersion), onPhone: true };
+        rtlRender(
+          <ModelsContext.Provider value={models}>
+            <HomeScreen />
+          </ModelsContext.Provider>,
+        );
+        await user.click(
+          await screen.findByRole("button", { name: /^Import audio/ }),
+        );
+        expect(await screen.findByRole("alert")).toHaveTextContent(
+          "Audio tools are missing, so an episode can't start yet. Set them up above, then try again.",
+        );
         expect(create).not.toHaveBeenCalled();
       });
     });
