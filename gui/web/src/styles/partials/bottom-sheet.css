@@ -104,6 +104,10 @@ html[data-shell="phone"] .bottom-sheet-root {
   }
 }
 
+.bottom-sheet-root:has(> .bottom-sheet[data-over-header]) {
+  top: env(safe-area-inset-top);
+}
+
 .bottom-sheet-scrim {
   position: absolute;
   inset: 0;
@@ -332,6 +336,14 @@ html[data-shell="phone"] .bottom-sheet-root {
   flex: 1 1 8rem;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.bottom-sheet[data-tight] .bottom-sheet-header {
+  flex-wrap: nowrap;
+}
+
+.bottom-sheet[data-tight] .bottom-sheet-title {
+  flex: 1 1 0;
 }
 
 .bottom-sheet-title[tabindex="-1"]:focus {

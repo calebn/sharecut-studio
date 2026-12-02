@@ -20,6 +20,7 @@ import {
   DETENT_MOTION_ATTR,
   DRAWER_MOTION_ATTR,
   measureSlotFixed,
+  OVER_HEADER_ATTR,
   useDrawerSwipe,
 } from "./useDrawerSwipe";
 import { useKeepFocusInView } from "./useKeepFocusInView";
@@ -44,6 +45,11 @@ export type BottomSheetBackgroundPolicy = "interactive" | "dismiss";
  * changes parent (`sheetHost`), so turning the phone keeps the tree mounted.
  */
 export type SheetPlacement = "sheet" | "column";
+
+const TOUCH_MIN_REM = 2.75;
+const HALF_MAX_REM = 26.25;
+const FULL_MAX_REM = 56.25;
+export const LARGE_TEXT_ROOT_PX = 36;
 
 const DETENT_RANK: Record<DrawerDetent, number> = { peek: 0, half: 1, full: 2 };
 
@@ -218,7 +224,53 @@ export function BottomSheet({
       body.scrollTop = 0;
   }, [open, detent]);
   const isExpanded = expanded ?? size === expandedSize;
-  const current = drawer ? drawer.detent : isExpanded ? expandedSize : size;
+  const asked = drawer ? drawer.detent : isExpanded ? expandedSize : size;
+  const [crowded, setCrowded] = useState(false);
+  const [tight, setTight] = useState(false);
+  const tightRef = useRef(false);
+  const current = crowded && asked === "half" ? "full" : asked;
+  const watchSlot = open && drawer != null && asked !== "peek";
+  const canFull = drawer?.detents.includes("full") ?? false;
+  const settleSlot = (nextCrowded: boolean, nextTight: boolean) => {
+    tightRef.current = nextTight;
+    setCrowded(nextCrowded);
+    setTight(nextTight);
+  };
+  const measureSlot = () => {
+    const panel = panelRef.current;
+    const slot = panel?.parentElement;
+    if (!panel || !slot) {
+      settleSlot(false, false);
+      return;
+    }
+    panel.removeAttribute(OVER_HEADER_ATTR);
+    const slotHeight = slot.clientHeight;
+    const root =
+      Number.parseFloat(getComputedStyle(document.documentElement).fontSize) ||
+      16;
+    if (!watchSlot || slotHeight === 0 || root < LARGE_TEXT_ROOT_PX) {
+      settleSlot(false, false);
+      return;
+    }
+    const touch = TOUCH_MIN_REM * root;
+    const need = Math.max(chromeRef.current?.offsetHeight ?? 0, touch) + touch;
+    const margin = tightRef.current ? touch : 0;
+    const half = Math.min(slotHeight / 2, HALF_MAX_REM * root);
+    const squeezed = canFull && asked === "half" && half < need + margin;
+    const over = Math.min(slotHeight, FULL_MAX_REM * root) < need + margin;
+    settleSlot(squeezed, squeezed || over);
+    if (over) panel.setAttribute(OVER_HEADER_ATTR, "");
+  };
+  useLayoutEffect(measureSlot, [watchSlot, asked, host, canFull]);
+  useResizeObserver(
+    () => {
+      const slot = panelRef.current?.parentElement;
+      const chrome = chromeRef.current;
+      return slot && chrome ? [slot, chrome] : null;
+    },
+    measureSlot,
+    watchSlot,
+  );
 
   const motionFrom = useRef<DrawerDetent | undefined>(undefined);
   useLayoutEffect(() => {
@@ -281,48 +333,54 @@ export function BottomSheet({
   const resizeLabel = isExpanded
     ? (resizeLabels?.collapse ?? "Collapse")
     : (resizeLabels?.expand ?? "Expand");
-  const at = drawer ? drawer.detents.indexOf(drawer.detent) : -1;
+  const drawn = drawer
+    ? crowded && drawer.detent === "half"
+      ? "full"
+      : drawer.detent
+    : undefined;
+  const at = drawer && drawn ? drawer.detents.indexOf(drawn) : -1;
   const lowest = drawer?.detents[0];
   const higher = drawer?.detents[at + 1];
-  const resizeButtons = drawer ? (
-    <>
-      {at > 0 && lowest ? (
-        <Button
-          className="bottom-sheet-resize-action"
-          variant="link"
-          type="button"
-          aria-label={`Collapse to ${DETENT_TEXT[lowest].toLowerCase()}`}
-          title={`Collapse to ${DETENT_TEXT[lowest].toLowerCase()}`}
-          onClick={() => drawer.onDetentChange(lowest)}
-        >
-          <Icon name="restore" size={20} />
-        </Button>
-      ) : null}
-      {higher ? (
-        <Button
-          className="bottom-sheet-resize-action"
-          variant="link"
-          type="button"
-          aria-label={`Expand to ${DETENT_TEXT[higher].toLowerCase()}`}
-          title={`Expand to ${DETENT_TEXT[higher].toLowerCase()}`}
-          onClick={() => drawer.onDetentChange(higher)}
-        >
-          <Icon name="maximize" size={20} />
-        </Button>
-      ) : null}
-    </>
-  ) : onExpandedChange && !column ? (
-    <Button
-      className="bottom-sheet-resize-action"
-      variant="link"
-      type="button"
-      aria-label={resizeLabel}
-      title={resizeLabel}
-      onClick={() => onExpandedChange(!isExpanded)}
-    >
-      <Icon name={isExpanded ? "restore" : "maximize"} size={20} />
-    </Button>
-  ) : null;
+  const resizeButtons =
+    drawer && tight ? null : drawer ? (
+      <>
+        {at > 0 && lowest ? (
+          <Button
+            className="bottom-sheet-resize-action"
+            variant="link"
+            type="button"
+            aria-label={`Collapse to ${DETENT_TEXT[lowest].toLowerCase()}`}
+            title={`Collapse to ${DETENT_TEXT[lowest].toLowerCase()}`}
+            onClick={() => drawer.onDetentChange(lowest)}
+          >
+            <Icon name="restore" size={20} />
+          </Button>
+        ) : null}
+        {higher ? (
+          <Button
+            className="bottom-sheet-resize-action"
+            variant="link"
+            type="button"
+            aria-label={`Expand to ${DETENT_TEXT[higher].toLowerCase()}`}
+            title={`Expand to ${DETENT_TEXT[higher].toLowerCase()}`}
+            onClick={() => drawer.onDetentChange(higher)}
+          >
+            <Icon name="maximize" size={20} />
+          </Button>
+        ) : null}
+      </>
+    ) : onExpandedChange && !column ? (
+      <Button
+        className="bottom-sheet-resize-action"
+        variant="link"
+        type="button"
+        aria-label={resizeLabel}
+        title={resizeLabel}
+        onClick={() => onExpandedChange(!isExpanded)}
+      >
+        <Icon name={isExpanded ? "restore" : "maximize"} size={20} />
+      </Button>
+    ) : null;
 
   const panel = (
     <div
@@ -331,6 +389,7 @@ export function BottomSheet({
       role="dialog"
       aria-modal="false"
       aria-labelledby={title ? titleId : undefined}
+      data-tight={tight ? "" : undefined}
     >
       <div
         ref={chromeRef}
@@ -347,7 +406,7 @@ export function BottomSheet({
               max={drawer.detents.length - 1}
               step={1}
               value={at}
-              aria-valuetext={DETENT_TEXT[drawer.detent]}
+              aria-valuetext={DETENT_TEXT[drawn ?? drawer.detent]}
               onChange={(event) => {
                 const next = drawer.detents[Number(event.target.value)];
                 if (next) drawer.onDetentChange(next);
