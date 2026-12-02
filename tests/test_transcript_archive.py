@@ -309,3 +309,28 @@ def test_trim_restores_only_words_in_playable_source_pieces(minimal_project):
     assert [(entry.word.text, entry.word.start) for entry in transcript.archived_words] == [
         ("still skipped", 5.2)
     ]
+
+
+def test_archive_keeps_source_coverage_continuous_at_a_positive_timing_step(minimal_project):
+    from podcast_mcp.engines.transcript_sync import apply_batch_transcript_removes
+
+    project = _episode(minimal_project)
+    step_at = 4.103166034230716
+    clip = Clip.model_validate(
+        {
+            "id": "timed",
+            "track_id": "host",
+            "source_start": 2.2360480897374346,
+            "source_end": 8.396058242610897,
+            "timeline_start": 3600.1549722708024,
+            "timing": {"steps": [{"at": step_at, "delta_sec": 2.0}]},
+        }
+    )
+    project.clips = [clip]
+    transcript = project.transcripts[0]
+    transcript.words = [TranscriptWord(text="point", start=step_at, end=step_at)]
+    apply_batch_transcript_removes(
+        project, [(clip.timeline_start, clip.timeline_end)], {"host": [clip]}
+    )
+    assert transcript.words == []
+    assert [entry.word.text for entry in transcript.archived_words] == ["point"]
