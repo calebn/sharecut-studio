@@ -541,6 +541,30 @@ inventory or named source/tests; it does not imply every profile was run here.
 | Physical iOS Safari, Android Chrome, stylus, trackpad, OS gestures and assistive tech | **External pending #301.** Browser automation is not hardware evidence. |
 | Gesture library comparison and independent adoption review | **Compared and decided (#1078).** Native Pointer Events stay and no new dependency is adopted; see the comparison below. |
 
+### Automated interruption and placement follow-up (#1034)
+
+- Desktop Chromium confirms that a held clip previews locally, snaps from 7 s
+  to an exact 27 s snap target on another track, saves one move, and returns to 7 s on Undo
+  (`inventory-audit.spec.ts`). The unsnapped path and touch precision are
+  separate. The existing mouse, pen, and second-pointer unit receipts above
+  still describe their narrower coverage.
+- A phone chooser cancels before and after its long press latches on synthetic
+  page hide or tab hide. The late release cannot reopen it or write an edit,
+  and a new hold still opens the chooser (`touch-chooser.spec.ts`). Synthetic
+  blur, page hide, and tab hide during fade, direct trim, jog trim, and envelope
+  drags leave no drag or armed state before release, save nothing, and permit a
+  later drag to save once (`touch-rotation-drags.spec.ts`). Rotation covers both
+  the retained and replaced phone shell.
+- Phone Mix restores its visible and accessible fader value after a refused
+  save in two appearance and viewport combinations. The refused edit leaves
+  persisted mix and History unchanged, and a fresh drag saves once and can
+  be undone (`phone-mix.spec.ts`).
+
+These are real-app Chromium runs using synthetic projects and browser input.
+Page lifecycle events are dispatched by the tests. Physical backgrounding and
+device-specific input remain in #960. The task comparisons above remain
+separate.
+
 ## Measured browser result
 
 At 360×800 with the normal 16px root font, Expand measured 54.67×25.59 CSS
