@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import shlex
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -197,7 +198,9 @@ def pipeline_analyze_cmd(
     _echo_analyze_report(result, project, overrides)
 
 
-def _echo_analyze_report(result: dict[str, Any], project: Path, overrides: dict[str, Any]) -> None:
+def _echo_analyze_report(
+    result: Mapping[str, Any], project: Path, overrides: dict[str, Any]
+) -> None:
     from podcast_mcp.services.pipeline import config_assignments
     from podcast_mcp.util.dicts import deep_merge
 

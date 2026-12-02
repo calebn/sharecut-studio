@@ -31,6 +31,15 @@ from podcast_mcp.pipeline.meta import (
     step_noop_reason,
 )
 from podcast_mcp.pipeline.runner import ORDERED_STEP_NAMES, STEP_NAMES
+from podcast_mcp.services.pipeline.config_results import (
+    AnalyzeWorkingSetResult,
+    ComponentStatuses,
+    ConfigPayload,
+    FfmpegStatus,
+    PipelineTuning,
+    Reason,
+    TrackRow,
+)
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.dicts import deep_merge, get_by_path
 from podcast_mcp.util.progress import raise_if_cancel_requested, resolve_progress_task
@@ -328,7 +337,7 @@ def _transcribes(
     return TRANSCRIBE_STEP in {name for name, _ in selected}
 
 
-def component_status(*, whisper_model: str | None = None) -> dict[str, Any]:
+def component_status(*, whisper_model: str | None = None) -> ComponentStatuses:
     """Host component readiness for Pipeline badges.
 
     ``whisper.state`` is ``installed`` only with both the faster-whisper import **and** on-disk
@@ -339,7 +348,7 @@ def component_status(*, whisper_model: str | None = None) -> dict[str, Any]:
     from podcast_mcp.engines.models.whisper import resolve_whisper_model
     from podcast_mcp.services.pipeline.bootstrap import model_status
 
-    out: dict[str, Any] = {}
+    ffmpeg: FfmpegStatus
     try:
         from podcast_mcp.util.binaries import (
             IN_PROCESS_SOURCE,
@@ -353,43 +362,48 @@ def component_status(*, whisper_model: str | None = None) -> dict[str, Any]:
         if pair.is_in_process:
             problem = in_process_problem()
             ok = problem is None
-            out["ffmpeg"] = {
+            ffmpeg = {
                 "state": "installed" if ok else "missing",
                 "source": IN_PROCESS_SOURCE,
-                **({} if problem is None else {"hint": problem}),
             }
+            if problem is not None:
+                ffmpeg["hint"] = problem
         else:
             ok = pair.is_available()
-            out["ffmpeg"] = {
+            ffmpeg = {
                 "state": "installed" if ok else "missing",
                 "path": path,
-                **(
-                    {}
-                    if ok
-                    else {
-                        "hint": "Install a matching FFmpeg 9.0.2 or later 9.x pair; see docs/setup.md"
-                    }
-                ),
             }
+            if not ok:
+                ffmpeg["hint"] = (
+                    "Install a matching FFmpeg 9.0.2 or later 9.x pair; see docs/setup.md"
+                )
     except FFmpegPairResolutionError as exc:
-        out["ffmpeg"] = {"state": "missing", "hint": str(exc)}
+        ffmpeg = {"state": "missing", "hint": str(exc)}
 
+    whisper: Mapping[str, Any]
     try:
         import faster_whisper  # noqa: F401
 
-        out["whisper"] = model_status("whisper", resolve_whisper_model(requested=whisper_model))
+        whisper = model_status("whisper", resolve_whisper_model(requested=whisper_model))
     except Exception as exc:
-        out["whisper"] = {
+        whisper = {
             "state": "missing",
             "hint": f"faster-whisper unavailable: {exc}",
         }
 
-    out["rnnoise"] = model_status("rnnoise")
+    rnnoise = model_status("rnnoise")
 
     # A recommended model: the Pipeline tab lists it as missing only when forced alignment is
     # explicitly on without it (`forced_alignment.blocked`).
-    out["word-aligner"] = model_status("word-aligner")
-    return out
+    word_aligner = model_status("word-aligner")
+
+    return {
+        "ffmpeg": ffmpeg,
+        "whisper": whisper,
+        "rnnoise": rnnoise,
+        "word-aligner": word_aligner,
+    }
 
 
 class PipelineConfigStore:
@@ -560,7 +574,7 @@ def prosody_params_for(project_path: Path | str) -> ProsodyParams | None:
     return ProsodyParams.from_defaults(staged) if staged is not None else None
 
 
-def build_config_payload(project_path: Path | str) -> dict[str, Any]:
+def build_config_payload(project_path: Path | str) -> ConfigPayload:
     from podcast_mcp.engines.models.whisper import catalog_payload
 
     ws = config_store().get(project_path)
@@ -590,17 +604,18 @@ def _reason(
     evidence: dict[str, Any],
     *,
     track_id: str | None = None,
-    **extra: Any,
-) -> dict[str, Any]:
+    suggested_skip_steps: list[str] | None = None,
+) -> Reason:
     """One Analyze reason: what was found, why (``evidence``: measured values + thresholds)."""
-    out: dict[str, Any] = {"code": code, "message": message, "evidence": evidence}
+    out: Reason = {"code": code, "message": message, "evidence": evidence}
     if track_id is not None:
         out["track_id"] = track_id
-    out.update(extra)
+    if suggested_skip_steps is not None:
+        out["suggested_skip_steps"] = suggested_skip_steps
     return out
 
 
-def _track_evidence(row: dict[str, Any]) -> dict[str, Any]:
+def _track_evidence(row: dict[str, Any]) -> TrackRow:
     """Per-track numbers from one ``analyze_cleanup`` row (kept even when no reason fires)."""
     health = row.get("health") or {}
     hum_val = health.get("hum")
@@ -695,7 +710,7 @@ def suggest_pipeline_tuning(
     *,
     base_config: dict[str, Any] | None = None,
     cancel_check: Callable[[], bool] | None = None,
-) -> dict[str, Any]:
+) -> PipelineTuning:
     """Heuristic Analyze: propose config patches from cleanup/health signals.
 
     ``cancel_check`` stops the scan between dialogue tracks (``CancelledProgress``).
@@ -714,12 +729,12 @@ def suggest_pipeline_tuning(
         project, policy=policy, defaults=base, cancel_check=cancel_check
     )
     proposed = copy.deepcopy(base)
-    reasons: list[dict[str, Any]] = []
+    reasons: list[Reason] = []
     effects = dict(proposed.get("effects") or {})
     base_effects = dict(base.get("effects") or {})
     presets = resolve_presets(defaults)
     gate_overreach = False
-    track_rows: dict[str, dict[str, Any]] = {}
+    track_rows: dict[str, TrackRow] = {}
 
     for row in report.get("tracks") or []:
         tid = row.get("track_id", "?")
@@ -916,7 +931,7 @@ def analyze_working_set(
     *,
     apply: bool,
     cancel_check: Callable[[], bool] | None = None,
-) -> dict[str, Any]:
+) -> AnalyzeWorkingSetResult:
     """Analyze against the staged working set; with ``apply``, merge only its patches back.
 
     Shared by the GUI ``kind=analyze`` job (``POST /api/pipeline/analyze``) and MCP
@@ -931,11 +946,22 @@ def analyze_working_set(
         # A cancel after this check still applies; the job keeps result (applied) on its cancelled snapshot.
         raise_if_cancel_requested(cancel_check, ANALYZE_CANCELLED)
         store.apply_patches(project_path, result["patches"])
-        result["applied"] = True
-        result["config"] = build_config_payload(project_path)
-    else:
-        result["applied"] = False
-    return result
+        applied: AnalyzeWorkingSetResult = {
+            "proposed_config": result["proposed_config"],
+            "patches": result["patches"],
+            "reasons": result["reasons"],
+            "report_summary": result["report_summary"],
+            "applied": True,
+        }
+        applied["config"] = build_config_payload(project_path)
+        return applied
+    return {
+        "proposed_config": result["proposed_config"],
+        "patches": result["patches"],
+        "reasons": result["reasons"],
+        "report_summary": result["report_summary"],
+        "applied": False,
+    }
 
 
 def _defaults_have_path(defaults: Mapping[str, Any], path: str) -> bool:
