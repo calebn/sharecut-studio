@@ -25,6 +25,8 @@ type ChooserDemoProps = {
   initialOpen?: boolean;
   /** True drops the page padding, so the box is as wide as the phone, as the timeline's is. */
   flush?: boolean;
+  /** The box's height in px, for a short screen. */
+  height?: number;
 };
 
 const box: CSSProperties = {
@@ -70,6 +72,7 @@ export function ChooserDemo({
   over: startOver,
   initialOpen = true,
   flush = false,
+  height = CHOOSER_BOX_HEIGHT,
 }: ChooserDemoProps) {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const press = useRef<Press | null>(null);
@@ -126,7 +129,7 @@ export function ChooserDemo({
             y: at.y,
           };
           return (
-            <div style={box}>
+            <div style={{ ...box, blockSize: height }}>
               <div style={lane} />
               <div
                 ref={surfaceRef}

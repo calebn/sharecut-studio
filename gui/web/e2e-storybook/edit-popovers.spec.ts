@@ -561,6 +561,7 @@ async function largeTextFan(
       return {
         left: r.left,
         right: r.right,
+        top: r.top,
         clipped: el.scrollWidth > el.clientWidth,
       };
     })
@@ -573,7 +574,15 @@ async function largeTextFan(
       document.documentElement.scrollWidth >
       document.documentElement.clientWidth,
   }));
-  return { context, page, surface, chips, caption, ...page_ };
+  return {
+    context,
+    page,
+    surface,
+    chips,
+    caption,
+    captionTop: caption?.top,
+    ...page_,
+  };
 }
 
 /** The chip diameter the math picks: the touch minimum, or what five fit between 16 px gutters. */
@@ -640,10 +649,19 @@ for (const width of [320, 393]) {
       surface.x + surface.width - 15.5,
     );
     expect(fan.scrolls).toBe(false);
+    const cap = fan.caption;
+    const capLeft = cap?.left ?? 0;
+    const capRight = cap?.right ?? 0;
+    const boxRight = surface.x + surface.width;
+    if (width === 393) {
+      expect(capRight - capLeft).toBeGreaterThan(
+        boxRight - (capLeft + capRight) / 2 + 1,
+      );
+    }
   });
 }
 
-test(`Stages/Edit/TargetChooser at a ${LARGE_ROOT_PX} px root draws four 66 px chips 70 px above the finger in a 393 px phone`, async ({
+test(`Stages/Edit/TargetChooser at a ${LARGE_ROOT_PX} px root draws four 66 px chips, the inner ones 70 px above the finger, in a 393 px phone`, async ({
   browser,
 }) => {
   const fan = await largeTextFan(browser, `${CHOOSER}--large-text`, 393);
@@ -660,6 +678,29 @@ test(`Stages/Edit/TargetChooser at a ${LARGE_ROOT_PX} px root draws four 66 px c
     .map((chip, i) => centre(chip).x - centre(plain[i]).x);
   expect(pitches.every((pitch) => pitch >= 78 - 0.5)).toBe(true);
   expect(fan.scrolls).toBe(false);
+  const press = fan.surface.y + 256;
+  for (const chip of plain) {
+    const rise = press - centre(chip).y;
+    expect(rise).toBeGreaterThanOrEqual(70 - 9 - 0.5);
+    expect(rise).toBeLessThanOrEqual(70 + 0.5);
+  }
+});
+
+test("Stages/Edit/TargetChooser at a 24 px root in a short box shrinks the chips and keeps the fan and caption inside it", async ({
+  browser,
+}) => {
+  const fan = await largeTextFan(browser, `${CHOOSER}--short-large-text`, 393);
+  await fan.context.close();
+  const { surface, chips } = fan;
+  expect(chips).toHaveLength(5);
+  const over = chips.find((chip) => chip.id === "word-1");
+  const plain = chips.filter((chip) => chip.id !== "word-1");
+  expect(plain[0].width).toBeCloseTo(56, 0);
+  expect(over?.width).toBeCloseTo(56 * 1.12, 0);
+  for (const chip of chips) {
+    expect(chip.y).toBeGreaterThanOrEqual(surface.y + 16 - 0.5);
+  }
+  expect(fan.captionTop ?? 0).toBeGreaterThanOrEqual(surface.y);
 });
 
 test("Stages/Edit/TargetChooser outlines the chip under a finger in the system highlight colour under forced colors, and keeps a visible border", async ({
