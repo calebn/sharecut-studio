@@ -556,6 +556,22 @@ def test_one_audit_focus_is_not_enough(run: Run, repo: Path, gh: Gh) -> None:
     assert reasons(gate(run)[2]) == ["audit needs 2 distinct focus values, found 1"]
 
 
+def test_audit_foci_that_differ_only_in_case_count_once(run: Run, repo: Path, gh: Gh) -> None:
+    log_steps(run)
+    plan = (*LANE_PLAN[:-1], ("audit", "Security", "lane-audit-b"))
+    ok_lanes(run, repo, plan)
+
+    assert reasons(gate(run)[2]) == ["audit needs 2 distinct focus values, found 1"]
+
+
+def test_a_blank_focus_is_refused(run: Run, repo: Path) -> None:
+    log_steps(run)
+
+    code, _, err = lane(run, repo, "gates", "  ", "lane-gates")
+
+    assert (code, reasons(err)) == (1, ["focus is required"])
+
+
 def test_a_fail_superseded_by_a_pass_still_refuses(run: Run, repo: Path, gh: Gh) -> None:
     full_ledger(run, repo)
     assert lane(run, repo, "gates", "main", "lane-failed", "FAIL")[0] == 0
