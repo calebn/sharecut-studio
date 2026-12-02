@@ -72,6 +72,10 @@ function restingHeight(panel: HTMLElement): number {
   return px;
 }
 
+function drawnDetent(panel: HTMLElement): DrawerDetent | undefined {
+  return DETENT_CLASS.exec(panel.className)?.[1] as DrawerDetent | undefined;
+}
+
 /**
  * Each detent's height in this slot. Half and full are shares of the slot,
  * measured by trying their class; the strip is as tall as its content, which
@@ -84,9 +88,7 @@ function detentHeights(
   stripPx: number | null,
 ): (readonly [DrawerDetent, number])[] {
   const original = panel.className;
-  const drawn =
-    (DETENT_CLASS.exec(original)?.[1] as DrawerDetent | undefined) ??
-    drawer.detent;
+  const drawn = drawnDetent(panel) ?? drawer.detent;
   const current = `bottom-sheet--${drawn}`;
   const lifted = panel.hasAttribute(OVER_HEADER_ATTR);
   const heights = drawer.detents.map((detent) => {
@@ -106,11 +108,28 @@ function detentHeights(
   return heights;
 }
 
+/**
+ * The height the CSS gives `detent` in this slot, read by trying its class on
+ * the panel and putting the drawn one back; null while a detent change is
+ * animating, since a transition would answer with the height it left.
+ */
+export function measureDetentHeight(
+  panel: HTMLElement,
+  detent: DrawerDetent,
+): number | null {
+  if (panel.hasAttribute(DETENT_MOTION_ATTR)) return null;
+  const drawn = drawnDetent(panel);
+  if (!drawn || drawn === detent) return restingHeight(panel);
+  panel.classList.replace(`bottom-sheet--${drawn}`, `bottom-sheet--${detent}`);
+  const height = restingHeight(panel);
+  panel.classList.replace(`bottom-sheet--${detent}`, `bottom-sheet--${drawn}`);
+  return height;
+}
+
 /** True when every detent measures the same height in this slot; unmeasurable (0 height) is false, mid-motion is null. */
 export function measureSlotFixed(
   panel: HTMLElement,
   detents: readonly DrawerDetent[],
-  current: DrawerDetent,
 ): boolean | null {
   if (
     panel.hasAttribute(DRAWER_MOTION_ATTR) ||
@@ -119,14 +138,7 @@ export function measureSlotFixed(
     return null;
   }
   const slot = panel.parentElement?.offsetHeight ?? 0;
-  const own = `bottom-sheet--${current}`;
-  const px = detents.map((detent) => {
-    if (detent === current) return restingHeight(panel);
-    panel.classList.replace(own, `bottom-sheet--${detent}`);
-    const height = restingHeight(panel);
-    panel.classList.replace(`bottom-sheet--${detent}`, own);
-    return height;
-  });
+  const px = detents.map((detent) => measureDetentHeight(panel, detent) ?? 0);
   if (slot <= 0 || px.length === 0 || px.some((h) => h <= 0)) return false;
   return Math.max(...px) - Math.min(...px) < 1;
 }

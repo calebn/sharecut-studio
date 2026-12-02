@@ -793,7 +793,11 @@ test.describe("End room from the Record header", () => {
         percent,
         async ({ host, sheet }) => {
           await settleSheet(sheet);
-          await expect(sheet).toHaveClass(/bottom-sheet--half/);
+          await expect(sheet).toHaveClass(
+            width === 375 && percent === 200
+              ? /bottom-sheet--full/
+              : /bottom-sheet--half/,
+          );
           const e = await sheetEdges(host);
           const chrome = await sheet
             .locator(".bottom-sheet-chrome")

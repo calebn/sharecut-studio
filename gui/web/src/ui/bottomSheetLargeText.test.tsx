@@ -7,34 +7,57 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeResizeObserver, stubResizeObserver } from "../test/resizeObserver";
-import { BottomSheet, LARGE_TEXT_ROOT_PX } from "./BottomSheet";
+import { BottomSheet } from "./BottomSheet";
 
 interface Layout {
   slot: number;
+  lift: number;
   chrome: (panel: HTMLElement) => number;
+  half?: (slot: number, root: number) => number;
   onPanelHeight?: (panel: HTMLElement) => void;
 }
 
-const layout: Layout = { slot: 0, chrome: () => 0 };
+const layout: Layout = { slot: 0, lift: 0, chrome: () => 0 };
+
+function rootPx(): number {
+  return Number.parseFloat(document.documentElement.style.fontSize) || 16;
+}
+
+function slotOf(root: HTMLElement | null): number {
+  const lifted = root?.querySelector(".bottom-sheet[data-over-header]");
+  return layout.slot + (lifted ? layout.lift : 0);
+}
 
 function heightOf(el: HTMLElement): number {
-  if (el.classList.contains("bottom-sheet-root")) return layout.slot;
+  if (el.classList.contains("bottom-sheet-root")) return slotOf(el);
   if (el.classList.contains("bottom-sheet-chrome")) {
     const panel = el.closest<HTMLElement>(".bottom-sheet");
     return panel ? layout.chrome(panel) : 0;
   }
-  if (el.classList.contains("bottom-sheet")) layout.onPanelHeight?.(el);
-  return 0;
+  if (!el.classList.contains("bottom-sheet")) return 0;
+  layout.onPanelHeight?.(el);
+  const slot = slotOf(el.parentElement);
+  const root = rootPx();
+  if (el.classList.contains("bottom-sheet--full"))
+    return Math.min(slot, 56.25 * root);
+  if (el.classList.contains("bottom-sheet--half"))
+    return (layout.half ?? ((s, r) => Math.min(s / 2, 26.25 * r)))(slot, root);
+  return layout.chrome(el);
 }
 
 function stubLayout(
   slot: number,
   chrome: Layout["chrome"] = () => 0,
-  onPanelHeight?: Layout["onPanelHeight"],
+  more: Partial<Layout> = {},
 ) {
-  layout.slot = slot;
-  layout.chrome = chrome;
-  layout.onPanelHeight = onPanelHeight;
+  Object.assign(layout, {
+    slot,
+    lift: 0,
+    chrome,
+    half: undefined,
+    onPanelHeight: undefined,
+    ...more,
+  });
 }
 
 function stubHeights() {
@@ -50,7 +73,7 @@ function stubHeights() {
   );
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
     function (this: HTMLElement) {
-      const h = this.classList.contains("bottom-sheet-root") ? layout.slot : 0;
+      const h = this.classList.contains("bottom-sheet-root") ? slotOf(this) : 0;
       return {
         x: 0,
         y: 0,
@@ -70,7 +93,12 @@ function setRoot(px: number) {
   document.documentElement.style.fontSize = `${px}px`;
 }
 
-function renderDrawerAt(detent: "peek" | "half" | "full") {
+type Detents = readonly ("peek" | "half" | "full")[];
+
+function renderDrawerAt(
+  detent: "peek" | "half" | "full",
+  detents: Detents = ["peek", "half", "full"],
+) {
   const onDetentChange = vi.fn();
   render(
     <BottomSheet
@@ -80,7 +108,7 @@ function renderDrawerAt(detent: "peek" | "half" | "full") {
       title="Invite"
       size={detent}
       drawer={{
-        detents: ["peek", "half", "full"],
+        detents,
         detent,
         onDetentChange,
         label: "Sheet height",
@@ -124,9 +152,9 @@ describe("BottomSheet at large text", () => {
     },
   );
 
-  it("keeps Half at the default text size in the same slot", () => {
+  it("keeps Half at the default text size when the same slot would squeeze it at large text", () => {
     setRoot(16);
-    stubLayout(382);
+    stubLayout(290, () => 400);
     const { panel } = renderDrawerAt("half");
     expect(panel).toHaveClass("bottom-sheet--half");
     expect(panel).not.toHaveClass("bottom-sheet--full");
@@ -144,10 +172,6 @@ describe("BottomSheet at large text", () => {
     stubLayout(382);
     const { panel } = renderDrawerAt("peek");
     expect(panel).toHaveClass("bottom-sheet--peek");
-  });
-
-  it("keeps the threshold at 200% of the default root size", () => {
-    expect(LARGE_TEXT_ROOT_PX).toBe(32);
   });
 
   it.each([16, 24, 28])(
@@ -173,23 +197,17 @@ describe("BottomSheet at large text", () => {
     const range = document.querySelector<HTMLInputElement>(
       ".bottom-sheet-detent",
     );
-    expect(range?.value).toBe("2");
+    expect(range?.value).toBe("1");
     expect(range).toHaveAttribute("aria-valuetext", "Full height");
     expect(document.querySelector('[aria-label^="Expand"]')).toBeNull();
   });
 
-  it("keeps a Half drawer drawn as Full at Full across a grab and measures Half against the real Half rule", () => {
+  it("keeps a squeezed sheet at Full across a grab and gives the drag no Half stop", () => {
     setRoot(40);
-    const seen: { cls: string; lifted: boolean }[] = [];
-    stubLayout(
-      200,
-      () => 0,
-      (panel) =>
-        seen.push({
-          cls: panel.className,
-          lifted: panel.hasAttribute("data-over-header"),
-        }),
-    );
+    const seen: string[] = [];
+    stubLayout(200, () => 0, {
+      onPanelHeight: (panel) => seen.push(panel.className),
+    });
     const { panel } = renderDrawerAt("half");
     expect(panel).toHaveClass("bottom-sheet--full");
     expect(panel).toHaveAttribute("data-over-header");
@@ -198,11 +216,137 @@ describe("BottomSheet at large text", () => {
     const chrome = document.querySelector(".bottom-sheet-chrome") as Element;
     fireEvent(chrome, createEvent.pointerDown(chrome, { pointerId: 2 }));
     expect(panel.className).toBe(before);
+    expect(panel).toHaveAttribute("data-over-header");
+    expect(seen.some((cls) => cls.includes("bottom-sheet--half"))).toBe(false);
+  });
+
+  it("keeps the drawer of a lifted sheet when the slot changes", () => {
+    setRoot(40);
+    stubResizeObserver();
+    stubLayout(150, () => 0, { lift: 80 });
+    const { panel } = renderDrawerAt("half");
     expect(panel).toHaveClass("bottom-sheet--full");
-    expect(panel).not.toHaveClass("bottom-sheet--half");
-    const half = seen.filter((s) => s.cls.includes("bottom-sheet--half"));
-    expect(half.length).toBeGreaterThan(0);
-    expect(half.every((s) => !s.lifted)).toBe(true);
+    expect(panel).toHaveAttribute("data-over-header");
+    expect(document.querySelector(".bottom-sheet-detent")).not.toBeNull();
+    layout.slot = 152;
+    const slot = document.querySelector(".bottom-sheet-root") as Element;
+    act(() => {
+      for (const ro of FakeResizeObserver.all) {
+        if (ro.targets.includes(slot)) ro.fire(slot);
+      }
+    });
+    expect(panel).toHaveClass("bottom-sheet--full");
+    expect(document.querySelector(".bottom-sheet-detent")).not.toBeNull();
+  });
+
+  it("drops the drawer of a slot where every detent is as tall as the slot", () => {
+    setRoot(16);
+    stubLayout(60, () => 0, { half: (slot) => slot });
+    renderDrawerAt("half", ["half", "full"]);
+    expect(document.querySelector(".bottom-sheet-detent")).toBeNull();
+    expect(document.querySelector(".bottom-sheet-grabber")).toBeNull();
+    expect(document.querySelector(".bottom-sheet-resize-action")).toBeNull();
+  });
+
+  it("measures Half from the CSS, so a Half that the short-screen rule keeps tall does not squeeze", () => {
+    setRoot(40);
+    stubLayout(290, () => 0, { half: (slot) => slot * 0.9 });
+    const { panel } = renderDrawerAt("half");
+    expect(panel).toHaveClass("bottom-sheet--half");
+    expect(panel).not.toHaveAttribute("data-tight");
+  });
+
+  it("does not lift over the header when the viewport is landscape, but still opens at Full", () => {
+    setRoot(40);
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("landscape"),
+    }));
+    stubLayout(150, () => 0, { lift: 80 });
+    const { panel } = renderDrawerAt("half");
+    expect(panel).toHaveClass("bottom-sheet--full");
+    expect(panel).toHaveAttribute("data-tight");
+    expect(panel).not.toHaveAttribute("data-over-header");
+  });
+
+  it("folds Half into Full for the slider and the buttons while Half is squeezed", () => {
+    setRoot(40);
+    stubLayout(382);
+    const { onDetentChange } = renderDrawerAt("half");
+    const range = document.querySelector<HTMLInputElement>(
+      ".bottom-sheet-detent",
+    ) as HTMLInputElement;
+    expect(range.max).toBe("1");
+    expect(range.value).toBe("1");
+    fireEvent.change(range, { target: { value: "0" } });
+    expect(onDetentChange).toHaveBeenCalledWith("peek");
+  });
+
+  it("keeps the lift and the drawer at Peek, where Expand names the height it opens", () => {
+    setRoot(40);
+    stubLayout(150, () => 0, { lift: 80 });
+    const { panel, onDetentChange } = renderDrawerAt("peek");
+    expect(panel).toHaveClass("bottom-sheet--peek");
+    expect(panel).toHaveAttribute("data-over-header");
+    expect(document.querySelector(".bottom-sheet-detent")).not.toBeNull();
+    const expand = document.querySelector<HTMLElement>(
+      '[aria-label="Expand to full height"]',
+    );
+    expect(expand).not.toBeNull();
+    fireEvent.click(expand as HTMLElement);
+    expect(onDetentChange).toHaveBeenCalledWith("full");
+  });
+
+  it("hands focus to Close when the Expand that was pressed leaves", () => {
+    setRoot(40);
+    stubLayout(382);
+    let detent: "peek" | "half" | "full" = "peek";
+    const view = (
+      <BottomSheet
+        open
+        onClose={() => undefined}
+        backgroundPolicy="interactive"
+        title="Invite"
+        size={detent}
+        drawer={{
+          detents: ["peek", "half", "full"],
+          detent,
+          onDetentChange: (next) => {
+            detent = next;
+          },
+          label: "Sheet height",
+        }}
+      >
+        <p>body</p>
+      </BottomSheet>
+    );
+    const { rerender } = render(view);
+    const expand = document.querySelector<HTMLElement>(
+      '[aria-label="Expand to full height"]',
+    ) as HTMLElement;
+    expand.focus();
+    expect(document.activeElement).toBe(expand);
+    fireEvent.click(expand);
+    rerender(
+      <BottomSheet
+        open
+        onClose={() => undefined}
+        backgroundPolicy="interactive"
+        title="Invite"
+        size={detent}
+        drawer={{
+          detents: ["peek", "half", "full"],
+          detent,
+          onDetentChange: () => undefined,
+          label: "Sheet height",
+        }}
+      >
+        <p>body</p>
+      </BottomSheet>,
+    );
+    expect(document.querySelector(".bottom-sheet-resize-action")).toBeNull();
+    expect(document.activeElement).toBe(
+      document.querySelector(".dialog-close"),
+    );
   });
 
   describe("tight header with the buttons hidden", () => {

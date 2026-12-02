@@ -63,4 +63,24 @@ describe("bottom sheet header at large text", () => {
     expect(tight).toHaveLength(1);
     expect(tight[0]).toMatch(/flex:\s*1 1 0;/);
   });
+
+  it("lets the lift over the header outrank the viewport-pan top, in specificity and in order", () => {
+    const lift =
+      "html .bottom-sheet-root:has(> .bottom-sheet[data-over-header])";
+    expect(rules(lift)).toHaveLength(1);
+    const pan =
+      'html[data-viewport-pan][data-shell="phone"] .bottom-sheet-root';
+    expect(css.indexOf(lift)).toBeGreaterThan(css.indexOf(pan));
+    const specificity = (selector: string) => {
+      const attrs = (selector.match(/\[[^\]]*\]/g) ?? []).length;
+      const classes = (selector.match(/\.[\w-]+/g) ?? []).length;
+      const elements = (selector.match(/(?:^|\s)[a-z]+/g) ?? []).length;
+      return [attrs + classes, elements];
+    };
+    const [liftWeight = 0, liftTags = 0] = specificity(lift);
+    const [panWeight = 0, panTags = 0] = specificity(pan);
+    expect(liftWeight * 100 + liftTags).toBeGreaterThanOrEqual(
+      panWeight * 100 + panTags,
+    );
+  });
 });

@@ -7,7 +7,7 @@ import { setRootFontSize } from "./rootFontSize";
 import {
   expectActionsInBody,
   expectActionsPinned,
-  expectNoResizeControls,
+  expectFullWithoutResizeButtons,
   expectResizes,
 } from "./segmentSheet";
 import { openProject, openToolsIfFolded } from "./stageNav";
@@ -425,8 +425,7 @@ for (const { cell, theme, reducedMotion } of withAppearance(CELLS)) {
         new RegExp(`bottom-sheet--${cell.detent}`),
       );
       if (cell.cramped) {
-        // One strip: no control to change the height with.
-        await expectNoResizeControls(again);
+        await expectFullWithoutResizeButtons(again);
       } else {
         await again
           .getByRole("button", {

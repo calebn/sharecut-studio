@@ -77,10 +77,12 @@ html[data-room-sheet][data-shell="phone"]:not([data-keyboard="open"])
   }
 }
 
-/* A phone's sheet never covers the header row, at any detent: its slot starts at
-   the header's bottom edge, so the Stage menu and Tools button stay reachable
-   while a selection is open. The clearance below then counts the rows under
-   the header only. */
+/* A phone's sheet never covers the header row, at any detent, except at large
+   text on a phone held upright, where even Full leaves no touch row of body
+   (`data-over-header`, set by BottomSheet): its slot starts at the header's
+   bottom edge, so the Stage menu and Tools button stay reachable while a
+   selection is open. The clearance below then counts the rows under the
+   header only. */
 html[data-shell="phone"] {
   --sheet-header-clearance: 0rem;
 }
@@ -104,7 +106,7 @@ html[data-shell="phone"] .bottom-sheet-root {
   }
 }
 
-.bottom-sheet-root:has(> .bottom-sheet[data-over-header]) {
+html .bottom-sheet-root:has(> .bottom-sheet[data-over-header]) {
   top: env(safe-area-inset-top);
 }
 
