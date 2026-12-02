@@ -61,21 +61,30 @@ describe("stageSlice", () => {
     expect(st().sourcePreview).toBeNull();
   });
 
-  it("reopening Record changes nothing and leaving it never resumes", () => {
+  it("reopening Record changes nothing", () => {
+    useDawStore.setState({ isPlaying: true });
     st().openStage("record");
     const before = st();
     st().openStage("record");
-    expect(st().isPlaying).toBe(before.isPlaying);
+    expect(st().isPlaying).toBe(false);
     expect(st().sourcePreviewGeneration).toBe(before.sourcePreviewGeneration);
-    useDawStore.setState({ isPlaying: true });
-    st().openStage("record");
-    expect(st().isPlaying).toBe(true);
-    useDawStore.setState({ isPlaying: false, stage: "edit" });
-    useDawStore.setState({ isPlaying: true });
+    expect(st().playheadSec).toBe(before.playheadSec);
+  });
+
+  it("leaving Record never resumes playback or a preview", () => {
+    useDawStore.setState({ isPlaying: true, playUntilSec: 9, playheadSec: 4 });
+    const playing: boolean[] = [];
+    const stop = useDawStore.subscribe((s) => playing.push(s.isPlaying));
     st().openStage("record");
     st().openStage("edit");
-    expect(st().isPlaying).toBe(false);
+    st().openStage("review");
+    st().openStage("edit");
+    stop();
+    expect(playing.slice(-1)).toEqual([false]);
+    expect(playing.every((value) => !value)).toBe(true);
+    expect(st().playUntilSec).toBeNull();
     expect(st().sourcePreview).toBeNull();
+    expect(st().playheadSec).toBe(4);
   });
 
   it("starts on Edit with nothing saved", () => {

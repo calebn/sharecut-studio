@@ -6,6 +6,7 @@ import { execute } from "../commands/execute";
 import { announceFailure } from "../commands/refusal";
 import { useDawStore } from "../state/dawStore";
 import { usesListenLayout } from "../state/stageRoutes";
+import { RECORD_NO_PLAYER_REASON } from "../state/transportAvailability";
 import {
   keymapHandoff,
   overlayOpen,
@@ -194,6 +195,14 @@ export function useDawKeymapListener(): void {
             return;
           }
           if (
+            result.status === "disabled" &&
+            !result.told &&
+            result.reason === RECORD_NO_PLAYER_REASON
+          ) {
+            useDawStore
+              .getState()
+              .announceStatus(RECORD_NO_PLAYER_REASON, { toast: false });
+          } else if (
             result.status === "disabled" &&
             !result.told &&
             (def.mutates || def.announcesRefusal)

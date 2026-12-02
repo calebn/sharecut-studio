@@ -959,6 +959,25 @@ it("announces the reason at error tone when a disabled result was not told", asy
   expect(s.feedbackToast?.tone).toBe("error");
 });
 
+it.each([
+  ["L", { key: "l", code: "KeyL" }],
+  ["K", { key: "k", code: "KeyK" }],
+])(
+  "says %s has no player on Record in the status line without a toast",
+  async (_name, init) => {
+    useDawStore.setState({ stage: "record", feedbackToast: null });
+    render(<KeymapHost />);
+    await act(async () => {
+      fireEvent.keyDown(screen.getByTestId("canvas"), init);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const s = useDawStore.getState();
+    expect(s.statusAnnouncement).toBe("Record has no player.");
+    expect(s.feedbackToast).toBeNull();
+    expect(s.isPlaying).toBe(false);
+  },
+);
+
 it("leaves Split, Undo, Backspace and the playhead keys to a focused Scrub field, but not Escape", async () => {
   render(
     <>

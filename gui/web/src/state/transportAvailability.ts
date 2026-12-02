@@ -2,6 +2,7 @@ import { episodeTransportBlocked } from "./transportSlice";
 import type { DawState, DawStore } from "./types";
 
 export const RECORD_NO_PLAYER_REASON = "Record has no player.";
+export const FOLLOW_ON_RECORD_REASON = "Leave Record to follow.";
 
 export type TransportAvailability = Readonly<{
   togglePlay: string | undefined;
@@ -11,7 +12,7 @@ export type TransportAvailability = Readonly<{
 export function transportAvailability(
   state: Readonly<
     Pick<DawState, "project" | "isPlaying" | "playStartSec"> &
-      Partial<Pick<DawStore, "stage">>
+      Pick<DawStore, "stage">
   >,
 ): TransportAvailability {
   if (episodeTransportBlocked(state)) {
