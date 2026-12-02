@@ -475,7 +475,7 @@ def test_a_kept_plan_stays_kept_at_a_record_another_method_made(tmp_path: Path) 
     assert project.clips[0].model_dump() == before
 
 
-def test_a_kept_plan_stays_kept_when_the_clip_sits_off_its_recorded_placement(
+def test_a_kept_plan_off_its_recorded_placement_keeps_a_bleed_lag_record_and_label(
     tmp_path: Path,
 ) -> None:
     project = _placed_by(tmp_path, "bleed_lag")
@@ -484,8 +484,8 @@ def test_a_kept_plan_stays_kept_when_the_clip_sits_off_its_recorded_placement(
 
     _apply(project, plan)
 
-    assert plan.method == "bleed_lag_kept"
-    assert _recorded_method(project) == "bleed_lag_kept"
+    assert plan.method == "bleed_lag"
+    assert _recorded_method(project) == "bleed_lag"
 
 
 def test_a_kept_plan_with_a_skipped_reason_is_not_relabelled(tmp_path: Path) -> None:
@@ -545,7 +545,7 @@ def test_a_hold_plan_carrying_a_candidate_stays_hold(tmp_path: Path) -> None:
     assert (plan.method, plan.offset_sec) == ("hold", 0.0)
 
 
-def test_a_hold_plan_off_its_recorded_placement_by_more_than_the_tolerance_stays_hold(
+def test_a_hold_plan_moved_off_its_recorded_bleed_lag_placement_keeps_a_bleed_lag_record_and_label(
     tmp_path: Path,
 ) -> None:
     project = _placed_by(tmp_path, "bleed_lag")
@@ -554,7 +554,8 @@ def test_a_hold_plan_off_its_recorded_placement_by_more_than_the_tolerance_stays
 
     _apply(project, plan)
 
-    assert plan.method == "hold"
+    assert (plan.method, plan.offset_sec) == ("bleed_lag", pytest.approx(0.38))
+    assert _recorded_method(project) == "bleed_lag"
 
 
 def test_a_legacy_piece_whose_edge_cuts_the_quiet_span_gets_no_timing() -> None:
