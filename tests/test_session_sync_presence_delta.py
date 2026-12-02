@@ -21,7 +21,7 @@ from podcast_mcp.services.session_sync.presence_delta import (
     row_changes,
 )
 from podcast_mcp.services.session_sync.service import SessionSyncService
-from sync_helpers import _hub_delivery_fence, receive_host_plane
+from sync_helpers import _hub_delivery_fence, flush_hub_delivery, receive_host_plane
 
 
 class _FakeTimer:
@@ -391,7 +391,7 @@ def test_compact_applied_has_no_clients_or_fields(minimal_project) -> None:
         q = hub.subscribe(key, loop)
         before = get_roster_tracker().version(key)
         result = svc.submit_control("SetPlayhead", {"playhead_sec": 3.5}, client_id="agent-x")
-        loop.run_until_complete(asyncio.sleep(0))
+        flush_hub_delivery(loop)
         wire_event = q.get_nowait()
     finally:
         hub.unsubscribe(key, q)
@@ -527,14 +527,14 @@ def test_steady_state_durable_command_adds_at_most_one_presence_delta(
     try:
         # First run: Applied + a one-time full Presence catch-up.
         svc.submit_control("SetPlayhead", {"playhead_sec": 1.0}, client_id="agent-x")
-        loop.run_until_complete(asyncio.sleep(0))
+        flush_hub_delivery(loop)
         types = [e["type"] for e in _drain(q)]
         assert types.count("Applied") == 1
         assert "Presence" in types
 
         presence_fanout.reset()  # Leave cooldown so the next call publishes immediately.
         svc.submit_control("SetPlayhead", {"playhead_sec": 2.0}, client_id="agent-x")
-        loop.run_until_complete(asyncio.sleep(0))
+        flush_hub_delivery(loop)
         types = [e["type"] for e in _drain(q)]
         assert types.count("Applied") == 1
         assert "Presence" not in types
