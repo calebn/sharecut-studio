@@ -32,8 +32,8 @@ export type ProjectCardData = {
 export type ProjectCardActions = {
   onReveal: (id: string) => void;
   onDuplicate: (id: string) => void;
-  /** Takes the card off the list; the episode and its folder stay. */
-  onRemove: (id: string) => void | Promise<"removed" | "refused">;
+  /** Takes the card off the list. A reported "restored" means a refused removal's refresh found the row. */
+  onRemove: (id: string) => void | Promise<"restored" | "done">;
 };
 
 type ProjectCardProps = {
@@ -393,7 +393,7 @@ export function ProjectCardList({
         void outcome.then(
           (result) => {
             if (guard.signal.aborted) return;
-            if (result === "refused")
+            if (result === "restored")
               setRefused({ id, fallback: target, guard });
             else guard.abort();
           },

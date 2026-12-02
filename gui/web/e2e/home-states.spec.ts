@@ -193,6 +193,60 @@ test.describe("Home states", () => {
     await expect(neighbour).toBeFocused();
   });
 
+  test("a later refresh cannot return focus after a refusal did not restore the card", async ({
+    page,
+  }) => {
+    const running = {
+      ...RECENT,
+      chip: { text: "Preparing", state: "running" },
+    };
+    const moved = {
+      ...RECENT,
+      path: `${EPISODE}.moved`,
+      name: "Moved interview",
+      folder_missing: true,
+    };
+    let readsAfterRefusal = 0;
+    let refused = false;
+    let releaseFailure = () => {};
+    const heldFailure = new Promise<void>((resolve) => {
+      releaseFailure = resolve;
+    });
+    await mockBootstrap(page);
+    await page.route(
+      (url) => url.pathname === "/api/projects/recent",
+      async (route) => {
+        if (route.request().method() === "DELETE") {
+          await heldFailure;
+          refused = true;
+          return route.fulfill({ status: 500, json: { detail: "no" } });
+        }
+        const projects =
+          refused && ++readsAfterRefusal === 1 ? [running] : [running, moved];
+        return route.fulfill({ json: { projects } });
+      },
+    );
+    await openHome(page);
+    const remove = page.getByRole("button", {
+      name: "Remove from list, Moved interview",
+    });
+    const neighbour = page.getByRole("button", { name: /^Rosa and Maya/ });
+    await remove.focus();
+    await page.keyboard.press("Enter");
+    try {
+      await expect(neighbour).toBeFocused();
+      await expect(remove).toHaveCount(0);
+    } finally {
+      releaseFailure();
+    }
+    await expect(
+      page.getByText("That episode is still listed. Try again."),
+    ).toBeVisible();
+    await expect(remove).toBeVisible();
+    expect(readsAfterRefusal).toBeGreaterThanOrEqual(2);
+    await expect(neighbour).toBeFocused();
+  });
+
   test("opening a card marks it busy and moves nothing", async ({ page }) => {
     await mockBootstrap(page);
     await mockRecents(page, [RECENT]);

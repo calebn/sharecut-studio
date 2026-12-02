@@ -208,6 +208,12 @@ export function HomeScreen() {
     setRead({ ...read, reload, loadFailed: false });
   }
   const { recents, loadFailed } = read;
+  const removalRefresh = useRef<{
+    reload: number;
+    id: string;
+    resolve: (result: "restored" | "done") => void;
+  } | null>(null);
+
   const [now] = useState(() => new Date());
   const [notice, setNotice] = useState<string | undefined>();
   const [working, setWorking] = useState<string | undefined>();
@@ -254,6 +260,20 @@ export function HomeScreen() {
   useEffect(() => {
     const controller = new AbortController();
     let timer: number | undefined;
+    if (removalRefresh.current && removalRefresh.current.reload < reload) {
+      removalRefresh.current.resolve("done");
+      removalRefresh.current = null;
+    }
+    const finishRemovalRefresh = (recents: RecentProject[] | null) => {
+      const pending = removalRefresh.current;
+      if (pending?.reload !== reload) return;
+      removalRefresh.current = null;
+      pending.resolve(
+        recents?.some((entry) => entry.path === pending.id)
+          ? "restored"
+          : "done",
+      );
+    };
     const refresh = () => {
       void listRecentProjects(controller.signal)
         .then((recents) => {
@@ -261,6 +281,7 @@ export function HomeScreen() {
             setRead((current) =>
               current.reload === reload ? { ...current, recents } : current,
             );
+            finishRemovalRefresh(recents);
           }
         })
         .catch(() => {
@@ -270,6 +291,7 @@ export function HomeScreen() {
                 ? { ...current, loadFailed: true }
                 : current,
             );
+            finishRemovalRefresh(null);
           }
         })
         .finally(() => {
@@ -557,7 +579,7 @@ export function HomeScreen() {
           seq: ++removedSeq.current,
           reload: reloadRef.current,
         });
-      return "removed" as const;
+      return "done" as const;
     } catch {
       setNotice(NOT_REMOVED);
       // This reload only restores the card. A later removal's line is still current, so it
@@ -569,8 +591,11 @@ export function HomeScreen() {
           ? { ...current, reload: next }
           : current,
       );
-      setReload(next);
-      return "refused" as const;
+      removalRefresh.current?.resolve("done");
+      return new Promise<"restored" | "done">((resolve) => {
+        removalRefresh.current = { reload: next, id, resolve };
+        setReload(next);
+      });
     }
   }, []);
 
