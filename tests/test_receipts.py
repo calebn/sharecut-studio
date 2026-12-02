@@ -318,6 +318,47 @@ def test_a_draft_pr_refuses(run: Run, repo: Path, gh: Gh) -> None:
     assert reasons(gate(run)[2]) == [f"PR #{PR} is a draft"]
 
 
+def test_a_null_draft_flag_refuses(run: Run, repo: Path, gh: Gh) -> None:
+    full_ledger(run, repo)
+    body = {"state": "open", "draft": None, "merged": False, "head": {"sha": HEAD}}
+    gh._write(f"repos/{REPO}/pulls/{PR}", json.dumps(body))
+
+    assert reasons(gate(run)[2]) == [f"PR #{PR} is a draft"]
+
+
+def test_a_closed_pr_refuses(run: Run, repo: Path, gh: Gh) -> None:
+    full_ledger(run, repo)
+    gh.pull(state="closed")
+
+    assert reasons(gate(run)[2]) == [f"PR #{PR} is closed, not open"]
+
+
+def test_a_check_runs_failure_is_a_usage_error_and_appends_nothing(
+    run: Run, repo: Path, gh: Gh
+) -> None:
+    full_ledger(run, repo)
+    (gh.fixtures / f"repos__{REPO.replace('/', '__')}__commits__{HEAD}__check-runs").unlink()
+    before = lines(repo)
+
+    code, _, err = gate(run)
+
+    assert code == 2
+    assert err.startswith(f"error: gh api repos/{REPO}/commits/{HEAD}/check-runs failed")
+    assert lines(repo) == before
+
+
+def test_without_file_locking_nothing_is_written(
+    run: Run, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(receipts, "fcntl", None)
+    monkeypatch.setattr(receipts, "msvcrt", None)
+
+    code, _, err = run("claim", 1, "--playbook", "feature", "--agent", "impl-agent")
+
+    assert (code, err) == (2, "error: no file locking available here; refusing to write unlocked\n")
+    assert not ledger_file(repo).exists()
+
+
 def test_a_pending_rerun_hides_an_older_success(run: Run, repo: Path, gh: Gh) -> None:
     full_ledger(run, repo)
     gh.checks([*passing(REQUIRED), (99, REQUIRED[0], "in_progress", "", "github-actions")])
@@ -782,6 +823,19 @@ def test_the_ledger_is_shared_by_every_worktree_of_a_clone(
     monkeypatch.chdir(linked)
 
     assert run("verify", 1)[1] == "OK: 1 rows verified\n"
+
+
+def test_a_lookalike_origin_url_is_not_read_as_github(repo: Path, run: Run) -> None:
+    subprocess.run(
+        ["git", "remote", "set-url", "origin", f"https://evil.example/github.com/{REPO}"],
+        cwd=repo,
+        check=True,
+    )
+
+    code, _, err = run("gate", 1, "--pr", PR, "--head", HEAD)
+
+    assert code == 2
+    assert err.startswith("error: cannot read OWNER/NAME from origin")
 
 
 def test_origin_repo_reads_https_and_ssh_remotes(repo: Path) -> None:
