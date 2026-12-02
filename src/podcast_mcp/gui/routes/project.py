@@ -45,8 +45,8 @@ from podcast_mcp.services.app import (
     move_episode_folder,
     recent_project_cards,
     record_recent,
+    resolve_workspace_dir,
 )
-from podcast_mcp.services.app.workspace import resolve_workspace_dir
 from podcast_mcp.services.document import HistoryService, PlayService
 from podcast_mcp.services.document_sync import (
     VIEW_PROJECTION_QUERY_DESCRIPTION,

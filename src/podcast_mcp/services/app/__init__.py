@@ -48,7 +48,11 @@ if TYPE_CHECKING:
         studio_host_path,
         withdraw_studio_host,
     )
-    from podcast_mcp.services.app.workspace import MERGED_HISTORY_LABEL, ProjectWorkspace
+    from podcast_mcp.services.app.workspace import (
+        MERGED_HISTORY_LABEL,
+        ProjectWorkspace,
+        resolve_workspace_dir,
+    )
 
 __all__ = [
     "DIRECT_ENV_VAR",
@@ -88,6 +92,7 @@ __all__ = [
     "recent_project_cards",
     "record_recent",
     "resolve_gui_static_root",
+    "resolve_workspace_dir",
     "studio_host_path",
     "viewer_url",
     "withdraw_studio_host",
@@ -134,6 +139,7 @@ _MODULE_BY_NAME = {
     "withdraw_studio_host": "studio_host",
     "MERGED_HISTORY_LABEL": "workspace",
     "ProjectWorkspace": "workspace",
+    "resolve_workspace_dir": "workspace",
 }
 
 
