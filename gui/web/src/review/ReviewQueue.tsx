@@ -674,7 +674,11 @@ export function ReviewQueue({
   const revealedFor = useRef<string | null>(null);
   const revealKey = `${selectedId}|${filter}|${speaker}|${sort}`;
   useLayoutEffect(() => {
-    if (state !== "ready" || revealedFor.current === revealKey) return;
+    if (state !== "ready") {
+      revealedFor.current = null;
+      return;
+    }
+    if (revealedFor.current === revealKey) return;
     const box = queueRef.current;
     const row = box?.querySelector<HTMLElement>(
       ".sys-queue-row[data-selected], .rv-check[data-selected]",
@@ -686,7 +690,7 @@ export function ReviewQueue({
     const rect = row.getBoundingClientRect();
     if (rect.top < top) box.scrollTop -= top - rect.top;
     else if (rect.bottom > bottom) box.scrollTop += rect.bottom - bottom;
-  }, [state, revealKey]);
+  });
 
   if (state !== "ready") {
     return (

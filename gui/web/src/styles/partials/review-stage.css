@@ -145,6 +145,10 @@
   color: var(--color-text-primary);
 }
 
+.rv-stage[data-layout="phone"] {
+  container-type: inline-size;
+}
+
 .rv-main {
   display: grid;
   grid-template-columns: minmax(0, var(--rv-queue-width)) minmax(0, 1fr);
@@ -238,7 +242,7 @@
   }
 }
 
-@container (width > 48rem) and (height > 30rem) {
+@container (width > 48rem) and (height > 24rem) {
   .rv-stage:not([data-layout="phone"]) .rv-main {
     grid-template-rows: minmax(0, 1fr);
     align-items: stretch;
@@ -258,6 +262,10 @@
 
   .rv-stage:not([data-layout="phone"]) .rv-card {
     padding: var(--space-1);
+  }
+
+  .rv-stage:not([data-layout="phone"]) .rv-card > * {
+    flex-shrink: 0;
   }
 }
 
