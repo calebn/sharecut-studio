@@ -200,6 +200,9 @@ def _stored_refusal_phrase(exc: ValidationError) -> str | None:
 
 def _unusable_hosting_address(res: Resolution) -> None:
     """Record why the show's stored hosting address cannot be used, in words that hold no part of it."""
+    pinned = res.show.pins.get("channel.mediaUrl") if res.show else None
+    if pinned is not None and not (isinstance(pinned.value, str) and is_utf8(pinned.value)):
+        res.unusable_pins.add("channel.mediaUrl")
     template = effective_template(res)
     if template is None:
         return
