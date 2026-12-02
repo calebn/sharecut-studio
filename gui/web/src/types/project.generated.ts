@@ -580,6 +580,12 @@ export interface TranscriptRefineDoneRequest {
   expected_fingerprint?: string | null;
 }
 
+export interface TranscriptRefineReopenRequest {
+  path: string;
+  expected_status: "done" | "waived";
+  expected_updated_at: string;
+}
+
 /** The transcript check as the Review stage reads it. */
 export interface TranscriptRefineStatusView {
   status: "pending" | "done" | "waived";
