@@ -14,6 +14,7 @@ import {
   projectJson,
   setZoom,
   TRACK,
+  visiblePoint,
   watchCommands,
 } from "./touchTimeline";
 
@@ -197,14 +198,36 @@ const trimHandle = async (rig: Rig) => {
 
 const selectTrimClip = async (rig: Rig) => {
   const id = await lastClipId(rig.page, rig.projectPath);
-  const body = await settledCentre(
-    rig.page.locator(`${lane} [data-clip-id="${id}"]`).first(),
+  const selector = `${lane} [data-clip-id="${id}"]`;
+  const clip = rig.page.locator(selector);
+  const hitSelector = `${selector} .clip-hit`;
+  await clip.evaluate((node) =>
+    node.scrollIntoView({ block: "center", inline: "center" }),
   );
+  // At trim zoom the clip's full center can sit behind the pinned rail.
+  let body: Point | null = null;
+  await expect
+    .poll(
+      async () => {
+        const point = await visiblePoint(rig.page, hitSelector);
+        const hitsClip =
+          point &&
+          (await rig.page.evaluate(
+            ({ x, y, hitSelector }) =>
+              Boolean(document.elementFromPoint(x, y)?.closest(hitSelector)),
+            { ...point, hitSelector },
+          ));
+        body = hitsClip ? point : null;
+        return body !== null;
+      },
+      { message: "the visible clip body receives the touch" },
+    )
+    .toBe(true);
+  if (!body) throw new Error("visible clip body has no hit point");
   await rig.finger.down(body);
   await rig.finger.up();
-  await expect(
-    rig.page.locator(`${lane} [data-clip-id="${id}"] .trim-handle.out`),
-  ).toBeVisible();
+  await expect(clip).toHaveClass(/\bselected\b/);
+  await expect(clip.locator(".trim-handle.out")).toBeVisible();
   await frames(rig.page);
 };
 
