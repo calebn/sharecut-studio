@@ -277,23 +277,6 @@ export async function exposeControl(
     const cannotFit = geometry.measured.some(
       (item) => item.rect.height > item.clip.bottom - item.clip.top + 1,
     );
-    const expand = page.getByRole("button", {
-      name: cannotFit ? /^Expand(?: to (?:half|full) height)?$/ : "Expand",
-      exact: true,
-    });
-    if ((step === 0 || cannotFit) && (await expand.count())) {
-      const admission = await controlGeometry(expand);
-      receipts.push({
-        checkpoint: "public-expand-admission",
-        observation: admission,
-      });
-      if (admission.fullyVisible && admission.hitsControl) {
-        await page.screenshot();
-        await page.mouse.click(admission.point.x, admission.point.y);
-        await page.waitForTimeout(100);
-        continue;
-      }
-    }
     const grip = page.getByRole("slider", { name: "Sheet height" });
     if (
       (step === 0 || cannotFit) &&
