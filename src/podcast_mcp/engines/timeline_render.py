@@ -68,7 +68,7 @@ if TYPE_CHECKING:
     from podcast_mcp.engines.bleed_gate import BleedGatePlan
 
 RENDER_SEMANTICS_REV = 28
-WINDOW_RENDER_SEMANTICS_REV = 2
+WINDOW_RENDER_SEMANTICS_REV = 3
 _MAX_GRID_RATE = 192_000
 
 
@@ -257,6 +257,8 @@ def _cut_tile(
     length_sec: float,
     path: Path,
     grid: TrackGrid | None,
+    *,
+    preserve_borrowed: bool = False,
 ) -> tuple[Tile, float, bool, bool] | None:
     """``tile`` (nominally at ``offset`` in the hole) cut to the hole's ``[skip, skip + length]``.
 
@@ -291,6 +293,9 @@ def _cut_tile(
         new_lo = seek.sample_time(src + seen_lo - first, grid.rate) if cut_in else src_lo
         new_hi = seek.sample_time(src + seen_hi - first, grid.rate) if cut_out else src_hi
         start_sec = (seen_lo - window_lo) / grid.rate
+        if preserve_borrowed and (cut_in or cut_out):
+            # A clipped grid tile can contain only borrowed samples.
+            return Tile(new_lo, new_hi - new_lo), start_sec, cut_in, cut_out
     if not (cut_in or cut_out):
         return tile, start_sec, False, False
     reach_in = 0.0 if cut_in else tile.reach_in
@@ -352,11 +357,24 @@ def _hole_room_tone(
     ats: list[At] = []
     offset = 0.0
     for whole in tile_span(lo, hi, gap_sec, seed_sec=at):
-        cut = _cut_tile(whole, offset, skip_sec, length_sec, path, grid)
+        cut = _cut_tile(whole, offset, skip_sec, length_sec, path, grid, preserve_borrowed=True)
         offset += whole.length
         if cut is None:
             continue
         tile, start_sec, cut_in, cut_out = cut
+        stored_fades = None
+        if grid is not None and (cut_in or cut_out):
+            seek = _tile_seek(path, grid)
+            whole_start = whole.source_start - whole.reach_in
+            whole_end = whole.source_start + whole.length + whole.reach_out
+            elapsed = seek.first_sample(tile.source_start, grid.rate)
+            elapsed -= seek.first_sample(whole_start, grid.rate)
+            stored_fades = StoredFillFades(
+                whole_end - whole_start,
+                elapsed,
+                2 * whole.reach_in if whole.reach_in else fade,
+                2 * whole.reach_out if whole.reach_out else fade,
+            )
         ats.append(
             _tile_at(
                 path,
@@ -364,9 +382,10 @@ def _hole_room_tone(
                 start_sec,
                 clip_id=hole.parent.id,
                 source_id=source_id,
-                edge_in=0.0 if cut_in else fade,
-                edge_out=0.0 if cut_out else fade,
+                edge_in=0.0 if cut_in or stored_fades is not None else fade,
+                edge_out=0.0 if cut_out or stored_fades is not None else fade,
                 gain_db=hole.parent.gain_db,
+                stored_fades=stored_fades,
             )
         )
     return MixAudio(ats[0], tuple(ats[1:])) if ats else None
