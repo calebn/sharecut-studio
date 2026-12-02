@@ -64,33 +64,60 @@ async function holdAppliedWordCut(page: Page) {
 
 async function walkChain(page: Page, settled: boolean) {
   await servePendingEditsCleared(page);
-  if (!settled)
+  let allowDetail: ReturnType<typeof deferred> | undefined;
+  let detailHeld = false;
+  if (!settled) {
     await page.route(
       /\/api\/document\/state\?.*phase=detail/,
       async (route) => {
-        await new Promise((resolve) => setTimeout(resolve, 400));
+        const current = allowDetail;
+        if (current) {
+          detailHeld = true;
+          await current.promise;
+        }
         await route.continue();
       },
     );
+  }
+  const releaseDetail = () => {
+    allowDetail?.resolve();
+    allowDetail = undefined;
+  };
+  const cut = async (waitForNextTab: boolean) => {
+    if (!settled && waitForNextTab) {
+      allowDetail = deferred();
+      detailHeld = false;
+    }
+    await page.keyboard.press("Backspace");
+  };
+
   await openProject(page, projectPath);
   const body = await openScript(page);
   const first = body.locator(SCRIPT_WORD).filter({ hasText: /^the$/ }).first();
   await first.click();
-  await page.keyboard.press("Backspace");
-  const toast = page.locator(".ui-toast-message");
-  await expect(toast).toContainText(/Cut .* · \d+ more/);
-  const remaining = Number(/(\d+) more/.exec(await toast.innerText())![1]);
-  expect(remaining).toBeGreaterThan(1);
-  if (settled) await expect.poll(() => focusInScript(page)).toBe(true);
-
   const picked = page.locator(SCRIPT_SELECTED);
-  for (let left = remaining; left > 0; left -= 1) {
-    await page.keyboard.press("Tab");
-    await expect(picked).toHaveCount(1);
-    await expect(picked).toHaveText("the");
-    await page.keyboard.press("Backspace");
-    await expect(picked).toHaveCount(0);
-    if (settled) await expect.poll(() => focusInScript(page)).toBe(true);
+  try {
+    await cut(true);
+    const toast = page.locator(".ui-toast-message");
+    await expect(toast).toContainText(/Cut .* · \d+ more/);
+    const remaining = Number(/(\d+) more/.exec(await toast.innerText())![1]);
+    expect(remaining).toBeGreaterThan(1);
+
+    for (let left = remaining; left > 0; left -= 1) {
+      if (settled) await expect.poll(() => focusInScript(page)).toBe(true);
+      else await expect.poll(() => detailHeld).toBe(true);
+      await page.keyboard.press("Tab");
+      if (!settled) {
+        await expect(picked).toHaveCount(0);
+        releaseDetail();
+      }
+      await expect(picked).toHaveCount(1);
+      await expect(picked).toHaveText("the");
+      await cut(left > 1);
+      await expect(picked).toHaveCount(0);
+    }
+  } finally {
+    releaseDetail();
   }
 
   await expect.poll(() => focusInScript(page)).toBe(true);
