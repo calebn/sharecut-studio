@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -8,6 +9,7 @@ from uuid import uuid4
 
 import yaml
 from filelock import FileLock
+from typing_extensions import TypedDict
 
 from podcast_mcp.config.defaults import defaults_dir
 from podcast_mcp.engines.asr_timing import DEFAULT_MAX_WORD_DURATION_SEC
@@ -305,7 +307,66 @@ def context_from_dict(data: dict[str, Any]) -> TranscriptContext:
     )
 
 
-def context_to_dict(ctx: TranscriptContext) -> dict[str, Any]:
+class ReplacementRow(TypedDict):
+    match: str
+    replace: str
+    match_type: str
+
+
+class SkipSpanRow(TypedDict):
+    start_sec: float
+    end_sec: float
+    reason: str | None
+
+
+class CrossTrackSettings(TypedDict):
+    min_overlap_sec: float
+    min_similarity: float
+    confidence_margin: float
+    min_substring_len_ratio: float
+    max_duration_ratio: float
+    max_word_duration_sec: float
+    min_overlap_of_both_frac: float
+
+
+class SpeakerIdSettings(TypedDict):
+    mode: str
+    bleed_word_threshold: int
+    bleed_ratio_threshold: float
+    min_enrollment_sec: float
+    min_window_sec: float
+    min_margin: float
+    min_enrollment_confidence: float
+    auto_suppress: bool
+    sample_rate: int
+    expected_speaker_count: int | None
+    speaker_count_source: str | None
+    max_speaker_gap_sec: float
+    gate_window_sec: float
+    gate_hop_sec: float
+
+
+class AnalysisSettings(TypedDict):
+    speaker_id: SpeakerIdSettings
+
+
+class TranscriptContextView(TypedDict):
+    show_title: str | None
+    languages: list[str]
+    terms: list[str]
+    guest_names: list[str]
+    vocabulary_revision: str | None
+    replacements: list[ReplacementRow]
+    preserve_tokens: list[str]
+    skip_spans: list[SkipSpanRow]
+    filler_tokens: list[str]
+    cross_track: CrossTrackSettings
+    transcribe: Mapping[str, Any]
+    analysis: AnalysisSettings
+    garble_patterns: list[str]
+
+
+def context_to_dict(ctx: TranscriptContext) -> TranscriptContextView:
     return {
         "show_title": ctx.show_title,
         "languages": ctx.languages,

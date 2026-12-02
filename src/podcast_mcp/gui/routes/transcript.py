@@ -37,7 +37,7 @@ def transcript_vocabulary_get(
     path: str = Query(...),
 ) -> dict[str, Any]:
     project_path = resolve_project(path, request)
-    return TranscriptPrecorrectService.vocabulary_status(project_path)
+    return dict(TranscriptPrecorrectService.vocabulary_status(project_path))
 
 
 @router.get("/api/transcript/language-status")
@@ -57,10 +57,12 @@ def transcript_vocabulary_put(
 ) -> dict[str, Any]:
     project_path = resolve_project(req.path, request)
     try:
-        return TranscriptPrecorrectService(ProjectWorkspace.open(project_path)).set_vocabulary(
-            terms=req.terms,
-            guest_names=req.guest_names,
-            base_revision=req.base_revision,
+        return dict(
+            TranscriptPrecorrectService(ProjectWorkspace.open(project_path)).set_vocabulary(
+                terms=req.terms,
+                guest_names=req.guest_names,
+                base_revision=req.base_revision,
+            )
         )
     except VocabularyConflictError as exc:
         raise coded_exception_error(409, exc, code="vocabulary_conflict") from exc
