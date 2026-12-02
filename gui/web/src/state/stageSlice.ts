@@ -14,8 +14,13 @@ import {
   writeScriptCollapsed,
   writeScriptFocus,
 } from "../utils/stagePref";
-import { composerPatch, initialSession } from "./composerSession";
+import {
+  afterTransport,
+  composerPatch,
+  initialSession,
+} from "./composerSession";
 import { stageRoleOf, stagesForRole } from "./stageRoutes";
+import { unshuttledRate } from "./transportSlice";
 import type { DawStore } from "./types";
 
 /**
@@ -144,6 +149,7 @@ export const createStageSlice: StateCreator<
 > = (set, get) => {
   const openStage = (next: StageId, options: StageOpenOptions = {}) => {
     const prev = get().stage;
+    if (next === "record" && next !== prev) get().stopFollow("local");
     set((s) => {
       const sheet = options.sheet ?? null;
       const section = options.section ?? s.reviewSection;
@@ -195,6 +201,17 @@ export const createStageSlice: StateCreator<
           ? {}
           : { pendingRecordTarget: null, recordScript: null }),
         ...(next === "review" ? {} : { pendingReviewItem: null }),
+        ...(next === "record"
+          ? {
+              isPlaying: false,
+              sourcePreview: null,
+              sourcePreviewGeneration: s.sourcePreviewGeneration + 1,
+              sourcePreviewPositionSec: null,
+              playUntilSec: null,
+              ...unshuttledRate(s),
+              ...(s.isPlaying ? afterTransport(s, false) : {}),
+            }
+          : {}),
         stage: next,
         editVisit: next === "edit" ? Symbol() : null,
         afterCut: null,
@@ -215,9 +232,6 @@ export const createStageSlice: StateCreator<
         pendingEditWordReveal: revealWord,
       };
     });
-    if (next === "record" && next !== prev && get().isPlaying) {
-      get().setIsPlaying(false);
-    }
     if (next !== prev && get().guestMode == null) {
       writeLastStage(get().projectPath, next);
     }

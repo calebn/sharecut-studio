@@ -38,6 +38,7 @@ import { useDawStore } from "../state/dawStore";
 import { reportStorageFailure, reportStorageOk } from "../state/storageHealth";
 import { pauseFromSystem } from "../state/systemPlayhead";
 import { transportAvailability } from "../state/transportAvailability";
+import { episodeTransportBlocked } from "../state/transportSlice";
 import { useDaw } from "../state/useDaw";
 import type { ProjectView } from "../types/project";
 import { ApiError, errorMessage } from "../utils/apiError";
@@ -200,6 +201,7 @@ export function useProxyTransport(): boolean {
     if (
       current &&
       !state.sourcePreview &&
+      !episodeTransportBlocked(state) &&
       transportAvailability(state).togglePlay === undefined
     ) {
       if (!state.isPlaying) state.setIsPlaying(true);

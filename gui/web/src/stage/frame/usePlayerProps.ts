@@ -87,6 +87,7 @@ export function usePlayerProps(
     loadFailed: s.listenLoadFailed,
   }));
   const removedSeconds = useCutTotal(project?.edit_impact.total_removed_sec);
+  const stage = useDawStore((s) => s.stage);
   const playheadSec = useDawStore((s) => s.playheadSec);
   // What was playing when A was pressed, so letting go goes back to it.
   const beforeOriginal = useRef<AuditionMode>("mix");
@@ -163,6 +164,7 @@ export function usePlayerProps(
     project,
     isPlaying: playing,
     playStartSec,
+    stage,
   }).togglePlay;
   const mixBehind =
     project != null && (guest ? guestMixBehind(project) : breakdown.stale);

@@ -41,6 +41,13 @@ describe("stagesForRole", () => {
     expect(stagesForRole(role)).toEqual(stages);
   });
 
+  it.each(["editor", "commenter", "viewer"] as const)(
+    "a %s guest cannot reach Record",
+    (role) => {
+      expect(stagesForRole(role)).not.toContain("record");
+    },
+  );
+
   it("maps a share mode to a role", () => {
     expect(stageRoleOf(null)).toBe("host");
     expect(stageRoleOf("edit")).toBe("editor");
