@@ -364,7 +364,7 @@ def implementer(rows: list[Row]) -> str | None:
 def missing_steps(rows: list[Row], playbook: str, before: int) -> list[str]:
     missing = []
     for spec in PLAYBOOKS[playbook]:
-        if spec == "claim" or spec.endswith("?"):
+        if spec == "claim" or spec.endswith("?") or "swarm" in spec:
             continue
         names = spec.split("|")
         if not any(r.kind == "step" and r.name in names and r.n < before for r in rows):

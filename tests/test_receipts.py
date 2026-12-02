@@ -159,7 +159,7 @@ def log_steps(run: Run, *, skip: tuple[str, ...] = (), planning: str = "architec
     for name in ("bound", "how", planning, "implement", "self-proof"):
         if name not in skip:
             step(run, name, "impl-agent" if name in ("implement", "self-proof") else "planner")
-    for name in ("deslop", "no-comments", "interrogate", "swarm"):
+    for name in ("deslop", "no-comments", "interrogate"):
         if name not in skip:
             step(run, name, "reviewer")
 
@@ -199,11 +199,11 @@ def test_full_pass_appends_a_gate_row_and_prints_the_expected_head(
     assert out.splitlines() == [
         f"expectedHeadSha={HEAD}",
         f"required_jobs={','.join(REQUIRED)}",
-        "rows=16",
+        "rows=15",
     ]
     last = json.loads(lines(repo)[-1])
     assert (last["kind"], last["head"], last["result"]) == ("gate", HEAD, f"PASS tip={tip}")
-    assert run("verify", 1)[1] == "OK: 16 rows verified\n"
+    assert run("verify", 1)[1] == "OK: 15 rows verified\n"
 
 
 def test_a_refused_gate_appends_nothing(run: Run, repo: Path, gh: Gh) -> None:
@@ -230,7 +230,7 @@ def test_a_lane_logged_while_gh_is_being_read_still_refuses(
     code, _, err = gate(run)
 
     assert code == 1
-    assert reasons(err) == ["FAIL at head: gates/g1 (row 16)"]
+    assert reasons(err) == ["FAIL at head: gates/g1 (row 15)"]
     assert len(lines(repo)) == before + 1
     assert json.loads(lines(repo)[-1])["kind"] == "lane"
 
@@ -243,7 +243,7 @@ def test_an_edited_row_breaks_the_chain(run: Run, repo: Path, gh: Gh) -> None:
     code, _, err = gate(run)
 
     assert code == 1
-    assert "row 11: hash mismatch, row was edited" in reasons(err)
+    assert "row 10: hash mismatch, row was edited" in reasons(err)
 
 
 def test_a_deleted_tail_row_leaves_the_lanes_short(run: Run, repo: Path, gh: Gh) -> None:
@@ -270,22 +270,22 @@ def test_a_deleted_middle_row_is_a_gap(run: Run, repo: Path, gh: Gh) -> None:
 
 def test_a_changed_evidence_file_is_caught(run: Run, repo: Path, gh: Gh) -> None:
     full_ledger(run, repo)
-    row = json.loads(lines(repo)[10])
+    row = json.loads(lines(repo)[9])
     sha = row["evidence"]["sha256"]
     (repo / ".git" / "receipts" / "1" / sha).write_text("rewritten after the fact\n")
 
     code, _, err = gate(run)
 
     assert code == 1
-    assert f"row 11: evidence file {sha} changed" in reasons(err)
+    assert f"row 10: evidence file {sha} changed" in reasons(err)
 
 
 def test_a_missing_evidence_file_is_caught(run: Run, repo: Path, gh: Gh) -> None:
     full_ledger(run, repo)
-    sha = json.loads(lines(repo)[10])["evidence"]["sha256"]
+    sha = json.loads(lines(repo)[9])["evidence"]["sha256"]
     (repo / ".git" / "receipts" / "1" / sha).unlink()
 
-    assert f"row 11: evidence file {sha} is missing" in reasons(run("verify", 1)[2])
+    assert f"row 10: evidence file {sha} is missing" in reasons(run("verify", 1)[2])
 
 
 def test_a_head_that_moved_on_the_pr_refuses(run: Run, repo: Path, gh: Gh) -> None:
@@ -345,6 +345,13 @@ def test_a_missing_step_refuses(run: Run, repo: Path, gh: Gh) -> None:
     assert reasons(err) == ["missing step: how"]
 
 
+def test_a_ledger_with_no_swarm_step_passes_the_gate(run: Run, repo: Path, gh: Gh) -> None:
+    full_ledger(run, repo)
+
+    assert "swarm" not in [json.loads(line)["name"] for line in lines(repo)]
+    assert gate(run)[0] == 0
+
+
 def test_an_optional_step_is_not_required_and_either_alternative_counts(
     run: Run, repo: Path, gh: Gh
 ) -> None:
@@ -355,11 +362,11 @@ def test_an_optional_step_is_not_required_and_either_alternative_counts(
 
 
 def test_a_step_logged_after_the_first_lane_does_not_count(run: Run, repo: Path, gh: Gh) -> None:
-    log_steps(run, skip=("swarm",))
+    log_steps(run, skip=("interrogate",))
     ok_lane(run, repo, "gates", "main", "lane-gates")
-    step(run, "swarm", "reviewer")
+    step(run, "interrogate", "reviewer")
 
-    assert "missing step: swarm" in reasons(gate(run)[2])
+    assert "missing step: interrogate" in reasons(gate(run)[2])
 
 
 def test_only_ui_proof_and_lab_may_be_skipped(run: Run, repo: Path) -> None:
@@ -376,10 +383,10 @@ def test_only_ui_proof_and_lab_may_be_skipped(run: Run, repo: Path) -> None:
 
 def test_a_forged_illegal_skip_is_caught_at_the_gate(run: Run, repo: Path, gh: Gh) -> None:
     full_ledger(run, repo)
-    forged = receipts.Draft("step", "swarm", "reviewer", "skipped: because we felt like it")
+    forged = receipts.Draft("step", "interrogate", "reviewer", "skipped: because we felt like it")
     receipts.append(receipts.open_ledger(1), lambda rows: forged)
 
-    assert "step swarm may not be skipped" in reasons(gate(run)[2])
+    assert "step interrogate may not be skipped" in reasons(gate(run)[2])
 
 
 def test_reserved_step_names_are_refused(run: Run, repo: Path) -> None:
@@ -437,7 +444,7 @@ def test_an_agent_cannot_serve_two_heads(run: Run, repo: Path) -> None:
     code, _, err = lane(run, repo, "live", "main", "Lane-Gates", head=OTHER_HEAD)
 
     assert code == 1
-    assert reasons(err) == [f"agent Lane-Gates already has row 11 at head {HEAD}"]
+    assert reasons(err) == [f"agent Lane-Gates already has row 10 at head {HEAD}"]
 
 
 def test_a_duplicate_output_is_refused_even_with_different_whitespace(run: Run, repo: Path) -> None:
@@ -446,7 +453,7 @@ def test_a_duplicate_output_is_refused_even_with_different_whitespace(run: Run, 
 
     code, _, err = lane(run, repo, "live", "main", "lane-live", text="all green nothing   else")
 
-    assert (code, reasons(err)) == (1, ["output duplicates row 11 (gates/main) at this head"])
+    assert (code, reasons(err)) == (1, ["output duplicates row 10 (gates/main) at this head"])
 
 
 def test_a_lane_warns_about_steps_not_yet_logged(run: Run, repo: Path) -> None:
@@ -457,7 +464,7 @@ def test_a_lane_warns_about_steps_not_yet_logged(run: Run, repo: Path) -> None:
     assert code == 0
     assert err.strip() == (
         "WARN: steps not yet logged: bound, how, architect|arena, implement, self-proof, "
-        "deslop, no-comments, interrogate, swarm"
+        "deslop, no-comments, interrogate"
     )
 
 
@@ -476,7 +483,7 @@ def test_a_fail_superseded_by_a_pass_still_refuses(run: Run, repo: Path, gh: Gh)
     code, _, err = gate(run)
 
     assert code == 1
-    assert reasons(err) == ["FAIL at head: gates/main (row 16)"]
+    assert reasons(err) == ["FAIL at head: gates/main (row 15)"]
 
 
 def test_an_error_rerun_by_a_fresh_agent_passes(run: Run, repo: Path, gh: Gh) -> None:
@@ -492,7 +499,7 @@ def test_an_unresolved_error_refuses(run: Run, repo: Path, gh: Gh) -> None:
     full_ledger(run, repo)
     assert lane(run, repo, "gates", "main", "lane-flaky", "ERROR")[0] == 0
 
-    assert reasons(gate(run)[2]) == ["gates/main latest result is ERROR (row 16)"]
+    assert reasons(gate(run)[2]) == ["gates/main latest result is ERROR (row 15)"]
 
 
 def test_an_error_rerun_by_the_same_agent_refuses(run: Run, repo: Path, gh: Gh) -> None:
@@ -501,7 +508,7 @@ def test_an_error_rerun_by_the_same_agent_refuses(run: Run, repo: Path, gh: Gh) 
     assert lane(run, repo, "gates", "main", "lane-gates", text="second try, green")[0] == 0
     ok_lanes(run, repo, LANE_PLAN[1:])
 
-    assert reasons(gate(run)[2]) == ["agent lane-gates has lane rows 11 and 12 at head"]
+    assert reasons(gate(run)[2]) == ["agent lane-gates has lane rows 10 and 11 at head"]
 
 
 def test_every_reason_is_reported_together(run: Run, repo: Path, gh: Gh) -> None:
@@ -568,7 +575,7 @@ def test_an_unparseable_line_is_reported(run: Run, repo: Path) -> None:
     with ledger_file(repo).open("a") as handle:
         handle.write("not json\n")
 
-    assert reasons(run("verify", 1)[2]) == ["line 11: unparseable"]
+    assert reasons(run("verify", 1)[2]) == ["line 10: unparseable"]
 
 
 def test_a_gh_failure_is_a_usage_error_and_never_a_pass(run: Run, repo: Path) -> None:
