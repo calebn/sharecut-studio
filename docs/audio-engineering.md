@@ -340,7 +340,7 @@ on the default stream reads as stale; single-stream digests are unchanged. Rende
 flag as unknown before the first successful measurement, false when the basis still matches,
 and true when it differs. Re-run `balance_tracks` after changing those inputs. A run reuses the stored
 `measured_lufs` and `speech_gated` of a track whose digest still matches and whose stored
-loudness is finite, without calling FFmpeg, and recomputes `gain_db` from the current target;
+loudness is finite, without re-running the loudness measurement (the digest still probes the stream count), and recomputes `gain_db` from the current target;
 only tracks whose digest moved are measured again, and the summary is the same as a full run's.
 The first run after the digest gained the filter graph, gating constants and FFmpeg build
 re-measures every track once, and existing bases read as stale until then. A byte-identical

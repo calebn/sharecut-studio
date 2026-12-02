@@ -382,3 +382,43 @@ def test_digest_moves_when_the_ffmpeg_binary_is_rewritten_with_mtime_restored(
     base = balance_mod.balance_basis_digest(proj, "host")
     _rewrite_in_place(binary, b"b" * 64)
     assert balance_mod.balance_basis_digest(proj, "host") != base
+
+
+def test_digest_moves_when_the_default_rnnoise_model_is_rewritten_in_place(
+    proj, tmp_path, monkeypatch
+):
+    model = tmp_path / "default.rnnn"
+    model.write_bytes(b"a" * 64)
+    monkeypatch.setenv("PODCAST_MCP_RNNOISE_MODEL", str(model))
+    proj.processing_chains = [
+        ProcessingChain(track_id="host", effects=[ProcessingEffect(effect="arnndn", params={})])
+    ]
+    base = balance_mod.balance_basis_digest(proj, "host")
+    assert base != balance_mod.UNRENDERABLE_CHAIN
+    _rewrite_in_place(model, b"b" * 64)
+    assert balance_mod.balance_basis_digest(proj, "host") != base
+
+
+def test_digest_moves_with_the_in_process_ffmpeg_identity(proj, monkeypatch):
+    from dataclasses import replace
+
+    pair = replace(binaries.resolve_ffmpeg_pair(), source=binaries.IN_PROCESS_SOURCE)
+    monkeypatch.setattr(balance_mod, "resolve_ffmpeg_pair", lambda *_a, **_k: pair)
+    monkeypatch.setattr(balance_mod, "in_process_identity", lambda: ((1, 2, 3), "build-a"))
+    base = balance_mod.balance_basis_digest(proj, "host")
+    assert balance_mod._measurement_identity()["ffmpeg"] == [(1, 2, 3), "build-a"]
+    monkeypatch.setattr(balance_mod, "in_process_identity", lambda: ((1, 2, 3), "build-b"))
+    assert balance_mod.balance_basis_digest(proj, "host") != base
+
+
+def test_digest_still_computes_when_no_ffmpeg_pair_resolves(proj, monkeypatch):
+    with_ffmpeg = balance_mod.balance_basis_digest(proj, "host")
+
+    def _unresolved(*_a, **_k):
+        raise binaries.FFmpegPairResolutionError("no FFmpeg")
+
+    monkeypatch.setattr(balance_mod, "resolve_ffmpeg_pair", _unresolved)
+    assert balance_mod._measurement_identity()["ffmpeg"] is None
+    without = balance_mod.balance_basis_digest(proj, "host")
+    assert without is not None
+    assert without != with_ffmpeg
