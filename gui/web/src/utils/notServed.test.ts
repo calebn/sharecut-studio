@@ -138,6 +138,9 @@ describe("notServedSentence", () => {
     expect(notServedSentence(emoji, "Maya")).toBe(
       `The link is for "${"\u{1F600}".repeat(80)}…", but this computer is open on "Maya".`,
     );
+    expect(notServedSentence(`${"a".repeat(80)}x`, `${"a".repeat(80)}y`)).toBe(
+      `The link is for "${"a".repeat(80)}…", but this computer is open on "${"a".repeat(80)}…".`,
+    );
     expect(notServedSentence("a".repeat(80), "Maya")).toContain(
       `"${"a".repeat(80)}"`,
     );
