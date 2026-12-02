@@ -83,3 +83,14 @@ python3 scripts/receipts.py gate ISSUE --pr N --head SHA40
 ```
 
 `gate` reads the PR and its check runs with GET requests, prints every reason it refuses, and on a pass appends a `gate` row and prints `expectedHeadSha`. The ledger is per clone, so run the gate where the lanes were logged. Exit codes: 0 pass, 1 refusal, 2 usage or environment error.
+
+Accepted risks:
+
+- Receipts are self-attested. Free-text results such as `skip: not needed` count as done, as in Claude's ledger.
+- Deleting the ledger resets it. Deleting a row together with its evidence blob, or a tail row with no file evidence (a `commit:` step, a gate row), is not detected.
+- A crash between storing a blob and writing its row leaves an orphan that blocks the gate. Run `verify`, confirm the named blob is that crash's, and remove it by hand.
+- The ledger is per clone, so the gate runs where the lanes were logged.
+- `required_jobs` names must equal check-run names. Any github-actions workflow on the commit can report a run with that name.
+- Steps are not bound to a head. A step logged before a later change covers the new head. Headless rows are exempt from the cross-head agent rule.
+- Issues are independent. A FAIL under one issue does not block another issue gating the same PR and head. The gate does not tie `--pr` to the issue.
+- Nothing reads the gate row. A lane logged after a pass is allowed. Re-running the gate sees it.
