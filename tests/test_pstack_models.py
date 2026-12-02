@@ -10,7 +10,10 @@ ROOT = Path(__file__).resolve().parents[1]
 PSTACK_RELATIVE = (".cursor/rules/pstack-models.mdc",)
 _FORBIDDEN_EFFORT = frozenset({"fast", "xhigh", "max"})
 _SHARED_PROSE = ("AGENTS.md", ".agents/README.md", ".agents/skills/sharecut-poteto")
-_TIER_WORDS = re.compile(r"\b(haiku|sonnet|opus|fable)\b", re.IGNORECASE)
+_TIER_WORDS = re.compile(
+    r"\b(?:haiku|sonnet|fable)\b|\bclaude-opus\b|\bopus(?=\s+(?:seat|judge|tier|model)s?\b)",
+    re.IGNORECASE,
+)
 
 
 def _pstack_text() -> str:
@@ -58,12 +61,23 @@ def test_only_cursor_tracks_a_pstack_models_file() -> None:
 def test_shared_prose_names_no_models() -> None:
     slugs = set(_role_slugs(_pstack_text()))
     assert "grok-4.7-high" in slugs
+    files = _tracked(*_SHARED_PROSE)
+    assert {"AGENTS.md", ".agents/README.md", ".agents/skills/sharecut-poteto/SKILL.md"} <= set(
+        files
+    )
     hits: list[str] = []
-    for rel in _tracked(*_SHARED_PROSE):
+    for rel in files:
         text = (ROOT / rel).read_text(encoding="utf-8")
         hits += [f"{rel}: {slug}" for slug in sorted(slugs) if slug in text]
         hits += [f"{rel}: {m.group(0)}" for m in _TIER_WORDS.finditer(text)]
     assert hits == []
+
+
+def test_tier_pattern_flags_models_not_the_opus_codec() -> None:
+    flagged = ["Opus judge", "claude-opus-5-5", "a sonnet seat", "haiku"]
+    allowed = ["ext: opus", "Export Opus audio at 64 kbps"]
+    assert [s for s in flagged if _TIER_WORDS.search(s)] == flagged
+    assert [s for s in allowed if _TIER_WORDS.search(s)] == []
 
 
 def test_pstack_models_forbid_fast_xhigh_max_effort() -> None:
