@@ -32,7 +32,7 @@ def _jobs(request: Request) -> JobManager:
 @router.get("/api/bootstrap/status")
 def bootstrap_status(whisper_model: str | None = Query(None)) -> dict[str, Any]:
     try:
-        return component_status(whisper_model=whisper_model)
+        return dict(component_status(whisper_model=whisper_model))
     except ValueError as exc:
         raise bad_request_error(exc) from exc
 

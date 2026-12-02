@@ -9,13 +9,11 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import ExitStack
 from dataclasses import dataclass
 from types import TracebackType
-from typing import Any, Literal
-
-from typing_extensions import TypedDict
+from typing import Any
 
 from podcast_mcp.engines.models import load_probe, whisper_cpp_models
 from podcast_mcp.engines.models.registry import (
@@ -32,6 +30,12 @@ from podcast_mcp.engines.models.whisper import (
     catalog_payload,
     resolve_whisper_model,
     whisper_bootstrap_command,
+)
+from podcast_mcp.services.pipeline.bootstrap_results import (
+    BootstrapRunResult,
+    ComponentStatus,
+    UninstallModelResult,
+    VersionProblemStatus,
 )
 from podcast_mcp.services.pipeline.install_failure import (
     InstallFailure,
@@ -79,7 +83,7 @@ def _unsupported_model_hint(host: host_platform.HostPlatform, model_id: str) -> 
 
 def model_status(
     model_id: str, variant: str | None = None, *, memoize: bool = True
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     """One model's readiness (no download): the record bootstrap status, Pipeline badges, the CLI
     and the diagnostics bundle all read.
 
@@ -123,12 +127,6 @@ def model_status(
     return {**base, "path": path, **{k: v for k, v in record.items() if k not in base}}
 
 
-class UninstallModelResult(TypedDict):
-    ok: Literal[True]
-    freed_bytes: int
-    model: dict[str, Any]
-
-
 def uninstall_model(model_id: str, variant: str | None = None) -> UninstallModelResult:
     """Delete one model Studio downloaded and report the record after it, plus the bytes freed.
 
@@ -141,17 +139,6 @@ def uninstall_model(model_id: str, variant: str | None = None) -> UninstallModel
         raise CodedValueError(f"Unknown model {model_id!r}", code="invalid_request") from exc
     record = model_status(model_id, variant, memoize=False)
     return {"ok": True, "freed_bytes": freed, "model": record}
-
-
-class VersionProblemFound(TypedDict):
-    ffmpeg: str | None
-    ffprobe: str | None
-
-
-class VersionProblemStatus(TypedDict):
-    kind: str
-    found: VersionProblemFound
-    needed: str
 
 
 def _version_problem(exc: FFmpegPairResolutionError) -> VersionProblemStatus | None:
@@ -171,7 +158,7 @@ def _version_problem(exc: FFmpegPairResolutionError) -> VersionProblemStatus | N
     }
 
 
-def component_status(*, whisper_model: str | None = None) -> dict[str, Any]:
+def component_status(*, whisper_model: str | None = None) -> ComponentStatus:
     """Return GUI first-run readiness without downloads."""
     model = resolve_whisper_model(requested=whisper_model)
     host = host_platform.current()
@@ -300,7 +287,7 @@ def install_model(
     force: bool = False,
     cancel_check: Callable[[], bool] | None = None,
     persist_preference: bool = True,
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     """Install one registry model; ``whisper_model`` is the variant only Whisper takes.
 
     ``persist_preference=False`` leaves the saved Whisper default alone (a one-run choice).
@@ -432,8 +419,8 @@ def run_bootstrap(
     force: bool = False,
     progress: ProgressReporter | None = None,
     cancel_check: Callable[[], bool] | None = None,
-    on_result: Callable[[str, dict[str, Any]], None] | None = None,
-) -> dict[str, Any]:
+    on_result: Callable[[str, Mapping[str, Any]], None] | None = None,
+) -> BootstrapRunResult:
     """Download selected components; report ProgressReporter events.
 
     Torch extras are intentionally unsupported here. A bare call
@@ -445,7 +432,7 @@ def run_bootstrap(
     component's result as soon as it is known.
     """
     request = BootstrapRequest.of(components, whisper_model=whisper_model, force=force)
-    results: dict[str, Any] = {}
+    results: dict[str, Mapping[str, Any]] = {}
     total = len(request.components)
 
     with resolve_progress_task(

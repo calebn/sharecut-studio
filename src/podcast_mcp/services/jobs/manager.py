@@ -7,7 +7,7 @@ import logging
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, cast
@@ -455,7 +455,7 @@ class JobManager:
         return job, False
 
     @staticmethod
-    def _note_result(job: Job, name: str, info: dict[str, Any]) -> None:
+    def _note_result(job: Job, name: str, info: Mapping[str, Any]) -> None:
         if not info.get("ok"):
             with job._lock:
                 job.failed_components.append(name)
@@ -502,7 +502,7 @@ class JobManager:
                         (
                             info
                             for info in (result.get("results") or {}).values()
-                            if isinstance(info, dict) and not info.get("ok")
+                            if isinstance(info, Mapping) and not info.get("ok")
                         ),
                         {},
                     )
@@ -515,13 +515,13 @@ class JobManager:
                     if unloadable := [
                         model_spec(name).label
                         for name, info in (result.get("results") or {}).items()
-                        if isinstance(info, dict) and info.get("loads") is False
+                        if isinstance(info, Mapping) and info.get("loads") is False
                     ]:
                         job.message = (
                             f"Download finished, but {', '.join(unloadable)} "
                             "cannot be loaded on this machine"
                         )
-                job.result = result
+                job.result = dict(result)
                 job.finished_at = time.monotonic()
         except Exception as exc:
             if isinstance(exc, CancelledProgress):
@@ -856,7 +856,7 @@ class JobManager:
             if job.cancel_requested:
                 raise CancelledProgress(cancelled_copy(job.kind))
             info = svc.render_preview(rerender=True, progress=reporter, cancel_check=cancel_check)
-            if isinstance(info, dict) and not info.get("ok", True):
+            if isinstance(info, Mapping) and not info.get("ok", True):
                 raise RuntimeError(
                     str(info.get("error") or "Render preview failed (premix missing)")
                 )

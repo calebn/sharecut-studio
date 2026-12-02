@@ -51,7 +51,6 @@ DICT_RETURNS: dict[str, int] = {
     "document_sync/snapshot_cache.py": 1,
     "jobs/job.py": 6,
     "jobs/manager.py": 2,
-    "pipeline/bootstrap.py": 4,
     "pipeline/config.py": 12,
     "pipeline/service.py": 3,
     "record/commands.py": 1,
