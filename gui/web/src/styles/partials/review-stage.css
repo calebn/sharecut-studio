@@ -136,7 +136,7 @@
 }
 
 .rv-stage {
-  container-type: inline-size;
+  container-type: size;
   display: flex;
   flex-direction: column;
   min-inline-size: 0;
@@ -235,6 +235,29 @@
 @container (max-width: 48rem) {
   .rv-main {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container (width > 48rem) and (height > 30rem) {
+  .rv-stage:not([data-layout="phone"]) .rv-main {
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+    overflow-y: hidden;
+  }
+
+  .rv-stage:not([data-layout="phone"]) .rv-queue,
+  .rv-stage:not([data-layout="phone"]) .rv-card {
+    min-block-size: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .rv-stage:not([data-layout="phone"]) .rv-queue {
+    scroll-padding-block: var(--space-1);
+  }
+
+  .rv-stage:not([data-layout="phone"]) .rv-card {
+    padding: var(--space-1);
   }
 }
 
