@@ -29,13 +29,22 @@ test.describe("Document poll double-apply", () => {
       });
     });
 
+    const projectMeta = () =>
+      page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return (
+          response.ok() &&
+          url.pathname === "/api/project/meta" &&
+          url.searchParams.get("path") === e2eProjectPath
+        );
+      });
+    const baselineMeta = projectMeta();
     await openProject(page, e2eProjectPath);
     await expect(page.getByRole("heading", { level: 1 })).toContainText(
       /aligned dialogue/i,
     );
     await expect.poll(() => sawHelloSnapshot).toBe(true);
-    await page.waitForLoadState("networkidle");
-    await page.waitForTimeout(2000);
+    expect(await (await baselineMeta).finished()).toBeNull();
 
     // Confirm the fixture's second track's label starts (and will end) as
     // its own id, so the finally-block restore below is correct.
@@ -75,8 +84,18 @@ test.describe("Document poll double-apply", () => {
       await expect.poll(() => appliedFrames.length).toBe(1);
       // The sanity poll ticks every 30 s; a focus event runs one meta check
       // now (#662), giving it a chance to (wrongly) fetch a second time.
+      await expect(
+        page.getByText("guest e2e poll", { exact: true }).first(),
+      ).toBeVisible();
+      const focusMeta = projectMeta();
       await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-      await page.waitForTimeout(1500);
+      expect(await (await focusMeta).finished()).toBeNull();
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+          }),
+      );
 
       expect(appliedFrames).toHaveLength(1);
       expect(shellGets).toEqual([]);
