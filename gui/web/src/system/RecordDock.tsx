@@ -86,30 +86,48 @@ export function RecordDock({
   onLeave,
 }: RecordDockProps) {
   const { leaveHeld, leaveWarning, leaveConfirm } = dock;
-  const hint = usePressHint(leaveConfirm ? CONFIRM_HINT_MS : undefined);
+  const { shown: heldShown, show: showHeld, hide: hideHeld } = usePressHint();
+  const {
+    shown: confirmShown,
+    show: showConfirm,
+    hide: hideConfirm,
+  } = usePressHint(CONFIRM_HINT_MS);
   const { shown: openedShown, show: showOpened } =
     usePressHint(CONFIRM_HINT_MS);
   const hintId = useId();
   const leaveNote = leaveHeld ?? leaveWarning;
   const wasHeld = useRef(!!leaveHeld);
   useEffect(() => {
-    // A held exit that opens says so once; it does not arm the confirm press.
+    if (!leaveHeld) hideHeld();
+    if (leaveHeld || !leaveConfirm) hideConfirm();
     if (wasHeld.current && !leaveHeld && leaveWarning) showOpened();
     wasHeld.current = !!leaveHeld;
-  }, [leaveHeld, leaveWarning, showOpened]);
-  const spokenLine = hint.shown
+  }, [
+    leaveHeld,
+    leaveConfirm,
+    leaveWarning,
+    hideHeld,
+    hideConfirm,
+    showOpened,
+  ]);
+  const hintShown = leaveHeld ? heldShown : leaveConfirm && confirmShown;
+  const openingLine =
+    leaveConfirm && leaveWarning
+      ? `Leave is available. ${leaveWarning}`
+      : leaveWarning;
+  const spokenLine = hintShown
     ? leaveNote
     : openedShown && !leaveHeld
-      ? leaveWarning
+      ? openingLine
       : undefined;
   const exit = (onExit?: () => void, title?: string) => ({
     title: leaveNote ?? title,
     "aria-disabled": leaveHeld ? true : undefined,
     "aria-describedby": leaveNote ? hintId : undefined,
     onClick: leaveHeld
-      ? hint.show
+      ? showHeld
       : leaveConfirm
-        ? () => (hint.shown ? onExit?.() : hint.show())
+        ? () => (confirmShown ? onExit?.() : showConfirm())
         : onExit,
   });
   // The explicit reason only: a busy press clears itself and is not worth printing.
@@ -275,7 +293,7 @@ export function RecordDock({
             id={hintId}
             className="sys-dock-hint"
             data-shown={
-              hint.shown || (!!leaveWarning && !leaveConfirm) || undefined
+              hintShown || (!!leaveWarning && !leaveConfirm) || undefined
             }
           >
             {leaveNote}

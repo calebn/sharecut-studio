@@ -365,7 +365,8 @@ describe("RecordDock", () => {
             onLeave={onLeave}
           />,
         );
-        expect(spoken()).toHaveTextContent("");
+        const status = spoken();
+        expect(status).toHaveTextContent("");
         rerender(
           <RecordDock
             seat="guest"
@@ -373,14 +374,52 @@ describe("RecordDock", () => {
             onLeave={onLeave}
           />,
         );
-        expect(spoken()).toHaveTextContent(warning);
+        expect(spoken()).toBe(status);
+        expect(status?.textContent).toBe(
+          leaveConfirm ? `Leave is available. ${warning}` : warning,
+        );
         if (leaveConfirm) {
-          // Opening announces only: it does not count as the first press.
           act(() => screen.getByRole("button", { name: "Leave room" }).click());
           expect(onLeave).not.toHaveBeenCalled();
+          expect(spoken()).toBe(status);
+          expect(status?.textContent).toBe(warning);
         }
       },
     );
+
+    it("requires two enabled phone presses after the guest pressed held Leave", () => {
+      vi.useFakeTimers();
+      const onLeave = vi.fn();
+      const { rerender } = render(
+        <RecordDock
+          seat="guest"
+          dock={{ kind: "controls", leaveHeld: held }}
+        />,
+      );
+      const leave = screen.getByRole("button", { name: "Leave room" });
+      act(() => leave.click());
+      expect(spoken()?.textContent).toBe(held);
+      act(() => {
+        vi.advanceTimersByTime(900);
+      });
+      rerender(
+        <RecordDock
+          seat="guest"
+          dock={{ kind: "controls", leaveWarning: warning, leaveConfirm: true }}
+          onLeave={onLeave}
+        />,
+      );
+
+      const hint = document.querySelector(".sys-dock-hint");
+      const warningAlreadyVisible = hint?.hasAttribute("data-shown");
+      act(() => leave.click());
+      expect(onLeave).not.toHaveBeenCalled();
+      expect(warningAlreadyVisible).toBe(false);
+      expect(hint).toHaveAttribute("data-shown");
+      expect(spoken()?.textContent).toBe(warning);
+      act(() => leave.click());
+      expect(onLeave).toHaveBeenCalledTimes(1);
+    });
 
     it("speaks the opening after a dock that had no Leave line became held, and clears it after 5 s", () => {
       vi.useFakeTimers();

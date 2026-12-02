@@ -157,8 +157,10 @@ test.describe("guest leaves a take once the host is gone", () => {
       const leave = leaveOf(guest);
       const dock = guest.locator(".sys-dock");
       const note = guest.locator(".sys-dock-hint");
+      const spoken = dock.getByRole("status");
       const heldDock = await boxOf(dock);
 
+      await expect(spoken).toHaveText("");
       await cutHost(take);
       await expect(leave).toHaveAttribute("aria-disabled", "true");
 
@@ -166,6 +168,7 @@ test.describe("guest leaves a take once the host is gone", () => {
         timeout: 75_000,
       });
       await expect(leave).toHaveAccessibleDescription(WARNING_SHORT);
+      await expect(spoken).toHaveText(`Leave is available. ${WARNING_SHORT}`);
       await expect(note).toBeHidden();
       const openDock = await boxOf(dock);
       expect(openDock.height).toBeCloseTo(heldDock.height, 0);
@@ -173,6 +176,7 @@ test.describe("guest leaves a take once the host is gone", () => {
       await leave.tap();
       await expect(note).toBeVisible();
       await expect(note).toHaveText(WARNING_SHORT);
+      await expect(spoken).toHaveText(WARNING_SHORT);
       await expect(roomPill(guest)).toHaveText(LIVE_PILL);
 
       await guest.setViewportSize({ width: 667, height: 375 });
