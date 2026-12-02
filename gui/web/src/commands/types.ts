@@ -113,7 +113,6 @@ export type CommandDef = {
   breaksFollow?: true;
   /** A key press the command refuses says why in the live region (`mutates` commands always do). */
   announcesRefusal?: true;
-  /** The refusal is a hint, not a failure: announced in the status tone. */
   quietRefusal?: true;
   /** A key press its `when` gate turns away says why in the live region. */
   announcesGate?: true;
