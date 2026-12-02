@@ -49,11 +49,11 @@ from podcast_mcp.engines.session_timeline import (
 from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
 from podcast_mcp.engines.track_media import clip_media_duration, refresh_timeline_duration
 from podcast_mcp.engines.transcript_align import (
+    TurnTakingScorer,
     WordToken,
     offset_turn_taking_score,
     raise_if_cancelled,
     speech_intervals,
-    turn_taking_score_at,
 )
 from podcast_mcp.engines.ungated_audio import raw_timeline_samples
 from podcast_mcp.models import (
@@ -475,22 +475,6 @@ def bleed_phrase_offsets(
     return med, clustered, detail
 
 
-def _turn_taking_at(
-    reference: list[tuple[float, float]],
-    source: list[tuple[float, float]],
-    offset_sec: float,
-) -> tuple[float, float]:
-    return turn_taking_score_at(reference, source, offset_sec)
-
-
-def _turn_taking_score_at(
-    reference: list[tuple[float, float]],
-    source: list[tuple[float, float]],
-    offset_sec: float,
-) -> float:
-    return _turn_taking_at(reference, source, offset_sec)[0]
-
-
 def gap_offset_coarse_fine(
     reference: list[tuple[float, float]],
     source: list[tuple[float, float]],
@@ -520,17 +504,18 @@ def gap_offset_coarse_fine(
     best_score = float("-inf")
     best_overlap = coarse.overlap_sec
     at_zero = coarse.overlap_at_zero_sec
+    scorer = TurnTakingScorer(reference, source)
     n_steps = max(0, round((hi - lo) / fine_step))
     for i in range(n_steps + 1):
         raise_if_cancelled(cancel_check)
         offset = lo + i * fine_step
-        score, both = _turn_taking_at(reference, source, offset)
+        score, both = scorer.score(offset)
         if score > best_score:
             best_score = score
             best_offset = offset
             best_overlap = both
 
-    score_at_prior, overlap_at_prior = _turn_taking_at(reference, source, prior_offset)
+    score_at_prior, overlap_at_prior = scorer.score(prior_offset)
     if require_clear_over_prior and best_score < score_at_prior + CLEARLY_BETTER_SCORE_MARGIN:
         log.debug(
             "gap_offset prior win offset=%.3f score=%.2f (coarse=%.3f refined=%.3f)",
@@ -1166,7 +1151,8 @@ def late_join_offset(
     if not silences:
         return None, None
 
-    score_0 = _turn_taking_score_at(reference, source, 0.0)
+    scorer = TurnTakingScorer(reference, source)
+    score_0 = scorer.score(0.0)[0]
     best_off: float | None = None
     best_score = score_0
     best_detail: str | None = None
@@ -1189,7 +1175,7 @@ def late_join_offset(
             continue
         if abs(cand) >= max_offset_sec - fine_step:
             continue
-        score = _turn_taking_score_at(reference, source, cand)
+        score = scorer.score(cand)[0]
         sm = silence_midpoint_score(reference, source, cand)
         ranked = score if sm == float("-inf") else score + 0.05 * sm
         if ranked > best_score:
@@ -1202,7 +1188,7 @@ def late_join_offset(
 
     if best_off is None:
         return None, None
-    pure = _turn_taking_score_at(reference, source, best_off)
+    pure = scorer.score(best_off)[0]
     if pure < score_0 + CLEARLY_BETTER_SCORE_MARGIN:
         return None, (
             f"late-join {best_off:+.2f}s not clearly better than identity "
