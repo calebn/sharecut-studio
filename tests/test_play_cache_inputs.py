@@ -285,3 +285,75 @@ def test_a_sibling_stamped_at_the_sources_change_time_is_flushed(minimal_project
     with patch.object(play_stems.time, "time_ns", return_value=changed + 10**9):
         _play(ws, _W1, rerender=True)
     assert not sibling.exists()
+
+
+# --- 6: the proof needs the cached copy's own key, a readable source, and the grain ------
+
+
+def _sibling_of(ws) -> Path:
+    _play(ws, _W1)
+    return _play(ws, (1.5, 2.0)).wav_path
+
+
+def test_a_rerender_keyed_differently_from_the_cached_copy_flushes_siblings(
+    minimal_project, sample_wav
+):
+    ws = _dialogue_workspace(minimal_project, sample_wav)
+    sibling = _sibling_of(ws)
+    # The snapshot hashes differently from the fingerprint: the fresh file lands under another
+    # key than the cached copy, so its equal bytes prove nothing about the cached key.
+    with patch.object(play_stems, "track_render_hash", return_value="fedcba9876543210"):
+        _play(ws, _W1, rerender=True)
+    assert not sibling.exists()
+
+
+@pytest.mark.parametrize("error", [OSError("gone"), FileNotFoundError("gone")])
+def test_a_rerender_that_cannot_read_its_sources_flushes_siblings(
+    minimal_project, sample_wav, error
+):
+    ws = _dialogue_workspace(minimal_project, sample_wav)
+    sibling = _sibling_of(ws)
+    with patch.object(play_stems, "_restore_media_paths", side_effect=error):
+        _play(ws, _W1, rerender=True)
+    assert not sibling.exists()
+
+
+def test_a_rerender_that_cannot_read_its_sources_keeps_other_tracks_files(
+    minimal_project, sample_wav
+):
+    ws = _dialogue_workspace(minimal_project, sample_wav)
+    svc = PlayService(ws)
+    foreign = svc._segment_cache_path("hostile", 0.0, 0.5, "0123456789abcdef")
+    foreign.parent.mkdir(parents=True, exist_ok=True)
+    foreign.write_bytes(b"x")
+    with patch.object(play_stems, "_restore_media_paths", side_effect=OSError("gone")):
+        _play(ws, _W1, rerender=True)
+    assert foreign.read_bytes() == b"x"
+
+
+def test_a_source_written_within_the_clock_grain_before_the_render_counts_as_during_it(
+    minimal_project, sample_wav
+):
+    ws = _dialogue_workspace(minimal_project, sample_wav)
+    src = ws.project.workspace_path() / "raw" / "host.wav"
+    sibling = _sibling_of(ws)
+    changed = src.stat().st_ctime_ns
+    # The sibling is newer than the source, so only the grain makes the source count as written
+    # during the render; the render "starts" 5 ms (inside the 10 ms grain) after the source stamp.
+    os.utime(sibling, ns=(changed + 10**9, changed + 10**9))
+    with patch.object(play_stems.time, "time_ns", return_value=changed + 5_000_000):
+        _play(ws, _W1, rerender=True)
+    assert not sibling.exists()
+
+
+def test_a_bed_whose_registered_duration_changes_moves_the_hash(minimal_project, sample_wav):
+    """The duration bounds how much of the bed a render reads, and the file's own revision
+    does not change with it."""
+    ws = _dialogue_workspace(minimal_project, sample_wav)
+    _with_hole(ws)
+    _register_bed(ws, minimal_project, "sine=frequency=300:duration=2")
+    ws = ProjectWorkspace.open(minimal_project)
+    before = track_render_hash(ws.project, "host", defaults=load_defaults())
+    ws.project.track_by_id("host").room_tone.duration_sec = 1.0
+    after = track_render_hash(ws.project, "host", defaults=load_defaults())
+    assert after != before
