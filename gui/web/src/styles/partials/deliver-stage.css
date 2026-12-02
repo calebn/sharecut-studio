@@ -1,7 +1,7 @@
 .dv-stage {
   --dv-main-width: 40rem;
   --dv-side-width: 23.5rem;
-  container-type: inline-size;
+  container: dv-stage / inline-size;
   display: flex;
   flex-direction: column;
   min-inline-size: 0;
@@ -572,5 +572,68 @@
   .dv-file-tile {
     inline-size: 2.5rem;
     block-size: 2.5rem;
+  }
+}
+
+@container dv-stage (max-width: 14rem) {
+  .dv-page :is(.fd-badge, .fd-value, .fd-mark, .fd-pending) {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .dv-page .ui-control {
+    max-inline-size: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .dv-page :is(.fd-badge, .fd-mark, .fd-pending) {
+    white-space: normal;
+  }
+
+  .dv-page :is(.dv-chips, .dv-field, .fd-people, .fd-badges, .fd-value-row) {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  .dv-page .fd-person {
+    flex-wrap: wrap;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  .dv-page :is(.dv-section-head, .fd-block-head) {
+    flex-wrap: wrap;
+  }
+
+  .dv-page .ui-segmented {
+    flex-wrap: wrap;
+    max-inline-size: 100%;
+    block-size: auto;
+    min-block-size: var(--control-height);
+  }
+
+  .dv-page .fd-hero {
+    grid-template-columns: min(5.5rem, 40%) minmax(0, 1fr);
+  }
+
+  .dv-page .fd-setup-field.ui-field {
+    flex: 1 1 min(14rem, 100%);
+    min-inline-size: 0;
+  }
+
+  .dv-page .fd-findings {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dv-page .fd-finding .pill {
+    max-inline-size: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .dv-page .fd-finding-text {
+    flex: 1 1 min(14rem, 100%);
   }
 }
