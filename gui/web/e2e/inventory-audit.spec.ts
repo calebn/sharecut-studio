@@ -123,7 +123,7 @@ function saved(projectPath: string) {
       : null,
   };
 }
-function factory(movable: boolean) {
+function factory(movable: boolean, exactSnap = false) {
   return (prefix: string) => {
     const fixture = createRelocatedE2eProject(prefix);
     const project = read(fixture.projectPath);
@@ -135,7 +135,13 @@ function factory(movable: boolean) {
       clip.id = "inventory-move";
       clip.source_start = 0;
       clip.source_end = 10;
-      clip.timeline_start = 5;
+      clip.timeline_start = exactSnap ? 7 : 5;
+      if (exactSnap) {
+        const snapTarget = project.timeline.clips.find(
+          (row) => row.track_id !== track,
+        )!;
+        snapTarget.timeline_start = 27;
+      }
     }
     project.editorial.chapters = [{ time: 12, title: "Inventory chapter" }];
     project.editorial.edit_decisions = movable
@@ -257,6 +263,7 @@ async function audit(
   profile: (typeof profiles)[number],
   movable: boolean,
   run: (projectPath: string, commands: Command[]) => Promise<void>,
+  exactSnap = false,
 ) {
   await withShareableProject(
     async (projectPath) => {
@@ -292,7 +299,7 @@ async function audit(
       }
     },
     undefined,
-    factory(movable),
+    factory(movable, exactSnap),
   );
 }
 for (const profile of profiles) {
@@ -369,6 +376,54 @@ for (const profile of profiles) {
         );
       });
     });
+    if (profile.id === "desktop-light") {
+      test("F01 a clip snaps from 7 to 27 seconds and Undo restores it", async ({
+        page,
+      }, info) => {
+        await audit(
+          page,
+          info,
+          profile,
+          true,
+          async (projectPath, commands) => {
+            const block = page.locator(
+              '[data-testid="timeline-clip"][data-clip-id="inventory-move"]',
+            );
+            const { point: start } = await prepareMoveBody(page, info, block);
+            const before = saved(projectPath);
+            const clip = () =>
+              read(projectPath).timeline.clips.find(
+                (candidate) => candidate.id === "inventory-move",
+              )!;
+            expect(clip().timeline_start).toBe(7);
+            const origin = await drawn(block);
+            const pxPerSec = origin.width / 10;
+            const targetX = start.x + 20 * pxPerSec;
+            await page.mouse.move(start.x, start.y);
+            await page.mouse.down();
+            // Stop short of the target in CSS pixels. The nearby clip on the
+            // other lane supplies an exact snap tick at 27 seconds.
+            await page.mouse.move(targetX - 2, start.y, { steps: 8 });
+            await expect
+              .poll(async () => (await drawn(block)).x)
+              .toBeGreaterThan(origin.x);
+            expect(saved(projectPath)).toEqual(before);
+            await page.mouse.up();
+            await expect.poll(() => clip().timeline_start).toBe(27);
+            expect(
+              commands.filter((command) => command.type === "MoveClips"),
+            ).toHaveLength(1);
+            await page.keyboard.press("ControlOrMeta+z");
+            await expect.poll(() => clip().timeline_start).toBe(7);
+            expect(saved(projectPath).timeline.clips).toEqual(
+              before.timeline.clips,
+            );
+          },
+          true,
+        );
+      });
+    }
+
     test("F01 native clip move Escape restores preview before later release", async ({
       page,
     }, info) => {
