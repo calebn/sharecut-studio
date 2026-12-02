@@ -107,7 +107,7 @@ function detentHeights(
   panel.className = original;
   return heights;
 }
- */
+
 export function measureDetentHeight(
   panel: HTMLElement,
   detent: DrawerDetent,
