@@ -26,7 +26,7 @@ def speaker_doctor(
     request: Request,
 ) -> dict[str, Any]:
     """Report whether this host can import a speaker recognition backend."""
-    return SpeakerService.doctor_static()
+    return dict(SpeakerService.doctor_static())
 
 
 def _jobs(request: Request) -> JobManager:
