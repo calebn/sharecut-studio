@@ -6,17 +6,12 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PSTACK_RELATIVE = (
-    ".agents/rules/pstack-models.mdc",
-    ".cursor/rules/pstack-models.mdc",
-)
+PSTACK_RELATIVE = (".cursor/rules/pstack-models.mdc",)
 _FORBIDDEN_EFFORT = frozenset({"fast", "xhigh", "max"})
 
 
 def _pstack_text() -> str:
-    bodies = [(ROOT / relative).read_text(encoding="utf-8") for relative in PSTACK_RELATIVE]
-    assert bodies[0] == bodies[1]
-    return bodies[0]
+    return (ROOT / PSTACK_RELATIVE[0]).read_text(encoding="utf-8")
 
 
 def _role_slugs(text: str) -> list[str]:
@@ -48,6 +43,10 @@ def test_pstack_models_files_exist_with_budget_and_swarm() -> None:
         text=True,
     ).stdout.split("\0")
     assert [path for path in tracked if path] == list(PSTACK_RELATIVE)
+
+
+def test_shared_agent_bundle_holds_no_harness_model_setup() -> None:
+    assert not (ROOT / ".agents/rules/pstack-models.mdc").exists()
 
 
 def test_pstack_models_forbid_fast_xhigh_max_effort() -> None:
