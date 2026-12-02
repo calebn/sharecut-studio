@@ -38,7 +38,7 @@ import {
   UNSUPPORTED_SENTENCE,
   UNSUPPORTED_STATUS,
 } from "../../test/unsupportedStatus";
-import { ApiError, FOLDER_NOT_FOUND, PATH_IS_FILE } from "../../utils/apiError";
+import { ApiError } from "../../utils/apiError";
 import {
   _resetHomeVisitCountForTests,
   HOME_SCREEN_HINT_DISMISSED_KEY,
@@ -47,7 +47,6 @@ import {
 import { takeAutoRun, takeOpenStage } from "../../utils/openIntent";
 import { writeSoundScanStart } from "../prepare/soundScan";
 import { HomeScreen, SETUP_DISMISSED_KEY } from "./HomeScreen";
-import { NOT_AN_EPISODE } from "./OpenOther";
 
 const tauri = vi.hoisted(() => ({ on: false }));
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => tauri.on }));
@@ -573,25 +572,25 @@ describe("HomeScreen", () => {
     });
 
     it.each([
-      ["project_folder_missing", FOLDER_NOT_FOUND, "couldn't find that folder"],
+      [
+        "project_folder_missing",
+        "Studio couldn't find that folder. Check the path, then try again.",
+      ],
       [
         "project_not_a_folder",
-        PATH_IS_FILE,
-        "That path is a file, not a folder",
+        "That path is a file, not a folder. Choose the folder that holds episode.sharecut.",
       ],
       [
         "project_not_found",
-        NOT_AN_EPISODE,
-        "That folder has no ShareCut episode",
+        "That folder has no ShareCut episode. Choose the folder that holds episode.sharecut.",
       ],
       [
         "project_path_invalid",
-        NOT_AN_EPISODE,
-        "That folder has no ShareCut episode",
+        "That folder has no ShareCut episode. Choose the folder that holds episode.sharecut.",
       ],
     ])(
       "answers %s with its own sentence on the field, never the server's text",
-      async (code, sentence, literal) => {
+      async (code, sentence) => {
         const user = userEvent.setup();
         pick.mockResolvedValue({ unavailable: true });
         open.mockRejectedValueOnce(
@@ -606,8 +605,7 @@ describe("HomeScreen", () => {
         });
         await user.type(field, "/ws/nope{Enter}");
         const alert = await screen.findByRole("alert");
-        expect(alert).toHaveTextContent(sentence);
-        expect(alert).toHaveTextContent(literal);
+        expect(alert.textContent).toBe(sentence);
         expect(alert.textContent).not.toContain("/secret/path");
         expect(field).toHaveAttribute("aria-invalid", "true");
         expect(field).toHaveAccessibleDescription(sentence);
