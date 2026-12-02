@@ -3799,6 +3799,29 @@ html[data-shell="phone"] .sys-toast-dock {
   }
 }
 
+.sys-setup-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-3);
+}
+
+.sys-setup-next-text {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-ui);
+}
+
+.sys-setup-next .sys-text-btn {
+  padding-inline: 0;
+}
+
+@media (pointer: coarse) {
+  .sys-setup-next .sys-text-btn {
+    padding-inline: var(--space-3);
+  }
+}
+
 .sys-setup-actions {
   display: flex;
   align-items: center;

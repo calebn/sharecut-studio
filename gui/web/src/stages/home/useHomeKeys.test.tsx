@@ -84,6 +84,24 @@ describe("useHomeKeys", () => {
     expect(actions.onImport).not.toHaveBeenCalled();
   });
 
+  it("leaves Enter and Space to a focused button such as Show setup", async () => {
+    const { actions, user, view } = setup();
+    const onClick = vi.fn();
+    view.rerender(
+      <>
+        <Host {...actions} />
+        <button type="button" onClick={onClick}>
+          Show setup
+        </button>
+      </>,
+    );
+    view.getByRole("button", { name: "Show setup" }).focus();
+    await user.keyboard("{Enter} ");
+    expect(onClick).toHaveBeenCalledTimes(2);
+    expect(actions.onRecord).not.toHaveBeenCalled();
+    expect(actions.onImport).not.toHaveBeenCalled();
+  });
+
   it("does not repeat while a key is held", () => {
     const { actions } = setup();
     document.dispatchEvent(

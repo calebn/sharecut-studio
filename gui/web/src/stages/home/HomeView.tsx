@@ -3,6 +3,7 @@ import {
   type RefObject,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -25,8 +26,10 @@ import {
   Menu,
   useResizeObserver,
 } from "../../ui";
+import { waitingForSetupLine } from "./homeModel";
 import { OpenOther, type OpenOtherProps } from "./OpenOther";
 import { SetupCard, type SetupCardProps } from "./SetupCard";
+import { focusSetupAction } from "./setupFocus";
 
 /** What the Setup card needs from the caller: state and numbers, no callbacks. */
 export type SetupData = Pick<
@@ -46,6 +49,8 @@ export type HomeViewProps = {
   projects: readonly ProjectCardData[];
   /** Null when nothing is needed. */
   setup: SetupData | null;
+  /** Set while the card is dismissed and episodes wait for it: one line above Recent that brings the card back. */
+  setupLine?: { count: number } | null;
   showInstallHint: boolean;
   dropActive: boolean;
   /** Real focus on the first card at load; stories leave it off. */
@@ -71,6 +76,7 @@ export type HomeViewProps = {
   onCancelSetup: () => void;
   onRetrySetup: () => void;
   onDismissSetup: () => void;
+  onReopenSetup: () => void;
   onDismissHint: () => void;
   /** The app menu rows. */
   onSettings: () => void;
@@ -92,6 +98,8 @@ export type HomeViewProps = {
   /** Whether Home is on its row layout, so the palette can say what a swipe does. */
   onNarrowChange?: (narrow: boolean) => void;
 };
+
+type SetupFocus = "reopen" | "dismiss" | "lost";
 
 /** The picker form: the path fallback needs wiring, so Home shows the picker. */
 const NO_OPEN_OTHER: Omit<OpenOtherProps, "onChooseFolder"> = {
@@ -193,6 +201,7 @@ export function HomeView({
   phase,
   projects,
   setup,
+  setupLine = null,
   showInstallHint,
   dropActive,
   autoFocusPrimary = false,
@@ -212,6 +221,7 @@ export function HomeView({
   onCancelSetup,
   onRetrySetup,
   onDismissSetup,
+  onReopenSetup,
   onDismissHint,
   onSettings,
   onConnectAgent,
@@ -259,6 +269,48 @@ export function HomeView({
         ?.focus({ preventScroll: true });
     }
   }, [empty, narrow, showBar]);
+  const setupFocus = useRef<SetupFocus | null>(null);
+  const lineButton = useRef<HTMLButtonElement | null>(null);
+  const lineId = useId();
+  const lineRef = useCallback((node: HTMLButtonElement | null) => {
+    if (!node) return;
+    lineButton.current = node;
+    return () => {
+      lineButton.current = null;
+      if (
+        node.ownerDocument.activeElement === node &&
+        setupFocus.current === null
+      ) {
+        setupFocus.current = "lost";
+      }
+    };
+  }, []);
+  const lineCount = setupLine?.count ?? null;
+  const hasSetup = setup !== null;
+  useLayoutEffect(() => {
+    const kind = setupFocus.current;
+    setupFocus.current = null;
+    const root = host.current;
+    if (!kind || !root) return;
+    const doc = root.ownerDocument;
+    if (doc.activeElement !== doc.body) return;
+    if (kind === "dismiss") {
+      if (lineButton.current) {
+        lineButton.current.focus({ preventScroll: true });
+        return;
+      }
+    } else {
+      const card = root.querySelector<HTMLElement>(".sys-setup");
+      if (card && focusSetupAction(card, true, true)) return;
+    }
+    root
+      .querySelector<HTMLElement>(
+        phase === "empty"
+          ? ".sys-start--import"
+          : '[data-project-open]:not([aria-disabled="true"])',
+      )
+      ?.focus({ preventScroll: true });
+  }, [lineCount, hasSetup, phase]);
   useEffect(() => {
     if (phase !== "loading") setSlowLoad(false);
   }, [phase]);
@@ -363,8 +415,30 @@ export function HomeView({
               onChoose={onChooseModels}
               onCancel={onCancelSetup}
               onRetry={onRetrySetup}
-              onNotNow={onDismissSetup}
+              onNotNow={() => {
+                setupFocus.current = "dismiss";
+                onDismissSetup();
+              }}
             />
+          ) : null}
+          {setupLine ? (
+            <div className="sys-setup-next">
+              <p id={lineId} className="sys-setup-next-text">
+                {waitingForSetupLine(setupLine.count)}
+              </p>
+              <button
+                ref={lineRef}
+                type="button"
+                className="sys-text-btn"
+                aria-describedby={lineId}
+                onClick={() => {
+                  setupFocus.current = "reopen";
+                  onReopenSetup();
+                }}
+              >
+                Show setup
+              </button>
+            </div>
           ) : null}
           <section className="sys-home-recent" aria-labelledby="home-recent">
             <div className="sys-home-recent-head">
