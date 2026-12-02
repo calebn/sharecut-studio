@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
 """Self-attested receipts and a local merge gate for lanes that have no Claude tooling.
 
-Usage: python3 scripts/receipts.py claim|step|lane|verify|show|gate ISSUE ... (see --help).
-
 One hash-chained ledger per issue lives in the git common dir, shared by every worktree
 of a clone and never committed. Anyone with write access to the clone can forge or delete
-it: the check is local and advisory, and nothing in CI reads it. Stdlib only; `gh` is
-called with GET requests only.
+it, so the check is local and advisory. `gh` is called with GET requests only.
 """
 
 from __future__ import annotations
@@ -115,19 +112,17 @@ ORIGIN_REPO = re.compile(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$")
 
 
 class Refusal(Exception):
-    """The ledger or the PR does not satisfy a rule; each reason is one stderr line."""
-
     def __init__(self, reasons: list[str]) -> None:
         super().__init__("; ".join(reasons))
         self.reasons = reasons
 
 
 class AlreadyClaimed(Exception):
-    """The issue already holds this exact claim; repeating it changes nothing."""
+    pass
 
 
 class UsageError(Exception):
-    """The environment or the arguments are unusable; nothing may be decided."""
+    pass
 
 
 @dataclass(frozen=True)
@@ -207,15 +202,10 @@ class Ledger:
     def lock(self) -> Path:
         return self.root / f"{self.issue}.lock"
 
-    @property
-    def evidence_dir(self) -> Path:
-        return self.root / str(self.issue)
-
     def blob(self, sha256: str) -> Path:
-        return self.evidence_dir / sha256
+        return self.root / str(self.issue) / sha256
 
     def output_digest(self, row: Row) -> str | None:
-        """Whitespace-normalised digest of a lane row's stored output, if it has one."""
         if row.evidence is None or row.evidence.sha256 is None:
             return None
         blob = self.blob(row.evidence.sha256)
@@ -225,7 +215,6 @@ class Ledger:
         return self.jsonl.exists()
 
     def read(self) -> tuple[list[Row], list[str]]:
-        """Parse the chain; return its rows and every integrity problem found."""
         rows: list[Row] = []
         problems: list[str] = []
         if not self.exists():
@@ -301,7 +290,7 @@ def locked(path: Path) -> Iterator[None]:
 
 
 def append(ledger: Ledger, build: Callable[[list[Row]], Draft]) -> Row:
-    """Add one row under the lock; `build` sees the verified rows and may refuse."""
+    """Append the row `build` returns under the lock; `build` may raise Refusal."""
     with locked(ledger.lock):
         rows, problems = ledger.read()
         if problems:
@@ -332,11 +321,15 @@ def append(ledger: Ledger, build: Callable[[list[Row]], Draft]) -> Row:
         return row
 
 
+def non_empty_file(path: Path) -> bool:
+    return path.is_file() and path.stat().st_size > 0
+
+
 def resolve_evidence(ledger: Ledger, ref: str) -> Evidence:
     if EVIDENCE_REF.fullmatch(ref):
         return Evidence(ref=ref, sha256=None)
     path = Path(ref)
-    if not path.is_file() or path.stat().st_size == 0:
+    if not non_empty_file(path):
         raise Refusal(
             [f"evidence {ref} is not a non-empty file, commit:<sha>, pr:<n> or github URL"]
         )
@@ -414,7 +407,7 @@ def lane_reasons(ledger: Ledger, rows: list[Row], head: str) -> list[str]:
 
 
 def local_reasons(ledger: Ledger, head: str) -> list[str]:
-    """Gate checks 1 to 4, which need only the ledger."""
+    """Every gate rule that needs only the ledger."""
     rows, reasons = ledger.audit()
     if not rows or rows[0].kind != "claim" or rows[0].name not in PLAYBOOKS:
         reasons.append("row 1 is not a claim with a known playbook")
@@ -560,7 +553,7 @@ def cmd_lane(args: argparse.Namespace) -> int:
                 f"agent {args.agent} already has row {elsewhere[0].n} at head {elsewhere[0].head}"
             )
         output = Path(args.output)
-        if not output.is_file() or output.stat().st_size == 0:
+        if not non_empty_file(output):
             raise Refusal([*reasons, f"output {args.output} is not a non-empty file"])
         sha = normalised_digest(output.read_bytes())
         reasons.extend(
