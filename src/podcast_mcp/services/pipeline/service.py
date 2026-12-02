@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, cast
 from uuid import uuid4
 
+from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.envelopes import validate_envelope_point_times
 from podcast_mcp.engines.stale_audio_streams import stale_stream_files, stale_stream_lines
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
@@ -57,6 +58,7 @@ from podcast_mcp.services.pipeline.export_variant import (
 from podcast_mcp.services.pipeline.preview import render_preview_result, rerender_preview
 from podcast_mcp.services.pipeline.preview_results import PreviewRender
 from podcast_mcp.services.pipeline.run_intent import PipelineRetryUnavailable, PipelineRunIntent
+from podcast_mcp.services.pipeline.service_results import AudioExportJobResult, PipelineRunJobResult
 from podcast_mcp.util.atomic_render import recover_replace_journals
 from podcast_mcp.util.coded_error import (
     CodedFileExistsError,
@@ -161,7 +163,7 @@ class PipelineRunResult:
         """This run's export QC verdict lines (empty when the run did not export)."""
         return format_export_qc_lines(self.export_qc, self.export_qc_path)
 
-    def job_result(self) -> dict[str, Any] | None:
+    def job_result(self) -> PipelineRunJobResult | None:
         """Compact QC verdict for a Studio job's terminal `result`; None when the run did not export."""
         if self.export_qc is None:
             return None
@@ -210,8 +212,11 @@ class AudioExportResult:
             f"{peak_text}"
         )
 
-    def job_result(self) -> dict[str, Any]:
-        result: dict[str, Any] = {"paths": [str(p) for p in self.paths], "master": self.master}
+    def job_result(self) -> AudioExportJobResult:
+        result: AudioExportJobResult = {
+            "paths": [str(p) for p in self.paths],
+            "master": self.master,
+        }
         if self.edit_head_id is not None:
             result["edit_head_id"] = self.edit_head_id
         if self.applied_settings is not None:
@@ -223,7 +228,7 @@ class PipelineService:
     def __init__(self, workspace: ProjectWorkspace) -> None:
         self.ws = workspace
 
-    def _run_defaults(self) -> dict[str, Any]:
+    def _run_defaults(self) -> EffectiveConfig:
         """The config a run or export uses: the Pipeline tab's staged working set, else shipped defaults."""
         from podcast_mcp.services.pipeline.config import run_defaults_for
 

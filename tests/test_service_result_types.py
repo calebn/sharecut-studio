@@ -52,7 +52,6 @@ DICT_RETURNS: dict[str, int] = {
     "jobs/job.py": 6,
     "jobs/manager.py": 2,
     "pipeline/config.py": 12,
-    "pipeline/service.py": 3,
     "record/commands.py": 1,
     "record/control.py": 15,
     "record/landing.py": 9,
