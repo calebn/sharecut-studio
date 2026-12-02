@@ -47,7 +47,9 @@ type ProjectCardProps = {
   onOpen: (id: string, stage: ProjectCardData["stage"]) => void;
   /** Find…, shown with Remove from list under the card when the folder is missing. */
   onFind?: (id: string) => void;
-  actions?: ProjectCardActions;
+  actions?: Omit<ProjectCardActions, "onRemove"> & {
+    onRemove: (id: string) => void;
+  };
   onKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void;
   onFocus?: () => void;
 };
@@ -343,7 +345,7 @@ export function ProjectCardList({
       [next]?.focus();
   };
 
-  const cardActions: ProjectCardActions | undefined = actions && {
+  const cardActions: ProjectCardProps["actions"] = actions && {
     ...actions,
     onRemove: (id) => {
       pendingRemoval.current?.abort();
