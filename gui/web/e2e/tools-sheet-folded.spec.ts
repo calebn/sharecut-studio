@@ -33,7 +33,7 @@ for (const { name, width, height, root } of FOLDED) {
   test.describe(`Tools sheet on a folded phone frame ${name}`, () => {
     test.use({ hasTouch: true, viewport: { width, height } });
 
-    test("opens full, and Inspect and the dock verbs take the touch", async ({
+    test("opens full, and Inspect and the dock verbs hit-test to their own buttons", async ({
       page,
     }, info) => {
       await openPhoneEdit(page, { width, height }, root);

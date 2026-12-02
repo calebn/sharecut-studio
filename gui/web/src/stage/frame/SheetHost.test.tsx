@@ -94,18 +94,18 @@ describe("SheetHost detent on a folded frame", () => {
     expect(height()).toBe("Half height");
   });
 
-  it("hands the person's Tools pick on to Mix and opens Tools full again", () => {
+  it("shares a height picked in Tools with the next sheet and still opens Tools full", () => {
     mount(true);
     open("tools");
-    fireEvent.change(slider(), { target: { value: "1" } });
+    fireEvent.change(slider(), { target: { value: "0" } });
     open("mix");
-    expect(height()).toBe("Half height");
-    fireEvent.change(slider(), { target: { value: "2" } });
+    expect(height()).toBe("Strip");
+    fireEvent.change(slider(), { target: { value: "1" } });
     open("tools");
     expect(height()).toBe("Full height");
-    fireEvent.change(slider(), { target: { value: "1" } });
+    fireEvent.change(slider(), { target: { value: "0" } });
     open("history");
-    expect(height()).toBe("Half height");
+    expect(height()).toBe("Strip");
     open("tools");
     expect(height()).toBe("Full height");
   });
