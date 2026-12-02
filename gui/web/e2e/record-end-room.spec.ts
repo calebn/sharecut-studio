@@ -552,6 +552,9 @@ test.describe("End room from the Record header", () => {
           name: "Comments and takes",
         });
         await expect(sheet).toBeVisible();
+        // The panel rises in over --motion-panel (translateY 12% to 0): measured
+        // mid-rise it sits up to ~13 px low, so let it land before any edge is read.
+        await settleSheet(sheet);
         await run({ host, sheet });
       },
     );
@@ -658,8 +661,10 @@ test.describe("End room from the Record header", () => {
       await host.mouse.up();
       await expect(sheet).not.toHaveAttribute("data-drawer-motion", /.*/);
       const after = (await sheetEdges(host)).panel;
-      expect(Math.abs(after.top - e.panel.top)).toBeLessThanOrEqual(0.5);
-      expect(Math.abs(after.bottom - e.panel.bottom)).toBeLessThanOrEqual(0.5);
+      // 1.5 px absorbs fractional-px layout rounding; a drag or rubber-band moves
+      // the panel by far more.
+      expect(Math.abs(after.top - e.panel.top)).toBeLessThanOrEqual(1.5);
+      expect(Math.abs(after.bottom - e.panel.bottom)).toBeLessThanOrEqual(1.5);
       // Tab reaches Close with no resize control before it.
       await sheet.getByRole("heading", { name: "Comments and takes" }).focus();
       await host.keyboard.press("Tab");
