@@ -356,12 +356,14 @@ class BleedRef(NamedTuple):
     """Reference-side bleed data: it depends only on the reference words, n and min_confidence.
 
     Fields: ``parts`` is (normalized text, start, end) per kept word; ``grams`` is the n-gram
-    starting at each part, in order; ``counts`` is the multiplicity of each n-gram.
+    starting at each part, in order; ``counts`` is the multiplicity of each n-gram;
+    ``positions`` maps each n-gram to its ascending indexes in ``grams``.
     """
 
     parts: list[tuple[str, float, float]]
     grams: list[str]
     counts: collections.Counter[str]
+    positions: dict[str, list[int]]
 
 
 def build_bleed_ref(
@@ -370,7 +372,10 @@ def build_bleed_ref(
     """Index the reference words' bleed parts and n-grams for reuse across clips."""
     parts = bleed_parts(tokens, min_confidence=min_confidence)
     grams = [" ".join(p[0] for p in parts[i : i + n]) for i in range(len(parts) - n + 1)]
-    return BleedRef(parts, grams, collections.Counter(grams))
+    positions: dict[str, list[int]] = {}
+    for i, gram in enumerate(grams):
+        positions.setdefault(gram, []).append(i)
+    return BleedRef(parts, grams, collections.Counter(grams), positions)
 
 
 def bleed_parts(
@@ -413,7 +418,7 @@ def bleed_phrase_offsets(
     """
     if ref_index is None:
         ref_index = build_bleed_ref(reference, n=n, min_confidence=min_confidence)
-    ref_parts, ref_grams, ref_counts = ref_index
+    ref_parts, ref_grams, ref_counts, ref_positions = ref_index
     src_parts = bleed_parts(source, min_confidence=min_confidence)
     if len(ref_parts) < n or len(src_parts) < n:
         return None, [], None
@@ -423,12 +428,13 @@ def bleed_phrase_offsets(
         gram = " ".join(p[0] for p in src_parts[i : i + n])
         src_index.setdefault(gram, []).append((src_parts[i][1], src_parts[i + n - 1][2]))
 
-    matches: list[tuple[str, float, list[tuple[float, float]]]] = []
-    for i, gram in enumerate(ref_grams):
-        hits = src_index.get(gram)
-        if not hits:
-            continue
-        matches.append((gram, ref_parts[i][1], hits))
+    order: list[int] = []
+    for gram in src_index:
+        at = ref_positions.get(gram)
+        if at is not None:
+            order.extend(at)
+    order.sort()
+    matches = [(ref_grams[i], ref_parts[i][1], src_index[ref_grams[i]]) for i in order]
 
     if len(matches) < min_matches:
         return None, [], None
