@@ -1634,9 +1634,10 @@ chosen per lane by cross-validation (`LagSteps.step_cost`). `conversation_align.
 (`_stepped_lanes`) places lanes on the clock outward from the reference, turns the
 segments into per-clip plans with a `ClipTiming`, and `apply_alignment_plans` slips the
 clip to its base shift and sets the timing map; a clip already at its recorded
-placement keeps its `meta.ingest_alignment` entry, so a re-run changes nothing: `apply_alignment_plans`
-relabels a `bleed_lag_kept` plan (or a `hold` one on an untimed clip, never `manual`; both only with no `skipped_reason` and no candidate) for such a clip `bleed_lag` when the record says `bleed_lag`, so the
-locked-method exemption in the unattended gate and export QC does not hide a move nobody reviewed.
+placement keeps its `meta.ingest_alignment` entry, so a re-run changes nothing. `apply_alignment_plans` reads a `bleed_lag_kept` plan, or a `hold` plan
+on a clip with no timing map, as `bleed_lag` when the record says `bleed_lag` (never `manual`; no
+`skipped_reason`, no candidate), so the locked-method exemption in the unattended gate and export QC
+does not hide a move nobody reviewed.
 `_plan_digest` hashes the plan rows without `detail` and `proposal`, and `align_tracks` leaves a
 person's accept or waiver in place over an unchanged re-run (`steps.align_tracks`).
 Once the clips are placed, the
