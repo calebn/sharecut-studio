@@ -12,6 +12,7 @@ import {
   createRelocatedE2eProject,
   removeRelocatedE2eProject,
 } from "../e2e/liveProject";
+import { settleAnimations } from "../e2e/motion";
 import { openPhoneTimeline } from "../e2e/phoneTimeline";
 import { switchE2eProject } from "../e2e/shareableProject";
 import { openProject } from "../e2e/stageNav";
@@ -148,7 +149,9 @@ test("jog: moves a trim end exactly one 10 ms step and saves it", async ({
   );
   await expect(page.locator("[data-hit-armed]")).toHaveCount(1);
   await expect(precisionLayer(page)).toHaveAttribute("data-mode", "precision");
-  await waitForSettledLayout(page.locator(".precision-jog"));
+  const jog = page.locator(".precision-jog");
+  await waitForSettledLayout(jog);
+  await settleAnimations(jog);
   await frame(page, info, `precision-${variant}-armed-${browserName}`);
   await finger.up();
   const pad = await page.locator(".precision-jog-pad").boundingBox();
