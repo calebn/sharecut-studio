@@ -2776,6 +2776,62 @@ def test_hoisted_paths_match_inline_oracle_on_random_token_lists() -> None:
         )
 
 
+def _bleed_outcome(fn: Any, *args: Any, **kwargs: Any) -> str:
+    try:
+        return repr(fn(*args, **kwargs))
+    except IndexError:
+        return "IndexError"
+
+
+def test_inverted_bleed_lookup_matches_inline_oracle() -> None:
+    rnd = random.Random(28902)
+    filler = ["i", "don't", "know", "you", "the", "um", "like", "so"]
+    for trial in range(300):
+        kind = trial % 3
+        if kind == 0:
+            vocab = filler[: rnd.randint(1, len(filler))]
+        elif kind == 1:
+            vocab = filler + [f"w{i}" for i in range(rnd.randint(1, 30))]
+        else:
+            vocab = [f"w{i}" for i in range(400)]
+        n = rnd.choice([1, 2, 3, 4])
+        ref = _random_tokens(rnd, rnd.choice([0, n - 1, n, rnd.randint(0, 200)]), vocab)
+        src = _random_tokens(rnd, rnd.choice([0, n - 1, n, rnd.randint(0, 60)]), vocab)
+        if ref and rnd.random() < 0.6:
+            k = rnd.randrange(len(ref))
+            shift = rnd.choice([0.0, -12.5, 7.25])
+            src += [
+                WordToken(w.text, w.start + shift, w.end + shift, w.confidence)
+                for w in ref[k : k + rnd.randint(1, 60)]
+            ]
+            if rnd.random() < 0.2:
+                rnd.shuffle(src)
+        kw: dict[str, Any] = {
+            "n": n,
+            "min_matches": rnd.choice([0, 1, 3]),
+            "min_share": rnd.choice([0.0, 0.3]),
+            "agree_sec": rnd.choice([0.0, 0.75]),
+        }
+        want = _bleed_outcome(_inline_bleed_phrase_offsets, ref, src, **kw)
+        idx = build_bleed_ref(ref, n=n)
+        assert _bleed_outcome(bleed_phrase_offsets, ref, src, **kw) == want, trial
+        assert _bleed_outcome(bleed_phrase_offsets, [], src, ref_index=idx, **kw) == want, trial
+        assert idx == build_bleed_ref(ref, n=n), trial
+
+
+def test_build_bleed_ref_positions_index_every_gram_in_order() -> None:
+    rnd = random.Random(2890)
+    vocab = ["a", "b", "the", "i", "don't", "know", "..."]
+    for trial in range(50):
+        n = rnd.choice([1, 2, 3, 4])
+        idx = build_bleed_ref(_random_tokens(rnd, rnd.randint(0, 60), vocab), n=n)
+        flat = sorted(i for ix in idx.positions.values() for i in ix)
+        assert flat == list(range(len(idx.grams))), trial
+        assert all(ix == sorted(ix) for ix in idx.positions.values()), trial
+        assert all(idx.grams[i] == g for g, ix in idx.positions.items() for i in ix), trial
+        assert {g: len(ix) for g, ix in idx.positions.items()} == dict(idx.counts), trial
+
+
 def test_hoisted_peer_ngrams_never_cross_a_peer_list_boundary() -> None:
     from podcast_mcp.edits.conversation_align import peer_ngram_set
 
