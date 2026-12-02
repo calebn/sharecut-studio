@@ -1,4 +1,9 @@
-import { clipIdsBeforeCut, isCutJoin } from "../edit/joinRender";
+import {
+  clipIdsBeforeCut,
+  gapEdgeFadeSec,
+  isCutJoin,
+  shellGapEdges,
+} from "../edit/joinRender";
 import { DocumentCommand } from "../types/documentCommands.generated";
 import { SPLIT_MICRO_FADE_MS } from "../types/limits.generated";
 import type { ClipRow, FadeCurve, ProjectView } from "../types/project";
@@ -13,7 +18,7 @@ import {
   type VolumePoint,
 } from "./gainCurve";
 import { placeLikeRender } from "./renderClock";
-import { expandTimedRows, gapEdgeFadeSec, shellGapEdges } from "./timedShells";
+import { expandTimedRows } from "./timedShells";
 
 export interface ProxyArtifactManifest {
   readonly hash: string;

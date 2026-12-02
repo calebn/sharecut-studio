@@ -7,16 +7,14 @@ import {
   renderedFadeSec,
   type VolumePoint,
 } from "../audio/gainCurve";
-import {
-  expandTimedRows,
-  gapEdgeFadeSec,
-  shellGapEdges,
-} from "../audio/timedShells";
+import { expandTimedRows } from "../audio/timedShells";
 import {
   blendsIn,
   clipIdsBeforeBlend,
   clipIdsBeforeCut,
+  gapEdgeFadeSec,
   isCutJoin,
+  shellGapEdges,
 } from "../edit/joinRender";
 import { SPLIT_MICRO_FADE_MS } from "../types/limits.generated";
 import type { ClipRow } from "../types/project";
