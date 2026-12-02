@@ -168,7 +168,11 @@ def bleed_review_candidates(
         clips, index = lane_placements[tid]
         selected_clips = [clips[i] for i in index.overlapping_ordinals(a, b)]
         coverage = sorted(
-            (max(a, c.timeline_start), min(b, c.timeline_end)) for c in selected_clips
+            span
+            for clip in selected_clips
+            for span in _review_windows(
+                clip, [(max(a, clip.timeline_start), min(b, clip.timeline_end))]
+            )
         )
         if merge_intervals(coverage) != [(a, b)] or any(
             first[1] > second[0] for first, second in pairwise(coverage)
