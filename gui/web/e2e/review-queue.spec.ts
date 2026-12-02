@@ -271,3 +271,47 @@ test.describe("short landscape viewport", () => {
     );
   });
 });
+
+for (const [width, height, split] of [
+  [1366, 768, true],
+  [1280, 600, true],
+  [1280, 500, false],
+  [844, 390, false],
+] as const) {
+  test.describe(`${width}x${height} window`, () => {
+    test.use({ viewport: { width, height } });
+
+    test(`the queue and card ${split ? "scroll apart" : "share one scroller"} and the decision card is whole`, async ({
+      page,
+    }) => {
+      await withShareableProject(
+        async (projectPath) => {
+          await openQueue(page, projectPath);
+          await page.locator(".rv-queue .sys-queue-main").first().click();
+          const overflow = (selector: string) =>
+            page
+              .locator(selector)
+              .evaluate((el) => getComputedStyle(el).overflowY);
+          expect(await overflow(".rv-card")).toBe(split ? "auto" : "visible");
+          expect(await overflow(".rv-queue")).toBe(split ? "auto" : "visible");
+          const decision = page.locator(".rv-stage .sys-decision");
+          const whole = await decision.evaluate(
+            (el) => el.getBoundingClientRect().height >= el.scrollHeight - 2,
+          );
+          expect(whole).toBe(true);
+          const primary = decision
+            .getByRole("button", { name: /^(Cut|Looks right)/ })
+            .first();
+          await primary.scrollIntoViewIfNeeded();
+          const box = await primary.boundingBox();
+          if (!box) throw new Error("no primary box");
+          expect(box.y).toBeGreaterThanOrEqual(0);
+          expect(box.y + box.height).toBeLessThanOrEqual(height);
+          await primary.click({ trial: true });
+        },
+        undefined,
+        longProject,
+      );
+    });
+  });
+}
