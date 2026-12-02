@@ -1742,14 +1742,32 @@ def test_a_valid_media_url_pin_beats_a_bad_stored_address_and_hosts_the_artwork(
 
 
 CANARY_WORLDS = {
-    "episode-img": dict(pins={f"item.person[{ANA}].img": f"ftp://{SECRET}.example.test/a"}),
-    "episode-href": dict(pins={f"item.person[{ANA}].href": f"https://{SECRET}.example.test/a b"}),
-    "episode-role": dict(pins={f"item.person[{ANA}].role": SECRET}),
-    "episode-group": dict(pins={f"item.person[{ANA}].group": SECRET * 20}),
-    "roster-img": dict(roster=(Person(ANA, img=f"ftp://{SECRET}.example.test/a"),)),
-    "roster-href": dict(roster=(Person(ANA, href=f"mailto:{SECRET}@x.example"),)),
-    "roster-role": dict(roster=(Person(ANA, role=SECRET),)),
-    "media-pin": dict(show_pins={"channel.mediaUrl": f"http://cdn.example.test/{SECRET}/{{file}}"}),
+    "episode-img": (
+        dict(pins={f"item.person[{ANA}].img": f"ftp://{SECRET}.example.test/a"}),
+        f"item.person[{ANA}].img",
+    ),
+    "episode-href": (
+        dict(pins={f"item.person[{ANA}].href": f"https://{SECRET}.example.test/a b"}),
+        f"item.person[{ANA}].href",
+    ),
+    "episode-role": (dict(pins={f"item.person[{ANA}].role": SECRET}), f"item.person[{ANA}].role"),
+    "episode-group": (
+        dict(pins={f"item.person[{ANA}].group": SECRET * 20}),
+        f"item.person[{ANA}].group",
+    ),
+    "roster-img": (
+        dict(roster=(Person(ANA, img=f"ftp://{SECRET}.example.test/a"),)),
+        f"channel.person[{ANA}].img",
+    ),
+    "roster-href": (
+        dict(roster=(Person(ANA, href=f"mailto:{SECRET}@x.example"),)),
+        f"channel.person[{ANA}].href",
+    ),
+    "roster-role": (dict(roster=(Person(ANA, role=SECRET),)), f"channel.person[{ANA}].role"),
+    "media-pin": (
+        dict(show_pins={"channel.mediaUrl": f"http://cdn.example.test/{SECRET}/{{file}}"}),
+        "channel.mediaUrl",
+    ),
 }
 
 
@@ -1757,12 +1775,14 @@ CANARY_WORLDS = {
 def test_a_refused_stored_person_or_hosting_value_never_reaches_any_surface_or_message(
     tmp_path: Path, world: str
 ) -> None:
-    kwargs = dict(CANARY_WORLDS[world])
+    kwargs, expected_key = dict(CANARY_WORLDS[world][0]), CANARY_WORLDS[world][1]
     if "show_pins" in kwargs:
         kwargs["media_url"] = None
     view = _people(tmp_path, **kwargs)
 
-    assert _person_blockers(view) or any(f.key == "channel.mediaUrl" for f in view.findings)
+    assert [f.key for f in view.findings if f.severity == "blocker" and f.key == expected_key] == [
+        expected_key
+    ]
     for text in _shown_everywhere(view):
         assert SECRET not in text
     assert all(SECRET not in f.message and SECRET not in (f.key or "") for f in view.findings)
@@ -1869,3 +1889,67 @@ def test_valid_stored_person_values_and_a_2000_character_picture_render_as_befor
     assert _person_tags(view) == [
         f'<podcast:person role="co-host" group="crew" img="{edge}" href="https://x.example.test/ana">{ANA}</podcast:person>'
     ]
+
+
+UNADDRESSABLE_NAMES = {
+    "bracket": "Ana]B",
+    "over-128": "A" * 130,
+    "padded": " Ana Reyes ",
+    "nul": "Ana\x00Reyes",
+}
+
+
+@pytest.mark.parametrize("name", list(UNADDRESSABLE_NAMES.values()), ids=list(UNADDRESSABLE_NAMES))
+def test_a_roster_entry_the_edit_routes_cannot_address_is_a_warning_not_a_blocker(
+    tmp_path: Path, name: str
+) -> None:
+    view = _people(
+        tmp_path, roster=(Person(ANA), Person(name, img=f"ftp://{SECRET}.example.test/a"))
+    )
+
+    assert _person_blockers(view) == []
+    warned = [f for f in view.findings if f.severity == "warn" and f.key is None]
+    assert len(warned) == 1
+    assert "show file" in warned[0].message and "by hand" in warned[0].message
+    assert SECRET not in warned[0].message and name.strip()[:3] not in warned[0].message
+    for text in _shown_everywhere(view):
+        assert SECRET not in text
+
+
+def test_roster_entries_that_differ_only_in_case_are_a_warning_and_never_block(
+    tmp_path: Path,
+) -> None:
+    roster = (Person(ANA, img="https://r.example.test/a.png"), Person(ANA.lower(), img="ftp://x"))
+
+    view = _people(tmp_path, roster=roster)
+
+    assert _person_blockers(view) == []
+    assert len([f for f in view.findings if f.severity == "warn" and f.key is None]) == 1
+
+
+def test_a_refused_attribute_of_an_excluded_speaker_blocks_nothing(tmp_path: Path) -> None:
+    pins = {f"item.person[{ANA}].img": "ftp://x", f"item.person[{ANA}].exclude": True}
+
+    view = _people(tmp_path, pins=pins)
+
+    assert _person_blockers(view) == []
+    assert view.sections.credits.value == []
+
+
+@pytest.mark.parametrize(
+    ("pinned", "stored"),
+    [
+        ("\ud800", None),
+        (5, None),
+        (True, "http://bad.example.test/{file}"),
+        ("\ud800", "http://b/{file}"),
+    ],
+    ids=["surrogate", "int", "bool-over-bad-address", "surrogate-over-bad-address"],
+)
+def test_an_unusable_hosting_pin_is_one_blocker_on_its_key(
+    tmp_path: Path, pinned: object, stored: str | None
+) -> None:
+    view = _people(tmp_path, show_pins={"channel.mediaUrl": pinned}, media_url=stored)
+
+    assert len(_blockers(view, "channel.mediaUrl")) == 1
+    assert "not the kind of value" in _blockers(view, "channel.mediaUrl")[0].message
