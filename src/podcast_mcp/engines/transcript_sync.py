@@ -14,7 +14,6 @@ from dataclasses import dataclass, field
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.engines.ranges import overlaps_remove_range
 from podcast_mcp.engines.session_timeline import (
-    clip_timeline_overlap_to_source,
     map_timeline_spans_over_clips,
     word_source_span,
 )
@@ -119,10 +118,12 @@ def timeline_removes_by_transcript(
         if transcript is None:
             continue
         key = (transcript.track_id, transcript.source_id)
-        for start, end in timeline_removes:
-            source = clip_timeline_overlap_to_source(clip, start, end)
-            if source is not None:
-                ranges.setdefault(key, []).append(source)
+        for timeline_span in timeline_removes:
+            spans = map_timeline_spans_over_clips([clip], [timeline_span], merge_gap=0.0)
+            if spans:
+                ranges.setdefault(key, []).extend(
+                    (float(start), float(end)) for start, end in spans
+                )
     return ranges
 
 
