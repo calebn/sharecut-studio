@@ -45,7 +45,6 @@ async function selected(
   await page.waitForTimeout(60);
   await finger.up();
   await expect(editActions(page)).toBeVisible();
-  await page.waitForTimeout(700);
 }
 test("the Cut anyway waiver survives a short to tall tablet resize", async ({
   page,
@@ -76,10 +75,12 @@ test("the Cut anyway waiver survives a short to tall tablet resize", async ({
   const reason = page.getByRole("button", { name: "Cut anyway" });
   await expect(reason).toBeVisible();
   await reason.focus();
+  await expect(reason).toBeFocused();
   await page.setViewportSize({ width: 844, height: 900 });
-  await expect(reason).toBeVisible();
-  await page.waitForTimeout(700);
   const moved = page.getByRole("button", { name: "Cut anyway" });
+  await expect(moved).toBeVisible();
+  await expect(moved).toBeFocused();
+  await moved.click({ trial: true });
   const actual = await moved.textContent();
   await info.attach("relocation", {
     body: JSON.stringify({
