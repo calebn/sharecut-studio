@@ -437,7 +437,7 @@ const INTERRUPTS = {
 
 // Synthetic events prove the wiring only; whether a held touch fires them on a
 // device is #960.
-for (const kind of [trimDirect, trimJog]) {
+for (const kind of KINDS) {
   for (const [name, fire] of Object.entries(INTERRUPTS)) {
     test(`${kind.name}: a page ${name} mid-drag saves nothing, leaves nothing stuck, and a later drag saves once`, async ({
       page,
@@ -452,7 +452,7 @@ for (const kind of [trimDirect, trimJog]) {
         await expect(rig.page.locator(kind.dragging).first()).toBeVisible();
 
         await page.evaluate(fire);
-        await expect.poll(() => dragging(page)).toBe(0);
+        await expect.poll(() => stuck(page)).toBe(0);
         await kind.slide(rig, 2);
         await kind.release(rig);
         await expect.poll(() => stuck(page)).toBe(0);
