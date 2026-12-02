@@ -524,7 +524,6 @@ test.describe("End room from the Record header", () => {
           .getBoundingClientRect().left,
         header: box(panel.querySelector(".bottom-sheet-header")),
         close: box(button("Close")),
-        resize: box(panel.querySelector(".bottom-sheet-resize-action")),
         body: box(panel.querySelector(".bottom-sheet-body")),
         firstTab: box(panel.querySelector(".sys-room-view-tabs button")),
       };
@@ -558,68 +557,113 @@ test.describe("End room from the Record header", () => {
     );
   }
 
+  /**
+   * The detents this slot offers a way to reach: all three, or only the one the
+   * sheet was given (half) where it is one strip and has no control to change
+   * it. Each size says which it is, so a change of either is deliberate.
+   */
+  async function reachableDetents(sheet: Locator, oneStrip: boolean) {
+    if (oneStrip) {
+      await expectOneStrip(sheet);
+      return [[1, "half"] as const];
+    }
+    await expect(sheet.locator(".bottom-sheet-detent")).toHaveCount(1);
+    return [...DETENTS.entries()];
+  }
+
   async function atDetent(sheet: Locator, index: number, detent: string) {
-    await sheet.locator(".bottom-sheet-detent").fill(String(index));
+    const slider = sheet.locator(".bottom-sheet-detent");
+    // A one-strip sheet (see reachableDetents) has no slider and stays at half.
+    if ((await slider.count()) > 0) await slider.fill(String(index));
     await expect(sheet).toHaveClass(new RegExp(`bottom-sheet--${detent}`));
     await settleSheet(sheet);
   }
 
   const DETENTS = ["peek", "half", "full"];
 
-  test("360x480 live phase at 100% text: the Comments sheet keeps to the slot under the header at every detent", async ({
+  /**
+   * A slot where every detent measures the same height (#4660): the sheet drops
+   * the Expand and Collapse buttons, the sheet-height slider and the grabber,
+   * keeps the detent it was given, and its panel fills the slot.
+   */
+  async function expectOneStrip(sheet: Locator) {
+    await expect(sheet.locator(".bottom-sheet-resize-action")).toHaveCount(0);
+    await expect(sheet.locator(".bottom-sheet-detent")).toHaveCount(0);
+    await expect(sheet.locator(".bottom-sheet-grabber")).toHaveCount(0);
+    await expect(sheet.getByRole("slider")).toHaveCount(0);
+    await expect(sheet.getByRole("button", { name: "Close" })).toBeVisible();
+    await expect(sheet).toHaveClass(/bottom-sheet--half/);
+    const slotAndPanel = await sheet.evaluate((panel) => ({
+      slot: panel.parentElement!.getBoundingClientRect().height,
+      panel: panel.getBoundingClientRect().height,
+    }));
+    expect(
+      Math.abs(slotAndPanel.slot - slotAndPanel.panel),
+      `the panel (${slotAndPanel.panel}) fills the slot (${slotAndPanel.slot})`,
+    ).toBeLessThanOrEqual(1);
+  }
+
+  test("360x480 live phase at 100% text: the Comments sheet is one strip and keeps to the slot under the header", async ({
     browser,
   }: {
     browser: Browser;
   }) => {
     test.slow();
     await inLiveSheet(browser, [360, 480], 100, async ({ host, sheet }) => {
-      for (const [index, detent] of DETENTS.entries()) {
-        await atDetent(sheet, index, detent);
-        const e = await sheetEdges(host);
-        const within = (
-          name: string,
-          edge: { top: number; bottom: number },
-        ) => {
-          expect(
-            edge.top,
-            `${detent}: ${name} is below the header foot`,
-          ).toBeGreaterThanOrEqual(e.headerFoot - 1);
-          expect(
-            edge.bottom,
-            `${detent}: ${name} is above the dock`,
-          ).toBeLessThanOrEqual(e.dockTop + 1);
-        };
-        expect(e.topVar, `${detent}: the sheet's top is published`).not.toBe(
-          "",
+      await expectOneStrip(sheet);
+      const e = await sheetEdges(host);
+      const within = (name: string, edge: { top: number; bottom: number }) => {
+        expect(
+          edge.top,
+          `${name} is below the header foot`,
+        ).toBeGreaterThanOrEqual(e.headerFoot - 1);
+        expect(edge.bottom, `${name} is above the dock`).toBeLessThanOrEqual(
+          e.dockTop + 1,
         );
-        within("the sheet", e.panel);
-        within("the sheet header", e.header);
-        within("Close", e.close);
-        within("the resize button", e.resize);
-        within("the body", e.body);
-        // The body is a strip this short: the tab row starts inside it and is
-        // only partly visible (the body scrolls). Enough shows to see and tap it: at
-        // least 16 px, over a third of its 44 px target, with margin under the
-        // measured ~30 px at this size.
-        expect(
-          e.firstTab.top,
-          `${detent}: the first tab starts inside the body`,
-        ).toBeGreaterThanOrEqual(e.body.top - 1);
-        expect(
-          Math.min(e.firstTab.bottom, e.body.bottom) - e.firstTab.top,
-          `${detent}: at least 16 px of the first tab shows`,
-        ).toBeGreaterThanOrEqual(16);
-        const endRoom = await headerEnd(host).boundingBox();
-        expect(
-          endRoom!.y + endRoom!.height,
-          `${detent}: End room is above the sheet`,
-        ).toBeLessThanOrEqual(e.panel.top + 1);
-        await expect.poll(() => hitsEndRoom(host)).toBe(true);
-        expect(
-          await hitsSelf(sheet.getByRole("button", { name: "Close" })),
-          `${detent}: Close is what a tap reaches`,
-        ).toBe(true);
-      }
+      };
+      expect(e.topVar, "the sheet's top is published").not.toBe("");
+      within("the sheet", e.panel);
+      within("the sheet header", e.header);
+      within("Close", e.close);
+      within("the body", e.body);
+      // The body is a strip this short: the tab row starts inside it and is
+      // only partly visible (the body scrolls). Enough shows to see and tap it: at
+      // least 16 px, over a third of its 44 px target, with margin under the
+      // measured ~30 px at this size.
+      expect(
+        e.firstTab.top,
+        "the first tab starts inside the body",
+      ).toBeGreaterThanOrEqual(e.body.top - 1);
+      expect(
+        Math.min(e.firstTab.bottom, e.body.bottom) - e.firstTab.top,
+        "at least 16 px of the first tab shows",
+      ).toBeGreaterThanOrEqual(16);
+      const endRoom = await headerEnd(host).boundingBox();
+      expect(
+        endRoom!.y + endRoom!.height,
+        "End room is above the sheet",
+      ).toBeLessThanOrEqual(e.panel.top + 1);
+      await expect.poll(() => hitsEndRoom(host)).toBe(true);
+      expect(
+        await hitsSelf(sheet.getByRole("button", { name: "Close" })),
+        "Close is what a tap reaches",
+      ).toBe(true);
+      // The header drags nothing: a swipe up over it leaves the panel where it is.
+      const grip = (await sheet.locator(".bottom-sheet-chrome").boundingBox())!;
+      await host.mouse.move(grip.x + grip.width / 2, grip.y + 8);
+      await host.mouse.down();
+      await host.mouse.move(grip.x + grip.width / 2, grip.y - 120, {
+        steps: 6,
+      });
+      await host.mouse.up();
+      await expect(sheet).not.toHaveAttribute("data-drawer-motion", /.*/);
+      const after = (await sheetEdges(host)).panel;
+      expect(Math.abs(after.top - e.panel.top)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(after.bottom - e.panel.bottom)).toBeLessThanOrEqual(0.5);
+      // Tab reaches Close with no resize control before it.
+      await sheet.getByRole("heading", { name: "Comments and takes" }).focus();
+      await host.keyboard.press("Tab");
+      await expect(sheet.getByRole("button", { name: "Close" })).toBeFocused();
       await sheet.getByRole("button", { name: "Close" }).click();
       await expect(sheet).toHaveCount(0);
       await expect.poll(() => hitsEndRoom(host)).toBe(true);
@@ -664,7 +708,10 @@ test.describe("End room from the Record header", () => {
         [360, 480],
         percent,
         async ({ host, sheet }) => {
-          for (const [index, detent] of DETENTS.entries()) {
+          for (const [index, detent] of await reachableDetents(
+            sheet,
+            percent === 200,
+          )) {
             // Each detent is measured from the room's resting scroll, so the
             // End room scroll of the previous one cannot move the header foot.
             await scrollRoomToTop(host);
@@ -717,39 +764,34 @@ test.describe("End room from the Record header", () => {
     });
   }
 
-  test("320x568 live phase at 100% text: the sheet keeps to the slot under the header", async ({
+  test("320x568 live phase at 100% text: the sheet is one strip and keeps to the slot under the header", async ({
     browser,
   }: {
     browser: Browser;
   }) => {
     test.slow();
     await inLiveSheet(browser, [320, 568], 100, async ({ host, sheet }) => {
-      for (const [index, detent] of DETENTS.entries()) {
-        await atDetent(sheet, index, detent);
-        const e = await sheetEdges(host);
-        expect(e.topVar, `${detent}: the sheet's top is published`).not.toBe(
-          "",
-        );
-        for (const [name, edge] of [
-          ["the sheet", e.panel],
-          ["the sheet header", e.header],
-          ["Close", e.close],
-        ] as const) {
-          expect(
-            edge.top,
-            `${detent}: ${name} is below the header foot`,
-          ).toBeGreaterThanOrEqual(e.headerFoot - 1);
-          expect(
-            edge.bottom,
-            `${detent}: ${name} is above the dock`,
-          ).toBeLessThanOrEqual(e.dockTop + 1);
-        }
-        await expect.poll(() => hitsEndRoom(host)).toBe(true);
+      await expectOneStrip(sheet);
+      const e = await sheetEdges(host);
+      expect(e.topVar, "the sheet's top is published").not.toBe("");
+      for (const [name, edge] of [
+        ["the sheet", e.panel],
+        ["the sheet header", e.header],
+        ["Close", e.close],
+      ] as const) {
         expect(
-          await hitsSelf(sheet.getByRole("button", { name: "Close" })),
-          `${detent}: Close is what a tap reaches`,
-        ).toBe(true);
+          edge.top,
+          `${name} is below the header foot`,
+        ).toBeGreaterThanOrEqual(e.headerFoot - 1);
+        expect(edge.bottom, `${name} is above the dock`).toBeLessThanOrEqual(
+          e.dockTop + 1,
+        );
       }
+      await expect.poll(() => hitsEndRoom(host)).toBe(true);
+      expect(
+        await hitsSelf(sheet.getByRole("button", { name: "Close" })),
+        "Close is what a tap reaches",
+      ).toBe(true);
     });
   });
 
@@ -760,7 +802,7 @@ test.describe("End room from the Record header", () => {
   }) => {
     test.slow();
     await inLiveSheet(browser, [568, 320], 150, async ({ host, sheet }) => {
-      for (const [index, detent] of DETENTS.entries()) {
+      for (const [index, detent] of await reachableDetents(sheet, true)) {
         await atDetent(sheet, index, detent);
         const e = await sheetEdges(host);
         expect(e.topVar, `${detent}: the sheet's top is published`).not.toBe(

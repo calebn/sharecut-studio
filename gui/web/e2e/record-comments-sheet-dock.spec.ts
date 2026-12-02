@@ -162,7 +162,15 @@ test.describe("host phone", () => {
 
           await expectRestsOnDock(host);
           await expectDockReachable(host);
-          for (const detent of [...DETENTS, "half"] as const) {
+          // At 320x568 the slot under the room's header is one 100 px strip: every
+          // detent is that tall, so the sheet has no height control to offer (#4660).
+          const oneStrip = width === 320;
+          await expect(panel(host).locator(".bottom-sheet-detent")).toHaveCount(
+            oneStrip ? 0 : 1,
+          );
+          for (const detent of oneStrip
+            ? []
+            : ([...DETENTS, "half"] as const)) {
             await setDetent(host, detent);
             await expectRestsOnDock(host);
             await expectDockReachable(host);

@@ -52,6 +52,13 @@ export async function expectActionsInBody(
   }
 }
 
+/** A one-strip sheet: no Expand, Collapse, slider or grabber (#4660). */
+export async function expectNoResizeControls(sheet: Locator) {
+  await expect(sheet.locator(".bottom-sheet-resize-action")).toHaveCount(0);
+  await expect(sheet.locator(".bottom-sheet-detent")).toHaveCount(0);
+  await expect(sheet.locator(".bottom-sheet-grabber")).toHaveCount(0);
+}
+
 export async function expectResizes(
   sheet: Locator,
   names: readonly [string, string],
@@ -62,6 +69,13 @@ export async function expectResizes(
       ? expectActionsPinned(sheet, names)
       : expectActionsInBody(sheet, names);
   const slider = sheet.getByRole("slider", { name: "Sheet height" });
+  if (where === "body") {
+    // The cramped slot is one strip: every detent is as tall as the slot, so the
+    // sheet offers no way to resize it (#4660).
+    await expectNoResizeControls(sheet);
+    await reached();
+    return;
+  }
   const start = await detentOf(sheet);
   const settle = async (want: string) => {
     await expect.poll(() => detentOf(sheet)).toBe(want);
@@ -89,9 +103,7 @@ export async function expectResizes(
     .getByRole("button", { name: "Expand to half height", exact: true })
     .tap();
   await settle("half");
-  // The slot is already as small as the strip in the cramped cell, so only the state changes.
-  if (where === "footer")
-    expect((await box(sheet)).height).toBeGreaterThan(strip.height + 20);
+  expect((await box(sheet)).height).toBeGreaterThan(strip.height + 20);
   await slider.focus();
   await slider.press("End");
   await settle("full");
