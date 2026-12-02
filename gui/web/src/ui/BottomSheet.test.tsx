@@ -19,6 +19,7 @@ import {
   trackInterruptSignals,
 } from "../test/pageInterrupts";
 import { stubRaf } from "../test/raf";
+import { FakeResizeObserver, stubResizeObserver } from "../test/resizeObserver";
 import { BottomSheet } from "./BottomSheet";
 import { Dialog } from "./Dialog";
 import { focusInnermostOverlay } from "./modalGate";
@@ -1027,5 +1028,285 @@ describe("BottomSheet", () => {
       );
       await expectNoA11yViolations(container);
     });
+  });
+});
+
+describe("BottomSheet in a slot with one real height (#4660)", () => {
+  type Heights = { slot: number; peek: number; half: number; full: number };
+  /** Stubs the layout jsdom lacks: the slot's height and each detent class's resting height. */
+  function layOut(initial: Heights) {
+    const heights = { ...initial };
+    const spy = vi
+      .spyOn(HTMLElement.prototype, "offsetHeight", "get")
+      .mockImplementation(function (this: HTMLElement) {
+        if (this.classList.contains("bottom-sheet-root")) return heights.slot;
+        if (this.classList.contains("bottom-sheet--peek")) return heights.peek;
+        if (this.classList.contains("bottom-sheet--half")) return heights.half;
+        if (this.classList.contains("bottom-sheet--full")) return heights.full;
+        return 0;
+      });
+    return {
+      /** The slot changes size and its observer reports it. */
+      resize(next: Partial<Heights>) {
+        Object.assign(heights, next);
+        const slot = document.querySelector(".bottom-sheet-root") as Element;
+        act(() => FakeResizeObserver.of(slot).fire(slot));
+      },
+      restore: () => spy.mockRestore(),
+    };
+  }
+  const ONE_STRIP: Heights = { slot: 88, peek: 88, half: 88, full: 88 };
+  const THREE: Heights = { slot: 600, peek: 100, half: 300, full: 600 };
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  function Sheet({
+    onDetentChange = vi.fn(),
+    detent = "half",
+  }: {
+    onDetentChange?: (d: "peek" | "half" | "full") => void;
+    detent?: "peek" | "half" | "full";
+  }) {
+    return (
+      <BottomSheet
+        open
+        onClose={() => undefined}
+        backgroundPolicy="interactive"
+        title="Comments and takes"
+        drawer={{
+          detents: ["peek", "half", "full"],
+          detent,
+          onDetentChange,
+          label: "Sheet height",
+        }}
+      >
+        <p>Body</p>
+      </BottomSheet>
+    );
+  }
+  const controls = () =>
+    document.querySelectorAll(
+      ".bottom-sheet-resize-action, .bottom-sheet-detent, .bottom-sheet-grabber",
+    );
+  const dialog = () =>
+    screen.getByRole("dialog", { name: "Comments and takes" });
+
+  it("removes the resize buttons, the slider and the grabber when every detent is as tall as the slot", async () => {
+    const onDetentChange = vi.fn();
+    const lay = layOut(ONE_STRIP);
+    try {
+      render(<Sheet onDetentChange={onDetentChange} />);
+      expect(controls()).toHaveLength(0);
+      expect(screen.queryByRole("slider")).toBeNull();
+      expect(screen.getByRole("button", { name: "Close" })).toBeVisible();
+      expect(
+        screen.getByRole("heading", { name: "Comments and takes" }),
+      ).toBeVisible();
+      // The parent's detent is untouched: the class still names it.
+      expect(dialog()).toHaveClass("bottom-sheet--half");
+      expect(onDetentChange).not.toHaveBeenCalled();
+      expect(document.querySelector(".bottom-sheet-chrome--drawer")).toBeNull();
+      await expectNoA11yViolations(dialog());
+    } finally {
+      lay.restore();
+    }
+  });
+
+  it("keeps the controls when the detents differ", async () => {
+    const lay = layOut(THREE);
+    try {
+      render(<Sheet />);
+      expect(
+        screen.getByRole("button", { name: "Collapse to strip" }),
+      ).toBeVisible();
+      expect(
+        screen.getByRole("button", { name: "Expand to full height" }),
+      ).toBeVisible();
+      expect(
+        screen.getByRole("slider", { name: "Sheet height" }),
+      ).toBeVisible();
+      await expectNoA11yViolations(dialog());
+    } finally {
+      lay.restore();
+    }
+  });
+
+  it("keeps the controls when one detent is at least 1px different, however many are equal", () => {
+    const lay = layOut({ slot: 88, peek: 60, half: 88, full: 88 });
+    try {
+      render(<Sheet />);
+      expect(controls().length).toBeGreaterThan(0);
+    } finally {
+      lay.restore();
+    }
+    cleanup();
+    const sub = layOut({ slot: 88, peek: 88, half: 88.4, full: 88 });
+    try {
+      render(<Sheet />);
+      expect(controls()).toHaveLength(0);
+    } finally {
+      sub.restore();
+    }
+  });
+
+  it("keeps the controls when nothing is laid out (a measure of 0 is unknown)", () => {
+    const lay = layOut({ slot: 0, peek: 0, half: 0, full: 0 });
+    try {
+      render(<Sheet />);
+      expect(controls().length).toBeGreaterThan(0);
+    } finally {
+      lay.restore();
+    }
+    cleanup();
+    const noSlot = layOut({ slot: 0, peek: 88, half: 88, full: 88 });
+    try {
+      render(<Sheet />);
+      expect(controls().length).toBeGreaterThan(0);
+    } finally {
+      noSlot.restore();
+    }
+  });
+
+  it("moves focus to Close before removing the control that had it", async () => {
+    stubResizeObserver();
+    const lay = layOut(THREE);
+    try {
+      render(<Sheet />);
+      const expand = screen.getByRole("button", {
+        name: "Expand to full height",
+      });
+      expand.focus();
+      expect(expand).toHaveFocus();
+      lay.resize({ slot: 88, peek: 88, half: 88, full: 88 });
+      expect(controls()).toHaveLength(0);
+      expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
+    } finally {
+      lay.restore();
+    }
+  });
+
+  it("moves focus to Close from the slider too, and leaves focus elsewhere alone", () => {
+    stubResizeObserver();
+    const lay = layOut(THREE);
+    try {
+      render(<Sheet />);
+      screen.getByRole("slider", { name: "Sheet height" }).focus();
+      lay.resize(ONE_STRIP);
+      expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
+    } finally {
+      lay.restore();
+    }
+    cleanup();
+    stubResizeObserver();
+    const again = layOut(THREE);
+    try {
+      render(
+        <>
+          <input aria-label="Outside" />
+          <Sheet />
+        </>,
+      );
+      const outside = screen.getByLabelText("Outside");
+      outside.focus();
+      again.resize(ONE_STRIP);
+      expect(outside).toHaveFocus();
+    } finally {
+      again.restore();
+    }
+  });
+
+  it("brings the controls back, at the same detent, when the slot grows", () => {
+    stubResizeObserver();
+    const onDetentChange = vi.fn();
+    const lay = layOut(ONE_STRIP);
+    try {
+      render(<Sheet onDetentChange={onDetentChange} />);
+      expect(controls()).toHaveLength(0);
+      lay.resize(THREE);
+      expect(
+        screen.getByRole("slider", { name: "Sheet height" }),
+      ).toHaveAttribute("aria-valuetext", "Half height");
+      expect(dialog()).toHaveClass("bottom-sheet--half");
+      expect(
+        screen.getByRole("button", { name: "Expand to full height" }),
+      ).toBeVisible();
+      expect(onDetentChange).not.toHaveBeenCalled();
+    } finally {
+      lay.restore();
+    }
+  });
+
+  it("settles when the strip's height depends on the controls it would drop", () => {
+    stubResizeObserver();
+    // The strip is as tall as its content: with the controls its header is
+    // tall enough to fill the 88px slot, without them it is 60px. Deciding on a
+    // measure taken without them would bring them back, and so on.
+    const spy = vi
+      .spyOn(HTMLElement.prototype, "offsetHeight", "get")
+      .mockImplementation(function (this: HTMLElement) {
+        if (this.classList.contains("bottom-sheet-root")) return 88;
+        if (this.classList.contains("bottom-sheet--peek")) {
+          return this.querySelector(".bottom-sheet-resize-action") ? 88 : 60;
+        }
+        return this.classList.contains("bottom-sheet") ? 88 : 0;
+      });
+    try {
+      let commits = 0;
+      render(
+        <Profiler id="sheet" onRender={() => (commits += 1)}>
+          <Sheet />
+        </Profiler>,
+      );
+      expect(controls()).toHaveLength(0);
+      const settled = commits;
+      const slot = document.querySelector(".bottom-sheet-root") as Element;
+      // The slot reports the size it already had: nothing is decided again.
+      act(() => FakeResizeObserver.of(slot).fire(slot));
+      expect(commits).toBe(settled);
+      expect(controls()).toHaveLength(0);
+      expect(settled).toBeLessThan(6);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("does not swipe when the sheet is fixed", () => {
+    const onDetentChange = vi.fn();
+    const lay = layOut(ONE_STRIP);
+    try {
+      render(<Sheet onDetentChange={onDetentChange} />);
+      const chrome = document.querySelector(".bottom-sheet-chrome") as Element;
+      for (const [type, y] of [
+        ["pointerDown", 500],
+        ["pointerMove", 300],
+        ["pointerUp", 100],
+      ] as const) {
+        fireEvent(
+          chrome,
+          createEvent[type](chrome, { pointerId: 3, clientY: y }),
+        );
+      }
+      expect(dialog()).not.toHaveAttribute("data-drawer-motion");
+      expect(dialog().style.transform).toBe("");
+      expect(onDetentChange).not.toHaveBeenCalled();
+    } finally {
+      lay.restore();
+    }
+  });
+
+  it("measures the detents without leaving the trial class or height on the panel", () => {
+    const lay = layOut(THREE);
+    try {
+      render(<Sheet detent="peek" />);
+      expect(dialog()).toHaveClass("bottom-sheet--peek");
+      expect(dialog().className).not.toMatch(/bottom-sheet--(half|full)/);
+      expect(dialog().style.height).toBe("");
+    } finally {
+      lay.restore();
+    }
   });
 });

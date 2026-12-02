@@ -6,6 +6,7 @@ import {
   useId,
   useLayoutEffect,
   useRef,
+  useState,
 } from "react";
 import { createPortal } from "react-dom";
 import { useKeyboardInset } from "../hooks/useKeyboardInset";
@@ -18,9 +19,11 @@ import { useDialogModal } from "./useDialogModal";
 import {
   DETENT_MOTION_ATTR,
   DRAWER_MOTION_ATTR,
+  measureSlotFixed,
   useDrawerSwipe,
 } from "./useDrawerSwipe";
 import { useKeepFocusInView } from "./useKeepFocusInView";
+import { useResizeObserver } from "./useResizeObserver";
 import { useSheetHost } from "./useSheetHost";
 
 /** `peek`: a content-height strip; `half` and `full`: fixed shares of the slot. */
@@ -123,7 +126,13 @@ export function BottomSheet({
   animateDetent = false,
 }: Props) {
   const column = placement === "column";
-  const drawer = column ? undefined : requestedDrawer;
+  const requested = column ? undefined : requestedDrawer;
+  // A slot where every detent measures the same height (a small phone, text at
+  // 100%, under the room's header) has nothing to resize: the controls would
+  // announce a change that does nothing, so the drawer is dropped from the
+  // chrome. The parent's detent is untouched; it returns with a taller slot.
+  const [fixed, setFixed] = useState(false);
+  const drawer = fixed ? undefined : requested;
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -132,6 +141,54 @@ export function BottomSheet({
   const chromeRef = useRef<HTMLDivElement>(null);
   const hasDrawer = drawer != null;
   const host = useSheetHost();
+  // The slot's height when `fixed` was last decided, and a count that asks for
+  // another decision. A drawer is measured only with its controls shown: the
+  // strip is as tall as its content, header included, and the controls change
+  // the header's height, so a measure taken without them could flip the answer
+  // and the controls with it, on and on. A slot that resizes while they are
+  // gone shows them again, measures, and then decides in the same commit.
+  const decidedSlot = useRef(0);
+  const fixedRef = useRef(false);
+  fixedRef.current = fixed;
+  const [measures, setMeasures] = useState(0);
+  const slotChanged = () => {
+    const slot = panelRef.current?.parentElement?.offsetHeight ?? 0;
+    if (Math.abs(slot - decidedSlot.current) < 1) return;
+    if (fixedRef.current) setFixed(false);
+    setMeasures((n) => n + 1);
+  };
+  const detentsKey = requested?.detents.join();
+  const requestedRef = useRef(requested);
+  requestedRef.current = requested;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `measures` and the slot's inputs ask for a decision; the body reads the rest
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    const live = requestedRef.current;
+    if (!open || !panel || !live) {
+      setFixed(false);
+      return;
+    }
+    const measured = measureSlotFixed(panel, live.detents, live.detent);
+    if (measured === null) return;
+    decidedSlot.current = panel.parentElement?.offsetHeight ?? 0;
+    if (measured) {
+      // Focus on a control about to leave goes to Close, not to the body.
+      const active = document.activeElement;
+      if (
+        active instanceof HTMLElement &&
+        panel.contains(active) &&
+        active.matches(".bottom-sheet-resize-action, .bottom-sheet-detent")
+      ) {
+        closeRef.current?.focus({ preventScroll: true });
+      }
+    }
+    setFixed(measured);
+  }, [open, host, detentsKey, className, measures]);
+  useResizeObserver(
+    () => panelRef.current?.parentElement ?? null,
+    slotChanged,
+    open && requested != null,
+  );
   useKeyboardInset(open);
   // Rotating or resizing the screen shrinks the body; a field that was in view stays in view.
   const keepFocusInView = useKeepFocusInView();

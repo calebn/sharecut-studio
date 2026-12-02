@@ -43,16 +43,22 @@ async function openFullInvite(page: Page) {
   await openProjectDialog(page, "share");
   const sheet = page.getByRole("dialog", { name: "Invite", exact: true });
   await expect(sheet).toBeVisible();
-  if (
+  const expand = sheet.getByRole("button", {
+    name: "Expand to full height",
+    exact: true,
+  });
+  if (await expand.count()) {
+    await expand.click();
+    await expect(sheet).toHaveClass(/bottom-sheet--full/);
+  } else if (
     !(await sheet.evaluate((element) =>
       element.classList.contains("bottom-sheet--full"),
     ))
   ) {
-    await sheet
-      .getByRole("button", { name: "Expand to full height", exact: true })
-      .click();
+    // A slot with one height (667x360 at 200% text) has no Expand: every
+    // detent already fills it (#4660).
+    await expect(sheet.locator(".bottom-sheet-detent")).toHaveCount(0);
   }
-  await expect(sheet).toHaveClass(/bottom-sheet--full/);
   await sheet.evaluate(async (element) => {
     await Promise.all(
       element

@@ -7,6 +7,7 @@ import { setRootFontSize } from "./rootFontSize";
 import {
   expectActionsInBody,
   expectActionsPinned,
+  expectNoResizeControls,
   expectResizes,
 } from "./segmentSheet";
 import { openProject, openToolsIfFolded } from "./stageNav";
@@ -423,18 +424,23 @@ for (const { cell, theme, reducedMotion } of withAppearance(CELLS)) {
       await expect(again).toHaveClass(
         new RegExp(`bottom-sheet--${cell.detent}`),
       );
-      await again
-        .getByRole("button", {
-          name:
-            cell.detent === "half"
-              ? "Expand to full height"
-              : "Collapse to strip",
-          exact: true,
-        })
-        .tap();
-      await expect(again).not.toHaveClass(
-        new RegExp(`bottom-sheet--${cell.detent}`),
-      );
+      if (cell.cramped) {
+        // One strip: no control to change the height with.
+        await expectNoResizeControls(again);
+      } else {
+        await again
+          .getByRole("button", {
+            name:
+              cell.detent === "half"
+                ? "Expand to full height"
+                : "Collapse to strip",
+            exact: true,
+          })
+          .tap();
+        await expect(again).not.toHaveClass(
+          new RegExp(`bottom-sheet--${cell.detent}`),
+        );
+      }
       await again.getByRole("button", { name: "Close", exact: true }).tap();
       await expect(again).toHaveCount(0);
       const third = await openInsert(page);
