@@ -52,11 +52,14 @@ export async function expectActionsInBody(
   }
 }
 
-/** A one-strip sheet: no Expand, Collapse, slider or grabber (#4660). */
-export async function expectNoResizeControls(sheet: Locator) {
+/** Large text on a short phone: Full over the app header, Close only, the slider kept. */
+export async function expectFullWithoutResizeButtons(sheet: Locator) {
+  await expect(sheet).toHaveClass(/bottom-sheet--full/);
   await expect(sheet.locator(".bottom-sheet-resize-action")).toHaveCount(0);
-  await expect(sheet.locator(".bottom-sheet-detent")).toHaveCount(0);
-  await expect(sheet.locator(".bottom-sheet-grabber")).toHaveCount(0);
+  await expect(sheet.locator(".bottom-sheet-grabber")).toHaveCount(1);
+  await expect(
+    sheet.getByRole("slider", { name: "Sheet height" }),
+  ).toHaveAttribute("aria-valuetext", "Full height");
 }
 
 export async function expectResizes(
@@ -70,9 +73,7 @@ export async function expectResizes(
       : expectActionsInBody(sheet, names);
   const slider = sheet.getByRole("slider", { name: "Sheet height" });
   if (where === "body") {
-    // The cramped slot is one strip: every detent is as tall as the slot, so the
-    // sheet offers no way to resize it (#4660).
-    await expectNoResizeControls(sheet);
+    await expectFullWithoutResizeButtons(sheet);
     const heights = await sheet.evaluate((element) => ({
       panel: element.getBoundingClientRect().height,
       slot: (element.parentElement as HTMLElement).getBoundingClientRect()

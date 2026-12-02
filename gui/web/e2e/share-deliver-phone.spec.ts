@@ -715,25 +715,16 @@ for (const rootPx of HUGE_ROOTS) {
             false,
             rootPx,
           );
-          const crowded = await sheet.evaluate(
-            (el) =>
-              el.hasAttribute("data-tight") ||
-              el.hasAttribute("data-over-header"),
-          );
-          if (rootPx > 32 || viewport.height < 700) {
-            await expect(
-              sheet.locator(".bottom-sheet-resize-action"),
-            ).toHaveCount(0);
-          }
-          if (crowded) {
-            await expect(sheet).toHaveAttribute("data-tight", "");
-            await expect(
-              sheet.locator(".bottom-sheet-resize-action"),
-            ).toHaveCount(0);
-            await expect(
-              sheet.locator(".bottom-sheet-header-actions button"),
-            ).toHaveCount(1);
-          }
+          await expect(sheet).toHaveClass(/bottom-sheet--full/);
+          await expect(sheet).toHaveAttribute("data-tight", "");
+          await expect(
+            sheet.locator(".bottom-sheet-resize-action"),
+          ).toHaveCount(0);
+          await expect(
+            sheet.locator(".bottom-sheet-header-actions button"),
+          ).toHaveCount(1);
+          const slider = sheet.getByRole("slider", { name: "Sheet height" });
+          await expect(slider).toHaveAttribute("aria-valuetext", "Full height");
           await expect(sheet.locator(".dialog-close")).toBeVisible();
           const body = page.locator(".bottom-sheet-body");
           const bodyHeight = await body.evaluate(
@@ -763,6 +754,43 @@ for (const rootPx of HUGE_ROOTS) {
             width: window.innerWidth,
           }));
           expect(scroll).toBeLessThanOrEqual(width);
+        });
+      });
+
+      test("the height slider steps between Strip and Full, and the strip's Expand names Full", async ({
+        page,
+      }) => {
+        await withShareableProject(async (projectPath) => {
+          const sheet = await openLargeInvite(
+            page,
+            projectPath,
+            "light",
+            false,
+            rootPx,
+          );
+          const slider = sheet.getByRole("slider", { name: "Sheet height" });
+          await slider.focus();
+          await slider.press("ArrowDown");
+          await expect(sheet).toHaveClass(/bottom-sheet--peek/);
+          await expect(slider).toHaveAttribute("aria-valuetext", "Strip");
+          const expand = sheet.getByRole("button", {
+            name: "Expand to full height",
+            exact: true,
+          });
+          await expect(expand).toBeVisible();
+          await expect(sheet.locator(".dialog-close")).toBeVisible();
+          await expand.focus();
+          await page.keyboard.press("Enter");
+          await expect(sheet).toHaveClass(/bottom-sheet--full/);
+          await expect(slider).toHaveAttribute("aria-valuetext", "Full height");
+          await expect(
+            sheet.locator(".bottom-sheet-resize-action"),
+          ).toHaveCount(0);
+          await expect(sheet.locator(".dialog-close")).toBeFocused();
+          const body = await page
+            .locator(".bottom-sheet-body")
+            .evaluate((el) => el.getBoundingClientRect().height);
+          expect(body).toBeGreaterThanOrEqual(TOUCH_MIN_REM * rootPx);
         });
       });
     });
