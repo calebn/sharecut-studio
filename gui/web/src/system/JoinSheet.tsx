@@ -162,9 +162,7 @@ function Footer({
 function SlowJoinNote() {
   const slow = useAfter(SKELETON_RETRY_MS);
   return slow ? (
-    <p role="status" className="sys-join-reason">
-      {JOIN_TEXT.producerSlow}
-    </p>
+    <p className="sys-join-reason">{JOIN_TEXT.producerSlow}</p>
   ) : null;
 }
 
@@ -503,7 +501,9 @@ export function JoinSheet({
                 {notice}
               </p>
             ) : null}
-            {joining ? <SlowJoinNote /> : null}
+            <div className="sys-join-slow-status" role="status">
+              {joining ? <SlowJoinNote /> : null}
+            </div>
           </>
         )}
       </form>

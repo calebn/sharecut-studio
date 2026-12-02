@@ -1998,6 +1998,10 @@ html:not([data-shell="phone"], [data-shell="tablet"])
   display: none;
 }
 
+.sys-join-slow-status:empty {
+  position: absolute;
+}
+
 /* Declined: tiles dim to 40%, a light layer takes the pointer, and a 72 px
    peek bar docks at the bottom edge above the safe area. */
 .sys-room-view[data-declined] .sys-room-view-grid,
