@@ -11,8 +11,44 @@ import { withTwoBrowserPages } from "./twoBrowserPages";
  */
 
 const DESKTOP = { width: 1440, height: 900 };
-/** Long enough for a presence echo to cross the socket and be applied. */
-const SYNC_SETTLE_MS = 2_500;
+type AppliedCommand = {
+  client: string;
+  type: string;
+  clipId?: string;
+};
+
+function observeSession(page: Page) {
+  const commands: AppliedCommand[] = [];
+  let clientId = "";
+  page.on("websocket", (socket) => {
+    const url = new URL(socket.url());
+    if (url.pathname !== "/api/host/ws") return;
+    clientId = url.searchParams.get("client_id") ?? "";
+    socket.on("framereceived", ({ payload }) => {
+      const frame = JSON.parse(String(payload));
+      if (frame.plane !== "session" || frame.type !== "Applied") return;
+      commands.push({
+        client: frame.client_id,
+        type: frame.command?.type,
+        clipId: frame.command?.payload?.selection?.id,
+      });
+    });
+  });
+
+  return {
+    clientId: () => clientId,
+    checkpoint: () => commands.length,
+    async waitFor(after: number, command: AppliedCommand) {
+      await expect.poll(() => commands.slice(after)).toContainEqual(command);
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+          }),
+      );
+    },
+  };
+}
 
 let agentClientSeq = 0;
 
@@ -71,6 +107,8 @@ test("a host tab keeps its own selection when another host tab selects, and an a
       { viewport: DESKTOP },
       { viewport: DESKTOP },
       async (tabA, tabB) => {
+        const eventsA = observeSession(tabA);
+        const eventsB = observeSession(tabB);
         await openHostShare(tabA, projectPath);
         await openHostShare(tabB, projectPath);
         const selected = (page: Page) => page.locator(".clip-block.selected");
@@ -80,14 +118,24 @@ test("a host tab keeps its own selection when another host tab selects, and an a
         const last = await clipIdentity(tabB, "last");
         expect(last.id).not.toBe(first.id);
 
+        const beforeFirst = eventsB.checkpoint();
         await tabA.locator(`[data-clip-id="${first.id}"] .clip-hit`).click();
         await expect(chosen(tabA, first.id)).toHaveCount(1);
-        await tabB.waitForTimeout(SYNC_SETTLE_MS);
+        await eventsB.waitFor(beforeFirst, {
+          client: eventsA.clientId(),
+          type: "SetSelection",
+          clipId: first.id,
+        });
         await expect(selected(tabB)).toHaveCount(0);
 
+        const beforeSecond = eventsA.checkpoint();
         await tabB.locator(`[data-clip-id="${last.id}"] .clip-hit`).click();
         await expect(chosen(tabB, last.id)).toHaveCount(1);
-        await tabA.waitForTimeout(SYNC_SETTLE_MS);
+        await eventsA.waitFor(beforeSecond, {
+          client: eventsB.clientId(),
+          type: "SetSelection",
+          clipId: last.id,
+        });
         await expect(chosen(tabA, first.id)).toHaveCount(1);
         await expect(selected(tabA)).toHaveCount(1);
 
@@ -100,13 +148,28 @@ test("a host tab keeps its own selection when another host tab selects, and an a
         await agentSelectsClip(tabA, projectPath, first);
         await expect(chosen(tabA, first.id)).toHaveCount(1);
         await expect(chosen(tabB, first.id)).toHaveCount(1);
+        const beforeThird = eventsB.checkpoint();
         await tabA.locator(`[data-clip-id="${last.id}"] .clip-hit`).click();
         await expect(chosen(tabA, last.id)).toHaveCount(1);
-        await tabB.waitForTimeout(SYNC_SETTLE_MS);
+        await eventsB.waitFor(beforeThird, {
+          client: eventsA.clientId(),
+          type: "SetSelection",
+          clipId: last.id,
+        });
+        const beforePlayingA = eventsA.checkpoint();
+        const beforePlayingB = eventsB.checkpoint();
         await agentCommand(tabA, projectPath, "SetPlaying", {
           is_playing: false,
         });
-        await tabB.waitForTimeout(SYNC_SETTLE_MS);
+        const agentPlayback = {
+          client: "e2e-selection-agent",
+          type: "SetPlaying",
+          clipId: undefined,
+        };
+        await Promise.all([
+          eventsA.waitFor(beforePlayingA, agentPlayback),
+          eventsB.waitFor(beforePlayingB, agentPlayback),
+        ]);
         await expect(chosen(tabB, first.id)).toHaveCount(1);
         await expect(chosen(tabA, last.id)).toHaveCount(1);
       },
