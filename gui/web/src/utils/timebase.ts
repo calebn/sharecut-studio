@@ -4,6 +4,8 @@ import {
   clipSourceToTimeline,
   clipSourceToTimelineNearest,
   clipTimelineToSource,
+  clipVirtualPieces,
+  pieceTimelineEnd,
 } from "./clipTiming";
 
 /**
@@ -31,6 +33,37 @@ export function timelinePointToSource(
     }
   }
   return null;
+}
+
+export function originalLaunchSourceSec(
+  clips: ClipRow[],
+  timelineSec: number,
+  bounded: boolean,
+): number {
+  const mapped = timelinePointToSource(clips, timelineSec);
+  if (mapped !== null) return mapped;
+
+  const [clip] = clips;
+  if (
+    !bounded &&
+    clips.length === 1 &&
+    clip?.source_id === null &&
+    clip.timing
+  ) {
+    const pieces = clipVirtualPieces(clip);
+    for (let i = 1; i < pieces.length; i += 1) {
+      const before = pieces[i - 1]!;
+      const after = pieces[i]!;
+      if (
+        before.srcB === after.srcA &&
+        timelineSec >= pieceTimelineEnd(before) &&
+        timelineSec < after.tlA
+      ) {
+        return after.srcA;
+      }
+    }
+  }
+  return timelineSec;
 }
 
 /**
