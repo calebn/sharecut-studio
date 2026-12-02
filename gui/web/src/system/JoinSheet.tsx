@@ -44,6 +44,11 @@ import { SKELETON_RETRY_MS } from "./Skeleton";
 import { SystemIcon } from "./SystemIcon";
 
 type JoinHere = { person: PersonData; role: RoomRole };
+type PendingHeadphonesReveal = {
+  target: HTMLElement;
+  body: HTMLElement;
+  scrollTop: number;
+};
 
 export type JoinSheetProps = {
   seat: "guest" | "producer";
@@ -240,6 +245,34 @@ export function JoinSheet({
   const producerModel = joinProducerModel({ name, joining });
   const { next, ready, primary } = guest ? guestModel : producerModel;
 
+  const pendingHeadphonesReveal = useRef<PendingHeadphonesReveal | null>(null);
+  const hasMicInputs = mic.status === "ready" && Boolean(mic.devices?.length);
+  useLayoutEffect(() => {
+    const pending = pendingHeadphonesReveal.current;
+    if (!pending || (next === "headphones" && !hasMicInputs)) return;
+    pendingHeadphonesReveal.current = null;
+    const { target, body, scrollTop } = pending;
+    if (
+      next !== "headphones" ||
+      target !== document.activeElement ||
+      body.scrollTop !== scrollTop ||
+      getComputedStyle(body).overflowY !== "auto"
+    ) {
+      return;
+    }
+
+    // The late Input picker can push the already-focused button below the
+    // scrollable rows. Reveal the button and its focus ring within those rows.
+    const style = getComputedStyle(target);
+    const ring =
+      (Number.parseFloat(style.outlineWidth) || 0) +
+      (Number.parseFloat(style.outlineOffset) || 0);
+    const bottom =
+      body.getBoundingClientRect().top + body.clientTop + body.clientHeight;
+    const hidden = target.getBoundingClientRect().bottom + ring - bottom;
+    if (hidden > 0) body.scrollTop += Math.ceil(hidden);
+  }, [hasMicInputs, next]);
+
   const nextRef = useRef(next);
   const liveNextRef = useRef(next);
   useLayoutEffect(() => {
@@ -290,11 +323,20 @@ export function JoinSheet({
     if (inSheet(document.activeElement)) {
       lastFocused.current = document.activeElement;
     }
+    const form = formRef.current;
+    const clearPendingReveal = () => {
+      pendingHeadphonesReveal.current = null;
+    };
+    form?.addEventListener("focusout", clearPendingReveal);
     document.addEventListener("focusin", track);
-    return () => document.removeEventListener("focusin", track);
+    return () => {
+      form?.removeEventListener("focusout", clearPendingReveal);
+      document.removeEventListener("focusin", track);
+    };
   }, []);
   useEffect(() => {
-    const nextChanged = nextRef.current !== next;
+    const previous = nextRef.current;
+    const nextChanged = previous !== next;
     nextRef.current = next;
     const last = lastFocused.current;
     const left = !!last && !last.isConnected;
@@ -304,12 +346,31 @@ export function JoinSheet({
       active instanceof HTMLElement && active.matches(".sys-join-row");
     const dropped = !active || active === document.body;
     if (!((nextChanged && (parked || dropped)) || (left && dropped))) return;
-    focusElement(
+    const target = focusElement(
       formRef.current,
       nameRef.current,
       primaryRef.current,
       joinFocus(next, pointer),
-    )?.focus();
+    );
+    target?.focus();
+    if (
+      previous === "mic" &&
+      next === "headphones" &&
+      pointer === "fine" &&
+      mic.status === "ready" &&
+      !hasMicInputs &&
+      target &&
+      target === document.activeElement
+    ) {
+      const body = target.closest<HTMLElement>(".command-palette-body");
+      if (body && getComputedStyle(body).overflowY === "auto") {
+        pendingHeadphonesReveal.current = {
+          target,
+          body,
+          scrollTop: body.scrollTop,
+        };
+      }
+    }
   });
 
   // "fine": Enter means a keyboard is in use, so the name field is the right target.
