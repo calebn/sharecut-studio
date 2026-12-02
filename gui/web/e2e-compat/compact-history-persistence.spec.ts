@@ -34,21 +34,28 @@ for (const name of ["portrait", "landscape"] as const) {
           await page.evaluate((px) => {
             document.documentElement.style.fontSize = `${px}px`;
           }, rootPx);
-          await page.waitForTimeout(400);
+          await expect(page.locator("html")).toHaveCSS(
+            "font-size",
+            `${rootPx}px`,
+          );
           const takeover = page.locator(".sys-inspector-takeover");
-          if (await takeover.isVisible()) {
+          if (name === "landscape" && rootPx === 32) {
             // Too short for any sheet at this text size: the Inspector takes
             // the screen and has no height grip to persist.
             await expect(
               takeover.getByRole("button", { name: "Done" }),
             ).toBeVisible();
+            await expect(sheet).toBeHidden();
             return;
           }
           const grip = page.getByRole("slider", { name: "Sheet height" });
-          for (const key of ["End", "Home"]) {
+          for (const [key, detent] of [
+            ["End", "full"],
+            ["Home", "dock"],
+          ]) {
             await grip.focus();
             await page.keyboard.press(key);
-            await page.waitForTimeout(400);
+            await expect(sheet).toHaveAttribute("data-detent", detent);
             for (const button of ["Undo", "Redo"]) {
               const control = railHistory(page).getByRole("button", {
                 name: button,
