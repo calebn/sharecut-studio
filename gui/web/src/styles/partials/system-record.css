@@ -510,6 +510,13 @@
   justify-content: center;
 }
 
+/* Keep the save label clear of the ring and the ring clear of the Devices cue. */
+.sys-room-view:not([data-embedded])
+  .sys-room-main:has(> .sys-room-face > .sys-room-saving) {
+  gap: var(--space-3);
+  padding-block-start: var(--space-1);
+}
+
 .sys-room-face {
   --sys-room-level: 0;
   position: relative;

@@ -132,6 +132,31 @@ async function expectPhoneRoom(page: Page, titleText: string, width: number) {
   await expectCueClearsAvatar(page);
 }
 
+async function expectSaveLabelClearsRing(
+  page: Page,
+  name: string,
+  label: string,
+) {
+  const tile = roomTile(page, name);
+  await expect(tile.locator(".sys-room-status")).toHaveText(label);
+  const gap = await tile.evaluate((node) => {
+    const track = node.querySelector<SVGCircleElement>(
+      ".sys-room-saving-track",
+    );
+    const status = node.querySelector(".sys-room-status");
+    const matrix = track?.getScreenCTM();
+    if (!track || !status || !matrix)
+      throw new Error("Missing save ring or label");
+    const stroke = Number.parseFloat(getComputedStyle(track).strokeWidth);
+    const bottom = new DOMPoint(
+      track.cx.baseVal.value,
+      track.cy.baseVal.value + track.r.baseVal.value + stroke / 2,
+    ).matrixTransform(matrix).y;
+    return status.getBoundingClientRect().top - bottom;
+  });
+  expect(gap).toBeGreaterThan(0);
+}
+
 test("the live and paused status stays readable at 200% text on a narrow phone", async ({
   browser,
 }) => {
@@ -238,10 +263,13 @@ test.describe("record room on a phone", () => {
             "recording",
           );
           await ensureHostRecordCommand(host, projectPath, "Stop", "stopped");
-          await expect(roomPill(guest)).toHaveText(/Saving/);
-          await expectPhoneRoom(guest, titleText, width);
-
-          release();
+          try {
+            await expect(roomPill(guest)).toHaveText(/Saving/);
+            await expectPhoneRoom(guest, titleText, width);
+            await expectSaveLabelClearsRing(guest, "Ava", "Saving 0%");
+          } finally {
+            release();
+          }
           await expect(roomPill(guest)).toHaveText("Saved", {
             timeout: 60_000,
           });
@@ -249,6 +277,7 @@ test.describe("record room on a phone", () => {
           await expectBrandSymbol(guest);
           await expectTilesUnderHeader(guest);
           await expectCueClearsAvatar(guest);
+          await expectSaveLabelClearsRing(guest, "Ava", "Saved");
           const done = guest.getByRole("button", { name: "Done" });
           expect((await box(done)).height).toBeGreaterThanOrEqual(TOUCH_MIN);
           await expect(
