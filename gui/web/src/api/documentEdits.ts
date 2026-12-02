@@ -176,8 +176,8 @@ export async function approveEdits(
 export async function waiveTranscriptRefine(
   projectPath: string,
   reason: string,
-): Promise<void> {
-  await apiFetch(
+): Promise<{ updated_at: string | null }> {
+  const response = await apiFetch(
     HOST_KEY,
     { host: "/api/transcript/refine/waive" },
     {
@@ -186,6 +186,7 @@ export async function waiveTranscriptRefine(
       body: JSON.stringify({ path: projectPath, reason }),
     },
   );
+  return (await response.json()) as { updated_at: string | null };
 }
 
 export interface SuggestedActionsOutcome {

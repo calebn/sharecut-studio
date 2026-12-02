@@ -21,6 +21,7 @@ ROUTES = [
     ("GET", "/api/transcript/refine/status"),
     ("POST", "/api/transcript/refine/done"),
     ("POST", "/api/transcript/refine/waive"),
+    ("POST", "/api/transcript/refine/reopen"),
     ("POST", "/api/transcript/replacement-preview"),
     ("POST", "/api/transcript/word-timing-context"),
 ]

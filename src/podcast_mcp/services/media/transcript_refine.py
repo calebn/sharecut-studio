@@ -19,6 +19,10 @@ class TranscriptChangedSinceReviewError(CodedError, ValueError):
     code = "transcript_changed"
 
 
+class TranscriptGateMovedError(CodedError, ValueError):
+    code = "transcript_gate_moved"
+
+
 class TranscriptRefineService(ReviewGateService):
     def __init__(self, workspace: ProjectWorkspace) -> None:
         super().__init__(workspace, REFINE_GATE, transactional=True)
@@ -65,6 +69,19 @@ class TranscriptRefineService(ReviewGateService):
             current = self.gate.report(self.ws.project, self.ws.effective_config())
             if not (current["clear"] and current["stored_status"] == "done"):
                 super().mark_done(notes=notes, source=source)
+        return self.gate_status()
+
+    def reopen(self, *, expected_status: str, expected_updated_at: str) -> Mapping[str, Any]:
+        with self.ws.transaction():
+            stored = self.gate.load(self.ws.project) or {}
+            status = stored.get("status", "pending")
+            if status != "pending":
+                if (status, stored.get("updated_at")) != (expected_status, expected_updated_at):
+                    raise TranscriptGateMovedError(
+                        "The transcript check was changed since. Nothing was undone."
+                    )
+                self.gate.mark_pending(self.ws.project, source="user", notes="Reopened from Undo")
+                self.ws.save()
         return self.gate_status()
 
     def _require_unchanged(self, expected_fingerprint: str | None) -> None:

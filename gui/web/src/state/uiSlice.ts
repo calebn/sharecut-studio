@@ -149,12 +149,14 @@ function mergedEdits(
     tone !== "status" ||
     options.action ||
     options.reverse ||
+    options.reopen ||
     options.gesture ||
     standing.kind !== options.kind ||
     standing.tone !== "status" ||
     standing.undo === options.undo ||
     standing.action ||
     standing.reverse ||
+    standing.reopen ||
     standing.gesture
   )
     return null;
@@ -204,6 +206,7 @@ function feedbackPatch(s: DawStore, input: FeedbackInput): Partial<DawStore> {
     message !== "" &&
     !options.undo &&
     !options.reverse &&
+    !options.reopen &&
     !options.gesture &&
     !options.action &&
     repeatsStanding(message, tone, s.feedbackToast)
@@ -238,6 +241,7 @@ function feedbackPatch(s: DawStore, input: FeedbackInput): Partial<DawStore> {
             baseHead,
             reverse: options.reverse ?? null,
             onUndone: options.onUndone,
+            reopen: options.reopen,
             returnFocus: options.returnFocus ?? null,
             dwellMs: options.dwellMs ?? null,
             gesture: options.gesture === true,

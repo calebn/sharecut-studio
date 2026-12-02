@@ -187,6 +187,7 @@ export interface FeedbackToast {
   /** Undo for a change History does not record. */
   reverse: ReverseAction | null;
   onUndone?: () => void;
+  reopen?: ReverseAction;
   /** Where focus goes when its Undo or Dismiss closes the toast; the panel the change was made in. */
   returnFocus: (() => HTMLElement | null) | null;
   /** How long the toast stays up, when the Undo it offers expires on a clock of its own; null for the usual dwell. */
@@ -263,6 +264,7 @@ export interface AnnounceOptions {
   reverse?: ReverseAction;
   /** Runs only after Undo moved the History head, not on a refusal or failure. */
   onUndone?: () => void;
+  reopen?: ReverseAction;
   returnFocus?: () => HTMLElement | null;
   /** Stays up this long (not hovered or focused) instead of the usual dwell: for an Undo the server stops honoring. */
   dwellMs?: number;
