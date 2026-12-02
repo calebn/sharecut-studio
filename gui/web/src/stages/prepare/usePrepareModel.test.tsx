@@ -173,6 +173,36 @@ beforeEach(() => {
   });
 });
 
+it("describes the selected Advanced steps when Prepare audio is idle", async () => {
+  const workingSet = vi.mocked(usePipelineWorkingSet);
+  const original = workingSet.getMockImplementation();
+  if (!original) throw new Error("Expected the working set fixture");
+  workingSet.mockImplementation((...args) => ({
+    ...original(...args),
+    cfg: pipelineConfig({
+      enabled_steps: ["ingest_tracks", "transcribe_tracks"],
+    }),
+  }));
+  try {
+    useDawStore.setState({
+      project: minimalProject({ tracks: [sampleTrack({ id: "maya" })] }),
+      pipelineJob: null,
+    });
+    setup();
+    expect(
+      screen.getByRole("button", { name: "Prepare audio, Transcribe" }),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        "Not started. Runs the steps selected in Advanced. Time depends on this computer.",
+      ),
+    ).toBeVisible();
+    await act(async () => undefined);
+  } finally {
+    workingSet.mockImplementation(original);
+  }
+});
+
 describe("Prepare word timing Get outcome", () => {
   it("waits for its successful completion and a fresh observation before re-timing once", async () => {
     const view = setup();
