@@ -380,6 +380,7 @@ function GuestRoomSession({
   const savedUnreadable = saved && room.localSegments === null;
   const phase = guestRoomPhase(snapshot, {
     elapsedSinceSnapshotMs: elapsed,
+    producer,
     upload: producer ? null : upload,
     localSegments: room.localSegments,
     localUnreadable: room.localUnreadable,

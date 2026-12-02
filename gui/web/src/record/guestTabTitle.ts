@@ -1,5 +1,5 @@
 import type { CoverProps } from "../system/Cover";
-import type { RoomPhase } from "../system/roomPhase";
+import { RECORDING_ENDED_LABEL, type RoomPhase } from "../system/roomPhase";
 
 const PHASE_TAB: Record<RoomPhase["kind"], string> = {
   waiting: "Waiting",
@@ -9,6 +9,7 @@ const PHASE_TAB: Record<RoomPhase["kind"], string> = {
   paused: "Paused",
   saving: "Saving to project…",
   saved: "Saved to project",
+  "recording-ended": RECORDING_ENDED_LABEL,
   reconnecting: "Reconnecting…",
 };
 

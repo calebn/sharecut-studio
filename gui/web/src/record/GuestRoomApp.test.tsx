@@ -836,7 +836,7 @@ describe("GuestRoomApp", () => {
         null,
       ),
     );
-    await screen.findByText("Saved");
+    await screen.findByText("Recording ended.");
     expect(screen.queryByText(/keep this page open/)).toBeNull();
     expect(screen.getByRole("button", { name: "Leave room" })).toBeEnabled();
     expect(

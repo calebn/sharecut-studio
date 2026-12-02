@@ -392,7 +392,7 @@ describe("GuestRoomApp in the room", () => {
       ).toBeNull();
     });
 
-    it("leaves a producer's room unchanged", () => {
+    it("names a stopped take without claiming it is saved to a producer", () => {
       fakeRoom({
         ...unreadable,
         producer: true,
@@ -400,6 +400,11 @@ describe("GuestRoomApp in the room", () => {
         upload: savedPass,
       });
       render(<GuestRoomApp token="t" />);
+      expect(
+        screen.getByText("Recording ended.").closest(".sys-pill"),
+      ).toHaveAttribute("data-state", "not-yet");
+      expect(document.title).toBe("Recording ended. | Shot of Truth");
+      expect(screen.queryByText("Saved")).toBeNull();
       expect(
         screen.queryByText("Saved to project. You can close this page."),
       ).toBeNull();
