@@ -4735,3 +4735,113 @@ def test_api_project_create_unknown_user_names_the_user(tmp_path, monkeypatch) -
     assert "nosuchuser2168q" in res.text
     assert "no home folder" not in res.text
     assert not (tmp_path / "ws").exists()
+
+
+_REOPEN = "/api/transcript/refine/reopen"
+_WAIVE = "/api/transcript/refine/waive"
+_DONE = "/api/transcript/refine/done"
+_STALE = "1999-01-01T00:00:00+00:00"
+
+
+def _gate_sidecar(minimal_project) -> str:
+    return (minimal_project.parent / "artifacts" / "transcript_refine_status.json").read_text(
+        encoding="utf-8"
+    )
+
+
+def _reopen(client, minimal_project, status: str, updated_at: str):
+    return client.post(
+        _REOPEN,
+        json={
+            "path": str(minimal_project),
+            "expected_status": status,
+            "expected_updated_at": updated_at,
+        },
+    )
+
+
+def _gate_status(client, minimal_project) -> dict:
+    return client.get("/api/transcript/refine/status", params={"path": str(minimal_project)}).json()
+
+
+def test_api_transcript_refine_reopen_from_waived_returns_the_gate_to_pending(
+    minimal_project,
+) -> None:
+    client = _refine_client(minimal_project)
+    waived = client.post(_WAIVE, json={"path": str(minimal_project), "reason": "Cut anyway"})
+    assert waived.status_code == 200
+
+    res = _reopen(client, minimal_project, "waived", waived.json()["updated_at"])
+
+    assert res.status_code == 200, res.text
+    assert (res.json()["status"], res.json()["clear"]) == ("pending", False)
+    after = _gate_status(client, minimal_project)
+    assert (after["status"], after["clear"]) == ("pending", False)
+
+
+def test_api_transcript_refine_reopen_from_done_returns_the_gate_to_pending(
+    minimal_project,
+) -> None:
+    client = _refine_client(minimal_project)
+    done = client.post(_DONE, json={"path": str(minimal_project)})
+    assert done.status_code == 200
+
+    res = _reopen(client, minimal_project, "done", done.json()["updated_at"])
+
+    assert res.status_code == 200, res.text
+    assert _gate_status(client, minimal_project)["status"] == "pending"
+
+
+def test_api_transcript_refine_reopen_stale_token_leaves_the_sidecar_unchanged(
+    minimal_project,
+) -> None:
+    client = _refine_client(minimal_project)
+    client.post(_WAIVE, json={"path": str(minimal_project), "reason": "Cut anyway"})
+    before = _gate_sidecar(minimal_project)
+
+    res = _reopen(client, minimal_project, "waived", _STALE)
+
+    assert res.status_code == 409
+    assert res.headers["X-Sharecut-Error-Code"] == "transcript_gate_moved"
+    assert _gate_sidecar(minimal_project) == before
+
+
+def test_api_transcript_refine_reopen_wrong_status_is_refused_with_a_current_timestamp(
+    minimal_project,
+) -> None:
+    client = _refine_client(minimal_project)
+    waived = client.post(_WAIVE, json={"path": str(minimal_project), "reason": "Cut anyway"})
+    before = _gate_sidecar(minimal_project)
+
+    res = _reopen(client, minimal_project, "done", waived.json()["updated_at"])
+
+    assert res.status_code == 409
+    assert res.headers["X-Sharecut-Error-Code"] == "transcript_gate_moved"
+    assert _gate_sidecar(minimal_project) == before
+
+
+def test_api_transcript_refine_reopen_is_a_no_op_when_already_pending(minimal_project) -> None:
+    client = _refine_client(minimal_project)
+    done = client.post(_DONE, json={"path": str(minimal_project)})
+    first = _reopen(client, minimal_project, "done", done.json()["updated_at"])
+    assert first.status_code == 200
+    before = _gate_sidecar(minimal_project)
+
+    again = _reopen(client, minimal_project, "done", done.json()["updated_at"])
+
+    assert again.status_code == 200, again.text
+    assert again.json()["status"] == "pending"
+    assert _gate_sidecar(minimal_project) == before
+
+
+def test_api_transcript_refine_reopen_makes_the_gate_block_again(minimal_project) -> None:
+    from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
+    from podcast_mcp.models import load_project
+
+    client = _refine_client(minimal_project)
+    waived = client.post(_WAIVE, json={"path": str(minimal_project), "reason": "Cut anyway"})
+    assert REFINE_GATE.is_clear(load_project(minimal_project)) is True
+
+    _reopen(client, minimal_project, "waived", waived.json()["updated_at"])
+
+    assert REFINE_GATE.is_clear(load_project(minimal_project)) is False

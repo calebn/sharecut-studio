@@ -94,6 +94,12 @@ class TranscriptRefineWaiveRequest(BaseModel):
     reason: str = Field(min_length=1)
 
 
+class TranscriptRefineReopenRequest(BaseModel):
+    path: str
+    expected_status: Literal["done", "waived"]
+    expected_updated_at: str
+
+
 class TranscriptRefineDoneRequest(BaseModel):
     path: str
     notes: str | None = None

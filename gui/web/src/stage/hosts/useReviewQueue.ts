@@ -8,6 +8,7 @@ import {
   loadTranscriptCheck,
   markTranscriptChecked,
   rejectEdits,
+  reopenTranscriptCheck,
   replyHistoryHead,
   type SessionTakes,
   selectSessionTakeCommand,
@@ -59,6 +60,7 @@ import {
   isShareProjectKey,
 } from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
+import type { ReverseAction } from "../../state/types";
 import { useDaw } from "../../state/useDaw";
 import type { AuditionSide } from "../../system/auditionWindow";
 import { selectLowConfidenceStops } from "../../transcript/lowConfidence";
@@ -110,6 +112,13 @@ const rangeOf = (e: PendingEditView) =>
   JSON.stringify([e.timeline_start, e.timeline_end, e.timeline_spans]);
 
 type Held = { reason: string; range: string };
+
+type Wrote = {
+  token?: { status: "done" | "waived"; updated_at: string | null };
+};
+
+const GATE_MOVED =
+  "The transcript check was changed since, so it stays as it is.";
 
 type Reply = {
   queued: boolean;
@@ -423,9 +432,15 @@ export function useReviewQueue(guestShare = false) {
     word?: { target: WordTarget; text: string },
     check?: boolean,
     fingerprint?: string,
+    wrote: Wrote = {},
   ) => {
-    if (intent.waive)
-      await waiveTranscriptRefine(path, intent.waive.note || WAIVE_NOTE);
+    if (intent.waive) {
+      const waived = await waiveTranscriptRefine(
+        path,
+        intent.waive.note || WAIVE_NOTE,
+      );
+      wrote.token = { status: "waived", updated_at: waived.updated_at };
+    }
     if (word) {
       const { target, text } = word;
       const historyHead = await correctTranscriptWord(
@@ -439,7 +454,14 @@ export function useReviewQueue(guestShare = false) {
       return { queued: false, count: null, historyHead } satisfies Reply;
     }
     if (ids.length === 0) {
-      if (check) await markTranscriptChecked(path, undefined, fingerprint);
+      if (check) {
+        const marked = await markTranscriptChecked(
+          path,
+          undefined,
+          fingerprint,
+        );
+        wrote.token = { status: "done", updated_at: marked.updated_at ?? null };
+      }
       return;
     }
     if (intent.result === "kept") return rejectEdits(path, ids);
@@ -472,6 +494,31 @@ export function useReviewQueue(guestShare = false) {
       intent.group || ids.length > 1 ? { skipUnsure: true } : undefined,
     );
   };
+
+  const reopenCheck = (
+    path: string,
+    token: NonNullable<Wrote["token"]>,
+    current: () => boolean,
+    after?: () => void,
+  ): ReverseAction => ({
+    done: "Transcript check reopened",
+    run: async () => {
+      try {
+        const next = await reopenTranscriptCheck(path, token);
+        if (current()) {
+          requests.current++;
+          setStatus(next);
+          after?.();
+        }
+        return true;
+      } catch (error) {
+        if (current()) void refreshStatus();
+        if (error instanceof ApiError && error.code === "transcript_gate_moved")
+          return GATE_MOVED;
+        throw error;
+      }
+    },
+  });
 
   const settleCheck = async (
     path: string,
@@ -678,6 +725,7 @@ export function useReviewQueue(guestShare = false) {
       });
       say(`Applying ${ids.length} changes…`);
     }
+    const wrote: Wrote = {};
     const said =
       target && changed ? `Fixed “${target.text}” to “${text}”` : plan.message;
     try {
@@ -688,6 +736,7 @@ export function useReviewQueue(guestShare = false) {
         word,
         closes,
         seen?.fingerprint,
+        wrote,
       );
       if (!current()) return;
       const freed = target ? releaseCuts(intent.ids[0]) : [];
@@ -698,7 +747,18 @@ export function useReviewQueue(guestShare = false) {
       if (intent.waive || closes || changed) void refreshStatus();
       if (!current()) return;
       if (marked === false) return false;
-      if (!reply) return say(plan.message);
+      if (!reply)
+        return say(
+          plan.message,
+          wrote.token?.status === "done"
+            ? {
+                reverse: reopenCheck(path, wrote.token, current, () =>
+                  revert([CHECK_ID]),
+                ),
+                returnFocus: () => stageRef.current,
+              }
+            : undefined,
+        );
       if (reply.queued) return say(PENDING_REVIEW_QUEUED_MESSAGE);
       const heldCuts = [...(reply.held ?? [])];
       const left = ids.length - heldCuts.length;
@@ -756,6 +816,10 @@ export function useReviewQueue(guestShare = false) {
             : message,
         {
           undo: reply.historyHead,
+          reopen:
+            wrote.token?.status === "waived"
+              ? reopenCheck(path, wrote.token, current)
+              : undefined,
           onUndone: () => {
             confirmed.current.delete(intent.ids[0]);
             session.revert(plan.decidedIds, undefined, freed);

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import signal
 from typing import Any
@@ -184,6 +185,32 @@ def test_refine_waive_invalid(minimal_project, monkeypatch, client):
         "/api/transcript/refine/waive", json={"path": str(minimal_project), "reason": "r"}
     )
     _check(res, 400, "invalid_request")
+
+
+def test_refine_reopen_gate_moved(minimal_project, client):
+    sidecar = minimal_project.parent / "artifacts" / "transcript_refine_status.json"
+    sidecar.parent.mkdir(exist_ok=True)
+    sidecar.write_text(
+        json.dumps(
+            {
+                "status": "waived",
+                "updated_at": "2026-01-01T00:00:00+00:00",
+                "source": "user",
+                "notes": "r",
+                "transcript_fingerprint": "abc",
+            }
+        ),
+        encoding="utf-8",
+    )
+    res = client.post(
+        "/api/transcript/refine/reopen",
+        json={
+            "path": str(minimal_project),
+            "expected_status": "waived",
+            "expected_updated_at": "1999-01-01T00:00:00+00:00",
+        },
+    )
+    _check(res, 409, "transcript_gate_moved")
 
 
 def test_replacement_preview_invalid(minimal_project, monkeypatch, client):

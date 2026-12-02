@@ -1197,6 +1197,121 @@ describe("FeedbackToast", () => {
     expect(elsewhere).toHaveFocus();
   });
 
+  describe("a history Undo with a reopen step", () => {
+    const say = (reopen: unknown) =>
+      act(() => {
+        useDawStore.getState().announceStatus("Cut 2", {
+          undo: entry("host-reorder"),
+          reopen: reopen as never,
+        });
+      });
+
+    it("runs the reopen only after the history Undo moved the head", async () => {
+      const calls: string[] = [];
+      vi.mocked(undoHistory).mockImplementation(async () => {
+        calls.push("undo");
+        return null;
+      });
+      const run = vi.fn(async () => {
+        calls.push("reopen");
+        return true;
+      });
+      const user = userEvent.setup();
+      render(<FeedbackToast />);
+      say({ run, done: "Transcript check reopened" });
+      await user.click(screen.getByRole("button", { name: "Undo" }));
+      expect(calls).toEqual(["undo", "reopen"]);
+      expect(run).toHaveBeenCalledOnce();
+    });
+
+    it("does not run the reopen when the history Undo is refused", async () => {
+      vi.mocked(undoHistory).mockRejectedValueOnce(
+        new ApiError("Did not undo", "history_stale", 409),
+      );
+      const run = vi.fn(async () => true);
+      const user = userEvent.setup();
+      render(<FeedbackToast />);
+      say({ run, done: "Transcript check reopened" });
+      await user.click(screen.getByRole("button", { name: "Undo" }));
+      expect(run).not.toHaveBeenCalled();
+      expect(useDawStore.getState().feedbackToast?.tone).toBe("error");
+    });
+
+    it("does not run the reopen when the history Undo throws", async () => {
+      vi.mocked(undoHistory).mockRejectedValueOnce(new Error("offline"));
+      const run = vi.fn(async () => true);
+      const user = userEvent.setup();
+      render(<FeedbackToast />);
+      say({ run, done: "Transcript check reopened" });
+      await user.click(screen.getByRole("button", { name: "Undo" }));
+      expect(run).not.toHaveBeenCalled();
+    });
+
+    it("announces the reopen as done once it succeeds", async () => {
+      const user = userEvent.setup();
+      render(<FeedbackToast />);
+      say({ run: async () => true, done: "Transcript check reopened" });
+      await user.click(screen.getByRole("button", { name: "Undo" }));
+      expect(useDawStore.getState().statusAnnouncement).toBe(
+        "Transcript check reopened",
+      );
+    });
+
+    it("shows the reason a refused reopen gives as an error after the history Undo ran", async () => {
+      const user = userEvent.setup();
+      render(<FeedbackToast />);
+      say({
+        run: async () => "The check changed since, so it stays as it is.",
+        done: "Transcript check reopened",
+      });
+      await user.click(screen.getByRole("button", { name: "Undo" }));
+      expect(undoHistory).toHaveBeenCalledOnce();
+      expect(useDawStore.getState().feedbackToast).toMatchObject({
+        message: "The check changed since, so it stays as it is.",
+        tone: "error",
+      });
+    });
+
+    it("names a thrown reopen as an error after the history Undo ran", async () => {
+      const user = userEvent.setup();
+      render(<FeedbackToast />);
+      say({
+        run: async () => {
+          throw new Error("offline");
+        },
+        done: "Transcript check reopened",
+      });
+      await user.click(screen.getByRole("button", { name: "Undo" }));
+      expect(undoHistory).toHaveBeenCalledOnce();
+      expect(useDawStore.getState().feedbackToast).toMatchObject({
+        tone: "error",
+      });
+      expect(useDawStore.getState().feedbackToast?.message).toMatch(/offline/);
+    });
+
+    it("never merges into or with a standing toast of the same kind", () => {
+      const store = useDawStore.getState();
+      store.announceStatus("Cut", { undo: entry("host-reorder"), kind: "cut" });
+      atHead("host-reorder");
+      const reopen = { run: async () => true, done: "Reopened" };
+      useDawStore.getState().announceStatus("Cut", {
+        undo: entry("e2"),
+        kind: "cut",
+        reopen,
+      });
+      atHead("e2");
+      const standing = useDawStore.getState().feedbackToast;
+      expect(standing?.merged).toBeNull();
+      expect(standing?.message).toBe("Cut");
+      expect(standing?.reopen).toBe(reopen);
+      useDawStore.getState().announceStatus("Cut", {
+        undo: entry("e3"),
+        kind: "cut",
+      });
+      expect(useDawStore.getState().feedbackToast?.merged).toBeNull();
+    });
+  });
+
   it("runs a reverse Undo for a change History does not record, then says it is done", async () => {
     const user = userEvent.setup();
     const run = vi.fn(async () => true);

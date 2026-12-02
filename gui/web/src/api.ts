@@ -333,6 +333,7 @@ export { exportTranscript } from "./api/transcript";
 export {
   loadTranscriptCheck,
   markTranscriptChecked,
+  reopenTranscriptCheck,
 } from "./api/transcriptCheck";
 export type {
   TranscriptReplacementOptions,

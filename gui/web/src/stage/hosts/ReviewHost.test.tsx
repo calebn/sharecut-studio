@@ -149,6 +149,9 @@ const fresh = () => ({
   holdStatus: null as Promise<void> | null,
   status: "clear" as "clear" | "pending" | "done" | "waived",
   waiveFails: false,
+  reopenFails: false,
+  reopenMoved: false,
+  undoRefused: false,
   approveFails: false,
   reloadFails: false,
   inert: false,
@@ -159,6 +162,11 @@ const fresh = () => ({
 const server = fresh();
 const order: string[] = [];
 const marks: { expected_fingerprint?: string }[] = [];
+const reopens: {
+  path: string;
+  expected_status: string;
+  expected_updated_at: string;
+}[] = [];
 
 const stillUnsure = (index: number) =>
   !server.confirmedNow.has(index) && (server.words[index]?.unsure ?? true);
@@ -224,6 +232,7 @@ const statusBody = () => ({
   clear: server.status !== "pending",
   fingerprint: `fp:${server.words.map((w) => w.text).join("|")}`,
   notes: server.notes,
+  updated_at: `${server.status}-at`,
   hint: "Run the CLI refine.",
   low_confidence_words: 3,
 });
@@ -267,6 +276,12 @@ function answer(body: { type: string; payload: Record<string, unknown> }) {
   const ids = (body.payload.ids as string[] | undefined) ?? [];
   if (server.down)
     return { ok: false, status: 503, failure: new ApiError("busy", null, 503) };
+  if (body.type === "UndoHistory" && server.undoRefused)
+    return {
+      ok: false,
+      status: 409,
+      failure: new ApiError("Did not undo", "history_stale", 409),
+    };
   if (body.type === "UndoHistory") {
     const before = server.words;
     serverUndo();
@@ -370,7 +385,22 @@ const fetchStub = vi.fn(
       order.push("waive");
       server.waived.push(JSON.parse(init?.body as string).reason);
       if (!server.gateSticks) server.gate = false;
-      return server.waiveFails ? json({ detail: "no" }, 500) : json({});
+      if (server.waiveFails) return json({ detail: "no" }, 500);
+      server.status = "waived";
+      return json({ ...statusBody(), status: "waived" });
+    }
+    if (url.includes("/refine/reopen")) {
+      order.push("reopen");
+      reopens.push(JSON.parse(init?.body as string));
+      if (server.reopenMoved)
+        return new Response(JSON.stringify({ detail: "moved" }), {
+          status: 409,
+          headers: { "X-Sharecut-Error-Code": "transcript_gate_moved" },
+        });
+      if (server.reopenFails) return json({ detail: "no" }, 500);
+      server.status = "pending";
+      server.gate = true;
+      return json(statusBody());
     }
     return json({}, init ? 200 : 404);
   },
@@ -427,6 +457,7 @@ beforeEach(() => {
   Object.assign(server, fresh());
   order.length = 0;
   marks.length = 0;
+  reopens.length = 0;
   wire.rows = [];
   editWorkspace.script = false;
   wire.post.mockImplementation(async (_path: string, body) => answer(body));
@@ -1687,5 +1718,115 @@ describe("Review host unsure words", () => {
     expect(
       within(screen.getByRole("article")).queryByText(heldNote),
     ).toBeNull();
+  });
+});
+
+describe("Review host undo of the transcript check", () => {
+  const markChecked = async () => {
+    server.status = "pending";
+    mount([]);
+    await checks();
+    await screen.findByRole("heading", {
+      level: 2,
+      name: "Check the transcript before cutting",
+    });
+    press("Enter");
+    await waitFor(() => expect(order).toContain("done"));
+  };
+  const cutAnywayAndUndo = async () => {
+    server.gate = true;
+    mount();
+    server.status = "pending";
+    press("Enter");
+    await waitFor(() => expect(toast()).toMatch(/Cut again to cut anyway/));
+    await checks();
+    press("Enter");
+    await userEvent.click(await cutAnyway());
+    await waitFor(() => expect(sent("ApproveEdits")).toHaveLength(2));
+    await userEvent.click(await undoButton());
+  };
+
+  it("offers Undo after Mark as checked, and Undo reopens the check with the token it wrote", async () => {
+    await markChecked();
+    await userEvent.click(await undoButton());
+    await waitFor(() => expect(reopens).toHaveLength(1));
+    expect(reopens[0]).toEqual({
+      path: PATH,
+      expected_status: "done",
+      expected_updated_at: "done-at",
+    });
+    expect(sent("UndoHistory")).toHaveLength(0);
+  });
+
+  it("brings the Check row back, selected, and the status pending after Undo of Mark as checked", async () => {
+    await markChecked();
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: "Checks" })).toBeNull(),
+    );
+    await userEvent.click(await undoButton());
+    await checks();
+    expect(heading()).toBe("Check the transcript before cutting");
+    expect(server.status).toBe("pending");
+  });
+
+  it("says the check changed and restores nothing when Undo of Mark as checked meets a moved gate", async () => {
+    await markChecked();
+    server.reopenMoved = true;
+    await userEvent.click(await undoButton());
+    await waitFor(() => expect(reopens).toHaveLength(1));
+    await waitFor(() =>
+      expect(useDawStore.getState().feedbackToast?.tone).toBe("error"),
+    );
+    expect(screen.queryByRole("region", { name: "Checks" })).toBeNull();
+  });
+
+  it("runs the history Undo of Cut anyway first, then reopens the waived check", async () => {
+    await cutAnywayAndUndo();
+    await waitFor(() => expect(reopens).toHaveLength(1));
+    expect(order.slice(-2)).toEqual(["UndoHistory", "reopen"]);
+    expect(reopens[0]).toEqual({
+      path: PATH,
+      expected_status: "waived",
+      expected_updated_at: "waived-at",
+    });
+  });
+
+  it("restores the cut row and brings the Check row back after Undo of Cut anyway", async () => {
+    await cutAnywayAndUndo();
+    await checks();
+    await waitFor(() => expect(heading()).toBe("filler f1"));
+    expect(server.status).toBe("pending");
+  });
+
+  it("sends no reopen when the history Undo of Cut anyway is refused", async () => {
+    server.undoRefused = true;
+    await cutAnywayAndUndo();
+    await waitFor(() =>
+      expect(useDawStore.getState().feedbackToast?.tone).toBe("error"),
+    );
+    expect(reopens).toHaveLength(0);
+    expect(order).not.toContain("reopen");
+  });
+
+  it("keeps the cut restored and shows an error when the reopen after Undo of Cut anyway fails", async () => {
+    server.reopenFails = true;
+    await cutAnywayAndUndo();
+    await waitFor(() => expect(reopens).toHaveLength(1));
+    await waitFor(() => expect(sent("UndoHistory")).toHaveLength(1));
+    await waitFor(() =>
+      expect(useDawStore.getState().feedbackToast?.tone).toBe("error"),
+    );
+    await waitFor(() => expect(heading()).toBe("filler f1"));
+  });
+
+  it("names a moved gate after Undo of Cut anyway and leaves the cut restored", async () => {
+    server.reopenMoved = true;
+    await cutAnywayAndUndo();
+    await waitFor(() => expect(reopens).toHaveLength(1));
+    await waitFor(() =>
+      expect(useDawStore.getState().feedbackToast?.tone).toBe("error"),
+    );
+    expect(sent("UndoHistory")).toHaveLength(1);
+    await waitFor(() => expect(heading()).toBe("filler f1"));
   });
 });

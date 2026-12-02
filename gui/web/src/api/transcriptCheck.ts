@@ -18,6 +18,27 @@ export async function loadTranscriptCheck(
   return response.json() as Promise<TranscriptCheckStatus>;
 }
 
+export async function reopenTranscriptCheck(
+  projectPath: string,
+  expected: { status: "done" | "waived"; updated_at: string | null },
+): Promise<TranscriptCheckStatus> {
+  requireHost(projectPath);
+  const response = await apiFetch(
+    HOST_KEY,
+    { host: "/api/transcript/refine/reopen" },
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        path: projectPath,
+        expected_status: expected.status,
+        expected_updated_at: expected.updated_at,
+      }),
+    },
+  );
+  return response.json() as Promise<TranscriptCheckStatus>;
+}
+
 /**
  * Mark the transcript checked for the host. Safe to repeat. "Cut anyway" is not
  * this: it keeps `waiveTranscriptRefine`, which records a waiver. With

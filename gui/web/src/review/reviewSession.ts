@@ -85,7 +85,7 @@ function observe(s: ReviewSession, open: readonly ReviewEntry[]) {
   for (const hit of back) decided.delete(idOf(hit));
   for (const hit of gone) decided.set(idOf(hit), { ...hit, left: true });
   const base = back.length || gone.length ? { ...s, decided } : s;
-  const first = back[0];
+  const first = back.find((hit) => hit.entry.item.kind !== "check");
   if (first) {
     const owner = first.entry.item.speaker?.id;
     return {
