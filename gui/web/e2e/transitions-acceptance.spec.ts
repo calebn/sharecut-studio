@@ -308,6 +308,7 @@ test("crossfade length saves block competing pointer fades until acknowledged", 
   await inspectSelection(page);
   const length = page.getByRole("spinbutton", { name: "Length" });
   await expect(length).toBeVisible();
+  await expect(length).not.toHaveAttribute("aria-readonly", "true");
   let release: () => void = () => {};
   const held = new Promise<void>((resolve) => {
     release = resolve;
