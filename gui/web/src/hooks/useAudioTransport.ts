@@ -105,15 +105,15 @@ function masterClocks(
   masterKey: string,
   project: ProjectView | null,
   auditionMode: string,
-): { transport: number; displayed: number } {
+): { transport: number; timeline: number } {
   const sourceSec = master.currentTime;
   if (!project || auditionMode !== "raw" || masterKey === "premix") {
-    return { transport: sourceSec, displayed: sourceSec };
+    return { transport: sourceSec, timeline: sourceSec };
   }
   const clips = clipsForOriginTrack(project.clips.tracks, masterKey);
   const mapped = sourcePointToTimeline(clips, sourceSec);
   if (mapped !== null) {
-    return { transport: mapped, displayed: mapped };
+    return { transport: mapped, timeline: mapped };
   }
   const [clip] = clips;
   // Original plays the recording through a skip. Hold the display at the
@@ -126,7 +126,7 @@ function masterClocks(
     )
       ? sourceSecInClipToTimeline(clip, sourceSec)
       : null;
-  return { transport: sourceSec, displayed: join ?? sourceSec };
+  return { transport: sourceSec, timeline: join ?? sourceSec };
 }
 
 function pickMaster(
@@ -679,20 +679,20 @@ export function useAudioTransport(enabled = true): void {
           return;
         }
         if (master && !master.paused && !master.ended) {
-          const { transport: t, displayed } = masterClocks(
+          const { transport: t, timeline } = masterClocks(
             master,
             masterKey,
             projNow,
             modeNow,
           );
           drivingPlayheadRef.current = true;
-          setPlayheadSec(displayed, "playback");
+          setPlayheadSec(timeline, "playback");
           // Keep the flag through React's playhead effect (sync clear was a no-op).
           queueMicrotask(() => {
             drivingPlayheadRef.current = false;
           });
           const until = playbackInputs().playUntilSec;
-          if (until != null && t >= until - AUDITION_STOP_EPS_SEC) {
+          if (until != null && timeline >= until - AUDITION_STOP_EPS_SEC) {
             stopAudition(until);
             return;
           }
@@ -769,7 +769,7 @@ export function useAudioTransport(enabled = true): void {
         picked[1].seeking
       )
         return null;
-      return masterClocks(picked[1], picked[0], projectNow, mode).displayed;
+      return masterClocks(picked[1], picked[0], projectNow, mode).timeline;
     });
   }, [enabled, projectEpoch, modeKey, playbackInputs]);
   useEffect(() => {
