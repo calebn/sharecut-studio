@@ -168,14 +168,23 @@ Tap outside a confirmation sheet to dismiss it. Hear original sits in the player
 
 ## Gestures
 
-| Gesture | What it does |
-|---------|--------------|
-| **Two-finger tap** | Optional ShareCut shortcut for Undo |
-| **Pinch** | Zoom the timeline in/out |
-| **Long-press** | Open the selection sheet for a comment, or fix a transcript word (hosts and Editor links). Hold a word in the Script and drag across more to select a range; Range actions also add or drop a word at either end. On the timeline, a long press arms a target so it can be dragged (on a clip's body, the clip, which then slides in time), or on empty space opens a menu to split here, add a comment or a chapter, (host) record here, add a volume point on a lane, or paste |
-| **Double-tap word** | Open word correction (hosts and Editor links); Fix text opens inline in the Script pane; the transcript hint says so on touch |
+| Gesture | What it does | Where / who |
+|---------|--------------|-------------|
+| **Two-finger tap** | Undo | Phone, in a project, host or Editor link |
+| **Pinch** | Zoom the timeline | Wherever there is a timeline: host and Editor links, and any link on a tablet or desktop |
+| **Hold a clip or handle, then drag** | Move, trim or fade it | Host and Editor links |
+| **Hold where items overlap** | Choose which one | Host and Editor links |
+| **Hold empty timeline** | Open the Create menu | Where there is a timeline, for a link that can edit or comment |
+| **Hold a word, then drag** | Select a range of words | Host, and links that can select a range |
+| **Double-tap a word** | Fix its text | Host and Editor links |
+| **Swipe right on a comment** | Resolve it (an Undo toast follows) | Host, in the Review queue |
+| **Swipe right on a suggestion** | Do its main action | Host, in the Review queue |
+| **Swipe left on a suggestion** | Keep or skip it | Host, in the Review queue |
+| **Swipe up on a Review card** | Later | Host, on a phone |
+| **Hold a project** (Home) | Open its menu | Home |
+| **Swipe left on a project** (Home) | Show Remove from list | Home, on the row layout |
 
-A full list is in the app: **Commands and shortcuts → Gestures** (tap the search button in the header).
+On a device with a touch screen the list is in the app: open the Project menu (the Stage menu when the header is narrow) and choose **Search commands and people**, then look for the **Gestures** group. It shows only the gestures that work for your link and screen.
 
 ## Segment library
 
