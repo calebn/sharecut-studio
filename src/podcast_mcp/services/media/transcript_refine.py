@@ -23,7 +23,7 @@ class TranscriptRefineService(ReviewGateService):
     def __init__(self, workspace: ProjectWorkspace) -> None:
         super().__init__(workspace, REFINE_GATE, transactional=True)
 
-    def gate_status(self) -> dict[str, Any]:
+    def gate_status(self) -> Mapping[str, Any]:
         """Gate report plus how many words sit below the unsure-word line."""
         report = self.status()
         line = unsure_word_confidence(self.ws.effective_config())
@@ -52,7 +52,7 @@ class TranscriptRefineService(ReviewGateService):
         notes: str | None = None,
         source: ReviewSource = "user",
         expected_fingerprint: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> Mapping[str, Any]:
         """Record refine-done once; a repeat while ``done`` still holds writes nothing.
 
         A waiver does not count: checking the transcript after "Cut anyway" is the

@@ -77,7 +77,7 @@ def transcript_refine_status(
 ) -> dict[str, Any]:
     """Read the transcript-check gate: open, done or waived, plus the unsure-word count."""
     project_path = resolve_project(path, request)
-    return TranscriptRefineService(ProjectWorkspace.open(project_path)).gate_status()
+    return dict(TranscriptRefineService(ProjectWorkspace.open(project_path)).gate_status())
 
 
 @router.post("/api/transcript/refine/done", response_model=TranscriptRefineStatusView)
@@ -88,8 +88,10 @@ def transcript_refine_done(
     """Mark the transcript checked for the host. A repeat while done writes nothing."""
     project_path = resolve_project(req.path, request)
     try:
-        return TranscriptRefineService(ProjectWorkspace.open(project_path)).mark_checked(
-            notes=req.notes, source="user", expected_fingerprint=req.expected_fingerprint
+        return dict(
+            TranscriptRefineService(ProjectWorkspace.open(project_path)).mark_checked(
+                notes=req.notes, source="user", expected_fingerprint=req.expected_fingerprint
+            )
         )
     except TranscriptChangedSinceReviewError as exc:
         raise coded_exception_error(409, exc, code="transcript_changed") from exc
