@@ -394,6 +394,20 @@ def test_only_ui_proof_and_lab_may_be_skipped(run: Run, repo: Path) -> None:
     step(run, "lab", "a", "skipped: no audio change in this diff")
 
 
+def test_a_skip_in_any_case_is_judged_like_a_skip(run: Run, repo: Path, gh: Gh) -> None:
+    claim(run)
+    code, _, err = try_step(run, "interrogate", "a", "SKIPPED: did not run it")
+    assert (code, reasons(err)) == (1, ["step interrogate may not be skipped"])
+
+    code, _, err = try_step(run, "lab", "a", "  Skipped:   ")
+    assert (code, reasons(err)) == (1, ["skip of lab needs a reason of at least 12 characters"])
+
+    ledger = receipts.open_ledger(1)
+    forged = receipts.Draft("step", "interrogate", "reviewer", "SKIPPED: did not run it")
+    receipts.append(ledger, lambda rows: forged)
+    assert "step interrogate may not be skipped" in reasons(gate(run)[2])
+
+
 def test_a_forged_illegal_skip_is_caught_at_the_gate(run: Run, repo: Path, gh: Gh) -> None:
     full_ledger(run, repo)
     forged = receipts.Draft("step", "interrogate", "reviewer", "skipped: because we felt like it")
