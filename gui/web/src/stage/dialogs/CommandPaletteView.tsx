@@ -66,7 +66,7 @@ export interface CommandPaletteViewProps {
 /**
  * Store-free command palette: search every runnable command by name, keyword,
  * category or shortcut, run it, and read or remap its keys. Tab on a keyed row
- * opens its key field in place. Open via ?, Menu → Help, or the header's Search
+ * opens its key field in place. Open via ?, app menu → Help, or the header's Search
  * commands and people row.
  *
  * Search is a combobox over a listbox of commands. Focus stays in Search;

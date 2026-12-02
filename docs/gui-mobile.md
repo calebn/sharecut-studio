@@ -405,7 +405,7 @@ sheets retain their existing header spacing.
 
 Ordinary noncompact modifier inspector sheets and range-armed ordinary noncompact sheets use one scroll owner for their content, including sheet chrome, actions, fields, errors, and audition footer. The content has natural height, so enlarged headers cannot compress a separate field scroller. Scroll to the top to reach **Close**. The phone Inspector sheet keeps its Action bar dock (dock, half and full detents; the grip toggles) outside the scrolling body, where feedback and fields share the body scroller. Desktop modifier inspectors also scroll as one aside; their fields and errors flow with the header and footer. Envelope focus transitions reveal the current control within its sheet or inspector without scrolling the page or timeline. The taller half peek applies to ordinary noncompact modifier inspectors and range-armed ordinary noncompact sheets. Sheets remain transient with no stacking. Deferred mutation errors across shell remount, Firefox layout CI, and overlapping Approve remain in [ROADMAP.md § Follow-up](../ROADMAP.md#follow-up).
 
-**Mix** (the Edit bar's Mix button, or the Edit tools sheet) opens one full-height non-modal sheet for hosts and links with `edit`; view and comment links have no Mix trigger. Rows follow
+**Mix** (the Edit bar's Mix button, or the Edit tools sheet) opens one non-modal bottom sheet (half detent, raisable to full) for hosts and links with `edit`; view and comment links have no Mix trigger. Rows follow
 project order and show lane initials, names, M, S, and saved Volume. M and Volume
 save through the existing mix commands. S stays
 local for everyone. Shared playback still uses Full mix, as the sheet explains.
@@ -419,15 +419,15 @@ avatar beside it, and M, S and Volume share the second line, with at least
 column. Many rows scroll together with the explanatory copy. Text
 scaling moves Volume onto a third line without clipping controls.
 
-Opening Mix clears the prior selection and armed range. Close and Escape
+Close and Escape
 restore focus to the Mix button that opened it.
 Close initially receives focus when the sheet opens. The shared
 `openerControl` fallback uses the last clicked control when a browser leaves
 focus on the page body or a container around that control. The existing
 `e2e-compat/phone-mix.spec.ts` core flow also checks the pointer case where
 the Mix button held keyboard focus.
-Navigation keeps focus on the chosen nav control. Project, follow, destination,
-selection, or range changes invalidate Mix permanently; returning to the Mix button
+Navigation keeps focus on the chosen nav control. Leaving the stage (`openStage` closes sheets) closes
+the sheet; returning to the Mix button
 does not reopen it. Mix and Inspector share one keyed sheet. Other global dialogs also
 invalidate Mix, and so does Export options, which the Mix sheet yields to. Committed writes continue through the shared
 mix queue after closing. A swipe overlay remains deferred.

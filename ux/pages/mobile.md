@@ -184,7 +184,7 @@ Tap outside a confirmation sheet to dismiss it. Hear original sits in the player
 | **Hold a project** (Home) | Open its menu | Home |
 | **Swipe left on a project** (Home) | Show Remove from list | Home, on the row layout |
 
-On a device with a touch screen the list is in the app: open the Project menu (the Stage menu when the header is narrow) and choose **Search commands and people**, then look for the **Gestures** group. It shows only the gestures that work for your link and screen.
+On a device with a touch screen the list is in the app: hosts open the Project menu; guest links use the header's search button (wide header) or the Stage menu (narrow header). All choose **Search commands and people**, then look for the **Gestures** group. It shows only the gestures that work for your link and screen.
 
 ## Segment library
 
