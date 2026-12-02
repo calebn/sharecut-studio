@@ -494,3 +494,65 @@ def test_a_nudge_and_a_wide_deadband_do_not_launder_a_bleed_lag_move_into_a_lock
     assert "bleed_lag_kept" not in methods.values()
     with pytest.raises(AlignAcceptRequiredError):
         waive()
+
+
+@pytest.fixture
+def locked(tmp_path: Path) -> ProjectWorkspace:
+    """Equal-length files with no lag: the same-length lock keeps every lane at `hold`."""
+    return bh.workspace(tmp_path, bh.tracks(bleed={"caleb": {"audra": 0.0}}, gated=("audra",)))
+
+
+def test_swapping_a_stem_for_one_of_the_same_duration_keeps_a_persons_accept(
+    locked: ProjectWorkspace,
+) -> None:
+    accepted = _accept(locked)
+    other = bh.tracks(bleed={"caleb": {"audra": 0.0}}, gated=("audra",), seed=11)
+    bh.write_wav(Path(locked.project.meta.workspace_dir) / "raw" / "audra.wav", other["audra"])
+
+    _align(locked)
+
+    assert _audra_row(locked)["method"] == "hold"
+    assert _gate(locked) == accepted
+
+
+def test_a_hold_lane_at_a_virgin_clip_with_a_bleed_lag_record_is_relabelled_and_repends(
+    locked: ProjectWorkspace,
+) -> None:
+    accepted = _accept(locked)
+    clip = _audra(locked)
+    assert (clip.source_start, clip.timeline_start) == (0.0, 0.0)
+    meta = locked.project.meta
+    for key, entry in (meta.ingest_alignment or {}).items():
+        if entry.align_method == "hold":
+            (meta.ingest_alignment or {})[key] = entry.model_copy(
+                update={"align_method": "bleed_lag"}
+            )
+    locked.save()
+    assert not ALIGN_GATE.is_clear(locked.project)
+
+    _align(locked)
+
+    row = _audra_row(locked)
+    assert (row["method"], row["offset_sec"]) == ("bleed_lag", pytest.approx(0.0))
+    assert _gate(locked)["status"] == "pending"
+    assert accepted["status"] == "done"
+
+
+def test_an_accept_over_a_relabelled_virgin_hold_lane_survives_the_next_run(
+    locked: ProjectWorkspace,
+) -> None:
+    _align(locked)
+    meta = locked.project.meta
+    for key, entry in (meta.ingest_alignment or {}).items():
+        if entry.align_method == "hold":
+            (meta.ingest_alignment or {})[key] = entry.model_copy(
+                update={"align_method": "bleed_lag"}
+            )
+    locked.save()
+    _align(locked)
+    assert _audra_row(locked)["method"] == "bleed_lag"
+    accepted = _accept(locked)
+
+    _align(locked)
+
+    assert _gate(locked) == accepted
