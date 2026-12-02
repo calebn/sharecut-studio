@@ -194,7 +194,11 @@ async function retryKeepsTheStage(
   await expect(status).toContainText("Saved", { timeout: 15000 });
   await expect(activeStage(page)).toContainText("Edit");
   await expect(page.getByRole("main", { name: "Edit" })).toBeVisible();
+  const restored = page.waitForResponse(COMMAND, { timeout: 15000 });
   await rename(page, original);
+  expect((await restored).ok(), "the title goes back to the episode name").toBe(
+    true,
+  );
   await expect(status).toContainText("Saved", { timeout: 15000 });
 }
 
