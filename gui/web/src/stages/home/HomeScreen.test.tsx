@@ -1,5 +1,6 @@
 import {
   act,
+  fireEvent,
   render as rtlRender,
   screen,
   waitFor,
@@ -634,6 +635,12 @@ describe("HomeScreen", () => {
       expect(await screen.findByText("Rosa and Maya")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Open other…" })).toBeNull();
       expect(screen.queryByRole("button", { name: /Find/ })).toBeNull();
+      // The moved card still offers its one way out, the visible Remove from list.
+      expect(
+        screen.getByRole("button", {
+          name: "Remove from list, Rosa and Maya",
+        }),
+      ).toBeInTheDocument();
     });
 
     it("leaves Mod+O alone", async () => {
@@ -670,6 +677,189 @@ describe("HomeScreen", () => {
         await screen.findByRole("button", { name: "Open other…" }),
       ).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /Find/ })).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: /^Remove from list/ }),
+      ).toBeInTheDocument();
+    });
+  });
+
+  describe("Remove from list on a moved episode", () => {
+    const REMOVE = "Remove from list, Rosa and Maya";
+
+    it("forgets the card, leaves the episode, announces by name and lands focus on Import", async () => {
+      const user = userEvent.setup();
+      list.mockResolvedValue([recent({ folder_missing: true })]);
+      render(<HomeScreen />);
+      await user.click(await screen.findByRole("button", { name: REMOVE }));
+      expect(forget).toHaveBeenCalledExactlyOnceWith(EP);
+      expect(
+        await screen.findByText("Your episodes will appear here."),
+      ).toBeInTheDocument();
+      expect(open).not.toHaveBeenCalled();
+      const line = await screen.findByText("Removed from list: Rosa and Maya.");
+      const status = line.closest("[role=status]")!;
+      expect(status).toHaveClass("sr-only");
+      expect(status.textContent).not.toContain(EP);
+      await waitFor(() =>
+        expect(document.querySelector(".sys-start--import")).toHaveFocus(),
+      );
+    });
+
+    it("restores the card on failure and shows only the failure", async () => {
+      const user = userEvent.setup();
+      list.mockResolvedValue([recent({ folder_missing: true })]);
+      forget.mockRejectedValueOnce(new Error("down"));
+      render(<HomeScreen />);
+      await user.click(await screen.findByRole("button", { name: REMOVE }));
+      expect(
+        await screen.findByText("That episode is still listed. Try again."),
+      ).toBeInTheDocument();
+      expect(
+        await screen.findByRole("button", { name: REMOVE }),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/^Removed from list:/)).toBeNull();
+    });
+
+    it("clears an earlier notice before it removes, so a later failure shows only its own", async () => {
+      const user = userEvent.setup();
+      list.mockResolvedValue([
+        recent({ folder_missing: true }),
+        recent({ folder_missing: true, path: `${EP}.2`, name: "Maya" }),
+      ]);
+      forget.mockRejectedValueOnce(new Error("down"));
+      render(<HomeScreen />);
+      await user.click(await screen.findByRole("button", { name: REMOVE }));
+      expect(
+        await screen.findByText("That episode is still listed. Try again."),
+      ).toBeInTheDocument();
+      await user.click(
+        await screen.findByRole("button", { name: "Remove from list, Maya" }),
+      );
+      expect(
+        screen.queryByText("That episode is still listed. Try again."),
+      ).toBeNull();
+      expect(
+        await screen.findByText("Removed from list: Maya."),
+      ).toBeInTheDocument();
+    });
+
+    it("re-announces an identical name in a new node", async () => {
+      const user = userEvent.setup();
+      list.mockResolvedValue([
+        recent({ folder_missing: true }),
+        recent({ folder_missing: true, path: `${EP}.2` }),
+      ]);
+      render(<HomeScreen />);
+      const [first] = await screen.findAllByRole("button", { name: REMOVE });
+      await user.click(first);
+      const one = await screen.findByText("Removed from list: Rosa and Maya.");
+      await user.click(await screen.findByRole("button", { name: REMOVE }));
+      await waitFor(() =>
+        expect(screen.getByText("Removed from list: Rosa and Maya.")).not.toBe(
+          one,
+        ),
+      );
+    });
+
+    it("keeps one live region across removals and clears the line when the next remove starts", async () => {
+      const user = userEvent.setup();
+      list.mockResolvedValue([
+        recent({ folder_missing: true }),
+        recent({ folder_missing: true, path: `${EP}.2`, name: "Maya" }),
+      ]);
+      render(<HomeScreen />);
+      await user.click(await screen.findByRole("button", { name: REMOVE }));
+      const line = await screen.findByText("Removed from list: Rosa and Maya.");
+      const region = line.closest("[role=status]")!;
+      let finish: () => void = () => undefined;
+      forget.mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+      );
+      await user.click(
+        await screen.findByRole("button", { name: "Remove from list, Maya" }),
+      );
+      // The next remove has started and not answered: the earlier line is already gone.
+      expect(screen.queryByText(/^Removed from list:/)).toBeNull();
+      finish();
+      const next = await screen.findByText("Removed from list: Maya.");
+      expect(next.closest("[role=status]")).toBe(region);
+      expect(region.isConnected).toBe(true);
+    });
+
+    it("keeps a later removal's line when an earlier removal fails afterwards", async () => {
+      const user = userEvent.setup();
+      list.mockResolvedValue([
+        recent({ folder_missing: true }),
+        recent({ folder_missing: true, path: `${EP}.2`, name: "Maya" }),
+      ]);
+      let fail: (error: Error) => void = () => undefined;
+      forget.mockReturnValueOnce(
+        new Promise<void>((_, reject) => {
+          fail = reject;
+        }),
+      );
+      render(<HomeScreen />);
+      await user.click(await screen.findByRole("button", { name: REMOVE }));
+      await user.click(
+        await screen.findByRole("button", { name: "Remove from list, Maya" }),
+      );
+      await screen.findByText("Removed from list: Maya.");
+      fail(new Error("down"));
+      expect(
+        await screen.findByText("That episode is still listed. Try again."),
+      ).toBeInTheDocument();
+      expect(screen.getByText("Removed from list: Maya.")).toBeInTheDocument();
+      // A real reload still clears it.
+      act(() => {
+        window.dispatchEvent(
+          new PageTransitionEvent("pageshow", { persisted: true }),
+        );
+      });
+      expect(screen.queryByText(/^Removed from list:/)).toBeNull();
+    });
+
+    it("clears the line when Recent reloads", async () => {
+      const user = userEvent.setup();
+      list.mockResolvedValue([recent({ folder_missing: true })]);
+      render(<HomeScreen />);
+      await user.click(await screen.findByRole("button", { name: REMOVE }));
+      await screen.findByText("Removed from list: Rosa and Maya.");
+      act(() => {
+        window.dispatchEvent(
+          new PageTransitionEvent("pageshow", { persisted: true }),
+        );
+      });
+      expect(screen.queryByText(/^Removed from list:/)).toBeNull();
+    });
+
+    it("clears the line after 6 seconds", async () => {
+      list.mockResolvedValue([recent({ folder_missing: true })]);
+      render(<HomeScreen />);
+      const button = await screen.findByRole("button", { name: REMOVE });
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        fireEvent.click(button);
+        await act(async () => {
+          await Promise.resolve();
+        });
+        expect(
+          screen.getByText("Removed from list: Rosa and Maya."),
+        ).toBeInTheDocument();
+        act(() => {
+          vi.advanceTimersByTime(5900);
+        });
+        expect(
+          screen.getByText("Removed from list: Rosa and Maya."),
+        ).toBeInTheDocument();
+        act(() => {
+          vi.advanceTimersByTime(200);
+        });
+        expect(screen.queryByText(/^Removed from list:/)).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 
@@ -2592,6 +2782,8 @@ describe("HomeScreen", () => {
         await screen.findByRole("menuitem", { name: "Remove from library" }),
       );
       loadSegments.mockResolvedValue([]);
+      // Exact name "Remove" is the library dialog's confirm button; a moved card's
+      // button is "Remove from list, {name}" and never matches it.
       await user.click(screen.getByRole("button", { name: "Remove" }));
       expect(
         await screen.findByText("Removed Cold open from the library."),

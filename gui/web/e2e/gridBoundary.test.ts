@@ -29,6 +29,11 @@ const AXIS_LOOPS: Record<string, { loops: number; reason: string }> = {
     reason:
       "the Model need row acceptance asks for contrast-enabled axe on the row at three viewports in both themes (#2046)",
   },
+  "home-states.spec.ts": {
+    loops: 2,
+    reason:
+      "the moved Recent card holds its name, meta, chip and the Remove from list and Find… band at 100% and at a 32 px root with a fine and a coarse pointer, and grows instead of clipping when the fluid grid gives it less than 15rem, so both root sizes are the subject (#5034)",
+  },
   "guest-boot-name.spec.ts": {
     loops: 1,
     reason:

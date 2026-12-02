@@ -81,6 +81,11 @@ function setup(props: Partial<HomeViewProps> = {}) {
   return { ...handlers, user: userEvent.setup() };
 }
 
+/** The drop line; the removal line is a separate status node. */
+function dropStatus(): HTMLElement {
+  return screen.getAllByRole("status")[0];
+}
+
 describe("HomeView", () => {
   it("opens the focused primary card at its stage with Enter", async () => {
     const { user, onOpenProject } = setup();
@@ -117,6 +122,47 @@ describe("HomeView", () => {
       true,
     );
     expect(document.activeElement).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("calls onRemoveProject from a moved card's visible Remove from list", async () => {
+    const moved = {
+      ...RECENTS[0],
+      id: "gone",
+      name: "Gone",
+      folderMissing: true,
+    };
+    const { user, onRemoveProject, onOpenProject } = setup({
+      projects: [moved, ...RECENTS.slice(1)],
+    });
+    await user.click(
+      screen.getByRole("button", { name: "Remove from list, Gone" }),
+    );
+    expect(onRemoveProject).toHaveBeenCalledExactlyOnceWith("gone");
+    expect(onOpenProject).not.toHaveBeenCalled();
+  });
+
+  it("speaks the removal in its own polite status, a new node for each announcement", () => {
+    const view = render(
+      phoneView("ready", RECENTS, {
+        removedAnnouncement: { text: "Removed from list: Gone.", seq: 1 },
+      }),
+    );
+    const line = screen.getByText("Removed from list: Gone.");
+    const status = line.closest("[role=status]")!;
+    expect(status).toHaveClass("sr-only");
+    expect(status.closest("ul")).toBeNull();
+    view.rerender(
+      phoneView("ready", RECENTS, {
+        removedAnnouncement: { text: "Removed from list: Gone.", seq: 2 },
+      }),
+    );
+    // The live region stays; only the text node inside it is new, so it is spoken again.
+    expect(
+      screen.getByText("Removed from list: Gone.").closest("[role=status]"),
+    ).toBe(status);
+    expect(screen.getByText("Removed from list: Gone.")).not.toBe(line);
+    view.rerender(phoneView("ready", RECENTS));
+    expect(screen.queryByText(/^Removed from list:/)).toBeNull();
   });
 
   it("says a failed read in words and tries again", async () => {
@@ -200,9 +246,7 @@ describe("HomeView", () => {
 
   it("announces the drop in a polite live region", () => {
     setup({ dropActive: true });
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Drop to start an episode",
-    );
+    expect(dropStatus()).toHaveTextContent("Drop to start an episode");
   });
 
   it("shows the working line beside the Recent heading and marks the card opening", () => {
@@ -226,7 +270,7 @@ describe("HomeView", () => {
 
   it("stays quiet when nothing is dragged", () => {
     setup();
-    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(dropStatus()).toBeEmptyDOMElement();
   });
 });
 

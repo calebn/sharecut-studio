@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -7,6 +8,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { expectNoA11yViolations } from "../test/a11y";
 import {
   dragInterrupts,
   pageRotations,
@@ -14,7 +16,12 @@ import {
   trackInterruptSignals,
 } from "../test/pageInterrupts";
 import { ProjectCardList } from "./ProjectCard";
-import { MISSING, PROJECTS } from "./projectCardFixtures";
+import { MISSING, MISSING_LONG, PROJECTS } from "./projectCardFixtures";
+
+/** The row's swipe-revealed Remove panel; a moved card's visible Remove is not it. */
+function swipeButton(index = 0): HTMLElement {
+  return document.querySelectorAll<HTMLElement>(".sys-project-remove")[index];
+}
 
 function setup(projects = PROJECTS) {
   const onOpen = vi.fn();
@@ -140,7 +147,9 @@ describe("ProjectCardList", () => {
   it("leaves a Find button with the arrow keys like its card", async () => {
     const { cards, user } = setup([PROJECTS[0], MISSING, PROJECTS[1]]);
     const find = screen.getByRole("button", { name: `Find ${MISSING.name}` });
-    await user.tab();
+    // Find is a roving stop like its card: not in the tab order until its card is active.
+    expect(find).toHaveAttribute("tabindex", "-1");
+    cards[1].focus();
     await user.tab();
     expect(find).toHaveFocus();
     await user.keyboard("{ArrowRight}");
@@ -271,6 +280,247 @@ describe("ProjectCardList actions", () => {
     expect(cards[1].tabIndex).toBe(0);
   });
 
+  describe("Remove from list on a moved card", () => {
+    const removeName = `Remove from list, ${MISSING.name}`;
+
+    it("shows a visible Remove, named for its episode, only on a moved card with actions", () => {
+      withActions([PROJECTS[0], PROJECTS[1], MISSING]);
+      const buttons = screen.getAllByRole("button", {
+        name: /^Remove from list/,
+      });
+      expect(buttons).toHaveLength(1);
+      expect(buttons[0]).toHaveTextContent("Remove from list");
+      expect(buttons[0]).toHaveAttribute("aria-label", removeName);
+      expect(buttons[0]).toHaveClass("sys-project-forget");
+      expect(buttons[0].closest(".sys-project")).toHaveAttribute(
+        "data-missing",
+      );
+    });
+
+    it("shows none on healthy cards or on a list without actions", () => {
+      withActions(PROJECTS);
+      expect(
+        screen.queryByRole("button", { name: /^Remove from list/ }),
+      ).toBeNull();
+    });
+
+    it("shows none on a moved card without actions, and Find stays in its band", () => {
+      setup([PROJECTS[0], MISSING]);
+      expect(
+        screen.queryByRole("button", { name: /^Remove from list/ }),
+      ).toBeNull();
+      const find = screen.getByRole("button", { name: `Find ${MISSING.name}` });
+      expect(find.parentElement).toHaveClass("sys-project-missing-actions");
+    });
+
+    it("calls onRemove with the id and neither opens nor finds", async () => {
+      const { onRemove, onReveal, onDuplicate, onOpen, user } = withActions([
+        PROJECTS[0],
+        MISSING,
+      ]);
+      await user.click(screen.getByRole("button", { name: removeName }));
+      expect(onRemove).toHaveBeenCalledExactlyOnceWith("moved");
+      expect(onOpen).not.toHaveBeenCalled();
+      expect(onReveal).not.toHaveBeenCalled();
+      expect(onDuplicate).not.toHaveBeenCalled();
+    });
+
+    it("sits before Find in the band, in DOM order open, Remove, Find", () => {
+      const onFind = vi.fn();
+      render(
+        <ProjectCardList
+          projects={[MISSING]}
+          label="Recent episodes"
+          onOpen={vi.fn()}
+          onFind={onFind}
+          actions={{
+            onReveal: vi.fn(),
+            onDuplicate: vi.fn(),
+            onRemove: vi.fn(),
+          }}
+        />,
+      );
+      const open = screen.getByRole("button", {
+        name: new RegExp(`^${MISSING.name}`),
+      });
+      const remove = screen.getByRole("button", { name: removeName });
+      const find = screen.getByRole("button", { name: `Find ${MISSING.name}` });
+      const before = Node.DOCUMENT_POSITION_FOLLOWING;
+      expect(open.compareDocumentPosition(remove) & before).toBeTruthy();
+      expect(remove.compareDocumentPosition(find) & before).toBeTruthy();
+      expect(remove.parentElement).toBe(find.parentElement);
+    });
+
+    it("has one tab stop per card: only the active moved card's Remove and Find are tabbable", async () => {
+      const other = { ...MISSING, id: "moved-2", name: "Another moved one" };
+      render(
+        <ProjectCardList
+          projects={[MISSING, other]}
+          label="Recent episodes"
+          onOpen={vi.fn()}
+          onFind={vi.fn()}
+          actions={{
+            onReveal: vi.fn(),
+            onDuplicate: vi.fn(),
+            onRemove: vi.fn(),
+          }}
+        />,
+      );
+      const stops = (name: string) =>
+        [`Remove from list, ${name}`, `Find ${name}`].map(
+          (label) => screen.getByRole("button", { name: label }).tabIndex,
+        );
+      expect(stops(MISSING.name)).toEqual([0, 0]);
+      expect(stops("Another moved one")).toEqual([-1, -1]);
+    });
+
+    it("moves to the next card on ArrowRight from either button", async () => {
+      const onFind = vi.fn();
+      const actions = {
+        onReveal: vi.fn(),
+        onDuplicate: vi.fn(),
+        onRemove: vi.fn(),
+      };
+      render(
+        <ProjectCardList
+          projects={[PROJECTS[0], MISSING, PROJECTS[1]]}
+          label="Recent episodes"
+          onOpen={vi.fn()}
+          onFind={onFind}
+          actions={actions}
+        />,
+      );
+      const user = userEvent.setup();
+      const next = screen.getByRole("button", {
+        name: new RegExp(`^${PROJECTS[1].name}`),
+      });
+      const remove = screen.getByRole("button", { name: removeName });
+      const find = screen.getByRole("button", { name: `Find ${MISSING.name}` });
+      remove.focus();
+      await user.keyboard("{ArrowRight}");
+      expect(next).toHaveFocus();
+      find.focus();
+      await user.keyboard("{ArrowRight}");
+      expect(next).toHaveFocus();
+    });
+
+    it("moves focus to the next card, or the previous one when last", async () => {
+      const { cards, user } = withActions([PROJECTS[0], MISSING]);
+      await user.click(screen.getByRole("button", { name: removeName }));
+      await waitFor(() => expect(cards[0]).toHaveFocus());
+    });
+
+    it("has no swipe panel on a moved row, so there is one Remove", () => {
+      withActions([PROJECTS[0], MISSING], "row");
+      expect(swipeButton(1)).toBeUndefined();
+      expect(
+        screen.getAllByRole("button", { name: removeName, hidden: true }),
+      ).toHaveLength(1);
+      // The healthy row keeps its swipe panel.
+      expect(swipeButton(0)).toBeDefined();
+    });
+
+    it("does not reveal a moved row on a left swipe", () => {
+      const { cards } = withActions([MISSING_LONG, MISSING], "row");
+      const row = cards[1].closest(".sys-project") as HTMLElement;
+      const slide = cards[1].closest(".sys-project-slide") as HTMLElement;
+      const at = (x: number) => ({
+        pointerId: 1,
+        pointerType: "touch",
+        isPrimary: true,
+        clientX: x,
+        clientY: 10,
+      });
+      fireEvent.pointerDown(slide, at(200));
+      fireEvent.pointerMove(slide, at(100));
+      // The hook is off for a moved row: no drag starts, so the row never slides.
+      expect(slide).not.toHaveAttribute("data-dragging");
+      fireEvent.pointerUp(slide, at(100));
+      expect(row).not.toHaveAttribute("data-revealed");
+    });
+
+    it("drops data-revealed when a revealed row turns moved", () => {
+      const healthy = PROJECTS[0];
+      const props = {
+        label: "Recent episodes",
+        variant: "row" as const,
+        onOpen: vi.fn(),
+        actions: { onReveal: vi.fn(), onDuplicate: vi.fn(), onRemove: vi.fn() },
+      };
+      const { rerender } = render(
+        <ProjectCardList projects={[healthy]} {...props} />,
+      );
+      vi.spyOn(swipeButton(), "offsetWidth", "get").mockReturnValue(96);
+      const card = screen.getByRole("button", {
+        name: new RegExp(`^${healthy.name}`),
+      });
+      const slide = card.closest(".sys-project-slide") as HTMLElement;
+      const at = (x: number) => ({
+        pointerId: 1,
+        pointerType: "touch",
+        isPrimary: true,
+        clientX: x,
+        clientY: 10,
+      });
+      fireEvent.pointerDown(slide, at(200));
+      fireEvent.pointerMove(slide, at(100));
+      fireEvent.pointerUp(slide, at(100));
+      const row = card.closest(".sys-project") as HTMLElement;
+      expect(row).toHaveAttribute("data-revealed", "true");
+      rerender(
+        <ProjectCardList
+          projects={[{ ...healthy, folderMissing: true }]}
+          {...props}
+        />,
+      );
+      expect(row).not.toHaveAttribute("data-revealed");
+      vi.restoreAllMocks();
+    });
+
+    it("a long press that lands on Remove opens the menu and does not remove", () => {
+      vi.useFakeTimers();
+      try {
+        const { onRemove } = withActions([PROJECTS[0], MISSING]);
+        const remove = screen.getByRole("button", { name: removeName });
+        const slide = remove.closest(".sys-project-slide") as HTMLElement;
+        const at = {
+          pointerId: 1,
+          pointerType: "touch",
+          isPrimary: true,
+          clientX: 5,
+          clientY: 5,
+        };
+        fireEvent.pointerDown(remove, at);
+        act(() => {
+          vi.advanceTimersByTime(800);
+        });
+        fireEvent.pointerUp(remove, at);
+        fireEvent.click(remove);
+        expect(slide).toBeTruthy();
+        expect(onRemove).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("has no axe violations", async () => {
+      const { container } = render(
+        <ProjectCardList
+          projects={[PROJECTS[0], MISSING_LONG]}
+          label="Recent episodes"
+          onOpen={vi.fn()}
+          onFind={vi.fn()}
+          actions={{
+            onReveal: vi.fn(),
+            onDuplicate: vi.fn(),
+            onRemove: vi.fn(),
+          }}
+        />,
+      );
+      await expectNoA11yViolations(container);
+    });
+  });
+
   it("has no menu on a list without actions", async () => {
     const { cards, user } = setup();
     await user.pointer({ keys: "[MouseRight]", target: cards[0] });
@@ -294,9 +544,7 @@ describe("ProjectCardList actions", () => {
 
     it("keeps Remove from list out of the way until a left swipe", () => {
       const { cards } = withActions(PROJECTS, "row");
-      const remove = screen.getAllByText("Remove from list", {
-        selector: "button",
-      })[0];
+      const remove = swipeButton();
       const row = cards[0].closest(".sys-project") as HTMLElement;
       expect(row).not.toHaveAttribute("data-revealed");
       expect(remove).toHaveAttribute("tabindex", "-1");
@@ -323,9 +571,7 @@ describe("ProjectCardList actions", () => {
       const hold = (before?: () => void) => {
         const view = withActions(PROJECTS, "row");
         before?.();
-        const remove = screen.getAllByText("Remove from list", {
-          selector: "button",
-        })[0];
+        const remove = swipeButton();
         vi.spyOn(remove, "offsetWidth", "get").mockReturnValue(96);
         const card = view.cards[0];
         const slide = card.closest(".sys-project-slide") as HTMLElement;
@@ -375,9 +621,7 @@ describe("ProjectCardList actions", () => {
 
     it("removes the row from the revealed button and does not open it", async () => {
       const { cards, onOpen, onRemove, user } = withActions(PROJECTS, "row");
-      const remove = screen.getAllByText("Remove from list", {
-        selector: "button",
-      })[0];
+      const remove = swipeButton();
       vi.spyOn(remove, "offsetWidth", "get").mockReturnValue(96);
       swipe(cards[0], -80);
       await user.click(remove);
@@ -387,9 +631,7 @@ describe("ProjectCardList actions", () => {
 
     it("does not open the row when the swipe lets go", () => {
       const { cards, onOpen } = withActions(PROJECTS, "row");
-      const remove = screen.getAllByText("Remove from list", {
-        selector: "button",
-      })[0];
+      const remove = swipeButton();
       vi.spyOn(remove, "offsetWidth", "get").mockReturnValue(96);
       swipe(cards[0], -80);
       fireEvent.click(cards[0]);
@@ -398,9 +640,7 @@ describe("ProjectCardList actions", () => {
 
     it("hides the button again after a short swipe, and ignores a mouse", () => {
       const { cards } = withActions(PROJECTS, "row");
-      const remove = screen.getAllByText("Remove from list", {
-        selector: "button",
-      })[0];
+      const remove = swipeButton();
       vi.spyOn(remove, "offsetWidth", "get").mockReturnValue(96);
       const row = cards[0].closest(".sys-project") as HTMLElement;
       swipe(cards[0], -20);

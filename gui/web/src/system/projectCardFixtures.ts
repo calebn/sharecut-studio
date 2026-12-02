@@ -48,3 +48,10 @@ export const MISSING: ProjectCardData = {
   id: "moved",
   folderMissing: true,
 };
+
+/** A moved episode whose two-line name is the worst case for the moved card's action band. */
+export const MISSING_LONG: ProjectCardData = {
+  ...PROJECTS[3],
+  id: "moved-long",
+  folderMissing: true,
+};

@@ -56,9 +56,9 @@ export type HomeViewProps = {
   /** The skeleton's Retry once loading runs long, and Try again after a failed read. */
   onRetryLoad?: () => void;
   onOpenProject: (id: string, stage: ProjectCardData["stage"]) => void;
-  /** Absent on a device with no folder picker: a moved episode then offers only Remove. */
+  /** Absent on a device with no folder picker: a moved episode then offers only Remove from list. */
   onFindProject?: (id: string) => void;
-  /** The card menu: Reveal in folder, Duplicate, Remove from list (also the phone swipe). */
+  /** The card menu: Reveal in folder, Duplicate, Remove from list (also the phone swipe on a healthy row and the visible button on a moved card). */
   onRevealProject: (id: string) => void;
   onDuplicateProject: (id: string) => void;
   onRemoveProject: (id: string) => void;
@@ -85,6 +85,8 @@ export type HomeViewProps = {
   working?: string;
   /** The card being opened while `working` shows. */
   busyId?: string;
+  /** Spoken politely after a card is removed ("Removed from list: Name."); a new `seq` re-announces the same text. Names only, never a path. */
+  removedAnnouncement?: { text: string; seq: number };
   library?: (layout: "table" | "list") => ReactNode;
   /** Whether Home is on its row layout, so the palette can say what a swipe does. */
   onNarrowChange?: (narrow: boolean) => void;
@@ -218,6 +220,7 @@ export function HomeView({
   notice,
   working,
   busyId,
+  removedAnnouncement,
   library,
   onNarrowChange,
 }: HomeViewProps) {
@@ -408,6 +411,11 @@ export function HomeView({
       {dropActive ? <DropOverlay label="Drop to start an episode" /> : null}
       <p className="sr-only" role="status">
         {dropActive ? "Drop to start an episode" : ""}
+      </p>
+      <p className="sr-only" role="status">
+        <span key={removedAnnouncement?.seq ?? 0}>
+          {removedAnnouncement?.text ?? ""}
+        </span>
       </p>
     </div>
   );

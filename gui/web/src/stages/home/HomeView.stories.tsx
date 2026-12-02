@@ -41,7 +41,7 @@ const meta: Meta<typeof HomeView> = {
       ...viewportStoryParameters.docs,
       description: {
         component:
-          "Home: the Import audio and Record tiles over the recent episodes, with the Setup card between them and Recent when models are missing, and the Add to Home Screen hint at the top of Recent. Below 40rem the tiles become a 72 px bar in the thumb zone and the cards become 72 px rows. On an empty Home Import audio is the filled primary tile, centred in the page. Presentational: data in, callbacks out.\n\nA card opens a menu on right-click, long-press or the Menu key: Open, Reveal in folder, Duplicate, Remove from list. On the phone a row also swipes left to show Remove from list. Home binds Mod+I (Import), R (Record), Mod+O (Open other) and ? (command palette).\n\nThe wordmark is the app menu: Settings, Connect agent and Help, the rows the Project menu ends with in a project.\n\n**Motion.** Hover and drag-hover use `--motion-hover`; the Setup card leaves with `--motion-panel` when dismissed.",
+          "Home: the Import audio and Record tiles over the recent episodes, with the Setup card between them and Recent when models are missing, and the Add to Home Screen hint at the top of Recent. Below 40rem the tiles become a 72 px bar in the thumb zone and the cards become 72 px rows. On an empty Home Import audio is the filled primary tile, centred in the page. Presentational: data in, callbacks out.\n\nA card opens a menu on right-click, long-press or the Menu key: Open, Reveal in folder, Duplicate, Remove from list. On the phone a healthy row also swipes left to show Remove from list; a card whose folder moved shows Find… and a visible Remove from list button instead (no swipe). Home binds Mod+I (Import), R (Record), Mod+O (Open other) and ? (command palette).\n\nThe wordmark is the app menu: Settings, Connect agent and Help, the rows the Project menu ends with in a project.\n\n**Motion.** Hover and drag-hover use `--motion-hover`; the Setup card leaves with `--motion-panel` when dismissed.",
       },
     },
   },
@@ -158,7 +158,28 @@ export const AppMenu: Story = {
     await expect(args.onHelp).toHaveBeenCalledOnce();
   },
 };
-export const FolderMoved: Story = { args: { projects: RECENTS_MOVED } };
+export const FolderMoved: Story = {
+  args: { projects: RECENTS_MOVED },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("button", { name: /^Remove from list, Listener/ }),
+    );
+    await expect(args.onRemoveProject).toHaveBeenCalledWith("audit");
+    await expect(args.onOpenProject).not.toHaveBeenCalled();
+  },
+};
+export const PhoneFolderMoved: Story = {
+  args: { projects: RECENTS_MOVED },
+  globals: { viewport: { value: "mobile390", isRotated: false } },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("button", { name: /^Remove from list, Listener/ }),
+    );
+    await expect(args.onRemoveProject).toHaveBeenCalledWith("audit");
+  },
+};
 export const DropHover: Story = { args: { dropActive: true, dropCount: 3 } };
 export const Loading: Story = {
   args: { phase: "loading", projects: [], loadingElapsedMs: 1000 },

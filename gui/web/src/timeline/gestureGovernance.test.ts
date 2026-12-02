@@ -234,7 +234,7 @@ const SURFACE_GESTURES: Record<string, string> = {
   "stages/edit/timelineDemo.tsx":
     "the Storybook host of the Edit timeline parts: it passes the envelope's drag start and drag end intents to local state, so a cancelled drag puts the point back; it is a story fixture, not a surface",
   "system/ProjectCard.tsx":
-    "the Home project card: a touch long press or a right click opens its actions menu, and a touch swipe left shows Remove from list (useSwipeReveal); Enter opens the card, Shift+F10 or the Menu key opens the same menu, and the menu's Remove from list is the key path; it edits no timeline target",
+    "the Home project card: a touch long press or a right click opens its actions menu, and a touch swipe left shows Remove from list on a healthy row (useSwipeReveal; a moved card has no swipe and shows a visible Remove from list button instead); Enter opens the card, Shift+F10 or the Menu key opens the same menu, and the menu's Remove from list is the key path; it edits no timeline target",
   "system/useSwipeReveal.ts":
     "a touch swipe left slides a row over to show the action behind it, and a swipe right or a tap elsewhere closes it; a mouse never swipes, and the row's actions menu holds the same action by key; it moves one row and owns no timeline target",
   "system/useGrab.ts":
