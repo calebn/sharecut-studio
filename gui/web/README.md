@@ -226,7 +226,7 @@ or `{ status: "unknown" }` when the command is unavailable. Disabled replies
 preserve command metadata such as `told`. A command sets `told: true` when it
 has already handled the refusal, including an intentional quiet result. Generic
 refusal callers announce only untold, nonblank reasons at error tone, except
-a disabled result with `hint: true` (B with nothing selected), which announces
+a disabled result with `hint: true` (B with no suggestion selected), which announces
 in the plain status tone, and keep the original result object unchanged. Treat those callers as terminal feedback
 boundaries because generic announcements do not stamp a result for another
 consumer. The inline chapter caller in `timeline/MarkerLaneHost.tsx` uses the
