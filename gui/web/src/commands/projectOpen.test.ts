@@ -378,6 +378,23 @@ describe("project.open", () => {
       expect(opened.searchParams.get("project")).toBe("/p/show");
     });
 
+    it("tells the host what folder to choose when a recent episode is gone", async () => {
+      const path = "/p/show/episode.sharecut";
+      openMock.mockRejectedValue(
+        new ApiError(`Project not found: ${path}`, "project_not_found", 404),
+      );
+
+      expect((await execute("project.open", { path })).status).toBe("ok");
+
+      await waitFor(() => {
+        expect(useDawStore.getState().statusAnnouncement).toBe(
+          "Open failed: That folder has no ShareCut episode. Choose the folder that holds episode.sharecut.",
+        );
+      });
+      expect(pickMock).not.toHaveBeenCalled();
+      expect(assign).not.toHaveBeenCalled();
+    });
+
     it("is refused while the guard is armed", async () => {
       vi.stubGlobal("location", { href: GUARDED, assign });
       expect((await execute("project.open", { path: "/p/show" })).status).toBe(

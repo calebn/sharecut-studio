@@ -7,8 +7,6 @@ import {
   useState,
 } from "react";
 import { Button, InlineError } from "../../ui";
-import { FOLDER_NOT_FOUND, PATH_IS_FILE } from "../../utils/apiError";
-import { EPISODE_PROJECT_FILENAME } from "../../utils/projectFile";
 
 export type OpenOtherProps = {
   /** `picker`: the OS folder picker exists. `path`: a plain browser, so a path field. */
@@ -24,10 +22,11 @@ export type OpenOtherProps = {
   onClose?: () => void;
 };
 
-/** The error copy for a folder with no episode in it. */
-export const NOT_AN_EPISODE = `That folder has no ShareCut episode. Choose the folder that holds ${EPISODE_PROJECT_FILENAME}.`;
-
-export { FOLDER_NOT_FOUND, PATH_IS_FILE };
+export {
+  FOLDER_NOT_FOUND,
+  NOT_AN_EPISODE,
+  PATH_IS_FILE,
+} from "../../utils/apiError";
 
 /**
  * "Open other…" opens the OS folder picker or shows a path form under the button.

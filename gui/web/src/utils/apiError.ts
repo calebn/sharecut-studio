@@ -132,11 +132,13 @@ export const FOLDER_NOT_FOUND =
 /** The open error for a path that is a file, not a folder. */
 export const PATH_IS_FILE = `That path is a file, not a folder. Choose the folder that holds ${EPISODE_PROJECT_FILENAME}.`;
 
-/** Plain words for a path the server says is missing or is a file, else undefined. */
+export const NOT_AN_EPISODE = `That folder has no ShareCut episode. Choose the folder that holds ${EPISODE_PROJECT_FILENAME}.`;
+
 export function openPathFailure(error: unknown): string | undefined {
   if (!(error instanceof ApiError)) return undefined;
   if (error.code === PROJECT_FOLDER_MISSING_CODE) return FOLDER_NOT_FOUND;
   if (error.code === PROJECT_NOT_A_FOLDER_CODE) return PATH_IS_FILE;
+  if (error.code === PROJECT_NOT_FOUND_CODE) return NOT_AN_EPISODE;
   return undefined;
 }
 
