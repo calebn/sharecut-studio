@@ -79,6 +79,7 @@ const editedProject = async (page: Page) => {
 };
 // Kept pinned: a cluster is targets within one touch radius of each other (a Seam diamond in a
 // lane's top gutter, the trim strips below it), which only holds at the 104 px touch lane.
+const clockInstalled = new WeakSet<Page>();
 const openTimeline = async (
   page: Page,
   viewport: ViewportName,
@@ -86,6 +87,10 @@ const openTimeline = async (
 ) => {
   await pinFixedLaneHeight(page);
   await openTouchTimeline(page, projectPath, viewport, theme);
+  if (!clockInstalled.has(page)) {
+    await page.clock.install();
+    clockInstalled.add(page);
+  }
 };
 
 /** Chip label text → the target kind it names. */
@@ -153,10 +158,10 @@ async function openAt(
   at: Point,
 ): Promise<boolean> {
   await touch(cdp, "touchStart", [at]);
-  await page.waitForTimeout(HOLD_MS);
+  await page.clock.runFor(HOLD_MS);
   const opened = (await chooser(page).count()) > 0;
   await touch(cdp, "touchEnd");
-  await page.waitForTimeout(250);
+  await page.clock.runFor(250);
   return opened;
 }
 
@@ -244,7 +249,7 @@ test("unambiguous touches never open the chooser", async ({
       for (const spot of spots) {
         for (const gesture of ["hold", "tap"] as const) {
           await touch(cdp, "touchStart", [spot]);
-          await p.waitForTimeout(gesture === "hold" ? HOLD_MS : 60);
+          await p.clock.runFor(gesture === "hold" ? HOLD_MS : 60);
           const opened = (await chooser(p).count()) > 0;
           await touch(cdp, "touchEnd");
           rows.push({
@@ -317,7 +322,7 @@ test("each chip picks its own target", async ({ page }, info) => {
       ]);
       await touch(cdp, "touchEnd");
       await expect(chooser(page)).toHaveCount(0);
-      await page.waitForTimeout(300);
+      await page.clock.runFor(300);
       const after = await pickState(page);
       const picked =
         want.kind === "envelope-point"
@@ -352,7 +357,6 @@ test("cancel paths close with no change; an early move edits nothing", async ({
   const before = JSON.stringify(await editedProject(page));
   commands.length = 0;
   const results: Record<string, unknown> = {};
-  await page.clock.install();
 
   const holdChooser = async () => {
     await touch(cdp, "touchStart", [at]);
@@ -426,7 +430,6 @@ test("interrupted phone touches do not open or commit a chooser", async ({
   const before = await editedProject(page);
   commands.length = 0;
 
-  await page.clock.install();
   await touch(cdp, "touchStart", [at]);
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
   await page.clock.runFor(HOLD_MS);
@@ -512,7 +515,7 @@ test("resting on a chip never grabs it; a slide along the axis does", async ({
   const at = await clusterPoint(page, "edge");
   commands.length = 0;
   await touch(cdp, "touchStart", [at]);
-  await page.waitForTimeout(HOLD_MS + 250);
+  await page.clock.runFor(HOLD_MS + 250);
   const chip = chooser(page).getByRole("menuitem", {
     name: /^Envelope point, 0\.80× at 00:10\.000(, selected)?$/,
   });
@@ -522,12 +525,12 @@ test("resting on a chip never grabs it; a slide along the axis does", async ({
     { x: (at.x + onChip.x) / 2, y: (at.y + onChip.y) / 2 },
   ]);
   await touch(cdp, "touchMove", [onChip]);
-  await page.waitForTimeout(LONG_PRESS_MS / 2);
+  await page.clock.runFor(LONG_PRESS_MS / 2);
   const caption = await page
     .locator(".edit-target-chooser-caption")
     .textContent();
   await shot(info, page, "phone-resting-on-chip-dark");
-  await page.waitForTimeout(LONG_PRESS_MS + 150);
+  await page.clock.runFor(LONG_PRESS_MS + 150);
   const openAfterRest = (await chooser(page).count()) === 1;
   expect(commands.some((c) => c.type === "SetEnvelope")).toBe(false);
   await touch(cdp, "touchMove", [{ x: onChip.x, y: onChip.y - 10 }]);
@@ -583,7 +586,7 @@ test("axe, themes and reduced motion with the chooser open", async ({
         await setZoom(page, 0);
         const at = await clusterPoint(page, "edge");
         await touch(cdp, "touchStart", [at]);
-        await page.waitForTimeout(LONG_PRESS_MS + 20);
+        await page.clock.runFor(LONG_PRESS_MS + 20);
         const animations = await page.evaluate(() =>
           [...document.querySelectorAll(".edit-target-chooser-chip")].reduce(
             (n, el) => n + el.getAnimations().length,
@@ -597,16 +600,16 @@ test("axe, themes and reduced motion with the chooser open", async ({
           await touch(cdp, "touchMove", [
             { x: box.x + box.width / 2, y: box.y + box.height / 2 },
           ]);
-          await page.waitForTimeout(100);
+          await page.clock.runFor(100);
           await shot(info, page, "phone-reduced-motion-over-chip-dark");
           await touch(cdp, "touchEnd");
-          await page.waitForTimeout(300);
+          await page.clock.runFor(300);
           await page.keyboard.press("Escape");
           await expect(chooser(page)).toHaveCount(0);
           continue;
         }
         await touch(cdp, "touchEnd");
-        await page.waitForTimeout(250);
+        await page.clock.runFor(250);
         await shot(info, page, `${viewport}-edge-${theme}`);
         await expect(
           page.locator(".edit-target-chooser-caption"),
