@@ -163,7 +163,8 @@ function Fan({ targets, anchor, bounds, over, onPick, onCancel }: FanProps) {
 
 /**
  * The touch target chooser (spec-edit POP-CHOOSER): a fan of round chips,
- * 44 px at the 16 px root and `--touch-min` at larger text, one per object
+ * 44 px at the 16 px root, up to `--touch-min` at larger text and less in a
+ * narrow or short box, one per object
  * under a long-press, each with its kind's icon in a ring of its track's
  * colour. A leaf view on plain data: it reads no store and runs no command,
  * and it owns no gesture. The host holds the press, reports the chip under the

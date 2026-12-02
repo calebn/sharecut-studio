@@ -7,7 +7,11 @@
  */
 import type { Bounds, Point } from "./createMenuLayout";
 
-/** At the 16 px root a chip is a 44 px circle (2.75 rem); the other numbers below are for that size and scale with the chip. */
+/**
+ * At the 16 px root a chip is a 44 px circle (2.75 rem). The gap and sag scale
+ * with the chip, and the rise with them; the 28 px clearance and 16 px edge do
+ * not; the caption room and width follow the root font.
+ */
 export const CHOOSER_CHIP_PX = 44;
 /** How far the middle of the fan sits from the press point, to a chip's centre, for the base chip: the clearance, the sag and half a chip. */
 export const CHOOSER_RISE_PX = 56;
@@ -26,8 +30,9 @@ export const CHOOSER_ROOM_PX = 48;
 /** Half the caption's widest line (15 rem at 16 px). */
 export const CHOOSER_CAPTION_HALF_PX = 120;
 /**
- * The outer chips' lower edge stays this far from the press point at every
- * text size: a fingertip does not grow with the root font.
+ * The farther outer chip's lower edge is exactly this far from the press point
+ * at every text size (the nearer one at least this far): a fingertip does not
+ * grow with the root font.
  */
 export const CHOOSER_CLEAR_PX = 28;
 /** The root font size the base numbers above are written for. */

@@ -146,6 +146,13 @@ describe("chooserChipPx", () => {
     }
   });
 
+  it("follows the width fit when the touch minimum is larger, down to 44 px", () => {
+    expect(chooserChipPx(5, 284, 66)).toBe(44);
+    expect(chooserChipPx(5, 289, 66)).toBe(44);
+    expect(chooserChipPx(5, 290, 66)).toBe(45);
+    expect(chooserChipPx(5, 250, 66)).toBe(44);
+  });
+
   it("never goes under 44 px", () => {
     expect(chooserChipPx(5, 200, 66)).toBe(44);
   });

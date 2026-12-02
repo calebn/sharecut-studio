@@ -52,8 +52,8 @@ export function TimelineChooser({
   bounds,
 }: TimelineChooserProps) {
   const { ref: topLayerRef, popover } = useTopLayerPanel();
-  // The leaf mounts once the layer element exists, so it opens inside the
-  // layer; it reads the root font size and `--touch-min` as it mounts.
+  // The leaf mounts once the layer element exists; it reads the root font and
+  // `--touch-min` as it mounts.
   const [layer, setLayer] = useState<HTMLElement | null>(null);
   const attachLayer = useCallback(
     (el: HTMLDivElement | null) => {
