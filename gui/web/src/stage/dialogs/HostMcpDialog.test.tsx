@@ -63,6 +63,9 @@ describe("localHostMcpUrl", () => {
         port: "",
       }),
     ).toBe("http://127.0.0.1:8765/mcp");
+    expect(localHostMcpUrl(new URL("http://[2001:db8::1]:54321/"))).toBe(
+      "http://127.0.0.1:54321/mcp",
+    );
   });
 
   it("copies the bracketed IPv6 loopback that serves the page", () => {
