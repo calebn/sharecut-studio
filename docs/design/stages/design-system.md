@@ -577,7 +577,7 @@ A 4 px grid. Use 4, 8, 12, 16, 24, 32, 48 only.
 ### 4.3 Sheet detents (phone)
 
 - **Peek.** Content height, 64 to 120 px: the Action dock, the Record comments peek, the Prepare summary row.
-- **Half.** 50 %.
+- **Half.** 50 %. At large text a Half sheet that cannot show a touch row of body opens at Full.
 - **Full.** 92 %, so the header and the status pill stay visible.
 - The 88 % detent (record Join sheet) is dropped. The Join sheet opens at Full.
 - The grip is 36 × 5 with a 44 px hit area. Tapping the grip toggles Peek and Half. Dragging below Peek dismisses (and clears the selection for the Inspector).
