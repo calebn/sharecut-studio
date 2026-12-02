@@ -21,7 +21,9 @@ ALL_NATIVE = frozenset(NativeFamily)
 PYTHON_NATIVE = frozenset(
     (NativeFamily.PINNED, NativeFamily.RESOLVER, NativeFamily.LOCK, NativeFamily.REGISTRY)
 )
-PAYLOAD_NATIVE = frozenset((NativeFamily.PAYLOAD, NativeFamily.LOCK, NativeFamily.REGISTRY))
+PAYLOAD_NATIVE = frozenset(
+    (NativeFamily.PAYLOAD, NativeFamily.RESOLVER, NativeFamily.LOCK, NativeFamily.REGISTRY)
+)
 
 
 @dataclass(frozen=True)
@@ -79,6 +81,7 @@ NATIVE_WORKLOADS = (
             "tests/test_binaries.py",
             "tests/test_verify_ffmpeg_baseline.py",
             "tests/test_ffmpeg_diagnostics.py",
+            "tests/test_adelay_placement.py",
         ),
     ),
     NativeWorkload(
