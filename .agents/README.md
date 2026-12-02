@@ -24,17 +24,17 @@ See [docs/setup.md](../docs/setup.md) for details.
 
 ## Model setup per harness
 
-Model names, effort and panel makeup differ by harness, so this shared bundle
+Model names and panel makeup differ by harness, so this shared bundle
 holds none. Each harness reads its setup from the place below. The shared skills
 and [Poteto companion](skills/sharecut-poteto/SKILL.md) stay model-agnostic.
 
 | Harness | Where its model setup lives | In this repo |
 |---------|-----------------------------|--------------|
 | Cursor | [`.cursor/rules/pstack-models.mdc`](../.cursor/rules/pstack-models.mdc), an alwaysApply rule | Yes |
-| Codex | `~/.agents/pstack-models.md`, written by `/setup-pstack` | No, per machine |
-| Claude Code | The same `~/.agents/pstack-models.md`, its lines mapped to Claude Code's own tiers | Tier guard only: [`.claude/hooks/agent-model-guard.sh`](../.claude/hooks/agent-model-guard.sh) |
+| Codex | `~/.agents/pstack-models.md`, first written by `/setup-pstack` (a rerun overwrites the whole file) | No, per machine |
+| Claude Code | The same `~/.agents/pstack-models.md` | No. Only a launch guard, [`.claude/hooks/agent-model-guard.sh`](../.claude/hooks/agent-model-guard.sh), which requires an explicit model and does not read that file |
 
-Native poteto reads `~/.cursor/rules/pstack-models.mdc` in Cursor. Autopilot and
+Native poteto reads `~/.cursor/rules/pstack-models.mdc` in Cursor. Cursor Autopilot and
 cloud VMs have no `~/.cursor/rules/`, so copy the workspace
 `.cursor/rules/pstack-models.mdc` there before spawning Task. Do not copy Cursor
 model names into another harness's setup, or another harness's into the Cursor rule.
