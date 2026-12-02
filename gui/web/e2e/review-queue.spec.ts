@@ -185,14 +185,15 @@ test.describe("long queue on a laptop", () => {
           Math.max(queueBox.y, 0) + 300,
         );
         await page.mouse.wheel(0, 900);
-        await page.waitForTimeout(300);
-        const box = await primary.boundingBox();
-        if (!box) throw new Error("no primary box");
-        expect(box.y).toBeGreaterThanOrEqual(0);
-        expect(box.y + box.height).toBeLessThanOrEqual(800);
-        expect(
-          await page.locator(".rv-queue").evaluate((el) => el.scrollTop),
-        ).toBeGreaterThan(0);
+        await expect
+          .poll(() => page.locator(".rv-queue").evaluate((el) => el.scrollTop))
+          .toBeGreaterThan(0);
+        await expect(async () => {
+          const box = await primary.boundingBox();
+          if (!box) throw new Error("no primary box");
+          expect(box.y).toBeGreaterThanOrEqual(0);
+          expect(box.y + box.height).toBeLessThanOrEqual(800);
+        }).toPass({ timeout: 2000 });
       },
       undefined,
       longProject,
@@ -248,8 +249,13 @@ test.describe("short landscape viewport", () => {
         let box = await primary.boundingBox();
         for (let step = 0; step < 60 && box; step += 1) {
           if (box.y >= 0 && box.y + box.height <= 390) break;
+          const before = box.y;
           await page.mouse.wheel(0, box.y < 0 ? -80 : 80);
-          await page.waitForTimeout(60);
+          await expect
+            .poll(async () => (await primary.boundingBox())?.y ?? before, {
+              timeout: 2000,
+            })
+            .not.toBe(before);
           box = await primary.boundingBox();
         }
         if (!box) throw new Error("no primary box");
