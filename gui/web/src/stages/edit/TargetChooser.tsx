@@ -7,6 +7,7 @@ import {
 } from "react";
 import { presenceColorVar } from "../../presence/colors";
 import { SystemIcon } from "../../system/SystemIcon";
+import { rootFontPx, touchMinPx } from "../../ui/rootFont";
 import { useMenuKeyboard } from "../../ui/useMenuKeyboard";
 import { useStableCallback } from "../../utils/useStableCallback";
 import {
@@ -15,7 +16,7 @@ import {
   KIND_NAMES,
   TARGET_ID_ATTR,
 } from "./chooserKinds";
-import { CHOOSER_MAX_CHIPS, layoutChips } from "./chooserMath";
+import { CHOOSER_MAX_CHIPS, chooserChipPx, layoutChips } from "./chooserMath";
 import type { Bounds, Point } from "./createMenuLayout";
 
 export type ChooserTarget = {
@@ -68,7 +69,18 @@ function Fan({ targets, anchor, bounds, over, onPick, onCancel }: FanProps) {
     close();
   };
   const shown = targets.slice(0, CHOOSER_MAX_CHIPS);
-  const layout = layoutChips(shown.length, anchor, bounds);
+  // Read once per mount: the fan is transient, so a text-size change while it
+  // is open waits for the next open.
+  const [{ touchMin, rem }] = useState(() => ({
+    touchMin: touchMinPx(),
+    rem: rootFontPx(),
+  }));
+  const chip = chooserChipPx(
+    shown.length,
+    bounds.right - bounds.left,
+    touchMin,
+  );
+  const layout = layoutChips(shown.length, anchor, bounds, { chip, rem });
   const label =
     targets.length > CHOOSER_MAX_CHIPS
       ? `Targets here, showing ${CHOOSER_MAX_CHIPS} of ${targets.length}`
@@ -76,6 +88,11 @@ function Fan({ targets, anchor, bounds, over, onPick, onCancel }: FanProps) {
   // A blank label draws no caption pill and names its chip by its kind alone.
   const overLabel = shown.find((target) => target.id === over)?.label.trim();
   const caption = overLabel ? overLabel : null;
+  const panelStyle: CSSProperties &
+    Record<"--edit-chooser-chip" | "--edit-chooser-caption-max", string> = {
+    "--edit-chooser-chip": `${chip}px`,
+    "--edit-chooser-caption-max": `${layout.captionMax}px`,
+  };
   return (
     <div
       ref={setPanel}
@@ -84,6 +101,7 @@ function Fan({ targets, anchor, bounds, over, onPick, onCancel }: FanProps) {
       tabIndex={-1}
       className="edit-target-chooser"
       data-placement={layout.placement}
+      style={panelStyle}
       onBlur={leave}
     >
       {shown.map((target, index) => {
@@ -132,12 +150,13 @@ function Fan({ targets, anchor, bounds, over, onPick, onCancel }: FanProps) {
 }
 
 /**
- * The touch target chooser (spec-edit POP-CHOOSER): a fan of 44 px round
- * chips, one per object under a long-press, each with its kind's icon in a
- * ring of its track's colour. A leaf view on plain data: it reads no store and
- * runs no command, and it owns no gesture. The host holds the press, reports
- * the chip under the finger as `over` (by `data-target-id`), calls `onPick(id)`
- * on a lift over a chip and `onCancel()` on a lift anywhere else.
+ * The touch target chooser (spec-edit POP-CHOOSER): a fan of round chips,
+ * 44 px at the 16 px root and `--touch-min` at larger text, one per object
+ * under a long-press, each with its kind's icon in a ring of its track's
+ * colour. A leaf view on plain data: it reads no store and runs no command,
+ * and it owns no gesture. The host holds the press, reports the chip under the
+ * finger as `over` (by `data-target-id`), calls `onPick(id)` on a lift over a
+ * chip and `onCancel()` on a lift anywhere else.
  *
  * It is positioned inside the box it is mounted in (`position: absolute`, no
  * portal, no top layer). The keyboard belongs to `useMenuKeyboard`, which also

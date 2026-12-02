@@ -11,6 +11,7 @@ import {
   CHOOSER_RISE_PX,
   CHOOSER_ROOM_PX,
   CHOOSER_SAG_PX,
+  chooserChipPx,
   layoutChips,
 } from "./chooserMath";
 
@@ -127,5 +128,120 @@ describe("layoutChips", () => {
     expect(left.caption.x).toBe(120 + 16);
     const right = layoutChips(2, { x: 315, y: 300 }, bounds);
     expect(right.caption.x).toBe(320 - 120 - 16);
+  });
+});
+
+describe("chooserChipPx", () => {
+  it("keeps the touch minimum while five chips fit and shrinks toward 44 px in a narrow box", () => {
+    expect([5, 4, 3].map((n) => chooserChipPx(n, 320, 66))).toEqual([
+      50, 63, 66,
+    ]);
+    expect(chooserChipPx(4, 393, 66)).toBe(66);
+    expect(chooserChipPx(5, 393, 66)).toBe(63);
+  });
+
+  it("is 44 px at the 16 px root in every box from 284 px up", () => {
+    for (let width = 284; width <= 1200; width += 7) {
+      expect(chooserChipPx(5, width, 44)).toBe(44);
+    }
+  });
+
+  it("never goes under 44 px", () => {
+    expect(chooserChipPx(5, 200, 66)).toBe(44);
+  });
+});
+
+describe("layoutChips at a larger chip and root", () => {
+  const sizes = [
+    { chip: 44, rem: 16 },
+    { chip: 66, rem: 24 },
+  ];
+  const xs = [4, 20, 60, 160, 260, 316];
+
+  it("keeps neighbours at least a scaled 8 px apart, the outer chips 28 px clear, and everything inside the gutters", () => {
+    for (const { chip: touchMin, rem } of sizes) {
+      for (let count = 2; count <= 5; count++) {
+        const chip = chooserChipPx(count, 393, touchMin);
+        const scale = chip / 44;
+        for (const x of xs) {
+          const box = { left: 0, top: 0, right: 393, bottom: 600 };
+          const at = { x, y: 300 };
+          const { centers, caption, captionMax } = layoutChips(count, at, box, {
+            chip,
+            rem,
+          });
+          for (let i = 1; i < centers.length; i++) {
+            const dx = centers[i].x - centers[i - 1].x;
+            const dy = centers[i].y - centers[i - 1].y;
+            expect(Math.hypot(dx, dy)).toBeGreaterThanOrEqual(
+              chip + 8 * scale - 0.001,
+            );
+          }
+          const outer = Math.max(...centers.map((c) => Math.abs(c.y - at.y)));
+          const lowest = Math.min(
+            ...centers.map((c) => Math.abs(c.y - at.y) - chip / 2),
+          );
+          expect(lowest).toBeGreaterThanOrEqual(28 - 0.001);
+          expect(outer).toBeGreaterThan(0);
+          for (const c of centers) {
+            expect(c.x - chip / 2).toBeGreaterThanOrEqual(16 - 0.001);
+            expect(c.x + chip / 2).toBeLessThanOrEqual(393 - 16 + 0.001);
+          }
+          expect(caption.x - captionMax / 2).toBeGreaterThanOrEqual(16 - 0.001);
+          expect(caption.x + captionMax / 2).toBeLessThanOrEqual(
+            393 - 16 + 0.001,
+          );
+        }
+      }
+    }
+  });
+
+  it("puts the outermost chip's lower edge exactly 28 px from the point at chip 66", () => {
+    const { centers } = layoutChips(
+      3,
+      { x: 196, y: 300 },
+      { left: 0, top: 0, right: 393, bottom: 600 },
+      { chip: 66, rem: 24 },
+    );
+    expect(300 - centers[0].y - 33).toBeCloseTo(28, 5);
+    expect(300 - centers[1].y).toBeCloseTo(70, 5);
+    expect(centers[1].x - centers[0].x).toBe(78);
+  });
+
+  it("needs the scaled rise, half a chip and the caption room before it opens above", () => {
+    const box = { left: 0, top: 0, right: 393, bottom: 600 };
+    const need = 70 + 33 + 48 * 1.5;
+    const big = { chip: 66, rem: 24 };
+    expect(layoutChips(3, { x: 196, y: 16 + need }, box, big).placement).toBe(
+      "above",
+    );
+    expect(
+      layoutChips(3, { x: 196, y: 16 + need - 1 }, box, big).placement,
+    ).toBe("below");
+  });
+
+  it("caps the caption at 15 rem (360 px at 24 px) in a wide box and at the box minus gutters in a narrow one", () => {
+    const big = { chip: 50, rem: 24 };
+    const wide = layoutChips(
+      3,
+      { x: 300, y: 300 },
+      { left: 0, top: 0, right: 600, bottom: 600 },
+      big,
+    );
+    expect(wide.captionMax).toBe(360);
+    const narrow = layoutChips(
+      5,
+      { x: 160, y: 300 },
+      { left: 0, top: 0, right: 320, bottom: 600 },
+      big,
+    );
+    expect(narrow.captionMax).toBe(288);
+    expect(narrow.caption.x).toBe(160);
+    const tiny = layoutChips(
+      2,
+      { x: 130, y: 300 },
+      { left: 0, top: 0, right: 260, bottom: 600 },
+    );
+    expect(tiny.captionMax).toBe(228);
   });
 });

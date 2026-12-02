@@ -606,7 +606,8 @@ html[data-frame-short] .edit-dock {
 }
 
 /* Target chooser (Stages/Edit/TargetChooser, spec-edit POP-CHOOSER): a fan of
-   44 px chips in the positioned box it is mounted in, so there is no portal, no
+   chips (the leaf sets --edit-chooser-chip from the same number its layout
+   uses; --touch-min is the fallback) in the positioned box it is mounted in, so there is no portal, no
    top layer and no fixed position here; the wiring host adds those. The root
    passes touches through to the host's press surface; the chips take them. */
 .edit-target-chooser {
@@ -630,8 +631,8 @@ html[data-frame-short] .edit-dock {
   display: grid;
   place-items: center;
   box-sizing: border-box;
-  inline-size: var(--touch-min);
-  block-size: var(--touch-min);
+  inline-size: var(--edit-chooser-chip, var(--touch-min));
+  block-size: var(--edit-chooser-chip, var(--touch-min));
   padding: 0;
   border: var(--edit-chooser-ring-width) solid var(--edit-chooser-ring);
   border-radius: 50%;
@@ -673,7 +674,7 @@ html[data-frame-short] .edit-dock {
   position: absolute;
   translate: -50% -100%;
   box-sizing: border-box;
-  max-inline-size: 15rem;
+  max-inline-size: var(--edit-chooser-caption-max, 15rem);
   margin: 0;
   padding: var(--space-1) var(--space-3);
   overflow: hidden;

@@ -14,6 +14,7 @@ import {
   KIND_NAMES,
   TARGET_ID_ATTR,
 } from "./chooserKinds";
+import { layoutChips } from "./chooserMath";
 import {
   type ChooserTarget,
   TargetChooser,
@@ -426,7 +427,7 @@ describe("TargetChooser sizes", () => {
       /\.edit-target-chooser \{\s*--edit-chooser-ring-width: 0\.1875rem;/,
     );
     expect(css).toMatch(
-      /\.edit-target-chooser-chip \{[^}]*inline-size: var\(--touch-min\);[^}]*block-size: var\(--touch-min\);/,
+      /\.edit-target-chooser-chip \{[^}]*inline-size: var\(--edit-chooser-chip, var\(--touch-min\)\);[^}]*block-size: var\(--edit-chooser-chip, var\(--touch-min\)\);/,
     );
     expect(css).toMatch(
       /\.edit-target-chooser-chip \{[^}]*border: var\(--edit-chooser-ring-width\) solid var\(--edit-chooser-ring\);[^}]*border-radius: 50%;/,
@@ -435,7 +436,7 @@ describe("TargetChooser sizes", () => {
 
   it("ellipsizes a long caption inside 15 rem", () => {
     expect(css).toMatch(
-      /\.edit-target-chooser-caption \{[^}]*max-inline-size: 15rem;[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap;/,
+      /\.edit-target-chooser-caption \{[^}]*max-inline-size: var\(--edit-chooser-caption-max, 15rem\);[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap;/,
     );
   });
 
@@ -455,6 +456,54 @@ describe("TargetChooser sizes", () => {
     expect(css).toMatch(
       /@media \(forced-colors: active\) \{\s*\.edit-target-chooser \{\s*--edit-chooser-ink: Highlight;\s*\}\s*\.edit-target-chooser-chip\.is-over \{\s*outline: var\(--focus-ring-width\) solid var\(--edit-chooser-ink\);/,
     );
+  });
+});
+
+describe("TargetChooser at large text", () => {
+  const five: ChooserTarget[] = [clip, comment, point, clip, comment].map(
+    (target, index) => ({ ...target, id: `t-${index}` }),
+  );
+
+  afterEach(() => {
+    document.documentElement.style.fontSize = "";
+  });
+
+  it("sizes the chips from the root font and places them with the same number", () => {
+    document.documentElement.style.fontSize = "24px";
+    const anchor = { x: 300, y: 300 };
+    render(<TargetChooser {...props({ targets: five, anchor })} />);
+    const menu = screen.getByRole("menu", { name: "Targets here, 5" });
+    expect(menu.style.getPropertyValue("--edit-chooser-chip")).toBe("66px");
+    const layout = layoutChips(5, anchor, bounds, { chip: 66, rem: 24 });
+    expect(chips().map((chip) => [chip.style.left, chip.style.top])).toEqual(
+      layout.centers.map((c) => [`${c.x}px`, `${c.y}px`]),
+    );
+  });
+
+  it("keeps the 44 px chip at the 16 px root", () => {
+    render(<TargetChooser {...props({ targets: five })} />);
+    expect(
+      screen.getByRole("menu").style.getPropertyValue("--edit-chooser-chip"),
+    ).toBe("44px");
+  });
+
+  it("narrows the chips and the caption in a 320 px box and still counts all five", () => {
+    document.documentElement.style.fontSize = "24px";
+    render(
+      <TargetChooser
+        {...props({
+          targets: five,
+          bounds: { left: 0, top: 0, right: 320, bottom: 600 },
+          over: "t-2",
+        })}
+      />,
+    );
+    const menu = screen.getByRole("menu", { name: "Targets here, 5" });
+    expect(menu.style.getPropertyValue("--edit-chooser-chip")).toBe("50px");
+    expect(menu.style.getPropertyValue("--edit-chooser-caption-max")).toBe(
+      "288px",
+    );
+    expect(chips()).toHaveLength(5);
   });
 });
 
