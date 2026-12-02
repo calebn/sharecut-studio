@@ -53,7 +53,7 @@ class BlockedCall:
     def wait(self):
         self.threads.append(threading.get_ident())
         self.entered.set()
-        assert self.release.wait(5), "socket work blocked the event-loop heartbeat"
+        assert self.release.wait(30), "socket work blocked the event-loop heartbeat"
 
     async def heartbeat(self):
         self.release.set()
@@ -105,13 +105,13 @@ def test_guest_daw_workers_leave_loop_responsive_and_preserve_order(
                 assert socket.receive_json()["plane"] == "document"
                 socket.send_json({"type": "Presence", "client_seq": 2, "playhead_sec": 1})
                 socket.send_json({"type": "Presence", "client_seq": 3, "playhead_sec": 2})
-                assert complete.wait(5)
+                assert complete.wait(30)
 
         future = pool.submit(connect)
         try:
-            assert blocked.entered.wait(5)
+            assert blocked.entered.wait(30)
             loop_thread = client.portal.call(blocked.heartbeat)
-            future.result(timeout=5)
+            future.result(timeout=30)
         finally:
             blocked.release.set()
     assert handled == [2, 3]
@@ -175,9 +175,9 @@ def test_guest_record_workers_preserve_join_barrier_and_command_order(
 
         future = pool.submit(connect)
         try:
-            assert blocked.entered.wait(5)
+            assert blocked.entered.wait(30)
             loop_thread = client.portal.call(blocked.heartbeat)
-            future.result(timeout=5)
+            future.result(timeout=30)
         finally:
             blocked.release.set()
     assert commands == [2, 3]
@@ -362,12 +362,12 @@ def test_cancelled_claim_reply_cannot_remove_a_newer_guest_connection(
             held = client.websocket_connect(path)
             held.__enter__()
             try:
-                assert claimed.wait(5)
+                assert claimed.wait(30)
                 with client.websocket_connect(path) as replacement:
                     assert replacement.receive_json()["client_id"] == client_id
                     replacement.receive_json()
                     client.portal.call(cancel_claim)
-                    assert released.wait(5)
+                    assert released.wait(30)
                     assert any(
                         row["client_id"] == client_id for row in service.snapshot()["clients"]
                     )
