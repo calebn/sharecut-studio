@@ -32,7 +32,7 @@ def _overrides(assignments: list[str] | None) -> dict[str, Any]:
     from podcast_mcp.services.pipeline import merge_pipeline_config, parse_config_assignments
 
     try:
-        overrides = parse_config_assignments(assignments or [])
+        overrides = dict(parse_config_assignments(assignments or []))
         merge_pipeline_config(overrides)
         return overrides
     except ValueError as exc:
@@ -156,7 +156,7 @@ def pipeline_config_cmd(
     from podcast_mcp.util.dicts import get_by_path
 
     overrides = _overrides(assignments)
-    cfg = merge_pipeline_config(overrides)
+    cfg = dict(merge_pipeline_config(overrides))
     rows = pipeline_step_states(cfg)
 
     if as_json:
@@ -187,7 +187,7 @@ def pipeline_analyze_cmd(
     from podcast_mcp.services.pipeline import merge_pipeline_config, suggest_pipeline_tuning
 
     overrides = _overrides(assignments)
-    base = merge_pipeline_config(overrides)
+    base = dict(merge_pipeline_config(overrides))
     ws = ProjectWorkspace.open(project)
     result = suggest_pipeline_tuning(ws.project, base_config=base)
 

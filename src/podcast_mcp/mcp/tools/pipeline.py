@@ -79,7 +79,7 @@ def pipeline_run(
     working = store.get(ws.path) if use_working_set else None
 
     if config is not None:
-        config = merge_pipeline_config(config)
+        config = dict(merge_pipeline_config(config))
     elif working is not None:
         config = working.config
 

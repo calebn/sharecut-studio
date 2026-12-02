@@ -164,7 +164,7 @@ def pipeline_run(
         config = working.config
     elif config is not None:
         try:
-            config = merge_pipeline_config(config)
+            config = dict(merge_pipeline_config(config))
         except ValueError as exc:
             raise bad_request_error(exc) from exc
 

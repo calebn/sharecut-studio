@@ -168,7 +168,7 @@ class ProjectWorkspace:
         """The config one request runs against: this project's staged working set, else shipped defaults."""
         from podcast_mcp.services.pipeline import run_defaults_for
 
-        return run_defaults_for(self.path)
+        return dict(run_defaults_for(self.path))
 
     @property
     def loaded_file_revision(self) -> FileRevision | None:

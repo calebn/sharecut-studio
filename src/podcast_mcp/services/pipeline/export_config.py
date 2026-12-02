@@ -169,7 +169,7 @@ def read_export_settings(
     from .export_variant import resolve_named_settings
 
     try:
-        defaults = run_defaults_for(path)
+        defaults = dict(run_defaults_for(path))
         if target is None:
             defaults = canonical_export_defaults(defaults, formats)
             evidence = canonical_settings_evidence(

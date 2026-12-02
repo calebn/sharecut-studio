@@ -128,7 +128,7 @@ class SetupRunQueue:
         return (None, None) if download is None else (download.id, download.status)
 
     def _resolve_model(self, entry: SetupRun, downloading_model: str | None) -> SetupRun:
-        config = merge_pipeline_config(entry.config)
+        config = dict(merge_pipeline_config(entry.config))
         if downloading_model is not None:
             config["transcribe"]["model"] = downloading_model
         return entry.model_copy(update={"config": config})
