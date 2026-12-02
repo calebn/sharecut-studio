@@ -50,6 +50,13 @@ describe("link row layout at large text", () => {
     );
   });
 
+  it("caps the selected address of a blocked copy and lets it scroll and wrap anywhere", () => {
+    const selected = declarations(".sys-link-text[data-selected]");
+    expect(selected).toMatch(/max-block-size:\s*[\d.]+rem/);
+    expect(selected).toMatch(/overflow:\s*auto/);
+    expect(selected).toMatch(/overflow-wrap:\s*anywhere/);
+  });
+
   it("keeps the busy Copy button readable on a sunken fill with a progress cursor", () => {
     const busy = declarations('.sys-link-side > .ui-control[aria-busy="true"]');
     expect(busy).toMatch(/opacity:\s*1\b/);

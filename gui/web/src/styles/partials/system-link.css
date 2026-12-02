@@ -61,6 +61,8 @@
 /* The whole address, so Mod+C copies all of it and not the shortened form. */
 .sys-link-text[data-selected] {
   flex: 0 1 auto;
+  max-block-size: 7.5rem;
+  overflow: auto;
   background: var(--color-selection-subtle);
   overflow-wrap: anywhere;
   text-overflow: clip;
