@@ -19,7 +19,7 @@ export function isComposerSurface(surface: Surface): boolean {
  * transport since. `typed` marks a draft the first keystroke made, which goes
  * away when the field is emptied again.
  */
-export type ComposerDraft = {
+type ComposerDraft = {
   text: string;
   /** Null while text was typed with a selection whose words are refreshing: the next keystroke that resolves pins it. */
   anchor: CommentDraft | null;
@@ -74,7 +74,7 @@ export type ComposerEvent =
   /** The guest may no longer comment: leaves like discard, and drops a Post in flight. */
   | { type: "reset" };
 
-export type ComposerEffect = "pause" | "play";
+type ComposerEffect = "pause" | "play";
 
 export const initialSession: ComposerSession = {
   surface: "none",
@@ -263,7 +263,7 @@ function withoutResume(s: ComposerSession): ComposerSession {
 }
 
 /** The anchor the comment would post at while the composer is open. */
-export function commentDraftOf(s: ComposerSession): CommentDraft | null {
+function commentDraftOf(s: ComposerSession): CommentDraft | null {
   return isComposerSurface(s.surface) && s.draft ? s.draft.anchor : null;
 }
 

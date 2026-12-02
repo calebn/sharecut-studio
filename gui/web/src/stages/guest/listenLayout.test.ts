@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   type ListenInput,
-  type ListenLayout,
   listenLayoutOf,
   listenScriptOf,
   nearestBefore,
@@ -17,7 +16,11 @@ const BASE: ListenInput = {
 };
 const DRAFT = { startSec: 86, endSec: null };
 
-const CASES: [name: string, input: ListenInput, layout: ListenLayout][] = [
+const CASES: [
+  name: string,
+  input: ListenInput,
+  layout: ReturnType<typeof listenLayoutOf>,
+][] = [
   [
     "a Commenter with comments reads the transcript and a count row",
     BASE,

@@ -34,7 +34,7 @@ export type ListenBottom =
   | { kind: "composer" }
   | { kind: "none" };
 
-export type ListenLayout = { middle: ListenMiddle; bottom: ListenBottom };
+type ListenLayout = { middle: ListenMiddle; bottom: ListenBottom };
 
 function plural(count: number, noun: string) {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
