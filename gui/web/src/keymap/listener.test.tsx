@@ -983,9 +983,7 @@ it("says B has nothing to hear in the status tone, not as an error", async () =>
   useDawStore.setState({ stage: "edit", selection: null });
   await pressRealKey("b", "KeyB");
   const s = useDawStore.getState();
-  expect(s.statusAnnouncement).toBe(
-    "Select a suggestion, then press B to hear it applied.",
-  );
+  expect(s.statusAnnouncement).toBe("Select a suggestion to hear it applied.");
   expect(s.feedbackToast?.message).toBe(s.statusAnnouncement);
   expect(s.feedbackToast?.tone).not.toBe("error");
 });
@@ -1004,6 +1002,28 @@ it("keeps the error tone for another command that announces its refusal", async 
   });
   const s = useDawStore.getState();
   expect(s.statusAnnouncement).toBe("Nothing to inspect");
+  expect(s.feedbackToast?.tone).toBe("error");
+});
+
+it("keeps the error tone when B's preview fails", async () => {
+  render(<KeymapHost />);
+  useDawStore.setState({
+    stage: "edit",
+    project: {
+      ...minimalProject(),
+      pending_edits: [pendingEditView({ id: "pending-1" })],
+    },
+    selection: { kind: "pending", id: "pending-1", trackId: "mira-voice" },
+    statusAnnouncement: "",
+    feedbackToast: null,
+  });
+  vi.mocked(playPendingPreview).mockResolvedValueOnce({
+    status: "disabled",
+    reason: "This share cannot play audio",
+  } as never);
+  await pressRealKey("b", "KeyB");
+  const s = useDawStore.getState();
+  expect(s.statusAnnouncement).toBe("This share cannot play audio");
   expect(s.feedbackToast?.tone).toBe("error");
 });
 

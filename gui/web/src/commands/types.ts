@@ -67,6 +67,7 @@ export type ExecuteResult =
       reason: string;
       /** The command dealt with this outcome itself (it announced the failure in its own words, or the project changed under it); callers must not announce the reason again. */
       told?: true;
+      hint?: true;
     }
   | { status: "unknown" };
 
@@ -113,7 +114,6 @@ export type CommandDef = {
   breaksFollow?: true;
   /** A key press the command refuses says why in the live region (`mutates` commands always do). */
   announcesRefusal?: true;
-  quietRefusal?: true;
   /** A key press its `when` gate turns away says why in the live region. */
   announcesGate?: true;
 };

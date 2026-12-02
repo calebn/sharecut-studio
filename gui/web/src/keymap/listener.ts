@@ -211,7 +211,7 @@ export function useDawKeymapListener(): void {
               .getState()
               .announceStatus(
                 result.reason,
-                def.quietRefusal ? {} : { tone: "error" },
+                result.hint ? {} : { tone: "error" },
               );
           }
           return;

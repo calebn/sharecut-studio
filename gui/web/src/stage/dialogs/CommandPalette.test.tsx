@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RecentProject } from "../../api";
 import { listRecentProjects } from "../../api";
+import { playPendingPreview } from "../../audio/pendingPreview";
 import { COMMANDS } from "../../commands/catalog";
 import { registerCommand } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
@@ -16,6 +17,7 @@ import { setChrome } from "../../test/chrome";
 import { waitForDialogFocus } from "../../test/dialogFocus";
 import {
   minimalProject,
+  pendingEditView,
   sessionClient,
   sessionRoster,
 } from "../../test/fixtures";
@@ -26,6 +28,11 @@ import { CommandPalette } from "./CommandPalette";
 
 const ctxOverride = vi.hoisted(() => ({
   value: null as Record<string, unknown> | null,
+}));
+
+vi.mock("../../audio/pendingPreview", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../audio/pendingPreview")>()),
+  playPendingPreview: vi.fn(async () => ({ status: "ok" })),
 }));
 
 vi.mock("../../api", async (importOriginal) => ({
@@ -270,6 +277,43 @@ describe("CommandPalette", () => {
     expect(useDawStore.getState().feedbackToast?.message).toBe(
       "SECOND never spoken",
     );
+  });
+
+  it("says B's hint calmly when run from the palette", async () => {
+    renderPalette();
+    await userEvent
+      .setup()
+      .click(screen.getByRole("option", { name: /^Hear after/ }));
+    await waitFor(() =>
+      expect(useDawStore.getState().feedbackToast?.message).toBe(
+        "Select a suggestion to hear it applied.",
+      ),
+    );
+    expect(useDawStore.getState().feedbackToast?.tone).toBe("status");
+  });
+
+  it("keeps a failed preview of B red when run from the palette", async () => {
+    useDawStore.setState({
+      project: {
+        ...minimalProject(),
+        pending_edits: [pendingEditView({ id: "pending-1" })],
+      },
+      selection: { kind: "pending", id: "pending-1", trackId: "mira-voice" },
+    });
+    vi.mocked(playPendingPreview).mockResolvedValueOnce({
+      status: "disabled",
+      reason: "This share cannot play audio",
+    });
+    renderPalette();
+    await userEvent
+      .setup()
+      .click(screen.getByRole("option", { name: /^Hear after/ }));
+    await waitFor(() =>
+      expect(useDawStore.getState().feedbackToast?.message).toBe(
+        "This share cannot play audio",
+      ),
+    );
+    expect(useDawStore.getState().feedbackToast?.tone).toBe("error");
   });
 
   it("keeps the words of a failure the command told itself", async () => {
