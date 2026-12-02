@@ -34,10 +34,10 @@ from podcast_mcp.engines.ffmpeg.render_filters import (
     ENVELOPE_FRAME_SAMPLES,
     _afade_curve_option,
     _delay_filter,
-    _effect_filter,
     _mask_endpoint,
     automatic_gain_expression,
     mute_gain_expression,
+    track_filter_af,
 )
 from podcast_mcp.engines.media_seek import MediaSeek
 from podcast_mcp.engines.render_clock import (
@@ -74,13 +74,8 @@ class RenderMixin:
             raise CodedValueError(
                 "timeline_origin_sec must be finite and nonnegative", code="invalid_arguments"
             )
-        filters: list[str] = []
-        if chain:
-            for fx in chain.effects:
-                if not fx.bypass:
-                    rendered = _effect_filter(fx)
-                    if rendered is not None:
-                        filters.append(rendered)
+        base = track_filter_af(chain)
+        filters = [] if base == "anull" else [base]
         if envelope and envelope.points:
             expr = self._volume_expression(envelope, timeline_origin_sec=timeline_origin_sec)
             filters.append(f"asetnsamples=n={ENVELOPE_FRAME_SAMPLES}:p=0")

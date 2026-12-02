@@ -36,7 +36,7 @@ from podcast_mcp.util.project_state import file_revision_key
 
 MAIN_MEDIA_KEY = "aaa47cb2e786ca55e370"
 MAIN_SILENCE_FINGERPRINT = "bdfa08a23038fd29f56cb4216a1ef6b3f352a2292fdfa83c195ee14c3949948f"
-MAIN_BALANCE_DIGEST = "e240b20362847f7f6656bc8b6a8eab18da442e6bb316305db92eee82a4e8f6b1"
+MAIN_BALANCE_DIGEST = "71aece118c71b4cc216593022be320c885a339225a0f37572d1b49060ca05247"
 RENDER_DIGESTS = {
     "stem": "1a9320782c59a3daa3601538e8e7a5a05b37c95649c7bf640dbdb15d373a1efd",
     "proxy": "22bea67c70ce597bf5350ba8067ad3e266978d291e6bf94b6ed5d12692b01d05",
@@ -163,6 +163,9 @@ def test_balance_digest_adds_a_term_for_several_streams_only(
     tmp_path: Path, mono_wav: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(balance, "file_revision", lambda _path: (1, 2, 3, 4))
+    monkeypatch.setattr(
+        balance, "_measurement_identity", lambda: {"gating": [-70.0], "ffmpeg": [[9, 0, 2]]}
+    )
     single = balance.balance_basis_digest(_project(tmp_path, mono_wav), "t")
     assert single == MAIN_BALANCE_DIGEST
     several = media.multistream(tmp_path, "two_b.mkv")

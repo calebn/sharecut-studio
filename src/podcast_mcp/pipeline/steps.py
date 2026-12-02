@@ -690,6 +690,24 @@ def balance_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> StepSum
                 skipped.append(track.id)
                 prog.advance(1, message=f"Skipped {track.id}: no kept speech ({done}/{len(jobs)})")
                 continue
+            basis = track.balance_basis
+            if (
+                basis is not None
+                and basis.digest == basis_digest
+                and math.isfinite(basis.measured_lufs)
+            ):
+                # Same digest, same measurement: only the target (not in the digest) can differ.
+                prog.advance(1, message=f"Reused {track.id} measurement ({done}/{len(jobs)})")
+                staged.append(
+                    (
+                        track,
+                        round(target - basis.measured_lufs, 2),
+                        basis.measured_lufs,
+                        basis.speech_gated,
+                        basis_digest,
+                    )
+                )
+                continue
             chain = next((c for c in project.processing_chains if c.track_id == track.id), None)
             # Envelope left out: its times are stem-clock mix automation, not level.
             blocks = eng.measure_loudness_blocks(path, eng.build_track_filter(chain, None))

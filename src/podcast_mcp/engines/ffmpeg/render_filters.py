@@ -11,7 +11,7 @@ from podcast_mcp.engines.audio import (
     delay_frames,
 )
 from podcast_mcp.engines.effect_filters import format_effect
-from podcast_mcp.models import FadeCurve, ProcessingEffect
+from podcast_mcp.models import FadeCurve, ProcessingChain, ProcessingEffect
 
 ENVELOPE_FRAME_SAMPLES = 256
 
@@ -125,6 +125,12 @@ def _afade_curve_option(curve: FadeCurve) -> str:
 def _effect_filter(fx: ProcessingEffect) -> str | None:
     """Format one supported processing effect; preserve order in the caller."""
     return format_effect(fx.effect, fx.params)
+
+
+def track_filter_af(chain: ProcessingChain | None) -> str:
+    """The filter graph a track's chain renders to, without automation; ``anull`` when empty."""
+    rendered = (_effect_filter(fx) for fx in (chain.effects if chain else ()) if not fx.bypass)
+    return ",".join(part for part in rendered if part is not None) or "anull"
 
 
 def _mask_endpoint(
