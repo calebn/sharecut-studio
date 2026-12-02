@@ -42,6 +42,9 @@ let closed = 0;
 let abortedTransactions = 0;
 let putFailure: { value: unknown } | undefined;
 let putRequestFailure: DOMException | undefined;
+let readFailure:
+  | { key: string; error: DOMException; remaining: number }
+  | undefined;
 let constructionFailure: "transaction" | "get" | undefined;
 let transactionCount = 0;
 
@@ -72,6 +75,10 @@ function database() {
             get(key: string) {
               reading = true;
               if (constructionFailure === "get") throw new Error("get failed");
+              if (readFailure?.key === key && readFailure.remaining > 0) {
+                readFailure.remaining--;
+                throw readFailure.error;
+              }
               const req = {
                 result: structuredClone(rows.get(key)),
                 onsuccess: () => {},
@@ -119,6 +126,7 @@ beforeEach(() => {
   abortedTransactions = 0;
   putFailure = undefined;
   putRequestFailure = undefined;
+  readFailure = undefined;
   constructionFailure = undefined;
   transactionCount = 0;
   vi.stubGlobal("indexedDB", {
@@ -130,6 +138,49 @@ beforeEach(() => {
   });
 });
 afterEach(() => vi.unstubAllGlobals());
+
+describe("guest attention reads", () => {
+  it("reads the saved queue again after one closed transaction", async () => {
+    rows.set("queue:token", [command]);
+    rows.set("conflicts:token", [conflict]);
+    readFailure = {
+      key: "conflicts:token",
+      error: new DOMException("closed", "InvalidStateError"),
+      remaining: 1,
+    };
+
+    await expect(loadGuestAttention("token")).resolves.toEqual({
+      pending: 1,
+      conflicts: [conflict],
+      queuedCommandIds: [command.command_id],
+    });
+    expect(transactionCount).toBe(2);
+    expect(closed).toBe(2);
+    expect(rows.get("queue:token")).toEqual([command]);
+  });
+
+  it.each([
+    ["InvalidStateError", 2],
+    ["SecurityError", 1],
+    ["QuotaExceededError", 1],
+  ] as const)("returns %s after %i failed reads", async (name, attempts) => {
+    const error = new DOMException("unavailable", name);
+    readFailure = { key: "conflicts:token", error, remaining: 3 };
+
+    await expect(loadGuestAttention("token")).rejects.toBe(error);
+    expect(transactionCount).toBe(attempts);
+    expect(closed).toBe(attempts);
+  });
+
+  it("returns a closed transaction error to the host", async () => {
+    const error = new DOMException("closed", "InvalidStateError");
+    readFailure = { key: "host-conflicts:/project", error, remaining: 1 };
+
+    await expect(loadHostAttention("/project")).rejects.toBe(error);
+    expect(transactionCount).toBe(1);
+    expect(closed).toBe(1);
+  });
+});
 
 describe("dismissal transaction results", () => {
   const refusal = {

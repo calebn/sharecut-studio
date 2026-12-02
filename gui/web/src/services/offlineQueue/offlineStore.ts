@@ -224,58 +224,53 @@ export type OfflineAttentionData = {
 
 export type DismissalResult = OfflineAttentionData;
 
-function readOfflineAttention(
+async function readOfflineAttention(
   queueKeyValue: string,
   conflictKeyValue: string,
   includeQueuedIds = false,
 ): Promise<OfflineAttentionData> {
-  const dbPromise = openDb();
-  return dbPromise.then(
-    (db) =>
-      new Promise((resolve, reject) => {
-        const tx = db.transaction(STORE, "readonly");
-        const store = tx.objectStore(STORE);
-        const queueRequest = store.get(queueKeyValue);
-        const conflictRequest = store.get(conflictKeyValue);
-        let queue: QueuedCommand[] | undefined;
-        let conflicts: OfflineConflict[] | undefined;
-        const finish = () => {
-          if (queue === undefined || conflicts === undefined) return;
-          resolve({
-            pending: queue.length,
-            conflicts,
-            ...(includeQueuedIds
-              ? { queuedCommandIds: queue.map((row) => row.command_id) }
-              : {}),
-          });
-        };
-        queueRequest.onsuccess = () => {
-          try {
-            queue = parseCommandList(queueRequest.result);
-            finish();
-          } catch (error) {
-            reject(error);
-          }
-        };
-        conflictRequest.onsuccess = () => {
-          try {
-            conflicts = parseConflictList(conflictRequest.result);
-            finish();
-          } catch (error) {
-            reject(error);
-          }
-        };
-        tx.oncomplete = () => db.close();
-        tx.onabort = () => {
-          db.close();
-          reject(tx.error ?? new Error("IndexedDB transaction aborted"));
-        };
-        tx.onerror = () => {
-          db.close();
-          reject(tx.error);
-        };
-      }),
-  );
+  const db = await openDb();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, "readonly");
+      const store = tx.objectStore(STORE);
+      const queueRequest = store.get(queueKeyValue);
+      const conflictRequest = store.get(conflictKeyValue);
+      let queue: QueuedCommand[] | undefined;
+      let conflicts: OfflineConflict[] | undefined;
+      const finish = () => {
+        if (queue === undefined || conflicts === undefined) return;
+        resolve({
+          pending: queue.length,
+          conflicts,
+          ...(includeQueuedIds
+            ? { queuedCommandIds: queue.map((row) => row.command_id) }
+            : {}),
+        });
+      };
+      queueRequest.onsuccess = () => {
+        try {
+          queue = parseCommandList(queueRequest.result);
+          finish();
+        } catch (error) {
+          reject(error);
+        }
+      };
+      conflictRequest.onsuccess = () => {
+        try {
+          conflicts = parseConflictList(conflictRequest.result);
+          finish();
+        } catch (error) {
+          reject(error);
+        }
+      };
+      tx.onabort = () =>
+        reject(tx.error ?? new Error("IndexedDB transaction aborted"));
+      tx.onerror = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
 }
 
 function settleOfflineOutcome(
@@ -896,10 +891,18 @@ export function loadHostAttention(
   );
 }
 
-export function loadGuestAttention(
+export async function loadGuestAttention(
   token: string,
 ): Promise<OfflineAttentionData> {
-  return readOfflineAttention(queueKey(token), conflictKey(token), true);
+  const queue = queueKey(token);
+  const conflicts = conflictKey(token);
+  try {
+    return await readOfflineAttention(queue, conflicts, true);
+  } catch (error) {
+    if (!(error instanceof DOMException) || error.name !== "InvalidStateError")
+      throw error;
+    return readOfflineAttention(queue, conflicts, true);
+  }
 }
 
 export function settleHostCommandOutcome(
