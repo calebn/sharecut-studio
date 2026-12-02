@@ -769,6 +769,7 @@ def _place_clips(
             previous_component = None
             silent_tail = max(silent_tail, to_units(content.timeline_end))
             continue
+        anchored_hole = hole and rate is not None and isinstance(body, MixAudio) and bool(body.tail)
         body_duration = to_units(duration(body))
         blend_into = previous_component
         if item.borrow_in > 0 and after_hole is not None:
@@ -789,6 +790,7 @@ def _place_clips(
         start = max(0.0, to_units(content.timeline_start))
         if (
             previous_component is not None
+            and not anchored_hole
             and abs(start - components[previous_component].end) <= join_epsilon
         ):
             left = components[previous_component]
@@ -799,7 +801,9 @@ def _place_clips(
             components.append(
                 _Component(start, body, start + body_duration, to_units(content.timeline_end))
             )
-            previous_component = len(components) - 1
+            # FFmpeg can produce one fewer sample than the planned extent
+            # of a tiled fill. Keep the next shell at its own grid position.
+            previous_component = None if anchored_hole else len(components) - 1
     if not components:
         raise CodedValueError(
             "no clips to render. Add a clip to the track first.", code="missing_argument"

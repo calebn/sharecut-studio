@@ -371,6 +371,15 @@ def test_hash_marks_a_hole_directly_followed_by_a_borrowing_blend(tmp_path: Path
     assert marked["render_rev"] == fade["render_rev"]
 
 
+def test_stem_hash_marks_only_timing_holes_with_room_tone(tmp_path: Path) -> None:
+    hole = _project(tmp_path / "hole", [_a(*_STEP)])
+    untimed = _project(tmp_path / "untimed", [_a()])
+    assert "hole_room_tone_clock" not in _hash_payload(hole)
+    with patch.object(play_audit, "_hole_room_tone_identity", return_value={"pool": "sample"}):
+        assert _hash_payload(hole)["hole_room_tone_clock"] == 1
+        assert "hole_room_tone_clock" not in _hash_payload(untimed)
+
+
 def test_hash_marks_the_overlap_before_the_hole_layout(tmp_path: Path) -> None:
     marked = _hash_payload(_project(tmp_path, [_a(*_STEP), _b(10.49)]))
     assert marked["clips"][0].get("join_after_hole") == 1

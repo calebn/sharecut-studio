@@ -155,6 +155,10 @@ def _track_render_hash(project: EpisodeProject, track_id: str, *, defaults: Effe
         # Only a timing hole reads the pool or the bed, and only while one exists, so
         # stems hashed before either was a key input stay valid.
         payload["hole_room_tone"] = hole_tone
+        if any(
+            c.timing and any(step.delta_sec > 0 for step in c.timing.steps) for c in track_clips
+        ):
+            payload["hole_room_tone_clock"] = 1
     if track is not None and track.gate_fill is not None:
         from podcast_mcp.engines.gate_fill import gate_fill_payload
 
