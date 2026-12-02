@@ -99,6 +99,66 @@ const LIVE = { kind: "live", take: 1, clockSec: 60 } as const;
 // The level ring grows to 8 px past the avatar when its owner speaks; 1 px more keeps a visible gap.
 const CLEAR_PX = 9;
 
+describe("standalone desktop Comments", () => {
+  it.each([{ direction: "ltr" }, { direction: "rtl" }])(
+    "keeps participant names and Comments usable at twice the default text size in $direction",
+    async ({ direction }) => {
+      const html = document.documentElement;
+      const fontSize = html.style.fontSize;
+      const dir = html.dir;
+      html.style.fontSize = "200%";
+      html.dir = direction;
+      const send = vi.fn();
+      try {
+        const room = await render(768, 900, {
+          seat: "guest",
+          phase: LIVE,
+          viewerWidth: "desktop",
+          people: [...OTHERS, ME],
+          defaultNotesOpen: true,
+          onSendNote: send,
+        });
+        const rail = room.querySelector(".sys-room-view-rail") as HTMLElement;
+        const stage = room.querySelector(".sys-room-view-stage") as HTMLElement;
+        const names = Array.from(
+          room.querySelectorAll<HTMLElement>(".sys-room-name"),
+        );
+        expect(names.map((name) => name.textContent).sort()).toEqual([
+          "Ava",
+          "Bo",
+          "Cy",
+          "Maya",
+        ]);
+        for (const name of names) {
+          const text = document.createRange();
+          text.selectNodeContents(name);
+          expect(
+            name.clientWidth,
+            `${name.textContent} has room for text`,
+          ).toBeGreaterThan(0);
+          expect(rect(name).width).toBeGreaterThanOrEqual(
+            text.getBoundingClientRect().width - 0.5,
+          );
+        }
+        expect(stage.scrollWidth).toBeLessThanOrEqual(stage.clientWidth + 1);
+        expect(rail.scrollWidth).toBeLessThanOrEqual(rail.clientWidth + 1);
+        const composer = page.getByRole("textbox", { name: "Add a comment" });
+        await composer.fill("I can still see the room");
+        await userEvent.tab();
+        const post = page.getByRole("button", { name: "Post", exact: true });
+        await expect.element(post).toHaveFocus();
+        await userEvent.keyboard("{Enter}");
+        expect(send).toHaveBeenCalledWith(
+          expect.objectContaining({ text: "I can still see the room" }),
+        );
+      } finally {
+        html.style.fontSize = fontSize;
+        html.dir = dir;
+      }
+    },
+  );
+});
+
 describe("the own tile's Devices cue on the guest page", () => {
   it.each([
     { clipped: 0, alert: false },

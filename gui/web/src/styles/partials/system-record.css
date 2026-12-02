@@ -1234,6 +1234,27 @@
   border-inline-start: 1px solid var(--color-border);
 }
 
+.sys-room-view[data-width="desktop"]:not([data-embedded]) {
+  .sys-room-view-rail {
+    max-inline-size: 50%;
+  }
+
+  .sys-room-view-rail .sys-notes {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  .sys-room-view-body:has(> .sys-room-view-rail) > .sys-room-view-stage {
+    container: sys-room-stage / inline-size;
+  }
+}
+
+@container sys-room-stage (inline-size < 13.5rem) {
+  .sys-room-view-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .sys-room-view-dock {
   display: flex;
   flex: none;
