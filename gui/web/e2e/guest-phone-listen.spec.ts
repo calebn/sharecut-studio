@@ -8,6 +8,7 @@ import {
 } from "@playwright/test";
 import { expectPageAxeClean } from "./axe";
 import { postDocumentCommand } from "./documentCommand";
+import { setRootFontSize } from "./rootFontSize";
 import { withShareableProject } from "./shareableProject";
 import {
   createReviewShare,
@@ -259,6 +260,44 @@ async function expectReached(control: Locator) {
   await expect(control).toBeInViewport({ ratio: 1 });
   await expect.poll(() => reached(control), { message: "covered" }).toBe(true);
 }
+
+test("a Commenter can scrub a folded dock with Chapters at 32 px text on a 320 px phone", async ({
+  browser,
+}) => {
+  const size = { width: 320, height: 568 };
+  await withPhoneGuest(
+    browser,
+    PROFILES[0],
+    size,
+    "commenter",
+    async (guest) => {
+      await expectReached(scrubber(guest));
+      await setRootFontSize(guest, 32);
+      await expect(guest.locator("html")).toHaveAttribute(
+        "data-frame-short",
+        "",
+      );
+
+      const overview = scrubber(guest);
+      const play = guest.getByRole("button", { name: "Play", exact: true });
+      const chapters = guest.getByRole("button", {
+        name: "Chapters",
+        exact: true,
+      });
+      await expectReached(guest.locator(".sys-listen-dock-elapsed"));
+      for (const control of [overview, play, chapters, commentButton(guest)]) {
+        await expectReached(control);
+        await expectTouchTarget(control);
+      }
+      await expectNoHorizontalScroll(guest, size.width);
+      await expect(overview).toHaveAttribute("aria-valuenow", "0");
+      await overview.tap();
+      await expect
+        .poll(async () => Number(await overview.getAttribute("aria-valuenow")))
+        .toBeGreaterThan(0);
+    },
+  );
+});
 
 for (const profile of PROFILES) {
   for (const size of PORTRAITS) {
