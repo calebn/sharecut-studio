@@ -11,6 +11,7 @@ import {
 } from "react";
 import type { TranscriptDetailView } from "../document/useTranscriptDetail";
 import { useShortLayoutViewport } from "../hooks/useShortLayoutViewport";
+import { isTypingTarget } from "../keymap/typing";
 import type { AuditionSide } from "../system/auditionWindow";
 import { DecisionCard } from "../system/DecisionCard";
 import { Sheet } from "../system/Sheet";
@@ -78,6 +79,7 @@ export type ReviewStageProps = {
   onLooksRight: (id: string) => void;
   /** A promise that resolves to false says the decision failed. */
   onDecide: (intent: ReviewIntent) => void | Promise<boolean | void>;
+  onHold?: (count: number) => void;
   /** Episode length in seconds. */
   duration: number;
   peaks?: readonly number[];
@@ -141,6 +143,7 @@ export function ReviewStage({
   onSort,
   onLooksRight,
   onDecide,
+  onHold,
   duration,
   peaks,
   guest = false,
@@ -172,6 +175,7 @@ export function ReviewStage({
   const [ranges, setRanges] = useState<Record<string, TimeRange>>({});
   const [pending, setPending] = useState<Pending | null>(null);
   const [waived, setWaived] = useState(false);
+  const [focusGate, setFocusGate] = useState(0);
   const [sheetOpen, setSheetOpen] = useState(false);
   const phone = layout === "phone";
   useEffect(() => {
@@ -249,6 +253,26 @@ export function ReviewStage({
       ? "None of these suggestions can be applied right now."
       : undefined;
 
+  const hold = (ids: readonly string[], group: boolean) => {
+    const same =
+      armed &&
+      !!armed.group === group &&
+      armed.ids.length === ids.length &&
+      armed.ids.every((id, n) => id === ids[n]);
+    if (!same) {
+      setPending(group ? { ids, group: true } : { ids });
+      onHold?.(ids.length);
+    }
+    setFocusGate((n) => n + 1);
+  };
+
+  useEffect(() => {
+    if (focusGate)
+      root.current
+        ?.querySelector<HTMLElement>(".sys-prompt button[type=submit]")
+        ?.focus();
+  }, [focusGate]);
+
   const keep = (id: string) => {
     if (
       canDecide &&
@@ -272,14 +296,14 @@ export function ReviewStage({
     if (item && itemVerb(item) === "keep")
       return item.blocked ? undefined : keep(id);
     if (!cuttable(id)) return;
-    if (holdsGate([id])) setPending({ ids: [id] });
+    if (holdsGate([id])) hold([id], false);
     else void onDecide({ ids: [id], result: "applied" });
   };
 
   const bulk = (all: readonly string[] | undefined) => {
     const ids = all?.filter(cuttable) ?? [];
     if (!canDecide || bulkRunning || !ids.length) return;
-    if (holdsGate(ids)) setPending({ ids, group: true });
+    if (holdsGate(ids)) hold(ids, true);
     else void onDecide({ ids, result: "applied", group: true });
   };
   const applyGroup = () =>
@@ -325,6 +349,12 @@ export function ReviewStage({
   };
 
   const handleKey = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key === "Escape" && armed && !isTypingTarget(event.target)) {
+      event.preventDefault();
+      event.stopPropagation();
+      setPending(null);
+      return;
+    }
     const action = stageActionFor(event, {
       primary: selected ? itemVerb(selected) : undefined,
       root: root.current,

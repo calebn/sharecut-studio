@@ -20,9 +20,7 @@ import {
   type ReviewItem,
 } from "./reviewQueueModel";
 
-type HoldProps = { onHold?: (count: number) => void };
-
-function setup(props: Partial<ReviewStageHarnessProps> & HoldProps = {}) {
+function setup(props: Partial<ReviewStageHarnessProps> = {}) {
   const view = render(
     <ReviewStageHarness
       initialItems={QUEUE_WITHOUT_CHECKS}
