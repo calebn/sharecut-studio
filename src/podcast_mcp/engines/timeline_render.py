@@ -647,13 +647,17 @@ def track_grid(
     recordings: dict[Path, None] = {}
     others: dict[Path, None] = {}
     optional: dict[Path, None] = {}
+    source_paths: dict[str | None, Path] = {}
     for clip in clips:
         inside = window is None or (
             clip.timeline_end > window[0] and clip.timeline_start < window[1]
         )
         found: dict[Path, None] = {}
         try:
-            path = resolve_clip_audio_path(project, track, clip)
+            path = source_paths.get(clip.source_id)
+            if path is None:
+                path = resolve_clip_audio_path(project, track, clip)
+                source_paths[clip.source_id] = path
             found[path] = None
             if (fill := gate_fill_paths(project, track, [path])[0]) is not None:
                 found[fill] = None

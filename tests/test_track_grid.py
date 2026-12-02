@@ -227,3 +227,22 @@ def test_a_window_decides_grid_or_float_from_the_whole_track(
     grid = track_grid(uniform, uniform.tracks[0], clips, engine, window=window)
     assert grid is not None
     assert len(grid.seeks) == 1
+
+
+def test_grid_resolves_each_recording_once_per_render(
+    tmp_path: Path, engine: FFmpegEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(tmp_path, {"host": 48_000, "alternate": 48_000})
+    clips = _joined_clips([None, "alternate"])
+    resolved = []
+    resolve = timeline_render.resolve_clip_audio_path
+
+    def observe(project: EpisodeProject, track: Track, clip: Clip) -> Path:
+        resolved.append(clip.source_id)
+        return resolve(project, track, clip)
+
+    monkeypatch.setattr(timeline_render, "resolve_clip_audio_path", observe)
+    grid = track_grid(project, project.tracks[0], clips, engine, window=(0.25, 0.5))
+    assert grid is not None
+    assert set(grid.seeks) == {tmp_path / "raw" / "host.wav"}
+    assert resolved == [None, "alternate"]
