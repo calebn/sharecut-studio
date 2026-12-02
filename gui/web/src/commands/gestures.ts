@@ -1,4 +1,5 @@
 import { canApplyPass12, canComment, guestMayRange } from "../shareMode";
+import { listenLayoutOf } from "../state/stageRoutes";
 import type { ShellBreakpoint } from "../state/types";
 import type { TouchGestureId } from "../timeline/inputContract";
 import { COMMANDS } from "./catalog";
@@ -201,15 +202,22 @@ export function twoFingerUndoAvailable(
 /** Which gates hold for this session and shell; each predicate is the gesture's own. */
 export function gestureNeeds(
   shell: ShellBreakpoint,
-  session: GestureSession & { frozenReview: boolean },
+  session: GestureSession & { frozenReview: boolean; handheld: boolean },
   homeRowLayout: boolean,
 ): Record<GestureNeed, boolean> {
-  const { project, projectPath, guestMode, shareCapabilities, frozenReview } =
-    session;
+  const {
+    project,
+    projectPath,
+    guestMode,
+    shareCapabilities,
+    frozenReview,
+    handheld,
+  } = session;
   const edit =
     project != null &&
     canApplyPass12(projectPath, guestMode, shareCapabilities);
-  const timeline = project != null && (edit || shell !== "phone");
+  const timeline =
+    project != null && (edit || !listenLayoutOf(shell, guestMode, handheld));
   const decide = project != null && guestMode == null;
   return {
     edit,

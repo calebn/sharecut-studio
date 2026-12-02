@@ -101,6 +101,7 @@ describe("gestureNeeds and twoFingerUndoAvailable", () => {
     guestMode: null,
     shareCapabilities: null,
     frozenReview: false,
+    handheld: false,
   };
 
   it("offers Undo on a phone with an edit-capable project, not on a tablet", () => {
@@ -177,5 +178,18 @@ describe("gestureNeeds and twoFingerUndoAvailable", () => {
     expect(
       gestureNeeds("phone", guest(["play", "view"]), false).selectWords,
     ).toBe(false);
+  });
+
+  it("gives a Commenter on a handheld phone held sideways no timeline rows, and a host all of them", () => {
+    const commenter = ["play", "view", "comment", "reply", "action", "suggest"];
+    const sideways = { ...guest(commenter), handheld: true };
+    expect(gestureNeeds("tablet", sideways, false)).toMatchObject({
+      timeline: false,
+      create: false,
+    });
+    expect(gestureNeeds("tablet", guest(commenter), false).timeline).toBe(true);
+    expect(
+      gestureNeeds("tablet", { ...host, handheld: true }, false),
+    ).toMatchObject({ timeline: true, create: true, edit: true });
   });
 });
