@@ -14,6 +14,10 @@ import { storyUrl } from "./storyUrl";
  * so the sizes the design system names are measured here.
  */
 
+const FIT_AT_LEAST_BY_LEVEL = Array.from({ length: 9 }, (_, level) =>
+  Array.from({ length: level }, (_, index) => index + 1).join(" "),
+);
+
 async function open(
   page: import("@playwright/test").Page,
   id: string,
@@ -641,7 +645,13 @@ type Plan = { root: number; widths: number[] };
  * observers cannot refit between: the fit is minimal when that bar has a
  * problem. One round trip for a whole state, no reloads and no viewport resizes.
  */
-const measurePlans = async ({ plans }: { plans: Plan[] }) => {
+const measurePlans = async ({
+  plans,
+  atLeast,
+}: {
+  plans: Plan[];
+  atLeast: string[];
+}) => {
   type Found = { problems: string[]; squeezed: string[]; kinds: string[] };
   const measure = (window as unknown as { measureBarInPage: () => Found })
     .measureBarInPage;
@@ -672,12 +682,15 @@ const measurePlans = async ({ plans }: { plans: Plan[] }) => {
       await frame();
       while (document.fonts.status !== "loaded") await frame();
       const fit = Number(host.dataset.fit);
+      const fitAtLeast = host.dataset.fitAtLeast ?? "";
       const found = measure();
       let lower: Found | null = null;
       if (fit > 0) {
         host.dataset.fit = String(fit - 1);
+        host.dataset.fitAtLeast = atLeast[fit - 1] ?? "";
         lower = measure();
         host.dataset.fit = String(fit);
+        host.dataset.fitAtLeast = fitAtLeast;
       }
       // Let the observers' follow-up notifications (the fit's own changes to
       // the columns) pass before the next width.
@@ -881,7 +894,10 @@ async function runStates(
       for (const [name, args] of states) {
         if (Boolean(args.following) !== following) continue;
         await showArgs(page, open, args);
-        for (const row of await page.evaluate(measurePlans, { plans }))
+        for (const row of await page.evaluate(measurePlans, {
+          plans,
+          atLeast: FIT_AT_LEAST_BY_LEVEL,
+        }))
           rows.push({
             ...row,
             where: `${pointer} ${row.width} px at ${row.root} px text, ${name}`,
@@ -960,7 +976,13 @@ for (const pointer of ["fine", "coarse"] as const) {
  * so the bar's observers cannot refit between them), with the hear trigger
  * problems and the controls drawn at that level.
  */
-const measureLevels = async ({ plans }: { plans: Plan[] }) => {
+const measureLevels = async ({
+  plans,
+  atLeast,
+}: {
+  plans: Plan[];
+  atLeast: string[];
+}) => {
   type Found = { problems: string[]; kinds: string[] };
   const measure = (window as unknown as { measureBarInPage: () => Found })
     .measureBarInPage;
@@ -978,11 +1000,14 @@ const measureLevels = async ({ plans }: { plans: Plan[] }) => {
       await frame();
       while (document.fonts.status !== "loaded") await frame();
       const fitted = host.dataset.fit ?? "0";
+      const fittedAtLeast = host.dataset.fitAtLeast ?? "";
       for (let level = 0; level <= 8; level += 1) {
         host.dataset.fit = String(level);
+        host.dataset.fitAtLeast = atLeast[level] ?? "";
         rows.push({ root, width, level, found: measure() });
       }
       host.dataset.fit = fitted;
+      host.dataset.fitAtLeast = fittedAtLeast;
       await frame();
     }
   }
@@ -1015,7 +1040,10 @@ for (const pointer of ["fine", "coarse"] as const) {
     ];
     for (const name of names) {
       await showArgs(page, open, BAR_STATES[name]);
-      for (const row of await page.evaluate(measureLevels, { plans }))
+      for (const row of await page.evaluate(measureLevels, {
+        plans,
+        atLeast: FIT_AT_LEAST_BY_LEVEL,
+      }))
         rows.push({ ...row, name });
     }
     await context.close();
@@ -1195,33 +1223,37 @@ for (const withSpeed of [true, false]) {
       ["other pills and the status", 7],
     ];
     for (let level = 0; level <= 8; level++) {
-      const hidden = await page.evaluate((fit) => {
-        const host = document.querySelector<HTMLElement>(".sys-player-host");
-        if (!host) throw new Error("no host");
-        host.dataset.fit = String(fit);
-        const gone = (selector: string) => {
-          const els = [...host.querySelectorAll<HTMLElement>(selector)];
-          return (
-            els.length > 0 &&
-            els.every((el) => {
-              const r = el.getBoundingClientRect();
-              return r.width <= 1.5 || r.height <= 1.5;
-            })
-          );
-        };
-        return [
-          gone(".sys-player-time .sys-player-total"),
-          gone(".sys-player-pill-detail"),
-          gone(".sys-player-pill-text"),
-          gone(".sys-player-skip"),
-          gone(".sys-player-cuts"),
-          gone(".sys-player-speed, .sys-player-speed-reason"),
-          gone(".sys-player-hear-more"),
-          gone(
-            ".sys-player-following, .sys-player-mix, .sys-player-status, .sys-pill-x",
-          ),
-        ];
-      }, level);
+      const hidden = await page.evaluate(
+        ({ fit, atLeast }) => {
+          const host = document.querySelector<HTMLElement>(".sys-player-host");
+          if (!host) throw new Error("no host");
+          host.dataset.fit = String(fit);
+          host.dataset.fitAtLeast = atLeast[fit] ?? "";
+          const gone = (selector: string) => {
+            const els = [...host.querySelectorAll<HTMLElement>(selector)];
+            return (
+              els.length > 0 &&
+              els.every((el) => {
+                const r = el.getBoundingClientRect();
+                return r.width <= 1.5 || r.height <= 1.5;
+              })
+            );
+          };
+          return [
+            gone(".sys-player-time .sys-player-total"),
+            gone(".sys-player-pill-detail"),
+            gone(".sys-player-pill-text"),
+            gone(".sys-player-skip"),
+            gone(".sys-player-cuts"),
+            gone(".sys-player-speed, .sys-player-speed-reason"),
+            gone(".sys-player-hear-more"),
+            gone(
+              ".sys-player-following, .sys-player-mix, .sys-player-status, .sys-pill-x",
+            ),
+          ];
+        },
+        { fit: level, atLeast: FIT_AT_LEAST_BY_LEVEL },
+      );
       expect(
         hidden
           .map((gone, index) => (gone ? gives[index][0] : null))
@@ -1393,18 +1425,19 @@ test("System/Player a folded frame draws the hear chevron at level 6 above 22 re
   page,
 }) => {
   const host = await phoneBar(page, BAR_STATES.followcuts, false);
-  const widths = await host.evaluate((el) => {
+  const widths = await host.evaluate((el, atLeast) => {
     const more = el.querySelector<HTMLElement>(".sys-player-hear-more");
     if (!more) throw new Error("no chevron");
     const html = document.documentElement;
     el.style.width = "400px";
     el.dataset.fit = "6";
+    el.dataset.fitAtLeast = atLeast[6] ?? "";
     const open = more.getBoundingClientRect().width;
     html.dataset.frameShort = "";
     const folded = more.getBoundingClientRect().width;
     delete html.dataset.frameShort;
     return { open, folded };
-  });
+  }, FIT_AT_LEAST_BY_LEVEL);
   expect(widths.open).toBeLessThanOrEqual(2);
   expect(widths.folded).toBeGreaterThan(20);
 });
@@ -1416,12 +1449,13 @@ test("System/Player levels 4 and 5 keep a home for what they hide: the cuts keep
   await expect(host).toHaveAttribute("data-fit", /^[5678]$/);
   expect(await host.ariaSnapshot()).toContain("−4 min 10 s");
   // In one step, so the bar's own observers cannot refit between the levels.
-  const seen = await host.evaluate((el) => {
+  const seen = await host.evaluate((el, atLeast) => {
     const cuts = el.querySelector<HTMLElement>(".sys-player-cuts");
     const skip = el.querySelector<HTMLElement>(".sys-player-skip");
     if (!cuts || !skip) throw new Error("no cuts or skip");
     return [4, 5].map((level) => {
       (el as HTMLElement).dataset.fit = String(level);
+      (el as HTMLElement).dataset.fitAtLeast = atLeast[level] ?? "";
       return {
         level,
         inTree: getComputedStyle(cuts).display !== "none",
@@ -1431,7 +1465,7 @@ test("System/Player levels 4 and 5 keep a home for what they hide: the cuts keep
         skipDisplay: getComputedStyle(skip).display,
       };
     });
-  });
+  }, FIT_AT_LEAST_BY_LEVEL);
   expect(seen).toEqual([
     {
       level: 4,
