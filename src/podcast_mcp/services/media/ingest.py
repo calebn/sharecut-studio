@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -47,6 +48,13 @@ from podcast_mcp.models import (
     workspace_artifacts_dir,
 )
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media.ingest_results import (
+    ImportedFileRow,
+    ImportFolderPayload,
+    SuggestPayload,
+    VerifyPayload,
+    VerifySegment,
+)
 from podcast_mcp.services.media.waveform import schedule_track_waveforms
 from podcast_mcp.util.binaries import resolve_ffmpeg_pair
 from podcast_mcp.util.coded_error import CodedValueError
@@ -80,7 +88,7 @@ class VerifyResult:
     simultaneous_speech_sec: float
     window_start_sec: float
     window_end_sec: float
-    per_track_segments: list[dict]
+    per_track_segments: list[VerifySegment]
     warnings: list[str]
     play_commands: list[str]
     waveform_paths: list[str] = field(default_factory=list)
@@ -98,8 +106,8 @@ class ImportFolderReport:
     out_manifest: str | None
     dry_run: bool
     vendor_hint: str
-    files: list[dict]
-    skipped: list[dict]
+    files: list[ImportedFileRow]
+    skipped: list[ImportedFileRow]
     warnings: list[str]
     next_steps: list[str]
     written: bool
@@ -182,7 +190,7 @@ class IngestService:
     ) -> ImportFolderReport:
         """Scan a recorder export folder and write ``ingest.yaml`` (no audio copy)."""
         dest = (out_manifest or (audio_dir / "ingest.yaml")).expanduser()
-        speakers_override = _normalize_speakers_override(speakers_override)
+        overrides = _normalize_speakers_override(speakers_override)
 
         with resolve_progress_task(
             "ingest.import",
@@ -204,7 +212,7 @@ class IngestService:
                 max_total_duration_sec=max_total_duration_sec,
                 on_probe=on_probe,
             )
-            labels = _apply_speaker_overrides(scan, speakers_override)
+            labels = _apply_speaker_overrides(scan, overrides)
             manifest = _manifest_from_scan(scan, labels)
             warnings = _import_warnings(scan, dest, dry_run=dry_run)
             written = False
@@ -270,7 +278,7 @@ class IngestService:
 
         duration = window_end_sec - window_start_sec
         intervals: dict[str, list[tuple[float, float]]] = {}
-        segments_out: list[dict] = []
+        segments_out: list[VerifySegment] = []
 
         for track in dialogue:
             assert track.media is not None
@@ -728,7 +736,7 @@ def write_alignment_report(path: Path, rows: list[dict]) -> Path:
     return path
 
 
-def suggest_result_to_dict(result: SuggestResult) -> dict:
+def suggest_result_to_dict(result: SuggestResult) -> SuggestPayload:
     return {
         "reference_speaker": result.reference_speaker,
         "source_speaker": result.source_speaker,
@@ -749,7 +757,7 @@ def suggest_result_to_dict(result: SuggestResult) -> dict:
     }
 
 
-def import_folder_report_to_dict(result: ImportFolderReport) -> dict:
+def import_folder_report_to_dict(result: ImportFolderReport) -> ImportFolderPayload:
     return {
         "audio_dir": result.audio_dir,
         "out_manifest": result.out_manifest,
@@ -764,8 +772,8 @@ def import_folder_report_to_dict(result: ImportFolderReport) -> dict:
 
 
 def _apply_speaker_overrides(
-    scan: FolderScan, speakers_override: dict[str, str] | None
-) -> dict[str, str]:
+    scan: FolderScan, speakers_override: Mapping[str, str] | None
+) -> Mapping[str, str]:
     """Label every scanned file.
 
     Files given the same explicit label share one speaker (a host who restarted
@@ -788,7 +796,7 @@ def _apply_speaker_overrides(
     return labels
 
 
-def _override_label(filename: str, speakers_override: dict[str, str] | None) -> str | None:
+def _override_label(filename: str, speakers_override: Mapping[str, str] | None) -> str | None:
     if not speakers_override:
         return None
     if filename in speakers_override:
@@ -812,7 +820,7 @@ def _unique_speaker_name(name: str, used: set[str], *, fallback_index: int) -> s
     return unique
 
 
-def _manifest_from_scan(scan: FolderScan, labels: dict[str, str]) -> IngestManifest:
+def _manifest_from_scan(scan: FolderScan, labels: Mapping[str, str]) -> IngestManifest:
     sources_by_label: dict[str, list[str]] = {}
     for row in scan.files:
         sources_by_label.setdefault(labels[row.filename], []).append(row.filename)
@@ -858,7 +866,7 @@ def _write_ingest_manifest(path: Path, manifest: IngestManifest) -> None:
 
 def _normalize_speakers_override(
     speakers_override: dict[str, str] | None,
-) -> dict[str, str] | None:
+) -> Mapping[str, str] | None:
     if not speakers_override:
         return None
     out: dict[str, str] = {}
@@ -899,7 +907,7 @@ def _assert_manifest_writable(path: Path) -> None:
             )
 
 
-def _file_row(row: ScannedFile, speaker_label: str) -> dict:
+def _file_row(row: ScannedFile, speaker_label: str) -> ImportedFileRow:
     return {
         "filename": row.filename,
         "speaker_label": speaker_label,
@@ -927,7 +935,7 @@ def _next_steps(audio_dir: Path, manifest: Path, *, dry_run: bool = False) -> li
     ]
 
 
-def verify_result_to_dict(result: VerifyResult) -> dict:
+def verify_result_to_dict(result: VerifyResult) -> VerifyPayload:
     return {
         "status": result.status,
         "simultaneous_speech_sec": result.simultaneous_speech_sec,
