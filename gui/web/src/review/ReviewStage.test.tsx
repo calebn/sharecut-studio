@@ -20,7 +20,9 @@ import {
   type ReviewItem,
 } from "./reviewQueueModel";
 
-function setup(props: Partial<ReviewStageHarnessProps> = {}) {
+type HoldProps = { onHold?: (count: number) => void };
+
+function setup(props: Partial<ReviewStageHarnessProps> & HoldProps = {}) {
   const view = render(
     <ReviewStageHarness
       initialItems={QUEUE_WITHOUT_CHECKS}
@@ -162,7 +164,11 @@ describe("ReviewStage", () => {
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Cut anyway" }));
     expect(onDecide).toHaveBeenCalledTimes(1);
-    expect(onDecide.mock.calls[0]?.[0].waive).toBeDefined();
+    expect(onDecide.mock.calls[0]?.[0]).toStrictEqual({
+      ids: [expect.any(String)],
+      result: "applied",
+      waive: { note: undefined },
+    });
     expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
   });
 
@@ -1418,5 +1424,183 @@ describe("ReviewStage comments", () => {
     drag(150);
     expect(onResolve).toHaveBeenCalledWith("m1");
     expect(onDecide).not.toHaveBeenCalled();
+  });
+});
+
+describe("ReviewStage held cut feedback", () => {
+  const cutAnyway = () => screen.getByRole("button", { name: "Cut anyway" });
+  const withRisk = QUEUE_ITEMS.map((i) =>
+    i.id === "p2"
+      ? { ...i, risk: { rank: 3 as const, reason: "Join may be audible" } }
+      : i,
+  );
+  const held: ReviewItem[] = [
+    { id: "c1", kind: "check", at: 0, savedSeconds: 0, transcript: true },
+    ...EXTRA_KIND_ITEMS.filter((i) => i.id === "r1" || i.id === "k1"),
+  ];
+
+  it("calls onHold once with the count when a bulk is held behind the check", async () => {
+    const onHold = vi.fn();
+    const onDecide = vi.fn();
+    setup({ initialItems: withRisk, onHold, onDecide });
+    const bulk = screen.getByRole("button", { name: /^Cut \d+ clean edits?$/ });
+    const count = Number(
+      /\d+/.exec(
+        bulk.getAttribute("aria-label") ?? bulk.textContent ?? "",
+      )?.[0],
+    );
+    expect(count).toBeGreaterThan(1);
+    await userEvent.click(bulk);
+    expect(onDecide).not.toHaveBeenCalled();
+    expect(onHold).toHaveBeenCalledTimes(1);
+    expect(onHold).toHaveBeenCalledWith(count);
+  });
+
+  it("calls onHold once with the group count for Cut all N", async () => {
+    const onHold = vi.fn();
+    setup({ initialItems: QUEUE_ITEMS, initialSelectedId: "p1", onHold });
+    await userEvent.click(screen.getByRole("button", { name: "Cut all 3" }));
+    expect(onHold).toHaveBeenCalledTimes(1);
+    expect(onHold).toHaveBeenCalledWith(3);
+  });
+
+  it("calls onHold once with 1 for Cut this one", async () => {
+    const onHold = vi.fn();
+    setup({ initialItems: held, initialSelectedId: "r1", onHold });
+    await userEvent.click(
+      screen.getAllByRole("button", { name: "Cut this one" })[0] as HTMLElement,
+    );
+    expect(onHold).toHaveBeenCalledTimes(1);
+    expect(onHold).toHaveBeenCalledWith(1);
+  });
+
+  it("calls onHold once with 1 for Enter on a held card", () => {
+    const onHold = vi.fn();
+    const { press } = setup({ initialItems: QUEUE_ITEMS, onHold });
+    press("Enter");
+    expect(onHold).toHaveBeenCalledTimes(1);
+    expect(onHold).toHaveBeenCalledWith(1);
+  });
+
+  it("does not call onHold again for repeated Enter on an armed card", () => {
+    const onHold = vi.fn();
+    const { press } = setup({ initialItems: QUEUE_ITEMS, onHold });
+    press("Enter");
+    press("Enter");
+    press("Enter", { repeat: true });
+    expect(onHold).toHaveBeenCalledTimes(1);
+  });
+
+  it("calls no onHold for a Keep or a Lower, which the check does not gate", async () => {
+    const onHold = vi.fn();
+    const first = setup({ initialItems: QUEUE_ITEMS, onHold });
+    await userEvent.click(screen.getByRole("button", { name: "Keep" }));
+    expect(onHold).not.toHaveBeenCalled();
+    first.unmount();
+    const { press } = setup({
+      onHold,
+      initialItems: [
+        { id: "c1", kind: "check", at: 0, savedSeconds: 0, transcript: true },
+        { id: "s1", kind: "sound", at: 5, savedSeconds: 0, suggested: "lower" },
+      ],
+      initialSelectedId: "s1",
+    });
+    press("Enter");
+    expect(onHold).not.toHaveBeenCalled();
+  });
+
+  it("calls no onHold when the check is closed", () => {
+    const onHold = vi.fn();
+    const { press } = setup({ initialItems: QUEUE_CHECKED, onHold });
+    press("Enter");
+    expect(onHold).not.toHaveBeenCalled();
+  });
+
+  it("moves focus to Cut anyway when a bulk arms the gate", async () => {
+    setup({ initialItems: withRisk });
+    await userEvent.click(
+      screen.getByRole("button", { name: /^Cut \d+ clean edits?$/ }),
+    );
+    expect(cutAnyway()).toHaveFocus();
+  });
+
+  it("moves focus to Cut anyway when Cut all N arms the gate", async () => {
+    setup({ initialItems: QUEUE_ITEMS, initialSelectedId: "p1" });
+    await userEvent.click(screen.getByRole("button", { name: "Cut all 3" }));
+    expect(cutAnyway()).toHaveFocus();
+  });
+
+  it("moves focus to Cut anyway when Cut this one arms the gate", async () => {
+    setup({ initialItems: held, initialSelectedId: "r1" });
+    await userEvent.click(
+      screen.getAllByRole("button", { name: "Cut this one" })[0] as HTMLElement,
+    );
+    expect(cutAnyway()).toHaveFocus();
+  });
+
+  it("moves focus to Cut anyway when Enter arms the gate", () => {
+    const { press } = setup({ initialItems: QUEUE_ITEMS });
+    press("Enter");
+    expect(cutAnyway()).toHaveFocus();
+  });
+
+  it("never cuts on the first Enter and cuts on the second, activating Cut anyway", async () => {
+    const onDecide = vi.fn();
+    const { press } = setup({ initialItems: QUEUE_ITEMS, onDecide });
+    press("Enter");
+    expect(onDecide).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Enter}");
+    expect(onDecide).toHaveBeenCalledTimes(1);
+    expect(onDecide.mock.calls[0]?.[0].waive).toBeDefined();
+  });
+
+  it("clears the armed prompt on Escape without cutting, and the next Enter arms again", () => {
+    const onDecide = vi.fn();
+    const onHold = vi.fn();
+    const { press } = setup({ initialItems: QUEUE_ITEMS, onDecide, onHold });
+    press("Enter");
+    expect(cutAnyway()).toBeInTheDocument();
+    press("Escape");
+    expect(screen.queryByRole("button", { name: "Cut anyway" })).toBeNull();
+    expect(onDecide).not.toHaveBeenCalled();
+    press("Enter");
+    expect(cutAnyway()).toBeInTheDocument();
+    expect(onHold).toHaveBeenCalledTimes(2);
+  });
+
+  it("lets Escape through when nothing is armed", () => {
+    const { stage } = setup({ initialItems: QUEUE_ITEMS });
+    const seen = vi.fn();
+    document.onkeydown = seen;
+    expect(fireEvent.keyDown(stage, { key: "Escape" })).toBe(true);
+    expect(seen).toHaveBeenCalledTimes(1);
+    document.onkeydown = null;
+  });
+
+  it("keeps Escape from reaching the keymap while it clears the prompt", () => {
+    const { press } = setup({ initialItems: QUEUE_ITEMS });
+    press("Enter");
+    const seen = vi.fn();
+    document.onkeydown = seen;
+    press("Escape");
+    expect(seen).not.toHaveBeenCalled();
+    document.onkeydown = null;
+  });
+
+  it("brings focus back to Cut anyway on Enter at the stage without cutting or holding again", () => {
+    const onDecide = vi.fn();
+    const onHold = vi.fn();
+    const { stage, press } = setup({
+      initialItems: QUEUE_ITEMS,
+      onDecide,
+      onHold,
+    });
+    press("Enter");
+    act(() => stage.focus());
+    expect(cutAnyway()).not.toHaveFocus();
+    press("Enter");
+    expect(cutAnyway()).toHaveFocus();
+    expect(onDecide).not.toHaveBeenCalled();
+    expect(onHold).toHaveBeenCalledTimes(1);
   });
 });

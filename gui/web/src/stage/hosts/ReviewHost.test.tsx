@@ -833,6 +833,19 @@ describe("Review host transcript check", () => {
     },
   );
 
+  it("says a non-error toast when a cut is held behind the open check, with no request sent", async () => {
+    server.status = "pending";
+    mount();
+    await checks();
+    expect(toast()).toBeUndefined();
+    press("Enter");
+    expect(await cutAnyway()).toBeVisible();
+    await waitFor(() => expect(toast()).toBeTruthy());
+    expect(useDawStore.getState().feedbackToast?.tone).not.toBe("error");
+    expect(toast()).not.toMatch(/Cut again/);
+    expect(wire.post).not.toHaveBeenCalled();
+  });
+
   it("asks for Cut anyway at once; sends no approve when the waive fails, and asks again on the next cut", async () => {
     server.status = "pending";
     server.waiveFails = true;

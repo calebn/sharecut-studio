@@ -159,3 +159,17 @@ describe("ActionPrompt note", () => {
     expect(onConfirm.mock.calls).toEqual([["Reviewed the audio"]]);
   });
 });
+
+describe("ActionPrompt held keys", () => {
+  it("ignores an auto-repeated Enter on Cut anyway and confirms a deliberate one", async () => {
+    const onConfirm = vi.fn();
+    render(<ActionPrompt verb="cut" onConfirm={onConfirm} />);
+    const cut = screen.getByRole("button", { name: "Cut anyway" });
+    cut.focus();
+    const repeated = fireEvent.keyDown(cut, { key: "Enter", repeat: true });
+    expect(repeated).toBe(false);
+    expect(onConfirm).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Enter}");
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+});
