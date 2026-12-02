@@ -84,16 +84,19 @@ def test_a_track_whose_pool_cannot_be_measured_is_not_waited_for(tmp_path, monke
 
 def test_approve_refuses_while_room_tone_is_measured(tmp_path, monkeypatch):
     from pause_policy_public_helpers import workspace
-    from podcast_mcp.services.document import EditService
+    from podcast_mcp.services.document_sync.handlers.edits import (
+        apply_suggested_actions,
+        approve_edits,
+    )
 
     project = _two_speakers(tmp_path)
     monkeypatch.setattr(room_tone, "await_room_tone_pools", lambda *_a, **_k: ["host"])
-    service = EditService(workspace(project))
+    ws = workspace(project)
 
     with pytest.raises(RoomToneMeasuringError, match="Approve again"):
-        service.approve(["any"])
+        approve_edits(ws, {"ids": ["any"]})
     with pytest.raises(RoomToneMeasuringError):
-        service.apply_suggested_actions()
+        apply_suggested_actions(ws, {"_boundary_intent": "programmatic"})
 
 
 def test_the_preview_route_answers_measuring_with_a_retry(tmp_path, monkeypatch):

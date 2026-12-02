@@ -409,13 +409,7 @@ class EditService(CutMutatingService):
         ``unsure_out`` is the bulk guard (``skip_unsure``): a pending cut that covers an
         unsure transcript word is not applied, stays pending and is listed there with
         reason ``unsure_word``; the rest apply as one history step.
-
-        A dialogue track whose room tone is still being measured refuses with
-        ``room_tone_measuring``, so the cut fills from the same pool its preview played (#4874).
-        This only checks: callers wait first, outside the project lock
-        (``await_room_tone_pools``), which also queues a missing pool.
         """
-        self._require_room_tone()
         line = unsure_word_confidence(self.ws.effective_config())
         if unsure_out is not None:
             with self.ws.transaction():  # the saved words decide, not the caller's view
@@ -480,17 +474,6 @@ class EditService(CutMutatingService):
                 raise held.for_delivery("saved") from held
             raise
 
-    def _require_room_tone(self) -> None:
-        """Refuse while a pool is being recorded; queue nothing and wait for nothing."""
-        from podcast_mcp.engines.room_tone import require_room_tone_pools
-
-        require_room_tone_pools(
-            self.ws.project,
-            wait_sec=0.0,
-            schedule=False,
-            message="Measuring room tone for this episode. Approve again in a moment.",
-        )
-
     def apply_suggested_actions(
         self,
         ids: list[str] | None = None,
@@ -543,7 +526,6 @@ class EditService(CutMutatingService):
                 and (decision_policy(e) is not None)
             )
 
-        self._require_room_tone()
         result = SuggestedActionsResult()
         with self.ws.transaction() as project:
             listed = [e for e in project.edit_decisions if pending(e)]

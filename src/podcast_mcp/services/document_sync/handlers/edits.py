@@ -25,11 +25,13 @@ from podcast_mcp.services.document import (
     SuppressLowAudibilityResult,
     TimelineService,
     insert_saved_segment,
+    require_approval_room_tone,
 )
 from podcast_mcp.util.coded_error import CodedValueError
 
 
 def approve_edits(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+    require_approval_room_tone(ws.project)
     ids = list(p["ids"])
     hold_blocked = p.get("hold_blocked") is True
     skip_unsure = p.get("skip_unsure") is True
@@ -85,6 +87,7 @@ def approve_edits(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
 
 
 def apply_suggested_actions(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+    require_approval_room_tone(ws.project)
     ids = p.get("ids")
     return (
         EditService(ws)
