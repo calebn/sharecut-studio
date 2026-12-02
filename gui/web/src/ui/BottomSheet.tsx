@@ -49,7 +49,7 @@ export type SheetPlacement = "sheet" | "column";
 const TOUCH_MIN_REM = 2.75;
 const HALF_MAX_REM = 26.25;
 const FULL_MAX_REM = 56.25;
-export const LARGE_TEXT_ROOT_PX = 36;
+export const LARGE_TEXT_ROOT_PX = 32;
 
 const DETENT_RANK: Record<DrawerDetent, number> = { peek: 0, half: 1, full: 2 };
 
@@ -229,8 +229,8 @@ export function BottomSheet({
   const [tight, setTight] = useState(false);
   const tightRef = useRef(false);
   const current = crowded && asked === "half" ? "full" : asked;
-  const watchSlot = open && drawer != null && asked !== "peek";
-  const canFull = drawer?.detents.includes("full") ?? false;
+  const watchSlot = open && requested != null && asked !== "peek";
+  const canFull = requested?.detents.includes("full") ?? false;
   const settleSlot = (nextCrowded: boolean, nextTight: boolean) => {
     tightRef.current = nextTight;
     setCrowded(nextCrowded);
