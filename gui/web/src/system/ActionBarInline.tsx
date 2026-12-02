@@ -203,6 +203,9 @@ export function ActionPrompt({
           type="submit"
           variant="primary"
           disabledReason={confirmDisabledReason}
+          onKeyDown={(event) => {
+            if (event.repeat) event.preventDefault();
+          }}
           {...reason.describedBy}
         >
           {def.icon ? <SystemIcon name={def.icon} size={16} /> : null}

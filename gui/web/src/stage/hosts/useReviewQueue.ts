@@ -102,6 +102,8 @@ const LEFT_AS_IS = "Left as it is. Nobody is talking over it.";
 const RELOAD_FAILED =
   "Undone, but the words did not reload. Reload the project to see them.";
 const HOST_CHECKS_WORD = "The host checks the unsure word first.";
+const heldMessage = (count: number) =>
+  `${count === 1 ? "1 edit waits" : `${count} edits wait`} for the transcript check. Cut anyway, or check the transcript first.`;
 const CUT_AGAIN = "The transcript isn't checked yet. Cut again to cut anyway.";
 
 const rangeOf = (e: PendingEditView) =>
@@ -632,6 +634,10 @@ export function useReviewQueue(guestShare = false) {
       : undefined;
   };
 
+  const onHold = useStableCallback((count: number) => {
+    useDawStore.getState().announceStatus(heldMessage(count));
+  });
+
   const onDecide = useStableCallback(async (intent: ReviewIntent) => {
     const live = useDawStore.getState();
     if (live.projectPath !== projectPath || live.projectEpoch !== projectEpoch)
@@ -929,6 +935,7 @@ export function useReviewQueue(guestShare = false) {
       attention,
       ...comments.stageProps,
       onDecide,
+      onHold,
       onHear,
       onSelectTake,
       onOpenInEdit,
