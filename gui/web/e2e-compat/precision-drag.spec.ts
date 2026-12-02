@@ -7,6 +7,7 @@ import {
 } from "@playwright/test";
 import { e2eProjectPath } from "../e2e/env";
 import { type Finger, newFinger, type Point, twoFingers } from "../e2e/finger";
+import { waitForSettledLayout } from "../e2e/inspectorResponsiveEvidence";
 import {
   createRelocatedE2eProject,
   removeRelocatedE2eProject,
@@ -118,7 +119,9 @@ async function trimEndAt(page: Page, finger: Finger, clip: Clip) {
   await finger.down(body);
   await page.waitForTimeout(60);
   await finger.up();
-  await page.waitForTimeout(700);
+  const handle = page.locator(trimEnd(clip));
+  await expect(handle).toBeVisible();
+  await waitForSettledLayout(handle);
   return centerOf(page, trimEnd(clip));
 }
 
@@ -144,7 +147,7 @@ test("jog: moves a trim end exactly one 10 ms step and saves it", async ({
   );
   await expect(page.locator("[data-hit-armed]")).toHaveCount(1);
   await expect(precisionLayer(page)).toHaveAttribute("data-mode", "precision");
-  await page.waitForTimeout(400);
+  await waitForSettledLayout(precisionLayer(page));
   await frame(page, info, `precision-${variant}-armed-${browserName}`);
   await finger.up();
   const pad = await page.locator(".precision-jog-pad").boundingBox();
@@ -163,7 +166,9 @@ test("jog: moves a trim end exactly one 10 ms step and saves it", async ({
   await expect
     .poll(async () => savedEnd(page, clip.id), { timeout: 60_000 })
     .toBeCloseTo(clip.source_end - 0.01, 6);
-  await page.waitForTimeout(500);
+  await waitForSettledLayout(
+    page.locator(`${lane} [data-clip-id="${clip.id}"]`),
+  );
   await frame(page, info, `precision-${variant}-saved-${browserName}`);
   const after = await savedEnd(page, clip.id);
   json(info, `precision-${variant}-one-step-${browserName}`, {

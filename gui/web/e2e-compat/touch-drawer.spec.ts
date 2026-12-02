@@ -20,6 +20,7 @@ import {
   createRelocatedE2eProject,
   removeRelocatedE2eProject,
 } from "../e2e/liveProject";
+import { settleAnimations } from "../e2e/motion";
 import { openPhoneTimeline } from "../e2e/phoneTimeline";
 import { switchE2eProject } from "../e2e/shareableProject";
 import { inspectSelectionByKey, openProject } from "../e2e/stageNav";
@@ -645,7 +646,7 @@ test("the half sheet leaves the selection in view; the dock detent keeps its ver
       // The grip toggles half and dock; the dock detent keeps its verbs.
       await grip(page).click();
       await expect(sheet(page)).toHaveAttribute("data-detent", "dock");
-      await page.waitForTimeout(500);
+      await settleAnimations(sheet(page));
       await record("dock");
       await expect(sheetDock(page)).toBeVisible();
       await expect(
@@ -684,9 +685,8 @@ test("dragging the grip down past the dock clears the selection: portrait-390", 
   await finger.down(from);
   await finger.slide({ x: from.x, y: from.y + 380 }, 12, 16);
   await finger.up();
-  await page.waitForTimeout(700);
-  await frame(page, info, `swipe-dismiss-${browserName}`);
   await expect(sheet(page)).toHaveCount(0);
+  await frame(page, info, `swipe-dismiss-${browserName}`);
   await expect(page.locator(`${lane} .clip-block.selected`)).toHaveCount(0);
 });
 
@@ -859,7 +859,7 @@ test("both themes and reduced motion with the sheet open", async ({
     await grip(page).focus();
     await page.keyboard.press("End");
     await expect(sheet(page)).toHaveAttribute("data-detent", "full");
-    await page.waitForTimeout(600);
+    await settleAnimations(sheet(page));
     const axeFull = await analyze();
     rows.push({
       motion,

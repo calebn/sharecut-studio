@@ -4,8 +4,8 @@
   "files": {
     "gui/web/e2e-compat/action-bar-lifecycle.spec.ts": 1,
     "gui/web/e2e-compat/compact-history-persistence.spec.ts": 1,
-    "gui/web/e2e-compat/precision-drag.spec.ts": 13,
-    "gui/web/e2e-compat/touch-drawer.spec.ts": 24,
+    "gui/web/e2e-compat/precision-drag.spec.ts": 10,
+    "gui/web/e2e-compat/touch-drawer.spec.ts": 21,
     "gui/web/e2e-compat/touch-grammar.spec.ts": 21,
     "gui/web/e2e-compat/touch-pinch.spec.ts": 7,
     "gui/web/e2e-compat/touch-strip-stacking.spec.ts": 1,
