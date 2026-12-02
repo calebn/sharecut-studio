@@ -64,6 +64,11 @@ const AXIS_LOOPS: Record<string, { loops: number; reason: string }> = {
     reason:
       "#4042 checks Player target geometry and load shift at 100%, 150% and 200% text with both inputs at two widths. The relocated Undo tip is checked at default and 200% text.",
   },
+  "record-lobby.spec.ts": {
+    loops: 1,
+    reason:
+      "the Join sheet scroll shadow uses each theme's overlay color, so one short viewport checks the painted edge and its disappearance in both themes (#3834)",
+  },
   "record-guest-leave.spec.ts": {
     loops: 1,
     reason:
