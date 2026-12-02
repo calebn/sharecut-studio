@@ -24,15 +24,15 @@ See [docs/setup.md](../docs/setup.md) for details.
 
 ## Model setup per harness
 
-Model names, effort and panel makeup differ by harness, so each harness keeps
-its own setup and this shared bundle holds none. The shared skills and
-[Poteto companion](skills/sharecut-poteto/SKILL.md) stay model-agnostic.
+Model names, effort and panel makeup differ by harness, so this shared bundle
+holds none. Each harness reads its setup from the place below. The shared skills
+and [Poteto companion](skills/sharecut-poteto/SKILL.md) stay model-agnostic.
 
 | Harness | Where its model setup lives | In this repo |
 |---------|-----------------------------|--------------|
 | Cursor | [`.cursor/rules/pstack-models.mdc`](../.cursor/rules/pstack-models.mdc), an alwaysApply rule | Yes |
-| Codex | `~/.agents/pstack-models.md` and the Codex model-routing profile under `~/.agents/model-routing/` | No, per machine |
-| Claude Code | `pstack-models.md` in the Claude project docs (Haiku, Sonnet and Opus panel seats) | No, per project |
+| Codex | `~/.agents/pstack-models.md`, written by `/setup-pstack` | No, per machine |
+| Claude Code | The same `~/.agents/pstack-models.md`, its lines mapped to Claude Code's own tiers | Tier guard only: [`.claude/hooks/agent-model-guard.sh`](../.claude/hooks/agent-model-guard.sh) |
 
 Native poteto reads `~/.cursor/rules/pstack-models.mdc` in Cursor. Autopilot and
 cloud VMs have no `~/.cursor/rules/`, so copy the workspace
