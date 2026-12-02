@@ -108,7 +108,10 @@ def require_episode_project_file(path: Path | str, *, require_utf8: bool = False
     original = Path(path).expanduser()
     resolved = resolve_project_path(path)
     if resolved.name != EPISODE_PROJECT_FILENAME:
-        raise ValueError(f"expected {EPISODE_PROJECT_FILENAME}, got {resolved.name!r}")
+        raise CodedValueError(
+            f"expected {EPISODE_PROJECT_FILENAME}, got {resolved.name!r}",
+            code="project_folder_missing" if not original.exists() else "project_not_a_folder",
+        )
     adopt_retired_entry_file(resolved, require_utf8=require_utf8)
     if not resolved.is_file():
         if original.is_dir():

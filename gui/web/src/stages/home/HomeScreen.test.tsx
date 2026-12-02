@@ -36,7 +36,7 @@ import {
   UNSUPPORTED_SENTENCE,
   UNSUPPORTED_STATUS,
 } from "../../test/unsupportedStatus";
-import { ApiError } from "../../utils/apiError";
+import { ApiError, FOLDER_NOT_FOUND, PATH_IS_FILE } from "../../utils/apiError";
 import {
   _resetHomeVisitCountForTests,
   HOME_SCREEN_HINT_DISMISSED_KEY,
@@ -45,6 +45,7 @@ import {
 import { takeAutoRun, takeOpenStage } from "../../utils/openIntent";
 import { writeSoundScanStart } from "../prepare/soundScan";
 import { HomeScreen, SETUP_DISMISSED_KEY } from "./HomeScreen";
+import { NOT_AN_EPISODE } from "./OpenOther";
 
 const tauri = vi.hoisted(() => ({ on: false }));
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => tauri.on }));
@@ -568,6 +569,49 @@ describe("HomeScreen", () => {
       await waitFor(() => expect(assign).toHaveBeenCalled());
       expect(open).toHaveBeenLastCalledWith(EP);
     });
+
+    it.each([
+      ["project_folder_missing", FOLDER_NOT_FOUND, "couldn't find that folder"],
+      [
+        "project_not_a_folder",
+        PATH_IS_FILE,
+        "That path is a file, not a folder",
+      ],
+      [
+        "project_not_found",
+        NOT_AN_EPISODE,
+        "That folder has no ShareCut episode",
+      ],
+      [
+        "project_path_invalid",
+        NOT_AN_EPISODE,
+        "That folder has no ShareCut episode",
+      ],
+    ])(
+      "answers %s with its own sentence on the field, never the server's text",
+      async (code, sentence, literal) => {
+        const user = userEvent.setup();
+        pick.mockResolvedValue({ unavailable: true });
+        open.mockRejectedValueOnce(
+          new ApiError("no such thing at /secret/path", code, 400),
+        );
+        render(<HomeScreen />);
+        await user.click(
+          await screen.findByRole("button", { name: "Open other…" }),
+        );
+        const field = await screen.findByRole("textbox", {
+          name: "Folder of the episode",
+        });
+        await user.type(field, "/ws/nope{Enter}");
+        const alert = await screen.findByRole("alert");
+        expect(alert).toHaveTextContent(sentence);
+        expect(alert).toHaveTextContent(literal);
+        expect(alert.textContent).not.toContain("/secret/path");
+        expect(field).toHaveAttribute("aria-invalid", "true");
+        expect(field).toHaveAccessibleDescription(sentence);
+        expect(screen.getAllByRole("alert")).toHaveLength(1);
+      },
+    );
 
     it("opens the path field at once when Studio sent the person here", async () => {
       vi.stubGlobal("location", {
@@ -1683,6 +1727,46 @@ describe("HomeScreen", () => {
           "That episode's folder has moved.",
         );
       }
+    });
+
+    it("shows Find after a failed reveal, once the list flags the folder as moved", async () => {
+      const user = userEvent.setup();
+      reveal.mockRejectedValueOnce(
+        new ApiError("gone", "project_not_found", 404),
+      );
+      list
+        .mockResolvedValueOnce([recent()])
+        .mockResolvedValue([recent({ folder_missing: true })]);
+      render(<HomeScreen />);
+      await user.click(
+        within(await openMenu(user)).getByRole("menuitem", {
+          name: "Reveal in folder",
+        }),
+      );
+      expect(await screen.findByRole("button", { name: /Find/ })).toBeVisible();
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Use Find… on its card to choose the new folder",
+      );
+    });
+
+    it("shows Find after a failed duplicate, once the list flags the folder as moved", async () => {
+      const user = userEvent.setup();
+      duplicate.mockRejectedValueOnce(
+        new ApiError("gone", "project_not_found", 404),
+      );
+      list
+        .mockResolvedValueOnce([recent()])
+        .mockResolvedValue([recent({ folder_missing: true })]);
+      render(<HomeScreen />);
+      await user.click(
+        within(await openMenu(user)).getByRole("menuitem", {
+          name: "Duplicate",
+        }),
+      );
+      expect(await screen.findByRole("button", { name: /Find/ })).toBeVisible();
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Use Find… on its card to choose the new folder",
+      );
     });
 
     it("keeps Try again for a copy that failed for another reason", async () => {

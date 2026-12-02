@@ -7,6 +7,13 @@ import {
 } from "../desktop/useDesktopCloseGuard";
 import { shareProjectKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
+import {
+  ApiError,
+  FOLDER_NOT_FOUND,
+  PATH_IS_FILE,
+  PROJECT_FOLDER_MISSING_CODE,
+  PROJECT_NOT_A_FOLDER_CODE,
+} from "../utils/apiError";
 import { clearRegisteredCommands, execute } from "./execute";
 import { PROJECT_CLOSE_TIMEOUT_MS, PROJECT_NEW_RETRY_MS } from "./projectMedia";
 import { runAndAnnounceRefusal } from "./refusal";
@@ -321,6 +328,37 @@ describe("project.open", () => {
     });
     expect(assign).not.toHaveBeenCalled();
   });
+  it.each([
+    [PROJECT_FOLDER_MISSING_CODE, FOLDER_NOT_FOUND],
+    [PROJECT_NOT_A_FOLDER_CODE, PATH_IS_FILE],
+  ])("says what was wrong with a picked path (%s)", async (code, sentence) => {
+    pickMock.mockResolvedValue({ project_path: "/tmp/ep/episode.sharecut" });
+    openMock.mockRejectedValue(new ApiError("raw /secret/path", code, 400));
+    expect((await execute("project.open")).status).toBe("ok");
+    await waitFor(() => {
+      expect(useDawStore.getState().statusAnnouncement).toBe(
+        `Open failed: ${sentence}`,
+      );
+    });
+  });
+
+  it.each([
+    [PROJECT_FOLDER_MISSING_CODE, FOLDER_NOT_FOUND],
+    [PROJECT_NOT_A_FOLDER_CODE, PATH_IS_FILE],
+  ])(
+    "says what was wrong when the picker itself refuses (%s)",
+    async (code, sentence) => {
+      pickMock.mockRejectedValue(new ApiError("raw /secret/path", code, 400));
+      expect((await execute("project.open")).status).toBe("ok");
+      await waitFor(() => {
+        expect(useDawStore.getState().statusAnnouncement).toBe(
+          `Open failed: ${sentence}`,
+        );
+      });
+      expect(openMock).not.toHaveBeenCalled();
+    },
+  );
+
   describe("with a path", () => {
     const GUARDED = "http://127.0.0.1:8765/?project=old&sc_close_guard=host";
 

@@ -282,6 +282,21 @@ def test_require_episode_project_file_basename(tmp_path):
         assert "episode.sharecut" in str(exc)
 
 
+def test_require_episode_project_file_codes_a_missing_folder(tmp_path):
+    with pytest.raises(ValueError, match=r"expected episode\.sharecut, got 'nope'") as raised:
+        require_episode_project_file(tmp_path / "nope")
+    assert raised.value.code == "project_folder_missing"
+    assert str(tmp_path) not in str(raised.value)
+
+
+def test_require_episode_project_file_codes_a_path_that_is_a_file(tmp_path):
+    clip = tmp_path / "clip.wav"
+    clip.write_bytes(b"RIFF")
+    with pytest.raises(ValueError, match=r"expected episode\.sharecut, got 'clip\.wav'") as raised:
+        require_episode_project_file(clip)
+    assert raised.value.code == "project_not_a_folder"
+
+
 def test_require_episode_project_file_renames_the_retired_name(tmp_path):
     retired = tmp_path / RETIRED_PROJECT_FILENAME
     retired.write_text("{}", encoding="utf-8")

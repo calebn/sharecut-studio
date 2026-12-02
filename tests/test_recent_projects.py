@@ -805,7 +805,7 @@ def test_duplicate_keeps_symlinks_as_links_instead_of_following_them(local, tmp_
 def test_duplicate_refuses_a_path_that_is_not_an_episode(local, tmp_path):
     res = local.post("/api/projects/recent/duplicate", json={"path": str(tmp_path / "x.json")})
     assert res.status_code == 400
-    assert res.headers[CODE] == "project_path_invalid"
+    assert res.headers[CODE] == "project_folder_missing"
 
 
 def test_reveal_shows_the_project_file_in_the_file_manager(local, tmp_path, monkeypatch):

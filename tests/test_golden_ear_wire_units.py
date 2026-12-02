@@ -456,8 +456,8 @@ def test_resolve_project_file_wire(tmp_path):
     assert dump(missing) == dump(
         {
             "raised": {
-                "type": "ValueError",
-                "code": None,
+                "type": "CodedValueError",
+                "code": "project_folder_missing",
                 "message": "expected episode.sharecut, got 'missing'",
             }
         }
@@ -1053,7 +1053,7 @@ SCRIPT_CASES = {
         {
             "exit": 1,
             "stdout": "",
-            "stderr_last": "ValueError: expected episode.sharecut, got 'nope'",
+            "stderr_last": "podcast_mcp.util.coded_error.CodedValueError: expected episode.sharecut, got 'nope'",
         },
     ),
     "build_unknown_class": (
