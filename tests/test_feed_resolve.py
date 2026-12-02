@@ -926,6 +926,96 @@ def test_a_stored_art_value_that_is_not_a_plain_local_path_is_refused_and_never_
     assert "SECRET" not in getattr(view.channel["channel.image"].source, "why", "")
 
 
+@pytest.mark.parametrize("value", ["//[x.png", "//a\u2100b/x.png"])
+def test_a_stored_art_value_urlsplit_cannot_parse_is_a_blocker_not_a_crash(
+    tmp_path: Path, value: str
+) -> None:
+    view = _stored(tmp_path, "channel.image", value)
+
+    assert len(_blockers(view, "channel.image")) == 1
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["~nouser/SECRETDIR/x.png", "/tmp/SECRETDIR/" + "a" * 5000 + ".png"],
+    ids=["no-such-home", "name-too-long"],
+)
+@pytest.mark.parametrize("key", ["channel.image", "item.image"])
+def test_a_stored_art_path_the_system_cannot_resolve_is_a_blocker_that_never_leaks(
+    tmp_path: Path, key: str, value: str
+) -> None:
+    view = _stored(tmp_path, key, value)
+
+    assert len(_blockers(view, key)) == 1
+    assert all("SECRETDIR" not in f.message and "/tmp" not in f.message for f in view.findings)
+
+
+HOSTILE = [
+    "https://tokx:secx\uff03@h.example/a.png?t=SECRETQ",
+    "https://tokx:secx@h.example/a.png?token=SECRETQ",
+    "https://h.example/a.png?token=SECRETQ ",
+    "https://h.example/\u00e9SECRETQ",
+    "https://h.example/SECRETQ/" + "a" * 2100,
+    "//[SECRETQ.png",
+    "https://[SECRETQ/x",
+    "ftp://tokx:secx@h.example/SECRETQ",
+]
+
+
+@pytest.mark.parametrize("value", HOSTILE)
+@pytest.mark.parametrize(
+    "key",
+    [
+        "channel.link",
+        "channel.newFeedUrl",
+        "channel.image",
+        "channel.mediaUrl",
+        "item.enclosure.url",
+        "item.image",
+    ],
+)
+def test_no_stored_url_refusal_holds_any_part_of_the_stored_value(
+    tmp_path: Path, key: str, value: str
+) -> None:
+    view = _stored(tmp_path, key, value)
+
+    texts = [f.message for f in view.findings]
+    texts += [getattr(r.source, "why", "") or "" for r in {**view.channel, **view.item}.values()]
+    for secret in ("tokx", "secx", "SECRETQ", "h.example", "\uff03"):
+        assert all(secret not in t for t in texts), (key, value, secret)
+
+
+def test_every_message_a_field_rule_raises_is_on_the_refusal_allow_list() -> None:
+    import ast
+
+    from podcast_mcp.feed import resolve as module
+
+    root = Path(module.__file__).parent
+    unlisted = []
+    for path in (root / name for name in ("extras.py", "fields.py", "urls.py")):
+        for node in ast.walk(ast.parse(path.read_text())):
+            if not (
+                isinstance(node, ast.Raise)
+                and isinstance(node.exc, ast.Call)
+                and getattr(node.exc.func, "id", "") == "ValueError"
+                and node.exc.args
+            ):
+                continue
+            arg = node.exc.args[0]
+            if isinstance(arg, ast.Constant):
+                text = str(arg.value)
+            elif isinstance(arg, ast.JoinedStr):
+                text = "".join(
+                    str(p.value) if isinstance(p, ast.Constant) else "1" for p in arg.values
+                )
+            else:
+                continue
+            if not module.is_static_rule_message(text):
+                unlisted.append((path.name, text))
+    assert not unlisted, unlisted
+    assert module.is_static_rule_message("netloc 'x' contains invalid characters") is False
+
+
 def test_a_local_path_in_the_episode_image_is_not_exempt(tmp_path: Path) -> None:
     view = _stored(tmp_path, "item.image", str(tmp_path / "gone.png"))
 

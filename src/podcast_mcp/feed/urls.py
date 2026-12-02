@@ -18,14 +18,20 @@ _ASCII = re.compile(r"[\x21-\x7e]+")
 
 
 MAX_URL_LENGTH = 2000
+HTTPS_RULE = "must be an https address with no spaces or special characters"
+ART_RULE = "must be an https address or an existing .jpg or .png file"
 
 
 def check_https_url(value: str) -> str:
     if len(value) > MAX_URL_LENGTH:
         raise ValueError(f"must be at most {MAX_URL_LENGTH} characters")
-    parts = urlsplit(value)
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        # urlsplit's own message quotes the address, userinfo included; say the rule instead.
+        raise ValueError(HTTPS_RULE) from None
     if parts.scheme != "https" or not parts.netloc or not _ASCII.fullmatch(value):
-        raise ValueError("must be an https address with no spaces or special characters")
+        raise ValueError(HTTPS_RULE)
     return value
 
 
@@ -40,9 +46,14 @@ def check_art_ref(value: str) -> str:
     """An https address, or a .jpg or .png file on this machine (kept as an absolute path)."""
     if not is_local_art(value):
         return check_https_url(value)
-    path = Path(value).expanduser().resolve()
-    if path.suffix.lower() not in ART_EXTENSIONS or not path.is_file():
-        raise ValueError("must be an https address or an existing .jpg or .png file")
+    try:
+        path = Path(value).expanduser().resolve()
+        found = path.suffix.lower() in ART_EXTENSIONS and path.is_file()
+    except (RuntimeError, OSError):
+        # Their text names the local path or the home lookup; say the rule instead.
+        raise ValueError(ART_RULE) from None
+    if not found:
+        raise ValueError(ART_RULE)
     return str(path)
 
 

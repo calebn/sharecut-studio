@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -139,22 +140,67 @@ def _stored_limit_phrase(exc: ValidationError) -> str | None:
     return None
 
 
+_GENERIC_REFUSAL = "does not meet the field rules"
+# Every message the field rules raise on purpose. Anything else (a stdlib error such as
+# urlsplit's, which quotes the address it was given) is replaced, so a stored secret
+# cannot reach a finding. A test checks each raise in feed/*.py is listed here.
+_STATIC_RULE_MESSAGES = (
+    re.compile(
+        r"must be (text|a whole number|yes or no|an ISO 8601 date or time"
+        r"|an email address with a name, an @ and a domain"
+        r"|a language code of two or three letters, with an optional region"
+        r"|an https address with no spaces or special characters"
+        r"|an https address with ASCII characters only"
+        r"|an https address or an existing \.jpg or \.png file"
+        r"|at most \d+ characters|between 1 and \d+"
+        r"|a Podcast Taxonomy role: [\w, ]+)"
+    ),
+    re.compile(
+        r"must (start with a feed guid, such as the guid in the other show's feed"
+        r"|start with a node public key in hexadecimal"
+        r"|have exactly one place for the file name|not be empty|list one feed per line)"
+    ),
+    re.compile(
+        r"needs (\d+|\d+ to \d+|at least \d+) parts separated by spaces;"
+        r" see the example for this field"
+    ),
+    re.compile(
+        r"needs (the remote episode's guid as plain text with no control characters"
+        r"|an ISO 8601 date and time as its second part|a time zone on its date and time"
+        r"|a media type when the address does not end in a known extension)"
+    ),
+    re.compile(r"can only be yes; use unset to remove it"),
+    re.compile(r"[\w ]+ must be under \d+ characters"),
+)
+
+
+def is_static_rule_message(message: str) -> bool:
+    """True for a message one of our own field rules raises, none of which carries the value."""
+    return any(rule.fullmatch(message) for rule in _STATIC_RULE_MESSAGES)
+
+
 def _stored_refusal_phrase(exc: ValidationError) -> str | None:
     """A value the field's own rule refuses, in the rule's words; never the value, which may hold a secret."""
     first = exc.errors()[0]
     if first["type"] != "value_error":
         return None
-    return f"is not valid: {str(first['msg']).removeprefix('Value error, ')}"
+    message = str(first["msg"]).removeprefix("Value error, ")
+    return f"is not valid: {message if is_static_rule_message(message) else _GENERIC_REFUSAL}"
 
 
 def _is_missing_local_art(value: object) -> bool:
     """A plain local path to a .jpg or .png that is not there: no URL scheme, space, query or fragment."""
     if not isinstance(value, str) or not is_local_art(value) or value != value.strip():
         return False
-    if len(urlsplit(value).scheme) > 1 or "?" in value or "#" in value:
+    if "?" in value or "#" in value or value.startswith("//"):
         return False
-    path = Path(value)
-    return path.suffix.lower() in ART_EXTENSIONS and not path.expanduser().is_file()
+    try:
+        if len(urlsplit(value).scheme) > 1:
+            return False
+        path = Path(value)
+        return path.suffix.lower() in ART_EXTENSIONS and not path.expanduser().is_file()
+    except (ValueError, RuntimeError, OSError):
+        return False
 
 
 def _usable_pin(spec: FieldSpec, pin: Pin, res: Resolution) -> bool:
@@ -178,6 +224,9 @@ def _usable_pin(spec: FieldSpec, pin: Pin, res: Resolution) -> bool:
             res.refused_pins[spec.key] = phrase
             return True
         return False
+    except (RuntimeError, OSError):
+        res.refused_pins[spec.key] = f"is not valid: {_GENERIC_REFUSAL}"
+        return True
     return True
 
 

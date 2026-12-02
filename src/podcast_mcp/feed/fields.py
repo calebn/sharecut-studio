@@ -539,7 +539,10 @@ def _podcast_guid(res: Resolution) -> Auto:
     url = res.value("channel.feedUrl")
     if not isinstance(url, str):
         return Missing("Made from the feed address.", None)
-    return Found(podcast_guid(url), Derived(rule="the feed address"))
+    try:
+        return Found(podcast_guid(url), Derived(rule="the feed address"))
+    except ValueError:  # a stored hosting address its field refuses; that row carries the blocker
+        return Missing("Made from the feed address.", None)
 
 
 def _show(
