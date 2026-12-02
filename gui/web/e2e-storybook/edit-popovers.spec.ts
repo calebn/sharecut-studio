@@ -649,16 +649,16 @@ for (const width of [320, 393]) {
       surface.x + surface.width - 15.5,
     );
     expect(fan.scrolls).toBe(false);
-    // A caption limited only by the box's right edge would be at most as wide
-    // as that distance from its centre; a wider one is limited by its own cap.
+    // Where the gutters leave room for the 15 rem cap (360 px at this root),
+    // the cap alone sets the caption's width.
     const cap = fan.caption;
     const capLeft = cap?.left ?? 0;
     const capRight = cap?.right ?? 0;
     const boxRight = surface.x + surface.width;
-    if (width === 393) {
-      expect(capRight - capLeft).toBeGreaterThan(
-        boxRight - (capLeft + capRight) / 2 + 1,
-      );
+    const edgeLimit = 2 * (boxRight - 16 - (capLeft + capRight) / 2);
+    const capPx = 15 * LARGE_ROOT_PX;
+    if (edgeLimit >= capPx) {
+      expect(Math.abs(capRight - capLeft - capPx)).toBeLessThan(1);
     }
   });
 }
