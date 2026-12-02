@@ -1352,7 +1352,6 @@ def guest_pinnable(key: str, scope: Literal["show", "episode"], value: Any = Non
 
 
 def person_spec(scope: Literal["show", "episode"], key: str, attr: str) -> FieldSpec:
-    """The row for one attribute of one person, checked by that attribute's rule."""
     base = _SHOW_PERSON_PIN if scope == "show" else _PERSON_PIN
     return replace(base, key=key, value=_PERSON_VALUES[attr])
 
