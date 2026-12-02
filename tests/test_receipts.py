@@ -246,15 +246,16 @@ def test_an_edited_row_breaks_the_chain(run: Run, repo: Path, gh: Gh) -> None:
     assert "row 10: hash mismatch, row was edited" in reasons(err)
 
 
-def test_a_deleted_tail_row_leaves_the_lanes_short(run: Run, repo: Path, gh: Gh) -> None:
+def test_a_deleted_tail_lane_row_refuses_via_its_orphan_blob(run: Run, repo: Path, gh: Gh) -> None:
     full_ledger(run, repo)
-    path = ledger_file(repo)
-    path.write_text("\n".join(lines(repo)[:-1]) + "\n")
+    assert lane(run, repo, "audit", "perf", "a3", "FAIL")[0] == 0
+    sha = json.loads(lines(repo)[-1])["evidence"]["sha256"]
+    ledger_file(repo).write_text("\n".join(lines(repo)[:-1]) + "\n")
 
     code, _, err = gate(run)
 
     assert code == 1
-    assert "audit needs 2 distinct focus values, found 1" in reasons(err)
+    assert reasons(err) == [f"evidence blob {sha} has no row (a removed row?)"]
 
 
 def test_a_deleted_middle_row_is_a_gap(run: Run, repo: Path, gh: Gh) -> None:

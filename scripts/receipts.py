@@ -108,6 +108,7 @@ SKIP_PREFIX = "skipped:"
 CHECK_RUNS_JQ = '.check_runs[]|[.id,.name,.status,(.conclusion//""),(.app.slug//"")]|@tsv'
 CHECK_APP = "github-actions"
 EVIDENCE_REF = re.compile(r"commit:[0-9a-f]{7,40}|pr:\d+|https://github\.com/\S+")
+BLOB_NAME = re.compile(r"[0-9a-f]{64}")
 ORIGIN_REPO = re.compile(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$")
 
 
@@ -258,6 +259,14 @@ class Ledger:
         rows, problems = self.read()
         if not self.exists():
             problems.insert(0, f"no ledger for issue {self.issue}")
+        named = {r.evidence.sha256 for r in rows if r.evidence}
+        folder = self.blob("")
+        stored = sorted(p.name for p in folder.iterdir()) if folder.is_dir() else []
+        problems.extend(
+            f"evidence blob {name} has no row (a removed row?)"
+            for name in stored
+            if BLOB_NAME.fullmatch(name) and name not in named
+        )
         return rows, problems
 
     def store(self, source: Path) -> Evidence:
