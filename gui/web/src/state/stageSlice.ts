@@ -215,6 +215,9 @@ export const createStageSlice: StateCreator<
         pendingEditWordReveal: revealWord,
       };
     });
+    if (next === "record" && next !== prev && get().isPlaying) {
+      get().setIsPlaying(false);
+    }
     if (next !== prev && get().guestMode == null) {
       writeLastStage(get().projectPath, next);
     }

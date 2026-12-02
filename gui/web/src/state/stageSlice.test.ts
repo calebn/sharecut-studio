@@ -21,6 +21,23 @@ describe("stageSlice", () => {
     });
   });
 
+  it("pauses playback once on entering Record without moving the playhead", () => {
+    useDawStore.setState({ isPlaying: true, playheadSec: 7.5 });
+    st().openStage("record");
+    expect(st().stage).toBe("record");
+    expect(st().isPlaying).toBe(false);
+    expect(st().playheadSec).toBe(7.5);
+    st().setIsPlaying(true);
+    st().openStage("record");
+    expect(st().isPlaying).toBe(true);
+    st().openStage("edit");
+    expect(st().isPlaying).toBe(true);
+    st().setIsPlaying(false);
+    st().openStage("record");
+    st().openStage("edit");
+    expect(st().isPlaying).toBe(false);
+  });
+
   it("starts on Edit with nothing saved", () => {
     expect(st().stage).toBe("edit");
     expect(st().stageViews).toEqual({});
