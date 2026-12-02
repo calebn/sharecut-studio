@@ -389,6 +389,21 @@ def test_partials_never_read_primitives() -> None:
     assert not hits, "partials must not read primitives:\n" + "\n".join(hits)
 
 
+def test_placeholder_rule_uses_a_color_role() -> None:
+    """#5078: a `::placeholder` rule colours itself with a `--color-*` role, never a
+    primitive or a literal (stylelint already rejects raw hex in partials)."""
+    hits: list[str] = []
+    seen = 0
+    for path in _partial_files():
+        for d in _file_declarations(path):
+            if any("::placeholder" in p for p in d.preludes) and d.prop == "color":
+                seen += 1
+                if not re.fullmatch(r"var\(--color-[\w-]+\)", d.value.strip()):
+                    hits.append(f"{path.relative_to(ROOT)}:{d.line}: {d.value}")
+    assert seen, "base.css must declare the ::placeholder colour"
+    assert not hits, "placeholder colour must be a var(--color-*) role:\n" + "\n".join(hits)
+
+
 def test_color_roles_live_in_theme_tier_files() -> None:
     """tokens.css holds scale, layout and composite tokens; every --color-*
     role that maps a primitive lives in theme-dark/light/fixed.css."""

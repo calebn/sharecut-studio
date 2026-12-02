@@ -22,6 +22,10 @@
   --color-border-subtle: var(--color-border);
   /* Form fields: white and bordered on every pane. */
   --color-field: var(--primitive-white);
+  /* Placeholder ink in inputs and textareas (base.css). 4.72 on the Remap row
+     at 0.85 opacity over its hover tint, 5.28 to 6.73 on every static ground;
+     2.44 against typed ink. Not --color-text-secondary, which is hint ink. */
+  --color-placeholder: var(--primitive-neutral-700);
   /* Selected toggles, segments, and tabs: a neutral chip, never the accent.
      Chip text ≥4.5:1: primary 13.4:1, secondary 5.9:1. */
   --color-chip-selected: var(--primitive-neutral-150);
@@ -397,6 +401,10 @@
     --color-border-subtle: var(--color-border);
     /* Form fields: white and bordered on every pane. */
     --color-field: var(--primitive-white);
+    /* Placeholder ink in inputs and textareas (base.css). 4.72 on the Remap row
+       at 0.85 opacity over its hover tint, 5.28 to 6.73 on every static ground;
+       2.44 against typed ink. Not --color-text-secondary, which is hint ink. */
+    --color-placeholder: var(--primitive-neutral-700);
     /* Selected toggles, segments, and tabs: a neutral chip, never the accent.
        Chip text ≥4.5:1: primary 13.4:1, secondary 5.9:1. */
     --color-chip-selected: var(--primitive-neutral-150);

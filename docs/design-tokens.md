@@ -185,11 +185,21 @@ directly; the old `--bg-app`, `--bg-panel`, `--bg-elevated`, `--bg-lane`, and
 `--color-bg-elevated`) stay in `brand-tokens.css` because marketing, relay, and
 splash pages use them without the Studio ladder.
 
-Three roles sit beside the ladder:
+Four roles sit beside the ladder:
 
 - `--color-field` — form fields. White with a strong border in light mode;
   recessed below the pane in dark mode. `base.css` applies it (and the Plex
   sans family) to every input, select, and textarea at zero specificity.
+- `--color-placeholder` — placeholder ink. `base.css` applies it, with
+  `opacity: 1`, to every input and textarea `::placeholder` at zero
+  specificity. Dark `--primitive-neutral-425` (5.5 to 7.5:1 on every ground),
+  light `--primitive-neutral-700` (4.7:1 on the command palette Remap input,
+  which paints at 0.85 opacity over its hover row; 5.3 to 6.7:1 elsewhere).
+  Both stay at least 2:1 from typed ink. It is not `--color-text-secondary`:
+  that is the `.ui-field-hint` ink, and a placeholder in it would read like
+  hint copy. Disabled and locked inputs (the LanguagePicker at 0.55 opacity)
+  are inactive components, exempt from 4.5:1 under WCAG 1.4.3, and are not
+  special-cased.
 - `--color-chip-selected` / `--color-chip-selected-fg` — the default selected
   state for toggles, grouped segments, and selected rows: a neutral chip with
   full-strength text. Selection never uses the accent. `.ui-control`'s base
@@ -364,6 +374,10 @@ rename to the system. Don't do drive-by renames across the codebase.
 
 ## Changelog
 
+- 2026-12-02 — `--color-placeholder` role added (#5078): `base.css` paints
+  input and textarea placeholders with it at `opacity: 1`; new light primitive
+  `--primitive-neutral-700`; checked by `placeholderContrast.test.ts`,
+  `tests/test_brand_color_roles.py`, and `e2e-storybook/placeholder-contrast.spec.ts`.
 - 2026-09-21 — System established; primitive tier extracted
   (`primitives.css`, 70 values); `theme-dark.css`/`theme-light.css` rewired to
   reference primitives (all 154 tokens verified value-identical, zero visual

@@ -21,6 +21,10 @@
   --color-border-subtle: var(--color-border);
   /* Form fields recess below the pane they sit on. */
   --color-field: var(--primitive-neutral-925);
+  /* Placeholder ink in inputs and textareas (base.css). 5.5 on overlay, 6.3
+     raised, 6.8 base, 7.2 canvas, 7.5 sunken and field, 5.9 on the Remap row
+     at 0.85 opacity; 2.17 against typed ink, so it still reads as a hint. */
+  --color-placeholder: var(--primitive-neutral-425);
   /* Selected toggles, segments, and tabs: a lifted neutral chip, never the
      accent (orange is reserved for play, the playhead, and primary actions).
      Chip text ≥4.5:1: primary 9.6:1, secondary 5.0:1. */
