@@ -230,9 +230,12 @@ export async function setZoom(page: Page, steps: number): Promise<number> {
 export async function centerOf(page: Page, selector: string): Promise<Point> {
   const el = page.locator(selector).first();
   await el.evaluate((node) =>
-    node.scrollIntoView({ block: "center", inline: "center" }),
+    node.scrollIntoView({
+      behavior: "instant",
+      block: "center",
+      inline: "center",
+    }),
   );
-  await page.waitForTimeout(100);
   const box = await el.boundingBox();
   if (!box) throw new Error(`${selector} has no box`);
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
