@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ClipRow } from "../types/project";
 import {
   clipsForOriginTrack,
-  originalLaunchSourceSec,
+  originalSourceSec,
   sourceIdPointToTimeline,
   sourcePointToTimeline,
   sourceSecInClipToTimeline,
@@ -177,20 +177,20 @@ describe("Original launch inside inserted silence", () => {
   });
 
   it("uses the source join after an earlier skip and maps normally around it", () => {
-    expect(originalLaunchSourceSec([timed], 5, false)).toBe(7.75);
+    expect(originalSourceSec([timed], 5, true)).toBe(7.75);
     expect(timelinePointToSource([timed], 5.5)).toBeNull();
-    expect(originalLaunchSourceSec([timed], 5.25, false)).toBe(8);
-    expect(originalLaunchSourceSec([timed], 5.5, false)).toBe(8);
-    expect(originalLaunchSourceSec([timed], 6, false)).toBe(8);
-    expect(originalLaunchSourceSec([timed], 6.25, false)).toBe(8.25);
+    expect(originalSourceSec([timed], 5.25, true)).toBe(8);
+    expect(originalSourceSec([timed], 5.5, true)).toBe(8);
+    expect(originalSourceSec([timed], 6, true)).toBe(8);
+    expect(originalSourceSec([timed], 6.25, true)).toBe(8.25);
   });
 
   it("leaves bounded playback, explicit sources, and ordinary gaps unchanged", () => {
-    expect(originalLaunchSourceSec([timed], 5.5, true)).toBe(5.5);
+    expect(originalSourceSec([timed], 5.5, false)).toBeNull();
     expect(
-      originalLaunchSourceSec([{ ...timed, source_id: "take" }], 5.5, false),
-    ).toBe(5.5);
-    expect(originalLaunchSourceSec([timed], 2.5, false)).toBe(2.5);
+      originalSourceSec([{ ...timed, source_id: "take" }], 5.5, true),
+    ).toBeNull();
+    expect(originalSourceSec([timed], 2.5, true)).toBeNull();
   });
 
   it("uses a playable overlapping clip and does not guess among occurrences", () => {
@@ -200,7 +200,7 @@ describe("Original launch inside inserted silence", () => {
       timeline_start: 5,
       timeline_end: 6,
     });
-    expect(originalLaunchSourceSec([timed, overlap], 5.5, false)).toBe(10.5);
-    expect(originalLaunchSourceSec([timed, ...clips], 5.5, false)).toBe(5.5);
+    expect(originalSourceSec([timed, overlap], 5.5, true)).toBe(10.5);
+    expect(originalSourceSec([timed, ...clips], 5.5, true)).toBeNull();
   });
 });

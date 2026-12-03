@@ -10,6 +10,7 @@ type ProbeWindow = Window & {
   mediaSamples?: Sample[];
   rawPauses?: number[];
   rawStarts?: number[];
+  rawSeeks?: number[];
 };
 
 async function observeOriginal(page: Page): Promise<void> {
@@ -32,6 +33,17 @@ async function observeOriginal(page: Page): Promise<void> {
       }
       if (samples.length < 3000) requestAnimationFrame(() => observe(el));
     };
+    const seeks: number[] = [];
+    (window as ProbeWindow).rawSeeks = seeks;
+    const media = HTMLMediaElement.prototype;
+    const time = Object.getOwnPropertyDescriptor(media, "currentTime")!;
+    Object.defineProperty(media, "currentTime", {
+      ...time,
+      set(this: HTMLMediaElement, second: number) {
+        if (watched.has(this)) seeks.push(second);
+        time.set!.call(this, second);
+      },
+    });
     HTMLMediaElement.prototype.pause = new Proxy(
       HTMLMediaElement.prototype.pause,
       {
@@ -172,6 +184,41 @@ test("Original launch from an inserted timing hole", async ({ page }) => {
         () => (window as ProbeWindow).rawStarts ?? [],
       );
       expect(start).toBeCloseTo(5.75, 2);
+    },
+    switchE2eProject,
+    (prefix) => timedProject(prefix, 5, 0.75, 0.75),
+  );
+});
+
+test("Original seeks to the source join from a timing hole while playing", async ({
+  page,
+}) => {
+  await withShareableProject(
+    async (projectPath) => {
+      await observeOriginal(page);
+      await openProject(page, projectPath);
+      await setAudition(page, "raw");
+      await seekTo(page, 2);
+      await playButton(page).click();
+      const samples = () =>
+        page.evaluate(() => (window as ProbeWindow).mediaSamples ?? []);
+      await expect
+        .poll(async () => (await samples()).some(({ time }) => time >= 6.25))
+        .toBe(true);
+      await page.evaluate(() => {
+        (document.activeElement as HTMLElement | null)?.blur();
+        const seeks = (window as ProbeWindow).rawSeeks;
+        if (seeks) seeks.length = 0;
+      });
+      await page.keyboard.press("ArrowLeft");
+      await expect
+        .poll(() => page.evaluate(() => (window as ProbeWindow).rawSeeks))
+        .toContain(5.75);
+      await expect
+        .poll(async () =>
+          (await samples()).some(({ time }) => time > 5.8 && time < 6.2),
+        )
+        .toBe(true);
     },
     switchE2eProject,
     (prefix) => timedProject(prefix, 5, 0.75, 0.75),
