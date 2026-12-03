@@ -1026,7 +1026,8 @@ jobs:
     # Launching a packaged CLI may load extension code. Use a fresh runner with
     # only artifact access and no signing environment or checkout credentials.
     name: smoke-${{ matrix.name }}
-    if: ${{ needs.verify-source.outputs.smoke_required == 'true' && needs.bundle.result == 'success' }}
+    # Unsigned builds can skip the bundle job's preparation dependency.
+    if: ${{ !cancelled() && needs.verify-source.result == 'success' && needs.bundle.result == 'success' && needs.verify-source.outputs.smoke_required == 'true' }}
     needs: [verify-source, bundle]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15

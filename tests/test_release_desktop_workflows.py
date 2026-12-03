@@ -131,8 +131,8 @@ def test_release_smokes_installer_artifacts_outside_the_signing_job() -> None:
     job = jobs["smoke-packaged-cli"]
     assert job["needs"] == ["verify-source", "bundle"]
     assert job["if"] == (
-        "${{ needs.verify-source.outputs.smoke_required == 'true' "
-        "&& needs.bundle.result == 'success' }}"
+        "${{ !cancelled() && needs.verify-source.result == 'success' "
+        "&& needs.bundle.result == 'success' && needs.verify-source.outputs.smoke_required == 'true' }}"
     )
     assert job["runs-on"] == "${{ matrix.os }}"
     assert job["permissions"] == {"contents": "read", "actions": "read"}
