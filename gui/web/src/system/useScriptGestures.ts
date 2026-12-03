@@ -1,5 +1,5 @@
 import { type RefObject, useLayoutEffect, useMemo, useRef } from "react";
-import { LONG_PRESS_MS } from "../hooks/gestureConstants";
+import { LONG_PRESS_MS, SNAP_AFTER_SCROLL_MS } from "../hooks/gestureConstants";
 import { listenForDragInterrupt } from "../hooks/useInterruptCancel";
 import {
   edgeScrollDelta,
@@ -19,6 +19,8 @@ export type GestureControl = {
   stopAt: (x: number, y: number) => ScriptStop | null;
   /** The anchor a press on word `index` starts from: with Shift, the selection's own. */
   anchorFor: (index: number, shift: boolean) => number;
+  snapAt: (x: number, y: number) => number | null;
+  tap: (index: number) => void;
   /** A drag or hold is about to start. False refuses it. */
   start: (anchor: number, gesture: ScriptGesture) => boolean;
   /** The selection being made, drawn but not committed; null clears it. */
@@ -53,6 +55,11 @@ type Press = {
 /** How long after a release the click it causes can still arrive. */
 const CLICK_AFTER_RELEASE_MS = 100;
 
+type Snap = { id: number; x0: number; y0: number; at: number; word: number };
+
+const NO_SNAP =
+  "button, a, input, textarea, select, [contenteditable], [role=button], .sys-script-margin, .sys-script-editor";
+
 const insideGrip = (target: EventTarget | null) =>
   target instanceof Element && target.closest(".sys-handle") !== null;
 
@@ -81,6 +88,10 @@ export function useScriptGestures(
     if (!body || !active) return;
     let press: Press | null = null;
     let watching: AbortController | null = null;
+    let snap: Snap | null = null;
+    let fired = false;
+    let flinging = false;
+    let lastScrollAt = -Infinity;
 
     const release = () => {
       const p = press;
@@ -209,7 +220,25 @@ export function useScriptGestures(
       const kind = pressKind(event.pointerType);
       lastKind.current = kind;
       forgetSwallow();
+      fired = false;
+      const held =
+        kind === "touch" &&
+        flinging &&
+        Date.now() - lastScrollAt <= SNAP_AFTER_SCROLL_MS;
+      if (kind === "touch") flinging = false;
+      if (
+        snap &&
+        (event.pointerId === snap.id ||
+          kind !== "touch" ||
+          Date.now() - snap.at >= LONG_PRESS_MS)
+      ) {
+        snap = null;
+      }
       if (insideGrip(event.target)) return;
+      if (snap) {
+        snap = null;
+        return;
+      }
       if (press) {
         // A second finger is a pinch or a mistake: the earlier selection stays.
         if (
@@ -225,7 +254,20 @@ export function useScriptGestures(
       if (kind !== "touch" && (event.button !== 0 || event.ctrlKey)) return;
       const target = event.target instanceof Element ? event.target : null;
       const word = target ? ctl.current.wordAt(target) : null;
-      if (word === null) return;
+      if (word === null) {
+        if (kind !== "touch" || !target || target.closest(NO_SNAP)) return;
+        if (held) return;
+        const near = ctl.current.snapAt(event.clientX, event.clientY);
+        if (near === null) return;
+        snap = {
+          id: event.pointerId,
+          x0: event.clientX,
+          y0: event.clientY,
+          at: Date.now(),
+          word: near,
+        };
+        return;
+      }
       const shift = event.shiftKey;
       const p: Press = {
         id: event.pointerId,
@@ -271,6 +313,17 @@ export function useScriptGestures(
     };
 
     const onMove = (event: PointerEvent) => {
+      if (snap && event.pointerId === snap.id) {
+        const moved = Math.hypot(
+          event.clientX - snap.x0,
+          event.clientY - snap.y0,
+        );
+        if (moved > pressSlop("touch")) {
+          snap = null;
+          flinging = true;
+        }
+        return;
+      }
       const p = press;
       if (!p || event.pointerId !== p.id) return;
       p.x = event.clientX;
@@ -278,7 +331,10 @@ export function useScriptGestures(
       if (!p.selecting) {
         const moved = Math.hypot(p.x - p.x0, p.y - p.y0);
         if (p.kind === "touch") {
-          if (moved > pressSlop("touch")) release();
+          if (moved > pressSlop("touch")) {
+            release();
+            flinging = true;
+          }
           return;
         }
         if (moved < pressSlop(p.kind)) return;
@@ -289,11 +345,23 @@ export function useScriptGestures(
     };
 
     const onUp = (event: PointerEvent) => {
+      if (snap && event.pointerId === snap.id) {
+        const tapped = snap;
+        snap = null;
+        if (Date.now() - tapped.at < LONG_PRESS_MS) {
+          ctl.current.tap(tapped.word);
+          fired = true;
+          armSwallow(event.pointerId, true);
+        }
+        return;
+      }
       if (press && event.pointerId === press.id) {
         finish(true, { x: event.clientX, y: event.clientY });
       }
     };
     const onCancel = (event: PointerEvent) => {
+      snap = null;
+      if (pressKind(event.pointerType) === "touch") flinging = true;
       if (press && event.pointerId === press.id) finish(false);
     };
     const onLost = (event: PointerEvent) => {
@@ -304,6 +372,13 @@ export function useScriptGestures(
     };
     const holdScroll = (event: TouchEvent) => {
       if (press?.selecting && event.cancelable) event.preventDefault();
+    };
+    const onTouchEnd = (event: TouchEvent) => {
+      if (fired && event.cancelable) event.preventDefault();
+      fired = false;
+    };
+    const onScroll = () => {
+      if (flinging) lastScrollAt = Date.now();
     };
     const holdMenu = (event: Event) => {
       if (press && (press.selecting || press.kind === "touch")) {
@@ -320,6 +395,8 @@ export function useScriptGestures(
     body.addEventListener("pointercancel", onCancel);
     body.addEventListener("lostpointercapture", onLost);
     body.addEventListener("touchmove", holdScroll, { passive: false });
+    body.addEventListener("touchend", onTouchEnd, { passive: false });
+    body.addEventListener("scroll", onScroll, { passive: true });
     body.addEventListener("contextmenu", holdMenu);
     body.addEventListener("selectstart", holdText);
     body.addEventListener("dragstart", holdText);
@@ -330,6 +407,8 @@ export function useScriptGestures(
       body.removeEventListener("pointercancel", onCancel);
       body.removeEventListener("lostpointercapture", onLost);
       body.removeEventListener("touchmove", holdScroll);
+      body.removeEventListener("touchend", onTouchEnd);
+      body.removeEventListener("scroll", onScroll);
       body.removeEventListener("contextmenu", holdMenu);
       body.removeEventListener("selectstart", holdText);
       body.removeEventListener("dragstart", holdText);
