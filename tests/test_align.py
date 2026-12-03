@@ -1,14 +1,19 @@
 from __future__ import annotations
 
+import os
 import subprocess
+import wave
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+import numpy as np
 import pytest
 
+from podcast_mcp.engines import align
 from podcast_mcp.engines.align import (
     AudioWindowUnavailableError,
+    MonoWindowReader,
     cross_speaker_offsets,
     estimate_offset_sec,
     load_mono_window,
@@ -341,3 +346,71 @@ def test_read_open_wav_mono_window_matches_the_float_mean_oracle(width: int, cha
                     assert actual.shape == expected.shape, label
                     assert actual.tobytes() == expected.tobytes(), label
                     assert actual_bytes == expected_bytes, label
+
+
+def _stereo_wav(path: Path, seed: int, *, secs: float = 4.0, channels: int = 2) -> None:
+    rate = 16000
+    x = (np.random.default_rng(seed).standard_normal(int(secs * rate)) * 3000).astype("<i2")
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(channels)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(np.repeat(x[:, None], channels, axis=1).tobytes())
+
+
+def _same_array(a: np.ndarray, b: np.ndarray) -> bool:
+    return a.dtype == b.dtype and a.tobytes() == b.tobytes()
+
+
+def test_reader_matches_load_mono_window_with_one_open(tmp_path: Path) -> None:
+    wav = tmp_path / "a.wav"
+    _stereo_wav(wav, 1)
+    windows = [(0.0, 1.0), (2.5, 1.0), (0.7, 0.25), (3.5, 2.0)]
+    with patch.object(align, "open_wav", wraps=align.open_wav) as opened:
+        with MonoWindowReader(wav) as reader:
+            got = [
+                load_mono_window(wav, start_sec=s, duration_sec=d, reader=reader)
+                for s, d in windows
+            ]
+    assert opened.call_count == 1
+    for (s, d), arr in zip(windows, got, strict=True):
+        assert _same_array(arr, load_mono_window(wav, start_sec=s, duration_sec=d))
+
+
+def test_reader_reopens_a_replaced_file(tmp_path: Path) -> None:
+    wav, other = tmp_path / "a.wav", tmp_path / "b.wav"
+    _stereo_wav(wav, 1)
+    _stereo_wav(other, 2, channels=1)
+    with MonoWindowReader(wav) as reader:
+        load_mono_window(wav, duration_sec=1.0, reader=reader)
+        os.replace(other, wav)
+        got = load_mono_window(wav, duration_sec=1.0, reader=reader)
+    assert _same_array(got, load_mono_window(wav, duration_sec=1.0))
+
+
+def test_reader_missing_and_rejected_files_read_empty(tmp_path: Path) -> None:
+    junk = tmp_path / "junk.wav"
+    junk.write_bytes(b"not a wav file" * 10)
+    with MonoWindowReader(tmp_path / "missing.wav") as missing, MonoWindowReader(junk) as bad:
+        for reader in (missing, bad):
+            for _ in range(2):
+                samples, n = reader.read(duration_sec=1.0, out_rate=8000)
+                assert samples.size == 0 and n == 0
+            assert reader._wf is None
+
+
+def test_reader_eof_error_propagates_like_develop(tmp_path: Path) -> None:
+    empty = tmp_path / "empty.wav"
+    empty.write_bytes(b"")
+    with pytest.raises(EOFError):
+        load_mono_window(empty, duration_sec=1.0)
+    with MonoWindowReader(empty) as reader, pytest.raises(EOFError):
+        load_mono_window(empty, duration_sec=1.0, reader=reader)
+
+
+def test_reader_for_another_path_is_rejected(tmp_path: Path) -> None:
+    first, second = tmp_path / "a.wav", tmp_path / "b.wav"
+    _stereo_wav(first, 1)
+    _stereo_wav(second, 2)
+    with MonoWindowReader(first) as reader, pytest.raises(TypeError):
+        load_mono_window(second, duration_sec=1.0, reader=reader)

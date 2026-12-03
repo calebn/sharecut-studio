@@ -803,7 +803,11 @@ def acoustic_clip_offset(
     """
     import numpy as np
 
-    from podcast_mcp.engines.align import estimate_offset_from_arrays, load_mono_window
+    from podcast_mcp.engines.align import (
+        MonoWindowReader,
+        estimate_offset_from_arrays,
+        load_mono_window,
+    )
 
     if starts is not None and source_starts is not None and len(source_starts) != len(starts):
         raise CodedValueError(
@@ -841,47 +845,53 @@ def acoustic_clip_offset(
     peaks: list[float] = []
     n_tried = 0
     n_decode_error = 0
-    for ref_start, src_start in pairs:
-        raise_if_cancelled(cancel_check)
-        n_tried += 1
-        try:
-            ref = load_mono_window(
-                reference,
-                start_sec=ref_start,
-                duration_sec=window_sec,
-                sample_rate=sample_rate,
-            )
-            src = load_mono_window(
-                source,
-                start_sec=src_start,
-                duration_sec=window_sec,
-                sample_rate=sample_rate,
-            )
-        except (OSError, ValueError, CalledProcessError):
-            n_decode_error += 1
-            continue
-        if float(np.sqrt(np.mean(ref**2))) < min_rms or float(np.sqrt(np.mean(src**2))) < min_rms:
-            continue
-        try:
-            result = estimate_offset_from_arrays(
-                ref,
-                src,
-                max_lag_sec=max_lag_sec,
-                sample_rate=sample_rate,
-                reference=reference,
-                source=source,
-            )
-        except (OSError, ValueError, CalledProcessError):
-            n_decode_error += 1
-            continue
-        if result.correlation_peak < min_peak:
-            continue
-        offsets.append(-float(result.offset_sec))
-        peaks.append(float(result.correlation_peak))
-        if len(offsets) >= 5:
-            med = float(statistics.median(offsets))
-            if all(abs(o - med) <= ACOUSTIC_AGREE_SEC for o in offsets[-5:]):
-                break
+    with MonoWindowReader(reference) as ref_reader, MonoWindowReader(source) as src_reader:
+        for ref_start, src_start in pairs:
+            raise_if_cancelled(cancel_check)
+            n_tried += 1
+            try:
+                ref = load_mono_window(
+                    reference,
+                    start_sec=ref_start,
+                    duration_sec=window_sec,
+                    sample_rate=sample_rate,
+                    reader=ref_reader,
+                )
+                src = load_mono_window(
+                    source,
+                    start_sec=src_start,
+                    duration_sec=window_sec,
+                    sample_rate=sample_rate,
+                    reader=src_reader,
+                )
+            except (OSError, ValueError, CalledProcessError):
+                n_decode_error += 1
+                continue
+            if (
+                float(np.sqrt(np.mean(ref**2))) < min_rms
+                or float(np.sqrt(np.mean(src**2))) < min_rms
+            ):
+                continue
+            try:
+                result = estimate_offset_from_arrays(
+                    ref,
+                    src,
+                    max_lag_sec=max_lag_sec,
+                    sample_rate=sample_rate,
+                    reference=reference,
+                    source=source,
+                )
+            except (OSError, ValueError, CalledProcessError):
+                n_decode_error += 1
+                continue
+            if result.correlation_peak < min_peak:
+                continue
+            offsets.append(-float(result.offset_sec))
+            peaks.append(float(result.correlation_peak))
+            if len(offsets) >= 5:
+                med = float(statistics.median(offsets))
+                if all(abs(o - med) <= ACOUSTIC_AGREE_SEC for o in offsets[-5:]):
+                    break
 
     if not offsets:
         if n_tried > 0 and n_decode_error == n_tried:
