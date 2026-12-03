@@ -12,7 +12,7 @@ import { repoRoot } from "./env";
 import type { InteractionReceipt } from "./interactionEvidence";
 import { createRelocatedE2eProject } from "./liveProject";
 import { inspectSelection } from "./stageNav";
-import { trackHeaderButton } from "./trackHeader";
+import { inspectTrack, trackHeaderButton } from "./trackHeader";
 
 export async function openEnvelopeTrackDetails(
   page: Page,
@@ -73,7 +73,9 @@ export async function openEnvelopeTrackDetails(
   expect(geometry.insideButton).toBe(true);
   expect(geometry.insideViewport).toBe(true);
   expect(geometry.hitsButton).toBe(true);
-  await button.click({ position: geometry.position });
+  await inspectTrack(page, button, (target) =>
+    target.click({ position: geometry.position }),
+  );
 }
 
 /**

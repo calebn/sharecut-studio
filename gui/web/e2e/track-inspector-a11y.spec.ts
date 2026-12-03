@@ -8,7 +8,11 @@ import { openPhoneTimeline, rememberInspectorDetent } from "./phoneTimeline";
 import { withShareableProject } from "./shareableProject";
 import { openHostShare } from "./shareNavigation";
 import { setTheme, withAppearance } from "./theme";
-import { trackHeaderButton, trackHeaderButtons } from "./trackHeader";
+import {
+  inspectTrack,
+  trackHeaderButton,
+  trackHeaderButtons,
+} from "./trackHeader";
 
 const SHELLS = [
   { shell: "phone", viewport: { width: 360, height: 800 } },
@@ -55,7 +59,7 @@ for (const { shell, viewport } of SHELLS) {
 
             const header = trackHeaderButton(page, track.label);
             await expect(header).toBeVisible();
-            await header.click();
+            await inspectTrack(page, header);
 
             const dialog = page.getByRole("dialog", {
               name: "Inspector",

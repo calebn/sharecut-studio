@@ -37,6 +37,7 @@ import {
   setZoom,
   watchCommands,
 } from "../e2e/touchTimeline";
+import { onPhoneHeader } from "../e2e/trackHeader";
 import { LONG_PRESS_MS } from "../src/hooks/gestureConstants";
 
 /*
@@ -878,7 +879,15 @@ test("both themes and reduced motion with the sheet open", async ({
 });
 
 async function openTrackSheet(page: Page, finger: Finger): Promise<void> {
-  await tapBox(page, finger, page.locator(".sys-track-main").first());
+  const header = page.locator(".sys-track-main").first();
+  const again =
+    (await onPhoneHeader(header)) &&
+    (await header.getAttribute("aria-pressed")) !== "true";
+  await tapBox(page, finger, header);
+  if (again) {
+    await expect(header).toHaveAttribute("aria-pressed", "true");
+    await tapBox(page, finger, header);
+  }
   await expect(sheet(page)).toBeVisible();
 }
 

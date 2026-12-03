@@ -16,7 +16,7 @@ import {
   openHostShare,
 } from "./shareNavigation";
 import { phone } from "./stageNav";
-import { trackHeaderButton } from "./trackHeader";
+import { inspectTrack } from "./trackHeader";
 
 /**
  * #1346: a phone guest's review socket drops and reconnects (the relay path
@@ -127,7 +127,7 @@ test("a guest keeps its envelope editor and baseline resources across socket rec
         await inspector.getByRole("button", { name: "Close" }).click();
       }
       await phone.showTimeline(guest);
-      await trackHeaderButton(guest, "guest").click();
+      await inspectTrack(guest, "guest");
       await showEnvelope(guest);
       await addEnvelopePoint(guest);
       await inspectEnvelopePoint(guest);

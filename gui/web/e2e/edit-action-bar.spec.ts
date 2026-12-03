@@ -645,6 +645,74 @@ test.describe("Phone dock", () => {
     await inspectSelection(page);
     await expect(page.getByRole("dialog")).toBeVisible();
   });
+
+  const selectedTrack = (page: Page) =>
+    page.locator(".sys-track[data-selected]");
+  const dockInspect = (page: Page) =>
+    dockBar(page).getByRole("button", { name: "Inspect", exact: true });
+
+  test("a first tap on a track avatar selects it and shows its dock, a second opens the sheet at half", async ({
+    page,
+  }) => {
+    await openProject(page, projectPath);
+    await phone.showTimeline(page);
+    const header = trackHeaderButton(page, "reference");
+    await expect(header).toHaveAttribute("aria-pressed", "false");
+    await header.tap();
+    await expect(header).toHaveAttribute("aria-pressed", "true");
+    await expect(selectedTrack(page)).toHaveCount(1);
+    await expect(dockInspect(page)).toBeVisible();
+    await expect(inspector(page)).toHaveCount(0);
+    await header.tap();
+    await expect(inspector(page)).toBeVisible();
+    await expect(inspector(page)).toHaveAttribute("data-detent", "half");
+  });
+
+  test("Enter on a track avatar follows the same select-then-open rule", async ({
+    page,
+  }) => {
+    await openProject(page, projectPath);
+    await phone.showTimeline(page);
+    const header = trackHeaderButton(page, "reference");
+    await header.focus();
+    await page.keyboard.press("Enter");
+    await expect(header).toHaveAttribute("aria-pressed", "true");
+    await expect(dockInspect(page)).toBeVisible();
+    await expect(inspector(page)).toHaveCount(0);
+    await page.keyboard.press("Enter");
+    await expect(inspector(page)).toBeVisible();
+    await expect(inspector(page)).toHaveAttribute("data-detent", "half");
+  });
+
+  test("with a clip selected, the first tap on an avatar selects the track and opens nothing", async ({
+    page,
+  }) => {
+    await openProject(page, projectPath);
+    await phone.showTimeline(page);
+    const clip = page.locator(".clip-hit").first();
+    await clip.tap();
+    await expect(clip).toHaveAttribute("aria-pressed", "true");
+    const header = trackHeaderButton(page, "reference");
+    await header.tap();
+    await expect(header).toHaveAttribute("aria-pressed", "true");
+    await expect(clip).toHaveAttribute("aria-pressed", "false");
+    await expect(inspector(page)).toHaveCount(0);
+    await expect(dockInspect(page)).toBeVisible();
+  });
+});
+
+test.describe("Tablet track header", () => {
+  test.use({ viewport: { width: 1024, height: 768 }, hasTouch: true });
+
+  test("one touch tap on a track avatar still opens the Inspector", async ({
+    page,
+  }) => {
+    await openEdit(page);
+    const header = trackHeaderButton(page, "reference");
+    await header.tap();
+    await expect(inspector(page)).toBeVisible();
+    await expect(header).toHaveAttribute("aria-pressed", "true");
+  });
 });
 
 test.describe("Keys and focus", () => {

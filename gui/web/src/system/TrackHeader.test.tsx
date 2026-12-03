@@ -145,6 +145,23 @@ describe("TrackHeader controls", () => {
     );
   });
 
+  it("tells a phone header that a second press opens the details only when it does", () => {
+    const { rerender } = render(
+      <TrackHeader {...base} form="phone" selected pressAgain />,
+    );
+    expect(select()).toHaveAccessibleDescription(
+      "Press again for track details",
+    );
+    rerender(<TrackHeader {...base} form="phone" selected />);
+    expect(select()).not.toHaveAccessibleDescription();
+    rerender(<TrackHeader {...base} form="phone" />);
+    expect(select()).not.toHaveAccessibleDescription();
+    rerender(<TrackHeader {...base} selected />);
+    expect(select()).not.toHaveAccessibleDescription();
+    rerender(<TrackHeader {...base} form="wide" selected />);
+    expect(select()).not.toHaveAccessibleDescription();
+  });
+
   it("speaks a clipped light and the reason a stem is out of date, and shows the reason as a tip", () => {
     render(
       <TrackHeader

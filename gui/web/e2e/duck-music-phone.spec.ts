@@ -6,7 +6,7 @@ import { openPhoneTimeline, rememberInspectorDetent } from "./phoneTimeline";
 import { withShareableProject } from "./shareableProject";
 import { openHostShare } from "./shareNavigation";
 import { setTheme, type Theme, withAppearance } from "./theme";
-import { trackHeaderButton } from "./trackHeader";
+import { inspectTrack } from "./trackHeader";
 
 const CELLS = [
   { name: "390x844", width: 390, height: 844 },
@@ -76,7 +76,7 @@ async function openMusicInspector(
   await openHostShare(page, projectPath);
   await setTheme(page, theme);
   await openPhoneTimeline(page);
-  await trackHeaderButton(page, envelopeTrack(projectPath).label).tap();
+  await inspectTrack(page, envelopeTrack(projectPath).label, "tap");
   const dialog = page.getByRole("dialog", { name: "Inspector", exact: true });
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveClass(/\bsys-inspector--phone\b/);

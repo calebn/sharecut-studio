@@ -24,6 +24,7 @@ import {
   phone as stagePhone,
 } from "../e2e/stageNav";
 import { setTheme, type Theme, withAppearance } from "../e2e/theme";
+import { inspectTrack } from "../e2e/trackHeader";
 
 test.use({ hasTouch: true, actionTimeout: 15_000 });
 test.describe.configure({ timeout: 600_000 });
@@ -241,9 +242,7 @@ async function sweepCell(
     sizeExempt: SIZE_EXEMPT,
   });
 
-  const trigger = page.locator(".sys-track-main").first();
-  await trigger.focus();
-  await trigger.press("Enter");
+  await inspectTrack(page, page.locator(".sys-track-main").first(), "enter");
   const surface = SHEET;
   await expect(page.locator(surface)).toBeVisible();
   await settle(page);
@@ -406,9 +405,7 @@ async function sweepSeededTrack(
     });
     await arrive(page, cell, (p) => openHostShare(p, projectPath));
     await setTheme(page, theme);
-    const trigger = page.locator(".sys-track-main").first();
-    await trigger.focus();
-    await trigger.press("Enter");
+    await inspectTrack(page, page.locator(".sys-track-main").first(), "enter");
     const surface = SHEET;
     await expect(page.locator(surface)).toBeVisible();
     await expect(page.getByRole("switch").first()).toBeVisible();
@@ -520,8 +517,7 @@ test("the first mouse press closes the tablet Inspector when switching from touc
   await withShareableProject(async (projectPath) => {
     await arrive(page, TABLETS[0], (p) => openHostShare(p, projectPath));
     const opener = page.locator(".sys-track-main").first();
-    await opener.focus();
-    await opener.press("Enter");
+    await inspectTrack(page, opener, "enter");
     const inspector = page.getByRole("dialog", {
       name: "Inspector",
       exact: true,

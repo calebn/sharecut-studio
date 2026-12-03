@@ -15,6 +15,7 @@ import {
   openToolsIfFolded,
   phone,
 } from "./stageNav";
+import { inspectTrack } from "./trackHeader";
 import { openScript, withDocumentCommandTypes } from "./transcriptEdit";
 
 const LAYOUTS = [
@@ -198,7 +199,7 @@ test.describe("the 320 px dock keeps every control reachable", () => {
   test("a track", async ({ page }) => {
     await openProject(page, projectPath);
     await phone.showTimeline(page);
-    await page.locator(".sys-track-main").first().tap();
+    await inspectTrack(page, page.locator(".sys-track-main").first(), "tap");
     const sheet = page.getByRole("dialog", { name: "Inspector", exact: true });
     await sheet.getByRole("button", { name: "Close", exact: true }).tap();
     await expect(sheet).toHaveCount(0);

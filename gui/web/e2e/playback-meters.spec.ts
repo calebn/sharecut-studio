@@ -9,7 +9,7 @@ import { openPhoneTimeline } from "./phoneTimeline";
 import { withShareableProject } from "./shareableProject";
 import { openHostShare } from "./shareNavigation";
 import { setAudition } from "./stageNav";
-import { trackHeaderButton, trackHeaderOf } from "./trackHeader";
+import { inspectTrack, trackHeaderButton, trackHeaderOf } from "./trackHeader";
 
 function object(value: unknown): Record<string, unknown> {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
@@ -194,7 +194,7 @@ async function expectHeaderContained(header: Locator) {
 /** The track's details hold its meter and clip light: the header shows the ring and a clipped badge. */
 async function openReferenceDetails(page: Page) {
   await expect(clearClip(page)).toBeHidden();
-  await trackHeaderButton(page, "reference").click();
+  await inspectTrack(page, "reference");
   await expect(clearClip(page)).toBeVisible();
 }
 
