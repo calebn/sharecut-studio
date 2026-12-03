@@ -203,6 +203,50 @@ describe("HelpDialog", () => {
     },
   );
 
+  async function publishReport(user: ReturnType<typeof userEvent.setup>) {
+    const issueUrl = "https://github.com/example/sharecut-support/issues/311";
+    createMock.mockResolvedValue(bundleResult);
+    vi.mocked(fetchDiagnosticsReportStatus).mockResolvedValue({
+      status: "published",
+      issue_url: issueUrl,
+    });
+    await renderOpenHelp();
+    await user.click(screen.getByRole("button", { name: CREATE_LABEL }));
+    await user.type(
+      await screen.findByLabelText("Describe the problem"),
+      "Opening an episode fails",
+    );
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "Submit report" }));
+    await screen.findByRole("link", { name: "Open published issue" });
+    return issueUrl;
+  }
+
+  it("copies the published issue link without copying the relay status URL", async () => {
+    const user = userEvent.setup();
+    const issueUrl = await publishReport(user);
+    await user.click(screen.getByRole("button", { name: "Copy issue link" }));
+    expect(await screen.findByText("Issue link copied.")).toBeVisible();
+    expect(await navigator.clipboard.readText()).toBe(issueUrl);
+  });
+
+  it("leaves the issue link available when clipboard access fails", async () => {
+    const user = userEvent.setup();
+    const issueUrl = await publishReport(user);
+    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValueOnce(
+      new Error("Clipboard permission was denied"),
+    );
+    await user.click(screen.getByRole("button", { name: "Copy issue link" }));
+    expect(
+      await screen.findByText(
+        "Couldn't copy the issue link. Open the published issue to copy its address.",
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Open published issue" }),
+    ).toHaveAttribute("href", issueUrl);
+  });
+
   it("submits one bundle once and resets publication for a new bundle", async () => {
     const user = userEvent.setup();
     const result = (name: string): DiagnosticsBundleResult => ({
