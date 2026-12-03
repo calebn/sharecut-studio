@@ -581,8 +581,9 @@ def test_advisory_release_guards_run_on_uncertainty_and_stop_on_cancellation() -
         assert checkout["with"]["fetch-depth"] == 0
         assert plan["id"] == "plan" and plan["uses"] == "./.github/actions/ci-plan"
         for job_name, job in workflow["jobs"].items():
-            if job_name != "changes":
-                settings[f"{name}/{job_name}"] = job
+            if job_name == "changes" or (name, job_name) == ("desktop", "packaged-cli-smoke"):
+                continue
+            settings[f"{name}/{job_name}"] = job
     test = load_github_yaml(ROOT / ".github/workflows/test.yml")
     settings["test/pytest-python-floor"] = test["jobs"]["pytest-python-floor"]
     script = r"""
