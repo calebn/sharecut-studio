@@ -309,6 +309,11 @@ in `limits` for such windows so an agent double-checks cut points. In Studio, a 
 explicit `true` stays checked and can be switched off; the unset missing-model default stays
 unchecked, unavailable, and locked until the model is downloaded.
 
+For acoustic evidence around an approximate word edge, request host
+`audition_context_tool` with `detail="full"` or use `podcast play context --detail full`.
+Its [speech-activity frames](nl-editing.md#editing-mcp-tools) describe the fresh
+rendered stem. A detected speech frame can guide auditioning around the edge.
+
 The run-only `retime_words` flag (Studio **Re-time words** in the Prepare stage
 Ready column, CLI `pipeline run --retime-words`, MCP
 `pipeline_run(retime_words=true)`) re-times stored transcripts without re-running Whisper:

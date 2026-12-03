@@ -102,6 +102,19 @@ than one piece with the same clip ID. Separate copies have distinct clip IDs.
 A window that only touches a span's endpoint, or lies in an inserted timing gap,
 returns no span for that clip.
 
+Host `full` and `visual` detail include `tracks[].speech_activity` for windows up
+to 60 seconds. `rms_dbfs` measures the fresh stem downmixed to mono. `voiced`
+reports the bundled Silero detector's decisions, where `false` means the detector
+found no speech in that frame and `null` for the whole column means the detector
+was unavailable. Silero runs on complete in-range frames and marks speech at a
+probability of 0.5 or higher. The columns share a 32 ms frame grid. Frame `i` starts at
+`start_sec + i * frame_sec`. The `end_sec` value marks the exclusive end of measured
+timeline coverage. Silence is a measured level and missing coverage has no frame.
+A missing, stale, or unreadable stem, a window over 60 seconds, or a window without
+a complete frame gives `status: unavailable` with a reason. The report reads existing
+stems without rendering. Use the detector as evidence when choosing a range to audition.
+The usual edit safety checks and human listening still govern approval.
+
 MCP edit and playback handlers import `EditService`, `TimelineService`,
 `TranscriptService`, `AnalysisService`, `PlayService`, and their related public
 names from `podcast_mcp.services.document`. `history_diff_tool` serializes the

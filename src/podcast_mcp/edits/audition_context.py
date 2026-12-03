@@ -48,6 +48,7 @@ from podcast_mcp.util.tracks import dialogue_track_ids
 
 if TYPE_CHECKING:
     from podcast_mcp.engines.prosody import ProsodyParams
+    from podcast_mcp.engines.stem_activity import SpeechActivity
 
 DetailLevel = Literal["summary", "full", "visual"]
 
@@ -515,6 +516,15 @@ def build_audition_context(
         source_at_mid, mid=mid, alignment_shift=alignment_shift, skew_warn_sec=skew_warn_sec
     )
     render = render_status_report(project, defaults=defaults)
+    if include_dsp and detail != "summary":
+        for row in tracks_out:
+            row["speech_activity"] = _speech_activity(
+                project,
+                row["track_id"],
+                render["tracks"][row["track_id"]],
+                timeline_start,
+                timeline_end,
+            )
     comments = _comments_in_window(project, timeline_start, timeline_end, full=detail != "summary")
     edits = _edits_in_window(project, st, timeline_start, timeline_end, full=detail != "summary")
     render_status = {
@@ -1324,6 +1334,41 @@ def _safe_dsp_reason(exc: BaseException, project: EpisodeProject) -> str:
     with contextlib.suppress(OSError):
         text = text.replace(str(project.workspace_path()), "")
     return text[:300]
+
+
+def _speech_activity(
+    project: EpisodeProject,
+    track_id: str,
+    stem_status: dict[str, Any],
+    timeline_start: float,
+    timeline_end: float,
+) -> SpeechActivity:
+    from podcast_mcp.engines.play_audit import stem_hash_matches, stem_revision
+    from podcast_mcp.engines.stem_activity import measure_stem_activity
+
+    if timeline_end - timeline_start > MAX_DSP_WINDOW_SEC:
+        return {"status": "unavailable", "reason": "window_too_long"}
+    stem = stem_status.get("stem_path")
+    if not stem:
+        return {"status": "unavailable", "reason": "missing_stem"}
+    if not stem_status.get("stem_is_fresh"):
+        return {"status": "unavailable", "reason": "stale_stem"}
+    expected_end = stem_status.get("expected_duration_sec")
+    if expected_end is not None:
+        timeline_end = min(expected_end, timeline_end)
+    # Stem publishes replace the WAV and its hash sidecar separately. Measure
+    # only if the same expected revision is present before and after the read.
+    revision = stem_revision(project, track_id)
+    expected_hash = stem_status["render_hash"]
+    if revision is None or not stem_hash_matches(project, track_id, expected_hash):
+        return {"status": "unavailable", "reason": "stale_stem"}
+    activity = measure_stem_activity(Path(stem), timeline_start, timeline_end)
+    if (
+        not stem_hash_matches(project, track_id, expected_hash)
+        or stem_revision(project, track_id) != revision
+    ):
+        return {"status": "unavailable", "reason": "stale_stem"}
+    return activity
 
 
 def _diagnostics_for_tracks(

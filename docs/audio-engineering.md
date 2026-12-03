@@ -1062,6 +1062,11 @@ the span (same numbers as `audio_diagnostics_tool` with a window) and emits
 attach PNGs. Windowed extract uses a fresh timeline stem or `SessionTimeline`
 source mapping — never timeline seconds on raw/stale files.
 
+Host `full` and `visual` detail also report [speech-activity frames](nl-editing.md#editing-mcp-tools).
+They measure mono RMS and Silero detector decisions on the current processed
+stem, using complete 32 ms frames within the requested timeline window. When
+that stem is missing or stale, the activity report gives its unavailable reason.
+
 Three checks make the context an agent's ears at edit boundaries (#775):
 
 - **`speech_crosses_cut`** — for every splice whose join instant lies in the window

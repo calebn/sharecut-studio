@@ -40,6 +40,10 @@ through `SessionTimeline` because export cuts the premix/mastered audio, which l
 on the edited timeline clock. Utterances that fall entirely inside removed material
 are dropped. See [docs/episode-format-v2.md](episode-format-v2.md) for the two clocks.
 
+For a host spot check around a candidate's In or Out time, use
+`audition_context_tool` with `detail="full"` to get measured levels and detected
+speech from the fresh dialogue stems. Listen to the export preview before approving.
+
 ## Skill
 
 `.agents/skills/podcast-social-clips/SKILL.md`

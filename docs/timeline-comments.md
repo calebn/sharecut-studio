@@ -86,6 +86,10 @@ podcast comment delete --project episode.sharecut --id <cid>
 
 To leave a note: search transcript → use **`timeline_*`** → `add_comment_tool(..., author="agent")`.
 
+When a comment names a possible speech cut, host `audition_context_tool` with
+`detail="full"` can show measured levels and detected speech near its timeline
+position. Use the frames to choose what to listen to before deciding on the edit.
+
 To ask about a **pending cut**: `add_comment_tool(..., edit_decision_id="<id>")` once; then `add_comment_reply_tool` for follow-ups. A second root with the same `edit_decision_id` is rejected. Approve/Reject does not auto-resolve the thread.
 
 ## Ask threads (pending edits)

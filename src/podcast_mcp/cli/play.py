@@ -119,6 +119,7 @@ def play_context_cmd(
     """Show dialogue captions, cue placements, clip skew, and stem freshness for a timeline window.
 
     Music and sound-effect placements appear in ``auxiliary_tracks``.
+    Full and visual detail include per-track speech activity from fresh stems.
     Each dialogue track carries a ``prosody`` window (pitch, rate, energy, prominent
     words, phrase boundaries) read from the pipeline's cached profile; run
     ``podcast pipeline run --only analyze_prosody`` first if it reports

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from shutil import copyfile
 from struct import unpack
 from threading import Barrier, Lock
 
@@ -12,6 +13,7 @@ from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits import audition_context
 from podcast_mcp.edits.audition_context import build_audition_context
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.engines.play_audit import write_stem_hash
 from podcast_mcp.models import (
     Clip,
     MediaAsset,
@@ -27,6 +29,8 @@ from podcast_mcp.models.clip_timing import ClipTiming, TimingStep
 from podcast_mcp.services.app.workspace import ProjectWorkspace
 from podcast_mcp.services.document import PlayService
 from podcast_mcp.util.timebase import TimelineSec
+from podcast_mcp.util.tracks import stem_path
+from podcast_mcp.util.wav import pcm_wav_header
 from prosody_helpers import seed_prosody_profile, single_track_prosody_project
 
 
@@ -341,6 +345,106 @@ def test_play_service_audition_context(minimal_project, sample_wav, tmp_workspac
     ctx = PlayService(ws).audition_context(1.0, 5.0)
     assert "summary" in ctx
     assert len(ctx["tracks"]) == 2
+
+
+def test_play_service_speech_activity_reports_only_measured_stem_audio(
+    minimal_project, monkeypatch
+):
+    from podcast_mcp.engines.stem_activity import measure_stem_activity
+
+    project = load_project(minimal_project)
+    speech = Path(__file__).parent / "fixtures" / "aligned_dialogue" / "raw" / "reference.wav"
+    raw = project.workspace_path() / "reference.wav"
+    copyfile(speech, raw)
+    project.tracks = [
+        Track(id="host", label="Host", media=MediaAsset(path=raw.name, duration_sec=60.0)),
+    ]
+    save_project(project, minimal_project)
+    service = PlayService(ProjectWorkspace.open(minimal_project))
+
+    def activity(start, end, **kwargs):
+        return service.audition_context(start, end, detail="full", **kwargs)["tracks"][0][
+            "speech_activity"
+        ]
+
+    assert "speech_activity" not in service.audition_context(0.75, 4.25)["tracks"][0]
+    disabled = service.audition_context(0.75, 4.25, detail="full", include_dsp=False)
+    assert "speech_activity" not in disabled["tracks"][0]
+    assert activity(0.75, 4.25) == {"status": "unavailable", "reason": "missing_stem"}
+
+    stem = stem_path(project, "host")
+    stem.parent.mkdir(parents=True, exist_ok=True)
+    copyfile(speech, stem)
+    assert activity(0.75, 4.25) == {"status": "unavailable", "reason": "stale_stem"}
+    write_stem_hash(project, "host", defaults=load_defaults())
+
+    result = activity(0.75001, 4.25)
+    assert result["status"] == "measured"
+    assert result["clock"] == "timeline"
+    assert result["unit"] == "sec"
+    assert result["start_sec"] == 36001 / 48000
+    assert result["frame_sec"] == 0.032
+    assert result["end_sec"] <= 4.25
+    quiet = result["rms_dbfs"][:20]
+    assert len(quiet) == 20 and max(quiet) <= -100
+    assert max(result["rms_dbfs"][45:100]) > -45
+    voiced = result["voiced"]
+    assert voiced is not None and len(voiced) == len(result["rms_dbfs"])
+    assert not any(voiced[:20])
+    assert any(voiced[45:100])
+    assert result["end_sec"] - result["start_sec"] == pytest.approx(
+        result["frame_sec"] * len(voiced)
+    )
+
+    partial = activity(59.9, 60.2)
+    assert partial["status"] == "measured"
+    assert partial["end_sec"] == pytest.approx(59.996)
+    assert len(partial["rms_dbfs"]) == 3
+    assert activity(60.01, 60.25) == {"status": "unavailable", "reason": "no_complete_frame"}
+    assert activity(2.0, 2.015) == {"status": "unavailable", "reason": "no_complete_frame"}
+    assert activity(0.0, 61.0) == {"status": "unavailable", "reason": "window_too_long"}
+
+    def replace_during_measurement(*args):
+        measured = measure_stem_activity(*args)
+        replacement = stem.with_name("new-stem.wav")
+        copyfile(speech, replacement)
+        replacement.replace(stem)
+        return measured
+
+    monkeypatch.setattr(
+        "podcast_mcp.engines.stem_activity.measure_stem_activity", replace_during_measurement
+    )
+    assert activity(0.75, 4.25) == {"status": "unavailable", "reason": "stale_stem"}
+
+
+def test_speech_activity_keeps_measured_levels_when_detector_unavailable(sample_wav, monkeypatch):
+    from podcast_mcp.engines.stem_activity import measure_stem_activity
+
+    monkeypatch.setattr("podcast_mcp.engines.stem_activity.get_shared_vad", lambda: None)
+    result = measure_stem_activity(sample_wav, 0.0, 0.12)
+    assert result["status"] == "measured"
+    assert len(result["rms_dbfs"]) == 3
+    assert result["voiced"] is None
+
+
+def test_speech_activity_uses_native_stem_bounds_before_resampling(tmp_path, monkeypatch):
+    from podcast_mcp.engines.stem_activity import measure_stem_activity
+
+    monkeypatch.setattr("podcast_mcp.engines.stem_activity.get_shared_vad", lambda: None)
+    stem = tmp_path / "stem.wav"
+    rate = 44_100
+    pcm = bytes(2 * 1985)
+    stem.write_bytes(pcm_wav_header(len(pcm), sample_rate=rate) + pcm)
+    result = measure_stem_activity(stem, 0.00101, 0.10)
+    assert result["status"] == "measured"
+    assert result["start_sec"] == 45 / rate
+    assert result["end_sec"] == pytest.approx(45 / rate + 0.032)
+    assert len(result["rms_dbfs"]) == 1
+    stem.write_bytes(b"not a WAV")
+    assert measure_stem_activity(stem, 0.0, 1.0) == {
+        "status": "unavailable",
+        "reason": "unreadable_stem",
+    }
 
 
 def test_play_service_audition_context_can_skip_track_dsp(
