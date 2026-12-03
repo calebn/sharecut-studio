@@ -49,7 +49,7 @@ class RecordTrackService:
     def matches(self) -> list[dict[str, Any]]:
         """Per recorded person: matched to an existing track, new, or ambiguous, in plain words."""
         self.workspace.reload()
-        return [m.as_dict() for m in self._matches(self.workspace.project).values()]
+        return [dict(m.as_dict()) for m in self._matches(self.workspace.project).values()]
 
     def assign(self, participant_id: str, track: str) -> Mapping[str, Any]:
         """Put a person's recordings on an existing track, or on a new one (``track="new"``).

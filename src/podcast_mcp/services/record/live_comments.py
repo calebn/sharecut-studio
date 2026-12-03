@@ -6,11 +6,13 @@ import re
 import sqlite3
 import threading
 import time
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from podcast_mcp.edits.comments import COMMENT_BODY_MAX
 from podcast_mcp.models import EpisodeProject
+from podcast_mcp.services.record.live_comments_results import LiveCommentRow
 from podcast_mcp.services.session_sync import cached_store, connect_session_db, sync_db_path
 from podcast_mcp.util.sqlite_open import close_sqlite_connection, sqlite_connection_finalizer
 
@@ -170,7 +172,7 @@ class RecordLiveCommentStore:
         pressed_wall_ms: int,
         author: str,
         body: str,
-    ) -> dict[str, Any]:
+    ) -> Mapping[str, Any]:
         with self._lock:
             cid = upsert_live_comment(
                 self._conn,
@@ -184,7 +186,7 @@ class RecordLiveCommentStore:
             )
         return self.get(session_id, cid) or {}
 
-    def get(self, session_id: str, comment_id: str) -> dict[str, Any] | None:
+    def get(self, session_id: str, comment_id: str) -> LiveCommentRow | None:
         with self._lock:
             row = self._conn.execute(
                 """
@@ -195,7 +197,7 @@ class RecordLiveCommentStore:
                 """,
                 (session_id, comment_id),
             ).fetchone()
-        return dict(row) if row is not None else None
+        return cast(LiveCommentRow, dict(row)) if row is not None else None
 
     def list_unlanded(self, session_id: str) -> list[dict[str, Any]]:
         with self._lock:

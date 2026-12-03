@@ -19,15 +19,14 @@ import unicodedata
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from functools import partial
-from typing import Literal
 
 from podcast_mcp.edits.session_suggestions import list_session_suggestions
 from podcast_mcp.engines.track_ids import slug_track_id
 from podcast_mcp.models import EpisodeProject, SessionSuggestion, TrackRole
 from podcast_mcp.services.record.landing_math import record_source_prefix
 from podcast_mcp.services.record.state import RECORDED_ROLES, ParticipantState
+from podcast_mcp.services.record.track_match_results import MatchStatus, TrackMatchWire
 
-MatchStatus = Literal["matched", "new", "ambiguous"]
 _SPACES = re.compile(r"\s+")
 
 
@@ -50,7 +49,7 @@ class TrackMatch:
     message: str
     candidates: tuple[tuple[str, str], ...] = ()
 
-    def as_dict(self) -> dict[str, object]:
+    def as_dict(self) -> TrackMatchWire:
         return {
             "participant_id": self.participant_id,
             "display_name": self.display_name,
@@ -64,7 +63,7 @@ class TrackMatch:
         }
 
 
-def held_tracks(project: EpisodeProject, session_id: str) -> dict[str, str]:
+def held_tracks(project: EpisodeProject, session_id: str) -> Mapping[str, str]:
     """Participant id to the track their takes of this session are already staged or placed on."""
     prefix = record_source_prefix(session_id)
     pid_of = re.compile(rf"^{re.escape(prefix)}\d+-(.+)-\d+$")
@@ -93,7 +92,7 @@ def held_tracks(project: EpisodeProject, session_id: str) -> dict[str, str]:
     return held
 
 
-def _other_staged_tracks(project: EpisodeProject, session_id: str) -> dict[str, str]:
+def _other_staged_tracks(project: EpisodeProject, session_id: str) -> Mapping[str, str]:
     """Tracks pending suggestions of other sessions will create (id to label)."""
     out: dict[str, str] = {}
     for row in list_session_suggestions(project, status="pending"):
@@ -104,7 +103,7 @@ def _other_staged_tracks(project: EpisodeProject, session_id: str) -> dict[str, 
 
 def known_tracks(
     project: EpisodeProject, session_id: str, own_ids: Iterable[str]
-) -> dict[str, str]:
+) -> Mapping[str, str]:
     """Existing dialogue tracks a person can return to (id to label), this session's own aside.
 
     A track this session itself created (a fresh participant slug carrying nothing from before)
@@ -130,12 +129,12 @@ def resolve_session_tracks(
     session_id: str,
     people: Iterable[ParticipantState],
     choices: Mapping[str, str],
-) -> dict[str, TrackMatch]:
+) -> Mapping[str, TrackMatch]:
     """The track every recorded participant of ``session_id`` lands on, with plain-words reasons."""
     recorded = [p for p in people if p.role in RECORDED_ROLES]
     pool = known_tracks(project, session_id, (slug_track_id(p.participant_id) for p in recorded))
     held = held_tracks(project, session_id)
-    labels = {t.id: t.label for t in project.timeline.tracks} | pool
+    labels = {t.id: t.label for t in project.timeline.tracks} | dict(pool)
     by_name: dict[str, list[str]] = {}
     for track_id, label in pool.items():
         by_name.setdefault(normalize_name(label), []).append(track_id)
