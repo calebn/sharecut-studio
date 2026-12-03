@@ -12,6 +12,7 @@ import time
 import traceback
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import urlencode
 
 import pytest
 from fastapi.testclient import TestClient
@@ -33,8 +34,9 @@ from podcast_mcp.services.document_sync.service import (
     document_server_seq,
     notify_document_changed,
 )
+from podcast_mcp.services.session_sync import sync_db_path
 from podcast_mcp.services.session_sync.log import SyncStore
-from podcast_mcp.util import project_state
+from podcast_mcp.util import host_platform, project_state
 from podcast_mcp.util.file_locks import file_lock_holder_pid
 from podcast_mcp.util.project_state import (
     LOCK_BUSY_MESSAGE,
@@ -105,6 +107,94 @@ def test_lock_is_reentrant_and_shared_per_workspace(minimal_project):
         assert project_commit_lock_path(project).is_file()
     assert project_commit_lock_path(project).parent.name == "artifacts"
     assert "history" not in project_commit_lock_path(project).parts
+
+
+@pytest.fixture
+def owned_episode_rename(minimal_project, tmp_path):
+    kernel = host_platform.syscall_kernel()
+    if kernel not in ("nt", "linux", "darwin"):
+        pytest.skip("requires a native Windows or POSIX rename")
+    if proof_root := os.environ.get("SHARECUT_PROOF_ROOT"):
+        assert tmp_path.resolve().is_relative_to(Path(proof_root).resolve())
+    source = minimal_project.resolve()
+    destination = tmp_path / "elsewhere"
+    destination.mkdir()
+    assert source.parent.stat().st_dev == destination.stat().st_dev
+    return kernel, source, destination
+
+
+@pytest.mark.parametrize("opened", ["none", "commit", "render", "sqlite"])
+def test_native_directory_rename_with_one_episode_handle(owned_episode_rename, opened, capsys):
+    kernel, source, destination = owned_episode_rename
+    target = destination / source.parent.name
+    project = load_project(source)
+    with contextlib.ExitStack() as handles:
+        if opened == "commit":
+            handles.enter_context(project_commit_lock(project))
+        elif opened == "render":
+            handles.enter_context(project_state.render_lock(project))
+        elif opened == "sqlite":
+            store = SyncStore(sync_db_path(project), enforce_command_ids=True)
+            handles.callback(store.close)
+        if kernel == "nt" and opened != "none":
+            with pytest.raises(PermissionError) as refused:
+                source.parent.rename(target)
+            assert source.is_file()
+            assert not target.exists()
+            result = f"refused winerror={refused.value.winerror}"
+        else:
+            source.parent.rename(target)
+            assert not source.parent.exists()
+            result = "renamed"
+
+    if kernel == "nt" and opened != "none":
+        source.parent.rename(target)
+    assert (target / source.name).is_file()
+    with capsys.disabled():
+        print(f"Episode rename with handle={opened}: {result}, succeeds after release")
+
+
+@pytest.mark.parametrize("host_connected", [False, True], ids=["idle", "own-host-socket"])
+def test_native_api_moves_a_whole_episode(owned_episode_rename, host_connected):
+    _, source, destination = owned_episode_rename
+    target = destination / source.parent.name / source.name
+    project_data = source.read_bytes()
+    media = Path("raw") / "host.wav"
+    media_data = (source.parent / media).read_bytes()
+    app = create_app(served_project=source)
+    body = {"path": str(source), "dest_parent": str(destination)}
+
+    with TestClient(app, client=("127.0.0.1", 50000)) as client:
+        socket_context = contextlib.nullcontext()
+        if host_connected:
+            body["client_id"] = "tab-a"
+            query = urlencode(
+                {"path": str(source), "client_id": "tab-a", "document_client_id": "document-a"}
+            )
+            socket_context = client.websocket_connect(f"/api/host/ws?{query}")
+        with socket_context as socket:
+            if socket is not None:
+                assert socket.receive_json()["plane"] == "session"
+                assert socket.receive_json()["plane"] == "document"
+            response = client.post("/api/project/move", json=body)
+            if response.status_code != 200:
+                assert source.read_bytes() == project_data
+                assert (source.parent / media).read_bytes() == media_data
+                assert not list(destination.iterdir())
+                assert app.state.served_project == source
+            assert response.status_code == 200, (
+                response.headers.get("x-sharecut-error-code"),
+                response.text,
+            )
+            assert response.json() == {
+                "project_path": str(target),
+                "previous_path": str(source),
+            }
+            assert not source.parent.exists()
+            assert target.read_bytes() == project_data
+            assert (target.parent / media).read_bytes() == media_data
+            assert ProjectWorkspace.open(target, adopt=False).path == target
+            assert app.state.served_project == target
 
 
 def test_commit_lock_acquire_timeout_raises_project_busy_error(minimal_project, monkeypatch):
