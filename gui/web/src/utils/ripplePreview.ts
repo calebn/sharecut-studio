@@ -17,6 +17,7 @@ import {
 } from "../types/limits.generated";
 import type { ClipRow, ProjectView, TrackView } from "../types/project";
 import type { EditMode, TrimEdge } from "./clipEdgePreview";
+import { clipTimingDelta } from "./clipTiming";
 import { clampToTrimLimits, hasTrimRange, trimEdgeLimits } from "./trimLimits";
 
 export type Span = { start: number; end: number };
@@ -298,7 +299,8 @@ export function trimDraft(
     source_start: sourceStart,
     source_end: sourceEnd,
     timeline_start: timelineStart,
-    timeline_end: timelineStart + (sourceEnd - sourceStart),
+    timeline_end:
+      timelineStart + (sourceEnd - sourceStart) + clipTimingDelta(clip),
   };
   const tracks = { ...project.clips.tracks };
   const trim = rippleTrimOf(clip, { edge, sourceStart, sourceEnd }, mode);

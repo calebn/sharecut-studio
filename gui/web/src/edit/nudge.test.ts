@@ -498,3 +498,42 @@ describe("the pending preview and the saved-range patch agree", () => {
     );
   });
 });
+
+it.each([2, -2])(
+  "stops a held trim at the edited playhead with timing delta %s",
+  (deltaSec) => {
+    const timed = clipRow({
+      id: "timed",
+      track_id: "host",
+      source_start: 0,
+      source_end: 10,
+      timeline_start: 0,
+      timeline_end: 10 + deltaSec,
+      timing: {
+        method: "test",
+        micro_fade_ms: 5,
+        steps: [{ at: 5, delta_sec: deltaSec }],
+      },
+    });
+    const project = minimalProject({
+      tracks: [sampleTrack({ id: "host", duration_sec: 10 })],
+      clips: { tracks: { host: [timed] }, clip_count: 1 },
+    });
+    const field = {
+      kind: "trim",
+      trackId: "host",
+      clipId: "timed",
+      edge: "out",
+    } as const;
+    const axis = nudgeAxis(project, field)!;
+    const playhead = 9.5 + deltaSec;
+    const boundaries = softBoundaries(project, axis.mover!, playhead);
+    const next = nudgeStep(axis, boundaries, 10, -1, true);
+    expect(next.value).toBe(9.5);
+    expect(next.stop?.kind).toBe("boundary");
+    expect(
+      withNudge(project, field, next.value).clips.tracks.host?.[0]
+        ?.timeline_end,
+    ).toBe(playhead);
+  },
+);
