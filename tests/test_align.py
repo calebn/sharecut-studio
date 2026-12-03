@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -216,3 +217,127 @@ def test_cross_speaker_offsets_propagates_other_value_errors(tmp_path: Path) -> 
             [("Ref", [tmp_path / "a.wav"]), ("Guest", [tmp_path / "b.wav"])],
             analysis_start_sec=0.0,
         )
+
+
+def _window_oracle(
+    wf: Any, *, start_sec: float, duration_sec: float, out_rate: int, antialias: bool
+) -> tuple[Any, int]:
+    """Frozen copy of the window math before decode_integer_pcm_mono (develop 90ae2bc5)."""
+    import numpy as np
+
+    from podcast_mcp.engines.align import _antialias_margin, _lowpass
+    from podcast_mcp.util.wav_pcm import decode_integer_pcm
+
+    in_rate = wf.getframerate()
+    channels = wf.getnchannels()
+    width = wf.getsampwidth()
+    nframes = wf.getnframes()
+    start = min(nframes, round(max(0.0, start_sec) * in_rate))
+    count = min(nframes - start, round(max(0.0, duration_sec) * in_rate))
+    if count <= 0:
+        return np.zeros(0, dtype=np.float64), 0
+    filtered = antialias and in_rate > out_rate
+    margin = _antialias_margin(in_rate, out_rate) if filtered else 0
+    lead = min(margin, start)
+    tail = min(margin, nframes - start - count)
+    wf.setpos(start - lead)
+    raw = wf.readframes(lead + count + tail)
+    bytes_read = len(raw)
+    pcm = decode_integer_pcm(raw, width=width, channels=channels, dtype="float64")
+    samples = pcm.mean(axis=1)
+    if filtered and samples.size:
+        core = slice(lead, samples.size - tail)
+        samples = (
+            _lowpass(samples, in_rate, out_rate, margin)[core]
+            if samples[core].any()
+            else np.zeros_like(samples[core])
+        )
+    if in_rate != out_rate and samples.size:
+        n_out = max(1, round(samples.size * out_rate / in_rate))
+        x = np.linspace(0.0, 1.0, samples.size, endpoint=False)
+        xi = np.linspace(0.0, 1.0, n_out, endpoint=False)
+        samples = np.interp(xi, x, samples)
+    return samples, bytes_read
+
+
+def _window_wav(mode: str, *, width: int, channels: int, rate: int, seed: int) -> bytes:
+    import io
+    import wave
+
+    import numpy as np
+
+    scale = 1 << (8 * width - 1)
+    frames = round(rate * 0.15)
+    rng = np.random.default_rng(seed)
+    if mode == "random":
+        values = rng.integers(-scale, scale, size=(frames, channels), dtype=np.int64)
+    elif mode == "extremes":
+        picks = np.array([-scale, scale - 1, 0, 1, -1], dtype=np.int64)
+        values = rng.choice(picks, size=(frames, channels))
+    elif mode == "cancelling":
+        half = rng.integers(-scale + 1, scale, size=(frames, 1), dtype=np.int64)
+        values = np.zeros((frames, channels), dtype=np.int64)
+        values[:, 0] = half[:, 0]
+        if channels > 1:
+            values[:, 1] = -half[:, 0]
+    elif mode == "silent_stretch":
+        values = rng.integers(-scale, scale, size=(frames, channels), dtype=np.int64)
+        values[frames // 3 : 2 * frames // 3] = 0
+    else:
+        values = np.round(rng.normal(0.0, scale * 0.01, size=(frames, channels))).astype(np.int64)
+    flat = values.reshape(-1)
+    if width == 1:
+        raw = (flat + 128).astype(np.uint8).tobytes()
+    elif width == 3:
+        octets = np.stack([(flat >> shift) & 0xFF for shift in (0, 8, 16)], axis=1)
+        raw = octets.astype(np.uint8).tobytes()
+    else:
+        raw = flat.astype(f"<i{width}").tobytes()
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as writer:
+        writer.setnchannels(channels)
+        writer.setsampwidth(width)
+        writer.setframerate(rate)
+        writer.writeframes(raw)
+    return buffer.getvalue()
+
+
+@pytest.mark.parametrize("channels", range(1, 9))
+@pytest.mark.parametrize("width", [1, 2, 3, 4])
+def test_read_open_wav_mono_window_matches_the_float_mean_oracle(width: int, channels: int) -> None:
+    import io
+    import wave
+
+    from podcast_mcp.engines.align import read_open_wav_mono_window
+
+    modes = ["random", "extremes", "cancelling", "silent_stretch", "gaussian"]
+    for index, in_rate in enumerate([8000, 22050, 44100, 48000, 96000]):
+        mode = modes[(index + width + channels) % len(modes)]
+        data = _window_wav(mode, width=width, channels=channels, rate=in_rate, seed=index)
+        total = 0.15
+        windows = [
+            (0.0, 0.05),
+            (0.07, 0.04),
+            (total - 0.03, 0.02),
+            (total + 1.0, 0.05),
+            (0.0, 0.001),
+            (0.0, total * 3),
+        ]
+        for out_rate in (8000, 16000, in_rate):
+            for antialias in (False, True):
+                for start_sec, duration_sec in windows:
+                    kwargs: dict[str, Any] = {
+                        "start_sec": start_sec,
+                        "duration_sec": duration_sec,
+                        "out_rate": out_rate,
+                        "antialias": antialias,
+                    }
+                    with wave.open(io.BytesIO(data), "rb") as reader:
+                        actual, actual_bytes = read_open_wav_mono_window(reader, **kwargs)
+                    with wave.open(io.BytesIO(data), "rb") as reader:
+                        expected, expected_bytes = _window_oracle(reader, **kwargs)
+                    label = (mode, in_rate, kwargs)
+                    assert actual.dtype == expected.dtype, label
+                    assert actual.shape == expected.shape, label
+                    assert actual.tobytes() == expected.tobytes(), label
+                    assert actual_bytes == expected_bytes, label

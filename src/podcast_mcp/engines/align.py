@@ -220,10 +220,9 @@ def read_open_wav_mono_window(
     wf.setpos(start - lead)
     raw = wf.readframes(lead + count + tail)
     bytes_read = len(raw)
-    from podcast_mcp.util.wav_pcm import decode_integer_pcm
+    from podcast_mcp.util.wav_pcm import decode_integer_pcm_mono
 
-    pcm = decode_integer_pcm(raw, width=width, channels=channels, dtype="float64")
-    samples = pcm.mean(axis=1)
+    samples = decode_integer_pcm_mono(raw, width=width, channels=channels)
     if filtered and samples.size:
         core = slice(lead, samples.size - tail)
         # Digital silence stays exactly silent: the filter would carry a neighbour's
