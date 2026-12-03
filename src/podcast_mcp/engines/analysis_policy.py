@@ -28,6 +28,21 @@ def parse_bleed_handling(value: object) -> BleedHandling:
     )
 
 
+def reconcile_runs_on_render(defaults: EffectiveConfig) -> bool:
+    """Whether the render reconciles the transcript, read from only the two keys it needs.
+
+    A malformed value reads as the default (on), so an unrelated bad setting never fails a caller.
+    """
+    cfg = defaults.get("analysis", {})
+    if not isinstance(cfg, Mapping):
+        return True
+    enabled = cfg.get("reconcile_on_render", True)
+    mode = cfg.get("transcript_mode", "reconcile")
+    if any(isinstance(v, (Mapping, list, tuple, set, frozenset)) for v in (enabled, mode)):
+        return True
+    return bool(enabled) and str(mode) != "off"
+
+
 @dataclass(frozen=True)
 class AnalysisPolicy:
     bleed_dominance_db: float = 6.0
@@ -54,6 +69,10 @@ class AnalysisPolicy:
     bleed_text_match_min_overlap_sec: float = 0.02
     bleed_text_match_min_dominance_db: float | None = None
     bleed_ratio_warn_threshold: float = 0.2
+
+    @property
+    def reconciles_on_render(self) -> bool:
+        return self.reconcile_on_render and self.transcript_mode != "off"
 
     @classmethod
     def from_defaults(

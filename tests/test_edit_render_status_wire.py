@@ -47,6 +47,8 @@ _EXPECTED: dict[str, dict[str, Any]] = {
             "stale_vs_stems": False,
         },
         "reconciliation": {
+            "auto": True,
+            "pending": False,
             "fingerprint": "<hash:0>",
             "last_reconciliation_hash": None,
             "reconciliation_stale_flag": False,
@@ -110,6 +112,8 @@ _EXPECTED: dict[str, dict[str, Any]] = {
             "stale_vs_stems": False,
         },
         "reconciliation": {
+            "auto": True,
+            "pending": False,
             "fingerprint": "<hash:2>",
             "last_reconciliation_hash": None,
             "reconciliation_stale_flag": True,
@@ -165,6 +169,8 @@ _EXPECTED: dict[str, dict[str, Any]] = {
             "stale_vs_stems": False,
         },
         "reconciliation": {
+            "auto": True,
+            "pending": False,
             "fingerprint": "<hash:1>",
             "last_reconciliation_hash": None,
             "reconciliation_stale_flag": True,
@@ -211,6 +217,8 @@ _EXPECTED: dict[str, dict[str, Any]] = {
             "stale_vs_stems": False,
         },
         "reconciliation": {
+            "auto": True,
+            "pending": False,
             "fingerprint": "<hash:0>",
             "last_reconciliation_hash": None,
             "reconciliation_stale_flag": False,
@@ -257,6 +265,8 @@ _EXPECTED: dict[str, dict[str, Any]] = {
             "stale_vs_stems": False,
         },
         "reconciliation": {
+            "auto": True,
+            "pending": False,
             "fingerprint": "<hash:0>",
             "last_reconciliation_hash": None,
             "reconciliation_stale_flag": False,
@@ -303,6 +313,8 @@ _EXPECTED: dict[str, dict[str, Any]] = {
             "stale_vs_stems": False,
         },
         "reconciliation": {
+            "auto": True,
+            "pending": False,
             "fingerprint": "<hash:0>",
             "last_reconciliation_hash": None,
             "reconciliation_stale_flag": False,
@@ -358,6 +370,8 @@ _EXPECTED: dict[str, dict[str, Any]] = {
             "stale_vs_stems": False,
         },
         "reconciliation": {
+            "auto": True,
+            "pending": False,
             "fingerprint": "<hash:1>",
             "last_reconciliation_hash": None,
             "reconciliation_stale_flag": True,
@@ -404,6 +418,8 @@ _EXPECTED: dict[str, dict[str, Any]] = {
             "stale_vs_stems": False,
         },
         "reconciliation": {
+            "auto": True,
+            "pending": False,
             "fingerprint": "<hash:0>",
             "last_reconciliation_hash": None,
             "reconciliation_stale_flag": False,
@@ -467,3 +483,54 @@ def test_gui_view_adds_only_proxy_hashes(tmp_path):
     assert normalize(status, ws) == normalize(EditService(ws).render_status(), ws)
     assert sorted(proxy) == ["guest", "host"]
     assert all(len(value) == 16 for value in proxy.values())
+
+
+def test_render_status_reports_pending_from_the_background_reconcile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = build_workspace(tmp_path)
+    monkeypatch.setattr("podcast_mcp.services.pipeline.reconcile_pending", lambda _path: True)
+
+    assert EditService(ws).render_status()["reconciliation"]["pending"] is True
+
+
+def _with_analysis(ws: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch, analysis: dict) -> None:
+    monkeypatch.setattr(
+        ProjectWorkspace,
+        "effective_config",
+        lambda _self: {"analysis": analysis},
+    )
+
+
+def test_render_status_reports_auto_false_when_the_transcript_mode_is_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = build_workspace(tmp_path)
+    _with_analysis(ws, monkeypatch, {"transcript_mode": "off"})
+
+    reconciliation = EditService(ws).render_status()["reconciliation"]
+
+    assert reconciliation["auto"] is False
+    assert reconciliation["stale"] is True
+
+
+def test_render_status_still_works_with_an_unrelated_bad_heuristic_value(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = build_workspace(tmp_path)
+    _with_analysis(
+        ws, monkeypatch, {"heuristics": {"bleed_handling": "Mute"}, "reconcile_on_render": False}
+    )
+
+    reconciliation = EditService(ws).render_status()["reconciliation"]
+
+    assert reconciliation["auto"] is False
+
+
+def test_render_status_reads_a_malformed_policy_as_automatic(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = build_workspace(tmp_path)
+    _with_analysis(ws, monkeypatch, {"transcript_mode": {"x": 1}})
+
+    assert EditService(ws).render_status()["reconciliation"]["auto"] is True

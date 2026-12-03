@@ -527,7 +527,11 @@ export interface ProjectView
   comments: TimelineComment[];
   render_status: {
     needs_rerender: boolean;
-    reconciliation: { stale: boolean };
+    reconciliation: {
+      stale: boolean;
+      pending?: boolean;
+      auto?: boolean;
+    };
     premix: {
       exists: boolean;
       /** When the premix file was last written (host; guests may lack it). */

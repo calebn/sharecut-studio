@@ -1,0 +1,48 @@
+.sys-script-notice {
+  display: flex;
+  flex: 1 1 0;
+  justify-content: flex-end;
+  min-inline-size: 0;
+}
+
+/* One row in the header: the shared status line would wrap its label under the glyph. */
+.sys-script-notice .sys-status {
+  align-self: center;
+  min-inline-size: 0;
+}
+
+.sys-script-notice .sys-status-line {
+  flex-wrap: nowrap;
+  min-block-size: 0;
+}
+
+.sys-script-notice .sys-status-text {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+}
+
+.sys-script-notice[data-kind="transcribing"] .sys-status-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sys-script-notice[data-kind="outOfDate"] {
+  flex: 1 1 100%;
+  justify-content: stretch;
+}
+
+.sys-script-notice[data-kind="outOfDate"] .sys-status {
+  flex: 1 1 auto;
+}
+
+.sys-script-notice .sys-status-actions {
+  flex: none;
+}
+
+@media (pointer: coarse) {
+  .sys-script-notice .sys-status-actions .ui-control {
+    min-block-size: var(--touch-min);
+    min-inline-size: var(--touch-min);
+  }
+}
