@@ -185,10 +185,25 @@ describe("TargetChooser chips", () => {
     }
   });
 
-  it("gives no two kinds one icon", () => {
-    expect(new Set(Object.values(KIND_ICONS)).size).toBe(
-      Object.keys(KIND_ICONS).length,
-    );
+  it("draws no two kinds with one icon", () => {
+    const kinds = Object.keys(KIND_ICONS) as ChooserKind[];
+    const classes = new Set<string | null | undefined>();
+    for (let start = 0; start < kinds.length; start += 5) {
+      const group = kinds.slice(start, start + 5);
+      if (group.length < 2) continue;
+      const targets: ChooserTarget[] = group.map((kind) => ({
+        id: kind,
+        kind,
+        trackColorIndex: 0,
+        label: kind,
+      }));
+      const { unmount } = render(<TargetChooser {...props({ targets })} />);
+      for (const chip of chips()) {
+        classes.add(chip.querySelector("svg")?.getAttribute("class"));
+      }
+      unmount();
+    }
+    expect(classes.size).toBe(kinds.length);
   });
 
   it("draws each kind's own icon and marks the chip with its kind", () => {

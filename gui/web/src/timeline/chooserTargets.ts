@@ -3,7 +3,7 @@ import { KIND_NAMES } from "../stages/edit/chooserKinds";
 import { CHOOSER_MAX_CHIPS } from "../stages/edit/chooserMath";
 import type { ChooserTarget } from "../stages/edit/TargetChooser";
 import { useDawStore } from "../state/dawStore";
-import { formatTime, formatTimeShort } from "../utils/time";
+import { formatTime } from "../utils/time";
 import { hitDetail, hitTimeSec, type ResolvedHit } from "./hitTargets";
 import { HIT_KINDS, type HitKind } from "./inputContract";
 import { laneColorIndex } from "./laneColors";
@@ -92,11 +92,24 @@ function keptIndices(hits: readonly ResolvedHit[]): number[] {
   return [...new Set(ranked)].slice(0, CHOOSER_MAX_CHIPS);
 }
 
+/** The caption's time cut to `digits` fractional digits, so a tag never contradicts it. */
+function timeTag(sec: number, digits: number): string {
+  const ms = Math.round(Math.max(0, sec) * 1000);
+  const minutes = Math.floor(ms / 60_000);
+  const seconds = String(Math.floor((ms % 60_000) / 1000)).padStart(2, "0");
+  const fraction = String(ms % 1000)
+    .padStart(3, "0")
+    .slice(0, digits);
+  return `${minutes}:${seconds}${digits ? `.${fraction}` : ""}`;
+}
+
 /**
- * Short tags that tell the kept envelope points apart: each point's gain, else
- * its time as m:ss, else none when those repeat too. Scoped to points
- * (#4947 F6; comments and pending edges are follow-ups). Returns a map from hit
- * index to tag, empty unless two or more points are kept.
+ * Short tags that tell the kept envelope points apart: each point's gain when
+ * every kept point has one and the gains differ, else its time (whole seconds,
+ * then tenths, then milliseconds, the first that differs), else none when even
+ * the caption's time repeats. Scoped to points (#4947 F6; comments and pending
+ * edits are follow-ups). Returns a map from hit index to tag, empty unless two
+ * or more points are kept.
  */
 function pointTags(
   kept: readonly number[],
@@ -108,13 +121,16 @@ function pointTags(
   const tags = new Map<number, string>();
   if (points.length < 2) return tags;
   const distinct = (texts: string[]) => new Set(texts).size === texts.length;
-  const gains = points.map(
-    (index) => `${hitDetail(hits[index].element) ?? ""}${MULTIPLY}`,
-  );
-  const times = points.map((index) =>
-    formatTimeShort(hitTimeSec(hits[index].element)),
-  );
-  const texts = distinct(gains) ? gains : distinct(times) ? times : null;
+  const details = points.map((index) => hitDetail(hits[index].element));
+  const gains = details.every((detail) => detail)
+    ? details.map((detail) => `${detail}${MULTIPLY}`)
+    : null;
+  const byTime = [0, 1, 3]
+    .map((digits) =>
+      points.map((index) => timeTag(hitTimeSec(hits[index].element), digits)),
+    )
+    .find(distinct);
+  const texts = gains && distinct(gains) ? gains : byTime;
   if (!texts) return tags;
   points.forEach((index, i) => tags.set(index, texts[i]));
   return tags;

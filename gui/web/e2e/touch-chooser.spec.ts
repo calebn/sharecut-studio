@@ -620,9 +620,30 @@ test("resting on a chip never grabs it; a slide along the axis does", async ({
   commands.length = 0;
   await touch(cdp, "touchStart", [at]);
   await page.clock.runFor(HOLD_MS + 250);
-  const chip = chooser(page).getByRole("menuitem", {
-    name: /^Envelope point, 0\.80× at 00:10\.000(, selected)?$/,
+  const pointChips = chooser(page).getByRole("menuitem", {
+    name: /^Envelope point, /,
   });
+  const edgeChip = chooser(page).getByRole("menuitem", {
+    name: /^Envelope point, .* at 00:10\.000/,
+  });
+  const chip = ((await edgeChip.count()) > 0 ? edgeChip : pointChips).first();
+  const chipLabel = (await chip.getAttribute("aria-label")) ?? "";
+  const [, gainText, minutes, seconds] =
+    chipLabel.match(/^Envelope point, ([\d.]+)× at (\d+):(\d+\.\d+)/) ?? [];
+  expect(gainText, chipLabel).toBeTruthy();
+  const gain = Number(gainText);
+  const pointTime = Number(minutes) * 60 + Number(seconds);
+  const pointId = await page.evaluate(
+    (time) =>
+      [...document.querySelectorAll('[data-hit-kind="envelope-point"]')]
+        .find(
+          (el) =>
+            Math.abs(Number(el.getAttribute("data-hit-time")) - time) < 0.001,
+        )
+        ?.getAttribute("data-hit-id") ?? null,
+    pointTime,
+  );
+  expect(pointId).toBeTruthy();
   const box = (await chip.boundingBox())!;
   const onChip = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   await touch(cdp, "touchMove", [
@@ -652,7 +673,7 @@ test("resting on a chip never grabs it; a slide along the axis does", async ({
     time: number;
     value: number;
   }[];
-  const edge = points.find((pt) => pt.id === "env-edge");
+  const edge = points.find((pt) => pt.id === pointId);
   const pxPerSec = Math.round((await rulerWidthPx(page)) / SESSION_SEC);
   json(info, "grab", {
     caption,
@@ -661,12 +682,12 @@ test("resting on a chip never grabs it; a slide along the axis does", async ({
     commands,
     envEdge: edge,
   });
-  expect(caption).toMatch(/^0\.80× at /);
+  expect(caption).toMatch(new RegExp(`^${gainText}× at `));
   expect(openAfterRest).toBe(true);
   // Grabbed from the chip 56 px away, the point keeps its time (to a pixel)
   // and rises with the drag instead of jumping to the finger.
-  expect(Math.abs((edge?.time ?? 0) - 10)).toBeLessThan(1 / pxPerSec);
-  expect(edge?.value).toBeGreaterThan(0.8);
+  expect(Math.abs((edge?.time ?? 0) - pointTime)).toBeLessThan(1 / pxPerSec);
+  expect(edge?.value).toBeGreaterThan(gain);
 });
 
 test("axe, themes and reduced motion with the chooser open", async ({

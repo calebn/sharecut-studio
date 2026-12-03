@@ -837,8 +837,8 @@ and a 10 px slop, after the iOS and Android long-press defaults it cites.
   envelope points, each carries its gain (else its time) as a short tag on the
   chip's outer edge (#4947 F6, Caleb's "Yes",
   cmsg_01JPrLKppEDPeYGwF77MLf6JLF25SYVP4zxPZmoM7TG2Pj). Chips read left to
-  right by real x. The fan draws five: when more crowd the spot it keeps the selected target and the
-  best-ranked of each kind before a second of one kind, and says "showing 5 of
+  right by real x. The fan draws five: when more crowd the spot it keeps the
+  selected target and the best-ranked of each kind before a second of one kind, and says "showing 5 of
   N". Press a little nearer or zoom in to reach the others; a stack of six or
   more same-time comment pins cannot be told apart on touch. One caption names
   the chip under the finger, else the focused chip (the first chip when the fan
