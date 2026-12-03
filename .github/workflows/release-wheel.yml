@@ -14,9 +14,13 @@ on:
       - "hatch_build.py"
       - "contracts/**"
       - ".agents/defaults/**"
+      - "src/podcast_mcp/cli/**"
       - "src/podcast_mcp/config/**"
+      - "src/podcast_mcp/extensions/**"
+      - "src/podcast_mcp/gui/**"
+      - "src/podcast_mcp/mcp/**"
       - "src/podcast_mcp/util/contracts.py"
-      - "src/podcast_mcp/gui/static_assets.py"
+      - "src/podcast_relay/**"
       - "scripts/check_wheel_web_build.py"
       - "gui/web/package.json"
       - "gui/web/package-lock.json"
@@ -123,6 +127,17 @@ jobs:
               raise SystemExit("source archive contains generated dependencies or hardlinks")
           PYTHON
 
+      - name: Select the release wheel
+        shell: bash
+        run: |
+          shopt -s nullglob
+          wheels=(dist/*.whl)
+          if (( ${#wheels[@]} != 1 )); then
+            printf 'Expected exactly one release wheel in dist/, found %s.\n' "${#wheels[@]}" >&2
+            exit 1
+          fi
+          printf 'WHEEL_PATH=%s\n' "${wheels[0]}" >> "$GITHUB_ENV"
+
       - name: Preserve failed wheel build archives
         if: failure()
         uses: actions/upload-artifact@v7
@@ -134,11 +149,11 @@ jobs:
       - name: Install the wheel into a clean venv
         run: |
           uv venv "$RUNNER_TEMP/wheel-venv"
-          uv pip install --python "$RUNNER_TEMP/wheel-venv/bin/python" "$(ls dist/*.whl)[gui]"
+          uv pip install --python "$RUNNER_TEMP/wheel-venv/bin/python" "$WHEEL_PATH[gui]"
 
       - name: Wheel ships the web build and serves it at /
         run: |
-          python scripts/check_wheel_web_build.py dist/*.whl \
+          python scripts/check_wheel_web_build.py "$WHEEL_PATH" \
             --podcast "$RUNNER_TEMP/wheel-venv/bin/podcast"
 
       - name: Upload wheel
