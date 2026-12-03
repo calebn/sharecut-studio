@@ -385,7 +385,7 @@ export const OutOfDate: Story = {
   args: { status: { kind: "outOfDate", onUpdate: fn() } },
   play: async ({ canvasElement, args }) => {
     await userEvent.click(
-      within(canvasElement).getByRole("button", { name: "Update" }),
+      within(canvasElement).getByRole("button", { name: "Update transcript" }),
     );
     if (args.status?.kind !== "outOfDate") throw new Error("Wrong status");
     await expect(args.status.onUpdate).toHaveBeenCalledOnce();

@@ -114,6 +114,7 @@ export function registerHostCommands(): void {
   registerCommand("render.refreshMix", async (args) => {
     // The automatic rebuild (useAutoRefreshMix) stays quiet unless it fails.
     const quiet = args.auto === true;
+    const transcript = args.subject === "transcript";
     const s = useDawStore.getState();
     if (
       !canRefreshMix(s.projectPath, s.guestMode, s.shareCapabilities) ||
@@ -135,7 +136,9 @@ export function registerHostCommands(): void {
       useDawStore.getState().projectEpoch === projectEpoch;
     s.setRenderPreviewBusy(true, !quiet);
     if (!quiet) {
-      s.announceStatus("Refreshing mix preview…");
+      s.announceStatus(
+        transcript ? "Updating transcript…" : "Refreshing mix preview…",
+      );
     }
     try {
       const started = await startRenderPreview(s.projectPath);
@@ -191,7 +194,9 @@ export function registerHostCommands(): void {
       const store = useDawStore.getState();
       store.setHighlightStaleRender(false);
       if (!quiet) {
-        store.announceStatus("Mix preview refreshed");
+        store.announceStatus(
+          transcript ? "Transcript updated" : "Mix preview refreshed",
+        );
       }
       return { status: "ok" };
     } catch (err) {

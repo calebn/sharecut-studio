@@ -76,7 +76,7 @@ Committed cuts are archived in `editorial.edit_log` (not deleted with `edit_deci
 | `list_edit_decisions_tool` / `podcast edit list --pending` | Pending cuts, each with `kind`, `sound_kind`, `label` and `suggested_action` (see [Pending edit `kind`](#pending-edit-kind)) |
 | `list_applied_edits_tool` | Committed cut provenance |
 | `edit_impact_report_tool` | Net seconds shortened (cut span minus the kept `replace_gap_sec` pad, clamped at 0; once per cut, per track in `by_track_sec`) and applied-edit count, from approved edits in `editorial.edit_log` plus any applied decisions still in `edit_decisions`; mutes count as applied but remove no time; segment `start`/`end` stay the gross span |
-| `render_status_tool` | Stem freshness, premix, reconciliation stale |
+| `render_status_tool` | Stem freshness, premix, reconciliation stale, `auto`, and `pending` (true only inside the Studio process; stdio MCP and the CLI read false) |
 | `reconciliation_status_tool` | Transcript/audio drift flag |
 
 Mutation tools return **JSON** with `operation`, echoed input params, and summary fields (`clip_count`, `affected_tracks`, …).

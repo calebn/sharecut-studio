@@ -294,6 +294,45 @@ describe("Deliver host mix row while only the transcript is out of date", () => 
   });
 });
 
+describe("Deliver host mix row when policy turns the reconcile off", () => {
+  it("says Current, not Transcript out of date", () => {
+    setProject(
+      minimalProject({
+        tracks: [sampleTrack({ stem_is_fresh: true })],
+        timeline_duration_sec: 600,
+        render_status: {
+          needs_rerender: false,
+          reconciliation: { stale: true, auto: false },
+          premix: { exists: true, stale_vs_stems: false },
+        },
+      }),
+    );
+    render(<DeliverStage />);
+    expect(screen.getByText("Mix up to date")).toBeInTheDocument();
+    expect(screen.getByText("Current")).toBeInTheDocument();
+    expect(screen.queryByText("Transcript out of date")).toBeNull();
+  });
+});
+
+describe("Deliver host mix row while a background reconcile runs", () => {
+  it("says Current, not Transcript out of date", () => {
+    setProject(
+      minimalProject({
+        tracks: [sampleTrack({ stem_is_fresh: true })],
+        timeline_duration_sec: 600,
+        render_status: {
+          needs_rerender: false,
+          reconciliation: { stale: true, pending: true, auto: true },
+          premix: { exists: true, stale_vs_stems: false },
+        },
+      }),
+    );
+    render(<DeliverStage />);
+    expect(screen.getByText("Current")).toBeInTheDocument();
+    expect(screen.queryByText("Transcript out of date")).toBeNull();
+  });
+});
+
 describe("Deliver host write-back through the command queue", () => {
   it("saves nothing on mount, even under StrictMode", () => {
     render(
