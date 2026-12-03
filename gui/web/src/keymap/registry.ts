@@ -101,6 +101,19 @@ export const KEYMAP_COMMANDS: readonly KeymapCommand[] = [
     notes: "F2: Fix text on the selected word",
   },
   {
+    id: "transcript.findReplace",
+    category: "edit",
+    label: "Find and replace transcript",
+    keys: ["F"],
+    bareKey: false,
+    requireMod: true,
+    requireShift: false,
+    noRepeat: true,
+    when: "canFixText",
+    notes:
+      "Mod+F: opens Script Find outside a focused text field. Finds phrases across speaker turns. Replace changes the current match and Replace all changes every match, each as one undo step",
+  },
+  {
     id: "transport.togglePlay",
     category: "transport",
     label: "Play / pause",

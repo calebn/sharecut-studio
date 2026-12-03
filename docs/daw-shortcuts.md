@@ -57,6 +57,7 @@ A stage shortcut announces the new stage and moves focus into its content, inclu
 | Shortcut | Command | When | Notes |
 |----------|---------|------|-------|
 | `F2` | Edit focused transcript word (`transcript.editWordInline`) | Host or an editor link, words loaded | F2: Fix text on the selected word |
+| `Mod+F` | Find and replace transcript (`transcript.findReplace`) | Host or an editor link, words loaded | Mod+F: opens Script Find outside a focused text field. Finds phrases across speaker turns. Replace changes the current match and Replace all changes every match, each as one undo step |
 | `Escape` | Clear selection (`edit.clearSelection`) | hasInspectorSelection | Drops an armed range draft first, then closes the Inspector, then clears the selection and track targeting |
 | `Tab` | Next occurrence (`edit.nextOccurrence`) | afterCutActive | After a words cut, selects the next place the same words were said; Shift+Tab the previous |
 | `ArrowLeft` | Set clip fade (`edit.setClipFade`) | focusedFadeHandle | Left/Right 1 ms; Shift 10 ms. Release to save; Escape cancels. |
@@ -178,7 +179,6 @@ Available via toolbar / `execute`; some also appear in the in-app palette. Comma
 | Duck music under speech | `track.duckUnderSpeech` | Loaded host project | Lowers every music track while people speak. Plans with a dry run, then applies that plan (args { planToken? } from the inspector row). ApplyDucking, one undo step for all tracks; the saved dips are not re-timed by later cuts, so run it again after one |
 | Reorder track | `track.reorder` | editStageIngest | Args: { trackId?, index }: ReorderTrack; drag headers use skipWhen |
 | Adjust word timing | `transcript.adjustTiming` | Loaded host project | Source-clock boundaries for the selected transcript word |
-| Find and replace transcript | `transcript.findReplace` | Host or an editor link, words loaded | Finds, counts and highlights a phrase even when another speaker's turn sits between its words; only the phrase's own words are highlighted, selected and replaced. Replace changes the current match alone and Replace all changes every match, each as one undo step |
 | Extend transcript range | `transcript.extendRange` | Project loaded | Args: { edge: 'start' \| 'end', by: 1 \| -1 }: moves one edge of the selected word range by one word; a selection change only (#1029) |
 | Ignore / restore transcript words | `transcript.ignoreWords` | Project loaded | Args: { trackId?, startWordIndex?, endWordIndex?, ignored? }: struck through and muted at render, no cut (#633); host-only |
 | Show cut away | `view.showCutAway` | Project loaded, on a link with a timeline |  |

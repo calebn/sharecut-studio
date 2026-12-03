@@ -482,7 +482,7 @@ export const VERBS = [
     keys: [mod("F")],
     touch: "tap",
     surfaces: ["script-header"],
-    status: "new",
+    status: "bound",
     commandId: "transcript.findReplace",
   },
   {

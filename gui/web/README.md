@@ -230,9 +230,13 @@ pauses a playing source preview and plays the episode after the preview ends.
 The composer and audio Retry pass `episodeOnly` because their actions use the
 episode's playback state. Media Session chooses Play or Pause before dispatch
 so an explicit Pause can release an ended preview without restarting sound.
-The keymap listener evaluates keyboard gates before dispatch. DAW WebMCP play
-returns the original `execute` result through its agent adapter. The `play_pause`
-reply is `{ status: "ok" }` on success, `{ status: "disabled", reason }` on refusal,
+The keymap listener evaluates keyboard gates before dispatch. For a host or
+Editor with transcript words loaded, Mod+F opens Edit, expands Script, and
+focuses Find. The shortcut leaves focused text fields to the browser. Escape
+from Find returns focus to the Script's Find button.
+
+DAW WebMCP play returns the original `execute` result through its agent adapter.
+The `play_pause` reply is `{ status: "ok" }` on success, `{ status: "disabled", reason }` on refusal,
 or `{ status: "unknown" }` when the command is unavailable. Disabled replies
 preserve command metadata such as `told`. A command sets `told: true` when it
 has already handled the refusal, including an intentional quiet result. Generic
