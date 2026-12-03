@@ -247,6 +247,41 @@ describe("HelpDialog", () => {
     ).toHaveAttribute("href", issueUrl);
   });
 
+  it("drops a pending copy result when Help publishes a different issue", async () => {
+    const user = userEvent.setup();
+    const first = await publishReport(user);
+    let finish = () => {};
+    const write = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+      );
+    await user.click(screen.getByRole("button", { name: "Copy issue link" }));
+    expect(write).toHaveBeenCalledWith(first);
+
+    const second = "https://github.com/example/sharecut-support/issues/312";
+    vi.mocked(fetchDiagnosticsReportStatus).mockResolvedValue({
+      status: "published",
+      issue_url: second,
+    });
+    await user.click(screen.getByRole("button", { name: CREATE_LABEL }));
+    expect(
+      screen.queryByRole("button", { name: "Copy issue link" }),
+    ).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Submit report" }));
+    expect(
+      await screen.findByRole("link", { name: "Open published issue" }),
+    ).toHaveAttribute("href", second);
+
+    await act(async () => finish());
+    expect(screen.queryByText("Issue link copied.")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Copy issue link" }));
+    expect(await screen.findByText("Issue link copied.")).toBeVisible();
+    expect(await navigator.clipboard.readText()).toBe(second);
+  });
+
   it("submits one bundle once and resets publication for a new bundle", async () => {
     const user = userEvent.setup();
     const result = (name: string): DiagnosticsBundleResult => ({

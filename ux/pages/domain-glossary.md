@@ -359,3 +359,8 @@ A **job** is one long-running operation Studio reports on: a pipeline run, a
 render preview, an agent activity or a model download. They share one job
 record and one progress stream in `services/jobs`; what a person sees (status,
 steps, elapsed time) is unchanged.
+
+## Diagnostics reports
+
+**Copy issue link** copies the public GitHub issue address after a diagnostics
+report is published. **Open published issue** opens the same address.
