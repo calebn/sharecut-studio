@@ -107,15 +107,15 @@ function masterClocks(
   masterKey: string,
   project: ProjectView | null,
   auditionMode: string,
-): { transport: number; timeline: number } {
+): { transport: number; timeline: number; sourceSkip: boolean } {
   const sourceSec = master.currentTime;
   if (!project || auditionMode !== "raw" || masterKey === "premix") {
-    return { transport: sourceSec, timeline: sourceSec };
+    return { transport: sourceSec, timeline: sourceSec, sourceSkip: false };
   }
   const clips = clipsForOriginTrack(project.clips.tracks, masterKey);
   const mapped = sourcePointToTimeline(clips, sourceSec);
   if (mapped !== null) {
-    return { transport: mapped, timeline: mapped };
+    return { transport: mapped, timeline: mapped, sourceSkip: false };
   }
   const [clip] = clips;
   // Original plays the recording through a skip. Hold the display at the
@@ -128,7 +128,11 @@ function masterClocks(
     )
       ? sourceSecInClipToTimeline(clip, sourceSec)
       : null;
-  return { transport: sourceSec, timeline: join ?? sourceSec };
+  return {
+    transport: sourceSec,
+    timeline: join ?? sourceSec,
+    sourceSkip: join !== null,
+  };
 }
 
 function pickMaster(
@@ -685,12 +689,11 @@ export function useAudioTransport(enabled = true): void {
           return;
         }
         if (master && !master.paused && !master.ended) {
-          const { transport: t, timeline } = masterClocks(
-            master,
-            masterKey,
-            projNow,
-            modeNow,
-          );
+          const {
+            transport: t,
+            timeline,
+            sourceSkip,
+          } = masterClocks(master, masterKey, projNow, modeNow);
           drivingPlayheadRef.current = true;
           setPlayheadSec(timeline, "playback");
           // Keep the flag through React's playhead effect (sync clear was a no-op).
@@ -703,7 +706,7 @@ export function useAudioTransport(enabled = true): void {
             return;
           }
           // Keep sibling raw players aligned to timeline as media clocks diverge at cuts.
-          if (modeNow === "raw" && projNow) {
+          if (modeNow === "raw" && projNow && !sourceSkip) {
             for (const [key, el] of playersRef.current) {
               if (key === masterKey) {
                 continue;
