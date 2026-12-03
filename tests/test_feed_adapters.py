@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
@@ -11,10 +12,12 @@ from typer.testing import CliRunner
 
 from feed_helpers import complete_show
 from podcast_mcp.cli.main import app
-from podcast_mcp.feed.model import NoShows
+from podcast_mcp.feed.model import NoShows, Person
+from podcast_mcp.feed.show_store import ShowStore, default_directory
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp.tools import feed as mcp_feed
 from podcast_mcp.models import ChapterMarker, Track, TrackRole, load_project, save_project
+from podcast_mcp.models.episode import Transcript
 from podcast_mcp.services.document import feed as feed_service
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.util.coded_error import CodedValueError
@@ -420,7 +423,6 @@ def test_strict_authz_refuses_a_remote_peer(episode: Path, monkeypatch: pytest.M
 def writable(minimal_project: Path) -> Path:
     """An episode with a real show store, a complete show and an exported MP3."""
     from podcast_mcp.export.names import sanitize_export_stem
-    from podcast_mcp.feed.show_store import ShowStore, default_directory
 
     store = ShowStore(default_directory())
     full = complete_show()
@@ -437,6 +439,114 @@ def writable(minimal_project: Path) -> Path:
     stem = sanitize_export_stem(project.name)
     (project.export_dir() / f"{stem}.mp3").write_bytes(b"x" * 100)
     return minimal_project
+
+
+def test_cli_feed_uses_the_canonical_role_for_saved_roster_and_episode_credits(
+    writable: Path,
+) -> None:
+    project = load_project(writable)
+    project.tracks = [Track(id="host", label="Host", role=TrackRole.DIALOGUE, speaker="Ana Reyes")]
+    save_project(project, writable)
+    store = ShowStore(default_directory())
+    store.update(
+        "the-long-river", lambda show: show.roster.append(Person("Ana Reyes", " CO-HOST "))
+    )
+
+    facts = json.loads(_cli("show", "-p", str(writable), "--json"))
+    feed = ET.fromstring(_cli("show", "-p", str(writable), "--xml"))
+
+    assert facts["channel"]["channel.roster"]["value"] == ["Ana Reyes (co-host)"]
+    assert facts["sections"]["credits"]["value"][0]["role"] == "co-host"
+    person = feed.find("./channel/item/{https://podcastindex.org/namespace/1.0}person")
+    assert person is not None and person.attrib["role"] == "co-host"
+    assert store.profile("the-long-river").roster[0].role == " CO-HOST "
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [
+        ("en\x00-GB", None),
+        ("en\ud800-US", None),
+        ("zh-Hant-TW", "zh-Hant-TW"),
+        ("x-private", "x-private"),
+    ],
+)
+def test_cli_feed_keeps_the_transcript_and_omits_an_unusable_language(
+    writable: Path, language: str, expected: str | None
+) -> None:
+    project = load_project(writable)
+    project.transcripts = [Transcript(track_id="host", language="test-language")]
+    save_project(project, writable)
+    data = json.loads(writable.read_text(encoding="utf-8"))
+    data["transcripts"]["per_track"][0]["language"] = language
+    writable.write_text(json.dumps(data), encoding="utf-8")
+    (project.export_dir() / "test_episode.vtt").write_text("WEBVTT\n", encoding="utf-8")
+    ShowStore(default_directory()).update(
+        "the-long-river", lambda show: show.pins.pop("channel.language")
+    )
+
+    facts = json.loads(_cli("show", "-p", str(writable), "--json"))
+    feed = ET.fromstring(_cli("show", "-p", str(writable), "--xml"))
+
+    assert facts["channel"]["channel.language"]["value"] == expected
+    transcript = feed.find("./channel/item/{https://podcastindex.org/namespace/1.0}transcript")
+    assert transcript is not None and transcript.attrib.get("language") == expected
+    assert transcript.attrib["url"].endswith("/test_episode.vtt")
+    assert load_project(writable).transcripts[0].language == language
+
+
+def test_cli_feed_refuses_a_damaged_guid_without_changing_saved_files(writable: Path) -> None:
+    _cli("write", "-p", str(writable))
+    export = writable.parent / "export" / "test_episode.feed.xml"
+    old_feed = export.read_bytes()
+    show = default_directory() / "the-long-river.yaml"
+    old_show = show.read_bytes()
+    data = json.loads(writable.read_text(encoding="utf-8"))
+    data["feed"]["guid"] = "existing\ud800-guid"
+    writable.write_text(json.dumps(data), encoding="utf-8")
+    old_project = writable.read_bytes()
+
+    facts = json.loads(_cli("show", "-p", str(writable), "--json"))
+    refused = _cli("write", "-p", str(writable), code=1)
+
+    assert facts["item"]["item.guid"]["value"] is None
+    assert any(f["key"] == "item.guid" and f["severity"] == "blocker" for f in facts["findings"])
+    assert "feed_blocked" in refused and "existing" not in refused and str(writable) not in refused
+    assert (writable.read_bytes(), export.read_bytes(), show.read_bytes()) == (
+        old_project,
+        old_feed,
+        old_show,
+    )
+
+
+def test_cli_reports_a_non_utf8_show_and_writes_after_it_is_restored(writable: Path) -> None:
+    _cli("write", "-p", str(writable))
+    store = ShowStore(default_directory())
+    store.create("Other Show")
+    (store.directory / "other-show.yaml").write_bytes(b"title: \xff\n")
+    path = store.directory / "the-long-river.yaml"
+    good_bytes = path.read_bytes()
+    healthy = json.loads(_cli("show", "-p", str(writable), "--json"))
+    assert healthy["show"] == {"kind": "ready", "id": "the-long-river"}
+    assert any(
+        f["severity"] == "warn" and "other-show.yaml" in f["message"] for f in healthy["findings"]
+    )
+
+    export = writable.parent / "export" / "test_episode.feed.xml"
+    old_feed = export.read_bytes()
+    path.write_bytes(b"title: \xff\n")
+    facts = json.loads(_cli("show", "-p", str(writable), "--json"))
+    refused = _cli("write", "-p", str(writable), code=1)
+
+    assert facts["show"]["kind"] == "choose"
+    assert any(
+        f["severity"] == "blocker" and "the-long-river.yaml" in f["message"]
+        for f in facts["findings"]
+    )
+    assert "feed_blocked" in refused
+    assert export.read_bytes() == old_feed
+    path.write_bytes(good_bytes)
+    assert "already current" in _cli("write", "-p", str(writable))
 
 
 def test_cli_write_writes_the_file_and_a_second_call_says_it_is_current(writable: Path) -> None:
