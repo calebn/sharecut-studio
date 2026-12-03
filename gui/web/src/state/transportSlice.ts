@@ -180,6 +180,7 @@ export const createTransportSlice: StateCreator<
       sourcePreviewGeneration: s.sourcePreviewGeneration + 1,
       sourcePreviewPositionSec: request.startSec,
       sourcePreviewError: null,
+      ...afterTransport(s, true),
     }));
   },
   updateSourcePreview: (
