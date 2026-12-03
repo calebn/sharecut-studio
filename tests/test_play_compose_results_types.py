@@ -45,6 +45,8 @@ from podcast_mcp.services.document.play_compose_results import (
     AuditionVisualEventWire,
     AuditionVisualMeasuredWire,
     AuditionVisualUnavailableWire,
+    AuditionVisualWordBoundariesWire,
+    AuditionVisualWordWire,
     ProsodyBoundaryKind,
     ProsodyEnergyTrend,
     ProsodyEnergyWire,
@@ -146,6 +148,8 @@ _VARIANTS: dict[str, tuple[type, ...]] = {
     "visuals[]": (AuditionVisualMeasuredWire, AuditionVisualUnavailableWire),
     "visuals[].events[]": (AuditionVisualEventWire,),
     "visuals[].hum": (HumAnalyzed, HumSkipped),
+    "visuals[].word_boundaries": (AuditionVisualWordBoundariesWire,),
+    "visuals[].word_boundaries.entries[]": (AuditionVisualWordWire,),
     "render_status.tracks.*": (AuditionStemWire,),
 }
 # Variants and keys no pin reaches; the synthetic rows below cover them.

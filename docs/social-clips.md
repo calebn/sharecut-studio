@@ -43,6 +43,8 @@ are dropped. See [docs/episode-format-v2.md](episode-format-v2.md) for the two c
 For a host spot check around a candidate's In or Out time, use
 `audition_context_tool` with `detail="full"` to get measured levels and detected
 speech from the fresh dialogue stems. Listen to the export preview before approving.
+Use `detail="visual"` to see where the placed transcript words begin and end in
+the candidate window, including when only part of a word survives a cut.
 
 ## Skill
 

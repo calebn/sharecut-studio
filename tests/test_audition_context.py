@@ -699,6 +699,133 @@ def test_visual_word_end_stays_in_the_piece_containing_its_start(
         )
 
 
+def test_visual_word_boundaries_follow_each_played_piece_and_its_recording(
+    minimal_project, tmp_workspace, sample_wav, monkeypatch
+):
+    project = _two_track_project(minimal_project, sample_wav, tmp_workspace)
+    copyfile(sample_wav, tmp_workspace / "raw/alternate.wav")
+    copyfile(sample_wav, tmp_workspace / "raw/untranscribed.wav")
+    project.sources = [
+        SourceRecording(id="alternate", path="raw/alternate.wav", duration_sec=60.0),
+        SourceRecording(id="untranscribed", path="raw/untranscribed.wav", duration_sec=60.0),
+    ]
+    project.clips = [
+        Clip(id="first", track_id="host", source_start=1, source_end=2, timeline_start=0),
+        Clip(
+            id="unmatched",
+            track_id="host",
+            source_id="untranscribed",
+            source_start=1,
+            source_end=2,
+            timeline_start=2,
+        ),
+        Clip(id="again", track_id="host", source_start=1, source_end=2, timeline_start=3),
+        Clip(
+            id="alternate",
+            track_id="host",
+            source_id="alternate",
+            source_start=1,
+            source_end=2,
+            timeline_start=4,
+        ),
+    ]
+    project.transcripts = [
+        Transcript(
+            track_id="host",
+            words=[
+                TranscriptWord(text="suffix", start=0.5, end=1.25),
+                TranscriptWord(
+                    text="echo", start=1.25, end=1.5, suppressed=True, audibility_status="bleed"
+                ),
+                TranscriptWord(text="hidden", start=1.5, end=1.75, ignored=True),
+                TranscriptWord(text="tail", start=1.75, end=2.25),
+                TranscriptWord(text="removed", start=2.5, end=2.75),
+            ],
+        ),
+        Transcript(
+            track_id="host",
+            source_id="alternate",
+            words=[TranscriptWord(text="take", start=1.25, end=1.75)],
+        ),
+    ]
+    monkeypatch.setattr(
+        "podcast_mcp.edits.audio_quality.audio_diagnostics_report", lambda *a, **k: {}
+    )
+
+    context = build_audition_context(
+        project, 0.125, 4.5, detail="visual", render_visual_pngs=False, defaults=load_defaults()
+    )
+
+    host = next(visual for visual in context["visuals"] if visual["track_id"] == "host")
+    boundaries = host["word_boundaries"]
+    assert not boundaries["truncated"]
+    assert [(row["text"], row["t"], row["t_end"]) for row in boundaries["entries"]] == [
+        ("suffix", 0.125, 0.25),
+        ("echo", 0.25, 0.5),
+        ("tail", 0.75, 1),
+        ("suffix", 3, 3.25),
+        ("echo", 3.25, 3.5),
+        ("tail", 3.75, 4),
+        ("take", 4.25, 4.5),
+    ]
+    assert all(row["track_id"] == "host" for row in boundaries["entries"])
+    assert [row["text"] for row in boundaries["entries"] if row["suppressed"]] == ["echo", "echo"]
+    assert [row["audibility_status"] for row in boundaries["entries"]] == [
+        None,
+        "bleed",
+        None,
+        None,
+        "bleed",
+        None,
+        None,
+    ]
+    assert boundaries["entries"][0]["x"] == 0
+    assert boundaries["entries"][-1]["x_end"] == 1
+    assert boundaries["entries"][3]["x"] == pytest.approx((3 - 0.125) / (4.5 - 0.125), abs=1e-6)
+    assert not any(event["text"] == "echo" for event in host["events"])
+    assert not any("echo" in track["text"] for track in context["tracks"])
+
+
+def test_visual_word_boundaries_bound_dense_window_and_signal_truncation(
+    minimal_project, tmp_workspace, sample_wav, monkeypatch
+):
+    project = _two_track_project(minimal_project, sample_wav, tmp_workspace)
+    project.transcripts[0].words = [
+        TranscriptWord(text=f"word-{n}", start=12 + n * 0.005, end=12.004 + n * 0.005)
+        for n in range(300)
+    ]
+    monkeypatch.setattr(
+        "podcast_mcp.edits.audio_quality.audio_diagnostics_report", lambda *a, **k: {}
+    )
+    context = build_audition_context(
+        project, 2, 4, detail="visual", render_visual_pngs=False, defaults=load_defaults()
+    )
+    host = next(visual for visual in context["visuals"] if visual["track_id"] == "host")
+    boundaries = host["word_boundaries"]
+    assert boundaries["truncated"] is True
+    assert [row["text"] for row in boundaries["entries"]] == [f"word-{n}" for n in range(256)]
+
+
+@pytest.mark.parametrize("timeline_empty", [False, True])
+def test_visual_word_boundaries_require_implicit_media_on_clipless_lane(
+    minimal_project, tmp_workspace, sample_wav, monkeypatch, timeline_empty
+):
+    project = _two_track_project(minimal_project, sample_wav, tmp_workspace)
+    project.clips = [clip for clip in project.clips if clip.track_id != "host"]
+    host = project.tracks[0]
+    host.timeline_empty = timeline_empty
+    host.media = MediaAsset(path="raw/host.wav", duration_sec=12.3)
+    monkeypatch.setattr(
+        "podcast_mcp.edits.audio_quality.audio_diagnostics_report", lambda *a, **k: {}
+    )
+    context = build_audition_context(
+        project, 11, 14, detail="visual", render_visual_pngs=False, defaults=load_defaults()
+    )
+    visual = next(visual for visual in context["visuals"] if visual["track_id"] == "host")
+    expected = [] if timeline_empty else [(12, 12.3)]
+    assert [(row["t"], row["t_end"]) for row in visual["word_boundaries"]["entries"]] == expected
+
+
 def test_audition_context_visual_can_skip_png_rendering_for_hypothesis_evaluation(
     minimal_project, sample_wav, tmp_workspace, monkeypatch
 ):

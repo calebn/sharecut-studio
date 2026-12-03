@@ -342,6 +342,22 @@ class AuditionVisualEventWire(TypedDict):
     x_end: NotRequired[float]
 
 
+class AuditionVisualWordWire(TypedDict):
+    track_id: str
+    text: str
+    t: float
+    t_end: float
+    x: float
+    x_end: float
+    suppressed: bool
+    audibility_status: str | None
+
+
+class AuditionVisualWordBoundariesWire(TypedDict):
+    truncated: bool
+    entries: list[AuditionVisualWordWire]
+
+
 class AuditionVisualMeasuredWire(TypedDict):
     track_id: str
     window: TimelineWindowWire
@@ -351,6 +367,7 @@ class AuditionVisualMeasuredWire(TypedDict):
     waveform_png: str | None
     plot: AuditionPlotWire
     events: list[AuditionVisualEventWire]
+    word_boundaries: AuditionVisualWordBoundariesWire
     annotate_error: NotRequired[str]
 
 

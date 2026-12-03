@@ -33,6 +33,9 @@ Full-file diagnostics keep the Hz legend (`legend=1`). The windowed plots from
 seconds. JSON `visuals[].events[].x` (0–1) lines up with the same pixels. Visual
 rendering bounds FFmpeg decoder and filter work to one thread per render, so
 concurrent tracks and test workers cannot multiply image-render resources.
+`visuals[].word_boundaries` gives the saved word spans that fall within actual
+placements on the same plot axis. Their classification comes from the
+transcript. Use `tracks[].speech_activity` for measured audio evidence.
 What to look for:
 
 - **Thin horizontal bands at 50Hz/60Hz (and evenly spaced multiples above them)** — mains

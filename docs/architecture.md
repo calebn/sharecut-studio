@@ -180,6 +180,9 @@ piece: a timeline second inside a hole maps to the nearer piece edge, a source s
 plays nothing, and a span crossing a step is split per piece. Untimed clips keep their single shift.
 `align_tracks` produces the map: a lane whose bleed latency steps stays one clip, stepping at its quiet spans.
 
+Host audition word boundaries intersect the selected recording's transcript with
+each piece on the plotted lane. Repeated placements retain separate bounds.
+
 **Native sample grid** (`engines/sample_grid.py`, #1258). Every reader that turns clips into
 samples asks one function. At a reader's rate `r` a clip piece plays source samples
 `[round(source_start * r), round(source_end * r))`. Its edges round in the source clock, as

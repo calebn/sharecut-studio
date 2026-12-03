@@ -85,6 +85,17 @@ as the start, or at the plot's right edge if it comes first. A played extent
 that continues past the plot's left edge starts at that edge in the visual.
 Point-only markers omit the end fields.
 
+Use `visuals[].word_boundaries.entries` for word timing beyond the sparse plot
+labels. Each entry has `track_id`, `text`, `t` and `t_end` in timeline seconds,
+and `x` and `x_end` on the same 0–1 plot axis. Entries come from the transcript
+of the recording on that lane. Repeated placements and separated timing pieces
+get their own entries. Bounds stop at the clip piece and window edges. Cut-away
+or ignored words, words without a positive stored span, and placements without a
+matching transcript have no entry. `suppressed` and `audibility_status` are saved
+transcript fields. A null status means no classification was stored. The report
+keeps the first 256 entries in timeline order for each available visual and sets
+`word_boundaries.truncated` if more fit the window.
+
 In the same host output, each `edits.pending[]` row in the window carries `audio_check`,
 the check `podcast edit held` runs, made on a scratch copy (nothing is saved) only when the window
 has a pending edit. It runs over what Approve all would run on plus the window's own edits, since a

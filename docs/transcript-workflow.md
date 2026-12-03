@@ -313,6 +313,9 @@ For acoustic evidence around an approximate word edge, request host
 `audition_context_tool` with `detail="full"` or use `podcast play context --detail full`.
 Its [speech-activity frames](nl-editing.md#editing-mcp-tools) describe the fresh
 rendered stem. A detected speech frame can guide auditioning around the edge.
+Use `detail="visual"` to locate [placed word boundaries](nl-editing.md#editing-mcp-tools)
+on the waveform clock, including another occurrence of a repeated clip. These
+bounds reflect the saved transcript and current placement.
 
 The run-only `retime_words` flag (Studio **Re-time words** in the Prepare stage
 Ready column, CLI `pipeline run --retime-words`, MCP

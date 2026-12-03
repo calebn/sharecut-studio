@@ -2316,6 +2316,21 @@ _EXPECTED = {
                 "track_id": "host",
                 "waveform_png": "<ws>/artifacts/diagnostics/host/waveform_2.500_4.500.png",
                 "window": {"clock": "timeline", "end": 4.5, "start": 2.5, "unit": "sec"},
+                "word_boundaries": {
+                    "entries": [
+                        {
+                            "audibility_status": None,
+                            "suppressed": False,
+                            "t": 3.0,
+                            "t_end": 3.4,
+                            "text": "there",
+                            "track_id": "host",
+                            "x": 0.25,
+                            "x_end": 0.45,
+                        }
+                    ],
+                    "truncated": False,
+                },
             },
             {
                 "astats": {
@@ -2358,6 +2373,7 @@ _EXPECTED = {
                 "track_id": "guest",
                 "waveform_png": "<ws>/artifacts/diagnostics/guest/waveform_2.500_4.500.png",
                 "window": {"clock": "timeline", "end": 4.5, "start": 2.5, "unit": "sec"},
+                "word_boundaries": {"entries": [], "truncated": False},
             },
         ],
         "warnings": [
@@ -2538,6 +2554,21 @@ _EXPECTED = {
                 "track_id": "host",
                 "waveform_png": "<ws>/artifacts/diagnostics/host/waveform_7.500_9.500.png",
                 "window": {"clock": "timeline", "end": 9.5, "start": 7.5, "unit": "sec"},
+                "word_boundaries": {
+                    "entries": [
+                        {
+                            "audibility_status": None,
+                            "suppressed": False,
+                            "t": 7.5,
+                            "t_end": 8.0,
+                            "text": "loud",
+                            "track_id": "host",
+                            "x": 0.0,
+                            "x_end": 0.25,
+                        }
+                    ],
+                    "truncated": False,
+                },
             },
             {
                 "astats": {
@@ -2580,6 +2611,7 @@ _EXPECTED = {
                 "track_id": "guest",
                 "waveform_png": "<ws>/artifacts/diagnostics/guest/waveform_7.500_9.500.png",
                 "window": {"clock": "timeline", "end": 9.5, "start": 7.5, "unit": "sec"},
+                "word_boundaries": {"entries": [], "truncated": False},
             },
         ],
         "warnings": _DSP_SHARED_17,
@@ -2936,6 +2968,41 @@ _EXPECTED = {
                 "track_id": "guest",
                 "waveform_png": "<ws>/artifacts/diagnostics/guest/waveform_1.000_5.000.png",
                 "window": {"clock": "timeline", "end": 5.0, "start": 1.0, "unit": "sec"},
+                "word_boundaries": {
+                    "entries": [
+                        {
+                            "audibility_status": None,
+                            "suppressed": False,
+                            "t": 1.0,
+                            "t_end": 1.1,
+                            "text": "totally",
+                            "track_id": "guest",
+                            "x": 0.0,
+                            "x_end": 0.025,
+                        },
+                        {
+                            "audibility_status": None,
+                            "suppressed": False,
+                            "t": 1.3,
+                            "t_end": 1.9,
+                            "text": "different",
+                            "track_id": "guest",
+                            "x": 0.075,
+                            "x_end": 0.225,
+                        },
+                        {
+                            "audibility_status": None,
+                            "suppressed": False,
+                            "t": 3.2,
+                            "t_end": 3.6,
+                            "text": "topic",
+                            "track_id": "guest",
+                            "x": 0.55,
+                            "x_end": 0.65,
+                        },
+                    ],
+                    "truncated": False,
+                },
             },
         ],
         "warnings": [
@@ -3032,6 +3099,7 @@ _EXPECTED = {
                 "track_id": "host",
                 "waveform_png": "<ws>/artifacts/diagnostics/host/waveform_3.000_6.000.png",
                 "window": {"clock": "timeline", "end": 6.0, "start": 3.0, "unit": "sec"},
+                "word_boundaries": {"entries": [], "truncated": False},
             },
             {
                 "astats": {
@@ -3096,6 +3164,7 @@ _EXPECTED = {
                 "track_id": "guest",
                 "waveform_png": "<ws>/artifacts/diagnostics/guest/waveform_3.000_6.000.png",
                 "window": {"clock": "timeline", "end": 6.0, "start": 3.0, "unit": "sec"},
+                "word_boundaries": {"entries": [], "truncated": False},
             },
         ],
         "warnings": _DSP_SHARED_11,
