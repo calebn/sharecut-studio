@@ -233,7 +233,7 @@ html[data-shell="phone"]
   }
 }
 
-/* The command Enter runs: Search keeps focus, so mark it like a focused row. */
+/* The command Enter runs: while Search has focus, mark it like a focused row. */
 .command-palette-option[aria-selected="true"],
 .command-palette-option[data-remap-open] {
   background: var(--color-hover);
