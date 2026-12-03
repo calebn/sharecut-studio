@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import json
 import xml.etree.ElementTree as ET
+from hashlib import sha256
 from pathlib import Path
+from urllib.parse import urlsplit
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -18,6 +21,7 @@ from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp.tools import feed as mcp_feed
 from podcast_mcp.models import ChapterMarker, Track, TrackRole, load_project, save_project
 from podcast_mcp.models.episode import Transcript, TranscriptWord
+from podcast_mcp.models.feed import Pin
 from podcast_mcp.services.document import feed as feed_service
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.util.coded_error import CodedValueError
@@ -437,6 +441,93 @@ def writable(minimal_project: Path) -> Path:
     stem = sanitize_export_stem(project.name)
     (project.export_dir() / f"{stem}.mp3").write_bytes(b"x" * 100)
     return minimal_project
+
+
+@pytest.mark.parametrize("key", ["channel.mediaUrl", "item.enclosure.url"])
+def test_feed_keeps_host_credentials_private_and_supports_owner_repair(
+    writable: Path, published_share, key: str
+) -> None:
+    store = ShowStore(default_directory())
+    show_id = "the-long-river"
+    template = "https://cdn.example.test/archive/Caf%C3%A9@studio/{file}?show=river&season=1"
+    audio_url = template.replace("{file}", "test_episode.mp3")
+    _cli("set", "channel.mediaUrl", template, "-p", str(writable))
+    _cli("write", "-p", str(writable))
+    guest, token = _guest(published_share)
+    project = load_project(writable)
+    export = project.export_dir()
+    history = project.history_dir()
+    prior_feed = export / "test_episode.feed.xml"
+    healthy_feed = prior_feed.read_bytes()
+    assert b"Caf%C3%A9@studio/test_episode.mp3?show=river&amp;season=1" in healthy_feed
+    assert project.feed.guid
+    identity = (project.feed.guid, project.feed.first_exported_at, project.feed.show_id)
+    ledger = dict(store.profile(show_id).ledger)
+
+    def saved_hashes() -> dict[Path, str]:
+        paths = [
+            writable,
+            store.directory / f"{show_id}.yaml",
+            *history.rglob("*"),
+            *export.rglob("*"),
+        ]
+        return {p: sha256(p.read_bytes()).hexdigest() for p in paths if p.is_file()}
+
+    parts = urlsplit(template if key == "channel.mediaUrl" else audio_url)
+    private_marker = uuid4().hex
+    refused_url = parts._replace(netloc=f"{private_marker}@{parts.netloc}").geturl()
+    before = saved_hashes()
+    result = runner.invoke(app, ["feed", "set", key, refused_url, "-p", str(writable)])
+    host = TestClient(create_app(), client=("127.0.0.1", 50000))
+    edit = host.post(
+        "/api/feed/edit",
+        json={"path": str(writable), "edit": {"op": "set", "key": key, "value": refused_url}},
+    )
+
+    assert result.exit_code == 1
+    assert "feed_value_invalid" in result.output and "without credentials" in result.output
+    assert edit.status_code == 400 and edit.headers[CODE] == "feed_value_invalid"
+    disclosed = private_marker in (result.output + edit.text)
+    assert not disclosed
+    assert saved_hashes() == before
+
+    if key == "channel.mediaUrl":
+        store.update(show_id, lambda show: setattr(show, "media_url", refused_url))
+    else:
+        project.feed.pins[key] = Pin(value=refused_url)
+        save_project(project, writable)
+    before = saved_hashes()
+    facts = json.loads(_cli("show", "--json", "-p", str(writable)))
+    finding = next(f for f in facts["findings"] if f["key"] == key and f["severity"] == "blocker")
+    assert "without credentials" in finding["message"] and finding["fix"]["key"] == key
+    projections = [
+        json.dumps(facts),
+        _cli("show", "--item", "-p", str(writable)),
+        _cli("show", "--xml", "-p", str(writable), code=1),
+        _cli("show", "--shows", "-p", str(writable)),
+        _cli("write", "-p", str(writable), code=1),
+    ]
+    guest_write = guest.post(f"/api/review/{token}/feed/write")
+    assert guest_write.status_code == 400 and guest_write.headers[CODE] == "feed_blocked"
+    projections.append(guest_write.text)
+    assert saved_hashes() == before
+
+    author = store.profile(show_id).pins["channel.author"].value
+    guest_view = _guest_set(guest, token, "channel.author", author)
+    assert guest_view.status_code == 200
+    projections.append(guest_view.text)
+    disclosed = any(private_marker in text for text in projections)
+    assert not disclosed
+
+    if key == "channel.mediaUrl":
+        _cli("set", key, template, "-p", str(writable))
+    else:
+        _cli("unset", key, "-p", str(writable))
+    _cli("write", "-p", str(writable))
+    repaired = load_project(writable).feed
+    assert (repaired.guid, repaired.first_exported_at, repaired.show_id) == identity
+    assert store.profile(show_id).ledger == ledger
+    assert prior_feed.read_bytes() == healthy_feed
 
 
 def test_exported_txt_is_added_to_all_feed_previews_and_the_saved_feed(writable: Path) -> None:
