@@ -136,7 +136,10 @@ async function startCut(start = 0, end = 1) {
   );
   act(() => state().setSelection(range(start, end)));
   await user.keyboard("{Backspace}");
-  await waitFor(() => expect(state().afterCut).not.toBeNull());
+  await waitFor(() => {
+    expect(state().rangeBusy).toBe(false);
+    expect(state().afterCut).not.toBeNull();
+  });
   return user;
 }
 
@@ -898,25 +901,40 @@ describe("Tab after a words cut", () => {
     expect(selected()).toEqual([6, 7]);
   });
 
-  it("leaves Tab native while the first cut is still in flight", async () => {
-    const user = userEvent.setup();
-    render(<Harness />);
-    await user.click(screen.getAllByRole("button", { name: "you" })[0]!);
-    act(() => state().setSelection(range(0, 1)));
-    let release: () => void = () => {};
-    vi.mocked(submitDocumentCommand).mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          release = () =>
-            resolve({ type: "Applied", history_head_id: head("h1") });
-        }),
-    );
-    await user.keyboard("{Backspace}");
-    await waitFor(() => expect(state().rangeBusy).toBe(true));
-    expect(tab().defaultPrevented).toBe(false);
-    await act(async () => release());
-    await waitFor(() => expect(state().afterCut).not.toBeNull());
-  });
+  it.each(["applied", "refused"] as const)(
+    "holds the first repeated Cut's Tab until the request is %s",
+    async (outcome) => {
+      const user = userEvent.setup();
+      render(<Harness />);
+      await user.click(screen.getAllByRole("button", { name: "you" })[0]!);
+      act(() => state().setSelection(range(0, 1)));
+      const reply =
+        deferred<Awaited<ReturnType<typeof submitDocumentCommand>>>();
+      vi.mocked(submitDocumentCommand).mockReturnValueOnce(reply.promise);
+      await user.keyboard("{Backspace}");
+      try {
+        expect(tab().defaultPrevented).toBe(true);
+        expect(selected()).toEqual([0, 1]);
+      } finally {
+        if (outcome === "applied") {
+          cutAway([0, 1], "h1");
+          await act(async () =>
+            reply.resolve({ type: "Applied", history_head_id: head("h1") }),
+          );
+        } else {
+          await act(async () => reply.reject(new Error("Cut refused")));
+        }
+      }
+
+      if (outcome === "applied") {
+        await waitFor(() => expect(selected()).toEqual([3, 4]));
+      } else {
+        expect(tab().defaultPrevented).toBe(false);
+        expect(selected()).toEqual([0, 1]);
+        expect(screen.getByText("Cut refused")).toBeVisible();
+      }
+    },
+  );
 
   it("keeps the chain through a toolbar Undo and Redo of the cut", async () => {
     await startCut();

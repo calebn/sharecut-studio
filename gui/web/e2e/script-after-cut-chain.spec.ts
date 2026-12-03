@@ -335,6 +335,31 @@ for (const preview of [false, true]) {
   });
 }
 
+test("one Tab waits for the first repeated Cut even after the server has saved it", async ({
+  page,
+}) => {
+  await servePendingEditsCleared(page);
+  await openProject(page, projectPath);
+  const body = await openScript(page);
+  const words = body.locator(SCRIPT_WORD).filter({ hasText: /^the$/ });
+  const picked = body.locator(SCRIPT_SELECTED);
+  await expect(words).toHaveCount(4);
+  const before = await historyHead(page, projectPath);
+  const reply = await holdAppliedWordCut(page);
+  try {
+    await words.first().click();
+    await page.keyboard.press("Backspace");
+    await expect.poll(() => historyHead(page, projectPath)).not.toBe(before);
+    await expect(words).toHaveCount(3);
+    await page.keyboard.press("Tab");
+  } finally {
+    reply.resolve();
+  }
+  await expect(picked).toHaveText("the");
+  await expect(picked).toBeFocused();
+  await expect(words).toHaveCount(3);
+});
+
 test("Tab waits when the next cut is visible before its reply arrives", async ({
   page,
 }) => {
