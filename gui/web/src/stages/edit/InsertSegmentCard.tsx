@@ -89,6 +89,10 @@ type PreviewState = { key: string } & (
   | { data?: never; error: string; stale?: true }
 );
 
+type PreviewRead = {
+  rejected?: { revision: string; error: string };
+};
+
 type FormState = {
   rows: readonly SegmentListRow[] | null;
   loadError: string | null;
@@ -123,6 +127,7 @@ function useInsertForm(
   const [pickedPlacement, setPickedPlacement] =
     useState<SegmentPlacement | null>(null);
   const [preview, setPreview] = useState<PreviewState | null>(null);
+  const previewRead = useRef<PreviewRead | null>(null);
   const [round, setRound] = useState(0);
   const [failure, setFailure] = useState<string | null>(null);
   const [inserting, setInserting] = useState(false);
@@ -147,6 +152,8 @@ function useInsertForm(
   useEffect(() => {
     if (segmentId === null || at === null || key === null) return;
     const controller = new AbortController();
+    const read: PreviewRead = {};
+    previewRead.current = read;
     loadPreview(
       {
         segment_id: segmentId,
@@ -157,7 +164,12 @@ function useInsertForm(
     )
       .then((data) => {
         if (controller.signal.aborted) return;
-        setPreview({ key, data });
+        const rejected = read.rejected;
+        setPreview(
+          rejected?.revision === data.timeline_revision
+            ? { key, error: rejected.error, stale: true }
+            : { key, data },
+        );
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
@@ -165,7 +177,10 @@ function useInsertForm(
           setPickedPlacement("ripple");
         setPreview({ key, error: segmentPreviewMessage(error) });
       });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      previewRead.current = null;
+    };
   }, [segmentId, at, placement, key, loadPreview]);
 
   const disabledReason = inserting
@@ -210,9 +225,13 @@ function useInsertForm(
       const refusal = segmentInsertRefusal(error);
       const message = segmentInsertMessage(error);
       if (refusal === SEGMENT_TIMELINE_CHANGED_CODE) {
+        const revision = ready.timeline_revision;
+        if (previewRead.current) {
+          previewRead.current.rejected = { revision, error: message };
+        }
         setPreview((shown) =>
-          shown === current
-            ? { key: current.key, error: message, stale: true }
+          shown?.data?.timeline_revision === revision
+            ? { key: shown.key, error: message, stale: true }
             : shown,
         );
         setFailure(
