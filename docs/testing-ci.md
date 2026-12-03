@@ -349,6 +349,8 @@ native jobs require their normal CI checks. Local installer timing establishes
 only the measured local path, not whole-job or CI savings.
 The pytest context artifact records visible logical CPUs and CPU affinity beside
 the unchanged four-worker cap so runner execution can qualify local measurements.
+On Python builds that lack the affinity API, the diagnostic reports
+`CPU affinity count: unavailable`.
 
 ### Browser acceptance matrix
 
