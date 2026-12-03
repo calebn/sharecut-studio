@@ -789,7 +789,13 @@ export function useAudioTransport(enabled = true): void {
               } else if (sourceSec != null && inSiblingHole.delete(el)) {
                 setSiblingGain(el, 0);
                 resumingSibling.set(el, Infinity);
+                const reachedEnd = el.ended;
                 seekElement(el, sourceSec);
+                if (reachedEnd) {
+                  void el.play().catch((error: unknown) => {
+                    if (!cancelled) setAudioError(errorMessage(error));
+                  });
+                }
               } else if (
                 sourceSec != null &&
                 Math.abs(el.currentTime - sourceSec) > 0.35
@@ -798,7 +804,7 @@ export function useAudioTransport(enabled = true): void {
               }
               const now = performance.now() / 1000;
               let resumedAt = resumingSibling.get(el);
-              if (resumedAt === Infinity && !el.seeking) {
+              if (resumedAt === Infinity && !el.seeking && !el.paused) {
                 resumedAt = now;
                 resumingSibling.set(el, now);
               }
