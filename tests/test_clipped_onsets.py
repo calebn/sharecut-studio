@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -9,7 +10,7 @@ import pytest
 
 import bleed_helpers as bh
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits import clipped_onsets
+from podcast_mcp.edits import align_reuse, clipped_onsets
 from podcast_mcp.edits.clipped_onsets import flag_clipped_word_starts
 from podcast_mcp.edits.comments import add_reply, resolve_comment
 from podcast_mcp.edits.transcript_timing import WordTimingTarget
@@ -486,6 +487,7 @@ def test_a_person_s_word_timing_survives_the_next_align_run(
 
     edit(ws, start, end)
     ws = ProjectWorkspace.open(ws.path)
+    align_reuse.forget_run(ws.project)  # the run under test is a full one, not a reuse
     _align(ws)
     ws = ProjectWorkspace.open(ws.path)
 
@@ -495,6 +497,30 @@ def test_a_person_s_word_timing_survives_the_next_align_run(
     assert _onset_comments(ws) == []
     _align(ws)
     assert (_first_word(ws).start, _first_word(ws).snapped_from) == (start, None)
+
+
+def test_a_reused_run_leaves_what_a_full_run_leaves_after_the_onset_pass_flagged_a_word(
+    gated: tuple[ProjectWorkspace, float, float],
+) -> None:
+    ws, _clipped, _normal = gated
+    sidecar = align_reuse.reuse_sidecar_path(ws.project)
+    for _ in range(3):
+        _align(ws)
+        if json.loads(sidecar.read_text())["moved"] is False:
+            break
+    else:
+        pytest.fail("align_tracks never reached a run that changed nothing")
+    assert _first_word(ws).snapped_from is not None and len(_onset_comments(ws)) == 1
+    stored = json.loads(sidecar.read_text())["summary"]
+
+    reused = _align(ws)
+    after_reuse = (_state(ws), [c.model_dump() for c in ws.project.clips])
+    align_reuse.forget_run(ws.project)
+    full = _align(ws)
+
+    assert reused.startswith(f"{align_reuse.REUSE_SUMMARY}; {stored}")
+    assert not full.startswith(align_reuse.REUSE_SUMMARY)
+    assert (_state(ws), [c.model_dump() for c in ws.project.clips]) == after_reuse
 
 
 def test_a_pass_that_retimes_a_word_clears_its_snap_and_a_persons_edit_mark() -> None:

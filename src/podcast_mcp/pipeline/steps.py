@@ -56,6 +56,7 @@ StepSummary = str | None
 
 
 def align_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> StepSummary:
+    from podcast_mcp.edits import align_reuse
     from podcast_mcp.edits.align_accept_status import ALIGN_GATE
     from podcast_mcp.edits.clipped_onsets import flag_clipped_word_starts
     from podcast_mcp.edits.conversation_align import run_conversation_align
@@ -71,13 +72,24 @@ def align_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> StepSumma
         and not (defaults.get("align") or {}).get("realign")
         and ALIGN_GATE.data_is_clear(project, before)
     )
+    key_before = align_reuse.align_input_key(project, defaults)
+    # Inputs equal to a run that changed nothing: that run's plans, applied, are this run's.
+    stored = align_reuse.reusable_run(project, key_before)
+    if stored is None:
+        align_reuse.forget_run(project)
     try:
-        result = run_conversation_align(project, defaults=defaults)
-        if result.skipped_reason:
+        if stored is not None:
+            skipped_reason = stored.skipped_reason
+            summary = f"{align_reuse.REUSE_SUMMARY}; {stored.summary}"
+        else:
+            result = run_conversation_align(project, defaults=defaults)
+            skipped_reason = result.skipped_reason
+            summary = result.skipped_reason or result.summary()
+        if skipped_reason:
             ALIGN_GATE.mark_done(
                 project,
                 source="align",
-                notes=f"skipped: {result.skipped_reason}",
+                notes=f"skipped: {skipped_reason}",
             )
         elif not (was_reviewed and ALIGN_GATE.data_is_clear(project, before)):
             ALIGN_GATE.mark_pending(project, notes="after align_tracks")
@@ -87,7 +99,14 @@ def align_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> StepSumma
     except Exception:
         project.clips = clips
         raise
-    summary = result.skipped_reason or result.summary()
+    if stored is None:
+        align_reuse.record_run(
+            project,
+            key_before=key_before,
+            key_after=align_reuse.align_input_key(project, defaults),
+            skipped_reason=skipped_reason,
+            summary=summary,
+        )
     note = onsets.note()
     return f"{summary}; {note}" if note else summary
 

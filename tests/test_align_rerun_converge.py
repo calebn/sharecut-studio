@@ -14,7 +14,7 @@ import pytest
 
 import bleed_helpers as bh
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits import clipped_onsets
+from podcast_mcp.edits import align_reuse, clipped_onsets
 from podcast_mcp.edits.align_accept_status import (
     ALIGN_GATE,
     AlignAcceptRequiredError,
@@ -328,9 +328,14 @@ def test_three_runs_agree_on_state_plans_summary_and_digest(tmp_path: Path, scen
 
     assert states[1] == states[0] and states[2] == states[1]
     assert rows[1] == rows[0] and rows[2] == rows[1]
-    assert messages[1] == messages[0] and messages[2] == messages[1]
+    assert messages[1] == messages[0]
+    # The first run moved a clip, the second recomputed and moved nothing, so the third reuses it.
+    assert messages[2] == f"{align_reuse.REUSE_SUMMARY}; {messages[1]}"
     assert len(set(digests)) == 1
     assert any(r["method"] == "bleed_lag" for r in rows[0])
+    align_reuse.forget_run(ws.project)
+    assert _align(ws) == messages[1]  # a fourth, full run agrees with the second
+    assert _state(ws) == states[1] and _rows(ws) == rows[1]
     if scene == "stepped":
         assert _audra(ws).timing is not None
 
@@ -553,6 +558,7 @@ def test_an_accept_over_a_relabelled_virgin_hold_lane_survives_the_next_run(
     assert _audra_row(locked)["method"] == "bleed_lag"
     accepted = _accept(locked)
 
+    align_reuse.forget_run(locked.project)  # the run under test is a full one, not a reuse
     _align(locked)
 
     assert _gate(locked) == accepted
