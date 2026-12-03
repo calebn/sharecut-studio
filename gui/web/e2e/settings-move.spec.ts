@@ -92,3 +92,102 @@ test("Settings asks the host to check the destination after a move response is l
     fs.rmSync(destination, { recursive: true, force: true });
   }
 });
+
+test("Settings opens the confirmed destination after the browser stays on the old page", async ({
+  page,
+}) => {
+  const destination = fs.mkdtempSync(
+    path.join(os.tmpdir(), "sharecut-e2e-move-"),
+  );
+  try {
+    await withShareableProject(async (projectPath) => {
+      const movedPath = path.join(
+        destination,
+        path.basename(path.dirname(projectPath)),
+        path.basename(projectPath),
+      );
+      await page.route("**/api/project/pick-folder", (route) =>
+        route.fulfill({ json: { folder: destination } }),
+      );
+      let moves = 0;
+      let oldEdits = 0;
+      page.on("request", (request) => {
+        const url = new URL(request.url());
+        if (url.pathname === "/api/project/move") moves++;
+        if (
+          url.pathname === "/api/document/command" &&
+          url.searchParams.get("path") === projectPath
+        ) {
+          oldEdits++;
+        }
+      });
+
+      const sheet = await openMoveSettings(page, projectPath);
+      const originalUrl = page.url();
+      await page.evaluate(() => {
+        window.onbeforeunload = (event) => {
+          event.preventDefault();
+          event.returnValue = true;
+          return "Stay on the current episode";
+        };
+      });
+      const stay = page.waitForEvent("dialog").then(async (dialog) => {
+        expect(dialog.type()).toBe("beforeunload");
+        await dialog.dismiss();
+      });
+      const moved = page.waitForResponse("**/api/project/move");
+      await sheet.getByRole("button", { name: "Move…" }).click();
+      expect((await moved).ok()).toBe(true);
+      await stay;
+      await page.evaluate(() => {
+        window.onbeforeunload = null;
+      });
+
+      expect(page.url()).toBe(originalUrl);
+      expect(fs.existsSync(projectPath)).toBe(false);
+      expect(fs.existsSync(movedPath)).toBe(true);
+      const reopen = sheet.getByRole("button", { name: "Open episode" });
+      await expect(reopen).toBeFocused();
+      await expect(sheet.getByTitle(path.dirname(movedPath))).toBeVisible();
+      await expect(
+        sheet.getByRole("button", { name: /mov(e|ing)…/i }),
+      ).toHaveCount(0);
+      await expect(
+        sheet.getByRole("button", { name: "Reveal in folder" }),
+      ).toHaveCount(0);
+
+      const field = sheet.getByRole("spinbutton", {
+        name: "Longest automatic join fade",
+      });
+      await expect(field).toHaveAttribute("aria-valuenow", /\d+/);
+      await field.press("ArrowUp");
+      await expect(
+        sheet.getByText(
+          "This episode is moving. Try the edit again after it opens.",
+        ),
+      ).toBeVisible();
+      expect(oldEdits).toBe(0);
+
+      await page.keyboard.press("Escape");
+      await expect(sheet).toBeHidden();
+      await openProjectMenuItem(page, "Settings…");
+      await expect(reopen).toBeFocused();
+      const recovered = page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return (
+          url.pathname === "/api/document/state" &&
+          url.searchParams.get("path") === movedPath
+        );
+      });
+      await page.keyboard.press("Enter");
+      expect((await recovered).ok()).toBe(true);
+      await expect(page).toHaveURL(
+        (url) => url.searchParams.get("project") === movedPath,
+      );
+      await expect(page.locator(".stage-frame")).toBeVisible();
+      expect(moves).toBe(1);
+    });
+  } finally {
+    fs.rmSync(destination, { recursive: true, force: true });
+  }
+});

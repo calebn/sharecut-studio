@@ -74,6 +74,38 @@ describe("project API facade", () => {
     await expect(pickFolder()).rejects.toThrow("Unexpected pick-folder");
   });
 
+  it("bounds a folder picker body wait after the native chooser's ten minutes", async () => {
+    vi.useFakeTimers();
+    try {
+      let signal: AbortSignal | null | undefined;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (_url: string, init?: RequestInit) => {
+          signal = init?.signal;
+          return {
+            ok: true,
+            json: () =>
+              new Promise((_resolve, reject) => {
+                signal?.addEventListener(
+                  "abort",
+                  () => reject(signal?.reason),
+                  { once: true },
+                );
+              }),
+          };
+        }),
+      );
+      const result = pickFolder().catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect(signal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(signal?.aborted).toBe(true);
+      expect(await result).toMatchObject({ name: "TimeoutError" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("posts the move with this window's client id only when it has one", async () => {
     const fetchSpy = vi.fn(
       async (_url: string, _init?: RequestInit) =>

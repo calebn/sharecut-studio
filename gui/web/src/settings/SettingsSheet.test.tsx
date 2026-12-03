@@ -635,7 +635,7 @@ describe("Move…", () => {
   );
 
   it.each(["success", "partial move"])(
-    "navigates after close on %s and keeps both actions disabled until unload",
+    "offers the confirmed destination on reopen after a %s",
     async (outcome) => {
       tauri.on = true;
       inProject(projectPath);
@@ -678,13 +678,25 @@ describe("Move…", () => {
         withCommandSendOwnership(projectPath, "shared", async () => "saved"),
       ).rejects.toThrow(/episode is moving/i);
       sheet = await openSettings();
+      const reopen = within(sheet).getByRole("button", {
+        name: "Open episode",
+      });
+      expect(reopen).toHaveFocus();
       expect(
-        within(sheet).getByRole("button", { name: "Moving…" }),
-      ).toBeDisabled();
+        within(sheet).getByTitle("/Users/ada/Archive/ep-12"),
+      ).toBeVisible();
       expect(
-        within(sheet).getByRole("button", { name: "Reveal in folder" }),
-      ).toBeDisabled();
+        within(sheet).queryByRole("button", { name: /mov(e|ing)…/i }),
+      ).toBeNull();
+      expect(
+        within(sheet).queryByRole("button", { name: "Reveal in folder" }),
+      ).toBeNull();
       expect(within(sheet).queryByRole("alert")).toBeNull();
+
+      await user.keyboard("{Enter}");
+      expect(assign).toHaveBeenCalledTimes(2);
+      expect(assign.mock.calls[1]).toEqual(assign.mock.calls[0]);
+      expect(moveProject).toHaveBeenCalledOnce();
     },
   );
 
@@ -716,7 +728,7 @@ describe("Move…", () => {
     );
   });
 
-  it("stays disabled once the move succeeded, until the page unloads", async () => {
+  it("focuses Open episode when the confirmed move leaves Settings on the old page", async () => {
     tauri.on = true;
     inProject(projectPath);
     vi.mocked(pickFolder).mockResolvedValue({ folder: "/Users/ada/Archive" });
@@ -730,9 +742,72 @@ describe("Move…", () => {
     const button = within(sheet).getByRole("button", { name: "Move…" });
     await user.click(button);
     await waitFor(() => expect(assign).toHaveBeenCalledOnce());
+    const reopen = within(sheet).getByRole("button", { name: "Open episode" });
+    await waitFor(() => expect(reopen).toHaveFocus());
+    expect(reopen).toHaveAccessibleDescription("The episode moved.");
     expect(
-      within(sheet).getByRole("button", { name: "Moving…" }),
-    ).toBeDisabled();
+      within(sheet).queryByRole("button", { name: /mov(e|ing)…/i }),
+    ).toBeNull();
+    expect(
+      within(sheet).queryByRole("button", { name: "Reveal in folder" }),
+    ).toBeNull();
+    await expectNoA11yViolations(sheet);
+  });
+
+  it("keeps the confirmed destination when automatic opening throws", async () => {
+    tauri.on = true;
+    inProject(projectPath);
+    const destination = "/Users/ada/Archive/ep-12/episode.sharecut";
+    vi.mocked(pickFolder).mockResolvedValue({ folder: "/Users/ada/Archive" });
+    vi.mocked(moveProject).mockResolvedValue({
+      project_path: destination,
+      previous_path: projectPath,
+    });
+    assign.mockImplementationOnce(() => {
+      throw new DOMException("Navigation was blocked.", "SecurityError");
+    });
+    const user = userEvent.setup();
+    render(<Harness />);
+    const sheet = await openSettings();
+    await user.click(within(sheet).getByRole("button", { name: "Move…" }));
+
+    const reopen = await within(sheet).findByRole("button", {
+      name: "Open episode",
+    });
+    expect(reopen).toHaveAttribute("type", "button");
+    expect(within(sheet).queryByRole("alert")).toBeNull();
+    await expect(
+      withCommandSendOwnership(projectPath, "shared", async () => "saved"),
+    ).rejects.toThrow(/episode is moving/i);
+    await user.click(reopen);
+    expect(assign).toHaveBeenCalledTimes(2);
+    expect(assign.mock.calls[1]).toEqual(assign.mock.calls[0]);
+    expect(moveProject).toHaveBeenCalledOnce();
+  });
+
+  it("lets the host try again after the folder picker does not answer", async () => {
+    tauri.on = true;
+    inProject(projectPath);
+    vi.mocked(pickFolder)
+      .mockRejectedValueOnce(
+        new DOMException("Private picker failure", "TimeoutError"),
+      )
+      .mockResolvedValueOnce({ cancelled: true });
+    const user = userEvent.setup();
+    render(<Harness />);
+    const sheet = await openSettings();
+    const move = within(sheet).getByRole("button", { name: "Move…" });
+    await user.click(move);
+    expect(await within(sheet).findByRole("alert")).toHaveTextContent(
+      "Couldn't open the selected folder. The move hasn't started. Try Move again.",
+    );
+    expect(move).toBeEnabled();
+    expect(moveProject).not.toHaveBeenCalled();
+
+    await user.click(move);
+    expect(pickFolder).toHaveBeenCalledTimes(2);
+    expect(moveProject).not.toHaveBeenCalled();
+    expect(assign).not.toHaveBeenCalled();
   });
 
   it("waits while edits are still queued, without opening the dialog", async () => {
