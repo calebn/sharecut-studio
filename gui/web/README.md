@@ -235,6 +235,11 @@ Editor with transcript words loaded, Mod+F opens Edit, expands Script, and
 focuses Find. The shortcut leaves focused text fields to the browser. Escape
 from Find returns focus to the Script's Find button.
 
+When matching words remain, the first Script Cut can hold a Tab from Script
+until the save and transcript update finish. Tab stays native during the last
+occurrence's Cut. A refused Cut ends its pending Tab, and leaving Edit ends the
+chain.
+
 DAW WebMCP play returns the original `execute` result through its agent adapter.
 The `play_pause` reply is `{ status: "ok" }` on success, `{ status: "disabled", reason }` on refusal,
 or `{ status: "unknown" }` when the command is unavailable. Disabled replies
