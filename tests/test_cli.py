@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -8,6 +9,8 @@ from filelock import Timeout
 from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app
+from podcast_mcp.engines.waveform_pyramid import wait_pyramid_jobs
+from podcast_mcp.models.episode import load_project
 from podcast_mcp.project.io import RETIRED_PROJECT_FILENAME
 from podcast_mcp.services.document import HistoryService
 from podcast_mcp.services.document.episode_results import TrackReorderedResult
@@ -45,7 +48,15 @@ def test_pipeline_list_json():
     assert by_id["ingest_tracks"]["noop_reason"] is None
 
 
-def test_track_add(tmp_path, sample_wav):
+@pytest.mark.parametrize(
+    ("metadata", "label", "speaker"),
+    [
+        ([], "host", "host"),
+        (["--label", "", "--speaker", ""], "host", "host"),
+        (["--label", "Épisode 🎧", "--speaker", "李 Zoë"], "Épisode 🎧", "李 Zoë"),
+    ],
+)
+def test_track_add(tmp_path, sample_wav, metadata, label, speaker):
     ws = tmp_path / "ep"
     runner.invoke(app, ["episode", "init", "--dir", str(ws)])
     project = ws / "episode.sharecut"
@@ -57,15 +68,108 @@ def test_track_add(tmp_path, sample_wav):
             "--project",
             str(project),
             "--id",
-            "host",
+            " HOST ",
             "--file",
             str(sample_wav),
             "--role",
-            "dialogue",
+            "sfx",
+            *metadata,
         ],
     )
     assert result.exit_code == 0
     assert "host" in result.stdout
+    track = load_project(project).track_by_id("host")
+    assert track is not None and track.media is not None
+    assert (track.label, track.speaker) == (label, speaker)
+    assert track.media.path == f"raw/{sample_wav.name}"
+    assert (ws / track.media.path).read_bytes() == sample_wav.read_bytes()
+
+
+def _saved_episode_files(workspace: Path) -> dict[Path, bytes]:
+    return {
+        file.relative_to(workspace): file.read_bytes()
+        for file in workspace.rglob("*")
+        if file.is_file()
+        and file.suffix != ".lock"
+        and not file.relative_to(workspace).is_relative_to("artifacts/session")
+    }
+
+
+@pytest.mark.parametrize(
+    ("option", "field"), [("--label", "track label"), ("--speaker", "speaker name")]
+)
+def test_track_add_rejects_unsavable_metadata_before_copy(tmp_path, sample_wav, option, field):
+    workspace = tmp_path / "ep"
+    assert runner.invoke(app, ["episode", "init", "--dir", str(workspace)]).exit_code == 0
+    project = workspace / "episode.sharecut"
+    args = [
+        "episode",
+        "add-track",
+        "--project",
+        str(project),
+        "--file",
+        str(sample_wav),
+        "--role",
+        "sfx",
+    ]
+    assert runner.invoke(app, [*args, "--id", "existing"]).exit_code == 0
+    wait_pyramid_jobs()
+    before = _saved_episode_files(workspace)
+    assert any("history" in str(path) for path in before)
+
+    result = runner.invoke(app, [*args, "--id", "new", option, "/local/private-\udcff"])
+
+    assert result.exit_code == 1
+    assert _saved_episode_files(workspace) == before
+    assert f"Re-enter the {field}" in result.stderr
+    assert "(code invalid_request)" in result.stderr
+    assert "private" not in result.stderr
+    assert "UnicodeEncodeError" not in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("command", "payload", "field"),
+    [
+        ("AddTrack", {"label": "/local/private-\udcff"}, "track label"),
+        ("SetTrackMeta", {"track_id": "host", "speaker": "/local/private-\udcff"}, "speaker name"),
+    ],
+)
+def test_document_track_commands_refuse_unsavable_metadata(
+    minimal_project, command, payload, field
+):
+    setup = runner.invoke(
+        app,
+        [
+            "doc",
+            "submit",
+            "AddTrack",
+            "--project",
+            str(minimal_project),
+            "--payload",
+            '{"track_id": "host"}',
+        ],
+    )
+    assert setup.exit_code == 0
+    before = _saved_episode_files(minimal_project.parent)
+    result = runner.invoke(
+        app,
+        [
+            "doc",
+            "submit",
+            command,
+            "--project",
+            str(minimal_project),
+            "--payload",
+            json.dumps(payload),
+        ],
+    )
+
+    assert result.exit_code == 1
+    assert _saved_episode_files(minimal_project.parent) == before
+    assert f"Re-enter the {field}" in result.stderr
+    assert "(code invalid_request)" in result.stderr
+    assert "private" not in result.stderr
+    assert "UnicodeEncodeError" not in result.stderr
 
 
 def test_episode_reorder_track_reports_service_result(tmp_path):
