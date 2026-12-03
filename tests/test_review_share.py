@@ -1026,7 +1026,9 @@ def test_guest_render_preview_requires_edit(
 
     calls: list[bool] = []
 
-    def fake_preview(self, *, rerender=True, progress=None, cancel_check=None):
+    def fake_preview(
+        self, *, rerender=True, progress=None, cancel_check=None, defer_reconcile=False
+    ):
         calls.append(rerender)
         return {"ok": True}
 
@@ -1152,7 +1154,9 @@ def test_guest_render_preview_returns_before_render_finishes(
     started = threading.Event()
     release = threading.Event()
 
-    def slow_preview(self, *, rerender=True, progress=None, cancel_check=None):
+    def slow_preview(
+        self, *, rerender=True, progress=None, cancel_check=None, defer_reconcile=False
+    ):
         started.set()
         release.wait(timeout=5)
         return {"ok": True}
@@ -1195,7 +1199,9 @@ def test_guest_render_preview_conflict_when_host_job_running(
     started = threading.Event()
     release = threading.Event()
 
-    def slow_preview(self, *, rerender=True, progress=None, cancel_check=None):
+    def slow_preview(
+        self, *, rerender=True, progress=None, cancel_check=None, defer_reconcile=False
+    ):
         started.set()
         release.wait(timeout=5)
         return {"ok": True}

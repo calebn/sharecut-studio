@@ -48,6 +48,7 @@ from podcast_mcp.services.pipeline import (
     PipelineService,
     VariantJobResult,
     model_spec,
+    reconcile_pending,
     run_bootstrap,
 )
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
@@ -59,8 +60,10 @@ from podcast_mcp.util.project_state import file_revision
 logger = logging.getLogger(__name__)
 
 EXPORT_PREVIEW_WAIT_S = 120.0
+RECONCILE_POLL_S = 0.1
 SLOT_BUSY = "Another job is still running. Try again when it finishes."
 MIX_STILL_UPDATING = "The mix is still updating. Try again when it finishes."
+TRANSCRIPT_STILL_UPDATING = "The transcript is still updating. Try again when it finishes."
 
 
 class JobManager:
@@ -285,6 +288,10 @@ class JobManager:
         A mix rebuild of the same project (the automatic refresh after an edit, Undo or Redo)
         holds the slot only briefly, so the export queues behind it instead of refusing.
         ``wait_for_rebuild=False`` tries the slot once and refuses at once when it is taken.
+
+        Whatever ``wait_for_rebuild`` says, the export also waits for a background transcript
+        reconcile of the project (the one a Studio render leaves running), up to the same
+        deadline, and then refuses with "The transcript is still updating."
         """
         if range is not None:
             check_part_target(target)
@@ -302,6 +309,7 @@ class JobManager:
         while True:
             if wait_for_rebuild:
                 self._wait_out_mix_rebuild(scope, deadline)
+            self._wait_out_reconcile(scope, deadline)
             try:
                 return self._spawn(
                     project_path,
@@ -319,6 +327,12 @@ class JobManager:
                 self.wait(rebuild, timeout=max(0.0, deadline - time.monotonic()))
             except TimeoutError:
                 raise JobSlotBusyError(MIX_STILL_UPDATING) from None
+
+    def _wait_out_reconcile(self, scope: str, deadline: float) -> None:
+        while reconcile_pending(Path(scope)):
+            if time.monotonic() >= deadline:
+                raise JobSlotBusyError(TRANSCRIPT_STILL_UPDATING)
+            time.sleep(RECONCILE_POLL_S)
 
     def _live_mix_rebuild(self, scope: str) -> Job | None:
         with self._catalog._lock:
@@ -844,7 +858,12 @@ class JobManager:
         if job.kind == "render_preview":
             if job.cancel_requested:
                 raise CancelledProgress(cancelled_copy(job.kind))
-            info = svc.render_preview(rerender=True, progress=reporter, cancel_check=cancel_check)
+            info = svc.render_preview(
+                rerender=True,
+                progress=reporter,
+                cancel_check=cancel_check,
+                defer_reconcile=True,
+            )
             if isinstance(info, Mapping) and not info.get("ok", True):
                 raise RuntimeError(
                     str(info.get("error") or "Render preview failed (premix missing)")

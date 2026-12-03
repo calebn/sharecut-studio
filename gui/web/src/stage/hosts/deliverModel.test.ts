@@ -160,6 +160,25 @@ describe("deliverFacts", () => {
   });
 });
 
+describe("deliverFacts transcript state", () => {
+  const base = {
+    pendingReviewCount: 0,
+    appliedEditCount: 0,
+    comments: [],
+    unsureWordsLeft: 0,
+    mixUpToDate: true,
+    chapterCount: 0,
+    removedSeconds: 0,
+  };
+
+  it("carries a transcript that is out of date", () => {
+    expect(
+      deliverFacts({ ...base, transcriptOutOfDate: true }).transcriptOutOfDate,
+    ).toBe(true);
+    expect(deliverFacts(base)).not.toHaveProperty("transcriptOutOfDate");
+  });
+});
+
 describe("fixRoute", () => {
   it.each([
     ["edit", "mix", { kind: "refreshMix" }],

@@ -26,7 +26,9 @@ def world(minimal_project, sample_wav, tmp_workspace, monkeypatch):
     monkeypatch.setenv("PODCAST_GUEST_RENDER", "1")
     release = threading.Event()
 
-    def fake_preview(self, *, rerender=True, progress=None, cancel_check=None):
+    def fake_preview(
+        self, *, rerender=True, progress=None, cancel_check=None, defer_reconcile=False
+    ):
         release.wait(timeout=5)
         return {"ok": True}
 

@@ -26,7 +26,15 @@ def rerender_preview(
     defaults: EffectiveConfig,
     reconcile: bool | None = None,
     progress: ProgressReporter | None = None,
+    defer_reconcile: bool = False,
 ) -> PreviewRender:
+    """Rebuild the timeline and mix, reconciling the transcript unless it is deferred.
+
+    ``defer_reconcile`` returns at premix time with the project reconcile-stale and sets
+    ``reconciliation_deferred`` and ``reconcile_fingerprint`` on an ok result, for the caller
+    to reconcile afterward. A gated track still reconciles first, and a not-ok result is never
+    marked deferred.
+    """
     runner = PipelineRunner(defaults=defaults)
     policy = AnalysisPolicy.from_defaults(defaults)
     should_reconcile = reconcile
@@ -39,6 +47,7 @@ def rerender_preview(
         audio_state_fingerprint(project, defaults=defaults) if should_reconcile else None
     )
     run_reconcile = bool(should_reconcile and reconciliation_is_stale(project, defaults=defaults))
+    defer = defer_reconcile and run_reconcile and not reconcile_before_gate
     reconciliation_result: dict | None = None
     reconciled_fingerprint: str | None = None
     with resolve_progress_task(
@@ -60,7 +69,10 @@ def rerender_preview(
         task.advance(1, message="Mixed music", total=3)
         premix = premix_path(project)
         edit_count = len(project.editorial.edit_log)
-        if should_reconcile:
+        if defer:
+            mark_reconciliation_stale(project)
+            task.advance(1, message="Mix ready", total=3)
+        elif should_reconcile:
             if run_reconcile and not reconcile_before_gate:
                 reconciliation_result = maybe_auto_reconcile(
                     project,
@@ -103,7 +115,14 @@ def rerender_preview(
         }
         if reconciliation_result is not None:
             out["reconciliation"] = reconciliation_result
+        if defer:
+            _mark_deferred(out, project, defaults)
         return out
+
+
+def _mark_deferred(out: PreviewRender, project: EpisodeProject, defaults: EffectiveConfig) -> None:
+    out["reconciliation_deferred"] = True
+    out["reconcile_fingerprint"] = audio_state_fingerprint(project, defaults=defaults)
 
 
 def render_preview_result(

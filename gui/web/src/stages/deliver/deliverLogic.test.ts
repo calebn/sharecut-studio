@@ -561,6 +561,14 @@ describe("readiness rows say what they mean", () => {
     const stale = row("mix", { ...CLEAR_FACTS, mixUpToDate: false });
     expect(stale?.state).toBe("needs-you");
     expect(stale?.detail).toBe("Edited since the last mix");
+    const reconciling = row("mix", {
+      ...CLEAR_FACTS,
+      transcriptOutOfDate: true,
+    });
+    expect(reconciling?.state).toBe("done");
+    expect(reconciling?.title).toBe("Mix up to date");
+    expect(reconciling?.detail).toBe("Transcript out of date");
+    expect(reconciling?.fix).toBeUndefined();
     expect(row("peaks")?.title).toBe("Peaks under −1.5 dBTP");
     expect(row("peaks")?.detail).toBe("Checked on export");
     expect(row("peaks", { ...CLEAR_FACTS, truePeak: -2.1 })?.detail).toBe(

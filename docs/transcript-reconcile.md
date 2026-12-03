@@ -154,7 +154,7 @@ remix does not.
 issue message when stale, specifically so this doesn't ship unnoticed. See
 [podcast-master-export](../.agents/skills/podcast-master-export/SKILL.md#final-ship-gate-export_qcjson).
 If you see `reconciliation.stale: true` there, re-run `reconcile_transcript_tool` and
-re-export.
+re-export. A Studio render returns at premix time and reconciles right after in the background; an export started meanwhile waits for it, and a thread that failed or was lost leaves the project stale. Only the pipeline step `export_deliverables` (CLI, MCP) writes the QC warning for that; the Studio export neither writes nor shows `export_qc.json`, so recovery there is the next audio edit, Refresh mix, or a CLI/MCP `reconcile_transcript_tool`.
 
 ## Typical workflow
 

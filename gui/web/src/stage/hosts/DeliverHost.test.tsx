@@ -273,6 +273,27 @@ describe("Deliver host Resolve fix", () => {
   });
 });
 
+describe("Deliver host mix row while only the transcript is out of date", () => {
+  it("keeps Mix up to date and says the transcript is out of date", () => {
+    setProject(
+      minimalProject({
+        tracks: [sampleTrack({ stem_is_fresh: true })],
+        timeline_duration_sec: 600,
+        render_status: {
+          needs_rerender: false,
+          reconciliation: { stale: true },
+          premix: { exists: true, stale_vs_stems: false },
+        },
+      }),
+    );
+    render(<DeliverStage />);
+    expect(screen.getByText("Mix up to date")).toBeInTheDocument();
+    expect(screen.getByText("Transcript out of date")).toBeInTheDocument();
+    expect(screen.queryByText("Edited since the last mix")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Refresh mix" })).toBeNull();
+  });
+});
+
 describe("Deliver host write-back through the command queue", () => {
   it("saves nothing on mount, even under StrictMode", () => {
     render(

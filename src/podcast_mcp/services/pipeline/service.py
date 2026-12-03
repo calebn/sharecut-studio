@@ -58,6 +58,7 @@ from podcast_mcp.services.pipeline.export_variant import (
 )
 from podcast_mcp.services.pipeline.preview import render_preview_result, rerender_preview
 from podcast_mcp.services.pipeline.preview_results import PreviewRender
+from podcast_mcp.services.pipeline.reconcile_background import reconcile_in_background
 from podcast_mcp.services.pipeline.run_intent import PipelineRetryUnavailable, PipelineRunIntent
 from podcast_mcp.services.pipeline.service_results import AudioExportJobResult, PipelineRunJobResult
 from podcast_mcp.util.atomic_render import recover_replace_journals
@@ -500,32 +501,90 @@ class PipelineService:
             )
         return len(pts)
 
+    def _mutate_render_preview(self, fn: Callable[[Any], Any]) -> Any:
+        return self.ws.mutate(
+            "before render preview",
+            "after render preview",
+            fn,
+            operation="render_preview",
+        )
+
+    def reconcile_after_render(self, fingerprint: str | None) -> bool:
+        """Reconcile a stale transcript under the render lock; True when it wrote the project.
+
+        Skips, without touching the project, when it is already fresh or when its audio state no
+        longer has ``fingerprint`` (``None`` skips that check). The check runs again on the
+        project the write reloads under the lock, so an edit committed meanwhile is never
+        reconciled against stems that do not match it.
+        """
+        from podcast_mcp.edits.transcript_reconcile import maybe_auto_reconcile
+        from podcast_mcp.engines.reconciliation_state import (
+            audio_state_fingerprint,
+            reconciliation_is_stale,
+        )
+        from podcast_mcp.util.project_state import render_lock as hold_render_lock
+
+        with hold_render_lock(self.ws.project):
+            current = ProjectWorkspace.open(self.ws.path)
+            defaults = current.effective_config()
+            if not reconciliation_is_stale(current.project, defaults=defaults):
+                return False
+            if (
+                fingerprint is not None
+                and audio_state_fingerprint(current.project, defaults=defaults) != fingerprint
+            ):
+                return False
+
+            def reconcile(p) -> bool:
+                if not reconciliation_is_stale(p, defaults=defaults):
+                    return False
+                if (
+                    fingerprint is not None
+                    and audio_state_fingerprint(p, defaults=defaults) != fingerprint
+                ):
+                    return False
+                maybe_auto_reconcile(p, force=True, defaults=defaults)
+                return True
+
+            with write_grant(WriteGrantKind.LEGACY_PIPELINE_RUN):
+                return bool(self._mutate_render_preview(reconcile))
+
     def render_preview(
         self,
         *,
         rerender: bool = True,
         progress: ProgressReporter | None = None,
         cancel_check: Callable[[], bool] | None = None,
+        defer_reconcile: bool = False,
     ) -> PreviewRender:
+        """Rebuild the premix and return at once, or only report it with ``rerender=False``.
+
+        With ``defer_reconcile`` (the Studio render job), a stale transcript is not reconciled
+        before returning: the result is marked ``reconciliation_deferred`` with the audio
+        state's ``reconcile_fingerprint``, and a background thread reconciles it right after,
+        so the job's done no longer includes the transcript reconcile.
+        """
         if rerender:
 
             def mutate(p) -> PreviewRender:
-                return rerender_preview(p, progress=progress, defaults=self.ws.effective_config())
+                return rerender_preview(
+                    p,
+                    progress=progress,
+                    defaults=self.ws.effective_config(),
+                    defer_reconcile=defer_reconcile,
+                )
 
             # mutate() re-reads the saved project under the cross-process lock, so Refresh renders it.
             # The render lock comes before mutate()'s project locks (lock order, #482).
             # The cancel scope also stops the render between its steps (assemble, mix).
             with render_cancel_scope(cancel_check), render_lock(self.ws.project):
-                result = self.ws.mutate(
-                    "before render preview",
-                    "after render preview",
-                    mutate,
-                    operation="render_preview",
-                )
+                result = self._mutate_render_preview(mutate)
             if result.get("ok"):
                 from podcast_mcp.services.document_sync import after_agent_mutation
 
                 after_agent_mutation(self.ws)
+                if result.get("reconciliation_deferred"):
+                    reconcile_in_background(self.ws.path, result["reconcile_fingerprint"])
             return result
         return cast(
             PreviewRender,
