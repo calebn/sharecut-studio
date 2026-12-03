@@ -67,7 +67,7 @@ export type Fact<T> = Known<T> | Missing;
 export type Art = { src: string; alt: string };
 export type FeedChapter = { at: number; title: string };
 export type Credit = { name: string; role: string };
-export type Transcript = { format: "SRT" | "VTT"; language: string };
+export type Transcript = { format: "VTT" | "SRT" | "TXT"; language: string };
 export type Soundbite = { title: string; start: number; end: number };
 export type AudioFile = { mime: string; bytes: number };
 

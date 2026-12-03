@@ -21,6 +21,7 @@ from pydantic import AfterValidator, BeforeValidator, StringConstraints, TypeAda
 from podcast_mcp.export.names import sanitize_export_stem
 from podcast_mcp.feed import extras
 from podcast_mcp.feed.model import (
+    TRANSCRIPT_FORMAT_BY_EXTENSION,
     Art,
     AudioFile,
     CommandFix,
@@ -345,9 +346,11 @@ def transcript_feed_language(project: EpisodeProject) -> str | None:
 def _transcripts(res: Resolution) -> Auto:
     project = res.inputs.project
     language = (transcript_feed_language(project) or "") if project.transcripts else "en"
+    formats = TRANSCRIPT_FORMAT_BY_EXTENSION
     found = [
-        Transcript(format="VTT" if file.name.lower().endswith(".vtt") else "SRT", language=language)
+        Transcript(format=fmt, language=language)
         for file in res.inputs.files.transcripts
+        if (fmt := formats.get(Path(file.name).suffix[1:].lower())) is not None
     ]
     rule = "the exported transcripts" if found else "none"
     return Found(found, Derived(rule=rule))
@@ -1206,7 +1209,7 @@ _CORE_FIELDS: tuple[FieldSpec, ...] = (
         key="item.transcript",
         scope="episode",
         label="transcripts",
-        help="Every SRT and VTT transcript the export wrote.",
+        help="The exported VTT and SRT captions and the canonical TXT transcript.",
         value=_TEXT,
         edit=AtSource("transcript", "Choose transcript formats in the Transcript section."),
         tags=(Tag("podcast:transcript"),),

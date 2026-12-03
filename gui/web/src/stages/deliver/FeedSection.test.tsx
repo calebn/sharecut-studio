@@ -14,6 +14,7 @@ import {
   PENDING,
   READY,
   STALE,
+  serve,
 } from "./feedFixture";
 import { FeedLive } from "./feedLiveStoryHost";
 import type { FeedAccess } from "./feedLogic";
@@ -198,6 +199,35 @@ describe("FeedSection", () => {
         name: "Transcript SRT · VTT. Open transcript",
       }),
     ).toBeInTheDocument();
+  });
+
+  it("lists the plain-text transcript after the captions and opens Transcript", async () => {
+    const view: FeedView = {
+      ...READY,
+      sections: {
+        ...READY.sections,
+        transcripts: {
+          source: { kind: "derived", rule: "the exported transcripts" },
+          value: [
+            { format: "VTT", language: "en-US" },
+            { format: "SRT", language: "en-US" },
+            { format: "TXT", language: "en-US" },
+          ],
+        },
+      },
+    };
+    const { user, onOpenSource } = setup(view);
+
+    await user.click(
+      screen.getByRole("button", {
+        name: "Transcript VTT · SRT · TXT. Open transcript",
+      }),
+    );
+
+    expect(onOpenSource).toHaveBeenCalledWith("transcript");
+    expect(serve(view).itemXml).toContain(
+      'ep-12.txt" type="text/plain" language="en-US"',
+    );
   });
 
   it("Keep mine re-pins the same text and clears the drift", async () => {
