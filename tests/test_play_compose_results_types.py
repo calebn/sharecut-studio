@@ -14,6 +14,7 @@ from podcast_mcp.edits import audition_context as producer
 from podcast_mcp.edits.prosody_profile import OVERLAY_SCHEMA
 from podcast_mcp.engines import bleed_echo
 from podcast_mcp.engines import prosody as prosody_engine
+from podcast_mcp.engines.stem_activity import MeasuredSpeechActivity, UnavailableSpeechActivity
 from podcast_mcp.models.episode import (
     AppliedEditRecord,
     CommentActionItem,
@@ -100,6 +101,7 @@ def test_typed_dicts_come_from_typing_extensions():
 
 _NOT_REQUIRED = {
     AuditionContextReport: {"speaker_roles", "visuals"},
+    AuditionTrackWire: {"speech_activity"},
     AuditionCommentWire: {"track_ids", "action_items"},
     AuditionPendingEditWire: {"source_start", "source_end", "boundary_mode", "audio_check"},
     AuditionAppliedEditWire: {"track_ids", "source_start", "source_end", "boundary_mode"},
@@ -131,6 +133,7 @@ def test_overlay_pins_round_trip(name):
 _VARIANTS: dict[str, tuple[type, ...]] = {
     "": (AuditionContextReport,),
     "tracks[]": (AuditionTrackWire,),
+    "tracks[].speech_activity": (MeasuredSpeechActivity, UnavailableSpeechActivity),
     "tracks[].prosody": (ProsodyWindowFresh, ProsodyWindowNotCached, ProsodyWindowUnavailable),
     "tracks[].prosody.segments[]": (ProsodyWindowSegmentWire,),
     "auxiliary_tracks[]": (AuditionAuxiliaryTrackWire,),

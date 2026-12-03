@@ -5,7 +5,14 @@ from __future__ import annotations
 import pytest
 
 from play_compose_wire_cases import CASES, PROSODY_CASES
-from play_compose_wire_helpers import dump, play_case, prosody_case, run_prosody_service
+from play_compose_wire_helpers import (
+    MISSING_STEM_ACTIVITY,
+    dump,
+    play_case,
+    prosody_case,
+    run_prosody_service,
+    tracks_with_activity,
+)
 from podcast_mcp.engines import bleed_echo
 
 pytestmark = pytest.mark.unscoped_ok
@@ -357,7 +364,7 @@ _EXPECTED = {
         "summary": "host: hello there world | guest: totally different topic  [2 warnings]",
         "timeline_end": 4.0,
         "timeline_start": 0.0,
-        "tracks": _PROS_SHARED_6,
+        "tracks": tracks_with_activity(_PROS_SHARED_6, MISSING_STEM_ACTIVITY),
         "warnings": _PROS_SHARED_3,
         "window": {"clock": "timeline", "end": 4.0, "start": 0.0, "unit": "sec"},
     },

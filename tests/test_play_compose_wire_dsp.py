@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 
 from play_compose_wire_cases import CASES
-from play_compose_wire_helpers import dump, play_case
+from play_compose_wire_helpers import MISSING_STEM_ACTIVITY, dump, play_case, tracks_with_activity
 from podcast_mcp.engines import bleed_echo
 
 pytestmark = pytest.mark.unscoped_ok
@@ -564,6 +567,31 @@ _DSP_SHARED_19 = {
     "threshold_ratio": 0.05,
 }
 
+# Full and visual detail measure the same fresh synthetic echo stems.
+_ECHO_FRAME_RMS = json.loads(
+    Path(__file__)
+    .with_name("fixtures")
+    .joinpath("audition_echo_frame_rms.json")
+    .read_text(encoding="utf-8")
+)
+_ECHO_TRACKS_WITH_ACTIVITY = [
+    {
+        **track,
+        "speech_activity": {
+            "status": "measured",
+            "clock": "timeline",
+            "unit": "sec",
+            "start_sec": 3.0,
+            "end_sec": 5.976,
+            "frame_sec": 0.032,
+            "rms_dbfs": _ECHO_FRAME_RMS[track["track_id"]],
+            "voiced": [False] * 93,
+        },
+    }
+    for track in _DSP_SHARED_6
+]
+
+
 _EXPECTED = {
     "hum-window": {
         "auxiliary_tracks": [],
@@ -831,6 +859,7 @@ _EXPECTED = {
                 "kind": "transcript_caption",
                 "muted": False,
                 "prosody": _DSP_SHARED,
+                "speech_activity": MISSING_STEM_ACTIVITY,
                 "source_at_mid": 6.0,
                 "source_spans": [{"clock": "source", "end": 10.0, "start": 2.0}],
                 "suppressed_only": False,
@@ -844,6 +873,7 @@ _EXPECTED = {
                 "kind": "transcript_caption",
                 "muted": False,
                 "prosody": _DSP_SHARED,
+                "speech_activity": MISSING_STEM_ACTIVITY,
                 "source_at_mid": 6.0,
                 "source_spans": [{"clock": "source", "end": 10.0, "start": 2.0}],
                 "suppressed_only": False,
@@ -1275,7 +1305,7 @@ _EXPECTED = {
         "summary": "host: Um, what  [4 warnings]",
         "timeline_end": 1.5,
         "timeline_start": 0.0,
-        "tracks": [_DSP_TRACK_HOST],
+        "tracks": tracks_with_activity([_DSP_TRACK_HOST], MISSING_STEM_ACTIVITY),
         "warnings": _DSP_SHARED_12,
         "window": {"clock": "timeline", "end": 1.5, "start": 0.0, "unit": "sec"},
     },
@@ -1688,7 +1718,7 @@ _EXPECTED = {
         "summary": "host: (silence / no words) | guest: (silence / no words)  [4 warnings]",
         "timeline_end": 6.0,
         "timeline_start": 3.0,
-        "tracks": _DSP_SHARED_6,
+        "tracks": _ECHO_TRACKS_WITH_ACTIVITY,
         "warnings": _DSP_SHARED_11,
         "window": {"clock": "timeline", "end": 6.0, "start": 3.0, "unit": "sec"},
     },
@@ -2220,7 +2250,7 @@ _EXPECTED = {
         "summary": "host: there | guest: (silence / no words)  [3 warnings]",
         "timeline_end": 4.5,
         "timeline_start": 2.5,
-        "tracks": _DSP_SHARED_15,
+        "tracks": tracks_with_activity(_DSP_SHARED_15, MISSING_STEM_ACTIVITY),
         "visuals": [
             {
                 "astats": {
@@ -2425,6 +2455,7 @@ _EXPECTED = {
                 "kind": "transcript_caption",
                 "muted": False,
                 "prosody": _DSP_SHARED,
+                "speech_activity": MISSING_STEM_ACTIVITY,
                 "source_at_mid": 8.5,
                 "source_spans": [{"clock": "source", "end": 9.5, "start": 7.5}],
                 "suppressed_only": False,
@@ -2438,6 +2469,7 @@ _EXPECTED = {
                 "kind": "transcript_caption",
                 "muted": False,
                 "prosody": _DSP_SHARED,
+                "speech_activity": MISSING_STEM_ACTIVITY,
                 "source_at_mid": 8.5,
                 "source_spans": [{"clock": "source", "end": 9.5, "start": 7.5}],
                 "suppressed_only": False,
@@ -2795,6 +2827,7 @@ _EXPECTED = {
                 "kind": "transcript_caption",
                 "muted": False,
                 "prosody": _DSP_SHARED,
+                "speech_activity": MISSING_STEM_ACTIVITY,
                 "source_at_mid": 3.02,
                 "source_spans": [
                     {"clock": "source", "end": 1.4, "start": 1.0},
@@ -2811,6 +2844,7 @@ _EXPECTED = {
                 "kind": "transcript_caption",
                 "muted": False,
                 "prosody": _DSP_SHARED,
+                "speech_activity": MISSING_STEM_ACTIVITY,
                 "source_at_mid": 3.0,
                 "source_spans": [{"clock": "source", "end": 5.0, "start": 1.0}],
                 "suppressed_only": False,
@@ -2933,7 +2967,7 @@ _EXPECTED = {
         "summary": "host: (silence / no words) | guest: (silence / no words)  [4 warnings]",
         "timeline_end": 6.0,
         "timeline_start": 3.0,
-        "tracks": _DSP_SHARED_6,
+        "tracks": _ECHO_TRACKS_WITH_ACTIVITY,
         "visuals": [
             {
                 "astats": {
@@ -3094,7 +3128,7 @@ _EXPECTED = {
         "summary": "host: Um, what  [4 warnings]",
         "timeline_end": 1.5,
         "timeline_start": 0.0,
-        "tracks": [_DSP_TRACK_HOST],
+        "tracks": tracks_with_activity([_DSP_TRACK_HOST], MISSING_STEM_ACTIVITY),
         "visuals": [
             {
                 "dsp_unavailable": True,
@@ -3202,7 +3236,9 @@ _EXPECTED = {
         "summary": "host: hello there world | guest: totally different topic  [4 warnings]",
         "timeline_end": 70.0,
         "timeline_start": 0.0,
-        "tracks": _DSP_SHARED_14,
+        "tracks": tracks_with_activity(
+            _DSP_SHARED_14, {"status": "unavailable", "reason": "window_too_long"}
+        ),
         "visuals": [
             {"dsp_unavailable": True, "reason": "window_too_long:70.0s>60s", "track_id": "host"},
             {"dsp_unavailable": True, "reason": "window_too_long:70.0s>60s", "track_id": "guest"},
