@@ -157,6 +157,12 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
 
 ## Stage spec deviations
 
+- [#3524](https://github.com/calebn/sharecut-studio/issues/3524) tracks Help
+  report delivery. DLG-HELP's reference and Copy are represented after
+  publication by **Copy issue link**, using the public issue address returned
+  by the relay. The compact reference and offline queue remain open. Help keeps
+  the approved public-upload consent control.
+
 - [#4712](https://github.com/calebn/sharecut-studio/issues/4712) records the
   Prepare surfaces behind the older [stage inventory](design/stages/inventory.md)
   entries. SCR-SHELL-INGEST is the empty Prepare import tile. PNL-PIPELINE and

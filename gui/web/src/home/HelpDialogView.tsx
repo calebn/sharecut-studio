@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import type { DiagnosticsBundleResult } from "../api";
+import { copyText } from "../record";
 import type { HelpStep } from "../state/types";
 import type { SystemIconName } from "../system/icons";
 import { SystemIcon } from "../system/SystemIcon";
@@ -43,6 +44,45 @@ export type HelpDialogViewProps = {
   onCreate: () => void;
   onSubmit: () => void;
 };
+
+function CopyIssueLink({ issueUrl }: { issueUrl: string }) {
+  const [feedback, setFeedback] = useState<"copied" | "failed" | null>(null);
+  const request = useRef(0);
+  useEffect(
+    () => () => {
+      request.current += 1;
+    },
+    [],
+  );
+
+  const copy = async () => {
+    const attempt = ++request.current;
+    setFeedback(null);
+    let result: "copied" | "failed";
+    try {
+      await copyText(issueUrl);
+      result = "copied";
+    } catch {
+      result = "failed";
+    }
+    if (attempt === request.current) setFeedback(result);
+  };
+
+  return (
+    <>
+      <Button type="button" onClick={() => void copy()}>
+        Copy issue link
+      </Button>
+      <p role="status">
+        {feedback === "copied"
+          ? "Issue link copied."
+          : feedback === "failed"
+            ? "Couldn't copy the issue link. Open the published issue to copy its address."
+            : ""}
+      </p>
+    </>
+  );
+}
 
 export function HelpDialogView({
   open,
@@ -261,6 +301,9 @@ export function HelpDialogView({
                     </a>
                   ) : null}
                 </p>
+              ) : null}
+              {open && submitted && reportStatus === "published" && issueUrl ? (
+                <CopyIssueLink key={issueUrl} issueUrl={issueUrl} />
               ) : null}
               <p>
                 If submission is unavailable, reveal the zip in your file
