@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,12 +13,15 @@ import { executePointerCommand } from "../../commands/pointer";
 import { registerDawCommands } from "../../commands/register";
 import { useDawKeymapListener } from "../../keymap/listener";
 import { useDawStore } from "../../state/dawStore";
+import { expectNoA11yViolations } from "../../test/a11y";
 import {
   minimalProject,
   pendingEditView,
   sampleTrack,
 } from "../../test/fixtures";
 import { NO_PREVIEW_ERROR } from "../../utils/audioErrorLabel";
+import { FrameAlerts } from "./FrameAlerts";
+import { GuestPlayerCard } from "./GuestPlayerCard";
 import { PlayerBar } from "./PlayerBar";
 
 beforeEach(() => {
@@ -482,6 +486,59 @@ describe("PlayerBar", () => {
   });
 
   describe("status", () => {
+    it.each(["dock", "card"] as const)(
+      "puts shared audio recovery and its Retry in the alert slot for the %s",
+      async (placement) => {
+        const message =
+          "Shared audio unavailable. Ask the host to check the link.";
+        useDawStore
+          .getState()
+          .hydrate(
+            "share:damaged-audio",
+            minimalProject({ tracks: [sampleTrack()] }),
+          );
+        useDawStore.getState().setAudioError(message);
+        const { container } = render(
+          <FrameAlerts>
+            {placement === "dock" ? (
+              <PlayerBar placement="dock" />
+            ) : (
+              <GuestPlayerCard />
+            )}
+          </FrameAlerts>,
+        );
+        const alert = screen.getByText(message);
+        expect(alert).toBeVisible();
+        expect(alert.closest('[role="status"]')).not.toBeNull();
+        const status = alert.closest<HTMLElement>('[role="status"]')!;
+        expect(
+          within(status).getByRole("button", { name: "Retry audio" }),
+        ).toBeVisible();
+        expect(screen.getAllByRole("button", { name: /retry/i })).toHaveLength(
+          1,
+        );
+        expect(screen.queryByText("Audio error")).toBeNull();
+        await expectNoA11yViolations(container);
+
+        act(() => useDawStore.getState().setAudioError("Failed to load audio"));
+        expect(screen.queryByText(message)).toBeNull();
+        expect(screen.getByText("Audio failed to load")).toBeVisible();
+        expect(within(status).queryByRole("button")).toBeNull();
+        expect(screen.getAllByRole("button", { name: /retry/i })).toHaveLength(
+          1,
+        );
+
+        act(() => useDawStore.getState().setAudioError("Reconnect for audio"));
+        expect(screen.getByText("Reconnect for audio")).toBeVisible();
+        expect(
+          within(status).queryAllByRole("button", { name: "Retry audio" }),
+        ).toHaveLength(placement === "dock" ? 1 : 0);
+        expect(screen.getAllByRole("button", { name: /retry/i })).toHaveLength(
+          1,
+        );
+      },
+    );
+
     it("says No mix yet when Play found no mix to play", () => {
       useDawStore
         .getState()

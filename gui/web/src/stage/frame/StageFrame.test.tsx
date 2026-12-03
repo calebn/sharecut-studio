@@ -73,7 +73,7 @@ beforeEach(() => {
   clearRegisteredCommands();
   registerDawCommands();
   useDawStore.getState().hydrate(PROJECT_PATH, minimalProject());
-  useDawStore.setState({ stage: "edit", guestMode: null });
+  useDawStore.setState({ stage: "edit", guestMode: null, audioError: null });
 });
 
 describe("StageFrame handheld landscape", () => {
@@ -398,6 +398,31 @@ describe("StageFrame roles", () => {
     mount();
     expect(screen.queryByRole("note")).toBeNull();
     localStorage.removeItem("sharecut.roleHintSeen.commenter");
+  });
+
+  it("defers the automatic role hint while shared audio needs recovery", async () => {
+    const key = "sharecut.roleHintSeen.commenter";
+    const message = "Shared audio unavailable. Ask the host to check the link.";
+    localStorage.removeItem(key);
+    useDawStore.setState({ guestMode: "comment", stage: "review" });
+    mount();
+    expect(screen.getByRole("note")).toBeVisible();
+
+    act(() => useDawStore.getState().setAudioError(message));
+    expect(screen.queryByRole("note")).toBeNull();
+    expect(localStorage.getItem(key)).toBeNull();
+
+    act(() => useDawStore.getState().setAudioError(null));
+    expect(screen.getByRole("note")).toBeVisible();
+
+    act(() => useDawStore.getState().setAudioError(message));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Explain Commenter role" }),
+    );
+    expect(
+      screen.getByRole("dialog", { name: "Commenter role" }),
+    ).toBeVisible();
+    expect(localStorage.getItem(key)).toBeNull();
   });
 
   it("says the first-visit sentence once through the status region, and not to a returning guest", () => {
