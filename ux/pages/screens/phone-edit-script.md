@@ -14,6 +14,9 @@ header to return to the word. The button returns when **Fix text** closes.
 Clearing the selection leaves saved corrections in place.
 With the Script hidden on the Timeline surface, the dock's **Clear** does the same for a selection of words.
 
+After **Replace**, the Undo toast sits above the Edit actions and their
+**Inspect** target, so the selected word's controls stay tappable.
+
 On a phone held sideways with little vertical room, Script can show just one
 transcript row while **Fix text** is open. The field stays in view, and fewer
 surrounding words fit in the scrollable pane. Use **Cancel fix** to return to

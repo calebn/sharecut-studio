@@ -372,7 +372,8 @@ the empty state, not a separate discovery task.
   every `announceStatus` shows the same string in the app toast
   (`feedback/FeedbackToast`, built on `ui/Toast`): one toast at a time,
   centred at the bottom above the Player bar on desktop and tablet. On a
-  phone it docks above bottom chrome. A visible compact inspector instead
+  phone it docks above visible bottom chrome, including Edit actions and the
+  raised Inspect grip. A visible compact inspector instead
   supplies a host first inside the same body scroller as its fields, below
   the pinned header. Feedback preserves selected half and full heights. A focused
   field or just-pressed control keeps its place when feedback arrives. When

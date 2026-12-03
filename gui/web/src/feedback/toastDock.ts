@@ -5,13 +5,15 @@ const ROOM_DOCK = ".sys-room-view-dock";
 
 /**
  * Phone chrome docked to the bottom edge. The toast sits above the highest of
- * these that is shown: the tab bar, the Player, the precision jog pad, or an
- * open sheet (its grip, whose hit area rises above the sheet edge). The Room
- * dock joins them through `restTopWithDock`.
+ * these that is shown. The Edit dock and the Inspector include the grips
+ * that rise above their edges. The Room dock also sets the resting floor
+ * through `restTopWithDock`.
  */
 const FLOOR_SELECTORS = [
   ".stage-frame-tabs",
   ".stage-frame-player",
+  ".edit-dock",
+  ".edit-dock .sys-actions-grip",
   ".precision-jog",
   ".bottom-sheet:not(.bottom-sheet--column)",
   ".sys-inspector--phone .sys-inspector-grip",
@@ -117,6 +119,7 @@ export function toastDockBottomPx({
 function shownRects(selectors: readonly string[]): DOMRect[] {
   return selectors.flatMap((selector) =>
     Array.from(document.querySelectorAll<HTMLElement>(selector))
+      .filter((el) => getComputedStyle(el).visibility === "visible")
       .map((el) => el.getBoundingClientRect())
       .filter((rect) => rect.height > 0 && rect.width > 0),
   );
