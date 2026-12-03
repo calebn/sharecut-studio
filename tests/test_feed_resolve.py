@@ -101,6 +101,17 @@ def test_the_show_fact_is_none_choose_or_ready(tmp_path: Path) -> None:
     assert ready.id == "long-river"
 
 
+def test_a_new_show_suggests_the_default_when_the_transcript_language_cannot_be_displayed(
+    tmp_path: Path,
+) -> None:
+    project = make_project(tmp_path)
+    with_transcript(project, "fr\ud800-CA")
+
+    view = resolve(inputs(project), {}).wire()
+
+    assert view["show"]["suggest"]["language"] == "English"
+
+
 def test_without_a_show_one_blocker_stands_in_for_every_show_fact(tmp_path: Path) -> None:
     project = make_project(tmp_path)
 

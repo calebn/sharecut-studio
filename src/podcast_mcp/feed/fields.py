@@ -53,7 +53,7 @@ from podcast_mcp.feed.urls import (
     podcast_guid,
     stem_of,
 )
-from podcast_mcp.models import TrackRole
+from podcast_mcp.models import EpisodeProject, TrackRole
 from podcast_mcp.models.feed import Pin
 
 
@@ -67,6 +67,7 @@ class Found:
 class Missing:
     why: str
     fix: Fix | None = None
+    need: Need | None = None
 
 
 Auto = Found | Missing
@@ -249,8 +250,13 @@ def _pub_date(res: Resolution) -> Auto:
 
 def _guid(res: Resolution) -> Auto:
     feed = res.inputs.project.feed
-    if not feed.guid:
+    if feed.guid is None:
         return Missing("Created when you write the feed file.", None)
+    if not feed.guid.strip() or clean_text(feed.guid) != feed.guid:
+        return Missing(
+            "Restore the episode's original guid before writing the feed file.",
+            need=Need("blocker", "RSS"),
+        )
     at = iso_z(parse_moment(feed.first_exported_at)) if feed.first_exported_at else ""
     return Found(feed.guid, Minted(at=at))
 
@@ -329,9 +335,16 @@ def _chapters(res: Resolution) -> Auto:
     return Found(chapters, Derived(rule=_plural(len(chapters), "chapter")))
 
 
+def transcript_feed_language(project: EpisodeProject) -> str | None:
+    if not project.transcripts:
+        return None
+    value = project.transcripts[0].language
+    return value if value.strip() and clean_text(value) == value else None
+
+
 def _transcripts(res: Resolution) -> Auto:
     project = res.inputs.project
-    language = project.transcripts[0].language if project.transcripts else "en"
+    language = (transcript_feed_language(project) or "") if project.transcripts else "en"
     found = [
         Transcript(format="VTT" if file.name.lower().endswith(".vtt") else "SRT", language=language)
         for file in res.inputs.files.transcripts
@@ -390,6 +403,10 @@ def _listed_value(res: Resolution, person: Any, attr: str) -> Any:
     return value
 
 
+def _canonical_role(value: str) -> str:
+    return " ".join(value.split()).casefold()
+
+
 def _credits(res: Resolution) -> Auto:
     roster = _roster(res)
     people: list[Credit] = []
@@ -412,7 +429,7 @@ def _credits(res: Resolution) -> Auto:
         people.append(
             Credit(
                 name=name,
-                role=clean_text(str(merged["role"])),
+                role=_canonical_role(clean_text(str(merged["role"]))),
                 group=None if merged["group"] == "cast" else clean_text(str(merged["group"])),
                 img=clean_text(merged["img"]) if isinstance(merged["img"], str) else None,
                 href=clean_text(merged["href"]) if isinstance(merged["href"], str) else None,
@@ -499,10 +516,10 @@ def _notes(res: Resolution) -> Auto:
 
 
 def _language(res: Resolution) -> Auto:
-    transcripts = res.inputs.project.transcripts
-    if not transcripts:
+    language = transcript_feed_language(res.inputs.project)
+    if language is None:
         return Missing("Set once for the show.", InputFix(key="channel.language"))
-    return Found(transcripts[0].language, Derived(rule="the transcript language"))
+    return Found(language, Derived(rule="the transcript language"))
 
 
 def effective_template(res: Resolution) -> str | None:
@@ -567,7 +584,10 @@ def _roster_names(res: Resolution) -> Auto:
     if not roster:
         return Missing("Add the people who host the show.", None)
     return Found(
-        [clean_text(f"{p.name} ({_listed_value(res, p, 'role')})") for p in roster],
+        [
+            clean_text(f"{p.name} ({_canonical_role(_listed_value(res, p, 'role'))})")
+            for p in roster
+        ],
         Derived(rule="the show's host list"),
     )
 
@@ -1304,7 +1324,7 @@ TAXONOMY_ROLES = (
 
 
 def _taxonomy_role(value: str) -> str:
-    role = " ".join(value.split()).casefold()
+    role = _canonical_role(value)
     if role not in TAXONOMY_ROLES:
         raise ValueError(f"must be a Podcast Taxonomy role: {', '.join(TAXONOMY_ROLES)}")
     return role

@@ -170,7 +170,8 @@ def _sections(item: ET.Element, view: FeedView) -> None:
             element = ET.SubElement(item, "podcast:transcript")
             element.set("url", hosted_url(template, f"{stem}.{transcript.format.lower()}"))
             element.set("type", TRANSCRIPT_MIME[transcript.format])
-            element.set("language", transcript.language)
+            if transcript.language:
+                element.set("language", transcript.language)
     for person in sections.credits.value or []:
         element = ET.SubElement(item, "podcast:person")
         element.set("role", clean_text(person.role))

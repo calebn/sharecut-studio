@@ -183,7 +183,7 @@ Every finding has a severity, the platform it protects, a message and, when one 
 
 Findings sort blocker, warn, info.
 
-Before the feed file is first written the episode has no guid. The XML leaves `<guid>` out, and the view says so with an info finding on `item.guid`, "Created when you write the feed file." It never blocks.
+Before the feed file is first written the episode has no guid. The XML leaves `<guid>` out, and the view says so with an info finding on `item.guid`, "Created when you write the feed file." A blank saved guid or one the XML cannot carry blocks publication. Restore the episode's original guid from a known copy. Preview omits the damaged guid, and the write preserves the saved project, show ledger and previous feed file.
 
 ## Hosting
 
@@ -191,9 +191,13 @@ One show setting, `channel.mediaUrl`, is a template such as `https://cdn.example
 
 Studio looks for these files in `export/`, named after the project: `<name>.mp3` or `.m4a` for the enclosure, `<name>.wav` for the duration, `<name>.vtt` and `<name>.srt` for transcripts and `<name>.feed.xml` for the feed file. A WAV alone is a blocker. The chapters file is not looked for. When the episode has chapters and the hosting address and an exported audio file are known, the feed links to `<name>.chapters.json` at the hosting address, the name the export writes. A feed file that cannot be read as UTF-8 counts as `stale`.
 
+An exported transcript remains linked when its recorded language is blank or contains text XML cannot carry. Its link has no language attribute in that case. The show's language can still be set independently. Valid language tags keep their recorded spelling.
+
 ## Feed XML
 
 `podcast feed show --xml` prints a channel with this episode as its one item. `--item` prints the bare `<item>` for people who keep their own feed. Elements appear only when their fact is known. The notes go in `description` and `content:encoded` as CDATA, limited to `p`, `ol`, `ul`, `li` and `a`. Pinned notes become one `<p>` per non-blank line, because a line break (`<br>`) is outside the set podcast apps accept. The file state is `none` when `<name>.feed.xml` does not exist, `current` when it equals what `render` gives now and `stale` otherwise.
+
+The host list and episode credits use the Podcast Taxonomy spelling for saved roles. For example, `CO-HOST` appears as `co-host`. Studio preserves the saved roster. A show file that cannot be decoded as UTF-8 is reported as unreadable. It blocks publication when linked to the episode, and appears as a warning for other episodes.
 
 ## Guests
 

@@ -98,8 +98,6 @@ def test_cli_xml_warns_and_exits_one_while_a_blocker_stands_and_is_quiet_when_no
 def test_cli_xml_exits_one_for_a_stored_person_attribute_the_rules_refuse(
     episode: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from podcast_mcp.feed.model import Person
-
     export = load_project(episode).export_dir()
     export.mkdir(parents=True, exist_ok=True)
     (export / "test_episode.mp3").write_bytes(b"x" * 10)
@@ -498,13 +496,16 @@ def test_cli_feed_keeps_the_transcript_and_omits_an_unusable_language(
 def test_cli_feed_refuses_a_damaged_guid_without_changing_saved_files(writable: Path) -> None:
     _cli("write", "-p", str(writable))
     export = writable.parent / "export" / "test_episode.feed.xml"
-    old_feed = export.read_bytes()
-    show = default_directory() / "the-long-river.yaml"
-    old_show = show.read_bytes()
+    chapters = export.with_name("test_episode.chapters.json")
+    chapters.write_bytes(b'{"version":"1.2.0","chapters":[{"startTime":0,"title":"Opening"}]}\n')
+    history = load_project(writable).history_dir()
+    snapshots = sorted((history / "snapshots").glob("*.json"))
+    assert snapshots
     data = json.loads(writable.read_text(encoding="utf-8"))
     data["feed"]["guid"] = "existing\ud800-guid"
     writable.write_text(json.dumps(data), encoding="utf-8")
-    old_project = writable.read_bytes()
+    saved = [writable, export, chapters, default_directory() / "the-long-river.yaml", *snapshots]
+    before = {file: file.read_bytes() for file in saved}
 
     facts = json.loads(_cli("show", "-p", str(writable), "--json"))
     refused = _cli("write", "-p", str(writable), code=1)
@@ -512,11 +513,9 @@ def test_cli_feed_refuses_a_damaged_guid_without_changing_saved_files(writable: 
     assert facts["item"]["item.guid"]["value"] is None
     assert any(f["key"] == "item.guid" and f["severity"] == "blocker" for f in facts["findings"])
     assert "feed_blocked" in refused and "existing" not in refused and str(writable) not in refused
-    assert (writable.read_bytes(), export.read_bytes(), show.read_bytes()) == (
-        old_project,
-        old_feed,
-        old_show,
-    )
+    assert load_project(writable).feed.guid == "existing\ud800-guid"
+    assert sorted((history / "snapshots").glob("*.json")) == snapshots
+    assert {file: file.read_bytes() for file in saved} == before
 
 
 def test_cli_reports_a_non_utf8_show_and_writes_after_it_is_restored(writable: Path) -> None:
@@ -702,8 +701,6 @@ def test_an_editor_set_or_unset_of_a_non_pin_or_unknown_key_gets_the_services_ow
 
 
 def test_an_editor_cannot_unset_a_host_only_row(writable: Path, published_share) -> None:
-    from podcast_mcp.feed.show_store import ShowStore, default_directory
-
     client, token = _guest(published_share)
 
     res = client.post(
@@ -720,8 +717,6 @@ def test_an_editor_cannot_unset_a_host_only_row(writable: Path, published_share)
 def test_a_blank_artwork_set_from_an_editor_clears_the_pin_like_any_blank(
     writable: Path, published_share
 ) -> None:
-    from podcast_mcp.feed.show_store import ShowStore, default_directory
-
     client, token = _guest(published_share)
     assert (
         _guest_set(client, token, "channel.image", "https://cdn.example.test/c.jpg").status_code
@@ -808,8 +803,6 @@ def test_a_guest_never_receives_the_hosts_artwork_path(
 
 
 def test_a_guest_show_edit_is_attributed_to_the_guest(writable: Path, published_share) -> None:
-    from podcast_mcp.feed.show_store import ShowStore, default_directory
-
     client, token = _guest(published_share)
 
     assert _guest_set(client, token, "channel.author", "Ana").status_code == 200
@@ -841,8 +834,6 @@ def test_a_roster_name_is_capped_like_every_other_name(writable: Path, published
 def test_an_editor_removes_a_roster_person_only_by_unsetting_or_blanking_it(
     writable: Path, published_share
 ) -> None:
-    from podcast_mcp.feed.show_store import ShowStore, default_directory
-
     client, token = _guest(published_share)
 
     def names() -> list[str]:
@@ -994,8 +985,6 @@ def test_setting_a_show_person_echoes_the_show_hosts_not_the_episode_credits(
 def test_an_unreadable_show_is_reported_when_its_own_name_is_set_or_after_unsetting_it(
     writable: Path,
 ) -> None:
-    from podcast_mcp.feed.show_store import default_directory
-
     _cli("set", "show", "The Long River", "-p", str(writable))
     (default_directory() / "the-long-river.yaml").write_text("pins: [broken", encoding="utf-8")
 

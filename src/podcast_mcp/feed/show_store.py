@@ -112,7 +112,7 @@ class ShowStore:
             text = path.read_text(encoding="utf-8")
         except FileNotFoundError:
             return None
-        except OSError as exc:
+        except (OSError, UnicodeDecodeError) as exc:
             raise self._unreadable(path, "it cannot be read") from exc
         try:
             show = ShowFile.model_validate(yaml.safe_load(text) or {})

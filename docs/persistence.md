@@ -267,6 +267,8 @@ The private-directory walk for the share registry (`util/registry_backup_posix.p
 | Restricted ACL, sessions, magic links, passkeys, agent credentials | `services/share_auth/` → `share_identity.sqlite` |
 | Machine-wide ASR model choice | Cache `prefs.yaml` (`engines/models/whisper.py`) |
 
+Show files use UTF-8. An unreadable file remains in place and is reported in the podcast listing. Other readable shows remain usable.
+
 **Anti-pattern:** a new ad-hoc `*.json` index or one-off DB under `~/.podcast_mcp/`
 or `artifacts/` without updating this catalog, AGENTS.md, and tests.
 
