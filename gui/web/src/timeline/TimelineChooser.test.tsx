@@ -150,7 +150,7 @@ describe("TimelineChooser", () => {
     expect(menu).toContainElement(chips()[0]);
     expect(chips().map((c) => c.getAttribute("aria-label"))).toEqual([
       "Envelope point, 0.80× at 00:02.000, selected",
-      "Clip, Trim start at 00:02.000",
+      "Trim start at 00:02.000",
     ]);
     expect(announce).toHaveBeenCalledWith("2 targets here", { toast: false });
     expect(chips().map((c) => c.getAttribute("aria-checked"))).toEqual([
@@ -237,11 +237,11 @@ describe("TimelineChooser", () => {
     );
     show({ hits: many });
     expect(chips().map((c) => c.getAttribute("aria-label"))).toEqual([
-      "Clip, Trim start at 00:00.000",
+      "Trim start at 00:00.000",
       "Seam, 00:01.000",
       "Suggestion, Pending start at 00:02.000",
       "Comment, 00:03.000",
-      "Clip, Trim end at 00:06.000, selected",
+      "Trim end at 00:06.000, selected",
     ]);
   });
 

@@ -59,6 +59,45 @@ const WORD: ChooserTarget = {
     "“welcome to the show, and thank you for joining us on this long and winding episode”",
 };
 
+const TRIM_START: ChooserTarget = {
+  id: "trim-start-1",
+  kind: "trim-start",
+  trackColorIndex: 0,
+  label: "Trim start at 00:10.000",
+};
+const TRIM_END: ChooserTarget = {
+  id: "trim-end-1",
+  kind: "trim-end",
+  trackColorIndex: 0,
+  label: "Trim end at 00:10.000",
+};
+const FADE_IN: ChooserTarget = {
+  id: "fade-in-1",
+  kind: "fade-in",
+  trackColorIndex: 0,
+  label: "Fade in at 00:10.000",
+};
+const FADE_OUT: ChooserTarget = {
+  id: "fade-out-1",
+  kind: "fade-out",
+  trackColorIndex: 0,
+  label: "Fade out at 00:10.000",
+};
+const POINT_A: ChooserTarget = {
+  id: "point-a",
+  kind: "envelope-point",
+  trackColorIndex: 2,
+  label: "1.00\u00d7 at 00:09.800",
+  tag: "1.00\u00d7",
+};
+const POINT_B: ChooserTarget = {
+  id: "point-b",
+  kind: "envelope-point",
+  trackColorIndex: 2,
+  label: "0.80\u00d7 at 00:10.000",
+  tag: "0.80\u00d7",
+};
+
 const meta: Meta<typeof ChooserDemo> = {
   title: "Stages/Edit/TargetChooser",
   component: ChooserDemo,
@@ -70,7 +109,7 @@ const meta: Meta<typeof ChooserDemo> = {
       ...viewportStoryParameters.docs,
       description: {
         component:
-          'The touch target chooser (spec-edit POP-CHOOSER): on a long-press over overlapping targets, a fan of round chips normally opens above the finger. At the 16 px root the chips are 44 px; in a fan centred on the press point (not swung from a side edge) the middle chip of a three- or five-chip fan sits 56 px above the finger (to its centre) and the outer chips 50 px. Each chip carries its object kind\'s icon (clip, seam, comment, suggestion, envelope point, chapter, social clip, word) in a 3 px ring of its track\'s colour. Slide to a chip and lift to select it; lift anywhere else to cancel. It is never drawn for one target: under two it renders nothing.\n\nThe leaf is plain data: `targets` ({ id, kind, trackColorIndex, label }), `anchor`, `bounds`, `over` (a target id), `onPick(id)` and `onCancel()`. It reads no store and runs no command, and it owns no gesture: the host holds the press, reports the chip under the finger as `over` (each chip carries `data-target-id`), calls `onPick` on a lift over a chip and `onCancel` on a lift elsewhere. At most five chips are drawn, in the order given (left to right); the host keeps the best-ranked. The caption, on the far side of the arc from the press point, is the label of the chip `over` names.\n\nThe fan is positioned inside the box it is mounted in, never over the press point: the farthest outer chip\'s edge nearer the finger is 28 px vertically from it (a sag of 6 px at the 16 px root, 8 px clear of an assumed 20 px contact radius), 16 px from the box\'s edges, and it opens below the point near the top. At larger text the chips are `--touch-min` (66 px at a 24 px root), the gap, sag and rise scale with them and the caption room follows the root font, while the 28 px clearance stays; the chips shrink toward 44 px (never under it) in a box too narrow for them or too short for the fan and its caption. The farthest outer chip is always exactly 28 px from the point; nearer ones clear it by more, as when the fan is swung from a side edge. A box narrower than 272 px at the 16 px root (392 px at 24 px) also caps the caption at the box width minus the gutters. There is no portal, top layer or fixed position here; the host adds those.\n\nThis story host is a fixture: press and hold the surface for half a second to open the fan there, slide over a chip and lift. Its grammar is a stub; the app\'s hit router owns the real gesture.\n\n**Keys.** Left, Right, Home and End move between chips and Escape cancels (`useMenuKeyboard`, the only window listener); while the fan is open the keymap holds every key, so Escape does not also clear the selection. Enter and Space pick the focused chip. Tab out of the fan cancels it. Chips are `role="menuitem"` buttons named "Clip, Maya take 2". The host announces "3 targets here". Opening the fan focuses its first chip, as the Create here menu does.',
+          'The touch target chooser (spec-edit POP-CHOOSER): on a long-press over overlapping targets, a fan of round chips normally opens above the finger. At the 16 px root the chips are 44 px; in a fan centred on the press point (not swung from a side edge) the middle chip of a three- or five-chip fan sits 56 px above the finger (to its centre) and the outer chips 50 px. Each chip carries its object kind\'s icon (clip, seam, comment, suggestion, envelope point, chapter, social clip, word), or for a clip\'s edge handles the edge itself (trim start and trim end as the start and end arrows, fade in and fade out as a rising and a falling line), in a 3 px ring of its track\'s colour. Slide to a chip and lift to select it; lift anywhere else to cancel. It is never drawn for one target: under two it renders nothing.\n\nThe leaf is plain data: `targets` ({ id, kind, trackColorIndex, label, tag? }), `anchor`, `bounds`, `over` (a target id), `onPick(id)` and `onCancel()`. It reads no store and runs no command, and it owns no gesture: the host holds the press, reports the chip under the finger as `over` (each chip carries `data-target-id`), calls `onPick` on a lift over a chip and `onCancel` on a lift elsewhere. At most five chips are drawn, in the order given (left to right); the host keeps the best-ranked. When two shown chips are envelope points the host gives each a short `tag` (its gain, else its time) that the chip draws on its outer edge, hidden from assistive technology because the label already says it. The caption, on the far side of the arc from the press point, is the label of the chip `over` names.\n\nThe fan is positioned inside the box it is mounted in, never over the press point: the farthest outer chip\'s edge nearer the finger is 28 px vertically from it (a sag of 6 px at the 16 px root, 8 px clear of an assumed 20 px contact radius), 16 px from the box\'s edges, and it opens below the point near the top. At larger text the chips are `--touch-min` (66 px at a 24 px root), the gap, sag and rise scale with them and the caption room follows the root font, while the 28 px clearance stays; the chips shrink toward 44 px (never under it) in a box too narrow for them or too short for the fan and its caption. The farthest outer chip is always exactly 28 px from the point; nearer ones clear it by more, as when the fan is swung from a side edge. A box narrower than 272 px at the 16 px root (392 px at 24 px) also caps the caption at the box width minus the gutters. There is no portal, top layer or fixed position here; the host adds those.\n\nThis story host is a fixture: press and hold the surface for half a second to open the fan there, slide over a chip and lift. Its grammar is a stub; the app\'s hit router owns the real gesture.\n\n**Keys.** Left, Right, Home and End move between chips and Escape cancels (`useMenuKeyboard`, the only window listener); while the fan is open the keymap holds every key, so Escape does not also clear the selection. Enter and Space pick the focused chip. Tab out of the fan cancels it. Chips are `role="menuitem"` buttons named "Clip, Maya take 2", or by the label alone when it leads with its kind: "Trim start at 00:03.000". The host announces "3 targets here". Opening the fan focuses its first chip, as the Create here menu does.',
       },
     },
   },
@@ -235,5 +274,83 @@ export const Gesture: Story = {
     await expect(
       await canvas.findByRole("button", { name: "Open the chooser again" }),
     ).toBeVisible();
+  },
+};
+
+export const EdgeKinds: Story = {
+  args: {
+    targets: [TRIM_END, FADE_OUT, SEAM, FADE_IN, TRIM_START],
+    at: { x: 240, y: 256 },
+    over: "trim-end-1",
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByRole("menu")).toBeVisible();
+    const chips = canvas.getAllByRole("menuitem");
+    await expect(new Set(chips.map((el) => el.dataset.kind)).size).toBe(5);
+    await expect(
+      new Set(chips.map((el) => el.querySelector("svg")?.getAttribute("class")))
+        .size,
+    ).toBe(5);
+    await expect(
+      canvasElement.querySelector(".edit-target-chooser-tag"),
+    ).toBeNull();
+    await expect(chips.map((el) => el.getAttribute("aria-label"))).toEqual([
+      "Trim end at 00:10.000",
+      "Fade out at 00:10.000",
+      "Seam, Cut at 12:04.3",
+      "Fade in at 00:10.000",
+      "Trim start at 00:10.000",
+    ]);
+  },
+};
+
+export const EnvelopePoints: Story = {
+  parameters: isolatedStoryParameters,
+  args: {
+    targets: [POINT_A, POINT_B, COMMENT],
+    at: { x: 160, y: 256 },
+    over: "point-b",
+  },
+  play: async ({ canvasElement, viewMode }) => {
+    if (viewMode === "docs") return;
+    const canvas = within(canvasElement);
+    const menu = await canvas.findByRole("menu");
+    await expect(menu).toHaveAttribute("data-tagged");
+    const tags = [
+      ...canvasElement.querySelectorAll(".edit-target-chooser-tag"),
+    ];
+    await expect(tags.map((el) => el.textContent)).toEqual([
+      "1.00\u00d7",
+      "0.80\u00d7",
+    ]);
+    await expect(tags.map((el) => el.closest("button")?.dataset.kind)).toEqual([
+      "envelope-point",
+      "envelope-point",
+    ]);
+    await expect(
+      canvas.getByText("0.80\u00d7 at 00:10.000"),
+    ).toBeInTheDocument();
+  },
+};
+
+export const EnvelopePointsBelow: Story = {
+  beforeEach: rootFontSize(24),
+  parameters: isolatedStoryParameters,
+  args: {
+    flush: true,
+    targets: [POINT_A, POINT_B, COMMENT],
+    at: { x: 160, y: 40 },
+    over: "point-b",
+  },
+  play: async ({ canvasElement, viewMode }) => {
+    if (viewMode === "docs") return;
+    const canvas = within(canvasElement);
+    const menu = await canvas.findByRole("menu");
+    await expect(menu).toHaveAttribute("data-placement", "below");
+    await expect(menu).toHaveAttribute("data-tagged");
+    await expect(
+      canvasElement.querySelectorAll(".edit-target-chooser-tag"),
+    ).toHaveLength(2);
   },
 };

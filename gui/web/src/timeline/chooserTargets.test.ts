@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { KIND_NAMES } from "../stages/edit/chooserKinds";
 import { useDawStore } from "../state/dawStore";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import { chooserTargetsOf } from "./chooserTargets";
@@ -71,6 +72,18 @@ afterEach(() => {
 });
 
 describe("chooserTargetsOf", () => {
+  it("names each edge kind as its hit kind's label", () => {
+    const pairs = [
+      ["trim-in", "trim-start"],
+      ["trim-out", "trim-end"],
+      ["fade-in", "fade-in"],
+      ["fade-out", "fade-out"],
+    ] as const;
+    for (const [hitKind, chooserKind] of pairs) {
+      expect(KIND_NAMES[chooserKind]).toBe(HIT_KINDS[hitKind].label);
+    }
+  });
+
   it("maps every hit kind to a chooser kind", () => {
     for (const kind of HIT_KIND_NAMES) {
       const [target] = chooserTargetsOf([hit(kind)]);
@@ -84,8 +97,10 @@ describe("chooserTargetsOf", () => {
     );
     expect(kinds).toMatchObject({
       clip: "clip",
-      "trim-in": "clip",
-      "fade-out": "clip",
+      "trim-in": "trim-start",
+      "trim-out": "trim-end",
+      "fade-in": "fade-in",
+      "fade-out": "fade-out",
       roll: "seam",
       "pending-start": "suggestion",
       "pending-flag": "suggestion",
@@ -111,6 +126,9 @@ describe("chooserTargetsOf", () => {
       chooserTargetsOf(hits).map((t) => t.label);
     expect(labels(hit("trim-in", { time: 3 }))).toEqual([
       "Trim start at 00:03.000",
+    ]);
+    expect(labels(hit("fade-out", { time: 3 }))).toEqual([
+      "Fade out at 00:03.000",
     ]);
     expect(labels(hit("clip", { time: 3 }))).toEqual(["00:03.000"]);
     expect(labels(hit("chapter", { time: 5 }))).toEqual(["00:05.000"]);
@@ -167,13 +185,13 @@ describe("chooserTargetsOf", () => {
 
   it("never cuts the selected target, even as the second of its kind", () => {
     const hits = [
-      hit("trim-in", { x: 10 }),
+      hit("envelope-point", { x: 10, detail: "1.00" }),
       hit("roll", { x: 20 }),
       hit("pending-start", { x: 30 }),
       hit("comment", { x: 40 }),
       hit("chapter", { x: 50 }),
       hit("social-clip", { x: 60 }),
-      hit("trim-out", { x: 70, selected: true }),
+      hit("envelope-point", { x: 70, detail: "0.80", selected: true }),
     ];
     const targets = chooserTargetsOf(hits);
     expect(targets.slice(0, 5).map((t) => t.id)).toEqual([
@@ -215,5 +233,105 @@ describe("chooserTargetsOf", () => {
       "4",
     ]);
     expect(targets[5].id).toBe("5");
+  });
+
+  it("keeps a seam's five edge hits as five kinds", () => {
+    const targets = chooserTargetsOf([
+      hit("trim-out", { x: 10 }),
+      hit("fade-out", { x: 20 }),
+      hit("roll", { x: 30 }),
+      hit("fade-in", { x: 40 }),
+      hit("trim-in", { x: 50 }),
+    ]);
+    expect(targets.map((t) => t.id).sort()).toEqual(["0", "1", "2", "3", "4"]);
+    expect(new Set(targets.map((t) => t.kind)).size).toBe(5);
+  });
+
+  it("keeps five distinct kinds over a clip edge and cuts the second envelope point first", () => {
+    const hits = [
+      hit("envelope-point", { x: 10, detail: "1.00" }),
+      hit("fade-out", { x: 20 }),
+      hit("roll", { x: 30 }),
+      hit("envelope-point", { x: 40, detail: "0.80" }),
+      hit("fade-in", { x: 50 }),
+      hit("trim-out", { x: 60 }),
+      hit("trim-in", { x: 70 }),
+    ];
+    const targets = chooserTargetsOf(hits);
+    expect(targets.slice(0, 5).map((t) => t.kind)).toEqual([
+      "envelope-point",
+      "fade-out",
+      "seam",
+      "fade-in",
+      "trim-end",
+    ]);
+    expect(targets.slice(5).map((t) => t.id)).toEqual(["3", "6"]);
+  });
+});
+
+describe("chooserTargetsOf tags", () => {
+  const tags = (...hits: ResolvedHit[]) =>
+    chooserTargetsOf(hits).map((t) => t.tag);
+
+  it("tags two kept points with their gain", () => {
+    expect(
+      tags(
+        hit("envelope-point", { x: 10, time: 9.8, detail: "1.00" }),
+        hit("envelope-point", { x: 20, time: 10, detail: "0.80" }),
+      ),
+    ).toEqual(["1.00\u00d7", "0.80\u00d7"]);
+  });
+
+  it("falls back to the time when the gains repeat", () => {
+    expect(
+      tags(
+        hit("envelope-point", { x: 10, time: 5, detail: "0.50" }),
+        hit("envelope-point", { x: 20, time: 7, detail: "0.50" }),
+      ),
+    ).toEqual(["0:05", "0:07"]);
+  });
+
+  it("draws no tag when the gain and the second both repeat", () => {
+    expect(
+      tags(
+        hit("envelope-point", { x: 10, time: 5.1, detail: "0.50" }),
+        hit("envelope-point", { x: 20, time: 5.2, detail: "0.50" }),
+      ),
+    ).toEqual([undefined, undefined]);
+  });
+
+  it("draws no tag for one point", () => {
+    expect(
+      tags(
+        hit("envelope-point", { x: 10, detail: "0.50" }),
+        hit("roll", { x: 20 }),
+      ),
+    ).toEqual([undefined, undefined]);
+  });
+
+  it("never tags a cut point", () => {
+    const targets = chooserTargetsOf([
+      hit("envelope-point", { x: 10, detail: "1.00" }),
+      hit("envelope-point", { x: 15, detail: "0.90" }),
+      hit("roll", { x: 20 }),
+      hit("comment", { x: 30 }),
+      hit("chapter", { x: 40 }),
+      hit("social-clip", { x: 50 }),
+      hit("trim-in", { x: 60 }),
+    ]);
+    expect(targets.slice(5).map((t) => t.tag)).toEqual([undefined, undefined]);
+  });
+
+  it("tags only the points among other kinds", () => {
+    const targets = chooserTargetsOf([
+      hit("envelope-point", { x: 10, detail: "1.00" }),
+      hit("comment", { x: 20, detail: "Ada" }),
+      hit("envelope-point", { x: 30, detail: "0.80" }),
+    ]);
+    expect(targets.map((t) => t.tag)).toEqual([
+      "1.00\u00d7",
+      undefined,
+      "0.80\u00d7",
+    ]);
   });
 });

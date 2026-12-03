@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SYSTEM_ICON_NAMES } from "../../system/icons";
+import { SystemIcon } from "../../system/SystemIcon";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { keymapHandoff, overlayOpen } from "../../ui/modalGate";
 import {
@@ -142,6 +143,10 @@ describe("TargetChooser chips", () => {
     const names = new Set<string>(SYSTEM_ICON_NAMES);
     expect(KIND_ICONS).toEqual({
       clip: "audio-waveform",
+      "trim-start": "arrow-left-to-line",
+      "trim-end": "arrow-right-to-line",
+      "fade-in": "fade-in",
+      "fade-out": "fade",
       seam: "blend",
       comment: "message-square",
       suggestion: "wand-sparkles",
@@ -155,6 +160,10 @@ describe("TargetChooser chips", () => {
     }
     expect(KIND_NAMES).toEqual({
       clip: "Clip",
+      "trim-start": "Trim start",
+      "trim-end": "Trim end",
+      "fade-in": "Fade in",
+      "fade-out": "Fade out",
       seam: "Seam",
       comment: "Comment",
       suggestion: "Suggestion",
@@ -174,6 +183,95 @@ describe("TargetChooser chips", () => {
     for (const chip of chips()) {
       expect(chip.querySelector("svg")).not.toBeNull();
     }
+  });
+
+  it("gives no two kinds one icon", () => {
+    expect(new Set(Object.values(KIND_ICONS)).size).toBe(
+      Object.keys(KIND_ICONS).length,
+    );
+  });
+
+  it("draws each kind's own icon and marks the chip with its kind", () => {
+    const kinds = Object.keys(KIND_ICONS) as ChooserKind[];
+    for (let start = 0; start < kinds.length; start += 5) {
+      const group = kinds.slice(start, start + 5);
+      const targets: ChooserTarget[] = group.map((kind) => ({
+        id: kind,
+        kind,
+        trackColorIndex: 0,
+        label: kind,
+      }));
+      const { unmount } = render(
+        <TargetChooser {...props({ targets: [...targets] })} />,
+      );
+      if (group.length < 2) {
+        unmount();
+        continue;
+      }
+      for (const chip of chips()) {
+        const kind = chip.getAttribute("data-kind") as ChooserKind;
+        expect(group).toContain(kind);
+        const { container } = render(
+          <SystemIcon name={KIND_ICONS[kind]} size={20} />,
+        );
+        expect(chip.querySelector("svg")?.getAttribute("class"), kind).toBe(
+          container.querySelector("svg")?.getAttribute("class"),
+        );
+      }
+      unmount();
+    }
+  });
+
+  it("names a chip by its label when the label leads with its kind", () => {
+    const trim: ChooserTarget = {
+      id: "trim",
+      kind: "trim-start",
+      trackColorIndex: 0,
+      label: "Trim start at 00:03.000",
+    };
+    const pointB: ChooserTarget = {
+      ...point,
+      label: "0.80\u00d7 at 00:10.000",
+    };
+    render(<TargetChooser {...props({ targets: [clip, trim, pointB] })} />);
+    expect(chips().map((chip) => chip.getAttribute("aria-label"))).toEqual([
+      "Clip, Maya take 2",
+      "Trim start at 00:03.000",
+      "Envelope point, 0.80\u00d7 at 00:10.000",
+    ]);
+  });
+
+  it("draws a tag only where the host gave one, hidden from the accessibility tree", () => {
+    const pointA: ChooserTarget = {
+      ...point,
+      id: "a",
+      label: "1.00\u00d7 at 00:09.800",
+      tag: "1.00\u00d7",
+    };
+    const pointB: ChooserTarget = {
+      ...point,
+      id: "b",
+      label: "0.80\u00d7 at 00:10.000",
+      tag: "0.80\u00d7",
+    };
+    const { container, unmount } = render(
+      <TargetChooser {...props({ targets: [pointA, comment, pointB] })} />,
+    );
+    const tags = [...container.querySelectorAll(".edit-target-chooser-tag")];
+    expect(tags.map((tag) => tag.textContent)).toEqual([
+      "1.00\u00d7",
+      "0.80\u00d7",
+    ]);
+    for (const tag of tags) expect(tag).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByRole("menu")).toHaveAttribute("data-tagged");
+    expect(chips()[0].getAttribute("aria-label")).toBe(
+      "Envelope point, 1.00\u00d7 at 00:09.800",
+    );
+    expect(chips()[1].querySelector(".edit-target-chooser-tag")).toBeNull();
+    unmount();
+    render(<TargetChooser {...props()} />);
+    expect(screen.getByRole("menu")).not.toHaveAttribute("data-tagged");
+    expect(document.querySelector(".edit-target-chooser-tag")).toBeNull();
   });
 
   it("rings each chip in its track's colour, wrapping past eight", () => {
@@ -446,6 +544,18 @@ describe("TargetChooser sizes", () => {
   it("ellipsizes a long caption inside 15 rem", () => {
     expect(css).toMatch(
       /\.edit-target-chooser-caption \{[^}]*max-inline-size: var\(--edit-chooser-caption-max, 15rem\);[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap;/,
+    );
+  });
+
+  it("holds a tag inside a chip's width and shifts the caption out for it", () => {
+    expect(css).toMatch(
+      /\.edit-target-chooser-tag \{[^}]*max-inline-size: calc\(\s*var\(--edit-chooser-chip, var\(--touch-min\)\) \+ 0\.25rem\s*\);[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap;/,
+    );
+    expect(css).toMatch(
+      /\.edit-target-chooser\[data-tagged\] \.edit-target-chooser-caption \{[^}]*translate: -50% calc\(-100% - var\(--edit-chooser-tag-overhang\)\);/,
+    );
+    expect(css).toMatch(
+      /\.edit-target-chooser\[data-placement="below"\]\[data-tagged\]\s+\.edit-target-chooser-caption \{[^}]*translate: -50% var\(--edit-chooser-tag-overhang\);/,
     );
   });
 

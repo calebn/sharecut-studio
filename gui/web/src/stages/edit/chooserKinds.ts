@@ -3,6 +3,10 @@ import type { SystemIconName } from "../../system/icons";
 /** The kinds of object a press can land on: Edit's own vocabulary, mapped by the host from its hits. */
 export type ChooserKind =
   | "clip"
+  | "trim-start"
+  | "trim-end"
+  | "fade-in"
+  | "fade-out"
   | "seam"
   | "comment"
   | "suggestion"
@@ -14,8 +18,16 @@ export type ChooserKind =
 /** The attribute the host reads to find the chip under a sliding finger. */
 export const TARGET_ID_ATTR = "data-target-id";
 
+/**
+ * One icon per kind. The trim arrows are `SessionTargetChip`'s start and end
+ * edge pair, and `fade` doubles as the join-mode Fade glyph.
+ */
 export const KIND_ICONS: Record<ChooserKind, SystemIconName> = {
   clip: "audio-waveform",
+  "trim-start": "arrow-left-to-line",
+  "trim-end": "arrow-right-to-line",
+  "fade-in": "fade-in",
+  "fade-out": "fade",
   seam: "blend",
   comment: "message-square",
   suggestion: "wand-sparkles",
@@ -27,6 +39,10 @@ export const KIND_ICONS: Record<ChooserKind, SystemIconName> = {
 
 export const KIND_NAMES: Record<ChooserKind, string> = {
   clip: "Clip",
+  "trim-start": "Trim start",
+  "trim-end": "Trim end",
+  "fade-in": "Fade in",
+  "fade-out": "Fade out",
   seam: "Seam",
   comment: "Comment",
   suggestion: "Suggestion",
