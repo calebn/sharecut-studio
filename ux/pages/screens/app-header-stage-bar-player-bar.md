@@ -35,6 +35,7 @@ inside the frame. At the tightest level, open the expanded Player for Comment
 or Retry when those actions are available.
 When the bar hides the Hear options chevron but still shows A and B, Tab to
 Hear options to reveal it and press Enter to open the menu.
+On a touch screen the chevron is not revealed this way; use Expand player.
 
 Widening the bar can briefly hide a control at the compact spacing breakpoint.
 At 23.5 rem or narrower, the Player bar uses tighter gaps and a smaller clock.
