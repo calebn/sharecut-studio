@@ -189,6 +189,8 @@ Before the feed file is first written the episode has no guid. The XML leaves `<
 
 One show setting, `channel.mediaUrl`, is a template such as `https://cdn.example.com/show/{file}`. Studio uses it for the audio, the chapters file, the transcripts, the artwork copy and the feed address. An episode can pin a full `item.enclosure.url` instead. The address must be https and ASCII. Until one of them exists the view says "Where will this be hosted?" and the XML leaves the element out. The XML never contains a placeholder address.
 
+Use public HTTPS addresses for feed links and keep credentials with the hosting service. If a saved address includes credentials, the listing hides it and blocks a feed write. Replace or clear the affected field using the finding. The existing feed file stays as it was until a successful write.
+
 Studio looks for these files in `export/`, named after the project: `<name>.mp3` or `.m4a` for the enclosure, `<name>.wav` for the duration and `<name>.feed.xml` for the feed file. A WAV alone is a blocker. The chapters file is not looked for. When the episode has chapters and the hosting address and an exported audio file are known, the feed links to `<name>.chapters.json` at the hosting address, the name the export writes. A feed file that cannot be read as UTF-8 counts as `stale`.
 
 The feed links to each existing `<name>.vtt`, `<name>.srt`, and nonempty `<name>.txt` in that order. The TXT entry uses `text/plain`. The generated show notes link to the first available transcript in the same order.
