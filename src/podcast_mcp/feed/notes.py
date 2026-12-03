@@ -8,13 +8,19 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from podcast_mcp.feed.model import Credit, FeedChapter, FeedView, Measured, Transcript
+from podcast_mcp.feed.model import (
+    TRANSCRIPT_FORMAT_BY_EXTENSION,
+    Credit,
+    FeedChapter,
+    FeedView,
+    Measured,
+    Transcript,
+)
 from podcast_mcp.feed.urls import hosted_url, stem_of
 
 INTRO_KEY = "item.intro"
 NOTES_KEY = "item.notes"
 MEDIA_URL_KEY = "channel.mediaUrl"
-_TRANSCRIPT_ORDER = ("VTT", "SRT")
 
 
 def clock(seconds: float) -> str:
@@ -40,13 +46,13 @@ def _text(value: str) -> str:
 def transcript_href(
     template: str | None, audio_file: str | None, transcripts: Sequence[Transcript]
 ) -> str | None:
-    """The hosted transcript a reader should open first (VTT over SRT), if it can be addressed."""
+    """The first hosted transcript in VTT, SRT, TXT order, if it can be addressed."""
     if template is None or audio_file is None:
         return None
     formats = {t.format for t in transcripts}
-    for name in _TRANSCRIPT_ORDER:
-        if name in formats:
-            return hosted_url(template, f"{stem_of(audio_file)}.{name.lower()}")
+    for extension, fmt in TRANSCRIPT_FORMAT_BY_EXTENSION.items():
+        if fmt in formats:
+            return hosted_url(template, f"{stem_of(audio_file)}.{extension}")
     return None
 
 

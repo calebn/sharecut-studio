@@ -11,13 +11,13 @@ import uuid
 import xml.etree.ElementTree as ET
 from email.utils import format_datetime
 
+from podcast_mcp.export.transcript import TRANSCRIPT_MIME
 from podcast_mcp.feed.extras import Element
 from podcast_mcp.feed.fields import FIELDS, FieldSpec, Tag, parse_moment
 from podcast_mcp.feed.model import FeedView, Measured, Soundbite
 from podcast_mcp.feed.notes import MEDIA_URL_KEY, NOTES_KEY, clean_text
 from podcast_mcp.feed.urls import (
     CHAPTERS_MIME,
-    TRANSCRIPT_MIME,
     hosted_url,
     stem_of,
 )
@@ -169,7 +169,7 @@ def _sections(item: ET.Element, view: FeedView) -> None:
         for transcript in sections.transcripts.value or []:
             element = ET.SubElement(item, "podcast:transcript")
             element.set("url", hosted_url(template, f"{stem}.{transcript.format.lower()}"))
-            element.set("type", TRANSCRIPT_MIME[transcript.format])
+            element.set("type", TRANSCRIPT_MIME[transcript.format.lower()])
             if transcript.language:
                 element.set("language", transcript.language)
     for person in sections.credits.value or []:

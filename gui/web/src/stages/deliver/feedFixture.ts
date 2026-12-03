@@ -14,6 +14,7 @@ import type {
   Sections,
   Served,
   ShowState,
+  Transcript,
 } from "../../types/feedView";
 import { formatClock } from "./deliverLogic";
 import { isDrifted, isKnown, KEY, numberFact, textFact } from "./feedLogic";
@@ -24,6 +25,12 @@ export const SHOW_TITLE = "The Long River";
 const EPISODE_TITLE = "Nobody asked the river";
 const INTRO =
   "Ana walks the old mill road with hydrologist Mira Calder to ask who decided where the river should go.";
+
+const TRANSCRIPT_MIME: Record<Transcript["format"], string> = {
+  VTT: "text/vtt",
+  SRT: "application/x-subrip",
+  TXT: "text/plain",
+};
 
 const ART: Art = {
   src: `data:image/svg+xml;utf8,${encodeURIComponent(COVER)}`,
@@ -264,7 +271,7 @@ function renderItemXml(view: FeedView): string {
     ),
     ...(known(sections.transcripts) ?? []).flatMap((t) =>
       line(
-        `<podcast:transcript url="https://cdn.example.test/long-river/ep-12.${t.format.toLowerCase()}" type="${t.format === "SRT" ? "application/x-subrip" : "text/vtt"}" language="${t.language}"/>`,
+        `<podcast:transcript url="https://cdn.example.test/long-river/ep-12.${t.format.toLowerCase()}" type="${TRANSCRIPT_MIME[t.format]}" language="${t.language}"/>`,
       ),
     ),
     ...(known(sections.credits) ?? []).flatMap((c) =>

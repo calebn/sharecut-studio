@@ -41,6 +41,8 @@ Episode numbers are automatic: the first `feed_write` of an episode takes the sh
 
 `feed_read` first. When no finding is a `blocker`, `feed_write(project_path)` writes the file and the export job keeps it current. A `blocker` names what is missing (the hosting address, an exported MP3, the show details); fix those, not the file. `file` in the view says `stale` when the file no longer matches the listing. A stored person role, group, picture or link (episode pin or host-list entry) or hand-written `channel.mediaUrl` pin that its rule refuses also blocks writing; fix it with `feed_set` or `feed_unset` on the key the blocker names (`feed_unset` of `channel.mediaUrl` also clears the stored hosting address). A host-list entry those tools cannot reach (odd name, such as one with `]`) gets only a warning, and a host-list value of the wrong kind makes the show file unreadable; both need a hand edit of the show file.
 
+The feed includes the episode's existing VTT and SRT captions, followed by its nonempty canonical TXT export as `text/plain`. Generated show notes link to the first of those files that is available.
+
 ## Write the intro
 
 The intro is the one value only a person or agent can supply. It leads the show notes and is Apple's episode description.

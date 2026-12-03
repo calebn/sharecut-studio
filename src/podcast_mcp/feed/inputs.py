@@ -8,6 +8,7 @@ from pathlib import Path
 
 from podcast_mcp.export.names import sanitize_export_stem
 from podcast_mcp.feed.model import (
+    TRANSCRIPT_FORMAT_BY_EXTENSION,
     ExportFile,
     ExportFiles,
     FeedInputs,
@@ -22,7 +23,6 @@ from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.wav import open_wav
 
 FEED_AUDIO_EXTENSIONS = ("mp3", "m4a")
-TRANSCRIPT_EXTENSIONS = ("vtt", "srt")
 ART_KEY = "channel.image"
 
 
@@ -66,7 +66,11 @@ def export_files(project: EpisodeProject) -> ExportFiles:
     return ExportFiles(
         audio=audio,
         wav=wav,
-        transcripts=tuple(f for ext in TRANSCRIPT_EXTENSIONS if (f := named(ext))),
+        transcripts=tuple(
+            file
+            for extension in TRANSCRIPT_FORMAT_BY_EXTENSION
+            if (file := named(extension)) is not None and (extension != "txt" or file.bytes > 0)
+        ),
         feed_xml=feed_xml,
     )
 

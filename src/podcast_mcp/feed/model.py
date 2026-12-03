@@ -135,8 +135,18 @@ class Credit(WireModel):
     href: str | None = None
 
 
+TranscriptFormat = Literal["VTT", "SRT", "TXT"]
+
+# Order of the supported exports in the feed and the preference for the notes link.
+TRANSCRIPT_FORMAT_BY_EXTENSION: dict[str, TranscriptFormat] = {
+    "vtt": "VTT",
+    "srt": "SRT",
+    "txt": "TXT",
+}
+
+
 class Transcript(WireModel):
-    format: Literal["SRT", "VTT"]
+    format: TranscriptFormat
     language: str
 
 
