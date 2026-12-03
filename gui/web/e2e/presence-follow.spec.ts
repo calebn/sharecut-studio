@@ -7,6 +7,7 @@ import {
 } from "@playwright/test";
 import { expectPageAxeClean } from "./axe";
 import { clickHTMLElement } from "./domClick";
+import { e2eBaseURL } from "./env";
 import {
   followCandidates,
   followDetail,
@@ -33,7 +34,7 @@ import {
 } from "./stageNav";
 import { zoomTimelineIn } from "./timelineZoom";
 import { trackHeaderButton } from "./trackHeader";
-import { withTwoBrowserPages } from "./twoBrowserPages";
+import { withBrowserPages, withTwoBrowserPages } from "./twoBrowserPages";
 
 const AUDITION_NAMES: Record<Audition, string> = {
   mix: "Full mix",
@@ -482,6 +483,61 @@ test.describe("presence follow tablet", () => {
 });
 
 test.describe("presence follow phone", () => {
+  test("Stop following returns to the followed peer's visible control", async ({
+    browser,
+  }) => {
+    await withShareableProject(async (projectPath) => {
+      await withBrowserPages(
+        browser,
+        [PHONE, DESKTOP, DESKTOP].map((viewport) => ({
+          baseURL: e2eBaseURL,
+          viewport,
+        })),
+        async ([follower, firstPeer, secondPeer]) => {
+          if (!follower || !firstPeer || !secondPeer)
+            throw new Error("The follower and both peers must be open");
+          await openHostShare(follower, projectPath);
+          await Promise.all([
+            openHostShare(firstPeer, projectPath),
+            openHostShare(secondPeer, projectPath),
+          ]);
+          const face = peopleButton(follower);
+          const more = follower.locator(".avatar-header .avatar-more:visible");
+          await expect(more).toBeVisible();
+          await more.click();
+          const group = follower
+            .getByRole("menu", { name: "More people" })
+            .getByRole("group")
+            .first();
+          await expect(group).toBeVisible();
+          expect(await group.getAttribute("aria-label")).not.toBe(
+            await face.getAttribute("aria-label"),
+          );
+
+          const stop = followPill(follower).getByRole("button", {
+            name: /^Stop following/,
+          });
+          const stopAndExpectReturn = async (target: typeof face) => {
+            await stop.focus();
+            await stop.press("Enter");
+            await expect(followPill(follower)).toHaveCount(0);
+            await expect(target).toBeFocused();
+          };
+          await group
+            .getByRole("menuitem", { name: "Follow", exact: true })
+            .click();
+          await stopAndExpectReturn(more);
+
+          const menu = await openPeopleMenu(follower, face);
+          await menu
+            .getByRole("menuitem", { name: "Follow", exact: true })
+            .click();
+          await stopAndExpectReturn(face);
+        },
+      );
+    });
+  });
+
   test("follow pill then unfollow on Listen", async ({ browser }) => {
     await withTwoStudioPages(browser, PHONE, async (pageA, pageB) => {
       await expect(pageB.locator(".stage-frame--phone")).toBeVisible();

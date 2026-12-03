@@ -216,13 +216,31 @@ describe("AvatarStackView Following pill", () => {
   });
 
   it("puts focus on the followed person's face when × is pressed", async () => {
-    stack({ followingClientId: "a" });
+    const { container } = stack({
+      others: [peer("a"), peer("b")],
+      followingClientId: "b",
+    });
+    const face = screen.getByRole("button", { name: /^Bo/ });
+    Object.defineProperty(face, "offsetParent", { value: container });
     await userEvent.click(
-      screen.getByRole("button", { name: "Stop following Ada" }),
+      screen.getByRole("button", { name: "Stop following Bo" }),
     );
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: /^Ada/ })).toHaveFocus(),
+    await waitFor(() => expect(face).toHaveFocus());
+  });
+
+  it("puts focus on More people when the followed face is hidden", async () => {
+    const { container } = stack({
+      others: [peer("a"), peer("b")],
+      followingClientId: "b",
+    });
+    const face = screen.getByRole("button", { name: /^Ada/ });
+    const more = screen.getByRole("button", { name: "+1 more" });
+    Object.defineProperty(face, "offsetParent", { value: container });
+    Object.defineProperty(more, "offsetParent", { value: container });
+    await userEvent.click(
+      screen.getByRole("button", { name: "Stop following Bo" }),
     );
+    await waitFor(() => expect(more).toHaveFocus());
   });
 
   it("is absent when nobody is followed", () => {
