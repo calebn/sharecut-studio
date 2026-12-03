@@ -2,7 +2,7 @@ import { renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { recordSnapshot } from "../test/fixtures";
 import type { RecordSnapshot } from "./types";
-import { useGuestRoomTone } from "./useGuestRoomTone";
+import { useRoomToneRound } from "./useRoomToneRound";
 
 const round = (n: number, ids: string[] = ["p_g"]) => ({
   round: n,
@@ -21,7 +21,7 @@ function setup(initial: Props) {
   const record = vi.fn();
   const view = renderHook(
     (props: Props) =>
-      useGuestRoomTone({
+      useRoomToneRound({
         snapshot: props.snapshot,
         participantId: "p_g",
         consented: props.consented === undefined ? true : props.consented,
@@ -32,10 +32,19 @@ function setup(initial: Props) {
   return { record, ...view };
 }
 
-const lobby = (room_tone?: ReturnType<typeof round> | null) =>
-  recordSnapshot({ state: "lobby", room_tone, countdown_left_ms: 60_000 });
+const lobby = (
+  room_tone?: ReturnType<typeof round> | null,
+  sessionId = "room-1",
+  countdownLeftMs = 60_000,
+) =>
+  recordSnapshot({
+    session_id: sessionId,
+    state: "lobby",
+    room_tone,
+    countdown_left_ms: countdownLeftMs,
+  });
 
-describe("useGuestRoomTone", () => {
+describe("useRoomToneRound", () => {
   it("records when the host starts a round that names the guest", () => {
     const { record, rerender } = setup({ snapshot: lobby() });
     expect(record).not.toHaveBeenCalled();
@@ -65,6 +74,33 @@ describe("useGuestRoomTone", () => {
     const { record, rerender } = setup({ snapshot: null });
     rerender({ snapshot: lobby(round(1)) });
     expect(record).not.toHaveBeenCalled();
+  });
+
+  it("does not restart on repeated or older snapshots after a disconnect", () => {
+    const { record, rerender } = setup({ snapshot: lobby() });
+    rerender({ snapshot: lobby(round(2)) });
+    rerender({ snapshot: null });
+    rerender({ snapshot: lobby(round(2)) });
+    rerender({ snapshot: lobby(round(1)) });
+    rerender({ snapshot: lobby(round(2)) });
+    expect(record).toHaveBeenCalledOnce();
+  });
+
+  it("starts a new room's first round even when its number resets", () => {
+    const { record, rerender } = setup({ snapshot: lobby(round(1)) });
+    rerender({ snapshot: lobby(null, "room-2") });
+    rerender({ snapshot: lobby(round(1), "room-2") });
+    expect(record).toHaveBeenCalledOnce();
+  });
+
+  it("skips both an existing round in a new room and an expired round after reconnect", () => {
+    const { record, rerender } = setup({ snapshot: lobby(round(1)) });
+    rerender({ snapshot: lobby(round(2), "room-2") });
+    rerender({ snapshot: null });
+    rerender({ snapshot: lobby(round(3), "room-2", 0) });
+    expect(record).not.toHaveBeenCalled();
+    rerender({ snapshot: lobby(round(4), "room-2") });
+    expect(record).toHaveBeenCalledOnce();
   });
 
   it("ignores a round that does not name this guest", () => {
