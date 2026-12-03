@@ -529,7 +529,7 @@ class RecordSessionService:
 
     def track_choices(self) -> dict[str, str]:
         """The host's track choice per participant for this session (host-only)."""
-        return self._participants.track_choices(self.session_id)
+        return dict(self._participants.track_choices(self.session_id))
 
     def set_track_choice(self, participant_id: str, track_id: str) -> None:
         self._participants.set_track_choice(self.session_id, participant_id, track_id)
@@ -607,13 +607,15 @@ class RecordSessionService:
             roster_ids = {
                 target.participant_id for target in snap.participants if not target.removed
             }
-            return fanout_record_signal(
-                self._hub_key,
-                from_id=participant_id,
-                payload=payload,
-                role=role,
-                capabilities=capabilities,
-                roster_ids=roster_ids,
+            return dict(
+                fanout_record_signal(
+                    self._hub_key,
+                    from_id=participant_id,
+                    payload=payload,
+                    role=role,
+                    capabilities=capabilities,
+                    roster_ids=roster_ids,
+                )
             )
 
     def upload_consented(self, participant_id: str, *, take_index: int | None) -> bool:

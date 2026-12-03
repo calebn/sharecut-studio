@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from typing import Any
 
 from podcast_mcp.edits.session_track_remap import remap_staged_participant
@@ -39,7 +40,7 @@ class RecordTrackService:
         self.session_id = session_id
         self._room = RecordSessionService(workspace.project, session_id=session_id)
 
-    def _matches(self, project: EpisodeProject) -> dict[str, TrackMatch]:
+    def _matches(self, project: EpisodeProject) -> Mapping[str, TrackMatch]:
         snap = RecordSnapshot.model_validate(self._room.snapshot())
         return resolve_session_tracks(
             project, self.session_id, snap.participants, self._room.track_choices()
@@ -50,7 +51,7 @@ class RecordTrackService:
         self.workspace.reload()
         return [m.as_dict() for m in self._matches(self.workspace.project).values()]
 
-    def assign(self, participant_id: str, track: str) -> dict[str, Any]:
+    def assign(self, participant_id: str, track: str) -> Mapping[str, Any]:
         """Put a person's recordings on an existing track, or on a new one (``track="new"``).
 
         Allowed until the session is accepted or placed on the timeline. When their takes are
@@ -179,7 +180,7 @@ class RecordTrackService:
     def _target(
         self,
         project: EpisodeProject,
-        current: dict[str, TrackMatch],
+        current: Mapping[str, TrackMatch],
         match: TrackMatch,
         track: str,
         snap: RecordSnapshot,
@@ -215,7 +216,7 @@ class RecordTrackService:
         self,
         project: EpisodeProject,
         other: TrackMatch,
-        current: dict[str, TrackMatch],
+        current: Mapping[str, TrackMatch],
         snap: RecordSnapshot,
     ) -> bool:
         """Whether ``other`` keeps the track from a rejoiner: not once removed with nothing to land.

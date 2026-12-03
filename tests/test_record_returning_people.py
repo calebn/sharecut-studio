@@ -1783,3 +1783,38 @@ def test_pending_rows_name_the_people_land_copies(
     }
     assert seen == [({ava, ben}, {ava, ben})]
     assert (clip_people, bed_people) == seen[0]
+
+
+def test_assign_track_keeps_its_plain_dict_key_order(minimal_project, sample_wav, tmp_workspace):
+    keys = [
+        "participant_id",
+        "display_name",
+        "role",
+        "status",
+        "track_id",
+        "track_label",
+        "reason",
+        "message",
+        "candidates",
+        "changed",
+    ]
+    ws = _seed(minimal_project, sample_wav)
+    _room(ws, ["Ava"], land=True)
+    _room(ws, ["Eva"])
+    ctrl = RecordControlService(ws)
+    [pid] = list(_by_pid(ws))
+    [ava_track] = [t for t, label in _tracks(ws).items() if label == "Ava"]
+    moved = ctrl.assign_track(pid, ava_track)
+    kept = ctrl.assign_track(pid, ava_track)
+    for out, changed in ((moved, True), (kept, False)):
+        assert type(out) is dict
+        assert list(out) == keys
+        assert out["changed"] is changed
+        assert type(out["candidates"]) is list
+    ws2 = _seed_again(minimal_project, sample_wav)
+    _track_a, track_b, target = _replace_setup(ws2)
+    _, [pid2] = _room(ws2, ["Ava"], target=target, land=True)
+    followed = RecordControlService(ws2).assign_track(pid2, track_b)
+    assert type(followed) is dict
+    assert list(followed) == [*keys, "note"]
+    assert type(followed["note"]) is str
