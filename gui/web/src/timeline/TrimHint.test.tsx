@@ -1,6 +1,7 @@
 import { act, render } from "@testing-library/react";
 import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeResizeObserver, stubResizeObserver } from "../test/resizeObserver";
 import { TrimHint } from "./TrimHint";
 
 const rect = (left: number, top: number, right: number, bottom: number) =>
@@ -20,14 +21,24 @@ const boxes = {
   clip: rect(100, 300, 400, 352),
   scrollerWidth: 400,
   scrollerHeight: 700,
+  corner: rect(0, 0, 0, 0),
 };
 
-function Harness({ onRelease }: { onRelease?: () => void }) {
+function Harness({
+  onRelease,
+  withCorner,
+}: {
+  onRelease?: () => void;
+  withCorner?: boolean;
+}) {
   const clip = useRef<HTMLDivElement>(null);
   return (
     <main>
-      <div className="timeline-scroll">
-        <div ref={clip} className="clip-block" />
+      <div className="phone-edit-lanes">
+        {withCorner ? <div className="edit-corner" /> : null}
+        <div className="timeline-scroll">
+          <div ref={clip} className="clip-block" />
+        </div>
       </div>
       <TrimHint
         anchor={clip}
@@ -52,11 +63,13 @@ describe("TrimHint", () => {
       clip: rect(100, 300, 400, 352),
       scrollerWidth: 400,
       scrollerHeight: 700,
+      corner: rect(0, 0, 0, 0),
     });
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
       function (this: Element) {
         if (this.classList.contains("timeline-scroll")) return boxes.scroller;
         if (this.classList.contains("clip-block")) return boxes.clip;
+        if (this.classList.contains("edit-corner")) return boxes.corner;
         if (this.classList.contains("sys-coach-tip"))
           return rect(0, 0, 194, 52);
         return rect(0, 0, 0, 0);
@@ -69,7 +82,10 @@ describe("TrimHint", () => {
       () => boxes.scrollerHeight,
     );
   });
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
 
   it("is as wide as 15 rem, or as the window when that is narrower", () => {
     render(<Harness />);
@@ -109,5 +125,31 @@ describe("TrimHint", () => {
     render(<Harness onRelease={onRelease} />);
     expect(note().style.visibility).toBe("hidden");
     expect(onRelease).toHaveBeenCalled();
+  });
+
+  it("goes below the clip when the floating corner covers the spot above", () => {
+    boxes.corner = rect(110, 240, 300, 296);
+    render(<Harness withCorner />);
+    expect([note().style.left, note().style.top]).toEqual(["100px", "356px"]);
+  });
+
+  it("stays hidden and lets go when the corner covers every spot", () => {
+    boxes.corner = rect(0, 0, 400, 700);
+    const onRelease = vi.fn();
+    render(<Harness withCorner onRelease={onRelease} />);
+    expect(note().style.visibility).toBe("hidden");
+    expect(onRelease).toHaveBeenCalled();
+  });
+
+  it("is placed again when the corner is resized", () => {
+    stubResizeObserver();
+    render(<Harness withCorner />);
+    expect(note().style.top).toBe("244px");
+    boxes.corner = rect(110, 240, 300, 296);
+    const corner = document.querySelector(".edit-corner")!;
+    act(() => {
+      FakeResizeObserver.of(corner).fire(corner);
+    });
+    expect(note().style.top).toBe("356px");
   });
 });

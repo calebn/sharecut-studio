@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type Box, placeTrimHint, visibleLanes } from "./trimHintPlace";
+import {
+  type Box,
+  cornerObstacles,
+  floatingCorner,
+  placeTrimHint,
+  visibleLanes,
+} from "./trimHintPlace";
 
 const box = (
   left: number,
@@ -138,6 +144,56 @@ describe("placeTrimHint", () => {
   });
 });
 
+describe("placeTrimHint obstacles", () => {
+  const clip = box(100, 300, 400, 352);
+  const aboveSpot = box(100, 244, 294, 296);
+  const belowSpot = box(100, 356, 294, 408);
+
+  it("matches today's output when no obstacles are given", () => {
+    expect(placeTrimHint({ ...base, clip })).toEqual({ left: 100, top: 244 });
+    expect(placeTrimHint({ ...base, clip, obstacles: [] })).toEqual({
+      left: 100,
+      top: 244,
+    });
+  });
+
+  it("goes below when an obstacle covers the above spot", () => {
+    expect(placeTrimHint({ ...base, clip, obstacles: [aboveSpot] })).toEqual({
+      left: 100,
+      top: 356,
+    });
+  });
+
+  it("goes inside, past the handle, when obstacles cover above and below", () => {
+    const at = placeTrimHint({
+      ...base,
+      clip,
+      obstacles: [aboveSpot, belowSpot],
+    });
+    expect(at).toEqual({ left: 112, top: 304 });
+    expect(at!.left).toBeGreaterThanOrEqual(clip.left + base.handle);
+  });
+
+  it("returns null when all three spots are blocked", () => {
+    expect(
+      placeTrimHint({
+        ...base,
+        clip,
+        obstacles: [aboveSpot, belowSpot, box(112, 304, 306, 356)],
+      }),
+    ).toBeNull();
+  });
+
+  it("treats an obstacle that only touches the tip's edge as clear", () => {
+    expect(
+      placeTrimHint({ ...base, clip, obstacles: [box(294, 244, 380, 296)] }),
+    ).toEqual({ left: 100, top: 244 });
+    expect(
+      placeTrimHint({ ...base, clip, obstacles: [box(100, 200, 294, 244)] }),
+    ).toEqual({ left: 100, top: 244 });
+  });
+});
+
 const rectOf = (left: number, top: number, right: number, bottom: number) =>
   ({
     left,
@@ -234,5 +290,58 @@ describe("visibleLanes", () => {
     Object.defineProperty(scroller, "clientHeight", { value: 570 });
     const view = visibleLanes(document.getElementById("clip")!, 8);
     expect([view.left, view.top]).toEqual([28, 38]);
+  });
+});
+
+describe("floatingCorner and cornerObstacles", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.body.innerHTML = "";
+  });
+
+  const mockRects = (r: DOMRect) =>
+    vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: Element) {
+        return this.classList.contains("edit-corner") ? r : rectOf(0, 0, 0, 0);
+      });
+
+  it("finds the phone lanes' corner", () => {
+    document.body.innerHTML = `<div class="phone-edit-lanes"><div class="edit-corner" id="c"></div><div><div id="clip"></div></div></div>`;
+    expect(floatingCorner(document.getElementById("clip")!)?.id).toBe("c");
+  });
+
+  it("finds the desktop timeline column's corner", () => {
+    document.body.innerHTML = `<div class="edit-timeline-col"><div class="edit-corner" id="c"></div><div id="clip"></div></div>`;
+    expect(floatingCorner(document.getElementById("clip")!)?.id).toBe("c");
+  });
+
+  it("ignores a corner inside a tools sheet", () => {
+    document.body.innerHTML = `<div class="phone-edit-lanes"><div class="tools-sheet"><div class="edit-corner"></div></div><div id="clip"></div></div>`;
+    expect(floatingCorner(document.getElementById("clip")!)).toBeNull();
+  });
+
+  it("is null for a clip outside any lanes surface", () => {
+    document.body.innerHTML = `<div class="edit-corner"></div><div id="clip"></div>`;
+    expect(floatingCorner(document.getElementById("clip")!)).toBeNull();
+  });
+
+  it("gives the corner's whole rect as one obstacle", () => {
+    document.body.innerHTML = `<div class="phone-edit-lanes"><div class="edit-corner"></div><div id="clip"></div></div>`;
+    mockRects(rectOf(10, 20, 110, 70));
+    expect(cornerObstacles(document.getElementById("clip")!)).toEqual([
+      { left: 10, top: 20, right: 110, bottom: 70 },
+    ]);
+  });
+
+  it("drops a corner with no area, as a folded frame hides it", () => {
+    document.body.innerHTML = `<div class="phone-edit-lanes"><div class="edit-corner"></div><div id="clip"></div></div>`;
+    mockRects(rectOf(0, 0, 0, 0));
+    expect(cornerObstacles(document.getElementById("clip")!)).toEqual([]);
+  });
+
+  it("is empty when there is no corner", () => {
+    document.body.innerHTML = `<div id="clip"></div>`;
+    expect(cornerObstacles(document.getElementById("clip")!)).toEqual([]);
   });
 });
