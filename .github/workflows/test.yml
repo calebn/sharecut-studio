@@ -252,7 +252,9 @@ jobs:
           finally:
               probe.stop()
           print(f"Visible logical CPUs: {os.cpu_count()}")
-          print(f"CPU affinity count: {len(os.sched_getaffinity(0))}")
+          sched_getaffinity = getattr(os, "sched_getaffinity", None)
+          affinity = len(sched_getaffinity(0)) if sched_getaffinity is not None else "unavailable"
+          print(f"CPU affinity count: {affinity}")
           for package in ("pytest", "pytest-xdist", "pytest-cov", "coverage"):
               print(f"{package}: {version(package)}")
           PY
