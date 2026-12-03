@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from podcast_mcp.edits.comments import comments_for_view
-from podcast_mcp.edits.speaker_split import split_for_track
+from podcast_mcp.edits.speaker_split import split_for_track, split_lane_audio_sec
 from podcast_mcp.effects.results import EffectTrackListResult
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.gui.mapper import (
@@ -145,6 +145,7 @@ def build_track_views(
                 transcribed=transcripts.is_track_transcribed(track.id),
                 media_path=track.media.path if track.media else None,
                 speaker_split_id=split.id if split else None,
+                speaker_audio_sec=split_lane_audio_sec(project, track, split) if split else None,
                 room_tone_kind=_room_tone_kind(track),
             )
         )

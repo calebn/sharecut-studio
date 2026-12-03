@@ -41,6 +41,7 @@ function finished(id: string) {
 function screen(covers: boolean, transcribed: boolean) {
   const rows = readyRows({
     sourceCount: 2,
+    fileCount: 2,
     ingestBusy: false,
     transcribed,
     jobCoversMedia: covers,

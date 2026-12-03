@@ -564,6 +564,7 @@ export interface TrackView {
   transcribed?: boolean;
   media_path?: string | null;
   speaker_split_id?: string | null;
+  speaker_audio_sec?: number | null;
   room_tone_kind?: "none" | "recorded" | "extracted";
 }
 

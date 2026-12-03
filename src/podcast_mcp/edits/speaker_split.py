@@ -27,7 +27,7 @@ from podcast_mcp.edits.timeline_ops import mute_room_tone_fill
 from podcast_mcp.engines.clips_ops import clips_for_track, new_clip_id
 from podcast_mcp.engines.mute_regions import add_source_mute, merge_mute_regions
 from podcast_mcp.engines.render_invalidations import record_invalidation
-from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.engines.session_timeline import SessionTimeline, audible_source_duration
 from podcast_mcp.engines.speaker_split import SpeakerAttribution
 from podcast_mcp.engines.track_ids import slug_track_id
 from podcast_mcp.models import (
@@ -45,7 +45,9 @@ from podcast_mcp.models import (
 from podcast_mcp.models.words_revision import set_words
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.intervals import merge_intervals, subtract_intervals
+from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.timebase import SourceSec
+from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
 CROSSTALK_MODES: tuple[SpeakerSplitCrosstalk, ...] = ("owner", "both", "lane")
 SPLIT_FADE_MS = 20
@@ -106,6 +108,24 @@ def split_for_track(project: EpisodeProject, track_id: str) -> SpeakerSplit | No
             if track_id in split.lanes or track_id == split.crosstalk_lane
         ),
         None,
+    )
+
+
+def split_lane_audio_sec(
+    project: EpisodeProject, track: Track, split: SpeakerSplit
+) -> float | None:
+    if track.media is None:
+        return None
+    try:
+        current = resolve_under_workspace(project, track.media.path)
+        original = resolve_under_workspace(project, split.media_path)
+        if not same_recording(current, original):
+            return None
+    except (OSError, ValueError):
+        return None
+    source_ids = project.equivalent_source_ids(track.id, None)
+    return audible_source_duration(
+        clip for clip in clips_for_track(project, track.id) if clip.source_id in source_ids
     )
 
 

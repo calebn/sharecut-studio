@@ -6,6 +6,7 @@ import { pipelineJobSnapshot, sampleTrack } from "../../test/fixtures";
 import {
   applyCleanup,
   cleanupFromConfig,
+  countSourceFiles,
   handoffProps,
   isWorking,
   languagePlanOf,
@@ -49,6 +50,7 @@ function step(name: string, status: string, extra = {}) {
 
 const base: ReadyInput = {
   sourceCount: 3,
+  fileCount: 3,
   ingestBusy: false,
   transcribed: false,
   starting: false,
@@ -80,6 +82,22 @@ describe("sourceTracks", () => {
     ];
     expect(sourceTracks(tracks).map((t) => t.id)).toEqual(["a", "b"]);
   });
+});
+
+it("counts a replaced lane's recording separately from its former split", () => {
+  const sibling = sampleTrack({
+    speaker_split_id: "room",
+    speaker_audio_sec: 0,
+  });
+  const otherSibling = sampleTrack({
+    speaker_split_id: "room",
+    speaker_audio_sec: 5,
+  });
+  const replacement = sampleTrack({
+    speaker_split_id: "room",
+    speaker_audio_sec: null,
+  });
+  expect(countSourceFiles([sibling, otherSibling, replacement])).toBe(2);
 });
 
 describe("transcriptIndex", () => {
@@ -1435,13 +1453,14 @@ const PLAN_SETTINGS = {
 describe("the plan for audio added after a run", () => {
   const plan = (extra: Partial<RerunPlan> = {}): RerunPlan => ({
     newNames: ["Priya"],
+    newFileCount: extra.newNames?.length ?? 1,
     kept: 3,
     settings: PLAN_SETTINGS,
     skipped: new Set(),
     ...extra,
   });
   const rows = (p: RerunPlan | null) =>
-    readyRows({ ...base, sourceCount: 4, plan: p });
+    readyRows({ ...base, sourceCount: 4, fileCount: 4, plan: p });
 
   it("says what each row does and keeps", () => {
     expect(
@@ -1788,6 +1807,7 @@ describe("what a one-run Skip may leave out", () => {
         sourceCount: 4,
         plan: {
           newNames: ["Priya"],
+          newFileCount: 1,
           settings: PLAN_SETTINGS,
           kept: 3,
           skipped: new Set([id]),
@@ -1808,6 +1828,7 @@ describe("what a one-run Skip may leave out", () => {
       sourceCount: 5,
       plan: {
         newNames: ["Priya", "Joss"],
+        newFileCount: 2,
         kept: 3,
         settings: PLAN_SETTINGS,
         skipped: new Set(),
@@ -1889,7 +1910,13 @@ describe("what a run reused", () => {
         step("analyze_fillers_pauses", "ok"),
       ] as never,
     });
-    const done = readyRows({ ...base, sourceCount: 4, transcribed: true, job });
+    const done = readyRows({
+      ...base,
+      sourceCount: 4,
+      fileCount: 4,
+      transcribed: true,
+      job,
+    });
     expect(done.map((r) => r.detail)).toEqual([
       "4 files",
       "1 new · 3 reused",

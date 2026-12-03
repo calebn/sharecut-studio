@@ -506,28 +506,39 @@ def source_span_on_timeline(clip: Clip, start_s: float, end_s: float) -> list[tu
     return spans
 
 
+def _hard_mutes_on_timeline(clip: Clip) -> list[tuple[float, float]]:
+    automatic = [(r.start_s, r.end_s) for r in clip.off_speaker_mute_regions]
+    if clip.bleed_restore is not None:
+        automatic = subtract_intervals(
+            automatic, [(r.start_s, r.end_s) for r in clip.bleed_restore.regions]
+        )
+    hard = [(r.start_s, r.end_s) for r in clip.mute_regions if r.gain_db is None]
+    return [
+        span
+        for start, end in [*automatic, *hard]
+        for span in source_span_on_timeline(clip, start, end)
+    ]
+
+
+def audible_source_duration(clips: Iterable[Clip]) -> float:
+    audible = [
+        span
+        for clip in clips
+        for span in subtract_intervals(
+            source_span_on_timeline(clip, clip.source_start, clip.source_end),
+            _hard_mutes_on_timeline(clip),
+        )
+    ]
+    return sum((end - start for start, end in merge_intervals(audible)), 0.0)
+
+
 def _audible_overlap_sec(a: Clip, b: Clip, lo: float, hi: float) -> float:
     """Seconds of ``[lo, hi)`` where neither clip mutes its audio."""
     if not any(
         (a.mute_regions, b.mute_regions, a.off_speaker_mute_regions, b.off_speaker_mute_regions)
     ):
         return hi - lo
-    muted: list[tuple[float, float]] = []
-    for clip in (a, b):
-        automatic = [(r.start_s, r.end_s) for r in clip.off_speaker_mute_regions]
-        if clip.bleed_restore is not None:
-            automatic = subtract_intervals(
-                automatic, [(r.start_s, r.end_s) for r in clip.bleed_restore.regions]
-            )
-        muted.extend(
-            span for start, end in automatic for span in source_span_on_timeline(clip, start, end)
-        )
-        muted.extend(
-            span
-            for r in clip.mute_regions
-            if r.gain_db is None
-            for span in source_span_on_timeline(clip, r.start_s, r.end_s)
-        )
+    muted = [*_hard_mutes_on_timeline(a), *_hard_mutes_on_timeline(b)]
     return sum(end - start for start, end in subtract_intervals([(lo, hi)], muted))
 
 
