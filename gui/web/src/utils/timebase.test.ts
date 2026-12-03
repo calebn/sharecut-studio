@@ -185,6 +185,26 @@ describe("Original launch inside inserted silence", () => {
     expect(originalSourceSec([timed], 6.25, true)).toBe(8.25);
   });
 
+  it("uses the next playable source when a positive step starts at a skip end", () => {
+    const adjacent = clip({
+      ...timed,
+      timing: {
+        method: "test",
+        micro_fade_ms: 5,
+        steps: [
+          { at: 6, delta_sec: -0.75 },
+          { at: 6.75, delta_sec: 0.75 },
+        ],
+      },
+    });
+    expect(originalSourceSec([adjacent], 3.75, true)).toBe(5.75);
+    expect(timelinePointToSource([adjacent], 4.25)).toBeNull();
+    expect(originalSourceSec([adjacent], 4, true)).toBe(6.75);
+    expect(originalSourceSec([adjacent], 4.25, true)).toBe(6.75);
+    expect(originalSourceSec([adjacent], 4.75, true)).toBe(6.75);
+    expect(originalSourceSec([adjacent], 5, true)).toBe(7);
+  });
+
   it("leaves bounded playback, explicit sources, and ordinary gaps unchanged", () => {
     expect(originalSourceSec([timed], 5.5, false)).toBeNull();
     expect(
