@@ -17,7 +17,7 @@ from email.utils import format_datetime
 from pathlib import PurePosixPath
 from typing import Any
 
-from podcast_mcp.feed.urls import AUDIO_MIME, check_https_url
+from podcast_mcp.feed.urls import AUDIO_MIME, HTTPS_CREDENTIALS_RULE, check_https_url
 from podcast_mcp.util.text import is_utf8
 
 _MEDIA_TYPES = {
@@ -68,6 +68,8 @@ def _https(address: str) -> str:
     try:
         return check_https_url(address)
     except ValueError as exc:
+        if str(exc) == HTTPS_CREDENTIALS_RULE:
+            raise
         raise ValueError("must be an https address with ASCII characters only") from exc
 
 

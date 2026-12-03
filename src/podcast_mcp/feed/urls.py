@@ -18,6 +18,7 @@ _ASCII = re.compile(r"[\x21-\x7e]+")
 
 MAX_URL_LENGTH = 2000
 HTTPS_RULE = "must be an https address with no spaces or special characters"
+HTTPS_CREDENTIALS_RULE = "must be an https address without credentials"
 ART_RULE = "must be an https address or an existing .jpg or .png file"
 
 
@@ -27,8 +28,10 @@ def check_https_url(value: str) -> str:
     try:
         parts = urlsplit(value)
     except ValueError:
-        # urlsplit's own message quotes the address, userinfo included; say the rule instead.
+        # Avoid the parser's diagnostic because it can quote the address.
         raise ValueError(HTTPS_RULE) from None
+    if parts.username is not None:
+        raise ValueError(HTTPS_CREDENTIALS_RULE)
     if parts.scheme != "https" or not parts.netloc or not _ASCII.fullmatch(value):
         raise ValueError(HTTPS_RULE)
     return value

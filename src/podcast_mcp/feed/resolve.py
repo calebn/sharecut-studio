@@ -58,7 +58,12 @@ from podcast_mcp.feed.model import (
 )
 from podcast_mcp.feed.notes import NOTES_KEY, clean_text, notes_html
 from podcast_mcp.feed.render import render
-from podcast_mcp.feed.urls import ART_EXTENSIONS, check_media_template, is_local_art
+from podcast_mcp.feed.urls import (
+    ART_EXTENSIONS,
+    HTTPS_CREDENTIALS_RULE,
+    check_media_template,
+    is_local_art,
+)
 from podcast_mcp.models.feed import Pin, PinAuthor
 from podcast_mcp.util.coded_error import GENERIC_GUEST_MESSAGE, CodedValueError
 from podcast_mcp.util.hashing import short_digest
@@ -160,6 +165,7 @@ _STATIC_RULE_MESSAGES = (
         r"|a language code of two or three letters, with an optional region"
         r"|an https address with no spaces or special characters"
         r"|an https address with ASCII characters only"
+        r"|an https address without credentials"
         r"|an https address or an existing \.jpg or \.png file"
         r"|at most \d+ characters|between 1 and \d+"
         r"|a Podcast Taxonomy role: [\w, -]+)"
@@ -190,6 +196,9 @@ def is_static_rule_message(message: str) -> bool:
 
 def _refusal_words(message: str) -> str:
     return f"is not valid: {message if is_static_rule_message(message) else _GENERIC_REFUSAL}"
+
+
+_CREDENTIALS_REFUSAL = _refusal_words(HTTPS_CREDENTIALS_RULE)
 
 
 def _stored_refusal_phrase(exc: ValidationError) -> str | None:
@@ -322,10 +331,13 @@ def _resolve_rows(
             res.unusable_pins.add(spec.key)
             res.facts[spec.key] = auto
             continue
-        if spec.key in res.refused_pins and (
-            spec.key == "channel.mediaUrl" or (spec.key in _ART_KEYS and _is_path(pin.value))
+        refusal = res.refused_pins.get(spec.key)
+        if refusal is not None and (
+            refusal == _CREDENTIALS_REFUSAL
+            or spec.key == "channel.mediaUrl"
+            or (spec.key in _ART_KEYS and _is_path(pin.value))
         ):
-            # Kept with its blocker but never shown: a host's path must not reach a guest's view.
+            # Keep the finding and show only the automatic value when the pin is private.
             res.facts[spec.key] = auto
             continue
         pinned = Pinned(by=pin.by, drifted=_drifted(pin, auto))
@@ -394,14 +406,15 @@ def resolve(inputs: FeedInputs, pins: Mapping[str, Pin]) -> FeedView:
             (channel if spec.scope == "show" else item)[spec.key] = _fact(fact)
         if spec.scope == "show" and not show_ready:
             continue
-        row = _row_findings(spec, fact, res)
+        refusal = res.refused_pins.get(spec.key)
+        row = [] if refusal == _CREDENTIALS_REFUSAL else _row_findings(spec, fact, res)
         findings.extend(row)
         if spec.key in res.unusable_pins:
             findings.append(_unusable_pin_finding(spec))
-        if spec.key in res.refused_pins and spec.key not in res.unusable_pins:
+        if refusal is not None and spec.key not in res.unusable_pins:
             already = f"The stored {spec.label} is not valid:"
             if not any(f.message.startswith(already) for f in row):
-                findings.append(_refused_pin_finding(spec, res.refused_pins[spec.key]))
+                findings.append(_refused_pin_finding(spec, refusal))
         if isinstance(fact, Found) and isinstance(fact.source, Pinned) and fact.source.drifted:
             drift_detail[spec.key] = spec.drift_hint or DEFAULT_DRIFT_HINT
     findings.extend(_person_findings(res, show_ready))
@@ -527,7 +540,7 @@ def _refused_pin_finding(spec: FieldSpec, phrase: str) -> Finding:
         severity="blocker",
         platform="RSS",
         message=f"The stored {_noun(spec)[0]} {phrase}. Set it again or unset it.",
-        fix=None,
+        fix=InputFix(key=spec.key) if phrase == _CREDENTIALS_REFUSAL else None,
     )
 
 
