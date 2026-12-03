@@ -184,8 +184,8 @@ function Fan({ targets, anchor, bounds, over, onPick, onCancel }: FanProps) {
  * under a long-press, each with its kind's icon (a clip's edge handles draw
  * the edge itself: trim start and end, fade in and out) in a ring of its
  * track's colour. When the host marks chips with a short `tag` (envelope points
- * of one fan), it is drawn on the chip's outer edge. A leaf view on plain data: it reads no store and runs no command,
- * and it owns no gesture. The host holds the press, reports the chip under the
+ * of one fan), it is drawn on the chip's outer edge. A leaf view on plain data:
+ * it reads no store and runs no command, and it owns no gesture. The host holds the press, reports the chip under the
  * finger as `over` (by `data-target-id`), calls `onPick(id)` on a lift over a
  * chip and `onCancel()` on a lift anywhere else.
  *

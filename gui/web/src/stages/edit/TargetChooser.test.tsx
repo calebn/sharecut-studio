@@ -204,10 +204,6 @@ describe("TargetChooser chips", () => {
       const { unmount } = render(
         <TargetChooser {...props({ targets: [...targets] })} />,
       );
-      if (group.length < 2) {
-        unmount();
-        continue;
-      }
       for (const chip of chips()) {
         const kind = chip.getAttribute("data-kind") as ChooserKind;
         expect(group).toContain(kind);

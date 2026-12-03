@@ -282,7 +282,6 @@ test("unambiguous touches never open the chooser", async ({
   expect(rows.filter((r) => r.opened)).toEqual([]);
 });
 
-/** What a pick changes: selection, selected join, focus. */
 test("chips of different kinds draw different icons over a clip edge", async ({
   page,
 }, info) => {
@@ -344,6 +343,7 @@ test("chips of different kinds draw different icons over a clip edge", async ({
   }
 });
 
+/** What a pick changes: selection, selected join, focus. */
 test("each chip picks its own target", async ({ page }, info) => {
   const cdp = await page.context().newCDPSession(page);
   await openProject(page, projectPath);
