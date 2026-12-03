@@ -138,6 +138,16 @@ const group = (name: string) =>
 const listen = () =>
   within(screen.getByRole("region", { name: "Listen link" }));
 
+async function settled(name: string) {
+  await waitFor(() => expect(server.shareListRequests).toBe(2));
+  await waitFor(() =>
+    expect(listen().getByRole("button", { name })).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    ),
+  );
+}
+
 function asHost(path = PATH) {
   useDawStore
     .getState()
@@ -258,13 +268,14 @@ describe("Listen link on the Deliver stage", () => {
     await waitFor(() => expect(copy).toBeEnabled());
     await userEvent.click(copy);
     await listen().findByRole("button", { name: "Copied listen link" });
+    await settled("Copied listen link");
     expect(container.querySelector(".share-warning")).toBeNull();
     expect(
       container.querySelector(".share-link-feedback"),
     ).toBeEmptyDOMElement();
   });
 
-  it("never shows the storage note under the row", async () => {
+  it("shows no storage note under a Listen link the server warns about", async () => {
     server.shareWarnings = [{ code: "object_store_cors" }];
     installClipboard();
     const { container } = render(<Host />);
@@ -272,7 +283,11 @@ describe("Listen link on the Deliver stage", () => {
     await waitFor(() => expect(copy).toBeEnabled());
     await userEvent.click(copy);
     await listen().findByRole("button", { name: "Copied listen link" });
+    await settled("Copied listen link");
     expect(container.querySelector(".share-warning")).toBeNull();
+    expect(
+      container.querySelector(".share-link-feedback"),
+    ).toBeEmptyDOMElement();
   });
 
   it("copies the link that exists instead of making another", async () => {

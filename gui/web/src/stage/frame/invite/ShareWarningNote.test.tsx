@@ -79,6 +79,11 @@ const CASES: [ShareLinkWarningCode, string, string, string][] = [
 ];
 
 const PLAIN = /docs\/|\.md\b|bucket|\bcors\b/i;
+const RELAY_DOC = "docs/host-online-relay.md";
+const ONLINE_URL =
+  "https://github.com/calebn/sharecut-studio/blob/main/docs/host-online-relay.md#tunnel-status";
+const STORAGE_URL =
+  "https://github.com/calebn/sharecut-studio/blob/main/docs/host-online-relay.md#proxy-media-sharecut-studio-view";
 
 describe("the Invite sheet's link note", () => {
   it.each(CASES)(
@@ -208,6 +213,64 @@ describe("the Listen row's note on Deliver", () => {
       />,
     );
     expect(container.querySelector(".share-warning")).toBeNull();
+    expect(
+      container.querySelector(".share-link-feedback"),
+    ).toBeEmptyDOMElement();
+    expect(screen.queryByRole("link", { name: /cloud storage/ })).toBeNull();
+  });
+});
+
+describe("the guide links", () => {
+  it("pin the literal guide URLs, and no note names the relay file outside them", () => {
+    expect(ONLINE_SHARING_GUIDE_URL).toBe(ONLINE_URL);
+    expect(CLOUD_STORAGE_GUIDE_URL).toBe(STORAGE_URL);
+    for (const [code, token, name, url] of [
+      [
+        "online_sharing_not_set_up",
+        "review-1",
+        "How to turn on online sharing (opens in a new tab)",
+        ONLINE_URL,
+      ],
+      [
+        "object_store_cors",
+        "editor-1",
+        "How to set up your cloud storage for guests (opens in a new tab)",
+        STORAGE_URL,
+      ],
+    ] as const) {
+      const { container, unmount } = render(
+        <InviteBody
+          options={shareOptionsFixture({
+            rows: [REVIEW, EDITOR],
+            linkWarning: warningFor(code, token),
+          })}
+        />,
+      );
+      expect(screen.getByRole("link", { name })).toHaveAttribute("href", url);
+      expect(container.textContent).not.toContain(RELAY_DOC);
+      for (const a of container.querySelectorAll("a[href]")) {
+        const href = a.getAttribute("href") ?? "";
+        expect(href.replace(url, "")).not.toContain(RELAY_DOC);
+      }
+      unmount();
+    }
+  });
+
+  it("show the same literal URLs in a Listen row on Deliver", () => {
+    render(
+      <ListenLinkRow
+        options={shareOptionsFixture({
+          rows: [LISTEN],
+          linkWarning: warningFor("online_sharing_not_set_up", "listen-1"),
+        })}
+        showWarning
+      />,
+    );
+    expect(
+      screen.getByRole("link", {
+        name: "How to turn on online sharing (opens in a new tab)",
+      }),
+    ).toHaveAttribute("href", ONLINE_URL);
   });
 });
 
