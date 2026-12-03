@@ -4,6 +4,7 @@ import {
   createEvent,
   fireEvent,
   render,
+  screen,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeResizeObserver, stubResizeObserver } from "../test/resizeObserver";
@@ -279,6 +280,19 @@ describe("BottomSheet at large text", () => {
     const { panel } = renderDrawerAt("half");
     expect(panel).toHaveClass("bottom-sheet--half");
     expect(panel).not.toHaveAttribute("data-tight");
+  });
+
+  it("offers a single upper stop when Half and Full have the same height", () => {
+    setRoot(32);
+    stubLayout(253, () => 130, { half: (slot) => slot });
+    const { onDetentChange } = renderDrawerAt("half");
+
+    expect(screen.queryByRole("button", { name: /expand/i })).toBeNull();
+    const slider = screen.getByLabelText("Sheet height");
+    expect(slider).toHaveAttribute("max", "1");
+    expect(slider).toHaveAttribute("aria-valuetext", "Full height");
+    fireEvent.click(screen.getByRole("button", { name: "Collapse to strip" }));
+    expect(onDetentChange).toHaveBeenCalledWith("peek");
   });
 
   it("does not lift over the header when the viewport is landscape, but still opens at Full", () => {

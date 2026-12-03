@@ -192,6 +192,43 @@ describe("the host Room's Comments sheet in a one-strip slot (#4660)", () => {
 });
 
 describe("the host Room's Comments sheet header at large text (#4660)", () => {
+  it("restores Half when the slot grows and hands focus to Close when the heights merge", async () => {
+    const largeSlot = {
+      width: 360,
+      height: 640,
+      percent: 200,
+      headerEnd: 143,
+      bottom: 106,
+    };
+    const smallSlot = { ...largeSlot, headerEnd: 281 };
+    const expand = page.getByRole("button", { name: "Expand to full height" });
+    const collapse = page.getByRole("button", { name: "Collapse to strip" });
+    const slider = page.getByLabelText("Sheet height");
+
+    await openSheet(largeSlot);
+    await expect.element(expand).toBeVisible();
+    await expect
+      .element(slider)
+      .toHaveAttribute("aria-valuetext", "Half height");
+    (expand.element() as HTMLElement).focus();
+
+    setSlot(smallSlot);
+    await expect.element(expand).not.toBeInTheDocument();
+    await expect
+      .element(slider)
+      .toHaveAttribute("aria-valuetext", "Full height");
+    await expect.element(collapse).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Close" }))
+      .toHaveFocus();
+
+    setSlot(largeSlot);
+    await expect.element(expand).toBeVisible();
+    await expect
+      .element(slider)
+      .toHaveAttribute("aria-valuetext", "Half height");
+  });
+
   // The usual slot (top unpublished: under the 4 rem floor), as measured in the Record room.
   for (const slot of [
     { width: 375, height: 667, percent: 150, headerEnd: 139, bottom: 179 },

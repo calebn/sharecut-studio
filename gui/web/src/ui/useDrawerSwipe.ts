@@ -148,6 +148,7 @@ function rest(panel: HTMLElement): void {
 export function useDrawerSwipe(
   panelRef: RefObject<HTMLElement | null>,
   drawer: SheetDrawer | undefined,
+  onRest: () => void,
 ): DrawerSwipeHandlers {
   const swipe = useRef<Swipe | null>(null);
   const strip = useRef<number | null>(null);
@@ -178,6 +179,10 @@ export function useDrawerSwipe(
   /** Slides the sheet to `detent`'s height, once drawn there, then lets it rest. */
   const settle = (panel: HTMLElement, slot: number, detent: DrawerDetent) => {
     if (!live.current || swipe.current || !panel.isConnected) return;
+    const finish = () => {
+      rest(panel);
+      onRest();
+    };
     const target = restingHeight(panel);
     if (detent === "peek") strip.current = target;
     panel.setAttribute(DRAWER_MOTION_ATTR, "settle");
@@ -186,13 +191,13 @@ export function useDrawerSwipe(
       Number.parseFloat(getComputedStyle(panel).transitionDuration) > 0 &&
       Math.abs(drawnOffset(panel) - (slot - target)) >= 1;
     if (!animates) {
-      rest(panel);
+      finish();
       return;
     }
     const done = (event: TransitionEvent) => {
       if (event.target !== panel || event.propertyName !== "transform") return;
       stopSettle.current();
-      rest(panel);
+      finish();
     };
     panel.addEventListener("transitionend", done);
     panel.addEventListener("transitioncancel", done);

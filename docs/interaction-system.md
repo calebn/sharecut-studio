@@ -196,7 +196,8 @@ There are three overlay primitives.
    ([`docs/gui-mobile.md` § Selection sheet: three zones](gui-mobile.md#selection-sheet-three-zones)).
    Doing controls never sit in the top zone. A pushed step's Back is
    navigation, not doing: it sits before the title (`Dialog` `headerStart`,
-   the Help sheet's report step).
+   the Help sheet's report step). On a drawer at large text, when half and full
+   are the same height, the buttons, slider and swipe share one upper stop.
 3. **One gate for shortcuts.** `overlayOpen()` in `ui/modalGate.ts` is the
    only predicate. While a menu is open the keymap runs nothing; while a
    dialog is open it runs only the handoff list the dialog declared with
