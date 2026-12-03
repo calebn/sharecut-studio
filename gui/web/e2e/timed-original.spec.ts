@@ -5,18 +5,24 @@ import { createScriptRecordingIdentityProject } from "./scriptRecordingIdentityP
 import { switchE2eProject, withShareableProject } from "./shareableProject";
 import { openProject, setAudition } from "./stageNav";
 
-type Sample = { time: number; clock: string };
+type Sample = { time: number; clock: string; peerTime: number | null };
+type PeerSeek = { atMaster: number; toPeer: number };
 type ProbeWindow = Window & {
   mediaSamples?: Sample[];
   rawPauses?: number[];
   rawStarts?: number[];
   rawSeeks?: number[];
+  peerSeeks?: PeerSeek[];
 };
 
 async function observeOriginal(page: Page): Promise<void> {
   await page.addInitScript(() => {
     const samples: Sample[] = [];
     const watched = new WeakSet<HTMLMediaElement>();
+    let primary: HTMLMediaElement | null = null;
+    let peer: HTMLMediaElement | null = null;
+    const peerSeeks: PeerSeek[] = [];
+    (window as ProbeWindow).peerSeeks = peerSeeks;
     const pauses: number[] = [];
     const starts: number[] = [];
     (window as ProbeWindow).rawStarts = starts;
@@ -26,6 +32,7 @@ async function observeOriginal(page: Page): Promise<void> {
       if (!el.paused && el.currentTime > 0 && samples.length < 3000) {
         samples.push({
           time: el.currentTime,
+          peerTime: peer && !peer.paused ? peer.currentTime : null,
           clock:
             document.querySelector(".stage-frame-player .sys-player-now")
               ?.textContent ?? "",
@@ -41,6 +48,9 @@ async function observeOriginal(page: Page): Promise<void> {
       ...time,
       set(this: HTMLMediaElement, second: number) {
         if (watched.has(this)) seeks.push(second);
+        if (this === peer && primary && !primary.paused) {
+          peerSeeks.push({ atMaster: primary.currentTime, toPeer: second });
+        }
         time.set!.call(this, second);
       },
     });
@@ -62,10 +72,17 @@ async function observeOriginal(page: Page): Promise<void> {
           const url = new URL(element.currentSrc || element.src, location.href);
           if (
             url.searchParams.get("kind") === "raw" &&
+            url.searchParams.get("track_id") === "peer"
+          ) {
+            peer = element;
+          }
+          if (
+            url.searchParams.get("kind") === "raw" &&
             url.searchParams.get("track_id") === "host" &&
             !url.searchParams.has("source_id") &&
             !watched.has(element)
           ) {
+            primary = element;
             starts.push(element.currentTime);
             watched.add(element);
             requestAnimationFrame(() => observe(element));
@@ -222,5 +239,70 @@ test("Original seeks to the source join from a timing hole while playing", async
     },
     switchE2eProject,
     (prefix) => timedProject(prefix, 5, 0.75, 0.75),
+  );
+});
+
+test("Original keeps the other track playing when the lead track crosses a source skip", async ({
+  page,
+}) => {
+  await withShareableProject(
+    async (projectPath) => {
+      await observeOriginal(page);
+      await openProject(page, projectPath);
+      await setAudition(page, "raw");
+      await playButton(page).click();
+      const samples = () =>
+        page.evaluate(() => (window as ProbeWindow).mediaSamples ?? []);
+      await expect
+        .poll(async () => (await samples()).some(({ time }) => time > 6.95))
+        .toBe(true);
+      const seeks = await page.evaluate(
+        () => (window as ProbeWindow).peerSeeks ?? [],
+      );
+      expect(
+        seeks.filter(({ atMaster }) => atMaster >= 6 && atMaster < 6.75),
+      ).toEqual([]);
+      expect(
+        seeks.some(
+          ({ atMaster, toPeer }) =>
+            atMaster >= 6.75 && toPeer >= 1 && toPeer < 1.25,
+        ),
+      ).toBe(true);
+      const held = (await samples()).filter(
+        ({ time }) => time > 6.15 && time < 6.55,
+      );
+      expect(held.length).toBeGreaterThan(0);
+      expect(
+        held.every(
+          ({ clock, peerTime }) =>
+            clock === "00:01.000" &&
+            peerTime != null &&
+            peerTime > 1 &&
+            peerTime < 1.75,
+        ),
+      ).toBe(true);
+    },
+    switchE2eProject,
+    (prefix) => {
+      const created = timedProject(prefix, 5);
+      const project = JSON.parse(fs.readFileSync(created.projectPath, "utf8"));
+      const primary = project.timeline.tracks[0];
+      project.timeline.tracks.push({
+        ...primary,
+        id: "peer",
+        label: "Peer",
+        media: { ...primary.media, path: "raw/other.wav" },
+      });
+      project.timeline.clips.push({
+        id: "peer",
+        track_id: "peer",
+        source_start: 0,
+        source_end: 10,
+        timeline_start: 0,
+      });
+      project.timeline.duration_sec = 10;
+      fs.writeFileSync(created.projectPath, JSON.stringify(project));
+      return created;
+    },
   );
 });
