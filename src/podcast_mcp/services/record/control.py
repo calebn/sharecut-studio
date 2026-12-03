@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Mapping
 from typing import Any
 from uuid import uuid4
 
@@ -10,6 +11,7 @@ from pydantic import BaseModel
 
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.record.commands import RecordCommand
+from podcast_mcp.services.record.control_results import RecordTracks
 from podcast_mcp.services.record.landing import RecordLandingService, RecordTakeOpenError
 from podcast_mcp.services.record.live_comments import LIVE_COMMENT_ID_PREFIX
 from podcast_mcp.services.record.preflight import with_unsaved_takes
@@ -35,7 +37,7 @@ class RecordControlService:
             raise FileNotFoundError("no active record room")
         self._svc = RecordSessionService(workspace.project, session_id=session_id)
 
-    def snapshot(self) -> dict[str, Any]:
+    def snapshot(self) -> Mapping[str, Any]:
         """Host snapshot plus ``unlanded_take``, ``unlanded_takes``, ``unlanded_saving``, ``unlanded_stalled`` and
         ``land_first_possible`` (the mint preflight: true when a land can save a finished recording, nothing is still
         saving and the room's session was not already accepted or skipped). ``unlanded_saving`` counts takes,
@@ -47,14 +49,14 @@ class RecordControlService:
     def roster(self) -> list[dict[str, Any]]:
         return list(self._svc.snapshot().get("participants") or [])
 
-    def start(self, *, quiet_please: bool = False) -> dict[str, Any]:
+    def start(self, *, quiet_please: bool = False) -> Mapping[str, Any]:
         """Start the take; with ``quiet_please`` the first take waits out the announced pre-roll.
 
         Any other case (not the first take, setting off, a live room-tone round) starts at once.
         When a countdown is already open (a GUI host started it) this joins it: it waits out the
         rest, then starts. A Start another surface got in first is not an error.
         """
-        snap = self._svc.snapshot() if quiet_please else {}
+        snap: Mapping[str, Any] = self._svc.snapshot() if quiet_please else {}
         if quiet_please and self._pre_roll_applies(snap):
             snap = self._host("PreRoll")
         elif not (quiet_please and self._pre_roll_open(snap)):
@@ -68,7 +70,7 @@ class RecordControlService:
             return self.snapshot()
 
     @staticmethod
-    def _pre_roll_open(snap: dict[str, Any]) -> bool:
+    def _pre_roll_open(snap: Mapping[str, Any]) -> bool:
         return (
             snap.get("state") == "lobby"
             and not snap.get("takes")
@@ -76,7 +78,7 @@ class RecordControlService:
         )
 
     @staticmethod
-    def _pre_roll_applies(snap: dict[str, Any]) -> bool:
+    def _pre_roll_applies(snap: Mapping[str, Any]) -> bool:
         return (
             snap.get("state") == "lobby"
             and not snap.get("takes")
@@ -85,19 +87,19 @@ class RecordControlService:
             and not snap.get("pre_roll_left_ms")
         )
 
-    def pause(self) -> dict[str, Any]:
+    def pause(self) -> Mapping[str, Any]:
         return self._host("Pause")
 
-    def resume(self) -> dict[str, Any]:
+    def resume(self) -> Mapping[str, Any]:
         return self._host("Resume")
 
-    def stop(self) -> dict[str, Any]:
+    def stop(self) -> Mapping[str, Any]:
         return self._host("Stop")
 
-    def room_tone_countdown(self) -> dict[str, Any]:
+    def room_tone_countdown(self) -> Mapping[str, Any]:
         return self._host("RoomToneCountdown")
 
-    def set_target(self, target: str | dict[str, Any] | None = None) -> dict[str, Any]:
+    def set_target(self, target: str | dict[str, Any] | None = None) -> Mapping[str, Any]:
         return self._host("SetTarget", {"target": parse_session_target(target).model_dump()})
 
     def set_pre_roll(self, enabled: bool) -> PreRollSetting:
@@ -108,16 +110,16 @@ class RecordControlService:
             pre_roll_left_ms=int(snap.get("pre_roll_left_ms") or 0),
         )
 
-    def set_guests_see_notes(self, enabled: bool) -> dict[str, Any]:
+    def set_guests_see_notes(self, enabled: bool) -> Mapping[str, Any]:
         return self._host("SetGuestsSeeNotes", {"enabled": enabled})
 
-    def marker(self, body: str = "Marker") -> dict[str, Any]:
+    def marker(self, body: str = "Marker") -> Mapping[str, Any]:
         """Drop a live comment at this moment of the open take; it lands as a comment."""
         marker_id = f"{LIVE_COMMENT_ID_PREFIX}{uuid4().hex}"
         snapshot = self._host("Comment", {"id": marker_id, "body": body})
         return {"marker_id": marker_id, **snapshot}
 
-    def land(self) -> dict[str, Any]:
+    def land(self) -> Mapping[str, Any]:
         """Host land (HTTP, MCP, CLI); refuses an open take.
 
         Landing on upload completion calls ``RecordLandingService.land`` directly, so a
@@ -127,14 +129,14 @@ class RecordControlService:
             raise RecordTakeOpenError
         return RecordLandingService(self.workspace).land()
 
-    def discard_take(self, take_index: int) -> dict[str, Any]:
+    def discard_take(self, take_index: int) -> Mapping[str, Any]:
         return RecordLandingService(self.workspace).delete_take(take_index)
 
-    def tracks(self) -> dict[str, Any]:
+    def tracks(self) -> RecordTracks:
         """Which track each recorded person lands on: matched by name, new, or ambiguous."""
         return {"participants": RecordTrackService(self.workspace, self._svc.session_id).matches()}
 
-    def assign_track(self, participant_id: str, track: str) -> dict[str, Any]:
+    def assign_track(self, participant_id: str, track: str) -> Mapping[str, Any]:
         """Host correction: put a person on an existing track id, or ``new``, before Accept."""
         return dict(
             RecordTrackService(self.workspace, self._svc.session_id).assign(participant_id, track)
@@ -142,7 +144,7 @@ class RecordControlService:
 
     def submit_host(
         self, command_type: str, payload: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
+    ) -> Mapping[str, Any]:
         cmd = RecordCommand.parse(
             command_type=command_type,
             payload=payload or {},
@@ -153,6 +155,6 @@ class RecordControlService:
         )
         return self._svc.submit(cmd)
 
-    def _host(self, command_type: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    def _host(self, command_type: str, payload: dict[str, Any] | None = None) -> Mapping[str, Any]:
         snap = self.submit_host(command_type, payload)
         return {key: value for key, value in snap.items() if key != "watchers"}
