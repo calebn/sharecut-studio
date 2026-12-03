@@ -785,7 +785,9 @@ workflow. A `pinned-media-windows` job runs `tests/test_pinned_media.py` on `win
 
 Native PR selection uses the seven families documented in
 [Native workload selection](testing.md#native-workload-selection). Desktop and
-registry workflows run fully on dispatch, which promotion uses each night; `desktop.yml`
+registry workflows run their standard jobs on dispatch, which promotion uses each night.
+The desktop dispatch option `packaged-cli` adds unsigned macOS and Windows installer
+builds and the [packaged CLI smoke](desktop-packaging.md#packaged-cli). `desktop.yml`
 does not trigger on push. Cargo checks
 use the checked-in desktop splash and run independently of the web artifact.
 The Windows cargo check stages its sidecar stub without downloading web output.
