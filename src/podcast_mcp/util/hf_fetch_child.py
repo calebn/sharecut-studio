@@ -110,6 +110,10 @@ def _is_xet(exc: BaseException) -> bool:
 
 
 _OS_ERROR = re.compile(r"\(os error (\d+)\)")
+_XET_HTTP_RESPONSE = re.compile(
+    rf"(?:(?:{'|'.join(map(re.escape, _XET_MESSAGE_PREFIXES))}): )*"
+    r"Request error: HTTP status (?:client|server) error \([45][0-9]{2}(?: [^)\r\n]+)?\)"
+)
 _POSIX_STRONG = {
     errno.ENOSPC: errno.ENOSPC,
     errno.EDQUOT: errno.EDQUOT,
@@ -141,13 +145,14 @@ def _xet_disk_errno(exc: BaseException) -> int | None:
     """The OS error behind an hf_xet failure that reports a full or unwritable disk, else None.
 
     Only an hf_xet-shaped error is read. Its ``(os error N)`` numbers are read with the host
-    OS's table (Win32 codes on Windows, errno elsewhere). A strong disk code or a "no space left"
-    / "enospc" text wins; otherwise a transport-worded message is network; otherwise a weak code
-    (access denied) or a "disk full" text means disk.
+    OS's table (Win32 codes on Windows, errno elsewhere). An explicit HTTP response from Xet
+    can contain remote disk errors. Its text does not supply a local errno.
     """
     if isinstance(exc, OSError) or not _is_xet(exc):
         return None
     text = str(exc)
+    if _XET_HTTP_RESPONSE.match(text):
+        return None
     windows = host_platform.current().kernel == "nt"
     strong = _WINDOWS_STRONG if windows else _POSIX_STRONG
     weak = _WINDOWS_WEAK if windows else _POSIX_WEAK
