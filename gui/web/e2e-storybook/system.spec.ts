@@ -801,11 +801,21 @@ for (const [width, rootPx] of [
       await page.getByRole("button", { name: /Go to time/ }).click();
       const field = page.getByRole("textbox", { name: "Go to time" });
       await expect(field).toBeFocused();
-      await page.waitForTimeout(150);
+      await page.evaluate(
+        () =>
+          new Promise<void>((done) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => done())),
+          ),
+      );
       if (round === 0) await page.keyboard.type("12m4s");
       await page.keyboard.press(round === 0 ? "Enter" : "Escape");
       await expect(field).toHaveCount(0);
-      await page.waitForTimeout(150);
+      await page.evaluate(
+        () =>
+          new Promise<void>((done) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => done())),
+          ),
+      );
     }
     expect(loops).toEqual([]);
   });
