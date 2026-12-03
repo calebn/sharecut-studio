@@ -210,7 +210,14 @@ function useInsertForm(
       const refusal = segmentInsertRefusal(error);
       const message = segmentInsertMessage(error);
       if (refusal === SEGMENT_TIMELINE_CHANGED_CODE) {
-        setPreview({ key: current.key, error: message, stale: true });
+        setPreview((shown) =>
+          shown === current
+            ? { key: current.key, error: message, stale: true }
+            : shown,
+        );
+        setFailure(
+          "The timeline changed before the segment could be inserted. Check the new preview before you insert.",
+        );
       } else {
         if (refusal === "segment_placement_unsupported")
           setPickedPlacement("ripple");
@@ -252,8 +259,11 @@ function useInsertForm(
       setFailure(null);
     },
     current,
-    retryPreview: () => setRound((n) => n + 1),
-    failure,
+    retryPreview: () => {
+      setFailure(null);
+      setRound((n) => n + 1);
+    },
+    failure: current?.stale ? null : failure,
     inserting,
     disabledReason,
     submit,
