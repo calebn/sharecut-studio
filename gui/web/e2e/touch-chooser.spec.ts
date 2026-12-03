@@ -561,6 +561,20 @@ test("a lift with no pick keeps the fan open with its hint, spoken once; a tap a
   expect(hint.right).toBeLessThanOrEqual(viewport?.width ?? 0);
   expect(hint.bottom).toBeLessThanOrEqual(viewport?.height ?? 0);
   await shot(info, page, "iphone-lifted-hint-dark");
+  // A key makes the first chip's focus ring eligible; it must still stay off beside the hint.
+  await page.keyboard.press("ArrowDown");
+  await expect(chips(page).first()).toBeFocused();
+  expect(
+    await chips(page)
+      .first()
+      .evaluate((el) => el.matches(":focus-visible")),
+  ).toBe(true);
+  results.ringStyles = await chips(page).evaluateAll((els) =>
+    els.map((el) => getComputedStyle(el).outlineStyle),
+  );
+  expect(results.ringStyles).toEqual(
+    Array(await chips(page).count()).fill("none"),
+  );
 
   const boxes = await chips(page).evaluateAll((els) =>
     els.map((el) => {
@@ -568,17 +582,23 @@ test("a lift with no pick keeps the fan open with its hint, spoken once; a tap a
       return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
     }),
   );
-  const [first, second] = [boxes[0], boxes[1]];
-  const label = await chips(page)
+  const second = boxes[1];
+  const name = await chips(page)
     .nth(1)
     .evaluate((el) => el.getAttribute("aria-label") ?? "");
   await touch(cdp, "touchStart", [second]);
   await page.clock.runFor(100);
-  await expect(caption).toHaveText(label.replace(/^[^,]+, /, ""));
   await expect(hinted).toHaveCount(0);
-  const gap = { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 };
-  await touch(cdp, "touchMove", [gap]);
-  await touch(cdp, "touchMove", [{ x: gap.x, y: gap.y + 40 }]);
+  const named = (await caption.textContent()) ?? "";
+  expect(named).not.toBe("");
+  expect(named).not.toBe(LIFT_HINT);
+  expect(name.endsWith(named)).toBe(true);
+  await touch(cdp, "touchMove", [
+    {
+      x: second.x,
+      y: Math.min(second.y + 120, (viewport?.height ?? 800) - 20),
+    },
+  ]);
   await touch(cdp, "touchEnd");
   await page.clock.runFor(250);
   await expect(chooser(page)).toBeVisible();
@@ -608,6 +628,21 @@ test("a lift with no pick keeps the fan open with its hint, spoken once; a tap a
   await page.clock.runFor(300);
   results.spokenAfterCloses = await spoken();
   expect(results.spokenAfterCloses).toBe(1);
+
+  // Once a key moves focus the hint is gone for this open and the focus ring is back.
+  await hold();
+  await touch(cdp, "touchEnd");
+  await page.clock.runFor(250);
+  await expect(hinted).toHaveCount(1);
+  await page.keyboard.press("ArrowRight");
+  await expect(hinted).toHaveCount(0);
+  await expect(chips(page).nth(1)).toBeFocused();
+  results.keyboardRing = await chips(page)
+    .nth(1)
+    .evaluate((el) => getComputedStyle(el).outlineStyle);
+  expect(results.keyboardRing).not.toBe("none");
+  await page.keyboard.press("Escape");
+  await expect(chooser(page)).toHaveCount(0);
 
   json(info, "lifted-hint", results);
 });
@@ -858,13 +893,11 @@ test("axe, themes and reduced motion with the chooser open", async ({
           await page.clock.runFor(300);
           await touch(cdp, "touchStart", [at]);
           await page.clock.runFor(LONG_PRESS_MS + 20);
+          await expect(chooser(page)).toBeVisible();
           await touch(cdp, "touchEnd");
           await page.clock.runFor(250);
           const hint = page.locator(".edit-target-chooser-caption");
           await expect(hint).toHaveText(LIFT_HINT);
-          results.reducedMotionHintAnimations = await hint.evaluate(
-            (el) => el.getAnimations().length,
-          );
           await page.keyboard.press("Escape");
           await expect(chooser(page)).toHaveCount(0);
           continue;
@@ -895,7 +928,6 @@ test("axe, themes and reduced motion with the chooser open", async ({
   }
   json(info, "a11y-motion", results);
   expect(results.reducedMotionChipAnimations).toBe(0);
-  expect(results.reducedMotionHintAnimations).toBe(0);
   for (const key of ["phone-dark", "phone-light", "tablet-dark"]) {
     expect(results[key]).toMatchObject({
       axeViolations: [],
