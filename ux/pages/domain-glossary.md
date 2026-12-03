@@ -30,6 +30,7 @@ Two layers: **Partner terms** (plain language) and **Schema map** (for people wh
 | **Viewer / Commenter / Editor** | Review-link roles, as in Google Docs. Viewer views and plays; Commenter (default) also comments and suggests edits; Editor also edits directly and approves or rejects suggestions |
 | **ShareCut Studio guest** | Full-ish timeline UI; every review role opens it |
 | **Proxy listen** | Short MP3 chunks for guest playback (faster than full WAVs) |
+| **Shared audio unavailable** | When audio is damaged on a live review link, the alert asks the guest to have the host check the link and offers **Retry**. |
 | **Needs attention** | Host pending edits and host/guest offline conflicts, as Check rows in the Review queue |
 | **Offline queue** | Guest edits waiting until the network returns |
 | **Presence** | Who is in the session. Avatars show who is here, and remote pointer cursors appear over supported controls. Click an avatar to follow. |

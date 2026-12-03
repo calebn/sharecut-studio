@@ -7,6 +7,8 @@ import { MIX_MISSING_LABEL } from "./staleRender";
  */
 export const NO_PREVIEW_ERROR = MIX_MISSING_LABEL;
 export const RECONNECT_FOR_SAVED_AUDIO = "Reconnect for audio";
+export const SHARED_AUDIO_UNAVAILABLE =
+  "Shared audio unavailable. Ask the host to check the link.";
 
 /**
  * What the missing mix means for Full mix and who can fix it; a guest cannot

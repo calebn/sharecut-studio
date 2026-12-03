@@ -651,6 +651,10 @@ Two-finger Undo is active only while a project is loaded and the shared Undo com
 ```
 ### Phone guest — Listen (Viewer and Commenter links)
 
+If the shared audio on a live review link is unavailable, the frame shows
+the recovery message and **Retry** above the Script. The automatic Role hint
+waits until the alert clears. The Role button still explains the guest's access.
+
 ```
 ┌─ Project title            ◉ ☾ ⌕ ┐
 │ reference  0:02                   │

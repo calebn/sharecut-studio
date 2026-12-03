@@ -16,6 +16,7 @@ import {
 } from "../../state/storageHealth";
 import { useDaw } from "../../state/useDaw";
 import type { AppHeaderProps } from "../../system/AppHeader";
+import { SHARED_AUDIO_UNAVAILABLE } from "../../utils/audioErrorLabel";
 import { isHostRole } from "../../utils/can";
 import {
   dismissEditStakes,
@@ -65,12 +66,14 @@ export function useHeaderProps(): Omit<
   "peopleSlot" | "menuPeople"
 > {
   const shareName = useShareName();
-  const { name, guestMode, frozenReview, shell } = useDaw((s) => ({
-    name: s.project?.meta.name ?? null,
-    guestMode: s.guestMode,
-    frozenReview: s.frozenReview,
-    shell: s.shellBreakpoint,
-  }));
+  const { name, guestMode, frozenReview, shell, sharedAudioUnavailable } =
+    useDaw((s) => ({
+      name: s.project?.meta.name ?? null,
+      guestMode: s.guestMode,
+      frozenReview: s.frozenReview,
+      shell: s.shellBreakpoint,
+      sharedAudioUnavailable: s.audioError === SHARED_AUDIO_UNAVAILABLE,
+    }));
   const onRename = useRenameProject();
   const save = useSaveIndicator();
   const version = useReviewVersion();
@@ -95,9 +98,9 @@ export function useHeaderProps(): Omit<
     hint !== null && roleHintUp ? ROLE_HINT_TEXT[hint] : EDIT_STAKES_TEXT;
   const hintShown = showRole && (roleHintUp || stakesRaised);
   useEffect(() => {
-    setRoleBubbleUp(hintShown);
+    setRoleBubbleUp(hintShown && !sharedAudioUnavailable);
     return () => setRoleBubbleUp(false);
-  }, [hintShown]);
+  }, [hintShown, sharedAudioUnavailable]);
   const guest: AppHeaderProps["guest"] = host
     ? undefined
     : {
@@ -118,6 +121,7 @@ export function useHeaderProps(): Omit<
               text: hintText,
               explanation: hint === null ? undefined : ROLE_HINT_TEXT[hint],
               shown: hintShown,
+              deferAutomatic: sharedAudioUnavailable,
               onDismiss: () => {
                 if (hintKind === "role" && hint !== null) {
                   keepSettingsOrSay(markRoleHintSeen(hint));

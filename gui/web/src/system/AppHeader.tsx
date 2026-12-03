@@ -75,6 +75,7 @@ export type AppHeaderProps = HistoryButtonsProps & {
       /** What the role dialog says when it is not the bubble's sentence (the reminder is not the role's explanation). */
       explanation?: string;
       shown: boolean;
+      deferAutomatic?: boolean;
       onDismiss: () => void;
       /** Called once when the automatic hint appears, so the sentence can be said. */
       onShown?: () => void;
@@ -127,9 +128,11 @@ function RoleHint({
     setMode("automatic");
   }
   const label = ROLES.find((entry) => entry.id === role)?.label ?? role;
+  const automaticVisible =
+    eligible && mode === "automatic" && !guest.hint?.deferAutomatic;
 
   const dismissAutomatic = () => {
-    if (mode !== "automatic") return;
+    if (!automaticVisible) return;
     setMode("closed");
     guest.hint?.onDismiss();
   };
@@ -140,13 +143,13 @@ function RoleHint({
   useOutsidePointerDown({
     liveRefs: [outsideRef],
     onOutside: dismissAutomatic,
-    enabled: mode === "automatic",
+    enabled: automaticVisible,
     capture: true,
     events: ["pointerdown", "click"],
   });
   // The next key closes it and still does its job. Enter and Space on the X or
   // the Role button are those controls' own clicks, which close it themselves.
-  useActingKeyDown(mode === "automatic", (event) => {
+  useActingKeyDown(automaticVisible, (event) => {
     const inside =
       event.target instanceof Node &&
       (outsideRef.current?.contains(event.target) ?? false);
@@ -162,11 +165,11 @@ function RoleHint({
   const announced = useRef<string | null>(null);
   const announce = useEffectEvent(() => guest.hint?.onShown?.());
   useEffect(() => {
-    if (mode !== "automatic" || announced.current === kind) return;
+    if (!automaticVisible || announced.current === kind) return;
     // Once per sentence, though development runs this effect twice.
     announced.current = kind;
     announce();
-  }, [mode, kind]);
+  }, [automaticVisible, kind]);
 
   const chip = <RoleChip access={role} compact={guest.compact} />;
   if (!guest.hint) return chip;
@@ -177,7 +180,7 @@ function RoleHint({
         <CoachTip
           edge
           text={guest.hint.text}
-          shown={mode === "automatic"}
+          shown={automaticVisible}
           onDismiss={dismissAutomaticFromTip}
           onPress={dismissAutomatic}
         >
@@ -192,7 +195,7 @@ function RoleHint({
           aria-expanded={mode === "manual"}
           aria-controls={mode === "manual" ? panelId : undefined}
           onClick={() => {
-            if (mode === "automatic") {
+            if (automaticVisible) {
               dismissAutomatic();
             } else if (mode === "manual") {
               setMode("closed");

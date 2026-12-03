@@ -10,7 +10,11 @@ import type {
   SessionState,
   ViewerSessionSnapshot,
 } from "../types/session";
-import { readApiFailure } from "../utils/apiError";
+import {
+  ERROR_CODE_HEADER,
+  PROXY_ARTIFACT_DAMAGED_CODE,
+  readApiFailure,
+} from "../utils/apiError";
 import { apiFetch, apiSend } from "./http";
 
 export async function loadProxyManifest(
@@ -24,6 +28,8 @@ export async function loadProxyManifest(
   }
   const res = await apiSend(projectPath, { guest: "/daw/proxy/manifest" });
   if (!res.ok) {
+    if (res.headers.get(ERROR_CODE_HEADER) === PROXY_ARTIFACT_DAMAGED_CODE)
+      throw await readApiFailure(res);
     return null;
   }
   return (await res.json()) as ProxyManifest;

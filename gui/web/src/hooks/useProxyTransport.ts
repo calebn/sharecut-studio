@@ -40,9 +40,16 @@ import { pauseFromSystem } from "../state/systemPlayhead";
 import { transportAvailability } from "../state/transportAvailability";
 import { useDaw } from "../state/useDaw";
 import type { ProjectView } from "../types/project";
-import { ApiError, errorMessage } from "../utils/apiError";
+import {
+  ApiError,
+  errorMessage,
+  PROXY_ARTIFACT_DAMAGED_CODE,
+} from "../utils/apiError";
 import { audioContextCtor } from "../utils/audio";
-import { RECONNECT_FOR_SAVED_AUDIO } from "../utils/audioErrorLabel";
+import {
+  RECONNECT_FOR_SAVED_AUDIO,
+  SHARED_AUDIO_UNAVAILABLE,
+} from "../utils/audioErrorLabel";
 import { sortedVolumePoints } from "../utils/envelopes";
 import { isSavedCopyFresh } from "../utils/savedCopyAge";
 
@@ -315,8 +322,14 @@ export function useProxyTransport(): boolean {
             const token = shareTokenFromKey(projectPath);
             const snapshot = token ? await loadOfflineSnapshot(token) : null;
             if (!current()) return;
-            if (!snapshot?.manifest || !isSavedCopyFresh(snapshot.saved_at))
+            if (!snapshot?.manifest || !isSavedCopyFresh(snapshot.saved_at)) {
+              if (
+                error instanceof ApiError &&
+                error.code === PROXY_ARTIFACT_DAMAGED_CODE
+              )
+                throw new Error(SHARED_AUDIO_UNAVAILABLE);
               throw error;
+            }
             try {
               manifest = parseProxyManifest(snapshot.manifest);
             } catch (savedError) {
