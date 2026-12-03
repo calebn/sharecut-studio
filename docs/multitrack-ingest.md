@@ -225,6 +225,10 @@ Home → “Import recorder folder” GUI is a follow-up.
 
 Home's Import and drop (`ingestIntoNewProject` in `gui/web/src/ingest/ingestFiles.ts`) add each file as a track of a new episode, stop at the first failure, and report how many files were added.
 
+The single-track import commands `podcast episode add-track` and MCP `track_add` accept Unicode track labels and speaker names. If a name contains a character the project cannot save as UTF-8, ShareCut asks for corrected text before copying audio into `raw/`. The project, existing media, and history stay as they were. Correct the field or omit it to use the track ID, then retry.
+
+Empty-track creation and track metadata edits apply the same check to labels and speaker names. The host tools return `invalid_request` for this refusal.
+
 ## Workflow
 
 1. Put raw files in a folder (e.g. `Audio Files/`), or run **`podcast ingest import DIR`** to draft `ingest.yaml` from filenames.

@@ -18,6 +18,7 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from podcast_mcp.feed.urls import AUDIO_MIME, check_https_url
+from podcast_mcp.util.text import is_utf8
 
 _MEDIA_TYPES = {
     **AUDIO_MIME,
@@ -225,14 +226,6 @@ def short(value: Any) -> Element:
     element = plain(value)
     _short(element.text or "", "the text")
     return element
-
-
-def is_utf8(text: str) -> bool:
-    try:
-        text.encode("utf-8")
-    except UnicodeEncodeError:
-        return False
-    return True
 
 
 def utf8_text(value: str) -> str:

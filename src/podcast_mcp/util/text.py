@@ -4,6 +4,15 @@ import re
 import unicodedata
 
 
+def is_utf8(text: str) -> bool:
+    """Whether *text* can be stored as UTF-8 without replacement."""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def collapse_whitespace(text: str) -> str:
     """Collapse each whitespace run to one space and trim both ends; case is preserved."""
     return re.sub(r"\s+", " ", text).strip()
