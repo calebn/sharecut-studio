@@ -1837,3 +1837,9 @@ The client admits one complete playback snapshot. Changed or unavailable variant
 audio until a matching snapshot arrives. An offline legacy-only exception
 requires exact replay of validated, locally queued MoveClips geometry; an empty
 variant map alone does not permit a mismatched project.
+
+If a live review link's manifest reports `proxy_artifact_damaged` and the
+guest has no fresh saved manifest, the frame alert asks the guest to have the
+host check the link. Retry requests the manifest again and can resume playback
+once the shared audio is available. The host's **Refresh mix** rebuilds the mix
+and leaves accepted proxy artifacts as they are.

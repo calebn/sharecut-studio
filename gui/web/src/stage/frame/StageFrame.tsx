@@ -83,8 +83,10 @@ function StageFrameAdapter({
   const twoFingerUndo = useDawStore((s) => twoFingerUndoAvailable(shell, s));
   useTwoFingerTap(rootRef, { enabled: twoFingerUndo });
   // A link shows one coach tip at a time.
-  const roleHintUp = headerProps.guest?.hint?.shown ?? false;
-  const undoTip = useUndoCoachTip(twoFingerUndo && !roleHintUp);
+  const roleHint = headerProps.guest?.hint;
+  const undoTip = useUndoCoachTip(
+    twoFingerUndo && !roleHint?.shown && !roleHint?.deferAutomatic,
+  );
   const undoHint = {
     text: undoTip.text,
     shown: undoTip.shown,

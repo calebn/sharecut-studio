@@ -296,6 +296,10 @@ There are three overlay primitives.
    gesture or changing the mode clears it. Only job progress and save state persist across modes, and
    they live in the status row. A stale segment insert is explained in its
    card. **Refresh preview** shows a new summary. **Insert** applies it. See [Insert segment](segments.md#studio).
+   A live review link with unavailable shared audio shows one frame alert
+   with Retry while playback is blocked. Automatic guest role hints wait
+   until that alert clears. The Role button still opens its explanation.
+   A transient audio failure uses the Player's error pill and Retry.
 5. **Empty states carry the action.** `ui/EmptyState` shows what the area is
    for and the one control that fills it. It never tells the person to go
    somewhere else.

@@ -29,7 +29,12 @@ import { useDaw } from "../../state/useDaw";
 import type { PlayerProps } from "../../system/Player";
 import { soloPillCopy } from "../../tracks/trackMuteCopy";
 import type { AuditionMode } from "../../types/session";
-import { audioErrorLabel, NO_PREVIEW_ERROR } from "../../utils/audioErrorLabel";
+import {
+  audioErrorLabel,
+  NO_PREVIEW_ERROR,
+  RECONNECT_FOR_SAVED_AUDIO,
+  SHARED_AUDIO_UNAVAILABLE,
+} from "../../utils/audioErrorLabel";
 import { nextPlaybackSpeed } from "../../utils/playbackSpeedPref";
 import { guestMixBehind, staleMixLabel } from "../../utils/staleRender";
 import {
@@ -46,10 +51,17 @@ import {
   playerTicks,
 } from "./playerModel";
 import { TAB_LABELS } from "./tabLabels";
+import { FRAME_ALERT_PRIORITY, useFrameAlert } from "./useFrameAlert";
 import { usePlayerChapters } from "./usePlayerChapters";
 import { useSeekFraction } from "./useSeekFraction";
 
 const NONE: never[] = [];
+
+function retryEpisodeAudio() {
+  const state = useDawStore.getState();
+  if (state.audioError !== SHARED_AUDIO_UNAVAILABLE) state.setAudioError(null);
+  runPointerCommand("transport.togglePlay", { episodeOnly: true });
+}
 
 /**
  * The Player's props from the transport, project and presence state. The
@@ -59,6 +71,7 @@ const NONE: never[] = [];
 export function usePlayerProps(
   form: PlayerProps["form"],
   onFormChange: (form: PlayerProps["form"]) => void,
+  { frameReconnect = false } = {},
 ): PlayerProps {
   const {
     project,
@@ -154,14 +167,34 @@ export function usePlayerProps(
   const leader = followingClientId
     ? rosterEntry(sessionClients, followingClientId)
     : undefined;
-  const hasAudioError = audioError !== null && audioError !== NO_PREVIEW_ERROR;
-  const state: PlayerProps["state"] = !project
-    ? "loading"
-    : hasAudioError
-      ? "error"
-      : renderPreviewBusy
-        ? "mix-updating"
-        : "ready";
+  const damaged = audioError === SHARED_AUDIO_UNAVAILABLE;
+  const frameRecovery =
+    damaged || (frameReconnect && audioError === RECONNECT_FOR_SAVED_AUDIO);
+  useFrameAlert(
+    damaged ? FRAME_ALERT_PRIORITY.failed : FRAME_ALERT_PRIORITY.needsYou,
+    frameRecovery
+      ? {
+          state: damaged ? "failed" : "needs-you",
+          title: audioError,
+          action: {
+            label: "Retry",
+            name: "Retry audio",
+            onAction: retryEpisodeAudio,
+          },
+        }
+      : null,
+  );
+  const hasAudioError =
+    audioError !== null && audioError !== NO_PREVIEW_ERROR && !frameRecovery;
+  const state: PlayerProps["state"] = frameRecovery
+    ? "ready"
+    : !project
+      ? "loading"
+      : hasAudioError
+        ? "error"
+        : renderPreviewBusy
+          ? "mix-updating"
+          : "ready";
   const soloIds = Object.keys(soloTracks).filter((id) => soloTracks[id]);
   const soloNames = useMemo(
     () =>
@@ -293,10 +326,7 @@ export function usePlayerProps(
         ? undefined
         : (sec) => void seekTransport(clampToSession(sec, duration)),
     onCollapse: () => onFormChange("bar"),
-    onRetry: () => {
-      useDawStore.getState().setAudioError(null);
-      runPointerCommand("transport.togglePlay", { episodeOnly: true });
-    },
+    onRetry: retryEpisodeAudio,
     onChapter: seekTo,
     onUnfollow: () => runPointerCommand("presence.unfollow"),
   };

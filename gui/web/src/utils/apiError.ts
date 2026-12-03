@@ -7,6 +7,7 @@ export const TRANSCRIPT_REFINE_REQUIRED_CODE = "transcript_refine_required";
 export const REFINE_GATE_GUI_MESSAGE =
   "The transcript isn't checked yet. Cut anyway, or check it first.";
 export const FROZEN_REVIEW_VIEW_CODE = "frozen_review_view";
+export const PROXY_ARTIFACT_DAMAGED_CODE = "proxy_artifact_damaged";
 export const CUT_SCOPE_CHANGED_CODE = "cut_scope_changed";
 export const SEGMENT_TIMELINE_CHANGED_CODE = "segment_timeline_changed";
 
