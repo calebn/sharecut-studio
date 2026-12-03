@@ -527,6 +527,27 @@ test.describe("Stage shell on desktop", () => {
     await expect.poll(waiting).toBeGreaterThan(0);
   });
 
+  test("Comment from the Player on Edit keeps Edit and focuses the comment field", async ({
+    page,
+  }) => {
+    await openProject(page);
+    await expect(
+      page.getByRole("tablist", { name: "Stages" }).getByRole("tab", {
+        name: /Edit/,
+      }),
+    ).toHaveAttribute("aria-selected", "true");
+    await player(page).getByRole("button", { name: "Comment" }).click();
+    const field = page.getByRole("textbox", { name: "Comment", exact: true });
+    await expect(field).toBeVisible();
+    await expect(field).toBeFocused();
+    await expect(
+      page.getByRole("tablist", { name: "Stages" }).getByRole("tab", {
+        name: /Edit/,
+      }),
+    ).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("main", { name: "Review" })).toHaveCount(0);
+  });
+
   test("opens the Record stage from where it lives, and Export is on Deliver while Bounce is not", async ({
     page,
   }) => {
@@ -779,6 +800,31 @@ test.describe("Stage shell on a phone", () => {
     await expect(
       player(page).getByRole("button", { name: "Comment" }),
     ).toBeHidden();
+  });
+
+  test("Comment on Edit at 200% text keeps Edit with the field visible and focused", async ({
+    page,
+  }) => {
+    await openProject(page);
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "32px";
+    });
+    await expect(page.locator("html")).toHaveAttribute("data-frame-short", "");
+    await expect(page.locator(".edit-workspace")).toBeVisible();
+    await expect(
+      player(page).getByRole("button", { name: "Comment" }),
+    ).toBeHidden();
+    await page.locator(".timeline-scroll").first().focus();
+    await page.keyboard.press("c");
+    const field = page.getByRole("textbox", { name: "Comment", exact: true });
+    await expect(field).toBeVisible();
+    await expect(field).toBeFocused();
+    await expect(page.locator(".edit-workspace")).toBeVisible();
+    await expect(page.getByRole("main", { name: "Review" })).toHaveCount(0);
+    const box = await field.boundingBox();
+    const viewport = page.viewportSize();
+    expect(box).not.toBeNull();
+    expect(box!.y + box!.height).toBeLessThanOrEqual(viewport!.height);
   });
 
   test("a host's phone sheet keeps the Expand button's link colour", async ({
