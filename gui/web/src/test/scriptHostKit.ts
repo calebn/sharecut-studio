@@ -188,3 +188,22 @@ export function setTranscriptLoading(loading: boolean) {
     },
   }));
 }
+
+export function reconcileOnly(
+  reconciliation: Partial<ProjectView["render_status"]["reconciliation"]> = {},
+  renderStatus: Record<string, unknown> = {},
+): Partial<ProjectView> {
+  return {
+    render_status: {
+      needs_rerender: false,
+      reconciliation: {
+        stale: true,
+        pending: false,
+        auto: true,
+        ...reconciliation,
+      },
+      premix: { exists: true, stale_vs_stems: false },
+      ...renderStatus,
+    } as ProjectView["render_status"],
+  };
+}

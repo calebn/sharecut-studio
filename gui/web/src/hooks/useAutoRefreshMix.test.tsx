@@ -199,4 +199,21 @@ describe("useAutoRefreshMix", () => {
     });
     expect(runPointerCommand).toHaveBeenCalledTimes(1);
   });
+
+  it("never rebuilds a mix that is fresh while only the transcript is out of date", () => {
+    renderHook(() => useAutoRefreshMix(true));
+    showProject(
+      projectWith(
+        {
+          reconciliation: { stale: true, pending: false, auto: true },
+          premix: { exists: true, stale_vs_stems: false },
+        },
+        false,
+      ),
+    );
+    act(() => {
+      vi.advanceTimersByTime(AUTO_MIX_DEBOUNCE_MS * 20);
+    });
+    expect(runPointerCommand).not.toHaveBeenCalled();
+  });
 });

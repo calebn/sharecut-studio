@@ -163,10 +163,10 @@ describe("ScriptHost while the words are not settled", () => {
     expect(lastProps.current?.onSpeaker).toBeUndefined();
   });
 
-  it("offers no Fix text or speaker change while the transcript is out of date", () => {
+  it("keeps Fix text and speaker change while the transcript is out of date", () => {
     render(<ScriptHost status={{ kind: "outOfDate", onUpdate: () => {} }} />);
-    expect(lastProps.current?.onFixText).toBeUndefined();
-    expect(lastProps.current?.onSpeaker).toBeUndefined();
+    expect(lastProps.current?.onFixText).toBeDefined();
+    expect(lastProps.current?.onSpeaker).toBeDefined();
   });
 
   it("closes an open field when the Script stops being ready, and does not bring it back", async () => {

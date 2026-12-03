@@ -59,7 +59,6 @@ from podcast_mcp.edits.unsure_words import (
     hold_unsure_actions,
     hold_unsure_cuts,
 )
-from podcast_mcp.engines.render_status import render_status_report
 from podcast_mcp.models import CutIntent, EditDecision, EditMode
 from podcast_mcp.models.episode import ExactRangeTarget
 from podcast_mcp.project.history.manager import (
@@ -91,6 +90,7 @@ from .boundary import (
     boundary_context,
 )
 from .edit_restore import applied_edits_with_restore, revert_applied
+from .render_status import render_status_with_pending
 
 log = logging.getLogger(__name__)
 T = TypeVar("T")
@@ -818,10 +818,7 @@ class EditService(CutMutatingService):
         )
 
     def render_status(self) -> RenderStatusReport:
-        return cast(
-            RenderStatusReport,
-            render_status_report(self.ws.project, defaults=self.ws.effective_config()),
-        )
+        return render_status_with_pending(self.ws)
 
     def suggest_pending_edit(
         self,

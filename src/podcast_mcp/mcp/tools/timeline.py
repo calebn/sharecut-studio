@@ -747,7 +747,13 @@ def list_applied_edits_tool(
 
 
 def render_status_tool(project_path: str) -> str:
-    """Report stem freshness and whether dialogue balance measurements are stale."""
+    """Report stem freshness and whether dialogue balance measurements are stale.
+
+    `reconciliation.pending` is true only while a background reconcile runs inside the Studio
+    (GUI) process; this tool, run over stdio or the CLI, always reads false, so stale with
+    pending false is not a failed reconcile. `reconciliation.auto` is false when policy turns
+    the reconcile off.
+    """
     ws = ProjectWorkspace.open(project_path)
     return to_json(EditService(ws).render_status())
 

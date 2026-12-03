@@ -58,7 +58,10 @@ from podcast_mcp.services.pipeline.export_variant import (
 )
 from podcast_mcp.services.pipeline.preview import render_preview_result, rerender_preview
 from podcast_mcp.services.pipeline.preview_results import PreviewRender
-from podcast_mcp.services.pipeline.reconcile_background import reconcile_in_background
+from podcast_mcp.services.pipeline.reconcile_background import (
+    reserve_reconcile,
+    start_reserved_reconcile,
+)
 from podcast_mcp.services.pipeline.run_intent import PipelineRetryUnavailable, PipelineRunIntent
 from podcast_mcp.services.pipeline.service_results import AudioExportJobResult, PipelineRunJobResult
 from podcast_mcp.util.atomic_render import recover_replace_journals
@@ -582,9 +585,17 @@ class PipelineService:
             if result.get("ok"):
                 from podcast_mcp.services.document_sync import after_agent_mutation
 
-                after_agent_mutation(self.ws)
-                if result.get("reconciliation_deferred"):
-                    reconcile_in_background(self.ws.path, result["reconcile_fingerprint"])
+                fingerprint = result.get("reconcile_fingerprint")
+                reserved = bool(
+                    result.get("reconciliation_deferred")
+                    and fingerprint is not None
+                    and reserve_reconcile(self.ws.path, fingerprint)
+                )
+                try:
+                    after_agent_mutation(self.ws)
+                finally:
+                    if reserved and fingerprint is not None:
+                        start_reserved_reconcile(self.ws.path, fingerprint)
             return result
         return cast(
             PreviewRender,

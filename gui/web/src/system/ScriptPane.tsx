@@ -2324,7 +2324,7 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
                 {GUEST_SCRIPT_LABEL[guest]}
               </span>
             ) : null}
-            <div className="sys-script-notice">
+            <div className="sys-script-notice" data-kind={status.kind}>
               {status.kind === "transcribing" ? (
                 <StatusRow
                   density="inline"
@@ -2348,7 +2348,11 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
                   density="inline"
                   state="needs-you"
                   title="Transcript out of date"
-                  action={{ label: "Update", onAction: status.onUpdate }}
+                  action={{
+                    label: "Update",
+                    name: "Update transcript",
+                    onAction: status.onUpdate,
+                  }}
                 />
               ) : null}
             </div>

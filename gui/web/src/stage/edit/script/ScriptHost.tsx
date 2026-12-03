@@ -2,10 +2,13 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 import { fixTextAvailability } from "../../../commands/fixTextAvailability";
+import { runPointerCommand } from "../../../commands/pointer";
+import { useTranscriptStaleNotice } from "../../../hooks/useTranscriptStaleNotice";
 import { canIngestMedia, rangeEditMode } from "../../../shareMode";
 import { FindBar, type FindBarHandle } from "../../../stages/edit/FindBar";
 import { SpeakerPopover } from "../../../stages/edit/SpeakerPopover";
@@ -40,7 +43,6 @@ function endAfterCut() {
 export type ScriptHostProps = {
   /** Where the Script is drawn. Left out, it follows the shell. */
   layout?: "desktop" | "phone";
-  /** Out of date has no store source yet; every other state comes from the store. */
   status?: Extract<ScriptStatus, { kind: "outOfDate" }>;
   /** The empty state's "Transcribe this episode". */
   onTranscribe?: () => void;
@@ -79,13 +81,27 @@ export function ScriptHost({
   // Only a person who may add media starts a transcription from the empty state.
   const transcribe = mayIngest ? onTranscribe : undefined;
   const derived = useScriptStatus(hasWords, transcribe);
-  const status: ScriptStatus = statusProp ?? derived;
-  // Words are written only while the Script shows settled words: not while
-  // they load, are still being made, or no longer match the audio.
-  const ready = status.kind === "ready";
-
+  const noticeShown = useTranscriptStaleNotice();
   const pane = useRef<ScriptPaneHandle>(null);
   const hostEl = useRef<HTMLDivElement>(null);
+  const onUpdate = useStableCallback(() => {
+    const row = hostEl.current?.querySelector(".sys-script-notice");
+    const active = document.activeElement;
+    if (!active || active === document.body || row?.contains(active)) {
+      pane.current?.focusFind();
+    }
+    runPointerCommand("render.refreshMix", { subject: "transcript" });
+  });
+  const outOfDate = useMemo(
+    () => ({ kind: "outOfDate", onUpdate }) as const,
+    [onUpdate],
+  );
+  const status: ScriptStatus =
+    derived.kind !== "ready"
+      ? derived
+      : (statusProp ?? (noticeShown ? outOfDate : derived));
+  const ready = derived.kind === "ready";
+
   const bar = useRef<FindBarHandle>(null);
   const [said, setSaid] = useState("");
   const say = (message: string) => setSaid(message);

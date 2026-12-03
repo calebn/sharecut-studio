@@ -40,6 +40,8 @@ _EXPECTED: dict[str, dict[str, Any]] = {
             "stale_vs_stems": False,
         },
         "reconciliation": {
+            "auto": True,
+            "pending": False,
             "fingerprint": "<hash:0>",
             "last_reconciliation_hash": "<hash:0>",
             "reconciliation_stale_flag": False,
@@ -87,6 +89,8 @@ _EXPECTED: dict[str, dict[str, Any]] = {
             "stale_vs_stems": False,
         },
         "reconciliation": {
+            "auto": True,
+            "pending": False,
             "fingerprint": "<hash:0>",
             "last_reconciliation_hash": "<hash:1>",
             "reconciliation_stale_flag": False,
@@ -134,6 +138,8 @@ _EXPECTED: dict[str, dict[str, Any]] = {
             "stale_vs_stems": True,
         },
         "reconciliation": {
+            "auto": True,
+            "pending": False,
             "fingerprint": "<hash:0>",
             "last_reconciliation_hash": None,
             "reconciliation_stale_flag": False,
@@ -181,6 +187,8 @@ _EXPECTED: dict[str, dict[str, Any]] = {
             "stale_vs_stems": False,
         },
         "reconciliation": {
+            "auto": True,
+            "pending": False,
             "fingerprint": "<hash:0>",
             "last_reconciliation_hash": "<hash:0>",
             "reconciliation_stale_flag": False,
@@ -228,6 +236,8 @@ _EXPECTED: dict[str, dict[str, Any]] = {
             "stale_vs_stems": False,
         },
         "reconciliation": {
+            "auto": True,
+            "pending": False,
             "fingerprint": "<hash:0>",
             "last_reconciliation_hash": "<hash:0>",
             "reconciliation_stale_flag": False,
@@ -275,6 +285,8 @@ _EXPECTED: dict[str, dict[str, Any]] = {
             "stale_vs_stems": False,
         },
         "reconciliation": {
+            "auto": True,
+            "pending": False,
             "fingerprint": "<hash:0>",
             "last_reconciliation_hash": "<hash:0>",
             "reconciliation_stale_flag": False,
@@ -322,6 +334,8 @@ _EXPECTED: dict[str, dict[str, Any]] = {
             "stale_vs_stems": False,
         },
         "reconciliation": {
+            "auto": True,
+            "pending": False,
             "fingerprint": "<hash:0>",
             "last_reconciliation_hash": "<hash:1>",
             "reconciliation_stale_flag": True,

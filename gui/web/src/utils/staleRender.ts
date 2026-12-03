@@ -40,6 +40,7 @@ export type StaleRenderBreakdown = {
   /** A render-preview would change something: stale stems, an old premix, or needs_rerender. Reconcile alone does not count. */
   renderBehind: boolean;
   reconcileStale: boolean;
+  reconcilePending: boolean;
   invalidations: RenderInvalidationView[];
   /** Tracks with a whole-track (non-regional) invalidation. */
   wholeTrackIds: string[];
@@ -116,6 +117,7 @@ function freshBreakdown(): StaleRenderBreakdown {
     premixBehind: false,
     renderBehind: false,
     reconcileStale: false,
+    reconcilePending: false,
     invalidations: [],
     wholeTrackIds: [],
     regionalOnlyTrackIds: [],
@@ -188,7 +190,11 @@ export function staleRenderBreakdown(
   const premixStaleVsStems = premix?.stale_vs_stems === true;
   const premixStaleVsMix = premix?.stale_vs_mix === true;
   const premixBehind = premixMissing || premixStaleVsStems || premixStaleVsMix;
-  const reconcileStale = Boolean(rs.reconciliation?.stale);
+  const reconcilePending = rs.reconciliation?.pending === true;
+  const reconcileStale =
+    Boolean(rs.reconciliation?.stale) &&
+    rs.reconciliation?.auto !== false &&
+    !reconcilePending;
   // Freshness flags (needs_rerender / stem hashes / premix) are authoritative.
   // Invalidations are diagnostic only — do not mark stale from the journal alone.
   const renderBehind =
@@ -240,6 +246,7 @@ export function staleRenderBreakdown(
     premixBehind,
     renderBehind,
     reconcileStale,
+    reconcilePending,
     invalidations,
     wholeTrackIds: [...wholeTrackIds],
     regionalOnlyTrackIds,

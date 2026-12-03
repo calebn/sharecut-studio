@@ -119,6 +119,37 @@ describe("render.refreshMix project ownership", () => {
     expect(useDawStore.getState().renderPreviewBusy).toBe(false);
   });
 
+  it("announces the transcript, not the mix, when the transcript is what is updated", async () => {
+    vi.mocked(api.startRenderPreview).mockResolvedValue({
+      mode: "sync",
+      ok: true,
+    });
+    vi.mocked(loadDocumentState).mockResolvedValue({
+      server_seq: 0,
+      state_token: "a".repeat(64),
+      project: mixable(),
+    });
+    const announce = vi.spyOn(useDawStore.getState(), "announceStatus");
+
+    await execute(
+      "render.refreshMix",
+      { subject: "transcript" },
+      { skipWhen: true },
+    );
+    expect(announce.mock.calls.map((call) => call[0])).toEqual([
+      "Updating transcript…",
+      "Transcript updated",
+    ]);
+    announce.mockClear();
+
+    await execute("render.refreshMix", {}, { skipWhen: true });
+    expect(announce.mock.calls.map((call) => call[0])).toEqual([
+      "Refreshing mix preview…",
+      "Mix preview refreshed",
+    ]);
+    announce.mockRestore();
+  });
+
   it("tells a thrown failure in its own words and marks it told", async () => {
     vi.mocked(api.startRenderPreview).mockRejectedValue(new Error("disk full"));
 
