@@ -7,6 +7,10 @@ from fastapi.testclient import TestClient
 
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.services.collaboration.review import ReviewService
+from podcast_mcp.services.collaboration.review_versions import (
+    TIMELINE_SNAPSHOT_NAME,
+    review_artifacts_dir,
+)
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.collaboration.share_capabilities import ReviewRole, capabilities_for_role
 from podcast_mcp.services.media import object_store_cors as cors
@@ -106,10 +110,18 @@ def _store(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def _share(minimal_project, sample_wav, *, role: ReviewRole = ReviewRole.VIEWER):
+def _share(
+    minimal_project,
+    sample_wav,
+    *,
+    role: ReviewRole = ReviewRole.VIEWER,
+    legacy_version: bool = False,
+):
     ws = _seed_premix(minimal_project, sample_wav)
     _seed_track_for_proxy(ws)
     ver = ReviewService(ws).publish(label="Cors")
+    if legacy_version:
+        (review_artifacts_dir(ws.project) / ver["id"] / TIMELINE_SNAPSHOT_NAME).unlink()
     return ShareService(ws).create(
         review_version_id=ver["id"], capabilities=capabilities_for_role(role)
     )
@@ -150,6 +162,45 @@ def test_create_frozen_share_keeps_only_the_online_availability_warning(
     _store(monkeypatch)
     monkeypatch.setattr(cors, "_fetch_headers", lambda url, origin: {})
     share = _share(minimal_project, sample_wav, role=role)
+    assert [warning["code"] for warning in share["warnings"]] == ["online_sharing_not_set_up"]
+
+
+@pytest.mark.parametrize("role", [ReviewRole.VIEWER, ReviewRole.COMMENTER])
+def test_create_legacy_share_warns_when_guest_proxies_fall_back_to_the_host(
+    role, minimal_project, sample_wav, tmp_workspace, monkeypatch
+) -> None:
+    _store(monkeypatch)
+    monkeypatch.setattr(cors, "_fetch_headers", lambda url, origin: {})
+    share = _share(minimal_project, sample_wav, role=role, legacy_version=True)
+    token = share["token"]
+    response = TestClient(create_app()).get(f"/api/review/{token}/daw/proxy/manifest")
+    assert response.status_code == 200
+    manifest = response.json()
+    assert manifest["object_store_cors"] == {"status": "blocked", "origin": ORIGIN}
+    assert manifest["tracks"]["host"]["urls"][0].startswith(f"/api/review/{token}/daw/proxy/")
+    assert [warning["code"] for warning in share["warnings"]] == [
+        "object_store_cors",
+        "online_sharing_not_set_up",
+    ]
+
+
+def test_create_follow_latest_warning_uses_the_served_review_version(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+) -> None:
+    _store(monkeypatch)
+    monkeypatch.setattr(cors, "_fetch_headers", lambda url, origin: {})
+    ws = _seed_premix(minimal_project, sample_wav)
+    _seed_track_for_proxy(ws)
+    review = ReviewService(ws)
+    legacy = review.publish(label="Legacy")
+    (review_artifacts_dir(ws.project) / legacy["id"] / TIMELINE_SNAPSHOT_NAME).unlink()
+    review.publish(label="Current")
+
+    share = ShareService(ws).create(
+        review_version_id=legacy["id"],
+        capabilities=capabilities_for_role(ReviewRole.VIEWER),
+        follow_latest=True,
+    )
     assert [warning["code"] for warning in share["warnings"]] == ["online_sharing_not_set_up"]
 
 
