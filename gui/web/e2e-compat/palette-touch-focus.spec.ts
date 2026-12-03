@@ -1,0 +1,99 @@
+import { expect, type Page, test } from "@playwright/test";
+import { chooseHomeMenuItem, openHome } from "../e2e/home";
+import { withShareableProject } from "../e2e/shareableProject";
+import { openHostShare } from "../e2e/shareNavigation";
+
+const searchBox = (page: Page) =>
+  page.getByRole("combobox", { name: "Search commands" });
+
+const paletteDialog = (page: Page) =>
+  page.getByRole("dialog", { name: "Commands and shortcuts" });
+
+async function focusedControl(page: Page) {
+  return page.evaluate(() => ({
+    tag: document.activeElement?.tagName,
+    label: document.activeElement?.getAttribute("aria-label"),
+  }));
+}
+
+async function expectSearchTapStartsSearching(page: Page, query: string) {
+  await searchBox(page).tap();
+  await expect(searchBox(page)).toBeFocused();
+  await page.keyboard.type(query);
+  await expect(
+    page.getByRole("option", { name: new RegExp(query, "i") }).first(),
+  ).toBeVisible();
+}
+
+async function openHomePalette(page: Page, open: () => Promise<void>) {
+  await openHome(page);
+  await chooseHomeMenuItem(page, "Help");
+  await open();
+}
+
+test.describe("palette focus by pointer", () => {
+  test.describe("touch phone", () => {
+    test.use({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+      reducedMotion: "reduce",
+    });
+
+    test("a tap on the project header opens on Close, then a tap on Search types", async ({
+      page,
+    }) => {
+      await withShareableProject(async (projectPath) => {
+        await openHostShare(page, projectPath);
+        await page.getByRole("button", { name: /^Palette\b/ }).tap();
+        await expect(paletteDialog(page)).toBeVisible();
+        await expect(searchBox(page)).not.toBeFocused();
+        expect(await focusedControl(page)).toEqual({
+          tag: "BUTTON",
+          label: "Close",
+        });
+        await expectSearchTapStartsSearching(page, "split");
+      });
+    });
+
+    test("a tap on Home's Shortcuts and gestures row opens on Close, then a tap on Search types", async ({
+      page,
+    }) => {
+      await openHomePalette(page, () =>
+        page.getByRole("button", { name: /Shortcuts and gestures/ }).tap(),
+      );
+      await expect(paletteDialog(page)).toBeVisible();
+      await expect(searchBox(page)).not.toBeFocused();
+      expect(await focusedControl(page)).toEqual({
+        tag: "BUTTON",
+        label: "Close",
+      });
+      await expectSearchTapStartsSearching(page, "guides");
+    });
+  });
+
+  test.describe("desktop mouse", () => {
+    test.use({ viewport: { width: 1280, height: 800 } });
+
+    test("a click on Home's Shortcuts and gestures row focuses Search", async ({
+      page,
+    }) => {
+      await openHomePalette(page, () =>
+        page.getByRole("button", { name: /Shortcuts and gestures/ }).click(),
+      );
+      await expect(paletteDialog(page)).toBeVisible();
+      await expect(searchBox(page)).toBeFocused();
+    });
+
+    test("a click on the project header Palette focuses Search", async ({
+      page,
+    }) => {
+      await withShareableProject(async (projectPath) => {
+        await openHostShare(page, projectPath);
+        await page.getByRole("button", { name: /^Palette\b/ }).click();
+        await expect(paletteDialog(page)).toBeVisible();
+        await expect(searchBox(page)).toBeFocused();
+      });
+    });
+  });
+});

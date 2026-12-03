@@ -231,6 +231,18 @@ describe("CommandPaletteView", () => {
       expect(searchBox()).toHaveFocus();
     });
 
+    it("keeps Close focused when the prop turns true while a touch-opened palette is open", async () => {
+      const { rerender, props } = renderPalette({ focusSearchOnOpen: false });
+      await waitForDialogFocus();
+      rerender(<CommandPaletteView {...props} focusSearchOnOpen={true} />);
+      await act(
+        () => new Promise<void>((done) => requestAnimationFrame(() => done())),
+      );
+      expect(closeButton()).toHaveFocus();
+      expect(searchBox()).not.toHaveFocus();
+      expect(props.onClose).not.toHaveBeenCalled();
+    });
+
     it("reads the prop again on each reopen", async () => {
       const { rerender, props } = renderPalette({ focusSearchOnOpen: true });
       await waitForDialogFocus();
