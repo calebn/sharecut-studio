@@ -239,6 +239,31 @@ describe("BottomSheet at large text", () => {
     expect(document.querySelector(".bottom-sheet-detent")).not.toBeNull();
   });
 
+  it("measures a drag's Half stop without the lift and puts the lift back", () => {
+    setRoot(40);
+    const seen: { cls: string; lifted: boolean }[] = [];
+    stubLayout(150, () => 0, {
+      lift: 80,
+      onPanelHeight: (panel) =>
+        seen.push({
+          cls: panel.className,
+          lifted: panel.hasAttribute("data-over-header"),
+        }),
+    });
+    const { panel } = renderDrawerAt("peek", ["peek", "half"]);
+    expect(panel).toHaveAttribute("data-over-header");
+    seen.length = 0;
+    const chrome = document.querySelector(".bottom-sheet-chrome") as Element;
+    fireEvent(chrome, createEvent.pointerDown(chrome, { pointerId: 3 }));
+    const half = seen.filter((entry) =>
+      entry.cls.includes("bottom-sheet--half"),
+    );
+    expect(half.length).toBeGreaterThan(0);
+    expect(half.every((entry) => !entry.lifted)).toBe(true);
+    expect(panel).toHaveAttribute("data-over-header");
+    expect(panel).toHaveClass("bottom-sheet--peek");
+  });
+
   it("drops the drawer of a slot where every detent is as tall as the slot", () => {
     setRoot(16);
     stubLayout(60, () => 0, { half: (slot) => slot });
