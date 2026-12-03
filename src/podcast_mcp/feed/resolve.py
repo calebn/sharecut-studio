@@ -32,6 +32,7 @@ from podcast_mcp.feed.fields import (
     person_spec,
     show_person_key,
     speakers,
+    transcript_feed_language,
 )
 from podcast_mcp.feed.model import (
     ChooseShow,
@@ -346,8 +347,7 @@ def _show_state(inputs: FeedInputs, credits: list[Credit]) -> NoShow | ChooseSho
         return ChooseShow(
             shows=[ShowChoice(id=clean_text(s.id), title=clean_text(s.title)) for s in inputs.shows]
         )
-    transcripts = inputs.project.transcripts
-    code = transcripts[0].language.lower() if transcripts else "en"
+    code = (transcript_feed_language(inputs.project) or "en").lower()
     language = _LANGUAGE_NAMES.get(code.split("-")[0], code)
     hosts = [Credit(name=c.name, role="host") for c in credits]
     return NoShow(suggest=ShowSuggestion(language=language, hosts=hosts))
@@ -428,14 +428,15 @@ DEFAULT_DRIFT_HINT = "The automatic value changed since you edited this."
 def _row_findings(spec: FieldSpec, fact: Auto, res: Resolution) -> list[Finding]:
     """What a row costs: its need when missing; its checks and any drift when known."""
     if isinstance(fact, Missing):
-        if spec.needs is None:
+        need = fact.need or spec.needs
+        if need is None:
             return []
         return [
             Finding(
                 key=spec.key,
-                severity=spec.needs.severity,
-                platform=spec.needs.platform,
-                message=spec.needs.message or fact.why,
+                severity=need.severity,
+                platform=need.platform,
+                message=need.message or fact.why,
                 fix=fact.fix,
             )
         ]
