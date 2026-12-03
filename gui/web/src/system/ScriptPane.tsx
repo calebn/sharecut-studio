@@ -80,10 +80,12 @@ import {
   marginStep,
   navigate,
   nearestStop,
+  nearestWordWithin,
   type StopRects,
   selectionSummary,
   selectionText,
   sentenceSpan,
+  snapCaps,
   spanOf,
   stepEdge,
 } from "./scriptSelection";
@@ -1473,6 +1475,51 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
       [captureReadingPosition, focusInternally],
     );
 
+    const landOn = useCallback(
+      (index: number) => {
+        goalX.current = null;
+        setFocused(index);
+        focusInternally(focusable(registry.current.get(index)), {
+          preventScroll: true,
+        });
+      },
+      [focusInternally],
+    );
+
+    const tapWord = useCallback(
+      (index: number, mouseDetail?: number) => {
+        landOn(index);
+        const now = live.current;
+        caretRef.current = index;
+        now.props.onCaret?.(index);
+        now.props.onSeek?.(index);
+        now.props.onSelect?.({ kind: "words", anchor: index, head: index });
+        if (mouseDetail !== undefined) {
+          if (mouseDetail >= 3) {
+            const turn = now.turns.find((t) =>
+              t.words.some((word) => word.index === index),
+            );
+            const sentence = turn && sentenceSpan(turn.words, index);
+            if (sentence) {
+              now.props.onSelect?.({
+                kind: "words",
+                anchor: sentence.start,
+                head: sentence.end,
+              });
+            }
+          }
+          return;
+        }
+        const at = Date.now();
+        const double = isDoubleTap(lastTap.current, index, at);
+        lastTap.current = double ? null : { index, at };
+        if (double) {
+          now.props.onFixText?.({ start: index, end: index }, "double-tap");
+        }
+      },
+      [landOn],
+    );
+
     const control = useMemo<GestureControl>(
       () => ({
         wordAt: (target) => {
@@ -1503,6 +1550,42 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
           );
           return at === null ? null : (now.stops[at] ?? null);
         },
+        snapAt: (x, y) => {
+          const body = bodyRef.current;
+          if (!body) return null;
+          const now = live.current;
+          const origin = body.getBoundingClientRect();
+          const root =
+            Number.parseFloat(
+              getComputedStyle(document.documentElement).fontSize,
+            ) || 16;
+          const dx = body.scrollLeft - origin.left;
+          const dy = body.scrollTop - origin.top;
+          const margins: StopRects[] = [];
+          for (const row of body.querySelectorAll<HTMLElement>(
+            ".sys-script-margin",
+          )) {
+            const r = row.getBoundingClientRect();
+            if (r.height <= 0) continue;
+            margins.push([
+              {
+                left: r.left + dx,
+                right: r.right + dx,
+                top: r.top + dy,
+                bottom: r.bottom + dy,
+              },
+            ]);
+          }
+          const at = nearestWordWithin(
+            [...measure(), ...margins],
+            (i) => now.stops[i]?.kind === "word",
+            x - origin.left + body.scrollLeft,
+            y - origin.top + body.scrollTop,
+            snapCaps(root),
+          );
+          return at === null ? null : now.stops[at].start;
+        },
+        tap: (index) => tapWord(index),
         anchorFor: (index, shift) => {
           const now = live.current;
           if (!shift) return index;
@@ -1545,7 +1628,7 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
           live.current.props.onUserScroll?.();
         },
       }),
-      [captureReadingPosition, measure, focusStop],
+      [captureReadingPosition, measure, focusStop, tapWord],
     );
     const gestures = useScriptGestures(
       bodyRef,
@@ -1598,12 +1681,8 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
           if (gestures.consumeClick()) return;
           const shift = event.shiftKey;
           const now = live.current;
-          goalX.current = null;
-          setFocused(index);
-          focusInternally(focusable(registry.current.get(index)), {
-            preventScroll: true,
-          });
           if (shift) {
+            landOn(index);
             const anchor =
               now.selection?.kind === "words"
                 ? now.selection.anchor
@@ -1619,33 +1698,10 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
             );
             return;
           }
-          caretRef.current = index;
-          now.props.onCaret?.(index);
-          now.props.onSeek?.(index);
-          now.props.onSelect?.({ kind: "words", anchor: index, head: index });
-          const mouse = gestures.lastKind.current === "mouse";
-          if (mouse) {
-            if (event.detail >= 3) {
-              const turn = now.turns.find((t) =>
-                t.words.some((word) => word.index === index),
-              );
-              const sentence = turn && sentenceSpan(turn.words, index);
-              if (sentence) {
-                now.props.onSelect?.({
-                  kind: "words",
-                  anchor: sentence.start,
-                  head: sentence.end,
-                });
-              }
-            }
-            return;
-          }
-          const at = Date.now();
-          const double = isDoubleTap(lastTap.current, index, at);
-          lastTap.current = double ? null : { index, at };
-          if (double) {
-            now.props.onFixText?.({ start: index, end: index }, "double-tap");
-          }
+          tapWord(
+            index,
+            gestures.lastKind.current === "mouse" ? event.detail : undefined,
+          );
         },
         key: (event, start) => {
           if (event.ctrlKey || event.metaKey) return;
@@ -1763,7 +1819,7 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
         speaker: (turnId, anchor) =>
           live.current.props.onSpeaker?.(turnId, anchor),
       };
-    }, [measure, focusStop, focusInternally, gestures]);
+    }, [measure, focusStop, landOn, tapWord, gestures]);
 
     useImperativeHandle(
       ref,

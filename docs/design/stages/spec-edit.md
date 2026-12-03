@@ -775,7 +775,7 @@ Rules. Cut always removes audio and is drawn as struck text plus a hatched wavef
 
 - **Today:** SCR-PHONE-TEXT--phone-light.png, INS-WORD--phone-light.png. Touch: mode buttons wrap to two rows and the help sentence takes three lines; the inspector sheet covers the text being edited. Hierarchy: words are spaced like buttons.
 - **Fate:** replace with Edit stage, text surface.
-- **Spec:** same header, sub-bar and player. Script pane full width, text 17/28, speaker shown as a 20 px avatar + name above each turn. Tap a word: caret + seek. Long-press a word: selects it with Selection handles; drag handles to extend. Double-tap: Fix text. Action dock: Hear, Cut, Fix, Comment, More. The text auto-scrolls so the selection stays visible above the dock. Find opens from the eye/search in the sub-bar right.
+- **Spec:** same header, sub-bar and player. Script pane full width, text 17/28, speaker shown as a 20 px avatar + name above each turn. Tap a word: caret + seek. On touch, a tap that lands on no word and no control takes the nearest word within 0.75 rem across and 1 rem up or down, nearest line first, and takes nothing when a cut, a suggestion or a turn's speaker row is nearer; a tap on a word always takes that word, and mouse and pen hit exactly. Long-press a word: selects it with Selection handles; drag handles to extend. Double-tap: Fix text. Action dock: Hear, Cut, Fix, Comment, More. The text auto-scrolls so the selection stays visible above the dock. Find opens from the eye/search in the sub-bar right.
 - **Story to build:** `Edit/PhoneEdit` stories `Text`, `TextSelected`, `TextFixing`, `TextWithCuts`, `TextFind`.
 
 ### SCR-PHONE-MORE and SCR-PHONE-MORE-PANEL · More hub
