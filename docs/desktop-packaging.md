@@ -1036,6 +1036,18 @@ Mac frozen-sidecar check (not yet run on a Mac; the Mac release-candidate lane s
 
 ### Packaged CLI
 
+The reusable desktop build runs the [packaged CLI smoke](../scripts/desktop/smoke_packaged_cli.py)
+after building the macOS app or Windows installer and before uploading it. It opens a disposable
+copy of the checked-in episode with `info --project` and fails the build if the launcher fails.
+macOS runs `Contents/MacOS/sharecut-sidecar --cli`. Windows extracts the NSIS payload into a
+scratch folder and runs its console `podcast.exe`, without executing installer hooks.
+
+To run the same check on an unsigned public build, select **Build unsigned macOS and Windows
+packages and run the packaged CLI smoke** when dispatching the `desktop` workflow on the commit
+under test (`gh workflow run desktop.yml --ref <branch> -f packaged-cli=true`). The dedicated job
+uses the dev profile, passes no signing secrets, and grants the permissions required by the
+reusable bundle job. The default desktop checks keep running without that opt-in build.
+
 The frozen build also compiles and bundles `podcast` and `podcast-mcp` console launchers. `podcast` forwards arguments to `python -P -m podcast_mcp.cli.main`; `podcast-mcp` forwards them to `python -P -m podcast_mcp.mcp.server` with inherited stdio for MCP's stdio transport. They share the packaged CLI environment isolation below. The GUI sidecar remains a GUI-subsystem executable on Windows; the dedicated launchers use the console subsystem so the shell waits and receives their output and exit status. Linux `.deb` installs both under `/usr/bin`; the release workflow uploads a separate `sharecut-linux-deb` artifact after checking those paths. AppImage contains them in its internal `usr/bin`; its outer executable dispatches `--cli <podcast arguments>` and `--mcp <podcast-mcp arguments>` before Tauri startup, preserving the caller's working directory, stdio, arguments, and exit status.
 
 Windows NSIS asks whether to add the install directory (where both console launchers live) to the current user's PATH. The default is No, and silent installs leave PATH alone. It writes its ownership marker before changing PATH, so a failed marker write leaves PATH unchanged; an ordinary registry write failure removes the new marker, while abrupt interruption leaves it for uninstall recovery. On uninstall it removes that exact entry only when this installer added it; an existing entry is preserved. A new terminal is needed to see the changed PATH.

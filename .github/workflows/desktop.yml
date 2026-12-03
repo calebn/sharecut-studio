@@ -21,12 +21,26 @@ on:
       - "!contracts/roll-join-limits.json"
       - "!contracts/test-wait-allowlist.json"
   workflow_dispatch:
+    inputs:
+      packaged-cli:
+        description: Build unsigned macOS and Windows packages and run the packaged CLI smoke
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 && format('desktop-pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && github.run_attempt == 1 && github.ref == 'refs/heads/main' && 'desktop-main' || github.event_name == 'push' && github.run_attempt == 1 && github.ref == 'refs/heads/develop' && 'desktop-develop' || format('desktop-run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}
 
 jobs:
+  packaged-cli-smoke:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.packaged-cli }}
+    uses: ./.github/workflows/release-desktop-build.yml
+    permissions:
+      contents: read
+      actions: write
+    with:
+      platforms: windows,macos-intel,macos-arm64
+
   changes:
     if: github.event_name == 'pull_request' && github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
