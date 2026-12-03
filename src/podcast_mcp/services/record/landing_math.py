@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.models import Clip, EpisodeProject
@@ -85,7 +85,7 @@ def session_take_offsets_s(
     target: SessionTarget,
     *,
     tombstoned: set[int] | frozenset[int] | None = None,
-) -> dict[int, float]:
+) -> Mapping[int, float]:
     """Each live take's origin on the timeline for ``target``; landing and the live clock share it.
 
     End and start takes follow each other with the take gap. Insert takes concatenate with no gap.
@@ -187,7 +187,7 @@ def take_offsets_s(
     take_gap_ms: int = TAKE_GAP_MS,
     origin_s: float = 0.0,
     alternatives: bool = False,
-) -> dict[int, float]:
+) -> Mapping[int, float]:
     """Sequential take origins from ``origin_s``; with ``alternatives`` every take starts there.
 
     Tombstoned takes do not consume timeline.

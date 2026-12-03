@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from podcast_mcp.edits.session_suggestions import session_suggestion_for
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.record.landing import STAGED_TARGET_KINDS
+from podcast_mcp.services.record.preflight_results import UnsavedFields
 from podcast_mcp.services.record.service import RecordSessionService, _store_for
 from podcast_mcp.services.record.state import ParticipantState, RecordSnapshot, TakeState
 from podcast_mcp.services.record.upload import RecordUploadService
@@ -174,7 +176,7 @@ def land_first_would_work(unsaved: Unsaved) -> bool:
     return unsaved.landable > 0 and not unsaved.saving and not unsaved.closed
 
 
-def unsaved_fields(unsaved: Unsaved) -> dict[str, Any]:
+def unsaved_fields(unsaved: Unsaved) -> UnsavedFields:
     return {
         "unlanded_take": unsaved.takes > 0,
         "unlanded_takes": unsaved.takes,
@@ -184,7 +186,7 @@ def unsaved_fields(unsaved: Unsaved) -> dict[str, Any]:
     }
 
 
-def with_unsaved_takes(project: EpisodeProject, snapshot: dict[str, Any]) -> dict[str, Any]:
+def with_unsaved_takes(project: EpisodeProject, snapshot: Mapping[str, Any]) -> Mapping[str, Any]:
     """The host record snapshot plus the mint preflight fields."""
     return {**snapshot, **unsaved_fields(unsaved_takes(project))}
 

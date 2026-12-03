@@ -1290,8 +1290,10 @@ class RecordLandingService:
         self, project: EpisodeProject, snap: RecordSnapshot | None = None
     ) -> dict[str, TrackMatch]:
         snap = snap or self._snapshot()
-        return resolve_session_tracks(
-            project, self.session_id, snap.participants, self._room.track_choices()
+        return dict(
+            resolve_session_tracks(
+                project, self.session_id, snap.participants, self._room.track_choices()
+            )
         )
 
     def _contest_inputs(
@@ -2004,7 +2006,7 @@ def _closed_message(suggestion: SessionSuggestion) -> str:
 def _land_live_comments(
     project: EpisodeProject,
     rows: list[dict[str, Any]],
-    offsets: dict[int, float],
+    offsets: Mapping[int, float],
 ) -> list[dict[str, Any]]:
     landed: list[dict[str, Any]] = []
     for row in rows:
