@@ -210,7 +210,7 @@ describe("CommandPaletteView", () => {
       expect(searchBox()).toHaveFocus();
     });
 
-    it("focuses Search and starts a search on a tap after a touch open", async () => {
+    it("focuses Search and starts a search on a click when Close had focus first", async () => {
       const user = userEvent.setup();
       renderPalette({ focusSearchOnOpen: false });
       await waitForDialogFocus();
@@ -246,17 +246,28 @@ describe("CommandPaletteView", () => {
 
     it("closes on Escape and keeps Tab inside the panel from Close", async () => {
       const user = userEvent.setup();
+      render(<button type="button">Outside</button>);
+      const outside = screen.getByRole("button", { name: "Outside" });
       const { props } = renderPalette({ focusSearchOnOpen: false });
       await waitForDialogFocus();
       const dialog = screen.getByRole("dialog");
+      const inside = () =>
+        dialog.contains(document.activeElement) &&
+        document.activeElement !== outside;
       await user.keyboard("{Tab}");
-      expect(dialog).toContainElement(document.activeElement as HTMLElement);
+      expect(inside()).toBe(true);
       expect(closeButton()).not.toHaveFocus();
       await user.keyboard("{Tab}");
       expect(searchBox()).toHaveFocus();
+      for (let i = 0; i < 8; i++) {
+        await user.keyboard("{Tab}");
+        expect(inside()).toBe(true);
+      }
       closeButton().focus();
-      await user.keyboard("{Shift>}{Tab}{/Shift}");
-      expect(dialog).toContainElement(document.activeElement as HTMLElement);
+      for (let i = 0; i < 8; i++) {
+        await user.keyboard("{Shift>}{Tab}{/Shift}");
+        expect(inside()).toBe(true);
+      }
       closeButton().focus();
       await user.keyboard("{Escape}");
       expect(props.onClose).toHaveBeenCalledTimes(1);

@@ -352,9 +352,12 @@ const cornerButton =
 const touchRangeToggle: Probe = async (user) => {
   asHost("edit");
   useDawStore.setState({ pointerKind: "coarse" });
-  render(<EditCorner />);
-  await runs("range.arm", () => user.click(button("Select range")));
-  useDawStore.setState({ pointerKind: "fine" });
+  try {
+    render(<EditCorner />);
+    await runs("range.arm", () => user.click(button("Select range")));
+  } finally {
+    useDawStore.setState({ pointerKind: "fine" });
+  }
 };
 
 /** The eye opens the View popover: layer chips and the amplitude scrub field. */
