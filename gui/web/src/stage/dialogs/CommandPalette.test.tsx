@@ -97,6 +97,7 @@ describe("CommandPalette", () => {
     resetTouchSeenForTests();
     useDawStore.setState({
       stage: "edit",
+      pointerKind: "fine",
       statusAnnouncement: "",
       ...presenceProjectInitial(),
     });
@@ -105,6 +106,31 @@ describe("CommandPalette", () => {
   afterEach(() => {
     useDawStore.setState(presenceProjectInitial());
     vi.unstubAllGlobals();
+  });
+
+  describe("focus on open by pointer kind", () => {
+    it("focuses Close, not Search, when the last pointer was touch", async () => {
+      useDawStore.setState({ pointerKind: "coarse" });
+      useDawStore.getState().setCommandPaletteOpen(false);
+      renderPalette();
+      act(() => useDawStore.getState().setCommandPaletteOpen(true));
+      await waitForDialogFocus();
+      expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
+      expect(
+        screen.getByRole("combobox", { name: "Search commands" }),
+      ).not.toHaveFocus();
+    });
+
+    it("focuses Search when the last pointer was fine", async () => {
+      useDawStore.setState({ pointerKind: "fine" });
+      useDawStore.getState().setCommandPaletteOpen(false);
+      renderPalette();
+      act(() => useDawStore.getState().setCommandPaletteOpen(true));
+      await waitForDialogFocus();
+      expect(
+        screen.getByRole("combobox", { name: "Search commands" }),
+      ).toHaveFocus();
+    });
   });
 
   it("lists keyed and keyless catalog commands together", () => {

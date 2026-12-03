@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../../test/a11y";
@@ -187,6 +187,93 @@ describe("CommandPaletteView", () => {
     expect(
       screen.getByRole("combobox", { name: "Search commands" }),
     ).toHaveFocus();
+  });
+
+  describe("focus on open", () => {
+    const searchBox = () =>
+      screen.getByRole("combobox", { name: "Search commands" });
+    const closeButton = () => screen.getByRole("button", { name: "Close" });
+
+    it("starts on Close, not in a text field, when focusSearchOnOpen is false", async () => {
+      renderPalette({ focusSearchOnOpen: false });
+      await waitForDialogFocus();
+      expect(closeButton()).toHaveFocus();
+      expect(searchBox()).not.toHaveFocus();
+      expect(["INPUT", "TEXTAREA"]).not.toContain(
+        document.activeElement?.tagName,
+      );
+    });
+
+    it("starts in Search when focusSearchOnOpen is true", async () => {
+      renderPalette({ focusSearchOnOpen: true });
+      await waitForDialogFocus();
+      expect(searchBox()).toHaveFocus();
+    });
+
+    it("focuses Search and starts a search on a tap after a touch open", async () => {
+      const user = userEvent.setup();
+      renderPalette({ focusSearchOnOpen: false });
+      await waitForDialogFocus();
+      expect(searchBox()).not.toHaveFocus();
+      await user.click(searchBox());
+      expect(searchBox()).toHaveFocus();
+      await user.keyboard("export");
+      expect(screen.getByRole("status")).toHaveTextContent("2 commands");
+    });
+
+    it("reads the prop once per open, so a later change does not move focus", async () => {
+      const { rerender, props } = renderPalette({ focusSearchOnOpen: true });
+      await waitForDialogFocus();
+      rerender(<CommandPaletteView {...props} focusSearchOnOpen={false} />);
+      await act(
+        () => new Promise<void>((done) => requestAnimationFrame(() => done())),
+      );
+      expect(searchBox()).toHaveFocus();
+    });
+
+    it("reads the prop again on each reopen", async () => {
+      const { rerender, props } = renderPalette({ focusSearchOnOpen: true });
+      await waitForDialogFocus();
+      rerender(
+        <CommandPaletteView {...props} open={false} focusSearchOnOpen={true} />,
+      );
+      rerender(
+        <CommandPaletteView {...props} open={true} focusSearchOnOpen={false} />,
+      );
+      await waitForDialogFocus();
+      expect(closeButton()).toHaveFocus();
+    });
+
+    it("closes on Escape and keeps Tab inside the panel from Close", async () => {
+      const user = userEvent.setup();
+      const { props } = renderPalette({ focusSearchOnOpen: false });
+      await waitForDialogFocus();
+      const dialog = screen.getByRole("dialog");
+      await user.keyboard("{Tab}");
+      expect(dialog).toContainElement(document.activeElement as HTMLElement);
+      expect(closeButton()).not.toHaveFocus();
+      await user.keyboard("{Tab}");
+      expect(searchBox()).toHaveFocus();
+      closeButton().focus();
+      await user.keyboard("{Shift>}{Tab}{/Shift}");
+      expect(dialog).toContainElement(document.activeElement as HTMLElement);
+      closeButton().focus();
+      await user.keyboard("{Escape}");
+      expect(props.onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("returns focus to Search after a remap from a touch-opened palette", async () => {
+      const user = userEvent.setup();
+      const { props } = renderPalette({ focusSearchOnOpen: false });
+      await waitForDialogFocus();
+      await user.click(searchBox());
+      await user.keyboard("blade");
+      await user.keyboard("{Tab}");
+      expect(screen.getByLabelText("Remap Blade cut")).toHaveFocus();
+      await user.keyboard("B{Enter}");
+      expect(props.onRemap).toHaveBeenCalledWith("edit.bladeCut", "B");
+      expect(searchBox()).toHaveFocus();
+    });
   });
 
   it("includes the visible palette label with searched category and shortcut, and runs the top match", async () => {

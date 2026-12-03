@@ -16,6 +16,7 @@ import { registerDawCommands } from "../../commands/register";
 import { desktopCloseGuardArmed } from "../../desktop/useDesktopCloseGuard";
 import { FeedbackToast } from "../../feedback/FeedbackToast";
 import { HelpHost } from "../../home/HelpHost";
+import { usePointerType } from "../../hooks/usePointerType";
 import { useWindowFileDrop } from "../../hooks/useWindowFileDrop";
 import { ingestIntoNewProject, pickAudioFiles } from "../../ingest/ingestFiles";
 import { KitLibrary, useKitLibrary } from "../../kits";
@@ -249,6 +250,8 @@ export function HomeScreen() {
   const kits = useKitLibrary(hosted);
   const openPalette = useDawStore.getState().setCommandPaletteOpen;
   const busy = useRef(false);
+  // Home renders without DawApp; this keeps pointerKind live for the palette (#4947).
+  usePointerType();
 
   useEffect(() => {
     registerDawCommands();
