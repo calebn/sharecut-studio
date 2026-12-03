@@ -604,7 +604,7 @@ pending range proposals; Viewers keep the five actions visible with disabled rea
 | History | Edit → History sheet (right-click or long-press Undo, or open it from the palette) |
 | Queue / Tighten | Review queue |
 | Pipeline | Prepare |
-| Command palette (`?`) | Header search button, or `?` and `/`; opens as a bottom sheet with Search focused |
+| Command palette (`?`) | Header search button, or `?` and `/`; opens as a bottom sheet, on Close after a touch (tap Search to type) and with Search focused after a mouse or pen |
 | Theme | Project menu → Appearance (guests: an Appearance button in the header, or in the header's More menu when the header is narrow, or in the Stage menu when the frame is folded) |
 | Status bar chips | Stage bar badges (Review count, Prepare running or needs you, Record live, Deliver ready); **Mix out of date** is the Player bar mix ring (**No mix yet** when nothing is rendered), and a new empty project stays fresh |
 ### Gestures
