@@ -1,13 +1,17 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { deferred } from "../test/deferred";
 import { KEEPER_BYTES_PER_SECOND } from "./keeper/pcm";
-import { MemorySink } from "./keeper/store";
+import { MemorySink, roomToneWavPath } from "./keeper/store";
 import {
   ROOM_TONE_DURATION_SEC,
   ROOM_TONE_LAND_FAILED_COPY,
   ROOM_TONE_MIN_SEC,
 } from "./types";
-import { memoryUploadTransport } from "./upload/transport";
+import {
+  memoryUploadTransport,
+  type RecordUploadStatus,
+} from "./upload/transport";
 import { useRoomToneCapture } from "./useRoomToneCapture";
 
 const encode = vi.fn();
@@ -18,13 +22,14 @@ vi.mock("./encodeRoomTone", () => ({
 
 function hookArgs(
   overrides: Partial<Parameters<typeof useRoomToneCapture>[0]> = {},
-) {
+): Parameters<typeof useRoomToneCapture>[0] {
   return {
     enabled: true,
     canUpload: true,
     stream: {} as MediaStream,
     sessionId: "room1",
     participantId: "p_a",
+    eligibleRound: 1,
     sink: new MemorySink(),
     transport: memoryUploadTransport(),
     ...overrides,
@@ -84,6 +89,152 @@ describe("useRoomToneCapture", () => {
     ).toEqual(new Uint8Array(44 + 8));
     expect(transport.puts).toBe(1);
     expect(result.current.delivery).toBe("host");
+  });
+
+  describe("capturing a missing bed for a round", () => {
+    const emptyStatus: RecordUploadStatus = {
+      session_id: "room1",
+      segments: [],
+      room_tone_status: [],
+    };
+
+    it("captures only when both storage and matching room status report no bed", async () => {
+      const transport = memoryUploadTransport();
+      vi.spyOn(transport, "status").mockResolvedValue(emptyStatus);
+      const revoke = vi.spyOn(transport, "revokeRoomTone");
+      const sink = new MemorySink();
+      const remove = vi.spyOn(sink, "remove");
+      const args = hookArgs({ sink, transport });
+      const { result } = renderHook(() => useRoomToneCapture(args));
+
+      act(() => result.current.recordMissingBed(60_000));
+
+      await waitFor(() => expect(result.current.status).toBe("recorded"));
+      expect(encode).toHaveBeenCalledOnce();
+      expect(revoke).not.toHaveBeenCalled();
+      expect(remove).not.toHaveBeenCalled();
+    });
+
+    it("keeps either a local bed or an acknowledged bed after reloading", async () => {
+      const sink = new MemorySink();
+      const path = roomToneWavPath("room1", "p_a");
+      const original = new Uint8Array([42]);
+      await sink.write(path, original);
+      const transport = memoryUploadTransport();
+      const status = vi
+        .spyOn(transport, "status")
+        .mockResolvedValue(emptyStatus);
+      const args = hookArgs({ sink, transport });
+      const { result } = renderHook(() => useRoomToneCapture(args));
+
+      await act(async () => result.current.recordMissingBed(60_000));
+      expect(await sink.read(path)).toEqual(original);
+      expect(encode).not.toHaveBeenCalled();
+
+      await sink.remove(path);
+      status.mockResolvedValue({
+        ...emptyStatus,
+        room_tone_status: [{ participant_id: "p_a", file_ack: true }],
+      });
+      await act(async () => result.current.recordMissingBed(60_000));
+      expect(result.current.status).toBe("idle");
+      expect(encode).not.toHaveBeenCalled();
+    });
+
+    it("skips when the status is stale, missing, or unavailable", async () => {
+      const transport = memoryUploadTransport();
+      const status = vi
+        .spyOn(transport, "status")
+        .mockResolvedValueOnce({ ...emptyStatus, session_id: "room2" })
+        .mockResolvedValueOnce({ ...emptyStatus, room_tone_status: undefined })
+        .mockRejectedValueOnce(new Error("offline"));
+      const args = hookArgs({ transport });
+      const { result } = renderHook(() => useRoomToneCapture(args));
+
+      for (let i = 0; i < 3; i += 1) {
+        await act(async () => result.current.recordMissingBed(60_000));
+      }
+      expect(status).toHaveBeenCalledTimes(3);
+      expect(result.current.status).toBe("idle");
+      expect(encode).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["a new room", { sessionId: "room2" }],
+      ["a new take", { takeIndex: 0 }],
+      ["the mic turns off", { enabled: false }],
+      ["consent is withdrawn", { eligibleRound: undefined }],
+      ["a newer round arrives", { eligibleRound: 2 }],
+    ] as const)(
+      "abandons a pending check when %s",
+      async (_reason, changed) => {
+        const pending = deferred<RecordUploadStatus>();
+        const transport = memoryUploadTransport();
+        const status = vi
+          .spyOn(transport, "status")
+          .mockReturnValue(pending.promise);
+        const args = hookArgs({ transport, takeIndex: -1 });
+        const { result, rerender } = renderHook(useRoomToneCapture, {
+          initialProps: args,
+        });
+
+        act(() => result.current.recordMissingBed(60_000));
+        rerender({ ...args, ...changed });
+        expect(status.mock.calls[0]?.[0]?.aborted).toBe(true);
+        await act(async () => pending.resolve(emptyStatus));
+        expect(encode).not.toHaveBeenCalled();
+      },
+    );
+
+    it("lets a Devices capture supersede the pending round", async () => {
+      const pending = deferred<RecordUploadStatus>();
+      const transport = memoryUploadTransport();
+      const status = vi
+        .spyOn(transport, "status")
+        .mockReturnValue(pending.promise);
+      const args = hookArgs({ transport });
+      const { result } = renderHook(() => useRoomToneCapture(args));
+
+      act(() => result.current.recordMissingBed(60_000));
+      act(() => result.current.record());
+      expect(status.mock.calls[0]?.[0]?.aborted).toBe(true);
+      await waitFor(() => expect(result.current.status).toBe("recorded"));
+      await act(async () => pending.resolve(emptyStatus));
+      expect(encode).toHaveBeenCalledOnce();
+    });
+
+    it.each(["skip", "retry"] as const)(
+      "abandons a pending round when the user chooses %s",
+      async (action) => {
+        const pending = deferred<RecordUploadStatus>();
+        const transport = memoryUploadTransport();
+        const status = vi
+          .spyOn(transport, "status")
+          .mockReturnValue(pending.promise);
+        const args = hookArgs({ transport });
+        const { result } = renderHook(() => useRoomToneCapture(args));
+
+        act(() => result.current.recordMissingBed(60_000));
+        act(() => result.current[action]());
+        expect(status.mock.calls[0]?.[0]?.aborted).toBe(true);
+        await act(async () => pending.resolve(emptyStatus));
+        expect(encode).not.toHaveBeenCalled();
+      },
+    );
+
+    it("does not start a round that expires while checking storage and server status", async () => {
+      const pending = deferred<RecordUploadStatus>();
+      const transport = memoryUploadTransport();
+      vi.spyOn(transport, "status").mockReturnValue(pending.promise);
+      const now = vi.spyOn(Date, "now").mockReturnValue(1000);
+      const args = hookArgs({ transport });
+      const { result } = renderHook(() => useRoomToneCapture(args));
+
+      act(() => result.current.recordMissingBed(100));
+      now.mockReturnValue(1100);
+      await act(async () => pending.resolve(emptyStatus));
+      expect(encode).not.toHaveBeenCalled();
+    });
   });
 
   it("reports an error and offers a retake when the host received the bed but could not save it", async () => {

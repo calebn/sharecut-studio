@@ -264,7 +264,10 @@ export function useHostRoom(
     canUpload: roomToneEnabled,
     stream,
     sessionId: snapshot?.session_id ?? null,
-    participantId: "p_host",
+    participantId: HOST_PARTICIPANT_ID,
+    takeIndex: snapshot?.take_index,
+    eligibleRound:
+      host?.consented === true ? snapshot?.room_tone?.round : undefined,
     sink,
     transport: uploadTransport,
   });
@@ -272,7 +275,10 @@ export function useHostRoom(
     snapshot,
     participantId: HOST_PARTICIPANT_ID,
     consented: host?.consented ?? null,
-    roomTone,
+    roomTone: {
+      captureReady: roomTone.captureReady,
+      record: roomTone.recordMissingBed,
+    },
   });
   const hostPoll = useHostUploadPoll(uploadTransport, !!snapshot);
   const hostSegments = hostPoll.segments;

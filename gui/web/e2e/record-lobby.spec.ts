@@ -72,6 +72,22 @@ async function enableRoomTonePcmHarness(page: Page): Promise<void> {
   });
 }
 
+async function roomToneUploads(host: Page, projectPath: string) {
+  const response = await host.request.get("/api/record/upload", {
+    params: { path: projectPath },
+  });
+  expect(response.ok(), await response.text()).toBeTruthy();
+  const result = (await response.json()) as {
+    room_tone_status: Array<{
+      participant_id: string;
+      file_ack: boolean;
+      file_sha256: string | null;
+      landed: boolean;
+    }>;
+  };
+  return result.room_tone_status;
+}
+
 async function keepTabOpen(page: Page): Promise<void> {
   await page.evaluate(() => {
     window.close = () => {};
@@ -1045,17 +1061,7 @@ test.describe("record lobby", () => {
         await more.getByRole("button", { name: "Room tone" }).click();
         await expect
           .poll(async () => {
-            const response = await host.request.get("/api/record/upload", {
-              params: { path: projectPath },
-            });
-            expect(response.ok(), await response.text()).toBeTruthy();
-            const rows = (await response.json()) as {
-              room_tone_status: Array<{
-                participant_id: string;
-                file_ack: boolean;
-              }>;
-            };
-            return rows.room_tone_status
+            return (await roomToneUploads(host, projectPath))
               .filter((row) => row.file_ack)
               .map((row) => row.participant_id)
               .sort();
@@ -1069,6 +1075,96 @@ test.describe("record lobby", () => {
               size: 5_760_044,
             });
         }
+        expect(await hostRecordSnapshot(host, projectPath)).toMatchObject({
+          state: "lobby",
+          take_index: -1,
+        });
+      });
+    });
+  });
+
+  test("the room-tone round keeps the host's manual bed before the first staged take", async ({
+    browser,
+  }: {
+    browser: Browser;
+  }) => {
+    await withShareableProject(async (projectPath) => {
+      await withBrowserPages(browser, [{}, {}], async ([host, guest]) => {
+        await markSharecutE2e(host);
+        await enableRoomTonePcmHarness(host);
+        await openProject(host, projectPath, { query: "&e2e=1" });
+        const room = await createRecordRoom(host, projectPath, {
+          kind: "insert",
+          at_sec: 1,
+        });
+        const hostRoom = await openHostRecordRoom(host);
+        const devices = await openHostDevices(hostRoom);
+        const recordTone = devices.getByRole("button", {
+          name: "Record 1 minute of room tone",
+        });
+        const hostUpload = async () =>
+          (await roomToneUploads(host, projectPath)).find(
+            (row) => row.participant_id === HOST_PARTICIPANT_ID,
+          );
+        await recordTone.click();
+        await expect
+          .poll(hostUpload)
+          .toMatchObject({ file_ack: true, landed: false });
+        const original = await hostUpload();
+        const originalWav = await roomToneWav(host);
+        await host.keyboard.press("Escape");
+
+        await markSharecutE2e(guest);
+        await enableRoomTonePcmHarness(guest);
+        await joinAsGuest(guest, room.guest.token, "Ava");
+        const guestId = await recordParticipantId(host, projectPath, "Ava");
+        const hostToneWrites: string[] = [];
+        host.on("request", (request) => {
+          const url = new URL(request.url());
+          if (
+            url.pathname === "/api/record/upload" &&
+            url.searchParams.get("kind") === "room_tone" &&
+            request.method() !== "GET"
+          ) {
+            hostToneWrites.push(request.method());
+          }
+        });
+        const more = await openHostMore(hostRoom);
+        await more.getByRole("button", { name: "Room tone" }).click();
+        await expect
+          .poll(() => roomToneUploads(host, projectPath))
+          .toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({
+                participant_id: guestId,
+                file_ack: true,
+              }),
+            ]),
+          );
+        expect(hostToneWrites).toEqual([]);
+        expect(await hostUpload()).toEqual(original);
+        expect(await roomToneWav(host)).toEqual(originalWav);
+
+        await openHostDevices(hostRoom);
+        const [replacement] = await Promise.all([
+          host.waitForResponse((response) => {
+            const url = new URL(response.url());
+            return (
+              url.pathname === "/api/record/upload" &&
+              url.searchParams.get("kind") === "room_tone" &&
+              url.searchParams.get("final") === "true" &&
+              response.request().method() === "POST"
+            );
+          }),
+          recordTone.click(),
+        ]);
+        expect(await replacement.json()).toMatchObject({ file_ack: true });
+        expect(hostToneWrites).toEqual(
+          expect.arrayContaining(["DELETE", "POST"]),
+        );
+        await expect
+          .poll(hostUpload)
+          .toMatchObject({ file_ack: true, landed: false });
         expect(await hostRecordSnapshot(host, projectPath)).toMatchObject({
           state: "lobby",
           take_index: -1,
