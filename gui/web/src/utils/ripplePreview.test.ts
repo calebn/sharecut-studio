@@ -368,3 +368,104 @@ describe("ripple preview on a multi-track project (#1135)", () => {
     ]);
   });
 });
+
+it.each([
+  {
+    name: "remove after an insertion",
+    delta: 2,
+    edge: 10,
+    target: 8,
+    expected: [
+      [0, 6, 0, 8, [2]],
+      [8, 10, 8, 10, []],
+    ],
+  },
+  {
+    name: "remove within a hole",
+    delta: 2,
+    edge: 6.5,
+    target: 5.5,
+    expected: [
+      [0, 5, 0, 5, []],
+      [5, 10, 6, 11, []],
+    ],
+  },
+  {
+    name: "remove across a skip",
+    delta: -2,
+    edge: 6,
+    target: 4,
+    expected: [
+      [0, 4, 0, 4, []],
+      [8, 10, 4, 6, []],
+    ],
+  },
+  {
+    name: "insert within a hole",
+    delta: 2,
+    edge: 6,
+    target: 7,
+    expected: [
+      [0, 5, 0, 5, []],
+      [5, 10, 8, 13, []],
+    ],
+  },
+])(
+  "keeps saved timed peer geometry when a ripple must $name",
+  ({ delta, edge, target, expected }) => {
+    const project = minimalProject({
+      tracks: [
+        sampleTrack({ id: "host", role: "dialogue" }),
+        sampleTrack({ id: "peer", role: "dialogue" }),
+      ],
+      clips: {
+        clip_count: 2,
+        tracks: {
+          host: [
+            clipRow({
+              id: "a",
+              track_id: "host",
+              source_start: 0,
+              source_end: edge,
+              timeline_start: 0,
+              timeline_end: edge,
+            }),
+          ],
+          peer: [
+            clipRow({
+              id: "b",
+              track_id: "peer",
+              source_start: 0,
+              source_end: 10,
+              timeline_start: 0,
+              timeline_end: 10 + delta,
+              timing_steps: 1,
+              timing_summary: "1 correction",
+              timing: {
+                method: "bleed_lag",
+                micro_fade_ms: 0,
+                steps: [{ at: 5, delta_sec: delta }],
+              },
+            }),
+          ],
+        },
+      },
+    });
+    const draft = trimDraft(project, "host", "a", "out", target, "ripple");
+    const peers = draft.clips.tracks.peer;
+    expect(
+      peers.map((c) => [
+        c.source_start,
+        c.source_end,
+        c.timeline_start,
+        c.timeline_end,
+        c.timing?.steps.map((s) => s.delta_sec) ?? [],
+      ]),
+    ).toEqual(expected);
+    expect(peers.map((c) => c.timing_summary)).toEqual(
+      expected.map((row) =>
+        (row[4] as number[]).length ? "1 correction" : undefined,
+      ),
+    );
+  },
+);
