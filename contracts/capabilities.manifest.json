@@ -3750,13 +3750,13 @@
         "gui": [
           "transcript.findReplace"
         ],
+        "keyboard": "Mod+F",
         "mcp": [
           "find_replace_transcript_tool"
         ],
         "cli": "podcast transcript find-replace"
       },
       "omit": {
-        "keyboard_reason": "toolbar and command palette; no shortcut yet",
         "guest": true
       },
       "presence": {

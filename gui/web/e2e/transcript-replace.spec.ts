@@ -3,7 +3,7 @@ import { expectPageAxeClean } from "./axe";
 import { postDocumentCommand } from "./documentCommand";
 import { e2eProjectPath } from "./env";
 import { withShareableProject } from "./shareableProject";
-import { openProject } from "./stageNav";
+import { goToStage, openProject } from "./stageNav";
 import {
   openScript,
   SCRIPT_WORD,
@@ -36,6 +36,12 @@ test("Mod+F opens Script Find and leaves a focused Fix text field alone", async 
     await expect(fix).toBeFocused();
     await expect(fix).toHaveValue(text);
     await expect(find).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    await goToStage(page, "review");
+    await page.keyboard.press("ControlOrMeta+f");
+    await expect(find).toBeFocused();
+    await expect(script).toBeVisible();
   });
 });
 

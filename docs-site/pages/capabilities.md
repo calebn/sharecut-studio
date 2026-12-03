@@ -19,7 +19,7 @@ documentation annotation, not the runtime share gate.
 
 > **Auto-generated** from [`contracts/capabilities.manifest.json`](https://github.com/calebn/sharecut-studio/blob/main/contracts/capabilities.manifest.json). Do not edit by hand — run `make schema-export`.
 
-**164** capabilities · **129** ShareCut Studio commands · **67** keyed · **222** MCP tools · **18** skills on rows (+ **19** hub skills).
+**164** capabilities · **129** ShareCut Studio commands · **68** keyed · **222** MCP tools · **18** skills on rows (+ **19** hub skills).
 
 Keyboard chords: [UX shortcuts](https://ux.sharecut.studio/#/shortcuts). Document plane: [Document commands](#/document-commands). Guest MCP allowlist: [Remote MCP](#/remote-mcp).
 
@@ -139,7 +139,7 @@ Effect `project` changes the saved project, review state, transcripts or artifac
 | Set clip fade | project | `edit.setClipFade` | `ArrowLeft` | `long-press-arm-drag`, `hold-nudge` | `timeline.clip.fadeHandle`, `inspector.clip.fadeCurve` | `set_clip_fade_tool` | `podcast edit set-clip-fade` | — | — | time · none |
 | Set clip gain | project | `edit.setClipGain` | — (level in dB, set from the clip Inspector or the agent) | — | `inspector.clip.gain` | `set_clip_gain_tool`, `set_clips_gain_tool` | `podcast doc submit` | — | — | none · none |
 | Set clip join | project | `edit.setClipJoin` | — (clip inspector join type and the Seam action bar; no industry-standard key) | — | `inspector.clip.joinType` | `set_clip_join_tool` | `podcast edit set-clip-join` | — | — | time · none |
-| Find and replace transcript | project | `transcript.findReplace` | — (toolbar and command palette; no shortcut yet) | — | `transcript.findReplace` | `find_replace_transcript_tool` | `podcast transcript find-replace` | — | yes | none · none |
+| Find and replace transcript | project | `transcript.findReplace` | `Mod+F` | — | `transcript.findReplace` | `find_replace_transcript_tool` | `podcast transcript find-replace` | — | yes | none · none |
 | Play range | session | `range.play` | — (Context action with explicit range selection) | — | `actionBar` | — | — | — | — | none · none |
 | Cut selected range | project | `range.cut` | — (Context action with explicit range selection) | — | `actionBar` | `propose_range_cut_tool` | `podcast edit propose-range-cut` | — | — | none · none |
 | Mute selected range | project | `range.mute` | — (Context action with explicit range selection) | — | `actionBar` | `propose_range_mute_tool` | — | — | — | none · none |
