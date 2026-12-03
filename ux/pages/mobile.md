@@ -40,7 +40,8 @@ media; that visual-only pan leaves playback position and saved-media seek
 bounds unchanged, including while you pinch to zoom or leave Timeline and
 return. An explicit seek returns to normal playback follow. Stop clears the preview, and landing shows the finalized clips.
 
-The ring around each track's avatar follows its live output level. A clipped
+The ring around each track's avatar follows its live output level. A hollow
+ring marks a track whose stem is out of date. A clipped
 track keeps a danger ring and badge on its avatar after playback stops. The
 avatar stays free for opening track details. To reset the light, tap the
 track's avatar twice (or tap it, then **Inspect**), then choose **Clear clip light** in the track inspector. With reduced motion enabled, the
