@@ -18,6 +18,7 @@ import {
   useOutsidePointerDown,
   useResizeObserver,
 } from "../ui";
+import { useMenuClose } from "../ui/menuClose";
 import { AppearanceControl } from "./AppearanceControl";
 import { AppMenuItems } from "./AppMenuItems";
 import { CoachTip } from "./CoachTip";
@@ -270,6 +271,26 @@ function GuestAppearanceMenu(
   );
 }
 
+function OverlayMenuItem({
+  onSelect,
+  children,
+}: {
+  onSelect: () => void;
+  children: ReactNode;
+}) {
+  const closeMenu = useMenuClose();
+  return (
+    <MenuItem
+      onSelect={() => {
+        closeMenu();
+        onSelect();
+      }}
+    >
+      {children}
+    </MenuItem>
+  );
+}
+
 function ProjectMenu({
   title,
   appearance,
@@ -433,14 +454,14 @@ export function AppHeader({
     <>
       {menuPeople}
       {onPalette ? (
-        <MenuItem onSelect={() => onPalette()}>
+        <OverlayMenuItem onSelect={() => onPalette()}>
           <Row icon="search">Search commands and people</Row>
-        </MenuItem>
+        </OverlayMenuItem>
       ) : null}
       {canInvite && onInvite ? (
-        <MenuItem onSelect={() => onInvite()}>
+        <OverlayMenuItem onSelect={() => onInvite()}>
           <Row icon="user-plus">Invite</Row>
-        </MenuItem>
+        </OverlayMenuItem>
       ) : null}
       {guest && appearance ? <AppearanceSection {...appearance} /> : null}
       {narrow && guest && canEdit && !historyInPlayer ? (

@@ -205,7 +205,7 @@ There are three overlay primitives.
 4. **Dismissal is the same everywhere.** Escape, the Close button and a tap on
    the scrim all cancel. A consent dialog answered with a button keeps its scrim
    still (`Dialog scrimDismisses={false}`): the Join sheet declines from Not now,
-   Close and Escape only. Focus returns to the control that opened the overlay.
+   Close and Escape only. Focus returns to the control that opened the overlay. A menu row that opens an overlay closes its menu first, so focus returns to the menu's button: the row itself is gone.
    Closing Settings clears that opening’s Move refusal. A confirmed destination stays available, and Open episode takes focus on reopening.
    Closing a selection Inspector leaves layout intent unchanged. Current intent
    and viewport determine whether editor panels return or remain stowed.

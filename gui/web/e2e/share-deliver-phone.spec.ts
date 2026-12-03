@@ -1,14 +1,18 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { expectPageAxeClean } from "./axe";
 import { contrastRatio } from "./contrastRatio";
+import { createRecordRoom } from "./recordRoom";
 import { setRootFontSize } from "./rootFontSize";
 import { withShareableProject } from "./shareableProject";
 import { createReviewShare } from "./shareNavigation";
 import {
   deliverPage,
   goToStage,
+  openHeaderMore,
   openProject,
   openProjectDialog,
+  openProjectMenu,
+  projectMenuButton,
 } from "./stageNav";
 import { setTheme, withAppearance } from "./theme";
 
@@ -249,6 +253,186 @@ async function openLargeInvite(
   await expect(sheet).toBeVisible();
   await expect(sheet.getByText("Looking for your links…")).toBeHidden();
   return sheet;
+}
+
+function sharingStatus(state: string, extra: Record<string, unknown> = {}) {
+  return {
+    state,
+    reason: null,
+    reason_kind: null,
+    relay_host: "relay.example.test",
+    public_base_url: "https://share.example.test",
+    share_count: 1,
+    retry_at: null,
+    ...extra,
+  };
+}
+
+async function remeasureHeader(
+  page: Page,
+  width: number,
+  height: number,
+): Promise<void> {
+  await page.setViewportSize({ width: width - 1, height });
+  await page.setViewportSize({ width, height });
+}
+
+async function expectEveryLinkIsATarget(
+  sheet: Locator,
+  atLeast: number,
+): Promise<void> {
+  const sizes = await sheet.locator("a[href]").evaluateAll((els) =>
+    els
+      .filter((el) => el.getClientRects().length > 0)
+      .map((el) => ({
+        name: (el.textContent ?? "").replace(/\s+/g, " ").trim(),
+        height: el.getBoundingClientRect().height,
+        layoutHeight: el instanceof HTMLElement ? el.offsetHeight : 0,
+      })),
+  );
+  expect(sizes.length).toBeGreaterThanOrEqual(atLeast);
+  for (const size of sizes) {
+    expect.soft(size.layoutHeight, size.name).toBeGreaterThanOrEqual(44);
+    expect.soft(size.height, size.name).toBeGreaterThanOrEqual(44 - 0.001);
+  }
+}
+
+async function expectGuideLinesInside(sheet: Locator): Promise<void> {
+  const panel = (await sheet.boundingBox())!;
+  for (const guide of await sheet
+    .locator(".inv-guide, .share-warning-guide")
+    .all()) {
+    await guide.scrollIntoViewIfNeeded();
+    const box = (await guide.boundingBox())!;
+    expect.soft(box.x).toBeGreaterThanOrEqual(panel.x - SLACK);
+    expect
+      .soft(box.x + box.width)
+      .toBeLessThanOrEqual(panel.x + panel.width + SLACK);
+  }
+}
+
+for (const [tag, rootPx] of [
+  ["[FAILS-OLD]", 16],
+  ["[GUARD]", LARGE_ROOT_PX],
+] as const) {
+  test(`${tag} phone 390x844 at a ${rootPx} px root: every link in the Invite sheet is a 44 px target in each online sharing state`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await withShareableProject(async (projectPath) => {
+      let status = sharingStatus("not_set_up");
+      await page.route("**/api/tunnel/status", (route) =>
+        route.fulfill({ json: status }),
+      );
+      await openProject(page, projectPath);
+      await createRecordRoom(page, projectPath);
+      await setRootFontSize(page, rootPx);
+      await goToStage(page, "edit");
+      await remeasureHeader(page, 390, 844);
+      if (rootPx === LARGE_ROOT_PX)
+        await expect(
+          page
+            .locator(".stage-frame-header")
+            .getByRole("button", { name: "Invite", exact: true }),
+        ).toHaveCount(0);
+      await openProjectDialog(page, "share");
+      const sheet = page.getByRole("dialog", { name: "Invite" });
+      await expect(sheet).toBeVisible();
+      await expect(sheet.getByText("Looking for your links…")).toBeHidden();
+      const noteGuide = sheet
+        .locator(".inv-room")
+        .getByRole("link", { name: /^How to turn on online sharing/ });
+
+      await expect(noteGuide).toBeVisible({ timeout: 15_000 });
+      await sheet
+        .getByRole("button", { name: "Copy new Commenter link" })
+        .click();
+      await expect(
+        sheet
+          .locator(".share-warning")
+          .getByRole("link", { name: /^How to turn on online sharing/ }),
+      ).toBeVisible();
+      await expectEveryLinkIsATarget(sheet, 2);
+      await expectGuideLinesInside(sheet);
+
+      status = sharingStatus("off");
+      const headline = sheet.locator(".share-tunnel-headline");
+      await expect(headline).toContainText("Online sharing is off", {
+        timeout: 15_000,
+      });
+      await sheet.getByText("How to turn it on").click();
+      await expect(
+        sheet.getByRole("link", { name: /^Online sharing guide/ }),
+      ).toBeVisible();
+      await expect(noteGuide).toBeVisible();
+      await expectEveryLinkIsATarget(sheet, 2);
+      await expectGuideLinesInside(sheet);
+
+      status = sharingStatus("offline", {
+        reason_kind: "unavailable",
+        support_url: "https://support.example.test/report",
+      });
+      await expect(headline).toContainText("unavailable right now", {
+        timeout: 15_000,
+      });
+      await expect(
+        sheet.getByRole("link", { name: /^Contact support or report this/ }),
+      ).toBeVisible();
+      await expectEveryLinkIsATarget(sheet, 1);
+    });
+  });
+}
+
+const INVITE_MENUS = [
+  {
+    tag: "[GUARD]",
+    name: "Project menu",
+    button: (page: Page) => projectMenuButton(page),
+    open: openProjectMenu,
+  },
+  {
+    tag: "[FAILS-OLD]",
+    name: "More menu",
+    button: (page: Page) =>
+      page
+        .locator(".stage-frame-header")
+        .getByRole("button", { name: /^(More|Stage menu)/ }),
+    open: openHeaderMore,
+  },
+] as const;
+
+for (const cell of CELLS) {
+  for (const via of INVITE_MENUS) {
+    test(`${via.tag} large text ${cell.name} ${cell.width}x${cell.height}: Escape and Close return focus to the ${via.name}'s button after its Invite row opened the sheet`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: cell.width, height: cell.height });
+      await withShareableProject(async (projectPath) => {
+        await openProject(page, projectPath);
+        await setRootFontSize(page, LARGE_ROOT_PX);
+        await goToStage(page, "edit");
+        await remeasureHeader(page, cell.width, cell.height);
+        const header = page.locator(".stage-frame-header");
+        await expect(
+          header.getByRole("button", { name: "Invite", exact: true }),
+        ).toHaveCount(0);
+        const sheet = page.getByRole("dialog", { name: "Invite" });
+        const button = via.button(page);
+        for (const way of ["Escape", "Close"] as const) {
+          const menu = await via.open(page);
+          await menu
+            .getByRole("menuitem", { name: "Invite", exact: true })
+            .click();
+          await expect(sheet).toBeVisible();
+          await expect(menu).toBeHidden();
+          if (way === "Escape") await page.keyboard.press("Escape");
+          else await sheet.locator(".dialog-close").click();
+          await expect(sheet).toBeHidden();
+          await expect(button).toBeFocused();
+        }
+      });
+    });
+  }
 }
 
 async function recordAppToasts(page: Page): Promise<() => Promise<number>> {

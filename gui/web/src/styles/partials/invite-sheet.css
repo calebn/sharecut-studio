@@ -99,7 +99,8 @@
   font-size: var(--font-size-ui);
 }
 
-.share-warning-guide {
+.share-warning-guide,
+.inv-guide {
   display: flex;
   align-items: center;
   inline-size: fit-content;
@@ -109,7 +110,8 @@
   text-underline-offset: 0.2em;
 }
 
-.share-warning-guide:focus-visible {
+.share-warning-guide:focus-visible,
+.inv-guide:focus-visible {
   outline: var(--focus-ring-width) solid var(--color-accent);
   outline-offset: var(--focus-ring-offset);
 }

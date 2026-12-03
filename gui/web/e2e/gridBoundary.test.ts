@@ -170,9 +170,9 @@ const AXIS_LOOPS: Record<string, { loops: number; reason: string }> = {
       "the recording tint and chapter glyph colors differ by theme, so each palette must keep the take label opaque over the marker (#3462)",
   },
   "share-deliver-phone.spec.ts": {
-    loops: 4,
+    loops: 5,
     reason:
-      "the busy Making link label's contrast differs per theme and per text size, and the Deliver page must wrap at 200, 250 and 300% text, so both are the subject; the huge-text loops run the Invite sheet at 200%, 250% and 300% on two phones, where the root size and the viewport are the subject (#3787)",
+      "the busy Making link label's contrast differs per theme and per text size, and the Deliver page must wrap at 200, 250 and 300% text, so both are the subject; the huge-text loops run the Invite sheet at 200%, 250% and 300% on two phones, where the root size and the viewport are the subject; the link target sweep runs the Invite sheet at the 16 and 32 px roots because the record note link wraps to a taller line at 200% text (#3787)",
   },
 };
 
