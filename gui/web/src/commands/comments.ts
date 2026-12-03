@@ -11,12 +11,12 @@ import { registerCommand } from "./execute";
 import type { ExecuteResult } from "./types";
 
 /**
- * Starts a comment at `draft` in the Review composer, pausing the episode if it
- * plays in the phone Listen layout. `replacePin`: the anchor was chosen (a
+ * Starts a comment at `draft` in the Review composer, or in place on Edit,
+ * pausing the episode if it plays in the phone Listen layout. `replacePin`: the anchor was chosen (a
  * range, a time), so it replaces the pin of text already typed.
  */
 export function openCommentDraft(draft: CommentDraft, replacePin = true): void {
-  const { shellBreakpoint, handheldLandscape, guestMode } =
+  const { shellBreakpoint, handheldLandscape, guestMode, stage } =
     useDawStore.getState();
   dispatchComposer({
     type: "open",
@@ -24,7 +24,8 @@ export function openCommentDraft(draft: CommentDraft, replacePin = true): void {
     replacePin,
     listen: usesListenLayout(shellBreakpoint, guestMode, handheldLandscape),
   });
-  useDawStore.getState().openStage("review", { section: "queue" });
+  if (stage !== "edit")
+    useDawStore.getState().openStage("review", { section: "queue" });
 }
 
 type SelectionDraft =

@@ -336,8 +336,8 @@ describe("shared range action policy and commands", () => {
       trackIds: ["a"],
       intervals: [{ start: 11, end: 12 }],
     });
-    expect(useDawStore.getState().stage).toBe("review");
-    expect(useDawStore.getState().reviewSection).toBe("queue");
+    expect(useDawStore.getState().stage).toBe("edit");
+    expect(useDawStore.getState().composer.surface).toBe("composer");
   });
   it("exports the range in place through the runner, keeping the stage", async () => {
     vi.mocked(startBounce).mockResolvedValue({ status: "ok" });

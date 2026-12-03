@@ -264,7 +264,7 @@ describe("PlayerBar", () => {
       },
     );
 
-    it("starts a draft at the playhead and opens Comments", async () => {
+    it("starts a draft at the playhead and stays on Edit", async () => {
       const user = userEvent.setup();
       useDawStore.setState({ stage: "edit", playheadSec: 3 });
       render(<PlayerBar />);
@@ -274,7 +274,7 @@ describe("PlayerBar", () => {
           startSec: 3,
         }),
       );
-      expect(useDawStore.getState().stage).toBe("review");
+      expect(useDawStore.getState().stage).toBe("edit");
     });
   });
 
