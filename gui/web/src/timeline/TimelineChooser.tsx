@@ -12,7 +12,10 @@ import { createPortal } from "react-dom";
 import { TARGET_ID_ATTR } from "../stages/edit/chooserKinds";
 import { CHOOSER_MAX_CHIPS } from "../stages/edit/chooserMath";
 import type { Bounds } from "../stages/edit/createMenuLayout";
-import { TargetChooser } from "../stages/edit/TargetChooser";
+import {
+  CHOOSER_LIFTED_HINT,
+  TargetChooser,
+} from "../stages/edit/TargetChooser";
 import { useDawStore } from "../state/dawStore";
 import { useTopLayerPanel } from "../ui/useTopLayerPanel";
 import { chooserTargetsOf } from "./chooserTargets";
@@ -44,7 +47,9 @@ function chipId(target: EventTarget | null): string | null {
  * leaf (`stages/edit/TargetChooser`) draws and positions the chips; this puts
  * it in the top layer over a scrim, announces it, maps the router's hits to
  * its targets and a picked chip back to `router.choose`. `hitRouting` owns the
- * gesture and reports the chip under a sliding finger as `view.over`.
+ * gesture and reports the chip under a sliding finger as `view.over`. After a
+ * lift that picks nothing the leaf shows "Tap an item, or tap away", and this
+ * host speaks it once per open.
  */
 export function TimelineChooser({
   view,
@@ -71,6 +76,10 @@ export function TimelineChooser({
   }, [total]);
 
   const [focused, setFocused] = useState<string | null>(null);
+  // The chip useMenuKeyboard focused as the fan opened; undefined until it lands.
+  const [openFocus, setOpenFocus] = useState<string | null | undefined>(
+    undefined,
+  );
   const pointerType = useRef("");
   const pickType = useRef("virtual");
   const onPointerDownCapture = (e: PointerEvent<HTMLDivElement>) => {
@@ -87,8 +96,24 @@ export function TimelineChooser({
     pointerType.current = "";
   };
   const onFocus = (e: FocusEvent<HTMLDivElement>) => {
-    setFocused(chipId(e.target));
+    const id = chipId(e.target);
+    setFocused(id);
+    setOpenFocus((first) => (first === undefined && id !== null ? id : first));
   };
+  // A finger never moves focus in the fan; only keys or assistive technology do,
+  // and then the focused chip is the active one.
+  const focusMoved =
+    openFocus !== undefined && focused !== null && focused !== openFocus;
+  const lifted = !view.fingerDown && view.over === null && !focusMoved;
+  const over = view.over !== null ? String(view.over) : lifted ? null : focused;
+  const spoke = useRef(false);
+  useEffect(() => {
+    if (!lifted || spoke.current) return;
+    spoke.current = true;
+    useDawStore
+      .getState()
+      .announceStatus(CHOOSER_LIFTED_HINT, { toast: false });
+  }, [lifted]);
   const onPick = useCallback(
     (id: string) => router.choose(Number(id), pickType.current),
     [router],
@@ -108,7 +133,8 @@ export function TimelineChooser({
             targets={targets}
             anchor={view.origin}
             bounds={bounds}
-            over={view.over === null ? focused : String(view.over)}
+            over={over}
+            lifted={lifted}
             onPick={onPick}
             onCancel={router.close}
           />

@@ -392,7 +392,22 @@ test("Stages/Edit/TargetChooser: sliding onto a chip marks it with its caption a
   await context.close();
 });
 
-test("Stages/Edit/TargetChooser: lifting anywhere but on a chip cancels and picks nothing", async ({
+const HINT = "Tap an item, or tap away";
+
+/** Whether the hint caption fits on its lines, and where its box sits. */
+const hintBox = (page: Page) =>
+  page.locator(".edit-target-chooser-caption[data-hint]").evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return {
+      clipped: el.scrollWidth > el.clientWidth,
+      left: r.left,
+      right: r.right,
+      top: r.top,
+      bottom: r.bottom,
+    };
+  });
+
+test("Stages/Edit/TargetChooser: lifting anywhere but on a chip keeps it open with the hint; a tap away cancels and picks nothing", async ({
   browser,
   browserName,
 }) => {
@@ -407,11 +422,47 @@ test("Stages/Edit/TargetChooser: lifting anywhere but on a chip cancels and pick
   await finger.slide({ x: press.x, y: press.y + 30 }, 4, 30);
   await expect(page.locator(`${CHIPS}.is-over`)).toHaveCount(0);
   await finger.up();
+  await expect(page.getByRole("menu")).toBeVisible();
+  const caption = page.locator(".edit-target-chooser-caption");
+  await expect(caption).toHaveText(HINT);
+  expect((await hintBox(page)).clipped).toBe(false);
+  await expect(page.locator(`${CHIPS}.is-over`)).toHaveCount(0);
+  await expect(readout(page)).toHaveAttribute("data-cancels", "0");
+  await expect(readout(page)).toHaveAttribute("data-picks", "0");
+  await finger.down({ x: surface.x + 20, y: surface.y + 20 });
+  await finger.up();
   await expect(page.getByRole("menu")).toHaveCount(0);
   await expect(readout(page)).toHaveText("Cancelled");
   await expect(readout(page)).toHaveAttribute("data-picks", "0");
   await expect(readout(page)).toHaveAttribute("data-cancels", "1");
   await context.close();
+});
+
+test("Stages/Edit/TargetChooser lifted at large text wraps the hint inside 16 px gutters and clear of the chips", async ({
+  browser,
+}) => {
+  const { context, page } = await touchPage(
+    browser,
+    `${CHOOSER}--phone-lifted-large-text`,
+    360,
+  );
+  await expect(page.getByRole("menu")).toBeVisible();
+  await expect(page.locator(".edit-target-chooser-caption")).toHaveText(HINT);
+  const surface = await box(page);
+  const hint = await hintBox(page);
+  const chips = await chipRects(page);
+  await context.close();
+  expect(hint.clipped).toBe(false);
+  expect(hint.left).toBeGreaterThanOrEqual(surface.x + 16);
+  expect(hint.right).toBeLessThanOrEqual(surface.x + surface.width - 16);
+  for (const chip of chips) {
+    const apart =
+      hint.right <= chip.x ||
+      chip.x + chip.width <= hint.left ||
+      hint.bottom <= chip.y ||
+      chip.y + chip.height <= hint.top;
+    expect(apart, `${chip.id} meets the hint`).toBe(true);
+  }
 });
 
 test("Stages/Edit/TargetChooser: a finger that moves before the hold ends never opens it", async ({

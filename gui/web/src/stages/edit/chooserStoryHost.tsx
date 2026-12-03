@@ -21,6 +21,8 @@ type ChooserDemoProps = {
   at: { x: number; y: number };
   /** The chip the finger starts over, for a story that shows the caption. */
   over?: string | null;
+  /** True starts lifted: the fan is open with its hint and no finger down. */
+  lifted?: boolean;
   /** False starts closed, so the first long-press is what opens the fan. */
   initialOpen?: boolean;
   /** True drops the page padding, so the box is as wide as the phone, as the timeline's is. */
@@ -60,16 +62,18 @@ type Press = { x: number; y: number; timer: number | null };
  * The positioned box the leaf is mounted in, with the press and the open state
  * a host would keep. It is a story fixture, not the router: its grammar is a
  * stub (hold, slide, lift), so the e2e proves the leaf's geometry and its
- * `over`, `onPick` and `onCancel` contract, not the app's hit routing. A press
- * on the surface held for `LONG_PRESS_MS` opens the fan at that point; the
- * finger sliding over a chip reports it as `over`; a lift over a chip picks it
- * and a lift elsewhere, or a cancelled touch, cancels. The fan starts open at
+ * `over`, `lifted`, `onPick` and `onCancel` contract, not the app's hit routing.
+ * A press on the surface held for `LONG_PRESS_MS` opens the fan at that point;
+ * the finger sliding over a chip reports it as `over`; a lift over a chip picks
+ * it; a lift elsewhere leaves the fan open with the hint; a press on the
+ * surface then, or a cancelled touch, cancels. The fan starts open at
  * `at` so a story can show it without a hold, unless `initialOpen` is false.
  */
 export function ChooserDemo({
   targets,
   at,
   over: startOver,
+  lifted: startLifted = false,
   initialOpen = true,
   flush = false,
   height = CHOOSER_BOX_HEIGHT,
@@ -79,6 +83,7 @@ export function ChooserDemo({
   const [open, setOpen] = useState(initialOpen);
   const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null);
   const [over, setOver] = useState<string | null>(startOver ?? null);
+  const [lifted, setLifted] = useState(startLifted);
   const [result, setResult] = useState({ text: "", picks: 0, cancels: 0 });
 
   useEffect(
@@ -116,6 +121,7 @@ export function ChooserDemo({
   const close = () => {
     setOpen(false);
     setOver(null);
+    setLifted(false);
   };
 
   return (
@@ -139,6 +145,7 @@ export function ChooserDemo({
                 onPointerDown={(event) => {
                   event.currentTarget.setPointerCapture(event.pointerId);
                   stopTimer();
+                  if (open && lifted) cancel();
                   close();
                   const from = pointIn(event);
                   const held: Press = { ...from, timer: null };
@@ -164,14 +171,19 @@ export function ChooserDemo({
                     ?.closest(`[${TARGET_ID_ATTR}]`)
                     ?.getAttribute(TARGET_ID_ATTR);
                   setOver(id ?? null);
+                  if (id) setLifted(false);
                 }}
                 onPointerUp={() => {
                   stopTimer();
                   press.current = null;
                   if (!open) return;
-                  if (over) pick(over);
-                  else cancel();
-                  close();
+                  if (over) {
+                    pick(over);
+                    close();
+                  } else {
+                    setLifted(true);
+                    setOver(null);
+                  }
                 }}
                 onPointerCancel={() => {
                   stopTimer();
@@ -192,6 +204,7 @@ export function ChooserDemo({
                     bottom: height,
                   }}
                   over={over}
+                  lifted={lifted && over === null}
                   onPick={(id) => {
                     pick(id);
                     close();

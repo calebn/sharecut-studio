@@ -381,8 +381,10 @@ describe("touch input grammar", () => {
     expect(views.at(-1)).not.toBeNull();
     press(fade, "pointerdown", 300, 140, 8);
     expect(views.at(-1)).toBeNull();
+    expect(views.some((v) => v?.fingerDown === false)).toBe(false);
     press(fade, "pointerup", 204, 117);
     press(fade, "pointerup", 300, 140, 8);
+    expect(views.some((v) => v?.fingerDown === false)).toBe(false);
 
     const lone = button(hitTargetProps("chapter", "ch-1", 9), {
       left: 600,
@@ -584,6 +586,41 @@ describe("touch input grammar", () => {
     router.close();
     expect(views.at(-1)).toBeNull();
     expect(log).toEqual([]);
+    expect(views.some((v) => v?.fingerDown === false)).toBe(false);
+  });
+
+  function pressedThenSlidOff() {
+    const { fade } = edgeCluster();
+    const chip = document.createElement("button");
+    chip.setAttribute(TARGET_ID_ATTR, "1");
+    document.body.append(chip);
+    document.elementFromPoint = (x: number) => (x > 230 ? chip : null);
+    press(fade, "pointerdown", 204, 117);
+    router.longPress();
+    press(fade, "pointerup", 204, 117);
+    press(chip, "pointerdown", 250, 40, 9);
+    return { chip };
+  }
+
+  it("reports the lifted view again when a chip pressed after the lift is slid off and lifted", () => {
+    const { chip } = pressedThenSlidOff();
+    expect(views.at(-1)).toMatchObject({ fingerDown: true, over: 1 });
+    press(chip, "pointermove", 200, 40, 9);
+    press(chip, "pointerup", 200, 40, 9);
+    chip.remove();
+    expect(views.at(-1)).toEqual(
+      expect.objectContaining({ fingerDown: false, over: null, armed: false }),
+    );
+    expect(views.at(-1)).not.toBeNull();
+  });
+
+  it("closes, with no lifted view, on a pointercancel of the finger pressed on a chip after the lift", () => {
+    const { chip } = pressedThenSlidOff();
+    const seen = views.length;
+    press(chip, "pointercancel", 250, 40, 9);
+    chip.remove();
+    expect(views.at(-1)).toBeNull();
+    expect(views.slice(seen).some((v) => v?.fingerDown === false)).toBe(false);
   });
 
   it("swallows the click of the tap that closed it", () => {

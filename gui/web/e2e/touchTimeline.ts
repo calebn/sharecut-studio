@@ -201,8 +201,9 @@ export async function openTimeline(
   projectPath: string,
   viewport: ViewportName,
   theme: Theme,
+  size?: { width: number; height: number },
 ): Promise<void> {
-  await page.setViewportSize(VIEWPORTS[viewport]);
+  await page.setViewportSize(size ?? VIEWPORTS[viewport]);
   await openProject(page, projectPath);
   await expect(page.locator(".stage-frame")).toBeVisible();
   if (viewport === "phone") await openPhoneTimeline(page);

@@ -198,6 +198,70 @@ describe("TimelineChooser", () => {
     ).toBeNull();
   });
 
+  describe("after a lift that picks nothing", () => {
+    const HINT = "Tap an item, or tap away";
+    const spoken = () =>
+      announce.mock.calls.filter(([message]) => message === HINT);
+    const ringed = () => document.querySelectorAll(".is-over").length;
+
+    it("captions the hint, rings no chip and speaks it once", async () => {
+      const { rerender } = show();
+      await waitFor(() => expect(chips()[0]).toHaveFocus());
+      rerender(tree({ fingerDown: false }));
+      expect(caption()).toBe(HINT);
+      expect(document.querySelector("[data-hint]")).not.toBeNull();
+      expect(ringed()).toBe(0);
+      expect(spoken()).toEqual([[HINT, { toast: false }]]);
+    });
+
+    it("speaks it once per open, though it shows again after a press slides off", async () => {
+      const { rerender } = show();
+      await waitFor(() => expect(chips()[0]).toHaveFocus());
+      for (let i = 0; i < 3; i += 1) rerender(tree({ fingerDown: false }));
+      rerender(tree({ fingerDown: true, over: 0 }));
+      expect(caption()).toBe("Trim start at 00:02.000");
+      expect(document.querySelector("[data-hint]")).toBeNull();
+      rerender(tree({ fingerDown: false }));
+      expect(caption()).toBe(HINT);
+      expect(spoken()).toHaveLength(1);
+    });
+
+    it("shows no hint while the finger is held, and the first chip keeps its caption", async () => {
+      show();
+      await waitFor(() => expect(chips()[0]).toHaveFocus());
+      expect(caption()).toBe("0.80× at 00:02.000, selected");
+      expect(document.querySelector("[data-hint]")).toBeNull();
+      expect(announce.mock.calls.map(([message]) => message)).toEqual([
+        "2 targets here",
+      ]);
+    });
+
+    it("gives way to the focused chip once a key has moved focus, and stays quiet", async () => {
+      const { rerender } = show();
+      await waitFor(() => expect(chips()[0]).toHaveFocus());
+      rerender(tree({ fingerDown: false }));
+      fireEvent.keyDown(window, { key: "ArrowRight" });
+      expect(caption()).toBe("Trim start at 00:02.000");
+      expect(chips()[1]).toHaveClass("is-over");
+      expect(document.querySelector("[data-hint]")).toBeNull();
+      rerender(tree({ fingerDown: true }));
+      rerender(tree({ fingerDown: false }));
+      expect(caption()).toBe("Trim start at 00:02.000");
+      expect(announce).toHaveBeenCalledTimes(2);
+    });
+
+    it("closes on Escape and has no accessibility violations", async () => {
+      const { rerender } = show();
+      await waitFor(() => expect(chips()[0]).toHaveFocus());
+      rerender(tree({ fingerDown: false }));
+      await expectNoA11yViolations(
+        document.querySelector(".timeline-chooser-layer") as HTMLElement,
+      );
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(router.close).toHaveBeenCalledOnce();
+    });
+  });
+
   it("shows the five best-ranked of more, and says so", () => {
     const many = Array.from({ length: 7 }, (_, i) =>
       hit(target(hitTargetProps("chapter", `ch${i}`, i)), {
