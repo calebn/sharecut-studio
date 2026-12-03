@@ -168,6 +168,20 @@ workspace-marker lifecycle must not overlap. See the
 [GUI surface audit](gui-surface-audit.md) for the complete source/render/live
 coverage map and platform limits.
 
+### Playwright project isolation
+
+For a Playwright scenario that changes saved episode state, use the
+`isolatedProject` fixture from `gui/web/e2e/isolatedProject.ts` or an explicit
+`withShareableProject` scope. Pass its path to the page and to document,
+history, and transcript-refine requests. Undo remains in tests that verify
+Undo. Disposing of the copy is what isolates tests across shard orders. The
+`isolatedProject` fixture also checks that the original suite project file
+stays byte-for-byte the same. Pending-edit tests use one suggestion per
+scenario and check that the opened selection has the server's returned edit
+ID. A refused suggestion reports its HTTP status and response body. The
+opt-in editor workload profiler supplies its own fresh benchmark project for
+each browser run.
+
 ### Stage navigation helpers
 
 Specs reach the app's chrome only through `gui/web/e2e/stageNav.ts`, so a
