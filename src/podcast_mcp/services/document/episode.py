@@ -40,6 +40,7 @@ from podcast_mcp.services.document.episode_results import (
 )
 from podcast_mcp.services.media import ensure_audio_in_workspace, schedule_track_waveforms
 from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedValueError
+from podcast_mcp.util.text import is_utf8
 from podcast_mcp.util.tracks import unknown_track
 
 
@@ -81,6 +82,16 @@ def _clean_session_name(name: str) -> str | None:
             code="invalid_session_name",
         )
     return cleaned or None
+
+
+def _validate_track_names(*, label: str | None, speaker: str | None) -> None:
+    for field, value in (("track label", label), ("speaker name", speaker)):
+        if value is not None and not is_utf8(value):
+            raise CodedValueError(
+                f"The {field} contains a character that cannot be saved. "
+                f"Re-enter the {field} and try again.",
+                code="invalid_request",
+            )
 
 
 class EpisodeService:
@@ -142,6 +153,7 @@ class EpisodeService:
             raise CodedFileNotFoundError(
                 f"audio file not found: {audio_in.name}", code="file_not_found"
             )
+        _validate_track_names(label=label, speaker=speaker)
         audio, store = ensure_audio_in_workspace(Path(self.ws.project.workspace_dir), audio_in)
 
         def mutate(p) -> None:
@@ -181,6 +193,7 @@ class EpisodeService:
         track_id = slug_track_id(track_id)
         if self.ws.project.track_by_id(track_id) is not None:
             raise CodedValueError(f"track already exists: {track_id}", code="track_exists")
+        _validate_track_names(label=label, speaker=speaker)
 
         def mutate(p) -> None:
             p.tracks.append(
@@ -252,6 +265,7 @@ class EpisodeService:
                 "set_track_meta requires at least one of label, role, speaker",
                 code="missing_argument",
             )
+        _validate_track_names(label=label, speaker=speaker)
 
         def mutate(p) -> None:
             track = p.track_by_id(track_id)

@@ -12,7 +12,6 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ValidationError
 
-from podcast_mcp.feed.extras import is_utf8
 from podcast_mcp.feed.fields import (
     COUNT_RANGE_RULE,
     FIELD_BY_KEY,
@@ -64,6 +63,7 @@ from podcast_mcp.models.feed import Pin, PinAuthor
 from podcast_mcp.util.coded_error import GENERIC_GUEST_MESSAGE, CodedValueError
 from podcast_mcp.util.hashing import short_digest
 from podcast_mcp.util.redact import mentions_host_path
+from podcast_mcp.util.text import is_utf8
 
 _SEVERITY_RANK = {"blocker": 0, "warn": 1, "info": 2}
 _LANGUAGE_NAMES = {
