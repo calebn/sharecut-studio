@@ -17,7 +17,12 @@ from email.utils import format_datetime
 from pathlib import PurePosixPath
 from typing import Any
 
-from podcast_mcp.feed.urls import AUDIO_MIME, HTTPS_CREDENTIALS_RULE, check_https_url
+from podcast_mcp.feed.urls import (
+    AUDIO_MIME,
+    URL_CREDENTIALS_RULE,
+    check_https_url,
+    refuse_authority_credentials,
+)
 from podcast_mcp.util.text import is_utf8
 
 _MEDIA_TYPES = {
@@ -53,11 +58,15 @@ class Element:
 Shape = Callable[[Any], Element]
 
 
-def _words(value: Any, *, low: int, high: int | None = None) -> list[str]:
+def _words(
+    value: Any, *, low: int, high: int | None = None, address_at: int | None = None
+) -> list[str]:
     """The words of ``value``; the last allowed word keeps the rest of the line."""
     if not isinstance(value, str):
         raise ValueError("must be text")
     parts = value.split(None, (high - 1) if high else -1)
+    if address_at is not None and address_at < len(parts):
+        refuse_authority_credentials(parts[address_at])
     if len(parts) < low or (high is not None and len(parts) > high):
         count = f"{low}" if high == low else f"{low} to {high}" if high else f"at least {low}"
         raise ValueError(f"needs {count} parts separated by spaces; see the example for this field")
@@ -68,7 +77,7 @@ def _https(address: str) -> str:
     try:
         return check_https_url(address)
     except ValueError as exc:
-        if str(exc) == HTTPS_CREDENTIALS_RULE:
+        if str(exc) == URL_CREDENTIALS_RULE:
             raise
         raise ValueError("must be an https address with ASCII characters only") from exc
 
@@ -124,18 +133,18 @@ def flag(value: Any) -> Element:
 
 
 def funding(value: Any) -> Element:
-    url, *rest = _words(value, low=1, high=2)
+    url, *rest = _words(value, low=1, high=2, address_at=0)
     message = _short(rest[0], "the message") if rest else DEFAULT_FUNDING_TEXT
     return Element(attrs={"url": _https(url)}, text=message)
 
 
 def license_(value: Any) -> Element:
-    name, *rest = _words(value, low=1, high=2)
+    name, *rest = _words(value, low=1, high=2, address_at=1)
     return Element(attrs={"url": _https(rest[0])} if rest else {}, text=name)
 
 
 def social_interact(value: Any) -> Element:
-    protocol, uri, *rest = _words(value, low=2, high=3)
+    protocol, uri, *rest = _words(value, low=2, high=3, address_at=1)
     attrs = {"protocol": protocol, "uri": _https(uri)}
     if rest:
         attrs["accountId"] = rest[0]
@@ -143,7 +152,7 @@ def social_interact(value: Any) -> Element:
 
 
 def chat(value: Any) -> Element:
-    protocol, server, *rest = _words(value, low=2, high=3)
+    protocol, server, *rest = _words(value, low=2, high=3, address_at=1)
     attrs = {"protocol": protocol, "server": server}
     if rest:
         attrs["space"] = rest[0]
@@ -163,8 +172,8 @@ def value_node(value: Any) -> Element:
     )
 
 
-def remote_item_attrs(value: Any, second: str) -> dict[str, str]:
-    guid, *rest = _words(value, low=1, high=2)
+def _remote_item_attrs(parts: list[str], second: str) -> dict[str, str]:
+    guid, *rest = parts
     attrs = {"feedGuid": _guid(guid)}
     if rest:
         attrs[second] = _https(rest[0]) if second == "feedUrl" else _item_guid(rest[0])
@@ -172,31 +181,35 @@ def remote_item_attrs(value: Any, second: str) -> dict[str, str]:
 
 
 def remote_item(value: Any) -> Element:
-    return Element(attrs=remote_item_attrs(value, "itemGuid"))
+    return Element(attrs=_remote_item_attrs(_words(value, low=1, high=2), "itemGuid"))
 
 
 def publisher(value: Any) -> Element:
-    attrs = remote_item_attrs(value, "feedUrl")
+    attrs = _remote_item_attrs(_words(value, low=1, high=2, address_at=1), "feedUrl")
     return Element(children=(Child("podcast:remoteItem", {**attrs, "medium": "publisher"}),))
 
 
 def podroll(value: Any) -> Element:
-    lines = [line.strip() for line in str(value).splitlines() if line.strip()]
-    if not lines:
+    entries = [
+        _words(line, low=1, high=2, address_at=1)
+        for line in str(value).splitlines()
+        if line.strip()
+    ]
+    if not entries:
         raise ValueError("must list one feed per line")
     return Element(
         children=tuple(
             Child(
                 "podcast:remoteItem",
-                remote_item_attrs(line, "feedUrl"),
+                _remote_item_attrs(parts, "feedUrl"),
             )
-            for line in lines
+            for parts in entries
         )
     )
 
 
 def trailer(value: Any) -> Element:
-    url, when, *title = _words(value, low=3, high=3)
+    url, when, *title = _words(value, low=3, high=3, address_at=0)
     try:
         moment = datetime.fromisoformat(when.replace("Z", "+00:00"))
     except ValueError as exc:
@@ -210,7 +223,7 @@ def trailer(value: Any) -> Element:
 
 
 def alternate_enclosure(value: Any) -> Element:
-    url, *rest = _words(value, low=1, high=2)
+    url, *rest = _words(value, low=1, high=2, address_at=0)
     kind = rest[0] if rest else _MEDIA_TYPES.get(PurePosixPath(url).suffix.lower())
     if kind is None:
         raise ValueError("needs a media type when the address does not end in a known extension")
