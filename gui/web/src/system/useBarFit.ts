@@ -148,6 +148,7 @@ interface FitProps {
   hearMenu?: unknown;
   onComment?: unknown;
   history?: unknown;
+  timeOpen?: boolean;
 }
 
 /**
@@ -171,6 +172,7 @@ export function barFitKey(props: FitProps): string {
     props.hearMenu ? "hear" : "",
     props.onComment ? "comment" : "",
     props.history ? "history" : "",
+    props.timeOpen ? "typing" : "",
   ].join("|");
 }
 
@@ -229,13 +231,20 @@ export function useBarFit(
       if (
         event.relatedTarget === null &&
         control instanceof HTMLButtonElement &&
-        control.matches(".sys-player-skip, .sys-pill-x") &&
+        control.matches(
+          ".sys-player-skip, .sys-pill-x, .sys-player-hear-more",
+        ) &&
         control.getClientRects().length === 0 &&
         host.ownerDocument.hasFocus()
       ) {
-        host.querySelector<HTMLButtonElement>(".sys-play-btn")?.focus({
-          preventScroll: true,
-        });
+        const home = control.matches(".sys-player-hear-more")
+          ? host.querySelector<HTMLButtonElement>(".sys-player-expand")
+          : null;
+        (home ?? host.querySelector<HTMLButtonElement>(".sys-play-btn"))?.focus(
+          {
+            preventScroll: true,
+          },
+        );
       }
     };
     host.addEventListener("focusout", recoverHiddenFocus);
