@@ -42,6 +42,7 @@ from podcast_mcp.pipeline.helpers import (
     replace_effect,
     set_or_replace_chain,
 )
+from podcast_mcp.pipeline.results import StepOutcome, StepReuse
 from podcast_mcp.util.atomic_render import render_atomic
 from podcast_mcp.util.batch_scope import batch_scope, frozen_state
 from podcast_mcp.util.coded_error import CodedValueError
@@ -136,7 +137,7 @@ def _dropped_loops_summary(entries: list[dict[str, Any]]) -> str:
     )
 
 
-def transcribe_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> StepSummary:
+def transcribe_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> StepOutcome:
     from podcast_mcp.edits.pipeline_unattended import is_unattended
     from podcast_mcp.edits.transcript_reuse import (
         needs_retime,
@@ -328,7 +329,10 @@ def transcribe_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> Step
             summary += f", forced alignment kept Whisper timestamps on {kept} track(s)"
     else:
         summary += f", forced alignment {options.forced_alignment.reason}"
-    return summary
+    reuse: StepReuse | None = None
+    if not retime and (plan.reused or transcripts):
+        reuse = {"reused": len(plan.reused), "recomputed": len(transcripts)}
+    return StepOutcome(summary=summary, reuse=reuse)
 
 
 def precorrect_transcript(project: EpisodeProject, defaults: dict[str, Any]) -> StepSummary:

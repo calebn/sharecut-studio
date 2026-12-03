@@ -7,6 +7,7 @@ import time
 import uuid
 from typing import TYPE_CHECKING, Any
 
+from podcast_mcp.pipeline.results import StepReuse
 from podcast_mcp.services.jobs.job import KIND_META, Job, StepTiming, short_fail_message
 from podcast_mcp.util.asset_sources import DOWNLOAD_TASK_ID
 from podcast_mcp.util.progress import PROGRESS_LAZY_CHIP_SEC, ElapsedProgressMixin, ProgressEvent
@@ -29,6 +30,14 @@ class JobProgressReporter(ElapsedProgressMixin):
     def close(self) -> None:
         self._closed = True
         super().close()
+
+    def record_step_reuse(self, name: str, reuse: StepReuse) -> None:
+        """Store the completed step's counts for the successful terminal snapshot."""
+        with self._job._lock:
+            if self._job.steps:
+                step = self._job.steps[-1]
+                if step.name == name and step.status == "running":
+                    step.reuse = {**reuse}
 
     def _owns_units(self, task_id: str) -> bool:
         return self._job.owns_task(task_id)

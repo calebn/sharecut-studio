@@ -183,11 +183,21 @@ def test_slot_snapshot_wire_order_by_state() -> None:
     assert list(live)[-1] == "step_progress"
     _assert_ordered(live, SlotJobSnapshot)
 
+    job.steps[-1].reuse = {"reused": 1, "recomputed": 0}
+    assert "reuse" not in job.snapshot()["steps"][0]
+
     job.status = "ok"
     job.steps[-1].status = "ok"
     ended = job.snapshot()
     assert "step_progress" not in ended
     assert list(ended)[-1] == "steps"
+    assert ended["steps"][0]["reuse"] == {"reused": 1, "recomputed": 0}
+    _assert_ordered(ended["steps"][0], StepTimingView)
+    ended["steps"][0]["reuse"]["reused"] = 99
+    assert job.steps[-1].reuse == {"reused": 1, "recomputed": 0}
+    for status in ("error", "cancelled"):
+        job.status = status
+        assert "reuse" not in job.snapshot()["steps"][0]
 
     for kind in get_args(SlotJobKind):
         snap = Job(id=kind, project_path="/p.json", kind=kind).snapshot()
@@ -196,7 +206,8 @@ def test_slot_snapshot_wire_order_by_state() -> None:
             assert snap["project_path"] == ""
 
     timing = StepTiming(name="a", started_at=0.0, finished_at=1.0).to_dict()
-    assert list(timing) == list(StepTimingView.__annotations__)
+    _assert_ordered(timing, StepTimingView)
+    assert "reuse" not in timing
 
 
 def test_bootstrap_snapshot_shape_never_mixes_with_the_slot_shape() -> None:

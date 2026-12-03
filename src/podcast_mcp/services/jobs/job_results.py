@@ -3,6 +3,8 @@ from typing import Any, Literal, NotRequired
 
 from typing_extensions import TypedDict
 
+from podcast_mcp.pipeline.results import StepReuse
+
 
 class GuestJob(TypedDict):
     id: str
@@ -37,6 +39,7 @@ class StepTimingView(TypedDict):
     elapsed_sec: float
     error: str | None
     summary: str | None
+    reuse: NotRequired[StepReuse]
 
 
 class StepProgress(TypedDict):

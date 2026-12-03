@@ -41,6 +41,7 @@ from podcast_mcp.models import (
 from podcast_mcp.pipeline import PipelineRunner
 from podcast_mcp.pipeline import steps as pipeline_steps
 from podcast_mcp.pipeline.helpers import ffmpeg
+from podcast_mcp.pipeline.results import StepReuseReporter
 from podcast_mcp.project.store import WriteGrantKind, active_write_grant, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.pipeline.export_config import (
@@ -245,6 +246,7 @@ class PipelineService:
         config: Mapping[str, Any] | None = None,
         cancel_check=None,
         on_model_wait: Callable[[PipelineRunIntent | PipelineRetryUnavailable], None] | None = None,
+        on_step_reuse: StepReuseReporter | None = None,
     ) -> PipelineRunResult:
         from podcast_mcp.services.pipeline.config import merge_pipeline_config
 
@@ -260,6 +262,7 @@ class PipelineService:
             unattended=unattended,
             cancel_check=cancel_check,
             on_model_wait=on_model_wait,
+            on_step_reuse=on_step_reuse,
         )
 
     def retry(
@@ -269,6 +272,7 @@ class PipelineService:
         progress: ProgressReporter | None = None,
         cancel_check=None,
         on_model_wait: Callable[[PipelineRunIntent | PipelineRetryUnavailable], None] | None = None,
+        on_step_reuse: StepReuseReporter | None = None,
     ) -> PipelineRunResult:
         return self._run_effective(
             defaults=copy.deepcopy(intent.config),
@@ -279,6 +283,7 @@ class PipelineService:
             unattended=intent.unattended,
             cancel_check=cancel_check,
             on_model_wait=on_model_wait,
+            on_step_reuse=on_step_reuse,
             intent=intent,
         )
 
@@ -293,6 +298,7 @@ class PipelineService:
         unattended: bool,
         cancel_check,
         on_model_wait: Callable[[PipelineRunIntent | PipelineRetryUnavailable], None] | None,
+        on_step_reuse: StepReuseReporter | None,
         intent: PipelineRunIntent | None = None,
     ) -> PipelineRunResult:
         from podcast_mcp.services.pipeline.config import (
@@ -374,6 +380,7 @@ class PipelineService:
                     only_step=only_step,
                     skip_steps=skip_steps,
                     on_step_complete=lambda step: save_progress(f"after {step}"),
+                    on_step_reuse=on_step_reuse,
                     persist=save_progress,
                     progress=progress,
                     unattended=unattended,

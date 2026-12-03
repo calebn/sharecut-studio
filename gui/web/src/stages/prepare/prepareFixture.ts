@@ -304,7 +304,7 @@ export const ROWS = {
       id: "clean",
       state: "done",
       title: "Clean and level",
-      detail: "1 new · 3 reused",
+      detail: "Cleaned and levelled all 4 tracks",
     },
     {
       id: "suggest",

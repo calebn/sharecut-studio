@@ -712,21 +712,27 @@ function spokenDuration(seconds: number): string {
 }
 
 /**
- * The one line under the title after a run that reused results: "Done in 1 min
- * 12 s. 9 of 13 results were reused, so this run did less." Only from steps
- * that report reuse, so it never counts what the engine did not say.
+ * The one line under the title after a run that reused results. Count only
+ * the steps that report reuse, and name transcripts when only they report.
  */
 export function reuseNote(job: PipelineJobSnapshot | null): string | undefined {
   if (job?.status !== "ok") return undefined;
   let reused = 0;
   let total = 0;
+  let transcriptsOnly = true;
   for (const step of job.steps) {
     if (!step.reuse) continue;
+    const count = step.reuse.reused + step.reuse.recomputed;
+    if (count === 0) continue;
     reused += step.reuse.reused;
-    total += step.reuse.reused + step.reuse.recomputed;
+    total += count;
+    transcriptsOnly &&= step.name === "transcribe_tracks";
   }
   if (reused <= 0 || total <= 0) return undefined;
-  return `Done in ${spokenDuration(job.elapsed_sec)}. ${reused} of ${total} results were reused, so this run did less.`;
+  const results = transcriptsOnly
+    ? plural(total, "transcript", "transcripts")
+    : plural(total, "reported result", "reported results");
+  return `Done in ${spokenDuration(job.elapsed_sec)}. Reused ${reused} of ${results}.`;
 }
 
 type Outcome = {

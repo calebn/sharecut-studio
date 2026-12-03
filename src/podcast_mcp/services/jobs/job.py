@@ -17,6 +17,7 @@ from types import MappingProxyType
 from typing import Any, Literal
 
 from podcast_mcp.engines.models.whisper import DEFAULT_WHISPER_MODEL
+from podcast_mcp.pipeline.results import StepReuse
 from podcast_mcp.services.jobs.events import (
     TERMINAL_JOB_STATUSES,
     job_listener_count,
@@ -265,20 +266,24 @@ class StepTiming:
     status: str = "running"
     error: str | None = None
     summary: str | None = None
+    reuse: StepReuse | None = None
 
     @property
     def elapsed_sec(self) -> float:
         end = self.finished_at if self.finished_at is not None else time.monotonic()
         return max(0.0, end - self.started_at)
 
-    def to_dict(self) -> StepTimingView:
-        return {
+    def to_dict(self, *, include_reuse: bool = False) -> StepTimingView:
+        view: StepTimingView = {
             "name": self.name,
             "status": self.status,
             "elapsed_sec": round(self.elapsed_sec, 2),
             "error": self.error,
             "summary": self.summary,
         }
+        if include_reuse and self.reuse is not None:
+            view["reuse"] = {**self.reuse}
+        return view
 
 
 @dataclass
@@ -500,7 +505,7 @@ class Job:
                 "elapsed_sec": round(elapsed, 2),
                 "unattended": self.unattended,
                 "skip_steps": list(self.skip_steps),
-                "steps": [s.to_dict() for s in self.steps],
+                "steps": [s.to_dict(include_reuse=self.status == "ok") for s in self.steps],
                 **progress,
             }
 

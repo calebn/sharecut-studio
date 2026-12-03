@@ -73,7 +73,7 @@ def _run(proj):
     with patch.object(
         Engine, "transcribe_file", side_effect=AssertionError("Whisper must not run")
     ):
-        summary = steps.transcribe_tracks(proj, load_defaults())
+        summary = steps.transcribe_tracks(proj, load_defaults()).summary
     timing = json.loads((proj.artifacts_dir() / "transcript_timing.json").read_text("utf-8"))
     return summary, timing["asr_loops"]
 
@@ -221,7 +221,7 @@ def test_a_repair_entry_joins_the_engine_entries(minimal_project, sample_wav, tm
         patch("podcast_mcp.edits.transcript_reuse.run_transcribe_plan", run_plan),
     ):
         eng_cls.return_value.asr_loop_drops = [engine_entry]
-        summary = steps.transcribe_tracks(proj, load_defaults())
+        summary = steps.transcribe_tracks(proj, load_defaults()).summary
     timing = json.loads((proj.artifacts_dir() / "transcript_timing.json").read_text("utf-8"))
     assert [e["dropped"] for e in timing["asr_loops"]] == [5, LOOPED]
     assert "dropped 221 looped word(s)" in summary
