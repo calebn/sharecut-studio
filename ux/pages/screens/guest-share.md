@@ -189,11 +189,12 @@ solo or Script rows (the link has no timeline), and no Select a range, which
 would arm a range nothing visible follows. A Viewer has no Add comment or
 Comment on range either. An Editor keeps Select a range and the Edit rows. A row
 that depends on state stays, greyed with its reason: a range row says "Choose a
-range" until one is selected. A Viewer lists Play range only. A Commenter lists
-Play range, Cut, Mute and Comment on range (Comment on range alone on a link
-that plays a published copy), and chooses the range by selecting
-words in the Review Script. A Viewer has no way to choose one, so its Play range
-stays greyed.
+range" until one is selected. A Viewer lists Play range only. On a live link,
+a Commenter lists Play range, Cut, Mute and Comment on range. They choose a
+range by selecting words in the Review Script. On a published copy, after a
+Commenter selects a range, **Play range** stays visible as an unavailable
+action and asks them to get a live link from the host. A Viewer has no way to
+choose a range, so its Play range stays greyed.
 
 **Q.** On a tablet or desktop Review page, an unshifted Q with no field focused
 and no dialog open focuses the comment field of a Commenter or Editor link and
