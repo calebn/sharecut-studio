@@ -16,6 +16,8 @@ describe("toastCatalog", () => {
     expect(toastCopy("prepare.dropNonAudioOnCard")).toBe(
       "Only audio files can replace a track.",
     );
+    expect(toastCopy("deliver.cancellingExport")).toBe("Cancelling export…");
+    expect(toastCopy("deliver.exportCancelled")).toBe("Export cancelled.");
     expect(toastCopy("deliver.exportCopyChanged")).toBe(
       "That export changed. Refresh the file list and try again.",
     );
@@ -29,6 +31,9 @@ describe("toastCatalog", () => {
       "This computer couldn't open a folder picker. Use Download in your browser.",
     );
     expect(toastCopy("deliver.exportCopySaved")).toBe("Export copy saved.");
+    expect(toastCopy("deliver.exportLostTrack")).toBe(
+      "Lost track of the export. It may still finish; check Deliver.",
+    );
     expect(toastCopy("deliver.undoNeedsEditor")).toBe(
       "Undo needs Editor access",
     );
@@ -173,6 +178,12 @@ describe("toastCatalog", () => {
     );
     expect(toastCopy("deliver.exportFailed", "Disk full")).toBe(
       "Export failed. Disk full",
+    );
+    expect(toastCopy("deliver.exportSubjectFailed", "the full mix")).toBe(
+      "Couldn't export the full mix. Try Export again.",
+    );
+    expect(toastCopy("deliver.exporting", "0:01–0:03 (full mix)")).toBe(
+      "Exporting 0:01–0:03 (full mix)…",
     );
     expect(toastCopy("edit.returnToPinned", "Show edit")).toBe(
       "Show edit to return to it",

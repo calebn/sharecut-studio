@@ -1,6 +1,5 @@
 import type { StateCreator } from "zustand";
 import { cssViewportWidth, readShell } from "../hooks/useViewportClass";
-import type { HistoryEntryId } from "../types/project";
 import { readHandheld } from "../utils/handheldScreen";
 import {
   readLaneHeightPref,
@@ -42,27 +41,36 @@ import { transcriptSelectionFollowPatch } from "./selectionSlice";
 import { timelineViewportRegistry } from "./timelineViewportRegistry";
 import type {
   AnnouncedJobKind,
-  AnnounceOptions,
   ChromeFlags,
   DawStore,
-  FeedbackToast,
   JobFeedback,
   JobStartToken,
   KnownPerson,
   LaneHeightMode,
   LayerVisibility,
-  MergedEdits,
   RangeDraft,
   ShellBreakpoint,
   ToastAction,
-  ToastKind,
-  ToastTone,
   TranscriptInlineEditFailure,
   TranscriptInlineEditRequest,
 } from "./types";
+import {
+  endGestureToast,
+  feedbackPatch,
+  justAnnounced,
+  mergedToastLabel,
+  resetFeedbackRepeatForTests,
+  SPOKEN_JOB_RESULT_LIMIT,
+  spokenResultsPatch,
+  toastOwned,
+} from "./uiFeedback";
 
-/** Most job ids `useJobStatusAnnouncement` remembers as spoken (oldest dropped first, #704). */
-export const SPOKEN_JOB_RESULT_LIMIT = 16;
+export {
+  justAnnounced,
+  mergedToastLabel,
+  resetFeedbackRepeatForTests,
+  SPOKEN_JOB_RESULT_LIMIT,
+};
 
 /** Time-column width guess (px) for a shell whose timeline has not measured. */
 export function estimateTimelineViewportWidth(bp: ShellBreakpoint): number {
@@ -70,207 +78,6 @@ export function estimateTimelineViewportWidth(bp: ShellBreakpoint): number {
   if (bp === "phone") return Math.max(200, w);
   if (bp === "tablet") return Math.max(200, w - 200);
   return Math.max(200, w - 500);
-}
-
-/** A repeat of the last announcement within this window is the same outcome told twice. */
-const REPEAT_WINDOW_MS = 1000;
-let lastSpoken: {
-  message: string;
-  at: number;
-  /** The toast it raised, or null when it was spoken only (`toast: false`). */
-  toastId: number | null;
-  tone: ToastTone;
-} | null = null;
-
-/** True when `message` (as shown, after the error filter) was announced within the repeat window. */
-export function justAnnounced(message: string): boolean {
-  return (
-    lastSpoken != null &&
-    Date.now() - lastSpoken.at < REPEAT_WINDOW_MS &&
-    (lastSpoken.message === message ||
-      lastSpoken.message === plainError(message))
-  );
-}
-
-/**
- * A repeat is absorbed only when it adds nothing: the same text is still
- * standing as a toast, or a handler spoke its refusal without a toast and the
- * caller re-announces the same result.
- */
-function repeatsStanding(
-  message: string,
-  tone: ToastTone,
-  standing: FeedbackToast | null,
-): boolean {
-  if (!lastSpoken || !justAnnounced(message)) return false;
-  if (tone === "error" && lastSpoken.tone !== "error") return false;
-  return lastSpoken.toastId != null
-    ? standing?.id === lastSpoken.toastId
-    : lastSpoken.tone === "error";
-}
-
-export function resetFeedbackRepeatForTests(): void {
-  lastSpoken = null;
-}
-
-type FeedbackInput =
-  | { kind: "public"; rawMessage: string; options: AnnounceOptions }
-  | {
-      kind: "jobs";
-      message: string;
-      verifiedToast: string;
-      action: ToastAction | null;
-      failure: boolean;
-      ownedOutcome: boolean;
-    };
-
-const MERGE_CAP = 25;
-
-/** How soon after its Undo lapsed a toast still takes the next edit of its kind (the head moves before the producer announces). */
-const LAPSE_MERGE_MS = 1500;
-
-const MERGE_NOUNS: Record<ToastKind, readonly [string, string]> = {
-  cut: ["cut", "cuts"],
-  delete: ["delete", "deletes"],
-  split: ["split", "splits"],
-};
-
-/** The standing toast's edits plus this one, when both are plain edits of one kind that follow each other. */
-function mergedEdits(
-  standing: FeedbackToast | null,
-  options: AnnounceOptions,
-  tone: ToastTone,
-  baseHead: HistoryEntryId | null,
-): MergedEdits | null {
-  if (
-    !standing ||
-    !options.kind ||
-    !options.undo ||
-    tone !== "status" ||
-    options.action ||
-    options.reverse ||
-    options.reopen ||
-    options.gesture ||
-    standing.kind !== options.kind ||
-    standing.tone !== "status" ||
-    standing.undo === options.undo ||
-    standing.action ||
-    standing.reverse ||
-    standing.reopen ||
-    standing.gesture
-  )
-    return null;
-  const lapsed =
-    !standing.undo &&
-    standing.lapsed &&
-    !standing.lapsed.undone &&
-    baseHead === options.undo &&
-    Date.now() - standing.lapsed.at < LAPSE_MERGE_MS
-      ? standing.lapsed.entries
-      : null;
-  if (!standing.undo && !lapsed) return null;
-  if (
-    standing.undo &&
-    baseHead !== standing.undo &&
-    baseHead !== standing.baseHead &&
-    baseHead !== options.undo
-  )
-    return null;
-  const earlier = lapsed ?? standing.merged?.entries ?? [standing.undo!];
-  if (earlier.length >= MERGE_CAP) return null;
-  return { entries: [options.undo, ...earlier] };
-}
-
-export function mergedToastLabel(kind: ToastKind, count: number): string {
-  return `${count} ${MERGE_NOUNS[kind][1]}`;
-}
-
-function feedbackPatch(s: DawStore, input: FeedbackInput): Partial<DawStore> {
-  const options: AnnounceOptions =
-    input.kind === "public"
-      ? input.options
-      : input.verifiedToast
-        ? {}
-        : { toast: false, tone: input.failure ? "error" : "status" };
-  const id = s.statusAnnouncementSeq + 1;
-  const tone = options.tone ?? "status";
-  const message =
-    input.kind === "jobs"
-      ? input.message
-      : tone === "error"
-        ? plainError(input.rawMessage)
-        : input.rawMessage;
-  const showToast = message !== "" && options.toast !== false;
-  if (
-    !(input.kind === "jobs" && input.ownedOutcome) &&
-    message !== "" &&
-    !options.undo &&
-    !options.reverse &&
-    !options.reopen &&
-    !options.gesture &&
-    !options.action &&
-    repeatsStanding(message, tone, s.feedbackToast)
-  )
-    return {};
-  if (message !== "")
-    lastSpoken = {
-      message,
-      at: Date.now(),
-      toastId: showToast ? id : null,
-      tone,
-    };
-  const baseHead = s.project?.history?.head_id ?? null;
-  const merged = showToast
-    ? mergedEdits(s.feedbackToast, options, tone, baseHead)
-    : null;
-  return {
-    statusAnnouncement: message,
-    statusAnnouncementSeq: id,
-    ...(showToast
-      ? {
-          feedbackToast: {
-            id,
-            message:
-              merged && options.kind
-                ? mergedToastLabel(options.kind, merged.entries.length)
-                : input.kind === "jobs"
-                  ? input.verifiedToast
-                  : message,
-            tone,
-            undo: options.undo ?? null,
-            baseHead,
-            reverse: options.reverse ?? null,
-            onUndone: options.onUndone,
-            reopen: options.reopen,
-            returnFocus: options.returnFocus ?? null,
-            dwellMs: options.dwellMs ?? null,
-            gesture: options.gesture === true,
-            action:
-              (input.kind === "jobs" ? input.action : options.action) ?? null,
-            kind: options.kind ?? null,
-            merged,
-            lapsed: null,
-          },
-        }
-      : {}),
-  };
-}
-
-function spokenResultsPatch(s: DawStore, jobIds: readonly string[]) {
-  const spoken = new Set(jobIds);
-  return {
-    spokenJobResultIds: [
-      ...s.spokenJobResultIds.filter((id) => !spoken.has(id)),
-      ...jobIds,
-    ].slice(-SPOKEN_JOB_RESULT_LIMIT),
-  };
-}
-
-/** A toast that narrates a gesture ends with the gesture or the mode. */
-function endGestureToast(
-  s: Pick<DawStore, "feedbackToast">,
-): Pick<DawStore, "feedbackToast"> | Record<string, never> {
-  return s.feedbackToast?.gesture ? { feedbackToast: null } : {};
 }
 
 /** Save the waveform view of the open project (per browser). */
@@ -523,7 +330,7 @@ export const createUiSlice: StateCreator<DawStore, [], [], UiSlice> = (
         return feedbackPatch(s, { kind: "public", rawMessage, options });
       }),
     endGestureFeedback: () => {
-      lastSpoken = null;
+      resetFeedbackRepeatForTests();
       set(endGestureToast);
     },
     dismissFeedbackToast: (id) =>
@@ -613,7 +420,13 @@ export const createUiSlice: StateCreator<DawStore, [], [], UiSlice> = (
           return {};
         const jobFeedback = new Map(s.jobFeedback);
         if (outcome.kind === "cancelled-empty") jobFeedback.delete(owner.jobId);
-        else jobFeedback.set(owner.jobId, { kind: "ready", outcome });
+        else
+          jobFeedback.set(
+            owner.jobId,
+            owner.surface
+              ? { kind: "ready", outcome, surface: owner.surface }
+              : { kind: "ready", outcome },
+          );
         finished = true;
         return { jobFeedback };
       });
@@ -659,8 +472,7 @@ export const createUiSlice: StateCreator<DawStore, [], [], UiSlice> = (
             }
           } else if (
             (!spoken || !chipTerminal) &&
-            (id === undefined ||
-              jobFeedback.get(id)?.kind !== "failure-delivered")
+            (id === undefined || !toastOwned(jobFeedback.get(id)))
           ) {
             live.set(id, copy);
           }
@@ -669,6 +481,8 @@ export const createUiSlice: StateCreator<DawStore, [], [], UiSlice> = (
         let verifiedAction: ToastAction | null = null;
         const delivered: string[] = [];
         let failure = false;
+        const toastFailures: string[] = [];
+        const toastFocus: ((() => HTMLElement | null) | null)[] = [];
         for (const [id, record] of jobFeedback) {
           if (record.kind === "deferred") {
             if (
@@ -685,10 +499,16 @@ export const createUiSlice: StateCreator<DawStore, [], [], UiSlice> = (
               delivered.push(id);
               jobFeedback.delete(id);
               live.set(id, record.outcome.copy);
+              if (record.surface === "toast") toastFocus.push(null);
             } else {
               failure = true;
               jobFeedback.set(id, { kind: "failure-delivered" });
-              live.set(id, plainError(record.outcome.copy));
+              const copy = plainError(record.outcome.copy);
+              live.set(id, copy);
+              if (record.surface === "toast") {
+                toastFailures.push(copy);
+                toastFocus.push(record.outcome.returnFocus ?? null);
+              }
             }
           }
         }
@@ -702,8 +522,13 @@ export const createUiSlice: StateCreator<DawStore, [], [], UiSlice> = (
           ...feedbackPatch(s, {
             kind: "jobs",
             message: joinJobCopy([...live.values()]),
-            verifiedToast: joinJobCopy(verified),
-            action: verified.length === 1 ? verifiedAction : null,
+            toastCopy: joinJobCopy([...verified, ...toastFailures]),
+            toastFailure: toastFailures.length > 0,
+            returnFocus: toastFocus.length === 1 ? toastFocus[0]! : null,
+            action:
+              verified.length === 1 && toastFailures.length === 0
+                ? verifiedAction
+                : null,
             failure,
             ownedOutcome: failure || delivered.length > 0,
           }),

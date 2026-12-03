@@ -904,3 +904,112 @@ it("leaves a mix rebuild's progress to the mix update announcement", () => {
   expect(useDawStore.getState().statusAnnouncementSeq).toBe(seq);
   expect(useDawStore.getState().statusAnnouncement).toBe("");
 });
+
+describe("toast-surface job outcomes", () => {
+  const FAIL = "Couldn't export the full mix. Try Export again.";
+
+  function beginToastResult(jobId: string) {
+    const owner = {
+      start: st().beginJobResultStart("bounce"),
+      jobId,
+      surface: "toast" as const,
+    };
+    expect(st().bindJobResultStart(owner)).toBe(true);
+    return owner;
+  }
+
+  it("toasts a failure once as an error, without the chip's failed line", () => {
+    const b1 = beginToastResult("b1");
+    mountProbe();
+    const origin = document.createElement("button");
+    const returnFocus = () => origin;
+    act(() => {
+      st().setActivityJob(bounceChip("b1", "running", "Mixing bounce…"));
+    });
+    expect(spoken()).not.toContain("Mixing bounce…");
+    const seq = st().statusAnnouncementSeq;
+    act(() => {
+      st().finishJobResult(b1, { kind: "failure", copy: FAIL, returnFocus });
+      st().setActivityJob(
+        bounceChip("b1", "error", "Command '[ffmpeg]' returned non-zero"),
+      );
+    });
+    expect(st().statusAnnouncementSeq).toBe(seq + 1);
+    expect(spoken()).toBe(FAIL);
+    expect(st().feedbackToast).toMatchObject({
+      message: FAIL,
+      tone: "error",
+      action: null,
+    });
+    expect(st().feedbackToast?.returnFocus).toBe(returnFocus);
+    act(() => st().setActivityRunningCount(1));
+    expect(st().statusAnnouncementSeq).toBe(seq + 1);
+    expect(spoken()).not.toMatch(/Activity failed|Command/);
+  });
+
+  it("holds a cancel outcome for the chip and speaks only the outcome", () => {
+    const b1 = beginToastResult("b1");
+    mountProbe();
+    act(() => {
+      st().setActivityJob(bounceChip("b1", "running", "Mixing bounce…"));
+      st().finishJobResult(b1, { kind: "verified", copy: "Export cancelled." });
+    });
+    expect(spoken()).not.toContain("Mixing bounce…");
+    expect(st().jobFeedback.get("b1")).toMatchObject({
+      kind: "ready",
+      surface: "toast",
+    });
+    act(() => {
+      st().setActivityJob(bounceChip("b1", "running", "Still mixing…"));
+    });
+    expect(spoken()).not.toContain("Still mixing…");
+    const seq = st().statusAnnouncementSeq;
+    act(() => {
+      st().setActivityJob(bounceChip("b1", "cancelled", "Cancelled"));
+    });
+    expect(st().statusAnnouncementSeq).toBe(seq + 1);
+    expect(spoken()).toBe("Export cancelled.");
+    expect(st().feedbackToast).toMatchObject({
+      message: "Export cancelled.",
+      tone: "status",
+    });
+    expect(spoken()).not.toMatch(/was cancelled/);
+  });
+
+  it("speaks the chip again once a toast owner is released unverified", () => {
+    const b1 = beginToastResult("b1");
+    mountProbe();
+    act(() => {
+      st().setActivityJob(bounceChip("b1", "running", "Mixing bounce…"));
+    });
+    expect(spoken()).not.toContain("Mixing bounce…");
+    act(() => {
+      st().releaseJobResultStart(b1.start, b1);
+      st().setActivityJob(bounceChip("b1", "running", "Still mixing…"));
+    });
+    expect(spoken()).toContain("Still mixing…");
+  });
+
+  it("toasts a failure beside a row export's result as an error with no action", () => {
+    const b1 = beginToastResult("b1");
+    const row = beginResult("row");
+    mountProbe();
+    const action = { label: "Download", run: () => undefined };
+    act(() => {
+      st().finishJobResult(row, {
+        kind: "verified",
+        copy: "Exported 2 Broadcast audio files.",
+        action,
+      });
+      st().finishJobResult(b1, { kind: "failure", copy: FAIL });
+    });
+    expect(st().feedbackToast).toMatchObject({
+      tone: "error",
+      action: null,
+    });
+    expect(st().feedbackToast?.message).toContain(FAIL);
+    expect(st().feedbackToast?.message).toContain(
+      "Exported 2 Broadcast audio files.",
+    );
+  });
+});

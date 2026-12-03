@@ -25,8 +25,10 @@ export const TOAST_COPY = {
   "clipBleed.restoreUndone": "Restore choice undone",
   "deliver.cancelExportFailed": (detail: string) =>
     `Couldn't cancel the export. ${detail}`,
+  "deliver.cancellingExport": "Cancelling export…",
   "deliver.copyFailed": (what: string) =>
     `Could not copy ${what}. Select it and copy by hand.`,
+  "deliver.exportCancelled": "Export cancelled.",
   "deliver.exportCopyChanged":
     "That export changed. Refresh the file list and try again.",
   "deliver.exportCopyExists":
@@ -37,6 +39,11 @@ export const TOAST_COPY = {
     "This computer couldn't open a folder picker. Use Download in your browser.",
   "deliver.exportCopySaved": "Export copy saved.",
   "deliver.exportFailed": (detail: string) => `Export failed. ${detail}`,
+  "deliver.exportLostTrack":
+    "Lost track of the export. It may still finish; check Deliver.",
+  "deliver.exportSubjectFailed": (subject: string) =>
+    `Couldn't export ${subject}. Try Export again.`,
+  "deliver.exporting": (subject: string) => `Exporting ${subject}…`,
   "deliver.undoNeedsEditor": "Undo needs Editor access",
   "ducking.lowering": "Lowering music under speech...",
   "ducking.queued":
