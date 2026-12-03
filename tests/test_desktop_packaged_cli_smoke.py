@@ -21,16 +21,34 @@ def test_runs_native_launcher_in_scratch_and_propagates_its_failure(
     fixture = tmp_path / "episode.sharecut"
     fixture.write_text("fixture", encoding="utf-8")
     bundle_dir = tmp_path / "bundles"
-    app_launcher = bundle_dir / "macos/Sharecut Studio Dev.app/Contents/MacOS/sharecut-sidecar"
-    installer = bundle_dir / "nsis/SharecutStudioDev-setup.exe"
-    artifact = app_launcher if kind == "app" else installer
-    artifact.parent.mkdir(parents=True)
-    artifact.touch()
+    installer = bundle_dir / (
+        "Sharecut Studio Dev.dmg" if kind == "app" else "SharecutDev-setup.exe"
+    )
+    installer.parent.mkdir()
+    installer.touch()
     run_child = subprocess.run
     invocations = []
 
     def run(command, **options):
         invocations.append(command)
+        assert options["check"] is True
+        if command[0] == "hdiutil":
+            if command[1] == "attach":
+                mount = Path(command[-2])
+                assert command[2:] == [
+                    "-readonly",
+                    "-nobrowse",
+                    "-mountpoint",
+                    str(mount),
+                    str(installer),
+                ]
+                assert mount.is_dir()
+                launcher = mount / "Sharecut Studio Dev.app/Contents/MacOS/sharecut-sidecar"
+                launcher.parent.mkdir(parents=True)
+                launcher.touch()
+            else:
+                assert command == ["hdiutil", "detach", invocations[0][-2]]
+            return
         if command[0] == "7z":
             output = Path(command[3][2:])
             assert command == ["7z", "x", "-y", f"-o{output}", str(installer)]
@@ -39,7 +57,11 @@ def test_runs_native_launcher_in_scratch_and_propagates_its_failure(
             return
         project = Path(command[-1])
         scratch = project.parent
-        launcher = app_launcher if kind == "app" else scratch / "payload/podcast.exe"
+        launcher = (
+            scratch / "dmg/Sharecut Studio Dev.app/Contents/MacOS/sharecut-sidecar"
+            if kind == "app"
+            else scratch / "payload/podcast.exe"
+        )
         mode = ["--cli"] if kind == "app" else []
         assert command == [str(launcher), *mode, "info", "--project", str(project)]
         assert launcher.is_file()
@@ -56,6 +78,6 @@ def test_runs_native_launcher_in_scratch_and_propagates_its_failure(
         assert raised.value.returncode == status
     else:
         smoke.smoke(kind, bundle_dir, fixture)
-    assert len(invocations) == (1 if kind == "app" else 2)
-    assert not Path(invocations[-1][-1]).exists()
+    assert len(invocations) == (3 if kind == "app" else 2)
+    assert not Path(invocations[1][-1]).exists()
     assert fixture.read_text(encoding="utf-8") == "fixture"

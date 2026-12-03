@@ -108,17 +108,50 @@ def test_desktop_can_dispatch_unsigned_packaged_cli_smoke() -> None:
     assert "secrets" not in smoke
 
 
-def test_release_runs_packaged_cli_smoke_after_signing_cleanup_before_upload() -> None:
-    steps = load_github_yaml(BUILD)["jobs"]["bundle"]["steps"]
-    names = [step.get("name") for step in steps]
-    assert "Smoke packaged CLI" in names
-    smoke = steps[names.index("Smoke packaged CLI")]
-    assert smoke["if"] == "matrix.bundle == 'app' || matrix.bundle == 'nsis'"
-    assert smoke["run"] == 'python scripts/desktop/smoke_packaged_cli.py "$BUNDLE_KIND"'
+def test_release_smokes_installer_artifacts_outside_the_signing_job() -> None:
+    jobs = load_github_yaml(BUILD)["jobs"]
+    bundle = jobs["bundle"]
+    assert "smoke_packaged_cli.py" not in str(bundle)
+    installer = next(step for step in bundle["steps"] if step.get("name") == "Upload installer")
+
+    verify = jobs["verify-source"]["steps"]
+    upload = next(
+        step for step in verify if step.get("name") == "Upload packaged CLI smoke harness"
+    )
+    assert upload["if"] == "steps.plan.outputs.smoke_required == 'true'"
+    assert upload["uses"] == "actions/upload-artifact@v7"
+    harness_files = [
+        "scripts/desktop/smoke_packaged_cli.py",
+        "tests/fixtures/aligned_dialogue/episode.sharecut",
+    ]
+    assert upload["with"]["path"].splitlines() == harness_files
+    names = [step.get("name") for step in verify]
+    assert names.index("Verify source reachable from protected main") < verify.index(upload)
+
+    job = jobs["smoke-packaged-cli"]
+    assert job["needs"] == ["verify-source", "bundle"]
+    assert job["if"] == (
+        "${{ needs.verify-source.outputs.smoke_required == 'true' "
+        "&& needs.bundle.result == 'success' }}"
+    )
+    assert job["runs-on"] == "${{ matrix.os }}"
+    assert job["permissions"] == {"contents": "read", "actions": "read"}
+    assert job["strategy"] == {
+        "fail-fast": False,
+        "matrix": "${{ fromJSON(needs.verify-source.outputs.smoke_matrix) }}",
+    }
+    assert {"environment", "secrets", "continue-on-error"}.isdisjoint(job)
+    assert "secrets." not in str(job)
+    assert "actions/checkout" not in str(job)
+
+    _, harness, package, smoke = job["steps"]
+    assert harness["uses"] == package["uses"] == "actions/download-artifact@v8"
+    assert harness["with"] == {"name": upload["with"]["name"], "path": "smoke-harness"}
+    assert package["with"] == {"name": installer["with"]["name"], "path": "installer"}
+    script, fixture = (f"smoke-harness/{file}" for file in harness_files)
+    assert smoke["run"] == f'python {script} "$BUNDLE_KIND" installer {fixture}'
     assert smoke["env"] == {"BUNDLE_KIND": "${{ matrix.bundle }}"}
-    assert names.index("Clean up Apple keychain") < names.index("Smoke packaged CLI")
-    assert names.index("Clean up Windows signing material") < names.index("Smoke packaged CLI")
-    assert names.index("Smoke packaged CLI") < names.index("Upload installer")
+    assert all({"if", "continue-on-error"}.isdisjoint(step) for step in job["steps"])
 
 
 def run_platform_plan(tmp_path: Path, platforms: str) -> tuple[subprocess.CompletedProcess, dict]:
@@ -135,7 +168,8 @@ def run_platform_plan(tmp_path: Path, platforms: str) -> tuple[subprocess.Comple
     outputs = {}
     for line in output.read_text(encoding="utf-8").splitlines():
         key, _, value = line.partition("=")
-        outputs[key] = json.loads(value)["include"]
+        parsed = json.loads(value)
+        outputs[key] = parsed["include"] if isinstance(parsed, dict) else parsed
     return result, outputs
 
 
@@ -193,6 +227,10 @@ def test_platform_plan_all_builds_every_leg(tmp_path: Path) -> None:
         "macos-intel",
         "macos-arm64",
     ]
+    assert outputs["smoke_required"] is True
+    assert outputs["smoke_matrix"] == [
+        {key: row[key] for key in ("os", "name", "bundle", "artifact")} for row in bundle[1:]
+    ]
 
 
 def test_platform_plan_empty_means_all(tmp_path: Path) -> None:
@@ -208,6 +246,13 @@ def test_platform_plan_subset_keeps_canonical_order_and_dedupes(tmp_path: Path) 
     assert result.returncode == 0, result.stderr
     assert [row["name"] for row in outputs["bundle_matrix"]] == ["linux-appimage", "windows-nsis"]
     assert [row["name"] for row in outputs["prepare_matrix"]] == ["linux", "windows"]
+
+
+def test_platform_plan_linux_only_omits_packaged_cli_smoke(tmp_path: Path) -> None:
+    result, outputs = run_platform_plan(tmp_path, "linux")
+    assert result.returncode == 0, result.stderr
+    assert outputs["smoke_required"] is False
+    assert outputs["smoke_matrix"] == []
 
 
 def test_platform_plan_prepare_rows_agree_with_bundle_rows(tmp_path: Path) -> None:
@@ -490,12 +535,16 @@ def test_signing_hooks_fail_closed_and_keep_artifact_names() -> None:
     assert "sharecut-linux-appimage" in text
     assert "sharecut-windows-nsis" in text
     assert "sharecut-macos-x64-dmg" in text
-    assert "name: ${{ matrix.artifact }}" in text
+    assert [
+        step["name"]
+        for step in job["steps"]
+        if step.get("uses", "").startswith("actions/upload-artifact@")
+        and step["with"]["name"] == "${{ matrix.artifact }}"
+    ] == ["Upload installer"]
     assert (
         "if: ${{ needs.verify-source.outputs.trusted == 'true' && inputs.sign && "
         "matrix.bundle == 'nsis' && steps.signing.outputs.windows == 'yes' }}" in text
     )
-    assert text.count("name: ${{ matrix.artifact }}") == 1
     assert "sign_windows_authenticode.sh" in text
     assert "signed: ${signed}" in text
     assert "signed=attempted" in text
@@ -601,6 +650,8 @@ def test_source_trust_is_verified_before_any_repo_code_or_secrets() -> None:
         "updater": "${{ steps.updater.outputs.updater }}",
         "prepare_matrix": "${{ steps.plan.outputs.prepare_matrix }}",
         "bundle_matrix": "${{ steps.plan.outputs.bundle_matrix }}",
+        "smoke_matrix": "${{ steps.plan.outputs.smoke_matrix }}",
+        "smoke_required": "${{ steps.plan.outputs.smoke_required }}",
     }
 
     steps = verify["steps"]
@@ -700,6 +751,7 @@ def test_public_reusable_workflow_has_no_hosted_release_operations() -> None:
         "verify-source",
         "prepare-extension-runtime",
         "bundle",
+        "smoke-packaged-cli",
     }
     assert "PODCAST_OBJECT_STORE_" not in text
     assert "upload_release" not in text

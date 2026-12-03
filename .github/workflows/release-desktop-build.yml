@@ -133,6 +133,8 @@ jobs:
       updater: ${{ steps.updater.outputs.updater }}
       prepare_matrix: ${{ steps.plan.outputs.prepare_matrix }}
       bundle_matrix: ${{ steps.plan.outputs.bundle_matrix }}
+      smoke_matrix: ${{ steps.plan.outputs.smoke_matrix }}
+      smoke_required: ${{ steps.plan.outputs.smoke_required }}
     steps:
       - name: Plan platform matrix
         id: plan
@@ -189,8 +191,14 @@ jobs:
                   {"os": bundle[k]["os"], "name": k, "bundle": bundle[k]["bundle"], "triple": bundle[k]["triple"]}
                   for k in wanted
               ]
+              smoke = [
+                  {field: bundle[k][field] for field in ("os", "name", "bundle", "artifact")}
+                  for k in wanted if bundle[k]["bundle"] in ("app", "nsis")
+              ]
               out.write("prepare_matrix=" + json.dumps({"include": prepare}) + "\n")
               out.write("bundle_matrix=" + json.dumps({"include": [bundle[k] for k in wanted]}) + "\n")
+              out.write("smoke_matrix=" + json.dumps({"include": smoke}) + "\n")
+              out.write("smoke_required=" + json.dumps(bool(smoke)) + "\n")
           print("platforms:", ", ".join(wanted))
           PY
 
@@ -260,6 +268,17 @@ jobs:
             printf 'source_sha=%s\n' "$candidate"
             printf 'trusted=%s\n' "$trusted"
           } >> "$GITHUB_OUTPUT"
+
+      - name: Upload packaged CLI smoke harness
+        if: steps.plan.outputs.smoke_required == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: packaged-cli-smoke-harness
+          path: |
+            scripts/desktop/smoke_packaged_cli.py
+            tests/fixtures/aligned_dialogue/episode.sharecut
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Record platform plan
         env:
@@ -951,12 +970,6 @@ jobs:
           set +x
           rm -f "${RUNNER_TEMP}"/sharecut-authenticode*.pfx || true
 
-      - name: Smoke packaged CLI
-        if: matrix.bundle == 'app' || matrix.bundle == 'nsis'
-        env:
-          BUNDLE_KIND: ${{ matrix.bundle }}
-        run: python scripts/desktop/smoke_packaged_cli.py "$BUNDLE_KIND"
-
       - name: Upload installer
         uses: actions/upload-artifact@v7
         with:
@@ -1008,3 +1021,40 @@ jobs:
           if [[ -n "$VERSION" ]]; then
             printf 'version: %s\n' "$VERSION" >> "$GITHUB_STEP_SUMMARY"
           fi
+
+  smoke-packaged-cli:
+    # Launching a packaged CLI may load extension code. Use a fresh runner with
+    # only artifact access and no signing environment or checkout credentials.
+    name: smoke-${{ matrix.name }}
+    if: ${{ needs.verify-source.outputs.smoke_required == 'true' && needs.bundle.result == 'success' }}
+    needs: [verify-source, bundle]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.verify-source.outputs.smoke_matrix) }}
+    steps:
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Download packaged CLI smoke harness
+        uses: actions/download-artifact@v8
+        with:
+          name: packaged-cli-smoke-harness
+          path: smoke-harness
+
+      - name: Download installer
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ matrix.artifact }}
+          path: installer
+
+      - name: Smoke packaged CLI
+        shell: bash
+        env:
+          BUNDLE_KIND: ${{ matrix.bundle }}
+        run: python smoke-harness/scripts/desktop/smoke_packaged_cli.py "$BUNDLE_KIND" installer smoke-harness/tests/fixtures/aligned_dialogue/episode.sharecut
