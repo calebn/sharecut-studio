@@ -425,6 +425,11 @@
   background: var(--color-bg-raised);
 }
 
+.rv-stage[data-layout="phone"] .sys-actions--dock .sys-actions-primary--dock {
+  flex: 0 0 auto;
+  padding: 0 var(--space-1);
+}
+
 @container (width > 48rem) {
   .rv-stage:not([data-layout="phone"]) .rv-main {
     grid-template-rows: minmax(0, 1fr);

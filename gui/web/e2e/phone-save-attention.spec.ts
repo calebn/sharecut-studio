@@ -255,6 +255,7 @@ const SWEEP = [
   { width: 320, root: 16 },
   { width: 360, root: 16 },
   { width: 390, root: 16 },
+  { width: 430, root: 16 },
   { width: 700, root: 16 },
   { width: 820, root: 16 },
   { width: 1280, root: 16 },
@@ -308,9 +309,9 @@ test.describe("A failed save never overflows the header", () => {
       expect(fit.scrolls).toBe(false);
       expect(fit.pageScrolls).toBe(false);
       expect(fit.farthest).toBeLessThanOrEqual(fit.viewport + 0.5);
-      const roomy = width / root >= 24;
+      const roomy = width / root >= 26;
       if (roomy && width < 700) expect(fit.wordsWidth).toBeGreaterThan(20);
-      if (width / root < 22) expect(fit.wordsWidth).toBeLessThan(5);
+      if (width / root < 26) expect(fit.wordsWidth).toBeLessThan(5);
       await expect(
         status.getByRole("button", { name: /^Retry/ }),
       ).toBeVisible();
