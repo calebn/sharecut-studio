@@ -205,12 +205,13 @@ drags detent at soft boundaries ([round 4b](touch-editor-decisions.md#touch-gram
 ## Layout (Reaper-style)
 
 The Player button toggles between **Play** and **Pause**. The palette command
-**Pause and return** (`transport.stop`) pauses playback and moves the playhead
-back to where playback began. Both actions are unavailable while the project
-loads. An empty project prevents a new Play. If the last track disappears during
-playback, **Pause** stays available. **Pause and return** stays available during
-playback and while a start position is retained after Pause. Once the project
-loads, one track enables both actions, regardless of duration or mute.
+**Pause and return** (`transport.stop`) pauses playback. It returns the playhead
+to the last playback start when that position is available. Both actions are
+unavailable while the project loads. An empty project prevents a new Play. If the
+last track disappears during playback, **Pause** stays available. **Pause and
+return** stays available during playback and while a start position is retained
+after Pause. Once the project loads, one track enables both actions, regardless
+of duration or mute.
 
 | Region | Content |
 |--------|---------|
