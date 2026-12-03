@@ -47,14 +47,19 @@ def kit_save_tool(name: str, entries: list[dict[str, Any]]) -> str:
     return to_json(save_kit(KitStore(), SegmentStore(), name, parsed).wire())
 
 
-def kit_apply_tool(project_path: str, kit_id: str, dry_run: bool = False) -> str:
+def kit_apply_tool(
+    project_path: str, kit_id: str, dry_run: bool = False, expected_plan_token: str | None = None
+) -> str:
     """Put every segment of a kit on an episode, in order (``podcast kit apply``).
 
     Each entry is an ``InsertSegment`` on the document plane (journaled, shown in Studio, later
     content ripples), so ``end`` means the end after the earlier entries. There is no compound
     command: every entry is its own undo step, ``undo_steps`` in the result says how many.
     Use ``dry_run=true`` first: it runs the whole kit on a copy, reports each entry's effect
-    and the new duration, and changes nothing (not even a legacy project rename). An unknown
+    and the new duration, and changes nothing (not even a legacy project rename). Pass the
+    returned ``plan_token`` as ``expected_plan_token`` to refuse changes to the reviewed
+    timeline or resolved kit before the first entry (``kit_plan_changed``). If that happens,
+    run the dry run again and review the new plan. An unknown
     kit, a segment or pinned version missing from the library, changed segment audio and any
     refusal the copy run finds are reported before anything is written. A failure of the
     write itself (disk, lock, conflict) can still stop the apply after earlier entries went
@@ -64,7 +69,13 @@ def kit_apply_tool(project_path: str, kit_id: str, dry_run: bool = False) -> str
     ``segment_write_failed``.
     """
     return to_json(
-        submit_kit_apply(project_path, kit_id, dry_run=dry_run, client_id="mcp:host").wire()
+        submit_kit_apply(
+            project_path,
+            kit_id,
+            dry_run=dry_run,
+            expected_plan_token=expected_plan_token,
+            client_id="mcp:host",
+        ).wire()
     )
 
 

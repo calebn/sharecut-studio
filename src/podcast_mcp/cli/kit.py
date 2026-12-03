@@ -148,9 +148,14 @@ def kit_apply_cmd(
     project: Path = typer.Argument(..., help="Path to episode.sharecut"),
     dry_run: bool = typer.Option(False, "--dry-run", help="Report what would move; change nothing"),
     as_json: bool = typer.Option(False, "--json", help="The result as JSON"),
+    plan_token: str | None = typer.Option(
+        None, "--plan-token", help="Apply only if the plan still matches this dry run's token."
+    ),
 ) -> None:
     """Put every segment of a kit on an episode, in order. Each segment is its own undo step."""
-    result = submit_kit_apply(project, kit_id, dry_run=dry_run, client_id="cli").wire()
+    result = submit_kit_apply(
+        project, kit_id, dry_run=dry_run, expected_plan_token=plan_token, client_id="cli"
+    ).wire()
     if as_json:
         typer.echo(_json(result))
         return
@@ -166,6 +171,8 @@ def kit_apply_cmd(
         f"{result['timeline_duration_before_sec']:g} s to "
         f"{result['timeline_duration_after_sec']:g} s. {tail}"
     )
+    if dry_run:
+        typer.echo(f"Run again with --plan-token {result['plan_token']} to apply this preview.")
 
 
 @kit_app.command("offer")

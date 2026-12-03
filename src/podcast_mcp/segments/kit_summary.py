@@ -23,10 +23,11 @@ from podcast_mcp.util.coded_error import CodedValueError
 
 @dataclass(frozen=True)
 class ResolvedEntry:
-    """A kit entry with the segment version it will use."""
+    """A kit entry with the identity of the checked segment it will use."""
 
     entry: KitEntry
     version: int
+    content_sha256: str
 
 
 @dataclass(frozen=True)
@@ -84,12 +85,13 @@ def resolve_kit(kit: KitFile, store: SegmentStore) -> list[ResolvedEntry]:
     missing = find_missing(kit, store)
     if missing:
         raise CodedValueError(missing_text(missing), code="kit_segment_missing")
-    resolved = [
-        ResolvedEntry(e, store.resolve_version(e.segment_id, e.version)) for e in kit.entries
+    pinned = [
+        (entry, store.resolve_version(entry.segment_id, entry.version)) for entry in kit.entries
     ]
-    for item in resolved:
-        store.get(item.entry.segment_id, item.version)
-    return resolved
+    return [
+        ResolvedEntry(entry, version, store.get(entry.segment_id, version).content_sha256)
+        for entry, version in pinned
+    ]
 
 
 def entry_row(position: int, entry: KitEntry, store: SegmentStore) -> dict[str, Any]:
