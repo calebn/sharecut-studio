@@ -500,7 +500,7 @@ def get_record_upload_status(
     with guest_boundary(log, "record upload"):
         uploader, session, session_id, share_id, _ws = _guest_upload_ctx(token)
         pid = _require_guest_lease(session, share_id, x_record_participant, x_record_lease)
-        return uploader.status(session_id=session_id, participant_id=pid)
+        return dict(uploader.status(session_id=session_id, participant_id=pid))
 
 
 @router.post("/api/rec/{token}/upload")

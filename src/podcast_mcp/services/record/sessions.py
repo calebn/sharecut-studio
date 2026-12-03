@@ -7,6 +7,7 @@ import logging
 import re
 import threading
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +29,7 @@ _summaries_lock = threading.Lock()
 _SESSION_ID = re.compile(r"^rec-([0-9a-f]{12})-")
 
 
-def _session_rows(project: EpisodeProject) -> dict[str, list[dict[str, Any]]]:
+def _session_rows(project: EpisodeProject) -> Mapping[str, list[dict[str, Any]]]:
     rows: dict[str, list[dict[str, Any]]] = {}
     for row in list_shares(project):
         sid = str(row.get("session_id") or "")
@@ -85,7 +86,7 @@ def _summaries_path(workspace: Path) -> Path:
     return workspace_artifacts_dir(workspace) / _SUMMARIES_NAME
 
 
-def _read_summaries(workspace: Path) -> dict[str, dict[str, Any]] | None:
+def _read_summaries(workspace: Path) -> Mapping[str, dict[str, Any]] | None:
     """The saved summaries; empty when there is no file, None when the file is unreadable."""
     path = _summaries_path(workspace)
     if not path.exists():
@@ -99,7 +100,7 @@ def _read_summaries(workspace: Path) -> dict[str, dict[str, Any]] | None:
     return {sid: row for sid, row in data.items() if isinstance(row, dict)}
 
 
-def _load_summaries(workspace: Path) -> dict[str, dict[str, Any]]:
+def _load_summaries(workspace: Path) -> Mapping[str, dict[str, Any]]:
     return _read_summaries(workspace) or {}
 
 
@@ -119,15 +120,16 @@ def persist_session_summary(project: EpisodeProject, session_id: str) -> None:
             return
         workspace = project.workspace_path()
         with _summaries_lock:
-            rows = _read_summaries(workspace)
-            if rows is None:
+            saved = _read_summaries(workspace)
+            if saved is None:
                 path = _summaries_path(workspace)
                 aside = path.with_name(f"{path.name}.corrupt-{time.time_ns()}")
                 path.replace(aside)
                 log.warning("unreadable record session summaries kept at %s", aside)
-                rows = {}
-            if session_id in rows:
+                saved = {}
+            if session_id in saved:
                 return
+            rows = dict(saved)
             rows[session_id] = {
                 "session_id": session_id,
                 "takes": _takes(snap),

@@ -51,8 +51,6 @@ DICT_RETURNS: dict[str, int] = {
     "document_sync/snapshot_cache.py": 1,
     "record/landing.py": 9,
     "record/service.py": 10,
-    "record/sessions.py": 3,
-    "record/upload.py": 4,
     "remote_mcp/limits.py": 1,
     "remote_mcp/protocol.py": 7,
     "remote_mcp/tools.py": 33,

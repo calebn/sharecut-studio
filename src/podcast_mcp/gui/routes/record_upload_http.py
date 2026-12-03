@@ -93,7 +93,7 @@ async def ingest_record_upload_request(
         # Re-check authorization after the (possibly slow) body read so a
         # consent change that landed mid-upload stops this part.
         before_ingest()
-    result = await asyncio.to_thread(
+    ack = await asyncio.to_thread(
         uploader.ingest_part,
         session_id=session_id,
         take_index=take_index,
@@ -110,6 +110,7 @@ async def ingest_record_upload_request(
         clipping=clipping,
         clipping_truncated=clipping_truncated,
     )
+    result: dict[str, Any] = dict(ack)
     if result.get("newly_acked") and workspace is not None:
         status_take = ROOM_TONE_TAKE_INDEX if parsed_kind == UPLOAD_KIND_ROOM_TONE else take_index
         status_segment = (
