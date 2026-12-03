@@ -12,6 +12,7 @@ import { startBounce } from "./bounceRunnerHandle";
 import { clearRegisteredCommands, execute } from "./execute";
 import {
   armRangeReason,
+  PLAY_DENIED_REASON,
   rangeActionDescriptors,
   rangeActionReason,
   registerRangeCommands,
@@ -70,7 +71,7 @@ beforeEach(() => {
   });
 });
 describe("shared range action policy and commands", () => {
-  it("lets a guest play a range while the live project is stale, since they hear the frozen review version", async () => {
+  it("lets a live guest request range playback while the project is stale", () => {
     useDawStore.setState({
       project: {
         ...p,
@@ -152,6 +153,31 @@ describe("shared range action policy and commands", () => {
     expect(reasons.get("cut")).toBe(published);
     expect(reasons.get("mute")).toBe(published);
     expect(reasons.get("comment")).toBeNull();
+  });
+  it("explains why a frozen Commenter cannot play a range without requesting audio", async () => {
+    useDawStore.setState({
+      projectPath: "share:token",
+      guestMode: "comment",
+      shareCapabilities: ["view", "play", "comment"],
+      frozenReview: true,
+      stage: "review",
+    });
+    const selection = useDawStore.getState().selection;
+    const reason =
+      "This is a published copy. Ask the host for a live link to play a range.";
+    const fetchAudio = vi.fn(async () => new Response(null, { status: 403 }));
+    vi.stubGlobal("fetch", fetchAudio);
+    const result = await execute("range.play");
+    vi.unstubAllGlobals();
+
+    expect(rangeActionReason("play")).toBe(reason);
+    expect(result).toEqual({ status: "disabled", reason });
+    expect(fetchAudio).not.toHaveBeenCalled();
+    expect(useDawStore.getState().selection).toBe(selection);
+    expect(useDawStore.getState().sourcePreview).toBeNull();
+
+    useDawStore.setState({ shareCapabilities: ["comment"] });
+    expect(rangeActionReason("play")).toBe(PLAY_DENIED_REASON);
   });
   it("lets a suggest-only commenter on Review propose a cut from the palette gate", async () => {
     useDawStore.setState({
@@ -342,6 +368,32 @@ describe("shared range action policy and commands", () => {
       endSec: 1,
     });
     vi.unstubAllGlobals();
+  });
+
+  it("requests and plays a rendered range for a live Commenter", async () => {
+    useDawStore.setState({
+      projectPath: "share:token",
+      guestMode: "comment",
+      shareCapabilities: ["view", "play", "comment"],
+      stage: "review",
+    });
+    const fetchAudio = vi.fn(async () => new Response(new Blob(["audio"])));
+    vi.stubGlobal("fetch", fetchAudio);
+    vi.stubGlobal("URL", {
+      ...URL,
+      createObjectURL: vi.fn(() => "blob:range"),
+      revokeObjectURL: vi.fn(),
+    });
+    const result = await execute("range.play");
+    vi.unstubAllGlobals();
+
+    expect(rangeActionReason("play")).toBeNull();
+    expect(result).toEqual({ status: "ok" });
+    expect(fetchAudio).toHaveBeenCalledExactlyOnceWith(
+      "/api/review/token/daw/range-audio",
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(useDawStore.getState().sourcePreview?.playing).toBe(true);
   });
 
   it("refuses to play a range on Record before it makes audio", async () => {

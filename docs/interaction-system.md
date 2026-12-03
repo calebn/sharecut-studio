@@ -174,7 +174,9 @@ queue still decides it through `rejectEdits`, which keeps the audio).
    the item shows the shortcut from the keymap outside the phone shell. Phone
    menus hide the visible keyboard hint while keeping the shortcut available
    to keyboard users. A disabled item carries its reason the same way a button
-   does.
+   does. The palette and range command read the same availability for a
+   selected range. On a published copy, **Play range** tells the guest to ask
+   the host for a live link and stays unavailable on that copy.
 5. **Menus hold choices, not state.** A menu does not host inputs or
    long-lived toggles. Those are a sheet or a panel.
 
