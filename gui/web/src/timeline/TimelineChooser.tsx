@@ -76,9 +76,8 @@ export function TimelineChooser({
   }, [total]);
 
   const [focused, setFocused] = useState<string | null>(null);
-  const [openFocus, setOpenFocus] = useState<string | null | undefined>(
-    undefined,
-  );
+  const openFocus = useRef<string | null>(null);
+  const [focusMoved, setFocusMoved] = useState(false);
   const pointerType = useRef("");
   const pickType = useRef("virtual");
   const onPointerDownCapture = (e: PointerEvent<HTMLDivElement>) => {
@@ -97,12 +96,14 @@ export function TimelineChooser({
   const onFocus = (e: FocusEvent<HTMLDivElement>) => {
     const id = chipId(e.target);
     setFocused(id);
-    setOpenFocus((first) => (first === undefined && id !== null ? id : first));
+    if (id === null) return;
+    // The chip useMenuKeyboard focused as the fan opened is the anchor; leaving
+    // it latches for this open, even if keys later return to it.
+    if (openFocus.current === null) openFocus.current = id;
+    else if (id !== openFocus.current) setFocusMoved(true);
   };
   // A finger never moves focus in the fan; only keys or assistive technology do,
   // and then the focused chip is the active one.
-  const focusMoved =
-    openFocus !== undefined && focused !== null && focused !== openFocus;
   const lifted = !view.fingerDown && view.over === null && !focusMoved;
   const over = view.over !== null ? String(view.over) : lifted ? null : focused;
   const spoke = useRef(false);

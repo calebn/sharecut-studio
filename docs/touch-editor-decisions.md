@@ -843,8 +843,10 @@ and a 10 px slop, after the iOS and Android long-press defaults it cites.
   more same-time comment pins cannot be told apart on touch. One caption names
   the chip under the finger, else the focused chip (the first chip when the fan
   opens); after a lift that picks nothing it reads "Tap an item, or tap away"
-  instead, and no chip is ringed, until a finger presses a chip or a key moves
-  focus to another one. An envelope point's caption includes its gain, a
+  instead, and no chip is ringed. It gives way to a chip's label while a finger
+  is on that chip (and returns if the finger slides off and lifts), and is gone
+  for the rest of the open once a key or assistive technology moves focus to
+  another chip. An envelope point's caption includes its gain, a
   comment's its author (cut to 16 characters), and the selected target's ends
   ", selected".
 - **Commit.** Lifting on a chip replays a tap on its target at the target's own

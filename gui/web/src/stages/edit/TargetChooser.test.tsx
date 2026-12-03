@@ -462,9 +462,9 @@ describe("TargetChooser with a blank label", () => {
 });
 
 describe("TargetChooser keyboard ring while a finger is over a chip", () => {
-  it("hides the focus ring of the chips that are not over, and only while one is", () => {
+  it("hides the focus ring of the chips that are not over, only while one is over or the lift hint shows", () => {
     expect(css).toMatch(
-      /\.edit-target-chooser:has\(\[data-over\]\)\s+\.edit-target-chooser-chip:not\(\.is-over\):focus-visible \{\s*outline: none;/,
+      /\.edit-target-chooser:has\(\[data-over\], \.edit-target-chooser-caption\[data-hint\]\)\s+\.edit-target-chooser-chip:not\(\.is-over\):focus-visible \{\s*outline: none;/,
     );
   });
 });

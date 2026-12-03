@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -248,6 +249,45 @@ describe("TimelineChooser", () => {
       rerender(tree({ fingerDown: false }));
       expect(caption()).toBe("Trim start at 00:02.000");
       expect(announce).toHaveBeenCalledTimes(2);
+    });
+
+    it("keeps the hint gone once focus has moved, even when keys return to the first chip", async () => {
+      const { rerender } = show();
+      await waitFor(() => expect(chips()[0]).toHaveFocus());
+      rerender(tree({ fingerDown: false }));
+      fireEvent.keyDown(window, { key: "ArrowRight" });
+      fireEvent.keyDown(window, { key: "ArrowLeft" });
+      expect(chips()[0]).toHaveFocus();
+      expect(caption()).toBe("0.80× at 00:02.000, selected");
+      expect(chips()[0]).toHaveClass("is-over");
+      expect(document.querySelector("[data-hint]")).toBeNull();
+      fireEvent.keyDown(window, { key: "End" });
+      fireEvent.keyDown(window, { key: "Home" });
+      expect(document.querySelector("[data-hint]")).toBeNull();
+      expect(chips()[0]).toHaveClass("is-over");
+    });
+
+    it("counts a bare focus move, as assistive technology makes it, as moved", async () => {
+      const { rerender } = show();
+      await waitFor(() => expect(chips()[0]).toHaveFocus());
+      rerender(tree({ fingerDown: false }));
+      expect(caption()).toBe(HINT);
+      act(() => chips()[1].focus());
+      expect(caption()).toBe("Trim start at 00:02.000");
+      expect(chips()[1]).toHaveClass("is-over");
+      expect(document.querySelector("[data-hint]")).toBeNull();
+    });
+
+    it("speaks the hint again for a fan opened anew", async () => {
+      const first = show();
+      await waitFor(() => expect(chips()[0]).toHaveFocus());
+      first.rerender(tree({ fingerDown: false }));
+      expect(spoken()).toHaveLength(1);
+      first.unmount();
+      const second = show();
+      await waitFor(() => expect(chips()[0]).toHaveFocus());
+      second.rerender(tree({ fingerDown: false }));
+      expect(spoken()).toHaveLength(2);
     });
 
     it("closes on Escape and has no accessibility violations", async () => {

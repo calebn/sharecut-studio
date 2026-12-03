@@ -66,7 +66,8 @@ type Press = { x: number; y: number; timer: number | null };
  * A press on the surface held for `LONG_PRESS_MS` opens the fan at that point;
  * the finger sliding over a chip reports it as `over`; a lift over a chip picks
  * it; a lift elsewhere leaves the fan open with the hint; a press on the
- * surface then, or a cancelled touch, cancels. The fan starts open at
+ * surface then, or a cancelled touch, cancels. A tap on a chip after the lift
+ * picks it by its click; the router picks on the lift. The fan starts open at
  * `at` so a story can show it without a hold, unless `initialOpen` is false.
  */
 export function ChooserDemo({

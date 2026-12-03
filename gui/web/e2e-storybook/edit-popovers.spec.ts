@@ -426,6 +426,16 @@ test("Stages/Edit/TargetChooser: lifting anywhere but on a chip keeps it open wi
   await expect(caption).toHaveText(HINT);
   expect((await hintBox(page)).clipped).toBe(false);
   await expect(page.locator(`${CHIPS}.is-over`)).toHaveCount(0);
+  // A key makes the first chip's ring eligible; the ring stays off beside the hint.
+  await page.keyboard.press("ArrowDown");
+  const first = page.locator(CHIPS).first();
+  await expect(first).toBeFocused();
+  expect(await first.evaluate((el) => el.matches(":focus-visible"))).toBe(true);
+  const rings = () =>
+    page
+      .locator(CHIPS)
+      .evaluateAll((els) => els.map((el) => getComputedStyle(el).outlineStyle));
+  expect(await rings()).toEqual(["none", "none", "none", "none"]);
   await expect(readout(page)).toHaveAttribute("data-cancels", "0");
   await expect(readout(page)).toHaveAttribute("data-picks", "0");
   await finger.down({ x: surface.x + 20, y: surface.y + 20 });
@@ -435,6 +445,25 @@ test("Stages/Edit/TargetChooser: lifting anywhere but on a chip keeps it open wi
   await expect(readout(page)).toHaveAttribute("data-picks", "0");
   await expect(readout(page)).toHaveAttribute("data-cancels", "1");
   await context.close();
+});
+
+test("Stages/Edit/TargetChooser keeps the keyboard focus ring on the focused chip while no hint shows", async ({
+  browser,
+}) => {
+  const { context, page } = await touchPage(
+    browser,
+    `${CHOOSER}--four-targets`,
+  );
+  await expect(page.getByRole("menu")).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator(CHIPS).nth(1)).toBeFocused();
+  await expect(page.locator("[data-hint]")).toHaveCount(0);
+  const ring = await page
+    .locator(CHIPS)
+    .nth(1)
+    .evaluate((el) => getComputedStyle(el).outlineStyle);
+  await context.close();
+  expect(ring).not.toBe("none");
 });
 
 test("Stages/Edit/TargetChooser lifted at large text wraps the hint inside 16 px gutters and clear of the chips", async ({
