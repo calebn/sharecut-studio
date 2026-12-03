@@ -273,6 +273,10 @@ test("Original keeps the other track playing when the lead track crosses a sourc
       );
       const firstAtJoin = held.findIndex(({ clock }) => clock === "00:01.000");
       expect(firstAtJoin).toBeGreaterThanOrEqual(0);
+      expect(firstAtJoin).toBeLessThanOrEqual(1);
+      if (firstAtJoin === 1) {
+        expect(held[0]?.clock).toMatch(/^00:00\.9[89]\d$/);
+      }
       const plateau = held.slice(firstAtJoin);
       expect(plateau.length).toBeGreaterThan(1);
       expect(plateau.every(({ clock }) => clock === "00:01.000")).toBe(true);
