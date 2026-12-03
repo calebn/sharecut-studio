@@ -15,6 +15,12 @@ function coversTimelineSec(clip: ClipRow, timelineSec: number): boolean {
   );
 }
 
+export function coversSourceSec(clip: ClipRow, sourceSec: number): boolean {
+  return (
+    sourceSec + EPS >= clip.source_start && sourceSec + EPS < clip.source_end
+  );
+}
+
 /**
  * Map a timeline second to source media time via clip dual clocks.
  * Mirrors ``clip_timeline_point_to_source`` / SessionTimeline.timeline_to_source.
@@ -81,10 +87,7 @@ export function sourcePointToTimeline(
 ): number | null {
   let best: number | null = null;
   for (const clip of clips) {
-    if (
-      sourceSec + EPS >= clip.source_start &&
-      sourceSec + EPS < clip.source_end
-    ) {
+    if (coversSourceSec(clip, sourceSec)) {
       const tl = clip.timing
         ? (clipSourceToTimeline(clip, sourceSec) ??
           clipSourceToTimeline(clip, sourceSec + EPS))

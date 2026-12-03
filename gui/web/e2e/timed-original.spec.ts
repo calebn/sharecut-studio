@@ -387,19 +387,55 @@ test("Original plays the timed clip when another placement is disjoint", async (
         .toBe(true);
     },
     switchE2eProject,
-    (prefix) => {
-      const made = timedProject(prefix, 5, 0.75, 0.75);
-      const project = JSON.parse(fs.readFileSync(made.projectPath, "utf8"));
-      project.timeline.clips.push({
-        id: "other-placement",
-        track_id: "host",
-        source_start: 0,
-        source_end: 2,
-        timeline_start: 4,
-      });
-      project.timeline.duration_sec = 6;
-      fs.writeFileSync(made.projectPath, JSON.stringify(project));
-      return made;
-    },
+    (prefix) => disjointTimedProject(prefix, 0.75, 0.75),
   );
 });
+
+test("Original Hear reaches its endpoint with another disjoint placement", async ({
+  page,
+}) => {
+  await withShareableProject(
+    async (projectPath) => {
+      await observeOriginal(page);
+      await openProject(page, projectPath);
+      await setAudition(page, "raw");
+      await page.locator('[data-clip-id="timed"] .clip-hit').click();
+      await page.keyboard.press("Shift+Space");
+      const pauses = () =>
+        page.evaluate(() => (window as ProbeWindow).rawPauses ?? []);
+      await expect.poll(async () => (await pauses()).length).toBeGreaterThan(0);
+      const [firstPause] = await pauses();
+      expect(firstPause).toBeGreaterThan(7.9);
+      expect(firstPause).toBeLessThan(8.08);
+      const samples = await page.evaluate(
+        () => (window as ProbeWindow).mediaSamples ?? [],
+      );
+      expect(
+        samples.some(
+          ({ time, clock }) =>
+            time > 6.15 && time < 6.55 && clock === "00:01.000",
+        ),
+      ).toBe(true);
+      await expect(
+        page.locator(".stage-frame-player .sys-player-now"),
+      ).toHaveText("00:02.250");
+    },
+    switchE2eProject,
+    disjointTimedProject,
+  );
+});
+
+function disjointTimedProject(prefix: string, delta = -0.75, offset = 1) {
+  const created = timedProject(prefix, 5, delta, offset);
+  const project = JSON.parse(fs.readFileSync(created.projectPath, "utf8"));
+  project.timeline.clips.push({
+    id: "other-placement",
+    track_id: "host",
+    source_start: 0,
+    source_end: 2,
+    timeline_start: 4,
+  });
+  project.timeline.duration_sec = 6;
+  fs.writeFileSync(created.projectPath, JSON.stringify(project));
+  return created;
+}
