@@ -382,6 +382,78 @@ describe("InsertSegmentCard anchored", () => {
     expect(onInsert).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["before", "after"] as const)(
+    "requires a fresh read when another preview returns the rejected revision %s the refusal",
+    async (delivery) => {
+      let refuse!: (reason: Error) => void;
+      let finishPreview!: (preview: SegmentInsertPreview) => void;
+      const onInsert = vi
+        .fn()
+        .mockImplementationOnce(
+          () =>
+            new Promise<void>((_resolve, reject) => {
+              refuse = reject;
+            }),
+        )
+        .mockResolvedValue(undefined);
+      const earlier = insertPreview({ at: 0, timeline_revision: "tl-same" });
+      const newer = insertPreview({ at: 600, timeline_revision: "tl-same" });
+      const loadPreview = vi
+        .fn()
+        .mockResolvedValueOnce(earlier)
+        .mockImplementationOnce(
+          () =>
+            new Promise<SegmentInsertPreview>((resolve) => {
+              finishPreview = resolve;
+            }),
+        )
+        .mockResolvedValueOnce(newer);
+      const handlers = handlersOf({ loadPreview, onInsert });
+      const view = render(<Anchored handlers={handlers} />);
+      await pick(/Cold open/);
+      await screen.findByText("Adds 0:22 at 0:00.");
+      await userEvent.click(insertButton());
+
+      view.rerender(
+        <Anchored
+          handlers={handlers}
+          rows={[
+            segment({ id: "intro-9f3a", name: "Cold open", kind: "outro" }),
+          ]}
+        />,
+      );
+      if (delivery === "before") {
+        await act(async () => finishPreview(newer));
+        await screen.findByText("Adds 0:22 at 10:00.");
+      }
+      await act(async () =>
+        refuse(new ApiError("raw", "segment_timeline_changed", 400)),
+      );
+      if (delivery === "after") {
+        await act(async () => finishPreview(newer));
+      }
+
+      expect(insertButton()).toBeDisabled();
+      expect(screen.queryByText("Adds 0:22 at 10:00.")).toBeNull();
+      expect(onInsert).toHaveBeenCalledTimes(1);
+      await userEvent.click(
+        screen.getByRole("button", { name: "Refresh preview" }),
+      );
+      await screen.findByText("Adds 0:22 at 10:00.");
+      await userEvent.click(insertButton());
+      expect(onInsert).toHaveBeenCalledTimes(2);
+      expect(onInsert).toHaveBeenLastCalledWith({
+        name: "Cold open",
+        request: {
+          segment_id: "intro-9f3a",
+          at: "end",
+          version: 1,
+          expected_revision: "tl-same",
+        },
+      });
+    },
+  );
+
   it("explains a failed preview and offers Try again", async () => {
     const loadPreview = vi
       .fn()
