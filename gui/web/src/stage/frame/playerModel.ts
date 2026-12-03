@@ -25,6 +25,10 @@ export function auditionOf(mode: HearMode): AuditionMode {
   return AUDITION_FOR_HEAR[mode];
 }
 
+export function auditionSideOf(mode: AuditionMode): "A" | "B" {
+  return mode === "raw" ? "A" : "B";
+}
+
 /** The edited-length delta the Cuts pill shows, e.g. `−4 min 10 s`; nothing when no cut has been applied. */
 export function cutsLabel(removedSec: number): string | undefined {
   return hasCutsSaved(removedSec) ? `−${formatSpan(removedSec)}` : undefined;

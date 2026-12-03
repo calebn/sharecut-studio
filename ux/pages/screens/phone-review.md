@@ -23,6 +23,8 @@
 
 Hear original’s menu (Full mix / Without mix processing / Original) is on every stage; Review keeps its controls focused on playback and comments.
 
+A host's A/B on the Decision card and the A/B on the player bar are one state: pressing either moves both, and the choice stays when you move to the next item.
+
 When a host reviews an unsure transcript word in the Queue, its card shows up to four indexed words on either side from the same utterance. Suppressed words and edge-suppressed attachments stop the excerpt. The card underlines only the selected word. If word details are unavailable or the target is missing or ambiguous, the card keeps its existing text.
 
 On a phone the host's queue button reads "N of M" (the selected item's place) and "All decided" once nothing is left. In the queue sheet the header is two rows, so the first item shows without scrolling: the count line with **Find more** (its word beside the icon), then the filter tabs and a **⋯** menu (named "Sort and speaker" when two or more people have open edits, otherwise "Sort"). A chosen speaker shows "Showing X only" with **Show everyone**. Escape closes that menu before it closes the sheet.

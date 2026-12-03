@@ -1,6 +1,10 @@
 import type { StateCreator } from "zustand";
 import { guestHearsMixOnly } from "../shareMode";
-import type { AuditionMode, SessionRegion } from "../types/session";
+import type {
+  AuditionMode,
+  EditedAudition,
+  SessionRegion,
+} from "../types/session";
 import {
   formatPlaybackSpeed,
   isPlaybackSpeed,
@@ -27,6 +31,7 @@ type TransportSlice = Pick<
   | "isPlaying"
   | "playStartSec"
   | "auditionMode"
+  | "editedAudition"
   | "viewerMute"
   | "soloTracks"
   | "sessionRegion"
@@ -211,6 +216,7 @@ export const createTransportSlice: StateCreator<
     ),
   playheadSeekRevision: 0,
   auditionMode: "mix" as AuditionMode,
+  editedAudition: "mix" as EditedAudition,
   setPlayheadSec: (playheadSec, origin = "seek") =>
     set((s) => ({
       sourcePreview: null,
@@ -261,11 +267,15 @@ export const createTransportSlice: StateCreator<
       playStartSec: null,
     })),
   setAuditionMode: (auditionMode) =>
-    set((s) => ({
-      sourcePreview: null,
-      sourcePreviewGeneration: s.sourcePreviewGeneration + 1,
-      auditionMode: guestHearsMixOnly(s.guestMode) ? "mix" : auditionMode,
-    })),
+    set((s) => {
+      const mode = guestHearsMixOnly(s.guestMode) ? "mix" : auditionMode;
+      return {
+        sourcePreview: null,
+        sourcePreviewGeneration: s.sourcePreviewGeneration + 1,
+        auditionMode: mode,
+        ...(mode === "raw" ? {} : { editedAudition: mode }),
+      };
+    }),
   setViewerMuteMap: (viewerMute) => set({ viewerMute }),
   setSoloMap: (soloTracks) => set({ soloTracks }),
   toggleViewerMute: (trackId) =>

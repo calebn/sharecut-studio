@@ -677,6 +677,58 @@ describe("dawStore follow presence", () => {
     expect(useDawStore.getState().auditionMode).toBe("mix");
   });
 
+  it("setAuditionMode remembers the last non-original source", () => {
+    const edited = () =>
+      (useDawStore.getState() as unknown as { editedAudition: string })
+        .editedAudition;
+    useDawStore.getState().hydrate("/tmp/ep.project.json", minimalProject());
+    expect(edited()).toBe("mix");
+    useDawStore.getState().setAuditionMode("fx");
+    useDawStore.getState().setAuditionMode("raw");
+    expect(useDawStore.getState().auditionMode).toBe("raw");
+    expect(edited()).toBe("fx");
+    useDawStore.getState().setAuditionMode("mix");
+    expect(edited()).toBe("mix");
+  });
+
+  it("a guest's source and its B stay mix", () => {
+    const edited = () =>
+      (useDawStore.getState() as unknown as { editedAudition: string })
+        .editedAudition;
+    useDawStore
+      .getState()
+      .hydrate("/tmp/ep.project.json", minimalProject(), "edit");
+    useDawStore.getState().setAuditionMode("fx");
+    expect(edited()).toBe("mix");
+    useDawStore.getState().setAuditionMode("raw");
+    expect(useDawStore.getState().auditionMode).toBe("mix");
+    expect(edited()).toBe("mix");
+  });
+
+  it("an agent presence apply of fx records it", () => {
+    const edited = () =>
+      (useDawStore.getState() as unknown as { editedAudition: string })
+        .editedAudition;
+    useDawStore.getState().hydrate("/tmp/ep.project.json", minimalProject());
+    useDawStore.getState().applyAgentSession(
+      agentSession({
+        origin: "agent",
+        last_role: "agent",
+        audition_mode: "fx",
+      }),
+    );
+    expect(useDawStore.getState().auditionMode).toBe("fx");
+    useDawStore.getState().applyAgentSession(
+      agentSession({
+        origin: "agent",
+        last_role: "agent",
+        audition_mode: "raw",
+      }),
+    );
+    expect(useDawStore.getState().auditionMode).toBe("raw");
+    expect(edited()).toBe("fx");
+  });
+
   it("host still applies remote audition and monitor maps", () => {
     useDawStore.getState().applyAgentSession(
       agentSession({

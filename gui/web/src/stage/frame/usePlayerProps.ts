@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useMemo } from "react";
 import { dispatchComposer } from "../../commands/composer";
 import { skipListen } from "../../commands/listenSeek";
 import { runPointerCommand } from "../../commands/pointer";
@@ -36,7 +36,14 @@ import {
   formatTimeShort,
   transportTimecode,
 } from "../../utils/time";
-import { auditionOf, cutsLabel, hearModeOf, playerTicks } from "./playerModel";
+import { chooseAuditionSide } from "./auditionSide";
+import {
+  auditionOf,
+  auditionSideOf,
+  cutsLabel,
+  hearModeOf,
+  playerTicks,
+} from "./playerModel";
 import { TAB_LABELS } from "./tabLabels";
 import { usePlayerChapters } from "./usePlayerChapters";
 import { useSeekFraction } from "./useSeekFraction";
@@ -94,23 +101,12 @@ export function usePlayerProps(
   const removedSeconds = useCutTotal(project?.edit_impact.total_removed_sec);
   const stage = useDawStore((s) => s.stage);
   const playheadSec = useDawStore((s) => s.playheadSec);
-  // What was playing when A was pressed, so letting go goes back to it.
-  const beforeOriginal = useRef<AuditionMode>("mix");
-
   const setAudition = useCallback((mode: AuditionMode) => {
     runPointerCommand("transport.audition", { mode });
   }, []);
   const onHearOriginal = useCallback(
-    (on: boolean) => {
-      const current = useDawStore.getState().auditionMode;
-      if (on) {
-        if (current !== "raw") beforeOriginal.current = current;
-        setAudition("raw");
-      } else {
-        setAudition(current === "raw" ? beforeOriginal.current : current);
-      }
-    },
-    [setAudition],
+    (on: boolean) => chooseAuditionSide(on ? "A" : "B"),
+    [],
   );
 
   const breakdown = useStaleRenderBreakdown(project);
@@ -217,7 +213,7 @@ export function usePlayerProps(
     errorLabel: hasAudioError ? audioErrorLabel(audioError) : undefined,
     status: unavailable ?? mixStatus,
     playUnavailable: unavailable !== undefined,
-    hearOriginal: auditionMode === "raw",
+    hearOriginal: auditionSideOf(auditionMode) === "A",
     guest,
     peaks: guest ? reviewPeaks : undefined,
     following: followingClientId

@@ -1,5 +1,6 @@
 export type SessionOrigin = "agent" | "viewer";
 export type AuditionMode = "mix" | "fx" | "raw";
+export type EditedAudition = Exclude<AuditionMode, "raw">;
 
 export interface SessionRegion {
   start_sec: number;

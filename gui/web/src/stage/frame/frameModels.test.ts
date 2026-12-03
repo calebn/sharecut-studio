@@ -8,6 +8,7 @@ import {
 } from "../../test/fixtures";
 import {
   auditionOf,
+  auditionSideOf,
   chapterIndexAt,
   cutsLabel,
   hearModeOf,
@@ -119,6 +120,14 @@ describe("player model", () => {
       "mix",
       "fx",
       "raw",
+    ]);
+  });
+
+  it("reads raw as A, mix and fx as B", () => {
+    expect((["raw", "mix", "fx"] as const).map(auditionSideOf)).toEqual([
+      "A",
+      "B",
+      "B",
     ]);
   });
 

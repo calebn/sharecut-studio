@@ -96,6 +96,8 @@ export type ReviewStageProps = {
   bulkRunning?: BulkProgress;
   onOpenInEdit?: (id: string) => void;
   onHear?: (id: string, side: AuditionSide) => void;
+  side?: AuditionSide;
+  onSide?: (side: AuditionSide) => void;
   /** Pick the take Accept places for a replace pickup. */
   onSelectTake?: (
     id: string,
@@ -173,8 +175,12 @@ export function ReviewStage({
   onFindMore,
   findMoreDisabled,
   onRetry,
+  side: controlledSide,
+  onSide,
 }: ReviewStageProps) {
-  const [side, setSide] = useState<AuditionSide>("B");
+  const [localSide, setLocalSide] = useState<AuditionSide>("B");
+  const side = controlledSide ?? localSide;
+  const setSide = onSide ?? setLocalSide;
   const [ranges, setRanges] = useState<Record<string, TimeRange>>({});
   const [pending, setPending] = useState<Pending | null>(null);
   const [waived, setWaived] = useState(false);
@@ -196,7 +202,7 @@ export function ReviewStage({
 
   if (seen !== selectedId) {
     setSeen(selectedId);
-    setSide("B");
+    setLocalSide("B");
     setPending(null);
   }
 
@@ -346,9 +352,11 @@ export function ReviewStage({
   const card = body?.card ?? EMPTY_CARD;
 
   const hear = (next: AuditionSide) => {
-    setSide(next);
     if (selected?.kind === "unsure-word") onHear?.(selected.id, "A");
-    else if (selected && (wave || card.change)) onHear?.(selected.id, next);
+    else if (selected && (wave || card.change)) {
+      setSide(next);
+      onHear?.(selected.id, next);
+    }
   };
 
   const handleKey = useEffectEvent((event: KeyboardEvent) => {

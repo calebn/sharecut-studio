@@ -24,6 +24,7 @@ import {
   sessionSuggestionView,
 } from "../../test/fixtures";
 import { stubViewportShell } from "../../test/viewportShell";
+import { GUESTS_HEAR_FULL_MIX } from "../../utils/auditionModes";
 import { PlayerBar } from "../frame/PlayerBar";
 import { ReviewHost } from "./ReviewHost";
 
@@ -984,5 +985,31 @@ describe("Player card for a guest", () => {
     expect(
       within(card).getByRole("button", { name: /Go to time/ }),
     ).toHaveFocus();
+  });
+
+  it("keeps an Editor guest's card A/B its own, with no bar A/B and no refused command", async () => {
+    const user = userEvent.setup();
+    join("edit", []);
+    render(
+      <>
+        <ReviewHost guestShare />
+        <PlayerBar />
+      </>,
+    );
+    const group = await screen.findByRole("group", { name: "Audition" });
+    expect(document.querySelector(".sys-player-ab")).toBeNull();
+    const pressed = () =>
+      Array.from(group.querySelectorAll("button"))
+        .filter((b) => b.getAttribute("aria-pressed") === "true")
+        .map((b) => b.textContent);
+    expect(pressed()).toEqual(["B"]);
+    await user.click(within(group).getByRole("button", { name: "A" }));
+    expect(pressed()).toEqual(["A"]);
+    expect(useDawStore.getState().auditionMode).toBe("mix");
+    const said = [
+      useDawStore.getState().statusAnnouncement,
+      useDawStore.getState().feedbackToast?.message,
+    ].join(" ");
+    expect(said).not.toContain(GUESTS_HEAR_FULL_MIX);
   });
 });
