@@ -90,9 +90,10 @@ const openTimeline = async (
   page: Page,
   viewport: ViewportName,
   theme: Theme,
+  size?: { width: number; height: number },
 ) => {
   await pinFixedLaneHeight(page);
-  await openTouchTimeline(page, projectPath, viewport, theme);
+  await openTouchTimeline(page, projectPath, viewport, theme, size);
   const context = page.context();
   if (!clockInstalled.has(context)) {
     await page.clock.install();
@@ -485,6 +486,132 @@ test("cancel paths close with no change; an early move edits nothing", async ({
   });
 });
 
+const LIFT_HINT = "Tap an item, or tap away";
+
+test("a lift with no pick keeps the fan open with its hint, spoken once; a tap away closes it", async ({
+  page,
+}, info) => {
+  const cdp = await page.context().newCDPSession(page);
+  const commands = watchCommands(page);
+  await openProject(page, projectPath);
+  await buildFixture(page);
+  await openTimeline(page, "phone", "dark", { width: 390, height: 844 });
+  await setZoom(page, 0);
+  const at = await clusterPoint(page, "edge");
+  const before = JSON.stringify(await editedProject(page));
+  commands.length = 0;
+  await page.evaluate((hint) => {
+    const w = window as unknown as { __hintSpoken: number };
+    w.__hintSpoken = 0;
+    new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          const region = (
+            node instanceof Element ? node : node.parentElement
+          )?.closest("[role=status][aria-live=polite]");
+          if (region && node.textContent === hint) w.__hintSpoken += 1;
+        }
+      }
+    }).observe(document.body, { subtree: true, childList: true });
+  }, LIFT_HINT);
+  const spoken = () =>
+    page.evaluate(
+      () => (window as unknown as { __hintSpoken: number }).__hintSpoken,
+    );
+  const caption = page.locator(".edit-target-chooser-caption");
+  const hinted = page.locator(".edit-target-chooser-caption[data-hint]");
+  const hold = async () => {
+    await touch(cdp, "touchStart", [at]);
+    await page.clock.runFor(HOLD_MS);
+    await expect(chooser(page)).toBeVisible();
+  };
+  const results: Record<string, unknown> = {};
+
+  await hold();
+  await expect(hinted).toHaveCount(0);
+  await touch(cdp, "touchEnd");
+  await page.clock.runFor(250);
+  await expect(chooser(page)).toBeVisible();
+  await expect(caption).toHaveText(LIFT_HINT);
+  await expect(hinted).toHaveCount(1);
+  await expect(page.locator(".edit-target-chooser-chip.is-over")).toHaveCount(
+    0,
+  );
+  const viewport = page.viewportSize();
+  results.hint = await caption.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return {
+      clipped: el.scrollWidth > el.clientWidth,
+      left: r.left,
+      right: r.right,
+      top: r.top,
+      bottom: r.bottom,
+    };
+  });
+  const hint = results.hint as {
+    clipped: boolean;
+    left: number;
+    right: number;
+    top: number;
+    bottom: number;
+  };
+  expect(hint.clipped).toBe(false);
+  expect(hint.left).toBeGreaterThanOrEqual(0);
+  expect(hint.top).toBeGreaterThanOrEqual(0);
+  expect(hint.right).toBeLessThanOrEqual(viewport?.width ?? 0);
+  expect(hint.bottom).toBeLessThanOrEqual(viewport?.height ?? 0);
+  await shot(info, page, "iphone-lifted-hint-dark");
+
+  const boxes = await chips(page).evaluateAll((els) =>
+    els.map((el) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    }),
+  );
+  const [first, second] = [boxes[0], boxes[1]];
+  const label = await chips(page)
+    .nth(1)
+    .evaluate((el) => el.getAttribute("aria-label") ?? "");
+  await touch(cdp, "touchStart", [second]);
+  await page.clock.runFor(100);
+  await expect(caption).toHaveText(label.replace(/^[^,]+, /, ""));
+  await expect(hinted).toHaveCount(0);
+  const gap = { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 };
+  await touch(cdp, "touchMove", [gap]);
+  await touch(cdp, "touchMove", [{ x: gap.x, y: gap.y + 40 }]);
+  await touch(cdp, "touchEnd");
+  await page.clock.runFor(250);
+  await expect(chooser(page)).toBeVisible();
+  await expect(hinted).toHaveCount(1);
+
+  await page.clock.runFor(1000);
+  results.spokenAfterReturn = await spoken();
+  expect(results.spokenAfterReturn).toBe(1);
+
+  await touch(cdp, "touchStart", [{ x: 20, y: 760 }]);
+  await touch(cdp, "touchEnd");
+  await expect(chooser(page)).toHaveCount(0);
+  expect(JSON.stringify(await editedProject(page))).toBe(before);
+  expect(commands.map((c) => c.type)).toEqual([]);
+  expect(await spoken()).toBe(1);
+
+  await hold();
+  await touch(cdp, "touchCancel");
+  await expect(chooser(page)).toHaveCount(0);
+  expect(await spoken()).toBe(1);
+
+  await hold();
+  await touch(cdp, "touchStart", [at, { x: at.x + 60, y: at.y + 80 }]);
+  await page.clock.runFor(100);
+  await expect(chooser(page)).toHaveCount(0);
+  await touch(cdp, "touchEnd");
+  await page.clock.runFor(300);
+  results.spokenAfterCloses = await spoken();
+  expect(results.spokenAfterCloses).toBe(1);
+
+  json(info, "lifted-hint", results);
+});
+
 for (const { title, pending, latched } of [
   {
     title: "interrupted phone touches do not open or commit a chooser",
@@ -729,6 +856,15 @@ test("axe, themes and reduced motion with the chooser open", async ({
           await shot(info, page, "phone-reduced-motion-over-chip-dark");
           await touch(cdp, "touchEnd");
           await page.clock.runFor(300);
+          await touch(cdp, "touchStart", [at]);
+          await page.clock.runFor(LONG_PRESS_MS + 20);
+          await touch(cdp, "touchEnd");
+          await page.clock.runFor(250);
+          const hint = page.locator(".edit-target-chooser-caption");
+          await expect(hint).toHaveText(LIFT_HINT);
+          results.reducedMotionHintAnimations = await hint.evaluate(
+            (el) => el.getAnimations().length,
+          );
           await page.keyboard.press("Escape");
           await expect(chooser(page)).toHaveCount(0);
           continue;
@@ -736,9 +872,9 @@ test("axe, themes and reduced motion with the chooser open", async ({
         await touch(cdp, "touchEnd");
         await page.clock.runFor(250);
         await shot(info, page, `${viewport}-edge-${theme}`);
-        await expect(
-          page.locator(".edit-target-chooser-caption"),
-        ).toBeVisible();
+        await expect(page.locator(".edit-target-chooser-caption")).toHaveText(
+          LIFT_HINT,
+        );
         const axe = await new AxeBuilder({ page })
           .include(".edit-target-chooser")
           .disableRules([...STUDIO_AXE_DISABLED_RULES])
@@ -759,6 +895,7 @@ test("axe, themes and reduced motion with the chooser open", async ({
   }
   json(info, "a11y-motion", results);
   expect(results.reducedMotionChipAnimations).toBe(0);
+  expect(results.reducedMotionHintAnimations).toBe(0);
   for (const key of ["phone-dark", "phone-light", "tablet-dark"]) {
     expect(results[key]).toMatchObject({
       axeViolations: [],

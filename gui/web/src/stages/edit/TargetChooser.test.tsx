@@ -364,6 +364,84 @@ describe("TargetChooser caption", () => {
   });
 });
 
+describe("TargetChooser lifted hint", () => {
+  const HINT = "Tap an item, or tap away";
+  const caption = (container: HTMLElement) =>
+    container.querySelector<HTMLElement>(".edit-target-chooser-caption");
+
+  it("reads the hint in the caption slot once lifted with no chip over", () => {
+    const { container, rerender } = render(
+      <TargetChooser {...props({ over: "clip-1" })} />,
+    );
+    const label = caption(container);
+    const slot = [label?.style.left, label?.style.top];
+    rerender(<TargetChooser {...props({ lifted: true })} />);
+    const hint = caption(container);
+    expect(hint).toHaveTextContent(HINT);
+    expect(hint).toHaveAttribute("data-hint", "");
+    expect(hint).toHaveAttribute("aria-hidden", "true");
+    expect([hint?.style.left, hint?.style.top]).toEqual(slot);
+  });
+
+  it("gives way to the label of a chip that is over, with no hint mark", () => {
+    const { container } = render(
+      <TargetChooser {...props({ lifted: true, over: "comment-1" })} />,
+    );
+    expect(caption(container)).toHaveTextContent("Check the level here");
+    expect(caption(container)).not.toHaveAttribute("data-hint");
+  });
+
+  it("draws no caption at all over a blank-label chip, not the hint", () => {
+    const blank = { ...clip, label: "   " };
+    const { container } = render(
+      <TargetChooser
+        {...props({
+          targets: [blank, comment, point],
+          lifted: true,
+          over: "clip-1",
+        })}
+      />,
+    );
+    expect(caption(container)).toBeNull();
+  });
+
+  it("shows no hint unless lifted", () => {
+    const { container } = render(<TargetChooser {...props()} />);
+    expect(caption(container)).toBeNull();
+    expect(container.querySelector("[data-hint]")).toBeNull();
+  });
+
+  it("leaves the fan's geometry as it was", () => {
+    const geometry = () =>
+      chips().map((chip) => [
+        chip.style.left,
+        chip.style.top,
+        chip.className.includes("is-over"),
+      ]);
+    const size = () =>
+      screen.getByRole("menu").style.getPropertyValue("--edit-chooser-chip");
+    const { rerender } = render(<TargetChooser {...props()} />);
+    const before = [geometry(), size()];
+    rerender(<TargetChooser {...props({ lifted: true })} />);
+    expect([geometry(), size()]).toEqual(before);
+    expect(chips()).toHaveLength(3);
+  });
+
+  it("owns no live region: the host speaks it", () => {
+    const { container } = render(
+      <TargetChooser {...props({ lifted: true })} />,
+    );
+    expect(container.querySelector("[aria-live], [role=status]")).toBeNull();
+  });
+
+  it("has no accessibility violations lifted", async () => {
+    const { container } = render(
+      <TargetChooser {...props({ lifted: true })} />,
+    );
+    await expectNoA11yViolations(container);
+  });
+});
+
 describe("TargetChooser with a blank label", () => {
   it("draws no caption pill and names the chip by its kind alone", () => {
     const blank = { ...clip, label: "   " };

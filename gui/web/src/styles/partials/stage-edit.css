@@ -678,6 +678,16 @@ html[data-frame-short] .edit-dock {
   outline: none;
 }
 
+/* The lift hint wraps to two balanced lines rather than ellipsize at large text
+   (#4947 F10). max-content: an absolute box at `left` would otherwise
+   shrink-to-fit to the space right of it and wrap early. */
+.edit-target-chooser-caption[data-hint] {
+  inline-size: max-content;
+  white-space: normal;
+  text-wrap: balance;
+  text-align: center;
+}
+
 /* One caption for the chip under the finger, on the side of the arc away from
    the press point. */
 .edit-target-chooser-caption {

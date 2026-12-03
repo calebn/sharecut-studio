@@ -49,14 +49,30 @@ export type TargetChooserProps = {
   bounds: Bounds;
   /** The id of the chip a sliding finger is over, or null. */
   over?: string | null;
+  /** The finger lifted with no pick and no chip is active: the caption reads CHOOSER_LIFTED_HINT. */
+  lifted?: boolean;
   onPick: (id: string) => void;
   onCancel: () => void;
 };
 
-type FanProps = Omit<TargetChooserProps, "over"> & { over: string | null };
+/** The caption after a lift that picks nothing (#4947 F10); the host also speaks it once. */
+export const CHOOSER_LIFTED_HINT = "Tap an item, or tap away";
+
+type FanProps = Omit<TargetChooserProps, "over" | "lifted"> & {
+  over: string | null;
+  lifted: boolean;
+};
 
 /** The fan in its box; it owns the keyboard hook, so it mounts only for two targets or more. */
-function Fan({ targets, anchor, bounds, over, onPick, onCancel }: FanProps) {
+function Fan({
+  targets,
+  anchor,
+  bounds,
+  over,
+  lifted,
+  onPick,
+  onCancel,
+}: FanProps) {
   const [panel, setPanel] = useState<HTMLDivElement | null>(null);
   const close = useStableCallback(() => onCancel());
   // One pick per open: a lift that also yields a click, or a double
@@ -104,8 +120,15 @@ function Fan({ targets, anchor, bounds, over, onPick, onCancel }: FanProps) {
       ? `Targets here, showing ${CHOOSER_MAX_CHIPS} of ${targets.length}`
       : `Targets here, ${shown.length}`;
   // A blank label draws no caption pill and names its chip by its kind alone.
-  const overLabel = shown.find((target) => target.id === over)?.label.trim();
-  const caption = overLabel ? overLabel : null;
+  const overTarget = shown.find((target) => target.id === over);
+  const overLabel = overTarget?.label.trim();
+  // A chip that is over wins, even a blank one (no pill then), so the hint never sits beside an active chip.
+  const caption = overTarget
+    ? overLabel || null
+    : lifted
+      ? CHOOSER_LIFTED_HINT
+      : null;
+  const hinting = !overTarget && lifted;
   const panelStyle: CSSProperties &
     Record<"--edit-chooser-chip" | "--edit-chooser-caption-max", string> = {
     "--edit-chooser-chip": `${chip}px`,
@@ -168,6 +191,7 @@ function Fan({ targets, anchor, bounds, over, onPick, onCancel }: FanProps) {
         <p
           className="edit-target-chooser-caption"
           aria-hidden="true"
+          data-hint={hinting ? "" : undefined}
           style={{ left: layout.caption.x, top: layout.caption.y }}
         >
           {caption}
@@ -186,8 +210,11 @@ function Fan({ targets, anchor, bounds, over, onPick, onCancel }: FanProps) {
  * track's colour. When the host marks chips with a short `tag` (envelope points
  * of one fan), it is drawn on the chip's outer edge. A leaf view on plain data:
  * it reads no store and runs no command, and it owns no gesture. The host holds
- * the press, reports the chip under the finger as `over` (by `data-target-id`), calls `onPick(id)` on a lift over a
- * chip and `onCancel()` on a lift anywhere else.
+ * the press, reports the chip under the finger as `over` (by `data-target-id`)
+ * and calls `onPick(id)` on a lift or tap over a chip. It passes `lifted` once
+ * the finger is up with no pick, and the caption then reads "Tap an item, or
+ * tap away". `onCancel()` comes from Escape, Tab out or focus leaving; a tap
+ * away is the host's.
  *
  * It is positioned inside the box it is mounted in (`position: absolute`, no
  * portal, no top layer). The keyboard belongs to `useMenuKeyboard`, which also
@@ -195,9 +222,13 @@ function Fan({ targets, anchor, bounds, over, onPick, onCancel }: FanProps) {
  * the keymap is never held shut behind a fan that has lost its focus. The leaf
  * owns no live region: the host announces "3 targets here".
  */
-function TargetChooserView({ over = null, ...props }: TargetChooserProps) {
+function TargetChooserView({
+  over = null,
+  lifted = false,
+  ...props
+}: TargetChooserProps) {
   if (props.targets.length < 2) return null;
-  return <Fan {...props} over={over} />;
+  return <Fan {...props} over={over} lifted={lifted} />;
 }
 
 export const TargetChooser = memo(TargetChooserView);
