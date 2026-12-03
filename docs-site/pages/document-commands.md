@@ -63,7 +63,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `FadeJoins` | — | `dry_run` (boolean \| null), `fade_ms` (integer \| null), `speaker` (string \| null), `track_id` (string \| null) |
 | `FillRoomTone` | — | `end_sec` (number \| null), `speaker` (string \| null), `start_sec` (number \| null), `track_id` (string \| null) |
 | `InsertGap` | `at_time` (number) | `duration_sec` (number) |
-| `InsertSegment` | `at` (number \| start \| end), `segment_id` (string) | `placement` (ripple \| own_lane), `version` (integer \| null) |
+| `InsertSegment` | `at` (number \| start \| end), `segment_id` (string) | `expected_revision` (string \| null), `placement` (ripple \| own_lane), `version` (integer \| null) |
 | `LabelSpeakerWindow` | `end_sec` (number), `start_sec` (number), `track_id` (string) | — |
 | `MoveByText` | `destination_query` (string), `source_query` (string) | `position` (string) |
 | `MoveClips` | `clips` (array[object]) | — |

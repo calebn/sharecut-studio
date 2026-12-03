@@ -96,6 +96,7 @@ def submit_segment_insert(
     dry_run: bool = False,
     client_id: str = "mcp-agent",
     placement: str = "ripple",
+    expected_revision: str | None = None,
 ) -> SegmentInsertPreview | SegmentInsertApplied:
     """Insert a library segment (or report what an insert would move), for the CLI and MCP.
 
@@ -105,6 +106,9 @@ def submit_segment_insert(
     a newer version is saved later. A dry run reads the project in place and writes nothing,
     not even a legacy file rename. ``placement`` is ``ripple`` (default) or ``own_lane``, which
     moves nothing and puts the segment on new tracks; only ``own_lane`` is sent in the command.
+    A dry run reports ``timeline_revision``; pass it back as ``expected_revision`` and the insert
+    is refused with ``segment_timeline_changed`` if the timeline changed in between (a dry run
+    ignores ``expected_revision``).
     Errors: see ``insert_saved_segment``, plus ``segment_version_invalid`` and
     ``segment_placement_invalid``.
     """
@@ -133,6 +137,7 @@ def submit_segment_insert(
             "at": position,
             "version": pinned,
             **({} if placement == "ripple" else {"placement": placement}),
+            **({} if expected_revision is None else {"expected_revision": expected_revision}),
         },
         client_id=client_id,
     )

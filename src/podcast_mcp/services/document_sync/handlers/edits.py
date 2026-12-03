@@ -454,6 +454,7 @@ def insert_segment(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
         at if isinstance(at, str) else float(at),
         version=None if version is None else int(version),
         placement=p.get("placement", "ripple"),
+        expected_revision=p.get("expected_revision"),
     )
     return dict(inserted.journal())
 

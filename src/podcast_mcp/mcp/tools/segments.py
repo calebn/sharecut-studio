@@ -69,6 +69,7 @@ def segment_insert_tool(
     version: int | None = None,
     dry_run: bool = False,
     placement: str = "ripple",
+    expected_revision: str | None = None,
 ) -> str:
     """Insert a library segment into an episode at ``start``, ``end`` or a timeline second.
 
@@ -88,10 +89,13 @@ def segment_insert_tool(
     applied, not held as a pending proposal, because a pending proposal only exists for
     remove, mute and split edits. Use ``dry_run=true`` first: it reports the new duration and
     what would move, and changes nothing (it also probes the segment's audio, so it refuses
-    what the insert would). ``version`` picks an older version; the one used is journaled.
+    what the insert would). The dry run reports ``timeline_revision``: pass it as
+    ``expected_revision`` on the insert and it is refused with ``segment_timeline_changed`` if
+    the timeline changed since, so the insert does what the dry run said (a dry run ignores it).
+    ``version`` picks an older version; the one used is journaled.
     The result carries ``dry_run`` (true or false). Errors: ``segment_version_invalid``, ``segment_unknown``, ``segment_hash_mismatch``, ``segment_position_out_of_range``,
     ``segment_media_invalid``, ``segment_write_failed``, ``segment_placement_invalid``,
-    ``segment_placement_unsupported``.
+    ``segment_placement_unsupported``, ``segment_timeline_changed``.
     """
     return to_json(
         submit_segment_insert(
@@ -102,6 +106,7 @@ def segment_insert_tool(
             dry_run=dry_run,
             client_id="mcp:host",
             placement=placement,
+            expected_revision=expected_revision,
         ).model_dump()
     )
 

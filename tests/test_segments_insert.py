@@ -792,6 +792,12 @@ def test_read_paths_do_not_rename_a_legacy_project_file(tmp_path: Path, project:
     assert retired.exists() and not entry.exists()
 
 
+def _revision(path: str) -> str:
+    from podcast_mcp.services.document.segment_insert import timeline_revision
+
+    return timeline_revision(load_project(Path(path)))
+
+
 def _preview_wire(segment_id: str, **moved: object) -> dict[str, object]:
     return {
         "dry_run": True,
@@ -820,8 +826,9 @@ def test_the_insert_reports_print_the_same_bytes_as_before(tmp_path: Path, proje
     segment = _save(tmp_path, "Warm Intro", chapter_title="Welcome", role="dialogue", lanes=(0, 1))
     plain = _save(tmp_path, "Plain Sting")
 
+    revision = _revision(project)
     preview = tools.segment_insert_tool(project, segment.id, 4.0, dry_run=True)
-    assert preview == json.dumps(_preview_wire(segment.id), indent=2)
+    assert preview == json.dumps(_preview_wire(segment.id, timeline_revision=revision), indent=2)
 
     no_chapter = tools.segment_insert_tool(project, plain.id, "end", dry_run=True)
     assert no_chapter == json.dumps(
@@ -835,6 +842,7 @@ def test_the_insert_reports_print_the_same_bytes_as_before(tmp_path: Path, proje
             chapter_added=None,
             tracks_added=[],
             tracks={"0": "jingles"},
+            timeline_revision=revision,
         ),
         indent=2,
     )
@@ -949,11 +957,14 @@ def test_a_moved_comment_prints_the_same_bytes_as_before(tmp_path: Path, project
     save_project(proj, Path(project))
     segment = _save(tmp_path, "Warm Intro", chapter_title="Welcome", role="dialogue", lanes=(0, 1))
 
+    revision = _revision(project)
     preview = tools.segment_insert_tool(project, segment.id, 4.0, dry_run=True)
     inserted = tools.segment_insert_tool(project, segment.id, 4.0)
 
     moved = [{"id": "cm1", "from": 6.0, "to": 8.0}]
-    assert preview == json.dumps(_preview_wire(segment.id, comments_moved=moved), indent=2)
+    assert preview == json.dumps(
+        _preview_wire(segment.id, comments_moved=moved, timeline_revision=revision), indent=2
+    )
     assert inserted == json.dumps(
         {
             "dry_run": False,
@@ -1756,3 +1767,207 @@ def test_an_own_lane_insert_at_another_time_adds_its_own_chapter(
     titles = [(c.time, c.title) for c in load_project(Path(project)).chapters]
     assert (2.0, "Jingle") in titles
     assert (4.0, "Jingle") in titles
+
+
+# --- timeline revision: a dry run ties the insert that follows it (issue #3015) --------------
+
+
+def _move_clip(path: str, clip_id: str, to: float) -> None:
+    proj = load_project(Path(path))
+    next(c for c in proj.clips if c.id == clip_id).timeline_start = to
+    save_project(proj, Path(path))
+
+
+def test_an_insert_with_the_dry_run_revision_applies(tmp_path: Path, project: str) -> None:
+    from podcast_mcp.mcp.tools import segments as tools
+
+    segment = _save(tmp_path, "Warm Intro")
+    preview = json.loads(tools.segment_insert_tool(project, segment.id, 4.0, dry_run=True))
+    assert re.fullmatch(r"tl-[0-9a-f]{16}", preview["timeline_revision"])
+    assert preview["timeline_revision"] == _revision(project)
+
+    result = json.loads(
+        tools.segment_insert_tool(
+            project, segment.id, 4.0, expected_revision=preview["timeline_revision"]
+        )
+    )
+
+    assert result["operation"] == "insert_segment"
+    assert "timeline_revision" not in result and "expected_revision" not in result
+    assert "expected_revision" not in load_project(Path(project)).history.entries[-1].params
+    stored = DocumentSyncService.open(project).store.commands_after(0)
+    assert stored[-1]["payload"]["expected_revision"] == preview["timeline_revision"]
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_an_insert_after_the_timeline_changed_is_refused_and_changes_nothing(
+    tmp_path: Path, project: str, dry_run: bool
+) -> None:
+    from podcast_mcp.mcp.tools import segments as tools
+    from podcast_mcp.util.coded_error import CodedValueError
+
+    segment = _save(tmp_path, "Warm Intro")
+    preview = json.loads(tools.segment_insert_tool(project, segment.id, 4.0, dry_run=True))
+    _move_clip(project, "c2", 5.0)
+    before = _layout(project)
+
+    if dry_run:
+        # A dry run ignores the token and reports the new revision.
+        again = json.loads(
+            tools.segment_insert_tool(
+                project,
+                segment.id,
+                4.0,
+                dry_run=True,
+                expected_revision=preview["timeline_revision"],
+            )
+        )
+        assert again["timeline_revision"] not in (None, preview["timeline_revision"])
+        return
+    with pytest.raises(CodedValueError) as refused:
+        tools.segment_insert_tool(
+            project, segment.id, 4.0, expected_revision=preview["timeline_revision"]
+        )
+
+    assert refused.value.code == "segment_timeline_changed"
+    assert _layout(project) == before
+    assert DocumentSyncService.open(project).store.commands_after(0) == []
+    # The first check runs before any audio is copied into the episode.
+    assert not list((Path(project).parent / "raw").glob("segment-*"))
+
+
+def test_a_track_role_change_is_a_new_revision_and_refuses_the_insert(
+    tmp_path: Path, project: str
+) -> None:
+    """The role picks the lane a segment lands on and which tracks ripple, so it counts."""
+    from podcast_mcp.mcp.tools import segments as tools
+    from podcast_mcp.util.coded_error import CodedValueError
+
+    segment = _save(tmp_path, "Warm Intro")
+    preview = json.loads(tools.segment_insert_tool(project, segment.id, 4.0, dry_run=True))
+    proj = load_project(Path(project))
+    proj.tracks[0].role = TrackRole.MUSIC
+    proj.tracks[1].role = TrackRole.MUSIC
+    save_project(proj, Path(project))
+
+    assert _revision(project) != preview["timeline_revision"]
+    with pytest.raises(CodedValueError) as refused:
+        tools.segment_insert_tool(
+            project, segment.id, 4.0, expected_revision=preview["timeline_revision"]
+        )
+    assert refused.value.code == "segment_timeline_changed"
+
+
+def test_the_revision_is_checked_again_under_the_lock(tmp_path: Path, project: str) -> None:
+    from podcast_mcp.services.app import ProjectWorkspace
+    from podcast_mcp.services.document import insert_saved_segment
+    from podcast_mcp.util.coded_error import CodedValueError
+
+    segment = _save(tmp_path, "Warm Intro")
+    revision = _revision(project)
+    stale = ProjectWorkspace.open(project)
+    other = ProjectWorkspace.open(project)
+
+    def _append(p) -> None:
+        p.clips.append(
+            Clip(id="c3", track_id="host", source_start=0.0, source_end=3.0, timeline_start=8.0)
+        )
+
+    other.mutate("before append", "after append", _append)
+    before = _layout(project)
+
+    with pytest.raises(CodedValueError) as refused:
+        insert_saved_segment(stale, segment.id, 4.0, expected_revision=revision)
+
+    assert refused.value.code == "segment_timeline_changed"
+    assert _layout(project) == before
+
+
+def test_the_revision_follows_positions_not_text_or_level(project: str) -> None:
+    from podcast_mcp.models.episode import TimelineComment
+
+    proj = load_project(Path(project))
+    proj.review.comments = [
+        TimelineComment(
+            id="cm1", body="a", author="Ana", created_at="2026-11-01", timeline_start=6.0
+        )
+    ]
+    save_project(proj, Path(project))
+    first = _revision(project)
+
+    proj = load_project(Path(project))
+    proj.review.comments[0].body = "tighten this"
+    proj.tracks[0].fader_db = -6.0
+    save_project(proj, Path(project))
+    assert _revision(project) == first
+
+    proj = load_project(Path(project))
+    proj.review.comments[0].timeline_start = 7.0
+    save_project(proj, Path(project))
+    moved_comment = _revision(project)
+    assert moved_comment != first
+
+    proj = load_project(Path(project))
+    proj.chapters = [ChapterMarker(time=6.5, title="Later")]
+    save_project(proj, Path(project))
+    moved_chapter = _revision(project)
+    assert moved_chapter not in (first, moved_comment)
+
+    proj = load_project(Path(project))
+    proj.review.comments[0].timeline_end = 9.0
+    save_project(proj, Path(project))
+    resized_comment = _revision(project)
+    assert resized_comment != moved_chapter
+
+
+def test_the_revision_follows_whether_a_pending_edit_would_move(project: str) -> None:
+    """Applied and exact-range decisions stay put, so flipping either is a new revision."""
+    proj = load_project(Path(project))
+    proj.editorial.edit_decisions = [
+        EditDecision(
+            id="later", track_id="host", start=5.0, end=5.5, applied=False, timebase="timeline"
+        )
+    ]
+    save_project(proj, Path(project))
+    pending = _revision(project)
+
+    proj = load_project(Path(project))
+    proj.editorial.edit_decisions[0].applied = True
+    save_project(proj, Path(project))
+    applied = _revision(project)
+    assert applied != pending
+
+    proj = load_project(Path(project))
+    proj.editorial.edit_decisions[0].applied = False
+    proj.editorial.edit_decisions[0].timebase = "source"
+    save_project(proj, Path(project))
+    assert _revision(project) not in (pending, applied)
+
+
+def test_the_cli_prints_the_revision_and_refuses_a_stale_one(tmp_path: Path, project: str) -> None:
+    segment = _save(tmp_path, "Warm Intro")
+    revision = _revision(project)
+
+    dry = _insert(project, segment.id, 4.0, "--dry-run")
+    assert dry.exit_code == 0, dry.output
+    assert f"--expected-revision {revision}" in dry.output
+
+    _move_clip(project, "c2", 5.0)
+    stale = _insert(project, segment.id, 4.0, "--expected-revision", revision)
+    assert stale.exit_code == 1
+    assert "(code segment_timeline_changed)" in stale.output
+
+    fresh = _insert(project, segment.id, 4.0, "--expected-revision", _revision(project))
+    assert fresh.exit_code == 0, fresh.output
+
+
+def test_a_kit_entry_preview_has_no_revision(tmp_path: Path, project: str) -> None:
+    from podcast_mcp.services.app import ProjectWorkspace
+    from podcast_mcp.services.document import preview_segment_insert_on
+
+    segment = _save(tmp_path, "Warm Intro")
+    ws = ProjectWorkspace.open(project, adopt=False)
+    report, _trial = preview_segment_insert_on(
+        ws, ws.project.model_copy(deep=True), segment.id, 4.0
+    )
+    assert "timeline_revision" not in report.model_dump()

@@ -169,6 +169,7 @@ const preview: SegmentInsertPreview = {
   pending_edits_moved: 0,
   tracks_added: ["t1"],
   tracks: { "0": "t1" },
+  timeline_revision: "tl-0123456789abcdef",
 };
 
 describe("segment insert", () => {

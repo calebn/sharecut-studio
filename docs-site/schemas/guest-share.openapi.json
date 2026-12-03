@@ -5345,7 +5345,7 @@
         "type": "object"
       },
       "InsertSegmentPayload": {
-        "description": "``at`` is seconds, or ``start`` / ``end`` resolved under the document lock at apply time.\n\n``version`` is the version used. The host adapters always send it, so the journal names\nthe audio that went in. Without it the newest version at apply time is used.\n\n``placement`` is ``ripple`` (the default: later content moves) or ``own_lane`` (nothing\nmoves, every lane gets a new track). The journal leaves it out for ``ripple``, so only an\n``own_lane`` row carries the key; a build that predates it would ignore the key and ripple.",
+        "description": "``at`` is seconds, or ``start`` / ``end`` resolved under the document lock at apply time.\n\n``version`` is the version used. The host adapters always send it, so the journal names\nthe audio that went in. Without it the newest version at apply time is used.\n\n``placement`` is ``ripple`` (the default: later content moves) or ``own_lane`` (nothing\nmoves, every lane gets a new track). The journal leaves it out for ``ripple``, so only an\n``own_lane`` row carries the key; a build that predates it would ignore the key and ripple.\n\n``expected_revision`` is the ``timeline_revision`` a dry run reported; the insert is refused\nwith ``segment_timeline_changed`` if the timeline changed since. Left out when not sent.",
         "properties": {
           "at": {
             "anyOf": [
@@ -5361,6 +5361,19 @@
               }
             ],
             "title": "At"
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision"
           },
           "placement": {
             "default": "ripple",

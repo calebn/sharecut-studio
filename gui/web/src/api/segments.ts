@@ -189,6 +189,10 @@ export interface SegmentInsertPreview {
   tracks_added: string[];
   tracks: Record<string, string>;
   placement?: SegmentPlacement;
+  /** The timeline this dry run read. An `InsertSegment` sent with it as
+   * `expected_revision` is refused (`segment_timeline_changed`) if the timeline
+   * changed since. The insert card does not send it yet. */
+  timeline_revision?: string;
 }
 
 export const SEGMENT_INSERT_PREVIEW_KEYS = [
@@ -209,6 +213,7 @@ export const SEGMENT_INSERT_PREVIEW_KEYS = [
   "tracks_added",
   "tracks",
   "placement",
+  "timeline_revision",
 ] as const satisfies readonly (keyof SegmentInsertPreview)[];
 
 const JSON_HEADERS = { "Content-Type": "application/json" };

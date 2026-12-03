@@ -958,12 +958,16 @@ class InsertSegmentPayload(BaseModel):
     ``placement`` is ``ripple`` (the default: later content moves) or ``own_lane`` (nothing
     moves, every lane gets a new track). The journal leaves it out for ``ripple``, so only an
     ``own_lane`` row carries the key; a build that predates it would ignore the key and ripple.
+
+    ``expected_revision`` is the ``timeline_revision`` a dry run reported; the insert is refused
+    with ``segment_timeline_changed`` if the timeline changed since. Left out when not sent.
     """
 
     segment_id: str
     version: int | None = Field(default=None, ge=1)
     at: float | Literal["start", "end"]
     placement: Literal["ripple", "own_lane"] = "ripple"
+    expected_revision: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 def _coerce_insert_segment(payload: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
@@ -1908,8 +1912,11 @@ def validate_payload(command_type: str, payload: dict[str, Any] | None) -> dict[
             e if isinstance(e, dict) else e.model_dump() if hasattr(e, "model_dump") else dict(e)
             for e in out["extracts"]
         ]
-    if command_type == "InsertSegment" and out.get("placement") == "ripple":
-        del out["placement"]
+    if command_type == "InsertSegment":
+        if out.get("placement") == "ripple":
+            del out["placement"]
+        if out.get("expected_revision") is None:
+            out.pop("expected_revision", None)
     for key in ("join_in_mode", "mode"):
         if key in out and hasattr(out[key], "value"):
             out[key] = out[key].value
