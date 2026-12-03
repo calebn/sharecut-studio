@@ -1496,11 +1496,13 @@ describe("barModelOf", () => {
       "inspect",
     ]);
     expect(first.more).toEqual([
+      { id: "level" },
       { id: "moveTrackUp", disabledReason: "This track is already first." },
       { id: "moveTrackDown" },
       { id: "smoothJoins" },
     ]);
     expect(model({ kind: "track", trackId: JONAS }).more).toEqual([
+      { id: "level" },
       { id: "moveTrackUp" },
       { id: "moveTrackDown", disabledReason: "This track is already last." },
       { id: "smoothJoins" },
@@ -1518,6 +1520,7 @@ describe("barModelOf", () => {
         },
       ).more.map((row) => row.disabledReason),
     ).toEqual([
+      undefined,
       "Media ingest not allowed",
       "Media ingest not allowed",
       EDITING_OFF_REASON,
@@ -1628,6 +1631,68 @@ describe("barModelOf", () => {
     vi.mocked(api.applyFadeRecommendations).mockResolvedValueOnce(null);
     await runEditVerb("smoothJoins", factsOf()!);
     expect(useDawStore.getState().feedbackToast).toBeNull();
+  });
+
+  it("opens the track's details on Level and puts focus on its Level field", async () => {
+    host({ kind: "track", trackId: MIRA });
+    const slot = document.createElement("div");
+    slot.className = "edit-inspector-slot";
+    slot.innerHTML =
+      '<div data-row="name"><input aria-label="Name"></div>' +
+      '<div data-row="level"><div role="spinbutton" tabindex="0" aria-label="Level"></div></div>';
+    document.body.append(slot);
+    try {
+      expect(await runEditVerb("level", factsOf()!)).toEqual({ status: "ok" });
+      expect(
+        inspectorOpenFor(
+          useDawStore.getState().selection,
+          useDawStore.getState().inspectorKey,
+        ),
+      ).toBe(true);
+      await vi.waitFor(() =>
+        expect(document.activeElement).toBe(
+          slot.querySelector('[role="spinbutton"]'),
+        ),
+      );
+    } finally {
+      slot.remove();
+    }
+  });
+
+  it("stops reaching for the Level field once another track is selected", async () => {
+    host({ kind: "track", trackId: MIRA });
+    expect(await runEditVerb("level", factsOf()!)).toEqual({ status: "ok" });
+    useDawStore.getState().setSelection({ kind: "track", trackId: JONAS });
+    const slot = document.createElement("div");
+    slot.className = "edit-inspector-slot";
+    slot.innerHTML =
+      '<div data-row="level"><div role="spinbutton" tabindex="0" aria-label="Level"></div></div>';
+    document.body.append(slot);
+    try {
+      await new Promise((done) => setTimeout(done, 100));
+      expect(document.activeElement).not.toBe(
+        slot.querySelector('[role="spinbutton"]'),
+      );
+    } finally {
+      slot.remove();
+    }
+  });
+
+  it("refuses Level on two tracks, naming why on the row", async () => {
+    host({ kind: "track", trackId: MIRA });
+    useDawStore.getState().selectTracks([MIRA, JONAS]);
+    expect(
+      barModelOf(factsOf()!, useDawStore.getState()).more.find(
+        (row) => row.id === "level",
+      ),
+    ).toEqual({
+      id: "level",
+      disabledReason: "Select one track to set its level",
+    });
+    expect(await runEditVerb("level", factsOf()!)).toMatchObject({
+      status: "disabled",
+      reason: "Select one track to set its level",
+    });
   });
 
   it("refuses Smooth all joins on two tracks and announces a host refusal in the error tone", async () => {

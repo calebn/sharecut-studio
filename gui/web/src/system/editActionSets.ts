@@ -12,6 +12,7 @@ export type MoreCommandId =
   | "copy"
   | "saveSegment"
   | "insertSegment"
+  | "level"
   | "moveTrackUp"
   | "moveTrackDown"
   | "smoothJoins"
@@ -176,7 +177,12 @@ export const ACTION_SETS: Readonly<Record<EditKind, ActionSet>> = {
       bar("more"),
       bar("inspect"),
     ],
-    more: [row("moveTrackUp"), row("moveTrackDown"), row("smoothJoins")],
+    more: [
+      row("level"),
+      row("moveTrackUp"),
+      row("moveTrackDown"),
+      row("smoothJoins"),
+    ],
   },
   envelope: {
     bar: [bar("inspect")],
@@ -291,6 +297,7 @@ const MORE_COMMANDS: Readonly<
     label: "Insert segment",
     icon: "between-horizontal-start",
   },
+  level: { label: "Level", icon: null },
   moveTrackUp: { label: "Move track up", icon: null },
   moveTrackDown: { label: "Move track down", icon: null },
   smoothJoins: { label: "Smooth all joins", icon: null },
