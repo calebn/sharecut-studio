@@ -115,6 +115,13 @@ function sharesShown(s: { stage: string; openSheet: string | null }): boolean {
   return s.stage === "deliver" || s.openSheet === "invite";
 }
 
+function inviteSheetShown(s: {
+  openSheet: string | null;
+  composer: { surface: string };
+}): boolean {
+  return s.openSheet === "invite" && s.composer.surface !== "chapters";
+}
+
 /** What a link is called in the status line. */
 function linkNameOf(request: CreateRequest): string {
   return request.listen ? "Listen link" : "Review link";
@@ -211,7 +218,8 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
   const announce = useCallback(
     (message: string) => {
       setStatus(message);
-      announceStatus(message, shareUndoOpen() ? { toast: false } : undefined);
+      const quiet = shareUndoOpen() || inviteSheetShown(useDawStore.getState());
+      announceStatus(message, quiet ? { toast: false } : undefined);
     },
     [announceStatus],
   );
@@ -855,7 +863,12 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
     ) => {
       const dwellMs = undoDwellMs(ended.restoreMs);
       if (dwellMs === null) {
-        announceStatus(copy.ended);
+        if (inviteSheetShown(useDawStore.getState())) {
+          setStatus(copy.ended);
+          announceStatus(copy.ended, { toast: false });
+        } else {
+          announceStatus(copy.ended);
+        }
         return;
       }
       const reverse: ReverseAction = {
