@@ -204,12 +204,13 @@ drags detent at soft boundaries ([round 4b](touch-editor-decisions.md#touch-gram
 
 ## Layout (Reaper-style)
 
-Play/Pause and Stop share availability across buttons, commands and shortcuts. A
-loading project refuses both. An empty project refuses a new Play; an active
-Pause remains available after the last track disappears. Stop remains available
-while playing or with a retained playback start, including after Pause, so it
-can finish the existing run. At least one track enables both controls,
-independent of duration or mute.
+The Player button toggles between **Play** and **Pause**. The palette command
+**Pause and return** (`transport.stop`) pauses playback and moves the playhead
+back to where playback began. Both actions are unavailable while the project
+loads. An empty project prevents a new Play. If the last track disappears during
+playback, **Pause** stays available. **Pause and return** stays available during
+playback and while a start position is retained after Pause. Once the project
+loads, one track enables both actions, regardless of duration or mute.
 
 | Region | Content |
 |--------|---------|
