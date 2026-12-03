@@ -9,6 +9,15 @@ import { registerDawCommands } from "./register";
 const at = (startSec: number) => ({ startSec, endSec: null });
 const playing = () => useDawStore.getState().isPlaying;
 
+function startRangePreview() {
+  useDawStore.getState().beginSourcePreview({
+    ownerId: "selected-range",
+    media: { kind: "rendered", url: "blob:range" },
+    startSec: 0,
+    endSec: 3,
+  });
+}
+
 function join(path = "share:tok") {
   useDawStore.getState().hydrate(
     path,
@@ -34,15 +43,78 @@ beforeEach(() => {
 });
 
 describe("dispatchComposer against the real transport", () => {
+  it("stops an audible range preview on Listen Comment and leaves a paused episode paused", () => {
+    startRangePreview();
+    dispatchComposer({
+      type: "open",
+      anchor: at(5),
+      replacePin: false,
+      listen: true,
+    });
+    expect(useDawStore.getState().sourcePreview).toBeNull();
+
+    dispatchComposer({ type: "close" });
+    expect(playing()).toBe(false);
+  });
+
+  it("pauses episode playback behind a preview and resumes the episode on Close", () => {
+    useDawStore.getState().setIsPlaying(true);
+    startRangePreview();
+    dispatchComposer({
+      type: "open",
+      anchor: at(5),
+      replacePin: false,
+      listen: true,
+    });
+    expect(useDawStore.getState().sourcePreview).toBeNull();
+    expect(playing()).toBe(false);
+
+    dispatchComposer({ type: "close" });
+    expect(playing()).toBe(true);
+  });
+
+  it("leaves a preview playing when Comment opens outside Listen", () => {
+    startRangePreview();
+    dispatchComposer({
+      type: "open",
+      anchor: at(5),
+      replacePin: false,
+      listen: false,
+    });
+    expect(useDawStore.getState().sourcePreview?.playing).toBe(true);
+    expect(playing()).toBe(false);
+  });
+
+  it.each(["close", "post"] as const)(
+    "keeps a preview started while composing when the listener uses %s",
+    (leave) => {
+      useDawStore.getState().setIsPlaying(true);
+      dispatchComposer({
+        type: "open",
+        anchor: at(5),
+        replacePin: false,
+        listen: true,
+      });
+      expect(playing()).toBe(false);
+      startRangePreview();
+
+      if (leave === "post") {
+        dispatchComposer({ type: "type", text: "Check this", fresh: at(5) });
+        dispatchComposer({ type: "postStart", id: 1 });
+        dispatchComposer({ type: "postDone", id: 1 });
+      } else {
+        dispatchComposer({ type: "close" });
+      }
+      expect(useDawStore.getState().commentDraft).toBeNull();
+      expect(useDawStore.getState().sourcePreview?.playing).toBe(true);
+      expect(playing()).toBe(false);
+    },
+  );
+
   it("pauses the episode for a Listen comment when a source preview has ended", () => {
     const state = useDawStore.getState();
     state.setIsPlaying(true);
-    state.beginSourcePreview({
-      ownerId: "selected-range",
-      media: { kind: "rendered", url: "blob:range" },
-      startSec: 0,
-      endSec: 3,
-    });
+    startRangePreview();
     const preview = useDawStore.getState().sourcePreview!;
     state.updateSourcePreview(preview.ownerId, preview.generation, 3, true);
 
