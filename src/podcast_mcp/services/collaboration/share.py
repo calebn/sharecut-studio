@@ -33,7 +33,6 @@ from podcast_mcp.services.collaboration.frozen_view import (
     frozen_document_snapshot,
     frozen_projection,
     frozen_snapshot_for,
-    is_frozen_role,
     refuse_if_frozen,
 )
 from podcast_mcp.services.collaboration.review_shares import (
@@ -408,8 +407,7 @@ class ShareService:
         self, row: dict[str, Any], public_base_url: str | None
     ) -> list[dict[str, Any]]:
         """Warn when a live review link's proxy chunks are blocked by bucket CORS."""
-        capabilities = row.get("capabilities")
-        if not has_capability(capabilities, CAP_VIEW) or is_frozen_role(capabilities):
+        if not has_capability(row.get("capabilities"), CAP_VIEW):
             return []
         try:
             from podcast_mcp.services.collaboration.share_page import share_public_origin
@@ -422,6 +420,9 @@ class ShareService:
             from podcast_mcp.util.tracks import dialogue_track_ids
 
             self.ws.reload()
+            served_row = {**row, "review_version_id": self._served_version_id(row)}
+            if frozen_snapshot_for(served_row, self.ws) is not None:
+                return []
             origin = share_public_origin(public_base_url)
             for tid in dialogue_track_ids(self.ws.project):
                 urls = presigned_proxy_urls(self.ws.project, tid, expires_at=row.get("expires_at"))

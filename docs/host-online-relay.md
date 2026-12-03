@@ -911,13 +911,15 @@ still stop guest playback. These failures retain proxy ownership and show an aud
 ]
 ```
 
-   When an Editor link has signed proxy URLs, creating it probes the bucket with a `GET`
-   and `Origin: <public_base_url>`. If the bucket blocks that origin, the link dialog,
-   `podcast review share`, and MCP share creation report the warning and suggested rule.
-   Viewer and Commenter links skip this proxy warning because they play the published review
-   mix. While the rule is missing, the Editor's manifest serves the proxy chunks through the
-   share instead of the bucket. The host check is cached for 30 s to 5 min per bucket host
-   and origin. An unreachable bucket yields an unknown result.
+   Creating a review link with live proxy playback and signed proxy URLs probes the bucket
+   with a `GET` and `Origin: <public_base_url>`. If the bucket blocks that origin,
+   `podcast review share` and MCP share creation report the warning and suggested rule.
+   The link dialog shows the bucket note for Editor links. Viewer and Commenter links
+   that serve a frozen published timeline play its review mix and skip the proxy warning.
+   Legacy versions without a timeline snapshot can still use live proxies and warn when
+   the bucket blocks them. On a blocked probe, the guest manifest serves the proxy chunks
+   through the share instead of the bucket. The host caches the check for 30 s to 5 min
+   per bucket host and origin. An unreachable bucket yields an unknown result.
 
 3. Optional lifecycle rule: expire the `review/` prefix after 30 days.
 4. To smoke-test object-store proxies, open an Editor link after allowing the guest origin.
