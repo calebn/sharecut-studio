@@ -657,6 +657,53 @@ def test_reusable_wheel_remains_full_and_registry_can_be_dispatched() -> None:
     assert "workflow_dispatch" in registry["on"]
 
 
+@pytest.mark.parametrize("event", ["pull_request", "push"])
+def test_release_wheel_runs_for_packaged_entry_points_and_relay(event: str) -> None:
+    workflow = load_github_yaml(ROOT / ".github/workflows/release-wheel.yml")
+    filters = [cp.Glob.parse(pattern) for pattern in workflow["on"][event]["paths"]]
+    for path in (
+        "src/podcast_mcp/cli/main.py",
+        "src/podcast_mcp/mcp/tools/record.py",
+        "src/podcast_mcp/gui/routes/bootstrap.py",
+        "src/podcast_mcp/extensions/registry.py",
+        "src/podcast_relay/static/offline.html",
+    ):
+        assert any(pattern.matches(path) for pattern in filters), path
+
+
+@pytest.mark.parametrize("wheel_count", [0, 1, 2])
+def test_release_wheel_handoff_requires_exactly_one_wheel(tmp_path: Path, wheel_count: int) -> None:
+    workflow = load_github_yaml(ROOT / ".github/workflows/release-wheel.yml")
+    steps = workflow["jobs"]["wheel"]["steps"]
+    select = next(step["run"] for step in steps if step.get("name") == "Select the release wheel")
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "source.tar.gz").touch()
+    wheel = "podcast_mcp-0.1.0-py3-none-any.whl"
+    if wheel_count:
+        (dist / wheel).touch()
+    if wheel_count == 2:
+        (dist / "sidecar-0.1.0-py3-none-any.whl").touch()
+    job_env = tmp_path / "github_env"
+    job_env.touch()
+
+    result = subprocess.run(
+        ["bash", "-e", "-o", "pipefail", "-c", select],
+        cwd=tmp_path,
+        env=os.environ | {"GITHUB_ENV": str(job_env)},
+        text=True,
+        capture_output=True,
+    )
+
+    if wheel_count == 1:
+        assert result.returncode == 0, result.stderr
+        assert job_env.read_text() == f"WHEEL_PATH=dist/{wheel}\n"
+    else:
+        assert result.returncode == 1
+        assert f"Expected exactly one release wheel in dist/, found {wheel_count}." in result.stderr
+        assert not job_env.read_text()
+
+
 def test_dispatch_guard_checks_real_head_current_main_and_ancestry(release_repo: Path) -> None:
     workflow = load_github_yaml(ROOT / ".github/workflows/test.yml")
     guard = next(
