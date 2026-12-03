@@ -55,6 +55,7 @@ Each thing is declared once. A second map from the same key is a bug.
 | Capability (GUI, command, keys, touch, MCP, CLI, skill) | `contracts/capabilities.manifest.json` | `make generated-check`, `commands/manifestSurfaces.test.ts` |
 | Term | `docs/communication-philosophy.md` § Terminology | review (advisory docs-sync row `user-facing-copy-and-controls`) |
 | Job result feedback | `state/uiSlice.ts` owns unidentified start tokens and one tagged feedback record per real ID. `runAnnouncedJob` binds and hands off owned outcomes. One shell transaction observes, publishes and consumes feedback. | `state/runAnnouncedJob.test.ts`, `hooks/useJobStatusAnnouncement.test.tsx`, `stage/hosts/DeliverHostAnnouncements.test.tsx` |
+| Settings move recovery | Settings opens the confirmed destination through the same navigation for automatic opening and the native Open episode button. | `settings/SettingsSheet.test.tsx`, `e2e/settings-move.spec.ts` |
 | Deliver editable DAW session | The host chooses a format in the labeled native select, then activates Export DAW session. Each package uses the shared Download or Reveal row. | `e2e/deliver-daw.spec.ts` |
 | Deliver loudness | Episode file uses the shared toggle buttons and the host export provider holds the next choice. Export snapshots it. Feed repair always uses Project default. | `stage/hosts/DeliverHostLoudness.test.tsx` |
 | Token (color, space, type, z role) | `gui/web/src/styles/theme/`, `deploy/brand/brand-tokens.css` | Stylelint, `tests/test_css_policy.py` |
@@ -205,6 +206,7 @@ There are three overlay primitives.
    the scrim all cancel. A consent dialog answered with a button keeps its scrim
    still (`Dialog scrimDismisses={false}`): the Join sheet declines from Not now,
    Close and Escape only. Focus returns to the control that opened the overlay.
+   Closing Settings clears that opening’s Move refusal. A confirmed destination stays available, and Open episode takes focus on reopening.
    Closing a selection Inspector leaves layout intent unchanged. Current intent
    and viewport determine whether editor panels return or remain stowed.
    Five exits sound alike and differ in what they drop:
@@ -539,6 +541,8 @@ not apply is answered "n/a" with the reason in the PR.
       feedback. For UI under `gui/web/`, Vitest with axe; for shells and
       overlays, Playwright in `gui/web/e2e/`.
 
+Settings **Open episode** is local navigation to the confirmed destination. It uses native pointer and keyboard activation and shares the automatic opening path. It needs no command, shortcut, gesture or Undo.
+
 Episode file's Loudness buttons set local export intent. They use native
 keyboard and touch activation and have no dedicated command, gesture or undo
 step. The existing Export command starts the job, and the existing job
@@ -604,6 +608,7 @@ consistency epic tracks them.
 
 | Rule | Shipped today |
 | --- | --- |
+| Opening after Settings Move | After a confirmed move, the old page shows the destination and Open episode instead of a busy state. It keeps edits on that page blocked until the episode opens. |
 | Result ownership and coincident feedback | Export, in Deliver and in place, retains original start blockers, bind the returned ID, and keep bound unverified outcomes through abort or follower failure until reset. One shell transaction joins fresh chip copy and ready outcomes. Receipt failure is live-only; verified fragments alone enter the toast. Unclaimed outcomes keep their observed copy. |
 | Menus: one primitive, context menus from one descriptor | `stages/edit/CreateMenu.tsx` (hosted by `timeline/TimelineCreateMenu.tsx`) and `stages/edit/TargetChooser.tsx` (hosted by `timeline/TimelineChooser.tsx`) hand-roll `role="menu"` (in the top layer). The create menu now opens on right click and on the Menu key or Shift+F10 over a focused target (`hitRouting.ts` `openCreate`, #1793); marker buttons are focusable, while a keyboard user without a focused target reaches the create actions through the palette and keys. |
 | A selection that scrolls away keeps its bar | A multi-selected clip answers to the first of its clips that is drawn. The floating bar's Show control has no key (the command is `view.revealSelection`, palette only, by the `view.followPlayhead` precedent), and MCP and CLI have no twin because the command only moves the local view and, on the phone, seeks the local playhead. |

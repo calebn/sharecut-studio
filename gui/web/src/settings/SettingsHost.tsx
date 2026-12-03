@@ -33,6 +33,10 @@ function parentFolder(projectPath: string): string {
   return projectPath.replace(/[\\/][^\\/]*$/, "");
 }
 
+function openEpisode(projectPath: string): void {
+  window.location.assign(projectUrl(window.location.href, projectPath));
+}
+
 const PARTIAL_MOVE_CODE = "project_moved_partial";
 const MOVE_REFUSAL_CODES = new Set<string | null>([
   "move_busy_jobs",
@@ -134,8 +138,11 @@ export function SettingsHost() {
       : null;
   const error = reveal.error ?? moveError;
   const localClientId = useDaw((s) => s.localClientId);
-  // Busy ends before the page unloads; keep Move disabled until it does.
-  const [leaving, setLeaving] = useState(false);
+  const [confirmedMove, setConfirmedMove] = useState<{
+    from: string;
+    to: string;
+  } | null>(null);
+  const movedTo = confirmedMove?.from === projectPath ? confirmedMove.to : null;
   useEffect(() => {
     const openSettings = () => runPointerCommand("settings.open");
     window.addEventListener(OPEN_SETTINGS_EVENT, openSettings);
@@ -161,7 +168,6 @@ export function SettingsHost() {
     setMoveFailure(null);
     void reveal.run(() => revealProject(projectPath));
   };
-  // A move reloads the page at the new path, so the sheet never shows a stale folder.
   const moveFolder = () => {
     const opening = moveOpening;
     reveal.setError(null);
@@ -207,9 +213,8 @@ export function SettingsHost() {
             return destination;
           }
         });
-        fallback = "The episode moved. Open it from the folder you chose.";
-        setLeaving(true);
-        window.location.assign(projectUrl(window.location.href, destination));
+        setConfirmedMove({ from: projectPath, to: destination });
+        openEpisode(destination);
       } catch (error) {
         setMoveFailure({ opening, message: moveErrorMessage(error, fallback) });
       }
@@ -240,12 +245,15 @@ export function SettingsHost() {
       savedIn={
         inProject
           ? {
-              folder: parentFolder(projectPath),
-              onReveal: isTauri() ? revealFolder : undefined,
-              onMove: isTauri() ? moveFolder : undefined,
-              moving: mover.busy || leaving,
+              folder: parentFolder(movedTo ?? projectPath),
+              onReveal:
+                movedTo === null && isTauri() ? revealFolder : undefined,
+              onMove: movedTo === null && isTauri() ? moveFolder : undefined,
+              onOpenMovedEpisode:
+                movedTo === null ? undefined : () => openEpisode(movedTo),
+              moving: mover.busy && movedTo === null,
               revealing: reveal.busy,
-              error,
+              error: movedTo === null ? error : null,
             }
           : undefined
       }
