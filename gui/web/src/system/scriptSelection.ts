@@ -168,6 +168,41 @@ export function verticalStop(
     .index;
 }
 
+const outside = (low: number, high: number, at: number) =>
+  at < low ? low - at : at > high ? at - high : 0;
+
+export type SnapCaps = { x: number; y: number };
+
+export function snapCaps(rootPx: number): SnapCaps {
+  return { x: 0.75 * rootPx, y: rootPx };
+}
+
+export function nearestWordWithin(
+  rects: readonly (StopRects | null)[],
+  isWord: (index: number) => boolean,
+  x: number,
+  y: number,
+  caps: SnapCaps,
+): number | null {
+  const near = rects
+    .flatMap((fragments, index) =>
+      (fragments ?? []).map((rect) => ({
+        index,
+        dy: outside(rect.top, rect.bottom, y),
+        dx: outside(rect.left, rect.right, x),
+      })),
+    )
+    .filter(({ dx, dy }) => dx <= caps.x && dy <= caps.y);
+  if (near.length === 0) return null;
+  const best = near.reduce((a, b) =>
+    b.dy < a.dy ||
+    (b.dy === a.dy && (b.dx < a.dx || (b.dx === a.dx && b.index < a.index)))
+      ? b
+      : a,
+  );
+  return isWord(best.index) ? best.index : null;
+}
+
 /**
  * The place nearest a point: first by distance from its line, then along the
  * line, over every line a wrapped place occupies. Null when nothing is drawn.
@@ -177,8 +212,6 @@ export function nearestStop(
   x: number,
   y: number,
 ): number | null {
-  const outside = (low: number, high: number, at: number) =>
-    at < low ? low - at : at > high ? at - high : 0;
   const scored = rects.flatMap((fragments, index) =>
     (fragments ?? []).map((rect) => ({
       index,

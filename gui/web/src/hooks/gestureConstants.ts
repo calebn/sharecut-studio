@@ -101,6 +101,8 @@ export const MOVE_THRESHOLD_PX = 5;
  */
 export const GHOST_CLICK_MS = 500;
 
+export const SNAP_AFTER_SCROLL_MS = 100;
+
 /** Max gap between two taps on the same word to count as a double-tap. */
 export const DOUBLE_TAP_MS = 350;
 
