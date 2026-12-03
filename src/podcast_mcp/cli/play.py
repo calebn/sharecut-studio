@@ -120,6 +120,7 @@ def play_context_cmd(
 
     Music and sound-effect placements appear in ``auxiliary_tracks``.
     Full and visual detail include per-track speech activity from fresh stems.
+    Visual detail also includes the placed word boundaries in the plot window.
     Each dialogue track carries a ``prosody`` window (pitch, rate, energy, prominent
     words, phrase boundaries) read from the pipeline's cached profile; run
     ``podcast pipeline run --only analyze_prosody`` first if it reports

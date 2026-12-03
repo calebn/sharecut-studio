@@ -174,7 +174,7 @@ def audition_context_tool(
     ``detail``: ``summary`` (default) includes comments, active effects, edits, and
     windowed hum/clip hypotheses. ``full`` expands edit/comment payloads and
     adds ``tracks[].speech_activity`` (32 ms levels and detected speech from fresh stems).
-    ``visual`` adds waveform/spectrogram PNGs (slower). Returns
+    ``visual`` adds waveform/spectrogram PNGs and placed word boundaries. Returns
     ``audition_context.v2`` (typed hypotheses, suggested_listen, explicit clocks).
     ``auxiliary_tracks`` lists music and sound-effect placements in the window.
     Each dialogue track carries a ``prosody`` window (pitch, rate, energy, prominent

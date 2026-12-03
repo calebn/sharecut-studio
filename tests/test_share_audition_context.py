@@ -137,6 +137,7 @@ def test_share_audition_context_http_caps(minimal_project, sample_wav, tmp_works
     assert "kind=wave" in wave
     assert "astats" not in body["visuals"][0]
     assert "hum" not in body["visuals"][0]
+    assert "word_boundaries" not in body["visuals"][0]
 
 
 @pytest.mark.usefixtures("live_review_view")
@@ -159,6 +160,9 @@ def test_share_audition_context_mcp_urls_and_image(
         raise AssertionError("guest visual context must use the host summary diagnostics")
 
     monkeypatch.setattr("podcast_mcp.edits.audition_context._speech_activity", unexpected_activity)
+    monkeypatch.setattr(
+        "podcast_mcp.edits.audition_context._visual_word_boundaries", unexpected_activity
+    )
     info = share_audition_context_info(token, start=0.2, end=1.5, visual=True)
     dumped = json.dumps(info)
     assert "/Users/" not in dumped
@@ -168,6 +172,7 @@ def test_share_audition_context_mcp_urls_and_image(
     )
     assert "astats" not in info["visuals"][0]
     assert "hum" not in info["visuals"][0]
+    assert "word_boundaries" not in info["visuals"][0]
     assert share_audition_context_cached(token, start=0.2, end=1.5)
     first_renders = calls["n"]
     assert first_renders == 2
@@ -183,6 +188,7 @@ def test_share_audition_context_mcp_urls_and_image(
     called = _mcp_call(token, "guest_audition_context", {"start": 0.2, "end": 1.5})
     assert "error" not in called, called
     payload = json.loads(called["result"]["content"][0]["text"])
+    assert "word_boundaries" not in payload["visuals"][0]
     assert "auxiliary_tracks" not in payload
     assert payload["detail"] == "visual"
     assert "speech_activity" not in payload["tracks"][0]

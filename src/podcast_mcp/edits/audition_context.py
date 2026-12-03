@@ -19,8 +19,9 @@ from __future__ import annotations
 
 import contextlib
 import tempfile
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
+from heapq import nsmallest
 from pathlib import Path
 from statistics import median
 from typing import TYPE_CHECKING, Any, Literal
@@ -37,11 +38,17 @@ from podcast_mcp.engines.bleed_echo import EchoConfig, EchoPairProfile, echo_pro
 from podcast_mcp.engines.clips_ops import clips_for_track, is_session_join
 from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.engines.render_status import render_status_report
-from podcast_mcp.engines.session_timeline import SessionTimeline, shift_at
-from podcast_mcp.models import Clip, EditMode, EpisodeProject, TrackRole
+from podcast_mcp.engines.session_timeline import (
+    SessionTimeline,
+    TimelineSourceSpan,
+    clip_source_to_timeline_shift,
+    shift_at,
+)
+from podcast_mcp.models import Clip, EditMode, EpisodeProject, TrackRole, TranscriptWord
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.batch_scope import batch_scope
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.intervals import HalfOpenIntervalIndex
 from podcast_mcp.util.text import count_noun
 from podcast_mcp.util.timebase import SourceSec, TimelineSec
 from podcast_mcp.util.tracks import dialogue_track_ids
@@ -87,6 +94,7 @@ DEFAULT_SKEW_WARN_SEC = 0.05
 
 MAX_VISUAL_EVENTS = 20
 MAX_BURNED_LABELS = 8
+MAX_VISUAL_WORD_BOUNDARIES = 256
 MAX_SUGGESTED_LISTEN = 4
 MAX_DSP_WINDOW_SEC = 60.0
 MAX_PROSODY_NOTES = 8
@@ -606,6 +614,8 @@ def build_audition_context(
             visuals = dsp
             _enrich_visuals(
                 visuals,
+                project=project,
+                timeline=st,
                 timeline_start=timeline_start,
                 timeline_end=timeline_end,
                 words_timeline=words_timeline,
@@ -1428,6 +1438,8 @@ def _diagnostics_for_tracks(
 def _enrich_visuals(
     visuals: list[dict[str, Any]],
     *,
+    project: EpisodeProject,
+    timeline: SessionTimeline,
     timeline_start: float,
     timeline_end: float,
     words_timeline: dict[str, list[_VisualWord]],
@@ -1462,6 +1474,9 @@ def _enrich_visuals(
         )
         vis["plot"] = plot
         vis["events"] = events
+        vis["word_boundaries"] = _visual_word_boundaries(
+            project, timeline, tid, timeline_start, timeline_end
+        )
         marks = _burn_marks(events)
         for key in ("spectrogram_png", "waveform_png"):
             png = vis.get(key)
@@ -1487,6 +1502,90 @@ def _enrich_visuals(
             except OSError as exc:
                 vis[key] = None
                 vis["annotate_error"] = type(exc).__name__
+
+
+def _word_boundary_pieces(
+    project: EpisodeProject, timeline: SessionTimeline, track_id: str
+) -> Iterator[tuple[str | None, TimelineSourceSpan]]:
+    """The selected recording and paired clocks of each lane placement."""
+    pieces = timeline.lane_clip_spans(track_id)
+    if pieces:
+        for piece in pieces:
+            yield piece.clip.source_id, piece
+        return
+
+    track = project.track_by_id(track_id)
+    if track and not track.timeline_empty and track.media and track.media.duration_sec:
+        duration = track.media.duration_sec
+        yield (
+            None,
+            TimelineSourceSpan(
+                timeline_start=TimelineSec(0.0),
+                timeline_end=TimelineSec(duration),
+                source_start=SourceSec(0.0),
+                source_end=SourceSec(duration),
+            ),
+        )
+
+
+def _placed_visual_words(
+    project: EpisodeProject,
+    timeline: SessionTimeline,
+    track_id: str,
+    start: float,
+    end: float,
+) -> Iterator[tuple[float, float, TranscriptWord]]:
+    transcripts = dict(project.selected_source_transcripts(track_id))
+    indexes: dict[str | None, HalfOpenIntervalIndex] = {}
+    for source_id, piece in _word_boundary_pieces(project, timeline, track_id):
+        shift = clip_source_to_timeline_shift(piece)
+        left = max(piece.source_start, start - shift)
+        right = min(piece.source_end, end - shift)
+        transcript = transcripts.get(source_id)
+        if transcript is None or right <= left:
+            continue
+        if source_id not in indexes:
+            indexes[source_id] = HalfOpenIntervalIndex.build(
+                (word.start, word.end) for word in transcript.words
+            )
+        for ordinal in indexes[source_id].overlapping_ordinals(left, right):
+            word = transcript.words[ordinal]
+            if word.ignored:
+                continue
+            a = max(start, max(left, word.start) + shift)
+            b = min(end, min(right, word.end) + shift)
+            if b > a:
+                yield a, b, word
+
+
+def _visual_word_boundaries(
+    project: EpisodeProject,
+    timeline: SessionTimeline,
+    track_id: str,
+    start: float,
+    end: float,
+) -> dict[str, Any]:
+    placed = nsmallest(
+        MAX_VISUAL_WORD_BOUNDARIES + 1,
+        _placed_visual_words(project, timeline, track_id, start, end),
+        key=lambda span: (span[0], span[1]),
+    )
+    return {
+        "truncated": len(placed) > MAX_VISUAL_WORD_BOUNDARIES,
+        "entries": [
+            {
+                "track_id": track_id,
+                "text": word.text,
+                "t": a,
+                "t_end": b,
+                "x": event_x(a, start, end),
+                "x_end": event_x(b, start, end),
+                "suppressed": word.suppressed,
+                "audibility_status": word.audibility_status,
+            }
+            for a, b, word in placed[:MAX_VISUAL_WORD_BOUNDARIES]
+        ],
+    }
 
 
 def _burn_marks(events: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
