@@ -619,6 +619,7 @@ class TrackView(BaseModel):
     media_path: str | None = None
     # Id of the speaker split this track is a lane of (editorial.speaker_splits), else null.
     speaker_split_id: str | None = None
+    speaker_audio_sec: float | None = None
     # Whose room-tone bed the track holds: none, one recorded or assigned, or one the pipeline
     # cut from the track's own audio (the only kind Clear removes).
     room_tone_kind: Literal["none", "recorded", "extracted"] = "none"

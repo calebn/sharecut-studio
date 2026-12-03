@@ -22,6 +22,7 @@ import {
 import { takeSoundScanStartFailure } from "./applySoundScanStart";
 import type { PrepareViewProps } from "./PrepareView";
 import {
+  countSourceFiles,
   handoffProps,
   hasMedia,
   languagePlanOf,
@@ -252,6 +253,7 @@ export function usePrepareModel(): PrepareModel {
   const plan: RerunPlan | null = planShown
     ? {
         newNames: newTracks.map((t) => nameOfTrack(t.id)),
+        newFileCount: countSourceFiles(newTracks),
         kept:
           sourcesNow.length - newTracks.length - (languagePlan?.restale ?? 0),
         ...(languagePlan?.restale
@@ -273,6 +275,7 @@ export function usePrepareModel(): PrepareModel {
     : null;
   const rows = readyRows({
     sourceCount,
+    fileCount: countSourceFiles(sourcesNow),
     enabledSteps: cfg?.enabled_steps,
     ingestBusy,
     transcribed: sourceCount > 0 && untranscribed.length === 0,

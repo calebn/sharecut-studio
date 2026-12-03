@@ -163,6 +163,19 @@ export function sourceTracks(tracks: readonly TrackView[]): TrackView[] {
   return tracks.filter((track) => track.role === "dialogue");
 }
 
+export function countSourceFiles(tracks: readonly TrackView[]): number {
+  const splits = new Set<string>();
+  let separateFiles = 0;
+  for (const track of tracks) {
+    if (track.speaker_split_id && track.speaker_audio_sec !== null) {
+      splits.add(track.speaker_split_id);
+    } else {
+      separateFiles += 1;
+    }
+  }
+  return separateFiles + splits.size;
+}
+
 export function hasMedia(track: Pick<TrackView, "media_path">): boolean {
   return Boolean(track.media_path);
 }
@@ -231,8 +244,8 @@ function offersSplit(
 }
 
 function audioTime(track: TrackView): string | undefined {
-  const seconds = track.duration_sec;
-  return seconds && seconds > 0
+  const seconds = track.speaker_audio_sec ?? track.duration_sec;
+  return seconds != null && (seconds > 0 || track.speaker_audio_sec === 0)
     ? `${formatTimeShort(seconds)} of audio`
     : undefined;
 }
@@ -342,6 +355,7 @@ export function prepareSessions(input: SessionsInput): PrepareSession[] {
 
 export type ReadyInput = {
   sourceCount: number;
+  fileCount: number;
   enabledSteps?: readonly string[];
   ingestBusy: boolean;
   transcribed: boolean;
@@ -377,6 +391,7 @@ export type ReadyInput = {
 export type RerunPlan = {
   /** Who is new: speaker names, else track labels. */
   newNames: readonly string[];
+  newFileCount: number;
   kept: number;
   restale?: { count: number; language: string };
   handFixes?: { language: string };
@@ -550,7 +565,7 @@ function planRows(plan: RerunPlan): ReadyRowData[] {
       id: "add",
       state: "done",
       title: ROW_TITLE.add,
-      detail: `${who} added, ${plural(plan.newNames.length, "file", "files")}`,
+      detail: `${who} added, ${plural(plan.newFileCount, "file", "files")}`,
     },
     row("transcribe", scope),
     row("align", joins),
@@ -873,7 +888,7 @@ export function readyRows(input: ReadyInput): ReadyRowData[] {
   const settled = jobless && input.transcribed && !input.starting;
   const rows: ReadyRowData[] = [];
 
-  const files = plural(input.sourceCount, "file", "files");
+  const files = plural(input.fileCount, "file", "files");
   const addOutcome = rowOutcome(job, "add");
   if (input.ingestBusy || addOutcome?.state === "running") {
     rows.push({

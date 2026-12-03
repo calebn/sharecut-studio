@@ -157,6 +157,12 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
 
 ## Stage spec deviations
 
+- [#4712](https://github.com/calebn/sharecut-studio/issues/4712) records the
+  Prepare surfaces behind the older [stage inventory](design/stages/inventory.md)
+  entries. SCR-SHELL-INGEST is the empty Prepare import tile. PNL-PIPELINE and
+  DLG-STEP-PARAMS are Getting ready and its Advanced sheet. DLG-SPLIT opens
+  inside the selected Prepare source card and leaves one card per voice.
+
 - [#2455](https://github.com/calebn/sharecut-studio/issues/2455) adds the Part export
   behind the API, CLI and MCP, and the [Deliver spec](design/stages/spec-review-deliver.md)
   covers only "Whole episode / Part…". Caleb approved the Part export spec: the name and

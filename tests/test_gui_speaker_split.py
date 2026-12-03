@@ -113,8 +113,11 @@ def test_the_project_view_marks_the_lanes_of_a_split(room: Path) -> None:
 def test_the_split_duration_follows_current_clip_geometry(room: Path) -> None:
     from podcast_mcp.edits.speaker_split import LaneSpanMove, move_lane_span
     from podcast_mcp.gui.assembler import dump_project_projection
-    from podcast_mcp.models import ClipMuteRegion
+    from podcast_mcp.models import ClipBleedRestore, ClipMuteRegion, ClipOffSpeakerMuteRegion
+    from podcast_mcp.models.clip_timing import ClipTiming, TimingStep
+    from podcast_mcp.models.episode import SourceSpan
     from podcast_mcp.services.document_sync import ViewProjection
+    from podcast_mcp.util.hashing import sha256_file
 
     manager = JobManager()
     job = manager.start_split_speakers(room, track_id="room", speaker_count=2)
@@ -125,11 +128,21 @@ def test_the_split_duration_follows_current_clip_geometry(room: Path) -> None:
     [first, second] = project.clips
     second.source_start = 1.0
     second.timeline_start = 8.0
+    second.timing = ClipTiming(steps=[TimingStep(at=6.0, delta_sec=1.0)])
     second.mute_regions.append(ClipMuteRegion(start_s=7.0, end_s=8.0, gain_db=-12.0))
+    second.off_speaker_mute_regions = [ClipOffSpeakerMuteRegion(start_s=8.0, end_s=10.0)]
+    second.bleed_restore = ClipBleedRestore(
+        source_sha256=sha256_file(project.workspace_path() / "raw" / "room.wav"),
+        regions=[SourceSpan(start_s=9.0, end_s=10.0)],
+    )
     project.clips.extend(
         [
+            second.model_copy(update={"id": "same-audio-overlap"}),
             second.model_copy(
-                update={"id": "overlap", "mute_regions": [ClipMuteRegion(start_s=0.0, end_s=10.0)]}
+                update={
+                    "id": "muted-overlap",
+                    "mute_regions": [ClipMuteRegion(start_s=0.0, end_s=10.0)],
+                }
             ),
             second.model_copy(update={"id": "repeat", "timeline_start": 20.0}),
         ]
@@ -137,7 +150,13 @@ def test_the_split_duration_follows_current_clip_geometry(room: Path) -> None:
     first.mute_regions = [ClipMuteRegion(start_s=0.0, end_s=10.0)]
 
     view = dump_project_projection(ws, projection=ViewProjection.CLIPS)
-    assert [t.get("speaker_audio_sec") for t in view["tracks"]] == pytest.approx([0.0, 15.98])
+    assert [t.get("speaker_audio_sec") for t in view["tracks"]] == pytest.approx([0.0, 13.98])
+
+    project.tracks[1].media = MediaAsset(path="raw/replacement.wav", duration_sec=7.0)
+    replaced = dump_project_projection(ws, projection=ViewProjection.TRACKS)["tracks"][1]
+    assert replaced["speaker_split_id"] == project.editorial.speaker_splits[0].id
+    assert replaced["duration_sec"] == 7.0
+    assert replaced.get("speaker_audio_sec") is None
 
 
 def test_a_split_that_cannot_run_is_refused_before_a_job_starts(room: Path) -> None:
@@ -589,6 +608,13 @@ def test_move_lane_span_route_moves_timeline_range_on_split_lanes(room: Path) ->
     _split_track(ws.project, "room", SCRIPTED, names=["Ana", "Ben"])
     ws.save()
     client = TestClient(create_app())
+
+    def speaker_times() -> list[float | None]:
+        response = client.get("/api/project", params={"path": str(room)})
+        assert response.status_code == 200
+        return [track.get("speaker_audio_sec") for track in response.json()["tracks"]]
+
+    assert speaker_times() == pytest.approx([5.99, 3.99])
     guest = client.post(
         "/api/speaker/move-lane-span",
         json={
@@ -614,6 +640,9 @@ def test_move_lane_span_route_moves_timeline_range_on_split_lanes(room: Path) ->
     )
     assert res.status_code == 200
     assert res.json()["words_moved"] == 1
+    assert speaker_times() == pytest.approx([5.57, 4.37])
+    HistoryService(ProjectWorkspace.open(room)).undo()
+    assert speaker_times() == pytest.approx([5.99, 3.99])
     bad = client.post(
         "/api/speaker/move-lane-span",
         json={
