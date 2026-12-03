@@ -11,6 +11,10 @@ import { desktopCloseGuardArmed } from "../desktop/useDesktopCloseGuard";
 import { useProjectMutation } from "../hooks/useProjectMutation";
 import { useTheme } from "../hooks/useTheme";
 import { useViewportClass } from "../hooks/useViewportClass";
+import {
+  setShowOthersPointers,
+  useShowOthersPointers,
+} from "../presence/pointerPreference";
 import { loadHostCommandCount } from "../services/offlineQueue/offlineStore";
 import { canApplyPass12 } from "../shareMode";
 import {
@@ -104,6 +108,7 @@ export function SettingsHost() {
   const open = useDaw((s) => s.chrome.settingsSheetOpen);
   const projectPath = useDaw((s) => s.projectPath);
   const inProject = useDaw((s) => s.project !== null && s.projectPath !== "");
+  const showPointers = useShowOthersPointers();
   const phone = useViewportClass() === "phone";
   const { preference, setPreference } = useTheme();
   const reveal = useProjectMutation();
@@ -254,6 +259,11 @@ export function SettingsHost() {
               saving: limit.busy,
               error: limit.error,
             }
+          : undefined
+      }
+      pointers={
+        inProject
+          ? { show: showPointers, onChange: setShowOthersPointers }
           : undefined
       }
       onOpenModels={() => {

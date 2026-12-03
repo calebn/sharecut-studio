@@ -32,6 +32,16 @@
   font-size: var(--font-size-small);
 }
 
+/* A switch row: its name on the left, the switch at the end. */
+.settings-sheet-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  inline-size: 100%;
+  min-block-size: var(--control-height);
+}
+
 .settings-sheet-saved {
   display: flex;
   flex-wrap: wrap;

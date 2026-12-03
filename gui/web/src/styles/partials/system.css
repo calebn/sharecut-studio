@@ -8223,6 +8223,27 @@ input.sys-edit-fix {
     var(--sys-presence-color);
 }
 
+/* The flags' row: sticky, so under a vertical scroll the flags stay on the
+   pinned ruler (top 0, like .timeline-ruler) while the lines and selections
+   scroll with the lanes. No height of its own: the flags hang from it. */
+.sys-presence-pin {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  block-size: 0;
+}
+
+/* A phone or tablet held sideways at its shortest lets the marker row scroll
+   away (responsive.css, #1448), so under a scroll only the ruler is pinned. A
+   pinned 44 px finger box would then cover the top of a lane and take its taps:
+   there the box stops at the ruler. */
+/* stylelint-disable-next-line media-feature-name-disallowed-list -- user-approved: tablet short viewport, matches responsive.css */
+@media (max-height: 24rem) {
+  html:is([data-shell="tablet"], [data-shell="phone"]) .sys-presence-hit {
+    block-size: min(var(--sys-presence-hit), var(--ruler-height));
+  }
+}
+
 .sys-presence-hit {
   position: absolute;
   inset-block-start: 0;

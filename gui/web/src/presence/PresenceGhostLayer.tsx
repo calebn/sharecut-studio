@@ -1,11 +1,14 @@
 import type { CSSProperties, RefObject } from "react";
 import { memo, useEffect, useRef } from "react";
 import { useDawStore } from "../state/dawStore";
+import { timelineViewportRegistry } from "../state/timelineViewportRegistry";
 import type { SessionClient, SessionSelection } from "../types/session";
 import { useStableCallback } from "../utils/useStableCallback";
 import { resolvePresenceAnchor, transcriptWordPresenceAnchor } from "./anchors";
 import { presenceColorVar, rosterDisplayName } from "./colors";
 import { createCursorMotion } from "./cursorMotion";
+import { hasPointer, isLaneCursor, lanePointerPoint } from "./lanePointer";
+import { useShowOthersPointers } from "./pointerPreference";
 import { sessionClientList } from "./roster";
 import { useLivePresenceClients } from "./useLivePresenceClients";
 
@@ -15,6 +18,8 @@ type Props = {
 
 type GhostRowProps = {
   client: SessionClient;
+  /** Whether this client's pointer is drawn: they have one and the viewer shows pointers. */
+  pointer: boolean;
   cursorEls: RefObject<Map<string, HTMLDivElement>>;
   selEls: RefObject<Map<string, HTMLDivElement>>;
 };
@@ -28,12 +33,13 @@ type GhostRowProps = {
  */
 const GhostRow = memo(function GhostRow({
   client: c,
+  pointer,
   cursorEls,
   selEls,
 }: GhostRowProps) {
   return (
     <div>
-      {c.meta?.cursor?.anchor ? (
+      {pointer ? (
         <div
           className="presence-cursor presence-cursor--ghost"
           ref={(el) => {
@@ -147,8 +153,11 @@ export function PresenceGhostLayer({ rootRef }: Props) {
     sessionClients,
     localClientId,
   );
+  const showPointers = useShowOthersPointers();
+  const pointerOf = (c: SessionClient) =>
+    showPointers && hasPointer(c.meta?.cursor);
   const others = live.filter(
-    (c) => c.meta?.cursor?.anchor || wordSelectionAnchors(c.meta?.selection),
+    (c) => pointerOf(c) || wordSelectionAnchors(c.meta?.selection),
   );
   const cursorEls = useRef<Map<string, HTMLDivElement>>(new Map());
   const selEls = useRef<Map<string, HTMLDivElement>>(new Map());
@@ -159,10 +168,34 @@ export function PresenceGhostLayer({ rootRef }: Props) {
   const updateGhosts = useStableCallback(() => {
     const scope = root.current ?? document;
     const cache = targetCache.current;
+    // Read every lane pointer's place before any write below, so each extra
+    // person costs no extra layout.
+    const lanesEl = timelineViewportRegistry.getLanesElement();
+    const zoom = useDawStore.getState().zoomPxPerSec;
+    const lanePoints = new Map<string, { left: number; top: number } | null>();
+    for (const c of others) {
+      const cursor = c.meta?.cursor;
+      if (isLaneCursor(cursor)) {
+        lanePoints.set(c.client_id, lanePointerPoint(cursor, lanesEl, zoom));
+      }
+    }
     for (const c of others) {
       const cursor = c.meta?.cursor;
       const el = cursorEls.current.get(c.client_id);
-      if (cursor?.anchor && el) {
+      if (isLaneCursor(cursor) && el) {
+        const point = lanePoints.get(c.client_id);
+        if (!point) {
+          el.style.display = "none";
+        } else {
+          el.style.display = "";
+          motion.current.step(
+            c.client_id,
+            point,
+            el,
+            `lane:${cursor.track_id}:${cursor.t_sec}:${cursor.lane_pos ?? ""}`,
+          );
+        }
+      } else if (cursor?.anchor && el) {
         const target = resolveCached(cache, c.client_id, cursor.anchor, scope);
         const rect = target?.getBoundingClientRect();
         if (!rect || rect.width < 1 || rect.height < 1) {
@@ -239,6 +272,7 @@ export function PresenceGhostLayer({ rootRef }: Props) {
         <GhostRow
           key={c.client_id}
           client={c}
+          pointer={pointerOf(c)}
           cursorEls={cursorEls}
           selEls={selEls}
         />

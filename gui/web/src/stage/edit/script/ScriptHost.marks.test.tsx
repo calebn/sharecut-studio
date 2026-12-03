@@ -2,6 +2,7 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 import { transcriptWordPresenceAnchor } from "../../../presence/anchors";
+import { setShowOthersPointers } from "../../../presence/pointerPreference";
 import { useDawStore } from "../../../state/dawStore";
 import { sampleTrack, sessionRoster } from "../../../test/fixtures";
 import {
@@ -222,5 +223,38 @@ describe("ScriptHost presence carets", () => {
     expect(screen.getByText("Bo's cursor")).toBeInTheDocument();
     expect(screen.queryByText("Me's cursor")).toBeNull();
     expect(screen.queryByText("Cy's cursor")).toBeNull();
+  });
+
+  it("follows only word selections when other people's pointers are hidden", () => {
+    useDawStore.setState({
+      sessionClients: sessionRoster([
+        remote("me", { display_name: "Me" }),
+        remote("ada", {
+          display_name: "Ada",
+          cursor: { anchor: transcriptWordPresenceAnchor("host", null, 3) },
+        }),
+        remote("bo", {
+          display_name: "Bo",
+          cursor: { anchor: transcriptWordPresenceAnchor("host", null, 0) },
+          selection: {
+            kind: "transcriptWord",
+            track_id: "host",
+            word_index: 4,
+          },
+        }),
+      ]),
+    });
+    setShowOthersPointers(false);
+    try {
+      render(<ScriptHost />);
+      expect(carets()).toHaveLength(1);
+      expect(screen.queryByText("Ada's cursor")).toBeNull();
+      expect(screen.getByText("Bo's cursor")).toBeInTheDocument();
+      act(() => setShowOthersPointers(true));
+      expect(carets()).toHaveLength(2);
+      expect(screen.getByText("Ada's cursor")).toBeInTheDocument();
+    } finally {
+      setShowOthersPointers(true);
+    }
   });
 });

@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { transcriptWordPresenceAnchor } from "../../../presence/anchors";
 import { rosterDisplayName } from "../../../presence/colors";
+import { useShowOthersPointers } from "../../../presence/pointerPreference";
 import { sessionClientList } from "../../../presence/roster";
 import { useLivePresenceClients } from "../../../presence/useLivePresenceClients";
 import { useDawStore } from "../../../state/dawStore";
@@ -8,9 +9,15 @@ import type { ScriptCaret } from "../../../system/scriptPieces";
 import type { SessionClient } from "../../../types/session";
 import type { ScriptModel } from "./scriptModel";
 
-/** The word anchor a remote person is at: their pointer's, else the start of their word selection. */
-function wordAnchorOf(client: SessionClient): string | null {
-  const anchor = client.meta?.cursor?.anchor;
+/**
+ * The word anchor a remote person is at: their pointer's (unless this viewer
+ * hides other people's pointers), else the start of their word selection.
+ */
+function wordAnchorOf(
+  client: SessionClient,
+  showPointers: boolean,
+): string | null {
+  const anchor = showPointers ? client.meta?.cursor?.anchor : undefined;
   if (anchor?.startsWith("transcript:word:")) return anchor;
   const selection = client.meta?.selection;
   if (
@@ -31,7 +38,9 @@ function wordAnchorOf(client: SessionClient): string | null {
 /**
  * The carets the pane draws: your own, then one before the word each other
  * live person is at. The local client is never among them. A person whose word
- * the Script does not show (another stage, a cut word) has none.
+ * the Script does not show (another stage, a cut word) has none. With
+ * Settings › Show other people's pointers off, a caret follows only a person's
+ * word selection, never their pointer.
  */
 export function useScriptCarets(
   model: ScriptModel,
@@ -43,6 +52,7 @@ export function useScriptCarets(
     sessionClientList(roster),
     localClientId,
   );
+  const showPointers = useShowOthersPointers();
   const byAnchor = useMemo(() => {
     const map = new Map<string, number>();
     for (const turn of model.turns) {
@@ -55,7 +65,7 @@ export function useScriptCarets(
   return useMemo(() => {
     const remote: ScriptCaret[] = [];
     for (const client of others) {
-      const anchor = wordAnchorOf(client);
+      const anchor = wordAnchorOf(client, showPointers);
       const before = anchor === null ? undefined : byAnchor.get(anchor);
       if (before === undefined) continue;
       remote.push({
@@ -67,5 +77,5 @@ export function useScriptCarets(
       });
     }
     return remote.length === 0 ? own : [...own, ...remote];
-  }, [others, byAnchor, own]);
+  }, [others, byAnchor, own, showPointers]);
 }

@@ -37,6 +37,13 @@ export type SettingsJoinFadeLimit = {
   error: string | null;
 };
 
+export type SettingsPointers = {
+  show: boolean;
+  onChange: (show: boolean) => void;
+};
+
+const SHOW_POINTERS_LABEL = "Show other people's pointers";
+
 export type SettingsSheetProps = {
   open: boolean;
   onClose: () => void;
@@ -47,6 +54,8 @@ export type SettingsSheetProps = {
   savedIn?: SettingsSavedIn;
   /** Inside a project only. */
   joinFadeLimit?: SettingsJoinFadeLimit;
+  /** Inside a project only: whether other people's pointers are drawn on this screen. */
+  pointers?: SettingsPointers;
   onOpenModels: () => void;
   onOpenSegments: () => void;
   /** Inside a project only. */
@@ -153,10 +162,34 @@ function NavRow({
   );
 }
 
+function PointersRow({ show, onChange }: SettingsPointers) {
+  const helpId = useId();
+  return (
+    <section className="settings-sheet-section" aria-label="Collaboration">
+      <h3 className="settings-sheet-label">Collaboration</h3>
+      <label className="settings-sheet-switch">
+        <span>{SHOW_POINTERS_LABEL}</span>
+        <input
+          type="checkbox"
+          role="switch"
+          className="sys-adv-switch"
+          checked={show}
+          aria-checked={show}
+          aria-describedby={helpId}
+          onChange={(event) => onChange(event.target.checked)}
+        />
+      </label>
+      <p id={helpId} className="settings-sheet-help">
+        Playheads and selections still show. Yours is still shared.
+      </p>
+    </section>
+  );
+}
+
 /**
  * Settings from the app menu: Appearance, where the project is saved, the
- * episode's Longest automatic join fade, and the way into Models and Keyboard
- * shortcuts. A side sheet on desktop and tablet, a bottom sheet as tall as its
+ * episode's Longest automatic join fade, whether other people's pointers show,
+ * and the way into Models and Keyboard shortcuts. A side sheet on desktop and tablet, a bottom sheet as tall as its
  * rows on the phone. Rows act as they change.
  */
 export function SettingsSheet({
@@ -167,6 +200,7 @@ export function SettingsSheet({
   onTheme,
   savedIn,
   joinFadeLimit,
+  pointers,
   onOpenModels,
   onOpenSegments,
   onOpenShortcuts,
@@ -230,6 +264,7 @@ export function SettingsSheet({
           </section>
         ) : null}
         {joinFadeLimit ? <JoinFadeLimitRow {...joinFadeLimit} /> : null}
+        {pointers ? <PointersRow {...pointers} /> : null}
         <div className="settings-sheet-nav-list">
           <NavRow
             icon="cloud-download"

@@ -75,8 +75,8 @@
 /* The remote playhead layer: the ruler's own window, over the ruler, the marker
    lane and the lanes. One step above the sticky ruler and marker lane so the
    16 px flag shows on the ruler and the line crosses the marker rows. It scrolls
-   with the lanes, so under a vertical scroll the flag and the line's marker-row
-   part leave the pinned ruler with them. */
+   with the lanes; the leaf's flags sit in a sticky row (.sys-presence-pin), so
+   under a vertical scroll they stay on the pinned ruler. */
 .timeline-presence-window {
   position: absolute;
   inset-block: 0;
