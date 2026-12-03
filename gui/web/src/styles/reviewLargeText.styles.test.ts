@@ -117,14 +117,23 @@ describe("Review stage at 150 to 300% text (#4999)", () => {
     );
   });
 
-  it("lets the phone dock primary grow to its label", () => {
+  it("lets the Review phone dock primary grow to its label", () => {
     const rules = rulesFor(
-      system,
-      /\.sys-actions--dock \.sys-actions-primary--dock$/,
+      strippedComments,
+      /^\.rv-stage\[data-layout="phone"\] \.sys-actions--dock \.sys-actions-primary--dock$/,
     );
     expect(rules.length).toBeGreaterThan(0);
     const body = rules.join("\n");
     expect(body).toMatch(/flex:\s*0 0 auto/);
     expect(body).not.toMatch(/--target-dock-button/);
+  });
+
+  it("keeps the Edit dock primary at the dock button target", () => {
+    const rules = rulesFor(
+      system,
+      /^\.sys-actions--dock \.sys-actions-primary--dock$/,
+    );
+    expect(rules.length).toBeGreaterThan(0);
+    expect(rules.join("\n")).toMatch(/flex:\s*0 0 var\(--target-dock-button\)/);
   });
 });

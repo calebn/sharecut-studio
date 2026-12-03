@@ -2,7 +2,10 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { LIBRARY } from "../../segments/fixtures";
 import { SegmentLibrary } from "../../segments/SegmentLibrary";
-import { viewportStoryParameters } from "../../storybook/storyLayout";
+import {
+  studioViewports,
+  viewportStoryParameters,
+} from "../../storybook/storyLayout";
 import { HomeView } from "./HomeView";
 import { RECENTS, RECENTS_MOVED } from "./homeFixture";
 
@@ -195,10 +198,17 @@ export const PhoneFolderMoved: Story = {
 export const DropHover: Story = { args: { dropActive: true, dropCount: 3 } };
 export const Loading: Story = {
   args: { phase: "loading", projects: [], loadingElapsedMs: 1000 },
+  tags: ["wide-only"],
+  parameters: {
+    wideOnlyReason:
+      "Home holds the Start tiles back, mounted but inert, only off the phone; a phone draws no tiles while loading, so only the wide width can assert the held tile.",
+    viewport: { options: studioViewports },
+  },
+  globals: { viewport: { value: "desktop", isRotated: false } },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const importTile = canvas.getByRole("button", { name: /^Import audio/ });
-    await expect(importTile.closest("[inert]")).not.toBeNull();
+    const importTile = canvasElement.querySelector(".sys-start--import");
+    await expect(importTile).not.toBeNull();
+    await expect(importTile?.closest("[inert]")).not.toBeNull();
   },
 };
 export const LoadingSlow: Story = {
