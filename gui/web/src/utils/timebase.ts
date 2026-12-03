@@ -54,11 +54,7 @@ export function originalSourceSec(
     for (let i = 1; i < pieces.length; i += 1) {
       const before = pieces[i - 1]!;
       const after = pieces[i]!;
-      if (
-        before.srcB === after.srcA &&
-        timelineSec >= pieceTimelineEnd(before) &&
-        timelineSec < after.tlA
-      ) {
+      if (timelineSec >= pieceTimelineEnd(before) && timelineSec < after.tlA) {
         return after.srcA;
       }
     }

@@ -306,3 +306,46 @@ test("Original keeps the other track playing when the lead track crosses a sourc
     },
   );
 });
+
+test("Original launches at the first playable source after an adjacent skip and hole", async ({
+  page,
+}) => {
+  await withShareableProject(
+    async (projectPath) => {
+      await observeOriginal(page);
+      await openProject(page, projectPath);
+      await setAudition(page, "raw");
+      await seekTo(page, 1);
+      await expect(
+        page.locator(".stage-frame-player .sys-player-now"),
+      ).toHaveText("00:01.000");
+      await playButton(page).click();
+      const starts = () =>
+        page.evaluate(() => (window as ProbeWindow).rawStarts ?? []);
+      await expect.poll(async () => (await starts()).length).toBeGreaterThan(0);
+      const [start] = await starts();
+      expect(start).toBeCloseTo(6.5, 2);
+      await expect
+        .poll(() =>
+          page.evaluate(() =>
+            (window as ProbeWindow).mediaSamples?.some(
+              ({ time }) => time > 6.55,
+            ),
+          ),
+        )
+        .toBe(true);
+    },
+    switchE2eProject,
+    (prefix) => {
+      const created = timedProject(prefix, 5);
+      const project = JSON.parse(fs.readFileSync(created.projectPath, "utf8"));
+      project.timeline.clips[0].timing.steps = [
+        { at: 5.75, delta_sec: -0.75, quiet: { start_s: 5.75, end_s: 6.5 } },
+        { at: 6.5, delta_sec: 0.75 },
+      ];
+      project.timeline.duration_sec = 3;
+      fs.writeFileSync(created.projectPath, JSON.stringify(project));
+      return created;
+    },
+  );
+});
