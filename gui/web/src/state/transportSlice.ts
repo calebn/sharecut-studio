@@ -34,6 +34,7 @@ type TransportSlice = Pick<
   | "editedAudition"
   | "viewerMute"
   | "soloTracks"
+  | "soloPreview"
   | "sessionRegion"
   | "lastAgentQuery"
   | "playUntilSec"
@@ -49,6 +50,7 @@ type TransportSlice = Pick<
   | "setAuditionMode"
   | "setViewerMuteMap"
   | "setSoloMap"
+  | "setSoloPreview"
   | "toggleViewerMute"
   | "toggleSolo"
   | "setPlayUntilSec"
@@ -112,6 +114,7 @@ export function transportProjectInitial() {
     playStartSec: null as number | null,
     viewerMute: {},
     soloTracks: {},
+    soloPreview: false,
     sessionRegion: null as SessionRegion | null,
     lastAgentQuery: null as string | null,
     playUntilSec: null as number | null,
@@ -279,6 +282,7 @@ export const createTransportSlice: StateCreator<
     }),
   setViewerMuteMap: (viewerMute) => set({ viewerMute }),
   setSoloMap: (soloTracks) => set({ soloTracks }),
+  setSoloPreview: (soloPreview) => set({ soloPreview }),
   toggleViewerMute: (trackId) =>
     set((s) => ({
       viewerMute: { ...s.viewerMute, [trackId]: !s.viewerMute[trackId] },

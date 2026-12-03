@@ -139,7 +139,7 @@ interface FitProps {
   time: string;
   cuts?: string;
   speed?: { rate: number; disabledReason?: string };
-  solo?: string;
+  solo?: { label: string };
   state?: string;
   errorLabel?: string;
   status?: string;
@@ -147,6 +147,7 @@ interface FitProps {
   following?: { name: string; detail?: string };
   hearMenu?: unknown;
   onComment?: unknown;
+  onClearSolo?: unknown;
   history?: unknown;
   timeOpen?: boolean;
 }
@@ -162,7 +163,8 @@ export function barFitKey(props: FitProps): string {
     props.cuts,
     props.speed?.rate,
     props.speed?.disabledReason,
-    props.solo,
+    props.solo?.label,
+    props.onClearSolo ? "clearsolo" : "",
     props.state,
     props.errorLabel,
     props.status,

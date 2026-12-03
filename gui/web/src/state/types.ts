@@ -369,6 +369,7 @@ export interface DawState {
   editedAudition: EditedAudition;
   viewerMute: Record<string, boolean>;
   soloTracks: Record<string, boolean>;
+  soloPreview: boolean;
   timelineFocused: boolean;
   /** A ripple the host refused because it would cut other speech, awaiting the person's choice. */
   audioError: string | null;
@@ -492,6 +493,7 @@ export interface DawState {
   setTranscriptScrollRequest: (id: string | null) => void;
   setViewerMuteMap: (map: Record<string, boolean>) => void;
   setSoloMap: (map: Record<string, boolean>) => void;
+  setSoloPreview: (on: boolean) => void;
   playbackRate: number;
   setPlaybackRate: (rate: number) => void;
   /** The listening speed this device chose (#3816); a device preference that survives a project switch. `playbackRate` is what engines play now, so any other value is a scan or a followed leader's rate. */

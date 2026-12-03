@@ -20,6 +20,11 @@ const base: PlayerProps = {
   total: "52:10",
   onPlayPause: () => undefined,
 };
+const SOLO_DETAIL = "Solo Rosa. Other tracks are silent for you only.";
+const SOLO_TWO = {
+  label: "2 tracks",
+  detail: "Solo Rosa and Sam. Other tracks are silent for you only.",
+};
 const chapters = [
   { title: "Cold open", time: "0:00", at: 0 },
   { title: "The long way round", time: "26:05", at: 0.5 },
@@ -676,11 +681,15 @@ describe("Player", () => {
 
   it("gives each Status pill a tooltip, since a narrow bar shows only its glyph", () => {
     const { rerender } = render(
-      <Player {...base} solo="Rosa" state="mix-updating" />,
+      <Player
+        {...base}
+        solo={{ label: "Rosa", detail: SOLO_DETAIL }}
+        state="mix-updating"
+      />,
     );
     expect(screen.getByText("Solo Rosa").closest(".pill")).toHaveAttribute(
       "title",
-      "Solo Rosa",
+      SOLO_DETAIL,
     );
     expect(screen.getByText("Updating mix").closest(".pill")).toHaveAttribute(
       "title",
@@ -1289,5 +1298,115 @@ describe("TimeGoTo onOpenChange", () => {
     );
     unmount();
     expect(onOpenChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("Player Solo pill", () => {
+  const rosa = { label: "Rosa", detail: SOLO_DETAIL };
+
+  it("shows Solo with the track and a Clear solo button that calls onClearSolo", async () => {
+    const onClearSolo = vi.fn();
+    render(<Player {...base} solo={rosa} onClearSolo={onClearSolo} />);
+    expect(screen.getByText("Solo Rosa")).toBeInTheDocument();
+    const clear = screen.getByRole("button", { name: "Clear solo" });
+    expect(clear).toHaveAttribute("title", "Clear solo");
+    expect(clear).toHaveClass("sys-pill-x");
+    await userEvent.click(clear);
+    expect(onClearSolo).toHaveBeenCalledOnce();
+  });
+
+  it("puts the detail in the pill's tooltip", () => {
+    render(<Player {...base} solo={SOLO_TWO} onClearSolo={vi.fn()} />);
+    expect(screen.getByText("Solo 2 tracks").closest(".pill")).toHaveAttribute(
+      "title",
+      SOLO_TWO.detail,
+    );
+  });
+
+  it("moves focus to Play when the clear button had focus", async () => {
+    const onClearSolo = vi.fn();
+    render(<Player {...base} solo={rosa} onClearSolo={onClearSolo} />);
+    screen.getByRole("button", { name: "Clear solo" }).focus();
+    await userEvent.keyboard("{Enter}");
+    expect(onClearSolo).toHaveBeenCalledOnce();
+    expect(document.querySelector(".sys-play-btn")).toHaveFocus();
+  });
+
+  it("moves focus to Play when the click never focused the clear button", () => {
+    const onClearSolo = vi.fn();
+    render(
+      <>
+        <button type="button">Elsewhere</button>
+        <Player {...base} solo={rosa} onClearSolo={onClearSolo} />
+      </>,
+    );
+    const clear = screen.getByRole("button", { name: "Clear solo" });
+    expect(clear).not.toHaveFocus();
+    fireEvent.click(clear);
+    expect(onClearSolo).toHaveBeenCalledOnce();
+    expect(document.querySelector(".sys-play-btn")).toHaveFocus();
+  });
+
+  it("moves focus to Play in the expanded form", () => {
+    render(
+      <Player {...base} form="expanded" solo={rosa} onClearSolo={vi.fn()} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Clear solo" }));
+    expect(document.querySelector(".sys-play-btn")).toHaveFocus();
+  });
+
+  it("keeps the solo detail out of the reading flow and still describes Play with it", () => {
+    render(<Player {...base} solo={rosa} onClearSolo={vi.fn()} />);
+    const detail = screen.getAllByText(SOLO_DETAIL, { ignore: "[title]" });
+    expect(detail.every((el) => el.hasAttribute("hidden"))).toBe(true);
+  });
+
+  it("has no clear button without onClearSolo", () => {
+    render(<Player {...base} solo={rosa} />);
+    expect(screen.getByText("Solo Rosa")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Clear solo" })).toBeNull();
+  });
+
+  it("draws nothing for a guest", () => {
+    render(<Player {...base} guest solo={rosa} onClearSolo={vi.fn()} />);
+    expect(screen.queryByText("Solo Rosa")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Clear solo" })).toBeNull();
+  });
+
+  it("describes Play with the solo detail", () => {
+    render(<Player {...base} solo={rosa} onClearSolo={vi.fn()} />);
+    expect(
+      screen.getByRole("button", { name: /^Play/ }),
+    ).toHaveAccessibleDescription(new RegExp(SOLO_DETAIL.replace(".", "\\.")));
+  });
+
+  it("describes Play with both the unavailable status and the solo detail", () => {
+    render(
+      <Player
+        {...base}
+        solo={rosa}
+        status="Import audio to play."
+        playUnavailable
+        onClearSolo={vi.fn()}
+      />,
+    );
+    const play = screen.getByRole("button", { name: /^Play/ });
+    expect(play).toHaveAccessibleDescription(/Import audio to play\./);
+    expect(play).toHaveAccessibleDescription(/Solo Rosa\./);
+  });
+
+  it("shows the whole pill and Clear solo in the expanded form", async () => {
+    const onClearSolo = vi.fn();
+    render(
+      <Player
+        {...base}
+        form="expanded"
+        solo={SOLO_TWO}
+        onClearSolo={onClearSolo}
+      />,
+    );
+    expect(screen.getByText("Solo 2 tracks")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Clear solo" }));
+    expect(onClearSolo).toHaveBeenCalledOnce();
   });
 });

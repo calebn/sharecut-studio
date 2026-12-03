@@ -14,6 +14,7 @@ import {
   createRelocatedE2eProject,
   removeRelocatedE2eProject,
 } from "./liveProject";
+import { openPhoneMix } from "./phoneMix";
 import { createScriptRecordingIdentityProject } from "./scriptRecordingIdentityProject";
 import {
   silenceWav,
@@ -29,6 +30,7 @@ import {
   altClickSplit,
   closeViewPopover,
   deliverPage,
+  expandPlayer,
   goToStage,
   openProjectDialog,
   openProjectMenu,
@@ -449,6 +451,58 @@ test.describe("Stage shell on desktop", () => {
     await setAudition(page, "mix");
   });
 
+  test("shows Solo in the Player on every stage and clears it from there", async ({
+    page,
+  }) => {
+    await openProject(page);
+    await goToStage(page, "edit");
+    const soloButton = page
+      .locator(".track-headers")
+      .getByRole("button", { name: /^Solo / })
+      .first();
+    const soloName = (await soloButton.getAttribute("aria-label")) ?? "";
+    expect(soloName).toMatch(/^Solo .+/);
+    const soloToggle = page
+      .locator(".track-headers")
+      .getByRole("button", { name: soloName, exact: true });
+    await page.locator(".track-headers .sys-track").first().hover();
+    await soloToggle.click();
+    await expect(soloToggle).toHaveAttribute("aria-pressed", "true");
+    const pill = player(page).locator(".sys-player-solo");
+    await expect(pill).toHaveCount(1);
+    await expect(pill).toHaveAttribute("title", /^Solo .+\. Other tracks/);
+    await goToStage(page, "review");
+    await expect(pill).toHaveCount(1);
+    await expectPageAxeClean(page);
+    await goToStage(page, "deliver");
+    await expect(pill).toHaveCount(1);
+    const undo = page
+      .locator(".sys-header-history")
+      .getByRole("button", { name: /^Undo/ });
+    const undoWasDisabled = await undo.isDisabled();
+    await player(page).getByRole("button", { name: "Clear solo" }).click();
+    await expect(pill).toHaveCount(0);
+    await expect(
+      player(page).getByRole("button", { name: /^(Play|Pause)$/ }),
+    ).toBeFocused();
+    await expect(
+      page
+        .locator('.sr-only[role="status"]')
+        .filter({ hasText: "Solo off" })
+        .first(),
+    ).toHaveText(/Solo off/);
+    if (undoWasDisabled) {
+      await expect(undo).toBeDisabled();
+    } else {
+      await expect(undo).toBeEnabled();
+    }
+    await goToStage(page, "edit");
+    await expect(
+      page.getByRole("button", { name: "Solo on · Clear solo" }),
+    ).toHaveCount(0);
+    await expect(soloToggle).toHaveAttribute("aria-pressed", "false");
+  });
+
   test("adds a comment from the Player and sees it in Review", async ({
     page,
   }) => {
@@ -745,6 +799,30 @@ test.describe("Stage shell on a phone", () => {
       return { button: getComputedStyle(button).color, link };
     });
     expect(colours.button).toBe(colours.link);
+  });
+
+  test("a soloed phone host clears it from the expanded Player", async ({
+    page,
+  }) => {
+    await openProject(page);
+    const mix = await openPhoneMix(page);
+    const soloButton = mix.getByRole("button", { name: /^Solo / }).first();
+    const soloName = (await soloButton.getAttribute("aria-label")) ?? "";
+    await soloButton.click();
+    await expect(
+      mix.getByRole("button", { name: soloName, exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await mix.getByRole("button", { name: "Close" }).click();
+    await expect(page.getByRole("dialog", { name: "Mix" })).toHaveCount(0);
+    await goToStage(page, "review");
+    await expect(
+      player(page).getByRole("button", { name: /^Play/ }),
+    ).toHaveAccessibleDescription(/Solo/);
+    const expanded = await expandPlayer(page);
+    await expect(expanded.getByText(soloName, { exact: true })).toBeVisible();
+    await expanded.getByRole("button", { name: "Clear solo" }).click();
+    await expect(expanded.locator(".sys-player-solo")).toHaveCount(0);
+    await expect(page.locator(".sys-player-solo")).toHaveCount(0);
   });
 
   test("shows the tab bar and switches Edit surfaces", async ({ page }) => {

@@ -8,6 +8,7 @@ import {
   SOLO_GLYPH,
   soloButtonLabel,
   soloButtonTitle,
+  soloPillCopy,
 } from "./trackMuteCopy";
 
 describe("trackMuteCopy", () => {
@@ -66,5 +67,55 @@ describe("trackMuteCopy", () => {
       "Solo (S). Solos the track for you only",
     );
     expect(soloButtonTitle(true, "S")).toBe("Unsolo (S). Soloed for you only");
+  });
+});
+
+describe("soloPillCopy", () => {
+  const TAIL = "Other tracks are silent for you only.";
+
+  it("names a single track", () => {
+    expect(soloPillCopy(["Rosa"], 0)).toEqual({
+      label: "Rosa",
+      detail: `Solo Rosa. ${TAIL}`,
+    });
+  });
+
+  it("counts two and joins their names with and", () => {
+    expect(soloPillCopy(["Rosa", "Sam"], 0)).toEqual({
+      label: "2 tracks",
+      detail: `Solo Rosa and Sam. ${TAIL}`,
+    });
+  });
+
+  it("counts three and joins the names with commas and a last and", () => {
+    expect(soloPillCopy(["Rosa", "Sam", "Lee"], 0)).toEqual({
+      label: "3 tracks",
+      detail: `Solo Rosa, Sam and Lee. ${TAIL}`,
+    });
+  });
+
+  it("says solo is on when only ids with no track are soloed", () => {
+    expect(soloPillCopy([], 1)).toEqual({
+      label: "on",
+      detail: `Solo on. ${TAIL}`,
+    });
+  });
+
+  it("counts a stale id along with the named tracks", () => {
+    expect(soloPillCopy(["Rosa"], 1)).toEqual({
+      label: "2 tracks",
+      detail: `Solo Rosa and 1 other track. ${TAIL}`,
+    });
+  });
+
+  it("counts every id with no track, so label and detail agree", () => {
+    expect(soloPillCopy(["Rosa", "Sam"], 3)).toEqual({
+      label: "5 tracks",
+      detail: `Solo Rosa, Sam and 3 other tracks. ${TAIL}`,
+    });
+  });
+
+  it("says solo is on for several ids with no track", () => {
+    expect(soloPillCopy([], 3).label).toBe("on");
   });
 });

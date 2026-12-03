@@ -27,6 +27,7 @@ import {
 import { transportAvailability } from "../../state/transportAvailability";
 import { useDaw } from "../../state/useDaw";
 import type { PlayerProps } from "../../system/Player";
+import { soloPillCopy } from "../../tracks/trackMuteCopy";
 import type { AuditionMode } from "../../types/session";
 import { audioErrorLabel, NO_PREVIEW_ERROR } from "../../utils/audioErrorLabel";
 import { nextPlaybackSpeed } from "../../utils/playbackSpeedPref";
@@ -78,6 +79,8 @@ export function usePlayerProps(
     shellBreakpoint,
     reviewPeaks,
     loadFailed,
+    soloTracks,
+    soloPreview,
   } = useDaw((s) => ({
     project: s.project,
     projectPath: s.projectPath,
@@ -97,6 +100,8 @@ export function usePlayerProps(
     shellBreakpoint: s.shellBreakpoint,
     reviewPeaks: s.reviewPeaks,
     loadFailed: s.listenLoadFailed,
+    soloTracks: s.soloTracks,
+    soloPreview: s.soloPreview,
   }));
   const removedSeconds = useCutTotal(project?.edit_impact.total_removed_sec);
   const stage = useDawStore((s) => s.stage);
@@ -157,6 +162,19 @@ export function usePlayerProps(
       : renderPreviewBusy
         ? "mix-updating"
         : "ready";
+  const soloIds = Object.keys(soloTracks).filter((id) => soloTracks[id]);
+  const soloNames = useMemo(
+    () =>
+      (project?.tracks ?? NONE)
+        .filter((t) => soloTracks[t.id])
+        .map((t) => t.label || t.id),
+    [project?.tracks, soloTracks],
+  );
+  const soloHidden = guest || (soloPreview && stage === "prepare");
+  const soloCopy =
+    soloIds.length > 0 && !soloHidden
+      ? soloPillCopy(soloNames, soloIds.length - soloNames.length)
+      : undefined;
   const playing = previewPlaying ?? isPlaying;
   // Why Play cannot start, else the mix's state. A missing mix is also what
   // `NO_PREVIEW_ERROR` reports when Play was pressed with nothing to play, so
@@ -214,6 +232,10 @@ export function usePlayerProps(
     status: unavailable ?? mixStatus,
     playUnavailable: unavailable !== undefined,
     hearOriginal: auditionSideOf(auditionMode) === "A",
+    solo: soloCopy,
+    onClearSolo: soloCopy
+      ? () => runPointerCommand("track.clearSolo")
+      : undefined,
     guest,
     peaks: guest ? reviewPeaks : undefined,
     following: followingClientId
