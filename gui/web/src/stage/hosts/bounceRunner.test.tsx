@@ -4,11 +4,16 @@ import {
   cancelPipelineRun,
   followJobToOk,
   JobCancelledError,
+  JobFailedError,
   listExportedFiles,
   revealExportedFile,
   startBounceJob,
 } from "../../api";
-import { cancelBounce, startBounce } from "../../commands/bounceRunnerHandle";
+import {
+  cancelBounce,
+  EXPORT_CANCELLING_REASON,
+  startBounce,
+} from "../../commands/bounceRunnerHandle";
 import type { BounceRequest } from "../../edit/exportRange";
 import { useDawStore } from "../../state/dawStore";
 import { uiProjectInitial } from "../../state/uiSlice";
@@ -276,7 +281,7 @@ describe("BounceRunnerProvider", () => {
     expect(cancelPipelineRun).not.toHaveBeenCalled();
   });
 
-  it("cancels the running job by id and ends idle with no result toast", async () => {
+  it("cancels the running job by id and stages Export cancelled", async () => {
     const settle = heldFollow();
     mount();
     await act(async () => await startBounce(FULL_MIX));
@@ -284,14 +289,109 @@ describe("BounceRunnerProvider", () => {
     await act(async () => await cancelBounce());
     expect(cancelPipelineRun).toHaveBeenCalledWith("b1");
     expect(run).toMatchObject({ cancelling: true });
+    expect(toast()).toMatchObject({
+      message: "Cancelling export…",
+      action: null,
+    });
     await act(async () =>
       settle().fail(
         new JobCancelledError({ ...started, status: "cancelled" }, "stopped"),
       ),
     );
     expect(run).toEqual({ kind: "idle" });
-    expect(useDawStore.getState().jobFeedback.get("b1")).toBeUndefined();
-    expect(toast()).toBeNull();
+    expect(useDawStore.getState().jobFeedback.get("b1")).toEqual({
+      kind: "ready",
+      outcome: { kind: "verified", copy: "Export cancelled." },
+      surface: "toast",
+    });
+    expect(toast()?.message).toBe("Cancelling export…");
+  });
+
+  it("shows the running export in a toast whose Cancel stops the job", async () => {
+    heldFollow();
+    mount();
+    await act(async () => await startBounce(FULL_MIX));
+    await waitFor(() =>
+      expect(toast()).toMatchObject({
+        message: "Exporting the full mix…",
+        tone: "status",
+        action: { label: "Cancel" },
+      }),
+    );
+    const cancelAction = toast()!.action!;
+    await act(async () => await cancelAction.run());
+    expect(cancelPipelineRun).toHaveBeenCalledWith("b1");
+    expect(toast()).toMatchObject({
+      message: "Cancelling export…",
+      action: null,
+    });
+    const shown = toast();
+    await act(async () => await cancelAction.run());
+    expect(cancelPipelineRun).toHaveBeenCalledTimes(1);
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      EXPORT_CANCELLING_REASON,
+    );
+    expect(toast()).toBe(shown);
+  });
+
+  it("keeps a toast with Cancel when the cancel request fails", async () => {
+    heldFollow();
+    vi.mocked(cancelPipelineRun).mockRejectedValue(new Error("offline"));
+    mount();
+    await act(async () => await startBounce(FULL_MIX));
+    await waitFor(() => expect(toast()?.action?.label).toBe("Cancel"));
+    await act(async () => await toast()!.action!.run());
+    expect(run).toMatchObject({ jobId: "b1", cancelling: false });
+    expect(toast()).toMatchObject({
+      message: "Couldn't cancel the export. offline",
+      tone: "error",
+      action: { label: "Cancel" },
+    });
+  });
+
+  it("stages a plain failure when the job fails after it started", async () => {
+    const settle = heldFollow();
+    mount();
+    await act(async () => await startBounce(FULL_MIX));
+    await waitFor(() =>
+      expect(toast()?.message).toBe("Exporting the full mix…"),
+    );
+    const error = "Command '[ffmpeg…]' returned non-zero exit status 1.";
+    await act(async () =>
+      settle().fail(
+        new JobFailedError({ ...started, status: "error", error }, error),
+      ),
+    );
+    expect(run).toEqual({ kind: "idle" });
+    const feedback = useDawStore.getState().jobFeedback.get("b1");
+    expect(feedback).toMatchObject({
+      kind: "ready",
+      outcome: {
+        kind: "failure",
+        copy: "Couldn't export the full mix. Try Export again.",
+      },
+      surface: "toast",
+    });
+    expect(JSON.stringify(feedback)).not.toContain("Command");
+    expect(toast()?.message).toBe("Exporting the full mix…");
+  });
+
+  it("says it lost track of the export when the connection drops", async () => {
+    const settle = heldFollow();
+    mount();
+    await act(async () => await startBounce(FULL_MIX));
+    await waitFor(() => expect(toast()?.action?.label).toBe("Cancel"));
+    await act(async () =>
+      settle().fail(new Error("Lost connection while waiting for job")),
+    );
+    expect(toast()).toMatchObject({
+      message: "Lost track of the export. It may still finish; check Deliver.",
+      tone: "status",
+      action: null,
+    });
+    expect(useDawStore.getState().jobFeedback.get("b1")).toEqual({
+      kind: "unverified",
+    });
   });
 
   it("keeps the files a cancel arrived too late to stop", async () => {

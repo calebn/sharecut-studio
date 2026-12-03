@@ -122,9 +122,9 @@ describe("EditActionBar on the phone dock", () => {
         <EditActionBar form="dock" root={null} />
       </BounceRunContext.Provider>,
     );
-    expect(
-      screen.getByRole("button", { name: "Cancel export" }),
-    ).toHaveAttribute("aria-pressed", "true");
+    const cancel = screen.getByRole("button", { name: "Cancel export" });
+    expect(cancel).toHaveAttribute("aria-pressed", "true");
+    expect(cancel.querySelector("svg.lucide-square")).not.toBeNull();
   });
 
   it("disables Cancel export until the job has an id and once cancelling", () => {

@@ -211,6 +211,7 @@ export {
   followJobToOk,
   guestExportFailed,
   JobCancelledError,
+  JobFailedError,
   jobFailure,
   loadPipelineConfig,
   loadPipelineStatus,

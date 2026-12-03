@@ -118,7 +118,9 @@ type FeedbackInput =
   | {
       kind: "jobs";
       message: string;
-      verifiedToast: string;
+      toastCopy: string;
+      toastFailure: boolean;
+      returnFocus: (() => HTMLElement | null) | null;
       action: ToastAction | null;
       failure: boolean;
       ownedOutcome: boolean;
@@ -185,12 +187,22 @@ export function mergedToastLabel(kind: ToastKind, count: number): string {
   return `${count} ${MERGE_NOUNS[kind][1]}`;
 }
 
+function toastOwned(record: JobFeedback | undefined): boolean {
+  if (!record) return false;
+  if (record.kind === "failure-delivered") return true;
+  if (record.kind === "following") return record.owner.surface === "toast";
+  return record.kind === "ready" && record.surface === "toast";
+}
+
 function feedbackPatch(s: DawStore, input: FeedbackInput): Partial<DawStore> {
   const options: AnnounceOptions =
     input.kind === "public"
       ? input.options
-      : input.verifiedToast
-        ? {}
+      : input.toastCopy
+        ? {
+            tone: input.toastFailure ? "error" : "status",
+            ...(input.returnFocus ? { returnFocus: input.returnFocus } : {}),
+          }
         : { toast: false, tone: input.failure ? "error" : "status" };
   const id = s.statusAnnouncementSeq + 1;
   const tone = options.tone ?? "status";
@@ -234,7 +246,7 @@ function feedbackPatch(s: DawStore, input: FeedbackInput): Partial<DawStore> {
               merged && options.kind
                 ? mergedToastLabel(options.kind, merged.entries.length)
                 : input.kind === "jobs"
-                  ? input.verifiedToast
+                  ? input.toastCopy
                   : message,
             tone,
             undo: options.undo ?? null,
@@ -609,7 +621,13 @@ export const createUiSlice: StateCreator<DawStore, [], [], UiSlice> = (
           return {};
         const jobFeedback = new Map(s.jobFeedback);
         if (outcome.kind === "cancelled-empty") jobFeedback.delete(owner.jobId);
-        else jobFeedback.set(owner.jobId, { kind: "ready", outcome });
+        else
+          jobFeedback.set(
+            owner.jobId,
+            owner.surface
+              ? { kind: "ready", outcome, surface: owner.surface }
+              : { kind: "ready", outcome },
+          );
         finished = true;
         return { jobFeedback };
       });
@@ -655,8 +673,7 @@ export const createUiSlice: StateCreator<DawStore, [], [], UiSlice> = (
             }
           } else if (
             (!spoken || !chipTerminal) &&
-            (id === undefined ||
-              jobFeedback.get(id)?.kind !== "failure-delivered")
+            (id === undefined || !toastOwned(jobFeedback.get(id)))
           ) {
             live.set(id, copy);
           }
@@ -665,6 +682,8 @@ export const createUiSlice: StateCreator<DawStore, [], [], UiSlice> = (
         let verifiedAction: ToastAction | null = null;
         const delivered: string[] = [];
         let failure = false;
+        const toastFailures: string[] = [];
+        const toastFocus: ((() => HTMLElement | null) | null)[] = [];
         for (const [id, record] of jobFeedback) {
           if (record.kind === "deferred") {
             if (
@@ -681,10 +700,16 @@ export const createUiSlice: StateCreator<DawStore, [], [], UiSlice> = (
               delivered.push(id);
               jobFeedback.delete(id);
               live.set(id, record.outcome.copy);
+              if (record.surface === "toast") toastFocus.push(null);
             } else {
               failure = true;
               jobFeedback.set(id, { kind: "failure-delivered" });
-              live.set(id, plainError(record.outcome.copy));
+              const copy = plainError(record.outcome.copy);
+              live.set(id, copy);
+              if (record.surface === "toast") {
+                toastFailures.push(copy);
+                toastFocus.push(record.outcome.returnFocus ?? null);
+              }
             }
           }
         }
@@ -698,8 +723,13 @@ export const createUiSlice: StateCreator<DawStore, [], [], UiSlice> = (
           ...feedbackPatch(s, {
             kind: "jobs",
             message: joinJobCopy([...live.values()]),
-            verifiedToast: joinJobCopy(verified),
-            action: verified.length === 1 ? verifiedAction : null,
+            toastCopy: joinJobCopy([...verified, ...toastFailures]),
+            toastFailure: toastFailures.length > 0,
+            returnFocus: toastFocus.length === 1 ? toastFocus[0]! : null,
+            action:
+              verified.length === 1 && toastFailures.length === 0
+                ? verifiedAction
+                : null,
             failure,
             ownedOutcome: failure || delivered.length > 0,
           }),

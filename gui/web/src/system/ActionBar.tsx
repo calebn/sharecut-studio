@@ -93,7 +93,7 @@ function LookButton({ look, item, ...rest }: LookButtonProps) {
   const display = barDisplay(item.id);
   const label = labelOf(item);
   const letter = AB_LETTER[item.id];
-  const glyph = display.icon;
+  const glyph = item.icon ?? display.icon;
   const common = {
     type: "button",
     title: titleOf(item),
@@ -155,7 +155,7 @@ function PrimaryButton({
   item: NonNullable<ActionBarProps["primary"]>;
   onVerb: ActionBarProps["onVerb"];
 }) {
-  const glyph = barDisplay(item.id).icon;
+  const glyph = item.icon ?? barDisplay(item.id).icon;
   const label = labelOf(item);
   const size = look === "dock" ? 20 : 16;
   const icon = glyph ? <SystemIcon name={glyph} size={size} /> : null;
@@ -294,9 +294,11 @@ function MoreMenu({
         )}
       >
         {rows.map((row) => {
-          const glyph = isOptionsRow(row)
-            ? "sliders-horizontal"
-            : barDisplay(row.id).icon;
+          const glyph =
+            row.icon ??
+            (isOptionsRow(row)
+              ? "sliders-horizontal"
+              : barDisplay(row.id).icon);
           return (
             <MenuItem
               key={row.arg ? `${row.id}:${row.arg}` : row.id}

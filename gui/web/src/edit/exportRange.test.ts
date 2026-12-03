@@ -6,6 +6,7 @@ import {
   bounceBody,
   bounceRequestOf,
   bounceResultCopy,
+  bounceSubject,
   bounceTracks,
   EXPORT_RANGE_DEFAULTS,
   EXPORT_RANGE_STORAGE_KEY,
@@ -398,6 +399,47 @@ describe("bounceResultCopy", () => {
         includeMp3: true,
       }),
     ).toBe("Exported the soloed tracks as WAV and MP3");
+  });
+});
+
+describe("bounceSubject", () => {
+  const range = makeRangeTarget(
+    episode(),
+    [{ start: 724, end: 1024 }],
+    ["host"],
+  )!;
+
+  it("names a range with its source", () => {
+    expect(
+      bounceSubject({
+        range,
+        trackIds: ["host"],
+        source: "mix",
+        includeMp3: false,
+      }),
+    ).toBe("12:04–17:04 (full mix)");
+  });
+
+  it("names the full mix without a range", () => {
+    expect(
+      bounceSubject({
+        range: null,
+        trackIds: null,
+        source: "mix",
+        includeMp3: true,
+      }),
+    ).toBe("the full mix");
+  });
+
+  it("names the selected tracks without a range", () => {
+    expect(
+      bounceSubject({
+        range: null,
+        trackIds: ["host"],
+        source: "selected",
+        includeMp3: false,
+      }),
+    ).toBe("the selected tracks");
   });
 });
 

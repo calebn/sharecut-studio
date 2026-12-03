@@ -235,11 +235,15 @@ const SOURCE_NOUN: Readonly<Record<BounceSource, string>> = {
   soloed: "soloed tracks",
 };
 
-export function bounceResultCopy(request: BounceRequest): string {
-  const formats = request.includeMp3 ? "WAV and MP3" : "WAV";
+export function bounceSubject(request: BounceRequest): string {
   const noun = SOURCE_NOUN[request.source];
-  if (!request.range) return `Exported the ${noun} as ${formats}`;
+  if (!request.range) return `the ${noun}`;
   const start = request.range.intervals[0]!.start;
   const end = request.range.intervals.at(-1)!.end;
-  return `Exported ${formatTimeShort(start)}–${formatTimeShort(end)} (${noun}) as ${formats}`;
+  return `${formatTimeShort(start)}–${formatTimeShort(end)} (${noun})`;
+}
+
+export function bounceResultCopy(request: BounceRequest): string {
+  const formats = request.includeMp3 ? "WAV and MP3" : "WAV";
+  return `Exported ${bounceSubject(request)} as ${formats}`;
 }

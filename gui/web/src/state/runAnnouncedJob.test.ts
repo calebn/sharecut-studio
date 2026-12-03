@@ -14,7 +14,7 @@ vi.mock("../api", async (orig) => ({
 }));
 vi.mock("./seedStudioJob", () => ({ seedStudioJob: vi.fn() }));
 
-import { followJobToOk, JobCancelledError } from "../api";
+import { followJobToOk, JobCancelledError, JobFailedError } from "../api";
 import { seedStudioJob } from "./seedStudioJob";
 
 const followMock = vi.mocked(followJobToOk);
@@ -213,6 +213,115 @@ describe("runAnnouncedJob", () => {
         ],
       ]),
     );
+  });
+
+  describe("on the toast surface", () => {
+    const toastOpts = {
+      kind: "export" as const,
+      failLabel: "F",
+      summarizeResult,
+      surface: "toast" as const,
+      failCopy: "Couldn't export the full mix. Try Export again.",
+      cancelledCopy: "Export cancelled.",
+    };
+
+    it("stages the failure copy for a job that reported an error and rethrows", async () => {
+      const failed = new JobFailedError(
+        { ...snap, status: "error", error: "Command '[ffmpeg]' failed" },
+        "Command '[ffmpeg]' failed",
+      );
+      followMock.mockRejectedValue(failed);
+      const origin = document.createElement("button");
+      const returnFocus = () => origin;
+      await expect(
+        runAnnouncedJob(async () => snap, { ...toastOpts, returnFocus }),
+      ).rejects.toBe(failed);
+      expect(useDawStore.getState().jobFeedback).toEqual(
+        new Map([
+          [
+            "j1",
+            {
+              kind: "ready",
+              outcome: {
+                kind: "failure",
+                copy: "Couldn't export the full mix. Try Export again.",
+                returnFocus,
+              },
+              surface: "toast",
+            },
+          ],
+        ]),
+      );
+    });
+
+    it("leaves a lost connection unverified with no staged copy", async () => {
+      followMock.mockRejectedValue(
+        new Error("Lost connection while waiting for job"),
+      );
+      await expect(
+        runAnnouncedJob(async () => snap, toastOpts),
+      ).rejects.toThrow("Lost connection");
+      expect(useDawStore.getState().jobFeedback).toEqual(
+        new Map([["j1", { kind: "unverified" }]]),
+      );
+    });
+
+    it("leaves a model need after start unverified", async () => {
+      const needed = new ApiError("needs RNNoise", "model_needed", 409, {
+        id: "rnnoise",
+        variant: null,
+        label: "RNNoise",
+        purpose: "",
+        size: "~2 MB",
+        sizeBytes: null,
+        state: "missing",
+      });
+      followMock.mockRejectedValue(needed);
+      await expect(runAnnouncedJob(async () => snap, toastOpts)).rejects.toBe(
+        needed,
+      );
+      expect(useDawStore.getState().jobFeedback).toEqual(
+        new Map([["j1", { kind: "unverified" }]]),
+      );
+    });
+
+    it("stages the cancelled copy when a cancel wrote nothing", async () => {
+      followMock.mockRejectedValue(
+        new JobCancelledError({ ...snap, status: "cancelled" }, "Cancelled"),
+      );
+      await expect(
+        runAnnouncedJob(async () => snap, toastOpts),
+      ).rejects.toBeInstanceOf(JobCancelledError);
+      expect(useDawStore.getState().jobFeedback).toEqual(
+        new Map([
+          [
+            "j1",
+            {
+              kind: "ready",
+              outcome: { kind: "verified", copy: "Export cancelled." },
+              surface: "toast",
+            },
+          ],
+        ]),
+      );
+    });
+
+    it("keeps the late cancel copy when files were written", async () => {
+      followMock.mockRejectedValue(
+        new JobCancelledError(
+          { ...snap, status: "cancelled", result: { paths: ["a.wav"] } },
+          "Cancelled",
+        ),
+      );
+      await expect(
+        runAnnouncedJob(async () => snap, toastOpts),
+      ).rejects.toBeInstanceOf(JobCancelledError);
+      expect(useDawStore.getState().jobFeedback.get("j1")).toEqual({
+        kind: "ready",
+        outcome: { kind: "verified", copy: "Cancel came too late. 1 done" },
+        surface: "toast",
+      });
+    });
   });
 
   it("passes the abort signal through", async () => {

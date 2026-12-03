@@ -228,10 +228,11 @@ export type JobStartToken = Readonly<{
 export type JobResultOwner = Readonly<{
   start: JobStartToken;
   jobId: string;
+  surface?: "toast";
 }>;
 export type JobResultOutcome =
   | { kind: "verified"; copy: string; action?: ToastAction }
-  | { kind: "failure"; copy: string }
+  | { kind: "failure"; copy: string; returnFocus?: () => HTMLElement | null }
   | { kind: "cancelled-empty" };
 export type JobFeedback =
   | { kind: "deferred"; copy: string; blockers: ReadonlySet<JobStartToken> }
@@ -240,6 +241,7 @@ export type JobFeedback =
   | {
       kind: "ready";
       outcome: Exclude<JobResultOutcome, { kind: "cancelled-empty" }>;
+      surface?: "toast";
     }
   | { kind: "unverified" }
   | { kind: "failure-delivered" };

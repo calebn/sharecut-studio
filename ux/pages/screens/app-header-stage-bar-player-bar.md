@@ -82,12 +82,19 @@ Selected tracks or Soloed, each greyed with its reason when it has no tracks
 Full mix leaves out muted tracks; selected and soloed tracks are exported as
 chosen. A range that holds no clip says "Nothing audible in this range."
 `Mod+E` with a range or words selected runs the same export; with none it opens
-Deliver for the mastered export. While it runs the Activity chip shows the
-job's progress and the verb reads Cancel export, greyed with its reason until
-the job has started and while it cancels; leaving Edit does not stop it, and a
-project switch cancels it. The result is a toast with Reveal (desktop app) or
-Download (browser), and the files stay listed in Deliver under Exports of a
-selection, labelled Unmastered export. A missing model is asked for
+Deliver for the mastered export. While it runs a toast says "Exporting
+0:01–0:03 (full mix)…" with Cancel, and the verb reads Cancel export with a
+stop glyph, greyed with its reason until the job has started and while it
+cancels. The running toast can be dismissed (Dismiss or Escape) and the next
+announcement replaces it; Cancel export stays on the bar. After Cancel the toast
+reads "Cancelling export…", then "Export cancelled." when nothing was written. A
+job that fails says "Couldn't export 0:01–0:03 (full mix). Try Export again.";
+a lost connection says "Lost track of the export. It may still finish; check
+Deliver."; a cancel that fails keeps a toast with Cancel. Leaving Edit does not
+stop it, and a project switch cancels it. The result is a toast with Reveal
+(desktop app) or Download (browser) in the running toast's place, and the files
+stay listed in Deliver under Exports of a selection, labelled Unmastered
+export. A missing model is asked for
 before the export starts. Storybook: `Stages/Edit/ExportRangeOptions`.
 
 For the Episode file, a failed Cancel shows its error and permits

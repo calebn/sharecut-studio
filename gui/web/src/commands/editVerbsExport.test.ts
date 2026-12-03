@@ -87,6 +87,7 @@ describe("Export verb", () => {
       id: "export",
       label: "Cancel export",
       pressed: true,
+      icon: "square",
     });
   });
 
@@ -100,12 +101,14 @@ describe("Export verb", () => {
       id: "export",
       label: "Cancel export",
       pressed: true,
+      icon: "square",
       disabledReason: "Export is still starting",
     });
     expect(cancelItem(null)).toEqual({
       id: "export",
       label: "Cancel export",
       pressed: true,
+      icon: "square",
     });
   });
 
