@@ -1072,8 +1072,10 @@ in `pyproject.toml`:
 
 The web build adds about 0.8 MB to a wheel of about 1.2 MB. The
 [`release-wheel`](../.github/workflows/release-wheel.yml) workflow runs
-`npm ci && npm run build`, then `uv build`, installs the wheel into a clean venv,
-and runs `scripts/check_wheel_web_build.py --podcast <venv>/bin/podcast`. The script
+`npm ci && npm run build`, then `uv build`. It expects one `.whl` in `dist/` and
+reports the count if the directory contains zero or several wheels. It installs
+and checks the same wheel in a clean venv using
+`scripts/check_wheel_web_build.py --podcast <venv>/bin/podcast`. The script
 fails unless the wheel holds `index.html` plus every file it references, ships
 `contracts/` as `podcast_mcp/contracts` and `.agents/defaults/` as `podcast_mcp/defaults`
 (the installed package loads both), has no `podcast_online*` entries, lists only
