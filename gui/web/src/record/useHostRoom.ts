@@ -48,6 +48,7 @@ import {
 import { NO_OUTPUT, type OutputDevice } from "./useOutputDevice";
 import { useRecordLiveComments } from "./useRecordLiveComments";
 import { useRoomToneCapture } from "./useRoomToneCapture";
+import { useRoomToneRound } from "./useRoomToneRound";
 
 export type RecordRoomLookup = "checking" | "none" | "found" | "failed";
 
@@ -266,6 +267,12 @@ export function useHostRoom(
     participantId: "p_host",
     sink,
     transport: uploadTransport,
+  });
+  useRoomToneRound({
+    snapshot,
+    participantId: HOST_PARTICIPANT_ID,
+    consented: host?.consented ?? null,
+    roomTone,
   });
   const hostPoll = useHostUploadPoll(uploadTransport, !!snapshot);
   const hostSegments = hostPoll.segments;

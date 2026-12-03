@@ -63,7 +63,6 @@ import {
   resolveCaptureHealth,
 } from "./types";
 import { type KeeperIdentity, useGuestRoom } from "./useGuestRoom";
-import { useGuestRoomTone } from "./useGuestRoomTone";
 import { useHostGoneWait } from "./useHostGoneWait";
 import { useInputPeakDb } from "./useInputPeakDb";
 import { useLateRoomTone } from "./useLateRoomTone";
@@ -73,6 +72,7 @@ import {
   usePreRollAnnouncement,
   useRoomToneAnnouncement,
 } from "./useRoomToneAnnouncement";
+import { useRoomToneRound } from "./useRoomToneRound";
 import { useRosterAnnouncer } from "./useRosterAnnouncer";
 
 const SPEAKING_FRACTION = 0.2;
@@ -232,7 +232,7 @@ function GuestRoomSession({
   const level = dbToFraction(meter.levelDb, -60);
   const headroom = useStorageHeadroom();
 
-  useGuestRoomTone({
+  useRoomToneRound({
     snapshot,
     participantId: me?.participant_id ?? null,
     consented,

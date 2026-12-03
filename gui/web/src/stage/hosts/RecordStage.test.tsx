@@ -2023,7 +2023,7 @@ describe("Record stage Room tone", () => {
     );
     expect(tone(dialog)).toBeEnabled();
     expect(tone(dialog)).toHaveAccessibleDescription(
-      "Asks guests for 1 minute of quiet. Record your own in Devices.",
+      "Records 1 minute of room tone on ready devices.",
     );
   });
 

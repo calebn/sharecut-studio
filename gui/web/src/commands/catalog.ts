@@ -740,8 +740,7 @@ export const COMMANDS: Record<string, CommandDef> = {
     label: "Capture room tone",
     keywords: ["quiet", "noise", "silence"],
     when: "canManageProjects",
-    notes:
-      "Ask guests for 1 minute of quiet between takes. Record your own in Devices.",
+    notes: "Record 1 minute of room tone on ready devices between takes.",
   },
   "record.setPreRoll": {
     id: "record.setPreRoll",
