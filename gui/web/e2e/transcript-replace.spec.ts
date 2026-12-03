@@ -10,6 +10,35 @@ import {
   withDocumentCommandTypes,
 } from "./transcriptEdit";
 
+test("Mod+F opens Script Find and leaves a focused Fix text field alone", async ({
+  page,
+}) => {
+  await withShareableProject(async (projectPath) => {
+    await openProject(page, projectPath);
+    const script = await openScript(page);
+    const word = script.locator(SCRIPT_WORD).first();
+    const findButton = page.getByRole("button", { name: "Find in transcript" });
+    const find = page.getByRole("searchbox", { name: "Find", exact: true });
+    await word.click();
+    await expect(word).toBeFocused();
+    await page.keyboard.press("ControlOrMeta+f");
+    await expect(find).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(find).toHaveCount(0);
+    await expect(findButton).toBeFocused();
+
+    await word.click();
+    await page.keyboard.press("F2");
+    const fix = script.getByRole("textbox", { name: "Fix text" });
+    await expect(fix).toBeFocused();
+    const text = await fix.inputValue();
+    await page.keyboard.press("ControlOrMeta+f");
+    await expect(fix).toBeFocused();
+    await expect(fix).toHaveValue(text);
+    await expect(find).toHaveCount(0);
+  });
+});
+
 test("replace all is one command and one Undo restores every instance", async ({
   page,
 }) => {
