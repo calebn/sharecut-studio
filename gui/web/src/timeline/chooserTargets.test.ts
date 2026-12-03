@@ -291,11 +291,35 @@ describe("chooserTargetsOf tags", () => {
     ).toEqual(["0:05", "0:07"]);
   });
 
-  it("draws no tag when the gain and the second both repeat", () => {
+  it("falls back to tenths, then milliseconds, when the seconds repeat", () => {
     expect(
       tags(
         hit("envelope-point", { x: 10, time: 5.1, detail: "0.50" }),
         hit("envelope-point", { x: 20, time: 5.2, detail: "0.50" }),
+      ),
+    ).toEqual(["0:05.1", "0:05.2"]);
+    expect(
+      tags(
+        hit("envelope-point", { x: 10, time: 5.12, detail: "0.50" }),
+        hit("envelope-point", { x: 20, time: 5.18, detail: "0.50" }),
+      ),
+    ).toEqual(["0:05.120", "0:05.180"]);
+  });
+
+  it("uses times for every point when one has no gain", () => {
+    expect(
+      tags(
+        hit("envelope-point", { x: 10, time: 5, detail: "0.50" }),
+        hit("envelope-point", { x: 20, time: 7 }),
+      ),
+    ).toEqual(["0:05", "0:07"]);
+  });
+
+  it("says nothing when even the caption's time repeats", () => {
+    expect(
+      tags(
+        hit("envelope-point", { x: 10, time: 5.1, detail: "0.50" }),
+        hit("envelope-point", { x: 20, time: 5.1, detail: "0.50" }),
       ),
     ).toEqual([undefined, undefined]);
   });
