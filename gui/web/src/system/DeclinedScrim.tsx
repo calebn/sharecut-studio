@@ -35,21 +35,23 @@ export function DeclinedScrim({
   const { disabledReason } = declinedPeek(phase, seat);
   const lineId = useId();
   const reasonId = useId();
-  const barRef = useRef<HTMLElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
   // Only on entry: a phase change while declined must not pull focus back.
   // biome-ignore lint/correctness/useExhaustiveDependencies: mount only.
   useEffect(() => {
-    const bar = barRef.current;
-    if (!bar) return;
-    (bar.querySelector<HTMLElement>("button:not(:disabled)") ?? bar).focus();
+    const panel = panelRef.current;
+    if (!panel) return;
+    (
+      panel.querySelector<HTMLElement>("button:not(:disabled)") ?? panel
+    ).focus();
   }, []);
   return (
     <div className="sys-declined">
       <div className="sys-declined-scrim" aria-hidden="true" />
       <section
-        ref={barRef}
+        ref={panelRef}
         tabIndex={disabledReason ? 0 : -1}
-        className="sys-declined-bar"
+        className="sys-declined-panel"
         aria-label={text.label}
       >
         {lookingIn ? (
@@ -58,25 +60,27 @@ export function DeclinedScrim({
             {lookingIn}
           </p>
         ) : null}
-        <SystemIcon name={text.glyph} size={20} />
-        <div className="sys-declined-text">
-          <p id={lineId} className="sys-declined-line">
-            {text.line}
-          </p>
-          {disabledReason ? (
-            <p id={reasonId} className="sys-declined-reason">
-              {disabledReason}
+        <div className="sys-declined-bar">
+          <SystemIcon name={text.glyph} size={20} />
+          <div className="sys-declined-text">
+            <p id={lineId} className="sys-declined-line">
+              {text.line}
             </p>
-          ) : null}
+            {disabledReason ? (
+              <p id={reasonId} className="sys-declined-reason">
+                {disabledReason}
+              </p>
+            ) : null}
+          </div>
+          <Button
+            variant="primary"
+            disabledReason={disabledReason ?? undefined}
+            aria-describedby={disabledReason ? `${lineId} ${reasonId}` : lineId}
+            onClick={onJoin}
+          >
+            {text.join}
+          </Button>
         </div>
-        <Button
-          variant="primary"
-          disabledReason={disabledReason ?? undefined}
-          aria-describedby={disabledReason ? `${lineId} ${reasonId}` : lineId}
-          onClick={onJoin}
-        >
-          {text.join}
-        </Button>
       </section>
     </div>
   );

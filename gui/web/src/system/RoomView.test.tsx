@@ -890,7 +890,7 @@ describe("RoomView as the host", () => {
       );
     });
 
-    it("puts the looking-in line as the first child of the Declined bar, and nowhere else", () => {
+    it("puts the looking-in line above the Declined actions and outside the inert room", () => {
       const { container } = renderRoom({
         declined: { onJoin: () => {} },
         people: [HOST, { ...JON, you: true }, { ...ROSA, role: "producer" }],
@@ -913,8 +913,9 @@ describe("RoomView as the host", () => {
       expect(line.closest("[aria-hidden='true']")).toBeNull();
       expect(body).not.toContainElement(line);
       const layer = container.querySelector(".sys-declined") as HTMLElement;
-      const bar = layer.querySelector(".sys-declined-bar") as HTMLElement;
-      expect(bar.firstElementChild).toBe(line);
+      const panel = layer.querySelector(".sys-declined-panel") as HTMLElement;
+      expect(panel.firstElementChild).toBe(line);
+      expect(line.nextElementSibling).toHaveClass("sys-declined-bar");
       expect(line.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
       expect(layer.children).toHaveLength(2);
     });
@@ -929,8 +930,9 @@ describe("RoomView as the host", () => {
       expect(layer.querySelector(".sys-declined-looking-in")).toBeNull();
       expect(layer.children).toHaveLength(2);
       expect(layer.firstElementChild).toHaveClass("sys-declined-scrim");
-      expect(layer.lastElementChild).toHaveClass("sys-declined-bar");
-      expect(layer.lastElementChild?.firstElementChild?.tagName).toBe("svg");
+      expect(layer.lastElementChild).toHaveClass("sys-declined-panel");
+      const bar = layer.querySelector(".sys-declined-bar");
+      expect(bar?.firstElementChild?.tagName).toBe("svg");
     });
 
     it("keeps the looking-in line first in the stage when not declined", () => {

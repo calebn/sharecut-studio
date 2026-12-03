@@ -2116,7 +2116,6 @@ html:not([data-shell="phone"], [data-shell="tablet"])
   z-index: var(--z-overlay);
   display: flex;
   flex-direction: column;
-  overflow-y: auto;
 }
 
 .sys-declined-scrim {
@@ -2130,14 +2129,19 @@ html:not([data-shell="phone"], [data-shell="tablet"])
   background: var(--sys-declined-dim);
 }
 
-.sys-declined-bar {
+.sys-declined-panel {
   position: relative;
+  max-block-size: 100%;
+  margin-block-start: auto;
+  overflow-y: auto;
+}
+
+.sys-declined-bar {
   display: flex;
   align-items: center;
   gap: var(--space-4);
   box-sizing: border-box;
   min-block-size: 4.5rem;
-  margin-block-start: auto;
   padding-block: var(--space-3);
   padding-inline: var(--space-5);
   padding-block-end: max(var(--space-3), env(safe-area-inset-bottom));
@@ -2146,17 +2150,15 @@ html:not([data-shell="phone"], [data-shell="tablet"])
   color: var(--color-text-primary);
 }
 
-/* In the default layout, the looking-in line grows above the bar's padding
-   edge. It covers the top rule so both read as one surface above the veil. */
+/* Overlap the bar's top rule so the notice and bar read as one surface. */
 .sys-declined-looking-in {
-  position: absolute;
-  inset-block-end: 100%;
-  inset-inline: 0;
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-3);
   box-sizing: border-box;
   margin: 0;
+  margin-block-end: -1px;
   padding-block: var(--space-3);
   padding-inline: var(--space-5);
   border-block-start: 1px solid var(--color-border);
@@ -2166,9 +2168,13 @@ html:not([data-shell="phone"], [data-shell="tablet"])
   overflow-wrap: anywhere;
 }
 
-/* The default notice covers the outer focus ring. An inset ring also stays
-   visible when the bar scrolls in the compact layout. */
-.sys-declined-bar:has(> .sys-declined-looking-in):focus-visible {
+/* Keep the ring below the notice and clear of the scrollport's edges. */
+.sys-declined-panel:has(> .sys-declined-looking-in):focus-visible {
+  outline: none;
+}
+
+.sys-declined-panel:has(> .sys-declined-looking-in):focus-visible
+  > .sys-declined-bar {
   outline: var(--focus-ring-width) solid var(--color-accent);
   outline-offset: calc(-1 * (var(--focus-ring-width) + 1px));
 }
@@ -2210,7 +2216,6 @@ html:not([data-shell="phone"], [data-shell="tablet"])
 ) {
   .sys-declined-bar {
     display: grid;
-    flex: none;
     grid-template-columns: auto minmax(0, 1fr);
     gap: var(--space-1) var(--space-3);
     min-block-size: 0;
@@ -2219,10 +2224,8 @@ html:not([data-shell="phone"], [data-shell="tablet"])
   }
 
   .sys-declined-looking-in {
-    grid-column: 1 / -1;
-    position: static;
-    padding: 0;
-    border-block-start: 0;
+    padding-block: var(--space-1) 0;
+    padding-inline: var(--space-3);
   }
 
   .sys-declined-bar .primary {
