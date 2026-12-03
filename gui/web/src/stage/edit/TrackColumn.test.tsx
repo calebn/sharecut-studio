@@ -10,9 +10,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { synchronizePlaybackClipLatches } from "../../audio/playbackClipLatches";
 import { bindPlaybackMeterSource } from "../../audio/playbackMeterSource";
 import { execute } from "../../commands/execute";
+import { makeRangeTarget } from "../../edit/rangeSelection";
 import { useDawKeymapListener } from "../../keymap/listener";
 import { useDawStore } from "../../state/dawStore";
-import { selectedTrackIdsOf } from "../../state/selection";
+import { selectedTrackIdsOf, tracksSelection } from "../../state/selection";
 import { DawProvider } from "../../state/store";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { minimalProject, sampleTrack } from "../../test/fixtures";
@@ -151,6 +152,129 @@ describe("TrackColumn selection", () => {
     expect(useDawStore.getState().inspectorKey).toBeNull();
     await user.click(select("Guest"));
     expect(useDawStore.getState().inspectorKey).toBe("track:guest");
+  });
+
+  it("on a phone, selects on the first press and opens the details on the second", async () => {
+    const user = userEvent.setup();
+    mount({ form: "phone" });
+    await user.click(select("Guest"));
+    expect(useDawStore.getState().inspectorKey).toBeNull();
+    expect(selectedTrackIdsOf(useDawStore.getState().selection)).toEqual([
+      "guest",
+    ]);
+    expect(select("Guest")).toHaveAttribute("aria-pressed", "true");
+    await user.click(select("Guest"));
+    expect(useDawStore.getState().inspectorKey).toBe("track:guest");
+  });
+
+  it("on a phone, opens the details from the keyboard on the second Enter", async () => {
+    const user = userEvent.setup();
+    mount({ form: "phone" });
+    select("Guest").focus();
+    await user.keyboard("{Enter}");
+    expect(useDawStore.getState().inspectorKey).toBeNull();
+    await user.keyboard("{Enter}");
+    expect(useDawStore.getState().inspectorKey).toBe("track:guest");
+  });
+
+  it("on a phone, does not open the details for a Shift press or a press on another track", async () => {
+    const user = userEvent.setup();
+    mount({ form: "phone" });
+    await user.keyboard("{Shift>}");
+    await user.click(select("Host"));
+    await user.click(select("Host"));
+    await user.keyboard("{/Shift}");
+    expect(useDawStore.getState().inspectorKey).toBeNull();
+    await user.click(select("Guest"));
+    expect(useDawStore.getState().inspectorKey).toBeNull();
+    await user.click(select("Guest"));
+    expect(useDawStore.getState().inspectorKey).toBe("track:guest");
+    await user.click(select("Host"));
+    expect(useDawStore.getState().inspectorKey).toBeNull();
+    expect(selectedTrackIdsOf(useDawStore.getState().selection)).toEqual([
+      "host",
+    ]);
+  });
+
+  it("on a phone, a plain press within a two-track selection leaves one track without opening", async () => {
+    const user = userEvent.setup();
+    mount({ form: "phone" });
+    await user.click(select("Host"));
+    await user.keyboard("{Shift>}");
+    await user.click(select("Guest"));
+    await user.keyboard("{/Shift}");
+    expect(selectedTrackIdsOf(useDawStore.getState().selection)).toHaveLength(
+      2,
+    );
+    await user.click(select("Guest"));
+    expect(selectedTrackIdsOf(useDawStore.getState().selection)).toEqual([
+      "guest",
+    ]);
+    expect(useDawStore.getState().inspectorKey).toBeNull();
+  });
+
+  it("on a phone, a press on the selected lone track while its sheet is open keeps the sheet open", async () => {
+    const user = userEvent.setup();
+    mount({ form: "phone" });
+    await user.click(select("Guest"));
+    await user.click(select("Guest"));
+    expect(useDawStore.getState().inspectorKey).toBe("track:guest");
+    await user.click(select("Guest"));
+    expect(useDawStore.getState().inspectorKey).toBe("track:guest");
+    expect(selectedTrackIdsOf(useDawStore.getState().selection)).toEqual([
+      "guest",
+    ]);
+  });
+
+  describe("the phone's press-again hint", () => {
+    const HINT = "Press again for track details";
+    const hinted = (name: string) =>
+      select(name).getAttribute("aria-describedby") !== null &&
+      document
+        .getElementById(select(name).getAttribute("aria-describedby") ?? "")
+        ?.textContent?.includes(HINT) === true;
+
+    it("shows only on the lone selected track with its sheet closed", async () => {
+      const user = userEvent.setup();
+      mount({ form: "phone" });
+      expect(hinted("Guest")).toBe(false);
+      await user.click(select("Guest"));
+      expect(hinted("Guest")).toBe(true);
+      expect(hinted("Host")).toBe(false);
+      await user.click(select("Guest"));
+      expect(useDawStore.getState().inspectorKey).toBe("track:guest");
+      expect(hinted("Guest")).toBe(false);
+    });
+
+    it("is absent in a multi-selection", () => {
+      mount({ form: "phone" });
+      act(() => {
+        useDawStore.setState({ selection: tracksSelection(["host", "guest"]) });
+      });
+      expect(select("Host")).toHaveAttribute("aria-pressed", "true");
+      expect(hinted("Host")).toBe(false);
+      expect(hinted("Guest")).toBe(false);
+    });
+
+    it("is absent in a range selection", () => {
+      const p = project();
+      const target = makeRangeTarget(p, [{ start: 1, end: 2 }], ["host"]);
+      if (!target) throw new Error("fixture range");
+      mount({ form: "phone" }, p);
+      act(() => {
+        useDawStore.setState({ selection: { kind: "range", target } });
+      });
+      expect(hinted("Host")).toBe(false);
+      expect(hinted("Guest")).toBe(false);
+    });
+
+    it("is absent on the default form", async () => {
+      const user = userEvent.setup();
+      mount();
+      await user.click(select("Guest"));
+      expect(select("Guest")).toHaveAttribute("aria-pressed", "true");
+      expect(hinted("Guest")).toBe(false);
+    });
   });
 
   it("carries the track's presence anchors on the header, Mute and Solo", () => {

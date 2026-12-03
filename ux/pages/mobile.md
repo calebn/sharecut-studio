@@ -43,7 +43,7 @@ return. An explicit seek returns to normal playback follow. Stop clears the prev
 The ring around each track's avatar follows its live output level. A clipped
 track keeps a danger ring and badge on its avatar after playback stops. The
 avatar stays free for opening track details. To reset the light, tap the
-track's avatar, then choose **Clear clip light** in the track inspector. With reduced motion enabled, the
+track's avatar twice (or tap it, then **Inspect**), then choose **Clear clip light** in the track inspector. With reduced motion enabled, the
 meter bar stays still while clip detection continues.
 
 Every seam shows as a small diamond on the top edge of the lane: filled for a cut, hollow for a split. Tap one to select its seam; touch and hold it, then drag, to roll the seam. The action bar offers Hear, Join type (Hard edge, Fade, Crossfade) and, on a cut, Keep; Inspect opens the seam sheet with a Length field. Applied mutes stay thin, untappable ticks.
@@ -72,7 +72,7 @@ stays inside its source clip. Audition manually adjusted cuts before approval.
 
 ## Selecting things
 
-In Timeline, tap a clip or track header to open its inspector in a bottom sheet. The track header is the 56px avatar rail (no name, no drag to reorder; Move up / Move down are in the track sheet).
+In Timeline, tap a clip or track header to select it; **Inspect** (or a second tap on the selected track's avatar) opens its inspector in a bottom sheet. The track header is the 56px avatar rail (no name, no drag to reorder; Move up / Move down are in the track sheet).
 Held sideways on a phone wide enough for it (at least 40rem, such as 667, 844 or
 932 points wide), the inspector is a column on the right instead: the timeline
 keeps its full height beside it, the player and tab bar step aside while it

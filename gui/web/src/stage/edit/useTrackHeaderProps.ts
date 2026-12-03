@@ -11,7 +11,7 @@ import {
 import { runPointerCommand } from "../../commands/pointer";
 import { presenceAnchor, presenceAnchorProps } from "../../presence/anchors";
 import { useDawStore } from "../../state/dawStore";
-import { selectedTrackIdsOf } from "../../state/selection";
+import { inspectorOpenFor, selectedTrackIdsOf } from "../../state/selection";
 import { useDaw } from "../../state/useDaw";
 import type {
   TrackHeaderForm,
@@ -56,6 +56,18 @@ function selectTrack(id: string, additive: boolean): void {
   }
 }
 
+/** A press on the select button on the phone: select the track, and open its details only when it was already the only one selected. */
+function selectTrackOnPhone(id: string, additive: boolean): void {
+  const before = useDawStore.getState().selection;
+  const again =
+    !additive &&
+    before?.kind === "track" &&
+    selectedTrackIdsOf(before).length === 1 &&
+    before.trackId === id;
+  useDawStore.getState().toggleTrackSelected(id, additive);
+  if (again) useDawStore.getState().setInspectorOpen(true);
+}
+
 const muteTrack = (id: string) =>
   runPointerCommand("track.muteToggle", { trackId: id });
 
@@ -88,9 +100,16 @@ export function useTrackHeaderProps(
   const id = track.id;
   const label = track.label || id;
   const mute = useTrackMuteState(id, track.muted);
-  const { solo, selected, projectEpoch } = useDaw((s) => ({
+  const { solo, selected, pressAgain, projectEpoch } = useDaw((s) => ({
     solo: Boolean(s.soloTracks[id]),
     selected: selectedTrackIdsOf(s.selection).includes(id),
+    // A press on the phone opens the details only for the one selected track, with its sheet closed.
+    pressAgain:
+      form === "phone" &&
+      s.selection?.kind === "track" &&
+      selectedTrackIdsOf(s.selection).length === 1 &&
+      s.selection.trackId === id &&
+      !inspectorOpenFor(s.selection, s.inspectorKey),
     projectEpoch: s.projectEpoch,
   }));
   useEffect(() => watchTrackLevel(id), [id]);
@@ -125,10 +144,11 @@ export function useTrackHeaderProps(
     clipped,
     status,
     selected,
+    pressAgain,
     reorder,
     anchorProps,
     readOnly: !mayMix,
-    onSelect: selectTrack,
+    onSelect: form === "phone" ? selectTrackOnPhone : selectTrack,
     onMute: muteTrack,
     onSolo: soloTrack,
     onLevel: setLevel,

@@ -5,6 +5,7 @@ import {
 } from "../e2e/phoneTimeline";
 import { withShareableProject } from "../e2e/shareableProject";
 import { openProject, projectMenuButton } from "../e2e/stageNav";
+import { inspectTrack } from "../e2e/trackHeader";
 
 /*
  * #1372: a Menu opened from a phone track sheet stays inside the visual
@@ -63,7 +64,11 @@ for (const mode of ["native", "fallback"] as const) {
       await withShareableProject(async (projectPath) => {
         await openProject(page, projectPath);
         await openPhoneTimeline(page);
-        await page.locator(".sys-track-main").first().tap();
+        await inspectTrack(
+          page,
+          page.locator(".sys-track-main").first(),
+          "tap",
+        );
         const sheet = page.getByRole("dialog", { name: "Inspector" });
         await expect(sheet).toBeVisible();
         if (detent === "full") {
@@ -147,7 +152,7 @@ for (const mode of ["native", "fallback"] as const) {
       await rememberInspectorDetent(page, "half");
       await openProject(page, projectPath);
       await openPhoneTimeline(page);
-      await page.locator(".sys-track-main").first().tap();
+      await inspectTrack(page, page.locator(".sys-track-main").first(), "tap");
       const sheet = page.getByRole("dialog", { name: "Inspector" });
       await sheet
         .locator(".sys-actions--dock")

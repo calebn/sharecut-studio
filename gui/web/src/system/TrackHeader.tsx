@@ -49,6 +49,8 @@ export type TrackHeaderProps = {
   /** Why the track reads as it does, such as the reasons a stem is out of date: spoken with the other facts and shown as the select button's tip. */
   status?: string;
   selected?: boolean;
+  /** On the phone: a press on this header now opens the track's details (it is the only selected track and its sheet is closed). Spoken as a hint. */
+  pressAgain?: boolean;
   reorder?: TrackReorder;
   /** Attributes for the header, and for its Mute and Solo buttons, such as presence anchors. */
   anchorProps?: {
@@ -88,6 +90,7 @@ export const TrackHeader = memo(function TrackHeader({
   clipped = false,
   status,
   selected = false,
+  pressAgain = false,
   reorder,
   anchorProps,
   readOnly = false,
@@ -108,6 +111,7 @@ export const TrackHeader = memo(function TrackHeader({
     solo ? "Soloed" : null,
     rebuilding ? "Rebuilding" : null,
     clipped ? "Clipped in playback" : null,
+    pressAgain ? "Press again for track details" : null,
     status ?? null,
   ].filter((fact) => fact !== null);
   const isSet = mute !== "off" || solo || level !== 0;

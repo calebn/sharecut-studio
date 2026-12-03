@@ -22,7 +22,7 @@ import {
   runPaletteCommand,
   startExport,
 } from "./stageNav";
-import { trackHeaderButtons } from "./trackHeader";
+import { inspectTrack, trackHeaderButtons } from "./trackHeader";
 
 const GATE_RETRY_MS = 300;
 
@@ -188,7 +188,7 @@ async function openSplitSpeakers(page: Page): Promise<void> {
   if ((page.viewportSize()?.width ?? 0) < 720) {
     await phone.showTimeline(page);
   }
-  await trackHeaderButtons(page).first().dispatchEvent("click");
+  await inspectTrack(page, trackHeaderButtons(page).first(), "dispatch");
   await page
     .getByRole("button", { name: "Split speakers…", exact: true })
     .click();

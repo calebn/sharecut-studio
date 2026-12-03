@@ -16,7 +16,7 @@ import {
   projectMenuButton,
 } from "./stageNav";
 import { parseTimecodeSec } from "./timecode";
-import { TRACK_HEADER_SELECT } from "./trackHeader";
+import { inspectTrack, TRACK_HEADER_SELECT } from "./trackHeader";
 
 async function expectClipFooterTouchTargets(page: Page) {
   const controls = page.locator(".modifier-footer-actions button");
@@ -205,7 +205,7 @@ test.describe("ShareCut Studio mobile smoke", () => {
 
     await expect(page.locator(".ui-menu-panel")).toHaveCount(0);
     const sheet = page.getByRole("dialog", { name: "Inspector" });
-    await page.locator(TRACK_HEADER_SELECT).first().click();
+    await inspectTrack(page, page.locator(TRACK_HEADER_SELECT).first());
     await expect(sheet).toBeVisible();
     expect(
       await page.evaluate(() => matchMedia("(pointer: fine)").matches),

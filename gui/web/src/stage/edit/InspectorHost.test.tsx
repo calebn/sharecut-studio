@@ -419,6 +419,7 @@ describe("the Inspector card on the desktop and the tablet", () => {
     expect(document.activeElement).toBe(document.body);
 
     fireEvent.click(header, { detail: 1 });
+    fireEvent.click(header, { detail: 1 });
 
     const sheet = screen.getByRole("dialog", { name: "Inspector" });
     expect(sheet).toContainElement(document.activeElement as HTMLElement);
@@ -443,6 +444,7 @@ describe("the Inspector card on the desktop and the tablet", () => {
     const header = screen.getByRole("button", { name: "host" });
     const stage = screen.getByRole("main", { name: "Edit" });
     fireEvent.click(header, { detail: 1 });
+    fireEvent.click(header, { detail: 1 });
     const sheet = screen.getByRole("dialog", { name: "Inspector" });
     expect(sheet).toContainElement(document.activeElement as HTMLElement);
     stage.focus();
@@ -464,6 +466,7 @@ describe("the Inspector card on the desktop and the tablet", () => {
       </>,
     );
     const header = screen.getByRole("button", { name: "host" });
+    fireEvent.click(header, { detail: 1 });
     fireEvent.click(header, { detail: 1 });
     const sheet = screen.getByRole("dialog", { name: "Inspector" });
     const outside = document.createElement("button");
@@ -558,6 +561,7 @@ describe("the Inspector card on the desktop and the tablet", () => {
     );
     const header = screen.getByRole("button", { name: "host" });
     const stage = screen.getByRole("main", { name: "Edit" });
+    fireEvent.click(header, { detail: 1 });
     fireEvent.click(header, { detail: 1 });
     expect(screen.getByRole("dialog", { name: "Inspector" })).toBeVisible();
 

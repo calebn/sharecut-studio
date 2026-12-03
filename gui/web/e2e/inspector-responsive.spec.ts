@@ -29,7 +29,16 @@ import { withShareableProject } from "./shareableProject";
 import { openHostShare } from "./shareNavigation";
 import { closeTools, inspectSelection, openToolsIfFolded } from "./stageNav";
 import { setTheme, withAppearance } from "./theme";
-import { trackHeaderButton } from "./trackHeader";
+import { inspectTrack } from "./trackHeader";
+
+const pointInspectTrack = (
+  page: Page,
+  label: string,
+  receipts: InteractionReceipt[],
+) =>
+  inspectTrack(page, label, (button) =>
+    pointerControl(page, button, receipts, true),
+  );
 
 test.describe("root32 phone envelope keyboard restoration", () => {
   test.use({ viewport: { width: 360, height: 740 }, reducedMotion: "reduce" });
@@ -51,12 +60,7 @@ test.describe("root32 phone envelope keyboard restoration", () => {
         try {
           await setup(page, projectPath, "dark", 32, receipts);
           await observer.verifyAssets();
-          await pointerControl(
-            page,
-            trackHeaderButton(page, track.label),
-            receipts,
-            true,
-          );
+          await pointInspectTrack(page, track.label, receipts);
           await pointerControl(
             page,
             page.getByRole("button", {
@@ -324,14 +328,13 @@ for (const {
           try {
             await setup(page, projectPath, theme, rootFont, receipts);
             await observer.verifyAssets();
-            const identity = trackHeaderButton(page, track.label);
             await captureInspector(
               page,
               info,
               receipts,
               "before-visible-pointer-entry",
             );
-            await pointerControl(page, identity, receipts, true);
+            await pointInspectTrack(page, track.label, receipts);
             const trackInspector = page.getByRole("dialog", {
               name: "Inspector",
             });
@@ -581,12 +584,7 @@ test.describe("root32 phone many points and request recovery", () => {
         let release = () => {};
         try {
           await setup(page, projectPath, "dark", 32, receipts);
-          await pointerControl(
-            page,
-            trackHeaderButton(page, track.label),
-            receipts,
-            true,
-          );
+          await pointInspectTrack(page, track.label, receipts);
           await pointerControl(
             page,
             page.getByRole("button", {

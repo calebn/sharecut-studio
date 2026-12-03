@@ -3,6 +3,7 @@ import { e2eProjectPath } from "./env";
 import { newFinger } from "./finger";
 import { withShareableProject } from "./shareableProject";
 import { openProject, phone } from "./stageNav";
+import { inspectTrack } from "./trackHeader";
 
 test.use({
   viewport: { width: 390, height: 844 },
@@ -54,7 +55,7 @@ test("a finger drags the phone Inspector sheet through its detents and off the s
   await openProject(page, e2eProjectPath);
   await phone.showTimeline(page);
   const header = page.locator(".sys-track-main").first();
-  await header.tap();
+  await inspectTrack(page, header, "tap");
 
   const sheet = page.getByRole("dialog", { name: "Inspector", exact: true });
   await expect(sheet).toBeVisible();
@@ -102,8 +103,7 @@ test.describe("a phone held sideways", () => {
       });
       const selectedTracks = page.locator(".sys-track[data-selected]");
       const openInspector = async () => {
-        await header.focus();
-        await header.press("Enter");
+        await inspectTrack(page, header, "enter");
         await expect(sheet).toBeVisible();
       };
 
