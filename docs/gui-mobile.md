@@ -699,7 +699,9 @@ Lane identity is a sticky gutter beside the waveforms (same scroller; `headerSlo
 | Pane inline-size | `--header-width` | Header chrome |
 |------------------|------------------|---------------|
 | Phone shell, or pane `< 30rem` | `3.5rem` | Avatar-only header: the 28 px avatar with its level ring and the lane color; the name stays the select button's accessible name; speaker or track identity moves onto clip labels; no grip (Menu → Move track up/down) |
-| else | `10.5rem` (root token) | Default header: avatar, name, Mute and Solo icons and the Scrub field for the saved volume (hidden under a coarse pointer and in a lane shorter than 4rem; the level is then in the Mix sheet) |
+| else | `10.5rem` (root token) | Default header: avatar, name, Mute and Solo icons and the Scrub field for the saved level (hidden under a coarse pointer and in a lane shorter than 4rem) |
+
+In either form, select one track and choose **More** → **Level** to open its details with focus on the Level field.
 
 Headers stay `flex-wrap: nowrap` beside the time Reel — Sidebar’s wrap-when-narrow would stack identity above lanes (the bug we avoid). Shell mount (phone four-mode vs tablet/desktop) still uses `useViewportClass`; only rail width and mixer chrome follow the container.
 
