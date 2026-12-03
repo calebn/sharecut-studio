@@ -886,6 +886,31 @@ describe("the looking-in line under the Declined bar", () => {
           ) as Element;
           expect(rect(notice).top).toBeGreaterThanOrEqual(0);
           expect(rect(notice).bottom).toBeLessThanOrEqual(260);
+          const panel = room.querySelector(".sys-declined-panel") as Element;
+          const join = room.querySelector(
+            ".sys-declined-bar button",
+          ) as Element;
+          expect(document.activeElement).toBe(panel);
+          const scrollBottom = panel.scrollHeight - panel.clientHeight;
+          expect(scrollBottom).toBeGreaterThan(0);
+          const reason = room.querySelector(".sys-declined-reason") as Element;
+          const scrollEnd = () =>
+            new Promise<void>((resolve) => {
+              panel.addEventListener("scrollend", () => resolve(), {
+                once: true,
+              });
+            });
+          const atBottom = scrollEnd();
+          await userEvent.keyboard("{End}");
+          await atBottom;
+          expect(panel.scrollTop).toBeCloseTo(scrollBottom, 0);
+          expect(rect(reason).bottom).toBeLessThanOrEqual(260);
+          expect(rect(join).bottom).toBeLessThanOrEqual(260);
+          const atTop = scrollEnd();
+          await userEvent.keyboard("{Home}");
+          await atTop;
+          expect(panel.scrollTop).toBe(0);
+          expect(rect(notice).top).toBeGreaterThanOrEqual(0);
         } finally {
           document.documentElement.style.fontSize = "";
           document.documentElement.removeAttribute("dir");
@@ -900,7 +925,7 @@ describe("the looking-in line under the Declined bar", () => {
   ] as const) {
     it(`draws the held bar's focus ring inside the bar when the line is there at ${width}x${height}`, async () => {
       const bareRoom = await declinedRoom("guest", width, height, "phone", 0);
-      const bare = bareRoom.querySelector(".sys-declined-bar") as HTMLElement;
+      const bare = bareRoom.querySelector(".sys-declined-panel") as HTMLElement;
       expect(document.activeElement).toBe(bare);
       const was = getComputedStyle(bare);
       const bareRing = {
@@ -928,7 +953,8 @@ describe("the looking-in line under the Declined bar", () => {
       host?.remove();
       const room = await declinedRoom("guest", width, height, "phone", 1);
       const barEl = room.querySelector(".sys-declined-bar") as HTMLElement;
-      expect(document.activeElement).toBe(barEl);
+      const panel = room.querySelector(".sys-declined-panel") as HTMLElement;
+      expect(document.activeElement).toBe(panel);
       const style = getComputedStyle(barEl);
       expect(style.outlineStyle).toBe("solid");
       const ringPx = Number.parseFloat(style.outlineWidth);
