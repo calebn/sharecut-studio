@@ -20,11 +20,13 @@ import {
 } from "../storybook/reviewHarness";
 import type { ReviewContent } from "./ReviewQueue";
 import { ReviewStage } from "./ReviewStage";
+import type { ReviewEntry } from "./reviewItems";
 import {
   OPEN_REVIEW_ATTENTION_EVENT,
   type ReviewAttention,
   type ReviewItem,
 } from "./reviewQueueModel";
+import { useReviewSession } from "./reviewSession";
 
 function setup(props: Partial<ReviewStageHarnessProps> = {}) {
   const view = render(
@@ -1699,5 +1701,85 @@ describe("ReviewStage held cut feedback", () => {
     expect(cutAnyway()).toHaveFocus();
     expect(onDecide).not.toHaveBeenCalled();
     expect(onHold).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ReviewStage engagement", () => {
+  const OPEN: ReviewEntry[] = QUEUE_WITHOUT_CHECKS.map((item) => ({
+    item,
+    content: reviewContent(item),
+  }));
+
+  function Engaged({
+    onEngage,
+    layout,
+  }: {
+    onEngage: () => void;
+    layout?: "desktop" | "phone";
+  }) {
+    const session = useReviewSession(OPEN, { selectedId: "f1" });
+    return (
+      <ReviewStage
+        {...session.props}
+        layout={layout}
+        duration={3000}
+        onDecide={() => {}}
+        onEngage={onEngage}
+      />
+    );
+  }
+
+  const mount = (layout?: "desktop" | "phone") => {
+    const onEngage = vi.fn();
+    const view = render(<Engaged onEngage={onEngage} layout={layout} />);
+    const stage = view.container.querySelector(".rv-stage") as HTMLElement;
+    return { onEngage, stage };
+  };
+
+  it("calls onEngage for a pointerdown inside the stage", () => {
+    const { onEngage, stage } = mount();
+    expect(onEngage).not.toHaveBeenCalled();
+    fireEvent.pointerDown(stage.querySelector(".rv-card") as HTMLElement);
+    expect(onEngage).toHaveBeenCalled();
+  });
+
+  it("calls onEngage for a key pressed inside the stage", () => {
+    const { onEngage, stage } = mount();
+    fireEvent.keyDown(stage, { key: "b" });
+    expect(onEngage).toHaveBeenCalled();
+  });
+
+  it("calls onEngage for a wheel turn inside the stage", () => {
+    const { onEngage, stage } = mount();
+    fireEvent.wheel(stage.querySelector(".rv-queue") as HTMLElement);
+    expect(onEngage).toHaveBeenCalled();
+  });
+
+  it("calls onEngage when focus moves onto a control in the stage", () => {
+    const { onEngage, stage } = mount();
+    act(() => stage.querySelector<HTMLElement>(".rv-card button")!.focus());
+    expect(onEngage).toHaveBeenCalled();
+  });
+
+  it("does not call onEngage when the stage itself takes focus", () => {
+    const { onEngage, stage } = mount();
+    act(() => stage.focus());
+    expect(onEngage).not.toHaveBeenCalled();
+  });
+
+  it("calls onEngage for pointer movement over the card, not over the queue", () => {
+    const { onEngage, stage } = mount();
+    fireEvent.pointerMove(stage.querySelector(".rv-queue")!);
+    expect(onEngage).not.toHaveBeenCalled();
+    fireEvent.pointerMove(stage.querySelector(".rv-card")!);
+    expect(onEngage).toHaveBeenCalled();
+  });
+
+  it("calls onEngage for a pointerdown inside the phone queue sheet", async () => {
+    const { onEngage } = mount("phone");
+    await userEvent.click(screen.getByRole("button", { name: /^\d+ of \d+$/ }));
+    onEngage.mockClear();
+    fireEvent.pointerDown(screen.getAllByLabelText("Review queue")[0]!);
+    expect(onEngage).toHaveBeenCalled();
   });
 });

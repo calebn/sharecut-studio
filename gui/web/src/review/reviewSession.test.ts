@@ -7,6 +7,7 @@ import {
   mergeOpen,
   type ReviewSession,
   reviewSession,
+  type SessionAction,
   useReviewSession,
 } from "./reviewSession";
 
@@ -28,6 +29,7 @@ const start = (selectedId: string | null = "a"): ReviewSession => ({
   speaker: null,
   sort: "kind",
   looksRight: new Set(),
+  chosen: true,
 });
 
 const decide = (s: ReviewSession, ids: string[], open = OPEN) => {
@@ -418,5 +420,158 @@ describe("speaker filter", () => {
     const next = reviewSession(s, { type: "observed", open });
     expect(next.speaker).toBeNull();
     expect(next.selectedId).toBe("b");
+  });
+});
+
+describe("opening selection", () => {
+  const check = entry("chk", 0, { kind: "check" });
+  const word = entry("w", 0, { kind: "unsure-word" });
+  const comment = entry("cm", 0, { kind: "comment" });
+  const opening = (open: readonly ReviewEntry[], selectedId?: string) =>
+    renderHook(({ list }) => useReviewSession(list, { selectedId }), {
+      initialProps: { list: open },
+    });
+  const unchosen = (selectedId: string | null = "a") => ({
+    ...start(selectedId),
+    chosen: false,
+  });
+  const seen = (s: ReviewSession, open: readonly ReviewEntry[]) =>
+    reviewSession(s, { type: "observed", open });
+
+  it("moves to a Check that arrives before any choice", () => {
+    const s = seen(unchosen(), [check, ...OPEN]);
+    expect(s.selectedId).toBe("chk");
+    expect(s.chosen).toBe(false);
+  });
+
+  it("moves to a Check that arrives after mount through the hook", () => {
+    const { result, rerender } = opening(OPEN);
+    expect(result.current.props.selectedId).toBe("a");
+    rerender({ list: [check, ...OPEN] });
+    expect(result.current.props.selectedId).toBe("chk");
+  });
+
+  it("moves to late unsure words, then to a later Check", () => {
+    let s = seen(unchosen(), [word, ...OPEN]);
+    expect(s.selectedId).toBe("w");
+    s = seen(s, [check, word, ...OPEN]);
+    expect(s.selectedId).toBe("chk");
+  });
+
+  it("moves to a late comment ahead of the fillers", () => {
+    expect(seen(unchosen(), [comment, ...OPEN]).selectedId).toBe("cm");
+  });
+
+  it("keeps the selected row when a Check arrives after a select", () => {
+    const { result, rerender } = opening(OPEN);
+    act(() => result.current.props.onSelect("b"));
+    rerender({ list: [check, ...OPEN] });
+    expect(result.current.props.selectedId).toBe("b");
+  });
+
+  it("keeps a pickup when a Check arrives", () => {
+    const { result, rerender } = opening(OPEN, "b");
+    rerender({ list: [check, ...OPEN] });
+    expect(result.current.props.selectedId).toBe("b");
+  });
+
+  it("keeps a chosen selection when a Check arrives", () => {
+    expect(seen(start("a"), [check, ...OPEN]).selectedId).toBe("a");
+  });
+
+  it("returns the same state while the first undecided item is unchanged", () => {
+    const once = seen(unchosen(), [check, ...OPEN]);
+    expect(seen(once, [check, ...OPEN])).toBe(once);
+    const same = seen(unchosen(), OPEN);
+    expect(seen(same, OPEN)).toBe(same);
+  });
+
+  it("ends the phase when a decision lands", () => {
+    const { result, rerender } = opening(OPEN);
+    act(() => {
+      result.current.decide({ ids: ["a"], result: "applied" });
+    });
+    expect(result.current.props.selectedId).toBe("b");
+    rerender({ list: [check, B, C] });
+    expect(result.current.props.selectedId).toBe("b");
+  });
+
+  it("ends the phase on revert, so a restored row beats a late Check", () => {
+    const { result, rerender } = opening(OPEN);
+    act(() => {
+      result.current.decide({ ids: ["a"], result: "applied" });
+    });
+    act(() => result.current.revert(["a"]));
+    rerender({ list: [check, ...OPEN] });
+    expect(result.current.props.selectedId).toBe("a");
+  });
+
+  it.each<[string, SessionAction]>([
+    ["select", { type: "select", id: "a" }],
+    ["looksRight", { type: "looksRight", id: "a" }],
+    ["filter", { type: "filter", filter: "all" }],
+    ["speaker", { type: "speaker", speaker: null }],
+    ["sort", { type: "sort", sort: "time" }],
+    ["engage", { type: "engage" }],
+  ])("ends the phase on %s", (_name, action) => {
+    const s = reviewSession(unchosen(), action);
+    expect(s.chosen).toBe(true);
+    expect(seen(s, [check, ...OPEN]).selectedId).toBe("a");
+  });
+
+  it("ends the phase on a decision and on a revert", () => {
+    const decided = reviewSession(unchosen(), {
+      type: "decided",
+      plan: planDecision(
+        OPEN.map((e) => e.item),
+        ["a"],
+        "applied",
+      ),
+      snapshot: OPEN,
+    });
+    expect(decided.chosen).toBe(true);
+    const rewound = { ...decided, chosen: false };
+    const reverted = reviewSession(rewound, { type: "revert", ids: ["a"] });
+    expect(reverted.chosen).toBe(true);
+  });
+
+  it("does not end the phase for an observed", () => {
+    expect(seen(unchosen(), OPEN).chosen).toBe(false);
+  });
+
+  it("starts chosen only for a pickup", () => {
+    expect(opening(OPEN, "b").result.current.props.selectedId).toBe("b");
+    expect(opening(OPEN, "b").result.current.props.onEngage).toBeUndefined();
+    const { result, rerender } = opening(OPEN);
+    rerender({ list: [check, ...OPEN] });
+    expect(result.current.props.selectedId).toBe("chk");
+  });
+
+  it("selects the first item to arrive in an empty queue", () => {
+    const { result, rerender } = opening([]);
+    expect(result.current.props.selectedId).toBeNull();
+    rerender({ list: OPEN });
+    expect(result.current.props.selectedId).toBe("a");
+    rerender({ list: [check, ...OPEN] });
+    expect(result.current.props.selectedId).toBe("chk");
+  });
+
+  it("opens a checks-only queue on the Check", () => {
+    const s = seen(unchosen(null), [check]);
+    expect(s.selectedId).toBe("chk");
+  });
+
+  it("applies the session filter while re-deriving", () => {
+    const s = seen({ ...unchosen(), filter: "suggestions" }, [check, ...OPEN]);
+    expect(s.selectedId).toBe("a");
+  });
+
+  it("engage on the hook ends the phase through onEngage", () => {
+    const { result, rerender } = opening(OPEN);
+    expect(result.current.props.onEngage).toBeTypeOf("function");
+    act(() => result.current.props.onEngage?.());
+    expect(result.current.props.onEngage).toBeUndefined();
+    rerender({ list: [check, ...OPEN] });
+    expect(result.current.props.selectedId).toBe("a");
   });
 });

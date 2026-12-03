@@ -683,6 +683,7 @@ describe("Review host decisions", () => {
       edit("sg", "other", 30, { suggested_action: "shorten" }),
     ]);
     await checks();
+    await userEvent.click(screen.getByRole("button", { name: /sound sw/ }));
     expect(screen.getByRole("button", { name: /^Lower/ })).toBeVisible();
     press("Enter");
     await waitFor(() => expect(sent("ApplySuggestedActions")).toHaveLength(1));
@@ -777,6 +778,7 @@ describe("Review host decisions", () => {
     server.approveFails = true;
     mount();
     await checks();
+    await userEvent.click(screen.getByRole("button", { name: /filler f1/ }));
     press("Enter");
     const button = await cutAnyway();
     const statusCalls = () =>
@@ -871,6 +873,7 @@ describe("Review host transcript check", () => {
     mount();
     await checks();
     expect(toast()).toBeUndefined();
+    await userEvent.click(screen.getByRole("button", { name: /filler f1/ }));
     press("Enter");
     expect(await cutAnyway()).toBeVisible();
     await waitFor(() => expect(toast()).toBeTruthy());
@@ -884,6 +887,7 @@ describe("Review host transcript check", () => {
     server.waiveFails = true;
     mount();
     await checks();
+    await userEvent.click(screen.getByRole("button", { name: /filler f1/ }));
     press("Enter");
     expect(await cutAnyway()).toBeVisible();
     expect(wire.post).not.toHaveBeenCalled();
@@ -910,6 +914,63 @@ describe("Review host transcript check", () => {
       release(new Response(JSON.stringify(stale), { status: 200 })),
     );
     expect(screen.queryByRole("region", { name: "Checks" })).toBeNull();
+  });
+});
+
+describe("Review host opening selection", () => {
+  const holdStatus = () => {
+    let release = () => {};
+    server.holdStatus = new Promise((resolve) => {
+      release = resolve;
+    });
+    return release;
+  };
+
+  it("opens on the Check when the transcript check resolves after the proposals", async () => {
+    server.status = "pending";
+    const release = holdStatus();
+    mount();
+    expect(heading()).toBe("filler f1");
+    release();
+    await checks();
+    await waitFor(() =>
+      expect(heading()).toBe("Check the transcript before cutting"),
+    );
+  });
+
+  it("keeps the card after a key was pressed on it before the Check arrived", async () => {
+    server.status = "pending";
+    const release = holdStatus();
+    mount();
+    press("B");
+    release();
+    await checks();
+    expect(heading()).toBe("filler f1");
+    press("Enter");
+    expect(await cutAnyway()).toBeVisible();
+    expect(order).not.toContain("done");
+    expect(order).not.toContain("waive");
+  });
+
+  it("keeps the card after focus moved onto a row before the Check arrived", async () => {
+    server.status = "pending";
+    const release = holdStatus();
+    mount();
+    act(() => screen.getByRole("button", { name: /filler f2/ }).focus());
+    release();
+    await checks();
+    expect(heading()).toBe("filler f1");
+  });
+
+  it("keeps a row that was clicked before the Check arrived", async () => {
+    server.status = "pending";
+    const release = holdStatus();
+    mount();
+    await userEvent.click(screen.getByRole("button", { name: /filler f2/ }));
+    expect(heading()).toBe("filler f2");
+    release();
+    await checks();
+    expect(heading()).toBe("filler f2");
   });
 });
 

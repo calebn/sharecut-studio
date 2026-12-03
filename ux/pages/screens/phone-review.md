@@ -27,6 +27,8 @@ When a host reviews an unsure transcript word in the Queue, its card shows up to
 
 On a phone the host's queue button reads "N of M" (the selected item's place) and "All decided" once nothing is left. In the queue sheet the header is two rows, so the first item shows without scrolling: the count line with **Find more** (its word beside the icon), then the filter tabs and a **⋯** menu (named "Sort and speaker" when two or more people have open edits, otherwise "Sort"). A chosen speaker shows "Showing X only" with **Show everyone**. Escape closes that menu before it closes the sheet.
 
+Review opens on the first undecided item in queue order, the Check first. Until the person first taps, clicks, scrolls, presses a key, moves focus into the stage or moves a mouse over the card, an item that arrives late and sorts earlier (the Check, unsure words, comments) takes the card. An item picked from Edit opens as picked and is never moved.
+
 ### Phone guest: Listen
 
 A Viewer or Commenter link on a phone shows the app header (the role chip is an icon only), the transcript (or, when the link has none, the chapter list or a cover) filling the middle, one 3 rem comments row (only while the link holds comments, suggestions or something needing attention), and the Listen dock. On a Commenter link no text field is on screen until the guest taps **Comment**; a Viewer link never has one. A Commenter link's Script has a one-row header with the Follow pin, and **Clear selection** beside it while words are selected. The header carries no label, since the Role chip says what the link allows, so nothing moves when a selection starts or clears. A Viewer link's Script has no header row, only a *Read only* caption line.
