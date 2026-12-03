@@ -82,7 +82,7 @@ def post_record_command(
     except FileNotFoundError as exc:
         raise coded_http_error(404, "no active record room", code="record_room_not_found") from exc
     try:
-        return ctrl.submit_host(body.command_type, body.payload)
+        return dict(ctrl.submit_host(body.command_type, body.payload))
     except RecordAuthzError as exc:
         raise coded_exception_error(403, exc, code="record_command_not_allowed") from exc
     except (RecordStateError, RoomFullError, ValueError) as exc:
@@ -177,7 +177,7 @@ def post_host_record_land(
 ) -> dict[str, Any]:
     ws = ProjectWorkspace.open(resolve_project(path, request))
     try:
-        return RecordControlService(ws).land()
+        return dict(RecordControlService(ws).land())
     except FileNotFoundError as exc:
         raise coded_http_error(404, "no active record room", code="record_room_not_found") from exc
     except RecordTakeOpenError as exc:
@@ -193,7 +193,7 @@ def post_host_record_discard_take(
 ) -> dict[str, Any]:
     ws = ProjectWorkspace.open(resolve_project(body.path, request))
     try:
-        return RecordControlService(ws).discard_take(body.take_index)
+        return dict(RecordControlService(ws).discard_take(body.take_index))
     except FileNotFoundError as exc:
         raise coded_http_error(404, "no active record room", code="record_room_not_found") from exc
     except RecordLandingError as exc:
@@ -214,7 +214,7 @@ def get_host_record_tracks(
     """Host only: which track each recorded person lands on (never sent to guests)."""
     ws = ProjectWorkspace.open(resolve_project(path, request))
     try:
-        return RecordControlService(ws).tracks()
+        return dict(RecordControlService(ws).tracks())
     except FileNotFoundError as exc:
         raise coded_http_error(404, "no active record room", code="record_room_not_found") from exc
 
@@ -226,7 +226,7 @@ def post_host_record_assign_track(
 ) -> dict[str, Any]:
     ws = ProjectWorkspace.open(resolve_project(body.path, request))
     try:
-        return RecordControlService(ws).assign_track(body.participant_id, body.track)
+        return dict(RecordControlService(ws).assign_track(body.participant_id, body.track))
     except FileNotFoundError as exc:
         raise coded_http_error(404, "no active record room", code="record_room_not_found") from exc
     except KeyError as exc:
