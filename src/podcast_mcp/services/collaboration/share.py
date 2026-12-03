@@ -33,6 +33,7 @@ from podcast_mcp.services.collaboration.frozen_view import (
     frozen_document_snapshot,
     frozen_projection,
     frozen_snapshot_for,
+    is_frozen_role,
     refuse_if_frozen,
 )
 from podcast_mcp.services.collaboration.review_shares import (
@@ -406,8 +407,9 @@ class ShareService:
     def _object_store_warnings(
         self, row: dict[str, Any], public_base_url: str | None
     ) -> list[dict[str, Any]]:
-        """Tell the host now when guests could not read the bucket (#1759); never raises."""
-        if not has_capability(row.get("capabilities"), CAP_VIEW):
+        """Warn when a live review link's proxy chunks are blocked by bucket CORS."""
+        capabilities = row.get("capabilities")
+        if not has_capability(capabilities, CAP_VIEW) or is_frozen_role(capabilities):
             return []
         try:
             from podcast_mcp.services.collaboration.share_page import share_public_origin
