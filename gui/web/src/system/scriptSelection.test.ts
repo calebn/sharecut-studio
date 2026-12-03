@@ -8,11 +8,14 @@ import {
   marginStep,
   navigate,
   nearestStop,
+  nearestWordWithin,
+  type SnapCaps,
   type StopRect,
   type StopRects,
   selectionSummary,
   selectionText,
   sentenceSpan,
+  snapCaps,
   spanOf,
   stepEdge,
   trackSpans,
@@ -336,6 +339,101 @@ describe("nearestStop", () => {
   it("finds nothing when no place is drawn", () => {
     expect(nearestStop([], 0, 0)).toBeNull();
     expect(nearestStop([null, null], 0, 0)).toBeNull();
+  });
+});
+
+describe("snapCaps", () => {
+  it("is 0.75 rem across and 1 rem up or down", () => {
+    expect(snapCaps(16)).toEqual({ x: 12, y: 16 });
+    expect(snapCaps(24)).toEqual({ x: 18, y: 24 });
+  });
+});
+
+describe("nearestWordWithin", () => {
+  const caps: SnapCaps = snapCaps(16);
+  const box = (
+    left: number,
+    right: number,
+    top = 0,
+    bottom = 28,
+  ): StopRects => [{ left, right, top, bottom }];
+  const allWords = () => true;
+  const line = [box(20, 60), box(64, 100)];
+
+  it("takes the first word of a line from the gutter beside it", () => {
+    expect(nearestWordWithin(line, allWords, 11, 14, caps)).toBe(0);
+  });
+
+  it("takes the nearer edge across a 4 px gap, and the earlier word at the exact midpoint", () => {
+    expect(nearestWordWithin(line, allWords, 61, 14, caps)).toBe(0);
+    expect(nearestWordWithin(line, allWords, 62, 14, caps)).toBe(0);
+    expect(nearestWordWithin(line, allWords, 63, 14, caps)).toBe(1);
+  });
+
+  it("prefers the line the tap is on to a nearer box on another line", () => {
+    const rects = [box(20, 100), box(108, 150, 30, 58)];
+    expect(nearestWordWithin(rects, allWords, 104, 27, caps)).toBe(0);
+    expect(nearestWordWithin(rects, allWords, 104, 31, caps)).toBe(1);
+  });
+
+  it("keeps the earlier index when two boxes are equally near on both axes", () => {
+    const rects = [box(20, 60), box(20, 60)];
+    expect(nearestWordWithin(rects, allWords, 40, 14, caps)).toBe(0);
+  });
+
+  it("takes the last word of a line up to 12 px past its end and nothing at 12.01", () => {
+    expect(nearestWordWithin(line, allWords, 112, 14, caps)).toBe(1);
+    expect(nearestWordWithin(line, allWords, 112.01, 14, caps)).toBeNull();
+  });
+
+  it("takes the last line up to 16 px below it and nothing at 16.01", () => {
+    expect(nearestWordWithin(line, allWords, 40, 44, caps)).toBe(0);
+    expect(nearestWordWithin(line, allWords, 40, 44.01, caps)).toBeNull();
+  });
+
+  it("takes the first line up to 16 px above it and nothing at 16.01", () => {
+    expect(nearestWordWithin(line, allWords, 40, -16, caps)).toBe(0);
+    expect(nearestWordWithin(line, allWords, 40, -16.01, caps)).toBeNull();
+  });
+
+  it("finds nothing in the middle of the 66 px gap between turns", () => {
+    const rects = [box(20, 60), box(20, 60, 94, 122)];
+    expect(nearestWordWithin(rects, allWords, 40, 61, caps)).toBeNull();
+  });
+
+  it("a non-word rect nearer than the word returns null even when the word is within the caps", () => {
+    const rects = [box(20, 60), box(20, 60, 43, 71)];
+    const isWord = (index: number) => index === 0;
+    expect(nearestWordWithin(rects, isWord, 40, 37, caps)).toBeNull();
+    expect(nearestWordWithin(rects, isWord, 40, 35, caps)).toBe(0);
+  });
+
+  it("finds nothing when the nearest place is a pill or a seam, and never skips past it", () => {
+    const rects = [box(20, 60), box(64, 100)];
+    const isWord = (index: number) => index === 0;
+    expect(nearestWordWithin(rects, isWord, 80, 14, caps)).toBeNull();
+    expect(nearestWordWithin(rects, isWord, 70, 14, caps)).toBeNull();
+    expect(nearestWordWithin(rects, isWord, 62, 14, caps)).toBe(0);
+  });
+
+  it("scales the caps with the root: 18 px across and 24 px down at 24 px", () => {
+    const big = snapCaps(24);
+    expect(nearestWordWithin(line, allWords, 118, 14, big)).toBe(1);
+    expect(nearestWordWithin(line, allWords, 118.01, 14, big)).toBeNull();
+    expect(nearestWordWithin(line, allWords, 40, 52, big)).toBe(0);
+    expect(nearestWordWithin(line, allWords, 40, 52.01, big)).toBeNull();
+  });
+
+  it("finds nothing when no place is drawn, and skips places that are not drawn", () => {
+    expect(nearestWordWithin([], allWords, 0, 0, caps)).toBeNull();
+    expect(nearestWordWithin([null, null], allWords, 0, 0, caps)).toBeNull();
+    expect(nearestWordWithin([null, box(20, 60)], allWords, 30, 14, caps)).toBe(
+      1,
+    );
+  });
+
+  it("leaves nearestStop without a cap", () => {
+    expect(nearestStop(line, 500, 500)).toBe(1);
   });
 });
 

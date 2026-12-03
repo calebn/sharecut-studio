@@ -177,6 +177,81 @@ export function verticalStop(
     .index;
 }
 
+const outside = (low: number, high: number, at: number) =>
+  at < low ? low - at : at > high ? at - high : 0;
+
+export type SnapCaps = { x: number; y: number };
+
+export function snapCaps(rootPx: number): SnapCaps {
+  return { x: 0.75 * rootPx, y: rootPx };
+}
+
+export function nearestWordWithin(
+  rects: readonly (StopRects | null)[],
+  isWord: (index: number) => boolean,
+  x: number,
+  y: number,
+  caps: SnapCaps,
+): number | null {
+  const near = rects
+    .flatMap((fragments, index) =>
+      (fragments ?? []).map((rect) => ({
+        index,
+        dy: outside(rect.top, rect.bottom, y),
+        dx: outside(rect.left, rect.right, x),
+      })),
+    )
+    .filter(({ dx, dy }) => dx <= caps.x && dy <= caps.y);
+  if (near.length === 0) return null;
+  const best = near.reduce((a, b) =>
+    b.dy < a.dy ||
+    (b.dy === a.dy && (b.dx < a.dx || (b.dx === a.dx && b.index < a.index)))
+      ? b
+      : a,
+  );
+  return isWord(best.index) ? best.index : null;
+}
+
+/**
+ * Find the word nearest a client point (x, y) inside `body`, snapping within
+ * `snapCaps(rootPx)` and ignoring points over turn margins.
+ */
+export function snapWordAt(
+  body: HTMLElement,
+  rects: readonly (StopRects | null)[],
+  stops: readonly ScriptStop[],
+  x: number,
+  y: number,
+): number | null {
+  const origin = body.getBoundingClientRect();
+  const root =
+    Number.parseFloat(getComputedStyle(document.documentElement).fontSize) ||
+    16;
+  const dx = body.scrollLeft - origin.left;
+  const dy = body.scrollTop - origin.top;
+  const margins: StopRects[] = [];
+  for (const row of body.querySelectorAll<HTMLElement>(".sys-script-margin")) {
+    const r = row.getBoundingClientRect();
+    if (r.height <= 0) continue;
+    margins.push([
+      {
+        left: r.left + dx,
+        right: r.right + dx,
+        top: r.top + dy,
+        bottom: r.bottom + dy,
+      },
+    ]);
+  }
+  const at = nearestWordWithin(
+    [...rects, ...margins],
+    (i) => stops[i]?.kind === "word",
+    x - origin.left + body.scrollLeft,
+    y - origin.top + body.scrollTop,
+    snapCaps(root),
+  );
+  return at === null ? null : (stops[at]?.start ?? null);
+}
+
 /**
  * The place nearest a point: first by distance from its line, then along the
  * line, over every line a wrapped place occupies. Null when nothing is drawn.
@@ -186,8 +261,6 @@ export function nearestStop(
   x: number,
   y: number,
 ): number | null {
-  const outside = (low: number, high: number, at: number) =>
-    at < low ? low - at : at > high ? at - high : 0;
   const scored = rects.flatMap((fragments, index) =>
     (fragments ?? []).map((rect) => ({
       index,
