@@ -8,6 +8,7 @@ import {
 } from "react";
 import type { DiagnosticsBundleResult } from "../api";
 import { copyText } from "../record";
+import { useDawStore } from "../state/dawStore";
 import type { HelpStep } from "../state/types";
 import type { SystemIconName } from "../system/icons";
 import { SystemIcon } from "../system/SystemIcon";
@@ -44,45 +45,6 @@ export type HelpDialogViewProps = {
   onCreate: () => void;
   onSubmit: () => void;
 };
-
-function CopyIssueLink({ issueUrl }: { issueUrl: string }) {
-  const [feedback, setFeedback] = useState<"copied" | "failed" | null>(null);
-  const request = useRef(0);
-  useEffect(
-    () => () => {
-      request.current += 1;
-    },
-    [],
-  );
-
-  const copy = async () => {
-    const attempt = ++request.current;
-    setFeedback(null);
-    let result: "copied" | "failed";
-    try {
-      await copyText(issueUrl);
-      result = "copied";
-    } catch {
-      result = "failed";
-    }
-    if (attempt === request.current) setFeedback(result);
-  };
-
-  return (
-    <>
-      <Button type="button" onClick={() => void copy()}>
-        Copy issue link
-      </Button>
-      <p role="status">
-        {feedback === "copied"
-          ? "Issue link copied."
-          : feedback === "failed"
-            ? "Couldn't copy the issue link. Open the published issue to copy its address."
-            : ""}
-      </p>
-    </>
-  );
-}
 
 export function HelpDialogView({
   open,
@@ -140,6 +102,57 @@ export function HelpDialogView({
     [],
   );
   const title = step === "menu" ? "Help" : REPORT_TITLE;
+  const publishedIssueUrl =
+    open && step === "report" && reportStatus === "published" ? issueUrl : null;
+  const copyTarget = useMemo(
+    () =>
+      publishedIssueUrl && submitted
+        ? {
+            issueUrl: publishedIssueUrl,
+            submitted,
+            anchored: Boolean(anchorRef),
+          }
+        : null,
+    [publishedIssueUrl, submitted, anchorRef],
+  );
+  const [copyFeedback, setCopyFeedback] = useState<{
+    target: typeof copyTarget;
+    attempt: number;
+    message: string;
+    tone: "status" | "error";
+  } | null>(null);
+  const copyAttempt = useRef(0);
+  useLayoutEffect(() => {
+    if (!copyTarget) return;
+    return () => {
+      copyAttempt.current += 1;
+    };
+  }, [copyTarget]);
+  const currentCopy = copyFeedback?.target === copyTarget ? copyFeedback : null;
+  const copyIssueLink = async () => {
+    if (!copyTarget) return;
+    const attempt = ++copyAttempt.current;
+    let result: "copied" | "failed";
+    try {
+      await copyText(copyTarget.issueUrl);
+      result = "copied";
+    } catch {
+      result = "failed";
+    }
+    if (attempt !== copyAttempt.current) return;
+    const message =
+      result === "copied"
+        ? "Issue link copied."
+        : "Couldn't copy the issue link. Open the published issue to copy its address.";
+    const tone = result === "failed" ? "error" : "status";
+    setCopyFeedback({ target: copyTarget, attempt, message, tone });
+    if (copyTarget.anchored) {
+      useDawStore.getState().announceStatus(message, {
+        tone,
+        toast: false,
+      });
+    }
+  };
 
   const rows: {
     label: string;
@@ -302,15 +315,30 @@ export function HelpDialogView({
                   ) : null}
                 </p>
               ) : null}
-              {open && submitted && reportStatus === "published" && issueUrl ? (
-                <CopyIssueLink key={issueUrl} issueUrl={issueUrl} />
-              ) : null}
               <p>
                 If submission is unavailable, reveal the zip in your file
                 manager (macOS Downloads: Option-Command-L) and attach it to the
                 support request. The bundle is not sent anywhere until you
                 attach it.
               </p>
+            </div>
+          ) : null}
+          {copyTarget ? (
+            <div className="stack">
+              <Button type="button" onClick={() => void copyIssueLink()}>
+                Copy issue link
+              </Button>
+              {currentCopy ? (
+                <p
+                  className={
+                    currentCopy.tone === "error"
+                      ? "inline-error pipeline-error"
+                      : "share-dialog-status"
+                  }
+                >
+                  {currentCopy.message}
+                </p>
+              ) : null}
             </div>
           ) : null}
           {issueHref ? (
@@ -330,7 +358,13 @@ export function HelpDialogView({
         </div>
       )}
       <p className="sr-only" role="status">
-        {shown.changed ? title : ""}
+        {!anchorRef && currentCopy ? (
+          <span key={currentCopy.attempt}>{currentCopy.message}</span>
+        ) : shown.changed ? (
+          title
+        ) : (
+          ""
+        )}
       </p>
     </>
   );

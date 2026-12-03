@@ -16,8 +16,10 @@ import {
   fetchDiagnosticsReportStatus,
   submitDiagnosticsReport,
 } from "../api";
+import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
 import { waitForDialogFocus } from "../test/dialogFocus";
+import { StatusLiveRegion } from "../ui/StatusLiveRegion";
 import { ApiError } from "../utils/apiError";
 import { HelpDialog } from "./HelpDialog";
 import { CREATE_LABEL, REPORT_TITLE } from "./HelpDialogView";
@@ -203,14 +205,52 @@ describe("HelpDialog", () => {
     },
   );
 
-  async function publishReport(user: ReturnType<typeof userEvent.setup>) {
+  const COPIED = "Issue link copied.";
+  const COPY_FAILED =
+    "Couldn't copy the issue link. Open the published issue to copy its address.";
+
+  function AnchoredReport() {
+    const anchorRef = useRef<HTMLButtonElement>(null);
+    const message = useDawStore((state) => state.statusAnnouncement);
+    const seq = useDawStore((state) => state.statusAnnouncementSeq);
+    return (
+      <>
+        <button ref={anchorRef} type="button">
+          Open help
+        </button>
+        <HelpDialog
+          open
+          anchorRef={anchorRef}
+          initialStep="report"
+          onClose={() => undefined}
+        />
+        <StatusLiveRegion message={message} seq={seq} />
+      </>
+    );
+  }
+
+  function copyAnnouncements(message: string) {
+    return screen
+      .getAllByRole("status")
+      .filter((node) => node.textContent === message);
+  }
+
+  async function publishReport(
+    user: ReturnType<typeof userEvent.setup>,
+    anchored = false,
+  ) {
     const issueUrl = "https://github.com/example/sharecut-support/issues/311";
     createMock.mockResolvedValue(bundleResult);
     vi.mocked(fetchDiagnosticsReportStatus).mockResolvedValue({
       status: "published",
       issue_url: issueUrl,
     });
-    await renderOpenHelp();
+    if (anchored) {
+      render(<AnchoredReport />);
+      await waitForDialogFocus();
+    } else {
+      await renderOpenHelp();
+    }
     await user.click(screen.getByRole("button", { name: CREATE_LABEL }));
     await user.type(
       await screen.findByLabelText("Describe the problem"),
@@ -226,8 +266,34 @@ describe("HelpDialog", () => {
     const user = userEvent.setup();
     const issueUrl = await publishReport(user);
     await user.click(screen.getByRole("button", { name: "Copy issue link" }));
-    expect(await screen.findByText("Issue link copied.")).toBeVisible();
+    expect(
+      await screen.findByText(COPIED, { selector: "p.share-dialog-status" }),
+    ).toBeVisible();
     expect(await navigator.clipboard.readText()).toBe(issueUrl);
+    expect(copyAnnouncements(COPIED)).toHaveLength(1);
+    expect(screen.getByRole("dialog")).toContainElement(
+      copyAnnouncements(COPIED)[0],
+    );
+  });
+
+  it("speaks the anchored copy result through the shell alone", async () => {
+    const user = userEvent.setup();
+    await publishReport(user, true);
+    act(() => useDawStore.getState().announceStatus("Unrelated feedback"));
+    const standing = useDawStore.getState().feedbackToast;
+    expect(standing?.message).toBe("Unrelated feedback");
+    await user.click(screen.getByRole("button", { name: "Copy issue link" }));
+    expect(
+      await screen.findByText(COPIED, { selector: "p.share-dialog-status" }),
+    ).toBeVisible();
+    expect(copyAnnouncements(COPIED)).toHaveLength(1);
+    expect(screen.getByRole("dialog")).not.toContainElement(
+      copyAnnouncements(COPIED)[0],
+    );
+    expect(useDawStore.getState().feedbackToast).toBe(standing);
+    act(() => {
+      if (standing) useDawStore.getState().dismissFeedbackToast(standing.id);
+    });
   });
 
   it("leaves the issue link available when clipboard access fails", async () => {
@@ -238,10 +304,9 @@ describe("HelpDialog", () => {
     );
     await user.click(screen.getByRole("button", { name: "Copy issue link" }));
     expect(
-      await screen.findByText(
-        "Couldn't copy the issue link. Open the published issue to copy its address.",
-      ),
+      await screen.findByText(COPY_FAILED, { selector: "p.inline-error" }),
     ).toBeVisible();
+    expect(copyAnnouncements(COPY_FAILED)).toHaveLength(1);
     expect(
       screen.getByRole("link", { name: "Open published issue" }),
     ).toHaveAttribute("href", issueUrl);
@@ -276,9 +341,12 @@ describe("HelpDialog", () => {
     ).toHaveAttribute("href", second);
 
     await act(async () => finish());
-    expect(screen.queryByText("Issue link copied.")).toBeNull();
+    expect(screen.queryByText(COPIED)).toBeNull();
+    expect(copyAnnouncements(COPIED)).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: "Copy issue link" }));
-    expect(await screen.findByText("Issue link copied.")).toBeVisible();
+    expect(
+      await screen.findByText(COPIED, { selector: "p.share-dialog-status" }),
+    ).toBeVisible();
     expect(await navigator.clipboard.readText()).toBe(second);
   });
 
