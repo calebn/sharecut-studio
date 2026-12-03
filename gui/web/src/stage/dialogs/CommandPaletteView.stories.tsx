@@ -398,9 +398,12 @@ export const Phone: Story = {
         within(dialog).getByRole("button", { name: "Close" }),
       ).toHaveFocus(),
     );
-    await expect(
-      within(dialog).getByRole("combobox", { name: "Search commands" }),
-    ).not.toHaveFocus();
+    const search = within(dialog).getByRole("combobox", {
+      name: "Search commands",
+    });
+    await expect(search).not.toHaveFocus();
+    await userEvent.click(search);
+    await expect(search).toHaveFocus();
   },
 };
 
