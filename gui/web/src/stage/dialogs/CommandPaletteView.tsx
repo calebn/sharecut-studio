@@ -71,7 +71,7 @@ export interface CommandPaletteViewProps {
  * opens its key field in place. Open via ?, app menu → Help, or the header's Search
  * commands and people row.
  *
- * Search is a combobox over a listbox of commands. When the last pointer was a mouse or pen, or none was used, focus starts in Search; after a touch it starts on Close, so no on-screen keyboard covers the list, and a tap on Search moves it there. While Search has focus,
+ * Search is a combobox over a listbox of commands. When the last pointer was a mouse or pen, focus starts in Search; on a touch-first screen, or after a touch, it starts on Close, so no on-screen keyboard covers the list, and a tap on Search moves it there. While Search has focus,
  * the arrow keys move the active command (`aria-activedescendant`), unavailable
  * ones included so their reasons are read, and Enter runs it. Typing makes the
  * first runnable match active. The status line names the command Enter runs.
