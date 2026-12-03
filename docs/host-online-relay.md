@@ -911,17 +911,17 @@ still stop guest playback. These failures retain proxy ownership and show an aud
 ]
 ```
 
-   Creating a review link asks the bucket the way a guest's browser does (a `GET` with
-   `Origin: <public_base_url>`) and warns the host when `Access-Control-Allow-Origin` is missing:
-   the link dialog and `podcast share create` name `podcast relay bucket-setup` and print the
-   rule. Until the rule is added, the guest manifest serves proxy chunks through the share instead of the bucket, and a guest
-   whose browser still cannot read the first chunk falls back to the WAV transport, so the link
-   plays either way (more tunnel traffic). The host check is cached for 30 s to 5 min per bucket
-   host and origin; an unreachable bucket is treated as unknown and changes nothing.
+   When an Editor link has signed proxy URLs, creating it probes the bucket with a `GET`
+   and `Origin: <public_base_url>`. If the bucket blocks that origin, the link dialog,
+   `podcast review share`, and MCP share creation report the warning and suggested rule.
+   Viewer and Commenter links skip this proxy warning because they play the published review
+   mix. While the rule is missing, the Editor's manifest serves the proxy chunks through the
+   share instead of the bucket. The host check is cached for 30 s to 5 min per bucket host
+   and origin. An unreachable bucket yields an unknown result.
 
 3. Optional lifecycle rule: expire the `review/` prefix after 30 days.
-4. Smoke: open a review-only share; Network tab should show media from
-   your object-store or CDN origin, not multi-MB tunnel frames.
+4. To smoke-test object-store proxies, open an Editor link after allowing the guest origin.
+   Check the Network tab for proxy chunks from the object-store or CDN origin.
 
 Revoke deletes the object when no other active shares reference that version.
 
