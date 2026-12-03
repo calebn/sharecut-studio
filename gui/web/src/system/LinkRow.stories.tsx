@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { largeText } from "../storybook/largeText";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { LinkRow } from "./LinkRow";
 import { middleTruncate } from "./linkText";
@@ -68,6 +69,88 @@ export const WithViewers: Story = {
 };
 
 export const NoMix: Story = { args: { noMix: { onRefresh: fn() } } };
+
+export const ReadyRowLargeText: Story = {
+  args: {
+    onRole: fn(),
+    linkName: "new Commenter link",
+    note: "Follows the latest version",
+    pin: { pressed: false, onChange: fn() },
+    more: [
+      {
+        id: "mcp",
+        label: "Allow AI assistants",
+        checked: false,
+        onSelect: fn(),
+      },
+    ],
+  },
+  beforeEach: largeText,
+  decorators: [
+    (Story) => (
+      <div style={{ inlineSize: "8rem", maxInlineSize: "none" }}>
+        <Story />
+      </div>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    const sentence = view.getByText("Made when you copy it");
+    if (sentence.getBoundingClientRect().width === 0) return;
+    await expect(sentence.scrollWidth).toBeLessThanOrEqual(
+      sentence.clientWidth + 1,
+    );
+    const range = document.createRange();
+    range.selectNodeContents(sentence);
+    const painted = range.getBoundingClientRect();
+    const row = sentence.closest(".sys-link");
+    await expect(row).not.toBeNull();
+    const rowBox = (row as HTMLElement).getBoundingClientRect();
+    await expect(painted.left).toBeGreaterThanOrEqual(rowBox.left - 1);
+    await expect(painted.right).toBeLessThanOrEqual(rowBox.right + 1);
+    const chips = view
+      .getByRole("group", { name: "Who can open it" })
+      .getBoundingClientRect();
+    await expect(sentence.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      chips.bottom - 1,
+    );
+  },
+};
+
+export const NoAddress: Story = {
+  args: {
+    access: "viewer",
+    linkName: "Viewer link",
+    placeholder: "This link has no address to copy yet.",
+    disabledReason: "This link has no address to copy yet.",
+    note: "Follows the latest version",
+    pin: { pressed: false, disabledReason: "Pinned when it was made." },
+  },
+  decorators: [
+    (Story) => (
+      <div style={{ inlineSize: "20rem", maxInlineSize: "none" }}>
+        <Story />
+      </div>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const sentence = within(canvasElement).getByText(
+      "This link has no address to copy yet.",
+    );
+    if (sentence.getBoundingClientRect().width === 0) return;
+    await expect(sentence.scrollWidth).toBeLessThanOrEqual(
+      sentence.clientWidth + 1,
+    );
+    const range = document.createRange();
+    range.selectNodeContents(sentence);
+    const painted = range.getBoundingClientRect();
+    const row = sentence.closest(".sys-link");
+    await expect(row).not.toBeNull();
+    const rowBox = (row as HTMLElement).getBoundingClientRect();
+    await expect(painted.left).toBeGreaterThanOrEqual(rowBox.left - 1);
+    await expect(painted.right).toBeLessThanOrEqual(rowBox.right + 1);
+  },
+};
 
 export const PhoneBlocked: Story = {
   args: { link: LINK, share: true, compact: true, copyState: "blocked" },

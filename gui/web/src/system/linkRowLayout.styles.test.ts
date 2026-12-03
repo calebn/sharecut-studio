@@ -63,4 +63,25 @@ describe("link row layout at large text", () => {
     expect(busy).toMatch(/background:\s*var\(--color-bg-sunken\)/);
     expect(busy).toMatch(/cursor:\s*progress/);
   });
+
+  it("keeps a made address on one line with an ellipsis", () => {
+    const address = declarations(".sys-link-text");
+    expect(address).toMatch(/white-space:\s*nowrap/);
+    expect(address).toMatch(/text-overflow:\s*ellipsis/);
+  });
+
+  it("shows the sentence in place of a link whole: on its line when it fits, else on a wrapped line of its own", () => {
+    const sentence = declarations(".sys-link-text[data-placeholder]");
+    expect(sentence).toMatch(/flex:\s*1 1 auto/);
+    expect(sentence).toMatch(/overflow:\s*visible/);
+    expect(sentence).toMatch(/overflow-wrap:\s*anywhere/);
+    expect(sentence).toMatch(/text-overflow:\s*clip/);
+    expect(sentence).toMatch(/white-space:\s*normal/);
+  });
+
+  it("lets the selected address of a blocked copy win over the sentence rule", () => {
+    const sentence = css.indexOf(".sys-link-text[data-placeholder]");
+    expect(sentence).toBeGreaterThan(-1);
+    expect(sentence).toBeLessThan(css.indexOf(".sys-link-text[data-selected]"));
+  });
 });

@@ -116,7 +116,10 @@ describe("LinkRow", () => {
         onCopy={() => {}}
       />,
     );
-    expect(screen.getByText("No address yet.")).toBeInTheDocument();
+    expect(screen.getByText("No address yet.")).toHaveAttribute(
+      "data-placeholder",
+      "true",
+    );
     expect(screen.getByRole("button", { name: "Copy" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Copy" })).toHaveAttribute(
       "title",
@@ -295,12 +298,34 @@ describe("LinkRow", () => {
     expect(screen.getByRole("button", { name: "Share" })).toBeInTheDocument();
   });
 
-  it("makes no link until Copy and says so", async () => {
+  it("makes no link until Copy and says so in full, with no tooltip", async () => {
     const onCopy = vi.fn();
     render(<LinkRow access="viewer" link={null} onCopy={onCopy} />);
-    expect(screen.getByText("Made when you copy it")).toBeInTheDocument();
+    const sentence = screen.getByText("Made when you copy it");
+    expect(sentence).toHaveAttribute("data-placeholder", "true");
+    expect(sentence).not.toHaveAttribute("title");
     await userEvent.click(screen.getByRole("button", { name: "Copy" }));
     expect(onCopy).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a made address, cut or selected, out of the sentence's wrapping rule", () => {
+    const { rerender } = render(
+      <LinkRow access="viewer" link={LINK} onCopy={() => {}} />,
+    );
+    expect(document.querySelector(".sys-link-text")).not.toHaveAttribute(
+      "data-placeholder",
+    );
+    rerender(
+      <LinkRow
+        access="viewer"
+        link={LINK}
+        copyState="blocked"
+        onCopy={() => {}}
+      />,
+    );
+    expect(
+      document.querySelector(".sys-link-text[data-selected]"),
+    ).not.toHaveAttribute("data-placeholder");
   });
 
   it("labels Copy by state and device", () => {
@@ -345,7 +370,10 @@ describe("LinkRow", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "Refresh mix" }));
     expect(onRefresh).toHaveBeenCalledOnce();
-    expect(screen.getByText("Make a mix to share")).toBeInTheDocument();
+    expect(screen.getByText("Make a mix to share")).toHaveAttribute(
+      "data-placeholder",
+      "true",
+    );
     expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
   });
 
