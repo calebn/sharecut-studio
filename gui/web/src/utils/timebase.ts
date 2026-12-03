@@ -35,17 +35,17 @@ export function timelinePointToSource(
   return null;
 }
 
-export function originalLaunchSourceSec(
+export function originalSourceSec(
   clips: ClipRow[],
   timelineSec: number,
-  bounded: boolean,
-): number {
+  allowTimingHole: boolean,
+): number | null {
   const mapped = timelinePointToSource(clips, timelineSec);
   if (mapped !== null) return mapped;
 
   const [clip] = clips;
   if (
-    !bounded &&
+    allowTimingHole &&
     clips.length === 1 &&
     clip?.source_id === null &&
     clip.timing
@@ -63,7 +63,7 @@ export function originalLaunchSourceSec(
       }
     }
   }
-  return timelineSec;
+  return null;
 }
 
 /**

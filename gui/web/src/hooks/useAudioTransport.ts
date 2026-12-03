@@ -27,10 +27,9 @@ import {
 } from "../utils/projectMedia";
 import {
   clipsForOriginTrack,
-  originalLaunchSourceSec,
+  originalSourceSec,
   sourcePointToTimeline,
   sourceSecInClipToTimeline,
-  timelinePointToSource,
 } from "../utils/timebase";
 import { useStableCallback } from "../utils/useStableCallback";
 import { useReviewVersion } from "./useReviewVersion";
@@ -60,12 +59,13 @@ function rawSourceSec(
   project: ProjectView,
   trackId: string,
   timelineSec: number,
+  allowTimingHole = false,
 ): number | null {
   const clips = clipsForOriginTrack(project.clips.tracks, trackId);
   if (clips.length === 0) {
     return timelineSec;
   }
-  return timelinePointToSource(clips, timelineSec);
+  return originalSourceSec(clips, timelineSec, allowTimingHole);
 }
 
 function seekElement(el: HTMLAudioElement, mediaSec: number): void {
@@ -78,6 +78,7 @@ function seekPlayersToTimeline(
   timelineSec: number,
   auditionMode: string,
   threshold: number,
+  allowTimingHole: boolean,
 ): void {
   if (auditionMode !== "raw") {
     for (const el of players.values()) {
@@ -91,7 +92,7 @@ function seekPlayersToTimeline(
     if (key === "premix") {
       continue;
     }
-    const sourceSec = rawSourceSec(project, key, timelineSec);
+    const sourceSec = rawSourceSec(project, key, timelineSec, allowTimingHole);
     if (sourceSec == null) {
       continue;
     }
@@ -406,11 +407,7 @@ export function useAudioTransport(enabled = true): void {
     for (const [key, el] of players) {
       const mediaSec =
         !startingPreview && auditionMode === "raw" && key !== "premix"
-          ? originalLaunchSourceSec(
-              clipsForOriginTrack(project.clips.tracks, key),
-              t,
-              startingStop != null,
-            )
+          ? (rawSourceSec(project, key, t, startingStop == null) ?? t)
           : t;
       const apply = () => {
         seekElement(el, mediaSec);
@@ -507,6 +504,7 @@ export function useAudioTransport(enabled = true): void {
       playheadSec,
       auditionMode,
       threshold,
+      explicitSeek && isPlaying && playbackInputs().playUntilSec == null,
     );
     appliedSeekRevision.current = playheadSeekRevision;
   }, [
@@ -585,11 +583,8 @@ export function useAudioTransport(enabled = true): void {
           }
           let mediaSec = startAt;
           if (!ownedPreview && mode === "raw" && key !== "premix" && proj) {
-            mediaSec = originalLaunchSourceSec(
-              clipsForOriginTrack(proj.clips.tracks, key),
-              startAt,
-              startingStop != null,
-            );
+            mediaSec =
+              rawSourceSec(proj, key, startAt, startingStop == null) ?? startAt;
           }
           const target = Math.min(mediaSec, el.duration || mediaSec);
           if (Math.abs(el.currentTime - target) > 0.05) {
