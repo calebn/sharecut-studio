@@ -365,7 +365,7 @@ export const AfterRunReused: Story = {
     docs: {
       description: {
         story:
-          'After a run that reused earlier results. The rows say "1 new · 3 reused" and one line under the title sums the run up. The numbers come from the job\'s steps (`reuse: { reused, recomputed }`); a step that does not report it shows its usual line, and the summary counts only the steps that do.',
+          'After a run that kept existing transcripts. The Transcribe row says "1 new · 3 reused" and one line under the title names the number of transcripts reused. The numbers come from the job\'s steps (`reuse: { reused, recomputed }`). A step that does not report reuse shows its usual line.',
       },
     },
   },
@@ -381,8 +381,7 @@ export const AfterRunReused: Story = {
     ],
     rows: ROWS.reused,
     readySummary: "Getting ready: all done",
-    readyNote:
-      "Done in 1 min 12 s. 9 of 13 results were reused, so this run did less.",
+    readyNote: "Done in 1 min 12 s. Reused 3 of 4 transcripts.",
     handoff: { label: "Review 16 suggestions" },
   },
   render: live,
@@ -393,11 +392,9 @@ export const AfterRunReused: Story = {
     );
     await openReady(canvasElement);
     await expect(
-      canvas.getByText(
-        "Done in 1 min 12 s. 9 of 13 results were reused, so this run did less.",
-      ),
+      canvas.getByText("Done in 1 min 12 s. Reused 3 of 4 transcripts."),
     ).toBeVisible();
-    await expect(canvas.getAllByText("1 new · 3 reused")).toHaveLength(2);
+    await expect(canvas.getByText("1 new · 3 reused")).toBeVisible();
     await expect(canvas.queryByText("New")).toBeNull();
     await expect(canvas.queryByText("New audio waiting")).toBeNull();
   },

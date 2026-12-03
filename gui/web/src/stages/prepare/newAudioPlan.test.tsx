@@ -508,7 +508,7 @@ describe("audio added to a project that already ran", () => {
       "ready",
     ]);
     expect(view.readyNote).toBe(
-      "Done in 1 min 12 s. 4 of 6 results were reused, so this run did less.",
+      "Done in 1 min 12 s. Reused 4 of 6 reported results.",
     );
     expect(view.rows[1].detail).toBe("1 new · 2 reused");
   });

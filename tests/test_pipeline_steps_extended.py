@@ -651,7 +651,7 @@ def test_transcribe_tracks_reruns_a_transcript_made_in_another_language(
     defaults["transcribe"]["language"] = "de"
     with patch("podcast_mcp.pipeline.steps.TranscriptionEngine") as eng_cls:
         eng_cls.return_value.transcribe_all_dialogue.return_value = []
-        summary = steps.transcribe_tracks(proj, defaults)
+        summary = steps.transcribe_tracks(proj, defaults).summary
     kwargs = eng_cls.return_value.transcribe_all_dialogue.call_args.kwargs
     assert ([j.track_id for j in kwargs["jobs"]], kwargs["language"]) == (["host"], "de")
     assert "0 reused" in summary
@@ -718,7 +718,7 @@ def test_transcribe_tracks_trims_a_stretched_word_onto_its_audio(
     )
     with patch("podcast_mcp.pipeline.steps.TranscriptionEngine") as eng_cls:
         eng_cls.return_value.transcribe_all_dialogue.return_value = [stretched]
-        summary = steps.transcribe_tracks(proj, load_defaults())
+        summary = steps.transcribe_tracks(proj, load_defaults()).summary
 
     word = proj.transcript_for_track("host").words[0]
     assert (word.start, round(word.end, 2), word.trimmed_from) == (1.0, 2.0, (1.0, 10.0))
@@ -796,7 +796,7 @@ def test_transcribe_tracks_flags_low_punctuation_track_against_peers(
             host_transcript,
             guest_transcript,
         ]
-        summary = steps.transcribe_tracks(proj, load_defaults())
+        summary = steps.transcribe_tracks(proj, load_defaults()).summary
     assert "low punctuation rate on host" in summary
     data = json.loads((proj.artifacts_dir() / "transcript_timing.json").read_text(encoding="utf-8"))
     assert [f["track_id"] for f in data["punctuation_flags"]] == ["host"]
@@ -1350,13 +1350,13 @@ def test_transcribe_tracks_second_run_reuses_and_keeps_corrections(
 
     proj = _dialogue_project(minimal_project, sample_wav, tmp_workspace)
     with patch.object(Engine, "transcribe_file", return_value=_asr_result()):
-        first = steps.transcribe_tracks(proj, load_defaults())
+        first = steps.transcribe_tracks(proj, load_defaults()).summary
     assert "1 processed, 0 reused" in first
     assert proj.transcripts[0].audio_sha256
     assert proj.transcripts[0].audio_size == (tmp_workspace / "raw" / "host.wav").stat().st_size
     proj.transcripts[0].words[0].text = "the"
     with patch("podcast_mcp.pipeline.steps.TranscriptionEngine") as eng_cls:
-        second = steps.transcribe_tracks(proj, load_defaults())
+        second = steps.transcribe_tracks(proj, load_defaults()).summary
     eng_cls.assert_not_called()
     assert "0 processed, 1 reused" in second
     assert proj.transcripts[0].words[0].text == "the"
@@ -1380,7 +1380,7 @@ def test_transcribe_tracks_honours_input_keyed_cache(minimal_project, sample_wav
     )
     defaults = load_defaults()
     with patch.object(Engine, "transcribe_file") as asr:
-        summary = steps.transcribe_tracks(proj, defaults)
+        summary = steps.transcribe_tracks(proj, defaults).summary
     asr.assert_not_called()
     assert "1 processed, 0 reused" in summary
     assert proj.transcripts[0].words[0].text == "old"
@@ -1414,7 +1414,7 @@ def test_transcribe_tracks_force_bypasses_asr_cache(minimal_project, sample_wav,
     with patch.object(Engine, "transcribe_file", side_effect=lambda *a, **k: _asr_result()) as asr:
         steps.transcribe_tracks(proj, load_defaults())
         assert any(proj.transcripts_dir().glob("host_*.json"))
-        summary = steps.transcribe_tracks(proj, transcribe_run_config(None, force=True))
+        summary = steps.transcribe_tracks(proj, transcribe_run_config(None, force=True)).summary
     assert asr.call_count == 2
     assert "1 processed, 0 reused" in summary
 
@@ -1432,7 +1432,7 @@ def test_transcribe_tracks_confirmed_overwrite_replaces_edited_in_batch(
         "_pipeline_unattended": True,
     }
     with patch.object(Engine, "transcribe_file", return_value=_asr_result()):
-        summary = steps.transcribe_tracks(proj, defaults)
+        summary = steps.transcribe_tracks(proj, defaults).summary
     assert "1 edited overwritten" in summary
     assert proj.transcripts[0].words[0].text == "teh"
 
@@ -1477,7 +1477,7 @@ def test_transcribe_tracks_attended_overwrite_warns(
         patch.object(Engine, "transcribe_file", return_value=_asr_result()),
         caplog.at_level("WARNING"),
     ):
-        summary = steps.transcribe_tracks(proj, load_defaults())
+        summary = steps.transcribe_tracks(proj, load_defaults()).summary
     assert "1 edited overwritten" in summary
     assert "overwrites edited transcript" in caplog.text
     assert proj.transcripts[0].words[0].text == "teh"
@@ -1618,7 +1618,7 @@ def test_transcribe_tracks_summary_counts_suspect_hallucinations(
         patch.object(Engine, "transcribe_file", return_value=asr),
         patch("podcast_mcp.engines.asr_silence.flag_silent_words_in_file", side_effect=_flag_first),
     ):
-        summary = steps.transcribe_tracks(proj, load_defaults())
+        summary = steps.transcribe_tracks(proj, load_defaults()).summary
     assert "1 suspect hallucinations" in summary
 
 
@@ -1712,7 +1712,7 @@ def test_transcribe_tracks_disabled_filter_clears_reused_flags(
     defaults = load_defaults()
     defaults["transcribe"]["silence_filter"]["enabled"] = False
     with patch("podcast_mcp.pipeline.steps.TranscriptionEngine"):
-        second = steps.transcribe_tracks(proj, defaults)
+        second = steps.transcribe_tracks(proj, defaults).summary
     assert proj.transcripts[0].words[0].suspect_hallucination is False
     assert "suspect hallucinations" not in second
 
@@ -1727,7 +1727,7 @@ def test_transcribe_tracks_reused_decode_failure_reports_skip(
         patch("podcast_mcp.pipeline.steps.TranscriptionEngine"),
         patch("podcast_mcp.engines.asr_silence.flag_silent_words_in_file", return_value=None),
     ):
-        second = steps.transcribe_tracks(proj, load_defaults())
+        second = steps.transcribe_tracks(proj, load_defaults()).summary
     assert "silence filter skipped on 1 track(s)" in second
 
 
@@ -1741,7 +1741,7 @@ def test_transcribe_tracks_summary_reports_silence_filter_skip(
         patch.object(Engine, "transcribe_file", return_value=_asr_result()),
         patch("podcast_mcp.engines.asr_silence.flag_silent_words_in_file", return_value=None),
     ):
-        summary = steps.transcribe_tracks(proj, load_defaults())
+        summary = steps.transcribe_tracks(proj, load_defaults()).summary
     assert "silence filter skipped on 1 track(s)" in summary
 
 
@@ -1776,7 +1776,7 @@ def test_transcribe_tracks_reports_forced_alignment(
         ]
         eng_cls.return_value.forced_alignment_jobs = align_jobs
         eng_cls.return_value.silence_filter_skipped = []
-        summary = steps.transcribe_tracks(proj, defaults)
+        summary = steps.transcribe_tracks(proj, defaults).summary
 
     timing = proj.artifacts_dir() / "transcript_timing.json"
     data = json.loads(timing.read_text(encoding="utf-8"))
@@ -1827,7 +1827,7 @@ def test_transcribe_tracks_reports_no_evidence_words(
         ]
         eng_cls.return_value.forced_alignment_jobs = align_jobs
         eng_cls.return_value.silence_filter_skipped = []
-        summary = steps.transcribe_tracks(proj, defaults)
+        summary = steps.transcribe_tracks(proj, defaults).summary
 
     assert "2 aligned word(s) with no acoustic evidence" in summary
 
@@ -1842,7 +1842,7 @@ def test_transcribe_tracks_flag_on_reports_reused_tracks_not_retimed(
     defaults = copy.deepcopy(load_defaults())
     defaults["transcribe"]["forced_alignment"]["enabled"] = True
     with patch("podcast_mcp.pipeline.steps.TranscriptionEngine") as eng_cls:
-        summary = steps.transcribe_tracks(proj, defaults)
+        summary = steps.transcribe_tracks(proj, defaults).summary
     eng_cls.assert_not_called()
     assert "0 processed, 1 reused" in summary
     assert "0 words re-timed" in summary
@@ -1874,7 +1874,7 @@ def test_transcribe_tracks_flag_on_skips_reused_tracks_the_aligner_cannot_place(
     defaults = copy.deepcopy(load_defaults())
     defaults["transcribe"]["forced_alignment"]["enabled"] = True
     with patch("podcast_mcp.pipeline.steps.TranscriptionEngine") as eng_cls:
-        summary = steps.transcribe_tracks(proj, defaults)
+        summary = steps.transcribe_tracks(proj, defaults).summary
     eng_cls.assert_not_called()
     assert "0 processed, 1 reused" in summary
     assert "not re-timed" not in summary
@@ -1904,12 +1904,12 @@ def test_transcribe_tracks_flag_on_twice_does_not_report_retimed_reuse(
         patch.object(Engine, "transcribe_file", return_value=_asr_result()),
         patch("podcast_mcp.engines.word_align.WordAligner.load", return_value=aligner),
     ):
-        first = steps.transcribe_tracks(proj, defaults)
+        first = steps.transcribe_tracks(proj, defaults).summary
     assert "1 words re-timed" in first
     assert proj.transcripts[0].word_aligner == "onnx-base"
     assert proj.transcripts[0].alignment_score_method == ALIGNMENT_SCORE_METHOD
     with patch("podcast_mcp.pipeline.steps.TranscriptionEngine") as eng_cls:
-        second = steps.transcribe_tracks(proj, defaults)
+        second = steps.transcribe_tracks(proj, defaults).summary
     eng_cls.assert_not_called()
     assert "0 processed, 1 reused" in second
     assert "not re-timed" not in second
@@ -1942,8 +1942,10 @@ def test_transcribe_tracks_retime_words_realigns_reused_from_asr_cache_without_w
         patch.object(Engine, "transcribe_file", side_effect=AssertionError("Whisper must not run")),
         patch("podcast_mcp.engines.word_align.WordAligner.load", return_value=aligner),
     ):
-        summary = steps.transcribe_tracks(proj, defaults)
+        outcome = steps.transcribe_tracks(proj, defaults)
 
+    assert outcome.reuse is None
+    summary = outcome.summary
     assert "0 processed, 0 reused" in summary
     assert "1 reused track(s) re-timed from the ASR cache" in summary
     assert "1 words re-timed" in summary
@@ -1992,7 +1994,7 @@ def test_transcribe_tracks_retime_words_falls_back_to_pre_primer_cache(
         patch.object(Engine, "transcribe_file", side_effect=AssertionError("Whisper must not run")),
         patch("podcast_mcp.engines.word_align.WordAligner.load", return_value=aligner),
     ):
-        summary = steps.transcribe_tracks(proj, defaults)
+        summary = steps.transcribe_tracks(proj, defaults).summary
 
     assert "0 processed, 0 reused" in summary
     assert "1 reused track(s) re-timed from the ASR cache" in summary
@@ -2033,7 +2035,7 @@ def test_transcribe_tracks_retime_words_skips_edited_without_confirmation(
         patch.object(Engine, "transcribe_file", side_effect=AssertionError("Whisper must not run")),
         patch("podcast_mcp.engines.word_align.WordAligner.load", return_value=aligner),
     ):
-        summary = steps.transcribe_tracks(proj, defaults)
+        summary = steps.transcribe_tracks(proj, defaults).summary
     assert "1 edited track(s) not re-timed" in summary
     assert proj.transcripts[0].word_aligner is None
     assert proj.transcripts[0].alignment_score_method is None
@@ -2045,7 +2047,7 @@ def test_transcribe_tracks_retime_words_skips_edited_without_confirmation(
         patch.object(Engine, "transcribe_file", side_effect=AssertionError("Whisper must not run")),
         patch("podcast_mcp.engines.word_align.WordAligner.load", return_value=aligner),
     ):
-        summary2 = steps.transcribe_tracks(proj, confirmed)
+        summary2 = steps.transcribe_tracks(proj, confirmed).summary
     assert "1 edited overwritten" in summary2
     assert proj.transcripts[0].word_aligner == "onnx-base"
     assert proj.transcripts[0].alignment_score_method == ALIGNMENT_SCORE_METHOD
@@ -2075,7 +2077,7 @@ def test_transcribe_tracks_retime_words_reports_missing_asr_cache(
             "podcast_mcp.engines.word_align.WordAligner.load", return_value=aligner
         ) as load_aligner,
     ):
-        summary = steps.transcribe_tracks(proj, defaults)
+        summary = steps.transcribe_tracks(proj, defaults).summary
     assert "1 track(s) with no ASR cache not re-timed (Re-transcribe to re-time)" in summary
     # nothing to re-time or transcribe: the aligner is not loaded (no pin hash)
     load_aligner.assert_not_called()
@@ -2133,7 +2135,7 @@ def test_transcribe_tracks_aligns_by_default_when_the_word_aligner_is_installed(
         patch.object(Engine, "transcribe_file", return_value=_asr_result()),
         patch("podcast_mcp.engines.word_align.WordAligner.load", return_value=_stub_aligner()),
     ):
-        summary = steps.transcribe_tracks(proj, load_defaults())
+        summary = steps.transcribe_tracks(proj, load_defaults()).summary
 
     assert proj.transcripts[0].word_aligner == "onnx-base"
     assert [(w.start, w.end) for w in proj.transcripts[0].words] == [(0.1, 0.4)]
@@ -2165,7 +2167,7 @@ def test_transcribe_tracks_reports_alignment_unavailable_without_the_word_aligne
             side_effect=AssertionError("the aligner must not load when it is not installed"),
         ),
     ):
-        summary = steps.transcribe_tracks(proj, load_defaults())
+        summary = steps.transcribe_tracks(proj, load_defaults()).summary
 
     assert proj.transcripts[0].word_aligner is None
     assert [(w.start, w.end) for w in proj.transcripts[0].words] == [(0.0, 0.5)]
@@ -2200,7 +2202,7 @@ def test_transcribe_tracks_explicit_false_keeps_whisper_times_with_the_model_ins
             side_effect=AssertionError("explicit false must not load the aligner"),
         ),
     ):
-        summary = steps.transcribe_tracks(proj, defaults)
+        summary = steps.transcribe_tracks(proj, defaults).summary
 
     assert proj.transcripts[0].word_aligner is None
     assert "forced alignment off: transcribe.forced_alignment.enabled is false" in summary
@@ -2264,7 +2266,7 @@ def test_transcribe_tracks_explicit_true_with_a_corrupt_snapshot_fails_before_as
     assert proj.transcripts == []
 
     with patch.object(Engine, "transcribe_file", return_value=_asr_result()):
-        summary = steps.transcribe_tracks(proj, load_defaults())
+        summary = steps.transcribe_tracks(proj, load_defaults()).summary
     assert proj.transcripts[0].word_aligner is None
     assert "forced alignment kept Whisper timestamps on 1 track(s)" in summary
     timing = json.loads(
@@ -2296,7 +2298,7 @@ def test_transcribe_tracks_retime_words_reports_alignment_failure_as_not_retimed
         patch.object(Engine, "transcribe_file", side_effect=AssertionError("Whisper must not run")),
         patch("podcast_mcp.engines.word_align.WordAligner.load", return_value=aligner),
     ):
-        summary = steps.transcribe_tracks(proj, defaults)
+        summary = steps.transcribe_tracks(proj, defaults).summary
 
     assert "1 track(s) not re-timed (forced alignment failed)" in summary
     assert "re-timed from the ASR cache" not in summary
@@ -2318,7 +2320,7 @@ def test_transcribe_tracks_retime_words_ignored_for_flag_off_config(
     defaults["transcribe"]["retime_words"] = True
     defaults["transcribe"]["forced_alignment"]["enabled"] = False
     with patch("podcast_mcp.pipeline.steps.TranscriptionEngine") as eng_cls:
-        summary = steps.transcribe_tracks(proj, defaults)
+        summary = steps.transcribe_tracks(proj, defaults).summary
     eng_cls.assert_not_called()
     assert "0 processed, 1 reused" in summary
 
@@ -2342,7 +2344,7 @@ def test_transcribe_tracks_reports_dropped_looped_words(minimal_project, sample_
     with patch("podcast_mcp.pipeline.steps.TranscriptionEngine") as eng_cls:
         eng_cls.return_value.transcribe_all_dialogue.return_value = [_asr_result()]
         eng_cls.return_value.asr_loop_drops = [entry]
-        summary = steps.transcribe_tracks(proj, load_defaults())
+        summary = steps.transcribe_tracks(proj, load_defaults()).summary
     assert "dropped 221 looped word(s) at 299.84-299.96s on vicky" in summary
     data = json.loads((proj.artifacts_dir() / "transcript_timing.json").read_text("utf-8"))
     assert data["asr_loops"] == [entry]
@@ -2356,7 +2358,7 @@ def test_transcribe_tracks_collapses_looped_word_reports_past_three_tracks(
     with patch("podcast_mcp.pipeline.steps.TranscriptionEngine") as eng_cls:
         eng_cls.return_value.transcribe_all_dialogue.return_value = [_asr_result()]
         eng_cls.return_value.asr_loop_drops = entries
-        summary = steps.transcribe_tracks(proj, load_defaults())
+        summary = steps.transcribe_tracks(proj, load_defaults()).summary
     assert "dropped 100 looped word(s) on 4 tracks, first at 299.84-299.96s on t0" in summary
 
 
@@ -2395,7 +2397,7 @@ def test_transcribe_tracks_keeps_dense_words_out_of_the_summary_but_in_the_timin
     with patch("podcast_mcp.pipeline.steps.TranscriptionEngine") as eng_cls:
         eng_cls.return_value.transcribe_all_dialogue.return_value = [_asr_result()]
         eng_cls.return_value.asr_loop_drops = [entry]
-        summary = steps.transcribe_tracks(proj, load_defaults())
+        summary = steps.transcribe_tracks(proj, load_defaults()).summary
     assert "looped word" not in summary
     data = json.loads((proj.artifacts_dir() / "transcript_timing.json").read_text("utf-8"))
     assert data["asr_loops"] == [entry]
@@ -2408,7 +2410,7 @@ def test_transcribe_tracks_without_looped_words_says_nothing_of_them(
     with patch("podcast_mcp.pipeline.steps.TranscriptionEngine") as eng_cls:
         eng_cls.return_value.transcribe_all_dialogue.return_value = [_asr_result()]
         eng_cls.return_value.asr_loop_drops = []
-        summary = steps.transcribe_tracks(proj, load_defaults())
+        summary = steps.transcribe_tracks(proj, load_defaults()).summary
     assert "looped word" not in summary
     data = json.loads((proj.artifacts_dir() / "transcript_timing.json").read_text("utf-8"))
     assert data["asr_loops"] == []

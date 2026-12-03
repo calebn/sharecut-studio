@@ -1119,8 +1119,7 @@ describe("PrepareView: audio added after a run", () => {
   });
 
   it("says what the last run reused, in one line, and returns to Review", () => {
-    const note =
-      "Done in 1 min 12 s. 9 of 13 results were reused, so this run did less.";
+    const note = "Done in 1 min 12 s. Reused 3 of 4 transcripts.";
     render(
       <PrepareView
         {...props({
@@ -1132,7 +1131,7 @@ describe("PrepareView: audio added after a run", () => {
       />,
     );
     expect(screen.getByText(note)).toBeVisible();
-    expect(screen.getAllByText("1 new · 3 reused")).toHaveLength(2);
+    expect(screen.getByText("1 new · 3 reused")).toBeVisible();
     expect(
       screen.getByRole("button", { name: /Review 16 suggestions/ }),
     ).toHaveClass("primary");

@@ -21,6 +21,7 @@ from podcast_mcp.models import (
     PipelineStepLog,
 )
 from podcast_mcp.pipeline import steps as pipeline_steps
+from podcast_mcp.pipeline.results import StepOutcome, StepReuseReporter
 from podcast_mcp.project.merge import (
     ProjectMergeConflict,
     project_merge_data,
@@ -45,7 +46,7 @@ from podcast_mcp.util.project_state import (
 
 logger = logging.getLogger(__name__)
 
-StepFn = Callable[[EpisodeProject, dict], str | None]
+StepFn = Callable[[EpisodeProject, dict], str | StepOutcome | None]
 
 
 def _run_step_published(
@@ -54,7 +55,7 @@ def _run_step_published(
     fn: StepFn,
     step_defaults: dict,
     persist: Callable[[], object] | None = None,
-) -> str | None:
+) -> str | StepOutcome | None:
     """Run ``fn`` on a private copy of ``project``; publish its changes in one locked swap (#357).
 
     Render snapshots taken meanwhile see the project from before the step, never half of
@@ -272,6 +273,7 @@ class PipelineRunner:
         only_step: str | None = None,
         skip_steps: list[str] | None = None,
         on_step_complete: Callable[[str], None] | None = None,
+        on_step_reuse: StepReuseReporter | None = None,
         persist: Callable[[], object] | None = None,
         progress: ProgressReporter | None = None,
         unattended: bool = False,
@@ -339,7 +341,7 @@ class PipelineRunner:
                     try:
                         inputs_before = combined_inputs_key(project)
                         try:
-                            summary = _run_step_published(project, name, fn, step_defaults, persist)
+                            outcome = _run_step_published(project, name, fn, step_defaults, persist)
                         except BaseException:
                             try:
                                 with project_state_lock(project):
@@ -357,6 +359,7 @@ class PipelineRunner:
                             rebuild_combined_if_inputs_moved(
                                 project, inputs_before, defaults=self.defaults
                             )
+                        summary = outcome.summary if isinstance(outcome, StepOutcome) else outcome
                         log = _current_log(project, run, log)
                         log.status = "ok"
                         if summary:
@@ -371,6 +374,12 @@ class PipelineRunner:
                             project.last_completed_step = name
                         else:
                             _complete_step(project, name, on_step_complete)
+                        if (
+                            on_step_reuse is not None
+                            and isinstance(outcome, StepOutcome)
+                            and outcome.reuse is not None
+                        ):
+                            on_step_reuse(name, outcome.reuse)
                         done_msg = f"Completed {name}"
                         if summary:
                             done_msg = f"{done_msg}: {summary}"
