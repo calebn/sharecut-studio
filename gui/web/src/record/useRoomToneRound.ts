@@ -3,7 +3,7 @@ import type { RecordSnapshot } from "./types";
 
 type RoomToneControls = {
   captureReady: boolean;
-  record: () => void;
+  record: (countdownLeftMs?: number) => void;
 };
 
 /**
@@ -27,7 +27,7 @@ export function useRoomToneRound({
   const named =
     participantId !== null &&
     (snapshot?.room_tone?.participant_ids.includes(participantId) ?? false);
-  const expired = snapshot?.countdown_left_ms === 0;
+  const countdownLeftMs = snapshot?.countdown_left_ms;
   const { captureReady, record } = roomTone;
 
   useEffect(() => {
@@ -38,6 +38,16 @@ export function useRoomToneRound({
     }
     if (round <= handled.current.round) return;
     handled.current = { sessionId, round };
-    if (!expired && named && consented === true && captureReady) record();
-  }, [sessionId, round, expired, named, consented, captureReady, record]);
+    if (countdownLeftMs !== 0 && named && consented === true && captureReady) {
+      record(countdownLeftMs);
+    }
+  }, [
+    sessionId,
+    round,
+    countdownLeftMs,
+    named,
+    consented,
+    captureReady,
+    record,
+  ]);
 }

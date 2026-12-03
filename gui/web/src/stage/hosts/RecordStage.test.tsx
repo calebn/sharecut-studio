@@ -79,6 +79,7 @@ vi.mock("../../record/useRoomToneCapture", () => ({
     ready: roomTone.ready,
     captureReady: roomTone.captureReady,
     record: roomTone.record,
+    recordMissingBed: vi.fn(),
     skip: roomTone.skip,
     retry: roomTone.retry,
   }),
@@ -2023,7 +2024,7 @@ describe("Record stage Room tone", () => {
     );
     expect(tone(dialog)).toBeEnabled();
     expect(tone(dialog)).toHaveAccessibleDescription(
-      "Records 1 minute of room tone on ready devices.",
+      "Records 1 minute of room tone on ready devices. To replace your saved room tone, use Devices.",
     );
   });
 

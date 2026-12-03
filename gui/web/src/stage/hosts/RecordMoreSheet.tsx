@@ -148,7 +148,8 @@ export function RecordMoreSheet({
           Room tone
         </Button>
         <p id={toneHelpId} className="stage-host-note">
-          {roomToneReason ?? "Records 1 minute of room tone on ready devices."}
+          {roomToneReason ??
+            "Records 1 minute of room tone on ready devices. To replace your saved room tone, use Devices."}
         </p>
         <Button onClick={onInvite}>Invite and links…</Button>
       </div>

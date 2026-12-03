@@ -6,7 +6,7 @@ import {
   type Page,
   type Request,
 } from "@playwright/test";
-import { findCurrentTake } from "../src/record/types";
+import { findCurrentTake, type SessionTarget } from "../src/record/types";
 import { isPathInside } from "./pathInside";
 import { openRecordRoom } from "./stageNav";
 import { wavPeak } from "./wavPeak";
@@ -32,9 +32,10 @@ export async function markSharecutE2e(page: Page): Promise<void> {
 export async function createRecordRoom(
   host: Page,
   projectPath: string,
+  target?: SessionTarget,
 ): Promise<RecordRoom> {
   const created = await host.request.post("/api/shares/record", {
-    data: { path: projectPath },
+    data: { path: projectPath, target },
   });
   expect(created.ok(), await created.text()).toBeTruthy();
   const body = (await created.json()) as { room: RecordRoom };

@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useInsertionEffect,
+  useRef,
+  useState,
+} from "react";
 import { errorMessage } from "../utils/apiError";
 import { encodeRoomToneWav } from "./encodeRoomTone";
 import type { ByteSink } from "./keeper/store";
@@ -12,6 +18,7 @@ import {
   roomToneTooLoud,
 } from "./roomTone";
 import {
+  ROOM_TONE_DURATION_SEC,
   ROOM_TONE_LAND_FAILED_COPY,
   ROOM_TONE_MIN_SEC,
   ROOM_TONE_NOT_READY_COPY,
@@ -25,6 +32,8 @@ export function useRoomToneCapture(args: {
   stream: MediaStream | null;
   sessionId: string | null;
   participantId: string | null;
+  takeIndex?: number;
+  eligibleRound?: number;
   sink: ByteSink | null;
   transport: RecordUploadTransport | null;
 }): {
@@ -36,6 +45,8 @@ export function useRoomToneCapture(args: {
   /** Seconds left of the take and how much of it is used; full while idle. */
   clock: RoomToneClock;
   record: () => void;
+  /** Starts a round capture only when the device and the host have no bed. */
+  recordMissingBed: (countdownLeftMs?: number) => void;
   /** Stops a take where it is; it is kept when at least `ROOM_TONE_MIN_SEC` long. */
   endEarly: () => void;
   /** Drops a take under way and goes back to idle. */
@@ -49,6 +60,8 @@ export function useRoomToneCapture(args: {
   const inflight = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const stopRef = useRef<AbortController | null>(null);
+  const missingBedCheck = useRef<AbortController | null>(null);
+  const { eligibleRound, sessionId, participantId, sink, transport } = args;
   const [clock, setClock] = useState<RoomToneClock>(() => roomToneClock(0));
   const pendingWav = useRef<Uint8Array | null>(null);
   // Set before the first part is sent: a cancel that lands between parts still has a bed to revoke.
@@ -63,6 +76,21 @@ export function useRoomToneCapture(args: {
       args.sessionId &&
       args.participantId &&
       args.sink,
+  );
+
+  // Invalidate the pending check at commit before its promises can settle.
+  useInsertionEffect(
+    () => () => missingBedCheck.current?.abort(),
+    [
+      args.enabled,
+      eligibleRound,
+      args.participantId,
+      args.sessionId,
+      args.sink,
+      args.stream,
+      args.takeIndex,
+      args.transport,
+    ],
   );
 
   const discardLocal = useCallback(async () => {
@@ -186,114 +214,180 @@ export function useRoomToneCapture(args: {
     })();
   }, [args.canUpload, args.transport, flushUpload, status]);
 
-  const record = useCallback(() => {
-    if (inflight.current) {
-      return;
-    }
-    if (
-      !args.enabled ||
-      !args.stream ||
-      !args.sessionId ||
-      !args.participantId ||
-      !args.sink
-    ) {
-      if (args.enabled && args.stream) {
-        setStatus("error");
-        setError(ROOM_TONE_NOT_READY_COPY);
+  const startCapture = useCallback(
+    (replaceExisting: boolean) => {
+      if (inflight.current) {
+        return;
       }
-      return;
-    }
-    inflight.current = true;
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-    const stop = new AbortController();
-    stopRef.current = stop;
-    setClock(roomToneClock(0));
-    setStatus("capturing");
-    setError(null);
-    setDelivery("device");
-    generation.current += 1;
-    // An earlier bed, here or on the host, goes before this take can replace it,
-    // so what the row says and what the host holds agree whatever this take does.
-    const stale = Promise.all([
-      uploaded.current
-        ? args.transport?.revokeRoomTone?.(controller.signal)
-        : undefined,
-      removeBestEffort(
-        args.sink,
-        roomToneWavPath(args.sessionId, args.participantId),
-      ),
-    ]).then(() => undefined);
-    void stale.catch(() => undefined);
-    uploaded.current = false;
-    pendingWav.current = null;
-    const stream = args.stream;
-    const sessionId = args.sessionId;
-    const participantId = args.participantId;
-    const sink = args.sink;
-    runRef.current = (async () => {
-      try {
-        const encoded = await encodeRoomToneWav(stream, {
-          signal: controller.signal,
-          stopSignal: stop.signal,
-        });
-        controller.signal.throwIfAborted();
-        await stale;
-        controller.signal.throwIfAborted();
-        if (encoded.durationSec < ROOM_TONE_MIN_SEC) {
-          if (abortRef.current === controller) {
-            setStatus("too_short");
-          }
-          return;
+      if (
+        !args.enabled ||
+        !args.stream ||
+        !args.sessionId ||
+        !args.participantId ||
+        !args.sink
+      ) {
+        if (args.enabled && args.stream) {
+          setStatus("error");
+          setError(ROOM_TONE_NOT_READY_COPY);
         }
-        const path = roomToneWavPath(sessionId, participantId);
-        await sink.write(path, encoded.wav);
-        controller.signal.throwIfAborted();
-        if (roomToneTooLoud(encoded.samples)) {
-          pendingWav.current = null;
-          await removeBestEffort(sink, path);
+        return;
+      }
+      missingBedCheck.current?.abort();
+      inflight.current = true;
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      const stop = new AbortController();
+      stopRef.current = stop;
+      setClock(roomToneClock(0));
+      setStatus("capturing");
+      setError(null);
+      setDelivery("device");
+      generation.current += 1;
+      // Explicit retakes clear the old bed. A round that checked for a missing
+      // bed has nothing to revoke or remove before recording.
+      const stale = replaceExisting
+        ? Promise.all([
+            uploaded.current
+              ? args.transport?.revokeRoomTone?.(controller.signal)
+              : undefined,
+            removeBestEffort(
+              args.sink,
+              roomToneWavPath(args.sessionId, args.participantId),
+            ),
+          ])
+        : Promise.resolve();
+      void stale.catch(() => undefined);
+      uploaded.current = false;
+      pendingWav.current = null;
+      const stream = args.stream;
+      const sessionId = args.sessionId;
+      const participantId = args.participantId;
+      const sink = args.sink;
+      runRef.current = (async () => {
+        try {
+          const encoded = await encodeRoomToneWav(stream, {
+            signal: controller.signal,
+            stopSignal: stop.signal,
+          });
+          controller.signal.throwIfAborted();
+          await stale;
+          controller.signal.throwIfAborted();
+          if (encoded.durationSec < ROOM_TONE_MIN_SEC) {
+            if (abortRef.current === controller) {
+              setStatus("too_short");
+            }
+            return;
+          }
+          const path = roomToneWavPath(sessionId, participantId);
+          await sink.write(path, encoded.wav);
+          controller.signal.throwIfAborted();
+          if (roomToneTooLoud(encoded.samples)) {
+            pendingWav.current = null;
+            await removeBestEffort(sink, path);
+            if (abortRef.current !== controller) {
+              return;
+            }
+            setStatus("too_loud");
+            return;
+          }
+          pendingWav.current = encoded.wav;
+          if (args.canUpload) {
+            await flushUpload(controller, encoded.wav);
+          }
+          controller.signal.throwIfAborted();
           if (abortRef.current !== controller) {
             return;
           }
-          setStatus("too_loud");
-          return;
-        }
-        pendingWav.current = encoded.wav;
-        if (args.canUpload) {
-          await flushUpload(controller, encoded.wav);
-        }
-        controller.signal.throwIfAborted();
-        if (abortRef.current !== controller) {
-          return;
-        }
-        setStatus("recorded");
-      } catch (err) {
-        if (controller.signal.aborted || abortRef.current !== controller) {
-          // Cancelled with nothing taking its place, such as a take starting.
-          if (abortRef.current === controller) {
-            setStatus((now) => (now === "capturing" ? "idle" : now));
+          setStatus("recorded");
+        } catch (err) {
+          if (controller.signal.aborted || abortRef.current !== controller) {
+            // Cancelled with nothing taking its place, such as a take starting.
+            if (abortRef.current === controller) {
+              setStatus((now) => (now === "capturing" ? "idle" : now));
+            }
+            return;
           }
-          return;
+          setStatus("error");
+          setError(errorMessage(err));
+        } finally {
+          if (abortRef.current === controller) {
+            inflight.current = false;
+          }
         }
-        setStatus("error");
-        setError(errorMessage(err));
-      } finally {
-        if (abortRef.current === controller) {
-          inflight.current = false;
-        }
+      })();
+    },
+    [
+      args.canUpload,
+      args.enabled,
+      args.participantId,
+      args.sessionId,
+      args.sink,
+      args.stream,
+      args.transport,
+      flushUpload,
+    ],
+  );
+
+  const record = useCallback(() => startCapture(true), [startCapture]);
+
+  const recordMissingBed = useCallback(
+    (countdownLeftMs?: number) => {
+      if (
+        inflight.current ||
+        !captureReady ||
+        eligibleRound === undefined ||
+        !sessionId ||
+        !participantId ||
+        !sink ||
+        !transport
+      ) {
+        return;
       }
-    })();
-  }, [
-    args.canUpload,
-    args.enabled,
-    args.participantId,
-    args.sessionId,
-    args.sink,
-    args.stream,
-    args.transport,
-    flushUpload,
-  ]);
+      missingBedCheck.current?.abort();
+      const controller = new AbortController();
+      missingBedCheck.current = controller;
+      const deadline =
+        Date.now() + (countdownLeftMs ?? ROOM_TONE_DURATION_SEC * 1000);
+      void (async () => {
+        try {
+          const path = roomToneWavPath(sessionId, participantId);
+          const [local, remote] = await Promise.all([
+            sink.modifiedAt ? sink.modifiedAt(path) : sink.read(path),
+            transport.status(controller.signal),
+          ]);
+          if (
+            controller.signal.aborted ||
+            Date.now() >= deadline ||
+            local !== null ||
+            remote.session_id !== sessionId ||
+            !remote.room_tone_status ||
+            remote.room_tone_status.some(
+              (row) => row.participant_id === participantId && row.file_ack,
+            )
+          ) {
+            return;
+          }
+          startCapture(false);
+        } catch {
+          // If storage or upload status is unavailable, preserve the room's bed.
+        } finally {
+          if (missingBedCheck.current === controller) {
+            missingBedCheck.current = null;
+          }
+        }
+      })();
+    },
+    [
+      captureReady,
+      eligibleRound,
+      participantId,
+      sessionId,
+      sink,
+      startCapture,
+      transport,
+    ],
+  );
 
   const endEarly = useCallback(() => {
     if (status !== "capturing") {
@@ -306,6 +400,7 @@ export function useRoomToneCapture(args: {
 
   const drop = useCallback(
     (next: "skipped" | "idle") => {
+      missingBedCheck.current?.abort();
       abortRef.current?.abort();
       // The aborted take's cleanup runs a tick later; a new take must not wait for it.
       inflight.current = false;
@@ -342,6 +437,7 @@ export function useRoomToneCapture(args: {
   }, [drop, status]);
 
   const retry = useCallback(() => {
+    missingBedCheck.current?.abort();
     if (inflight.current) {
       return;
     }
@@ -359,6 +455,7 @@ export function useRoomToneCapture(args: {
     captureReady,
     clock,
     record,
+    recordMissingBed,
     endEarly,
     cancel,
     skip,
