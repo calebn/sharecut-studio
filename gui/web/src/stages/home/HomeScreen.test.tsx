@@ -26,6 +26,7 @@ import { ModelsContext, useModels } from "../../models/useModels";
 import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { deferred } from "../../test/deferred";
+import { waitForDialogFocus } from "../../test/dialogFocus";
 import { stubMatchMedia } from "../../test/matchMedia";
 import { pipelineConfig } from "../../test/pipelineConfigFixture";
 import {
@@ -2702,6 +2703,33 @@ describe("HomeScreen", () => {
       await waitFor(() => expect(search).toHaveFocus());
       await user.keyboard("{Escape}");
       await waitFor(() => expect(trigger).toHaveFocus());
+    });
+
+    it("opens on Close, not Search, after a touch, because Home tracks the pointer itself", async () => {
+      stubMatchMedia(false);
+      try {
+        render(<HomeScreen />);
+        await screen.findByRole("list", { name: "Recent episodes" });
+        act(() => {
+          const event = new Event("pointerdown", { bubbles: true });
+          Object.defineProperty(event, "pointerType", { value: "touch" });
+          window.dispatchEvent(event);
+        });
+        act(() => useDawStore.getState().setCommandPaletteOpen(true));
+        const palette = await screen.findByRole("dialog", {
+          name: "Commands and shortcuts",
+        });
+        await waitForDialogFocus(palette);
+        expect(
+          within(palette).getByRole("button", { name: "Close" }),
+        ).toHaveFocus();
+        expect(
+          within(palette).getByRole("combobox", { name: "Search commands" }),
+        ).not.toHaveFocus();
+      } finally {
+        vi.unstubAllGlobals();
+        useDawStore.setState({ pointerKind: "fine" });
+      }
     });
 
     it("opens the palette, not the Help sheet, on ?", async () => {

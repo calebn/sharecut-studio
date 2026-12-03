@@ -381,7 +381,7 @@ async function openGestureRows(canvasElement: HTMLElement) {
 }
 
 export const Phone: Story = {
-  args: { gestures: PALETTE_GESTURES },
+  args: { gestures: PALETTE_GESTURES, focusSearchOnOpen: false },
   parameters: recordMobileViewport.parameters,
   globals: recordMobileViewport.globals,
   play: async ({ canvasElement, viewMode }) => {
@@ -393,6 +393,14 @@ export const Phone: Story = {
     await expect(
       within(dialog).getByRole("group", { name: "Gestures" }),
     ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole("button", { name: "Close" }),
+      ).toHaveFocus(),
+    );
+    await expect(
+      within(dialog).getByRole("combobox", { name: "Search commands" }),
+    ).not.toHaveFocus();
   },
 };
 
@@ -400,7 +408,7 @@ const intersects = (a: DOMRect, b: DOMRect) =>
   a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 
 export const PhoneLargeText: Story = {
-  args: { gestures: PALETTE_GESTURES },
+  args: { gestures: PALETTE_GESTURES, focusSearchOnOpen: false },
   parameters: recordMobileViewport.parameters,
   globals: recordMobileViewport.globals,
   beforeEach: rootFontSize(24),

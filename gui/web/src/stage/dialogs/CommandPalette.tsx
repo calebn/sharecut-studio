@@ -75,6 +75,7 @@ export function CommandPalette({
     handheld: s.handheldLandscape,
   }));
   const stage = useDawStore((s) => s.stage);
+  const pointerKind = useDawStore((s) => s.pointerKind);
   // Values unused: separate selectors re-render on a switch between the two busy states.
   useDawStore((s) => s.rangeBusy);
   useDawStore((s) => s.joinMutationInFlight);
@@ -164,6 +165,7 @@ export function CommandPalette({
   return (
     <CommandPaletteView
       open={commandPaletteOpen}
+      focusSearchOnOpen={pointerKind !== "coarse"}
       entries={entries}
       gestures={gestures}
       recent={recent}

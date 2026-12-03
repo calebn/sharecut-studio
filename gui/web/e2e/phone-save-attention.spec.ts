@@ -63,8 +63,21 @@ test.describe("phone save attention", () => {
     await openPhone(page, { failed: false });
     await page.getByRole("button", { name: /^Palette\b/ }).tap();
     await expect(
-      page.getByRole("combobox", { name: "Search commands" }),
-    ).toBeFocused();
+      page.getByRole("dialog", { name: "Commands and shortcuts" }),
+    ).toBeVisible();
+    const search = page.getByRole("combobox", { name: "Search commands" });
+    await expect(search).not.toBeFocused();
+    const active = await page.evaluate(() => ({
+      tag: document.activeElement?.tagName,
+      label: document.activeElement?.getAttribute("aria-label"),
+    }));
+    expect(active).toEqual({ tag: "BUTTON", label: "Close" });
+    await search.tap();
+    await expect(search).toBeFocused();
+    await page.keyboard.type("split");
+    await expect(
+      page.getByRole("option", { name: /split/i }).first(),
+    ).toBeVisible();
   });
 
   test("Review takes a tap just below the Saved light", async ({ page }) => {

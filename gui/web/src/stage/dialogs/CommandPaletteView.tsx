@@ -61,6 +61,8 @@ export interface CommandPaletteViewProps {
   onRunEntry?: (entry: PaletteEntry) => void;
   /** Group listed first, with its first runnable row active, while Search is empty (Home opens on Help). */
   leadGroup?: "help";
+  /** Focus Search on open. False when the palette was opened by touch: Close takes focus, so no on-screen keyboard covers the list until Search is tapped. Read once per open. Default true. */
+  focusSearchOnOpen?: boolean;
 }
 
 /**
@@ -69,7 +71,7 @@ export interface CommandPaletteViewProps {
  * opens its key field in place. Open via ?, app menu → Help, or the header's Search
  * commands and people row.
  *
- * Search is a combobox over a listbox of commands. Focus stays in Search;
+ * Search is a combobox over a listbox of commands. Opened by mouse, pen or keyboard, focus starts in Search; opened by touch it starts on Close, so no on-screen keyboard covers the list, and a tap on Search moves it there. While Search has focus,
  * the arrow keys move the active command (`aria-activedescendant`), unavailable
  * ones included so their reasons are read, and Enter runs it. Typing makes the
  * first runnable match active. The status line names the command Enter runs.
@@ -91,11 +93,13 @@ export function CommandPaletteView({
   recent = [],
   onRunEntry,
   leadGroup,
+  focusSearchOnOpen = true,
 }: CommandPaletteViewProps) {
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
   const [remapRowKey, setRemapRowKey] = useState<string | null>(null);
   const [wasOpen, setWasOpen] = useState(open);
+  const [searchFirst, setSearchFirst] = useState(focusSearchOnOpen);
   const searchRef = useRef<HTMLInputElement>(null);
   const baseId = useId();
   const listboxId = `${baseId}-commands`;
@@ -107,6 +111,7 @@ export function CommandPaletteView({
       setQuery("");
       setRemapRowKey(null);
       setPicked(null);
+      setSearchFirst(focusSearchOnOpen);
     }
   }
 
@@ -291,7 +296,7 @@ export function CommandPaletteView({
       onClose={onClose}
       title="Commands and shortcuts"
       panelClassName="command-palette-dialog"
-      initialFocusRef={searchRef}
+      initialFocusRef={searchFirst ? searchRef : undefined}
     >
       <input
         ref={searchRef}
