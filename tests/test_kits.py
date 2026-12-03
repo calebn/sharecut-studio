@@ -10,6 +10,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from mcp.client import Client
 from pydantic import ValidationError
 from typer.testing import CliRunner
 
@@ -32,7 +33,7 @@ from podcast_mcp.segments.kit_summary import resolve_kit, save_kit
 from podcast_mcp.segments.model import SEGMENT_JSON, MediaEntry, segment_json
 from podcast_mcp.segments.store import SegmentStore, sha256_file
 from podcast_mcp.services.document import submit_kit_apply
-from podcast_mcp.services.document_sync import DocumentSyncService
+from podcast_mcp.services.document_sync import DocumentSyncService, submit_host_document_command
 from podcast_mcp.util.coded_error import CodedValueError
 from segment_helpers import make_segment_dir
 from test_segments_insert import _flac, _layout, _save, project  # noqa: F401
@@ -598,6 +599,140 @@ def test_dry_run_is_read_only_and_reports_chained_effects(
     assert dry["timeline_duration_before_sec"] == pytest.approx(8.0)
     assert dry["timeline_duration_after_sec"] == pytest.approx(12.0)
     assert not list((retired.parent / "raw").glob("segment-*"))
+
+
+def _add_peer_chapter(project: str) -> None:
+    submit_host_document_command(
+        project, "AddChapter", {"time": 1, "title": "Peer"}, client_id="peer"
+    )
+
+
+@pytest.mark.parametrize("surface", ["cli", "mcp"])
+def test_kit_apply_refuses_the_reviewed_plan_after_a_peer_edit(
+    project: str, library: tuple[str, str], surface: str
+) -> None:
+    kit = _show_kit(library)
+
+    async def call_tool(**args):
+        async with Client(mcp_server.mcp) as client:
+            return await client.call_tool(
+                "kit_apply_tool", {"project_path": project, "kit_id": kit.id, **args}
+            )
+
+    def preview():
+        if surface == "cli":
+            result = runner.invoke(app, ["kit", "apply", kit.id, project, "--dry-run", "--json"])
+            assert result.exit_code == 0, result.output
+            return json.loads(result.output)
+        response = asyncio.run(call_tool(dry_run=True))
+        assert not response.is_error, response.content
+        return json.loads(response.content[0].text)
+
+    original = preview()
+    _add_peer_chapter(project)
+    before = Path(project).read_bytes()
+    rows_before = DocumentSyncService.open(project).store.commands_after(0)
+
+    if surface == "cli":
+        result = runner.invoke(
+            app, ["kit", "apply", kit.id, project, "--plan-token", original["plan_token"]]
+        )
+        assert _code(result) == "kit_plan_changed"
+        message = result.output
+    else:
+        response = asyncio.run(call_tool(expected_plan_token=original["plan_token"]))
+        assert response.is_error
+        assert response.structured_content["error_code"] == "kit_plan_changed"
+        message = response.structured_content["error"]
+    assert "Run the dry run again" in message
+    assert Path(project).read_bytes() == before
+    assert DocumentSyncService.open(project).store.commands_after(0) == rows_before
+    assert not list((Path(project).parent / "raw").glob("segment-*"))
+
+    fresh = preview()
+    assert fresh["plan_token"] != original["plan_token"]
+    assert {move["title"] for move in fresh["entries"][0]["chapters_moved"]} == {"Peer", "Later"}
+    if surface == "cli":
+        result = runner.invoke(
+            app,
+            ["kit", "apply", kit.id, project, "--plan-token", fresh["plan_token"], "--json"],
+        )
+        assert result.exit_code == 0, result.output
+        applied = json.loads(result.output)
+    else:
+        response = asyncio.run(call_tool(expected_plan_token=fresh["plan_token"]))
+        assert not response.is_error, response.content
+        applied = json.loads(response.content[0].text)
+    assert applied["undo_steps"] == 2
+    assert [entry["at"] for entry in applied["entries"]] == [0, 10]
+    assert len({entry["history_head_id"] for entry in applied["entries"]}) == 2
+    assert [(chapter.title, chapter.time) for chapter in load_project(Path(project)).chapters] == [
+        ("Peer", 3),
+        ("Later", 8),
+    ]
+    for _ in library:
+        assert runner.invoke(app, ["undo", "--project", project]).exit_code == 0
+    assert [(chapter.title, chapter.time) for chapter in load_project(Path(project)).chapters] == [
+        ("Peer", 1),
+        ("Later", 6),
+    ]
+
+
+def test_kit_apply_rechecks_the_timeline_at_the_first_entry(
+    project: str, library: tuple[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.services.document import kit_apply
+
+    kit = _show_kit(library)
+    dry = submit_kit_apply(project, kit.id, dry_run=True).wire()
+    submit = kit_apply.submit_segment_insert
+    peer_project: bytes | None = None
+
+    def insert_after_peer(*args, **kwargs):
+        nonlocal peer_project
+        if peer_project is None:
+            _add_peer_chapter(project)
+            peer_project = Path(project).read_bytes()
+        return submit(*args, **kwargs)
+
+    monkeypatch.setattr(kit_apply, "submit_segment_insert", insert_after_peer)
+    with pytest.raises(CodedValueError) as err:
+        submit_kit_apply(project, kit.id, expected_plan_token=dry["plan_token"])
+
+    assert err.value.code == "kit_plan_changed"
+    assert peer_project is not None and Path(project).read_bytes() == peer_project
+    assert [row["type"] for row in DocumentSyncService.open(project).store.commands_after(0)] == [
+        "AddChapter"
+    ]
+    assert not list((Path(project).parent / "raw").glob("segment-*"))
+
+
+@pytest.mark.parametrize("change", ["kit", "segment", "replaced-pin"])
+def test_kit_apply_refuses_when_the_reviewed_library_plan_changes(
+    tmp_path: Path, project: str, library: tuple[str, str], change: str
+) -> None:
+    intro, outro = library
+    kit = _show_kit(library)
+    token = submit_kit_apply(project, kit.id, dry_run=True).wire()["plan_token"]
+    if change == "kit":
+        KitStore().add(_kit("Show Kit", (outro, "start"), (intro, "end")))
+    else:
+        if change == "replaced-pin":
+            SegmentStore().remove(intro)
+        second_build = tmp_path / "second-build"
+        second_build.mkdir()
+        replacement = _save(second_build, "Warm Intro", chapter_title="Changed")
+        assert replacement.id == intro
+        assert replacement.version == (1 if change == "replaced-pin" else 2)
+    before = Path(project).read_bytes()
+
+    with pytest.raises(CodedValueError) as err:
+        submit_kit_apply(project, kit.id, expected_plan_token=token)
+
+    assert err.value.code == "kit_plan_changed"
+    assert Path(project).read_bytes() == before
+    assert DocumentSyncService.open(project).store.commands_after(0) == []
+    assert not list((Path(project).parent / "raw").glob("segment-*"))
 
 
 # ---- CLI --------------------------------------------------------------------------------
