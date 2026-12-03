@@ -152,7 +152,12 @@ function RoomCard({
         <p id={noteId} className="inv-note">
           {localOnlyNoteOf(options.tunnel)} Turn on online sharing to invite
           anyone.{" "}
-          <a href={ONLINE_SHARING_GUIDE_URL} target="_blank" rel="noreferrer">
+          <a
+            className="inv-guide"
+            href={ONLINE_SHARING_GUIDE_URL}
+            target="_blank"
+            rel="noreferrer"
+          >
             How to turn on online sharing{" "}
             <span className="sr-only">(opens in a new tab)</span>
           </a>

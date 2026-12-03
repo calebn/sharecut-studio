@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode, useState } from "react";
@@ -13,6 +14,7 @@ import { ScriptDivider } from "../stage/edit/ScriptDivider";
 import { expectNoA11yViolations } from "../test/a11y";
 import { FakeResizeObserver, stubResizeObserver } from "../test/resizeObserver";
 import { systemCss } from "../test/systemCss";
+import { Dialog } from "../ui";
 import { AppHeader, type AppHeaderProps } from "./AppHeader";
 import { ROLES } from "./linkRoles";
 import { ScrubField } from "./ScrubField";
@@ -1674,4 +1676,78 @@ describe("the Editor's phone header, in the styles", () => {
       expect(rule, selector).toContain("min-inline-size: var(--touch-min)");
     }
   });
+});
+
+describe("AppHeader focus after a menu row opens a dialog", () => {
+  const stages = {
+    active: "review",
+    stages: ["edit", "review"],
+    onSelect: () => undefined,
+  } as const;
+
+  function Harness({ compact }: { compact: boolean }) {
+    const [open, setOpen] = useState<null | "Invite" | "Search">(null);
+    return (
+      <>
+        <AppHeader
+          title="Episode 14"
+          stages={compact ? stages : undefined}
+          compact={compact}
+          onInvite={() => setOpen("Invite")}
+          onPalette={() => setOpen("Search")}
+        />
+        <Dialog
+          open={open !== null}
+          onClose={() => setOpen(null)}
+          title={open ?? "Closed"}
+        >
+          <p>Body</p>
+        </Dialog>
+      </>
+    );
+  }
+
+  it.each([
+    {
+      tag: "[GUARD]",
+      menu: "the Project menu",
+      compact: false,
+      trigger: /Episode 14/,
+      row: "Invite",
+    },
+    {
+      tag: "[FAILS-OLD]",
+      menu: "the Stage menu",
+      compact: true,
+      trigger: "Stage menu, Review",
+      row: "Invite",
+    },
+    {
+      tag: "[FAILS-OLD]",
+      menu: "the Stage menu",
+      compact: true,
+      trigger: "Stage menu, Review",
+      row: "Search commands and people",
+    },
+  ])(
+    "$tag $row from $menu: Escape and Close return focus to that menu's button",
+    async ({ compact, trigger, row }) => {
+      const user = userEvent.setup();
+      render(<Harness compact={compact} />);
+      const button = screen.getByRole("button", { name: trigger });
+      for (const way of ["Escape", "Close"] as const) {
+        await user.click(button);
+        await user.click(await screen.findByRole("menuitem", { name: row }));
+        const dialog = await screen.findByRole("dialog");
+        await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+        if (way === "Escape") await user.keyboard("{Escape}");
+        else
+          await user.click(
+            within(dialog).getByRole("button", { name: "Close" }),
+          );
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        await waitFor(() => expect(button).toHaveFocus());
+      }
+    },
+  );
 });

@@ -102,6 +102,7 @@ describe("the Invite sheet's link note", () => {
       expect(guide).toHaveAttribute("href", href);
       expect(guide).toHaveAttribute("target", "_blank");
       expect(guide).toHaveAttribute("rel", "noreferrer");
+      expect(guide).toHaveClass("share-warning-guide");
       expect(screen.getByText("Review link created and copied")).toBeVisible();
       const note = guide.closest(".share-warning") as HTMLElement;
       expect(note).toHaveTextContent(SHARE_WARNING_COPY[code].text);

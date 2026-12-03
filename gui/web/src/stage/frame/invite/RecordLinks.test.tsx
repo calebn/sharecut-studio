@@ -8,6 +8,7 @@ import {
 import { useRecordHostStore } from "../../../record/hostStore";
 import { shareOptionsFixture } from "../../../stages/deliver/shareFixture";
 import { ONLINE_SHARING_GUIDE_URL } from "../../../stages/deliver/tunnelStatusCopy";
+import { partial, rule } from "../../../test/cssRules";
 import {
   hostShareRow,
   recordParticipant,
@@ -79,6 +80,28 @@ describe("Record room local-only note", () => {
     });
     expect(guide).toHaveAttribute("href", ONLINE_SHARING_GUIDE_URL);
     expect(guide).toHaveAttribute("target", "_blank");
+  });
+
+  it("[FAILS-OLD] puts the guide on its own 44 px line, sharing the warning guide's rule", () => {
+    renderRooms({ tunnel: tunnel("not_set_up") }, { rows: rows(LOCAL) });
+    const guide = screen.getByRole("link", {
+      name: /How to turn on online sharing/,
+    });
+    expect(guide).toHaveClass("inv-guide");
+    expect(guide).toHaveAttribute("href", ONLINE_SHARING_GUIDE_URL);
+    expect(guide).toHaveAttribute("target", "_blank");
+    expect(guide).toHaveAttribute("rel", "noreferrer");
+    expect(guide).toHaveTextContent("(opens in a new tab)");
+    const css = partial("invite-sheet.css");
+    const line = rule(css, ".share-warning-guide, .inv-guide");
+    expect(line).toMatch(/display:\s*flex/);
+    expect(line).toMatch(/min-block-size:\s*var\(--touch-min\)/);
+    expect(line).toMatch(/max-inline-size:\s*100%/);
+    expect(
+      rule(css, ".share-warning-guide:focus-visible, .inv-guide:focus-visible"),
+    ).toMatch(
+      /outline:\s*var\(--focus-ring-width\) solid var\(--color-accent\)/,
+    );
   });
 
   it("[FAILS-OLD] says the same when no online sharing feature answered", () => {
