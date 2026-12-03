@@ -422,6 +422,12 @@ describe("StageFrame roles", () => {
     expect(
       screen.getByRole("dialog", { name: "Commenter role" }),
     ).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Commenter role" })).toBeNull();
+    expect(localStorage.getItem(key)).toBeNull();
+
+    act(() => useDawStore.getState().setAudioError(null));
+    expect(screen.getByRole("note")).toBeVisible();
     expect(localStorage.getItem(key)).toBeNull();
   });
 
@@ -786,6 +792,37 @@ describe("StageFrame undo tip", () => {
     expect(notes).toHaveLength(1);
     expect(notes[0]).toHaveTextContent("Edit and comment");
     expect(screen.queryByText("Two-finger tap to undo")).toBeNull();
+  });
+
+  it("moves an active Undo tip out of the way of guest audio recovery", async () => {
+    const message = "Shared audio unavailable. Ask the host to check the link.";
+    const undoTip = "Two-finger tap to undo";
+    const seenKey = "sharecut.coachTipSeen.undo";
+    stubViewportShell("phone");
+    localStorage.setItem("sharecut.roleHintSeen.editor", "1");
+    useDawStore
+      .getState()
+      .hydrate(
+        "share:undo-tip-editor",
+        minimalProject({ tracks: [sampleTrack()] }),
+      );
+    useDawStore.setState({
+      guestMode: "edit",
+      stage: "review",
+      shareCapabilities: ["view", "play", "edit"],
+    });
+    mount();
+    cut({ undo: head });
+    expect(screen.getByText(undoTip)).toBeVisible();
+
+    act(() => useDawStore.getState().setAudioError(message));
+    expect(screen.queryByText(undoTip)).toBeNull();
+    expect(screen.getByText(message)).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Retry audio" }));
+    expect(localStorage.getItem(seenKey)).toBeNull();
+
+    act(() => useDawStore.getState().setAudioError(null));
+    expect(screen.getByText(undoTip)).toBeVisible();
   });
 
   it("says nothing to a guest who cannot edit", () => {
