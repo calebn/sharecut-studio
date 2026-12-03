@@ -336,7 +336,7 @@ A touch user sees each gesture hint once, at the moment of first need.
 
 | Tip | Raised by | Shown at |
 | --- | --- | --- |
-| Drag the edges to trim | the first touch that selects an editable clip | drawn on the screen and portaled to `main`, not inside the clip: at the selected clip's start, above it, else below it, else over it past the handle, held inside the lanes' visible window |
+| Drag the edges to trim | the first touch that selects an editable clip | drawn on the screen and portaled to `main`, not inside the clip: at the selected clip's start, above it, else below it, else over it past the handle, held inside the lanes' visible window and never over the floating Edit corner (no clear spot: unshown for that tap, shown on the next) |
 | Drag the handles to adjust | the first touch selection in the Script | beside the end grip, in the pane's text |
 | Two-finger tap to undo | the first toast that offers history Undo, on the phone shell only | at the header's inline end, below the stage's control bar, so no header control or the surface switch is covered |
 | Drag across a lane to select | the first press that arms the Select range toggle, on the tablet and desktop shells | over the toggle |
@@ -367,7 +367,8 @@ A touch user sees each gesture hint once, at the moment of first need.
    docked Range sheet over the corner, so the range tip is not raised there and
    is not spent. The Undo tip covers no control (`e2e-storybook/coach-tip.spec.ts`).
    The trim tip is drawn on the screen, outside the clip, so no lane or the
-   ruler hides it. It never lies over the start handle and wraps inside the
+   ruler hides it. It never lies over the start handle or the floating Edit corner
+   (on every shell, phone, tablet and desktop; it is placed again when the corner resizes, but not when the corner only moves, until the next scroll, resize or render) and wraps inside the
    lanes' window at large text, but it can cover part of a neighbouring lane's
    clip, and the window ignores the floating action bar and bottom sheets. It is
    not raised, nor spent, when no spot shows all of it. Its close button hands

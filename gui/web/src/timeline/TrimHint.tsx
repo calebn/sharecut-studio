@@ -9,7 +9,13 @@ import {
 import { createPortal } from "react-dom";
 import type { CoachHint } from "../system/CoachTip";
 import { CoachTipBubble } from "../system/CoachTipBubble";
-import { placeTrimHint, visibleLanes } from "./trimHintPlace";
+import { useResizeObserver } from "../ui/useResizeObserver";
+import {
+  cornerObstacles,
+  floatingCorner,
+  placeTrimHint,
+  visibleLanes,
+} from "./trimHintPlace";
 
 const MARGIN_REM = 0.5;
 const GAP_REM = 0.25;
@@ -47,6 +53,7 @@ export function TrimHint({
       tip: { width: size.width, height: size.height },
       handle: HANDLE_REM * rem,
       gap: GAP_REM * rem,
+      obstacles: cornerObstacles(clip),
     });
     if (at === null) {
       setSpot(null);
@@ -62,6 +69,10 @@ export function TrimHint({
         : { ...at, maxWidth },
     );
   }, [anchor, onRelease]);
+  useResizeObserver(
+    () => (anchor.current ? floatingCorner(anchor.current) : null),
+    place,
+  );
   const close = () => {
     anchor.current
       ?.querySelector<HTMLElement>(".clip-hit")

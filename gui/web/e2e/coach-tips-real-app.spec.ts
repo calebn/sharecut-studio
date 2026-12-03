@@ -384,6 +384,15 @@ async function expectTipUsable(
     .first()
     .boundingBox();
   if (handle) expect(overlaps(tb, handle)).toBe(false);
+  for (const corner of await page
+    .locator(
+      ".phone-edit-lanes > .edit-corner, .edit-timeline-col > .edit-corner",
+    )
+    .all()) {
+    const cb = await corner.boundingBox();
+    if (cb && cb.width > 0 && cb.height > 0)
+      expect(overlaps(tb, cb), "tip over the Edit corner").toBe(false);
+  }
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= window.innerWidth,
@@ -460,6 +469,28 @@ test.describe("trim tip", () => {
       });
     }
   }
+});
+
+test.describe("trim tip at 320x640", () => {
+  test.use({
+    viewport: { width: 320, height: 640 },
+    hasTouch: true,
+    isMobile: true,
+    reducedMotion: "reduce",
+  });
+  test("the first lane's tip shows and is clear of the Edit corner", async ({
+    page,
+  }) => {
+    await withShareableProject(async (projectPath) => {
+      await openProject(page, projectPath);
+      await phone.showTimeline(page);
+      await tapClip(page, "first");
+      await settled(page);
+      await expect(tip(page, TRIM_TIP)).toBeVisible();
+      await expectTipUsable(page, { width: 320, height: 640 });
+      await shot(page, "trim-tip-320x640-r16-first");
+    });
+  });
 });
 
 test.describe("trim tip on a narrow clip", () => {
