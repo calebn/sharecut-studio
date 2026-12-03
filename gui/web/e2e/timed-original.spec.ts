@@ -440,13 +440,15 @@ function disjointTimedProject(prefix: string, delta = -0.75, offset = 1) {
   return created;
 }
 
-for (const delta of [0, -0.75, 0.75]) {
+for (const delta of [0, -0.75, 0.75, 5]) {
   test(`Original peer output across a timing correction of ${delta} s`, async ({
     page,
   }) => {
     await withShareableProject(
       async (path) => {
-        await page.addInitScript(() => {
+        const resumeStart = delta === 5 ? 6.35 : 2.05;
+        const captureEnd = resumeStart + 0.5;
+        await page.addInitScript((end) => {
           const w = window as Window & { pcm?: unknown[] };
           const samples: unknown[] = [];
           w.pcm = samples;
@@ -473,7 +475,7 @@ for (const delta of [0, -0.75, 0.75]) {
               meter.connect(context.destination);
               const buffer = new Float32Array(meter.fftSize);
               const tick = () => {
-                if (host && host.currentTime > 0.5 && host.currentTime < 2.55) {
+                if (host && host.currentTime > 0.5 && host.currentTime < end) {
                   meter.getFloatTimeDomainData(buffer);
                   const rms = Math.sqrt(
                     buffer.reduce((sum, v) => sum + v * v, 0) / buffer.length,
@@ -485,17 +487,18 @@ for (const delta of [0, -0.75, 0.75]) {
                     muted: this.muted,
                     volume: this.volume,
                     paused: this.paused,
+                    ended: this.ended,
                     state: context?.state,
                   });
                 }
-                if (!host || host.currentTime < 2.6)
+                if (!host || host.currentTime < end + 0.05)
                   requestAnimationFrame(tick);
               };
               requestAnimationFrame(tick);
             }
             return play.call(this);
           };
-        });
+        }, captureEnd);
         await openProject(page, path);
         await setAudition(page, "raw");
         await playButton(page).click();
@@ -504,20 +507,32 @@ for (const delta of [0, -0.75, 0.75]) {
             () =>
               (
                 window as Window & {
-                  pcm?: { lead: number; peer: number; rms: number }[];
+                  pcm?: {
+                    lead: number;
+                    peer: number;
+                    rms: number;
+                    ended: boolean;
+                  }[];
                 }
               ).pcm ?? [],
           );
         await expect
-          .poll(async () => (await pcm()).some((x) => x.lead > 2.4))
+          .poll(async () =>
+            (await pcm()).some((x) => x.lead > captureEnd - 0.1),
+          )
           .toBe(true);
         const rows = await pcm();
+        if (delta === 5) {
+          expect(rows.some(({ lead, ended }) => lead < 6 && ended)).toBe(true);
+        }
         expect(
           rows.every(
             (row, index) => index === 0 || row.lead >= rows[index - 1]!.lead,
           ),
         ).toBe(true);
-        const resumed = rows.filter(({ lead }) => lead > 2.05 && lead < 2.35);
+        const resumed = rows.filter(
+          ({ lead }) => lead > resumeStart && lead < resumeStart + 0.3,
+        );
         expect(
           resumed.every(
             ({ lead, peer }) => Math.abs(peer - (lead + 5 - delta)) < 0.2,
@@ -526,7 +541,7 @@ for (const delta of [0, -0.75, 0.75]) {
         for (const [a, b] of [
           [0.65, 0.9],
           [1.2, 1.55],
-          [2.05, 2.35],
+          [resumeStart, resumeStart + 0.3],
         ]) {
           const band = rows.filter((x) => x.lead > a && x.lead < b);
           expect(band.length).toBeGreaterThan(4);
