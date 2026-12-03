@@ -842,18 +842,24 @@ and a 10 px slop, after the iOS and Android long-press defaults it cites.
   N". Press a little nearer or zoom in to reach the others; a stack of six or
   more same-time comment pins cannot be told apart on touch. One caption names
   the chip under the finger, else the focused chip (the first chip when the fan
-  opens); an envelope point's caption includes its gain, a comment's its author
-  (cut to 16 characters), and the selected target's ends ", selected".
+  opens); after a lift that picks nothing it reads "Tap an item, or tap away"
+  instead, and no chip is ringed, until a finger presses a chip or a key moves
+  focus to another one. An envelope point's caption includes its gain, a
+  comment's its author (cut to 16 characters), and the selected target's ends
+  ", selected".
 - **Commit.** Lifting on a chip replays a tap on its target at the target's own
   position and focuses it. A slide along the target's drag axis grabs it at
   once (see [Drag from a chip](#drag-from-a-chip-1051-round-3)). Resting on a
   chip never grabs, however long (Caleb, 2026-11-04: pausing to read the fan
   must not change what lifting does), so the fan needs no closing ring or
-  hint line. A grab replays the press on the target and forwards the rest of the drag offset
+  arming hint while a finger rests. A grab replays the press on the target and forwards the rest of the drag offset
   by the chip-to-target distance, so the target moves without jumping to the
   finger. Chips take taps on click, so touch, mouse, keyboard and
   assistive-technology presses pick.
-- **Cancel.** Lifting anywhere but a chip leaves the chips open to tap. A tap
+- **Cancel.** Lifting anywhere but a chip leaves the chips open to tap, and the
+  caption says "Tap an item, or tap away" (#4947 F10, Caleb's "Yes",
+  cmsg_01JPrLKppEDPeYGwF77MLf6JLF25SYVP4zxPZmoM7TG2Pj). The caption wraps to
+  two lines at large text rather than cutting the hint short. A tap
   on the dimmed timeline, Escape, a second finger before the hold ends, or
   `pointercancel` closes the chooser or drops the hold with no change; the
   closing tap's click is swallowed. Focus leaving the fan (an app switch, the
@@ -876,8 +882,12 @@ The chooser is a `role="menu"` of `menuitem` chips named "<Kind>, <label>", or
 by the label alone when it starts with "<Kind> at", for example "Trim start at
 00:03.000". The selected target is no longer
 marked on its chip; its label ends ", selected" instead. It announces "N
-targets here" ("N targets here, showing 5 of N" past five), moves with
-Left/Right/Home/End, and Escape or Tab out closes it.
+targets here" ("N targets here, showing 5 of N" past five) and, once per open,
+"Tap an item, or tap away" after a lift that picks nothing; `pointercancel` and
+a second finger close it without that line. The polite region is single and
+atomic, so a lift right after the open can replace the count before it is read;
+the menu's name still carries it. It moves with Left/Right/Home/End, and Escape
+or Tab out closes it.
 `ui/useMenuKeyboard.ts` owns that keyboard and focus contract for every popup
 menu, so the chooser adds no keydown listener.
 
