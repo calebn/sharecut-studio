@@ -39,6 +39,58 @@ describe("staleRenderBreakdown", () => {
     expect(b.invalidations).toEqual([]);
   });
 
+  it("keeps the mix up to date while only the transcript is out of date (#2362)", () => {
+    const b = staleRenderBreakdown(
+      minimalProject({
+        tracks: [
+          {
+            id: "host",
+            label: "Host",
+            role: "dialogue",
+            speaker: null,
+            gain_db: 0,
+            muted: false,
+            duration_sec: 60,
+            fx_count: 0,
+            stem_is_fresh: true,
+          },
+        ],
+        render_status: {
+          needs_rerender: false,
+          reconciliation: { stale: true },
+          premix: { exists: true, stale_vs_stems: false },
+          invalidations: [],
+        },
+      }),
+    );
+    expect(b.stale).toBe(false);
+    expect(b.summary).toBe("Mix up to date");
+    expect(b.reconcileStale).toBe(true);
+    expect(b.detail).toBe("Transcript out of date");
+    expect(mixRebuildKey(b)).toBeNull();
+    expect(b.renderBehind).toBe(false);
+  });
+
+  it("keeps stale and renderBehind the same whatever the transcript says", () => {
+    for (const reconcile of [true, false]) {
+      for (const needs of [true, false]) {
+        const b = staleRenderBreakdown(
+          minimalProject({
+            tracks: [],
+            render_status: {
+              needs_rerender: needs,
+              reconciliation: { stale: reconcile },
+              premix: { exists: true, stale_vs_stems: needs },
+              invalidations: [],
+            },
+          }),
+        );
+        expect(b.stale).toBe(b.renderBehind);
+        expect(b.stale).toBe(needs);
+      }
+    }
+  });
+
   it("treats a never-rendered project as fresh (#78)", () => {
     const b = staleRenderBreakdown(
       minimalProject({
@@ -450,7 +502,7 @@ describe("mixRebuildKey", () => {
     const b = staleRenderBreakdown(
       project({ reconciliation: { stale: true } }),
     );
-    expect(b.stale).toBe(true);
+    expect(b.stale).toBe(false);
     expect(b.renderBehind).toBe(false);
     expect(mixRebuildKey(b)).toBeNull();
   });

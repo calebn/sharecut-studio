@@ -80,6 +80,8 @@ export type ReadinessFacts = {
   comments: { resolved: number; total: number };
   unsureWordsLeft: number | "pending" | "failed";
   mixUpToDate: boolean;
+  /** The mix is current but the transcript is not; the Mix row says so. */
+  transcriptOutOfDate?: boolean;
   /** Without it the Loudness row is left out. */
   loudness?: LoudnessId;
   /** Measured by the last export, in LUFS. */
@@ -149,7 +151,11 @@ export function readinessRows(facts: ReadinessFacts): ReadinessRow[] {
       id: "mix",
       state: facts.mixUpToDate ? "done" : "needs-you",
       title: "Mix up to date",
-      detail: facts.mixUpToDate ? "Current" : "Edited since the last mix",
+      detail: facts.mixUpToDate
+        ? facts.transcriptOutOfDate
+          ? "Transcript out of date"
+          : "Current"
+        : "Edited since the last mix",
       fix: facts.mixUpToDate
         ? undefined
         : { label: "Refresh mix", stage: "edit", target: "mix" },

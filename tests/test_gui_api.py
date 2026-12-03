@@ -2695,7 +2695,9 @@ def test_api_pipeline_render_preview(minimal_project, monkeypatch) -> None:
 
     seen: list[object] = []
 
-    def fake_preview(self, *, rerender=True, progress=None, cancel_check=None):
+    def fake_preview(
+        self, *, rerender=True, progress=None, cancel_check=None, defer_reconcile=False
+    ):
         seen.append(cancel_check)
         if progress is not None:
             progress.start("render", "Render preview", total=1)
@@ -2854,7 +2856,9 @@ def test_api_pipeline_render_preview_marks_error_when_ok_false(
 
     from podcast_mcp.gui.server import create_app
 
-    def fake_preview(self, *, rerender=True, progress=None, cancel_check=None):
+    def fake_preview(
+        self, *, rerender=True, progress=None, cancel_check=None, defer_reconcile=False
+    ):
         return {"ok": False, "path": None}
 
     monkeypatch.setattr(
@@ -2885,7 +2889,9 @@ def test_api_pipeline_render_preview_conflict(minimal_project, monkeypatch) -> N
     started = threading.Event()
     release = threading.Event()
 
-    def blocking_preview(self, *, rerender=True, progress=None, cancel_check=None):
+    def blocking_preview(
+        self, *, rerender=True, progress=None, cancel_check=None, defer_reconcile=False
+    ):
         started.set()
         release.wait(timeout=5)
         return {"ok": True}
@@ -2918,7 +2924,9 @@ def test_pipeline_job_manager_retains_finished_for_get_job(minimal_project, monk
 
     from podcast_mcp.gui.server import create_app
 
-    def fake_preview(self, *, rerender=True, progress=None, cancel_check=None):
+    def fake_preview(
+        self, *, rerender=True, progress=None, cancel_check=None, defer_reconcile=False
+    ):
         return {"ok": True}
 
     monkeypatch.setattr(

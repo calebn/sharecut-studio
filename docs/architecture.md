@@ -288,7 +288,7 @@ Any operation that can change what the listener hears must keep per-track transc
 | Hook | When it runs | What happens |
 |------|----------------|--------------|
 | [`run_mutation`](../src/podcast_mcp/project/history/session.py) | Every `ProjectWorkspace.mutate` (cuts, FX, gain, timeline ops, etc.) | Marks stale when `audio_state_fingerprint()` changes; reconciles only if stems already match the new state (rare — follow FX/cuts with `render_preview`) |
-| [`rerender_preview`](../src/podcast_mcp/services/pipeline/preview.py) | After `assemble_timeline` (+ music mix) | Auto-reconciles when `analysis.reconcile_on_render` is true (default) and `transcript_mode` is not `off` |
+| [`rerender_preview`](../src/podcast_mcp/services/pipeline/preview.py) | After `assemble_timeline` (+ music mix) | Auto-reconciles when `analysis.reconcile_on_render` is true (default) and `transcript_mode` is not `off`. The Studio render job (`render_preview(defer_reconcile=True)`) returns at premix time with the project reconcile-stale, then `reconcile_background.py` reconciles in a daemon thread under `render_lock`, only while `audio_state_fingerprint` is still the render's; a transcript gate reconciles first and inline. CLI, MCP and other callers reconcile inline. Only `start_export` waits (full, named-target and range exports, host and guest); bounce and DAW session export do not. It waits up to the export's 120 s deadline, then refuse with "still updating". A failed or lost thread leaves the project reconcile-stale, and only the pipeline step `export_deliverables` (CLI, MCP) warns about it in `export_qc.json`; the Studio export neither writes nor shows that file, so it succeeds silently and the Deliver Mix row detail "Transcript out of date" is the only GUI signal. Recovery is the next audio edit, Refresh mix, or a CLI/MCP reconcile (#2362) |
 | [`PipelineRunner`](../src/podcast_mcp/pipeline/runner.py) | Audio-affecting pipeline steps | Marks stale; full pipeline runs `reconcile_transcript` after `render_dialogue_stems` (pass 1) and after `assemble_timeline` (pass 2) |
 | [`reconcile_transcript`](../src/podcast_mcp/pipeline/steps.py) pipeline step | Pass 1 and pass 2 in ordered pipeline | Same engine as `reconcile_transcript_tool` |
 
@@ -301,7 +301,7 @@ Implementation entry point: `maybe_auto_reconcile()` in [`edits/transcript_recon
 | Setting | Default | Effect |
 |---------|---------|--------|
 | `transcript_mode` | `reconcile` | Updates audibility metadata **and** suppresses inaudible/bleed words; rebuilds combined |
-| `reconcile_on_render` | `true` | Reconcile automatically after every preview render |
+| `reconcile_on_render` | `true` | Reconcile after every preview render: inline, or right after the Studio render job returns (#2362) |
 | `transcript_mode: flag` | — | Tag audibility only; no suppressions (use `--dry-run` on CLI to preview without applying) |
 | `transcript_mode: off` | — | Disables automatic and manual audibility reconciliation |
 

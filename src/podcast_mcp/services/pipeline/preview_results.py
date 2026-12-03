@@ -8,3 +8,5 @@ class PreviewRender(TypedDict):
     ok: bool
     edit_count: int
     reconciliation: NotRequired[dict[str, Any]]
+    reconciliation_deferred: NotRequired[bool]
+    reconcile_fingerprint: NotRequired[str]

@@ -52,7 +52,7 @@ export_deliverables
 
 `precorrect_transcript` runs **once** (after pass 1 reconcile). Pass 2 reconcile updates suppression metadata only. Precorrect apply resets `artifacts/transcript_refine_status.json` to **pending**.
 
-Pass 2 reconcile, and the reconcile a premix render runs, change only
+Pass 2 reconcile, and the reconcile a premix render runs (Studio's render job defers it to right after the mix is ready), change only
 audibility flags, so they never stale a refine decision (see
 [§ What stales a refine decision](#what-stales-a-refine-decision)).
 
@@ -584,7 +584,7 @@ Focus/tighten/NL service entry points also call the same assert so agents cannot
 | Correcting or replacing word text (`correct_word`, `correct_phrase`, replace, precorrect apply) | Yes |
 | Re-transcription or any other ASR change to word text | Yes |
 | Approving a Tighten, focus, or NL cut; ripple or punch deletes; apply-all | No. The removed words are archived and still count |
-| A render's reconcile (`play --rerender`, pending preview, Refresh), pass 2 reconcile, and `suppressed`, `audibility_status`, or `ignored` changes | No |
+| A render's reconcile (`play --rerender`, pending preview, Refresh; Studio's render job runs it right after the mix is ready), pass 2 reconcile, and `suppressed`, `audibility_status`, or `ignored` changes | No |
 | Word timing and clip placement | No |
 
 A host who waives once can approve hits one at a time, apply all, and render without re-waiving.
@@ -707,7 +707,7 @@ be at least 0.
 
 **Focus theme wrong / “Budapest” in outline** — Precorrect + agent refine were skipped or `show_glossary.yaml` missing.
 
-**Reconciliation stale** — Run `assemble_timeline` or `render_preview` after FX/edits; pass 2 reconcile runs automatically in full pipeline.
+**Reconciliation stale** — Studio's mix rebuild finishes first and reconciles right after, so the transcript can stay out of date after **Mix up to date** until the reconcile finishes (it grows with episode length): Deliver's Mix row reads **Transcript out of date**, and an export waits for it. If that reconcile fails, the project stays stale; only the pipeline step `export_deliverables` (CLI, MCP) warns in `export_qc.json`, the Studio export succeeds silently, and the Deliver Mix row detail **Transcript out of date** is the only GUI signal, so recovery is the next audio edit, **Refresh mix**, or a CLI/MCP reconcile. Otherwise run `assemble_timeline` or `render_preview` after FX/edits; pass 2 reconcile runs automatically in full pipeline.
 
 **Optional second precorrect** — Only if FX materially changes cross-track overlap text; not part of default pipeline.
 

@@ -126,6 +126,7 @@ export type DeliverFactsInput = {
   comments: readonly { resolved: boolean }[];
   unsureWordsLeft: ReadinessFacts["unsureWordsLeft"];
   mixUpToDate: boolean;
+  transcriptOutOfDate?: boolean;
   chapterCount: number;
   removedSeconds: number;
 };
@@ -142,6 +143,7 @@ export function deliverFacts(input: DeliverFactsInput): ReadinessFacts {
     },
     unsureWordsLeft: input.unsureWordsLeft,
     mixUpToDate: input.mixUpToDate,
+    ...(input.transcriptOutOfDate ? { transcriptOutOfDate: true } : {}),
     chapters: input.chapterCount,
     editsSaved: input.removedSeconds,
   };

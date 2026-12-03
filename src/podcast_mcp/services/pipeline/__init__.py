@@ -64,6 +64,7 @@ if TYPE_CHECKING:
         validate_whisper_model,
     )
     from podcast_mcp.services.pipeline.preview import render_preview_result, rerender_preview
+    from podcast_mcp.services.pipeline.reconcile_background import reconcile_pending
     from podcast_mcp.services.pipeline.run_intent import PipelineRetryUnavailable, PipelineRunIntent
     from podcast_mcp.services.pipeline.service import (
         AudioExportResult,
@@ -119,6 +120,7 @@ __all__ = [
     "pipeline_step_states",
     "prosody_params_for",
     "read_export_settings",
+    "reconcile_pending",
     "render_preview_result",
     "rerender_preview",
     "resolve_whisper_model",
@@ -172,6 +174,7 @@ _MODULE_BY_NAME = {
     "validate_part_request": "service",
     "render_preview_result": "preview",
     "rerender_preview": "preview",
+    "reconcile_pending": "reconcile_background",
     "component_status": "bootstrap",
     "run_bootstrap": "bootstrap",
     "uninstall_model": "bootstrap",

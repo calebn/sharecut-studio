@@ -422,6 +422,123 @@ def test_export_refused_while_the_mix_rebuild_outlasts_the_wait_says_to_retry(
     assert "Try again" in res.text
 
 
+def test_export_waits_while_a_background_reconcile_is_pending(minimal_project, monkeypatch) -> None:
+    pending = {"left": 3}
+
+    def reconcile_pending(_path) -> bool:
+        pending["left"] -= 1
+        return pending["left"] > 0
+
+    monkeypatch.setattr("podcast_mcp.services.jobs.manager.reconcile_pending", reconcile_pending)
+    monkeypatch.setattr("podcast_mcp.services.jobs.manager.RECONCILE_POLL_S", 0.0)
+    mgr = JobManager()
+    seen: list[str] = []
+    monkeypatch.setattr(mgr, "_spawn", lambda *_a, **_k: seen.append("spawn") or "job")
+
+    assert mgr.start_export(Path(minimal_project)) == "job"
+    assert pending["left"] == 0
+    assert seen == ["spawn"]
+
+
+def test_export_that_does_not_wait_for_a_rebuild_still_waits_for_a_reconcile(
+    minimal_project, monkeypatch
+) -> None:
+    pending = {"left": 3}
+
+    def reconcile_pending(_path) -> bool:
+        pending["left"] -= 1
+        return pending["left"] > 0
+
+    monkeypatch.setattr("podcast_mcp.services.jobs.manager.reconcile_pending", reconcile_pending)
+    monkeypatch.setattr("podcast_mcp.services.jobs.manager.RECONCILE_POLL_S", 0.0)
+    mgr = JobManager()
+    seen: list[str] = []
+    monkeypatch.setattr(mgr, "_spawn", lambda *_a, **_k: seen.append("spawn") or "job")
+
+    assert mgr.start_export(Path(minimal_project), wait_for_rebuild=False) == "job"
+    assert pending["left"] == 0
+    assert seen == ["spawn"]
+
+
+def test_guest_export_waits_for_a_background_reconcile(minimal_project, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from podcast_mcp.services.collaboration.guest_project_ops import guest_start_export
+
+    pending = {"left": 3}
+
+    def reconcile_pending(_path) -> bool:
+        pending["left"] -= 1
+        return pending["left"] > 0
+
+    monkeypatch.setattr("podcast_mcp.services.jobs.manager.reconcile_pending", reconcile_pending)
+    monkeypatch.setattr("podcast_mcp.services.jobs.manager.RECONCILE_POLL_S", 0.0)
+    mgr = JobManager()
+    seen: list[str] = []
+    monkeypatch.setattr(
+        mgr,
+        "_spawn",
+        lambda *_a, **_k: (
+            seen.append("spawn")
+            or Job(
+                id="j",
+                project_path=str(minimal_project),
+                from_step=None,
+                only_step=None,
+                status="queued",
+                started_at=1.0,
+                kind="export",
+            )
+        ),
+    )
+
+    guest_start_export(mgr, SimpleNamespace(path=Path(minimal_project)), "guest", None)
+
+    assert pending["left"] == 0
+    assert seen == ["spawn"]
+
+
+@pytest.mark.parametrize("wait_for_rebuild", [True, False])
+def test_export_refused_while_a_background_reconcile_outlasts_the_wait(
+    minimal_project, monkeypatch, wait_for_rebuild
+) -> None:
+    monkeypatch.setattr("podcast_mcp.services.jobs.manager.reconcile_pending", lambda _p: True)
+    monkeypatch.setattr("podcast_mcp.services.jobs.manager.EXPORT_PREVIEW_WAIT_S", 0.0)
+    mgr = JobManager()
+
+    with pytest.raises(RuntimeError, match="still updating") as raised:
+        mgr.start_export(Path(minimal_project), wait_for_rebuild=wait_for_rebuild)
+
+    assert "mix" not in str(raised.value)
+
+
+def test_render_preview_job_defers_the_reconcile(minimal_project, monkeypatch) -> None:
+    kwargs_seen: list[dict] = []
+
+    class _Service:
+        def __init__(self, _ws) -> None:
+            pass
+
+        def render_preview(self, **kwargs):
+            kwargs_seen.append(kwargs)
+            return {"ok": True}
+
+    monkeypatch.setattr(
+        "podcast_mcp.services.jobs.manager.ProjectWorkspace.open",
+        lambda _p, **_kwargs: object(),
+    )
+    monkeypatch.setattr("podcast_mcp.services.jobs.manager.PipelineService", _Service)
+    mgr = JobManager()
+
+    job = mgr.start_render_preview(Path(minimal_project))
+    mgr.wait(job, timeout=5)
+
+    assert job.status == "ok"
+    assert len(kwargs_seen) == 1
+    assert kwargs_seen[0]["defer_reconcile"] is True
+    assert kwargs_seen[0]["rerender"] is True
+
+
 def test_slot_busy_refusal_uses_user_wording(minimal_project) -> None:
     mgr = JobManager()
     mgr._job = Job(

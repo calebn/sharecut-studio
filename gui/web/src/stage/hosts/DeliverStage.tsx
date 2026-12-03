@@ -488,6 +488,7 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
           ? "failed"
           : "pending",
     mixUpToDate: !breakdown.stale && !breakdown.premixMissing,
+    transcriptOutOfDate: breakdown.reconcileStale,
     chapterCount: page.chapters.length,
     removedSeconds: project.edit_impact.total_removed_sec,
   });

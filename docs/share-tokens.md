@@ -812,9 +812,9 @@ rewritten and is left as it was); omitting `formats` runs the host's whole expor
 including its bitrates, sample rate, channels and extra FFmpeg arguments. Any Editor can
 cancel any export of the project, including one the host started, and sees it in the
 listing. Starting spends host CPU, so it needs `PODCAST_GUEST_RENDER`; the twins do not, and
-cancel works with the flag off. The start never waits: a busy slot, including a mix rebuild of
+cancel works with the flag off. The start does not wait for a mix rebuild: a busy slot, including a mix rebuild of
 the same project, answers 409 `job_running` with the fixed copy at once (the owner route
-still waits for a rebuild). The job view says only running, done or failed ("Export failed", whatever the cause);
+still waits for a rebuild). It does wait up to 120 s while a background transcript reconcile of the project is pending, then answers 409 `job_running` "The transcript is still updating. Try again when it finishes." The job view says only running, done or failed ("Export failed", whatever the cause);
 the job view carries no paths, and the files come from the listing and download twins above.
 Bounce (it names track ids, the raw stems exception) stays host-only here.
 

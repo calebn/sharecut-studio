@@ -191,11 +191,8 @@ export function staleRenderBreakdown(
   const reconcileStale = Boolean(rs.reconciliation?.stale);
   // Freshness flags (needs_rerender / stem hashes / premix) are authoritative.
   // Invalidations are diagnostic only — do not mark stale from the journal alone.
-  const stale =
-    Boolean(rs.needs_rerender) ||
-    reconcileStale ||
-    staleTrackIds.length > 0 ||
-    premixBehind;
+  const renderBehind =
+    Boolean(rs.needs_rerender) || staleTrackIds.length > 0 || premixBehind;
 
   const allStaleAreWholeTrack =
     staleTrackIds.length > 0 &&
@@ -205,7 +202,7 @@ export function staleRenderBreakdown(
     regionalOnlyTrackIds.length === 0;
 
   const parts: string[] = [];
-  if (stale && invalidations.length) {
+  if (renderBehind && invalidations.length) {
     const reasons = [...new Set(invalidations.map((i) => i.reason))];
     const regionalCount = invalidations.filter(isRegional).length;
     if (regionalCount) {
@@ -217,7 +214,7 @@ export function staleRenderBreakdown(
     if (wholeReasons.length) {
       parts.push(wholeReasons.map(reasonChipLabel).join(", "));
     }
-  } else if (stale && staleTrackIds.length) {
+  } else if (renderBehind && staleTrackIds.length) {
     parts.push(`Stale stems: ${staleTrackIds.join(", ")}`);
   }
   if (premixMissing) {
@@ -234,11 +231,8 @@ export function staleRenderBreakdown(
 
   const detail = parts.filter((p) => p !== MIX_MISSING_LABEL).join(" · ");
 
-  const renderBehind =
-    Boolean(rs.needs_rerender) || staleTrackIds.length > 0 || premixBehind;
-
   return {
-    stale,
+    stale: renderBehind,
     staleTrackIds,
     premixMissing,
     premixStaleVsStems,
@@ -250,7 +244,7 @@ export function staleRenderBreakdown(
     wholeTrackIds: [...wholeTrackIds],
     regionalOnlyTrackIds,
     allStaleAreWholeTrack,
-    summary: stale
+    summary: renderBehind
       ? parts.length
         ? parts.join(" · ")
         : MIX_STALE_LABEL
