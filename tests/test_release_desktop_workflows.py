@@ -93,6 +93,34 @@ def test_reusable_workflow_declares_call_inputs_and_secrets() -> None:
     assert "Signing summary" in steps
 
 
+def test_desktop_can_dispatch_unsigned_packaged_cli_smoke() -> None:
+    workflow = load_github_yaml(DESKTOP_CHECK)
+    dispatch = workflow["on"]["workflow_dispatch"] or {}
+    assert "packaged-cli" in dispatch.get("inputs", {})
+    option = dispatch["inputs"]["packaged-cli"]
+    assert option["type"] == "boolean"
+    assert option["default"] is False
+    smoke = workflow["jobs"]["packaged-cli-smoke"]
+    assert smoke["if"] == "${{ github.event_name == 'workflow_dispatch' && inputs.packaged-cli }}"
+    assert smoke["uses"] == "./.github/workflows/release-desktop-build.yml"
+    assert smoke["permissions"] == {"contents": "read", "actions": "write"}
+    assert smoke["with"] == {"platforms": "windows,macos-intel,macos-arm64"}
+    assert "secrets" not in smoke
+
+
+def test_release_runs_packaged_cli_smoke_after_signing_cleanup_before_upload() -> None:
+    steps = load_github_yaml(BUILD)["jobs"]["bundle"]["steps"]
+    names = [step.get("name") for step in steps]
+    assert "Smoke packaged CLI" in names
+    smoke = steps[names.index("Smoke packaged CLI")]
+    assert smoke["if"] == "matrix.bundle == 'app' || matrix.bundle == 'nsis'"
+    assert smoke["run"] == 'python scripts/desktop/smoke_packaged_cli.py "$BUNDLE_KIND"'
+    assert smoke["env"] == {"BUNDLE_KIND": "${{ matrix.bundle }}"}
+    assert names.index("Clean up Apple keychain") < names.index("Smoke packaged CLI")
+    assert names.index("Clean up Windows signing material") < names.index("Smoke packaged CLI")
+    assert names.index("Smoke packaged CLI") < names.index("Upload installer")
+
+
 def run_platform_plan(tmp_path: Path, platforms: str) -> tuple[subprocess.CompletedProcess, dict]:
     steps = load_github_yaml(BUILD)["jobs"]["verify-source"]["steps"]
     plan = next(step for step in steps if step.get("name") == "Plan platform matrix")
