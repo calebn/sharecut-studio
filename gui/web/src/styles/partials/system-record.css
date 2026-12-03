@@ -2110,12 +2110,13 @@ html:not([data-shell="phone"], [data-shell="tablet"])
 }
 
 .sys-declined {
+  container: sys-declined / size;
   position: absolute;
   inset: 0;
   z-index: var(--z-overlay);
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
+  overflow-y: auto;
 }
 
 .sys-declined-scrim {
@@ -2136,6 +2137,7 @@ html:not([data-shell="phone"], [data-shell="tablet"])
   gap: var(--space-4);
   box-sizing: border-box;
   min-block-size: 4.5rem;
+  margin-block-start: auto;
   padding-block: var(--space-3);
   padding-inline: var(--space-5);
   padding-block-end: max(var(--space-3), env(safe-area-inset-bottom));
@@ -2144,10 +2146,8 @@ html:not([data-shell="phone"], [data-shell="tablet"])
   color: var(--color-text-primary);
 }
 
-/* The looking-in line sits directly on top of the bar, out of its flow, in the
-   bar's own surface: it grows upward from the bar's padding edge (so it covers
-   the bar's top rule and the two read as one surface), never moves anything in
-   the bar, and is above the veil so it is not greyed. */
+/* In the default layout, the looking-in line grows above the bar's padding
+   edge. It covers the top rule so both read as one surface above the veil. */
 .sys-declined-looking-in {
   position: absolute;
   inset-block-end: 100%;
@@ -2166,9 +2166,8 @@ html:not([data-shell="phone"], [data-shell="tablet"])
   overflow-wrap: anywhere;
 }
 
-/* The line covers the bar's top border, which is where the shared focus ring
-   falls, so with a line the ring is drawn inside the bar instead, its outer
-   edge on the padding box. */
+/* The default notice covers the outer focus ring. An inset ring also stays
+   visible when the bar scrolls in the compact layout. */
 .sys-declined-bar:has(> .sys-declined-looking-in):focus-visible {
   outline: var(--focus-ring-width) solid var(--color-accent);
   outline-offset: calc(-1 * (var(--focus-ring-width) + 1px));
@@ -2204,6 +2203,32 @@ html:not([data-shell="phone"], [data-shell="tablet"])
 .sys-declined-bar .primary {
   flex: none;
   min-block-size: var(--touch-min);
+}
+
+@container sys-declined ((inline-size < 14rem) and (block-size < 15rem)) or (
+  (inline-size < 16rem) and (block-size < 10rem)
+) {
+  .sys-declined-bar {
+    display: grid;
+    flex: none;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--space-1) var(--space-3);
+    min-block-size: 0;
+    padding-block-start: var(--space-1);
+    padding-inline: var(--space-3);
+  }
+
+  .sys-declined-looking-in {
+    grid-column: 1 / -1;
+    position: static;
+    padding: 0;
+    border-block-start: 0;
+  }
+
+  .sys-declined-bar .primary {
+    grid-column: 1 / -1;
+    justify-self: end;
+  }
 }
 
 /* Room full: the occupants' avatars under the line. */

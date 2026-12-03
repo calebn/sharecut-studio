@@ -48,7 +48,7 @@ export function DeclinedScrim({
       <div className="sys-declined-scrim" aria-hidden="true" />
       <section
         ref={barRef}
-        tabIndex={-1}
+        tabIndex={disabledReason ? 0 : -1}
         className="sys-declined-bar"
         aria-label={text.label}
       >

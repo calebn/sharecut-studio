@@ -7,6 +7,7 @@ import { expectNoA11yViolations } from "../test/a11y";
 import { notesNaming, readableText } from "../test/readableText";
 import { SRC_ROOT } from "../test/sourceFiles";
 import { stubViewportShell } from "../test/viewportShell";
+import { DeclinedScrim, type DeclinedScrimProps } from "./DeclinedScrim";
 import type { NoteItem } from "./notesRailModel";
 import { RoomView, type RoomViewProps } from "./RoomView";
 import type { RoomPerson } from "./roomViewModel";
@@ -781,6 +782,35 @@ describe("RoomView as the host", () => {
       expect(
         screen.getByRole("region", { name: "Not being recorded" }),
       ).toHaveFocus();
+    });
+
+    it("keeps keyboard access to the bar when a take holds Join", async () => {
+      const props: DeclinedScrimProps = {
+        seat: "guest",
+        lookingIn: "Someone with the producer link is looking in",
+        phase: { kind: "waiting", host: "Maya" },
+        onJoin: vi.fn(),
+      };
+      const { rerender } = render(<DeclinedScrim {...props} />);
+      const bar = screen.getByRole("region", { name: "Not being recorded" });
+      const join = screen.getByRole("button", { name: "Join recording" });
+      expect(join).toHaveFocus();
+
+      rerender(<DeclinedScrim {...props} phase={LIVE} />);
+      expect(join).toBeDisabled();
+      join.blur();
+      await userEvent.tab();
+      expect(bar).toHaveFocus();
+
+      const twoLookers = "2 people with the producer link are looking in";
+      rerender(
+        <DeclinedScrim {...props} phase={LIVE} lookingIn={twoLookers} />,
+      );
+      expect(bar).toHaveFocus();
+      rerender(<DeclinedScrim {...props} lookingIn={twoLookers} />);
+      expect(bar).toHaveFocus();
+      await userEvent.tab();
+      expect(join).toHaveFocus();
     });
 
     it("closes the phone Comments sheet when the viewer declines", async () => {

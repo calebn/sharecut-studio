@@ -803,6 +803,7 @@ describe("the looking-in line under the Declined bar", () => {
   const WAITING: RoomPhase = { kind: "waiting", host: "Maya" };
   for (const [width, height] of [
     [414, 330],
+    [448, 300],
     [320, 400],
   ] as const) {
     for (const [label, seat, phase] of [
