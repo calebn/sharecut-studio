@@ -710,7 +710,7 @@ class ShareService:
             self.sweep_pending()
             assert_no_open_take(self.ws.project)
             left = unsaved_takes(self.ws.project)
-            landed: dict[str, Any] | None = None
+            landed: Mapping[str, Any] | None = None
             if land_first and left.takes:
                 # Bad arguments fail before anything lands.
                 parse_session_target(target)
