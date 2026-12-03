@@ -731,12 +731,30 @@ def _needles(path: str) -> list[re.Pattern[str]]:
     return [re.compile(needle) for needle in needles]
 
 
+TREE_WALK_RE = re.compile(r"\.r?glob\(|os\.walk|walk_packages|ls-files")
+SRC_LITERAL_RE = re.compile(r"""["']src(?:/[^"']*)?["']""")
+
+
+def _src_tree_guards(sources: dict[str, str]) -> set[str]:
+    """Test paths whose source walks the tree and names a quoted src path."""
+    return {
+        path
+        for path, source in sources.items()
+        if path != "tests/test_ci_plan.py"
+        and "ci_plan" not in source
+        and TREE_WALK_RE.search(source)
+        and SRC_LITERAL_RE.search(source)
+    }
+
+
 def changed_tests(changed: Sequence[str], root: Path = ROOT) -> list[str] | None:
     """Pytest files a diff can reach, or None when it reaches too many to be a smoke set.
 
     A changed test file runs. So does every test that names a changed path, the dotted
     module of a changed source file, or a changed script it loads or imports. The
     promotion run keeps the full suite, so a missed link costs a night, not a release.
+    Guards that walk the src tree are selected on any src change; the promotion full run is
+    the backstop for the ones that heuristic misses.
     """
     if any(path in SUITE_WIDE_PATHS or Path(path).name in SUITE_WIDE_NAMES for path in changed):
         return None
@@ -764,6 +782,8 @@ def changed_tests(changed: Sequence[str], root: Path = ROOT) -> list[str] | None
             source, script_stems
         ):
             selected.add(test_path)
+    if any(path.startswith("src/") for path in changed):
+        selected |= _src_tree_guards(sources)
     # The planner's own tests quote paths as fixtures, so they vouch for nothing.
     witnesses = {name: src for name, src in sources.items() if "ci_plan" not in src}
     # A file that no test names and no docs or web subset owns cannot be vouched for by a
