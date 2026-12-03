@@ -294,12 +294,22 @@ export function AvatarStackView({
           onUnfollow={() => {
             (onUnfollow ?? (() => onFollow(followed.id)))();
             requestAnimationFrame(() => {
-              const faces =
-                root.current?.querySelectorAll<HTMLElement>(".avatar-face");
-              const own = Array.from(faces ?? []).find(
-                (face) => face.dataset.person === followed.id,
+              const header = root.current;
+              if (!header) return;
+              const faces = Array.from(
+                header.querySelectorAll<HTMLButtonElement>(".avatar-face"),
               );
-              (own?.offsetParent ? own : faces?.[0])?.focus();
+              const own = faces.find(
+                (face) =>
+                  face.dataset.person === followed.id && face.offsetParent,
+              );
+              const target =
+                own ??
+                Array.from(
+                  header.querySelectorAll<HTMLButtonElement>(".avatar-more"),
+                ).find((trigger) => trigger.offsetParent) ??
+                faces[0];
+              target?.focus();
             });
           }}
         />
