@@ -278,6 +278,33 @@ describe("useToastDock", () => {
     expect(bottom * 16).toBe(window.innerHeight - 690 + 8);
   });
 
+  it("clears the phone Edit dock and the Inspect grip above it", () => {
+    document.documentElement.dataset.shell = "phone";
+    const { readBottom } = mountRegion();
+    box("stage-frame-tabs", 792, 844);
+    box("stage-frame-player", 738, 792);
+    const dock = box("edit-dock", 682, 738);
+
+    expect(readBottom()).toBe(window.innerHeight - 682 + 8);
+    const grip = box("sys-actions-grip", 638, 686, 173, 217);
+    dock.append(grip);
+    expect(readBottom()).toBe(window.innerHeight - 638 + 8);
+  });
+
+  it("does not reserve a floor for an Edit dock hidden behind the Inspector", () => {
+    document.documentElement.dataset.shell = "phone";
+    const { readBottom } = mountRegion();
+    box("stage-frame-tabs", 792, 844);
+    box("stage-frame-player", 738, 792);
+    const dock = box("edit-dock", 682, 738);
+    dock.style.visibility = "hidden";
+    dock.append(box("sys-actions-grip", 638, 686, 173, 217));
+
+    expect(readBottom()).toBe(window.innerHeight - 738 + 8);
+    box("bottom-sheet bottom-sheet--half", 395, 738);
+    expect(readBottom()).toBe(window.innerHeight - 395 + 8);
+  });
+
   it("rests above the Room dock when a full sheet leaves no free band", () => {
     document.documentElement.dataset.shell = "phone";
     const { readBottom } = mountRegion();
