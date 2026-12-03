@@ -777,3 +777,29 @@ def test_ci_temporary_storage_preflight_validates_without_changing_permissions(
         } == permissions
         if mode != 0o700:
             assert "RegistryPrivacyError" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("affinity_setup", "expected"),
+    [
+        ('setattr(os, "sched_getaffinity", lambda _pid: {0, 1})', "2"),
+        ('if hasattr(os, "sched_getaffinity"): delattr(os, "sched_getaffinity")', "unavailable"),
+    ],
+)
+def test_pytest_context_reports_cpu_affinity_when_available(
+    tmp_path: Path, affinity_setup: str, expected: str
+) -> None:
+    steps = load_github_yaml(WORKFLOW)["jobs"]["pytest-shard"]["steps"]
+    step = next(step for step in steps if step.get("name") == "Record pytest run context")
+    code = step["run"].split("<<'PY'\n", 1)[1].split("\nPY", 1)[0]
+    private_temp = tmp_path / "private"
+    private_temp.mkdir(mode=0o700)
+    result = subprocess.run(
+        [sys.executable, "-c", f"import os\n{affinity_setup}\n{code}"],
+        env={**os.environ, "TMPDIR": str(private_temp), "COVERAGE_CORE": "ctrace"},
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert f"CPU affinity count: {expected}" in result.stdout.splitlines()
