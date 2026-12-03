@@ -769,6 +769,46 @@ test.describe("End room from the Record header", () => {
     });
   }
 
+  test("360x640 live phase at 200% text: every offered Comments height moves the sheet", async ({
+    browser,
+  }) => {
+    test.slow();
+    await inLiveSheet(browser, [360, 640], 200, async ({ host, sheet }) => {
+      const close = sheet.getByRole("button", { name: "Close" });
+      const collapse = sheet.getByRole("button", { name: "Collapse to strip" });
+      const expand = sheet.getByRole("button", {
+        name: "Expand to full height",
+      });
+      const height = async () => (await sheet.boundingBox())!.height;
+      const slider = sheet.getByLabel("Sheet height");
+
+      await expect(expand).toHaveCount(0);
+      await expect(slider).toHaveAttribute("max", "1");
+      await expect(slider).toHaveAttribute("aria-valuetext", "Full height");
+      const full = await height();
+
+      await collapse.focus();
+      await host.keyboard.press("Enter");
+      await settleSheet(sheet);
+      await expect(close).toBeFocused();
+      await expect(slider).toHaveAttribute("aria-valuetext", "Strip");
+      // Leave room for CSS subpixel rounding when the two heights differ.
+      await expect.poll(height).toBeLessThan(full - 1);
+
+      await expand.focus();
+      await host.keyboard.press("Enter");
+      await settleSheet(sheet);
+      await expect(close).toBeFocused();
+      await expect(slider).toHaveAttribute("aria-valuetext", "Full height");
+      await expect.poll(height).toBeGreaterThanOrEqual(full - 1);
+      await expect(expand).toHaveCount(0);
+
+      await close.tap();
+      await expect(sheet).toHaveCount(0);
+      await expect(host.locator(".sys-room-view-peek")).toBeFocused();
+    });
+  });
+
   // The half detent at large text (#4660): the sheet's header wraps to two rows
   // (title, then its 44 px-per-rem actions), so a half panel shorter than that
   // header lets it and Close spill under the dock. Every size that keeps the

@@ -10,6 +10,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useKeyboardInset } from "../hooks/useKeyboardInset";
+import { useStableCallback } from "../utils/useStableCallback";
 import { Button } from "./Button";
 import { CloseButton } from "./CloseButton";
 import { revealBelowChrome } from "./focusAndReveal";
@@ -145,19 +146,18 @@ export function BottomSheet({
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const [crowded, setCrowded] = useState(false);
+  const [skipHalf, setSkipHalf] = useState(false);
   const [tight, setTight] = useState(false);
   const tightRef = useRef(false);
-  const crowdedRef = useRef(false);
+  const skipHalfRef = useRef(false);
   const shown =
-    drawer && crowded && drawer.detents.includes("full")
+    drawer && skipHalf && drawer.detents.includes("full")
       ? {
           ...drawer,
           detents: drawer.detents.filter((detent) => detent !== "half"),
           detent: drawer.detent === "half" ? ("full" as const) : drawer.detent,
         }
       : drawer;
-  const swipe = useDrawerSwipe(panelRef, open ? shown : undefined);
   const chromeRef = useRef<HTMLDivElement>(null);
   const pinsChrome = requested != null;
   const host = useSheetHost();
@@ -218,7 +218,7 @@ export function BottomSheet({
   }, [open, detent]);
   const isExpanded = expanded ?? size === expandedSize;
   const asked = drawer ? drawer.detent : isExpanded ? expandedSize : size;
-  const current = crowded && asked === "half" ? "full" : asked;
+  const current = skipHalf && asked === "half" ? "full" : asked;
   const watchSlot = open && requested != null;
   const canFull = requested?.detents.includes("full") ?? false;
   const handFocusToClose = (selector: string) => {
@@ -231,23 +231,31 @@ export function BottomSheet({
       closeRef.current?.focus({ preventScroll: true });
     }
   };
-  const settleSlot = (nextCrowded: boolean, nextTight: boolean) => {
-    if (nextTight !== tightRef.current || nextCrowded !== crowdedRef.current) {
+  const settleSlot = (nextSkipHalf: boolean, nextTight: boolean) => {
+    if (
+      nextTight !== tightRef.current ||
+      nextSkipHalf !== skipHalfRef.current
+    ) {
       handFocusToClose(RESIZE_CONTROLS);
     }
     tightRef.current = nextTight;
-    crowdedRef.current = nextCrowded;
-    setCrowded(nextCrowded);
+    skipHalfRef.current = nextSkipHalf;
+    setSkipHalf(nextSkipHalf);
     setTight(nextTight);
   };
-  const measureSlot = () => {
+  const measureSlot = useStableCallback(() => {
     const panel = panelRef.current;
     const slot = panel?.parentElement;
     if (!panel || !slot) {
       settleSlot(false, false);
       return;
     }
-    if (panel.hasAttribute(DETENT_MOTION_ATTR)) return;
+    if (
+      panel.hasAttribute(DETENT_MOTION_ATTR) ||
+      panel.hasAttribute(DRAWER_MOTION_ATTR)
+    ) {
+      return;
+    }
     panel.removeAttribute(OVER_HEADER_ATTR);
     const root =
       Number.parseFloat(getComputedStyle(document.documentElement).fontSize) ||
@@ -265,13 +273,16 @@ export function BottomSheet({
     const touch = TOUCH_MIN_REM * root;
     const need = Math.max(chromeRef.current?.offsetHeight ?? 0, touch) + touch;
     const margin = tightRef.current ? touch : 0;
-    const short = canFull && !fixedRef.current && half < need + margin;
+    const canSkipHalf = canFull && !fixedRef.current;
+    const short = half < need + margin;
     const over = full < need + margin;
-    settleSlot(short, (short && asked !== "peek") || over);
+    settleSlot(
+      canSkipHalf && (short || half === full),
+      (canSkipHalf && short && asked !== "peek") || over,
+    );
     if (over && portraitViewport()) panel.setAttribute(OVER_HEADER_ATTR, "");
-  };
-  const measureSlotRef = useRef(measureSlot);
-  measureSlotRef.current = measureSlot;
+  });
+  const swipe = useDrawerSwipe(panelRef, open ? shown : undefined, measureSlot);
   const motionFrom = useRef<DrawerDetent | undefined>(undefined);
   useLayoutEffect(() => {
     const panel = panelRef.current;
@@ -304,16 +315,23 @@ export function BottomSheet({
       ).then(() => {
         if (!alive) return;
         panel.removeAttribute(DETENT_MOTION_ATTR);
-        measureSlotRef.current();
+        measureSlot();
       });
     });
     return () => {
       alive = false;
       cancelAnimationFrame(frame);
     };
-  }, [open, current, animateDetent, column]);
+  }, [open, current, animateDetent, column, measureSlot]);
 
-  useLayoutEffect(measureSlot, [watchSlot, asked, host, canFull, fixed]);
+  useLayoutEffect(measureSlot, [
+    watchSlot,
+    asked,
+    host,
+    canFull,
+    fixed,
+    measureSlot,
+  ]);
   const resized = useRef(false);
   useLayoutEffect(() => {
     if (!resized.current) return;

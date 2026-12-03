@@ -1295,6 +1295,10 @@ The session number is landing order, not timeline order. Sessions landed before 
 
 ## Live comments
 
+On a phone, the host opens **Comments** beneath the tiles. At enlarged text,
+if half and full draw at the same height, the sheet offers the strip and full
+height. See [the phone layout](gui-mobile.md#player-bar-and-edit-corner).
+
 **Everyone** in the room can add a timeline comment **during** REC or PAUSED
 (same `comment` cap and the same create path). C (host) or M (guest) is that path with
 `body` `"Marker"` — not a chapter marker, not a second type, not a `title`
