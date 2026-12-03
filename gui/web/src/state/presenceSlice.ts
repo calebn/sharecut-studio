@@ -184,6 +184,9 @@ export const createPresenceSlice: StateCreator<
       ? { auditionMode: "mix" as const }
       : {
           auditionMode: state.audition_mode,
+          ...(state.audition_mode === "raw"
+            ? {}
+            : { editedAudition: state.audition_mode }),
           viewerMute: state.viewer_mute ?? {},
           soloTracks: state.solo_tracks ?? {},
         };

@@ -192,7 +192,7 @@ export async function playPendingPreview(
   projectPath: string,
   editId: string,
   mode: PreviewMode,
-  opts: { padSec?: number } = {},
+  opts: { padSec?: number; side?: "A" | "B" } = {},
 ): Promise<PendingPreviewOutcome> {
   const captured = useDawStore.getState();
   const edit = livePendingEdit(captured, projectPath, editId);
@@ -264,6 +264,8 @@ export async function playPendingPreview(
     );
     if (request.controller.signal.aborted) return { status: "superseded" };
     const live = useDawStore.getState();
+    if (opts.side && (live.auditionMode === "raw" ? "A" : "B") !== opts.side)
+      return { status: "superseded" };
     const liveEdit = livePendingEdit(live, projectPath, editId);
     if (
       live.projectEpoch !== captured.projectEpoch ||
@@ -354,7 +356,7 @@ export async function playSessionPreview(
   projectPath: string,
   suggestionId: string,
   mode: Exclude<PreviewMode, "ab">,
-  opts: { padSec?: number; takeIndex?: number } = {},
+  opts: { padSec?: number; takeIndex?: number; side?: "A" | "B" } = {},
 ): Promise<PendingPreviewOutcome> {
   const captured = useDawStore.getState();
   if (
@@ -392,6 +394,8 @@ export async function playSessionPreview(
     );
     if (request.controller.signal.aborted) return { status: "superseded" };
     const live = useDawStore.getState();
+    if (opts.side && (live.auditionMode === "raw" ? "A" : "B") !== opts.side)
+      return { status: "superseded" };
     if (
       live.projectEpoch !== captured.projectEpoch ||
       live.guestMode !== captured.guestMode ||

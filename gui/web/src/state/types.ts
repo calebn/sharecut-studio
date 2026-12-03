@@ -13,6 +13,7 @@ import type {
 } from "../types/project";
 import type {
   AuditionMode,
+  EditedAudition,
   PresenceTab,
   SessionClient,
   SessionRegion,
@@ -365,6 +366,7 @@ export interface DawState {
   /** Playhead when playback last started; Stop returns here. A seek while not playing and Stop itself reset it to null. */
   playStartSec: number | null;
   auditionMode: AuditionMode;
+  editedAudition: EditedAudition;
   viewerMute: Record<string, boolean>;
   soloTracks: Record<string, boolean>;
   timelineFocused: boolean;

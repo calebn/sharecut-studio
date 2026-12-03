@@ -81,6 +81,8 @@ import {
   heldReasonText,
 } from "../../utils/pendingReviewPass";
 import { useStableCallback } from "../../utils/useStableCallback";
+import { chooseAuditionSide } from "../frame/auditionSide";
+import { auditionSideOf } from "../frame/playerModel";
 import { useReviewAttention } from "./useReviewAttention";
 import { useReviewComments } from "./useReviewComments";
 
@@ -150,6 +152,7 @@ export function useReviewQueue(guestShare = false) {
   }));
   const guest = isGuestSession(projectPath, guestMode, guestShare);
   const comments = useReviewComments(guest);
+  const side = useDawStore((s) => auditionSideOf(s.auditionMode));
   const attention = useReviewAttention(projectPath);
   const [status, setStatus] = useState<TranscriptCheckStatus | null>(null);
   const [bulkRunning, setBulkRunning] = useState<BulkProgress | null>(null);
@@ -892,6 +895,7 @@ export function useReviewQueue(guestShare = false) {
         side === "A" ? "current" : "suggested",
         {
           padSec: HEAR_PAD_SEC + 1,
+          side,
           ...(takeIndex === undefined ? {} : { takeIndex }),
         },
       );
@@ -906,6 +910,7 @@ export function useReviewQueue(guestShare = false) {
     const mode = side === "A" ? "current" : "suggested";
     const outcome = await playPendingPreview(projectPath, editId, mode, {
       padSec: 3,
+      ...(guest ? {} : { side }),
     });
     if (outcome.status === "disabled")
       useDawStore.getState().announceStatus(outcome.reason, { tone: "error" });
@@ -997,6 +1002,7 @@ export function useReviewQueue(guestShare = false) {
       guest,
       canDecide,
       attention,
+      ...(guest ? {} : { side, onSide: chooseAuditionSide }),
       ...comments.stageProps,
       onDecide,
       onHold,

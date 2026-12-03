@@ -1012,6 +1012,101 @@ describe("ReviewStage host seams", () => {
     expect(onHear).toHaveBeenLastCalledWith("f1", "B");
   });
 
+  describe("a controlled audition side", () => {
+    const pressed = (name: "A" | "B") =>
+      screen.getByRole("button", { name }).getAttribute("aria-pressed");
+
+    it("is shown as given, and A asks for A then hears A", async () => {
+      const calls: string[] = [];
+      const onSide = vi.fn((side: string) => calls.push(`side:${side}`));
+      const onHear = vi.fn((_id: string, side: string) =>
+        calls.push(`hear:${side}`),
+      );
+      const controlled = { side: "B" as const, onSide };
+      setup({ onHear, ...controlled });
+      expect(pressed("B")).toBe("true");
+      await userEvent.click(screen.getByRole("button", { name: "A" }));
+      expect(onSide).toHaveBeenCalledWith("A");
+      expect(onHear).toHaveBeenLastCalledWith("f1", "A");
+      expect(calls[0]).toBe("side:A");
+      expect(calls).toContain("hear:A");
+      expect(pressed("B")).toBe("true");
+    });
+
+    it("shows A when the controller says A", () => {
+      const controlled = { side: "A" as const, onSide: vi.fn() };
+      setup({ onHear: vi.fn(), ...controlled });
+      expect(pressed("A")).toBe("true");
+      expect(pressed("B")).toBe("false");
+    });
+
+    it("keeps a controlled side across a selection change", () => {
+      const onSide = vi.fn();
+      const controlled = { side: "A" as const, onSide };
+      const { press } = setup({ onHear: vi.fn(), ...controlled });
+      expect(pressed("A")).toBe("true");
+      press("ArrowDown");
+      expect(pressed("A")).toBe("true");
+      expect(onSide).not.toHaveBeenCalled();
+    });
+
+    it("writes the side from the a and b keys", () => {
+      const onSide = vi.fn();
+      const controlled = { side: "B" as const, onSide };
+      const { press } = setup({ onHear: vi.fn(), ...controlled });
+      press("a");
+      expect(onSide).toHaveBeenLastCalledWith("A");
+      press("b");
+      expect(onSide).toHaveBeenLastCalledWith("B");
+    });
+
+    it("asks for B when a waveform handle is moved on A", () => {
+      const onSide = vi.fn();
+      const controlled = { side: "A" as const, onSide };
+      setup({ onHear: vi.fn(), ...controlled });
+      act(() => {
+        fireEvent.keyDown(screen.getAllByRole("slider")[1] as HTMLElement, {
+          key: "ArrowRight",
+          shiftKey: true,
+        });
+      });
+      expect(onSide).toHaveBeenCalledWith("B");
+    });
+
+    it("does not call onSide for b on an unsure word", () => {
+      const onSide = vi.fn();
+      const onHear = vi.fn();
+      const controlled = { side: "B" as const, onSide };
+      const { press } = setup({
+        initialItems: QUEUE_ITEMS,
+        initialSelectedId: "u1",
+        onHear,
+        ...controlled,
+      });
+      press("b");
+      expect(onHear).toHaveBeenCalledWith("u1", "A");
+      expect(onSide).not.toHaveBeenCalled();
+    });
+
+    it("does not call onSide for a key on an item without an A/B", () => {
+      const onSide = vi.fn();
+      const controlled = { side: "B" as const, onSide };
+      const { press } = setup({
+        content: (item: ReviewItem) => {
+          const body = reviewContent(item);
+          return {
+            ...body,
+            card: { ...body.card, waveform: undefined, change: undefined },
+          };
+        },
+        ...controlled,
+      });
+      press("a");
+      press("b");
+      expect(onSide).not.toHaveBeenCalled();
+    });
+  });
+
   it("offers no A/B and reports no hear without a waveform or a change", () => {
     const onHear = vi.fn();
     const { press } = setup({ content: withoutWave(), onHear });

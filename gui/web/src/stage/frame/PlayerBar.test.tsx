@@ -31,6 +31,7 @@ beforeEach(() => {
     guestMode: null,
     shareCapabilities: null,
     audioError: null,
+    editedAudition: "mix",
   });
 });
 
@@ -50,7 +51,7 @@ function PlayerWithTimeline() {
 
 describe("PlayerBar", () => {
   it("hears the original while A is held and goes back to the mode it left", async () => {
-    useDawStore.setState({ auditionMode: "fx" });
+    useDawStore.setState({ auditionMode: "fx", editedAudition: "fx" });
     render(<PlayerBar />);
     const a = screen.getByRole("button", { name: "A" });
     fireEvent.pointerDown(a, { button: 0 });
@@ -67,6 +68,21 @@ describe("PlayerBar", () => {
     await waitFor(() => expect(audition()).toBe("raw"));
     await user.click(screen.getByRole("button", { name: "B" }));
     await waitFor(() => expect(audition()).toBe("mix"));
+  });
+
+  it("B goes back to Without mix processing after Original was picked from the menu", async () => {
+    const user = userEvent.setup();
+    render(<PlayerBar />);
+    const pick = async (name: string) => {
+      fireEvent.contextMenu(screen.getByRole("group", { name: "Audition" }));
+      await user.click(await screen.findByRole("menuitemradio", { name }));
+    };
+    await pick("Without mix processing");
+    await waitFor(() => expect(audition()).toBe("fx"));
+    await pick("Original");
+    await waitFor(() => expect(audition()).toBe("raw"));
+    await user.click(screen.getByRole("button", { name: "B" }));
+    await waitFor(() => expect(audition()).toBe("fx"));
   });
 
   it("picks Without mix processing from the hear menu", async () => {
