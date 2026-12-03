@@ -22,6 +22,11 @@ HTMLElement.prototype.hidePopover ??= () => undefined;
 // jsdom has no hit testing; axe's elementsFromPoint polyfill calls this.
 document.elementFromPoint ??= () => null;
 
+Object.defineProperty(Range.prototype, "getBoundingClientRect", {
+  configurable: true,
+  value: () => ({ width: 0 }) as DOMRect,
+});
+
 class ResizeObserverStub {
   observe(): void {}
   unobserve(): void {}

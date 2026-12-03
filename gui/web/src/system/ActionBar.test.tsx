@@ -207,6 +207,8 @@ describe("ActionBar dock with a leading chip and no end control", () => {
 
 describe("ActionBar dock measuring its start slot", () => {
   const CHIP = 50;
+  const CHAR = 6;
+  let savedRange: PropertyDescriptor | undefined;
   let slotWidth = 0;
   let overflow: (() => number) | undefined;
 
@@ -239,15 +241,27 @@ describe("ActionBar dock measuring its start slot", () => {
       onStart(el) ? (overflow ? overflow() : slotWidth) : 0,
     );
     stub("offsetWidth", (el) =>
-      el.classList.contains("sys-scope")
-        ? CHIP
-        : el.classList.contains("sys-actions-object")
-          ? 90
-          : 0,
+      el.classList.contains("sys-scope") ? CHIP : 0,
     );
+    savedRange = Object.getOwnPropertyDescriptor(
+      Range.prototype,
+      "getBoundingClientRect",
+    );
+    Object.defineProperty(Range.prototype, "getBoundingClientRect", {
+      configurable: true,
+      value(this: Range) {
+        return { width: this.toString().length * CHAR } as DOMRect;
+      },
+    });
   });
 
   afterEach(() => {
+    if (savedRange)
+      Object.defineProperty(
+        Range.prototype,
+        "getBoundingClientRect",
+        savedRange,
+      );
     for (const name of PROPS) {
       const original = saved.get(name);
       if (original)
@@ -277,6 +291,66 @@ describe("ActionBar dock measuring its start slot", () => {
       />,
     );
   }
+
+  function clip(name: string) {
+    return (
+      <ActionBar
+        placement={{ form: "dock" }}
+        items={itemsOf(["hear", "split", "comment", "cut"])}
+        more={itemsOf(["copy"])}
+        leading={<SelectionObject icon="text-cursor-input" name={name} />}
+        onVerb={vi.fn()}
+      />
+    );
+  }
+
+  function pending() {
+    return (
+      <ActionBar
+        placement={{ form: "dock" }}
+        items={itemsOf(["hearBefore", "hearAfter", "keep", "comment"])}
+        more={itemsOf(["copy"])}
+        primary={{ id: "cut" }}
+        leading={<SelectionObject icon="text-cursor-input" name="Suggestion" />}
+        trailing={<button type="button">Clear selection</button>}
+        trailingSlots={1}
+        onVerb={vi.fn()}
+      />
+    );
+  }
+
+  it("keeps the name of a clip in a 266 px slot with three verbs and More", () => {
+    slotWidth = 266;
+    render(clip("reference"));
+    expect(names()).toEqual(["Hear", "Split", "Comment", "More"]);
+    expect(screen.getByText("reference").parentElement).not.toHaveClass(
+      "sys-actions-object--hidden",
+    );
+  });
+
+  it("keeps A, B, Keep and More for a pending edit in a 218 px slot and hides its name", () => {
+    slotWidth = 218;
+    render(pending());
+    expect(names()).toEqual([
+      "A",
+      "B",
+      "Keep",
+      "More",
+      "Cut",
+      "Clear selection",
+    ]);
+    expect(screen.getByText("Suggestion").parentElement).toHaveClass(
+      "sys-actions-object--hidden",
+    );
+  });
+
+  it("folds again when the name changes and the verbs stay", () => {
+    slotWidth = 266;
+    const { rerender } = render(clip("Jo"));
+    expect(names()).toEqual(["Hear", "Split", "Comment", "Cut", "More"]);
+    rerender(clip("reference"));
+    expect(names()).toEqual(["Hear", "Split", "Comment", "More"]);
+  });
 
   function word() {
     render(
@@ -334,6 +408,37 @@ describe("ActionBar dock measuring its start slot", () => {
       "More",
       "Cut",
     ]);
+  });
+
+  it("hides a word's name so that every verb stays in a 314 px slot", () => {
+    slotWidth = 314;
+    render(
+      <ActionBar
+        placement={{ form: "dock" }}
+        items={itemsOf(["hear", "split", "comment", "fixText"])}
+        more={itemsOf(["copy"])}
+        primary={{ id: "cut" }}
+        leading={
+          <>
+            <SelectionObject icon="text-cursor-input" name="Word" />
+            <ScopeChip tracks={[]} all ripple />
+          </>
+        }
+        leadingSlots={1}
+        onVerb={vi.fn()}
+      />,
+    );
+    expect(names()).toEqual([
+      "Hear",
+      "Split",
+      "Comment",
+      "Fix text",
+      "More",
+      "Cut",
+    ]);
+    expect(screen.getByText("Word").parentElement).toHaveClass(
+      "sys-actions-object--hidden",
+    );
   });
 
   function range(labels: Record<string, string> = {}) {

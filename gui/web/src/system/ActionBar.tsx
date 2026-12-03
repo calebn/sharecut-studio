@@ -1,8 +1,11 @@
 import {
   type ButtonHTMLAttributes,
+  type CSSProperties,
+  createContext,
   type ReactNode,
   type RefObject,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -24,6 +27,7 @@ import {
   isOptionsRow,
   slotsOf,
 } from "./actionBarSlots";
+import { dockLayout } from "./dockLayout";
 import { type BarId, barDisplay } from "./editActionSets";
 import type { SystemIconName } from "./icons";
 import { Sheet } from "./Sheet";
@@ -446,34 +450,58 @@ function Inline({
   );
 }
 
-const DOCK_BUTTON = 48;
 const DOCK_SLACK = 2;
+const DOCK_FLOOR_SLOTS = 2;
 
-type DockMeasure = { width: number; leading: number; gap: number };
-const UNMEASURED: DockMeasure = { width: 0, leading: 0, gap: 0 };
+type DockMeasure = {
+  width: number;
+  chip: number;
+  nameNatural: number;
+  pitch: number;
+  rem: number;
+};
+const UNMEASURED: DockMeasure = {
+  width: 0,
+  chip: 0,
+  nameNatural: 0,
+  pitch: 0,
+  rem: 0,
+};
 
-/**
- * The start slot's width, what its fixed leading controls take, and its gap.
- * Only the scope chip (flex none) counts: the selection object beside it
- * shrinks to whatever the verbs leave, so measuring it would make the
- * capacity depend on the buttons it is meant to size.
- */
+const NAME_PADDING_REM = 0.5;
+
+const DockNameContext = createContext(false);
+
 function readDockMeasure(start: HTMLElement): DockMeasure {
-  let leading = 0;
+  let chip = 0;
   for (const child of Array.from(start.children))
     if (child.classList.contains("sys-scope"))
-      leading += (child as HTMLElement).offsetWidth;
-  const gap = Number.parseFloat(getComputedStyle(start).columnGap);
+      chip += (child as HTMLElement).offsetWidth;
+  const rem = Number.parseFloat(
+    getComputedStyle(document.documentElement).fontSize,
+  );
+  const unit = Number.isFinite(rem) ? rem : 16;
+  const button = start
+    .closest(".sys-actions--dock")
+    ?.querySelector(".sys-actions-dock-btn");
+  const minimum = button
+    ? Number.parseFloat(getComputedStyle(button).minInlineSize)
+    : Number.NaN;
+  const name = start.querySelector(".sys-actions-object-name");
+  let nameNatural = 0;
+  if (name) {
+    const range = document.createRange();
+    range.selectNodeContents(name);
+    const text = Math.ceil(range.getBoundingClientRect().width);
+    if (text > 0) nameNatural = text + NAME_PADDING_REM * unit;
+  }
   return {
     width: start.clientWidth,
-    leading,
-    gap: Number.isFinite(gap) ? gap : 0,
+    chip,
+    nameNatural,
+    pitch: Number.isFinite(minimum) && minimum > 0 ? minimum : 3 * unit,
+    rem: unit,
   };
-}
-
-/** How many 48 px buttons, More's included, the measured start slot holds. */
-function dockCapacity({ width, leading, gap }: DockMeasure): number {
-  return Math.floor((width - leading - DOCK_SLACK + gap) / (DOCK_BUTTON + gap));
 }
 
 function Dock({
@@ -494,15 +522,33 @@ function Dock({
   const startRef = useRef<HTMLDivElement>(null);
   const [measure, setMeasure] = useState<DockMeasure>(UNMEASURED);
   const [extra, setExtra] = useState({ key: "", buttons: 0 });
-  const key = `${items.map((item) => `${item.id}:${item.label}`).join()}|${measure.width}|${measure.leading}`;
+  const key = `${items.map((item) => `${item.id}:${item.label}`).join()}|${measure.width}|${measure.chip}|${measure.nameNatural}|${measure.pitch}`;
   const lost = extra.key === key ? extra.buttons : 0;
+  const slots = slotsOf(
+    items.filter((item) => item.id !== "more" && item.id !== "inspect"),
+  ).map((slot) => slot.length);
+  const layout =
+    measure.width > 0
+      ? dockLayout({
+          slot: measure.width,
+          chip: measure.chip,
+          pitch: measure.pitch,
+          slack: DOCK_SLACK,
+          rem: measure.rem,
+          nameNatural: measure.nameNatural,
+          slots,
+          floorSlots: measure.chip > 0 ? slots.length : DOCK_FLOOR_SLOTS,
+          moreAlways: more.length > 0 || items.some((item) => item.split),
+          lost,
+        })
+      : undefined;
   const folded = foldDock(
     items,
     more,
     (primary !== undefined ? 1 : 0) +
       leadingSlots +
       (trailing || reserveEnd ? 1 + trailingSlots : 0),
-    measure.width > 0 ? dockCapacity(measure) - lost : undefined,
+    layout?.capacity,
   );
   const measureStart = useCallback(() => {
     const start = startRef.current;
@@ -510,13 +556,19 @@ function Dock({
     const next = readDockMeasure(start);
     setMeasure((prev) =>
       prev.width === next.width &&
-      prev.leading === next.leading &&
-      prev.gap === next.gap
+      prev.chip === next.chip &&
+      prev.nameNatural === next.nameNatural &&
+      prev.pitch === next.pitch &&
+      prev.rem === next.rem
         ? prev
         : next,
     );
   }, []);
   useResizeObserver(startRef, measureStart);
+  useEffect(() => {
+    void document.fonts?.ready.then(measureStart);
+  }, [measureStart]);
+  useLayoutEffect(measureStart);
   useLayoutEffect(() => {
     const start = startRef.current;
     if (!start) return;
@@ -535,6 +587,7 @@ function Dock({
     measure.width,
     folded.items.length,
     folded.more.length,
+    layout?.nameBox,
     key,
     lost,
   ]);
@@ -564,8 +617,20 @@ function Dock({
             onClick={() => onVerb("inspect")}
           />
         ) : null}
-        <div ref={startRef} className="sys-dock-slot sys-dock-slot--start">
-          {leading}
+        <div
+          ref={startRef}
+          className="sys-dock-slot sys-dock-slot--start"
+          style={
+            layout?.nameBox
+              ? ({ "--dock-name-box": `${layout.nameBox}px` } as CSSProperties)
+              : undefined
+          }
+        >
+          <DockNameContext.Provider
+            value={measure.nameNatural > 0 && layout?.nameBox === null}
+          >
+            {leading}
+          </DockNameContext.Provider>
           <Items look="dock" items={noted} more={[]} onVerb={onVerb} />
           {folded.more.length > 0 ? (
             <MoreMenu
@@ -666,8 +731,16 @@ export function SelectionObject({
   icon: SystemIconName;
   name: string;
 }) {
+  const hidden = useContext(DockNameContext);
   return (
-    <span className="sys-actions-object" title={name}>
+    <span
+      className={
+        hidden
+          ? "sys-actions-object sys-actions-object--hidden"
+          : "sys-actions-object"
+      }
+      title={name}
+    >
       <SystemIcon name={icon} size={16} />
       <span className="sys-actions-object-name">{name}</span>
     </span>
