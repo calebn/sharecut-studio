@@ -170,6 +170,12 @@ def segment_insert_cmd(
         "the segment was saved with, and nothing ducks it unless you run `podcast edit duck`. "
         "A dialogue segment is refused (segment_placement_unsupported)",
     ),
+    expected_revision: str | None = typer.Option(
+        None,
+        "--expected-revision",
+        help="The revision a --dry-run printed: the insert is refused "
+        "(segment_timeline_changed) if the timeline changed since. A --dry-run ignores it",
+    ),
     as_json: bool = typer.Option(False, "--json", help="The result as JSON"),
 ) -> None:
     """Insert a saved segment into an episode at start, end or a timeline second."""
@@ -183,6 +189,7 @@ def segment_insert_cmd(
         dry_run=dry_run,
         client_id="cli",
         placement="own_lane" if own_lane else "ripple",
+        expected_revision=expected_revision,
     ).model_dump()
     if as_json:
         typer.echo(_json(result))
@@ -194,6 +201,11 @@ def segment_insert_cmd(
             f"{result['timeline_duration_after_sec']:g} s, {result['clips_moved']} clips, "
             f"{len(result['chapters_moved'])} chapters and "
             f"{len(result['comments_moved'])} comments move. Nothing was changed."
+        )
+        typer.echo(
+            f"Timeline revision {result['timeline_revision']}: insert with "
+            f"--expected-revision {result['timeline_revision']} to refuse it if the "
+            "timeline changes first."
         )
     else:
         typer.echo(

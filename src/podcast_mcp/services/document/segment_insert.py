@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import shutil
 import tempfile
@@ -82,6 +84,77 @@ def copy_segment_audio(
     return out
 
 
+def timeline_revision(project: EpisodeProject) -> str:
+    """A short token for what a segment insert reads and moves on ``project``.
+
+    It covers every clip's place (track, timeline and source span); each track's id, role,
+    label and speaker (they pick the lane a segment lands on, the names of new tracks and which
+    tracks ripple); the chapters; each review comment's span and spans; and each pending edit's
+    tracks, span, timebase, whether it is applied or exact, and the witnesses that move with it.
+    A dry run reports it as ``timeline_revision``; an insert given it as ``expected_revision`` is
+    refused with ``segment_timeline_changed`` when any of those changed since, so it never applies
+    to a timeline its dry run did not see. A comment's text, a clip's level and other edits that
+    leave all of that alone do not change it.
+    """
+    state = {
+        "clips": sorted(
+            (c.id, c.track_id, c.timeline_start, c.timeline_end, c.source_start, c.source_end)
+            for c in project.clips
+        ),
+        "tracks": [(t.id, t.role.value, t.label, t.speaker) for t in project.tracks],
+        "chapters": sorted((c.time, c.title) for c in project.editorial.chapters),
+        "comments": sorted(
+            (
+                c.id,
+                c.timeline_start,
+                c.timeline_end,
+                [(r.start, r.end) for r in c.timeline_spans],
+            )
+            for c in project.review.comments
+        ),
+        # Sorted by id and track alone: the rest mixes None, lists and dicts.
+        "pending": sorted(
+            [
+                (
+                    e.id,
+                    e.track_id,
+                    e.track_ids,
+                    e.start,
+                    e.end,
+                    e.timebase,
+                    e.applied,
+                    e.exact_range is not None,
+                    e.source_timeline_span.model_dump(mode="json")
+                    if e.source_timeline_span
+                    else None,
+                    e.cut_speech.model_dump(mode="json") if e.cut_speech else None,
+                )
+                for e in project.editorial.edit_decisions
+            ],
+            key=lambda entry: (entry[0], entry[1]),
+        ),
+    }
+    digest = hashlib.sha256(json.dumps(state, separators=(",", ":")).encode()).hexdigest()
+    return f"tl-{digest[:16]}"
+
+
+def check_timeline_revision(project: EpisodeProject, expected: str | None) -> None:
+    """Refuse with ``segment_timeline_changed`` unless ``expected`` is ``project``'s revision.
+
+    ``None`` means the caller did not ask for the check (an insert without a dry run).
+    """
+    if expected is None:
+        return
+    current = timeline_revision(project)
+    if current != expected:
+        raise CodedValueError(
+            f"The timeline changed since the dry run that reported {expected!r} (it is now "
+            f"{current!r}). Run the dry run again, check what would move, then insert with "
+            "the new revision.",
+            code="segment_timeline_changed",
+        )
+
+
 def resolve_insert_position(project: EpisodeProject, at: object) -> float:
     """``start``, ``end`` or seconds, as a second on ``project``'s timeline.
 
@@ -105,6 +178,7 @@ def insert_saved_segment(
     version: int | None = None,
     store: SegmentStore | None = None,
     placement: Placement = "ripple",
+    expected_revision: str | None = None,
 ) -> SegmentInsertApplied:
     """Insert a library segment at ``at`` (seconds, ``start`` or ``end``); later content moves.
 
@@ -113,12 +187,15 @@ def insert_saved_segment(
     ``segment_placement_invalid``). The new lane plays at the level the segment was saved with (its `fader_db`); only ducking lowers it.
 
     ``end`` is read inside the document lock, so an edit saved meanwhile is not split. The audio is copied into the project and its hash checked. The edit is one undo step.
+    ``expected_revision`` is the ``timeline_revision`` a dry run reported: it is checked before
+    the copy and again under the lock, and a timeline that changed since is refused.
     Errors: ``segment_unknown``, ``segment_hash_mismatch``, ``segment_media_invalid``,
-    ``segment_write_failed``, ``segment_position_out_of_range``.
+    ``segment_write_failed``, ``segment_position_out_of_range``, ``segment_timeline_changed``.
     """
     library = store or SegmentStore()
     segment = library.get(segment_id, version)
     check_placement(segment, placement)
+    check_timeline_revision(ws.project, expected_revision)
     early = resolve_insert_position(ws.project, at)
     check_position(ws.project, early)
     check_layout(segment)
@@ -128,16 +205,7 @@ def insert_saved_segment(
     return ws.mutate(
         f"before insert segment {segment.name}",
         f"after insert segment {segment.name}",
-        lambda p: SegmentInsertApplied.model_validate(
-            insert_segment(
-                p,
-                segment,
-                audio,
-                resolve_insert_position(p, at),
-                defaults=ws.effective_config(),
-                placement=placement,
-            )
-        ),
+        lambda p: _apply_insert(p, ws, segment, audio, at, placement, expected_revision),
         operation="insert_segment",
         params={
             "segment_id": segment.id,
@@ -145,6 +213,29 @@ def insert_saved_segment(
             "at": early,
             **({} if placement == "ripple" else {"placement": placement}),
         },
+    )
+
+
+def _apply_insert(
+    project: EpisodeProject,
+    ws: ProjectWorkspace,
+    segment: SegmentFile,
+    audio: Mapping[str, SegmentAudio],
+    at: float | str,
+    placement: Placement,
+    expected_revision: str | None,
+) -> SegmentInsertApplied:
+    """The insert itself, on the project as it is under the lock."""
+    check_timeline_revision(project, expected_revision)
+    return SegmentInsertApplied.model_validate(
+        insert_segment(
+            project,
+            segment,
+            audio,
+            resolve_insert_position(project, at),
+            defaults=ws.effective_config(),
+            placement=placement,
+        )
     )
 
 
@@ -176,10 +267,15 @@ def preview_segment_insert(
     store: SegmentStore | None = None,
     placement: Placement = "ripple",
 ) -> SegmentInsertPreview:
+    """What an insert would do on ``ws.project``, with the ``timeline_revision`` it read.
+
+    Pass that revision to the insert as ``expected_revision`` so it is refused if the
+    timeline changed in between. See :func:`preview_segment_insert_on`.
+    """
     report, _trial = preview_segment_insert_on(
         ws, ws.project, segment_id, at, version=version, store=store, placement=placement
     )
-    return report
+    return report.model_copy(update={"timeline_revision": timeline_revision(ws.project)})
 
 
 def preview_segment_insert_on(

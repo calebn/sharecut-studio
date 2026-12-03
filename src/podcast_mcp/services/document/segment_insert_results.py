@@ -33,11 +33,14 @@ class _SegmentInsertReport(_SegmentInsertResult):
     placement: Literal["ripple", "own_lane"] = "ripple"
 
     @model_serializer(mode="wrap")
-    def _omit_default_placement(self, handler: SerializerFunctionWrapHandler) -> Any:
-        """Leave ``placement`` out when it is ``ripple``, so a default report is unchanged."""
+    def _omit_defaults(self, handler: SerializerFunctionWrapHandler) -> Any:
+        """Leave out ``placement`` when it is ``ripple`` and a preview's ``timeline_revision``
+        when it has none, so a default report is unchanged."""
         data = handler(self)
         if data.get("placement") == "ripple":
             del data["placement"]
+        if "timeline_revision" in data and data["timeline_revision"] is None:
+            del data["timeline_revision"]
         return data
 
 
@@ -56,6 +59,9 @@ class SegmentInsertPreview(_SegmentInsertReport):
     pending_edits_moved: int
     tracks_added: list[str]
     tracks: dict[str, str]
+    timeline_revision: str | None = None
+    """The timeline this preview read; an insert given it as ``expected_revision`` is refused
+    if the timeline changed since. Left out of a kit entry's preview, which reads a trial copy."""
 
 
 class SegmentInsertApplied(_SegmentInsertReport):
