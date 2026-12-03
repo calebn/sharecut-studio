@@ -423,7 +423,9 @@ live region speaks the new edit's own message; the visible text is the count.
 5. **Focus is visible and ordered.** Tab order follows reading order; the focus
    ring is never removed; Close and Escape return focus to the opener. An
    anchored dialog may opt into preserving an outside control's focus when
-   that control dismisses it.
+  that control dismisses it. The header's Stop following button returns focus
+  to the followed person's visible avatar, or to the visible More people
+  control when its list contains that person.
 6. **Targets are 44 px** on coarse pointers. The dense-target exceptions are the
    ones `gui/web/e2e/touch-floor.spec.ts` names and no others.
 
