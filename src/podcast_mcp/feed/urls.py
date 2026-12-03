@@ -14,15 +14,24 @@ PODCAST_GUID_NAMESPACE = uuid.UUID("ead4c236-bf58-58c6-a2c6-a6b28d128cb6")
 
 _SLOT = "{file}"
 _ASCII = re.compile(r"[\x21-\x7e]+")
+_AUTHORITY_USERINFO = re.compile(r"^[\x00-\x20]*(?:[A-Za-z][A-Za-z0-9+.-]*:)?//[^/?#]*@")
+_URL_PARSER_WHITESPACE = str.maketrans("", "", "\t\r\n")
 
 
 MAX_URL_LENGTH = 2000
 HTTPS_RULE = "must be an https address with no spaces or special characters"
-HTTPS_CREDENTIALS_RULE = "must be an https address without credentials"
+URL_CREDENTIALS_RULE = "must be an address without credentials"
 ART_RULE = "must be an https address or an existing .jpg or .png file"
 
 
+def refuse_authority_credentials(value: str) -> None:
+    """Check the URL authority even when another part of the address is invalid."""
+    if _AUTHORITY_USERINFO.match(value.translate(_URL_PARSER_WHITESPACE)):
+        raise ValueError(URL_CREDENTIALS_RULE)
+
+
 def check_https_url(value: str) -> str:
+    refuse_authority_credentials(value)
     if len(value) > MAX_URL_LENGTH:
         raise ValueError(f"must be at most {MAX_URL_LENGTH} characters")
     try:
@@ -31,7 +40,7 @@ def check_https_url(value: str) -> str:
         # Avoid the parser's diagnostic because it can quote the address.
         raise ValueError(HTTPS_RULE) from None
     if parts.username is not None:
-        raise ValueError(HTTPS_CREDENTIALS_RULE)
+        raise ValueError(URL_CREDENTIALS_RULE)
     if parts.scheme != "https" or not parts.netloc or not _ASCII.fullmatch(value):
         raise ValueError(HTTPS_RULE)
     return value
@@ -66,6 +75,7 @@ def art_extension(value: str) -> str:
 
 
 def check_media_template(value: str) -> str:
+    refuse_authority_credentials(value)
     if value.count(_SLOT) != 1:
         raise ValueError("must have exactly one place for the file name")
     check_https_url(value.replace(_SLOT, "file"))
