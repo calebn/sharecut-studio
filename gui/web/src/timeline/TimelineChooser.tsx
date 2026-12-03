@@ -76,7 +76,6 @@ export function TimelineChooser({
   }, [total]);
 
   const [focused, setFocused] = useState<string | null>(null);
-  // The chip useMenuKeyboard focused as the fan opened; undefined until it lands.
   const [openFocus, setOpenFocus] = useState<string | null | undefined>(
     undefined,
   );

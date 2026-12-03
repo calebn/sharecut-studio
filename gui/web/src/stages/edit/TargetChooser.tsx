@@ -122,7 +122,6 @@ function Fan({
   // A blank label draws no caption pill and names its chip by its kind alone.
   const overTarget = shown.find((target) => target.id === over);
   const overLabel = overTarget?.label.trim();
-  // A chip that is over wins, even a blank one (no pill then), so the hint never sits beside an active chip.
   const caption = overTarget
     ? overLabel || null
     : lifted
