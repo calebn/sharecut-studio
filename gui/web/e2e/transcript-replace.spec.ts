@@ -1,14 +1,93 @@
 import { expect, test } from "@playwright/test";
+import { LONG_PRESS_MS } from "../src/hooks/gestureConstants";
 import { expectPageAxeClean } from "./axe";
 import { postDocumentCommand } from "./documentCommand";
 import { e2eProjectPath } from "./env";
+import { newFinger } from "./finger";
 import { withShareableProject } from "./shareableProject";
-import { goToStage, openProject } from "./stageNav";
+import { goToStage, openProject, phone } from "./stageNav";
 import {
   openScript,
   SCRIPT_WORD,
   withDocumentCommandTypes,
 } from "./transcriptEdit";
+
+test.describe("phone Script Find", () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+
+  test("a saved Replace leaves the selected word's dock reachable", async ({
+    page,
+    context,
+    browserName,
+  }) => {
+    await withShareableProject(async (projectPath) => {
+      await openProject(page, projectPath);
+      await phone.showText(page);
+      const script = await openScript(page);
+      const selected = script
+        .locator(SCRIPT_WORD)
+        .filter({ hasText: /^the$/ })
+        .first();
+      await expect(selected).toBeVisible();
+      const word = await selected.boundingBox();
+      if (!word) throw new Error("The word to select must be on screen");
+      const finger = await newFinger(context, page, browserName);
+      await page.clock.install();
+      await finger.down({
+        x: word.x + word.width / 2,
+        y: word.y + word.height / 2,
+      });
+      await page.clock.runFor(LONG_PRESS_MS + 150);
+      await finger.up();
+      await expect(selected).toHaveAttribute("data-selected");
+
+      const dock = page.getByRole("group", { name: "Edit actions" });
+      const grip = dock.getByRole("button", { name: "Inspect" });
+      await expect(grip).toBeVisible();
+      await page.getByRole("button", { name: "Find in transcript" }).tap();
+      const find = page.getByRole("search", { name: "Find in transcript" });
+      await find
+        .getByRole("searchbox", { name: "Find", exact: true })
+        .fill("delighted");
+      await find.getByRole("button", { name: "Show replace" }).tap();
+      await find.getByRole("textbox", { name: "Replace with" }).fill("Glad");
+      await find.getByRole("button", { name: "Replace", exact: true }).tap();
+      const replaced = script
+        .locator(SCRIPT_WORD)
+        .filter({ hasText: /^Glad$/ });
+      await expect(replaced).toHaveCount(1);
+
+      const toast = page.locator(".ui-toast-region--app .ui-toast");
+      await expect(toast).toHaveCount(1);
+      await expect(toast).toContainText("Replaced 1");
+      await expect(grip).toBeVisible();
+      await expect
+        .poll(async () => {
+          const [card, bar, inspect] = await Promise.all([
+            toast.boundingBox(),
+            dock.boundingBox(),
+            grip.boundingBox(),
+          ]);
+          return card && bar && inspect
+            ? Math.min(bar.y, inspect.y) - (card.y + card.height)
+            : -Infinity;
+        })
+        .toBeGreaterThan(0);
+
+      await dock.getByRole("button", { name: "Fix text", exact: true }).tap();
+      await expect(
+        script.getByRole("textbox", { name: "Fix text" }),
+      ).toBeFocused();
+      await script.getByRole("button", { name: "Cancel fix" }).tap();
+      await toast.getByRole("button", { name: "Undo", exact: true }).tap();
+      await expect(replaced).toHaveCount(0);
+    });
+  });
+});
 
 test("Mod+F opens Script Find and leaves a focused Fix text field alone", async ({
   page,
