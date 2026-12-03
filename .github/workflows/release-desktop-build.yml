@@ -951,6 +951,12 @@ jobs:
           set +x
           rm -f "${RUNNER_TEMP}"/sharecut-authenticode*.pfx || true
 
+      - name: Smoke packaged CLI
+        if: matrix.bundle == 'app' || matrix.bundle == 'nsis'
+        env:
+          BUNDLE_KIND: ${{ matrix.bundle }}
+        run: python scripts/desktop/smoke_packaged_cli.py "$BUNDLE_KIND"
+
       - name: Upload installer
         uses: actions/upload-artifact@v7
         with:
