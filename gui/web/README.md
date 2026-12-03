@@ -214,6 +214,11 @@ Use `executePointerCommand(id, args)` when a pointer handler needs to await a
 result or clear busy state after completion. It returns the command's original
 `ExecuteResult` promise, including rejections. Both helpers share one gate policy.
 `CommandButton` and `useCommand` retain their configurable gate policy.
+The Player's time is a Go to time field off the phone (`system/TimeGoTo.tsx`,
+`parseGoToTime` in `utils/time.ts`): Enter seeks through `transport.seek` after
+`clampToSession`, Escape or blur restores the time, and only the phone bar's
+time expands the card; off the phone an Expand player chevron appears only when
+the bar has dropped a control.
 `transport.togglePlay` handles the Player button, Space, and the palette. It
 pauses a playing source preview and plays the episode after the preview ends.
 The composer and audio Retry pass `episodeOnly` because their actions use the

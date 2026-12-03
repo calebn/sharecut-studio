@@ -58,8 +58,8 @@ test("new project stays fresh without an audio error on desktop and phone", asyn
     const play = page.getByRole("button", { name: "Play", exact: true });
     await expect(play).toBeVisible();
     const player = page.getByRole("group", { name: "Player" });
-    const clock = player.getByRole("button", { name: /Expand player/ });
-    await expect(clock).toHaveAccessibleName(/^00:00\.000\. Expand player$/);
+    const clock = player.locator(".sys-player-time");
+    await expect(clock).toHaveAccessibleName(/^00:00\.000\. Go to time$/);
     await expect(player.locator(".sys-player-total")).toHaveCount(0);
 
     await page.setViewportSize({ width: 390, height: 844 });

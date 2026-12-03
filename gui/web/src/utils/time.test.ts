@@ -11,6 +11,7 @@ import {
   formatTimeMs,
   formatTimeShort,
   niceTimeStep,
+  parseGoToTime,
   parseTimecode,
   transportTimecode,
 } from "./time";
@@ -271,5 +272,53 @@ describe("formatIngestDuration", () => {
     expect(formatIngestDuration(59.96)).toBe("1:00");
     expect(formatIngestDuration(119.7)).toBe("2:00");
     expect(formatIngestDuration(125.4)).toBe("2:05");
+  });
+});
+
+describe("parseGoToTime", () => {
+  it.each([
+    ["12m4s", 724],
+    ["1h2m3s", 3723],
+    ["12m", 720],
+    ["90s", 90],
+    ["90m", 5400],
+    ["2h", 7200],
+    ["1h30s", 3630],
+    ["4.5s", 4.5],
+    [" 12M 4S ", 724],
+  ])("reads %j in unit form as %d seconds", (text, sec) => {
+    expect(parseGoToTime(text)).toBe(sec);
+  });
+
+  it.each([
+    ["12:04", 724],
+    ["1:02:03", 3723],
+    ["754", 754],
+    ["12:04.5", 724.5],
+    [" 12:04 ", 724],
+  ])("falls back to parseTimecode for %j", (text, sec) => {
+    expect(parseGoToTime(text)).toBe(sec);
+    expect(parseTimecode(text)).toBe(sec);
+  });
+
+  it.each([
+    "",
+    "   ",
+    "-5",
+    "12:60",
+    "1m90s",
+    "1h60m",
+    "12m4",
+    "abc",
+    "1:2m",
+    "m",
+    "4s12m",
+  ])("rejects %j", (text) => {
+    expect(parseGoToTime(text)).toBeNull();
+  });
+
+  it("leaves parseTimecode strict about unit text", () => {
+    expect(parseTimecode("12m4s")).toBeNull();
+    expect(parseTimecode("1h2m3s")).toBeNull();
   });
 });

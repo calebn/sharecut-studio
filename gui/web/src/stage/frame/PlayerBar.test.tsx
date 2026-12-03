@@ -286,6 +286,7 @@ describe("PlayerBar", () => {
     ];
     const ticks = async () => {
       const user = userEvent.setup();
+      useDawStore.setState({ shellBreakpoint: "phone" });
       const { container } = render(<PlayerBar />);
       await user.click(screen.getByRole("button", { name: /Expand player/ }));
       return container.ownerDocument.querySelectorAll(
@@ -317,6 +318,150 @@ describe("PlayerBar", () => {
       open("/tmp/player-bar/episode.sharecut", "edit", ["comment", "edit"]);
       useDawStore.setState({ guestMode: null });
       expect(await ticks()).toHaveLength(0);
+    });
+  });
+
+  describe("go to time", () => {
+    const withAudio = () => {
+      useDawStore.getState().hydrate(
+        "/tmp/player-bar/episode.sharecut",
+        minimalProject({
+          tracks: [sampleTrack()],
+          timeline_duration_sec: 3130,
+        }),
+      );
+      useDawStore.setState({ playheadSec: 0, isPlaying: false });
+    };
+
+    it.each(["desktop", "tablet"] as const)(
+      "types a time into the bar at %s and seeks through the transport",
+      async (breakpoint) => {
+        withAudio();
+        useDawStore.setState({ shellBreakpoint: breakpoint });
+        const user = userEvent.setup();
+        render(<PlayerBar />);
+        expect(
+          screen.getByRole("button", { name: "Expand player" }),
+        ).toHaveClass("sys-player-expand");
+        await user.click(screen.getByRole("button", { name: /Go to time/ }));
+        await user.keyboard("12m4s{Enter}");
+        await waitFor(() =>
+          expect(useDawStore.getState().playheadSec).toBe(724),
+        );
+        expect(document.querySelector(".sys-player--expanded")).toBeNull();
+        await user.click(screen.getByRole("button", { name: /Go to time/ }));
+        await user.keyboard("12:04{Enter}");
+        expect(useDawStore.getState().playheadSec).toBe(724);
+      },
+    );
+
+    it("clamps a time past the end to the end of the episode", async () => {
+      withAudio();
+      useDawStore.setState({ shellBreakpoint: "desktop" });
+      const user = userEvent.setup();
+      render(<PlayerBar />);
+      await user.click(screen.getByRole("button", { name: /Go to time/ }));
+      await user.keyboard("2h{Enter}");
+      await waitFor(() =>
+        expect(useDawStore.getState().playheadSec).toBe(3130),
+      );
+    });
+
+    it("leaves the playhead alone on Escape and keeps playing on a seek", async () => {
+      withAudio();
+      useDawStore.setState({
+        shellBreakpoint: "desktop",
+        playheadSec: 5,
+        isPlaying: true,
+      });
+      const user = userEvent.setup();
+      render(<PlayerBar />);
+      await user.click(screen.getByRole("button", { name: /Go to time/ }));
+      await user.keyboard("{Escape}");
+      expect(useDawStore.getState().playheadSec).toBe(5);
+      await user.click(screen.getByRole("button", { name: /Go to time/ }));
+      await user.keyboard("20{Enter}");
+      expect(useDawStore.getState().playheadSec).toBe(20);
+      expect(useDawStore.getState().isPlaying).toBe(true);
+    });
+
+    it("lets a guest on an Editor link seek too", async () => {
+      withAudio();
+      useDawStore.getState().hydrate(
+        "share:player-bar-token",
+        minimalProject({
+          tracks: [sampleTrack()],
+          timeline_duration_sec: 3130,
+        }),
+        "edit",
+        ["view", "play", "comment", "edit"],
+      );
+      useDawStore.setState({ shellBreakpoint: "desktop", playheadSec: 0 });
+      const user = userEvent.setup();
+      render(<PlayerBar />);
+      await user.click(screen.getByRole("button", { name: /Go to time/ }));
+      await user.keyboard("30{Enter}");
+      expect(useDawStore.getState().playheadSec).toBe(30);
+    });
+
+    it("expands the card from the time on a phone, and the card has the field", async () => {
+      withAudio();
+      useDawStore.setState({ shellBreakpoint: "phone" });
+      const user = userEvent.setup();
+      render(<PlayerBar />);
+      await user.click(screen.getByRole("button", { name: /Expand player/ }));
+      expect(document.querySelector(".sys-player--expanded")).not.toBeNull();
+      await user.click(screen.getByRole("button", { name: /Go to time/ }));
+      await user.keyboard("12:04{Enter}");
+      expect(useDawStore.getState().playheadSec).toBe(724);
+    });
+
+    it.each(["desktop", "tablet"] as const)(
+      "expands from the chevron at %s, collapses from the card, and keeps the field in both",
+      async (breakpoint) => {
+        withAudio();
+        useDawStore.setState({ shellBreakpoint: breakpoint });
+        const user = userEvent.setup();
+        render(<PlayerBar />);
+        await user.click(screen.getByRole("button", { name: "Expand player" }));
+        expect(document.querySelector(".sys-player--expanded")).not.toBeNull();
+        await user.click(
+          screen.getByRole("button", { name: "Collapse player" }),
+        );
+        expect(document.querySelector(".sys-player--expanded")).toBeNull();
+        expect(
+          screen.getByRole("button", { name: /Go to time/ }),
+        ).toBeInTheDocument();
+      },
+    );
+
+    it("keeps the card open when the shell grows from phone to desktop, and it still collapses", async () => {
+      withAudio();
+      useDawStore.setState({ shellBreakpoint: "phone" });
+      const user = userEvent.setup();
+      render(<PlayerBar />);
+      await user.click(screen.getByRole("button", { name: /Expand player/ }));
+      act(() => useDawStore.setState({ shellBreakpoint: "desktop" }));
+      expect(document.querySelector(".sys-player--expanded")).not.toBeNull();
+      await user.click(screen.getByRole("button", { name: "Collapse player" }));
+      expect(
+        screen.getByRole("button", { name: /Go to time/ }),
+      ).toBeInTheDocument();
+      act(() => useDawStore.setState({ shellBreakpoint: "phone" }));
+      expect(document.querySelector(".sys-player--expanded")).toBeNull();
+      expect(
+        screen.getByRole("button", { name: /Expand player/ }),
+      ).toBeInTheDocument();
+      expect(document.querySelector(".sys-player-expand")).toBeNull();
+    });
+
+    it("gives the phone dock neither Expand player nor a time field", () => {
+      withAudio();
+      useDawStore.setState({ shellBreakpoint: "phone" });
+      render(<PlayerBar placement="dock" />);
+      expect(
+        screen.queryByRole("button", { name: /Expand player|Go to time/ }),
+      ).toBeNull();
     });
   });
 

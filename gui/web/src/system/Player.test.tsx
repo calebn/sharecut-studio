@@ -24,6 +24,347 @@ const chapters = [
   { title: "The long way round", time: "26:05", at: 0.5 },
 ];
 
+describe("Player time field", () => {
+  const goTo = () => screen.getByRole("button", { name: /Go to time/ });
+  const field = () => screen.getByRole("textbox", { name: "Go to time" });
+  const BAD = "Type a time like 12:04, 12m4s or 754.";
+
+  it("names the bar's time Go to time when it can seek, and Expand player when it can expand", () => {
+    const { rerender } = render(<Player {...base} onSeekTo={vi.fn()} />);
+    expect(goTo()).toHaveAccessibleName("12:04. Go to time");
+    expect(screen.queryByRole("button", { name: /Expand player/ })).toBeNull();
+    rerender(<Player {...base} onExpand={vi.fn()} onSeekTo={vi.fn()} />);
+    expect(
+      screen.getByRole("button", { name: /Expand player/ }),
+    ).toHaveAccessibleName("12:04. Expand player");
+    expect(screen.queryByRole("button", { name: /Go to time/ })).toBeNull();
+    expect(document.querySelector(".sys-player-expand")).toBeNull();
+  });
+
+  it("keeps Go to time on the time and hangs Expand player on a chevron when expandChevron is set", async () => {
+    const onExpand = vi.fn();
+    render(
+      <Player {...base} onExpand={onExpand} expandChevron onSeekTo={vi.fn()} />,
+    );
+    expect(goTo()).toHaveAccessibleName("12:04. Go to time");
+    const chevron = screen.getByRole("button", { name: "Expand player" });
+    expect(chevron).toHaveClass("sys-player-expand");
+    await userEvent.click(chevron);
+    expect(onExpand).toHaveBeenCalledOnce();
+  });
+
+  it("opens a focused textbox with the whole time selected", async () => {
+    render(<Player {...base} duration={3130} onSeekTo={vi.fn()} />);
+    await userEvent.click(goTo());
+    const input = field() as HTMLInputElement;
+    expect(input).toHaveFocus();
+    expect(input.value).toBe("12:04.000");
+    expect(input.selectionStart).toBe(0);
+    expect(input.selectionEnd).toBe(input.value.length);
+    expect(input).toHaveAttribute("enterkeyhint", "go");
+    expect(input).toHaveAttribute("autocomplete", "off");
+  });
+
+  it.each([
+    ["Enter", "{Enter}"],
+    ["Space", " "],
+  ])("opens from the keyboard with %s", async (_n, key) => {
+    render(<Player {...base} duration={3130} onSeekTo={vi.fn()} />);
+    goTo().focus();
+    await userEvent.keyboard(key);
+    expect(field()).toHaveFocus();
+  });
+
+  it.each([
+    ["12m4s", 724],
+    ["12:04", 724],
+    ["754", 754],
+  ])(
+    "seeks to %s on Enter and returns focus to the time",
+    async (text, sec) => {
+      const onSeekTo = vi.fn();
+      render(<Player {...base} duration={3130} onSeekTo={onSeekTo} />);
+      await userEvent.click(goTo());
+      await userEvent.keyboard(`${text}{Enter}`);
+      expect(onSeekTo).toHaveBeenCalledExactlyOnceWith(sec);
+      expect(screen.queryByRole("textbox", { name: "Go to time" })).toBeNull();
+      expect(goTo()).toHaveFocus();
+    },
+  );
+
+  it("closes on Escape with no seek, restores the time and returns focus", async () => {
+    const onSeekTo = vi.fn();
+    render(<Player {...base} duration={3130} onSeekTo={onSeekTo} />);
+    await userEvent.click(goTo());
+    await userEvent.keyboard("99{Escape}");
+    expect(onSeekTo).not.toHaveBeenCalled();
+    expect(screen.queryByRole("textbox", { name: "Go to time" })).toBeNull();
+    expect(goTo()).toHaveAccessibleName("12:04 / 52:10. Go to time");
+    expect(goTo()).toHaveFocus();
+  });
+
+  it("stops Escape from reaching listeners above the field", async () => {
+    const above = vi.fn();
+    render(
+      <div role="presentation" onKeyDown={above}>
+        <Player {...base} duration={3130} onSeekTo={vi.fn()} />
+      </div>,
+    );
+    await userEvent.click(goTo());
+    above.mockClear();
+    const event = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      field().dispatchEvent(event);
+    });
+    expect(event.defaultPrevented).toBe(true);
+    expect(above).not.toHaveBeenCalled();
+  });
+
+  it("closes on blur with no seek and leaves focus where it went", async () => {
+    const onSeekTo = vi.fn();
+    render(
+      <>
+        <button type="button">Elsewhere</button>
+        <Player {...base} duration={3130} onSeekTo={onSeekTo} />
+      </>,
+    );
+    await userEvent.click(goTo());
+    await userEvent.type(field(), "5");
+    await userEvent.click(screen.getByRole("button", { name: "Elsewhere" }));
+    expect(onSeekTo).not.toHaveBeenCalled();
+    expect(screen.queryByRole("textbox", { name: "Go to time" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Elsewhere" })).toHaveFocus();
+  });
+
+  it.each(["", "abc", "12:60", "-5", "1m90s"])(
+    "keeps the field open and says so for %j",
+    async (text) => {
+      const onSeekTo = vi.fn();
+      render(<Player {...base} duration={3130} onSeekTo={onSeekTo} />);
+      await userEvent.click(goTo());
+      await userEvent.keyboard("{Control>}a{/Control}{Backspace}");
+      if (text) await userEvent.keyboard(text);
+      await userEvent.keyboard("{Enter}");
+      expect(onSeekTo).not.toHaveBeenCalled();
+      expect(field()).toHaveAttribute("aria-invalid", "true");
+      expect(field()).toHaveValue(text);
+      expect(field()).toHaveFocus();
+      expect(screen.getAllByText(BAD)).toHaveLength(1);
+      expect(screen.getByRole("alert")).toHaveTextContent(BAD);
+      expect(field()).toHaveAccessibleDescription(BAD);
+    },
+  );
+
+  it("clears the error as soon as the text changes", async () => {
+    render(<Player {...base} duration={3130} onSeekTo={vi.fn()} />);
+    await userEvent.click(goTo());
+    await userEvent.keyboard("abc{Enter}");
+    expect(field()).toHaveAttribute("aria-invalid", "true");
+    await userEvent.keyboard("d");
+    expect(field()).not.toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("announces a seek and a clamped seek in its own polite region, and an error once through the alert", async () => {
+    const onSeekTo = vi.fn();
+    render(<Player {...base} duration={3130} onSeekTo={onSeekTo} />);
+    const region = () =>
+      document.querySelector(
+        "[aria-live=polite]:not([data-follow-detail])",
+      ) as HTMLElement;
+    await userEvent.click(goTo());
+    await userEvent.keyboard("12m4s{Enter}");
+    expect(region()).toHaveTextContent("Moved to 12:04.");
+    await userEvent.click(goTo());
+    await userEvent.keyboard("99:00{Enter}");
+    expect(onSeekTo).toHaveBeenLastCalledWith(5940);
+    expect(region()).toHaveTextContent("Moved to 52:10, the end.");
+    await userEvent.click(goTo());
+    await userEvent.keyboard("nope{Enter}");
+    expect(region()).not.toHaveTextContent(BAD);
+    expect(screen.getByRole("alert")).toHaveTextContent(BAD);
+  });
+
+  it("announces an identical seek again by changing the region's text", async () => {
+    render(<Player {...base} duration={3130} onSeekTo={vi.fn()} />);
+    const region = () =>
+      document.querySelector(
+        "[aria-live=polite]:not([data-follow-detail])",
+      ) as HTMLElement;
+    const texts: (string | null)[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      await userEvent.click(goTo());
+      await userEvent.keyboard("12m5s{Enter}");
+      texts.push(region().textContent);
+    }
+    expect(texts[0]).not.toBe(texts[1]);
+    expect(texts[1]).not.toBe(texts[2]);
+    for (const text of texts) expect(text).toMatch(/^Moved to 12:05\.\u00a0?$/);
+  });
+
+  it("remounts the error node on every invalid Enter so it is announced again", async () => {
+    render(<Player {...base} duration={3130} onSeekTo={vi.fn()} />);
+    await userEvent.click(goTo());
+    await userEvent.keyboard("nope{Enter}");
+    const first = screen.getByRole("alert");
+    await userEvent.keyboard("{Enter}");
+    expect(screen.getByRole("alert")).not.toBe(first);
+    expect(field()).toHaveAccessibleDescription(BAD);
+  });
+
+  it("describes the field with the format hint until it has an error", async () => {
+    render(<Player {...base} duration={3130} onSeekTo={vi.fn()} />);
+    await userEvent.click(goTo());
+    expect(field()).toHaveAccessibleDescription(BAD);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(field()).toHaveAttribute("placeholder", "12:04");
+  });
+
+  it("does not seek on Enter over the untouched time, and closes with focus back", async () => {
+    const onSeekTo = vi.fn();
+    render(<Player {...base} duration={3130} onSeekTo={onSeekTo} />);
+    await userEvent.click(goTo());
+    await userEvent.keyboard("{Enter}");
+    expect(onSeekTo).not.toHaveBeenCalled();
+    expect(screen.queryByRole("textbox", { name: "Go to time" })).toBeNull();
+    expect(goTo()).toHaveFocus();
+  });
+
+  it("ignores a key-repeat Enter and an Enter pressed during IME composition", async () => {
+    const onSeekTo = vi.fn();
+    render(<Player {...base} duration={3130} onSeekTo={onSeekTo} />);
+    await userEvent.click(goTo());
+    await userEvent.keyboard("{Control>}a{/Control}12m4s");
+    fireEvent.keyDown(field(), { key: "Enter", repeat: true });
+    fireEvent.keyDown(field(), { key: "Enter", isComposing: true });
+    fireEvent.keyDown(field(), { key: "Enter", keyCode: 229 });
+    expect(onSeekTo).not.toHaveBeenCalled();
+    expect(field()).toBeInTheDocument();
+    fireEvent.keyDown(field(), { key: "Enter" });
+    expect(onSeekTo).toHaveBeenCalledExactlyOnceWith(724);
+  });
+
+  it("does not let a blur fired while Enter or Escape removes the field cancel the focus return", async () => {
+    render(<Player {...base} duration={3130} onSeekTo={vi.fn()} />);
+    for (const key of ["12m5s{Enter}", "{Escape}"]) {
+      await userEvent.click(goTo());
+      const input = field();
+      const remove = input.remove.bind(input);
+      input.remove = () => {
+        fireEvent.blur(input);
+        remove();
+      };
+      const parent = input.parentElement as HTMLElement;
+      const removeChild = parent.removeChild.bind(parent);
+      parent.removeChild = ((node: Node) => {
+        if (node === input) fireEvent.blur(input);
+        return removeChild(node);
+      }) as typeof parent.removeChild;
+      await userEvent.keyboard(key);
+      expect(goTo()).toHaveFocus();
+    }
+  });
+
+  it("leaves the typed text alone when the playhead time ticks", async () => {
+    const { rerender } = render(
+      <Player {...base} duration={3130} onSeekTo={vi.fn()} />,
+    );
+    await userEvent.click(goTo());
+    await userEvent.keyboard("{Control>}a{/Control}12m");
+    rerender(
+      <Player {...base} time="12:05" duration={3130} onSeekTo={vi.fn()} />,
+    );
+    expect(field()).toHaveValue("12m");
+    expect(field()).toHaveFocus();
+  });
+
+  it("closes without a seek when the Player unmounts while open", async () => {
+    const onSeekTo = vi.fn();
+    const { unmount } = render(
+      <Player {...base} duration={3130} onSeekTo={onSeekTo} />,
+    );
+    await userEvent.click(goTo());
+    unmount();
+    expect(onSeekTo).not.toHaveBeenCalled();
+  });
+
+  it("is an inert button until the episode has a duration", async () => {
+    const onSeekTo = vi.fn();
+    render(<Player {...base} duration={0} onSeekTo={onSeekTo} />);
+    await userEvent.click(goTo());
+    expect(screen.queryByRole("textbox", { name: "Go to time" })).toBeNull();
+    expect(onSeekTo).not.toHaveBeenCalled();
+  });
+
+  it("is disabled with a reason when there is nothing to play", async () => {
+    render(
+      <Player
+        {...base}
+        duration={3130}
+        status="Import audio to play."
+        playUnavailable
+        onSeekTo={vi.fn()}
+      />,
+    );
+    await userEvent.click(goTo());
+    expect(screen.queryByRole("textbox", { name: "Go to time" })).toBeNull();
+    const unavailable =
+      goTo().hasAttribute("disabled") ||
+      goTo().getAttribute("aria-disabled") === "true";
+    expect(unavailable).toBe(true);
+  });
+
+  it("puts the field in the expanded readout, and a Go to time button there with onExpand too", async () => {
+    const onSeekTo = vi.fn();
+    render(
+      <Player
+        {...base}
+        form="expanded"
+        duration={3130}
+        playhead={0.5}
+        onSeek={vi.fn()}
+        onSeekTo={onSeekTo}
+        onExpand={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /Expand player/ })).toBeNull();
+    await userEvent.click(goTo());
+    await userEvent.keyboard("12:04{Enter}");
+    expect(onSeekTo).toHaveBeenCalledExactlyOnceWith(724);
+    expect(goTo()).toHaveFocus();
+  });
+
+  it("shows no time field in the expanded form without onSeekTo", () => {
+    render(<Player {...base} form="expanded" duration={3130} />);
+    expect(screen.queryByRole("button", { name: /Go to time/ })).toBeNull();
+  });
+
+  it("sizes every new field rule in rem and tokens, never px", () => {
+    const css = systemCss().replace(/\s+/g, " ");
+    const rules = css.match(
+      /\.sys-player-time-(?:field|input|error)[^{]*\{[^}]*\}/g,
+    );
+    expect(rules?.length).toBeGreaterThanOrEqual(5);
+    for (const rule of rules ?? []) {
+      expect(rule).not.toMatch(/\d+(\.\d+)?px/);
+    }
+    expect(css).toMatch(/\.sys-player-time-input ?\{[^}]*inline-size: 8\.5rem/);
+  });
+
+  it("keeps the field's own border and leaves the shared danger rules on border-color", () => {
+    const css = systemCss().replace(/\s+/g, " ");
+    expect(css).toMatch(
+      /\.sys-player-time-input\[aria-invalid="true"\] ?\{ border-color: var\(--color-danger\);/,
+    );
+    expect(css).not.toMatch(
+      /box-shadow: inset 0 0 0 var\(--selection-outline-width\) var\(--color-danger\)/,
+    );
+  });
+});
+
 describe("Player", () => {
   it("seeks from the expanded overview strip, and not from the bar", () => {
     const onSeek = vi.fn();
@@ -229,22 +570,25 @@ describe("Player", () => {
           time="00:00.000"
           total="00:00.000"
           duration={0}
+          onSeekTo={vi.fn()}
         />,
       );
       const total = () => document.querySelector(".sys-player-total");
       expect(total()).toBeNull();
       if (form === "bar") {
         expect(
-          screen.getByRole("button", { name: /Expand player/ }),
-        ).toHaveAccessibleName("00:00.000. Expand player");
+          screen.getByRole("button", { name: /Go to time/ }),
+        ).toHaveAccessibleName("00:00.000. Go to time");
       }
 
-      rerender(<Player {...base} form={form} duration={3130} />);
+      rerender(
+        <Player {...base} form={form} duration={3130} onSeekTo={vi.fn()} />,
+      );
       expect(total()).toHaveTextContent("52:10");
       if (form === "bar") {
         expect(
-          screen.getByRole("button", { name: /Expand player/ }),
-        ).toHaveAccessibleName("12:04 / 52:10. Expand player");
+          screen.getByRole("button", { name: /Go to time/ }),
+        ).toHaveAccessibleName("12:04 / 52:10. Go to time");
       }
     },
   );
@@ -255,7 +599,11 @@ describe("Player", () => {
     const css = systemCss().replace(/\s+/g, " ");
     const hides = (sel: string) =>
       new RegExp(`(^|[{};]|\\*/) ?${sel} ?\\{[^}]*display: ?none`);
-    expect(css).toMatch(hides("\\.sys-player-time \\.sys-player-total"));
+    expect(css).toMatch(
+      hides(
+        "\\.sys-player:not\\(\\.sys-player--expanded\\) \\.sys-player-time \\.sys-player-total",
+      ),
+    );
     expect(css).not.toMatch(hides("\\.sys-player-total"));
     expect(css).not.toMatch(
       hides("\\.sys-player--expanded[^{,]*\\.sys-player-total"),
@@ -723,11 +1071,15 @@ describe("Player", () => {
           playhead={0.5}
           onSeek={vi.fn()}
           onComment={vi.fn()}
+          onExpand={vi.fn()}
+          onSeekTo={vi.fn()}
         />,
       );
       expect(
         screen.getByRole("slider", { name: "Episode overview" }),
       ).toBeVisible();
+      expect(screen.queryByRole("button", { name: /Go to time/ })).toBeNull();
+      expect(screen.queryByRole("textbox", { name: "Go to time" })).toBeNull();
       expect(screen.getByText("1:26")).toBeVisible();
       expect(screen.getByText("52:10")).toBeVisible();
       for (const name of [

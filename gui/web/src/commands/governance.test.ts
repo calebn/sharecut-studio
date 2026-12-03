@@ -85,6 +85,7 @@ const KEYDOWN_LISTENER_ALLOWLIST = new Set([
   "timeline/useSplitAtPointer.ts",
   // The same window-level listener, to prove the keys the Inspector sheet handles never reach the keymap.
   "system/InspectorSheet.test.tsx",
+  "keymap/listener.test.tsx",
 ]);
 
 const ON_KEY_DOWN_ALLOWLIST = new Set([
@@ -98,6 +99,7 @@ const ON_KEY_DOWN_ALLOWLIST = new Set([
   "system/ProjectCard.tsx",
   // Enter and comma add a chip, and Backspace in an empty field removes the last term.
   "system/ChipInput.tsx",
+  "system/TimeGoTo.tsx",
   // Escape closes the Open other popover from its field and its buttons.
   "stages/home/OpenOther.tsx",
   "segments/SegmentRowView.tsx",

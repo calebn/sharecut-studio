@@ -26,6 +26,7 @@ import { HistoryButtons, type HistoryButtonsProps } from "./HistoryButtons";
 import { OverviewStrip, type OverviewTick } from "./OverviewStrip";
 import { PlayerChapters } from "./PlayerChapters";
 import { SystemIcon } from "./SystemIcon";
+import { TimeGoTo } from "./TimeGoTo";
 import { barFitKey, useBarFit } from "./useBarFit";
 import { VerbButton } from "./VerbButton";
 
@@ -114,6 +115,8 @@ export type PlayerProps = {
   /** Dock only: explains the status where its text has no room (a folded frame). */
   onStatusInfo?: () => void;
   onExpand?: () => void;
+  expandChevron?: boolean;
+  onSeekTo?: (sec: number) => void;
   onCollapse?: () => void;
   /** Audio error: tries again. Shown in the bar and in the expanded form. */
   onRetry?: () => void;
@@ -629,6 +632,7 @@ export function Player(props: PlayerProps) {
   const statusId = useId();
   const speedReasonId = useId();
   const barToggleRef = useRef<HTMLButtonElement>(null);
+  const expandRef = useRef<HTMLButtonElement>(null);
   const barHostRef = useRef<HTMLDivElement>(null);
   const collapseRef = useRef<HTMLButtonElement>(null);
   const lastForm = useRef(props.form);
@@ -647,6 +651,8 @@ export function Player(props: PlayerProps) {
     playhead,
     onComment,
     onExpand,
+    expandChevron,
+    onSeekTo,
     onCollapse,
     onChapter,
   } = props;
@@ -657,9 +663,13 @@ export function Player(props: PlayerProps) {
     lastForm.current = form;
     const active = document.activeElement;
     if (active && active !== document.body) return;
-    (form === "bar" ? barToggleRef : collapseRef).current?.focus({
-      preventScroll: true,
-    });
+    const chevron = expandRef.current;
+    const barTarget =
+      chevron && chevron.getClientRects().length > 0 ? chevron : null;
+    (form === "bar"
+      ? (barTarget ?? barToggleRef.current)
+      : collapseRef.current
+    )?.focus({ preventScroll: true });
   }, [form]);
   useBarFit(barHostRef, form === "bar", barFitKey(props));
   if (form === "dock")
@@ -667,7 +677,9 @@ export function Player(props: PlayerProps) {
       <Dock {...props} statusId={statusId} speedReasonId={speedReasonId} />
     );
   if (form === "bar") {
-    const hasTotal = duration === undefined || duration > 0;
+    const hasTotal = onSeekTo
+      ? (duration ?? 0) > 0
+      : duration === undefined || duration > 0;
     const clock = hasTotal ? `${time} / ${total}` : time;
     const sideStatus = (
       <>
@@ -686,18 +698,42 @@ export function Player(props: PlayerProps) {
       >
         <div className="sys-player">
           <div className="sys-player-left">
-            <button
-              ref={barToggleRef}
-              type="button"
-              className="sys-player-time"
-              aria-label={`${clock}. Expand player`}
-              onClick={onExpand}
-            >
-              <span className="sys-player-now">{time}</span>
-              {hasTotal ? (
-                <span className="sys-player-total">{` / ${total}`}</span>
-              ) : null}
-            </button>
+            {onSeekTo && (!onExpand || expandChevron) ? (
+              <TimeGoTo
+                time={time}
+                total={total}
+                duration={duration}
+                onSeekTo={onSeekTo}
+                unavailable={props.playUnavailable}
+                describedBy={statusId}
+                buttonRef={barToggleRef}
+              />
+            ) : (
+              <button
+                ref={barToggleRef}
+                type="button"
+                className="sys-player-time"
+                aria-label={`${clock}. Expand player`}
+                onClick={onExpand}
+              >
+                <span className="sys-player-now">{time}</span>
+                {hasTotal ? (
+                  <span className="sys-player-total">{` / ${total}`}</span>
+                ) : null}
+              </button>
+            )}
+            {expandChevron && onExpand ? (
+              <button
+                ref={expandRef}
+                type="button"
+                className="sys-icon-btn sys-player-expand"
+                aria-label="Expand player"
+                title="Expand player"
+                onClick={onExpand}
+              >
+                <SystemIcon name="chevron-up" size={16} />
+              </button>
+            ) : null}
             <CutsPill cuts={props.cuts} />
             <SpeedButton speed={props.speed} reasonId={speedReasonId} />
             <SpeedReason speed={props.speed} id={speedReasonId} />
@@ -768,10 +804,23 @@ export function Player(props: PlayerProps) {
         label="Episode overview"
       />
       <p className="sys-player-readout">
-        <span className="sys-player-now">{time}</span>
-        {(props.duration ?? 0) > 0 ? (
-          <span className="sys-player-total">{` / ${total}`}</span>
-        ) : null}
+        {onSeekTo ? (
+          <TimeGoTo
+            time={time}
+            total={(props.duration ?? 0) > 0 ? total : undefined}
+            duration={duration}
+            onSeekTo={onSeekTo}
+            unavailable={props.playUnavailable}
+            describedBy={statusId}
+          />
+        ) : (
+          <>
+            <span className="sys-player-now">{time}</span>
+            {(props.duration ?? 0) > 0 ? (
+              <span className="sys-player-total">{` / ${total}`}</span>
+            ) : null}
+          </>
+        )}
         <CutsPill cuts={props.cuts} />
         <SpeedReason speed={props.speed} id={speedReasonId} />
         <StatusLine status={props.status} id={statusId} />

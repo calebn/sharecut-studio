@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -968,5 +969,20 @@ describe("Player card for a guest", () => {
     expect(card).not.toBeNull();
     expect(card.textContent).not.toMatch(/Mix out of date|No mix yet/);
     expect(card.querySelector(".sys-player-total")).toHaveTextContent("10:00");
+  });
+
+  it("seeks from the readout's time field", async () => {
+    join("comment");
+    useDawStore.setState({ playheadSec: 0 });
+    render(<ReviewHost guestShare />);
+    const card = document.querySelector(".sys-player--expanded") as HTMLElement;
+    await userEvent.click(
+      within(card).getByRole("button", { name: /Go to time/ }),
+    );
+    await userEvent.keyboard("4m5s{Enter}");
+    expect(useDawStore.getState().playheadSec).toBe(245);
+    expect(
+      within(card).getByRole("button", { name: /Go to time/ }),
+    ).toHaveFocus();
   });
 });

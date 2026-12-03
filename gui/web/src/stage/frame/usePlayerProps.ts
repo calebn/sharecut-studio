@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef } from "react";
 import { dispatchComposer } from "../../commands/composer";
 import { skipListen } from "../../commands/listenSeek";
 import { runPointerCommand } from "../../commands/pointer";
+import { seekTransport } from "../../commands/seek";
 import { useTranscriptDetail } from "../../document/useTranscriptDetail";
 import { useCutTotal } from "../../hooks/useEditorCutTotal";
 import { useStaleRenderBreakdown } from "../../hooks/useStaleRenderBreakdown";
@@ -30,7 +31,11 @@ import type { AuditionMode } from "../../types/session";
 import { audioErrorLabel, NO_PREVIEW_ERROR } from "../../utils/audioErrorLabel";
 import { nextPlaybackSpeed } from "../../utils/playbackSpeedPref";
 import { guestMixBehind, staleMixLabel } from "../../utils/staleRender";
-import { formatTimeShort, transportTimecode } from "../../utils/time";
+import {
+  clampToSession,
+  formatTimeShort,
+  transportTimecode,
+} from "../../utils/time";
 import { auditionOf, cutsLabel, hearModeOf, playerTicks } from "./playerModel";
 import { TAB_LABELS } from "./tabLabels";
 import { usePlayerChapters } from "./usePlayerChapters";
@@ -263,7 +268,12 @@ export function usePlayerProps(
               .getState()
               .announceStatus((unavailable ?? mixStatus) as string)
         : undefined,
-    onExpand: form === "dock" ? undefined : () => onFormChange("expanded"),
+    onExpand: form !== "dock" ? () => onFormChange("expanded") : undefined,
+    expandChevron: shellBreakpoint !== "phone" || undefined,
+    onSeekTo:
+      form === "dock"
+        ? undefined
+        : (sec) => void seekTransport(clampToSession(sec, duration)),
     onCollapse: () => onFormChange("bar"),
     onRetry: () => {
       useDawStore.getState().setAudioError(null);

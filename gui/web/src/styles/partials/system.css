@@ -1045,6 +1045,29 @@ button.sys-version-line {
   justify-content: flex-end;
 }
 
+.sys-player-expand {
+  display: none;
+  min-inline-size: var(--touch-min);
+  min-block-size: var(--touch-min);
+}
+
+.sys-player-host[data-fit-at-least~="4"] .sys-player-expand,
+html[data-frame-short] .sys-player-expand {
+  display: inline-flex;
+}
+
+@container sys-player (max-width: 40rem) {
+  .sys-player-expand {
+    display: inline-flex;
+  }
+}
+
+@container sys-player (max-width: 50rem) {
+  .sys-player-host[data-state="error"] .sys-player-expand {
+    display: inline-flex;
+  }
+}
+
 .sys-player-time {
   display: inline-flex;
   align-items: center;
@@ -1056,6 +1079,44 @@ button.sys-version-line {
   font-family: var(--font-family-mono);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
+}
+
+.sys-player-time-field {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.sys-player-time-input {
+  inline-size: 8.5rem;
+  padding-inline: var(--space-1);
+  border: var(--selection-outline-width) solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-raised);
+  font-size: var(--font-size-field);
+  cursor: text;
+}
+
+.sys-player-time-input:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: 0;
+}
+
+.sys-player-time-input[aria-invalid="true"] {
+  border-color: var(--color-danger);
+}
+
+.sys-player-time-error {
+  position: absolute;
+  inset-block-end: 100%;
+  inset-inline-start: 0;
+  z-index: 1;
+  padding: var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-raised);
+  color: var(--color-danger);
+  font-size: var(--font-size-ui);
+  white-space: nowrap;
 }
 
 .sys-player-now {
@@ -1200,7 +1261,7 @@ button.sys-version-line {
     display: none;
   }
 
-  .sys-player-time .sys-player-total {
+  .sys-player:not(.sys-player--expanded) .sys-player-time .sys-player-total {
     display: none;
   }
 
