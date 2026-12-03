@@ -1139,6 +1139,19 @@ def _shown_everywhere(view) -> list[str]:
         ("item.funding", "{address} Support the show"),
         ("channel.license", "cc-by-4.0 {address}"),
         ("item.alternateEnclosure", "{address} audio/mpeg"),
+        pytest.param("item.enclosure.url", "{address}" + "x" * 2000, id="overlong-enclosure"),
+        ("channel.link", "{malformed_address}"),
+        ("channel.mediaUrl", "{address}"),
+        pytest.param("item.funding", "{address} " + "x" * 128, id="overlong-message"),
+        ("channel.trailer", "{address} not-a-date Trailer"),
+        ("item.alternateEnclosure", "{address}"),
+        ("channel.publisher", "invalid-guid {address}"),
+        ("channel.chat", "matrix {address} lobby"),
+        (
+            "channel.podroll",
+            "invalid-guid https://cdn.example.test/feed.xml\n"
+            "11111111-1111-1111-1111-111111111111 {address}",
+        ),
     ],
 )
 def test_credentials_in_other_feed_url_fields_are_withheld(
@@ -1147,12 +1160,38 @@ def test_credentials_in_other_feed_url_fields_are_withheld(
     private_marker = uuid4().hex
     parts = urlsplit("https://cdn.example.test/episode")
     address = parts._replace(netloc=f"{private_marker}@{parts.netloc}").geturl()
-    view = _stored(tmp_path, key, value_pattern.format(address=address))
+    malformed = parts._replace(netloc=f"{private_marker}@[").geturl()
+    view = _stored(
+        tmp_path, key, value_pattern.format(address=address, malformed_address=malformed)
+    )
 
     findings = _blockers(view, key)
     assert len(findings) == 1 and "without credentials" in findings[0].message
     disclosed = any(private_marker in text for text in _shown_everywhere(view))
     assert not disclosed
+
+
+def test_a_funding_message_keeps_text_distinct_from_the_address(tmp_path: Path) -> None:
+    parts = urlsplit("https://cdn.example.test/reader")
+    text_example = parts._replace(netloc=f"{uuid4().hex}@{parts.netloc}").geturl()
+    choice = f"https://cdn.example.test/give Text example {text_example}"
+
+    view = _stored(tmp_path, "item.funding", choice)
+
+    assert not _blockers(view, "item.funding")
+    preserved = view.item["item.funding"].value == choice
+    assert preserved
+
+
+@pytest.mark.parametrize("server", ["chat.example.test", "https://chat.example.test/lobby"])
+def test_chat_keeps_the_existing_server_forms(tmp_path: Path, server: str) -> None:
+    value = f"matrix {server} lobby"
+
+    view = _stored(tmp_path, "channel.chat", value)
+
+    assert not _blockers(view, "channel.chat")
+    assert view.channel["channel.chat"].value == value
+    assert f'server="{server}"' in render(view)
 
 
 @pytest.mark.parametrize("key", ["channel.image", "item.image"])
