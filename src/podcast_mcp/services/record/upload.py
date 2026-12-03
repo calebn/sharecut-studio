@@ -17,6 +17,7 @@ from typing import Any, Literal, NamedTuple
 
 from podcast_mcp.models import EpisodeProject, record_artifacts_dir
 from podcast_mcp.services.record.state import ROOM_TONE_DURATION_SEC
+from podcast_mcp.services.record.upload_results import UploadFileRow, UploadPartAck, UploadStatus
 from podcast_mcp.services.session_sync import cached_store, connect_session_db, sync_db_path
 from podcast_mcp.util.atomic_file import atomic_write, publish_completed_file
 from podcast_mcp.util.body_limits import record_upload_max_part_bytes
@@ -724,7 +725,7 @@ class RecordUploadStore:
         take_index: int,
         participant_id: str,
         segment_index: int,
-    ) -> dict[str, Any] | None:
+    ) -> UploadFileRow | None:
         with self._lock:
             row = self._conn.execute(
                 """
@@ -1012,7 +1013,7 @@ class RecordUploadService:
         self._root = record_dir / "uploads"
         self._acked = record_dir / "acked"
 
-    def status(self, *, session_id: str, participant_id: str | None = None) -> dict[str, Any]:
+    def status(self, *, session_id: str, participant_id: str | None = None) -> UploadStatus:
         sid = parse_session_id(session_id)
         pid = parse_participant_id(participant_id) if participant_id else None
         segments = [
@@ -1067,7 +1068,7 @@ class RecordUploadService:
         kind: str | None = None,
         clipping: str | None = None,
         clipping_truncated: bool = False,
-    ) -> dict[str, Any]:
+    ) -> UploadPartAck:
         sid = parse_session_id(session_id)
         pid = parse_participant_id(participant_id)
         upload_kind = parse_upload_kind(kind)
@@ -1109,7 +1110,7 @@ class RecordUploadService:
         upload_kind: str,
         clipping: str | None = None,
         clipping_truncated: bool = False,
-    ) -> dict[str, Any]:
+    ) -> UploadPartAck:
         if upload_kind == UPLOAD_KIND_ROOM_TONE:
             take = ROOM_TONE_TAKE_INDEX
             segment = ROOM_TONE_SEGMENT_INDEX

@@ -105,7 +105,7 @@ def get_host_record_upload(
     path: str = Query(..., description="Path to episode.sharecut"),
 ) -> dict[str, Any]:
     uploader, session_id, _ws = _host_upload(request, path)
-    return uploader.status(session_id=session_id)
+    return dict(uploader.status(session_id=session_id))
 
 
 @router.post("/api/record/upload")
