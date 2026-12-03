@@ -12,6 +12,7 @@ from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.engines.session_timeline import (
     clip_timeline_overlap_to_source,
     map_timeline_spans_over_clips,
+    source_span_on_timeline,
 )
 from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
 from podcast_mcp.models import Clip, EpisodeProject
@@ -43,10 +44,8 @@ def _review_windows(clip: Clip, spans: list[tuple[float, float]]) -> list[tuple[
         return merged
     return [
         (start, end)
-        for source_start, source_end, timeline_start in clip.virtual_pieces()
-        for start, end in intersect_intervals(
-            merged, [(timeline_start, timeline_start + (source_end - source_start))]
-        )
+        for piece in source_span_on_timeline(clip, clip.source_start, clip.source_end)
+        for start, end in intersect_intervals(merged, [piece])
         if end - start > SPAN_EPS_S
     ]
 
