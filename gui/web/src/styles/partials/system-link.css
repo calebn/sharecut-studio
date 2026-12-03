@@ -58,6 +58,14 @@
   font-size: var(--font-size-ui);
 }
 
+.sys-link-text[data-placeholder] {
+  flex: 1 1 auto;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  white-space: normal;
+}
+
 /* The whole address, so Mod+C copies all of it and not the shortened form. */
 .sys-link-text[data-selected] {
   flex: 0 1 auto;

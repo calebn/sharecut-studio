@@ -92,7 +92,9 @@ export function LinkRow({
   if (noMix) {
     return (
       <div className="sys-link" data-state="no-mix">
-        <span className="sys-link-text">Make a mix to share</span>
+        <span className="sys-link-text" data-placeholder="true">
+          Make a mix to share
+        </span>
         <Button onClick={noMix.onRefresh}>Refresh mix</Button>
       </div>
     );
@@ -124,6 +126,7 @@ export function LinkRow({
         />
         <span
           className="sys-link-text sys-mono"
+          data-placeholder={link ? undefined : "true"}
           data-selected={copyState === "blocked" || undefined}
           title={link ?? undefined}
           ref={textRef}

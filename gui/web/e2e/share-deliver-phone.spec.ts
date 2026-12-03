@@ -402,6 +402,148 @@ for (const { cell, theme } of withAppearance(CELLS)) {
   });
 }
 
+async function sentenceCuts(sentence: Locator): Promise<string[]> {
+  await sentence.scrollIntoViewIfNeeded();
+  return sentence.evaluate((el) => {
+    const cuts: string[] = [];
+    const own = el.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const text = range.getBoundingClientRect();
+    if (own.width < 1) cuts.push("no width");
+    if (el.scrollWidth > el.clientWidth + 1)
+      cuts.push(`own box ${el.clientWidth} px for ${el.scrollWidth} px`);
+    if (el.scrollHeight > el.clientHeight + 1)
+      cuts.push(`own box ${el.clientHeight} px tall for ${el.scrollHeight} px`);
+    if (text.left < own.left - 1 || text.right > own.right + 1)
+      cuts.push(
+        `text ${Math.round(text.width)} px past its ${Math.round(own.width)} px box`,
+      );
+    for (
+      let a = el.parentElement;
+      a && a !== document.body;
+      a = a.parentElement
+    ) {
+      if (getComputedStyle(a).overflowX === "visible") continue;
+      const box = a.getBoundingClientRect();
+      if (text.left < box.left - 1 || text.right > box.right + 1)
+        cuts.push(
+          `clipped by ${a.tagName.toLowerCase()}.${String(a.className).split(" ")[0]}`,
+        );
+    }
+    if (text.left < -1 || text.right > window.innerWidth + 1)
+      cuts.push("past the screen edge");
+    return cuts;
+  });
+}
+
+const SENTENCE_CELLS = [
+  { name: "desktop", width: 1280, height: 800, root: 16, touch: false },
+  {
+    name: "desktop large text",
+    width: 1280,
+    height: 800,
+    root: LARGE_ROOT_PX,
+    touch: false,
+  },
+  { name: "phone", width: 390, height: 844, root: 16, touch: true },
+  {
+    name: "phone large text",
+    width: 390,
+    height: 844,
+    root: LARGE_ROOT_PX,
+    touch: true,
+  },
+  {
+    name: "narrow phone large text",
+    width: 320,
+    height: 568,
+    root: LARGE_ROOT_PX,
+    touch: true,
+  },
+] as const;
+
+for (const { cell, theme } of withAppearance(SENTENCE_CELLS)) {
+  test.describe(`ready row sentence ${cell.name} ${cell.width}x${cell.height} root ${cell.root}px ${theme}`, () => {
+    test.use({
+      viewport: { width: cell.width, height: cell.height },
+      isMobile: cell.touch,
+      hasTouch: cell.touch,
+      colorScheme: theme,
+      permissions: ["clipboard-read", "clipboard-write"],
+    });
+
+    test("the Invite ready rows say Made when you copy it in full, under the chips, and a made address stays on one line", async ({
+      page,
+    }) => {
+      await withShareableProject(async (projectPath) => {
+        const sheet = await openLargeInvite(
+          page,
+          projectPath,
+          theme,
+          true,
+          cell.root,
+        );
+        const sentences = sheet.getByText("Made when you copy it", {
+          exact: true,
+        });
+        await expect(sentences).toHaveCount(2);
+        for (const sentence of await sentences.all())
+          await expect
+            .configure({ soft: true })
+            .poll(() => sentenceCuts(sentence))
+            .toEqual([]);
+        const ready = sheet.locator(".sys-link").filter({
+          has: page.getByRole("group", { name: "Who can open it" }),
+        });
+        const chips = (await ready
+          .getByRole("group", { name: "Who can open it" })
+          .boundingBox())!;
+        const sentenceBox = (await ready
+          .getByText("Made when you copy it", { exact: true })
+          .boundingBox())!;
+        expect
+          .soft(sentenceBox.y)
+          .toBeGreaterThanOrEqual(chips.y + chips.height - SLACK);
+        const made = sheet.locator(".sys-link-text[title]").first();
+        await made.scrollIntoViewIfNeeded();
+        const line = await made.evaluate((el) => {
+          const style = getComputedStyle(el);
+          const fontPx = Number.parseFloat(style.fontSize);
+          return {
+            whiteSpace: style.whiteSpace,
+            height: el.getBoundingClientRect().height,
+            lineHeight: Number.parseFloat(style.lineHeight) || fontPx * 1.5,
+          };
+        });
+        expect.soft(line.whiteSpace).toBe("nowrap");
+        expect.soft(line.height).toBeLessThan(line.lineHeight * 1.5);
+      });
+    });
+
+    test("the Deliver Listen row says Made when you copy it in full", async ({
+      page,
+    }) => {
+      await withShareableProject(async (projectPath) => {
+        await openProject(page, projectPath);
+        await setRootFontSize(page, cell.root);
+        await setTheme(page, theme);
+        await goToStage(page, "deliver");
+        const region = deliverPage(page).getByRole("region", {
+          name: "Listen link",
+        });
+        await region.scrollIntoViewIfNeeded();
+        await expect(region).toBeVisible();
+        const sentence = region.getByText("Made when you copy it", {
+          exact: true,
+        });
+        await expect(sentence).toBeVisible();
+        await expect.poll(() => sentenceCuts(sentence)).toEqual([]);
+      });
+    });
+  });
+}
+
 const DELIVER_ROOT_PXS = [16, LARGE_ROOT_PX, 40, 48] as const;
 const TOAST_MAX_SHARE = 0.3;
 const MIN_SCROLLER_PX = 54;
