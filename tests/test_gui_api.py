@@ -2473,6 +2473,87 @@ def test_api_pipeline_run_and_events(minimal_project, monkeypatch) -> None:
         assert payload["job"]["id"] == job_id
 
 
+@pytest.mark.parametrize("cancelled", [False, True])
+def test_api_pipeline_reports_only_measured_transcript_reuse(
+    minimal_project, sample_wav, monkeypatch, cancelled
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from podcast_mcp.gui.server import create_app
+    from podcast_mcp.project.io import open_project
+    from podcast_mcp.project.store import save_project
+    from podcast_mcp.services.jobs.job import guest_job_projection
+    from podcast_mcp.util.hashing import sha256_file
+    from podcast_mcp.util.progress import CancelledProgress
+
+    _, project = open_project(minimal_project)
+    raw = project.workspace_path() / "raw"
+    (raw / "guest.wav").write_bytes(sample_wav.read_bytes())
+    project.tracks = [
+        Track(
+            id=track_id,
+            label=track_id.title(),
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path=f"raw/{track_id}.wav", duration_sec=2.0),
+        )
+        for track_id in ("host", "guest")
+    ]
+    project.transcripts = [
+        Transcript(
+            track_id="host",
+            audio_sha256=sha256_file(raw / "host.wav"),
+            words=[TranscriptWord(text="Kept", start=0.1, end=0.4)],
+        )
+    ]
+    save_project(project, minimal_project)
+
+    decoded = []
+
+    def transcribe_file(_self, audio_path, **_kwargs):
+        decoded.append(audio_path.name)
+        if cancelled:
+            raise CancelledProgress("transcription stopped")
+        return Transcript(track_id="", words=[TranscriptWord(text="New", start=0.1, end=0.4)])
+
+    monkeypatch.setattr(TranscriptionEngine, "transcribe_file", transcribe_file)
+    monkeypatch.setattr(
+        "podcast_mcp.services.pipeline.config.ensure_whisper_cached_for_run",
+        lambda **_kwargs: None,
+    )
+    app = create_app()
+    client = TestClient(app)
+
+    def run_transcribe():
+        started = client.post(
+            "/api/pipeline/run",
+            json={"path": str(minimal_project), "only_step": "transcribe_tracks"},
+        )
+        assert started.status_code == 200, started.text
+        job_id = started.json()["job"]["id"]
+        view = _finished_pipeline_status(client, job_id)
+        assert "steps" not in guest_job_projection(app.state.jobs.get_job(job_id))
+        return view
+
+    job = run_transcribe()
+    assert decoded == ["guest.wav"]
+    if cancelled:
+        assert job["status"] == "cancelled"
+        assert all("reuse" not in step for step in job["steps"])
+        return
+
+    assert job["status"] == "ok"
+    assert job["steps"][0]["reuse"] == {"reused": 1, "recomputed": 1}
+    assert job["steps"][0]["summary"].startswith("1 processed, 1 reused")
+    assert [t.words[0].text for t in open_project(minimal_project)[1].transcripts] == [
+        "Kept",
+        "New",
+    ]
+    later = run_transcribe()
+    assert later["id"] != job["id"]
+    assert later["steps"][0]["reuse"] == {"reused": 2, "recomputed": 0}
+    assert decoded == ["guest.wav"]
+
+
 def test_api_pipeline_run_job_pushes_proposed_edits_to_open_tabs(
     minimal_project, monkeypatch
 ) -> None:
