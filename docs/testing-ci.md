@@ -874,11 +874,12 @@ planners. They are not measured savings.
 | `contracts/ffmpeg-artifacts.json` | 6 | 1 |
 | Full event | 12 | 1 |
 
-Generic algorithm-only zero-native acceptance remains partial. Autouse fixtures
-import backend algorithms even in focused native tests. All native Python
-families retain broad source, tests, defaults, dependency, installer, and storage
-coverage. Narrower selection needs a proved fixture boundary without removing
-tests or protections.
+Keep a native test family when a backend change can affect its tests, fixtures,
+imports, subprocesses, or data dependencies. Keep the family if that reach is
+uncertain. Autouse fixtures import backend code even in focused native tests, so
+the native Python families retain broad coverage of source, tests, defaults,
+dependencies, installers, and storage. Narrow the selector only after proving
+the family is unaffected and preserving its tests and fixture protections.
 
 ## Release refreshes and final validation
 
