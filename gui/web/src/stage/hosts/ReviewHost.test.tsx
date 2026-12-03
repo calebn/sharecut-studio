@@ -537,15 +537,17 @@ describe("Review host decisions", () => {
     press("Enter");
     await undoButton();
     expect(heading()).toBe("filler f2");
-    await userEvent.click(screen.getByRole("button", { name: /^guest, 1$/ }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Sort and speaker" }),
+    );
+    await userEvent.click(
+      screen.getByRole("menuitemradio", { name: /^guest, 1$/ }),
+    );
     server.omitSnapshot = false;
     await userEvent.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(sent("UndoHistory")).toHaveLength(1));
     await waitFor(() => expect(heading()).toBe("filler f1"));
-    expect(screen.getByRole("button", { name: "Everyone" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    expect(screen.queryByRole("button", { name: "Show everyone" })).toBeNull();
     expect(
       within(screen.getByRole("region", { name: "Review queue" })).getAllByText(
         /f1/,

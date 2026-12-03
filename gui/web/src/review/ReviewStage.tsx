@@ -31,7 +31,7 @@ import {
   ReviewQueue,
 } from "./ReviewQueue";
 import { reviewCompletenessOf } from "./reviewCompleteness";
-import { stageActionFor } from "./reviewKeys";
+import { inMenu, stageActionFor } from "./reviewKeys";
 import {
   attentionVisible,
   filterItems,
@@ -350,7 +350,12 @@ export function ReviewStage({
   };
 
   const handleKey = useEffectEvent((event: KeyboardEvent) => {
-    if (event.key === "Escape" && armed && !isTypingTarget(event.target)) {
+    if (
+      event.key === "Escape" &&
+      armed &&
+      !isTypingTarget(event.target) &&
+      !inMenu(event.target)
+    ) {
       event.preventDefault();
       event.stopPropagation();
       setPending(null);

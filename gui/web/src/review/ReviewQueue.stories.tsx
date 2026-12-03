@@ -329,20 +329,28 @@ function largeTextFrame(width: string): NonNullable<Story["decorators"]> {
   ];
 }
 
-const headFitsFrame: NonNullable<Story["play"]> = async ({ canvasElement }) => {
-  const frame = canvasElement.querySelector<HTMLElement>(
-    "[style*='inline-size']",
-  );
-  const button = within(canvasElement).getByRole("button", {
-    name: "Dismiss all",
-  });
-  const box = button.getBoundingClientRect();
-  if (!frame || box.width === 0) return;
-  const edge = frame.getBoundingClientRect();
-  await expect(box.left).toBeGreaterThanOrEqual(edge.left);
-  await expect(box.right).toBeLessThanOrEqual(edge.right + 0.5);
-  await expect(frame.scrollWidth).toBeLessThanOrEqual(frame.clientWidth);
-};
+function headFits(names: readonly string[]): NonNullable<Story["play"]> {
+  return async ({ canvasElement }) => {
+    const frame = canvasElement.querySelector<HTMLElement>(
+      "[style*='inline-size']",
+    );
+    if (!frame) return;
+    const edge = frame.getBoundingClientRect();
+    const head = canvasElement.querySelector<HTMLElement>(".rv-head");
+    if (head)
+      await expect(head.scrollWidth).toBeLessThanOrEqual(head.clientWidth);
+    for (const name of names) {
+      const button = within(canvasElement).getByRole("button", { name });
+      const box = button.getBoundingClientRect();
+      if (box.width === 0) continue;
+      await expect(box.left).toBeGreaterThanOrEqual(edge.left);
+      await expect(box.right).toBeLessThanOrEqual(edge.right + 0.5);
+    }
+    await expect(frame.scrollWidth).toBeLessThanOrEqual(frame.clientWidth);
+  };
+}
+
+const headFitsFrame = headFits(["Dismiss all"]);
 
 export const GuestConflictsLargeText320: Story = {
   args: GuestConflicts.args,
@@ -361,6 +369,78 @@ export const GuestConflictsLargeText390: Story = {
   beforeEach: largeText,
   decorators: largeTextFrame("12.1875rem"),
   play: headFitsFrame,
+};
+
+const BUSY_PEOPLE = [
+  { id: "host", label: "Host" },
+  { id: "guest", label: "Guest" },
+];
+
+const BUSY_ITEMS: readonly ReviewItem[] = [
+  ...Array.from({ length: 88 }, (_, i) => ({
+    id: `busy-f${i}`,
+    kind: "filler" as const,
+    at: 10 + i * 5,
+    savedSeconds: 0.4,
+    speaker: BUSY_PEOPLE[i === 0 ? 0 : 1],
+  })),
+  ...Array.from({ length: 12 }, (_, i) => ({
+    id: `busy-m${i}`,
+    kind: "comment" as const,
+    at: 20 + i * 7,
+    savedSeconds: 0,
+  })),
+  ...Array.from({ length: 3 }, (_, i) => ({
+    id: `busy-c${i}`,
+    kind: "check" as const,
+    at: i,
+    savedSeconds: 0,
+    transcript: true,
+  })),
+];
+
+const BUSY_HEAD_BUTTONS = [
+  "Find more",
+  "Sort and speaker",
+  "Show everyone",
+  "All, 102",
+  "Suggestions, 87",
+  "Comments, 12",
+  "Checks, 3",
+];
+
+const BUSY_ARGS: Story["args"] = {
+  items: BUSY_ITEMS,
+  selectedId: null,
+  speaker: "guest",
+  onSpeaker: fn(),
+  onSort: fn(),
+};
+
+export const HostBusyHeadLargeText145: Story = {
+  args: BUSY_ARGS,
+  tags: ["wide-only"],
+  parameters: {
+    wideOnlyReason:
+      "The story forces a 14.5 rem frame at the 32 px root, wider than the 360 px sweep viewport; its play function checks the fit.",
+  },
+  beforeEach: largeText,
+  decorators: largeTextFrame("14.5rem"),
+  play: headFits(BUSY_HEAD_BUTTONS),
+};
+
+export const HostBusyHeadLargeText85: Story = {
+  args: BUSY_ARGS,
+  beforeEach: largeText,
+  decorators: largeTextFrame("8.5rem"),
+  play: headFits(BUSY_HEAD_BUTTONS),
+};
+
+export const HostBusyHeadLargeText65: Story = {
+  args: BUSY_ARGS,
+  beforeEach: largeText,
+  decorators: largeTextFrame("6.5rem"),
+  play: headFits(BUSY_HEAD_BUTTONS),
 };
 
 export const GuestSavedEditsUnreadable: Story = {

@@ -163,6 +163,8 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
   DLG-STEP-PARAMS are Getting ready and its Advanced sheet. DLG-SPLIT opens
   inside the selected Prepare source card and leaves one card per voice.
 
+- Spec L358 asks for a speaker swatch filter in the Queue header's more menu. The Speaker items show the name and open count, with no swatch.
+
 - [#2455](https://github.com/calebn/sharecut-studio/issues/2455) adds the Part export
   behind the API, CLI and MCP, and the [Deliver spec](design/stages/spec-review-deliver.md)
   covers only "Whole episode / Part…". Caleb approved the Part export spec: the name and

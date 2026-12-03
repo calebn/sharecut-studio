@@ -139,12 +139,14 @@ describe("ReviewQueue", () => {
       onSort,
     };
     const { container, rerender } = render(<ReviewQueue {...props} />);
-    expect(screen.getByRole("button", { name: "By kind" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Sort" }));
+    expect(
+      screen.getByRole("menuitemradio", { name: "By kind" }),
+    ).toHaveAttribute("aria-checked", "true");
     expect(screen.queryByLabelText("In time order")).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "By time" }));
+    await userEvent.click(
+      screen.getByRole("menuitemradio", { name: "By time" }),
+    );
     expect(onSort).toHaveBeenCalledWith("time");
     rerender(<ReviewQueue {...props} sort="time" />);
     const section = screen.getByLabelText("In time order");
@@ -290,7 +292,7 @@ describe("ReviewQueue", () => {
       />,
     );
     expect(screen.queryByRole("group", { name: "Filter" })).toBeNull();
-    expect(screen.queryByRole("group", { name: "Sort" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sort" })).toBeNull();
     expect(screen.queryByText(/resolved$/)).toBeNull();
     expect(screen.getByLabelText("In time order")).toBeInTheDocument();
   });
@@ -312,7 +314,7 @@ describe("ReviewQueue", () => {
       />,
     );
     expect(screen.getByRole("group", { name: "Filter" })).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: "Sort" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sort" })).toBeInTheDocument();
     expect(document.querySelector(".rv-progress.sr-only")).toBeNull();
   });
 
@@ -354,7 +356,7 @@ describe("ReviewQueue", () => {
       />,
     );
     expect(screen.getByRole("group", { name: "Filter" })).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: "Sort" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sort" })).toBeInTheDocument();
     expect(document.querySelector(".rv-progress.sr-only")).toBeNull();
     expect(document.querySelector(".rv-group-name")).not.toBeNull();
   });
@@ -667,14 +669,65 @@ describe("ReviewQueue", () => {
       />
     );
     const { rerender } = render(view(edits));
-    fireEvent.click(screen.getByRole("button", { name: "Guest, 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Speaker" }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Guest, 1" }));
     expect(onSpeaker).toHaveBeenCalledWith("guest");
-    fireEvent.click(screen.getByRole("button", { name: "Everyone" }));
+    fireEvent.click(screen.getByRole("button", { name: "Speaker" }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Everyone" }));
     expect(onSpeaker).toHaveBeenLastCalledWith(null);
     rerender(view(edits, "guest"));
     expect(screen.getByRole("button", { name: "All, 1" })).toBeInTheDocument();
+    expect(screen.getAllByText("Showing Guest only")).toHaveLength(2);
+    expect(
+      screen.getByRole("button", { name: "Show everyone" }),
+    ).toBeInTheDocument();
     rerender(view([edits[0]!]));
-    expect(screen.queryByRole("button", { name: "Everyone" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Speaker" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Sort and speaker" }),
+    ).toBeNull();
+  });
+
+  it("returns focus to the Sort and speaker trigger after a menu choice", async () => {
+    const user = userEvent.setup();
+    const edits = [
+      {
+        id: "a",
+        kind: "filler" as const,
+        at: 1,
+        savedSeconds: 0.4,
+        speaker: { id: "host", label: "Host" },
+      },
+      {
+        id: "b",
+        kind: "filler" as const,
+        at: 2,
+        savedSeconds: 0.4,
+        speaker: { id: "guest", label: "Guest" },
+      },
+    ];
+    const toStage = () => screen.getByTestId("stage").focus();
+    render(
+      <div data-testid="stage" tabIndex={-1}>
+        <ReviewQueue
+          items={edits}
+          content={reviewContent}
+          selectedId={null}
+          filter="all"
+          speaker={null}
+          onFilter={vi.fn()}
+          onSpeaker={toStage}
+          onSelect={vi.fn()}
+        />
+      </div>,
+    );
+    const trigger = screen.getByRole("button", { name: "Speaker" });
+    await user.click(trigger);
+    await user.click(screen.getByRole("menuitemradio", { name: "Guest, 1" }));
+    expect(trigger).toHaveFocus();
+    await user.click(trigger);
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(trigger).toHaveFocus();
   });
 
   it("describes the disabled Find more by a visible note", () => {
@@ -1711,5 +1764,170 @@ describe("ReviewStage queue follows the arrow keys", () => {
       expect(top + ROW, `row ${press} bottom`).toBeLessThanOrEqual(VIEW);
     }
     expect(tops.get(queue) ?? 0).toBeGreaterThan(0);
+  });
+});
+
+describe("ReviewQueue header chrome", () => {
+  const host = { id: "host", label: "Host" };
+  const guest = { id: "guest", label: "Guest" };
+  const mixed = [
+    {
+      id: "a",
+      kind: "filler" as const,
+      at: 1,
+      savedSeconds: 0.4,
+      speaker: host,
+    },
+    {
+      id: "b",
+      kind: "filler" as const,
+      at: 2,
+      savedSeconds: 0.4,
+      speaker: guest,
+    },
+    {
+      id: "c",
+      kind: "comment" as const,
+      at: 3,
+      savedSeconds: 0,
+      speaker: host,
+    },
+  ];
+  const view = (over: Partial<ReviewQueueProps> = {}) => (
+    <ReviewQueue
+      items={mixed}
+      content={reviewContent}
+      selectedId={null}
+      filter="all"
+      onFilter={vi.fn()}
+      onSort={vi.fn()}
+      onSpeaker={vi.fn()}
+      onFindMore={vi.fn()}
+      onSelect={vi.fn()}
+      {...over}
+    />
+  );
+
+  it("labels Find more with its word and keeps its name", () => {
+    render(view());
+    const button = screen.getByRole("button", { name: "Find more" });
+    expect(button).toHaveTextContent("Find more");
+    expect(button).not.toHaveAttribute("aria-label");
+  });
+
+  it("keeps a disabled Find more described by its reason", () => {
+    render(view({ findMoreDisabled: "Wait for the settings to load." }));
+    const button = screen.getByRole("button", { name: "Find more" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveTextContent("Find more");
+    expect(button).toHaveAttribute("aria-describedby");
+  });
+
+  it("keeps the tab names with a screen-reader word and the count", () => {
+    render(view());
+    const tab = screen.getByRole("button", { name: /^Comments, / });
+    expect(tab.querySelector(".sr-only")).toHaveTextContent("Comments");
+    expect(tab).toHaveTextContent("Comments");
+    expect(tab).toHaveTextContent("1");
+    expect(screen.getByRole("button", { name: "All, 3" })).toBeInTheDocument();
+  });
+
+  it("holds Sort and Speaker choices in one menu", async () => {
+    render(view());
+    const trigger = screen.getByRole("button", { name: "Sort and speaker" });
+    expect(trigger).toHaveAttribute("aria-haspopup", "menu");
+    await userEvent.click(trigger);
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    for (const name of [
+      "By kind",
+      "By time",
+      "Everyone",
+      "Host, 2",
+      "Guest, 1",
+    ]) {
+      expect(screen.getByRole("menuitemradio", { name })).toBeInTheDocument();
+    }
+    expect(document.querySelector(".rv-sort")).toBeNull();
+    expect(document.querySelector(".rv-speakers")).toBeNull();
+  });
+
+  it("calls back and closes the menu when a choice is picked", async () => {
+    const onSort = vi.fn();
+    render(view({ onSort }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Sort and speaker" }),
+    );
+    await userEvent.click(
+      screen.getByRole("menuitemradio", { name: "By time" }),
+    );
+    expect(onSort).toHaveBeenCalledWith("time");
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("says Showing X only and clears it with Show everyone", async () => {
+    const onSpeaker = vi.fn();
+    render(view({ speaker: "guest", onSpeaker }));
+    expect(
+      document.querySelector(".rv-head span[aria-live]"),
+    ).toHaveTextContent("Showing Guest only");
+    expect(document.querySelector(".rv-narrowed > span")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Show everyone" }),
+    );
+    expect(onSpeaker).toHaveBeenCalledWith(null);
+    expect(
+      screen.getByRole("button", { name: "Sort and speaker" }),
+    ).toHaveFocus();
+  });
+
+  it("shows no narrowing line while everyone is listed", () => {
+    render(view());
+    expect(screen.queryByText(/^Showing .* only$/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show everyone" })).toBeNull();
+  });
+
+  it("names the trigger by what it holds", () => {
+    const { rerender } = render(view({ onSpeaker: undefined }));
+    expect(screen.getByRole("button", { name: "Sort" })).toBeInTheDocument();
+    rerender(view({ onSort: undefined }));
+    expect(screen.getByRole("button", { name: "Speaker" })).toBeInTheDocument();
+  });
+
+  it("orders the header DOM: Find more, the tabs, the menu, then the body", () => {
+    render(view({ selectedId: "a" }));
+    const order = Array.from(
+      document.querySelectorAll<HTMLElement>(".rv-queue button"),
+    );
+    const at = (name: string | RegExp) =>
+      order.indexOf(screen.getByRole("button", { name }));
+    const tabs = ["All, 3", /^Suggestions, /, /^Comments, /, /^Checks, /].map(
+      at,
+    );
+    for (const index of tabs) expect(index).toBeGreaterThanOrEqual(0);
+    expect(Math.min(...tabs)).toBeGreaterThan(at("Find more"));
+    expect(at("Sort and speaker")).toBeGreaterThan(Math.max(...tabs));
+    const row = document.querySelector(".sys-queue-row") as HTMLElement;
+    const first = row.querySelector("button");
+    expect(first).not.toBeNull();
+    expect(at("Sort and speaker")).toBeLessThan(
+      order.indexOf(first as HTMLElement),
+    );
+  });
+
+  it("keeps the Checks group head", () => {
+    render(
+      view({
+        items: [
+          ...mixed,
+          { id: "k", kind: "check" as const, at: 4, savedSeconds: 0 },
+        ],
+      }),
+    );
+    expect(
+      document.querySelector('[aria-label="Checks"] .rv-group-head'),
+    ).not.toBeNull();
   });
 });
