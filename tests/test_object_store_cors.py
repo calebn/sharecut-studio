@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.collaboration.share_capabilities import ReviewRole, capabilities_for_role
 from podcast_mcp.services.media import object_store_cors as cors
 from podcast_mcp.util.object_store import ObjectStoreConfig
 from test_review_share import _seed_premix, _seed_track_for_proxy
@@ -105,11 +106,13 @@ def _store(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def _share(minimal_project, sample_wav):
+def _share(minimal_project, sample_wav, *, role: ReviewRole = ReviewRole.VIEWER):
     ws = _seed_premix(minimal_project, sample_wav)
     _seed_track_for_proxy(ws)
     ver = ReviewService(ws).publish(label="Cors")
-    return ShareService(ws).create(review_version_id=ver["id"], capabilities=["play", "view"])
+    return ShareService(ws).create(
+        review_version_id=ver["id"], capabilities=capabilities_for_role(role)
+    )
 
 
 @pytest.mark.usefixtures("live_review_view")
@@ -140,23 +143,35 @@ def test_manifest_keeps_bucket_urls_when_cors_is_in_place(
     assert "object_store_cors" not in body
 
 
-def test_create_warns_the_host_when_the_bucket_blocks_guests(
+@pytest.mark.parametrize("role", [ReviewRole.VIEWER, ReviewRole.COMMENTER])
+def test_create_frozen_share_keeps_only_the_online_availability_warning(
+    role, minimal_project, sample_wav, tmp_workspace, monkeypatch
+) -> None:
+    _store(monkeypatch)
+    monkeypatch.setattr(cors, "_fetch_headers", lambda url, origin: {})
+    share = _share(minimal_project, sample_wav, role=role)
+    assert [warning["code"] for warning in share["warnings"]] == ["online_sharing_not_set_up"]
+
+
+def test_create_warns_the_host_when_the_bucket_blocks_editors(
     minimal_project, sample_wav, tmp_workspace, monkeypatch
 ) -> None:
     _store(monkeypatch)
     monkeypatch.setattr(cors, "_fetch_headers", lambda url, origin: {})
-    share = _share(minimal_project, sample_wav)
+    share = _share(minimal_project, sample_wav, role=ReviewRole.EDITOR)
     (warning,) = [w for w in share["warnings"] if w["code"] == "object_store_cors"]
     assert warning["origin"] == ORIGIN
     assert warning["rule"][0]["AllowedOrigins"] == [ORIGIN]
     assert ORIGIN in warning["message"]
 
 
-def test_create_has_no_warning_when_cors_is_in_place_or_unknown(
-    minimal_project, sample_wav, tmp_workspace, monkeypatch
+@pytest.mark.parametrize("headers", [{"access-control-allow-origin": ORIGIN}, None])
+def test_create_has_no_bucket_warning_when_cors_is_in_place_or_unknown(
+    headers, minimal_project, sample_wav, tmp_workspace, monkeypatch
 ) -> None:
     _store(monkeypatch)
-    share = _share(minimal_project, sample_wav)  # probe answers "unknown" in tests
+    monkeypatch.setattr(cors, "_fetch_headers", lambda url, origin: headers)
+    share = _share(minimal_project, sample_wav, role=ReviewRole.EDITOR)
     assert [w["code"] for w in share.get("warnings", [])] == ["online_sharing_not_set_up"]
 
 
