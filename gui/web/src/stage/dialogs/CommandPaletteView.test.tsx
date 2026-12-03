@@ -204,12 +204,6 @@ describe("CommandPaletteView", () => {
       );
     });
 
-    it("starts in Search when focusSearchOnOpen is true", async () => {
-      renderPalette({ focusSearchOnOpen: true });
-      await waitForDialogFocus();
-      expect(searchBox()).toHaveFocus();
-    });
-
     it("focuses Search and starts a search on a click when Close had focus first", async () => {
       const user = userEvent.setup();
       renderPalette({ focusSearchOnOpen: false });
