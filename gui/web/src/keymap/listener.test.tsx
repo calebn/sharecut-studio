@@ -86,6 +86,23 @@ afterEach(() => {
   clearRegisteredCommands();
 });
 
+it("opens transcript Find for a host but leaves Mod+F to the browser for a Viewer", async () => {
+  render(<KeymapHost />);
+  const canvas = screen.getByTestId("canvas");
+  const modF = { key: "f", code: "KeyF", ctrlKey: true };
+
+  expect(fireEvent.keyDown(canvas, modF)).toBe(false);
+  await waitFor(() =>
+    expect(useDawStore.getState().chrome.transcriptFindReplaceOpen).toBe(true),
+  );
+
+  useDawStore
+    .getState()
+    .hydrate("share:viewer", minimalProject(), "view", ["play", "view"]);
+  expect(fireEvent.keyDown(canvas, modF)).toBe(true);
+  expect(useDawStore.getState().chrome.transcriptFindReplaceOpen).toBe(false);
+});
+
 it("leaves Escape to an open modal dialog instead of also clearing the selection", async () => {
   const user = userEvent.setup();
   const onClose = vi.fn();
