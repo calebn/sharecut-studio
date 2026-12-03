@@ -439,3 +439,143 @@ function disjointTimedProject(prefix: string, delta = -0.75, offset = 1) {
   fs.writeFileSync(created.projectPath, JSON.stringify(project));
   return created;
 }
+
+for (const delta of [0, -0.75, 0.75]) {
+  test(`Original peer output across a timing correction of ${delta} s`, async ({
+    page,
+  }) => {
+    await withShareableProject(
+      async (path) => {
+        await page.addInitScript(() => {
+          const w = window as Window & { pcm?: unknown[] };
+          const samples: unknown[] = [];
+          w.pcm = samples;
+          let host: HTMLMediaElement | undefined;
+          let context: AudioContext | undefined;
+          const attached = new WeakSet<HTMLMediaElement>();
+          const play = HTMLMediaElement.prototype.play;
+          HTMLMediaElement.prototype.play = function () {
+            const url = new URL(this.currentSrc || this.src, location.href);
+            const track = url.searchParams.get("track_id");
+            if (url.searchParams.get("kind") === "raw" && track === "host")
+              host = this;
+            if (
+              url.searchParams.get("kind") === "raw" &&
+              track === "peer" &&
+              !attached.has(this)
+            ) {
+              attached.add(this);
+              context ??= new AudioContext();
+              void context.resume();
+              const meter = context.createAnalyser();
+              meter.fftSize = 2048;
+              context.createMediaElementSource(this).connect(meter);
+              meter.connect(context.destination);
+              const buffer = new Float32Array(meter.fftSize);
+              const tick = () => {
+                if (host && host.currentTime > 0.5 && host.currentTime < 2.55) {
+                  meter.getFloatTimeDomainData(buffer);
+                  const rms = Math.sqrt(
+                    buffer.reduce((sum, v) => sum + v * v, 0) / buffer.length,
+                  );
+                  samples.push({
+                    lead: host.currentTime,
+                    peer: this.currentTime,
+                    rms,
+                    muted: this.muted,
+                    volume: this.volume,
+                    paused: this.paused,
+                    state: context?.state,
+                  });
+                }
+                if (!host || host.currentTime < 2.6)
+                  requestAnimationFrame(tick);
+              };
+              requestAnimationFrame(tick);
+            }
+            return play.call(this);
+          };
+        });
+        await openProject(page, path);
+        await setAudition(page, "raw");
+        await playButton(page).click();
+        const pcm = () =>
+          page.evaluate(
+            () =>
+              (
+                window as Window & {
+                  pcm?: { lead: number; peer: number; rms: number }[];
+                }
+              ).pcm ?? [],
+          );
+        await expect
+          .poll(async () => (await pcm()).some((x) => x.lead > 2.4))
+          .toBe(true);
+        const rows = await pcm();
+        expect(
+          rows.every(
+            (row, index) => index === 0 || row.lead >= rows[index - 1]!.lead,
+          ),
+        ).toBe(true);
+        const resumed = rows.filter(({ lead }) => lead > 2.05 && lead < 2.35);
+        expect(
+          resumed.every(
+            ({ lead, peer }) => Math.abs(peer - (lead + 5 - delta)) < 0.2,
+          ),
+        ).toBe(true);
+        for (const [a, b] of [
+          [0.65, 0.9],
+          [1.2, 1.55],
+          [2.05, 2.35],
+        ]) {
+          const band = rows.filter((x) => x.lead > a && x.lead < b);
+          expect(band.length).toBeGreaterThan(4);
+          expect(
+            band.every((x) =>
+              delta > 0 && a === 1.2 ? x.rms < 0.002 : x.rms > 0.08,
+            ),
+          ).toBe(true);
+        }
+      },
+      switchE2eProject,
+      (prefix) => {
+        const created = timedProject(prefix, 5, delta || 0.75);
+        const doc = JSON.parse(fs.readFileSync(created.projectPath, "utf8"));
+        const host = doc.timeline.tracks[0];
+        doc.timeline.tracks.push({
+          ...host,
+          id: "peer",
+          label: "Peer",
+          media: { ...host.media, path: "raw/other.wav" },
+        });
+        const timed = { ...doc.timeline.clips[0], track_id: "peer" };
+        if (delta === 0) delete timed.timing;
+        doc.timeline.clips = [
+          {
+            id: "primary",
+            track_id: "host",
+            source_start: 0,
+            source_end: 10,
+            timeline_start: 0,
+          },
+          timed,
+        ];
+        doc.timeline.duration_sec = 10;
+        fs.writeFileSync(created.projectPath, JSON.stringify(doc));
+        const tone = Buffer.from(
+          fs.readFileSync(created.workspaceDir + "/raw/other.wav"),
+        );
+        const rate = tone.readUInt32LE(24);
+        for (let i = 44; i + 1 < tone.length; i += 2)
+          tone.writeInt16LE(
+            Math.round(
+              8192 * Math.sin((2 * Math.PI * 1000 * (i - 44)) / 2 / rate),
+            ),
+            i,
+          );
+        fs.writeFileSync(created.workspaceDir + "/raw/other.wav", tone);
+        return created;
+      },
+    );
+  });
+}

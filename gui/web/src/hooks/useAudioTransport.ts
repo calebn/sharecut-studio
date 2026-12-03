@@ -21,6 +21,7 @@ import {
 } from "../utils/audio";
 import { NO_PREVIEW_ERROR } from "../utils/audioErrorLabel";
 import { AUDITION_STOP_EPS_SEC } from "../utils/auditionStop";
+import { clipVirtualPieces, pieceTimelineEnd } from "../utils/clipTiming";
 import {
   projectHasSourceAudio,
   trackHasAudioContent,
@@ -67,6 +68,35 @@ function rawSourceSec(
     return timelineSec;
   }
   return originalSourceSec(clips, timelineSec, allowTimingHole);
+}
+
+const SIBLING_GAP_FADE_SEC = 0.04;
+
+function originalSiblingGapGain(
+  clips: ReturnType<typeof clipsForOriginTrack>,
+  at: number,
+): number {
+  const covering = clips.filter(
+    (clip) => clip.timeline_start <= at && at < clip.timeline_end,
+  );
+  const [clip] = covering;
+  if (
+    covering.length !== 1 ||
+    clip?.source_id !== null ||
+    !clip.timing?.steps.some((step) => step.delta_sec > 0)
+  ) {
+    return 1;
+  }
+  const pieces = clipVirtualPieces(clip);
+  let gain = 1;
+  for (let index = 1; index < pieces.length; index += 1) {
+    const left = pieceTimelineEnd(pieces[index - 1]!);
+    const right = pieces[index]!.tlA;
+    if (right <= left) continue;
+    const distance = Math.max(left - at, at - right, 0);
+    gain = Math.min(gain, distance / SIBLING_GAP_FADE_SEC);
+  }
+  return gain;
 }
 
 function seekElement(el: HTMLAudioElement, mediaSec: number): void {
@@ -268,6 +298,8 @@ export function useAudioTransport(enabled = true): void {
           cacheKey: preview.media.cacheKey,
         })
     : null;
+  const nominalVolume = useRef(new WeakMap<HTMLAudioElement, number>());
+  const siblingGapGain = useRef(new Map<HTMLAudioElement, number>());
   const playersRef = useRef<Map<string, HTMLAudioElement>>(new Map());
   const rafRef = useRef<number | null>(null);
   const meterContextBarrier = useRef<HostMeterContextBarrier>({
@@ -479,9 +511,16 @@ export function useAudioTransport(enabled = true): void {
       if (!el) {
         continue;
       }
-      el.volume = trackIsAudible(track.id, track.muted, viewerMute, soloTracks)
+      const volume = trackIsAudible(
+        track.id,
+        track.muted,
+        viewerMute,
+        soloTracks,
+      )
         ? Math.min(1, dbToLinear(trackOutputGainDb(track) - headroomDb))
         : 0;
+      nominalVolume.current.set(el, volume);
+      el.volume = volume * (siblingGapGain.current.get(el) ?? 1);
     }
   }, [project, viewerMute, soloTracks, auditionMode, modeKey, enabled]);
 
@@ -549,6 +588,15 @@ export function useAudioTransport(enabled = true): void {
     }
 
     let cancelled = false;
+    const inSiblingHole = new WeakSet<HTMLAudioElement>();
+    const resumingSibling = new WeakMap<HTMLAudioElement, number>();
+    const setSiblingGain = (el: HTMLAudioElement, gain: number) => {
+      const previous = siblingGapGain.current.get(el) ?? 1;
+      if (gain === previous) return;
+      if (gain === 1) siblingGapGain.current.delete(el);
+      else siblingGapGain.current.set(el, gain);
+      el.volume = (nominalVolume.current.get(el) ?? 1) * gain;
+    };
     const runEvents = new AbortController();
     const {
       preview: ownedPreview,
@@ -604,6 +652,21 @@ export function useAudioTransport(enabled = true): void {
         }
         if (cancelled) {
           return;
+        }
+        if (!ownedPreview && mode === "raw" && proj && startingStop == null) {
+          const master = pickMaster(playersRef.current)?.[0];
+          for (const [key, el] of playersRef.current) {
+            if (key === master) continue;
+            const clips = clipsForOriginTrack(proj.clips.tracks, key);
+            const gain = originalSiblingGapGain(clips, startAt);
+            if (
+              gain === 0 &&
+              originalSourceSec(clips, startAt, false) == null
+            ) {
+              inSiblingHole.add(el);
+            }
+            setSiblingGain(el, gain);
+          }
         }
         await Promise.all(
           [...playersRef.current.values()].map((el) => el.play()),
@@ -714,13 +777,39 @@ export function useAudioTransport(enabled = true): void {
               if (key === masterKey) {
                 continue;
               }
-              const sourceSec = rawSourceSec(projNow, key, t);
-              if (sourceSec == null) {
-                continue;
-              }
-              if (Math.abs(el.currentTime - sourceSec) > 0.35) {
+              const clips = clipsForOriginTrack(projNow.clips.tracks, key);
+              const sourceSec = clips.length
+                ? originalSourceSec(clips, t, false)
+                : t;
+              const gain = until == null ? originalSiblingGapGain(clips, t) : 1;
+              if (sourceSec == null && gain === 0) {
+                inSiblingHole.add(el);
+                resumingSibling.delete(el);
+              } else if (sourceSec != null && inSiblingHole.delete(el)) {
+                setSiblingGain(el, 0);
+                resumingSibling.set(el, Infinity);
+                seekElement(el, sourceSec);
+              } else if (
+                sourceSec != null &&
+                Math.abs(el.currentTime - sourceSec) > 0.35
+              ) {
                 seekElement(el, sourceSec);
               }
+              const now = performance.now() / 1000;
+              let resumedAt = resumingSibling.get(el);
+              if (resumedAt === Infinity && !el.seeking) {
+                resumedAt = now;
+                resumingSibling.set(el, now);
+              }
+              const resumeGain =
+                resumedAt === undefined
+                  ? 1
+                  : Math.min(
+                      1,
+                      Math.max(0, (now - resumedAt) / SIBLING_GAP_FADE_SEC),
+                    );
+              if (resumeGain === 1) resumingSibling.delete(el);
+              setSiblingGain(el, Math.min(gain, resumeGain));
             }
           }
           rafRef.current = requestAnimationFrame(tick);
@@ -738,6 +827,7 @@ export function useAudioTransport(enabled = true): void {
     return () => {
       cancelled = true;
       runEvents.abort();
+      for (const el of siblingGapGain.current.keys()) setSiblingGain(el, 1);
       if (rafRef.current != null) {
         cancelAnimationFrame(rafRef.current);
         rafRef.current = null;
