@@ -310,6 +310,11 @@ the empty state, not a separate discovery task.
 
 ## Errors and confirmations
 
+- **A stale Insert segment preview needs a new review.** Show the reason in
+  the card and offer **Refresh preview**. Keep **Insert** disabled until the
+  new summary appears. If the server refuses a queued insert after reconnect,
+  tell the host in **Needs attention** to open **Insert segment** and check
+  a fresh preview.
 - **Destructive confirmations use the app's `Dialog` with a
   `Button variant="danger"` action — never `window.confirm()`.**
   Native confirms are unstyled, can't carry consequences, and bypass

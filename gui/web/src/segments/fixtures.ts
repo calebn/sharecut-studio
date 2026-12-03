@@ -78,6 +78,7 @@ export function insertPreview(
 ): SegmentInsertPreview {
   return {
     dry_run: true,
+    timeline_revision: "tl-0123456789abcdef",
     segment_id: "intro-9f3a",
     segment_version: 1,
     at: 0,

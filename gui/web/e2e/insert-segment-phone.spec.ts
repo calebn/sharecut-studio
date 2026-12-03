@@ -76,6 +76,7 @@ const LIBRARY = [
 
 const PREVIEW = {
   dry_run: true,
+  timeline_revision: "tl-0123456789abcdef",
   segment_id: "intro-9f3a",
   segment_version: 1,
   at: 0,
@@ -289,7 +290,12 @@ for (const { cell, theme, reducedMotion } of withAppearance(CELLS)) {
       expect(mocked.commands).toHaveLength(1);
       expect(mocked.commands[0]).toMatchObject({
         type: "InsertSegment",
-        payload: { segment_id: "intro-9f3a", at: "start", version: 1 },
+        payload: {
+          segment_id: "intro-9f3a",
+          at: "start",
+          version: 1,
+          expected_revision: PREVIEW.timeline_revision,
+        },
       });
       expect(mocked.commands[0]?.payload).not.toHaveProperty("placement");
     });
@@ -334,6 +340,7 @@ for (const { cell, theme, reducedMotion } of withAppearance(CELLS)) {
         payload: {
           segment_id: "bed-5c1d",
           version: 1,
+          expected_revision: PREVIEW.timeline_revision,
           placement: "own_lane",
         },
       });

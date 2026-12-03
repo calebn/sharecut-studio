@@ -8,6 +8,7 @@ export const REFINE_GATE_GUI_MESSAGE =
   "The transcript isn't checked yet. Cut anyway, or check it first.";
 export const FROZEN_REVIEW_VIEW_CODE = "frozen_review_view";
 export const CUT_SCOPE_CHANGED_CODE = "cut_scope_changed";
+export const SEGMENT_TIMELINE_CHANGED_CODE = "segment_timeline_changed";
 
 export const TRANSCRIPT_REFINE_PLAIN =
   "The transcript isn't checked yet. Check it, then try again.";
@@ -90,13 +91,18 @@ export function errorMessage(error: unknown, fallback?: string): string {
 }
 
 /**
- * What a refused command tells the host. The transcript-refine gate's server text names
- * command-line steps a phone host cannot run, so it reads as the one action the app offers.
+ * What a refused command tells the host. Replace CLI steps and revision IDs
+ * with the action the app offers.
  */
 export function refusalReason(failure: ApiError): string {
-  return failure.code === TRANSCRIPT_REFINE_REQUIRED_CODE
-    ? TRANSCRIPT_REFINE_REFUSAL
-    : failure.message;
+  switch (failure.code) {
+    case TRANSCRIPT_REFINE_REQUIRED_CODE:
+      return TRANSCRIPT_REFINE_REFUSAL;
+    case SEGMENT_TIMELINE_CHANGED_CODE:
+      return "The timeline changed before the segment could be inserted. Open Insert segment and check a fresh preview.";
+    default:
+      return failure.message;
+  }
 }
 
 /**

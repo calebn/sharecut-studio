@@ -88,11 +88,16 @@ describe("InsertSegmentHost", () => {
     await waitFor(() =>
       expect(useDawStore.getState().chrome.insertSegmentOpen).toBe(false),
     );
-    expect(api.insertSegment).toHaveBeenCalledWith("/tmp/episode", {
-      segment_id: "intro-9f3a",
-      at: "start",
-      version: 1,
-    });
+    expect(api.insertSegment).toHaveBeenCalledWith(
+      "/tmp/episode",
+      {
+        segment_id: "intro-9f3a",
+        at: "start",
+        version: 1,
+        expected_revision: "tl-0123456789abcdef",
+      },
+      { refusalInline: "segment_timeline_changed" },
+    );
     const toast = useDawStore.getState().feedbackToast;
     expect(toast?.message).toBe("Inserted Cold open: 0:22 at 0:00");
     expect(toast?.undo).toBe("h-9");
@@ -115,12 +120,17 @@ describe("InsertSegmentHost", () => {
     await waitFor(() =>
       expect(useDawStore.getState().chrome.insertSegmentOpen).toBe(false),
     );
-    expect(api.insertSegment).toHaveBeenCalledWith("/tmp/episode", {
-      segment_id: "intro-9f3a",
-      at: "start",
-      version: 1,
-      placement: "own_lane",
-    });
+    expect(api.insertSegment).toHaveBeenCalledWith(
+      "/tmp/episode",
+      {
+        segment_id: "intro-9f3a",
+        at: "start",
+        version: 1,
+        expected_revision: "tl-0123456789abcdef",
+        placement: "own_lane",
+      },
+      { refusalInline: "segment_timeline_changed" },
+    );
     const toast = useDawStore.getState().feedbackToast;
     expect(toast?.message).toBe(
       "Inserted Cold open over the episode: 0:22 at 0:00",
@@ -347,11 +357,16 @@ describe("InsertSegmentHost", () => {
     act(() => useDawStore.setState({ playheadSec: 300 }));
     await userEvent.click(screen.getByRole("button", { name: "Insert" }));
     await waitFor(() => expect(api.insertSegment).toHaveBeenCalledTimes(1));
-    expect(api.insertSegment).toHaveBeenCalledWith("/tmp/episode", {
-      segment_id: "sponsor-21bc",
-      at: 7.25,
-      version: 1,
-    });
+    expect(api.insertSegment).toHaveBeenCalledWith(
+      "/tmp/episode",
+      {
+        segment_id: "sponsor-21bc",
+        at: 7.25,
+        version: 1,
+        expected_revision: "tl-0123456789abcdef",
+      },
+      { refusalInline: "segment_timeline_changed" },
+    );
   });
 
   it("closes when the project changes under it", async () => {

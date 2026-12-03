@@ -286,7 +286,8 @@ There are three overlay primitives.
    or a panel clears when that gesture ends, that selection changes or that
    panel closes. A gesture's message passes `gesture: true`, and ending the
    gesture or changing the mode clears it. Only job progress and save state persist across modes, and
-   they live in the status row.
+   they live in the status row. A stale segment insert is explained in its
+   card. **Refresh preview** shows a new summary. **Insert** applies it. See [Insert segment](segments.md#studio).
 5. **Empty states carry the action.** `ui/EmptyState` shows what the area is
    for and the one control that fills it. It never tells the person to go
    somewhere else.

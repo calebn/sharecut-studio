@@ -16,6 +16,7 @@ import { useViewportClass } from "../../hooks/useViewportClass";
 import { useSegmentLibrary } from "../../segments/useSegmentLibrary";
 import { InsertSegmentCard } from "../../stages/edit/InsertSegmentCard";
 import { useDawStore } from "../../state/dawStore";
+import { SEGMENT_TIMELINE_CHANGED_CODE } from "../../utils/apiError";
 
 const anchorElementOf = () =>
   selectionAnchor.get() ??
@@ -69,7 +70,9 @@ function OpenInsertSegmentHost() {
       !mounted.current || useDawStore.getState().projectPath !== projectPath;
     let outcome: Awaited<ReturnType<typeof insertSegment>>;
     try {
-      outcome = await insertSegment(projectPath, request);
+      outcome = await insertSegment(projectPath, request, {
+        refusalInline: SEGMENT_TIMELINE_CHANGED_CODE,
+      });
     } catch (error) {
       if (!abandoned()) throw error;
       announceStatus(segmentInsertAbandonedMessage(name, error), {

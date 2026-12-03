@@ -251,17 +251,93 @@ describe("InsertSegmentCard anchored", () => {
     expect(pending).toHaveLength(2);
     expect(pending[0]!.signal.aborted).toBe(true);
     await act(async () =>
-      pending[0]!.resolve(insertPreview({ duration_sec: 99, at: 0 })),
+      pending[0]!.resolve(
+        insertPreview({
+          duration_sec: 99,
+          at: 0,
+          timeline_revision: "tl-earlier",
+        }),
+      ),
     );
     expect(screen.queryByText(/Adds 1:39/)).toBeNull();
     expect(insertButton()).toBeDisabled();
     await act(async () =>
       pending[1]!.resolve(
-        insertPreview({ segment_id: "sponsor-21bc", duration_sec: 35, at: 42 }),
+        insertPreview({
+          segment_id: "sponsor-21bc",
+          duration_sec: 35,
+          at: 42,
+          timeline_revision: "tl-current",
+        }),
       ),
     );
     expect(await screen.findByText("Adds 0:35 at 0:42.")).toBeVisible();
-    expect(insertButton()).toBeEnabled();
+    await userEvent.click(insertButton());
+    expect(handlers.onInsert).toHaveBeenCalledWith({
+      name: "Acme sponsor read",
+      request: {
+        segment_id: "sponsor-21bc",
+        at: 42,
+        version: 1,
+        expected_revision: "tl-current",
+      },
+    });
+  });
+
+  it("requires a fresh preview and a separate Insert after the timeline changes", async () => {
+    const loadPreview = vi
+      .fn()
+      .mockResolvedValueOnce(insertPreview({ timeline_revision: "tl-old" }))
+      .mockResolvedValueOnce(insertPreview({ timeline_revision: "tl-new" }));
+    const onInsert = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new ApiError("raw", "segment_timeline_changed", 409),
+      )
+      .mockResolvedValueOnce(undefined);
+    const handlers = handlersOf({ loadPreview, onInsert });
+    render(<Anchored handlers={handlers} />);
+    await pick(/Cold open/);
+    await screen.findByText(/Preview, from the saved episode/);
+    await userEvent.click(insertButton());
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The timeline changed after this preview.",
+    );
+    expect(insertButton()).toBeDisabled();
+    expect(screen.queryByText(/Preview, from the saved episode/)).toBeNull();
+    expect(handlers.onClose).not.toHaveBeenCalled();
+    expect(loadPreview).toHaveBeenCalledTimes(1);
+    await userEvent.click(insertButton());
+    expect(onInsert).toHaveBeenCalledTimes(1);
+    expect(onInsert).toHaveBeenLastCalledWith({
+      name: "Cold open",
+      request: {
+        segment_id: "intro-9f3a",
+        at: "start",
+        version: 1,
+        expected_revision: "tl-old",
+      },
+    });
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Refresh preview" }),
+    );
+    await screen.findByText(/Preview, from the saved episode/);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(onInsert).toHaveBeenCalledTimes(1);
+    await userEvent.click(insertButton());
+    expect(onInsert).toHaveBeenCalledTimes(2);
+    expect(onInsert).toHaveBeenLastCalledWith({
+      name: "Cold open",
+      request: {
+        segment_id: "intro-9f3a",
+        at: "start",
+        version: 1,
+        expected_revision: "tl-new",
+      },
+    });
+    await waitFor(() => expect(handlers.onClose).toHaveBeenCalledTimes(1));
   });
 
   it("explains a failed preview and offers Try again", async () => {
@@ -291,7 +367,12 @@ describe("InsertSegmentCard anchored", () => {
     await userEvent.click(insertButton());
     expect(handlers.onInsert).toHaveBeenCalledWith({
       name: "Acme sponsor read",
-      request: { segment_id: "sponsor-21bc", at: 42, version: 3 },
+      request: {
+        segment_id: "sponsor-21bc",
+        at: 42,
+        version: 3,
+        expected_revision: "tl-0123456789abcdef",
+      },
     });
     await waitFor(() => expect(handlers.onClose).toHaveBeenCalledTimes(1));
   });
@@ -479,6 +560,7 @@ describe("InsertSegmentCard placement", () => {
         segment_id: "bed-5c1d",
         at: 42,
         version: 1,
+        expected_revision: "tl-0123456789abcdef",
         placement: "own_lane",
       },
     });
@@ -524,7 +606,12 @@ describe("InsertSegmentCard placement", () => {
     await userEvent.click(insertButton());
     expect(handlers.onInsert).toHaveBeenCalledWith({
       name: "Host read",
-      request: { segment_id: "read-3e8b", at: 42, version: 1 },
+      request: {
+        segment_id: "read-3e8b",
+        at: 42,
+        version: 1,
+        expected_revision: "tl-0123456789abcdef",
+      },
     });
   });
 
@@ -570,6 +657,7 @@ describe("InsertSegmentCard placement", () => {
         segment_id: "bed-5c1d",
         at: 42,
         version: 1,
+        expected_revision: "tl-0123456789abcdef",
         placement: "own_lane",
       },
     });
