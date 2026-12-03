@@ -20,6 +20,7 @@ import {
   isShareProjectKey,
   rangeEditMode,
 } from "../shareMode";
+import type { AfterCut } from "../state/afterCutSlice";
 import { useDawStore } from "../state/dawStore";
 import { isRangeSelection } from "../state/selection";
 import { RECORD_NO_PLAYER_REASON } from "../state/transportAvailability";
@@ -203,6 +204,7 @@ export async function runRangeAction(
   state.setRangeBusy(true);
   const epoch = state.projectEpoch;
   const selection = state.selection;
+  let pendingAfterCut: AfterCut | null = null;
   try {
     if (action === "fillRoomTone")
       return await fillRoomToneInRange(
@@ -225,9 +227,38 @@ export async function runRangeAction(
           ? cutToastOf(state.project, selection, target, epoch)
           : null;
       const baseHead = state.project.history?.head_id ?? null;
-      const focused = scriptBodyFocused();
       const holdUntil = cutToast && !cutToast.follow ? 0 : Date.now() + WAIT_MS;
-      if (state.afterCut) state.setAfterCut({ ...state.afterCut, holdUntil });
+      const nextAfterCut: AfterCut | null =
+        cutToast?.follow && selection?.kind === "transcriptRange"
+          ? {
+              ...cutToast.follow,
+              from: {
+                trackId: selection.trackId,
+                sourceId: selection.sourceId ?? null,
+                wordIndex: selection.startWordIndex,
+              },
+              head: baseHead,
+              baseHead,
+              epoch,
+              focused: scriptBodyFocused(),
+              holdUntil,
+              selected: null,
+              at: null,
+              startedAt: null,
+              direction: null,
+            }
+          : null;
+      if (state.afterCut) {
+        state.setAfterCut({ ...state.afterCut, holdUntil });
+      } else if (
+        nextAfterCut?.focused &&
+        editVisit !== null &&
+        state.shellBreakpoint !== "phone" &&
+        !override
+      ) {
+        pendingAfterCut = { ...nextAfterCut, holdTabOnly: true };
+        state.setAfterCut(pendingAfterCut);
+      }
       const result = await submitRangeEdit(action, [target]);
       const live = useDawStore.getState();
       if (live.projectEpoch !== epoch) return { status: "ok" };
@@ -267,34 +298,26 @@ export async function runRangeAction(
           rememberConsumedRange(replyHistoryHead(result), selection);
         const shown = result.type === "Applied" ? cutToast : null;
         const current = useDawStore.getState();
-        if (editVisit !== null && current.editVisit === editVisit) {
+        if (
+          editVisit !== null &&
+          current.editVisit === editVisit &&
+          (pendingAfterCut === null || current.afterCut === pendingAfterCut)
+        ) {
           const seq =
             typeof result.server_seq === "number"
               ? result.server_seq
               : snapshotFromResult(result)?.server_seq;
           current.setAfterCut(
-            shown?.follow &&
+            shown &&
+              nextAfterCut &&
               (seq === undefined ||
                 seq >= documentAuthority.editHeadChangeSeq) &&
-              selection?.kind === "transcriptRange" &&
               current.selection === null &&
               live.shellBreakpoint !== "phone"
               ? {
-                  ...shown.follow,
-                  from: {
-                    trackId: selection.trackId,
-                    sourceId: selection.sourceId ?? null,
-                    wordIndex: selection.startWordIndex,
-                  },
+                  ...nextAfterCut,
                   head: replyHistoryHead(result),
-                  baseHead,
-                  epoch,
-                  focused,
                   holdUntil: Date.now() + WAIT_MS,
-                  selected: null,
-                  at: null,
-                  startedAt: null,
-                  direction: null,
                 }
               : null,
           );
@@ -364,8 +387,12 @@ export async function runRangeAction(
     if (action === "cut") return { status: "disabled", reason, told: true };
     return { status: "disabled", reason };
   } finally {
-    if (useDawStore.getState().projectEpoch === epoch)
-      useDawStore.getState().setRangeBusy(false);
+    const live = useDawStore.getState();
+    if (live.projectEpoch === epoch) {
+      if (pendingAfterCut && live.afterCut === pendingAfterCut)
+        live.setAfterCut(null);
+      live.setRangeBusy(false);
+    }
   }
 }
 

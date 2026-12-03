@@ -576,7 +576,7 @@ describe("Tab after a words cut", () => {
     ])("%s", async (_name, end) => {
       await startCut();
       cutAway([0, 1], "h1");
-      await end();
+      await Promise.resolve(end());
       await act(async () => {});
       document.querySelector<HTMLElement>(".sys-script-word")?.focus();
       expect(tab().defaultPrevented).toBe(false);
