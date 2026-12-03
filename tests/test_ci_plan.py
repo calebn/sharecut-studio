@@ -327,6 +327,33 @@ def test_changed_tests_selects_changed_test_files_and_their_references(tmp_path:
     assert cp.changed_tests(["README.md", "docs/setup.md"], root) == []
 
 
+def test_a_src_change_selects_the_guards_that_walk_the_src_tree() -> None:
+    guards = {
+        "tests/test_timebase_guards.py",
+        "tests/test_project_committer.py",
+        "tests/test_module_size_budget.py",
+        "tests/test_service_boundaries.py",
+    }
+    assert guards <= set(cp.changed_tests(["src/podcast_mcp/edits/bleed_review.py"]) or [])
+    assert not guards & set(cp.changed_tests(["docs/setup.md"], ROOT) or [])
+
+
+def test_src_guards_are_found_by_content_and_never_the_planner_tests(tmp_path: Path) -> None:
+    root = _tests_tree(tmp_path)
+    (root / "tests" / "test_walk.py").write_text('FILES = (ROOT / "src").rglob("*.py")\n')
+    (root / "tests" / "test_mentions.py").write_text('NAME = "src"\n')
+    (root / "tests" / "test_ci_plan.py").write_text('(ROOT / "src").rglob("*.py")\n')
+    assert cp.changed_tests(["src/podcast_mcp/edits/cuts.py"], root) == [
+        "tests/test_cuts.py",
+        "tests/test_dotted.py",
+        "tests/test_walk.py",
+    ]
+    assert cp.changed_tests(["docs/setup.md"], root) == []
+    assert "tests/test_ci_plan.py" not in cp._src_tree_guards(
+        {"tests/test_ci_plan.py": '(ROOT / "src").rglob("*.py")'}
+    )
+
+
 def test_changed_tests_ignores_a_deleted_test_file(tmp_path: Path) -> None:
     root = _tests_tree(tmp_path)
     assert cp.changed_tests(["tests/test_gone.py"], root) == []
