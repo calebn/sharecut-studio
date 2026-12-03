@@ -27,6 +27,7 @@ import {
 } from "../utils/projectMedia";
 import {
   clipsForOriginTrack,
+  coversSourceSec,
   originalSourceSec,
   sourcePointToTimeline,
   sourceSecInClipToTimeline,
@@ -117,11 +118,13 @@ function masterClocks(
   if (mapped !== null) {
     return { transport: mapped, timeline: mapped, sourceSkip: false };
   }
-  const [clip] = clips;
+  const [clip, competing] = clips.filter((row) =>
+    coversSourceSec(row, sourceSec),
+  );
   // Original plays the recording through a skip. Hold the display at the
   // join without using that stationary time to drive other media.
   const join =
-    clips.length === 1 &&
+    !competing &&
     clip?.source_id === null &&
     clip.timing?.steps.some(
       ({ at, delta_sec }) => sourceSec >= at && sourceSec < at - delta_sec,
