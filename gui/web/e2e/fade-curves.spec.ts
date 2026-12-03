@@ -1,6 +1,7 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { expectPageAxeClean } from "./axe";
 import { e2eProjectPath } from "./env";
+import { test } from "./isolatedProject";
 import { openProject } from "./stageNav";
 
 type Box = { x: number; y: number; width: number; height: number };
@@ -14,15 +15,16 @@ const intersects = (a: Box, b: Box) =>
 test.describe("Timeline fade curves", () => {
   test("saves each focused keyboard burst once and restores it with one Undo", async ({
     page,
+    isolatedProject,
   }) => {
-    await openProject(page, e2eProjectPath);
+    await openProject(page, isolatedProject);
     const block = page.locator(".lane-row").first().locator(".clip-block");
     await expect(block).toHaveCount(1);
     const clipId = await block.getAttribute("data-clip-id");
     if (!clipId) throw new Error("clip lacks identity");
     const snapshot = async () => {
       const response = await page.request.get(
-        `/api/project?path=${encodeURIComponent(e2eProjectPath)}&phase=full`,
+        `/api/project?path=${encodeURIComponent(isolatedProject)}&phase=full`,
       );
       expect(response.ok()).toBe(true);
       const body = (await response.json()) as {
@@ -140,8 +142,9 @@ test.describe("Timeline fade curves", () => {
 
   test("drags a hover-revealed corner handle into a drawn fade", async ({
     page,
+    isolatedProject,
   }) => {
-    await openProject(page, e2eProjectPath);
+    await openProject(page, isolatedProject);
     await expect(page.getByRole("heading", { level: 1 })).toContainText(
       /aligned dialogue/i,
     );
@@ -158,28 +161,18 @@ test.describe("Timeline fade curves", () => {
     await expect(corner).toHaveCSS("opacity", "1");
     await expect(corner).toHaveCSS("pointer-events", "auto");
     await expect(clip.locator(".trim-handle.in")).toHaveCSS("opacity", "1");
-    try {
-      const box = await corner.boundingBox();
-      if (!box) throw new Error("fade corner has no box");
-      const x = box.x + box.width / 2;
-      const y = box.y + box.height / 2;
-      await page.mouse.move(x, y);
-      await page.mouse.down();
-      await page.mouse.move(x + 40, y, { steps: 5 });
-      await expect(clip.locator(".fade-readout.in")).toHaveText(/^\d+ ms$/);
-      await page.mouse.up();
-      await expect(lines).toHaveCount(1);
-      await expect(corner).not.toHaveClass(/\bzero\b/);
-      await expectPageAxeClean(page, ".lane-row .clip-block");
-    } finally {
-      // Leave the shared live E2E project as later specs expect it; undo only
-      // our own fade so a failed drag never undoes another spec's edit.
-      if ((await lines.count()) > 0) {
-        await page.keyboard.press("Escape");
-        await page.keyboard.press("ControlOrMeta+Z");
-        await expect(lines).toHaveCount(0);
-      }
-    }
+    const box = await corner.boundingBox();
+    if (!box) throw new Error("fade corner has no box");
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 40, y, { steps: 5 });
+    await expect(clip.locator(".fade-readout.in")).toHaveText(/^\d+ ms$/);
+    await page.mouse.up();
+    await expect(lines).toHaveCount(1);
+    await expect(corner).not.toHaveClass(/\bzero\b/);
+    await expectPageAxeClean(page, ".lane-row .clip-block");
   });
 
   test("reveals trim strips and zero fade corners on keyboard focus, both Tab directions", async ({
@@ -216,8 +209,9 @@ test.describe("Timeline fade curves", () => {
 
   test("keeps the seam diamond clear of the fade corners and the marker lane at any root font size", async ({
     page,
+    isolatedProject,
   }) => {
-    await openProject(page, e2eProjectPath);
+    await openProject(page, isolatedProject);
     await expect(page.getByRole("heading", { level: 1 })).toContainText(
       /aligned dialogue/i,
     );
@@ -229,66 +223,56 @@ test.describe("Timeline fade curves", () => {
     await page.keyboard.press("Shift+ArrowRight");
     await page.keyboard.press("ControlOrMeta+K");
     await expect(clips).toHaveCount(2);
-    try {
-      const badge = lane.locator(".seam-mark .sys-seam-hit");
-      await expect(badge).toHaveCount(1);
+    const badge = lane.locator(".seam-mark .sys-seam-hit");
+    await expect(badge).toHaveCount(1);
 
-      const expectBadgeClear = async () => {
-        const badgeBox = await badge.boundingBox();
-        if (!badgeBox) throw new Error("seam diamond has no box");
-        // The first track sits right under the marker lane; the glyph must not paint over it.
-        const markerBox = await page
-          .locator(".marker-lane")
-          .first()
-          .boundingBox();
-        if (!markerBox) throw new Error("marker lane has no box");
-        expect(intersects(badgeBox, markerBox)).toBe(false);
-        // Selecting a clip reveals its zero-length fade corners at the seam.
-        await clips.nth(1).click();
-        const cornerIn = clips.nth(1).locator("button.fade-corner.in");
-        await expect(cornerIn).toHaveCSS("opacity", "1");
-        const inBox = await cornerIn.boundingBox();
-        if (!inBox) throw new Error("fade-in corner has no box");
-        expect(intersects(badgeBox, inBox)).toBe(false);
-        await clips.nth(0).click();
-        const cornerOut = clips.nth(0).locator("button.fade-corner.out");
-        await expect(cornerOut).toHaveCSS("opacity", "1");
-        const outBox = await cornerOut.boundingBox();
-        if (!outBox) throw new Error("fade-out corner has no box");
-        expect(intersects(badgeBox, outBox)).toBe(false);
-      };
+    const expectBadgeClear = async () => {
+      const badgeBox = await badge.boundingBox();
+      if (!badgeBox) throw new Error("seam diamond has no box");
+      // The first track sits right under the marker lane; the glyph must not paint over it.
+      const markerBox = await page
+        .locator(".marker-lane")
+        .first()
+        .boundingBox();
+      if (!markerBox) throw new Error("marker lane has no box");
+      expect(intersects(badgeBox, markerBox)).toBe(false);
+      // Selecting a clip reveals its zero-length fade corners at the seam.
+      await clips.nth(1).click();
+      const cornerIn = clips.nth(1).locator("button.fade-corner.in");
+      await expect(cornerIn).toHaveCSS("opacity", "1");
+      const inBox = await cornerIn.boundingBox();
+      if (!inBox) throw new Error("fade-in corner has no box");
+      expect(intersects(badgeBox, inBox)).toBe(false);
+      await clips.nth(0).click();
+      const cornerOut = clips.nth(0).locator("button.fade-corner.out");
+      await expect(cornerOut).toHaveCSS("opacity", "1");
+      const outBox = await cornerOut.boundingBox();
+      if (!outBox) throw new Error("fade-out corner has no box");
+      expect(intersects(badgeBox, outBox)).toBe(false);
+    };
 
-      await expectBadgeClear();
-      // A larger browser text size grows rem chrome but not the px clip gutter the glyph fills.
-      await page.evaluate(() => {
-        document.documentElement.style.fontSize = "24px";
-      });
-      // The side columns give way before the timeline drops under its floor.
-      await expect
-        .poll(() =>
-          page.evaluate(() => {
-            const probe = document.createElement("div");
-            probe.style.inlineSize = "var(--stage-lane-min)";
-            document.body.append(probe);
-            const floor = probe.getBoundingClientRect().width;
-            probe.remove();
-            const col = document.querySelector(".edit-timeline-col");
-            return (col?.getBoundingClientRect().width ?? 0) >= floor - 1;
-          }),
-        )
-        .toBe(true);
-      await expectBadgeClear();
+    await expectBadgeClear();
+    // A larger browser text size grows rem chrome but not the px clip gutter the glyph fills.
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "24px";
+    });
+    // The side columns give way before the timeline drops under its floor.
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const probe = document.createElement("div");
+          probe.style.inlineSize = "var(--stage-lane-min)";
+          document.body.append(probe);
+          const floor = probe.getBoundingClientRect().width;
+          probe.remove();
+          const col = document.querySelector(".edit-timeline-col");
+          return (col?.getBoundingClientRect().width ?? 0) >= floor - 1;
+        }),
+      )
+      .toBe(true);
+    await expectBadgeClear();
 
-      await expectPageAxeClean(page, ".lane-row .clip-block");
-      await expectPageAxeClean(page, ".lane-row .seam-mark");
-    } finally {
-      await page.evaluate(() => {
-        document.documentElement.style.fontSize = "";
-      });
-      // Leave the shared live E2E project as later specs expect it.
-      await page.keyboard.press("Escape");
-      await page.keyboard.press("ControlOrMeta+Z");
-      await expect(clips).toHaveCount(1);
-    }
+    await expectPageAxeClean(page, ".lane-row .clip-block");
+    await expectPageAxeClean(page, ".lane-row .seam-mark");
   });
 });

@@ -1,19 +1,9 @@
-import { expect, type Page, test } from "@playwright/test";
-import { postDocumentCommand } from "./documentCommand";
-import { e2eProjectPath } from "./env";
+import { expect, type Page } from "@playwright/test";
+import { test } from "./isolatedProject";
 import { openSuggestedPendingEdit } from "./pendingEdit";
 import { openPhoneTimeline } from "./phoneTimeline";
 import { inspectSelection, openProject } from "./stageNav";
-
-async function pendingIds(page: Page): Promise<string[]> {
-  const response = await page.request.get(
-    `/api/project?path=${encodeURIComponent(e2eProjectPath)}&phase=full`,
-  );
-  const project = (await response.json()) as {
-    pending_edits: { id: string }[];
-  };
-  return project.pending_edits.map((edit) => edit.id);
-}
+import { projectJson } from "./touchTimeline";
 
 const APPROVED = {
   ok: true,
@@ -29,24 +19,16 @@ const editActions = (page: Page) =>
 
 async function withSuggestion(
   page: Page,
+  projectPath: string,
   phone: boolean,
   run: () => Promise<void>,
 ): Promise<void> {
-  const before = new Set(await pendingIds(page));
-  await openSuggestedPendingEdit(page, e2eProjectPath, FILLER);
-  try {
-    if (phone) {
-      await page.setViewportSize({ width: 390, height: 844 });
-      await openPhoneTimeline(page);
-    }
-    await run();
-  } finally {
-    await page.unroute("**/api/document/command**");
-    const created = (await pendingIds(page)).filter((id) => !before.has(id));
-    await postDocumentCommand(page, "e2e-pending-action-bar", "RejectEdits", {
-      ids: created,
-    });
+  await openSuggestedPendingEdit(page, projectPath, FILLER);
+  if (phone) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openPhoneTimeline(page);
   }
+  await run();
 }
 
 for (const shell of [
@@ -62,6 +44,7 @@ for (const shell of [
 
     test("Cut on the bar decides it once and the Action bar is the only bar", async ({
       page,
+      isolatedProject,
     }) => {
       const approvals: Record<string, unknown>[] = [];
       await page.route("**/api/document/command**", async (route) => {
@@ -77,7 +60,7 @@ for (const shell of [
           body: JSON.stringify(APPROVED),
         });
       });
-      await withSuggestion(page, shell.phone, async () => {
+      await withSuggestion(page, isolatedProject, shell.phone, async () => {
         await expect(editActions(page)).toHaveCount(1);
         const cut = editActions(page).getByRole("button", {
           name: "Cut",
@@ -100,8 +83,9 @@ for (const shell of [
 
     test("Inspect on the bar puts focus on the Start field", async ({
       page,
+      isolatedProject,
     }) => {
-      await withSuggestion(page, shell.phone, async () => {
+      await withSuggestion(page, isolatedProject, shell.phone, async () => {
         await inspectSelection(page);
         await expect(
           page.getByLabel("Source start", { exact: true }),
@@ -125,37 +109,42 @@ test.describe("desktop: Keep, a refused Cut and an edge drag still settling", ()
 
   test("Keep on the bar rejects the suggestion through the real server", async ({
     page,
+    isolatedProject,
   }) => {
-    const before = new Set(await pendingIds(page));
     const commands: string[] = [];
     page.on("request", (request) => {
       if (!request.url().includes("/api/document/command")) return;
       const type = (request.postDataJSON() as { type?: string } | null)?.type;
       if (type) commands.push(type);
     });
-    await withSuggestion(page, false, async () => {
-      const created = (await pendingIds(page)).filter((id) => !before.has(id));
-      expect(created).toHaveLength(1);
-      await editActions(page)
-        .getByRole("button", { name: "Keep", exact: true })
-        .click();
-      await expect
-        .poll(async () => (await pendingIds(page)).includes(created[0]))
-        .toBe(false);
-      expect(commands).toContain("RejectEdits");
-      expect(commands).not.toContain("ApproveEdits");
-    });
+    const editId = await openSuggestedPendingEdit(
+      page,
+      isolatedProject,
+      FILLER,
+    );
+    const pending = async () =>
+      (await projectJson(page, isolatedProject)).pending_edits.map(
+        ({ id }) => id,
+      );
+    await expect.poll(pending).toEqual([editId]);
+    await editActions(page)
+      .getByRole("button", { name: "Keep", exact: true })
+      .click();
+    await expect.poll(pending).not.toContain(editId);
+    expect(commands).toContain("RejectEdits");
+    expect(commands).not.toContain("ApproveEdits");
   });
 
   test("a Cut the server refuses for the transcript check opens the sheet to Cut anyway", async ({
     page,
+    isolatedProject,
   }) => {
     await page.route("**/api/document/command**", async (route) => {
       const body = route.request().postDataJSON() as { type?: string } | null;
       if (body?.type === "ApproveEdits") return route.fulfill(REFINE_REFUSAL);
       return route.continue();
     });
-    await withSuggestion(page, false, async () => {
+    await withSuggestion(page, isolatedProject, false, async () => {
       await editActions(page)
         .getByRole("button", { name: "Cut", exact: true })
         .click();
@@ -170,6 +159,7 @@ test.describe("desktop: Keep, a refused Cut and an edge drag still settling", ()
 
   test("Cut waits for an edge drag's snap lookup and save instead of cutting the old bounds", async ({
     page,
+    isolatedProject,
   }) => {
     const sent: string[] = [];
     page.on("request", (request) => {
@@ -186,7 +176,7 @@ test.describe("desktop: Keep, a refused Cut and an edge drag still settling", ()
       await snapGate;
       await route.continue();
     });
-    await withSuggestion(page, false, async () => {
+    await withSuggestion(page, isolatedProject, false, async () => {
       const region = page.locator(".pending-overlay.selected").first();
       const hit = region.locator(".pending-hit");
       await hit.focus();
@@ -237,17 +227,18 @@ for (const shell of [
 
     test("says so calmly, and plays once a suggestion is selected", async ({
       page,
+      isolatedProject,
     }) => {
       const calm = "Select a suggestion to hear it applied.";
       const toast = page.locator(".ui-toast-region--app .ui-toast");
-      await openProject(page, e2eProjectPath);
+      await openProject(page, isolatedProject);
       await page.keyboard.press("b");
       const sentence = toast.getByText(calm, { exact: true });
       await expect(sentence).toBeVisible();
       await expect(sentence).toBeInViewport();
       await expect(toast.filter({ hasText: calm })).toHaveClass("ui-toast");
       if (shell.touch) return;
-      await withSuggestion(page, false, async () => {
+      await withSuggestion(page, isolatedProject, false, async () => {
         const preview = page.waitForRequest((request) =>
           request.url().includes("/api/pending-preview?"),
         );

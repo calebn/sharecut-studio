@@ -1,19 +1,8 @@
-import { expect, type Locator, type Page, test } from "@playwright/test";
-import { postDocumentCommand } from "./documentCommand";
-import { e2eProjectPath } from "./env";
+import { expect, type Locator, type Page } from "@playwright/test";
+import { test } from "./isolatedProject";
 import { openSuggestedPendingEdit } from "./pendingEdit";
 import { openPhoneTimeline } from "./phoneTimeline";
 import { inspectSelection } from "./stageNav";
-
-async function pendingIds(page: Page): Promise<string[]> {
-  const response = await page.request.get(
-    `/api/project?path=${encodeURIComponent(e2eProjectPath)}&phase=full`,
-  );
-  const project = (await response.json()) as {
-    pending_edits: { id: string }[];
-  };
-  return project.pending_edits.map((edit) => edit.id);
-}
 
 const frames = (page: Page) =>
   page.evaluate(
@@ -44,6 +33,7 @@ for (const { width, height, fontSize } of [
 
     test("a gated verb's whole reason fits while Inspector dock controls stay reachable", async ({
       page,
+      isolatedProject,
     }) => {
       if (fontSize !== 16) {
         await page.addInitScript((font) => {
@@ -61,7 +51,6 @@ for (const { width, height, fontSize } of [
       }
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(error.message));
-      const before = new Set(await pendingIds(page));
       let release: () => void = () => {};
       const held = new Promise<void>((resolve) => {
         release = resolve;
@@ -75,7 +64,7 @@ for (const { width, height, fontSize } of [
         return route.abort().catch(() => {});
       });
       try {
-        await openSuggestedPendingEdit(page, e2eProjectPath, {
+        await openSuggestedPendingEdit(page, isolatedProject, {
           reason: "filler:um",
           inspect: false,
         });
@@ -188,12 +177,6 @@ for (const { width, height, fontSize } of [
       } finally {
         release();
         await page.unroute("**/api/document/command**");
-        const created = (await pendingIds(page)).filter(
-          (id) => !before.has(id),
-        );
-        await postDocumentCommand(page, "e2e-dock-note", "RejectEdits", {
-          ids: created,
-        });
       }
     });
   });

@@ -1,7 +1,6 @@
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { decideOnBar, selectionBar } from "./actionBar";
-import { waiveRefineGate } from "./documentCommand";
-import { e2eProjectPath } from "./env";
+import { test } from "./isolatedProject";
 import { openSuggestedPendingEdit } from "./pendingEdit";
 import { phone } from "./stageNav";
 
@@ -75,19 +74,25 @@ test.describe("Pending inspector layout", () => {
     "desktop Action bar",
     "phone inspector dock",
   ] as const) {
-    test(`${entrypoint} reports a single review and Undo restores its pending edit`, async ({
-      page,
-    }) => {
-      for (const action of ["Approve", "Reject"] as const) {
+    for (const action of ["Approve", "Reject"] as const) {
+      test(`${entrypoint} reports ${action} and Undo restores its pending edit`, async ({
+        page,
+        isolatedProject,
+      }) => {
         await page.setViewportSize({ width: 1280, height: 720 });
-        await openSuggestedPendingEdit(page, e2eProjectPath);
+        const editId = await openSuggestedPendingEdit(page, isolatedProject);
         if (action === "Approve") {
-          await waiveRefineGate(page, "Single pending-review feedback fixture");
+          const waiver = await page.request.post(
+            "/api/transcript/refine/waive",
+            {
+              data: {
+                path: isolatedProject,
+                reason: "Single pending-review feedback fixture",
+              },
+            },
+          );
+          expect(waiver.ok(), await waiver.text()).toBe(true);
         }
-        const editId = await page
-          .locator(".pending-overlay.selected")
-          .getAttribute("data-pending-id");
-        expect(editId).not.toBeNull();
         if (entrypoint === "phone inspector dock") {
           await page.setViewportSize({ width: 390, height: 844 });
           await phone.showTimeline(page);
@@ -109,7 +114,7 @@ test.describe("Pending inspector layout", () => {
         await expect
           .poll(async () => {
             const response = await page.request.get(
-              `/api/project?path=${encodeURIComponent(e2eProjectPath)}&phase=shell`,
+              `/api/project?path=${encodeURIComponent(isolatedProject)}&phase=shell`,
             );
             const project = (await response.json()) as {
               pending_edits: { id: string }[];
@@ -117,14 +122,17 @@ test.describe("Pending inspector layout", () => {
             return project.pending_edits.some((edit) => edit.id === editId);
           })
           .toBe(true);
-      }
-    });
+      });
+    }
   }
 
-  test("error and Ask do not overlap at 1280px", async ({ page }) => {
+  test("error and Ask do not overlap at 1280px", async ({
+    page,
+    isolatedProject,
+  }) => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await stubApproveEditsRefineGate(page);
-    await openSuggestedPendingEdit(page, e2eProjectPath);
+    await openSuggestedPendingEdit(page, isolatedProject);
     const inspector = page
       .locator(".modifier-inspector")
       .filter({ has: page.getByRole("heading", { name: "Pending edit" }) });
@@ -144,10 +152,11 @@ test.describe("Pending inspector layout", () => {
 
   test("tablet card keeps error above Ask and has no preview footer", async ({
     page,
+    isolatedProject,
   }) => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await stubApproveEditsRefineGate(page);
-    await openSuggestedPendingEdit(page, e2eProjectPath);
+    await openSuggestedPendingEdit(page, isolatedProject);
     await page.setViewportSize({ width: 1024, height: 768 });
     await expect(page.locator(".stage-frame--tablet")).toBeVisible();
     // The tablet opens the Inspector card, which holds the whole pending inspector.
@@ -163,10 +172,11 @@ test.describe("Pending inspector layout", () => {
 
   test("phone sheet keeps error above Ask and has no preview footer", async ({
     page,
+    isolatedProject,
   }) => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await stubApproveEditsRefineGate(page);
-    await openSuggestedPendingEdit(page, e2eProjectPath);
+    await openSuggestedPendingEdit(page, isolatedProject);
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.locator(".stage-frame--phone")).toBeVisible();
     expect(
@@ -189,10 +199,11 @@ test.describe("Pending inspector layout", () => {
 
   test("a refused Approve on the bar leaves the recovery reachable in the Inspector", async ({
     page,
+    isolatedProject,
   }) => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await stubApproveEditsRefineGate(page);
-    await openSuggestedPendingEdit(page, e2eProjectPath);
+    await openSuggestedPendingEdit(page, isolatedProject);
     await expect(selectionBar(page)).toHaveCount(1);
     await expect(selectionBar(page)).toBeVisible();
     await decideOnBar(page, "Approve");

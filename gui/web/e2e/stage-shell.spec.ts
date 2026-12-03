@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { type BrowserContext, expect, type Page } from "@playwright/test";
 import type { ProjectView } from "../src/types/project";
 import { expectPageAxeClean } from "./axe";
 import { registerE2eCleanupWorkspace } from "./cleanupManifest";
@@ -10,6 +10,7 @@ import { cutsSavedText } from "./cutsSavedText";
 import { postDocumentCommand, postHistoryMove } from "./documentCommand";
 import { assertDisposableE2eProject, e2eProjectPath } from "./env";
 import { createEpisodeFromHome, openHome } from "./home";
+import { test } from "./isolatedProject";
 import {
   createRelocatedE2eProject,
   removeRelocatedE2eProject,
@@ -113,9 +114,9 @@ test.describe("Script overview on a touch screen", () => {
 });
 
 /** Playback needs a rendered mix; the fixture ships none. */
-async function renderPreview(page: Page): Promise<void> {
+async function renderPreview(page: Page, projectPath: string): Promise<void> {
   const started = await page.request.post("/api/pipeline/render-preview", {
-    data: { path: e2eProjectPath },
+    data: { path: projectPath },
   });
   expect(started.ok(), await started.text()).toBeTruthy();
   const jobId = ((await started.json()) as { job: { id: string } }).job.id;
@@ -350,16 +351,19 @@ test.describe("Stage shell on desktop", () => {
     await expect(live).toHaveText("Review stage");
   });
 
-  test("saves a chapter added in Deliver to the project", async ({ page }) => {
+  test("saves a chapter added in Deliver to the project", async ({
+    page,
+    isolatedProject,
+  }) => {
     const chapterCount = async () => {
       const response = await page.request.get(
-        `/api/project?path=${encodeURIComponent(e2eProjectPath)}&phase=full`,
+        `/api/project?path=${encodeURIComponent(isolatedProject)}&phase=full`,
       );
       expect(response.ok()).toBe(true);
       return ((await response.json()) as ProjectView).chapters.length;
     };
     const before = await chapterCount();
-    await openProject(page);
+    await openStageProject(page, isolatedProject);
     await goToStage(page, "deliver");
     await page.getByRole("button", { name: "Add at playhead" }).click();
     await expect.poll(chapterCount).toBe(before + 1);
@@ -439,9 +443,10 @@ test.describe("Stage shell on desktop", () => {
 
   test("plays and pauses from the Player and picks what it plays", async ({
     page,
+    isolatedProject,
   }) => {
-    await renderPreview(page);
-    await openProject(page);
+    await renderPreview(page, isolatedProject);
+    await openStageProject(page, isolatedProject);
     const play = player(page).getByRole("button", { name: /^(Play|Pause)$/ });
     await play.click();
     await expect(play).toHaveAttribute("aria-label", /Pause/);
@@ -505,8 +510,9 @@ test.describe("Stage shell on desktop", () => {
 
   test("adds a comment from the Player and sees it in Review", async ({
     page,
+    isolatedProject,
   }) => {
-    await openProject(page);
+    await openStageProject(page, isolatedProject);
     const reviewTab = page
       .getByRole("tablist", { name: "Stages" })
       .getByRole("tab", { name: /Review/ });

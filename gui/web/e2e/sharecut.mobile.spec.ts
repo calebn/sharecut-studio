@@ -1,9 +1,10 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { LONG_PRESS_MS } from "../src/hooks/gestureConstants";
 import { timelineTestIds } from "../src/timeline/selectors";
 import { expectPageAxeClean } from "./axe";
 import { postDocumentCommand } from "./documentCommand";
 import { e2eProjectPath } from "./env";
+import { test } from "./isolatedProject";
 import { openSuggestedPendingEdit } from "./pendingEdit";
 import { openPhoneTimeline } from "./phoneTimeline";
 import {
@@ -479,18 +480,15 @@ test.describe("ShareCut Studio mobile smoke", () => {
   test("a sequential two-finger tap sends UndoHistory through the command bus", async ({
     page,
     context,
+    isolatedProject,
   }) => {
-    // A fresh project has no history head, so Undo would send nothing. Seed a
-    // real edit (and put the label back) before the stub below can swallow it.
-    const seed = (label: string) =>
-      postDocumentCommand(page, "e2e-two-finger-undo", "SetTrackMeta", {
-        track_id: "guest",
-        label,
-      });
-    await seed("guest undo seed");
-    await seed("guest");
-    // Verify dispatch without undoing another test's changes to the shared
-    // disposable project. The following gesture tests need its transcript.
+    await postDocumentCommand(
+      page,
+      "e2e-two-finger-undo",
+      "SetTrackMeta",
+      { track_id: "guest", label: "guest undo seed" },
+      isolatedProject,
+    );
     await page.route("**/api/document/command?*", async (route) => {
       const command = route.request().postDataJSON() as {
         type?: string;
@@ -505,7 +503,7 @@ test.describe("ShareCut Studio mobile smoke", () => {
         body: "{}",
       });
     });
-    await openProject(page, e2eProjectPath);
+    await openProject(page, isolatedProject);
     const shell = page.locator(".stage-frame--phone");
     await expect(shell).toBeVisible();
     await expect(
@@ -621,8 +619,9 @@ test.describe("Inspector footer with a desktop coarse pointer", () => {
 
   test("every footer control reaches the touch target, and a pending edit has no preview footer", async ({
     page,
+    isolatedProject,
   }) => {
-    await openProject(page, e2eProjectPath);
+    await openProject(page, isolatedProject);
     await expect(page.locator("html")).toHaveAttribute("data-shell", "desktop");
     expect(
       await page.evaluate(() => matchMedia("(pointer: coarse)").matches),
@@ -633,7 +632,7 @@ test.describe("Inspector footer with a desktop coarse pointer", () => {
     await page.keyboard.press("Escape");
     await page.locator(TRACK_HEADER_SELECT).first().press("Enter");
     await expectTrackSheetTouchTargets(page);
-    await openSuggestedPendingEdit(page, e2eProjectPath);
+    await openSuggestedPendingEdit(page, isolatedProject);
     const inspector = page
       .locator(".modifier-inspector")
       .filter({ has: page.getByRole("heading", { name: "Pending edit" }) });
