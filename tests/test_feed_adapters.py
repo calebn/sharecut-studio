@@ -17,7 +17,7 @@ from podcast_mcp.feed.show_store import ShowStore, default_directory
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp.tools import feed as mcp_feed
 from podcast_mcp.models import ChapterMarker, Track, TrackRole, load_project, save_project
-from podcast_mcp.models.episode import Transcript
+from podcast_mcp.models.episode import Transcript, TranscriptWord
 from podcast_mcp.services.document import feed as feed_service
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.util.coded_error import CodedValueError
@@ -437,6 +437,68 @@ def writable(minimal_project: Path) -> Path:
     stem = sanitize_export_stem(project.name)
     (project.export_dir() / f"{stem}.mp3").write_bytes(b"x" * 100)
     return minimal_project
+
+
+def test_exported_txt_is_added_to_all_feed_previews_and_the_saved_feed(writable: Path) -> None:
+    project = load_project(writable)
+    project.meta.name = "Café épisode"
+    project.transcripts = [
+        Transcript(
+            track_id="host",
+            language="en-US",
+            words=[TranscriptWord(text="Welcome.", start=0.0, end=0.5)],
+        )
+    ]
+    save_project(project, writable)
+    export = project.export_dir()
+    (export / "test_episode.mp3").rename(export / "Café_épisode.mp3")
+    prefix = "https://cdn.example.test/long-river/"
+    suffix = "?show=river&season=1"
+    ShowStore(default_directory()).update(
+        "the-long-river", lambda show: setattr(show, "media_url", f"{prefix}{{file}}{suffix}")
+    )
+    export_args = ["transcript", "export", "--project", str(writable)]
+    captions = runner.invoke(app, [*export_args, "--format", "vtt", "--format", "srt"])
+    assert captions.exit_code == 0, captions.output
+    _cli("write", "-p", str(writable))
+    rss_path = export / "Café_épisode.feed.xml"
+    item_path = "./channel/item"
+    transcript_path = f"{item_path}/{{https://podcastindex.org/namespace/1.0}}transcript"
+    prior_feed = ET.parse(rss_path)
+    caption_attrs = [row.attrib for row in prior_feed.findall(transcript_path)]
+    assert [row["type"] for row in caption_attrs] == ["text/vtt", "application/x-subrip"]
+    guid = prior_feed.findtext(f"{item_path}/guid")
+    assert guid
+
+    reading = runner.invoke(app, [*export_args, "--format", "txt", "--format", "md"])
+    assert reading.exit_code == 0, reading.output
+    assert (export / "Café_épisode.txt").stat().st_size > 0
+    assert (export / "Café_épisode.md").stat().st_size > 0
+    facts = json.loads(_cli("show", "-p", str(writable), "--json"))
+    preview = _cli("show", "-p", str(writable), "--xml")
+    client = TestClient(create_app(), client=("127.0.0.1", 50000))
+    response = client.get("/api/feed", params={"path": str(writable)})
+    assert response.status_code == 200, response.text
+    studio = response.json()
+    mcp = json.loads(mcp_feed.feed_read(str(writable)))
+
+    formats = [{"format": fmt, "language": "en-US"} for fmt in ("VTT", "SRT", "TXT")]
+    assert facts["sections"]["transcripts"]["value"] == formats
+    assert studio["view"]["sections"]["transcripts"]["value"] == formats
+    assert mcp["sections"]["transcripts"]["value"] == formats
+    assert studio["itemXml"] == mcp_feed.feed_read(str(writable), view="item_xml")
+    assert "text/plain" in studio["itemXml"]
+    assert "Caf%C3%A9_%C3%A9pisode.vtt?show=river&amp;season=1" in facts["notesHtml"]
+    txt_url = f"{prefix}Caf%C3%A9_%C3%A9pisode.txt{suffix}"
+    assert "Caf%C3%A9_%C3%A9pisode.txt?show=river&amp;season=1" in preview
+    expected = [*caption_attrs, {"url": txt_url, "type": "text/plain", "language": "en-US"}]
+    assert [row.attrib for row in ET.fromstring(preview).findall(transcript_path)] == expected
+
+    _cli("write", "-p", str(writable))
+    published = ET.parse(rss_path)
+    assert [row.attrib for row in published.findall(transcript_path)] == expected
+    assert published.findtext(f"{item_path}/guid") == guid
+    assert "already current" in _cli("write", "-p", str(writable))
 
 
 def test_cli_feed_uses_the_canonical_role_for_saved_roster_and_episode_credits(

@@ -123,6 +123,21 @@ def test_read_finds_the_export_and_measures_the_wav_header(episode: Path) -> Non
     )
 
 
+@pytest.mark.parametrize("canonical", [None, b"", b"Welcome to the episode."])
+def test_read_only_links_the_nonempty_canonical_txt_export(
+    episode: Path, canonical: bytes | None
+) -> None:
+    stem = _export(episode, mp3=b"x", md=b"Markdown", **{"readable.txt": b"Reading copy"})
+    if canonical is not None:
+        stem.with_suffix(".txt").write_bytes(canonical)
+
+    view = _service(episode).read()
+
+    assert [t.format for t in view.sections.transcripts.value] == (["TXT"] if canonical else [])
+    expected_link = 'href="https://cdn.example.test/long-river/test_episode.txt"'
+    assert (expected_link in view.notes_html) is bool(canonical)
+
+
 def test_an_unreadable_wav_leaves_the_duration_pending(episode: Path) -> None:
     _export(episode, mp3=b"x", wav=b"not a wav")
 
