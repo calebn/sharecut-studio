@@ -60,6 +60,14 @@ same rule: a run keeps, moves or withdraws its own open comments and never touch
 someone resolved, answered or ticked. A comment's id comes from the word itself (its
 lane, recording and original start), so a re-run that finds the opening a few ms away
 keeps the same comment.
+
+Only the audio judgment is costly (a decode of every lane), and it reads nothing but the
+lanes' audio where they sit and the tolerance. So the clipped leads it finds are stored in
+``artifacts/alignment/onsets.json`` under ``align_reuse.onset_input_key``, and a run on the
+same audio reads them back instead of decoding. Everything after the judgment (which word
+each lead opens on, the snaps, the comments) runs every time on the words and comments as
+they are now, so a stored judgment gives exactly what a full pass gives. ``align.realign``
+reads no stored leads (the decode runs fresh) and still stores what it finds.
 """
 
 from __future__ import annotations
@@ -68,11 +76,13 @@ import itertools
 import logging
 import wave
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
+from typing import Any
 
 import numpy as np
 
 from podcast_mcp.config.defaults import EffectiveConfig
+from podcast_mcp.edits import align_reuse
 from podcast_mcp.edits.comments import add_comment, delete_comment, update_comment
 from podcast_mcp.edits.conversation_align import LATENCY_RATE
 from podcast_mcp.engines.bleed_latency import (
@@ -580,6 +590,67 @@ def timeline_levels(project: EpisodeProject, lanes: list[str]) -> Levels:
     return Levels(grid, attack, references)
 
 
+# Exact type of each stored ``CopyLead`` field; a row with any other type recomputes.
+_LEAD_FIELDS: dict[str, type] = {
+    "track_id": str,
+    "mic_track_id": str,
+    "closed_sec": float,
+    "copy_sec": float,
+    "open_sec": float,
+    "late_sec": float,
+    "match_r": float,
+    "abrupt": bool,
+}
+
+
+def _lead_from_row(row: dict[str, Any]) -> CopyLead | None:
+    """A stored lead, or None when the row is not exactly a ``CopyLead`` of the right types."""
+    try:
+        lead = CopyLead(**row)
+    except TypeError:
+        return None
+    if any(type(getattr(lead, name)) is not kind for name, kind in _LEAD_FIELDS.items()):
+        return None
+    return lead
+
+
+def clipped_leads(
+    project: EpisodeProject,
+    lane_ids: list[str],
+    tolerance_sec: float,
+    *,
+    reread: bool = False,
+) -> list[CopyLead] | None:
+    """The clipped copy leads of the lanes where they now sit; None when audio is undecodable.
+
+    The leads depend only on the lanes' audio and the tolerance, so they are stored under
+    ``align_reuse.onset_input_key`` and an unchanged project reads them instead of decoding
+    every lane again. A stored row that does not read back as a clipped lead recomputes, and
+    leads are stored only when the key is the same after the decode as before it. With no
+    key (media the key cannot vouch for) nothing is read or stored; ``reread`` (``align.realign``)
+    skips the stored leads but still stores the fresh ones.
+    """
+    key = align_reuse.onset_input_key(project, lane_ids, tolerance_sec)
+    stored = None if key is None or reread else align_reuse.stored_onset_leads(project, key)
+    if stored is not None:
+        leads = [_lead_from_row(row) for row in stored]
+        if all(lead is not None and lead.clipped(tolerance_sec) for lead in leads):
+            return [lead for lead in leads if lead is not None]
+    try:
+        levels = timeline_levels(project, lane_ids)
+    except (OSError, ValueError, wave.Error, CalledProcessError) as exc:
+        log.debug("clipped word starts skipped: %s", exc)
+        return None
+    found = [
+        lead
+        for lead in copy_leads(levels, copy_paths(levels), tolerance_sec=tolerance_sec)
+        if lead.clipped(tolerance_sec)
+    ]
+    if key is not None and align_reuse.onset_input_key(project, lane_ids, tolerance_sec) == key:
+        align_reuse.record_onset_leads(project, key, [asdict(lead) for lead in found])
+    return found
+
+
 def flag_clipped_word_starts(project: EpisodeProject, defaults: EffectiveConfig) -> OnsetReport:
     """Flag, snap and comment every clipped word start.
 
@@ -592,17 +663,18 @@ def flag_clipped_word_starts(project: EpisodeProject, defaults: EffectiveConfig)
     lanes = _Lanes(project, lane_ids)
     leads: list[CopyLead] = []
     if len(lane_ids) >= 2:
-        try:
-            levels = timeline_levels(project, lane_ids)
-        except (OSError, ValueError, wave.Error, CalledProcessError) as exc:
-            log.debug("clipped word starts skipped: %s", exc)
+        found_leads = clipped_leads(
+            project,
+            lane_ids,
+            tolerance,
+            reread=bool((defaults.get("align") or {}).get("realign")),
+        )
+        if found_leads is None:
             return OnsetReport()
-        leads = copy_leads(levels, copy_paths(levels), tolerance_sec=tolerance)
+        leads = found_leads
     report = OnsetReport()
     moved: dict[int, float] = {}
     for lead in leads:
-        if not lead.clipped(tolerance):
-            continue
         found = lanes.word_at(lead)
         if found is None:
             continue

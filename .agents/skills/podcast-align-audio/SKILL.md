@@ -55,7 +55,7 @@ Upgrading: bleed now needs 5 clustered n-grams (was 2) plus `align.bleed_min_sha
 
 Artifact: `artifacts/alignment/conversation_align.json`.
 
-A rerun whose inputs are unchanged since a run that moved nothing reuses that run (summary `reused alignment (inputs unchanged)`, sidecar `artifacts/alignment/reuse.json`); set `align.realign` to force a fresh plan.
+A rerun whose inputs are unchanged since a run that moved nothing reuses that run (summary `reused alignment (inputs unchanged)`, sidecar `artifacts/alignment/reuse.json`); set `align.realign` to force a fresh plan and a fresh clipped-onset judgment (`artifacts/alignment/onsets.json`).
 
 ## Pre-pipeline ingest (optional)
 

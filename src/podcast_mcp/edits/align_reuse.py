@@ -19,6 +19,12 @@ never reused; the next run recomputes and, if that one changes nothing, arms reu
 
 The key covers everything the planner reads (``align_input_key``). Anything else that can
 change its output bumps ``ALGO_VERSION``.
+
+The clipped-onset pass that ends every run (``clipped_onsets``) has its own sidecar,
+``artifacts/alignment/onsets.json``: the clipped leads its audio judgment found, under
+``onset_input_key`` (the lanes' timeline audio and the tolerance). It is separate from
+``reuse.json`` because the judgment stands whenever the audio is unchanged, including after
+a full align run that moved nothing or after a word or comment edit.
 """
 
 from __future__ import annotations
@@ -36,8 +42,8 @@ from podcast_mcp.engines.ungated_audio import ffmpeg_build_id
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.atomic_json import load_json_object, write_json_atomic
 from podcast_mcp.util.binaries import FFmpegPairResolutionError
+from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.hashing import sha256_file
-from podcast_mcp.util.project_state import file_revision
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
 log = logging.getLogger(__name__)
@@ -68,17 +74,23 @@ def reuse_sidecar_path(project: EpisodeProject) -> Path:
     return align_artifact_path(project).parent / "reuse.json"
 
 
-def _audio_revisions(project: EpisodeProject) -> list[Any]:
-    """Revision of every media file a dialogue clip or lane can read (None when missing)."""
+def _audio_revisions(project: EpisodeProject) -> list[Any] | None:
+    """Full stamp of every media file a dialogue clip or lane can read (None when missing).
+
+    The stamp keeps ``ctime_ns``: a same-size rewrite that restores the mtime (``touch -r``,
+    a coarse-mtime drive) still moves it. Returns None when any file cannot be resolved under
+    the workspace: a clip-less lane decodes it anyway, through a path this cannot vouch for,
+    so no key is made for it (nothing is read or stored).
+    """
     stored = [t.media.path for t in project.tracks if t.media is not None]
     stored += [s.path for s in project.sources]
     out: list[Any] = []
     for rel in sorted(set(stored)):
         try:
             path = resolve_under_workspace(project, rel)
-            revision: Any = list(file_revision(path)) if path.is_file() else None
+            revision: Any = list(file_stamp(path)) if path.is_file() else None
         except (OSError, ValueError):
-            revision = "unresolvable"
+            return None
         out.append([rel, revision])
     return out
 
@@ -94,21 +106,20 @@ def _decoder_id() -> tuple[object, ...] | None:
 def align_input_key(project: EpisodeProject, defaults: EffectiveConfig) -> str | None:
     """Digest of everything ``plan_conversation_alignment`` and its apply read, or None.
 
-    None means reuse is off for this run: ``align.realign`` asks for a fresh alignment, and an
-    injected acoustic function is not part of the project.
+    None means reuse is off for this run: ``align.realign`` asks for a fresh alignment, an
+    injected acoustic function is not part of the project, and media that cannot be resolved
+    under the workspace cannot be vouched for.
     """
     cfg = defaults.get("align") or {}
     if cfg.get("realign") or any(defaults.get(k) is not None for k in _PLANNER_INJECTIONS):
         return None
+    audio = _timeline_audio_inputs(project)
+    if audio is None:
+        return None
     payload = {
         "algo": ALGO_VERSION,
         "align": cfg,
-        "tracks": [
-            t.model_dump(mode="json", exclude=set(_TRACK_FIELDS_NOT_READ)) for t in project.tracks
-        ],
-        "clips": [c.model_dump(mode="json") for c in project.clips],
-        "sources": [s.model_dump(mode="json") for s in project.sources],
-        "duration": project.timeline.duration_sec,
+        **audio,
         "ingest_alignment": {
             k: v.model_dump(mode="json")
             for k, v in sorted((project.meta.ingest_alignment or {}).items())
@@ -121,9 +132,31 @@ def align_input_key(project: EpisodeProject, defaults: EffectiveConfig) -> str |
             ]
             for t in project.transcripts
         ],
-        "audio": _audio_revisions(project),
+    }
+    return _digest(payload)
+
+
+def _timeline_audio_inputs(project: EpisodeProject) -> dict[str, Any] | None:
+    """What decides each lane's audio on the timeline: placements, media files, decoder.
+
+    None when a media file cannot be resolved under the workspace (see ``_audio_revisions``).
+    """
+    audio = _audio_revisions(project)
+    if audio is None:
+        return None
+    return {
+        "tracks": [
+            t.model_dump(mode="json", exclude=set(_TRACK_FIELDS_NOT_READ)) for t in project.tracks
+        ],
+        "clips": [c.model_dump(mode="json") for c in project.clips],
+        "sources": [s.model_dump(mode="json") for s in project.sources],
+        "duration": project.timeline.duration_sec,
+        "audio": audio,
         "decoder": _decoder_id(),
     }
+
+
+def _digest(payload: dict[str, Any]) -> str:
     text = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=repr)
     return hashlib.sha256(text.encode()).hexdigest()
 
@@ -195,3 +228,62 @@ def record_run(
         )
     except OSError as exc:
         log.warning("could not write the align reuse sidecar: %s", exc)
+
+
+# Bump whenever the clipped-onset judgment (``clipped_onsets.copy_leads`` or what it reads)
+# changes what it finds from the same audio, so stored leads an older build wrote never stand.
+ONSET_ALGO_VERSION = 1
+
+
+def onset_sidecar_path(project: EpisodeProject) -> Path:
+    """``artifacts/alignment/onsets.json``: the clipped-onset pass's audio judgment."""
+    return align_artifact_path(project).parent / "onsets.json"
+
+
+def onset_input_key(project: EpisodeProject, lanes: list[str], tolerance_sec: float) -> str | None:
+    """Digest of everything the clipped-onset pass reads from audio to find its leads, or None.
+
+    None means the audio cannot be vouched for (media outside the workspace): the pass
+    decodes and neither reads nor stores leads.
+
+    The lanes' audio where they now sit (clips, tracks, sources, timeline duration, media
+    file revisions, decoder), which lanes are read and in what order, and the tolerance.
+    Words and comments are not in it: the pass applies its leads to them on every run.
+    """
+    audio = _timeline_audio_inputs(project)
+    if audio is None:
+        return None
+    return _digest(
+        {"algo": ONSET_ALGO_VERSION, "lanes": lanes, "tolerance": tolerance_sec, **audio}
+    )
+
+
+def stored_onset_leads(project: EpisodeProject, key: str) -> list[dict[str, Any]] | None:
+    """The leads a pass on ``key`` found, or None when none are stored for it."""
+    try:
+        data = load_json_object(onset_sidecar_path(project))
+    except (ValueError, OSError):
+        return None  # corrupt or unreadable: recompute
+    if not data or data.get("algo") != ONSET_ALGO_VERSION or data.get("key") != key:
+        return None
+    leads = data.get("leads")
+    if not isinstance(leads, list) or not all(isinstance(row, dict) for row in leads):
+        return None
+    return leads
+
+
+def record_onset_leads(project: EpisodeProject, key: str, leads: list[dict[str, Any]]) -> None:
+    """Store the leads a pass found on ``key``; best-effort, never fails the step.
+
+    Nothing is stored when the decoder is unknown: the key then names no FFmpeg build, so it
+    could not tell a later build from this one.
+    """
+    if _decoder_id() is None:
+        return
+    try:
+        write_json_atomic(
+            onset_sidecar_path(project),
+            {"algo": ONSET_ALGO_VERSION, "key": key, "leads": leads},
+        )
+    except OSError as exc:
+        log.warning("could not write the clipped-onset sidecar: %s", exc)
