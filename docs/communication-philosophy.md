@@ -398,9 +398,14 @@ the empty state, not a separate discovery task.
   ([gui-mobile.md § Feedback toast](gui-mobile.md#feedback-toast)). The shell's single
   live region speaks it, once per announcement, even when the same text
   repeats.
-  Apart from the Invite status line below, only a status that a persistent control already shows (the job chip,
-  the presence avatars, the Needs attention summary, a job failure row, or the open touch target chooser, whose count its menu name carries and whose lift hint its caption shows) passes
-  `{ toast: false }`. The open Invite sheet's status line is that exception:
+  Apart from the Invite status line below, only a status that a persistent control already shows (a job's
+  Status row on Deliver, the presence avatars, the Needs attention summary, a job failure row, or the open touch target chooser, whose count its menu name carries and whose lift hint its caption shows) passes
+  `{ toast: false }`. A job with no persistent row toasts instead: Edit's
+  Export shows "Exporting 0:01–0:03 (full mix)…" with Cancel while it runs,
+  "Cancelling export…" after Cancel, and its outcome replaces that toast in
+  the same place ("Exported …", "Export cancelled." or "Couldn't export … Try
+  Export again."). The running toast can be dismissed; Cancel export stays on
+  the Action bar. The open Invite sheet's status line is that exception:
   it is not a persistent control, but while the sheet is on screen it takes
   the sheet's share confirmations with `{ toast: false }`, so no toast covers
   its Copy buttons. It shows the latest one: the next one replaces it, and
@@ -447,7 +452,9 @@ the empty state, not a separate discovery task.
   back to **Wait for the current action to finish.** The disabled Record button
   and the paused Stop control refer to the same note, which updates when the
   command settles (#1686).
-  A job that outlives the panel belongs on the Activity chip.
+  A job that outlives the panel keeps a persistent row where it started
+  (Deliver's Status row), or, with no row, a running toast with Cancel
+  (Edit's Export, #5225).
 - **Destructive list actions get toast-with-undo.** Approve, reject,
   skip, blade, trim: after the mutation, a transient confirmation
   with an Undo action. The History tab is the backstop, not the
@@ -731,6 +738,7 @@ shipped at the port; #1031 shipped it. The adjacent MCP note shipped in #1027.
 ## Changelog
 
 - 2026-12-04 Editor guests see **Updating mix** while the host's premix rebuilds (#3605, owner decision `cmsg_01JPrLKppEDPeYGwF77MLf6JNTEWB82RLvz5fgT8ZKMxdo`): `render_status.premix.rebuilding` (derived from the live `render_preview` job and capped by `rebuilding_until`) pushes to open sessions on job start and end. An open Editor link shows the **Updating mix** pill in place of **Mix out of date**; Viewer and Commenter links stay on their frozen review version without change.
+- 2026-12-03 Edit's Export says it is running, failed or was cancelled (#5225): while it runs, a toast reads "Exporting 0:01–0:03 (full mix)…" (or "Exporting the full mix…") with Cancel, and the Action bar's Cancel export shows a stop glyph; after Cancel it reads "Cancelling export…", then "Export cancelled." when nothing was written. A job that fails says "Couldn't export 0:01–0:03 (full mix). Try Export again." and never the server's text; a lost connection says "Lost track of the export. It may still finish; check Deliver." A failed cancel keeps a toast with Cancel. The running toast can be dismissed, and an Undo toast from an earlier edit gives way to it (Undo stays on Mod+Z and History). No new term.
 - 2026-12-03 Home (`Get ShareCut ready`) and the `Models` sheet now share the same missing and compatible-version audio-tools titles (`"Audio tools are missing."`, `"Audio tools need a compatible version."`, `"ShareCut's audio tools are missing."`), recovery guidance, and setup guide link (shown in a browser or source install, omitted on desktop and iPhone) (#4025). Edited the Audio tools term.
 - 2026-12-03 The touch target chooser says what to do after a lift that picks nothing (#4947 F10): the fan stays open and its caption reads "Tap an item, or tap away", spoken once; a tap on an item picks it, and a tap away or Escape closes it. Added the Tap an item, or tap away term.
 - 2026-12-02 Settings **Saved in** shows the confirmed destination if Studio stays on the old page after a Move (#3670). The line says "The episode moved." and describes **Open episode**, which opens the new path. Added the Open episode after Move term.

@@ -359,6 +359,16 @@ export class JobCancelledError extends Error {
   }
 }
 
+export class JobFailedError extends Error {
+  override name = "JobFailedError";
+  readonly job: PipelineJobSnapshot;
+
+  constructor(job: PipelineJobSnapshot, message: string) {
+    super(message);
+    this.job = job;
+  }
+}
+
 /**
  * The error a failed job raises: a `model_needed` ApiError when the snapshot
  * names the missing model, so the Model need row can offer the download.
@@ -370,7 +380,7 @@ export function jobFailure(
   const model = modelNeededOfJob(done);
   return model
     ? new ApiError(notDownloadedLine(model), "model_needed", 409, model)
-    : new Error(done.error || done.message || failLabel);
+    : new JobFailedError(done, done.error || done.message || failLabel);
 }
 
 /**

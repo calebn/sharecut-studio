@@ -230,6 +230,7 @@ describe("Transcript on the Deliver stage", () => {
       expect([...useDawStore.getState().jobFeedback.values()]).toContainEqual({
         kind: "ready",
         outcome: { kind: "verified", copy: "Exported the full mix as WAV" },
+        surface: "toast",
       }),
     );
     await act(async () => {

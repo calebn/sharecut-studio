@@ -1,4 +1,4 @@
-import { followJobToOk, JobCancelledError } from "../api";
+import { followJobToOk, JobCancelledError, JobFailedError } from "../api";
 import type { PipelineJobSnapshot } from "../types/pipeline";
 import { errorMessage } from "../utils/apiError";
 import { joinSentences } from "../utils/format";
@@ -18,6 +18,10 @@ export async function runAnnouncedJob(
     ) => { copy: string; action?: ToastAction } | null;
     signal?: AbortSignal;
     onStart?: (job: PipelineJobSnapshot) => void;
+    surface?: "toast";
+    failCopy?: string;
+    cancelledCopy?: string;
+    returnFocus?: () => HTMLElement | null;
   },
 ): Promise<PipelineJobSnapshot> {
   const s = useDawStore.getState();
@@ -41,7 +45,10 @@ export async function runAnnouncedJob(
     assertCurrent();
     const job = await start();
     assertCurrent();
-    owner = { start: token, jobId: job.id };
+    owner = opts.surface
+      ? { start: token, jobId: job.id, surface: opts.surface }
+      : { start: token, jobId: job.id };
+    const bound = owner;
     if (!s.bindJobResultStart(owner))
       throw new DOMException("Aborted", "AbortError");
     assertCurrent();
@@ -56,6 +63,18 @@ export async function runAnnouncedJob(
       (err: unknown) => {
         if (err instanceof JobCancelledError) {
           return { done: err.job, cancellation: err };
+        }
+        if (
+          opts.surface === "toast" &&
+          opts.failCopy &&
+          err instanceof JobFailedError &&
+          isCurrent()
+        ) {
+          s.finishJobResult(bound, {
+            kind: "failure",
+            copy: opts.failCopy,
+            ...(opts.returnFocus ? { returnFocus: opts.returnFocus } : {}),
+          });
         }
         throw err;
       },
@@ -84,7 +103,9 @@ export async function runAnnouncedJob(
             copy: cancellation ? lateCancelCopy(summary.copy) : summary.copy,
             ...(summary.action ? { action: summary.action } : {}),
           }
-        : { kind: "cancelled-empty" },
+        : opts.surface === "toast" && opts.cancelledCopy
+          ? { kind: "verified", copy: opts.cancelledCopy }
+          : { kind: "cancelled-empty" },
     );
     if (cancellation) throw cancellation;
     return done;
