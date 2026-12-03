@@ -271,14 +271,14 @@ test("Original keeps the other track playing when the lead track crosses a sourc
       const held = (await samples()).filter(
         ({ time }) => time > 6.15 && time < 6.55,
       );
-      expect(held.length).toBeGreaterThan(0);
+      const firstAtJoin = held.findIndex(({ clock }) => clock === "00:01.000");
+      expect(firstAtJoin).toBeGreaterThanOrEqual(0);
+      const plateau = held.slice(firstAtJoin);
+      expect(plateau.length).toBeGreaterThan(1);
+      expect(plateau.every(({ clock }) => clock === "00:01.000")).toBe(true);
       expect(
         held.every(
-          ({ clock, peerTime }) =>
-            clock === "00:01.000" &&
-            peerTime != null &&
-            peerTime > 1 &&
-            peerTime < 1.75,
+          ({ peerTime }) => peerTime != null && peerTime > 1 && peerTime < 1.75,
         ),
       ).toBe(true);
     },
@@ -346,6 +346,56 @@ test("Original launches at the first playable source after an adjacent skip and 
       project.timeline.duration_sec = 3;
       fs.writeFileSync(created.projectPath, JSON.stringify(project));
       return created;
+    },
+  );
+});
+
+test("Original plays the timed clip when another placement is disjoint", async ({
+  page,
+}) => {
+  await withShareableProject(
+    async (file) => {
+      await observeOriginal(page);
+      await openProject(page, file);
+      await setAudition(page, "raw");
+      await seekTo(page, 1);
+      await expect(
+        page.locator(".stage-frame-player .sys-player-now"),
+      ).toHaveText("00:01.000");
+      await playButton(page).click();
+      const starts = () =>
+        page.evaluate(() => (window as ProbeWindow).rawStarts ?? []);
+      await expect.poll(async () => (await starts()).length).toBeGreaterThan(0);
+      const [start] = await starts();
+      expect(start).toBeCloseTo(5.75, 2);
+      await expect
+        .poll(() =>
+          page.evaluate(() =>
+            (window as ProbeWindow).mediaSamples?.some(
+              ({ time, clock }) =>
+                time > 5.9 &&
+                time < 6.15 &&
+                clock >= "00:01.500" &&
+                clock < "00:02.000",
+            ),
+          ),
+        )
+        .toBe(true);
+    },
+    switchE2eProject,
+    (prefix) => {
+      const made = timedProject(prefix, 5, 0.75, 0.75);
+      const project = JSON.parse(fs.readFileSync(made.projectPath, "utf8"));
+      project.timeline.clips.push({
+        id: "other-placement",
+        track_id: "host",
+        source_start: 0,
+        source_end: 2,
+        timeline_start: 4,
+      });
+      project.timeline.duration_sec = 6;
+      fs.writeFileSync(made.projectPath, JSON.stringify(project));
+      return made;
     },
   );
 });

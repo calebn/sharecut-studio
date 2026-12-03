@@ -213,7 +213,7 @@ describe("Original launch inside inserted silence", () => {
     expect(originalSourceSec([timed], 2.5, true)).toBeNull();
   });
 
-  it("uses a playable overlapping clip and does not guess among occurrences", () => {
+  it("uses a playable overlapping clip before trying the timing hole", () => {
     const overlap = clip({
       source_start: 10,
       source_end: 11,
@@ -221,6 +221,44 @@ describe("Original launch inside inserted silence", () => {
       timeline_end: 6,
     });
     expect(originalSourceSec([timed, overlap], 5.5, true)).toBe(10.5);
-    expect(originalSourceSec([timed, ...clips], 5.5, true)).toBeNull();
+  });
+
+  it("allows a uniquely covering timed clip beside disjoint placements", () => {
+    expect(originalSourceSec([timed, ...clips], 5.5, true)).toBe(8);
+    expect(originalSourceSec([...clips, timed], 5.5, true)).toBe(8);
+  });
+
+  it("allows the next placement to share only the clip's half-open source boundary", () => {
+    const adjacent = clip({
+      source_start: 10,
+      source_end: 11,
+      timeline_start: 8,
+      timeline_end: 9,
+    });
+    expect(originalSourceSec([timed, adjacent], 5.5, true)).toBe(8);
+  });
+
+  it("declines an overlapping timing hole and reused raw source later in the piece", () => {
+    const otherHole = {
+      ...timed,
+      id: "other-hole",
+      source_start: 105,
+      source_end: 110,
+      timing: {
+        ...timed.timing!,
+        steps: timed.timing!.steps.map((step) => ({
+          ...step,
+          at: step.at + 100,
+        })),
+      },
+    };
+    const reusedSource = clip({
+      source_start: 9,
+      source_end: 10,
+      timeline_start: 20,
+      timeline_end: 21,
+    });
+    expect(originalSourceSec([timed, otherHole], 5.5, true)).toBeNull();
+    expect(originalSourceSec([timed, reusedSource], 5.5, true)).toBeNull();
   });
 });
