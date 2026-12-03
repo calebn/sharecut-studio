@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 from uuid import uuid4
@@ -246,7 +247,7 @@ _PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
 }
 
 
-def validate_record_payload(command_type: str, payload: dict[str, Any]) -> dict[str, Any]:
+def validate_record_payload(command_type: str, payload: dict[str, Any]) -> Mapping[str, Any]:
     if command_type not in COMMAND_TYPES:
         raise CodedValueError("unknown record command type", code="invalid_record_request")
     model = _PAYLOAD_MODELS.get(command_type)
@@ -291,7 +292,7 @@ class RecordCommand:
         client_seq: int | None,
         command_id: str | None = None,
     ) -> RecordCommand:
-        cleaned = validate_record_payload(command_type, payload or {})
+        cleaned = dict(validate_record_payload(command_type, payload or {}))
         if command_type in {"Join", "UpdateName"} and role != "host":
             renamed = sanitize_display_name(cleaned.get("display_name"), guest=True)
             if not renamed:

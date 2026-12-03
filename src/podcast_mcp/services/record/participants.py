@@ -131,7 +131,7 @@ class RecordParticipantStore:
                 (session_id, participant_id, track_id),
             )
 
-    def track_choices(self, session_id: str) -> dict[str, str]:
+    def track_choices(self, session_id: str) -> Mapping[str, str]:
         with self._lock:
             rows = self._conn.execute(
                 "SELECT participant_id, track_id FROM record_track_choices WHERE session_id = ?",

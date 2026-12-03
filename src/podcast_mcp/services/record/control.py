@@ -136,8 +136,8 @@ class RecordControlService:
 
     def assign_track(self, participant_id: str, track: str) -> dict[str, Any]:
         """Host correction: put a person on an existing track id, or ``new``, before Accept."""
-        return RecordTrackService(self.workspace, self._svc.session_id).assign(
-            participant_id, track
+        return dict(
+            RecordTrackService(self.workspace, self._svc.session_id).assign(participant_id, track)
         )
 
     def submit_host(

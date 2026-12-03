@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from podcast_mcp.services.collaboration import CAP_MONITOR, drop_absolute_path_strings
 from podcast_mcp.services.record.commands import RecordAuthzError
+from podcast_mcp.services.record.signal_results import RecordSignalEcho, RecordSignalWire
 from podcast_mcp.services.record.state import RecordRole
 from podcast_mcp.services.session_sync import get_hub
 from podcast_mcp.util.coded_error import CodedValueError
@@ -46,9 +47,12 @@ class SignalPayload(BaseModel):
         return self
 
 
-def validate_signal_payload(payload: dict[str, Any]) -> dict[str, Any]:
+def validate_signal_payload(payload: dict[str, Any]) -> RecordSignalWire:
     try:
-        return SignalPayload.model_validate(payload or {}).model_dump(exclude_none=True)
+        return cast(
+            RecordSignalWire,
+            SignalPayload.model_validate(payload or {}).model_dump(exclude_none=True),
+        )
     except ValidationError as exc:
         raise CodedValueError("invalid signal payload", code="invalid_record_request") from exc
 
@@ -61,7 +65,7 @@ def fanout_record_signal(
     role: RecordRole,
     capabilities: list[str] | None = None,
     roster_ids: set[str] | None = None,
-) -> dict[str, Any]:
+) -> RecordSignalEcho:
     if not from_id:
         raise CodedValueError("join_first", code="invalid_record_request")
     if role != "host" and CAP_MONITOR not in list(capabilities or []):
