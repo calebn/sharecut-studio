@@ -23,11 +23,18 @@ import { StatusRow } from "../system/StatusRow";
 import { SystemIcon } from "../system/SystemIcon";
 import { formatSpan, hasCutsSaved } from "../system/seconds";
 import type { TakeSwitcherProps } from "../system/TakeSwitcher";
-import { VerbButton } from "../system/VerbButton";
 import { hintOf, iconOf, verbOf } from "../system/verbDisplay";
 import type { VerbId } from "../system/verbs";
-import { Button, EmptyState, SegmentedControl, ToggleButton } from "../ui";
-import { disabledAttrs, useDisabledReasonNote } from "../ui/disabledReason";
+import {
+  Button,
+  EmptyState,
+  Menu,
+  MenuItem,
+  MenuSection,
+  SegmentedControl,
+  ToggleButton,
+} from "../ui";
+import { useDisabledReasonNote } from "../ui/disabledReason";
 import type { ModelNeeded } from "../utils/apiError";
 import { formatTimeShort } from "../utils/time";
 import type { ConflictSuggestion } from "./conflictRows";
@@ -623,6 +630,8 @@ export function ReviewQueue({
   onRetry,
 }: ReviewQueueProps) {
   const [showDecided, setShowDecided] = useState(false);
+  const [viewOpen, setViewOpen] = useState(false);
+  const viewTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [waived, setWaived] = useState<ReadonlySet<string>>(() => new Set());
   const completeness = reviewCompletenessOf(items, detailKind, speaker);
   const { counts } = completeness;
@@ -696,6 +705,7 @@ export function ReviewQueue({
     else if (rect.bottom > bottom) box.scrollTop += rect.bottom - bottom;
   });
 
+  if (viewOpen && state !== "ready") setViewOpen(false);
   if (state !== "ready") {
     return (
       <section className="rv-queue" aria-label="Review queue">
@@ -729,95 +739,156 @@ export function ReviewQueue({
   );
   const hasControls =
     showFilter || !guest || sortable || (people.length > 0 && !!onSpeaker);
-  const controls = (
-    <>
-      {showFilter || !guest ? (
-        <div className="rv-filter">
-          {showFilter ? (
-            <SegmentedControl label="Filter" className="rv-kind-filter">
-              {filters.map(({ id, label, icon }) => (
-                <ToggleButton
-                  key={id}
-                  quiet
-                  pressed={filter === id}
-                  aria-label={`${label}, ${counts[id] ?? "count unavailable"}`}
-                  title={label}
-                  onClick={() => onFilter(id)}
-                >
-                  {icon}
-                  <span>{label}</span>{" "}
-                  <span className="sys-mono">{counts[id] ?? "—"}</span>
-                </ToggleButton>
-              ))}
-            </SegmentedControl>
-          ) : null}
-          {guest ? null : (
-            <VerbButton
-              verb="propose"
-              label="Find more"
-              onClick={onFindMore}
-              {...disabledAttrs(findMoreDisabled)}
-              {...reason.describedBy}
-            />
-          )}
-        </div>
-      ) : null}
-      {sortable ? (
-        <div className="rv-filter rv-sort">
-          <SegmentedControl label="Sort">
-            <ToggleButton
-              quiet
-              pressed={!byTime}
-              onClick={() => onSort?.("kind")}
-            >
-              <span>By kind</span>
-            </ToggleButton>
-            <ToggleButton
-              quiet
-              pressed={byTime}
-              onClick={() => onSort?.("time")}
-            >
-              <span>By time</span>
-            </ToggleButton>
-          </SegmentedControl>
-        </div>
-      ) : null}
-      {people.length > 0 && onSpeaker ? (
-        <div className="rv-filter rv-speakers">
-          <SegmentedControl label="Speaker">
-            <ToggleButton
-              quiet
-              pressed={speaker === null}
-              onClick={() => onSpeaker(null)}
-            >
-              <span>Everyone</span>
-            </ToggleButton>
-            {people.map((chip) => (
+  const speakerMenu = people.length > 0 && !!onSpeaker;
+  const menuLabel =
+    sortable && speakerMenu
+      ? "Sort and speaker"
+      : sortable
+        ? "Sort"
+        : speakerMenu
+          ? "Speaker"
+          : null;
+  if (viewOpen && !menuLabel) setViewOpen(false);
+  const choose = (pick: () => void) => {
+    setViewOpen(false);
+    pick();
+    viewTriggerRef.current?.focus();
+  };
+  const narrowedLabel = speaker
+    ? (items.find((item) => item.speaker?.id === speaker)?.speaker?.label ??
+      "one speaker")
+    : null;
+  const narrowedText =
+    narrowedLabel && onSpeaker ? `Showing ${narrowedLabel} only` : "";
+  const findMore = guest ? null : (
+    <Button
+      className="rv-find-more"
+      disabledReason={findMoreDisabled}
+      onClick={onFindMore}
+      title={`Find more${hintOf(verbOf("propose"))}`}
+      {...reason.describedBy}
+    >
+      <SystemIcon name={iconOf("propose")} size={14} />
+      Find more
+    </Button>
+  );
+  const filterRow =
+    showFilter || menuLabel ? (
+      <div className="rv-filter">
+        {showFilter ? (
+          <SegmentedControl label="Filter" className="rv-kind-filter">
+            {filters.map(({ id, label, icon }) => (
               <ToggleButton
-                key={chip.id}
+                key={id}
                 quiet
-                pressed={speaker === chip.id}
-                aria-label={`${chip.label}, ${completeness.wordsKnown ? chip.open : "count unavailable"}`}
-                title={chip.label}
-                onClick={() => onSpeaker(chip.id)}
+                pressed={filter === id}
+                aria-label={`${label}, ${counts[id] ?? "count unavailable"}`}
+                title={label}
+                onClick={() => onFilter(id)}
               >
-                <span>{chip.label}</span>
-                <span className="sys-mono">
-                  {completeness.wordsKnown ? chip.open : "—"}
-                </span>
+                {icon}
+                <span className={icon ? "sr-only" : undefined}>{label}</span>{" "}
+                <span className="sys-mono">{counts[id] ?? "—"}</span>
               </ToggleButton>
             ))}
           </SegmentedControl>
-        </div>
-      ) : null}
-    </>
-  );
+        ) : null}
+        {menuLabel ? (
+          <Menu
+            open={viewOpen}
+            onOpenChange={setViewOpen}
+            label={menuLabel}
+            className="ui-menu-root sys-menu"
+            trigger={({ ref, ...props }) => (
+              <button
+                type="button"
+                {...props}
+                ref={(node) => {
+                  ref(node);
+                  viewTriggerRef.current = node;
+                }}
+                className="sys-icon-btn"
+                aria-label={menuLabel}
+                title={menuLabel}
+              >
+                <SystemIcon name="ellipsis" size={16} />
+              </button>
+            )}
+          >
+            {sortable ? (
+              <MenuSection label="Sort">
+                <MenuItem
+                  checked={!byTime}
+                  onSelect={() => choose(() => onSort?.("kind"))}
+                >
+                  By kind
+                </MenuItem>
+                <MenuItem
+                  checked={byTime}
+                  onSelect={() => choose(() => onSort?.("time"))}
+                >
+                  By time
+                </MenuItem>
+              </MenuSection>
+            ) : null}
+            {speakerMenu ? (
+              <MenuSection label="Speaker">
+                <MenuItem
+                  checked={speaker === null}
+                  onSelect={() => choose(() => onSpeaker?.(null))}
+                >
+                  Everyone
+                </MenuItem>
+                {people.map((chip) => {
+                  const count = completeness.wordsKnown ? chip.open : null;
+                  return (
+                    <MenuItem
+                      key={chip.id}
+                      checked={speaker === chip.id}
+                      detail={count === null ? "—" : String(count)}
+                      onSelect={() => choose(() => onSpeaker?.(chip.id))}
+                    >
+                      {chip.label}
+                      <span className="sr-only">
+                        , {count ?? "count unavailable"}
+                      </span>
+                    </MenuItem>
+                  );
+                })}
+              </MenuSection>
+            ) : null}
+          </Menu>
+        ) : null}
+      </div>
+    ) : null;
+  const narrowed =
+    narrowedLabel && onSpeaker ? (
+      <p className="rv-narrowed">
+        <span aria-hidden="true">{narrowedText}</span>
+        <Button
+          variant="link"
+          onClick={() => {
+            onSpeaker(null);
+            viewTriggerRef.current?.focus();
+          }}
+        >
+          Show everyone
+        </Button>
+      </p>
+    ) : null;
   // With nothing to show above the rows, only the screen-reader line stays, and
   // outside the header so it takes no height.
   const header = hasControls ? (
     <header className="rv-head">
-      {progress}
-      {controls}
+      <div className="rv-bar">
+        {progress}
+        {findMore}
+      </div>
+      {filterRow}
+      {narrowed}
+      <span aria-live="polite" className="sr-only">
+        {narrowedText}
+      </span>
     </header>
   ) : (
     progress

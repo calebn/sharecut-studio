@@ -76,6 +76,10 @@ const isControl = (
   );
 };
 
+export function inMenu(target: EventTarget | null | undefined): boolean {
+  return target instanceof Element && target.closest('[role="menu"]') !== null;
+}
+
 /**
  * Keys typed into a field belong to the field. Enter on a control is the
  * control's own activation. Tab leaves the page's focus order alone unless it
@@ -89,6 +93,7 @@ export function stageActionFor(
   context: { primary?: VerbId; root?: Element | null } = {},
 ): StageAction | null {
   if (isTypingTarget(event.target ?? null)) return null;
+  if (inMenu(event.target)) return null;
   if (
     event.key.startsWith("Arrow") &&
     event.target instanceof Element &&

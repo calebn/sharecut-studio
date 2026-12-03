@@ -1,4 +1,10 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { reviewContent } from "../storybook/reviewContent";
@@ -59,7 +65,10 @@ describe("ReviewStage", () => {
   it("does not apply a group with Shift+Enter while the queue is sorted by time", async () => {
     const { decided, press } = setup();
     const before = decided();
-    await userEvent.click(screen.getByRole("button", { name: "By time" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Sort/ }));
+    await userEvent.click(
+      screen.getByRole("menuitemradio", { name: "By time" }),
+    );
     press("Enter", { shiftKey: true });
     expect(decided()).toBe(before);
   });
@@ -81,7 +90,12 @@ describe("ReviewStage", () => {
         who[i.id] ? { ...i, speaker: who[i.id] } : i,
       ),
     });
-    await userEvent.click(screen.getByRole("button", { name: /^Host, / }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Sort and speaker" }),
+    );
+    await userEvent.click(
+      screen.getByRole("menuitemradio", { name: /^Host, / }),
+    );
     press("Enter", { shiftKey: true });
     const [intent] = onDecide.mock.calls[0] ?? [];
     expect(intent.ids).toEqual(["f1", "f4"]);
@@ -103,9 +117,55 @@ describe("ReviewStage", () => {
       container.querySelector('[aria-current="true"]')?.textContent ?? "";
     const before = now();
     expect(before).not.toBe("");
-    await userEvent.click(screen.getByRole("button", { name: /^Host, / }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Sort and speaker" }),
+    );
+    await userEvent.click(
+      screen.getByRole("menuitemradio", { name: /^Host, / }),
+    );
     expect(now()).not.toBe("");
     expect(now()).not.toBe(before);
+  });
+
+  it("keeps stage keys out of an open menu", async () => {
+    const { container, decided } = setup();
+    const now = () =>
+      container.querySelector('[aria-current="true"]')?.textContent ?? "";
+    const before = now();
+    const done = decided();
+    await userEvent.click(screen.getByRole("button", { name: /^Sort/ }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("menuitemradio", { name: "By kind" }),
+      ).toHaveFocus(),
+    );
+    await userEvent.keyboard("{ArrowDown}");
+    expect(
+      screen.getByRole("menuitemradio", { name: "By time" }),
+    ).toHaveFocus();
+    expect(now()).toBe(before);
+    await userEvent.keyboard("x");
+    expect(decided()).toBe(done);
+    expect(now()).toBe(before);
+  });
+
+  it("keeps a confirm armed while Escape closes an open menu", async () => {
+    const { press } = setup({ initialItems: QUEUE_ITEMS });
+    press("Enter");
+    expect(
+      screen.getByRole("button", { name: "Cut anyway" }),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /^Sort/ }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("menuitemradio", { name: "By kind" }),
+      ).toHaveFocus(),
+    );
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Cut anyway" }),
+    ).toBeInTheDocument();
   });
 
   it("does not decide again while a key is held", () => {
@@ -242,7 +302,12 @@ describe("ReviewStage", () => {
     });
     await userEvent.click(screen.getByRole("button", { name: "Cut all 3" }));
     expect(screen.getByRole("button", { name: "Cut anyway" })).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: /^Host, / }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Sort and speaker" }),
+    );
+    await userEvent.click(
+      screen.getByRole("menuitemradio", { name: /^Host, / }),
+    );
     expect(screen.queryByRole("button", { name: "Cut anyway" })).toBeNull();
     expect(onDecide).not.toHaveBeenCalled();
   });

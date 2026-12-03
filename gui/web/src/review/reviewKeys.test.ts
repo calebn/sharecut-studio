@@ -40,6 +40,25 @@ describe("stageActionFor", () => {
     );
   });
 
+  it("ignores keys whose target is inside a menu", () => {
+    const menu = document.createElement("div");
+    menu.setAttribute("role", "menu");
+    const item = document.createElement("button");
+    const label = document.createElement("span");
+    menu.append(item, label);
+    document.body.append(menu);
+    try {
+      for (const k of ["ArrowDown", "ArrowUp", "x", "a", "b"]) {
+        expect(stageActionFor(key(k, { target: item }))).toBeNull();
+      }
+      expect(
+        stageActionFor(key("Enter", { shiftKey: true, target: label })),
+      ).toBeNull();
+    } finally {
+      menu.remove();
+    }
+  });
+
   it("ignores editable targets", () => {
     const input = document.createElement("input");
     expect(stageActionFor(key("x", { target: input }))).toBeNull();

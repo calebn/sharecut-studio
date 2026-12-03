@@ -90,7 +90,9 @@ async function expectCommentsReadable(
   }
   expect(visible).toBeGreaterThanOrEqual(min);
   await expect(sheet.getByRole("group", { name: "Filter" })).toHaveCount(0);
-  await expect(sheet.getByRole("group", { name: "Sort" })).toHaveCount(0);
+  await expect(
+    sheet.getByRole("button", { name: "Sort", exact: true }),
+  ).toHaveCount(0);
 }
 
 type Profile = { name: string; device: typeof iPhone };
@@ -844,7 +846,9 @@ test("a desktop guest whose queue holds a comment and a suggestion keeps the fil
         .first()
         .click({ timeout: 10_000 });
       await expect(guest.getByRole("group", { name: "Filter" })).toBeVisible();
-      await expect(guest.getByRole("group", { name: "Sort" })).toBeVisible();
+      await expect(
+        guest.getByRole("button", { name: "Sort", exact: true }),
+      ).toBeVisible();
     },
   );
 });
