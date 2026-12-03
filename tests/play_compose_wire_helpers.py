@@ -43,10 +43,17 @@ _IDS = re.compile(r"\b(alog_[0-9a-f]{8}|cmt_[0-9a-f]{8}|act_[0-9a-f]{8})\b")
 _SHORT_IDS = re.compile(r'(?<="id": ")[0-9a-f]{12}(?=")')
 _HASH = re.compile(r'(?<=")[0-9a-f]{16}(?=")')
 _DIGITS = 4
+MISSING_STEM_ACTIVITY = {"status": "unavailable", "reason": "missing_stem"}
 
 
 def dump(value: Any) -> str:
     return json.dumps(value, sort_keys=True)
+
+
+def tracks_with_activity(
+    tracks: list[dict[str, Any]], activity: dict[str, str]
+) -> list[dict[str, Any]]:
+    return [{**track, "speech_activity": activity} for track in tracks]
 
 
 def _round(value: Any) -> Any:

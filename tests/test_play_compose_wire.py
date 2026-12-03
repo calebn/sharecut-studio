@@ -8,7 +8,14 @@ import pytest
 from typer.testing import CliRunner
 
 from play_compose_wire_cases import CASES
-from play_compose_wire_helpers import dump, play_case, run_mcp, run_service
+from play_compose_wire_helpers import (
+    MISSING_STEM_ACTIVITY,
+    dump,
+    play_case,
+    run_mcp,
+    run_service,
+    tracks_with_activity,
+)
 from podcast_mcp.cli.main import app
 from podcast_mcp.engines import bleed_echo
 
@@ -729,7 +736,7 @@ _EXPECTED = {
         "summary": "host: hello there world  [2 warnings]",
         "timeline_end": 4.0,
         "timeline_start": 0.0,
-        "tracks": [_CORE_TRACK_HOST],
+        "tracks": tracks_with_activity([_CORE_TRACK_HOST], MISSING_STEM_ACTIVITY),
         "warnings": _CORE_SHARED_4,
         "window": {"clock": "timeline", "end": 4.0, "start": 0.0, "unit": "sec"},
     },
@@ -855,7 +862,7 @@ _EXPECTED = {
         "summary": "host: hello there world | guest: totally different topic  [2 warnings]",
         "timeline_end": 4.0,
         "timeline_start": 0.0,
-        "tracks": _CORE_SHARED_6,
+        "tracks": tracks_with_activity(_CORE_SHARED_6, MISSING_STEM_ACTIVITY),
         "warnings": _CORE_SHARED_4,
         "window": {"clock": "timeline", "end": 4.0, "start": 0.0, "unit": "sec"},
     },
@@ -1413,6 +1420,7 @@ _EXPECTED = {
                 "kind": "transcript_caption",
                 "muted": False,
                 "prosody": _CORE_SHARED,
+                "speech_activity": MISSING_STEM_ACTIVITY,
                 "source_at_mid": 4.0,
                 "source_spans": [{"clock": "source", "end": 8.0, "start": 0.0}],
                 "suppressed_only": False,
@@ -1426,6 +1434,7 @@ _EXPECTED = {
                 "kind": "transcript_caption",
                 "muted": False,
                 "prosody": _CORE_SHARED,
+                "speech_activity": MISSING_STEM_ACTIVITY,
                 "source_at_mid": 4.0,
                 "source_spans": [{"clock": "source", "end": 8.0, "start": 0.0}],
                 "suppressed_only": False,
@@ -1833,7 +1842,7 @@ _EXPECTED = {
         "summary": "host: (silence / no words) | guest: (silence / no words)  [3 warnings]",
         "timeline_end": 7.0,
         "timeline_start": 5.0,
-        "tracks": _CORE_SHARED_9,
+        "tracks": tracks_with_activity(_CORE_SHARED_9, MISSING_STEM_ACTIVITY),
         "warnings": _CORE_SHARED_18,
         "window": {"clock": "timeline", "end": 7.0, "start": 5.0, "unit": "sec"},
     },
@@ -2560,6 +2569,7 @@ _EXPECTED = {
                 "kind": "transcript_caption",
                 "muted": False,
                 "prosody": _CORE_SHARED,
+                "speech_activity": MISSING_STEM_ACTIVITY,
                 "source_at_mid": 2.0,
                 "source_spans": [{"clock": "source", "end": 4.0, "start": 0.0}],
                 "suppressed_only": False,
@@ -2568,7 +2578,7 @@ _EXPECTED = {
                 "word_aligner": None,
                 "word_count": 3,
             },
-            _CORE_TRACK_GUEST,
+            {**_CORE_TRACK_GUEST, "speech_activity": MISSING_STEM_ACTIVITY},
         ],
         "warnings": _CORE_SHARED_4,
         "window": {"clock": "timeline", "end": 4.0, "start": 0.0, "unit": "sec"},
@@ -3271,7 +3281,7 @@ _EXPECTED = {
         "summary": "host: there world [2 fx] | guest: totally different topic  [2 comments, 2 warnings]",
         "timeline_end": 4.0,
         "timeline_start": 1.0,
-        "tracks": _CORE_SHARED_12,
+        "tracks": tracks_with_activity(_CORE_SHARED_12, MISSING_STEM_ACTIVITY),
         "warnings": _CORE_SHARED_4,
         "window": {"clock": "timeline", "end": 4.0, "start": 1.0, "unit": "sec"},
     },

@@ -5,7 +5,13 @@ from __future__ import annotations
 import pytest
 
 from play_compose_wire_cases import CASES
-from play_compose_wire_helpers import dump, play_case, run_service
+from play_compose_wire_helpers import (
+    MISSING_STEM_ACTIVITY,
+    dump,
+    play_case,
+    run_service,
+    tracks_with_activity,
+)
 from podcast_mcp.engines import bleed_echo
 
 pytestmark = pytest.mark.unscoped_ok
@@ -470,7 +476,7 @@ _EXPECTED = {
         "summary": "host: hello there world | guest: totally different topic  [4 warnings]",
         "timeline_end": 5.9,
         "timeline_start": 0.0,
-        "tracks": _EDIT_SHARED_3,
+        "tracks": tracks_with_activity(_EDIT_SHARED_3, MISSING_STEM_ACTIVITY),
         "warnings": [
             "stale_render: Stems and/or premix are stale relative to the current timeline; play may not match these captions.",
             "stale_reconciliation: Transcript reconciliation is stale versus current audio state.",
