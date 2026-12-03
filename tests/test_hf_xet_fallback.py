@@ -45,6 +45,11 @@ REAL_XET_MESSAGE = (
 """Verbatim from huggingface_hub 2.4.0 + hf_xet when the Xet token is refused: a plain
 ``RuntimeError`` raised by ``session.new_file_download_group`` (no hf_xet frame, no hf_xet class)."""
 
+XET_REMOTE_STORAGE = (
+    "Task error: File reconstruction error: CAS Client Error: Request error: "
+    "HTTP status server error (507 Insufficient Storage): No space left on device (os error 28)"
+)
+
 
 class XetAuthenticationError(Exception):
     """Looks like the hf_xet error a blocked Xet host raises."""
@@ -132,13 +137,17 @@ def test_describe_keeps_disk_and_http_ahead_of_the_xet_rule() -> None:
 # ---- fallback on an hf_xet child failure ----------------------------------------------
 
 
-XET_CHILD = (
-    "import json, sys\n"
-    "from podcast_mcp.util import hf_fetch_child\n"
-    f"line = hf_fetch_child.describe(RuntimeError({REAL_XET_MESSAGE!r}))\n"
-    "sys.stderr.write('xet-stderr-marker\\n')\n"
-    "print(json.dumps(line)); sys.exit(1)\n"
-)
+def _xet_child(message: str) -> str:
+    return (
+        "import json, sys\n"
+        "from podcast_mcp.util import hf_fetch_child\n"
+        f"line = hf_fetch_child.describe(RuntimeError({message!r}))\n"
+        "sys.stderr.write('xet-stderr-marker\\n')\n"
+        "print(json.dumps(line)); sys.exit(1)\n"
+    )
+
+
+XET_CHILD = _xet_child(REAL_XET_MESSAGE)
 
 
 def _hub(monkeypatch: pytest.MonkeyPatch, root: Path, *, report: int = 0) -> list[dict[str, Any]]:
@@ -160,11 +169,12 @@ def _hub(monkeypatch: pytest.MonkeyPatch, root: Path, *, report: int = 0) -> lis
     return calls
 
 
+@pytest.mark.parametrize("message", [REAL_XET_MESSAGE, XET_REMOTE_STORAGE], ids=["401", "507"])
 def test_a_xet_error_before_any_bytes_falls_back_and_succeeds(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture, message: str
 ) -> None:
     calls = _hub(monkeypatch, tmp_path / "snap")
-    _stub(monkeypatch, XET_CHILD)
+    _stub(monkeypatch, _xet_child(message))
 
     with caplog.at_level("WARNING", logger=model_manifest.logger.name):
         path, mismatch = download_pinned_snapshot(
@@ -734,8 +744,10 @@ def test_a_successful_child_fetch_runs_no_cleanup_and_deletes_nothing(
         "Task error: File reconstruction error: No space left on device (os error 28)",
         "Data processing error: ENOSPC while writing the shard",
         "CAS Client Error: disk full",
+        "Task error: IO Error: No space left on device (os error 28) while writing "
+        "'Request error: HTTP status server error (507)'",
     ],
-    ids=["no-space-left", "enospc", "disk-full"],
+    ids=["no-space-left", "enospc", "disk-full", "status-in-local-path"],
 )
 def test_describe_classifies_a_disk_full_message_inside_hf_xet_as_disk(message: str) -> None:
     line = hf_fetch_child.describe(RuntimeError(message))
