@@ -107,7 +107,12 @@ export const Open: Story = {
     await userEvent.click(card.getByRole("button", { name: "Insert" }));
     await expect(args.onInsert).toHaveBeenCalledWith({
       name: "Cold open",
-      request: { segment_id: "intro-9f3a", at: "start", version: 1 },
+      request: {
+        segment_id: "intro-9f3a",
+        at: "start",
+        version: 1,
+        expected_revision: insertPreview().timeline_revision,
+      },
     });
   },
 };
@@ -163,6 +168,7 @@ export const OwnLane: Story = {
         segment_id: "bed-5c1d",
         at: 42,
         version: 1,
+        expected_revision: insertPreview().timeline_revision,
         placement: "own_lane",
       },
     });
