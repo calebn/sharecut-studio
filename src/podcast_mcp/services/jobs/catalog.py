@@ -6,10 +6,10 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Any
 
 from podcast_mcp.services.jobs.events import LIVE_JOB_STATUSES
 from podcast_mcp.services.jobs.job import Job
+from podcast_mcp.services.jobs.job_results import JobSnapshot
 from podcast_mcp.services.jobs.status_results import JobsStatus
 
 _AGENT_LIVE_LIMIT = 8
@@ -112,7 +112,7 @@ class JobCatalog:
                 "running_count": len(running),
             }
 
-    def recent_snapshots(self, *, limit: int = 10) -> list[dict[str, Any]]:
+    def recent_snapshots(self, *, limit: int = 10) -> list[JobSnapshot]:
         """Last ≤ ``limit`` job snapshots for a diagnostics bundle.
 
         Recent model downloads come first (the live one, then up to ``_BOOTSTRAP_RECENT - 1``

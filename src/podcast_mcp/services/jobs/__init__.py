@@ -29,6 +29,7 @@ if TYPE_CHECKING:
         guest_visible_job,
         job_in_project,
     )
+    from podcast_mcp.services.jobs.job_results import JobSnapshot
     from podcast_mcp.services.jobs.manager import (
         JobManager,
         shared_job_manager,
@@ -51,6 +52,7 @@ __all__ = [
     "JobKind",
     "JobManager",
     "JobSlotBusyError",
+    "JobSnapshot",
     "SetupRunQueue",
     "SsePublishReporter",
     "StepTiming",
@@ -78,6 +80,7 @@ _MODULE_BY_NAME = {
     "JobKind": "job",
     "JobManager": "manager",
     "JobSlotBusyError": "job",
+    "JobSnapshot": "job_results",
     "SetupRunQueue": "setup_runs",
     "SsePublishReporter": "reporter",
     "StepTiming": "job",

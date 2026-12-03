@@ -1,10 +1,10 @@
-from typing import Any
-
 from typing_extensions import TypedDict
+
+from podcast_mcp.services.jobs.job_results import JobSnapshot
 
 
 class JobsStatus(TypedDict):
     running: bool
-    job: dict[str, Any] | None
-    jobs: list[dict[str, Any]]
+    job: JobSnapshot | None
+    jobs: list[JobSnapshot]
     running_count: int

@@ -69,7 +69,7 @@ def test_instant_tool_does_not_create_agent_job() -> None:
     sink._on_lazy_timer()
     assert mgr.status()["job"] is None
     assert mgr.status()["running_count"] == 0
-    assert mgr._agent_live == {}
+    assert mgr._catalog._agent_live == {}
 
 
 def test_rich_mcp_wrap_creates_agent_job_and_sse_payload(stepping_clock) -> None:
@@ -99,7 +99,7 @@ def test_rich_mcp_wrap_creates_agent_job_and_sse_payload(stepping_clock) -> None
     assert st["job"]["kind"] == "agent"
     assert st["job"]["status"] == "ok"
     assert st["running"] is False
-    assert mgr._agent_live == {}
+    assert mgr._catalog._agent_live == {}
 
 
 def test_agent_fanin_inherits_served_project_and_scopes_status(tmp_path) -> None:
@@ -426,7 +426,7 @@ def test_agent_fanin_closed_and_child_before_job() -> None:
     dup.update("dup", 1, message="keep-existing")
     assert dup._job is pre
     assert captured[0].status == "cancelled"
-    assert captured[0].id not in mgr._agent_live
+    assert captured[0].id not in mgr._catalog._agent_live
 
     only_agent = JobManager()
     agent_live = only_agent.adopt_agent_job(
@@ -485,8 +485,8 @@ def test_ensure_job_completes_orphan_when_post_adopt_raises() -> None:
             sink.update("wrap", 1, message="mid")
     finally:
         jobs_mod.JobProgressReporter = orig
-    assert mgr._agent_live == {}
-    finished = list(mgr._finished.values())
+    assert mgr._catalog._agent_live == {}
+    finished = list(mgr._catalog._finished.values())
     assert finished
     assert finished[-1].status == "cancelled"
 
@@ -498,8 +498,8 @@ def test_agent_live_cap_evicts_oldest() -> None:
     second = mgr.adopt_agent_job(tool_id="b", label="B", claim="c2")
     third = mgr.adopt_agent_job(tool_id="c", label="C", claim="c3")
     assert first.status == "cancelled"
-    assert first.id not in mgr._agent_live
-    assert set(mgr._agent_live) == {second.id, third.id}
+    assert first.id not in mgr._catalog._agent_live
+    assert set(mgr._catalog._agent_live) == {second.id, third.id}
 
 
 def test_agent_publish_skips_without_subscriber_and_bounds_queue() -> None:
@@ -672,7 +672,7 @@ def test_pipeline_run_wrap_does_not_create_agent_job() -> None:
     sink.update("pipeline_run", 1, message="Running ingest")
     sink._on_lazy_timer()
     assert sink._job is None
-    assert mgr._agent_live == {}
+    assert mgr._catalog._agent_live == {}
     sink.end("pipeline_run")
 
 

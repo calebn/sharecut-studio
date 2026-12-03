@@ -7,21 +7,39 @@ refactor (#1819) can move them without changing a byte the browser or MCP sees.
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
+from types import SimpleNamespace
+from typing import get_args
 
 import pytest
 
 from host_session_helpers import untrusted_app
 from job_event_helpers import JobEventTap
 from podcast_mcp.engines.models.whisper import DEFAULT_WHISPER_MODEL
-from podcast_mcp.services.jobs import GUEST_RENDER_KINDS, Job, JobManager, guest_job_view
+from podcast_mcp.gui.routes.diagnostics import _job_snapshots
+from podcast_mcp.gui.schemas import DawExportStarted
+from podcast_mcp.services.jobs import (
+    GUEST_RENDER_KINDS,
+    Job,
+    JobManager,
+    StepTiming,
+    guest_job_view,
+)
 from podcast_mcp.services.jobs.job import (
     GUEST_JOB_VIEW,
     cancelled_copy,
     guest_job_projection,
     guest_status_view,
 )
-from podcast_mcp.services.jobs.job_results import GuestJob, GuestJobsStatus
+from podcast_mcp.services.jobs.job_results import (
+    BootstrapJobSnapshot,
+    GuestJob,
+    GuestJobsStatus,
+    SlotJobKind,
+    SlotJobSnapshot,
+    StepTimingView,
+)
 
 PIPELINE_SNAPSHOT_KEYS = {
     "id",
@@ -140,6 +158,67 @@ def test_bootstrap_job_defaults_and_snapshot_shape() -> None:
     assert snap["failed_components"] == []
     assert snap["failed_components"] is not job.failed_components
     assert snap["elapsed_sec"] == 0.0
+
+
+def _assert_ordered(snap, shape) -> None:
+    assert list(snap) == [k for k in shape.__annotations__ if k in snap]
+    assert set(snap) >= shape.__required_keys__
+
+
+def test_slot_snapshot_wire_order_by_state() -> None:
+    bare = Job(id="p", project_path="/p.json").snapshot()
+    assert list(bare) == [
+        k for k in SlotJobSnapshot.__annotations__ if k not in {"retry_of", "step_progress"}
+    ]
+    _assert_ordered(bare, SlotJobSnapshot)
+
+    retried = Job(id="r", project_path="/p.json", retry_of="p0").snapshot()
+    assert list(retried)[:3] == ["id", "retry_of", "project_path"]
+    _assert_ordered(retried, SlotJobSnapshot)
+
+    job = Job(id="s", project_path="/p.json", status="running")
+    job.steps = [StepTiming(name="transcribe_tracks", started_at=time.monotonic())]
+    job._step_own = (1, 2)
+    live = job.snapshot()
+    assert list(live)[-1] == "step_progress"
+    _assert_ordered(live, SlotJobSnapshot)
+
+    job.status = "ok"
+    job.steps[-1].status = "ok"
+    ended = job.snapshot()
+    assert "step_progress" not in ended
+    assert list(ended)[-1] == "steps"
+
+    for kind in get_args(SlotJobKind):
+        snap = Job(id=kind, project_path="/p.json", kind=kind).snapshot()
+        _assert_ordered(snap, SlotJobSnapshot)
+        if kind == "agent":
+            assert snap["project_path"] == ""
+
+    timing = StepTiming(name="a", started_at=0.0, finished_at=1.0).to_dict()
+    assert list(timing) == list(StepTimingView.__annotations__)
+
+
+def test_bootstrap_snapshot_shape_never_mixes_with_the_slot_shape() -> None:
+    fresh = Job.bootstrap("b", ["whisper"])
+    assert fresh.snapshot() == fresh.bootstrap_snapshot()
+    assert list(fresh.snapshot()) == list(BootstrapJobSnapshot.__annotations__)
+
+    failed = Job.bootstrap("b2", ["whisper"])
+    failed.status = "error"
+    failed.download = {"component": "whisper"}
+    failed.failure = {"code": "x"}
+    failed.failed_components = ["whisper"]
+    failed.result = {"ok": False}
+    assert list(failed.snapshot()) == list(BootstrapJobSnapshot.__annotations__)
+
+    slot = Job(id="p", project_path="/p.json").snapshot()
+    assert set(slot).isdisjoint(
+        {"components", "failed_components", "whisper_model", "download", "failure"}
+    )
+    assert set(fresh.snapshot()).isdisjoint(
+        {"project_path", "steps", "retry_of", "step_progress", "label", "tool_id", "error_model"}
+    )
 
 
 def test_guest_job_view_projection_shape() -> None:
@@ -261,6 +340,22 @@ def test_guest_status_view_shape_and_exclusions(tmp_path) -> None:
     assert no_live["job"]["id"] == "newer"
 
 
+def test_guest_status_view_picks_the_first_live_row_of_two(tmp_path) -> None:
+    project = tmp_path / "guest.json"
+    path = str(project.resolve())
+    rows = [
+        Job(id="done-newest", project_path=path, kind="pipeline", status="ok"),
+        Job(id="live-new", project_path=path, kind="export", status="running"),
+        Job(id="live-old", project_path=path, kind="pipeline", status="queued"),
+    ]
+    view = guest_status_view({"jobs": [j.snapshot() for j in rows]}, project, set(GUEST_JOB_VIEW))
+    assert [r["id"] for r in view["jobs"]] == ["done-newest", "live-new", "live-old"]
+    assert view["running"] is True
+    assert view["job"] == view["jobs"][1]
+    assert view["job"] is not None
+    assert view["job"]["id"] == "live-new"
+
+
 def test_guest_projections_keep_none_fields_for_a_default_queued_job(tmp_path) -> None:
     project = tmp_path / "guest.json"
     job = Job(id="q1", project_path=str(project.resolve()), from_step=None, only_step=None)
@@ -340,7 +435,7 @@ def test_pipeline_slot_job_publishes_status_then_progress_then_done(tmp_path, mo
     assert job.finished_at is not None
     assert job.last_progress_at is not None
     # The finished slot job is archived so a poll can still find it.
-    assert mgr._finished[job.id] is job
+    assert mgr._catalog._finished[job.id] is job
 
 
 def test_pipeline_slot_job_failure_event_order(tmp_path, monkeypatch) -> None:
@@ -378,7 +473,7 @@ def test_finished_job_lookup_is_bounded_to_eight_oldest_first() -> None:
         mgr.complete_agent_job(job, status="ok")
         jobs.append(job)
     assert mgr._finished_limit == 8
-    assert len(mgr._finished) == 8
+    assert len(mgr._catalog._finished) == 8
     assert mgr.get_job(jobs[0].id) is None
     assert mgr.get_job(jobs[1].id) is None
     for job in jobs[2:]:
@@ -481,7 +576,7 @@ def test_agent_live_cap_cancels_the_oldest(monkeypatch) -> None:
     assert jobs[0].status == "cancelled"
     assert jobs[0].message == "Replaced by newer activity"
     assert [e["type"] for e in events] == ["done"]
-    assert set(mgr._agent_live) == {j.id for j in jobs[1:]} | {newest.id}
+    assert set(mgr._catalog._agent_live) == {j.id for j in jobs[1:]} | {newest.id}
     assert mgr.get_job(jobs[0].id) is jobs[0]
 
 
@@ -567,3 +662,16 @@ def test_bootstrap_slot_is_independent_of_the_pipeline_slot(monkeypatch) -> None
     with pytest.raises(JobSlotBusyError, match="Another download is already running"):
         mgr.start_bootstrap(components=["rnnoise"])
     assert cancelled_copy("bootstrap") == "Bootstrap cancelled"
+
+
+def test_snapshot_boundaries_stay_plain_dicts() -> None:
+    job = Job(id="e", project_path="/p.json", kind="daw_export")
+    started = DawExportStarted(job_id=job.id, job=dict(job.snapshot())).model_dump()
+    assert type(started["job"]) is dict
+    assert list(started["job"]) == list(job.snapshot())
+    mgr = JobManager()
+    mgr._archive_job(job)
+    rows = _job_snapshots(SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(jobs=mgr))))
+    assert rows == mgr.recent_snapshots(limit=10)
+    assert rows
+    assert all(type(r) is dict for r in rows)

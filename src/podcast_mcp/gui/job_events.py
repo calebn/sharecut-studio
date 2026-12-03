@@ -20,6 +20,7 @@ from podcast_mcp.services.jobs import (
     TERMINAL_JOB_STATUSES,
     AgentJobFanInReporter,
     Job,
+    JobSnapshot,
     SsePublishReporter,
     guest_job_done,
     guest_job_view,
@@ -37,7 +38,7 @@ GUEST_SHARE_RECHECK_SEC = 5.0
 class StreamableJob(Protocol):
     id: str
 
-    def snapshot(self) -> dict[str, Any]: ...
+    def snapshot(self) -> JobSnapshot: ...
 
 
 def _frame(payload: dict[str, Any]) -> str:

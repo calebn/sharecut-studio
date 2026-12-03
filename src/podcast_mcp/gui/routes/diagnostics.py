@@ -63,7 +63,7 @@ def _job_snapshots(request: Request) -> list[dict[str, Any]]:
     mgr = _jobs(request)
     if mgr is None:
         return []
-    return mgr.recent_snapshots(limit=10)
+    return [dict(snap) for snap in mgr.recent_snapshots(limit=10)]
 
 
 def _bundle_registry_unlocked(request: Request) -> dict[str, str]:

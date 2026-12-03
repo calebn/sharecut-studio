@@ -2340,8 +2340,7 @@ def test_pipeline_status_scoped_to_project(tmp_path) -> None:
     )
     # Simulate project A's finished export as the current job.
     mgr._job = job_a
-    mgr._finished[job_a.id] = job_a
-    mgr._finished_order.append(job_a.id)
+    mgr._archive_job(job_a)
 
     # Unfiltered: A's job visible.
     st = mgr.status()
@@ -2391,8 +2390,7 @@ def test_api_pipeline_status_scopes_to_served_project(minimal_project, tmp_path)
     )
     jobs = client.app.state.jobs
     jobs._job = other_job
-    jobs._finished[hidden_job.id] = hidden_job
-    jobs._finished_order.append(hidden_job.id)
+    jobs._archive_job(hidden_job)
 
     res = client.get("/api/pipeline/status")
     assert res.status_code == 200
