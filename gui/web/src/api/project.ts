@@ -287,25 +287,34 @@ export type PickFolderResult =
   | { cancelled: true }
   | { unavailable: true; detail?: string };
 
+// Allow the native chooser's ten-minute deadline and time for its reply.
+const PICK_FOLDER_TIMEOUT_MS = 610_000;
+
 /** Asks the host's OS for a folder; nothing is opened or changed. */
-export async function pickFolder(): Promise<PickFolderResult> {
-  const res = await apiFetch(
-    HOST_KEY,
-    { host: "/api/project/pick-folder" },
-    { method: "POST" },
+export function pickFolder(): Promise<PickFolderResult> {
+  return withAbortTimeout<PickFolderResult>(
+    PICK_FOLDER_TIMEOUT_MS,
+    "The folder picker did not answer.",
+    async (signal) => {
+      const res = await apiFetch(
+        HOST_KEY,
+        { host: "/api/project/pick-folder" },
+        { method: "POST", signal },
+      );
+      const body = (await res.json()) as Record<string, unknown>;
+      if (body.unavailable === true) {
+        return {
+          unavailable: true,
+          detail: typeof body.detail === "string" ? body.detail : undefined,
+        };
+      }
+      if (typeof body.folder === "string" && body.folder.trim()) {
+        return { folder: body.folder };
+      }
+      if (body.cancelled === true) return { cancelled: true };
+      throw new Error("Unexpected pick-folder response");
+    },
   );
-  const body = (await res.json()) as Record<string, unknown>;
-  if (body.unavailable === true) {
-    return {
-      unavailable: true,
-      detail: typeof body.detail === "string" ? body.detail : undefined,
-    };
-  }
-  if (typeof body.folder === "string" && body.folder.trim()) {
-    return { folder: body.folder };
-  }
-  if (body.cancelled === true) return { cancelled: true };
-  throw new Error("Unexpected pick-folder response");
 }
 
 /**

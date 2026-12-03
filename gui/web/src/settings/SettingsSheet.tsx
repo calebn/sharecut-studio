@@ -15,6 +15,7 @@ export type SettingsSavedIn = {
   revealing: boolean;
   /** Left out with `onReveal`: the host's folder dialog is a desktop-app feature too. */
   onMove?: () => void;
+  onOpenMovedEpisode?: () => void;
   moving?: boolean;
   error: string | null;
 };
@@ -207,11 +208,14 @@ export function SettingsSheet({
 }: SettingsSheetProps) {
   const revealRef = useRef<HTMLButtonElement>(null);
   const moveRef = useRef<HTMLButtonElement>(null);
+  const reopenRef = useRef<HTMLButtonElement>(null);
+  const movedNoteId = useId();
+  const reopen = savedIn?.onOpenMovedEpisode;
   const revealing = savedIn?.revealing ?? false;
   const moving = savedIn?.moving ?? false;
   const busy = revealing || moving;
   useRestoreFocus(revealing, revealRef);
-  useRestoreFocus(moving, moveRef);
+  useRestoreFocus(moving, reopen ? reopenRef : moveRef);
   return (
     <Sheet
       form={phone ? "bottom" : "end"}
@@ -220,6 +224,7 @@ export function SettingsSheet({
       title="Settings"
       detent="fit"
       panelClassName="settings-sheet"
+      initialFocusRef={reopen ? reopenRef : undefined}
     >
       <div className="settings-sheet-body">
         <section className="settings-sheet-section" aria-label="Appearance">
@@ -233,33 +238,50 @@ export function SettingsSheet({
               <span className="settings-sheet-path" title={savedIn.folder}>
                 {middleTruncate(savedIn.folder)}
               </span>
-              {savedIn.onReveal || savedIn.onMove ? (
+              {reopen || savedIn.onReveal || savedIn.onMove ? (
                 <div className="settings-sheet-actions">
-                  {savedIn.onReveal ? (
+                  {reopen ? (
                     <Button
-                      ref={revealRef}
-                      type="button"
-                      disabledReason={busy ? BUSY_REASON : undefined}
-                      aria-busy={savedIn.revealing || undefined}
-                      onClick={savedIn.onReveal}
+                      ref={reopenRef}
+                      aria-describedby={movedNoteId}
+                      onClick={reopen}
                     >
-                      {savedIn.revealing ? "Revealing…" : "Reveal in folder"}
+                      Open episode
                     </Button>
-                  ) : null}
-                  {savedIn.onMove ? (
-                    <Button
-                      ref={moveRef}
-                      type="button"
-                      disabledReason={busy ? BUSY_REASON : undefined}
-                      aria-busy={moving || undefined}
-                      onClick={savedIn.onMove}
-                    >
-                      {moving ? "Moving…" : "Move…"}
-                    </Button>
-                  ) : null}
+                  ) : (
+                    <>
+                      {savedIn.onReveal ? (
+                        <Button
+                          ref={revealRef}
+                          disabledReason={busy ? BUSY_REASON : undefined}
+                          aria-busy={savedIn.revealing || undefined}
+                          onClick={savedIn.onReveal}
+                        >
+                          {savedIn.revealing
+                            ? "Revealing…"
+                            : "Reveal in folder"}
+                        </Button>
+                      ) : null}
+                      {savedIn.onMove ? (
+                        <Button
+                          ref={moveRef}
+                          disabledReason={busy ? BUSY_REASON : undefined}
+                          aria-busy={moving || undefined}
+                          onClick={savedIn.onMove}
+                        >
+                          {moving ? "Moving…" : "Move…"}
+                        </Button>
+                      ) : null}
+                    </>
+                  )}
                 </div>
               ) : null}
             </div>
+            {reopen ? (
+              <p id={movedNoteId} className="settings-sheet-help">
+                The episode moved.
+              </p>
+            ) : null}
             <InlineError message={savedIn.error} />
           </section>
         ) : null}

@@ -9,6 +9,7 @@ Two layers: **Partner terms** (plain language) and **Schema map** (for people wh
 | Term | What it means for a host or guest |
 |------|-----------------------------------|
 | **Episode / project** | The session you’re editing or reviewing |
+| **Open episode after Move** | If the previous page is still open after a confirmed move, Settings shows the new folder and **Open episode** opens the moved episode there. |
 | **Mix sheet** | Phone More → Mix controls all tracks. Hosts and Editors save M and Volume; other guests use local M. S is local for everyone |
 | **Track** | One speaker mic (or music bed) |
 | **Editable DAW session** | The host can export the saved tracks and editable clips as a ZIP for another editor from Deliver. Each format names the apps tested. For a finished mix, use WAV in Episode file. |
