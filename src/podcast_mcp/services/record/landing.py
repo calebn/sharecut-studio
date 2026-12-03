@@ -70,6 +70,12 @@ from podcast_mcp.services.record.landing_math import (
     session_start_present,
     session_take_offsets_s,
 )
+from podcast_mcp.services.record.landing_results import (
+    DeferredLandItem,
+    DiscardTakeResult,
+    LandMutation,
+    LandResult,
+)
 from podcast_mcp.services.record.landing_rollback import (
     PriorRegistration,
     capture_prior,
@@ -296,7 +302,7 @@ def _acked_recorded_by_take(
     *,
     tombstoned: set[int],
     roles: Mapping[str, str] | None,
-) -> dict[int, dict[str, list[dict[str, Any]]]]:
+) -> Mapping[int, Mapping[str, list[dict[str, Any]]]]:
     by_take: dict[int, dict[str, list[dict[str, Any]]]] = {}
     for row in segments:
         if not row.get("file_ack"):
@@ -464,7 +470,7 @@ class RecordLandingService:
         self._bound_project: EpisodeProject | None = None
         self._bound_room: RecordSessionService | None = None
         self._bound_upload: RecordUploadService | None = None
-        self._plan: dict[str, TrackMatch] | None = None
+        self._plan: Mapping[str, TrackMatch] | None = None
 
     # Bound to the current ``workspace.project``: ``reload()``
     # replaces that object during a land (#503); ``mutate()`` adopts a newer saved project in
@@ -518,7 +524,7 @@ class RecordLandingService:
         *,
         align: AlignFn | None = None,
         drift_ms: float | None = None,
-    ) -> dict[str, Any]:
+    ) -> LandResult:
         """Land every file-ACKed keeper, room-tone bed and live comment of this room.
 
         Land re-reads the saved project first (``workspace.reload()``; ``mutate()``
@@ -555,7 +561,7 @@ class RecordLandingService:
         drift_ms: float | None,
         reload: bool = True,
         session_closed: bool | None = None,
-    ) -> dict[str, Any]:
+    ) -> LandResult:
         try:
             return self._land_planned(
                 align=align, drift_ms=drift_ms, reload=reload, session_closed=session_closed
@@ -570,7 +576,7 @@ class RecordLandingService:
         drift_ms: float | None,
         reload: bool = True,
         session_closed: bool | None = None,
-    ) -> dict[str, Any]:
+    ) -> LandResult:
         if reload:
             # Land callers open their workspace before the body read / land lock wait;
             # adopt any land another request committed meanwhile (#503).
@@ -809,7 +815,7 @@ class RecordLandingService:
         # is re-applied (the room-tone set from ``_room_tone_missing``).
         # Re-registering a bed is an idempotent upsert, so a stale planning read
         # cannot drop or corrupt newer project state.
-        def mutate(project: EpisodeProject) -> dict[str, Any]:
+        def mutate(project: EpisodeProject) -> LandMutation:
             landed_before = session_landed_before(project, self.session_id)
             landed_clips: list[dict[str, Any]] = []
             staged_takes: list[dict[str, Any]] = []
@@ -1074,7 +1080,7 @@ class RecordLandingService:
             "deferred_rollbacks_pending": self._deferred_rollbacks_pending(),
         }
 
-    def delete_take(self, take_index: int) -> dict[str, Any]:
+    def delete_take(self, take_index: int) -> DiscardTakeResult:
         """Discard take ``take_index`` (clips, sources, live comments), then land what remains.
 
         Same precondition as ``land``: the discard and the land re-read the saved
@@ -1084,7 +1090,7 @@ class RecordLandingService:
         with self._land_guard():
             return self._delete_take_locked(take)
 
-    def _delete_take_locked(self, take: int) -> dict[str, Any]:
+    def _delete_take_locked(self, take: int) -> DiscardTakeResult:
         snap = self._snapshot()
         if snap.take_index == take and snap.state in ("recording", "paused"):
             raise RecordLandingError("take is still open")
@@ -1158,8 +1164,7 @@ class RecordLandingService:
             align=None, drift_ms=None, reload=False, session_closed=was_closed[0]
         )
         after_agent_mutation(self.workspace)
-        landed["discarded_take"] = take
-        return landed
+        return {**landed, "discarded_take": take}
 
     def _close_start_tail(self, project: EpisodeProject, extent_before: float) -> bool:
         """After dropping clips of a session that starts the episode, take back the time they filled."""
@@ -1288,7 +1293,7 @@ class RecordLandingService:
 
     def _track_matches(
         self, project: EpisodeProject, snap: RecordSnapshot | None = None
-    ) -> dict[str, TrackMatch]:
+    ) -> Mapping[str, TrackMatch]:
         snap = snap or self._snapshot()
         return dict(
             resolve_session_tracks(
@@ -1444,7 +1449,7 @@ class RecordLandingService:
                 return (dest, bed.path) if dest.is_file() else None
         return _registered_source_file(project, source_id)
 
-    def _copied_raw_matches(self, project: EpisodeProject, item: dict[str, Any]) -> bool:
+    def _copied_raw_matches(self, project: EpisodeProject, item: Mapping[str, Any]) -> bool:
         """Check under the lock, with one stat, that the copy hashed before the lock is unchanged."""
         return _same_revision(
             Path(project.workspace_dir) / str(item["rel"]), item.get("raw_revision")
@@ -1469,7 +1474,7 @@ class RecordLandingService:
             expected_sha256=item["file_sha256"],
         )
 
-    def _ack_generation_current(self, item: dict[str, Any]) -> bool:
+    def _ack_generation_current(self, item: Mapping[str, Any]) -> bool:
         """False when a re-ACK or revoke changed the upload row since we copied it."""
         expected = item.get("file_sha256")
         if not expected:
@@ -1482,7 +1487,7 @@ class RecordLandingService:
         )
         return current == expected
 
-    def _rollback_stale(self, stale: list[dict[str, Any]]) -> None:
+    def _rollback_stale(self, stale: Sequence[Mapping[str, Any]]) -> None:
         """Revert project media landing registered for items whose ACK went stale."""
         log.warning(
             "record land rolling back stale ACK generation session=%s items=%s",
@@ -1548,7 +1553,7 @@ class RecordLandingService:
                 params={"session_id": self.session_id, "superseded": superseded},
             )
 
-    def _rollback_applies(self, project: EpisodeProject, item: dict[str, Any]) -> bool:
+    def _rollback_applies(self, project: EpisodeProject, item: Mapping[str, Any]) -> bool:
         """Whether *item*'s stale registration is still in the project to undo.
 
         Beds share one fixed raw path per participant, so the path guard in
@@ -1647,7 +1652,7 @@ class RecordLandingService:
                 "record land could not reload after failed write session=%s", self.session_id
             )
 
-    def _moot_reason(self, project: EpisodeProject, item: dict[str, Any]) -> str | None:
+    def _moot_reason(self, project: EpisodeProject, item: Mapping[str, Any]) -> str | None:
         """Why a deferred rollback no longer applies, or None while it is still due."""
         if self._ack_generation_current(item):
             return "ACK generation current again"
@@ -1672,8 +1677,8 @@ class RecordLandingService:
             return
         now = time.time_ns()
         project = self.workspace.project
-        due: list[dict[str, Any]] = []
-        drop: list[dict[str, Any]] = []
+        due: list[DeferredLandItem] = []
+        drop: list[DeferredLandItem] = []
         failed: list[dict[str, Any]] = []
         for row in rows:
             if int(row.get("retry_after_ns") or 0) > now:
@@ -1798,7 +1803,7 @@ class RecordLandingService:
         return acked
 
 
-def _item_from_deferred(row: dict[str, Any]) -> dict[str, Any]:
+def _item_from_deferred(row: dict[str, Any]) -> DeferredLandItem:
     """Rebuild a landing item from a persisted deferred-rollback row."""
     revision = json.loads(str(row["raw_revision"]))
     return {
