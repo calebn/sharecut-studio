@@ -85,9 +85,10 @@ Quitting stops the tunnel from uvicorn's `handle_exit` (`request_stop` ends the 
 loop, whose `finally` cancels the client and waits for it), before the server waits on open
 connections, because a guest stream the tunnel proxies back to this GUI is one of them.
 A mint while online sharing is not set up still succeeds, and its response carries
-`warnings: [{"code": "online_sharing_not_set_up", "message": ...}]`. The web shows it as a
-line after every mint, record links included, and the CLI prints `message` as a `Warning:`
-line.
+`warnings: [{"code": "online_sharing_not_set_up", "message": ...}]`. The web shows its own
+sentence with a link to this guide under a review or Listen link just made, when the link is on
+a local-network address (in the Invite sheet, and under the Listen row on Deliver); a record room
+says it on the room card instead. The CLI prints `message` as a `Warning:` line.
 
 ### Proposed decision: Studio starts the host tunnel while a link is live
 
@@ -853,7 +854,9 @@ invalidates playback until its matching manifest arrives.
 An unknown probe result or a previously allowed origin that later blocks browser fetches can
 still stop guest playback. These failures retain proxy ownership and show an audio error.
 
-**Object-store bucket setup (once):**
+#### Object-store bucket setup
+
+Do this once.
 
 1. Create a private S3-compatible bucket and an access key for uploads; put those credentials in
    host `relay.yaml` (`object_store:`). That key reads and writes objects only. It cannot read or
@@ -914,8 +917,9 @@ still stop guest playback. These failures retain proxy ownership and show an aud
    Creating a review link with live proxy playback and signed proxy URLs probes the bucket
    with a `GET` and `Origin: <public_base_url>`. If the bucket blocks that origin,
    `podcast review share` and MCP share creation report the warning and suggested rule.
-   The link dialog shows the bucket note for Editor links. Viewer and Commenter links
-   that serve a frozen published timeline play its review mix and skip the proxy warning.
+   For an Editor link the Invite sheet says in plain words that guests' audio comes through
+   this computer and links to [Proxy media](#proxy-media-sharecut-studio-view). Viewer and
+   Commenter links that serve a frozen published timeline play its review mix and skip the proxy warning.
    Legacy versions without a timeline snapshot can still use live proxies and warn when
    the bucket blocks them. On a blocked probe, the guest manifest serves the proxy chunks
    through the share instead of the bucket. The host caches the check for 30 s to 5 min

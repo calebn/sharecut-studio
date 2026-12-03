@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { SHARE_DEFAULTS } from "../../stages/deliver/shareLogic";
+import {
+  SHARE_DEFAULTS,
+  SHARE_WARNING_COPY,
+} from "../../stages/deliver/shareLogic";
 import { hostShareRow } from "../../test/fixtures";
 import type { TunnelStatus } from "../../types/tunnel";
 import { shareOptionsOf } from "./deliverShare";
@@ -18,6 +21,7 @@ function flow(over: Partial<ShareFlow> = {}): ShareFlow {
     refreshFor: null,
     error: null,
     status: null,
+    linkWarning: null,
     copiedKey: null,
     blockedKey: null,
     tunnel: null,
@@ -42,7 +46,13 @@ const host = () => ({
 
 describe("shareOptionsOf", () => {
   it("hands the flow's state and actions to the stage as they are", () => {
+    const linkWarning = {
+      code: "online_sharing_not_set_up" as const,
+      token: "t",
+      ...SHARE_WARNING_COPY.online_sharing_not_set_up,
+    };
     const f = flow({
+      linkWarning,
       busy: true,
       error: "Boom",
       status: "Done",
@@ -58,6 +68,7 @@ describe("shareOptionsOf", () => {
       busy: true,
       error: "Boom",
       status: "Done",
+      linkWarning,
       copiedKey: "link:a",
       blockedKey: "link:b",
       recovery: { kind: "refreshing" },

@@ -1,13 +1,16 @@
 import { REVIEW_ROLE_IDS } from "../../types/roles.generated";
 import {
   type HostShareRow,
-  type HostShareWarning,
   listenRowOf,
   REVIEW_ROLES,
   type ShareRole,
 } from "../../types/shares";
 import type { TunnelStatus } from "../../types/tunnel";
 import { ApiError } from "../../utils/apiError";
+import {
+  CLOUD_STORAGE_GUIDE_URL,
+  ONLINE_SHARING_GUIDE_URL,
+} from "./tunnelStatusCopy";
 
 export type ShareCopyKind = "link" | "mcp";
 export type ShareCopiedKey = `${ShareCopyKind}:${string}`;
@@ -187,21 +190,69 @@ export function createRecoveryOf(
   return { kind: "error" };
 }
 
-const WARNING_COPY: Readonly<
-  Record<string, (warning: HostShareWarning) => string>
-> = {
-  object_store_cors: (warning) =>
-    `Link created, but its bucket has no CORS rule for ${warning.origin ?? "the share origin"}, so guests stream through your connection until you add one. The rule to paste is in docs/host-online-relay.md.`,
-  online_sharing_not_set_up: () =>
-    "Link created, but online sharing isn't set up on this computer, so guests outside this network can't open it yet. How to set it up is in docs/host-online-relay.md.",
+export type ShareLinkWarningCode =
+  | "online_sharing_not_set_up"
+  | "object_store_cors";
+
+/** A note about a link just made that still needs the host: what guests get, and the guide. */
+export type ShareLinkWarning = {
+  code: ShareLinkWarningCode;
+  /** The link it is about. */
+  token: string;
+  text: string;
+  guide: { label: string; href: string };
 };
 
-export function shareWarning(share: HostShareRow): string | null {
-  for (const warning of share.warnings ?? []) {
-    const copy = WARNING_COPY[warning.code];
-    if (copy) return copy(warning);
+/** Host-facing words for each server warning code. Exported so a test can walk every string. */
+export const SHARE_WARNING_COPY: Readonly<
+  Record<ShareLinkWarningCode, Pick<ShareLinkWarning, "text" | "guide">>
+> = {
+  online_sharing_not_set_up: {
+    text: "Online sharing isn't set up on this computer, so only people on this network can open this link. Turn on online sharing to reach anyone.",
+    guide: {
+      label: "How to turn on online sharing",
+      href: ONLINE_SHARING_GUIDE_URL,
+    },
+  },
+  object_store_cors: {
+    text: "Guests can play this link, but its audio comes through this computer's internet connection, which can be slower. Your cloud storage doesn't let guests' browsers play from it yet.",
+    guide: {
+      label: "How to set up your cloud storage for guests",
+      href: CLOUD_STORAGE_GUIDE_URL,
+    },
+  },
+};
+
+const WARNING_ORDER: readonly ShareLinkWarningCode[] = [
+  "online_sharing_not_set_up",
+  "object_store_cors",
+];
+
+/** The one note to show for a link just made: not set up before slow audio. Slow audio is only for Editor links (Viewer and Commenter guests play the published mix from this computer); unknown codes are ignored. */
+export function shareWarning(share: HostShareRow): ShareLinkWarning | null {
+  const codes = new Set((share.warnings ?? []).map((w) => w.code));
+  if (roleOf(share) !== "editor") codes.delete("object_store_cors");
+  const code = WARNING_ORDER.find((c) => codes.has(c));
+  return code
+    ? { code, token: share.token, ...SHARE_WARNING_COPY[code] }
+    : null;
+}
+
+/** The note to render now: its link is still listed, the surface allows its code, and reach is known. */
+export function shownLinkWarning(
+  options: ShareOptions,
+  token?: string,
+): ShareLinkWarning | null {
+  const warning = options.linkWarning;
+  if (!warning) return null;
+  if (token !== undefined && token !== warning.token) return null;
+  const row = options.rows.find((r) => r.usable && r.token === warning.token);
+  if (!row) return null;
+  if (warning.code === "online_sharing_not_set_up") {
+    if (options.tunnelPending) return null;
+    if (reachOf(options.tunnel, row.url) !== "network") return null;
   }
-  return null;
+  return warning;
 }
 
 export const ROOM_LINK_COPY = {
@@ -242,6 +293,8 @@ export type ShareOptions = {
   refreshFor: { choices: ShareChoices; listen: boolean } | null;
   error: string | null;
   status: string | null;
+  /** The note about the link just made (Invite feedback region; Deliver under the Listen row). */
+  linkWarning?: ShareLinkWarning | null;
   /** The copy button that reads Copied for 2 s. */
   copiedKey: ShareCopiedKey | null;
   /** The copy the browser refused: its link is selected for Mod+C. */

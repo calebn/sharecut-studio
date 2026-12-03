@@ -41,13 +41,9 @@ export function activeGuestLink(
 export const STALE_ROOM_LINKS_WARNING =
   "Your new room is ready. Earlier links may still work. End earlier rooms in Invite to turn them off. Creating another room may end this one.";
 
-/** What to tell a host about a room just made: link warnings, the server's notes, earlier links that may still work. */
-export function createdRoomNotes(
-  room: MintedRecordRoom,
-  guestLinkWarning: string | null = null,
-): string[] {
+/** What to tell a host about a room just made: the server's notes, earlier links that may still work. */
+export function createdRoomNotes(room: MintedRecordRoom): string[] {
   return [
-    guestLinkWarning,
     room.warning ?? null,
     room.left_behind_message ?? null,
     room.linksStale ? STALE_ROOM_LINKS_WARNING : null,

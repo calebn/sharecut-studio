@@ -3,7 +3,10 @@ import { useState } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { useRecordHostStore } from "../../record/hostStore";
 import { shareOptionsFixture } from "../../stages/deliver/shareFixture";
-import { LISTEN_CHOICES } from "../../stages/deliver/shareLogic";
+import {
+  LISTEN_CHOICES,
+  SHARE_WARNING_COPY,
+} from "../../stages/deliver/shareLogic";
 import { isolatedStoryParameters } from "../../storybook/storyLayout";
 import { DialogLauncher } from "../../test/DialogLauncher";
 import { hostShareRow, recordSnapshot } from "../../test/fixtures";
@@ -177,6 +180,65 @@ export const WithLinks: Story = {
       ).toBeVisible(),
     );
     await waitFor(() => expect(view.getByText("Record room")).toBeVisible());
+  }),
+};
+
+export const LinkWarning: Story = {
+  args: {
+    options: shareOptionsFixture({
+      rows: [EDITOR],
+      status: "Review link created and copied",
+      linkWarning: {
+        code: "object_store_cors",
+        token: EDITOR.token,
+        ...SHARE_WARNING_COPY.object_store_cors,
+      },
+    }),
+  },
+  ...launched(openInvite, async (dialog) => {
+    const view = within(dialog);
+    await waitFor(() =>
+      expect(
+        view.getByRole("link", {
+          name: "How to set up your cloud storage for guests (opens in a new tab)",
+        }),
+      ).toBeVisible(),
+    );
+    await expect(
+      view.getByText("Review link created and copied"),
+    ).toBeVisible();
+    await expect(view.queryByRole("alert")).toBeNull();
+  }),
+};
+
+export const LinkWarningNotSetUp: Story = {
+  args: {
+    options: shareOptionsFixture({
+      rows: [
+        hostShareRow({
+          token: "rv-local",
+          url: "http://127.0.0.1:8765/r/rv-local",
+        }),
+      ],
+      status: "Review link created and copied",
+      tunnel: tunnel("not_set_up"),
+      linkWarning: {
+        code: "online_sharing_not_set_up",
+        token: "rv-local",
+        ...SHARE_WARNING_COPY.online_sharing_not_set_up,
+      },
+    }),
+  },
+  ...launched(openInvite, async (dialog) => {
+    const view = within(dialog);
+    await waitFor(() =>
+      expect(
+        view.getByRole("link", {
+          name: "How to turn on online sharing (opens in a new tab)",
+        }),
+      ).toBeVisible(),
+    );
+    await expect(view.queryByRole("alert")).toBeNull();
   }),
 };
 

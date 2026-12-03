@@ -21,6 +21,7 @@ export function shareOptionsOf(
     refreshFor: flow.refreshFor,
     error: flow.error,
     status: flow.status,
+    linkWarning: flow.linkWarning,
     copiedKey: flow.copiedKey,
     blockedKey: flow.blockedKey,
     tunnel: flow.tunnel,

@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { hostShareRow } from "../../test/fixtures";
+
+import type { HostShareRow } from "../../types/shares";
 import type { TunnelStatus } from "../../types/tunnel";
 import { ApiError } from "../../utils/apiError";
+import { shareOptionsFixture } from "./shareFixture";
 import {
   createRecoveryOf,
   LISTEN_CHOICES,
@@ -10,10 +13,18 @@ import {
   roleLabel,
   roleOf,
   SHARE_DEFAULTS,
+  SHARE_WARNING_COPY,
+  type ShareLinkWarning,
+  type ShareOptions,
   shareCopyKey,
   shareRowsOf,
   shareWarning,
+  shownLinkWarning,
 } from "./shareLogic";
+import {
+  CLOUD_STORAGE_GUIDE_URL,
+  ONLINE_SHARING_GUIDE_URL,
+} from "./tunnelStatusCopy";
 
 const tunnel = (state: TunnelStatus["state"]): TunnelStatus => ({
   state,
@@ -227,56 +238,165 @@ describe("createRecoveryOf", () => {
   });
 });
 
+const NOT_SET_UP_TEXT =
+  "Online sharing isn't set up on this computer, so only people on this network can open this link. Turn on online sharing to reach anyone.";
+const STORAGE_TEXT =
+  "Guests can play this link, but its audio comes through this computer's internet connection, which can be slower. Your cloud storage doesn't let guests' browsers play from it yet.";
+
+const editorRow = (overrides: Partial<HostShareRow> = {}) =>
+  hostShareRow({ docs_role: "editor", ...overrides });
+
 describe("shareWarning", () => {
-  it("names the origin the bucket has no CORS rule for", () => {
-    const copy = shareWarning(
-      hostShareRow({
-        warnings: [
-          {
-            code: "object_store_cors",
-            message: "m",
-            origin: "https://sharecut.studio",
-          },
-        ],
-      }),
-    );
-    expect(copy).toMatch(/no CORS rule for https:\/\/sharecut\.studio/);
-    expect(copy).toMatch(/docs\/host-online-relay\.md/);
-  });
-  it("falls back to the share origin and ignores other warnings", () => {
+  it("says online sharing is not set up, with the guide", () => {
     expect(
       shareWarning(
         hostShareRow({
-          warnings: [{ code: "object_store_cors", message: "m" }],
+          token: "t1",
+          warnings: [{ code: "online_sharing_not_set_up" }],
         }),
       ),
-    ).toMatch(/no CORS rule for the share origin/);
+    ).toEqual({
+      code: "online_sharing_not_set_up",
+      token: "t1",
+      text: NOT_SET_UP_TEXT,
+      guide: {
+        label: "How to turn on online sharing",
+        href: ONLINE_SHARING_GUIDE_URL,
+      },
+    });
+  });
+  it("says cloud storage blocks guests for an Editor link, with or without an origin", () => {
+    const expected = {
+      code: "object_store_cors",
+      token: "sample-review-link",
+      text: STORAGE_TEXT,
+      guide: {
+        label: "How to set up your cloud storage for guests",
+        href: CLOUD_STORAGE_GUIDE_URL,
+      },
+    };
     expect(
       shareWarning(
-        hostShareRow({ warnings: [{ code: "other", message: "m" }] }),
-      ),
-    ).toBeNull();
-    expect(shareWarning(hostShareRow())).toBeNull();
-  });
-  it("says online sharing is not set up", () => {
-    const copy = shareWarning(
-      hostShareRow({ warnings: [{ code: "online_sharing_not_set_up" }] }),
-    );
-    expect(copy).toBe(
-      "Link created, but online sharing isn't set up on this computer, so guests outside this network can't open it yet. How to set it up is in docs/host-online-relay.md.",
-    );
-  });
-  it("reads the first warning it has copy for", () => {
-    expect(
-      shareWarning(
-        hostShareRow({
+        editorRow({
           warnings: [
-            { code: "other" },
-            { code: "online_sharing_not_set_up" },
-            { code: "object_store_cors" },
+            {
+              code: "object_store_cors",
+              origin: "https://sharecut.studio",
+              rule: { a: 1 },
+            },
           ],
         }),
       ),
-    ).toMatch(/isn't set up on this computer/);
+    ).toEqual(expected);
+    expect(
+      shareWarning(editorRow({ warnings: [{ code: "object_store_cors" }] })),
+    ).toEqual(expected);
+    expect(STORAGE_TEXT).not.toMatch(/sharecut\.studio/);
+  });
+  it("gives a Viewer or Commenter link no storage note, followed or not", () => {
+    const warnings = [{ code: "object_store_cors" }];
+    expect(
+      shareWarning(hostShareRow({ docs_role: "viewer", warnings })),
+    ).toBeNull();
+    expect(
+      shareWarning(
+        hostShareRow({ docs_role: "commenter", follow_latest: true, warnings }),
+      ),
+    ).toBeNull();
+    expect(
+      shareWarning(
+        hostShareRow({
+          docs_role: "commenter",
+          follow_latest: false,
+          warnings,
+        }),
+      ),
+    ).toBeNull();
+  });
+  it("returns nothing for unknown codes or no warnings", () => {
+    expect(
+      shareWarning(hostShareRow({ warnings: [{ code: "other" }] })),
+    ).toBeNull();
+    expect(shareWarning(hostShareRow())).toBeNull();
+  });
+  it("puts not set up before storage in either order", () => {
+    const both = [
+      { code: "object_store_cors" },
+      { code: "online_sharing_not_set_up" },
+    ];
+    expect(shareWarning(editorRow({ warnings: both }))?.code).toBe(
+      "online_sharing_not_set_up",
+    );
+    expect(
+      shareWarning(editorRow({ warnings: [...both].reverse() }))?.code,
+    ).toBe("online_sharing_not_set_up");
+    expect(
+      shareWarning(hostShareRow({ warnings: [{ code: "other" }, ...both] }))
+        ?.code,
+    ).toBe("online_sharing_not_set_up");
+  });
+  it("keeps every string plain: no file, bucket, CORS, address or relay words", () => {
+    const hrefs: string[] = [CLOUD_STORAGE_GUIDE_URL, ONLINE_SHARING_GUIDE_URL];
+    for (const copy of Object.values(SHARE_WARNING_COPY)) {
+      expect(copy.text).not.toMatch(
+        /docs\/|\.md\b|bucket|\bcors\b|https?:|tunnel|relay/i,
+      );
+      expect(copy.guide.label).not.toMatch(
+        /docs\/|\.md\b|bucket|\bcors\b|https?:|tunnel|relay/i,
+      );
+      expect(hrefs).toContain(copy.guide.href);
+    }
+  });
+});
+
+describe("shownLinkWarning", () => {
+  const note = (over: Partial<ShareLinkWarning> = {}): ShareLinkWarning => ({
+    code: "online_sharing_not_set_up",
+    token: "sample-review-link",
+    ...SHARE_WARNING_COPY.online_sharing_not_set_up,
+    ...over,
+  });
+  const options = (over: Partial<ShareOptions> = {}): ShareOptions => ({
+    ...shareOptionsFixture(),
+    rows: [hostShareRow()],
+    linkWarning: note(),
+    ...over,
+  });
+  it("returns the note for a listed link on this network", () => {
+    expect(shownLinkWarning(options())?.code).toBe("online_sharing_not_set_up");
+    expect(shownLinkWarning(options(), "sample-review-link")).not.toBeNull();
+  });
+  it("returns nothing without a note, for another link, or when the link is gone or no longer usable", () => {
+    expect(shownLinkWarning(options({ linkWarning: null }))).toBeNull();
+    expect(shownLinkWarning(options(), "other")).toBeNull();
+    expect(shownLinkWarning(options({ rows: [] }))).toBeNull();
+    expect(
+      shownLinkWarning(options({ rows: [hostShareRow({ usable: false })] })),
+    ).toBeNull();
+  });
+  it("hides not set up for a public-looking address with no tunnel, when online, or while the status is unread", () => {
+    const publicRow = hostShareRow({
+      url: "https://studio.example.ts.net/r/x",
+    });
+    expect(
+      shownLinkWarning(options({ rows: [publicRow], tunnel: null })),
+    ).toBeNull();
+    expect(shownLinkWarning(options({ tunnel: tunnel("online") }))).toBeNull();
+    expect(shownLinkWarning(options({ tunnelPending: true }))).toBeNull();
+    expect(shownLinkWarning(options({ tunnel: tunnel("off") }))).not.toBeNull();
+  });
+  it("shows the storage note without a reach check", () => {
+    const row = editorRow({ url: "https://studio.example.ts.net/r/x" });
+    expect(
+      shownLinkWarning(
+        options({
+          rows: [row],
+          linkWarning: note({
+            code: "object_store_cors",
+            ...SHARE_WARNING_COPY.object_store_cors,
+          }),
+        }),
+      )?.code,
+    ).toBe("object_store_cors");
   });
 });

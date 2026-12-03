@@ -3,6 +3,9 @@ import type { TunnelLimit, TunnelStatus } from "../../types/tunnel";
 export const ONLINE_SHARING_GUIDE_URL =
   "https://github.com/calebn/sharecut-studio/blob/main/docs/host-online-relay.md#tunnel-status";
 
+export const CLOUD_STORAGE_GUIDE_URL =
+  "https://github.com/calebn/sharecut-studio/blob/main/docs/host-online-relay.md#proxy-media-sharecut-studio-view";
+
 type TunnelTone = "ok" | "pending" | "caution" | "problem" | "neutral";
 
 type TunnelStatusCopy = {

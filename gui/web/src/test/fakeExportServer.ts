@@ -155,6 +155,8 @@ export function fakeExportServer() {
     shareListRequests: 0,
     shareRequests: [] as Record<string, unknown>[],
     shareAnswer: null as Answer | null,
+    /** Warnings the created link carries, as the server reports them. */
+    shareWarnings: undefined as HostShareRow["warnings"],
     revokeRequests: [] as string[],
     /** The body of every revoke, in order: `restorable` rides here. */
     revokeBodies: [] as Record<string, unknown>[],
@@ -252,6 +254,7 @@ export function fakeExportServer() {
             invite_closed: null,
             review_version_label: "Share mix",
             follow_latest: !body?.freeze,
+            ...(server.shareWarnings ? { warnings: server.shareWarnings } : {}),
           };
           server.shares = [...server.shares, row];
           return json(null, { share: row });

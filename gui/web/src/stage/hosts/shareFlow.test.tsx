@@ -12,6 +12,7 @@ import {
 } from "../../record/hostControls";
 import { HostRoomProvider } from "../../record/hostRoomContext";
 import { useRecordHostStore } from "../../record/hostStore";
+import { STALE_ROOM_LINKS_WARNING } from "../../record/recordLinks";
 import type { HostRoom } from "../../record/useHostRoom";
 import {
   LISTEN_CHOICES,
@@ -641,9 +642,9 @@ describe("creating a link", () => {
     });
   });
 
-  it("tells the host when the bucket has no CORS rule for the share origin", async () => {
+  it("notes slow guest audio when cloud storage blocks guests", async () => {
     createHostShare.mockResolvedValue({
-      ...liveRow,
+      ...mcpRow,
       warnings: [
         {
           code: "object_store_cors",
@@ -652,13 +653,105 @@ describe("creating a link", () => {
         },
       ],
     });
-    listHostShares.mockResolvedValue(listed([liveRow]));
+    listHostShares.mockResolvedValue(listed([mcpRow]));
     mount();
     act(() => flow.create());
     await waitFor(() =>
-      expect(flow.error).toMatch(/no CORS rule for https:\/\/sharecut\.studio/),
+      expect(flow.linkWarning?.code).toBe("object_store_cors"),
     );
-    expect(flow.rows).toEqual([liveRow]);
+    expect(flow.linkWarning?.token).toBe(mcpRow.token);
+    expect(flow.error).toBeNull();
+    expect(flow.status).toBe("Review link created and copied");
+  });
+
+  it("gives a Commenter link no storage note", async () => {
+    createHostShare.mockResolvedValue({
+      ...liveRow,
+      follow_latest: true,
+      warnings: [{ code: "object_store_cors" }],
+    });
+    listHostShares.mockResolvedValue(listed([liveRow]));
+    mount();
+    act(() => flow.create());
+    await waitFor(() => expect(flow.rows).toHaveLength(1));
+    await waitFor(() => expect(flow.busy).toBe(false));
+    expect(flow.linkWarning).toBeNull();
+    expect(flow.error).toBeNull();
+  });
+
+  describe("the note about a link just made", () => {
+    const notSetUp = [{ code: "online_sharing_not_set_up" }];
+
+    async function madeWithNote() {
+      setClipboard({ writeText: vi.fn().mockResolvedValue(undefined) });
+      createHostShare.mockResolvedValue({ ...liveRow, warnings: notSetUp });
+      listHostShares.mockResolvedValue(listed([liveRow]));
+      mount();
+      act(() => flow.create());
+      await waitFor(() =>
+        expect(flow.linkWarning?.code).toBe("online_sharing_not_set_up"),
+      );
+      await waitFor(() => expect(flow.busy).toBe(false));
+    }
+
+    it("is set for a review link, with its token, and leaves the status line alone", async () => {
+      await madeWithNote();
+      expect(flow.linkWarning?.token).toBe(liveRow.token);
+      expect(flow.status).toBe("Review link created and copied");
+      expect(flow.error).toBeNull();
+    });
+
+    it("is set for a Listen link", async () => {
+      setClipboard({ writeText: vi.fn().mockResolvedValue(undefined) });
+      const listen = { ...liveRow, docs_role: "viewer", follow_latest: false };
+      createHostShare.mockResolvedValue({ ...listen, warnings: notSetUp });
+      listHostShares.mockResolvedValue(listed([listen]));
+      mount();
+      act(() => flow.create(LISTEN_CHOICES));
+      await waitFor(() => expect(flow.linkWarning?.token).toBe(listen.token));
+      expect(flow.status).toBe("Listen link created and copied");
+    });
+
+    it("clears when the next link is made", async () => {
+      await madeWithNote();
+      let release!: () => void;
+      createHostShare.mockReturnValue(
+        new Promise((resolve) => {
+          release = () => resolve(mcpRow);
+        }),
+      );
+      act(() => flow.create());
+      expect(flow.linkWarning).toBeNull();
+      await act(async () => release());
+      await waitFor(() => expect(flow.busy).toBe(false));
+    });
+
+    it("stays when the same link is copied again and clears when another is copied", async () => {
+      await madeWithNote();
+      act(() => flow.copy("link", liveRow.token, "Link", liveRow.url));
+      await waitFor(() => expect(announcement()).toBe("Link copied"));
+      expect(flow.linkWarning?.token).toBe(liveRow.token);
+      act(() => flow.copy("link", mcpRow.token, "Link", mcpRow.url));
+      await waitFor(() => expect(flow.linkWarning).toBeNull());
+    });
+
+    it("clears when the project changes", async () => {
+      await madeWithNote();
+      act(() => useDawStore.setState({ projectEpoch: 2 }));
+      await waitFor(() => expect(flow.linkWarning).toBeNull());
+    });
+
+    it("clears when its link is stopped, and Undo does not bring it back", async () => {
+      await madeWithNote();
+      revokeHostShare.mockResolvedValue(WINDOW);
+      act(() => {
+        flow.stop(liveRow.token);
+      });
+      await waitFor(() => expect(toast()?.reverse).not.toBeNull());
+      expect(flow.linkWarning).toBeNull();
+      await expect(toast()?.reverse?.run()).resolves.toBe(true);
+      expect(flow.linkWarning).toBeNull();
+    });
   });
 
   it("shows a plain error for any other refusal", async () => {
@@ -1586,9 +1679,6 @@ describe("stopping a link", () => {
   });
 });
 
-const NOT_SET_UP_COPY =
-  "Link created, but online sharing isn't set up on this computer, so guests outside this network can't open it yet. How to set it up is in docs/host-online-relay.md.";
-
 describe("record rooms", () => {
   const room = {
     session_id: "sess1",
@@ -1638,7 +1728,7 @@ describe("record rooms", () => {
     );
   });
 
-  it("tells the host when a new room's links cannot be opened from outside this network", async () => {
+  it("leaves the not-set-up sentence to the room card", async () => {
     setClipboard({ writeText: vi.fn().mockResolvedValue(undefined) });
     createHostRecordRoom.mockResolvedValue({
       ...room,
@@ -1650,10 +1740,13 @@ describe("record rooms", () => {
     listHostShares.mockResolvedValue(listed([guestRow, producerRow]));
     await mountLoaded();
     act(() => flow.createRecord());
-    await waitFor(() => expect(flow.error).toBe(NOT_SET_UP_COPY));
+    await waitFor(() => expect(flow.copiedKey).toBe(`link:${guestRow.token}`));
+    await waitFor(() => expect(flow.busy).toBe(false));
+    expect(flow.linkWarning).toBeNull();
+    expect(flow.error).toBeNull();
   });
 
-  it("puts the not-set-up line before the earlier-links line", async () => {
+  it("keeps the earlier-links line without the not-set-up sentence", async () => {
     setClipboard({ writeText: vi.fn().mockResolvedValue(undefined) });
     createHostRecordRoom.mockResolvedValue({
       ...room,
@@ -1666,11 +1759,9 @@ describe("record rooms", () => {
     listHostShares.mockResolvedValue(listed([guestRow, producerRow]));
     await mountLoaded();
     act(() => flow.createRecord());
-    await waitFor(() =>
-      expect(flow.error).toBe(
-        `${NOT_SET_UP_COPY} Your new room is ready. Earlier links may still work. End earlier rooms in Invite to turn them off. Creating another room may end this one.`,
-      ),
-    );
+    await waitFor(() => expect(flow.error).toBe(STALE_ROOM_LINKS_WARNING));
+    await waitFor(() => expect(flow.busy).toBe(false));
+    expect(flow.linkWarning).toBeNull();
   });
 
   it("says the room exists when the guest link could not be copied", async () => {
@@ -1828,7 +1919,7 @@ describe("record rooms", () => {
     await waitFor(() => expect(flow.rows).toHaveLength(2));
   });
 
-  it("tells the host when a replaced invite cannot be opened from outside this network", async () => {
+  it("leaves the not-set-up sentence to the room card when an invite is replaced", async () => {
     setClipboard({ writeText: vi.fn().mockResolvedValue(undefined) });
     replaceHostRecordInvite.mockResolvedValue({
       ...guestRow,
@@ -1838,7 +1929,28 @@ describe("record rooms", () => {
     listHostShares.mockResolvedValue(listed([guestRow]));
     mount();
     act(() => flow.replaceInvite("closed-guest-token"));
-    await waitFor(() => expect(flow.error).toBe(NOT_SET_UP_COPY));
+    await waitFor(() => expect(flow.copiedKey).not.toBeNull());
+    await waitFor(() => expect(flow.busy).toBe(false));
+    expect(flow.linkWarning).toBeNull();
+    expect(flow.error).toBeNull();
+  });
+
+  it("still reports a refused copy when an invite is replaced, so the quiet note is not a missed error", async () => {
+    setClipboard({
+      writeText: vi.fn().mockRejectedValue(new Error("NotAllowedError")),
+    });
+    replaceHostRecordInvite.mockResolvedValue({
+      ...guestRow,
+      token: "replacement-guest-token",
+      url: "http://127.0.0.1:8765/rec/replacement-guest-token",
+      warnings: [{ code: "online_sharing_not_set_up" }],
+    });
+    listHostShares.mockResolvedValue(listed([guestRow]));
+    mount();
+    act(() => flow.replaceInvite("closed-guest-token"));
+    await waitFor(() => expect(flow.error).toMatch(/would not copy/));
+    await waitFor(() => expect(flow.busy).toBe(false));
+    expect(flow.linkWarning).toBeNull();
   });
 
   it("names a replaced producer invite", async () => {
