@@ -13,11 +13,13 @@ import time
 import traceback
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 from urllib.parse import urlencode
 
 import pytest
 from fastapi.testclient import TestClient
 from filelock import FileLock, Timeout
+from filelock._native import _windows
 
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import ReviewMixVersion, load_project
@@ -63,6 +65,35 @@ def _hold_lock(path: str, ready, release) -> None:
     with FileLock(path):
         ready.set()
         release.wait(20)
+
+
+def _hold_lock_with_delayed_windows_cleanup(path, held, unlock, unlocked, delete, result):
+    remove = _windows.unlink_without_oplock_wait
+
+    def delayed_remove(name):
+        unlocked.set()
+        if not delete.wait(20):
+            raise TimeoutError("parent did not release delayed lock cleanup")
+        try:
+            remove(name)
+        except OSError as exc:
+            result.put(f"refused WinError {exc.winerror}")
+            raise
+        result.put("removed")
+
+    with patch.object(_windows, "unlink_without_oplock_wait", delayed_remove):
+        with FileLock(path, timeout=0):
+            held.set()
+            if not unlock.wait(20):
+                raise TimeoutError("parent did not release initial writer")
+
+
+def _write_loaded_project(path, loaded, write):
+    workspace = ProjectWorkspace.open(Path(path))
+    loaded.set()
+    if not write.wait(20):
+        raise TimeoutError("parent did not release stale writer")
+    workspace.mutate("before", "after", lambda project: setattr(project, "name", "Stale writer"))
 
 
 def _fake_mp3(self, wav, mp3, *, bitrate_kbps):
@@ -217,6 +248,86 @@ def test_native_directory_rename_with_an_exterior_lock_alias(owned_episode_renam
     assert _probe_file_lock(moved_lock) == "acquired"
     with capsys.disabled():
         print(f"Episode rename with exterior {kind} lock: {outcome}")
+
+
+def test_native_legacy_cleanup_while_exterior_alias_is_locked(owned_episode_rename, capsys):
+    kernel, source, destination = owned_episode_rename
+    if kernel != "nt":
+        pytest.skip("native Windows FileLock releases its original pathname")
+    lock_path = project_commit_lock_path(load_project(source))
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path.touch()
+    exterior = destination / "exterior.lock"
+    os.link(lock_path, exterior)
+    held, unlock, unlocked, delete = (_CTX.Event() for _ in range(4))
+    result = _CTX.Queue()
+    process = _CTX.Process(
+        target=_hold_lock_with_delayed_windows_cleanup,
+        args=(str(lock_path), held, unlock, unlocked, delete, result),
+    )
+    process.start()
+    try:
+        assert held.wait(15)
+        assert _probe_file_lock(exterior) == "busy"
+        unlock.set()
+        assert unlocked.wait(15)
+        with FileLock(exterior, timeout=0):
+            assert lock_path.samefile(exterior)
+            delete.set()
+            cleanup = result.get(timeout=15)
+            contender = _probe_file_lock(lock_path)
+            if cleanup == "removed":
+                assert contender == "acquired"
+            else:
+                assert cleanup.startswith("refused")
+                assert lock_path.samefile(exterior)
+                assert contender == "busy"
+            with capsys.disabled():
+                print(
+                    f"Exterior lock with delayed legacy cleanup: {cleanup}; contender {contender}"
+                )
+    finally:
+        unlock.set()
+        delete.set()
+        assert reap(process, 10)
+        assert process.exitcode == 0
+        result.close()
+
+
+def test_native_exterior_alias_does_not_fence_a_loaded_old_path_writer(
+    owned_episode_rename, capsys
+):
+    _, source, destination = owned_episode_rename
+    lock_path = project_commit_lock_path(load_project(source))
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path.touch()
+    exterior = destination / "exterior.lock"
+    os.link(lock_path, exterior)
+    target = destination / source.parent.name
+    moved = target / source.name
+    moved_lock = target / lock_path.relative_to(source.parent)
+    original = source.read_bytes()
+    loaded, write = _CTX.Event(), _CTX.Event()
+    process = _CTX.Process(target=_write_loaded_project, args=(str(source), loaded, write))
+    process.start()
+    try:
+        assert loaded.wait(15)
+        with FileLock(exterior, timeout=0):
+            source.parent.rename(target)
+            assert not source.parent.exists()
+            assert _probe_file_lock(moved_lock) == "busy"
+            write.set()
+            assert reap(process, 15)
+            assert process.exitcode == 0
+            assert load_project(source).name == "Stale writer"
+            assert moved.read_bytes() == original
+            assert _probe_file_lock(moved_lock) == "busy"
+    finally:
+        if process.is_alive():
+            process.terminate()
+        assert reap(process, 10)
+    with capsys.disabled():
+        print("Exterior lock did not fence a writer loaded before rename at the old path")
 
 
 @pytest.mark.parametrize("host_connected", [False, True], ids=["idle", "own-host-socket"])
