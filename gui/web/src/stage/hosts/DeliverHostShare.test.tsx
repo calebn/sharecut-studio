@@ -171,7 +171,12 @@ beforeEach(() => {
   registerDawCommands();
   loadTunnelStatus.mockReset();
   refreshMix.mockReset().mockResolvedValue({ status: "ok" });
-  useDawStore.setState({ statusAnnouncement: "", feedbackToast: null });
+  useDawStore.setState({
+    statusAnnouncement: "",
+    feedbackToast: null,
+    openSheet: null,
+    composer: { ...useDawStore.getState().composer, surface: "none" },
+  });
   asHost();
 });
 
@@ -215,6 +220,9 @@ describe("Listen link on the Deliver stage", () => {
       await listen().findByRole("button", { name: "Copied listen link" }),
     ).toBeVisible();
     expect(useDawStore.getState().statusAnnouncement).toBe(
+      "Listen link created and copied",
+    );
+    expect(useDawStore.getState().feedbackToast?.message).toBe(
       "Listen link created and copied",
     );
   });
@@ -487,6 +495,8 @@ describe("the Invite sheet over any stage", () => {
     expect(useDawStore.getState().statusAnnouncement).toBe(
       "Review link created and copied",
     );
+    expect(useDawStore.getState().feedbackToast).toBeNull();
+    expect(sheet().getByText("Review link created and copied")).toBeVisible();
   });
 
   it("makes the link the role, pin and AI choices say", async () => {

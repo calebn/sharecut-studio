@@ -251,6 +251,35 @@ async function openLargeInvite(
   return sheet;
 }
 
+async function recordAppToasts(page: Page): Promise<() => Promise<number>> {
+  await expect(page.locator(".ui-toast-region--app .ui-toast")).toHaveCount(0);
+  await page.evaluate(() => {
+    const sel = ".ui-toast-region--app .ui-toast";
+    const w = window as unknown as {
+      __appToasts: number;
+      __appToastObserver?: MutationObserver;
+    };
+    w.__appToastObserver?.disconnect();
+    w.__appToasts = 0;
+    w.__appToastObserver = new MutationObserver((records) => {
+      for (const record of records)
+        for (const node of record.addedNodes) {
+          if (!(node instanceof Element)) continue;
+          w.__appToasts +=
+            (node.matches(sel) ? 1 : 0) + node.querySelectorAll(sel).length;
+        }
+    });
+    w.__appToastObserver.observe(document.body, {
+      childList: true,
+      subtree: true,
+    });
+  });
+  return () =>
+    page.evaluate(
+      () => (window as unknown as { __appToasts: number }).__appToasts,
+    );
+}
+
 for (const { cell, theme } of withAppearance(CELLS)) {
   test.describe(`large text ${cell.name} ${cell.width}x${cell.height} ${theme}`, () => {
     test.use({
@@ -642,6 +671,7 @@ for (const viewport of BLOCKED_VIEWPORTS) {
           false,
           LARGE_ROOT_PX,
         );
+        const toasts = await recordAppToasts(page);
         await sheet
           .getByRole("button", { name: "Copy new Commenter link" })
           .click();
@@ -649,6 +679,7 @@ for (const viewport of BLOCKED_VIEWPORTS) {
           name: "Copied Commenter link",
         });
         await expect(copied).toBeVisible();
+        expect.soft(await toasts(), "app toasts after the create").toBe(0);
         await copied.evaluate((button) => {
           Object.defineProperty(navigator.clipboard, "writeText", {
             configurable: true,
@@ -659,6 +690,12 @@ for (const viewport of BLOCKED_VIEWPORTS) {
         await expect(
           sheet.getByRole("button", { name: "Press Ctrl C Commenter link" }),
         ).toBeVisible();
+        await expect(sheet.locator(".inv-feedback")).toContainText(
+          "would not copy",
+        );
+        expect
+          .soft(await toasts(), "app toasts after the refused copy")
+          .toBe(0);
         const text = sheet.locator(".sys-link-text[data-selected]");
         await expect(text).toHaveCount(1);
         const address = (await text.textContent()) ?? "";
@@ -686,6 +723,76 @@ for (const viewport of BLOCKED_VIEWPORTS) {
           inner: window.innerWidth,
         }));
         expect(scroll).toBeLessThanOrEqual(inner);
+      });
+    });
+  });
+}
+
+for (const cell of CELLS) {
+  test.describe(`invite says it once ${cell.width}x${cell.height} root ${LARGE_ROOT_PX}px`, () => {
+    test.use({
+      viewport: { width: cell.width, height: cell.height },
+      isMobile: true,
+      hasTouch: true,
+      colorScheme: "light",
+      permissions: ["clipboard-read", "clipboard-write"],
+    });
+
+    test("making a link says so in the status line, with no toast, and Copy stays tappable", async ({
+      page,
+    }) => {
+      await withShareableProject(async (projectPath) => {
+        const sheet = await openLargeInvite(
+          page,
+          projectPath,
+          "light",
+          false,
+          LARGE_ROOT_PX,
+        );
+        const feedback = sheet.locator(".inv-feedback");
+        const toasts = await recordAppToasts(page);
+
+        await sheet
+          .getByRole("button", { name: "Copy new Commenter link" })
+          .tap();
+        await expect(feedback).toContainText("Review link created and copied");
+        expect.soft(await toasts(), "app toasts after the create").toBe(0);
+
+        const seen = await sheet.evaluate((root) => {
+          const scroller = root.querySelector(".sys-sheet-scroll") ?? root;
+          const view = scroller.getBoundingClientRect();
+          const inView = (el: Element | null) => {
+            if (!el) return false;
+            const r = el.getBoundingClientRect();
+            return r.bottom > view.top && r.top < view.bottom && r.height > 0;
+          };
+          const made =
+            [...root.querySelectorAll("button")].find((b) =>
+              /^Cop(y|ied) Commenter link$/.test(
+                b.getAttribute("aria-label") ?? b.textContent?.trim() ?? "",
+              ),
+            ) ?? null;
+          return {
+            scrollerHeight: Math.round(view.height),
+            statusInView: inView(root.querySelector(".inv-feedback")),
+            madeCopyInView: inView(made),
+          };
+        });
+        test.info().annotations.push({
+          type: "measure",
+          description: JSON.stringify(seen),
+        });
+
+        const made = sheet.getByRole("button", {
+          name: /^Cop(y|ied) Commenter link$/,
+        });
+        await made.scrollIntoViewIfNeeded();
+        await made.tap({ timeout: 2000 });
+        await expect(feedback).toContainText("Link copied");
+        expect.soft(await toasts(), "app toasts after the row Copy").toBe(0);
+        expect(
+          await page.evaluate(() => navigator.clipboard.readText()),
+        ).toMatch(/^https?:\/\//);
       });
     });
   });

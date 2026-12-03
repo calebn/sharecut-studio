@@ -181,6 +181,8 @@ beforeEach(() => {
     stage: "deliver",
     statusAnnouncement: "",
     feedbackToast: null,
+    openSheet: null,
+    composer: { ...useDawStore.getState().composer, surface: "none" },
   });
   useRecordHostStore.setState({
     endedSessionId: null,
@@ -600,6 +602,9 @@ describe("creating a link", () => {
         expect(flow.blockedKey).toBe(`link:${liveRow.token}`),
       );
       expect(announcement()).toMatch(/^Listen link created\. /);
+      expect(toast()?.message).toBe(
+        "Listen link created. Your browser would not copy it, so it is selected: copy it with the keyboard.",
+      );
       select(link);
       act(() => {
         document.dispatchEvent(new Event("copy", { bubbles: true }));
@@ -1420,6 +1425,430 @@ describe("copying a listed link", () => {
     });
     expect(flow.copiedKey).toBeNull();
     expect(announcement()).toBe("");
+  });
+});
+
+describe("the Invite sheet says it once, with no toast", () => {
+  const room = {
+    session_id: "sess1",
+    guest: guestRow,
+    producer: producerRow,
+    linksStale: false,
+  };
+  const stale = () =>
+    new ApiError(
+      "premix.wav is stale; render-preview provenance mismatch",
+      "stale_mix",
+      409,
+    );
+
+  const sheetOverEdit = () => {
+    leaveDeliver();
+    act(() => useDawStore.getState().openInvite());
+  };
+  const sheetOverDeliver = () => act(() => useDawStore.getState().openInvite());
+  const sheetOverRecord = () =>
+    act(() => useDawStore.setState({ stage: "record", openSheet: "invite" }));
+  const saidOnce = (message: string) => {
+    expect(flow.status).toBe(message);
+    expect(announcement()).toBe(message);
+    expect(toast()).toBeNull();
+  };
+  const toasted = (message: string) => {
+    expect(announcement()).toBe(message);
+    expect(toast()?.message).toBe(message);
+  };
+
+  it("says a review link made and copied in the sheet's status line, with no toast", async () => {
+    createHostShare.mockResolvedValue(liveRow);
+    listHostShares.mockResolvedValue(listed([liveRow]));
+    mount();
+    sheetOverEdit();
+    act(() => flow.create());
+    await waitFor(() =>
+      expect(announcement()).toBe("Review link created and copied"),
+    );
+    saidOnce("Review link created and copied");
+  });
+
+  it("says a listen link made in the sheet over Deliver in its status line, with no toast", async () => {
+    createHostShare.mockResolvedValue(liveRow);
+    mount();
+    sheetOverDeliver();
+    act(() => flow.create(LISTEN_CHOICES));
+    await waitFor(() =>
+      expect(announcement()).toBe("Listen link created and copied"),
+    );
+    saidOnce("Listen link created and copied");
+  });
+
+  it("toasts a listen link made on Deliver with the sheet closed", async () => {
+    createHostShare.mockResolvedValue(liveRow);
+    mount();
+    act(() => flow.create(LISTEN_CHOICES));
+    await waitFor(() =>
+      expect(announcement()).toBe("Listen link created and copied"),
+    );
+    toasted("Listen link created and copied");
+  });
+
+  it("says a link made with no address in the sheet's status line, with no toast", async () => {
+    createHostShare.mockResolvedValue({ ...liveRow, url: null });
+    mount();
+    sheetOverEdit();
+    act(() => flow.create());
+    await waitFor(() => expect(announcement()).toBe("Review link created"));
+    saidOnce("Review link created");
+  });
+
+  it("says a listed link copied in the sheet's status line, with no toast", async () => {
+    mount();
+    sheetOverEdit();
+    act(() => flow.copy("link", liveRow.token, "Link", liveRow.url));
+    await waitFor(() => expect(announcement()).toBe("Link copied"));
+    saidOnce("Link copied");
+  });
+
+  it("toasts a listed link copied on Deliver with the sheet closed", async () => {
+    mount();
+    act(() => flow.copy("link", liveRow.token, "Link", liveRow.url));
+    await waitFor(() => expect(announcement()).toBe("Link copied"));
+    toasted("Link copied");
+  });
+
+  it("says an MCP URL copied in the sheet's status line, with no toast", async () => {
+    mount();
+    sheetOverEdit();
+    act(() => flow.copy("mcp", mcpRow.token, "MCP URL", mcpRow.mcp_url));
+    await waitFor(() => expect(announcement()).toBe("MCP URL copied"));
+    saidOnce("MCP URL copied");
+  });
+
+  it("says a listed link the browser refused in the sheet's status line, with no toast", async () => {
+    listHostShares.mockResolvedValue(listed([liveRow]));
+    setClipboard({
+      writeText: vi.fn().mockRejectedValue(new Error("NotAllowedError")),
+    });
+    mount();
+    sheetOverEdit();
+    act(() => flow.reload());
+    await waitFor(() => expect(flow.rows).toHaveLength(1));
+    act(() => flow.copy("link", liveRow.token, "Link", liveRow.url));
+    const message =
+      "Your browser would not copy the link, so it is selected: copy it with the keyboard.";
+    await waitFor(() => expect(announcement()).toBe(message));
+    saidOnce(message);
+  });
+
+  it("toasts a listed link the browser refused on Deliver with the sheet closed", async () => {
+    listHostShares.mockResolvedValue(listed([liveRow]));
+    setClipboard({
+      writeText: vi.fn().mockRejectedValue(new Error("NotAllowedError")),
+    });
+    mount();
+    act(() => flow.reload());
+    await waitFor(() => expect(flow.rows).toHaveLength(1));
+    act(() => flow.copy("link", liveRow.token, "Link", liveRow.url));
+    const message =
+      "Your browser would not copy the link, so it is selected: copy it with the keyboard.";
+    await waitFor(() => expect(announcement()).toBe(message));
+    toasted(message);
+  });
+
+  it("says record links made in the sheet's status line, with no toast", async () => {
+    setClipboard({ writeText: vi.fn().mockResolvedValue(undefined) });
+    createHostRecordRoom.mockResolvedValue(room);
+    listHostShares.mockResolvedValue(listed([guestRow, producerRow]));
+    mount();
+    act(() => flow.reload());
+    await waitFor(() => expect(flow.loaded).toBe(true));
+    sheetOverEdit();
+    act(() => flow.createRecord());
+    await waitFor(() =>
+      expect(announcement()).toBe("Record links created and guest link copied"),
+    );
+    saidOnce("Record links created and guest link copied");
+    expect(flow.error).toBeNull();
+  });
+
+  it("says a replaced invite in the sheet's status line, with no toast", async () => {
+    const closed = { ...guestRow, invite_closed: true };
+    const replacement = {
+      ...guestRow,
+      token: "replacement-guest-token",
+      url: "http://127.0.0.1:8765/rec/replacement-guest-token",
+    };
+    setClipboard({ writeText: vi.fn().mockResolvedValue(undefined) });
+    listHostShares.mockResolvedValue(listed([closed, replacement]));
+    replaceHostRecordInvite.mockResolvedValue(replacement);
+    mount();
+    sheetOverEdit();
+    act(() => flow.replaceInvite(closed.token));
+    await waitFor(() =>
+      expect(announcement()).toBe("Guest link replaced and copied"),
+    );
+    saidOnce("Guest link replaced and copied");
+  });
+
+  it("keeps the Undo toast for Stop sharing in the sheet", async () => {
+    listHostShares
+      .mockResolvedValueOnce(listed([liveRow]))
+      .mockResolvedValue(
+        listed([{ ...liveRow, usable: false, revoked: true }]),
+      );
+    revokeHostShare.mockResolvedValue(WINDOW);
+    mount();
+    sheetOverEdit();
+    act(() => flow.reload());
+    await waitFor(() => expect(flow.rows).toHaveLength(1));
+    act(() => {
+      flow.stop(liveRow.token);
+    });
+    await waitFor(() => expect(announcement()).toBe("Link stopped."));
+    expect(toast()?.message).toBe("Link stopped.");
+    expect(toast()?.reverse).not.toBeNull();
+  });
+
+  it("says a stop with no Undo in the sheet's status line, with no toast", async () => {
+    revokeHostShare.mockResolvedValue(FINAL);
+    mount();
+    sheetOverEdit();
+    act(() => {
+      flow.stop(liveRow.token);
+    });
+    await waitFor(() => expect(announcement()).toBe("Link stopped."));
+    saidOnce("Link stopped.");
+  });
+
+  it("says Record's End room with no Undo in the sheet's status line, with no toast", async () => {
+    revokeHostRoom.mockResolvedValue({ ...FINAL, notRestorable: 2 });
+    mount();
+    sheetOverRecord();
+    await act(async () => {
+      await flow.endRoomAsync("sess1");
+    });
+    await waitFor(() => expect(announcement()).toBe("Room ended."));
+    saidOnce("Room ended.");
+  });
+
+  it("toasts a result that lands after the sheet closed on Deliver", async () => {
+    const minted = deferred<HostShareRow>();
+    createHostShare.mockReturnValue(minted.promise);
+    mount();
+    sheetOverDeliver();
+    act(() => flow.create());
+    act(() => useDawStore.getState().setOpenSheet(null));
+    await act(async () => minted.resolve(liveRow));
+    await waitFor(() =>
+      expect(announcement()).toBe("Review link created and copied"),
+    );
+    toasted("Review link created and copied");
+  });
+
+  it("says a listen result in the status line when the sheet opened on Deliver before it landed", async () => {
+    const minted = deferred<HostShareRow>();
+    createHostShare.mockReturnValue(minted.promise);
+    mount();
+    act(() => flow.create(LISTEN_CHOICES));
+    sheetOverDeliver();
+    await act(async () => minted.resolve(liveRow));
+    await waitFor(() =>
+      expect(announcement()).toBe("Listen link created and copied"),
+    );
+    saidOnce("Listen link created and copied");
+  });
+
+  it("toasts while Chapters stands in the Invite sheet's place", async () => {
+    createHostShare.mockResolvedValue(liveRow);
+    mount();
+    sheetOverEdit();
+    act(() =>
+      useDawStore.setState({
+        composer: { ...useDawStore.getState().composer, surface: "chapters" },
+      }),
+    );
+    act(() => flow.create());
+    await waitFor(() =>
+      expect(announcement()).toBe("Review link created and copied"),
+    );
+    toasted("Review link created and copied");
+  });
+
+  it("leaves an open Undo toast standing when the sheet says a copy", async () => {
+    listHostShares
+      .mockResolvedValueOnce(listed([liveRow]))
+      .mockResolvedValue(
+        listed([{ ...liveRow, usable: false, revoked: true }]),
+      );
+    revokeHostShare.mockResolvedValue(WINDOW);
+    mount();
+    sheetOverEdit();
+    act(() => flow.reload());
+    await waitFor(() => expect(flow.rows).toHaveLength(1));
+    act(() => {
+      flow.stop(liveRow.token);
+    });
+    await waitFor(() => expect(announcement()).toBe("Link stopped."));
+    const undo = toast();
+    act(() => flow.copy("link", liveRow.token, "Link", liveRow.url));
+    await waitFor(() => expect(announcement()).toBe("Link copied"));
+    expect(toast()?.id).toBe(undo?.id);
+    expect(toast()?.reverse).not.toBeNull();
+  });
+
+  describe("a blocked copy in the sheet", () => {
+    let link: HTMLSpanElement;
+
+    beforeEach(() => {
+      link = document.createElement("span");
+      link.className = "sys-link-text";
+      link.setAttribute("data-selected", "");
+      link.textContent = liveRow.url;
+      document.body.append(link);
+    });
+
+    afterEach(() => {
+      window.getSelection()?.removeAllRanges();
+      link.remove();
+    });
+
+    async function blockInSheet() {
+      setClipboard({
+        writeText: vi.fn().mockRejectedValue(new Error("NotAllowedError")),
+      });
+      createHostShare.mockResolvedValue(liveRow);
+      listHostShares.mockResolvedValue(listed([liveRow]));
+      mount();
+      sheetOverEdit();
+      act(() => flow.create());
+      await waitFor(() =>
+        expect(flow.blockedKey).toBe(`link:${liveRow.token}`),
+      );
+    }
+
+    it("says a refused copy in the sheet's status line, with no toast", async () => {
+      await blockInSheet();
+      saidOnce(
+        "Review link created. Your browser would not copy it, so it is selected: copy it with the keyboard.",
+      );
+    });
+
+    it("says a keyboard copy in the sheet's status line, with no toast", async () => {
+      await blockInSheet();
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      const range = document.createRange();
+      range.selectNodeContents(link);
+      selection?.addRange(range);
+      act(() => {
+        document.dispatchEvent(new Event("copy", { bubbles: true }));
+      });
+      saidOnce("Review link copied");
+    });
+  });
+
+  describe("while the sheet hides its status line", () => {
+    it("leaves a record create with notes to the live region, with no toast, while the sheet shows the note in place of its status line", async () => {
+      setClipboard({ writeText: vi.fn().mockResolvedValue(undefined) });
+      createHostRecordRoom.mockResolvedValue({ ...room, linksStale: true });
+      listHostShares.mockResolvedValue(listed([guestRow, producerRow]));
+      mount();
+      act(() => flow.reload());
+      await waitFor(() => expect(flow.loaded).toBe(true));
+      sheetOverEdit();
+      act(() => flow.createRecord());
+      await waitFor(() => expect(flow.error).toBe(STALE_ROOM_LINKS_WARNING));
+      expect(announcement()).toBe("Record links created and guest link copied");
+      expect(flow.status).toBe("Record links created and guest link copied");
+      expect(toast()).toBeNull();
+    });
+
+    it("leaves a record create whose guest link the browser refused to the live region, with no toast, while the sheet shows the error", async () => {
+      setClipboard({
+        writeText: vi.fn().mockRejectedValue(new Error("NotAllowedError")),
+      });
+      createHostRecordRoom.mockResolvedValue(room);
+      mount();
+      act(() => flow.reload());
+      await waitFor(() => expect(flow.loaded).toBe(true));
+      sheetOverEdit();
+      act(() => flow.createRecord());
+      await waitFor(() => expect(announcement()).toBe("Record links created"));
+      expect(flow.error).toBe(
+        `Your browser would not copy the guest link. Use Copy guest link, or copy it by hand: ${guestRow.url}`,
+      );
+      expect(toast()).toBeNull();
+    });
+
+    it("leaves a replaced invite the browser would not copy to the live region, with no toast, while the sheet shows the error", async () => {
+      setClipboard({
+        writeText: vi.fn().mockRejectedValue(new Error("NotAllowedError")),
+      });
+      replaceHostRecordInvite.mockResolvedValue({
+        ...guestRow,
+        token: "replacement-guest-token",
+        url: "http://127.0.0.1:8765/rec/replacement-guest-token",
+        warnings: [{ code: "online_sharing_not_set_up" }],
+      });
+      listHostShares.mockResolvedValue(listed([guestRow]));
+      mount();
+      sheetOverEdit();
+      act(() => flow.replaceInvite("closed-guest-token"));
+      await waitFor(() => expect(flow.error).toMatch(/would not copy/));
+      expect(announcement()).toBe("Record invite replaced");
+      expect(toast()).toBeNull();
+    });
+
+    it("leaves a row copy to the live region, with no toast, while the sheet shows the Refresh mix notice", async () => {
+      createHostShare.mockRejectedValueOnce(stale());
+      mount();
+      sheetOverEdit();
+      act(() => flow.create());
+      await waitFor(() => expect(flow.recovery.kind).toBe("needs_refresh"));
+      act(() => flow.copy("link", liveRow.token, "Link", liveRow.url));
+      await waitFor(() => expect(announcement()).toBe("Link copied"));
+      expect(flow.recovery.kind).toBe("needs_refresh");
+      expect(toast()).toBeNull();
+    });
+
+    it("leaves Room ended. to the live region, with no toast, while the sheet shows an earlier error", async () => {
+      createHostRecordRoom.mockRejectedValue(new Error("No room"));
+      mount();
+      act(() => flow.reload());
+      await waitFor(() => expect(flow.loaded).toBe(true));
+      sheetOverRecord();
+      act(() => flow.createRecord());
+      await waitFor(() => expect(flow.error).toBe("No room"));
+      revokeHostRoom.mockResolvedValue(FINAL);
+      await act(async () => {
+        await flow.endRoomAsync("sess1");
+      });
+      expect(announcement()).toBe("Room ended.");
+      expect(flow.error).toBe("No room");
+      expect(toast()).toBeNull();
+    });
+
+    it("leaves a record create to the live region, with no toast, while the sheet shows the Refresh mix notice", async () => {
+      setClipboard({ writeText: vi.fn().mockResolvedValue(undefined) });
+      createHostShare.mockRejectedValueOnce(stale());
+      createHostRecordRoom.mockResolvedValue(room);
+      listHostShares.mockResolvedValue(listed([guestRow, producerRow]));
+      mount();
+      act(() => flow.reload());
+      await waitFor(() => expect(flow.loaded).toBe(true));
+      sheetOverEdit();
+      act(() => flow.create());
+      await waitFor(() => expect(flow.recovery.kind).toBe("needs_refresh"));
+      act(() => flow.createRecord());
+      await waitFor(() =>
+        expect(announcement()).toBe(
+          "Record links created and guest link copied",
+        ),
+      );
+      expect(flow.status).toBe("Record links created and guest link copied");
+      expect(flow.recovery.kind).toBe("needs_refresh");
+      expect(toast()).toBeNull();
+    });
   });
 });
 
@@ -2830,6 +3259,7 @@ describe("End room gate and the Record stage", () => {
       expect(result).toEqual({ status: "ended" });
       expect(forgetRoom).toHaveBeenCalledExactlyOnceWith("sess1");
       expect(toast()?.reverse ?? null).toBeNull();
+      expect(toast()?.message).toBe("Room ended.");
     });
 
     it("still reports any other error from the Invite end as an error, not as ended", async () => {
