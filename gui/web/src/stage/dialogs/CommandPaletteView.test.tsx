@@ -237,6 +237,24 @@ describe("CommandPaletteView", () => {
       expect(props.onClose).not.toHaveBeenCalled();
     });
 
+    it("focuses Search when a palette closed after a touch open reopens with the prop true", async () => {
+      const { rerender, props } = renderPalette({ focusSearchOnOpen: false });
+      await waitForDialogFocus();
+      expect(closeButton()).toHaveFocus();
+      rerender(
+        <CommandPaletteView
+          {...props}
+          open={false}
+          focusSearchOnOpen={false}
+        />,
+      );
+      rerender(
+        <CommandPaletteView {...props} open={true} focusSearchOnOpen={true} />,
+      );
+      await waitForDialogFocus();
+      expect(searchBox()).toHaveFocus();
+    });
+
     it("reads the prop again on each reopen", async () => {
       const { rerender, props } = renderPalette({ focusSearchOnOpen: true });
       await waitForDialogFocus();
@@ -283,6 +301,8 @@ describe("CommandPaletteView", () => {
       const user = userEvent.setup();
       const { props } = renderPalette({ focusSearchOnOpen: false });
       await waitForDialogFocus();
+      expect(closeButton()).toHaveFocus();
+      expect(searchBox()).not.toHaveFocus();
       await user.click(searchBox());
       await user.keyboard("blade");
       await user.keyboard("{Tab}");

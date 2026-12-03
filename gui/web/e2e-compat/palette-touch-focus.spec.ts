@@ -72,6 +72,23 @@ test.describe("palette focus by pointer", () => {
     });
   });
 
+  test.describe("touch-first screen with a mouse", () => {
+    test.use({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+      reducedMotion: "reduce",
+    });
+
+    test("a mouse click then ? on Home focuses Search", async ({ page }) => {
+      await openHome(page);
+      await page.mouse.click(195, 700);
+      await page.keyboard.press("?");
+      await expect(paletteDialog(page)).toBeVisible();
+      await expect(searchBox(page)).toBeFocused();
+    });
+  });
+
   test.describe("desktop mouse", () => {
     test.use({ viewport: { width: 1280, height: 800 } });
 

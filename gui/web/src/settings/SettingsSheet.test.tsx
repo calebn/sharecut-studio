@@ -954,7 +954,7 @@ describe("Models and Keyboard shortcuts rows", () => {
     ).toBeVisible();
   });
 
-  it("closes Settings and opens the palette with search focused", async () => {
+  it("closes Settings and opens the palette with search focused after a mouse", async () => {
     inProject();
     const user = userEvent.setup();
     render(<Harness />);
