@@ -472,10 +472,10 @@ describe("ReadyList", () => {
     expect(onAction).toHaveBeenCalledWith("align", "include");
   });
 
-  it("states what a run reused on its rows", () => {
+  it("shows reuse only on the row that reports it", () => {
     render(<ReadyList rows={ROWS.reused} onAction={vi.fn()} />);
     const items = screen.getAllByRole("listitem");
     expect(items[1]).toHaveTextContent("1 new · 3 reused");
-    expect(items[3]).toHaveTextContent("1 new · 3 reused");
+    expect(items[3]).toHaveTextContent("Cleaned and levelled all 4 tracks");
   });
 });
