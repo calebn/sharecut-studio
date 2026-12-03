@@ -153,8 +153,10 @@ def test_workflow_inventory_forwarding_roots_and_predicates_match_policy() -> No
     for name in {workload.workflow for workload in native.NATIVE_WORKLOADS}:
         workflow = load_github_yaml(ROOT / ".github/workflows" / name)
         workloads = [workload for workload in native.NATIVE_WORKLOADS if workload.workflow == name]
+        manual_jobs = {"packaged-cli-smoke"} if name == "desktop.yml" else set()
         assert set(workflow["jobs"]) == {
             "changes",
+            *manual_jobs,
             *(workload.job for workload in workloads),
         }
         changes = workflow["jobs"]["changes"]
