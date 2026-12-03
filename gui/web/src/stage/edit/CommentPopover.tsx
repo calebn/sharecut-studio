@@ -1,18 +1,12 @@
 import {
   type KeyboardEvent,
   type RefObject,
-  useCallback,
   useEffect,
   useMemo,
   useRef,
 } from "react";
-import { createPortal } from "react-dom";
-import { isImeKey } from "../../system/imeKey";
-import { SystemIcon } from "../../system/SystemIcon";
-import { CloseButton } from "../../ui";
-import type { AnchorExclusion } from "../../ui/useAnchoredPanel";
-import { useAnchoredPanel } from "../../ui/useAnchoredPanel";
-import { useTopLayerPanel } from "../../ui/useTopLayerPanel";
+import type { AnchorExclusion, DialogAnchor } from "../../ui/useAnchoredPanel";
+import { CommentPanel } from "./CommentPanel";
 import { CommentThread } from "./CommentThread";
 
 const FLOATING_BAR = ".sys-actions--floating";
@@ -45,18 +39,6 @@ export function CommentPopover({
   away: boolean;
   onClose: () => void;
 }) {
-  const { ref: topLayerRef, popover } = useTopLayerPanel();
-  const attach = useCallback(
-    (el: HTMLDivElement | null) => {
-      panelRef.current = el;
-      const detach = topLayerRef(el);
-      return () => {
-        panelRef.current = null;
-        detach?.();
-      };
-    },
-    [panelRef, topLayerRef],
-  );
   const exclusion = useMemo<AnchorExclusion>(
     () => ({
       elements: () => [root?.querySelector(FLOATING_BAR)],
@@ -64,17 +46,16 @@ export function CommentPopover({
     }),
     [root],
   );
-  useAnchoredPanel(
-    panelRef,
-    {
+  const placement = useMemo<DialogAnchor>(
+    () => ({
       reason:
         "The comment stays beside its pin so the moment it is about stays in view.",
       ref: anchor.ref,
       exclusion,
       moves: anchor.moves,
       clearTop: anchor.clearTop,
-    },
-    true,
+    }),
+    [anchor.ref, anchor.moves, anchor.clearTop, exclusion],
   );
   const focused = useRef(false);
   useEffect(() => {
@@ -86,10 +67,7 @@ export function CommentPopover({
       panel.querySelector<HTMLElement>(".dialog-close")
     )?.focus({ preventScroll: true });
   }, [away, panelRef]);
-  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.key !== "Escape" || event.defaultPrevented || isImeKey(event))
-      return;
-    event.stopPropagation();
+  const onEscape = (event: KeyboardEvent<HTMLElement>) => {
     const field = event.target;
     if (field instanceof HTMLTextAreaElement && field.value.trim()) {
       panelRef.current
@@ -99,36 +77,16 @@ export function CommentPopover({
     }
     onClose();
   };
-  return createPortal(
-    <section
-      ref={attach}
-      popover={popover}
-      className="sys-sheet sys-inspector sys-inspector--popover"
-      role="dialog"
-      aria-modal="false"
-      aria-label="Comment"
-      data-away={away || undefined}
+  return (
+    <CommentPanel
+      label="Comment"
+      anchor={placement}
+      away={away}
+      panelRef={panelRef}
+      onClose={onClose}
+      onEscape={onEscape}
     >
-      <div
-        role="presentation"
-        className="sys-inspector-keys"
-        onKeyDown={onKeyDown}
-      >
-        <div
-          tabIndex={-1}
-          className="sys-inspector-anchor"
-          data-inspector-anchor
-        />
-        <div className="sys-sheet-header sys-inspector-header">
-          <SystemIcon name="message-square" size={16} />
-          <h2 className="sys-sheet-title">Comment</h2>
-          <CloseButton onClick={onClose} />
-        </div>
-        <div className="sys-inspector-scroll">
-          <CommentThread key={commentId} commentId={commentId} />
-        </div>
-      </div>
-    </section>,
-    document.body,
+      <CommentThread key={commentId} commentId={commentId} />
+    </CommentPanel>
   );
 }
