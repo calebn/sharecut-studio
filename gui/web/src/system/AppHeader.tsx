@@ -103,8 +103,6 @@ export type AppHeaderProps = HistoryButtonsProps & {
 
 const MAX_AVATARS = 3;
 
-type RoleHintMode = "automatic" | "closed" | "manual";
-
 function RoleHint({
   guest,
   role,
@@ -116,24 +114,24 @@ function RoleHint({
   const outsideRef = useRef<HTMLSpanElement>(null);
   const panelId = useId();
   const eligible = guest.hint?.shown ?? false;
-  const [mode, setMode] = useState<RoleHintMode>(() =>
-    eligible ? "automatic" : "closed",
-  );
-  if (!eligible && mode === "automatic") setMode("closed");
+  const [automaticOffered, setAutomaticOffered] = useState(eligible);
+  const [manualOpen, setManualOpen] = useState(false);
+  if (!eligible && automaticOffered) setAutomaticOffered(false);
   const kind = guest.hint?.kind ?? "role";
   // The first-visit sentence is only offered at mount; the reminder can be raised later.
   const [shownKind, setShownKind] = useState(eligible ? kind : "role");
   if (eligible && kind !== shownKind) {
     setShownKind(kind);
-    setMode("automatic");
+    setAutomaticOffered(true);
+    setManualOpen(false);
   }
   const label = ROLES.find((entry) => entry.id === role)?.label ?? role;
   const automaticVisible =
-    eligible && mode === "automatic" && !guest.hint?.deferAutomatic;
+    eligible && automaticOffered && !manualOpen && !guest.hint?.deferAutomatic;
 
   const dismissAutomatic = () => {
     if (!automaticVisible) return;
-    setMode("closed");
+    setAutomaticOffered(false);
     guest.hint?.onDismiss();
   };
   const dismissAutomaticFromTip = () => {
@@ -192,17 +190,15 @@ function RoleHint({
           className="sys-role-trigger"
           aria-label={`Explain ${label} role`}
           aria-haspopup="dialog"
-          aria-expanded={mode === "manual"}
-          aria-controls={mode === "manual" ? panelId : undefined}
+          aria-expanded={manualOpen}
+          aria-controls={manualOpen ? panelId : undefined}
           onClick={() => {
             if (automaticVisible) {
               dismissAutomatic();
-            } else if (mode === "manual") {
-              setMode("closed");
-            } else {
-              triggerRef.current?.focus({ preventScroll: true });
-              setMode("manual");
+              return;
             }
+            if (!manualOpen) triggerRef.current?.focus({ preventScroll: true });
+            setManualOpen(!manualOpen);
           }}
         >
           {chip}
@@ -210,8 +206,8 @@ function RoleHint({
       </span>
       <Dialog
         outsideDismissal="preserve-focus"
-        open={mode === "manual"}
-        onClose={() => setMode("closed")}
+        open={manualOpen}
+        onClose={() => setManualOpen(false)}
         title={`${label} role`}
         panelId={panelId}
         anchor={{

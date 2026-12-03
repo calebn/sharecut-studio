@@ -81,6 +81,7 @@ export function useCoachTip(id: CoachTipId): CoachTipControl {
     // Capture: a listener added while the raising press is still dispatching
     // would otherwise catch that same press in the bubble phase.
     const onAction = (event: Event) => {
+      if (coachTipOwner() !== owner) return;
       if ((event.target as Element | null)?.closest?.(".sys-coach-tip")) return;
       if (event instanceof KeyboardEvent && !isActingKey(event)) return;
       dismissCoachTip(id);
@@ -91,7 +92,7 @@ export function useCoachTip(id: CoachTipId): CoachTipControl {
       window.removeEventListener("pointerdown", onAction, { capture: true });
       window.removeEventListener("keydown", onAction, { capture: true });
     };
-  }, [shown, id]);
+  }, [shown, id, owner]);
 
   useEffect(() => {
     mounted.current = true;
@@ -105,12 +106,16 @@ export function useCoachTip(id: CoachTipId): CoachTipControl {
 }
 
 /** The Undo tip: raised by the first undoable edit while `enabled`. */
-export function useUndoCoachTip(enabled: boolean): CoachTipControl {
+export function useUndoCoachTip(
+  enabled: boolean,
+  deferred = false,
+): CoachTipControl {
   const tip = useCoachTip("undo");
   const moment = useDawStore((s) => undoTipMoment(s.feedbackToast));
-  const { show } = tip;
+  const { release, show } = tip;
   useEffect(() => {
-    if (enabled && moment !== null) show();
-  }, [enabled, moment, show]);
-  return tip;
+    if (deferred) release();
+    else if (enabled && moment !== null) show();
+  }, [deferred, enabled, moment, release, show]);
+  return { ...tip, shown: tip.shown && !deferred };
 }

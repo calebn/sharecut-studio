@@ -85,7 +85,8 @@ function StageFrameAdapter({
   // A link shows one coach tip at a time.
   const roleHint = headerProps.guest?.hint;
   const undoTip = useUndoCoachTip(
-    twoFingerUndo && !roleHint?.shown && !roleHint?.deferAutomatic,
+    twoFingerUndo && !roleHint?.shown,
+    roleHint?.deferAutomatic,
   );
   const undoHint = {
     text: undoTip.text,

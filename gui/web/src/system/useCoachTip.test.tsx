@@ -169,7 +169,10 @@ describe("useCoachTip after unmount", () => {
     const { result } = renderHook(() => useCoachTip("trim"));
     act(() => result.current.show());
     expect(coachTipOwner()).not.toBeNull();
-    act(() => result.current.release());
+    act(() => {
+      result.current.release();
+      window.dispatchEvent(new Event("pointerdown"));
+    });
     expect(coachTipOwner()).toBeNull();
     expect(localStorage.getItem("sharecut.coachTipSeen.trim")).toBeNull();
   });
