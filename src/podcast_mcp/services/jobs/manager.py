@@ -28,6 +28,7 @@ from podcast_mcp.services.jobs.job import (
     cancelled_copy,
     short_fail_message,
 )
+from podcast_mcp.services.jobs.job_results import JobSnapshot
 from podcast_mcp.services.jobs.reporter import (
     JobProgressReporter,
     SsePublishReporter,
@@ -82,24 +83,12 @@ class JobManager:
         self._catalog._job = value
 
     @property
-    def _finished(self) -> dict[str, Job]:
-        return self._catalog._finished
-
-    @property
-    def _finished_order(self) -> list[str]:
-        return self._catalog._finished_order
-
-    @property
     def _finished_limit(self) -> int:
         return self._catalog._finished_limit
 
     @_finished_limit.setter
     def _finished_limit(self, value: int) -> None:
         self._catalog._finished_limit = value
-
-    @property
-    def _agent_live(self) -> dict[str, Job]:
-        return self._catalog._agent_live
 
     @property
     def _agent_live_limit(self) -> int:
@@ -129,7 +118,7 @@ class JobManager:
             return True
         return export_in_progress(ws.project.workspace_path())
 
-    def recent_snapshots(self, *, limit: int = 10) -> list[dict[str, Any]]:
+    def recent_snapshots(self, *, limit: int = 10) -> list[JobSnapshot]:
         return self._catalog.recent_snapshots(limit=limit)
 
     def get_job(self, job_id: str | None = None) -> Job | None:

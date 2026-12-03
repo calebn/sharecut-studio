@@ -16,30 +16,28 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal
 
-from typing_extensions import TypedDict
-
 from podcast_mcp.engines.models.whisper import DEFAULT_WHISPER_MODEL
 from podcast_mcp.services.jobs.events import (
     TERMINAL_JOB_STATUSES,
     job_listener_count,
     publish_job_event,
 )
-from podcast_mcp.services.jobs.job_results import GuestJob, GuestJobsStatus
+from podcast_mcp.services.jobs.job_results import (
+    BootstrapJobSnapshot,
+    GuestJob,
+    GuestJobsStatus,
+    JobSnapshot,
+    LiveStepProgress,
+    RetryOf,
+    SlotJobKind,
+    StepProgress,
+    StepTimingView,
+)
 from podcast_mcp.services.pipeline import PipelineRetryUnavailable, PipelineRunIntent
 from podcast_mcp.util.asset_sources import DOWNLOAD_TASK_ID
 from podcast_mcp.util.coded_error import CodedError
 
-JobKind = Literal[
-    "pipeline",
-    "render_preview",
-    "bounce",
-    "daw_export",
-    "export",
-    "analyze",
-    "split_speakers",
-    "agent",
-    "bootstrap",
-]
+JobKind = Literal[SlotJobKind, "bootstrap"]
 
 _GUI_FAIL_MAX = 200
 # Only this much of the first line is looked at: the result is cut to 200 anyway, and a path
@@ -273,7 +271,7 @@ class StepTiming:
         end = self.finished_at if self.finished_at is not None else time.monotonic()
         return max(0.0, end - self.started_at)
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> StepTimingView:
         return {
             "name": self.name,
             "status": self.status,
@@ -281,15 +279,6 @@ class StepTiming:
             "error": self.error,
             "summary": self.summary,
         }
-
-
-class StepProgress(TypedDict):
-    step: str
-    unit: Literal["tracks", "items", "seconds"]
-    current: int
-    total: int
-    fraction: float
-    eta_sec: int | None
 
 
 @dataclass
@@ -453,35 +442,46 @@ class Job:
             eta_sec=step_eta_sec(unit, fraction, elapsed) if sole else None,
         )
 
-    def snapshot(self) -> dict[str, Any]:
+    def _elapsed_locked(self) -> float:
+        if self.started_at is None:
+            return 0.0
+        end = self.finished_at if self.finished_at is not None else time.monotonic()
+        return max(0.0, end - self.started_at)
+
+    def bootstrap_snapshot(self) -> BootstrapJobSnapshot:
         with self._lock:
-            elapsed = 0.0
-            if self.started_at is not None:
-                end = self.finished_at if self.finished_at is not None else time.monotonic()
-                elapsed = max(0.0, end - self.started_at)
-            if self.kind == "bootstrap":
-                return {
-                    "id": self.id,
-                    "kind": "bootstrap",
-                    "components": self.components,
-                    "failed_components": list(self.failed_components),
-                    "whisper_model": self.whisper_model,
-                    "status": self.status,
-                    "current": self.current,
-                    "total": self.total,
-                    "message": self.message,
-                    "error": self.error,
-                    "download": dict(self.download) if self.download else None,
-                    "failure": dict(self.failure) if self.failure else None,
-                    "elapsed_sec": round(elapsed, 2),
-                    "result": self.result,
-                }
+            return {
+                "id": self.id,
+                "kind": "bootstrap",
+                "components": self.components,
+                "failed_components": list(self.failed_components),
+                "whisper_model": self.whisper_model,
+                "status": self.status,
+                "current": self.current,
+                "total": self.total,
+                "message": self.message,
+                "error": self.error,
+                "download": dict(self.download) if self.download else None,
+                "failure": dict(self.failure) if self.failure else None,
+                "elapsed_sec": round(self._elapsed_locked(), 2),
+                "result": self.result,
+            }
+
+    def snapshot(self) -> JobSnapshot:
+        if self.kind == "bootstrap":
+            return self.bootstrap_snapshot()
+        with self._lock:
+            elapsed = self._elapsed_locked()
             if self.status != "running":
                 self.clear_step_progress()
             step_progress = self._step_progress_view(time.monotonic())
+            retry: RetryOf = {"retry_of": self.retry_of} if self.retry_of is not None else {}
+            progress: LiveStepProgress = (
+                {"step_progress": step_progress} if step_progress is not None else {}
+            )
             return {
                 "id": self.id,
-                **({"retry_of": self.retry_of} if self.retry_of is not None else {}),
+                **retry,
                 "project_path": "" if self.kind == "agent" else self.project_path,
                 "from_step": self.from_step,
                 "only_step": self.only_step,
@@ -501,7 +501,7 @@ class Job:
                 "unattended": self.unattended,
                 "skip_steps": list(self.skip_steps),
                 "steps": [s.to_dict() for s in self.steps],
-                **({"step_progress": step_progress} if step_progress is not None else {}),
+                **progress,
             }
 
     def has_listeners(self) -> bool:

@@ -94,7 +94,7 @@ def export_daw(body: DawExportRequest, request: Request) -> DawExportStarted:
         raise coded_exception_error(409, exc, code="export_job_conflict") from exc
     except ValueError as exc:
         raise coded_exception_error(400, exc, code="export_request_invalid") from exc
-    return DawExportStarted(job_id=job.id, job=job.snapshot())
+    return DawExportStarted(job_id=job.id, job=dict(job.snapshot()))
 
 
 _PART_NAME_CONFLICTS = frozenset({"export_part_name_exists", "export_part_name_reserved"})

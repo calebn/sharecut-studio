@@ -72,7 +72,7 @@ def model_download_status(job_id: str | None = None) -> str:
     job = jobs.get_bootstrap_job(job_id) if jobs is not None else None
     if job is None:
         return to_json({"running": False})
-    snap = job.snapshot()
+    snap = job.bootstrap_snapshot()
     return to_json(
         {
             "job_id": snap["id"],
