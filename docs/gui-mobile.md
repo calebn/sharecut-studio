@@ -487,6 +487,11 @@ The compact half and full detents keep the same outer height with or without
 feedback. Dismiss removes the card without changing the detent height or lane
 room.
 
+On the phone, floating feedback clears the visible Edit dock and the full
+**Inspect** target above it. When the Inspector takes over the Edit actions,
+the hidden dock drops out of the calculation and the sheet's visible controls
+set the floor.
+
 Feedback and a full native label can exceed the available body height at large
 text sizes, so ordinary body scrolling reveals them in turn rather than sharing
 a reserved row. Field focus reveals the control and its complete label below the
