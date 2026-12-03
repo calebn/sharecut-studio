@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
+from guest_job_helpers import create_guest_job_app
 from podcast_mcp.engines.speaker_id import MockSpeakerBackend, _speaker_model_missing
 from podcast_mcp.engines.speaker_split import RATE, SpeakerAttribution, SpeakerTurn
 from podcast_mcp.gui.schemas import (
@@ -19,7 +20,6 @@ from podcast_mcp.gui.schemas import (
     GuestSpeakerMoveLaneSpanRequest,
     GuestSpeakerSplitRequest,
 )
-from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import Clip, MediaAsset, Track, TrackRole
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.guest_project_ops import GUEST_MOVE_LANE_SPAN_KEYS
@@ -36,6 +36,7 @@ from podcast_mcp.services.jobs import (
     GUEST_PIPELINE_KINDS,
     GUEST_SPEAKER_KINDS,
     Job,
+    shared_job_manager,
 )
 from podcast_mcp.services.jobs.job import GUEST_JOB_VIEW
 from podcast_mcp.util.coded_error import guest_message_for_code
@@ -120,7 +121,7 @@ def world(minimal_project, tmp_workspace, monkeypatch):
         capabilities=capabilities_for_role("editor"),
         expires_at="2020-01-01T00:00:00Z",
     )["token"]
-    app = create_app()
+    app = create_guest_job_app(monkeypatch)
     world = SimpleNamespace(
         client=TestClient(app),
         app=app,
@@ -862,11 +863,10 @@ def test_the_guest_mcp_job_tool_does_not_read_a_speaker_job(world, monkeypatch) 
     from podcast_mcp.services.remote_mcp import tools as rt
     from podcast_mcp.util.coded_error import CodedKeyError
 
-    jobs = world.app.state.jobs
     monkeypatch.setattr(rt, "_require_tool", lambda _n: None)
     monkeypatch.setattr(rt, "get_remote_mcp_context", lambda: SimpleNamespace(workspace=world.ws))
-    monkeypatch.setattr("podcast_mcp.services.jobs.shared_job_manager", lambda: jobs)
     job = _job(world)
+    assert shared_job_manager().get_job(job.id) is job
 
     with pytest.raises(CodedKeyError) as raised:
         rt.guest_render_preview_job(job.id)

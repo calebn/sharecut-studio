@@ -13,11 +13,11 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
+from guest_job_helpers import create_guest_job_app
 from model_pin_helpers import isolate_model_env
 from podcast_mcp.gui import job_events
 from podcast_mcp.gui.routes import sse_common
 from podcast_mcp.gui.schemas import STEP_NAMES, GuestPipelineRunRequest, GuestRequest
-from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.guest_routes import GUEST_OWNER_ROUTES
@@ -55,7 +55,7 @@ def world(minimal_project, sample_wav, tmp_workspace, monkeypatch):
         )["token"]
         for role in ("viewer", "commenter", "editor")
     }
-    app = create_app()
+    app = create_guest_job_app(monkeypatch)
     world = SimpleNamespace(
         client=TestClient(app), app=app, ws=ws, tokens=tokens, share=ShareService(ws)
     )
@@ -300,14 +300,12 @@ def test_the_guest_mcp_job_tool_does_not_read_a_pipeline_job(world, monkeypatch)
     from podcast_mcp.services.remote_mcp import tools as rt
     from podcast_mcp.util.coded_error import CodedKeyError
 
-    jobs = world.app.state.jobs
     monkeypatch.setattr(rt, "_require_tool", lambda _n: None)
     monkeypatch.setattr(
         rt,
         "get_remote_mcp_context",
         lambda: SimpleNamespace(workspace=world.ws),
     )
-    monkeypatch.setattr("podcast_mcp.services.jobs.shared_job_manager", lambda: jobs)
     _job(world)
 
     with pytest.raises(CodedKeyError) as raised:

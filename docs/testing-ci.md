@@ -254,6 +254,11 @@ when the handshake fails. SQLite tests explicitly close their own resources;
 [store ownership](persistence.md) also covers normal last-owner cleanup, cycles,
 cross-thread release, failed close, and registry replacement.
 
+Guest export, pipeline and speaker route tests use `create_guest_job_app`
+from `tests/guest_job_helpers.py`. HTTP and MCP share the app's job manager
+within each test. Fixture teardown restores the previous manager so synthetic
+running jobs cannot occupy the next test's job slot.
+
 After the temporary-storage privacy check, the context preflight starts a
 coverage probe with `data_file=None`, records the active core from
 `Coverage.sys_info()`, and stops the probe without writing coverage data.
