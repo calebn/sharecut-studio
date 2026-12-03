@@ -3,7 +3,13 @@
 from __future__ import annotations
 
 import json
+import os
+import re
+import shutil
+from collections.abc import Callable
+from dataclasses import asdict, fields
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -12,7 +18,7 @@ import bleed_helpers as bh
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits import align_reuse, clipped_onsets
 from podcast_mcp.edits.clipped_onsets import flag_clipped_word_starts
-from podcast_mcp.edits.comments import add_reply, resolve_comment
+from podcast_mcp.edits.comments import add_comment, add_reply, resolve_comment, update_comment
 from podcast_mcp.edits.transcript_timing import WordTimingTarget
 from podcast_mcp.mcp.tools.transcript import set_word_timing_tool
 from podcast_mcp.models import (
@@ -624,3 +630,605 @@ def test_a_rebuilt_phrase_carries_timing_provenance_by_rule() -> None:
     assert [(w.snapped_from, w.timing_edited) for w in merged] == [(1.9, False)]
     # Any person-timed word makes the whole rebuilt span the person's, with no snap.
     assert [(w.snapped_from, w.timing_edited) for w in with_person] == [(None, True)] * 2
+
+
+# --- The stored audio judgment (#2890) -------------------------------------------------
+
+
+class _Decodes:
+    def __init__(self) -> None:
+        self.count = 0
+
+
+@pytest.fixture
+def decodes(monkeypatch: pytest.MonkeyPatch) -> _Decodes:
+    """Counts the pass's decodes of the lanes (``timeline_levels``)."""
+    counted = _Decodes()
+    real = clipped_onsets.timeline_levels
+
+    def counting(*args: Any, **kwargs: Any) -> Any:
+        counted.count += 1
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(clipped_onsets, "timeline_levels", counting)
+    return counted
+
+
+def _audra_words(ws: ProjectWorkspace) -> list[TranscriptWord]:
+    transcript = ws.project.transcript_for_track("audra")
+    assert transcript is not None
+    return transcript.words
+
+
+def _before_the_pass(ws: ProjectWorkspace) -> None:
+    """Undo what the pass did to words and comments, as if it had never run."""
+    for word in _audra_words(ws):
+        if word.snapped_from is not None:
+            word.start, word.snapped_from = word.snapped_from, None
+    ws.project.comments = [c for c in ws.project.comments if c.author != "Align tracks"]
+
+
+def _resolve_flag(ws: ProjectWorkspace) -> None:
+    [comment] = ws.project.comments
+    resolve_comment(ws.project, comment.id, by="Host")
+
+
+def _answer_flag(ws: ProjectWorkspace) -> None:
+    [comment] = ws.project.comments
+    add_reply(ws.project, comment.id, body="Keeping it.", author="Host")
+
+
+def _drop_flag(ws: ProjectWorkspace) -> None:
+    ws.project.comments = []
+
+
+def _retime_word(ws: ProjectWorkspace) -> None:
+    word = _first_word(ws)
+    word.start, word.snapped_from, word.timing_edited = round(word.start + 0.05, 3), None, True
+
+
+def _suppress_word(ws: ProjectWorkspace) -> None:
+    _first_word(ws).suppressed = True
+
+
+def _mix_only_edit(ws: ProjectWorkspace) -> None:
+    track = ws.project.track_by_id("audra")
+    assert track is not None
+    track.gain_db = -3.0
+
+
+@pytest.mark.parametrize(
+    "touch",
+    [
+        _before_the_pass,
+        lambda _ws: None,
+        _resolve_flag,
+        _answer_flag,
+        _drop_flag,
+        _retime_word,
+        _suppress_word,
+        _mix_only_edit,
+    ],
+    ids=[
+        "fresh",
+        "unchanged",
+        "resolved",
+        "answered",
+        "dropped",
+        "retimed",
+        "suppressed",
+        "mix-only",
+    ],
+)
+def test_a_stored_judgment_leaves_what_a_full_pass_leaves(
+    gated: tuple[ProjectWorkspace, float, float], decodes: _Decodes, touch
+) -> None:
+    """Words and comments are not in the key: the pass applies its leads to them as they are."""
+    ws, _clipped, _normal = gated
+    _align(ws)
+    assert _first_word(ws).snapped_from is not None and len(_onset_comments(ws)) == 1
+    touch(ws)
+    words = [w.model_copy(deep=True) for w in _audra_words(ws)]
+    comments = [c.model_copy(deep=True) for c in ws.project.comments]
+    decodes.count = 0
+
+    stored = flag_clipped_word_starts(ws.project, defaults=load_defaults())
+    from_store = (
+        _state(ws),
+        [c.model_dump(exclude={"created_at", "updated_at"}) for c in ws.project.comments],
+    )
+    assert decodes.count == 0
+    _audra_words(ws)[:] = words
+    ws.project.comments = comments
+    align_reuse.onset_sidecar_path(ws.project).unlink()
+    full = flag_clipped_word_starts(ws.project, defaults=load_defaults())
+
+    assert decodes.count == 1
+    assert stored == full
+    assert from_store == (
+        _state(ws),
+        [c.model_dump(exclude={"created_at", "updated_at"}) for c in ws.project.comments],
+    )
+    if touch is _before_the_pass:
+        assert len(full.flagged) == 1 and _first_word(ws).snapped_from is not None
+
+
+def test_an_unchanged_align_rerun_decodes_no_lane_for_the_pass(
+    gated: tuple[ProjectWorkspace, float, float], decodes: _Decodes
+) -> None:
+    ws, _clipped, _normal = gated
+    first = _align(ws)
+    after_first = _state(ws)
+    assert decodes.count == 1
+    assert "1 word start missing" in first
+
+    again = _align(ws)
+
+    assert decodes.count == 1
+    assert again.endswith("1 word start missing from its own track (see comments)")
+    assert _state(ws) == after_first
+
+
+def _rewrite_lane(ws: ProjectWorkspace) -> dict:
+    path = Path(ws.project.meta.workspace_dir) / "raw" / "caleb.wav"
+    path.write_bytes(path.read_bytes())
+    return {}
+
+
+def _nudge_clip(ws: ProjectWorkspace) -> dict:
+    clip = next(c for c in ws.project.clips if c.track_id == "caleb")
+    clip.timeline_start += 0.01
+    return {}
+
+
+def _demote_lane(ws: ProjectWorkspace) -> dict:
+    track = ws.project.track_by_id("lana")
+    assert track is not None
+    track.role = TrackRole.MUSIC
+    return {}
+
+
+def _restore_mtime_rewrite(ws: ProjectWorkspace) -> dict:
+    """Same size, same mtime, same inode: only ctime moves."""
+    path = Path(ws.project.meta.workspace_dir) / "raw" / "caleb.wav"
+    before = path.stat()
+    head = path.read_bytes()[:16]
+    after = before
+    while after.st_ctime_ns == before.st_ctime_ns:  # until the clock has ticked past the stamp
+        with path.open("r+b") as handle:
+            handle.write(head)
+        os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+        after = path.stat()
+    assert (after.st_ino, after.st_size, after.st_mtime_ns) == (
+        before.st_ino,
+        before.st_size,
+        before.st_mtime_ns,
+    )
+    return {}
+
+
+def _reorder_lanes(ws: ProjectWorkspace) -> dict:
+    ws.project.tracks.reverse()
+    return {}
+
+
+def _rename_speaker_in_key(ws: ProjectWorkspace) -> dict:
+    _rename_speaker(ws)
+    return {}
+
+
+def _move_source_path(ws: ProjectWorkspace) -> dict:
+    raw = Path(ws.project.meta.workspace_dir) / "raw"
+    shutil.copyfile(raw / "caleb.wav", raw / "caleb_copy.wav")
+    track = ws.project.track_by_id("caleb")
+    assert track is not None and track.media is not None
+    track.media.path = "raw/caleb_copy.wav"
+    return {}
+
+
+def _wider_tolerance(_ws: ProjectWorkspace) -> dict:
+    return {"align": {"bleed_lag_tolerance_sec": 0.05}}
+
+
+def _corrupt_sidecar(ws: ProjectWorkspace) -> dict:
+    align_reuse.onset_sidecar_path(ws.project).write_text("{not json")
+    return {}
+
+
+def _wrong_lead_types(ws: ProjectWorkspace) -> dict:
+    path = align_reuse.onset_sidecar_path(ws.project)
+    data = json.loads(path.read_text())
+    data["leads"][0]["open_sec"] = int(data["leads"][0]["open_sec"])
+    path.write_text(json.dumps(data))
+    return {}
+
+
+def _extra_lead_field(ws: ProjectWorkspace) -> dict:
+    path = align_reuse.onset_sidecar_path(ws.project)
+    data = json.loads(path.read_text())
+    data["leads"][0]["extra"] = 1.0
+    path.write_text(json.dumps(data))
+    return {}
+
+
+def _not_clipped_row(ws: ProjectWorkspace) -> dict:
+    """A well-typed row that is no clipped lead (not abrupt) never stands."""
+    path = align_reuse.onset_sidecar_path(ws.project)
+    data = json.loads(path.read_text())
+    data["leads"][0]["abrupt"] = False
+    path.write_text(json.dumps(data))
+    return {}
+
+
+def _older_algorithm(ws: ProjectWorkspace) -> dict:
+    path = align_reuse.onset_sidecar_path(ws.project)
+    data = json.loads(path.read_text())
+    data["algo"] = align_reuse.ONSET_ALGO_VERSION - 1
+    path.write_text(json.dumps(data))
+    return {}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        _rewrite_lane,
+        _restore_mtime_rewrite,
+        _nudge_clip,
+        _demote_lane,
+        _reorder_lanes,
+        _rename_speaker_in_key,
+        _move_source_path,
+        _wider_tolerance,
+        _corrupt_sidecar,
+        _wrong_lead_types,
+        _extra_lead_field,
+        _not_clipped_row,
+        _older_algorithm,
+    ],
+)
+def test_any_audio_or_tolerance_change_decodes_again(
+    gated: tuple[ProjectWorkspace, float, float], decodes: _Decodes, change
+) -> None:
+    ws, _clipped, _normal = gated
+    flag_clipped_word_starts(ws.project, defaults=load_defaults())
+    assert json.loads(align_reuse.onset_sidecar_path(ws.project).read_text())["leads"]
+    defaults = load_defaults()
+    decodes.count = 0
+
+    overrides = change(ws)
+    defaults["align"] = {**defaults.get("align", {}), **overrides.get("align", {})}
+    flag_clipped_word_starts(ws.project, defaults=defaults)
+
+    assert decodes.count == 1
+
+
+def test_a_changed_decoder_decodes_again(
+    gated: tuple[ProjectWorkspace, float, float],
+    decodes: _Decodes,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ws, _clipped, _normal = gated
+    flag_clipped_word_starts(ws.project, defaults=load_defaults())
+    decodes.count = 0
+    monkeypatch.setattr(align_reuse, "ffmpeg_build_id", lambda: ("ffmpeg", "9.9", "other"))
+
+    flag_clipped_word_starts(ws.project, defaults=load_defaults())
+
+    assert decodes.count == 1
+
+
+def test_an_unknown_decoder_stores_nothing(
+    gated: tuple[ProjectWorkspace, float, float],
+    decodes: _Decodes,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ws, _clipped, _normal = gated
+    monkeypatch.setattr(align_reuse, "_decoder_id", lambda: None)
+
+    reports = [flag_clipped_word_starts(ws.project, defaults=load_defaults()) for _ in range(2)]
+
+    assert not align_reuse.onset_sidecar_path(ws.project).exists()
+    assert decodes.count == 2
+    assert [len(r.flagged) for r in reports] == [1, 1]
+
+
+def test_media_outside_the_workspace_has_no_key_and_is_decoded_every_time(
+    gated: tuple[ProjectWorkspace, float, float], decodes: _Decodes, tmp_path: Path
+) -> None:
+    """A clip-less lane decodes any path, so a rewrite there cannot go unseen: no key at all.
+
+    The key used to hold the constant ``"unresolvable"`` for such a file, which a rewrite
+    never changed, so the stale leads stood.
+    """
+    ws, _clipped, _normal = gated
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    external = outside / "caleb.wav"
+    shutil.copyfile(Path(ws.project.meta.workspace_dir) / "raw" / "caleb.wav", external)
+    caleb = ws.project.track_by_id("caleb")
+    assert caleb is not None and caleb.media is not None
+    caleb.media.path = str(external)
+    ws.project.clips = [c for c in ws.project.clips if c.track_id != "caleb"]
+    lanes = [t.id for t in ws.project.tracks if t.role == TrackRole.DIALOGUE]
+
+    assert align_reuse.onset_input_key(ws.project, lanes, 0.04) is None
+    assert align_reuse.align_input_key(ws.project, load_defaults()) is None
+    assert len(flag_clipped_word_starts(ws.project, defaults=load_defaults()).flagged) == 1
+    assert not align_reuse.onset_sidecar_path(ws.project).exists()
+
+    silence = np.zeros(round(bh.DURATION_SEC * bh.RATE), dtype=np.float32)
+    replacement = outside / "new.wav"
+    bh.write_wav(replacement, silence)
+    os.replace(replacement, external)
+    _before_the_pass(ws)
+    decodes.count = 0
+
+    assert flag_clipped_word_starts(ws.project, defaults=load_defaults()).flagged == []
+    assert decodes.count == 1
+
+
+def test_audio_unchanged_but_unreadable_now_keeps_the_stored_judgment(
+    gated: tuple[ProjectWorkspace, float, float], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Documented (pipeline.md Reuse): a full run would report nothing here, the cache flags."""
+    ws, _clipped, _normal = gated
+    first = flag_clipped_word_starts(ws.project, defaults=load_defaults())
+    assert len(first.flagged) == 1
+    _before_the_pass(ws)
+
+    def unreadable(*_a: object, **_k: object) -> None:
+        raise OSError(5, "transient read error")
+
+    monkeypatch.setattr(clipped_onsets, "timeline_levels", unreadable)
+    again = flag_clipped_word_starts(ws.project, defaults=load_defaults())
+
+    assert again == first
+    assert _first_word(ws).snapped_from is not None
+
+
+def test_realign_decodes_afresh_and_still_stores(
+    gated: tuple[ProjectWorkspace, float, float], decodes: _Decodes
+) -> None:
+    ws, _clipped, _normal = gated
+    flag_clipped_word_starts(ws.project, defaults=load_defaults())
+    path = align_reuse.onset_sidecar_path(ws.project)
+    stored = path.read_text()
+    path.write_text(json.dumps({**json.loads(stored), "leads": []}))  # a stale judgment
+    _before_the_pass(ws)
+    decodes.count = 0
+    defaults = load_defaults()
+    defaults["align"] = {**defaults.get("align", {}), "realign": True}
+
+    report = flag_clipped_word_starts(ws.project, defaults=defaults)
+
+    assert decodes.count == 1 and len(report.flagged) == 1
+    assert path.read_text() == stored
+
+
+def test_stored_lead_fields_are_the_copy_lead_fields() -> None:
+    assert list(clipped_onsets._LEAD_FIELDS) == [f.name for f in fields(clipped_onsets.CopyLead)]
+    assert {f.name: f.type for f in fields(clipped_onsets.CopyLead)} == {
+        name: kind.__name__ for name, kind in clipped_onsets._LEAD_FIELDS.items()
+    }
+
+
+GOLDEN_LEADS: list[dict[str, Any]] = [
+    {
+        "track_id": "audra",
+        "mic_track_id": "caleb",
+        "closed_sec": 95.4,
+        "copy_sec": 100.65,
+        "open_sec": 100.77,
+        "late_sec": 0.0,
+        "match_r": 0.975733195254356,
+        "abrupt": True,
+    }
+]
+
+
+def test_the_fixture_audio_gives_exactly_the_pinned_leads(
+    gated: tuple[ProjectWorkspace, float, float],
+) -> None:
+    """Pins the judgment the onset cache stores, so a code change cannot leave stale leads.
+
+    The stored leads are keyed on inputs, not on the code that reads them. If this fails,
+    the judgment (``copy_leads`` or what it reads: ``bleed_latency.measure_pair``,
+    ``envelope_lag``, ``level_profile``, ``sample_grid``, the mono downmix) now finds something
+    else on this audio: bump ``align_reuse.ONSET_ALGO_VERSION`` so sidecars an older build
+    wrote recompute, then update the leads below.
+    """
+    ws, _clipped, _normal = gated
+    lanes = [t.id for t in ws.project.tracks if t.role == TrackRole.DIALOGUE]
+
+    leads = clipped_onsets.clipped_leads(ws.project, lanes, 0.04)
+
+    assert leads is not None
+    rows = [asdict(lead) for lead in leads]
+    # Every field exact, except the correlation: a float from a numpy reduction, so it
+    # may differ in its last digits between platforms.
+    assert [{**r, "match_r": 0.0} for r in rows] == [{**g, "match_r": 0.0} for g in GOLDEN_LEADS]
+    assert [r["match_r"] for r in rows] == pytest.approx([g["match_r"] for g in GOLDEN_LEADS])
+
+
+def _enospc(*_a: object, **_k: object) -> None:
+    raise OSError(28, "No space left on device")
+
+
+@pytest.mark.parametrize("broken", ["write_json_atomic", "load_json_object"])
+def test_a_sidecar_io_error_never_fails_the_pass(
+    gated: tuple[ProjectWorkspace, float, float],
+    decodes: _Decodes,
+    monkeypatch: pytest.MonkeyPatch,
+    broken: str,
+) -> None:
+    ws, _clipped, _normal = gated
+    monkeypatch.setattr(align_reuse, broken, _enospc)
+
+    reports = [flag_clipped_word_starts(ws.project, defaults=load_defaults()) for _ in range(2)]
+
+    assert decodes.count == 2
+    assert [len(r.flagged) for r in reports] == [1, 1]
+    assert reports[0] == reports[1]
+
+
+def test_an_unwritable_sidecar_path_never_fails_the_step(
+    gated: tuple[ProjectWorkspace, float, float],
+) -> None:
+    ws, _clipped, _normal = gated
+    sidecar = align_reuse.onset_sidecar_path(ws.project)
+    (sidecar / "inside").mkdir(parents=True)  # a non-empty directory: read and write both fail
+
+    assert "1 word start missing" in _align(ws)
+    assert "1 word start missing" in _align(ws)
+    assert sidecar.is_dir()
+
+
+def test_audio_that_changes_during_the_decode_is_not_stored(
+    gated: tuple[ProjectWorkspace, float, float], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws, _clipped, _normal = gated
+    real = clipped_onsets.timeline_levels
+
+    def rewritten_meanwhile(*args: Any, **kwargs: Any) -> Any:
+        levels = real(*args, **kwargs)
+        _rewrite_lane(ws)
+        return levels
+
+    monkeypatch.setattr(clipped_onsets, "timeline_levels", rewritten_meanwhile)
+
+    flag_clipped_word_starts(ws.project, defaults=load_defaults())
+
+    assert not align_reuse.onset_sidecar_path(ws.project).exists()
+
+
+# --- align_tracks parity with a forced full run (#2890) ----------------------------------
+
+_ONSET_NOTE = re.compile(r"\d+ word starts? missing from (?:its|their) own tracks?.*$")
+
+
+def _onset_note(summary: str) -> str:
+    found = _ONSET_NOTE.search(summary)
+    return found.group(0) if found else ""
+
+
+def _full_state(ws: ProjectWorkspace) -> dict:
+    project = ws.project
+    return {
+        "words": [
+            [t.track_id, t.source_id, [w.model_dump() for w in t.words]]
+            for t in project.transcripts
+        ],
+        "comments": [c.model_dump(exclude={"created_at", "updated_at"}) for c in project.comments],
+        "clips": [c.model_dump() for c in project.clips],
+    }
+
+
+def _flag_comment_id(ws: ProjectWorkspace) -> str:
+    [comment] = [c for c in ws.project.comments if c.author == "Align tracks"]
+    return comment.id
+
+
+def _edit_flag_body(ws: ProjectWorkspace) -> None:
+    update_comment(ws.project, _flag_comment_id(ws), body="A person rewrote this flag.")
+
+
+def _delete_flag(ws: ProjectWorkspace) -> None:
+    ws.project.comments = [c for c in ws.project.comments if c.author != "Align tracks"]
+
+
+def _rename_speaker(ws: ProjectWorkspace) -> None:
+    track = ws.project.track_by_id("audra")
+    assert track is not None
+    track.speaker = "Audrey"
+
+
+def _edit_word(ws: ProjectWorkspace) -> None:
+    _audra_words(ws)[1].text = "So,"
+
+
+def _unrelated_comment(ws: ProjectWorkspace) -> None:
+    add_comment(ws.project, body="Nice take.", author="Host", timeline_start=3.0)
+
+
+def _arm_align_reuse(ws: ProjectWorkspace) -> None:
+    """Run until the reuse sidecars exist; the word is flagged and snapped by then."""
+    for _ in range(3):
+        _align(ws)
+    ws.reload()
+    assert _first_word(ws).snapped_from is not None
+    # Without the stored judgment the next run is not the cached path and parity proves nothing.
+    assert align_reuse.onset_sidecar_path(ws.project).is_file()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [_edit_flag_body, _delete_flag, _edit_word, _unrelated_comment],
+    ids=[
+        "onset-comment-edited",
+        "onset-comment-deleted",
+        "word-edited",
+        "unrelated-comment",
+    ],
+)
+def test_align_tracks_with_a_stored_judgment_equals_a_forced_full_run(
+    gated: tuple[ProjectWorkspace, float, float],
+    decodes: _Decodes,
+    change: Callable[[ProjectWorkspace], None],
+) -> None:
+    """The cached run decodes nothing; otherwise it would compare a full pass with a full pass.
+
+    (A speaker rename is in the key, so it decodes again: see the invalidation test.)
+    """
+    ws, _clipped, _normal = gated
+    _arm_align_reuse(ws)
+    change(ws)
+    ws.save()
+    before = ws.project.model_copy(deep=True)
+
+    decodes.count = 0
+    cached_summary = _align(ws)
+    assert decodes.count == 0
+    ws.reload()
+    cached = _full_state(ws)
+
+    restored = before.model_copy(deep=True)
+    ws.project.transcripts = restored.transcripts
+    ws.project.comments = restored.comments
+    ws.project.clips = restored.clips
+    ws.project.tracks = restored.tracks
+    ws.save()
+    directory = Path(ws.project.meta.workspace_dir) / "artifacts" / "alignment"
+    for name in ("reuse.json", "onsets.json"):
+        (directory / name).unlink(missing_ok=True)
+    full_summary = _align(ws)
+    ws.reload()
+
+    assert _onset_note(cached_summary) == _onset_note(full_summary)
+    assert cached == _full_state(ws)
+
+
+def test_a_failed_decode_stores_nothing_and_the_next_readable_run_flags_the_word(
+    gated: tuple[ProjectWorkspace, float, float], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws, clipped, _normal = gated
+    real = clipped_onsets.timeline_levels
+
+    def unreadable(*_args: Any, **_kwargs: Any) -> Any:
+        raise OSError(5, "transient read error")
+
+    monkeypatch.setattr(clipped_onsets, "timeline_levels", unreadable)
+    for _ in range(3):
+        _align(ws)
+    ws.reload()
+
+    assert not align_reuse.onset_sidecar_path(ws.project).exists()
+    assert _first_word(ws).snapped_from is None
+    assert _onset_comments(ws) == []
+
+    monkeypatch.setattr(clipped_onsets, "timeline_levels", real)
+    summary = _align(ws)
+    ws.reload()
+
+    assert "1 word start missing" in summary
+    assert _first_word(ws).snapped_from is not None and _first_word(ws).start > clipped
+    assert len(_onset_comments(ws)) == 1
