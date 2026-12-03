@@ -8,6 +8,13 @@ import {
   pieceTimelineEnd,
 } from "./clipTiming";
 
+function coversTimelineSec(clip: ClipRow, timelineSec: number): boolean {
+  return (
+    timelineSec + EPS >= clip.timeline_start &&
+    timelineSec + EPS < clip.timeline_end
+  );
+}
+
 /**
  * Map a timeline second to source media time via clip dual clocks.
  * Mirrors ``clip_timeline_point_to_source`` / SessionTimeline.timeline_to_source.
@@ -18,10 +25,7 @@ export function timelinePointToSource(
 ): number | null {
   // Half-open [timeline_start, timeline_end) so joins land on the next clip.
   for (const clip of clips) {
-    if (
-      timelineSec + EPS >= clip.timeline_start &&
-      timelineSec + EPS < clip.timeline_end
-    ) {
+    if (coversTimelineSec(clip, timelineSec)) {
       if (clip.timing) {
         const source =
           clipTimelineToSource(clip, timelineSec) ??
@@ -41,22 +45,27 @@ export function originalSourceSec(
   allowTimingHole: boolean,
 ): number | null {
   const mapped = timelinePointToSource(clips, timelineSec);
-  if (mapped !== null) return mapped;
+  if (mapped !== null || !allowTimingHole) return mapped;
 
-  const [clip] = clips;
-  if (
-    allowTimingHole &&
-    clips.length === 1 &&
-    clip?.source_id === null &&
-    clip.timing
-  ) {
-    const pieces = clipVirtualPieces(clip);
-    for (let i = 1; i < pieces.length; i += 1) {
-      const before = pieces[i - 1]!;
-      const after = pieces[i]!;
-      if (timelineSec >= pieceTimelineEnd(before) && timelineSec < after.tlA) {
-        return after.srcA;
-      }
+  const covering = clips.filter((clip) => coversTimelineSec(clip, timelineSec));
+  const [clip] = covering;
+  if (covering.length !== 1 || clip?.source_id !== null || !clip.timing) {
+    return null;
+  }
+
+  const pieces = clipVirtualPieces(clip);
+  for (let i = 1; i < pieces.length; i += 1) {
+    const before = pieces[i - 1]!;
+    const after = pieces[i]!;
+    if (timelineSec >= pieceTimelineEnd(before) && timelineSec < after.tlA) {
+      const mappedSourceEnd = Math.min(after.srcB, clip.source_end - EPS);
+      const reused = clips.some(
+        (other) =>
+          other !== clip &&
+          after.srcA < other.source_end - EPS &&
+          other.source_start - EPS < mappedSourceEnd,
+      );
+      return reused ? null : after.srcA;
     }
   }
   return null;
