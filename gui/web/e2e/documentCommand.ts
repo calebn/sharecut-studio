@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { type APIResponse, expect, type Page } from "@playwright/test";
 import { e2eProjectPath } from "./env";
 
 export async function postDocumentCommand(
@@ -47,14 +47,16 @@ export async function postHistoryMove(
 }
 
 /**
- * Waive the transcript-refine gate before an edit. The gate may be off in
- * this environment, so the response is not checked.
+ * Waives the transcript-refine gate for the given project (default the shared
+ * live project) and returns the response. The gate may be off in some
+ * environments, so callers that do not care about the result ignore it.
  */
 export async function waiveRefineGate(
   page: Page,
   reason: string,
-): Promise<void> {
-  await page.request.post("/api/transcript/refine/waive", {
-    data: { path: e2eProjectPath, reason },
+  projectPath = e2eProjectPath,
+): Promise<APIResponse> {
+  return page.request.post("/api/transcript/refine/waive", {
+    data: { path: projectPath, reason },
   });
 }

@@ -5,7 +5,7 @@ import {
   postHistoryMove,
   waiveRefineGate,
 } from "./documentCommand";
-import { assertDisposableE2eProject, e2eProjectPath } from "./env";
+import { withShareableProject } from "./shareableProject";
 import { openPanel, openProject } from "./stageNav";
 
 const CLIENT_ID = "e2e-edit-boundary-archive";
@@ -13,24 +13,32 @@ const CLIENT_ID = "e2e-edit-boundary-archive";
 test("rolling a cut seam from its pill restores an archived transcript word through history", async ({
   page,
 }) => {
-  assertDisposableE2eProject(e2eProjectPath);
-  await openProject(page, e2eProjectPath);
-  await expect(page.getByRole("heading", { level: 1 })).toContainText(
-    /aligned dialogue/i,
-  );
+  await withShareableProject(async (projectPath) => {
+    await openProject(page, projectPath);
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(
+      /aligned dialogue/i,
+    );
 
-  let applied = 0;
-  try {
-    await waiveRefineGate(page, "e2e edit boundary archive");
-    await postDocumentCommand(page, CLIENT_ID, "CutRange", {
-      mode: "ripple",
-      start: 5,
-      end: 15,
-    });
-    applied += 1;
+    const waived = await waiveRefineGate(
+      page,
+      "e2e edit boundary archive",
+      projectPath,
+    );
+    expect(waived.ok(), await waived.text()).toBe(true);
+    await postDocumentCommand(
+      page,
+      CLIENT_ID,
+      "CutRange",
+      {
+        mode: "ripple",
+        start: 5,
+        end: 15,
+      },
+      projectPath,
+    );
 
     const afterCutResponse = await page.request.get(
-      `/api/project?path=${encodeURIComponent(e2eProjectPath)}&phase=full`,
+      `/api/project?path=${encodeURIComponent(projectPath)}&phase=full`,
     );
     expect(afterCutResponse.ok()).toBe(true);
     const afterCut = (await afterCutResponse.json()) as ProjectView;
@@ -92,13 +100,12 @@ test("rolling a cut seam from its pill restores an archived transcript word thro
     await page.mouse.up();
     const roll = await rollResponse;
     expect(roll.ok()).toBe(true);
-    applied += 1;
     expect(rolls).toHaveLength(1);
     expect(rolls[0]?.delta_sec).toBeCloseTo(1.5, 1);
 
     await page.reload();
     const rolledResponse = await page.request.get(
-      `/api/project?path=${encodeURIComponent(e2eProjectPath)}&phase=full`,
+      `/api/project?path=${encodeURIComponent(projectPath)}&phase=full`,
     );
     expect(rolledResponse.ok()).toBe(true);
     const rolled = (await rolledResponse.json()) as ProjectView;
@@ -122,11 +129,10 @@ test("rolling a cut seam from its pill restores an archived transcript word thro
         .first(),
     ).toBeVisible();
 
-    await postHistoryMove(page, CLIENT_ID, "UndoHistory");
-    applied -= 1;
+    await postHistoryMove(page, CLIENT_ID, "UndoHistory", projectPath);
     await page.reload();
     const undoneResponse = await page.request.get(
-      `/api/project?path=${encodeURIComponent(e2eProjectPath)}&phase=full`,
+      `/api/project?path=${encodeURIComponent(projectPath)}&phase=full`,
     );
     expect(undoneResponse.ok()).toBe(true);
     const undone = (await undoneResponse.json()) as ProjectView;
@@ -151,11 +157,10 @@ test("rolling a cut seam from its pill restores an archived transcript word thro
       "undo restores dissatisfied in the cutaway archive preview",
     ).toBe(true);
 
-    await postHistoryMove(page, CLIENT_ID, "RedoHistory");
-    applied += 1;
+    await postHistoryMove(page, CLIENT_ID, "RedoHistory", projectPath);
     await page.reload();
     const redoneResponse = await page.request.get(
-      `/api/project?path=${encodeURIComponent(e2eProjectPath)}&phase=full`,
+      `/api/project?path=${encodeURIComponent(projectPath)}&phase=full`,
     );
     expect(redoneResponse.ok()).toBe(true);
     const redone = (await redoneResponse.json()) as ProjectView;
@@ -171,9 +176,5 @@ test("rolling a cut seam from its pill restores an archived transcript word thro
       redoneWord,
       "redo restores dissatisfied as an active mappable word",
     ).toBeTruthy();
-  } finally {
-    for (let index = 0; index < applied; index += 1) {
-      await postHistoryMove(page, CLIENT_ID, "UndoHistory");
-    }
-  }
+  });
 });
