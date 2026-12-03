@@ -588,13 +588,14 @@ export function useAudioTransport(enabled = true): void {
     }
 
     let cancelled = false;
+    const gapGains = siblingGapGain.current;
     const inSiblingHole = new WeakSet<HTMLAudioElement>();
     const resumingSibling = new WeakMap<HTMLAudioElement, number>();
     const setSiblingGain = (el: HTMLAudioElement, gain: number) => {
-      const previous = siblingGapGain.current.get(el) ?? 1;
+      const previous = gapGains.get(el) ?? 1;
       if (gain === previous) return;
-      if (gain === 1) siblingGapGain.current.delete(el);
-      else siblingGapGain.current.set(el, gain);
+      if (gain === 1) gapGains.delete(el);
+      else gapGains.set(el, gain);
       el.volume = (nominalVolume.current.get(el) ?? 1) * gain;
     };
     const runEvents = new AbortController();
@@ -827,7 +828,7 @@ export function useAudioTransport(enabled = true): void {
     return () => {
       cancelled = true;
       runEvents.abort();
-      for (const el of siblingGapGain.current.keys()) setSiblingGain(el, 1);
+      for (const el of gapGains.keys()) setSiblingGain(el, 1);
       if (rafRef.current != null) {
         cancelAnimationFrame(rafRef.current);
         rafRef.current = null;
