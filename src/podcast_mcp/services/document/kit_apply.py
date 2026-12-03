@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import hashlib
+import json
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -10,11 +12,14 @@ from pydantic import BaseModel
 
 from podcast_mcp.edits.segment_insert import timeline_end
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.segments.kit import KitStore
-from podcast_mcp.segments.kit_summary import resolve_kit
+from podcast_mcp.segments.kit import KitFile, KitStore
+from podcast_mcp.segments.kit_summary import ResolvedEntry, resolve_kit
 from podcast_mcp.segments.store import SegmentStore
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document.segment_insert import preview_segment_insert_on
+from podcast_mcp.services.document.segment_insert import (
+    preview_segment_insert_on,
+    timeline_revision,
+)
 from podcast_mcp.services.document.segment_insert_results import SegmentInsertApplied
 from podcast_mcp.services.document_sync import submit_segment_insert
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
@@ -22,6 +27,25 @@ from podcast_mcp.util.coded_error import CodedError, CodedValueError
 
 def _end(project: EpisodeProject) -> float:
     return float(timeline_end(project))
+
+
+def _plan_token(kit: KitFile, entries: Sequence[ResolvedEntry], revision: str) -> str:
+    plan = (
+        revision,
+        kit.id,
+        kit.version,
+        kit.content_sha256,
+        [(entry.version, entry.content_sha256) for entry in entries],
+    )
+    digest = hashlib.sha256(json.dumps(plan, separators=(",", ":")).encode()).hexdigest()
+    return f"kit-plan-{digest}"
+
+
+def _stale_plan() -> CodedValueError:
+    return CodedValueError(
+        "The show kit plan changed. Run the dry run again and review what will move before applying.",
+        code="kit_plan_changed",
+    )
 
 
 class KitApplyFailedError(CodedError, OSError):
@@ -40,11 +64,14 @@ class KitApplyReport(BaseModel):
     dry_run: bool
     entries: list[dict[str, Any]]
     undo_steps: int | None = None
+    plan_token: str | None = None
 
     def wire(self) -> Mapping[str, Any]:
         data = self.model_dump()
         if self.undo_steps is None:
             data.pop("undo_steps")
+        if self.plan_token is None:
+            data.pop("plan_token")
         return data
 
 
@@ -53,6 +80,7 @@ def submit_kit_apply(
     kit_id: str,
     *,
     dry_run: bool = False,
+    expected_plan_token: str | None = None,
     client_id: str = "mcp-agent",
 ) -> KitApplyReport:
     """Apply a show kit to an episode, one ``InsertSegment`` per entry, in the kit's order.
@@ -69,14 +97,22 @@ def submit_kit_apply(
     runs, so ``end`` is the end after the earlier entries have rippled. Each entry is its own
     undo step (there is no compound document command), so undoing a whole kit takes one
     ``history_undo`` per entry. A dry run is that copy run and nothing else: it writes
-    nothing, not even a legacy file rename. Errors: ``kit_unknown``, ``kit_segment_missing``,
-    ``kit_apply_failed``, plus those of :func:`submit_segment_insert`.
+    nothing, not even a legacy file rename. It reports a ``plan_token`` for the initial
+    timeline and the resolved kit. Pass it back as ``expected_plan_token`` to refuse a
+    changed plan before the first entry; only the timeline is rechecked under that
+    entry's document lock. A dry run ignores the expected token. Errors: ``kit_unknown``,
+    ``kit_segment_missing``, ``kit_plan_changed``, ``kit_apply_failed``, plus those of
+    :func:`submit_segment_insert`.
     """
     kits = KitStore()
     segments = SegmentStore()
     kit = kits.get(kit_id)
     resolved = resolve_kit(kit, segments)
     ws = ProjectWorkspace.open(project_path, adopt=False)
+    revision = timeline_revision(ws.project) if dry_run or expected_plan_token is not None else None
+    plan_token = _plan_token(kit, resolved, revision) if revision is not None else None
+    if not dry_run and expected_plan_token is not None and expected_plan_token != plan_token:
+        raise _stale_plan()
     trial = ws.project.model_copy(deep=True)
     before = _end(trial)
     previews: list[dict[str, Any]] = []
@@ -102,6 +138,7 @@ def submit_kit_apply(
             timeline_duration_after_sec=_end(trial),
             dry_run=True,
             entries=previews,
+            plan_token=plan_token,
         )
     applied: list[dict[str, Any]] = []
     for position, item in enumerate(resolved, start=1):
@@ -113,8 +150,11 @@ def submit_kit_apply(
                 version=item.version,
                 client_id=client_id,
                 placement="ripple",
+                expected_revision=revision if position == 1 else None,
             )
         except CodedError as exc:
+            if position == 1 and revision is not None and exc.code == "segment_timeline_changed":
+                raise _stale_plan() from exc
             raise _entry_error(
                 exc, position, len(resolved), item.entry.label(), len(applied)
             ) from exc
