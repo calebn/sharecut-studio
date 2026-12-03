@@ -546,7 +546,7 @@ Each palette option's accessible name contains its full visible text in order:
 command label, category while searching, shortcut, and collision note or
 unavailable reason. Spaces separate these fragments. The command label stays
 first, and the shortcut and note are not repeated as an accessible description.
-Search keeps focus while the arrow keys move through every option, including
+While Search has focus (after a mouse or pen open, or once it is tapped), the arrow keys move through every option, including
 unavailable commands; Enter runs only an available command.
 
 Store reads: read the DAW store only through `useDaw(selector)` (`state/useDaw.ts`, which wraps `useDawStore(useShallow(selector))`) or `useDawStore(selector)`. Use `pickDaw("projectPath", "isPlaying")` at module scope for plain field selectors. Pass literal key arguments; governance rejects computed arguments and checks literal hot-field keys against its allowlist. Use a custom `useDaw` selector for conditional projections of store values. Select exactly the values the component uses. Build derived arrays and objects outside the selector with `useMemo`; fresh nested values defeat the one-level `useShallow` comparison. Fresh top-level projections of unchanged store values keep their selected reference. The governance test fails on whole-store reads: `useDaw()` / `useDawStore()` with no selector, or an inline arrow identity selector such as `(s) => s` / `(s: DawState) => s` (also inside `useShallow(...)`). In tests, mock `useDaw` as `(sel) => sel(mockState)`.

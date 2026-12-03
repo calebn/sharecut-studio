@@ -16,9 +16,9 @@ The More hub was removed. Its destinations:
 In Commands and shortcuts, each option's accessible name starts with the command
 label, followed by its visible category during search, shortcut, and collision
 note or unavailable reason. Spaces separate the fragments. The shortcut and note
-appear once in the name. Opened after a touch (the last pointer), or on a touch-first screen, Close
-has focus and Search waits for a tap, so the keyboard stays down; after a mouse
-or pen Search starts focused. While Search
+appear once in the name. Focus follows the last pointer. Opened after a touch, or on a touch-first screen
+before any pointer event, Close has focus and Search waits for a tap, so the
+keyboard stays down; after a mouse or pen Search starts focused. While Search
 has focus the arrow keys move through all commands, including unavailable ones;
 Enter runs only an available command.
 
