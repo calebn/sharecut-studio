@@ -283,6 +283,67 @@ test("unambiguous touches never open the chooser", async ({
 });
 
 /** What a pick changes: selection, selected join, focus. */
+test("chips of different kinds draw different icons over a clip edge", async ({
+  page,
+}, info) => {
+  const cdp = await page.context().newCDPSession(page);
+  await openProject(page, projectPath);
+  await buildFixture(page);
+  await openTimeline(page, "phone", "dark");
+  type Chip = { kind: string; icon: string; size: number[] };
+  const rows: { zoom: number; cluster: string; chips: Chip[] }[] = [];
+  const iconOf = new Map<string, string>();
+  for (const zoom of ZOOMS) {
+    await setZoom(page, zoom);
+    for (const cluster of ["edge", "join-point"] as const) {
+      const at = await clusterPoint(page, cluster);
+      await touch(cdp, "touchStart", [at]);
+      await page.clock.runFor(HOLD_MS);
+      const opened = (await chooser(page).count()) > 0;
+      const read: Chip[] = opened
+        ? await chips(page).evaluateAll((els) =>
+            els.map((el) => ({
+              kind: el.getAttribute("data-kind") ?? "",
+              icon:
+                [...(el.querySelector("svg")?.classList ?? [])].find((c) =>
+                  c.startsWith("lucide-"),
+                ) ?? "",
+              size: [
+                (el as HTMLElement).offsetWidth,
+                (el as HTMLElement).offsetHeight,
+              ],
+            })),
+          )
+        : [];
+      if (opened && zoom === 0 && cluster === "edge") {
+        await shot(info, page, "phone-edge-distinct-chips-dark");
+      }
+      await touch(cdp, "touchEnd");
+      await page.clock.runFor(250);
+      await page.keyboard.press("Escape");
+      rows.push({ zoom, cluster, chips: read });
+      for (const chip of read) {
+        const seen = iconOf.get(chip.kind);
+        expect(seen === undefined || seen === chip.icon).toBe(true);
+        iconOf.set(chip.kind, chip.icon);
+      }
+    }
+  }
+  json(info, "chip-icons", rows);
+  const icons = [...iconOf.values()];
+  expect(new Set(icons).size).toBe(icons.length);
+  const edge = rows.find((r) => r.zoom === 0 && r.cluster === "edge");
+  const edgeKinds = (edge?.chips ?? [])
+    .map((chip) => chip.kind)
+    .filter((kind) =>
+      ["trim-start", "trim-end", "fade-in", "fade-out"].includes(kind),
+    );
+  expect(edgeKinds.length).toBeGreaterThanOrEqual(2);
+  for (const row of rows) {
+    for (const chip of row.chips) expect(chip.size).toEqual([44, 44]);
+  }
+});
+
 test("each chip picks its own target", async ({ page }, info) => {
   const cdp = await page.context().newCDPSession(page);
   await openProject(page, projectPath);

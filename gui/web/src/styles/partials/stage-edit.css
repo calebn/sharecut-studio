@@ -704,6 +704,44 @@ html[data-frame-short] .edit-dock {
   translate: -50% 0;
 }
 
+.edit-target-chooser {
+  --edit-chooser-tag-overhang: 0.625rem;
+  --edit-chooser-tag-ring-width: 0.0625rem;
+}
+
+.edit-target-chooser-tag {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 50%;
+  translate: -50% -50%;
+  max-inline-size: calc(var(--edit-chooser-chip, var(--touch-min)) + 0.25rem);
+  padding: 0 var(--space-1);
+  overflow: hidden;
+  border: var(--edit-chooser-tag-ring-width) solid var(--edit-chooser-ring);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-overlay);
+  color: var(--color-text-on-overlay);
+  font-size: var(--font-size-caption);
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.edit-target-chooser[data-placement="below"] .edit-target-chooser-tag {
+  inset-block: auto 0;
+  translate: -50% 50%;
+}
+
+.edit-target-chooser[data-tagged] .edit-target-chooser-caption {
+  translate: -50% calc(-100% - var(--edit-chooser-tag-overhang));
+}
+
+.edit-target-chooser[data-placement="below"][data-tagged]
+  .edit-target-chooser-caption {
+  translate: -50% var(--edit-chooser-tag-overhang);
+}
+
 @media (forced-colors: active) {
   .edit-target-chooser {
     --edit-chooser-ink: Highlight;
@@ -712,5 +750,16 @@ html[data-frame-short] .edit-dock {
   .edit-target-chooser-chip.is-over {
     outline: var(--focus-ring-width) solid var(--edit-chooser-ink);
     outline-offset: var(--focus-ring-offset);
+  }
+
+  .edit-target-chooser {
+    --edit-chooser-tag-ink: CanvasText;
+    --edit-chooser-tag-ground: Canvas;
+  }
+
+  .edit-target-chooser-tag {
+    border-color: var(--edit-chooser-tag-ink);
+    background: var(--edit-chooser-tag-ground);
+    color: var(--edit-chooser-tag-ink);
   }
 }

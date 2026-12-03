@@ -805,3 +805,79 @@ test("Stages/Edit/TargetChooser: Left, Right, Home and End move between chips, E
   await expect(page.getByRole("menu")).toHaveCount(0);
   await expect(readout(page)).toHaveAttribute("data-cancels", "2");
 });
+
+type TagBox = { left: number; right: number; top: number; bottom: number };
+
+/** Measures the chips, tags and caption of an envelope-point chooser story. */
+async function taggedFan(
+  browser: import("@playwright/test").Browser,
+  id: string,
+  width: number,
+) {
+  const { context, page } = await touchPage(browser, id, width);
+  await expect(page.getByRole("menu")).toBeVisible();
+  const surface = await box(page);
+  const measured = await page.evaluate(() => {
+    const rect = (el: Element): TagBox => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+    };
+    const caption = document.querySelector(".edit-target-chooser-caption");
+    return {
+      tags: [...document.querySelectorAll(".edit-target-chooser-tag")].map(
+        rect,
+      ),
+      caption: caption ? rect(caption) : null,
+      chips: [...document.querySelectorAll("[data-target-id]")].map((chip) => ({
+        width: (chip as HTMLElement).offsetWidth,
+        height: (chip as HTMLElement).offsetHeight,
+      })),
+    };
+  });
+  await context.close();
+  return { surface, ...measured };
+}
+
+const overlaps = (a: TagBox, b: TagBox) =>
+  a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+for (const width of [320, 390]) {
+  test(`Stages/Edit/TargetChooser draws envelope-point tags inside the 16 px gutters and clear of the caption and each other in a ${width} px phone`, async ({
+    browser,
+  }) => {
+    const fan = await taggedFan(browser, `${CHOOSER}--envelope-points`, width);
+    expect(fan.tags).toHaveLength(2);
+    expect(fan.caption).not.toBeNull();
+    for (const tag of fan.tags) {
+      expect(tag.left - fan.surface.x).toBeGreaterThanOrEqual(16);
+      expect(
+        fan.surface.x + fan.surface.width - tag.right,
+      ).toBeGreaterThanOrEqual(16);
+      expect(overlaps(tag, fan.caption as TagBox)).toBe(false);
+    }
+    expect(overlaps(fan.tags[0], fan.tags[1])).toBe(false);
+    for (const chip of fan.chips)
+      expect([chip.width, chip.height]).toEqual([44, 44]);
+  });
+}
+
+test("Stages/Edit/TargetChooser draws envelope-point tags below a point near the top at a 24 px root inside the gutters and clear of the caption", async ({
+  browser,
+}) => {
+  const fan = await taggedFan(
+    browser,
+    `${CHOOSER}--envelope-points-below`,
+    393,
+  );
+  expect(fan.tags).toHaveLength(2);
+  expect(fan.caption).not.toBeNull();
+  for (const tag of fan.tags) {
+    expect(tag.left - fan.surface.x).toBeGreaterThanOrEqual(16);
+    expect(
+      fan.surface.x + fan.surface.width - tag.right,
+    ).toBeGreaterThanOrEqual(16);
+    expect(overlaps(tag, fan.caption as TagBox)).toBe(false);
+  }
+  // F4: chips overlap at 200% text
+  for (const chip of fan.chips) expect(chip.width).toBe(chip.height);
+});

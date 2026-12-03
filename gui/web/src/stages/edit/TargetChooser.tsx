@@ -32,6 +32,12 @@ export type ChooserTarget = {
   trackColorIndex: number;
   /** The caption while the finger is over this chip. */
   label: string;
+  /**
+   * A few characters drawn on the chip's outer edge to tell it from a chip of
+   * the same kind. The host sets it only when the kind repeats in the fan. Not
+   * spoken: the label already carries it.
+   */
+  tag?: string;
 };
 
 export type TargetChooserProps = {
@@ -113,11 +119,19 @@ function Fan({ targets, anchor, bounds, over, onPick, onCancel }: FanProps) {
       tabIndex={-1}
       className="edit-target-chooser"
       data-placement={layout.placement}
+      data-tagged={shown.some((target) => target.tag) ? "" : undefined}
       style={panelStyle}
       onBlur={leave}
     >
       {shown.map((target, index) => {
         const center = layout.centers[index];
+        const kindName = KIND_NAMES[target.kind];
+        const text = target.label.trim();
+        const name = !text
+          ? kindName
+          : text.startsWith(`${kindName} at `)
+            ? text
+            : `${kindName}, ${text}`;
         const style: CSSProperties & Record<"--edit-chooser-ring", string> = {
           left: center.x,
           top: center.y,
@@ -129,22 +143,24 @@ function Fan({ targets, anchor, bounds, over, onPick, onCancel }: FanProps) {
             type="button"
             role="menuitem"
             tabIndex={-1}
-            aria-label={
-              target.label.trim()
-                ? `${KIND_NAMES[target.kind]}, ${target.label}`
-                : KIND_NAMES[target.kind]
-            }
+            aria-label={name}
             className={
               target.id === over
                 ? "edit-target-chooser-chip is-over"
                 : "edit-target-chooser-chip"
             }
             data-over={target.id === over ? "" : undefined}
+            data-kind={target.kind}
             {...{ [TARGET_ID_ATTR]: target.id }}
             style={style}
             onClick={() => pick(target.id)}
           >
             <SystemIcon name={KIND_ICONS[target.kind]} size={20} />
+            {target.tag ? (
+              <span className="edit-target-chooser-tag" aria-hidden="true">
+                {target.tag}
+              </span>
+            ) : null}
           </button>
         );
       })}
@@ -165,8 +181,10 @@ function Fan({ targets, anchor, bounds, over, onPick, onCancel }: FanProps) {
  * The touch target chooser (spec-edit POP-CHOOSER): a fan of round chips,
  * 44 px at the 16 px root, up to `--touch-min` at larger text and less in a
  * narrow or short box, one per object
- * under a long-press, each with its kind's icon in a ring of its track's
- * colour. A leaf view on plain data: it reads no store and runs no command,
+ * under a long-press, each with its kind's icon (a clip's edge handles draw
+ * the edge itself: trim start and end, fade in and out) in a ring of its
+ * track's colour. When the host marks chips with a short `tag` (envelope points
+ * of one fan), it is drawn on the chip's outer edge. A leaf view on plain data: it reads no store and runs no command,
  * and it owns no gesture. The host holds the press, reports the chip under the
  * finger as `over` (by `data-target-id`), calls `onPick(id)` on a lift over a
  * chip and `onCancel()` on a lift anywhere else.
