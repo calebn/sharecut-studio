@@ -868,6 +868,32 @@ describe("the looking-in line under the Declined bar", () => {
     }
   }
 
+  for (const width of [512, 528]) {
+    for (const direction of ["ltr", "rtl"]) {
+      it(`keeps the long notice reachable at ${width}x260, 200% text, ${direction}`, async () => {
+        document.documentElement.style.fontSize = "200%";
+        document.documentElement.dir = direction;
+        try {
+          const room = await declinedRoom(
+            "guest",
+            width,
+            260,
+            "phone-landscape",
+            99,
+          );
+          const notice = room.querySelector(
+            ".sys-declined-looking-in",
+          ) as Element;
+          expect(rect(notice).top).toBeGreaterThanOrEqual(0);
+          expect(rect(notice).bottom).toBeLessThanOrEqual(260);
+        } finally {
+          document.documentElement.style.fontSize = "";
+          document.documentElement.removeAttribute("dir");
+        }
+      });
+    }
+  }
+
   for (const [width, height] of [
     [390, 844],
     [320, 568],
