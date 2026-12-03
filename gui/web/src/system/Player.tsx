@@ -1,5 +1,6 @@
 import {
   type CSSProperties,
+  type MouseEvent,
   type PointerEvent as ReactPointerEvent,
   type RefObject,
   useEffect,
@@ -75,7 +76,7 @@ export type PlayerProps = {
   /** Play cannot start: it is aria-disabled and `status` is its description. */
   playUnavailable?: boolean;
   hearOriginal?: boolean;
-  solo?: string;
+  solo?: { label: string; detail: string };
   following?: {
     name: string;
     colorIndex: number;
@@ -124,6 +125,7 @@ export type PlayerProps = {
   onChapter?: (index: number) => void;
   /** The "×" on the Following pill. */
   onUnfollow?: () => void;
+  onClearSolo?: () => void;
 };
 
 function Skip({
@@ -154,8 +156,15 @@ function Play({
   following,
   playUnavailable,
   statusId,
+  soloId,
+  solo,
+  guest,
   onPlayPause,
-}: PlayerProps & { statusId: string }) {
+}: PlayerProps & { statusId: string; soloId: string }) {
+  const describedBy =
+    [playUnavailable ? statusId : "", solo && !guest ? soloId : ""]
+      .filter(Boolean)
+      .join(" ") || undefined;
   const style = following
     ? ({
         "--sys-follow": presenceColorVar(following.colorIndex),
@@ -176,7 +185,7 @@ function Play({
         onClick={onPlayPause}
         aria-busy={state === "loading" ? true : undefined}
         aria-disabled={playUnavailable || undefined}
-        aria-describedby={playUnavailable ? statusId : undefined}
+        aria-describedby={describedBy}
       />
       {state === "loading" ? (
         <SystemIcon
@@ -191,7 +200,9 @@ function Play({
 }
 
 /** Back 15 s, Play and forward 15 s: the same trio in the bar and the expanded form. */
-function PlayCluster(props: PlayerProps & { statusId: string }) {
+function PlayCluster(
+  props: PlayerProps & { statusId: string; soloId: string },
+) {
   return (
     <>
       <Skip seconds={-SKIP_SEC} onSkip={props.onSkip} />
@@ -276,14 +287,24 @@ function StatusLine({
  * hides and the glyph stays; the text is still read.
  */
 function StatePills({
+  soloId,
   solo,
   state,
   errorLabel = "Audio error",
   guest,
   following,
   onUnfollow,
+  onClearSolo,
   onRetry,
-}: PlayerProps) {
+}: PlayerProps & { soloId: string }) {
+  const clearSolo = (event: MouseEvent<HTMLButtonElement>) => {
+    const button = event.currentTarget;
+    const host = button.closest(".sys-player-host, .sys-player--expanded");
+    onClearSolo?.();
+    host
+      ?.querySelector<HTMLElement>(".sys-play-btn")
+      ?.focus({ preventScroll: true });
+  };
   return (
     <>
       <span className="sr-only" aria-live="polite" data-follow-detail>
@@ -315,12 +336,25 @@ function StatePills({
         </Pill>
       ) : null}
       {solo && !guest ? (
-        <Pill
-          className="sys-player-pill sys-player-solo"
-          title={`Solo ${solo}`}
-        >
+        <span id={soloId} hidden>
+          {solo.detail}
+        </span>
+      ) : null}
+      {solo && !guest ? (
+        <Pill className="sys-player-pill sys-player-solo" title={solo.detail}>
           <SystemIcon name="headphones" size={12} />
-          <span className="sys-player-pill-text">Solo {solo}</span>
+          <span className="sys-player-pill-text">Solo {solo.label}</span>
+          {onClearSolo ? (
+            <button
+              type="button"
+              className="sys-pill-x"
+              aria-label="Clear solo"
+              title="Clear solo"
+              onClick={clearSolo}
+            >
+              <SystemIcon name="x" size={12} />
+            </button>
+          ) : null}
         </Pill>
       ) : null}
       {state === "mix-updating" ? (
@@ -585,7 +619,7 @@ function Dock(
             <span className="sys-listen-dock-chapter">{centre}</span>
           ) : null}
           <SpeedReason speed={props.speed} id={props.speedReasonId} />
-          <StatePills {...props} />
+          <StatePills {...props} soloId={props.statusId} />
         </div>
         {duration === undefined || duration > 0 ? (
           <span className="sys-listen-dock-total sys-player-total">
@@ -605,7 +639,7 @@ function Dock(
             </button>
           ) : null}
           <div className="sys-listen-dock-cluster">
-            <PlayCluster {...props} />
+            <PlayCluster {...props} soloId={props.statusId} />
           </div>
           <SpeedButton speed={props.speed} reasonId={props.speedReasonId} />
           {props.onComment ? (
@@ -631,6 +665,7 @@ export function Player(props: PlayerProps) {
   const headingId = useId();
   const statusId = useId();
   const speedReasonId = useId();
+  const soloId = useId();
   const barToggleRef = useRef<HTMLButtonElement>(null);
   const expandRef = useRef<HTMLButtonElement>(null);
   const barHostRef = useRef<HTMLDivElement>(null);
@@ -685,7 +720,7 @@ export function Player(props: PlayerProps) {
     const sideStatus = (
       <>
         <StatusLine status={props.status} id={statusId} />
-        <StatePills {...props} />
+        <StatePills {...props} soloId={soloId} />
       </>
     );
     return (
@@ -741,7 +776,7 @@ export function Player(props: PlayerProps) {
             <SpeedReason speed={props.speed} id={speedReasonId} />
           </div>
           <div className="sys-player-center">
-            <PlayCluster {...props} statusId={statusId} />
+            <PlayCluster {...props} statusId={statusId} soloId={soloId} />
           </div>
           <div className="sys-player-right">
             {guest ? null : (
@@ -826,10 +861,10 @@ export function Player(props: PlayerProps) {
         <CutsPill cuts={props.cuts} />
         <SpeedReason speed={props.speed} id={speedReasonId} />
         <StatusLine status={props.status} id={statusId} />
-        <StatePills {...props} />
+        <StatePills {...props} soloId={soloId} />
       </p>
       <div className="sys-player-center sys-player-center--large">
-        <PlayCluster {...props} statusId={statusId} />
+        <PlayCluster {...props} statusId={statusId} soloId={soloId} />
       </div>
       <div className="sys-player-actions">
         <SpeedButton speed={props.speed} reasonId={speedReasonId} />

@@ -297,6 +297,55 @@ test("System/Player follow pill X has a 44 px hit area at 800", async ({
   expect(reach).toBe(true);
 });
 
+test("System/Player Clear solo has a 44 px hit area at 800", async ({
+  page,
+}) => {
+  await open(page, "system-player--soloed", 800);
+  const x = page.getByRole("button", { name: "Clear solo", exact: true });
+  await expect(x).toBeVisible();
+  const reach = await x.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const half =
+      (21 * parseFloat(getComputedStyle(document.documentElement).fontSize)) /
+      16;
+    return [
+      [half, 0],
+      [-half, 0],
+      [0, half],
+      [0, -half],
+    ].every(([dx, dy]) => {
+      const hit = document.elementFromPoint(
+        r.left + r.width / 2 + dx,
+        r.top + r.height / 2 + dy,
+      );
+      return hit === el || el.contains(hit);
+    });
+  });
+  expect(reach).toBe(true);
+});
+
+test("System/Player Clear solo stays clear of Stop following at 1280", async ({
+  page,
+}) => {
+  await open(page, "system-player--following-partial", 1280);
+  await expect(page.locator(".sys-player")).toBeVisible();
+  await emit(page, "updateStoryArgs", {
+    storyId: "system-player--following-partial",
+    updatedArgs: storyArgs(BAR_STATES.followsolomixstale),
+  });
+  const stop = page.getByRole("button", { name: /^Stop following/ });
+  const clear = page.getByRole("button", { name: "Clear solo", exact: true });
+  await expect(stop).toBeVisible();
+  await expect(clear).toBeVisible();
+  const [a, b] = await Promise.all([stop.boundingBox(), clear.boundingBox()]);
+  if (!a || !b) throw new Error("A pill X did not render");
+  const rem = await page.evaluate(() =>
+    parseFloat(getComputedStyle(document.documentElement).fontSize),
+  );
+  const centres = Math.abs(a.x + a.width / 2 - (b.x + b.width / 2));
+  expect(centres).toBeGreaterThanOrEqual((44 * rem) / 16);
+});
+
 test("System/Player error pill and Retry stay clear of Play and the skips (#2576)", async ({
   page,
 }) => {
@@ -375,6 +424,10 @@ const FOLLOWING = {
   colorIndex: 1,
   detail: "in Pipeline (host-only) · auditioning FX",
 };
+const SOLO = {
+  label: "Rosa",
+  detail: "Solo Rosa. Other tracks are silent for you only.",
+};
 const MS = { time: "12:04.250", total: "52:10.000" };
 const HOURS = { time: "00:12:04.250", total: "01:02:52.000" };
 const HOST = { hearMenu: { mode: "mix" } };
@@ -398,6 +451,7 @@ const BAR_STATES: Record<string, BarArgs> = {
   followerrstale: { ...followErr, ...STALE },
   followmix: followMix,
   followmixstale: { ...followMix, ...STALE },
+  followsolomixstale: { ...followMix, ...STALE, solo: SOLO },
   ratemixstale: hostBar({ rate: 2, state: "mix-updating", ...STALE }),
   guesterr: {
     ...MS,
@@ -439,8 +493,9 @@ function storyArgs(args: BarArgs, withSpeed = true): BarArgs {
 /** The Status pills the bar draws for these props, to know when the story has caught up. The speed button is a button, not a pill. */
 function pillCount(args: BarArgs) {
   return (
-    (["cuts", "following", "status"] as const).filter((key) => key in args)
-      .length + (args.state ? 1 : 0)
+    (["cuts", "following", "status", "solo"] as const).filter(
+      (key) => key in args && !(key === "solo" && args.guest === true),
+    ).length + (args.state ? 1 : 0)
   );
 }
 
@@ -487,6 +542,7 @@ const measureBar = () => {
       [".sys-player-comment", "comment"],
       [".sys-player-cuts", "cuts"],
       [".sys-player-following", "following"],
+      [".sys-player-solo", "solo"],
       [".sys-player-mix", "updating mix"],
       [".sys-player-speed", "speed"],
       [".sys-pill--danger", "audio error"],
@@ -574,7 +630,9 @@ const measureBar = () => {
           r.top + r.height / 2 + dy,
         );
         if (hit !== stop && !stop.contains(hit))
-          problems.push(`Stop following is not reachable at ${dx}, ${dy}`);
+          problems.push(
+            `${pill.matches(".sys-player-solo") ? "Clear solo" : "Stop following"} is not reachable at ${dx}, ${dy}`,
+          );
       }
     }
   }
@@ -868,6 +926,10 @@ const FACTORS: [string, BarArgs][][] = [
     ["nofollow", {}],
     ["follow", { following: FOLLOWING }],
     ["longfollow", { following: { ...FOLLOWING, name: "Rosalind-Margaret" } }],
+  ],
+  [
+    ["nosolo", {}],
+    ["solo", { solo: { ...SOLO, label: "Rosalind-Margaret" } }],
   ],
   [
     ["idle", {}],
@@ -1310,7 +1372,7 @@ for (const withSpeed of [true, false]) {
             gone(".sys-player-speed, .sys-player-speed-reason"),
             gone(".sys-player-hear-more"),
             gone(
-              ".sys-player-following, .sys-player-mix, .sys-player-status, .sys-pill-x",
+              ".sys-player-following, .sys-player-solo, .sys-player-mix, .sys-player-status, .sys-pill-x",
             ),
           ];
         },
@@ -1347,11 +1409,15 @@ async function phoneBar(page: PlayerPage, args: BarArgs, withSpeed = true) {
   return host;
 }
 
-for (const name of ["Back 15 seconds", "Stop following Rosa"]) {
+for (const [name, state] of [
+  ["Back 15 seconds", "followmixstale"],
+  ["Stop following Rosa", "followmixstale"],
+  ["Clear solo", "followsolomixstale"],
+] as const) {
   test(`System/Player keeps keyboard focus when fit hides ${name} (#3998)`, async ({
     page,
   }) => {
-    const host = await wideBar(page, BAR_STATES.followmixstale);
+    const host = await wideBar(page, BAR_STATES[state]);
     const control = host.getByRole("button", { name, exact: true });
     await expect(control).toBeVisible();
     await control.focus();

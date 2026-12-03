@@ -37,7 +37,11 @@ describe("barFitKey", () => {
       "playback speed reason",
       { speed: { rate: 1, disabledReason: "Following Maya." } },
     ],
-    ["solo label", { solo: "Cal" }],
+    ["solo label", { solo: { label: "Cal" } }],
+    [
+      "solo clear button",
+      { solo: { label: "Cal" }, onClearSolo: () => undefined },
+    ],
     ["player state", { state: "error" }],
     ["error label", { errorLabel: "Audio failed to load" }],
     ["status message", { status: "Mix out of date" }],
@@ -52,6 +56,19 @@ describe("barFitKey", () => {
 
   it.each(updateCases)("changes when %s changes", (_label, update) => {
     expect(barFitKey({ ...props, ...update })).not.toBe(barFitKey(props));
+  });
+
+  it("changes when the solo's clear button appears", () => {
+    const solo = { label: "Cal" };
+    expect(
+      barFitKey({ ...props, solo, onClearSolo: () => undefined }),
+    ).not.toBe(barFitKey({ ...props, solo }));
+  });
+
+  it("keeps the key when only the solo detail changes", () => {
+    const before = { ...props, solo: { label: "Cal", detail: "Solo Cal." } };
+    const after = { ...props, solo: { label: "Cal", detail: "Solo Cal and." } };
+    expect(barFitKey(after)).toBe(barFitKey(before));
   });
 
   it("keeps the key for an equal-width clock tick and a new handler", () => {

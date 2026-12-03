@@ -216,7 +216,19 @@ export function usePrepareSources(input: {
       useDawStore.getState().setSoloMap(soloBefore.current);
       soloBefore.current = null;
     }
+    useDawStore.getState().setSoloPreview(false);
   }, [isPlaying, playingId]);
+
+  useEffect(
+    () => () => {
+      if (soloBefore.current) {
+        useDawStore.getState().setSoloMap(soloBefore.current);
+        soloBefore.current = null;
+      }
+      useDawStore.getState().setSoloPreview(false);
+    },
+    [],
+  );
 
   const hear = useCallback((id: string) => {
     const store = useDawStore.getState();
@@ -231,6 +243,7 @@ export function usePrepareSources(input: {
     const preview = playSpan(start, start + HEAR_SEC, 0, () => {
       soloBefore.current = store.soloTracks;
       store.setSoloMap({ [id]: true });
+      store.setSoloPreview(true);
     });
     if (preview.status === "disabled") {
       store.announceStatus(preview.reason, { tone: "error" });

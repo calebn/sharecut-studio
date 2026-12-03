@@ -45,6 +45,7 @@ const meta: Meta<typeof Player> = {
     onSkip: fn(),
     onHearOriginal: fn(),
     onComment: fn(),
+    onClearSolo: fn(),
     onExpand: fn(),
     onCollapse: fn(),
     onRetry: fn(),
@@ -140,11 +141,18 @@ export const AudioError: Story = {
   },
 };
 export const Soloed: Story = {
-  args: { solo: "Rosa", playing: true },
-  play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByText("Solo Rosa"),
-    ).toBeInTheDocument();
+  args: {
+    solo: {
+      label: "Rosa",
+      detail: "Solo Rosa. Other tracks are silent for you only.",
+    },
+    playing: true,
+  },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("Solo Rosa")).toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("button", { name: "Clear solo" }));
+    await expect(args.onClearSolo).toHaveBeenCalledOnce();
   },
 };
 export const Following: Story = {

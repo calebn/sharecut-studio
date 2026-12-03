@@ -64,6 +64,31 @@ export const SOLO_ON_ANNOUNCEMENT =
   "Solo on. Other tracks are silent for you only.";
 export const SOLO_OFF_ANNOUNCEMENT = "Solo off. Every track plays again.";
 
+const SOLO_TAIL = "Other tracks are silent for you only.";
+
+function joinNames(names: readonly string[]): string {
+  if (names.length < 2) return names.join("");
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+export function soloPillCopy(
+  names: readonly string[],
+  unnamed: number,
+): { label: string; detail: string } {
+  const count = names.length + unnamed;
+  if (names.length === 0) {
+    return { label: "on", detail: `Solo on. ${SOLO_TAIL}` };
+  }
+  const rest =
+    unnamed === 0
+      ? []
+      : [`${unnamed} other ${unnamed === 1 ? "track" : "tracks"}`];
+  return {
+    label: count === 1 ? names[0] : `${count} tracks`,
+    detail: `Solo ${joinNames([...names, ...rest])}. ${SOLO_TAIL}`,
+  };
+}
+
 /** Tooltip for the S button: the action and its shortcut, then what it means. */
 export function soloButtonTitle(solo: boolean, shortcut = ""): string {
   const label = solo ? "Unsolo" : "Solo";

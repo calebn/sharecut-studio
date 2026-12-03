@@ -319,10 +319,46 @@ describe("hear", () => {
     expect(useDawStore.getState().soloTracks).toEqual({ maya: true });
     expect(useDawStore.getState().isPlaying).toBe(true);
     expect(useDawStore.getState().playUntilSec).toBe(4);
+    expect(useDawStore.getState().soloPreview).toBe(true);
     useDawStore.setState({ isPlaying: false });
     rerender({ projectPath: PATH, activityJob: null, isPlaying: false });
     expect(result.current.playingId).toBeNull();
     expect(useDawStore.getState().soloTracks).toEqual({ joss: true });
+    expect(useDawStore.getState().soloPreview).toBe(false);
+  });
+
+  it("restores the solo from before the Hear and drops the marker when Prepare unmounts mid-Hear", () => {
+    useDawStore.setState({
+      project: minimalProject({ tracks }),
+      soloTracks: { joss: true },
+      isPlaying: false,
+    });
+    const { result, rerender, unmount } = setup();
+    act(() => {
+      result.current.actions.onHear("maya");
+      rerender({ projectPath: PATH, activityJob: null, isPlaying: true });
+    });
+    expect(useDawStore.getState().soloTracks).toEqual({ maya: true });
+    expect(useDawStore.getState().soloPreview).toBe(true);
+    unmount();
+    expect(useDawStore.getState().soloTracks).toEqual({ joss: true });
+    expect(useDawStore.getState().soloPreview).toBe(false);
+  });
+
+  it("restores an empty solo when Prepare unmounts mid-Hear with nothing soloed before", () => {
+    useDawStore.setState({
+      project: minimalProject({ tracks }),
+      soloTracks: {},
+      isPlaying: false,
+    });
+    const { result, rerender, unmount } = setup();
+    act(() => {
+      result.current.actions.onHear("maya");
+      rerender({ projectPath: PATH, activityJob: null, isPlaying: true });
+    });
+    expect(useDawStore.getState().soloTracks).toEqual({ maya: true });
+    unmount();
+    expect(useDawStore.getState().soloTracks).toEqual({});
   });
 });
 

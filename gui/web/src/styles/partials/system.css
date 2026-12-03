@@ -1327,6 +1327,10 @@ html[data-frame-short] .sys-player-expand {
     display: none;
   }
 
+  .sys-player-host .sys-player-right {
+    gap: var(--space-4);
+  }
+
   .sys-player-host .sys-pill-x::after {
     content: "";
     position: absolute;

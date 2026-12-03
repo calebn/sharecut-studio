@@ -219,6 +219,12 @@ The Player's time is a Go to time field off the phone (`system/TimeGoTo.tsx`,
 `clampToSession`, Escape or blur restores the time, and only the phone bar's
 time expands the card; off the phone an Expand player chevron appears only when
 the bar has dropped a control.
+The Player's Solo pill shows for the host on Prepare, Edit, Review and Deliver
+while any track is soloed ("Solo Rosa", or "Solo 2 tracks" with the names in
+its tooltip and in Play's description). Its Clear solo X runs `track.clearSolo`
+and puts focus on Play. Like the timeline's Clear solo, it
+leaves no undo entry. A Prepare Hear hides it (`soloPreview`) so the four-second
+solo does not flash the bar, and leaving Prepare mid-Hear puts the earlier solo back. The guest dock never shows it.
 `transport.togglePlay` handles the Player button, Space, and the palette. It
 pauses a playing source preview and plays the episode after the preview ends.
 The composer and audio Retry pass `episodeOnly` because their actions use the
