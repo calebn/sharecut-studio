@@ -475,6 +475,7 @@ describe("stable callback source governance", () => {
       "timeline/useSplitAtPointer.ts:showCurrent",
       "timeline/useTouchPress.ts:longPress",
       "timeline/useTouchPress.ts:unmount",
+      "ui/BottomSheet.tsx:measureSlot",
       "ui/Dialog.tsx:dismissNow",
       "ui/InlineConfirm.tsx:keep",
       "ui/useAnchoredPanel.ts:place",
