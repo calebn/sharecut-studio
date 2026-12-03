@@ -8,6 +8,8 @@ import re
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
+from uuid import uuid4
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
@@ -1125,6 +1127,32 @@ def _shown_everywhere(view) -> list[str]:
     for text in shown:
         text.encode()
     return shown
+
+
+@pytest.mark.parametrize(
+    ("key", "value_pattern"),
+    [
+        ("channel.link", "{address}"),
+        ("channel.image", "{address}"),
+        ("item.image", "{address}"),
+        ("channel.newFeedUrl", "{address}"),
+        ("item.funding", "{address} Support the show"),
+        ("channel.license", "cc-by-4.0 {address}"),
+        ("item.alternateEnclosure", "{address} audio/mpeg"),
+    ],
+)
+def test_credentials_in_other_feed_url_fields_are_withheld(
+    tmp_path: Path, key: str, value_pattern: str
+) -> None:
+    private_marker = uuid4().hex
+    parts = urlsplit("https://cdn.example.test/episode")
+    address = parts._replace(netloc=f"{private_marker}@{parts.netloc}").geturl()
+    view = _stored(tmp_path, key, value_pattern.format(address=address))
+
+    findings = _blockers(view, key)
+    assert len(findings) == 1 and "without credentials" in findings[0].message
+    disclosed = any(private_marker in text for text in _shown_everywhere(view))
+    assert not disclosed
 
 
 @pytest.mark.parametrize("key", ["channel.image", "item.image"])
