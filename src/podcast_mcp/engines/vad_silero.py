@@ -21,6 +21,8 @@ from pathlib import Path
 
 import numpy as np
 
+SPEECH_THRESHOLD = 0.5
+
 
 def model_path() -> Path:
     """Path to the Silero VAD ONNX model bundled inside faster-whisper."""

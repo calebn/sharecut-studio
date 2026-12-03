@@ -127,6 +127,8 @@ def test_share_audition_context_http_caps(minimal_project, sample_wav, tmp_works
     body = ok.json()
     dumped = json.dumps(body)
     assert "auxiliary_tracks" not in body
+    assert body["detail"] == "visual"
+    assert "speech_activity" not in body["tracks"][0]
     assert "/Users/" not in dumped
     assert "workspace_dir" not in dumped
     assert body["visuals"]
@@ -153,6 +155,10 @@ def test_share_audition_context_mcp_urls_and_image(
     token = share["token"]
     calls = _stub_ffmpeg_pngs(monkeypatch)
 
+    def unexpected_activity(*_args, **_kwargs):
+        raise AssertionError("guest visual context must use the host summary diagnostics")
+
+    monkeypatch.setattr("podcast_mcp.edits.audition_context._speech_activity", unexpected_activity)
     info = share_audition_context_info(token, start=0.2, end=1.5, visual=True)
     dumped = json.dumps(info)
     assert "/Users/" not in dumped
@@ -178,6 +184,8 @@ def test_share_audition_context_mcp_urls_and_image(
     assert "error" not in called, called
     payload = json.loads(called["result"]["content"][0]["text"])
     assert "auxiliary_tracks" not in payload
+    assert payload["detail"] == "visual"
+    assert "speech_activity" not in payload["tracks"][0]
     assert payload["visuals"][0]["wave_path"].startswith(f"/api/review/{token}/")
     assert "/Users/" not in json.dumps(payload)
 
@@ -272,6 +280,7 @@ def test_guest_audition_context_prosody_missing_has_no_host_hint(
     )
     info = share_audition_context_info(share["token"], start=0.0, end=1.0, visual=False)
     assert info["tracks"][0]["prosody"] == {"status": "missing"}
+    assert "speech_activity" not in info["tracks"][0]
     assert "podcast pipeline run" not in json.dumps(info)
 
 

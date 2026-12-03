@@ -38,6 +38,7 @@ import numpy as np
 from podcast_mcp.engines.models.speaker_ecapa import MIN_SAMPLES
 from podcast_mcp.engines.speaker_hand_overs import frame_levels, settle_hand_overs, voice_runs
 from podcast_mcp.engines.speaker_id import SpeakerBackend
+from podcast_mcp.engines.vad_silero import SPEECH_THRESHOLD
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.dsp import bool_runs
 from podcast_mcp.util.hardware import cpu_budget
@@ -53,7 +54,6 @@ FRAME_SEC = 0.02
 HOP_SEC = 0.25
 WINDOW_SEC = 1.0
 MIN_VOICED_SHARE = 0.3
-VOICED_PROB = 0.5
 # Cosine is scaled by 1/TEMPERATURE into log-odds per frame; switch costs are in the
 # same units, so a hand-over inside speech needs about 0.4 of cosine margin summed
 # over its frames, and in a pause about 0.05.
@@ -109,7 +109,7 @@ def voiced_frames(samples: np.ndarray) -> np.ndarray | None:
     probs = vad.speech_probs(samples.astype(np.float32))
     step = vad.WINDOW_SAMPLES / RATE
     index = np.minimum((np.arange(count) * FRAME_SEC / step).astype(int), probs.size - 1)
-    return probs[index] >= VOICED_PROB
+    return probs[index] >= SPEECH_THRESHOLD
 
 
 def _window_centers(voiced: np.ndarray, duration: float, window_sec: float) -> np.ndarray:

@@ -172,7 +172,8 @@ def audition_context_tool(
     """Caption each dialogue track in a timeline window + clip-skew / render freshness.
 
     ``detail``: ``summary`` (default) includes comments, active effects, edits, and
-    windowed hum/clip hypotheses; ``full`` expands edit/comment payloads;
+    windowed hum/clip hypotheses. ``full`` expands edit/comment payloads and
+    adds ``tracks[].speech_activity`` (32 ms levels and detected speech from fresh stems).
     ``visual`` adds waveform/spectrogram PNGs (slower). Returns
     ``audition_context.v2`` (typed hypotheses, suggested_listen, explicit clocks).
     ``auxiliary_tracks`` lists music and sound-effect placements in the window.

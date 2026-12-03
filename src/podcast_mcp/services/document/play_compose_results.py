@@ -13,6 +13,7 @@ from typing import Any, Literal, NotRequired
 
 from typing_extensions import TypedDict
 
+from podcast_mcp.engines.stem_activity import SpeechActivity
 from podcast_mcp.services.document.analysis_report_results import FfmpegAstats, MainsHum
 
 AuditionDetail = Literal["summary", "full", "visual"]
@@ -182,6 +183,7 @@ class AuditionTrackWire(TypedDict):
     muted: bool
     word_aligner: str | None
     prosody: ProsodyWindow
+    speech_activity: NotRequired[SpeechActivity]
 
 
 class AuditionPlacementWire(TypedDict):
