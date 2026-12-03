@@ -94,7 +94,9 @@ def test_the_job_splits_the_track_and_hands_back_the_service_result(room: Path) 
 def test_the_project_view_marks_the_lanes_of_a_split(room: Path) -> None:
     from podcast_mcp.gui.assembler import build_project_view
 
-    assert [t.speaker_split_id for t in build_project_view(room).tracks] == [None]
+    [before] = build_project_view(room).tracks
+    assert before.speaker_split_id is None
+    assert before.model_dump().get("speaker_audio_sec") is None
     manager = JobManager()
     job = manager.start_split_speakers(room, track_id="room", speaker_count=2)
     manager.wait(job, timeout=5)
@@ -104,6 +106,38 @@ def test_the_project_view_marks_the_lanes_of_a_split(room: Path) -> None:
         ("room", split_id),
         ("room_speaker_2", split_id),
     ]
+    assert [t.duration_sec for t in lanes] == [10.0, 10.0]
+    assert [t.model_dump().get("speaker_audio_sec") for t in lanes] == pytest.approx([5.99, 3.99])
+
+
+def test_the_split_duration_follows_current_clip_geometry(room: Path) -> None:
+    from podcast_mcp.edits.speaker_split import LaneSpanMove, move_lane_span
+    from podcast_mcp.gui.assembler import dump_project_projection
+    from podcast_mcp.models import ClipMuteRegion
+    from podcast_mcp.services.document_sync import ViewProjection
+
+    manager = JobManager()
+    job = manager.start_split_speakers(room, track_id="room", speaker_count=2)
+    manager.wait(job, timeout=5)
+    ws = ProjectWorkspace.open(room)
+    project = ws.project
+    move_lane_span(project, LaneSpanMove("room", "room_speaker_2", 2.0, 6.0))
+    [first, second] = project.clips
+    second.source_start = 1.0
+    second.timeline_start = 8.0
+    second.mute_regions.append(ClipMuteRegion(start_s=7.0, end_s=8.0, gain_db=-12.0))
+    project.clips.extend(
+        [
+            second.model_copy(
+                update={"id": "overlap", "mute_regions": [ClipMuteRegion(start_s=0.0, end_s=10.0)]}
+            ),
+            second.model_copy(update={"id": "repeat", "timeline_start": 20.0}),
+        ]
+    )
+    first.mute_regions = [ClipMuteRegion(start_s=0.0, end_s=10.0)]
+
+    view = dump_project_projection(ws, projection=ViewProjection.CLIPS)
+    assert [t.get("speaker_audio_sec") for t in view["tracks"]] == pytest.approx([0.0, 15.98])
 
 
 def test_a_split_that_cannot_run_is_refused_before_a_job_starts(room: Path) -> None:

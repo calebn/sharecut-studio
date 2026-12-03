@@ -173,6 +173,52 @@ beforeEach(() => {
   });
 });
 
+it.each([false, true])(
+  "shows the split lanes' own times and counts their file once (earlier transcript: %s)",
+  (transcribed) => {
+    const recording = "/tmp/room.wav";
+    useDawStore.setState({
+      project: minimalProject({
+        tracks: [
+          sampleTrack({ id: "earlier", media_path: recording, transcribed }),
+          {
+            ...sampleTrack({
+              id: "ana",
+              speaker: "Ana",
+              duration_sec: 23,
+              media_path: recording,
+              speaker_split_id: "room",
+            }),
+            speaker_audio_sec: 9.36,
+          },
+          {
+            ...sampleTrack({
+              id: "ben",
+              speaker: "Ben",
+              duration_sec: 23,
+              media_path: recording,
+              speaker_split_id: "room",
+            }),
+            speaker_audio_sec: 0,
+          },
+        ],
+      }),
+      pipelineJob: null,
+    });
+    render(
+      <ModelsContext.Provider value={modelsApi({ status: modelStatus([]) })}>
+        <Stage />
+      </ModelsContext.Provider>,
+    );
+
+    expect(
+      screen.getByText(transcribed ? "Ana and Ben added, 1 file" : "2 files"),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/0:09 of audio/)).toBeInTheDocument();
+    expect(screen.getByText(/0:00 of audio/)).toBeInTheDocument();
+  },
+);
+
 it("describes the selected Advanced steps when Prepare audio is idle", async () => {
   const workingSet = vi.mocked(usePipelineWorkingSet);
   const original = workingSet.getMockImplementation();
