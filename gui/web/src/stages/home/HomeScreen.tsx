@@ -250,7 +250,6 @@ export function HomeScreen() {
   const kits = useKitLibrary(hosted);
   const openPalette = useDawStore.getState().setCommandPaletteOpen;
   const busy = useRef(false);
-  // Home renders without DawApp; this keeps pointerKind live for the palette (#4947).
   usePointerType();
 
   useEffect(() => {
