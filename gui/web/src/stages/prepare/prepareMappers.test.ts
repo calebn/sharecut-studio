@@ -1963,8 +1963,23 @@ describe("what a run reused", () => {
       ] as never,
     });
     expect(reuseNote(job)).toBe(
-      "Done in 1 min 12 s. 9 of 13 results were reused, so this run did less.",
+      "Done in 1 min 12 s. Reused 9 of 13 reported results.",
     );
+  });
+
+  it("names transcripts when no other steps report reuse counts", () => {
+    expect(
+      reuseNote(
+        pipelineJobSnapshot({
+          status: "ok",
+          elapsed_sec: 45,
+          steps: [
+            reused("transcribe_tracks", 1, 1),
+            step("clean_audio", "ok"),
+          ] as never,
+        }),
+      ),
+    ).toBe("Done in 45 s. Reused 1 of 2 transcripts.");
   });
 
   it("says nothing before the run is done or without a job", () => {
