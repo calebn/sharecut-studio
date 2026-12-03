@@ -45,7 +45,6 @@ export type CommentComposerOptions = {
   alwaysOpen: boolean;
   returnFocus: (field: HTMLTextAreaElement | null) => HTMLElement | null;
   keepOnClose?: boolean;
-  focusOnMount?: boolean;
 };
 
 export function useCommentComposer({
@@ -55,7 +54,6 @@ export function useCommentComposer({
   alwaysOpen,
   returnFocus,
   keepOnClose = false,
-  focusOnMount = true,
 }: CommentComposerOptions) {
   const {
     project,
@@ -120,13 +118,9 @@ export function useCommentComposer({
   const mayAct = !guest;
 
   // A new draft, from C or the Edit verb, opens the field with focus.
-  const first = useRef(true);
   useEffect(() => {
-    const initial = first.current;
-    first.current = false;
-    if (initial && !focusOnMount) return;
     if (showComposer && commentDraft) composeRef.current?.focus();
-  }, [showComposer, commentDraft, focusOnMount]);
+  }, [showComposer, commentDraft]);
   useEffect(() => {
     if (!showComposer || shell === "phone" || listen) return;
     return registerComposerFocus(() => {
@@ -223,8 +217,13 @@ export function useCommentComposer({
           : "Comment saved for later",
       });
     }
+    const active = document.activeElement;
+    const keepsFocus =
+      !active ||
+      active === document.body ||
+      !!composeRef.current?.closest(".rv-compose")?.contains(active);
     dispatchComposer({ type: "postDone", id });
-    stage?.focus({ preventScroll: true });
+    if (keepsFocus) stage?.focus({ preventScroll: true });
   };
 
   const type = (value: string, edit?: BodyEdit) => {

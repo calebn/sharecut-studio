@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { useDawStore } from "../state/dawStore";
 import { noComposer } from "../test/composerStore";
 import { minimalProject } from "../test/fixtures";
+import { registerEditComposer } from "./editComposerMount";
 import { clearRegisteredCommands } from "./execute";
 import { executePointerCommand } from "./pointer";
 import { registerDawCommands } from "./register";
@@ -150,8 +151,20 @@ describe("comment.draftAt on a selection whose words are refreshing", () => {
 });
 
 describe("comment.draftAt on Edit", () => {
+  let unmount: () => void;
   beforeEach(() => {
     useDawStore.setState({ stage: "edit", shellBreakpoint: "desktop" });
+    unmount = registerEditComposer();
+  });
+  afterEach(() => unmount());
+
+  it("opens the Review queue when no Edit composer is mounted", async () => {
+    unmount();
+    await executePointerCommand("comment.draftAt", { atTime: 12 });
+    const state = useDawStore.getState();
+    expect(state.stage).toBe("review");
+    expect(state.commentDraft?.startSec).toBe(12);
+    unmount = registerEditComposer();
   });
 
   it.each([

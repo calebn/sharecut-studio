@@ -1,4 +1,12 @@
-import { type RefObject, useLayoutEffect, useMemo, useRef } from "react";
+import {
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from "react";
+import { registerEditComposer } from "../../commands/editComposerMount";
+import { isGuestSession } from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
 import { useDaw } from "../../state/useDaw";
 import { openerControl } from "../../ui/pressedControl";
@@ -15,7 +23,9 @@ const REGIONS = [".timeline-scroll[tabindex]", ".edit-script", WORKSPACE];
 const rendered = (el: Element | null): el is HTMLElement =>
   el instanceof HTMLElement &&
   el.isConnected &&
-  (el.checkVisibility?.() ?? true);
+  (typeof el.checkVisibility === "function"
+    ? el.checkVisibility()
+    : el.getClientRects().length > 0);
 
 function stageRegion(): HTMLElement | null {
   for (const selector of REGIONS) {
@@ -78,8 +88,13 @@ function useComposerAnchor(): DialogAnchor {
   );
 }
 
-export function EditComposer() {
-  const { shell } = useDaw((s) => ({ shell: s.shellBreakpoint }));
+export function EditComposer({ guestShare = false }: { guestShare?: boolean }) {
+  const { shell, projectPath, guestMode } = useDaw((s) => ({
+    shell: s.shellBreakpoint,
+    projectPath: s.projectPath,
+    guestMode: s.guestMode,
+  }));
+  const guest = isGuestSession(projectPath, guestMode, guestShare);
   const open = useDawStore((s) => s.commentDraft !== null);
   const docked = shell === "phone";
   const opener = useRef<HTMLElement | null>(null);
@@ -88,17 +103,17 @@ export function EditComposer() {
   const mountedOpen = useRef(open);
   const anchor = useComposerAnchor();
   const { composer, collapse } = useCommentComposer({
-    guest: false,
+    guest,
     listen: false,
     docked,
     alwaysOpen: false,
     keepOnClose: true,
-    focusOnMount: false,
     returnFocus: () => {
       const was = opener.current;
       return rendered(was) ? was : stageRegion();
     },
   });
+  useEffect(registerEditComposer, []);
   useLayoutEffect(() => {
     const arrived = mountedOpen.current;
     mountedOpen.current = false;
@@ -112,7 +127,13 @@ export function EditComposer() {
   if (!composer) return null;
   if (docked)
     return (
-      <div ref={dock} className="edit-compose" data-docked="">
+      <div
+        ref={dock}
+        role="region"
+        aria-label="New comment"
+        className="edit-compose"
+        data-docked=""
+      >
         {composer}
       </div>
     );

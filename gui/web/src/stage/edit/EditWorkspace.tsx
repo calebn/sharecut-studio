@@ -349,7 +349,7 @@ function EditWorkspaceAdapter({
             root={root}
             regionRef={inspectorRegion}
           />
-          <EditComposer />
+          <EditComposer guestShare={guestShare} />
         </>
       }
       bindings={{

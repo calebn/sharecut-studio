@@ -296,6 +296,18 @@ html[data-frame-short] .edit-dock {
   inset-block-end: calc(var(--space-3) + var(--touch-min) - var(--space-4));
 }
 
+.edit-workspace:has(.edit-compose)
+  :is(.sys-inspector--phone, .sys-inspector--takeover) {
+  display: none;
+}
+
+html[data-frame-short] .edit-compose {
+  position: fixed;
+  inset: 0 0 var(--frame-bottom-chrome);
+  z-index: var(--z-sheet);
+  max-block-size: none;
+}
+
 .phone-edit {
   display: flex;
   flex: 1 1 auto;

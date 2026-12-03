@@ -1,15 +1,27 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const wire = vi.hoisted(() => ({
   post: vi.fn(),
+  kept: vi.fn(),
   rows: [] as { command_id: string }[],
 }));
 vi.mock("../../api/documentTransport", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api/documentTransport")>()),
   postHostDocumentCommand: wire.post,
 }));
+
+vi.mock("../../api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../api")>();
+  return {
+    ...actual,
+    createComment: (...args: Parameters<typeof actual.createComment>) =>
+      wire.kept.getMockImplementation()
+        ? wire.kept(...args)
+        : actual.createComment(...args),
+  };
+});
 
 vi.mock("../../services/offlineQueue/offlineStore", async (importOriginal) => ({
   ...(await importOriginal<
@@ -84,18 +96,26 @@ const answer = (body: { payload: Record<string, unknown> }) => ({
   },
 });
 
-function mount(shell: "desktop" | "phone" = "desktop") {
+function mount(
+  shell: "desktop" | "phone" = "desktop",
+  link: "host" | "editor" = "host",
+) {
   stubViewportShell(shell);
-  useDawStore.getState().hydrate(
-    `/tmp/edit-composer/${runs}/episode.sharecut`,
-    minimalProject({
-      tracks: [sampleTrack()],
-      timeline_duration_sec: 600,
-    }),
-  );
+  const project = minimalProject({
+    tracks: [sampleTrack()],
+    timeline_duration_sec: 600,
+  });
+  if (link === "editor")
+    useDawStore
+      .getState()
+      .hydrate("share:tok", project, "edit", ["view", "comment", "edit"]);
+  else
+    useDawStore
+      .getState()
+      .hydrate(`/tmp/edit-composer/${runs}/episode.sharecut`, project);
   useDawStore.setState({
     stage: "edit",
-    guestMode: null,
+    guestMode: link === "editor" ? "edit" : null,
     ...noComposer,
     selection: null,
     playheadSec: 12,
@@ -120,6 +140,7 @@ const tab = (name: RegExp) => screen.getByRole("tab", { name });
 beforeEach(() => {
   runs += 1;
   vi.clearAllMocks();
+  wire.kept.mockReset();
   wire.rows = [];
   Object.defineProperty(navigator, "locks", {
     configurable: true,
@@ -138,8 +159,15 @@ beforeEach(() => {
       disconnect() {}
     },
   );
+  vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([
+    new DOMRect(0, 0, 1, 1),
+  ] as unknown as DOMRectList);
   clearRegisteredCommands();
   registerDawCommands();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe("EditComposer", () => {
@@ -230,5 +258,88 @@ describe("EditComposer", () => {
     );
     expect(screen.queryByRole("dialog", { name: "New comment" })).toBeNull();
     expect(useDawStore.getState().stage).toBe("edit");
+  });
+
+  it("gives an Editor link the name line, no action items and the kept line", async () => {
+    wire.kept.mockResolvedValue({ kept: true, id: "k0" });
+    mount("desktop", "editor");
+    await userEvent.click(commentButton());
+    await waitFor(() => expect(field()).toHaveFocus());
+    expect(
+      within(dialog()).getByRole("textbox", { name: "Your name" }),
+    ).toBeVisible();
+    expect(within(dialog()).queryByText("Add action item")).toBeNull();
+    await userEvent.keyboard("Hold this{Enter}");
+    await waitFor(() => expect(wire.kept).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(useDawStore.getState().statusAnnouncement).toMatch(
+        /Comment kept\. It sends/,
+      ),
+    );
+    expect(useDawStore.getState().stage).toBe("edit");
+  });
+
+  it("offers a host action items and no name line", async () => {
+    mount();
+    await userEvent.click(commentButton());
+    await waitFor(() => expect(field()).toHaveFocus());
+    expect(within(dialog()).getByText("Add action item")).toBeVisible();
+    expect(
+      within(dialog()).queryByRole("textbox", { name: "Your name" }),
+    ).toBeNull();
+  });
+
+  it("leaves focus alone when a Post finishes after the person moved on", async () => {
+    let finish: (value: unknown) => void = () => {};
+    wire.post.mockImplementation(
+      (_path: string, body) =>
+        new Promise((resolve) => {
+          finish = () => resolve(answer(body));
+        }),
+    );
+    mount();
+    await userEvent.click(commentButton());
+    await waitFor(() => expect(field()).toHaveFocus());
+    await userEvent.keyboard("Slow one{Enter}");
+    await waitFor(() => expect(wire.post).toHaveBeenCalled());
+    const elsewhere = document.createElement("input");
+    document.body.append(elsewhere);
+    elsewhere.focus();
+    await act(async () => {
+      finish(null);
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "New comment" })).toBeNull(),
+    );
+    expect(elsewhere).toHaveFocus();
+    elsewhere.remove();
+  });
+
+  it("names the phone dock as a region", async () => {
+    mount("phone");
+    act(() => {
+      useDawStore.getState().openStage("edit", {});
+    });
+    await userEvent.click(commentButton());
+    expect(
+      await screen.findByRole("region", { name: "New comment" }),
+    ).toHaveClass("edit-compose");
+  });
+
+  it("does not count a hidden opener as rendered when the browser cannot say", async () => {
+    mount();
+    const region = document.querySelector<HTMLElement>(".timeline-scroll");
+    region?.focus();
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockImplementation(
+      function (this: HTMLElement) {
+        return (this.classList.contains("sys-player-comment")
+          ? []
+          : [new DOMRect(0, 0, 1, 1)]) as unknown as DOMRectList;
+      },
+    );
+    await userEvent.click(commentButton());
+    await waitFor(() => expect(field()).toHaveFocus());
+    await userEvent.keyboard("{Escape}");
+    expect(commentButton()).not.toHaveFocus();
   });
 });

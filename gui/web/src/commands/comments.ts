@@ -7,24 +7,27 @@ import type { CommentDraft, DawState } from "../state/types";
 import { clampToSession } from "../utils/time";
 import { dispatchComposer } from "./composer";
 import { buildCommandContext, evaluateWhen } from "./context";
+import { editComposerMounted } from "./editComposerMount";
 import { registerCommand } from "./execute";
 import type { ExecuteResult } from "./types";
 
 /**
- * Starts a comment at `draft` in the Review composer, or in place on Edit,
- * pausing the episode if it plays in the phone Listen layout. `replacePin`: the anchor was chosen (a
- * range, a time), so it replaces the pin of text already typed.
+ * Starts a comment at `draft` in the Review composer, or in place on Edit
+ * when its composer is mounted, pausing the episode if it plays in the phone
+ * Listen layout. `replacePin`: the anchor was chosen (a range, a time), so it
+ * replaces the pin of text already typed.
  */
 export function openCommentDraft(draft: CommentDraft, replacePin = true): void {
   const { shellBreakpoint, handheldLandscape, guestMode, stage } =
     useDawStore.getState();
+  const inPlace = stage === "edit" && editComposerMounted();
   dispatchComposer({
     type: "open",
     anchor: draft,
     replacePin,
     listen: usesListenLayout(shellBreakpoint, guestMode, handheldLandscape),
   });
-  if (stage !== "edit")
+  if (!inPlace)
     useDawStore.getState().openStage("review", { section: "queue" });
 }
 
