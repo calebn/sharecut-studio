@@ -13,9 +13,9 @@ from typing import get_args
 import pytest
 from fastapi.testclient import TestClient
 
+from guest_job_helpers import create_guest_job_app
 from podcast_mcp.export.audio import GUEST_EXPORT_FORMATS, M4A_AAC, ExportFormatSpec
 from podcast_mcp.gui.schemas import GuestExportRequest, GuestRequest
-from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.guest_routes import GUEST_OWNER_ROUTES
@@ -25,7 +25,12 @@ from podcast_mcp.services.collaboration.share_capabilities import (
     capabilities_for_role,
     share_review_source,
 )
-from podcast_mcp.services.jobs import GUEST_EXPORT_KINDS, GUEST_PIPELINE_KINDS, Job
+from podcast_mcp.services.jobs import (
+    GUEST_EXPORT_KINDS,
+    GUEST_PIPELINE_KINDS,
+    Job,
+    shared_job_manager,
+)
 from podcast_mcp.util.coded_error import GENERIC_GUEST_MESSAGE, guest_message_for_code
 from podcast_mcp.util.proxy_paths import is_allowed_local_gui_path
 
@@ -53,7 +58,7 @@ def world(minimal_project, sample_wav, tmp_workspace, monkeypatch):
         )["token"]
         for role in ("viewer", "commenter", "editor")
     }
-    app = create_app()
+    app = create_guest_job_app(monkeypatch)
     gate, started, finished = threading.Event(), threading.Event(), threading.Event()
     calls: list[list[dict] | None] = []
     variant_calls: list[tuple[object, list[dict] | None]] = []
@@ -423,15 +428,25 @@ def test_the_kind_sets_do_not_overlap() -> None:
     assert "export" in GUEST_EXPORT_KINDS
 
 
+def test_guest_app_scope_restores_the_previous_job_manager(monkeypatch) -> None:
+    previous = create_guest_job_app(monkeypatch).state.jobs
+
+    with monkeypatch.context() as scope:
+        app = create_guest_job_app(scope)
+        assert shared_job_manager() is app.state.jobs
+        assert app.state.jobs is not previous
+
+    assert shared_job_manager() is previous
+
+
 def test_the_guest_mcp_job_tool_does_not_read_an_export_job(world, monkeypatch) -> None:
     from podcast_mcp.services.remote_mcp import tools as rt
     from podcast_mcp.util.coded_error import CodedKeyError
 
-    jobs = world.app.state.jobs
     monkeypatch.setattr(rt, "_require_tool", lambda _n: None)
     monkeypatch.setattr(rt, "get_remote_mcp_context", lambda: SimpleNamespace(workspace=world.ws))
-    monkeypatch.setattr("podcast_mcp.services.jobs.shared_job_manager", lambda: jobs)
     job = _job(world)
+    assert shared_job_manager().get_job(job.id) is job
 
     with pytest.raises(CodedKeyError) as raised:
         rt.guest_render_preview_job(job.id)
