@@ -24,6 +24,7 @@ type DecidedEntry = {
 export type ReviewSession = {
   readonly decided: ReadonlyMap<string, DecidedEntry>;
   readonly selectedId: string | null;
+  readonly chosen: boolean;
   readonly filter: ReviewFilter;
   /** The person whose edits show; null for everyone. */
   readonly speaker: string | null;
@@ -39,6 +40,7 @@ export type SessionAction =
   | { type: "speaker"; speaker: string | null }
   | { type: "sort"; sort: ReviewSort }
   | { type: "looksRight"; id: string }
+  | { type: "engage" }
   | { type: "decided"; plan: DecisionPlan; snapshot: readonly ReviewEntry[] }
   | {
       type: "revert";
@@ -103,19 +105,24 @@ function observe(s: ReviewSession, open: readonly ReviewEntry[]) {
   )
     ? s.speaker
     : null;
-  const selectedId = items.some((i) => i.id === s.selectedId)
-    ? s.selectedId
-    : stepUndecided(items, null, "forward", s.filter, speaker, s.sort);
+  const selectedId =
+    s.chosen && items.some((i) => i.id === s.selectedId)
+      ? s.selectedId
+      : stepUndecided(items, null, "forward", s.filter, speaker, s.sort);
   return selectedId === s.selectedId && speaker === s.speaker
     ? base
     : { ...base, selectedId, speaker };
 }
 
 export function reviewSession(
-  s: ReviewSession,
+  prior: ReviewSession,
   a: SessionAction,
 ): ReviewSession {
+  if (a.type === "observed") return observe(prior, a.open);
+  const s = prior.chosen ? prior : { ...prior, chosen: true };
   switch (a.type) {
+    case "engage":
+      return s;
     case "select":
       return { ...s, selectedId: a.id };
     case "filter":
@@ -160,8 +167,6 @@ export function reviewSession(
         looksRight: without(s.looksRight, [...hit, ...hold]),
       };
     }
-    case "observed":
-      return observe(s, a.open);
   }
 }
 
@@ -183,6 +188,7 @@ export function useReviewSession(
       speaker: null,
       sort: "kind",
       looksRight: new Set(),
+      chosen: init.selectedId !== undefined,
       selectedId:
         init.selectedId ?? stepUndecided(items, null, "forward", filter),
     } satisfies ReviewSession;
@@ -221,6 +227,7 @@ export function useReviewSession(
         dispatch({ type: "speaker", speaker }),
       onSort: (sort: ReviewSort) => dispatch({ type: "sort", sort }),
       onLooksRight: (id: string) => dispatch({ type: "looksRight", id }),
+      onEngage: s.chosen ? undefined : () => dispatch({ type: "engage" }),
     },
     decide: ({ ids, result, waive }: ReviewIntent): DecisionPlan | null => {
       const view = items.map((i) =>

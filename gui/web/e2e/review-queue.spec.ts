@@ -179,7 +179,9 @@ test("Cut all cuts the group's sure cuts at once, leaves the unsure one, and one
       const rows = fillers.locator(".sys-queue-main");
       await expect(rows).toHaveCount(3);
       await expect(
-        page.getByText("Check the transcript before cutting", { exact: true }),
+        page
+          .getByRole("region", { name: "Checks" })
+          .getByText("Check the transcript before cutting", { exact: true }),
       ).toBeVisible();
       await fillers.getByRole("button", { name: "Cut all 2" }).click();
       await page.getByRole("button", { name: "Cut anyway" }).click();
@@ -214,7 +216,9 @@ test("a held Cut all says so, puts focus on Cut anyway, and Enter then cuts", as
       const rows = fillers.locator(".sys-queue-main");
       await expect(rows).toHaveCount(3);
       await expect(
-        page.getByText("Check the transcript before cutting", { exact: true }),
+        page
+          .getByRole("region", { name: "Checks" })
+          .getByText("Check the transcript before cutting", { exact: true }),
       ).toBeVisible();
       await fillers.getByRole("button", { name: "Cut all 2" }).click();
       const toast = page.locator(".ui-toast-region--app");
@@ -531,6 +535,116 @@ test.describe("a check-only queue", () => {
         },
         undefined,
         checkOnlyProject,
+      );
+    });
+  });
+});
+
+test.describe("the card Review opens on", () => {
+  const CHECK_TITLE = "Check the transcript before cutting";
+
+  async function holdStatus(page: Page) {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/api/transcript/refine/status**", async (route) => {
+      await gate;
+      await route.continue();
+    });
+    return release;
+  }
+
+  test("moves to a Check that arrives after the suggestions", async ({
+    page,
+  }) => {
+    await withShareableProject(
+      async (projectPath) => {
+        const release = await holdStatus(page);
+        await openQueue(page, projectPath);
+        await expect(selectedRow(page)).toHaveCount(1);
+        await expect(page.locator(".rv-check[data-selected]")).toHaveCount(0);
+        release();
+        await expect(
+          page.locator(".rv-stage").getByRole("heading", { name: CHECK_TITLE }),
+        ).toBeVisible();
+        await expect(page.locator(".rv-check[data-selected]")).toHaveCount(1);
+        await expect(selectedRow(page)).toHaveCount(0);
+      },
+      undefined,
+      queueProject,
+    );
+  });
+
+  test("keeps a row picked before the Check arrives", async ({ page }) => {
+    await withShareableProject(
+      async (projectPath) => {
+        const release = await holdStatus(page);
+        await openQueue(page, projectPath);
+        await page.locator(".sys-queue-main", { hasText: "0:02" }).click();
+        await expect(selectedRow(page)).toContainText("0:02");
+        release();
+        await expect(
+          page.getByRole("button", { name: "Checks, 1" }),
+        ).toBeVisible();
+        await expect(selectedRow(page)).toContainText("0:02");
+        await expect(page.locator(".rv-check[data-selected]")).toHaveCount(0);
+      },
+      undefined,
+      queueProject,
+    );
+  });
+
+  test("keeps the opening card after B before the Check arrives", async ({
+    page,
+  }) => {
+    await withShareableProject(
+      async (projectPath) => {
+        const release = await holdStatus(page);
+        await openQueue(page, projectPath);
+        await expect(selectedRow(page)).toHaveCount(1);
+        await page.locator(".rv-stage").focus();
+        await page.keyboard.press("b");
+        release();
+        await expect(
+          page.getByRole("button", { name: "Checks, 1" }),
+        ).toBeVisible();
+        await expect(page.locator(".rv-check[data-selected]")).toHaveCount(0);
+        await expect(selectedRow(page)).toHaveCount(1);
+      },
+      undefined,
+      queueProject,
+    );
+  });
+
+  test.describe("on a phone", () => {
+    test.use({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    });
+
+    test("the queue button reads 1 of 3 once the Check arrives", async ({
+      page,
+    }) => {
+      await withShareableProject(
+        async (projectPath) => {
+          const release = await holdStatus(page);
+          await openQueue(page, projectPath);
+          const pill = page
+            .locator(".rv-phone-top")
+            .getByRole("button", { name: /^\d+ of \d+$/ });
+          await expect(pill).toBeVisible();
+          release();
+          await expect(pill).toHaveText("1 of 3");
+          await expect(
+            page
+              .locator(".rv-stage")
+              .getByRole("heading", { name: CHECK_TITLE }),
+          ).toBeVisible();
+        },
+        undefined,
+        queueProject,
       );
     });
   });

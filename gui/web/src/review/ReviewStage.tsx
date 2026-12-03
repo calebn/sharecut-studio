@@ -78,6 +78,7 @@ export type ReviewStageProps = {
   onSpeaker?: (speaker: string | null) => void;
   onSort?: (sort: ReviewSort) => void;
   onLooksRight: (id: string) => void;
+  onEngage?: () => void;
   /** A promise that resolves to false says the decision failed. */
   onDecide: (intent: ReviewIntent) => void | Promise<boolean | void>;
   onHold?: (count: number) => void;
@@ -143,6 +144,7 @@ export function ReviewStage({
   onSpeaker,
   onSort,
   onLooksRight,
+  onEngage,
   onDecide,
   onHold,
   duration,
@@ -562,6 +564,15 @@ export function ReviewStage({
     <div
       ref={root}
       className="rv-stage"
+      onPointerDownCapture={onEngage}
+      onKeyDownCapture={onEngage}
+      onWheelCapture={onEngage}
+      onFocusCapture={
+        onEngage &&
+        ((event) => {
+          if (event.target !== event.currentTarget) onEngage();
+        })
+      }
       data-layout={layout}
       data-guest-column={guestColumn || undefined}
       tabIndex={-1}
@@ -596,7 +607,7 @@ export function ReviewStage({
         ) : (
           queue
         )}
-        <div className="rv-card">
+        <div className="rv-card" onPointerMoveCapture={onEngage}>
           {centerTop}
           {wordDetail?.kind === "pending" ? (
             <Skeleton rows={1} onRetry={wordDetail.retry} />
