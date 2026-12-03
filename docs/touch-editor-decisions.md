@@ -830,11 +830,14 @@ and a 10 px slop, after the iOS and Android long-press defaults it cites.
   and one narrower than about 284 px, which cannot hold five 44 px chips (252
   px) inside the gutters. Each chip shows its
   object kind's icon (clip, seam, comment, suggestion, envelope point, chapter,
-  social clip) in a ring of its track's colour, with no leader line to the real
-  position; trims, fades and the crossfade end share the clip icon, and the
-  the seam target shares the seam icon, so the caption and the chip's
-  spoken name tell them apart. Chips read left to right by real x. The fan
-  draws five: when more crowd the spot it keeps the selected target and the
+  social clip, word) in a ring of its track's colour, with no leader line to the
+  real position; a clip's trim and fade handles have their own edge icons (trim
+  start and end as the start/end arrow pair, fade in and out as a rising and a
+  falling line), and the seam keeps the seam icon. When two shown chips are
+  envelope points, each carries its gain (else its time) as a short tag on the
+  chip's outer edge (#4947 F6, Caleb's "Yes",
+  cmsg_01JPrLKppEDPeYGwF77MLf6JLF25SYVP4zxPZmoM7TG2Pj). Chips read left to
+  right by real x. The fan draws five: when more crowd the spot it keeps the selected target and the
   best-ranked of each kind before a second of one kind, and says "showing 5 of
   N". Press a little nearer or zoom in to reach the others; a stack of six or
   more same-time comment pins cannot be told apart on touch. One caption names
@@ -869,8 +872,9 @@ clip opens that lane's create menu at the session's end, and one before 0 at
 0. The owner's phone test found that spot selecting text when the rule sat on
 the lanes alone.
 
-The chooser is a `role="menu"` of `menuitem` chips named "<Kind>, <label>",
-for example "Clip, Trim start at 00:03.000". The selected target is no longer
+The chooser is a `role="menu"` of `menuitem` chips named "<Kind>, <label>", or
+by the label alone when it starts with "<Kind> at", for example "Trim start at
+00:03.000". The selected target is no longer
 marked on its chip; its label ends ", selected" instead. It announces "N
 targets here" ("N targets here, showing 5 of N" past five), moves with
 Left/Right/Home/End, and Escape or Tab out closes it.

@@ -714,6 +714,7 @@ Every place the specs disagreed or collided with each other or with themselves. 
 | I14 | Host tile accent outline (R) | Record-glyph badge | Accent means selection |
 | I15 | Speaking ring in accent (R) | The person's colour | Accent means selection. Colour means who |
 | I16 | Advanced (Prepare) as a gear (D) | `sliders-horizontal` (it opens an Inspector) | Gear is Settings |
+| I17 | Chooser trim and fade handles drawn as the clip waveform (E) | Trim start/end use the placement pair `arrow-left-to-line` / `arrow-right-to-line` (as `SessionTargetChip`); fade out uses `fade`, fade in its rising mirror `fade-in` | One glyph per meaning: the arrow pair is "the start / end edge", `fade` is a fade |
 
 ### Elements and layout
 

@@ -368,9 +368,9 @@ Rules. Cut always removes audio and is drawn as struck text plus a hatched wavef
 
 - **Today:** not reached (no shot, no story). Interaction cost: needed only when a finger covers several targets.
 - **Fate:** keep, restyle.
-- **Spec:** on long-press over overlapping targets, a fan of 44 px round chips appears 56 px above the finger, each with the object-kind icon (clip, seam, comment, suggestion, envelope point, word) and its track color ring. Slide to a chip and lift to select; lift elsewhere cancels. Never shown when one target is unambiguous.
+- **Spec:** on long-press over overlapping targets, a fan of 44 px round chips appears 56 px above the finger, each with its target's icon and its track color ring: the object kind (clip, seam, comment, suggestion, envelope point, chapter, social clip, word), or for a clip's edge handles the edge itself (trim start, trim end, fade in, fade out). When two shown chips are envelope points, each carries its gain as a short tag on its outer edge. Slide to a chip and lift to select; lift elsewhere cancels. Never shown when one target is unambiguous.
 - **Shared elements used:** Icon language.
-- **Story to build:** `Edit/TargetChooser` stories `TwoTargets`, `FourTargets`, `NearEdge`.
+- **Story to build:** `Edit/TargetChooser` stories `TwoTargets`, `FourTargets`, `NearEdge`, `EdgeKinds`, `EnvelopePoints`.
 
 ### CMP-RANGE-ACTIONS · Range actions bar
 
