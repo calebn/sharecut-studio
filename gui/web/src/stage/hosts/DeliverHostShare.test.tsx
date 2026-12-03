@@ -40,6 +40,7 @@ import {
 } from "../../extensions/features";
 import { FeedbackToast } from "../../feedback/FeedbackToast";
 import { useRecordHostStore } from "../../record/hostStore";
+import { ONLINE_SHARING_GUIDE_URL } from "../../stages/deliver/tunnelStatusCopy";
 import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { fakeExportServer } from "../../test/fakeExportServer";
@@ -206,6 +207,72 @@ describe("Listen link on the Deliver stage", () => {
     expect(useDawStore.getState().statusAnnouncement).toBe(
       "Listen link created and copied",
     );
+  });
+
+  it("adds the not-set-up note under the row, read once by a polite region, and keeps the created-and-copied line", async () => {
+    server.shareWarnings = [{ code: "online_sharing_not_set_up" }];
+    installClipboard();
+    render(<Host />);
+    const copy = listen().getByRole("button", { name: "Copy listen link" });
+    await waitFor(() => expect(copy).toBeEnabled());
+    await userEvent.click(copy);
+    const guide = await listen().findByRole("link", {
+      name: "How to turn on online sharing (opens in a new tab)",
+    });
+    expect(guide).toHaveAttribute("href", ONLINE_SHARING_GUIDE_URL);
+    expect(guide).toHaveAttribute("target", "_blank");
+    const region = guide.closest<HTMLElement>('[aria-live="polite"]');
+    expect(region).not.toBeNull();
+    expect(region).toHaveTextContent(/only people on this network can open/);
+    expect(within(region as HTMLElement).queryByRole("alert")).toBeNull();
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "Listen link created and copied",
+    );
+  });
+
+  it("leaves the note to the Invite sheet while it is open, so it is read once", async () => {
+    server.shareWarnings = [{ code: "online_sharing_not_set_up" }];
+    installClipboard();
+    render(<Host />);
+    const copy = listen().getByRole("button", { name: "Copy listen link" });
+    await waitFor(() => expect(copy).toBeEnabled());
+    await userEvent.click(copy);
+    const guide = "How to turn on online sharing (opens in a new tab)";
+    await listen().findByRole("link", { name: guide });
+    openInvite();
+    await sheet().findByRole("link", { name: guide });
+    expect(listen().queryByRole("link", { name: guide })).toBeNull();
+    expect(
+      screen
+        .getByRole("region", { name: "Listen link" })
+        .querySelector('.share-link-feedback[aria-live="polite"]'),
+    ).toBeEmptyDOMElement();
+    act(() => useDawStore.setState({ openSheet: null }));
+    await listen().findByRole("link", { name: guide });
+  });
+
+  it("shows no note under the row when the link has no warning", async () => {
+    installClipboard();
+    const { container } = render(<Host />);
+    const copy = listen().getByRole("button", { name: "Copy listen link" });
+    await waitFor(() => expect(copy).toBeEnabled());
+    await userEvent.click(copy);
+    await listen().findByRole("button", { name: "Copied listen link" });
+    expect(container.querySelector(".share-warning")).toBeNull();
+    expect(
+      container.querySelector(".share-link-feedback"),
+    ).toBeEmptyDOMElement();
+  });
+
+  it("never shows the storage note under the row", async () => {
+    server.shareWarnings = [{ code: "object_store_cors" }];
+    installClipboard();
+    const { container } = render(<Host />);
+    const copy = listen().getByRole("button", { name: "Copy listen link" });
+    await waitFor(() => expect(copy).toBeEnabled());
+    await userEvent.click(copy);
+    await listen().findByRole("button", { name: "Copied listen link" });
+    expect(container.querySelector(".share-warning")).toBeNull();
   });
 
   it("copies the link that exists instead of making another", async () => {

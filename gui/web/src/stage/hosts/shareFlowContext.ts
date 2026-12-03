@@ -4,6 +4,7 @@ import type {
   ShareCopiedKey,
   ShareCopyKind,
   ShareCreateRecovery,
+  ShareLinkWarning,
 } from "../../stages/deliver/shareLogic";
 import type { HostShareRow } from "../../types/shares";
 import type { TunnelStatus } from "../../types/tunnel";
@@ -25,6 +26,8 @@ export type ShareFlow = {
   refreshFor: { choices: ShareChoices; listen: boolean } | null;
   error: string | null;
   status: string | null;
+  /** The note about the link just made: not set up, or slow audio from cloud storage. */
+  linkWarning: ShareLinkWarning | null;
   copiedKey: ShareCopiedKey | null;
   blockedKey: ShareCopiedKey | null;
   /** Online sharing state, polled while Deliver or the Invite sheet shows; null without the `tunnel.status` feature or when unreachable. */

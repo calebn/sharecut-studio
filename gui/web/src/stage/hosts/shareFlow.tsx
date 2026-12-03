@@ -45,6 +45,7 @@ import {
   type ShareCopiedKey,
   type ShareCopyKind,
   type ShareCreateRecovery,
+  type ShareLinkWarning,
   shareCopyKey,
   shareRowsOf,
   shareWarning,
@@ -138,6 +139,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
   const [creatingReview, setCreatingReview] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  const [linkWarning, setLinkWarning] = useState<ShareLinkWarning | null>(null);
   const [copiedKey, setCopiedKey] = useState<ShareCopiedKey | null>(null);
   const [blockedKey, setBlockedKey] = useState<ShareCopiedKey | null>(null);
   const [recovery, setRecovery] = useState<ShareCreateRecovery>({
@@ -267,6 +269,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       setCreatingReview(kind === "create-review");
       setError(null);
       setStatus(null);
+      setLinkWarning(null);
       clearBlocked();
       return owner;
     },
@@ -350,6 +353,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
     setCreatingReview(false);
     setError(null);
     setStatus(null);
+    setLinkWarning(null);
     setCopiedKey(null);
     clearBlocked();
     setRecovery({ kind: "idle" });
@@ -514,7 +518,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       }
       await load(request.scope);
       const warning = shareWarning(share);
-      if (warning && isCurrent(request.scope)) setError(warning);
+      if (warning && isCurrent(request.scope)) setLinkWarning(warning);
     },
     [
       announce,
@@ -691,7 +695,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
           announce("Record links created");
         }
         await load(scope);
-        const notes = createdRoomNotes(room, shareWarning(room.guest));
+        const notes = createdRoomNotes(room);
         if (notes.length > 0 && isCurrent(scope)) {
           setError((now) => [now, ...notes].filter(Boolean).join(" "));
         }
@@ -759,10 +763,6 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
             announce("Record invite replaced");
           }
           await load(scope);
-          const warning = shareWarning(share);
-          if (warning && isCurrent(scope)) {
-            setError((now) => (now ? `${now} ${warning}` : warning));
-          }
         } catch (err) {
           if (isCurrent(scope)) setError(errorMessage(err));
         } finally {
@@ -794,6 +794,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       const scope = scopeNow();
       if (!text || !isCurrent(scope)) return;
       setError(null);
+      setLinkWarning((now) => (now && now.token !== token ? null : now));
       clearBlocked();
       const turn = beginCopy();
       void (async () => {
@@ -1081,6 +1082,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       refreshFor,
       error,
       status,
+      linkWarning,
       copiedKey,
       blockedKey,
       tunnel,
@@ -1107,6 +1109,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       refreshFor,
       error,
       status,
+      linkWarning,
       copiedKey,
       blockedKey,
       tunnel,

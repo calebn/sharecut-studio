@@ -92,3 +92,37 @@
 .inv-held-note {
   overflow-wrap: anywhere;
 }
+
+.share-warning {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-ui);
+}
+
+.share-warning-guide {
+  display: flex;
+  align-items: center;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  min-block-size: var(--touch-min);
+  color: var(--color-accent-text);
+  text-underline-offset: 0.2em;
+}
+
+.share-warning-guide:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.share-link-group {
+  display: block;
+  min-inline-size: 0;
+}
+
+.share-link-feedback {
+  min-inline-size: 0;
+}
+
+.share-link-feedback > .share-warning {
+  margin-block-start: var(--space-3);
+}

@@ -176,6 +176,7 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
   const shareOffered = useHasFeature(FEATURE_SHARE_UI_MENU);
   const nowSec = useNowSec(exportFlow.run.kind === "running");
   const announceStatus = useDawStore((s) => s.announceStatus);
+  const inviteOpen = useDawStore((s) => s.openSheet === "invite");
   useStallAnnouncement(
     [
       {
@@ -605,9 +606,14 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
             shareOffered
               ? ({ highlight, phone, returnFocus }) => (
                   <ListenLinkRow
-                    options={shareOptions}
+                    options={
+                      inviteOpen
+                        ? { ...shareOptions, linkWarning: null }
+                        : shareOptions
+                    }
                     highlight={highlight}
                     compact={phone}
+                    showWarning
                     onStop={(token) => shareOptions.onStop(token, returnFocus)}
                   />
                 )

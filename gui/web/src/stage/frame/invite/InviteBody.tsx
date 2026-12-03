@@ -1,5 +1,8 @@
 import { useEffect, useId, useRef } from "react";
-import type { ShareOptions } from "../../../stages/deliver/shareLogic";
+import {
+  type ShareOptions,
+  shownLinkWarning,
+} from "../../../stages/deliver/shareLogic";
 import { TunnelStatusLine } from "../../../stages/deliver/TunnelStatusLine";
 import { TUNNEL_UNREADABLE_COPY } from "../../../stages/deliver/tunnelStatusCopy";
 import type { InviteGroup } from "../../../types/stage";
@@ -8,6 +11,7 @@ import { innermostModalPanel } from "../../../ui/modalGate";
 import { ListenLinkRow } from "./ListenLinkRow";
 import { RecordLinks } from "./RecordLinks";
 import { ReviewLinks } from "./ReviewLinks";
+import { ShareWarningNote } from "./ShareWarningNote";
 
 type Props = {
   options: ShareOptions;
@@ -22,6 +26,7 @@ type Props = {
  */
 export function InviteBody({ options, at = null }: Props) {
   const { error, status, recovery, tunnel, tunnelUnreadable } = options;
+  const linkWarning = shownLinkWarning(options);
   const reviewId = useId();
   const recordId = useId();
   const listenId = useId();
@@ -103,6 +108,7 @@ export function InviteBody({ options, at = null }: Props) {
         {status && !error && recovery.kind === "idle" ? (
           <p className="inv-note">{status}</p>
         ) : null}
+        {linkWarning ? <ShareWarningNote warning={linkWarning} /> : null}
       </div>
       <section className="inv-group" data-group="review">
         <h3
