@@ -18,6 +18,10 @@ import { registerHostCommands } from "../commands/host";
 import { __resetThemeForTests, useTheme } from "../hooks/useTheme";
 import { ModelsSheet } from "../models";
 import { ModelsContext } from "../models/useModels";
+import {
+  resetShowOthersPointersForTests,
+  SHOW_POINTERS_STORAGE_KEY,
+} from "../presence/pointerPreference";
 import { loadHostCommandCount } from "../services/offlineQueue/offlineStore";
 import { CommandPalette } from "../stage/dialogs/CommandPalette";
 import { withCommandSendOwnership } from "../state/commandSendOwnership";
@@ -102,6 +106,7 @@ afterEach(() => {
   localStorage.clear();
   delete document.documentElement.dataset.theme;
   __resetThemeForTests();
+  resetShowOthersPointersForTests();
 });
 
 const rowNames = (sheet: HTMLElement) =>
@@ -121,7 +126,7 @@ const rowNames = (sheet: HTMLElement) =>
     );
 
 describe("SettingsHost rows", () => {
-  it("in a project lists Appearance, Saved in, the join fade limit, Models and Keyboard shortcuts", async () => {
+  it("in a project lists Appearance, Saved in, the join fade limit, Collaboration, Models and Keyboard shortcuts", async () => {
     inProject();
     render(<Harness />);
     const sheet = await openSettings();
@@ -129,6 +134,7 @@ describe("SettingsHost rows", () => {
       "Appearance",
       "Saved in",
       "Longest automatic join fade",
+      "Collaboration",
       "Models",
       "Segment library",
       "Keyboard shortcuts",
@@ -147,6 +153,33 @@ describe("SettingsHost rows", () => {
       "Models",
       "Segment library",
     ]);
+  });
+});
+
+describe("Show other people's pointers", () => {
+  it("is on by default and turning it off is kept for this browser", async () => {
+    inProject();
+    render(<Harness />);
+    const sheet = await openSettings();
+    const toggle = within(sheet).getByRole("switch", {
+      name: "Show other people's pointers",
+    });
+    expect(toggle).toBeChecked();
+    expect(toggle).toHaveAccessibleDescription(
+      "Playheads and selections still show. Yours is still shared.",
+    );
+    await userEvent.click(toggle);
+    expect(toggle).not.toBeChecked();
+    expect(localStorage.getItem(SHOW_POINTERS_STORAGE_KEY)).toBe("off");
+    await userEvent.click(toggle);
+    expect(toggle).toBeChecked();
+    expect(localStorage.getItem(SHOW_POINTERS_STORAGE_KEY)).toBe("on");
+  });
+
+  it("is absent on Home", async () => {
+    render(<Harness />);
+    const sheet = await openSettings();
+    expect(within(sheet).queryByRole("switch")).toBeNull();
   });
 });
 

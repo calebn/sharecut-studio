@@ -57,7 +57,7 @@ export interface ChromeFlags {
   segmentLibraryOpen: boolean;
   saveSegmentOpen: boolean;
   insertSegmentOpen: boolean;
-  /** Settings sheet: Appearance, Saved in, Longest automatic join fade, Models and Keyboard shortcuts. */
+  /** Settings sheet: Appearance, Saved in, Longest automatic join fade, Show other people's pointers, Models and Keyboard shortcuts. */
   settingsSheetOpen: boolean;
   /** Transcript find/replace panel open. */
   transcriptFindReplaceOpen: boolean;

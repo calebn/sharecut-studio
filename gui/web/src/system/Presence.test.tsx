@@ -96,6 +96,31 @@ describe("Presence", () => {
     ).toBe("224px");
   });
 
+  it("hangs the flags from the sticky pin row and leaves the lines and selections out of it", () => {
+    const { container } = setup({
+      jumpable: everyone,
+      selections: [
+        {
+          id: "s",
+          personId: "maya",
+          laneId: "lane-1",
+          start: 2,
+          end: 6,
+          colorIndex: 0,
+        },
+      ],
+    });
+    const pin = container.querySelector(".sys-presence > .sys-presence-pin");
+    expect(pin).not.toBeNull();
+    expect(pin?.querySelectorAll(".sys-presence-hit")).toHaveLength(2);
+    expect(
+      container.querySelectorAll(".sys-presence-hit:not(.sys-presence-pin *)"),
+    ).toHaveLength(0);
+    expect(
+      pin?.querySelector(".sys-presence-line, .sys-presence-sel"),
+    ).toBeNull();
+  });
+
   it("lets the line run the full height when there are no lanes", () => {
     const { container } = setup({ rows: [] });
     expect(

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useMemo, useState } from "react";
-import { expect, within } from "storybook/test";
+import { expect, waitFor, within } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { RULER_HEIGHT } from "../utils/layout";
 import { Clip } from "./Clip";
@@ -57,13 +57,28 @@ type StackProps = Pick<PresenceProps, "followed"> & {
   fromRight?: number;
   /** Whether this viewer's link can open where someone is: false draws plain marks, as on a guest link. */
   canGoTo?: boolean;
+  /** Puts the column in a vertical scroller this many px tall, as the Edit timeline scrolls its lanes. */
+  scrollerPx?: number;
 };
 
 /** The overlay over a ruler and two lanes, in one time column, as the Edit timeline stacks them. */
-function Stack(props: StackProps) {
+function Stack({ scrollerPx, ...props }: StackProps) {
   return (
     <div style={stage}>
-      <Measured>{(width) => <Column {...props} width={width} />}</Measured>
+      <Measured>
+        {(width) =>
+          scrollerPx === undefined ? (
+            <Column {...props} width={width} />
+          ) : (
+            <div
+              data-testid="presence-scroller"
+              style={{ blockSize: scrollerPx, overflowY: "auto" }}
+            >
+              <Column {...props} width={width} />
+            </div>
+          )
+        }
+      </Measured>
     </div>
   );
 }
@@ -195,6 +210,31 @@ export const TwoRemote: Story = {
     await expect(
       canvasElement.querySelectorAll(".sys-presence button"),
     ).toHaveLength(2);
+  },
+};
+
+/** Under a vertical scroll the flags stay on the top edge (the Edit timeline's pinned ruler); the lines scroll with the lanes. */
+export const FlagPinnedUnderScroll: Story = {
+  args: { scrollerPx: RULER_HEIGHT + 40 },
+  play: async ({ canvasElement }) => {
+    const scroller = within(canvasElement).getByTestId("presence-scroller");
+    const flag = () =>
+      canvasElement.querySelector<HTMLElement>(".sys-presence-hit");
+    const line = () =>
+      canvasElement.querySelector<HTMLElement>(".sys-presence-line");
+    await expect(flag()).not.toBeNull();
+    // The jsdom run has no layout or sticky positioning; the browser run measures it.
+    if (scroller.getBoundingClientRect().height === 0) return;
+    const lineTop = line()!.getBoundingClientRect().top;
+    scroller.scrollTop = 40;
+    await waitFor(() => expect(scroller.scrollTop).toBe(40));
+    const top = scroller.getBoundingClientRect().top;
+    await expect(
+      Math.abs(flag()!.getBoundingClientRect().top - top),
+    ).toBeLessThan(1);
+    await expect(line()!.getBoundingClientRect().top).toBeLessThan(
+      lineTop - 39,
+    );
   },
 };
 

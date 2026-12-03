@@ -66,7 +66,9 @@ const groupTitle = (flag: PresenceFlag) => {
  * lanes in their time column, not a child of the ruler, which clips its
  * children. The overlay is hidden from assistive tech and takes no pointer
  * except on a flag that can jump: that one is a button with its own box, at
- * least `hit` square, and not in the tab order. The people list is the keyboard
+ * least `hit` square, and not in the tab order. The flags sit in a sticky row,
+ * so under a vertical scroll they stay on the pinned ruler while the lines and
+ * selections scroll with the lanes. The people list is the keyboard
  * and screen-reader way to go to someone.
  */
 export const Presence = memo(function Presence({
@@ -144,59 +146,63 @@ export const Presence = memo(function Presence({
           </div>
         )),
       )}
-      {flags.map((flag) => {
-        const single = flag.people.length === 1;
-        const first = flag.people[0];
-        if (first === undefined) return null;
-        const members = flag.people.filter((person) => jumpable.has(person.id));
-        const span = pressSpan(flag, hit);
-        const props = {
-          className: "sys-presence-hit",
-          "data-flag": flag.key,
-          "data-side": flag.side,
-          title: groupTitle(flag),
-          style: {
-            "--sys-presence-color": presenceColorVar(first.colorIndex),
-            "--sys-presence-hit-left": px(span.left),
-            "--sys-presence-hit-w": px(span.right - span.left),
-            "--sys-presence-w": px(flag.width),
-          } as CSSProperties,
-        };
-        const pill = (
-          <span
-            className={`sys-presence-flag${single ? "" : " sys-presence-flag--group"}`}
-            data-person={single ? first.id : undefined}
-          >
-            {flag.text}
-          </span>
-        );
-        if (members.length === 0) {
-          return (
-            <span key={flag.key} {...props}>
-              {pill}
+      <div className="sys-presence-pin">
+        {flags.map((flag) => {
+          const single = flag.people.length === 1;
+          const first = flag.people[0];
+          if (first === undefined) return null;
+          const members = flag.people.filter((person) =>
+            jumpable.has(person.id),
+          );
+          const span = pressSpan(flag, hit);
+          const props = {
+            className: "sys-presence-hit",
+            "data-flag": flag.key,
+            "data-side": flag.side,
+            title: groupTitle(flag),
+            style: {
+              "--sys-presence-color": presenceColorVar(first.colorIndex),
+              "--sys-presence-hit-left": px(span.left),
+              "--sys-presence-hit-w": px(span.right - span.left),
+              "--sys-presence-w": px(flag.width),
+            } as CSSProperties,
+          };
+          const pill = (
+            <span
+              className={`sys-presence-flag${single ? "" : " sys-presence-flag--group"}`}
+              data-person={single ? first.id : undefined}
+            >
+              {flag.text}
             </span>
           );
-        }
-        return (
-          <button
-            key={flag.key}
-            type="button"
-            tabIndex={-1}
-            {...props}
-            onClick={(event) => {
-              if (single) onGoTo?.(first.id);
-              else
-                onGroup?.(
-                  flag.key,
-                  pillBox(event.currentTarget),
-                  event.currentTarget.getBoundingClientRect(),
-                );
-            }}
-          >
-            {pill}
-          </button>
-        );
-      })}
+          if (members.length === 0) {
+            return (
+              <span key={flag.key} {...props}>
+                {pill}
+              </span>
+            );
+          }
+          return (
+            <button
+              key={flag.key}
+              type="button"
+              tabIndex={-1}
+              {...props}
+              onClick={(event) => {
+                if (single) onGoTo?.(first.id);
+                else
+                  onGroup?.(
+                    flag.key,
+                    pillBox(event.currentTarget),
+                    event.currentTarget.getBoundingClientRect(),
+                  );
+              }}
+            >
+              {pill}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 });
