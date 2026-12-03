@@ -58,7 +58,10 @@ from podcast_mcp.services.pipeline.mutation import (
 )
 from podcast_mcp.services.pipeline.preview import render_preview_result, rerender_preview
 from podcast_mcp.services.pipeline.preview_results import PreviewRender
-from podcast_mcp.services.pipeline.reconcile_background import reconcile_in_background
+from podcast_mcp.services.pipeline.reconcile_background import (
+    reserve_reconcile,
+    start_reserved_reconcile,
+)
 from podcast_mcp.services.pipeline.run_intent import PipelineRetryUnavailable, PipelineRunIntent
 from podcast_mcp.services.pipeline.service_results import AudioExportJobResult, PipelineRunJobResult
 from podcast_mcp.util.atomic_render import recover_replace_journals
@@ -74,7 +77,7 @@ from podcast_mcp.util.progress import (
     raise_if_cancel_requested,
     resolve_progress_task,
 )
-from podcast_mcp.util.project_state import render_cancel_scope, render_lock
+from podcast_mcp.util.project_state import FileRevision, render_cancel_scope, render_lock
 from podcast_mcp.util.text import count_noun
 
 log = logging.getLogger(__name__)
@@ -462,7 +465,12 @@ class PipelineService:
     def _save_merged_callback(self, label: str) -> Callable[[], object]:
         return lambda: submit_pipeline_save_merged(self.ws, label)
 
-    def _mutate_render_preview(self, fn: Callable[[Any], Any]) -> Any:
+    def _mutate_render_preview(
+        self,
+        fn: Callable[[Any], Any],
+        *,
+        on_committed: Callable[[FileRevision | None], None] | None = None,
+    ) -> Any:
         return submit_pipeline_mutation(
             self.ws,
             "render preview",
@@ -470,6 +478,7 @@ class PipelineService:
             before="before render preview",
             after="after render preview",
             operation="render_preview",
+            on_committed=on_committed,
         )
 
     def reconcile_after_render(self, fingerprint: str | None) -> bool:
@@ -528,22 +537,40 @@ class PipelineService:
         so the job's done no longer includes the transcript reconcile.
         """
         if rerender:
+            reserved_fp: str | None = None
+            result: PreviewRender | None = None
 
             def mutate(p: EpisodeProject) -> PreviewRender:
-                return rerender_preview(
+                nonlocal result
+                result = rerender_preview(
                     p,
                     progress=progress,
                     defaults=self.ws.effective_config(),
                     defer_reconcile=defer_reconcile,
                 )
+                return result
+
+            def reserve_on_commit(_rev: FileRevision | None) -> None:
+                nonlocal reserved_fp
+                if (
+                    result is None
+                    or not result.get("ok")
+                    or not result.get("reconciliation_deferred")
+                ):
+                    return
+                fingerprint = result.get("reconcile_fingerprint")
+                if fingerprint is not None and reserve_reconcile(self.ws.path, fingerprint):
+                    reserved_fp = fingerprint
 
             # submit_system_mutation re-reads the saved project under the cross-process lock,
             # so Refresh renders it. The render lock comes before project locks (lock order, #482).
             # The cancel scope also stops the render between its steps (assemble, mix).
-            with render_cancel_scope(cancel_check), render_lock(self.ws.project):
-                result = self._mutate_render_preview(mutate)
-            if result.get("ok") and result.get("reconciliation_deferred"):
-                reconcile_in_background(self.ws.path, result["reconcile_fingerprint"])
+            try:
+                with render_cancel_scope(cancel_check), render_lock(self.ws.project):
+                    result = self._mutate_render_preview(mutate, on_committed=reserve_on_commit)
+            finally:
+                if reserved_fp is not None:
+                    start_reserved_reconcile(self.ws.path, reserved_fp)
             return result
         return cast(
             PreviewRender,

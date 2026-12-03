@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from podcast_mcp.config.defaults import load_defaults
@@ -131,11 +132,16 @@ def _service(minimal_project, monkeypatch, result: dict):
         rerender_kwargs.append(kwargs)
         return dict(result)
 
-    def fake_schedule(path, fingerprint):
-        scheduled.append((path, fingerprint, render_lock_held(ws.project)))
+    def fake_reserve(path, fingerprint):
+        scheduled.append(("reserve", path, fingerprint))
+        return True
+
+    def fake_start(path, fingerprint):
+        scheduled.append(("start", path, fingerprint, render_lock_held(ws.project)))
 
     monkeypatch.setattr(svc_module, "rerender_preview", fake_rerender)
-    monkeypatch.setattr(svc_module, "reconcile_in_background", fake_schedule)
+    monkeypatch.setattr(svc_module, "reserve_reconcile", fake_reserve)
+    monkeypatch.setattr(svc_module, "start_reserved_reconcile", fake_start)
     return PipelineService(ws), ws, rerender_kwargs, scheduled
 
 
@@ -151,7 +157,7 @@ def test_service_schedules_the_reconcile_after_the_render_lock_is_released_when_
     service.render_preview(defer_reconcile=True)
 
     assert rerender_kwargs[0]["defer_reconcile"] is True
-    assert scheduled == [(ws.path, "fp", False)]
+    assert scheduled == [("reserve", ws.path, "fp"), ("start", ws.path, "fp", False)]
 
 
 def test_service_does_not_schedule_when_the_render_is_not_ok(minimal_project, monkeypatch) -> None:
@@ -177,28 +183,119 @@ def test_service_does_not_schedule_when_nothing_was_deferred(minimal_project, mo
     assert scheduled == []
 
 
-def test_service_starts_the_reconcile_only_after_the_jobs_own_notification(
-    minimal_project, monkeypatch
-) -> None:
-    service, _ws, _kwargs, _scheduled = _service(
+def _deferred_service(minimal_project, monkeypatch):
+    return _service(
         minimal_project,
         monkeypatch,
         {"ok": True, "path": "p", "reconciliation_deferred": True, "reconcile_fingerprint": "fp"},
     )
-    from podcast_mcp.services.pipeline import service as svc_module
 
-    order: list[str] = []
+
+def test_service_reserves_then_pushes_then_starts_the_thread(minimal_project, monkeypatch) -> None:
+    service, _ws, _kwargs, scheduled = _deferred_service(minimal_project, monkeypatch)
     real_publish = DocumentSyncService._publish_applied
 
     def spy_publish(self, *args, **kwargs):
-        order.append("notified")
+        scheduled.append(("notified",))
         return real_publish(self, *args, **kwargs)
 
     monkeypatch.setattr(DocumentSyncService, "_publish_applied", spy_publish)
-    monkeypatch.setattr(
-        svc_module, "reconcile_in_background", lambda *_a: order.append("reconcile-started")
-    )
 
     service.render_preview(defer_reconcile=True)
 
-    assert order == ["notified", "reconcile-started"]
+    assert [item[0] for item in scheduled] == ["reserve", "notified", "start"]
+
+
+def test_service_still_starts_the_thread_when_the_push_raises(minimal_project, monkeypatch) -> None:
+    import pytest
+
+    service, _ws, _kwargs, scheduled = _deferred_service(minimal_project, monkeypatch)
+
+    def boom(self, *_args, **_kwargs):
+        raise RuntimeError("push failed")
+
+    monkeypatch.setattr(DocumentSyncService, "_publish_applied", boom)
+
+    with pytest.raises(RuntimeError):
+        service.render_preview(defer_reconcile=True)
+
+    assert [item[0] for item in scheduled] == ["reserve", "start"]
+
+
+def test_service_starts_nothing_when_a_reconcile_already_runs(minimal_project, monkeypatch) -> None:
+    from podcast_mcp.services.pipeline import service as svc_module
+
+    service, _ws, _kwargs, scheduled = _deferred_service(minimal_project, monkeypatch)
+    monkeypatch.setattr(svc_module, "reserve_reconcile", lambda *_a: False)
+
+    service.render_preview(defer_reconcile=True)
+
+    assert scheduled == []
+
+
+def test_a_fresh_premix_with_only_the_reconcile_stale_still_defers_and_starts_the_thread(
+    tmp_path,
+) -> None:
+    proj = _project(tmp_path)
+    _fresh_then_edited(proj)
+    proj.reconciliation_stale = True
+
+    info, auto_rec = _render(proj, defer_reconcile=True)
+
+    auto_rec.assert_not_called()
+    assert info["reconciliation_deferred"] is True
+    assert info["reconcile_fingerprint"]
+
+
+def test_the_view_pushed_after_a_deferred_render_reports_the_reconcile_pending(
+    minimal_project, monkeypatch
+) -> None:
+    from pathlib import Path
+
+    from podcast_mcp.services.app import ProjectWorkspace
+    from podcast_mcp.services.document import EditService
+    from podcast_mcp.services.pipeline import reconcile_background as rb
+    from podcast_mcp.services.pipeline import service as svc_module
+    from podcast_mcp.services.pipeline.service import PipelineService
+
+    ws = ProjectWorkspace.open(Path(minimal_project))
+    seen: list[bool] = []
+    thread = MagicMock()
+    started_during_push: list[int] = []
+    monkeypatch.setattr(
+        svc_module,
+        "rerender_preview",
+        lambda _p, **_k: {
+            "ok": True,
+            "path": "p",
+            "reconciliation_deferred": True,
+            "reconcile_fingerprint": "fp",
+        },
+    )
+    monkeypatch.setattr(rb, "threading", SimpleNamespace(Thread=thread))
+
+    real_publish = DocumentSyncService._publish_applied
+
+    def spy_publish(self, *args, **kwargs):
+        seen.append(EditService(self.ws).render_status()["reconciliation"]["pending"])
+        started_during_push.append(thread.call_count)
+        return real_publish(self, *args, **kwargs)
+
+    monkeypatch.setattr(DocumentSyncService, "_publish_applied", spy_publish)
+    rb._running.clear()
+    try:
+        PipelineService(ws).render_preview(defer_reconcile=True)
+    finally:
+        rb._running.clear()
+
+    assert seen == [True]
+    assert started_during_push == [0]
+    assert thread.call_count == 1
+
+
+def test_the_policy_reconciles_on_render_only_when_neither_switch_turns_it_off() -> None:
+    from podcast_mcp.engines.analysis_policy import AnalysisPolicy
+
+    assert AnalysisPolicy().reconciles_on_render is True
+    assert AnalysisPolicy(reconcile_on_render=False).reconciles_on_render is False
+    assert AnalysisPolicy(transcript_mode="off").reconciles_on_render is False

@@ -116,6 +116,8 @@ export const TOAST_COPY = {
   "host.refreshFailed": (reason: string) => `Refresh failed: ${reason}`,
   "host.refreshingMix": "Refreshing mix preview…",
   "host.roomToneStarted": "Room tone started. Quiet please.",
+  "host.transcriptUpdated": "Transcript updated",
+  "host.updatingTranscript": "Updating transcript…",
   "ingest.complete": (skipped: string = "") => `Import complete${skipped}`,
   "ingest.failed": (reason: string, skipped: string = "") =>
     `Import failed: ${reason}${skipped}`,

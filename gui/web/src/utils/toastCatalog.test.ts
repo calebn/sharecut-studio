@@ -79,6 +79,10 @@ describe("toastCatalog", () => {
     );
     expect(toastCopy("script.replacedAll")).toBe("Replaced the matching words");
     expect(toastCopy("script.replacedOne")).toBe("Replaced 1");
+    expect(toastCopy("host.mixRefreshed")).toBe("Mix preview refreshed");
+    expect(toastCopy("host.refreshingMix")).toBe("Refreshing mix preview…");
+    expect(toastCopy("host.transcriptUpdated")).toBe("Transcript updated");
+    expect(toastCopy("host.updatingTranscript")).toBe("Updating transcript…");
     expect(toastCopy("timeline.chooseTrack")).toBe("Choose at least one track");
   });
 

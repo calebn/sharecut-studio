@@ -916,7 +916,7 @@ describe("ScriptPane status", () => {
       <ScriptPane {...props({ status: { kind: "outOfDate", onUpdate } })} />,
     );
     expect(screen.getByText("Transcript out of date")).toBeInTheDocument();
-    await user.click(word("Update"));
+    await user.click(word("Update transcript"));
     expect(onUpdate).toHaveBeenCalledOnce();
   });
 

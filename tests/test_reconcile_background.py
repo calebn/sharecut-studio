@@ -181,7 +181,7 @@ def test_background_reconcile_skips_when_the_audio_state_changed_since_the_rende
 
     assert calls == []
     assert operations == []
-    assert notified == []
+    assert notified == ["notified"]
     assert _history_length(minimal_project) == entries
     assert _is_stale(minimal_project)
 
@@ -206,7 +206,7 @@ def test_background_reconcile_does_nothing_when_already_fresh(minimal_project, m
 
     assert calls == []
     assert operations == []
-    assert notified == []
+    assert notified == ["notified"]
     assert _history_length(minimal_project) == entries
     assert project_file_revision(ProjectWorkspace.open(minimal_project).project) == revision
     assert not _is_stale(minimal_project)
@@ -252,7 +252,7 @@ def test_an_edit_landing_after_the_check_is_not_reconciled_or_marked_fresh(
 
     assert landed == ["edit"]
     assert calls == []
-    assert notified == []
+    assert notified == ["notified"]
     ws = ProjectWorkspace.open(minimal_project)
     assert audio_state_fingerprint(ws.project, defaults=ws.effective_config()) != fp
     assert ws.project.reconciliation_stale is True
@@ -356,3 +356,157 @@ def test_background_reconcile_waits_while_the_render_lock_is_held_elsewhere(
 
     assert calls == ["reconcile"]
     assert not _is_stale(minimal_project)
+
+
+def _record_pushes(monkeypatch, path: Path) -> list[bool]:
+    pushed: list[bool] = []
+    monkeypatch.setattr(
+        "podcast_mcp.services.document_sync.after_agent_mutation",
+        lambda _ws: pushed.append(rb.reconcile_pending(path)),
+    )
+    return pushed
+
+
+def test_the_thread_pushes_once_when_it_writes_and_is_not_pending_then(
+    minimal_project, monkeypatch
+) -> None:
+    path = Path(minimal_project)
+    _ws, fp = _stale_workspace(minimal_project)
+    monkeypatch.setattr(
+        "podcast_mcp.edits.transcript_reconcile.maybe_auto_reconcile", _fake_reconcile([])
+    )
+    pushed = _record_pushes(monkeypatch, path)
+
+    rb.reconcile_in_background(path, fp)
+    _STARTED[0].run()
+
+    assert pushed == [False]
+
+
+def test_the_thread_pushes_once_when_the_fingerprint_no_longer_matches(
+    minimal_project, monkeypatch
+) -> None:
+    path = Path(minimal_project)
+    _stale_workspace(minimal_project)
+    pushed = _record_pushes(monkeypatch, path)
+
+    rb.reconcile_in_background(path, "not-the-fingerprint")
+    _STARTED[0].run()
+
+    assert pushed == [False]
+    assert _is_stale(minimal_project)
+
+
+def test_the_thread_pushes_once_when_the_reconcile_raises(minimal_project, monkeypatch) -> None:
+    path = Path(minimal_project)
+    _ws, fp = _stale_workspace(minimal_project)
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("reconcile failed")
+
+    monkeypatch.setattr("podcast_mcp.edits.transcript_reconcile.maybe_auto_reconcile", boom)
+    pushed = _record_pushes(monkeypatch, path)
+
+    rb.reconcile_in_background(path, fp)
+    _STARTED[0].run()
+
+    assert pushed == [False]
+
+
+def test_a_rerun_still_pushes_only_once(minimal_project, monkeypatch) -> None:
+    path = Path(minimal_project)
+    seen: list[str] = []
+    monkeypatch.setattr(rb, "_reconcile_once", lambda _path, fingerprint: seen.append(fingerprint))
+    pushed = _record_pushes(monkeypatch, path)
+
+    rb.reconcile_in_background(path, "first")
+    rb.reconcile_in_background(path, "second")
+    _STARTED[0].run()
+
+    assert seen == ["first", "second"]
+    assert pushed == [False]
+
+
+def test_a_failed_push_is_logged_and_never_raises(minimal_project, monkeypatch, caplog) -> None:
+    path = Path(minimal_project)
+    monkeypatch.setattr(rb, "_reconcile_once", lambda _path, _fingerprint: None)
+
+    def boom(_ws):
+        raise RuntimeError("socket closed")
+
+    monkeypatch.setattr("podcast_mcp.services.document_sync.after_agent_mutation", boom)
+
+    with caplog.at_level(logging.WARNING):
+        rb.reconcile_in_background(path, "fp")
+        _STARTED[0].run()
+
+    assert "could not push" in caplog.text
+    assert not rb.reconcile_pending(path)
+
+
+def test_a_reservation_is_pending_before_any_thread_exists_and_starts_one_on_demand(
+    minimal_project,
+) -> None:
+    path = Path(minimal_project)
+
+    assert rb.reserve_reconcile(path, "fp") is True
+    assert rb.reconcile_pending(path)
+    assert _STARTED == []
+
+    rb.start_reserved_reconcile(path, "fp")
+
+    assert len(_STARTED) == 1
+    assert rb.reconcile_pending(path)
+
+
+def test_a_second_reserve_coalesces_into_the_running_reservation(minimal_project) -> None:
+    path = Path(minimal_project)
+    assert rb.reserve_reconcile(path, "first") is True
+
+    assert rb.reserve_reconcile(path, "second") is False
+
+    assert rb._again == {rb._key(path): "second"}
+
+
+def test_a_failed_start_after_a_reservation_releases_pending_and_pushes_once(
+    minimal_project, monkeypatch
+) -> None:
+    class _Refusing:
+        def __init__(self, *_args, **_kwargs) -> None:
+            pass
+
+        def start(self) -> None:
+            raise RuntimeError("can't start new thread")
+
+    path = Path(minimal_project)
+    pushed = _record_pushes(monkeypatch, path)
+    monkeypatch.setattr(rb, "threading", SimpleNamespace(Thread=_Refusing))
+    assert rb.reserve_reconcile(path, "fp")
+    rb.reserve_reconcile(path, "newer")
+
+    rb.start_reserved_reconcile(path, "fp")
+
+    assert not rb.reconcile_pending(path)
+    assert rb._again == {}
+    assert pushed == [False]
+
+
+def test_the_thread_releases_pending_and_pushes_when_it_dies_of_a_base_exception(
+    minimal_project, monkeypatch
+) -> None:
+    path = Path(minimal_project)
+
+    def die(_path, _fingerprint):
+        raise SystemExit
+
+    monkeypatch.setattr(rb, "_reconcile_once", die)
+    pushed = _record_pushes(monkeypatch, path)
+    rb.reconcile_in_background(path, "fp")
+    rb.reserve_reconcile(path, "again")
+
+    with pytest.raises(SystemExit):
+        _STARTED[0].run()
+
+    assert not rb.reconcile_pending(path)
+    assert rb._again == {}
+    assert pushed == [False]

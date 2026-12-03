@@ -7,6 +7,11 @@ from typing_extensions import TypedDict
 from podcast_mcp.services.document.analysis_report_results import ReconciliationStatus
 
 
+class RenderReconciliationStatus(ReconciliationStatus):
+    auto: bool
+    pending: bool
+
+
 class RestoreConflictWire(TypedDict):
     code: str
     record_id: str
@@ -124,7 +129,7 @@ class PremixStatus(TypedDict):
 class RenderStatusReport(TypedDict):
     tracks: dict[str, TrackRenderStatus]
     premix: PremixStatus
-    reconciliation: ReconciliationStatus
+    reconciliation: RenderReconciliationStatus
     invalidations: list[RenderInvalidationWire]
     needs_rerender: bool
 

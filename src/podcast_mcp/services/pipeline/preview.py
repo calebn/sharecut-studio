@@ -40,7 +40,7 @@ def rerender_preview(
     policy = AnalysisPolicy.from_defaults(defaults)
     should_reconcile = reconcile
     if should_reconcile is None:
-        should_reconcile = policy.reconcile_on_render and policy.transcript_mode != "off"
+        should_reconcile = policy.reconciles_on_render
     reconcile_before_gate = should_reconcile and any(
         track.transcript_gate for track in project.tracks
     )

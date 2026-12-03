@@ -376,6 +376,7 @@ describe("stable callback source governance", () => {
       "stage/dialogs/HostMcpDialog.tsx:acceptsSession",
       "stage/dialogs/HostMcpDialog.tsx:announce",
       "stage/edit/script/ScriptHost.tsx:onSelect",
+      "stage/edit/script/ScriptHost.tsx:onUpdate",
       "stage/edit/script/useScriptFind.ts:advance",
       "stage/edit/script/useScriptFind.ts:closeBar",
       "stage/edit/script/useScriptFind.ts:openBar",

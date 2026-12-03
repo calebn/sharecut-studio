@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
+from podcast_mcp.engines.analysis_policy import reconcile_runs_on_render
 from podcast_mcp.engines.balance import balance_status
 from podcast_mcp.engines.play_audit import (
     STEM_DURATION_TOLERANCE_SEC,
@@ -71,7 +72,10 @@ def render_status_report(project: EpisodeProject, *, defaults: EffectiveConfig) 
         premix_info["mtime_sec"] = premix.stat().st_mtime
         premix_info["size_bytes"] = premix.stat().st_size
 
-    reconciliation = reconciliation_status(project, defaults=defaults)
+    reconciliation = {
+        **reconciliation_status(project, defaults=defaults),
+        "auto": reconcile_runs_on_render(defaults),
+    }
     any_stale_stem = any(
         t.get("stem_exists") and not t.get("stem_is_fresh") for t in tracks.values()
     )

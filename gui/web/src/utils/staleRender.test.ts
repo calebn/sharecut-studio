@@ -72,6 +72,32 @@ describe("staleRenderBreakdown", () => {
     expect(b.renderBehind).toBe(false);
   });
 
+  it("does not call the transcript out of date when policy turns the reconcile off, and surfaces pending", () => {
+    const build = (reconciliation: Record<string, unknown>) =>
+      staleRenderBreakdown(
+        minimalProject({
+          tracks: [],
+          render_status: {
+            needs_rerender: false,
+            reconciliation: { stale: true, ...reconciliation },
+            premix: { exists: true, stale_vs_stems: false },
+            invalidations: [],
+          },
+        }),
+      );
+    const off = build({ auto: false });
+    expect(off.reconcileStale).toBe(false);
+    expect(off.detail).toBeNull();
+    expect(off.summary).toBe("Mix up to date");
+    expect(build({ auto: true }).reconcileStale).toBe(true);
+    expect(build({}).reconcileStale).toBe(true);
+    expect(build({}).reconcilePending).toBe(false);
+    expect(build({ pending: true }).reconcilePending).toBe(true);
+    expect(build({ pending: true }).reconcileStale).toBe(false);
+    expect(build({ pending: true }).detail).toBeNull();
+    expect(build({ pending: false }).reconcilePending).toBe(false);
+  });
+
   it("keeps stale and renderBehind the same whatever the transcript says", () => {
     for (const reconcile of [true, false]) {
       for (const needs of [true, false]) {
