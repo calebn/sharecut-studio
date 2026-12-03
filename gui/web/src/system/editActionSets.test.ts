@@ -305,7 +305,7 @@ const matrix: [string, Partial<EditFacts>, ResolvedBar][] = [
     {
       leading: null,
       bar: ["hear", "export", "remove", "more", "inspect"],
-      more: ["moveTrackUp", "moveTrackDown", "smoothJoins"],
+      more: ["level", "moveTrackUp", "moveTrackDown", "smoothJoins"],
       primary: null,
     },
   ],
@@ -315,7 +315,7 @@ const matrix: [string, Partial<EditFacts>, ResolvedBar][] = [
     {
       leading: "count",
       bar: ["hear", "export", "remove", "more", "inspect"],
-      more: ["moveTrackUp", "moveTrackDown", "smoothJoins"],
+      more: ["level", "moveTrackUp", "moveTrackDown", "smoothJoins"],
       primary: null,
     },
   ],

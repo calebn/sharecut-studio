@@ -1535,6 +1535,20 @@ describe("the Inspector sheet on the phone", () => {
     ).toHaveAttribute("aria-valuetext", "Half height");
   });
 
+  it("opens from the track's More › Level with focus on the track's Level field", async () => {
+    stubViewportShell("phone");
+    render(<EditWorkspace />);
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Level" }));
+    const sheet = await screen.findByRole("dialog", { name: "Inspector" });
+    const level = within(sheet).getByRole("spinbutton", { name: "Level" });
+    expect(level.closest('[data-row="level"]')).not.toBeNull();
+    await waitFor(() => expect(level).toHaveFocus());
+    expect(
+      within(sheet).getByRole("slider", { name: "Sheet height" }),
+    ).not.toHaveAttribute("aria-valuetext", "Dock");
+  });
+
   it("steps through its detents from the grip and closes from Close", async () => {
     stubViewportShell("phone");
     render(<EditWorkspace />);

@@ -398,6 +398,43 @@ function selectedPendingId(s: Pick<DawState, "selection">): string | null {
   return s.selection?.kind === "pending" ? s.selection.id : null;
 }
 
+/**
+ * Level on a track's More menu: open the track's details and put focus on its
+ * Level field, so a touch user reaches the level the compact header leaves out.
+ * The field is a scrub (drag it, or use the arrow keys); focusing it opens no
+ * keyboard.
+ */
+async function openTrackLevel(): Promise<ExecuteResult> {
+  const result = await executePointerCommand("edit.inspect", { open: true });
+  const { selection, projectEpoch } = useDawStore.getState();
+  if (selection?.kind !== "track") return result;
+  const trackId = selection.trackId;
+  const until = performance.now() + LEVEL_FOCUS_BUDGET_MS;
+  const attempt = () =>
+    requestAnimationFrame((now) => {
+      const state = useDawStore.getState();
+      if (
+        state.projectEpoch !== projectEpoch ||
+        state.selection?.kind !== "track" ||
+        state.selection.trackId !== trackId
+      )
+        return;
+      const field = document.querySelector<HTMLElement>(
+        '.edit-inspector-slot [data-row="level"] [role="spinbutton"]',
+      );
+      if (field) {
+        field.scrollIntoView?.({ block: "nearest" });
+        field.focus({ preventScroll: true });
+        if (document.activeElement === field) return;
+      }
+      if (now < until) attempt();
+    });
+  attempt();
+  return result;
+}
+
+const LEVEL_FOCUS_BUDGET_MS = 2000;
+
 async function inspectPending(open = false): Promise<ExecuteResult> {
   const result = await executePointerCommand(
     "edit.inspect",
@@ -572,6 +609,7 @@ async function resolveComment(): Promise<ExecuteResult> {
 }
 
 const SMOOTH_ONE_TRACK = "Select one track to smooth its joins";
+const LEVEL_ONE_TRACK = "Select one track to set its level";
 
 async function smoothJoins(): Promise<ExecuteResult> {
   const s = useDawStore.getState();
@@ -865,6 +903,8 @@ async function dispatch(
       return executePointerCommand("edit.inspect", { open: true });
     case "joinType":
       return setJoinType(arg);
+    case "level":
+      return facts.count > 1 ? disabled(LEVEL_ONE_TRACK) : openTrackLevel();
     case "moveTrackUp":
       return executePointerCommand("track.moveUp");
     case "moveTrackDown":
@@ -945,6 +985,7 @@ const WIRED_MORE: ReadonlySet<string> = new Set([
   "seek",
   "fade",
   "moveToTrack",
+  "level",
   "moveTrackUp",
   "moveTrackDown",
   "smoothJoins",
@@ -1216,6 +1257,11 @@ export function barModelOf(
             ? "This track is already last."
             : gate.reason;
       more.push(reason ? { id, disabledReason: reason } : { id });
+    } else if (id === "level") {
+      // A view-only link still opens the details, where the Level field says why it is read-only.
+      more.push(
+        facts.count > 1 ? { id, disabledReason: LEVEL_ONE_TRACK } : { id },
+      );
     } else if (id === "smoothJoins") {
       const reason = !canApplyPass12(
         s.projectPath,

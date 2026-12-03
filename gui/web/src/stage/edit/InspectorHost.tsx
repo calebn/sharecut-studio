@@ -577,13 +577,16 @@ function Phone({
   useResizeObserver([lanes, fullBody], fit);
   const dockShown = !(detent === "full" && tight);
   // A verb that opens the Inspector's fields (Fix text on a chapter, Adjust
-  // bounds) raises a sheet resting on its dock, and the field takes focus.
+  // bounds, a track's Level) raises a sheet resting on its dock, and the field
+  // takes focus.
   const [focusFields, setFocusFields] = useState(false);
   const raiseForFields = useCallback((id: BarId) => {
-    if (!FIELD_VERBS.has(id)) return;
+    const fields = FIELD_VERBS.has(id);
+    if (!fields && id !== "level") return;
     chosen.current = true;
     setDetent((now) => (now === "dock" ? "half" : now));
-    setFocusFields(true);
+    // Level puts focus on its own field (openTrackLevel in commands/editVerbs.ts).
+    if (fields) setFocusFields(true);
   }, []);
   useEffect(() => {
     if (!focusFields) return;
