@@ -750,6 +750,64 @@ describe("useProxyTransport", () => {
     expect(useDawStore.getState().audioError).toBeNull();
   });
 
+  it.each([
+    {
+      code: "proxy_artifact_damaged",
+      expected: "Shared audio unavailable. Ask the host to check the link.",
+    },
+    {
+      code: "proxy_inputs_changed",
+      expected: "Audio proxy is unavailable.",
+    },
+  ])(
+    "reports $code when there is no saved audio",
+    async ({ code, expected }) => {
+      const api = await vi.importActual<typeof import("../api")>("../api");
+      vi.mocked(loadProxyManifest).mockImplementationOnce(
+        api.loadProxyManifest,
+      );
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () =>
+          Response.json(
+            { detail: "Proxy artifact is incomplete or damaged" },
+            { status: 400, headers: { "X-Sharecut-Error-Code": code } },
+          ),
+        ),
+      );
+      renderHook(() => useProxyTransport());
+
+      await vi.waitFor(() =>
+        expect(useDawStore.getState().audioError).toBe(expected),
+      );
+      expect(engine.play).not.toHaveBeenCalled();
+      expect(loadProxyManifest).toHaveBeenCalledTimes(1);
+
+      act(() => useDawStore.getState().setIsPlaying(true));
+      await vi.waitFor(() => expect(engine.play).toHaveBeenCalled());
+      expect(useDawStore.getState().audioError).toBeNull();
+    },
+  );
+
+  it("can still play a matching saved manifest when the host audio is damaged", async () => {
+    vi.mocked(loadProxyManifest).mockRejectedValueOnce(
+      new ApiError(
+        "Proxy artifact is incomplete or damaged",
+        "proxy_artifact_damaged",
+      ),
+    );
+    vi.mocked(loadOfflineSnapshot).mockResolvedValue({
+      manifest: manifestFor(),
+      saved_at: Date.now(),
+    });
+    renderHook(() => useProxyTransport());
+    await ready();
+
+    act(() => useDawStore.getState().setIsPlaying(true));
+    await vi.waitFor(() => expect(engine.play).toHaveBeenCalled());
+    expect(useDawStore.getState().audioError).toBeNull();
+  });
+
   it("does not play even a matching cached manifest after seven days", async () => {
     vi.mocked(loadProxyManifest).mockRejectedValue(new Error("offline"));
     vi.mocked(loadOfflineSnapshot).mockResolvedValue({
@@ -758,7 +816,7 @@ describe("useProxyTransport", () => {
     });
     renderHook(() => useProxyTransport());
     await vi.waitFor(() =>
-      expect(useDawStore.getState().audioError).toBeTruthy(),
+      expect(useDawStore.getState().audioError).toBe("offline"),
     );
     expect(engine.setSnapshot).not.toHaveBeenCalled();
   });
