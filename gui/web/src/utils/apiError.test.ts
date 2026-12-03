@@ -316,6 +316,20 @@ describe("refusalReason", () => {
     expect(errorMessage(gate)).not.toMatch(/podcast/);
   });
 
+  it("explains how to recover a stale insert from Needs attention", () => {
+    expect(
+      refusalReason(
+        new ApiError(
+          "Dry run tl-old no longer matches tl-new.",
+          "segment_timeline_changed",
+          400,
+        ),
+      ),
+    ).toBe(
+      "The timeline changed before the segment could be inserted. Open Insert segment and check a fresh preview.",
+    );
+  });
+
   it("keeps a refusal's own message", () => {
     expect(
       refusalReason(new ApiError("Clip is gone", "document_conflict", 409)),

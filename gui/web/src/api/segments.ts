@@ -5,7 +5,7 @@ import type {
   SegmentSaveRequest as GeneratedSaveRequest,
   TrackRole,
 } from "../types/project.generated";
-import { ApiError } from "../utils/apiError";
+import { ApiError, SEGMENT_TIMELINE_CHANGED_CODE } from "../utils/apiError";
 import { cancelStaged, commitStaged, stageBundle } from "./bundleImport";
 import { replyHistoryHead, submitDocumentCommand } from "./documentEdits";
 import { apiFetch, HOST_KEY } from "./http";
@@ -99,6 +99,7 @@ export const SEGMENT_INSERT_REFUSALS = [
   "segment_position_out_of_range",
   "segment_placement_unsupported",
   "segment_placement_invalid",
+  SEGMENT_TIMELINE_CHANGED_CODE,
 ] as const;
 
 export type SegmentInsertRefusal = (typeof SEGMENT_INSERT_REFUSALS)[number];
@@ -123,6 +124,7 @@ export interface SegmentInsertRequest {
   at: SegmentInsertAt;
   version?: number;
   placement?: SegmentPlacement;
+  expected_revision?: string;
 }
 
 export interface SegmentInsertApplied {
@@ -191,8 +193,8 @@ export interface SegmentInsertPreview {
   placement?: SegmentPlacement;
   /** The timeline this dry run read. An `InsertSegment` sent with it as
    * `expected_revision` is refused (`segment_timeline_changed`) if the timeline
-   * changed since. The insert card does not send it yet. */
-  timeline_revision?: string;
+   * changed since. */
+  timeline_revision: string;
 }
 
 export const SEGMENT_INSERT_PREVIEW_KEYS = [
@@ -349,7 +351,14 @@ export async function previewSegmentInsert(
     },
     { signal },
   );
-  return (await res.json()) as SegmentInsertPreview;
+  const preview = (await res.json()) as SegmentInsertPreview | null;
+  if (
+    typeof preview?.timeline_revision !== "string" ||
+    !preview.timeline_revision.trim()
+  ) {
+    throw new Error("The segment preview is missing its timeline revision.");
+  }
+  return preview;
 }
 
 export async function saveSegment(

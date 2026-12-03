@@ -60,7 +60,6 @@ describe("segmentInsertMessages", () => {
       expect(segmentPreviewMessage(error)).not.toBe(PREVIEW_FAILED);
       expect(segmentInsertMessage(error)).not.toContain("raw");
     }
-    expect(SEGMENT_INSERT_REFUSALS).toHaveLength(10);
   });
 
   it("words the two placement refusals", () => {

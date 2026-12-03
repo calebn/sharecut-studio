@@ -35,6 +35,7 @@ import {
 } from "../../segments/format";
 import { Button, Field } from "../../ui";
 import { InlineError } from "../../ui/InlineError";
+import { SEGMENT_TIMELINE_CHANGED_CODE } from "../../utils/apiError";
 import { formatTimeShort } from "../../utils/time";
 import { SegmentCardFrame } from "./SegmentCardFrame";
 import { useCrampedSheet } from "./useCrampedSheet";
@@ -83,11 +84,10 @@ export type InsertSegmentCardProps = Common &
       }
   );
 
-type PreviewState = {
-  key: string;
-  data?: SegmentInsertPreview;
-  error?: string;
-};
+type PreviewState = { key: string } & (
+  | { data: SegmentInsertPreview; error?: never; stale?: never }
+  | { data?: never; error: string; stale?: true }
+);
 
 type FormState = {
   rows: readonly SegmentListRow[] | null;
@@ -200,15 +200,22 @@ function useInsertForm(
           segment_id: selected.id,
           at,
           version: ready.segment_version,
+          expected_revision: ready.timeline_revision,
           ...(placement === "own_lane" ? { placement } : {}),
         },
       });
       busy.current = false;
       onClose();
     } catch (error) {
-      if (segmentInsertRefusal(error) === "segment_placement_unsupported")
-        setPickedPlacement("ripple");
-      setFailure(segmentInsertMessage(error));
+      const refusal = segmentInsertRefusal(error);
+      const message = segmentInsertMessage(error);
+      if (refusal === SEGMENT_TIMELINE_CHANGED_CODE) {
+        setPreview({ key: current.key, error: message, stale: true });
+      } else {
+        if (refusal === "segment_placement_unsupported")
+          setPickedPlacement("ripple");
+        setFailure(message);
+      }
       insertInFlight.current = false;
       busy.current = false;
       setInserting(false);
@@ -529,9 +536,12 @@ function InsertSegmentForm({
             ) : null}
             {current?.error ? (
               <>
-                <InlineError message={current.error} origin="state" />
+                <InlineError
+                  message={current.error}
+                  origin={current.stale ? "action" : "state"}
+                />
                 <Button type="button" onClick={state.retryPreview}>
-                  Try again
+                  {current.stale ? "Refresh preview" : "Try again"}
                 </Button>
               </>
             ) : null}

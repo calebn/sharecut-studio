@@ -278,6 +278,15 @@ describe("segment insert", () => {
     expect(submitDocumentCommand).not.toHaveBeenCalled();
   });
 
+  it("rejects a preview with no usable timeline revision", async () => {
+    vi.mocked(apiFetch).mockResolvedValue(
+      json({ ...preview, timeline_revision: null }),
+    );
+    await expect(
+      previewSegmentInsert("/p", { segment_id: "a-1", at: "end" }),
+    ).rejects.toThrow("The segment preview is missing its timeline revision.");
+  });
+
   it("previews the end of the episode on the newest version", async () => {
     vi.mocked(apiFetch).mockResolvedValue(json(preview));
     await previewSegmentInsert("/p", { segment_id: "a-1", at: "end" });

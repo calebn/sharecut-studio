@@ -7,6 +7,7 @@ import {
   type SegmentRow,
   segmentInsertRefusal,
 } from "../api";
+import { SEGMENT_TIMELINE_CHANGED_CODE } from "../utils/apiError";
 import { formatTimeShort } from "../utils/time";
 
 export type InsertPosition = "start" | "end" | "playhead";
@@ -41,6 +42,8 @@ const REFUSALS: Record<SegmentInsertRefusal, string> = {
     "Dialogue segments cannot have their own lane. Choose Move the rest later.",
   segment_placement_invalid:
     "That placement is not available. Pick a placement again.",
+  [SEGMENT_TIMELINE_CHANGED_CODE]:
+    "The timeline changed after this preview. Refresh the preview before you insert.",
 };
 
 export const PLACEMENT_OPTIONS: readonly {
