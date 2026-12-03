@@ -394,7 +394,6 @@ test("Stages/Edit/TargetChooser: sliding onto a chip marks it with its caption a
 
 const HINT = "Tap an item, or tap away";
 
-/** Whether the hint caption fits on its lines, and where its box sits. */
 const hintBox = (page: Page) =>
   page.locator(".edit-target-chooser-caption[data-hint]").evaluate((el) => {
     const r = el.getBoundingClientRect();
