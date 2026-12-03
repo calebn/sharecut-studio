@@ -235,7 +235,7 @@ export function nudgeAxis(
               ? clip.source_end
               : clip.source_start,
         // A ripple trim keeps the clip's start in place: only the end moves.
-        at: (v) => (out ? clip.timeline_start + (v - clip.source_start) : null),
+        at: (v) => (out ? clip.timeline_end + (v - clip.source_end) : null),
         mover: out
           ? {
               kind: "clip",
