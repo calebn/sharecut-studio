@@ -15,6 +15,7 @@ export function CommentPanel({
   label,
   anchor,
   away = false,
+  className,
   panelRef,
   onClose,
   onEscape,
@@ -23,6 +24,7 @@ export function CommentPanel({
   label: string;
   anchor: DialogAnchor;
   away?: boolean;
+  className?: string;
   panelRef: RefObject<HTMLDivElement | null>;
   onClose: () => void;
   onEscape: (event: KeyboardEvent<HTMLElement>) => void;
@@ -51,7 +53,7 @@ export function CommentPanel({
     <section
       ref={attach}
       popover={popover}
-      className="sys-sheet sys-inspector sys-inspector--popover"
+      className={`sys-sheet sys-inspector sys-inspector--popover${className ? ` ${className}` : ""}`}
       role="dialog"
       aria-modal="false"
       aria-label={label}

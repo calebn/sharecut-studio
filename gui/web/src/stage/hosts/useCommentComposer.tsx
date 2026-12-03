@@ -44,6 +44,8 @@ export type CommentComposerOptions = {
   docked: boolean;
   alwaysOpen: boolean;
   returnFocus: (field: HTMLTextAreaElement | null) => HTMLElement | null;
+  keepOnClose?: boolean;
+  focusOnMount?: boolean;
 };
 
 export function useCommentComposer({
@@ -52,6 +54,8 @@ export function useCommentComposer({
   docked,
   alwaysOpen,
   returnFocus,
+  keepOnClose = false,
+  focusOnMount = true,
 }: CommentComposerOptions) {
   const {
     project,
@@ -116,9 +120,13 @@ export function useCommentComposer({
   const mayAct = !guest;
 
   // A new draft, from C or the Edit verb, opens the field with focus.
+  const first = useRef(true);
   useEffect(() => {
+    const initial = first.current;
+    first.current = false;
+    if (initial && !focusOnMount) return;
     if (showComposer && commentDraft) composeRef.current?.focus();
-  }, [showComposer, commentDraft]);
+  }, [showComposer, commentDraft, focusOnMount]);
   useEffect(() => {
     if (!showComposer || shell === "phone" || listen) return;
     return registerComposerFocus(() => {
@@ -238,8 +246,8 @@ export function useCommentComposer({
       <ComposeAnchor
         compact
         explainEmpty
-        onEscape={listen ? collapse : close}
-        onClose={listen ? collapse : undefined}
+        onEscape={listen || keepOnClose ? collapse : close}
+        onClose={listen || (keepOnClose && docked) ? collapse : undefined}
         body={body}
         onBodyChange={type}
         onSubmit={() => void post()}
@@ -279,5 +287,5 @@ export function useCommentComposer({
     </div>
   ) : undefined;
 
-  return { composer, posted, open, composeRef };
+  return { composer, posted, open, composeRef, collapse };
 }
