@@ -6,6 +6,7 @@ import contextlib
 import multiprocessing as mp
 import os
 import queue
+import subprocess
 import sys
 import threading
 import time
@@ -150,6 +151,21 @@ def test_loaded_workspace_refuses_stale_location(minimal_project, operation, reu
         proceed.set()
         assert reap(child, 15)
         result.close()
+
+
+def test_disposable_external_authority_orders_and_drains_leases(tmp_path, capsys):
+    if host_platform.syscall_kernel() not in ("nt", "linux", "darwin"):
+        pytest.skip("requires native filesystem locks")
+    script = Path(__file__).with_name("workspace_admission_control.py")
+    control = subprocess.run(
+        [sys.executable, str(script), str(tmp_path)],
+        capture_output=True,
+        text=True,
+        timeout=90,
+    )
+    assert control.returncode == 0, control.stderr
+    with capsys.disabled():
+        print(control.stdout.strip())
 
 
 def _fake_mp3(self, wav, mp3, *, bitrate_kbps):
