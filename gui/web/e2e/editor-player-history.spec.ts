@@ -28,10 +28,10 @@ function playerOf(page: Page) {
   return page.getByRole("group", { name: "Player" });
 }
 
-async function targetGeometry(page: Page) {
-  return page.locator(PLAYER).evaluate((bar) => {
+async function targetGeometry(page: Page, time = ".sys-player-time") {
+  return page.locator(PLAYER).evaluate((bar, time) => {
     const selectors = [
-      ".sys-player-time",
+      time,
       ".sys-play-btn",
       '.sys-player-history [aria-label="Undo"]',
       '.sys-player-history [aria-label="Redo"]',
@@ -87,7 +87,7 @@ async function targetGeometry(page: Page) {
         (item) => item && [item.selector, item.rect.width, item.rect.height],
       ),
     };
-  });
+  }, time);
 }
 
 for (const size of [NARROW_PHONE, SIZES[0]]) {
@@ -254,6 +254,239 @@ test("a phone Editor edit shows its Undo tip above the Player", async ({
         }
         await tip.getByRole("button", { name: "Dismiss hint" }).tap();
         await expect(tip).toHaveCount(0);
+      },
+      { visit: "returning" },
+    );
+  });
+});
+
+const GO_TO_SIZES = [
+  { name: "desktop mouse", width: 1280, height: 800, touch: false },
+  { name: "desktop touch", width: 1280, height: 800, touch: true },
+  { name: "iPad mouse", width: 820, height: 1180, touch: false },
+  { name: "iPad touch", width: 820, height: 1180, touch: true },
+] as const;
+
+const BAD_TIME = "Type a time like 12:04, 12m4s or 754.";
+
+async function layout(page: Page) {
+  return page.evaluate(() => {
+    const box = (selector: string) => {
+      const rect = document.querySelector(selector)?.getBoundingClientRect();
+      return rect ? [rect.x, rect.y, rect.width, rect.height] : null;
+    };
+    return {
+      main: box("main"),
+      player: box(".sys-player-host"),
+      lane: box('[role="region"][aria-label="Timeline"]'),
+      expanded: document.querySelectorAll(".sys-player--expanded").length,
+    };
+  });
+}
+
+for (const size of GO_TO_SIZES) {
+  test(`the Editor types a time into the Player bar at ${size.name}`, async ({
+    browser,
+  }) => {
+    await withGuestLinks(browser, async (links) => {
+      await withGuestPage(
+        browser,
+        size,
+        async (guest) => {
+          await openGuestShare(guest, links.editor);
+          const player = playerOf(guest);
+          const time = player.locator(".sys-player-time");
+          const now = player.locator(".sys-player-now");
+          const field = player.getByRole("textbox", { name: "Go to time" });
+          await expect(time).toHaveAccessibleName(/\. Go to time$/);
+          await expect(
+            guest.getByRole("button", { name: "Expand player" }),
+          ).toBeHidden();
+          const before = await layout(guest);
+
+          await press(time, size.touch);
+          await expect(field).toBeFocused();
+          const open = await targetGeometry(guest, ".sys-player-time-input");
+          if (size.touch) {
+            expect(
+              open.misses.filter((miss) =>
+                miss.startsWith(".sys-player-time-input"),
+              ),
+              JSON.stringify(open.targets),
+            ).toEqual([]);
+          }
+          await guest.keyboard.type("12s");
+          await guest.keyboard.press("Enter");
+          await expect(field).toHaveCount(0);
+          await expect(now).toHaveText(/^0?0:12(\.0+)?$/);
+          await expect(time).toBeFocused();
+          expect(await layout(guest)).toEqual(before);
+
+          await press(time, size.touch);
+          await guest.keyboard.press("Control+a");
+          await guest.keyboard.type("0:20");
+          await guest.keyboard.press("Enter");
+          await expect(now).toHaveText(/^0?0:20(\.0+)?$/);
+          expect(await layout(guest)).toEqual(before);
+
+          await press(time, size.touch);
+          await guest.keyboard.press("Control+a");
+          await guest.keyboard.type("99h");
+          await guest.keyboard.press("Enter");
+          const total = (
+            await player.locator(".sys-player-total").textContent()
+          )
+            ?.replace(/^[\s/]+/, "")
+            .trim();
+          await expect(now).toHaveText(total ?? "");
+
+          await press(time, size.touch);
+          await guest.keyboard.type("1");
+          await guest.keyboard.press("Escape");
+          await expect(field).toHaveCount(0);
+          await expect(now).toHaveText(total ?? "");
+          await expect(time).toBeFocused();
+          expect(await layout(guest)).toEqual(before);
+
+          await press(time, size.touch);
+          await guest.keyboard.press("Control+a");
+          await guest.keyboard.type("abc");
+          await guest.keyboard.press("Enter");
+          await expect(field).toHaveAttribute("aria-invalid", "true");
+          await expect(guest.getByText(BAD_TIME).first()).toBeVisible();
+          expect((await layout(guest)).player).toEqual(before.player);
+          await guest.keyboard.press("Escape");
+          await expect(field).toHaveCount(0);
+        },
+        { visit: "returning" },
+      );
+    });
+  });
+}
+
+test("typing J in the time field does not shuttle playback", async ({
+  browser,
+}) => {
+  await withGuestLinks(browser, async (links) => {
+    await withGuestPage(
+      browser,
+      GO_TO_SIZES[0],
+      async (guest) => {
+        await openGuestShare(guest, links.editor);
+        const player = playerOf(guest);
+        await player.getByRole("button", { name: "Play", exact: true }).click();
+        await expect(
+          player.getByRole("button", { name: "Pause" }),
+        ).toBeVisible();
+        await player.locator(".sys-player-time").click();
+        const field = player.getByRole("textbox", { name: "Go to time" });
+        await guest.keyboard.type("jjjkl");
+        await expect(field).toHaveValue(/jjjkl$/);
+        await expect(
+          player.getByRole("button", { name: "Pause" }),
+        ).toBeVisible();
+      },
+      { visit: "returning" },
+    );
+  });
+});
+
+test("a keyboard-only Editor goes to a time and lands back on the time button", async ({
+  browser,
+}) => {
+  await withGuestLinks(browser, async (links) => {
+    await withGuestPage(
+      browser,
+      GO_TO_SIZES[0],
+      async (guest) => {
+        await openGuestShare(guest, links.editor);
+        const player = playerOf(guest);
+        const time = player.locator(".sys-player-time");
+        const untouched = await player.locator(".sys-player-now").textContent();
+        await time.focus();
+        await guest.keyboard.press("Enter");
+        await expect(
+          player.getByRole("textbox", { name: "Go to time" }),
+        ).toBeFocused();
+        await guest.keyboard.press("Enter");
+        await expect(time).toBeFocused();
+        await expect(player.locator(".sys-player-now")).toHaveText(
+          untouched ?? "",
+        );
+        await guest.keyboard.press("Enter");
+        await guest.keyboard.type("0:15");
+        await guest.keyboard.press("Enter");
+        await expect(player.locator(".sys-player-now")).toHaveText(
+          /^0?0:15(\.0+)?$/,
+        );
+        await expect(time).toBeFocused();
+      },
+      { visit: "returning" },
+    );
+  });
+});
+
+test("at 768px and 24px root text the bar draws an Expand chevron that reaches the dropped skip buttons", async ({
+  browser,
+}) => {
+  await withGuestLinks(browser, async (links) => {
+    await withGuestPage(
+      browser,
+      { name: "iPad", width: 768, height: 1024, touch: true },
+      async (guest) => {
+        await openGuestShare(guest, links.editor);
+        const player = playerOf(guest);
+        const chevron = player.getByRole("button", { name: "Expand player" });
+        await expect(chevron).toBeHidden();
+        await setRootFontSize(guest, 24);
+        await expect(
+          player.getByRole("button", { name: /Go to time$/ }),
+        ).toBeVisible();
+        await expect(
+          player.getByRole("button", { name: "Forward 15 seconds" }),
+        ).toBeHidden();
+        await expect(chevron).toBeVisible();
+        const box = await chevron.boundingBox();
+        expect(box!.width).toBeGreaterThanOrEqual(66 - 0.5);
+        expect(box!.height).toBeGreaterThanOrEqual(66 - 0.5);
+        await chevron.tap();
+        const card = guest.locator(".sys-player--expanded");
+        await expect(card).toBeVisible();
+        await expect(
+          card.getByRole("button", { name: "Forward 15 seconds" }),
+        ).toBeVisible();
+        await card.getByRole("button", { name: "Collapse player" }).tap();
+        await expect(card).toHaveCount(0);
+        await expect(chevron).toBeFocused();
+      },
+      { visit: "returning" },
+    );
+  });
+});
+
+test("on a phone the Editor taps the time to expand the card and types a time there", async ({
+  browser,
+}) => {
+  await withGuestLinks(browser, async (links) => {
+    await withGuestPage(
+      browser,
+      { ...NARROW_PHONE, touch: true },
+      async (guest) => {
+        await openGuestShare(guest, links.editor);
+        await playerOf(guest)
+          .getByRole("button", { name: /Expand player$/ })
+          .tap();
+        await expect(guest.locator(".sys-player--expanded")).toBeVisible();
+        const card = guest.locator(".sys-player--expanded");
+        await expect(card.locator(".sys-player-total")).toBeVisible();
+        await card.getByRole("button", { name: /Go to time$/ }).tap();
+        const field = card.getByRole("textbox", { name: "Go to time" });
+        await expect(field).toBeFocused();
+        await guest.keyboard.type("0:12");
+        await guest.keyboard.press("Enter");
+        await expect(card.locator(".sys-player-now")).toHaveText(
+          /^0?0:12(\.0+)?$/,
+        );
       },
       { visit: "returning" },
     );

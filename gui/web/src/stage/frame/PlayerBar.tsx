@@ -6,8 +6,9 @@ import { FRAME_ALERT_PRIORITY, useFrameAlert } from "./useFrameAlert";
 import { usePlayerProps } from "./usePlayerProps";
 
 /**
- * The Player on every stage but Record. The bar form on a phone expands on a
- * tap of the time into a Sheet-height card with the chapters; the `dock`
+ * The Player on every stage but Record. The bar form expands into a
+ * Sheet-height card with the chapters: on a phone a tap of the time, elsewhere
+ * a chevron the bar shows only once it has dropped a control; the `dock`
  * placement (phone guest Review) never expands.
  */
 export function PlayerBar({

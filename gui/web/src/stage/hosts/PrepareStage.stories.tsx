@@ -178,7 +178,7 @@ export const GuestEditor: Story = {
     await expect(
       canvas.queryByRole("button", { name: /Import audio/ }),
     ).toBeNull();
-    await userEvent.click(canvas.getByRole("button", { name: /Go to/ }));
+    await userEvent.click(canvas.getByRole("button", { name: /^Go to Edit/ }));
     await waitFor(() => expect(useDawStore.getState().stage).toBe("edit"));
   },
 };

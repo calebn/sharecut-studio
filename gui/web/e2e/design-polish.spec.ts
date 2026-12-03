@@ -216,11 +216,12 @@ test("Player timecode total is visually hidden in a narrow Player but stays anno
   expect((await total.boundingBox())?.width ?? 0).toBeGreaterThan(1);
   const clock = player.locator(".sys-player-time");
   const name = await clock.getAttribute("aria-label");
-  expect(name).toMatch(/\d+:\d+(\.\d+)? \/ \d+:\d+/);
+  expect(name).toMatch(/\d+:\d+(\.\d+)? \/ \d+:\d+(\.\d+)?\. Go to time$/);
+  const prefix = (name ?? "").replace(/\. Go to time$/, "");
 
   await page.setViewportSize({ width: 360, height: 900 });
   await expect(total).toBeHidden();
-  await expect(clock).toHaveAttribute("aria-label", name ?? "");
+  await expect(clock).toHaveAttribute("aria-label", `${prefix}. Expand player`);
 });
 
 test("compact light Player keeps Comment readable", async ({ page }) => {

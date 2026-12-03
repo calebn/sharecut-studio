@@ -183,6 +183,26 @@ export function parseTimecode(text: string): number | null {
   return fields.reduce((acc, f) => acc * 60 + Number(f), 0);
 }
 
+const GO_TO_UNITS = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?$/;
+
+export function parseGoToTime(text: string): number | null {
+  const squeezed = text.toLowerCase().replace(/\s+/g, "");
+  const units = GO_TO_UNITS.exec(squeezed);
+  if (units && squeezed !== "") {
+    const [, h, m, s] = units;
+    if (h !== undefined && m !== undefined && Number(m) >= 60) return null;
+    if (
+      (h !== undefined || m !== undefined) &&
+      s !== undefined &&
+      Number(s) >= 60
+    ) {
+      return null;
+    }
+    return Number(h ?? 0) * 3600 + Number(m ?? 0) * 60 + Number(s ?? 0);
+  }
+  return parseTimecode(text);
+}
+
 /**
  * Clamp a session time to `[0, durationSec]`. The upper clamp is skipped
  * while the duration is unknown (not finite, e.g. before the project loads).

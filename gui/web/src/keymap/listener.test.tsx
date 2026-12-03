@@ -21,6 +21,7 @@ import { askConfirm } from "../feedback/ask";
 import { useDawStore } from "../state/dawStore";
 import { trackEditSave } from "../state/documentSendOrder";
 import { setRoomKeys } from "../state/roomKeys";
+import { Player } from "../system/Player";
 import { setChrome } from "../test/chrome";
 import {
   clipRow,
@@ -1136,6 +1137,62 @@ it("leaves J, L and Z to a text field or contenteditable", async () => {
       expect(execute).not.toHaveBeenCalled();
     }
   }
+});
+
+describe("the Player's Go to time field", () => {
+  const open = async () => {
+    render(
+      <>
+        <KeymapHost />
+        <Player
+          form="bar"
+          playing={false}
+          time="12:04"
+          total="52:10"
+          duration={3130}
+          onPlayPause={() => undefined}
+          onSeekTo={() => undefined}
+        />
+      </>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: /Go to time/ }));
+    vi.mocked(execute).mockClear();
+    vi.mocked(execute).mockImplementation(async () => ({ status: "ok" }));
+    return screen.getByRole("textbox", { name: "Go to time" });
+  };
+
+  it("runs no transport or edit command for the keys typed in it", async () => {
+    useDawStore.setState({ stage: "edit" });
+    const input = await open();
+    expect(await pressOnCanvas("j", "KeyJ")).not.toEqual([]);
+    vi.mocked(execute).mockClear();
+    await userEvent.keyboard(
+      "jkl bB{ArrowLeft}{ArrowRight}{ArrowUp}{ArrowDown}",
+    );
+    await userEvent.keyboard("{Backspace}{Delete}");
+    await userEvent.keyboard("{Control>}z{/Control}{Meta>}z{/Meta}");
+    await userEvent.keyboard("{Control>}{Shift>}z{/Shift}{/Control}");
+    expect(input).toBeInTheDocument();
+    expect(vi.mocked(execute)).not.toHaveBeenCalled();
+  });
+
+  it("keeps Escape inside the field instead of letting it reach the window", async () => {
+    useDawStore.setState({ followingClientId: "peer", stage: "edit" });
+    const input = await open();
+    const atWindow = vi.fn();
+    window.addEventListener("keydown", atWindow);
+    try {
+      fireEvent.keyDown(screen.getByTestId("canvas"), { key: "Escape" });
+      expect(atWindow).toHaveBeenCalledTimes(1);
+      atWindow.mockClear();
+      fireEvent.keyDown(input, { key: "Escape" });
+      expect(atWindow).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("keydown", atWindow);
+    }
+    expect(useDawStore.getState().followingClientId).toBe("peer");
+    expect(screen.queryByRole("textbox", { name: "Go to time" })).toBeNull();
+  });
 });
 
 function rangedProject() {
