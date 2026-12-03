@@ -11,6 +11,7 @@ import {
 import { FakeResizeObserver, stubResizeObserver } from "../test/resizeObserver";
 import { systemCss } from "../test/systemCss";
 import { Player, type PlayerProps } from "./Player";
+import { TimeGoTo } from "./TimeGoTo";
 
 const base: PlayerProps = {
   form: "bar",
@@ -1224,5 +1225,69 @@ describe("Player", () => {
     expect(css).not.toMatch(
       /html\[data-frame-short\] \.sys-player-comment\s*\{/,
     );
+  });
+});
+
+describe("TimeGoTo onOpenChange", () => {
+  const goTo = () => screen.getByRole("button", { name: /Go to time/ });
+
+  it("reports opening, a commit, Escape and blur as open then closed", async () => {
+    const onOpenChange = vi.fn();
+    render(
+      <TimeGoTo
+        time="12:04"
+        duration={3130}
+        onSeekTo={vi.fn()}
+        onOpenChange={onOpenChange}
+      />,
+    );
+    expect(onOpenChange).not.toHaveBeenCalled();
+    await userEvent.click(goTo());
+    expect(onOpenChange).toHaveBeenLastCalledWith(true);
+    await userEvent.keyboard("{Escape}");
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+    await userEvent.click(goTo());
+    await userEvent.keyboard("5m{Enter}");
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+    await userEvent.click(goTo());
+    await userEvent.tab();
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+    expect(onOpenChange.mock.calls.map(([open]) => open)).toEqual([
+      true,
+      false,
+      true,
+      false,
+      true,
+      false,
+    ]);
+  });
+
+  it("reports closed when it unmounts while open", async () => {
+    const onOpenChange = vi.fn();
+    const { unmount } = render(
+      <TimeGoTo
+        time="12:04"
+        duration={3130}
+        onSeekTo={vi.fn()}
+        onOpenChange={onOpenChange}
+      />,
+    );
+    await userEvent.click(goTo());
+    unmount();
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it("does not report on unmount when it was closed", () => {
+    const onOpenChange = vi.fn();
+    const { unmount } = render(
+      <TimeGoTo
+        time="12:04"
+        duration={3130}
+        onSeekTo={vi.fn()}
+        onOpenChange={onOpenChange}
+      />,
+    );
+    unmount();
+    expect(onOpenChange).not.toHaveBeenCalled();
   });
 });

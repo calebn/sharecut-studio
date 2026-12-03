@@ -509,6 +509,22 @@ test("loaded tablet Player stays reachable at 200% text", async ({ page }) => {
       await reachFailures(page, { scope: ".stage-frame-player", dense: DENSE }),
     ),
   ).toBe("");
+  await page.getByRole("button", { name: "Expand player" }).tap();
+  await expect(page.locator(".sys-player--expanded")).toBeVisible();
+  await settle(page);
+  expect(
+    describeReach(
+      await reachFailures(page, { scope: ".stage-frame-player", dense: DENSE }),
+    ),
+  ).toBe("");
+  const hear = page
+    .locator(".sys-player--expanded")
+    .getByRole("button", { name: "Hear options" });
+  await expect(hear).toBeVisible();
+  await hear.tap();
+  await expect(page.getByRole("menuitemradio")).toHaveCount(3);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menuitemradio")).toHaveCount(0);
 });
 
 test("the first mouse press closes the tablet Inspector when switching from touch mode", async ({

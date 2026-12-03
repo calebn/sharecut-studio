@@ -1,6 +1,7 @@
 import {
   type KeyboardEvent,
   type RefObject,
+  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -34,6 +35,7 @@ export function TimeGoTo({
   unavailable,
   describedBy,
   buttonRef,
+  onOpenChange,
 }: {
   time: string;
   total?: string;
@@ -42,6 +44,7 @@ export function TimeGoTo({
   unavailable?: boolean;
   describedBy?: string;
   buttonRef?: RefObject<HTMLButtonElement | null>;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const ownRef = useRef<HTMLButtonElement>(null);
   const toggleRef = buttonRef ?? ownRef;
@@ -51,6 +54,20 @@ export function TimeGoTo({
   const errorId = useId();
   const hintId = useId();
   const [open, setOpen] = useState(false);
+  const report = useRef(onOpenChange);
+  report.current = onOpenChange;
+  const reported = useRef(false);
+  const announce = (next: boolean) => {
+    reported.current = next;
+    report.current?.(next);
+  };
+
+  useEffect(
+    () => () => {
+      if (reported.current) report.current?.(false);
+    },
+    [],
+  );
   const [text, setText] = useState("");
   const [invalid, setInvalid] = useState(false);
   const [announcement, setAnnouncement] = useState("");
@@ -73,6 +90,7 @@ export function TimeGoTo({
     restoreFocus.current = refocus;
     setInvalid(false);
     setOpen(false);
+    announce(false);
   };
 
   const commit = () => {
@@ -152,6 +170,7 @@ export function TimeGoTo({
             seed.current = seedOf(time);
             setText(seed.current);
             setOpen(true);
+            announce(true);
           }}
         >
           <span className="sys-player-now">{time}</span>

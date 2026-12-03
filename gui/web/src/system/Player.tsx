@@ -634,6 +634,7 @@ export function Player(props: PlayerProps) {
   const barToggleRef = useRef<HTMLButtonElement>(null);
   const expandRef = useRef<HTMLButtonElement>(null);
   const barHostRef = useRef<HTMLDivElement>(null);
+  const [timeOpen, setTimeOpen] = useState(false);
   const collapseRef = useRef<HTMLButtonElement>(null);
   const lastForm = useRef(props.form);
   const {
@@ -671,7 +672,7 @@ export function Player(props: PlayerProps) {
       : collapseRef.current
     )?.focus({ preventScroll: true });
   }, [form]);
-  useBarFit(barHostRef, form === "bar", barFitKey(props));
+  useBarFit(barHostRef, form === "bar", barFitKey({ ...props, timeOpen }));
   if (form === "dock")
     return (
       <Dock {...props} statusId={statusId} speedReasonId={speedReasonId} />
@@ -707,6 +708,7 @@ export function Player(props: PlayerProps) {
                 unavailable={props.playUnavailable}
                 describedBy={statusId}
                 buttonRef={barToggleRef}
+                onOpenChange={setTimeOpen}
               />
             ) : (
               <button

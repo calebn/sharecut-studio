@@ -623,6 +623,21 @@ const measureBar = () => {
         );
     }
   }
+  if (
+    hear &&
+    ab &&
+    shown(ab) &&
+    more &&
+    getComputedStyle(more).display !== "none" &&
+    matchMedia("(pointer: coarse)").matches
+  ) {
+    const r = more.getBoundingClientRect();
+    const touch = (44 * rootSize) / 16;
+    if (r.width < touch - 0.5 || r.height < touch - 0.5)
+      problems.push(
+        `hear options is ${r.width.toFixed(1)} x ${r.height.toFixed(1)} beside A and B`,
+      );
+  }
   if (Math.abs(box.height - token) > 0.5)
     problems.push(`bar is ${box.height}, token is ${token}`);
   if (document.documentElement.scrollWidth > innerWidth)
@@ -758,6 +773,43 @@ test("the Player bar sweep records a native ResizeObserver loop", async ({
     .poll(() => loops)
     .toEqual([expect.stringMatching(/^ResizeObserver loop/)]);
 });
+
+for (const [width, rootPx] of [
+  [360, 16],
+  [820, 32],
+] as const) {
+  test(`System/Player opening and committing Go to time raises no ResizeObserver loop at ${width} px with ${rootPx} px text`, async ({
+    page,
+  }) => {
+    const loops: string[] = [];
+    await collectResizeObserverLoops(page, loops);
+    await open(page, "system-player--time-input-open", width);
+    await page.evaluate((size) => {
+      document.documentElement.style.fontSize = `${size}px`;
+    }, rootPx);
+    await expect(page.locator(".sys-player-host[data-fit]")).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForFunction(() => {
+      const phase = (
+        window as unknown as {
+          __STORYBOOK_PREVIEW__?: { currentRender?: { phase?: string } };
+        }
+      ).__STORYBOOK_PREVIEW__?.currentRender?.phase;
+      return phase === "finished" || phase === "errored";
+    });
+    for (const round of [0, 1]) {
+      await page.getByRole("button", { name: /Go to time/ }).click();
+      const field = page.getByRole("textbox", { name: "Go to time" });
+      await expect(field).toBeFocused();
+      await page.waitForTimeout(150);
+      if (round === 0) await page.keyboard.type("12m4s");
+      await page.keyboard.press(round === 0 ? "Enter" : "Escape");
+      await expect(field).toHaveCount(0);
+      await page.waitForTimeout(150);
+    }
+    expect(loops).toEqual([]);
+  });
+}
 
 /** Opens the story for `args` (when it is not open) and shows them. */
 async function showArgs(

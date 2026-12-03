@@ -1506,7 +1506,7 @@ html[data-frame-short] .sys-player-expand {
 }
 
 /* Levels 7 and 8, and level 6 in a bar that draws no speed button (a phone's):
-   the chevron is clipped. A bar with a speed button gives that up at level 6
+   the chevron is clipped (removed under touch). A bar with a speed button gives that up at level 6
    instead, so the chevron is clipped one level later. A and B are not drawn at
    22 rem and under or in a short frame, so there the chevron is the only hear
    menu and stays. */
@@ -1552,6 +1552,17 @@ html[data-frame-short] .sys-player-expand {
     overflow: visible;
     clip-path: none;
     background: var(--color-bg-elevated);
+  }
+
+  @media (pointer: coarse) {
+    html:not([data-frame-short])
+      .sys-player-host:is(
+        [data-fit-at-least~="7"],
+        [data-fit="6"]:not(:has(.sys-player-speed))
+      )
+      .sys-player-hear-more {
+      display: none;
+    }
   }
 }
 

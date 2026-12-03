@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { render } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeResizeObserver, stubResizeObserver } from "../test/resizeObserver";
 import { SRC_ROOT } from "../test/sourceFiles";
@@ -47,6 +47,7 @@ describe("barFitKey", () => {
     ["Hear availability", { hearMenu: undefined }],
     ["Comment availability", { onComment: () => undefined }],
     ["history availability", { history: {} }],
+    ["Go to time field open", { timeOpen: true }],
   ] satisfies [string, Partial<Parameters<typeof barFitKey>[0]>][];
 
   it.each(updateCases)("changes when %s changes", (_label, update) => {
@@ -196,6 +197,49 @@ describe("useBarFit", () => {
     const before = passes;
     rerender(<Player {...base} time="1:00:00.000" />);
     expect(passes - before).toBe(1);
+  });
+
+  it("fits during render when the Go to time field opens and closes, with no observer report", async () => {
+    const { container } = render(
+      <Player {...base} onSeekTo={vi.fn()} duration={60} />,
+    );
+    const host = container.querySelector<HTMLElement>(".sys-player-host");
+    if (!host) throw new Error("no host");
+    const before = passes;
+    fireEvent.click(screen.getByRole("button", { name: /Go to time/ }));
+    expect(screen.getByRole("textbox", { name: "Go to time" })).toBeTruthy();
+    expect(passes - before).toBe(1);
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Go to time" }), {
+      key: "Escape",
+    });
+    expect(screen.queryByRole("textbox", { name: "Go to time" })).toBeNull();
+    expect(passes - before).toBe(2);
+    FakeResizeObserver.of(host).fire();
+    expect(passes - before).toBe(2);
+  });
+
+  it("moves focus off a removed Hear options trigger to Expand player, or Play without it", () => {
+    const { container, rerender } = render(
+      <Player {...base} onExpand={vi.fn()} expandChevron />,
+    );
+    const hide = (name: string) => {
+      const more = screen.getByRole("button", { name });
+      more.focus();
+      vi.spyOn(more, "getClientRects").mockReturnValue(
+        [] as unknown as DOMRectList,
+      );
+      more.blur();
+    };
+    expect(container.querySelector(".sys-player-expand")).toBeTruthy();
+    hide("Hear options");
+    expect(document.activeElement).toBe(
+      container.querySelector(".sys-player-expand"),
+    );
+    rerender(<Player {...base} />);
+    hide("Hear options");
+    expect(document.activeElement).toBe(
+      container.querySelector(".sys-play-btn"),
+    );
   });
 
   it("fits once more when a pill appears or a name changes", () => {
