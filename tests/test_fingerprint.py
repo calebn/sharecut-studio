@@ -18,6 +18,7 @@ STAMPED = {
     "podcast_mcp/edits/prosody_profile.py",
     "podcast_mcp/edits/transcript_reuse.py",
     "podcast_mcp/edits/verdict_cache.py",
+    "podcast_mcp/engines/align.py",
     "podcast_mcp/engines/alignment_audit.py",
     "podcast_mcp/engines/audibility_reuse.py",
     "podcast_mcp/engines/balance.py",

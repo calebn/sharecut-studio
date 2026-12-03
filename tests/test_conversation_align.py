@@ -2882,3 +2882,36 @@ def test_gaps_plan_matches_pre_hoist_golden(tmp_path: Path) -> None:
     result = _plan_gaps_project(tmp_path)
     assert {p.method for p in result.plans if p.track_id != "host"} == {"gaps"}
     assert json.loads(json.dumps(_plan_snapshot(result))) == _GOLDEN_PLANS["gaps"]
+
+
+def test_acoustic_clip_offset_opens_each_file_once_and_closes(tmp_path: Path) -> None:
+    from podcast_mcp.engines import align
+    from podcast_mcp.engines.align import MonoWindowReader
+
+    def write(path: Path) -> None:
+        x = (np.random.default_rng(3).standard_normal(60 * 16000) * 3000).astype("<i2")
+        with wave.open(str(path), "wb") as w:
+            w.setnchannels(2)
+            w.setsampwidth(2)
+            w.setframerate(16000)
+            w.writeframes(np.repeat(x[:, None], 2, axis=1).tobytes())
+
+    ref, src = tmp_path / "ref.wav", tmp_path / "src.wav"
+    write(ref)
+    write(src)
+    expected = acoustic_clip_offset(ref, src, starts=[5.0, 20.0, 35.0], window_sec=6.0)
+    closes: list[Path] = []
+    real_close = MonoWindowReader.close
+
+    def spy(self: MonoWindowReader) -> None:
+        closes.append(self.path)
+        real_close(self)
+
+    with (
+        patch.object(align, "open_wav", wraps=align.open_wav) as opened,
+        patch.object(MonoWindowReader, "close", spy),
+    ):
+        got = acoustic_clip_offset(ref, src, starts=[5.0, 20.0, 35.0], window_sec=6.0)
+    assert repr(got) == repr(expected)
+    assert opened.call_count == 2
+    assert closes[-2:] == [src, ref]

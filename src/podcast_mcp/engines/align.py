@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import logging
+import os
 import wave
+from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,6 +14,7 @@ from podcast_mcp.engines.media_seek import MediaSeek
 from podcast_mcp.engines.mono_downmix import ffmpeg_mono_mean_layout
 from podcast_mcp.util.binaries import resolve_ffmpeg
 from podcast_mcp.util.dsp import DIGITAL_SILENCE_RMS
+from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.pcm_stream import no_audio_decoded_message
 from podcast_mcp.util.process import run
 from podcast_mcp.util.wav import open_wav
@@ -262,6 +265,73 @@ def _lowpass(samples: np.ndarray, in_rate: int, out_rate: int, margin: int) -> n
     return full[margin : margin + samples.size]
 
 
+class MonoWindowReader:
+    """``read_wav_mono_window`` for many windows of one file through one open handle.
+
+    The handle opens on the first window and is reused while ``os.stat(path)`` still
+    reports the identity (device, inode, size, mtime) it had when opened; otherwise, and
+    after any error, the next window opens the file again, as a per-window open would.
+    Use as a context manager so the handle never outlives the caller; a reader is for one
+    thread. On Windows an open handle blocks replacing or deleting the file, so the file
+    stays locked for the whole ``with`` block (at most one handle per reader), where a
+    per-window open locked it only during each read.
+
+    A rewrite in place keeps the inode, so the held handle reads the new bytes; only a
+    header change that leaves size and mtime identical (a restored mtime) can
+    leave the cached frame count stale. The change time is not part of the identity because
+    on Windows it is the creation time.
+    """
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self._stack: ExitStack | None = None
+        self._wf: wave.Wave_read | None = None
+        self._key: tuple[int, int, int, int] | None = None
+
+    def __enter__(self) -> MonoWindowReader:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        stack, self._stack, self._wf, self._key = self._stack, None, None, None
+        if stack is not None:
+            stack.close()
+
+    def read(
+        self,
+        *,
+        start_sec: float = 0.0,
+        duration_sec: float,
+        out_rate: int,
+        antialias: bool = False,
+    ) -> tuple[np.ndarray, int]:
+        """``read_wav_mono_window(self.path, ...)``, reusing the open handle."""
+        try:
+            st = os.stat(self.path)
+            key = file_stamp(st).revision
+            if self._wf is None or key != self._key:
+                self.close()
+                with ExitStack() as stack:
+                    wf = stack.enter_context(open_wav(self.path))
+                    self._stack = stack.pop_all()
+                self._wf, self._key = wf, key
+            return read_open_wav_mono_window(
+                self._wf,
+                start_sec=start_sec,
+                duration_sec=duration_sec,
+                out_rate=out_rate,
+                antialias=antialias,
+            )
+        except (OSError, wave.Error):
+            self.close()
+            return np.zeros(0, dtype=np.float64), 0
+        except BaseException:
+            self.close()
+            raise
+
+
 def load_mono_window(
     path: Path,
     *,
@@ -270,20 +340,33 @@ def load_mono_window(
     sample_rate: int = 8000,
     ffmpeg: str | None = None,
     antialias: bool = False,
+    reader: MonoWindowReader | None = None,
 ) -> np.ndarray:
     """Decode a short mono PCM window for correlation (audio only, no DAW metadata).
 
     8-, 16-, 24-, and 32-bit integer WAV uses ``read_wav_mono_window``; other
-    containers decode through ffmpeg with a ``MediaSeek``.
+    containers decode through ffmpeg with a ``MediaSeek``. ``reader`` (a
+    ``MonoWindowReader`` for ``path``) reads the window from its open handle; a reader
+    built for another path raises ``TypeError``.
     """
+    if reader is not None and reader.path != path:
+        raise TypeError(f"reader is for {reader.path}, not {path}")
     try:
-        samples, _n = read_wav_mono_window(
-            path,
-            start_sec=start_sec,
-            duration_sec=duration_sec,
-            out_rate=sample_rate,
-            antialias=antialias,
-        )
+        if reader is not None:
+            samples, _n = reader.read(
+                start_sec=start_sec,
+                duration_sec=duration_sec,
+                out_rate=sample_rate,
+                antialias=antialias,
+            )
+        else:
+            samples, _n = read_wav_mono_window(
+                path,
+                start_sec=start_sec,
+                duration_sec=duration_sec,
+                out_rate=sample_rate,
+                antialias=antialias,
+            )
     except (OSError, ValueError):
         samples = np.zeros(0, dtype=np.float64)
     if samples.size:
