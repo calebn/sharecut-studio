@@ -340,6 +340,48 @@ describe("InsertSegmentCard anchored", () => {
     await waitFor(() => expect(handlers.onClose).toHaveBeenCalledTimes(1));
   });
 
+  it("keeps a newer preview when an earlier insert is refused", async () => {
+    let refuse!: (reason: Error) => void;
+    const onInsert = vi.fn(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          refuse = reject;
+        }),
+    );
+    const loadPreview = vi
+      .fn()
+      .mockResolvedValueOnce(
+        insertPreview({ at: 0, timeline_revision: "tl-old" }),
+      )
+      .mockResolvedValueOnce(
+        insertPreview({ at: 600, timeline_revision: "tl-new" }),
+      );
+    const handlers = handlersOf({ loadPreview, onInsert });
+    const view = render(<Anchored handlers={handlers} />);
+    await pick(/Cold open/);
+    await screen.findByText("Adds 0:22 at 0:00.");
+    await userEvent.click(insertButton());
+    expect(onInsert).toHaveBeenCalledTimes(1);
+
+    view.rerender(
+      <Anchored
+        handlers={handlers}
+        rows={[segment({ id: "intro-9f3a", name: "Cold open", kind: "outro" })]}
+      />,
+    );
+    expect(await screen.findByText("Adds 0:22 at 10:00.")).toBeVisible();
+    await act(async () =>
+      refuse(new ApiError("raw", "segment_timeline_changed", 400)),
+    );
+
+    expect(screen.getByText("Adds 0:22 at 10:00.")).toBeVisible();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "The timeline changed before the segment could be inserted.",
+    );
+    expect(insertButton()).toBeEnabled();
+    expect(onInsert).toHaveBeenCalledTimes(1);
+  });
+
   it("explains a failed preview and offers Try again", async () => {
     const loadPreview = vi
       .fn()
