@@ -589,9 +589,11 @@ range commands ask you to try again in a moment. A range drawn on the timeline
 stays usable while the words load.
 An agent region stays a labelled preview until explicitly adopted with lanes.
 
-Host Play renders selected lanes; guest **Play full mix** uses a fresh published
-premix and asks for host Refresh when it is stale. Disjoint islands preserve
-timeline distance as silence. Export runs in place from the Edit action bar (range, selected tracks or, with nothing selected, the whole episode) and writes to `export/bounces/` without leaving the stage; the chevron beside Export (More on the phone) chooses Full mix, Selected tracks or Soloed, and Also MP3. Comment carries exact islands and lanes into its draft.
+Host Play renders selected lanes. On a live guest link, **Play range** in the
+palette plays the full mix for the selection and asks the host to refresh a
+stale mix. On a published copy, **Play range** is unavailable and asks the guest
+to get a live link from the host. The Player still plays the published mix.
+Disjoint islands preserve timeline distance as silence. Export runs in place from the Edit action bar (range, selected tracks or, with nothing selected, the whole episode) and writes to `export/bounces/` without leaving the stage; the chevron beside Export (More on the phone) chooses Full mix, Selected tracks or Soloed, and Also MP3. Comment carries exact islands and lanes into its draft.
 Host and Editor Cut/Mute apply; Commenters create one pending action
 (Suggest cut / Suggest mute). Offline guest range edits replay as proposals. A
 guest MCP agent follows its share's role (Editor applies, Commenter proposes); host MCP

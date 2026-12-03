@@ -76,6 +76,8 @@ export type RangeActionContext = Pick<
 
 const PUBLISHED_COPY_REASON =
   "This is a published copy. Ask the host for the latest version to suggest cuts.";
+const PUBLISHED_RANGE_PLAY_REASON =
+  "This is a published copy. Ask the host for a live link to play a range.";
 
 export const PLAY_FULL_MIX_LABEL = "Play full mix";
 
@@ -123,13 +125,11 @@ export function rangeActionDescriptors(
     }
     if (!reason && action === "bounce" && guest)
       reason = "Only the host can export selected tracks";
-    if (
-      !reason &&
-      action === "play" &&
-      guest &&
-      !hasShareCapability(state.shareCapabilities, "play")
-    )
-      reason = PLAY_DENIED_REASON;
+    if (!reason && action === "play" && guest) {
+      if (!hasShareCapability(state.shareCapabilities, "play"))
+        reason = PLAY_DENIED_REASON;
+      else if (state.frozenReview) reason = PUBLISHED_RANGE_PLAY_REASON;
+    }
     if (
       !reason &&
       action === "comment" &&
