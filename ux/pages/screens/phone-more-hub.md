@@ -16,8 +16,10 @@ The More hub was removed. Its destinations:
 In Commands and shortcuts, each option's accessible name starts with the command
 label, followed by its visible category during search, shortcut, and collision
 note or unavailable reason. Spaces separate the fragments. The shortcut and note
-appear once in the name. Search keeps focus while the arrow keys move through
-all commands, including unavailable ones; Enter runs only an available command.
+appear once in the name. Opened by touch, Close has focus and Search waits for a
+tap, so the keyboard stays down; otherwise Search starts focused. While Search
+has focus the arrow keys move through all commands, including unavailable ones;
+Enter runs only an available command.
 
 With Search empty, Commands and shortcuts lists Recent, then the commands by
 category, then a **Stages** group (Go to Record, Prepare, Edit, Review and

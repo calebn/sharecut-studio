@@ -717,7 +717,7 @@ Rules. Cut always removes audio and is drawn as struck text plus a hatched wavef
 
 - **Today:** DLG-PALETTE--desktop-light.png, --phone-light.png. Hierarchy: a help sentence and a "Show remaps" checkbox above the results. Language: "K alone stops playback; Mod+K is Blade cut".
 - **Fate:** keep, restyle.
-- **Spec:** opened by the header magnifier, /, ? or Mod+Shift+P. 560 px centered card at 20 % from the top (phone: full-height sheet, search field at the top with the keyboard up). Search field first; below it "Recent" (5) when empty, else ranked results. Rows 36 px: verb icon, name, context ("in Edit"), key caps right. Enter runs; Tab shows the row's key so it can be remapped. Results include stages, projects, people, speakers and chapters ("Go to Chapter: Intro"). Gestures are a result group ("Gestures") on touch devices.
+- **Spec:** opened by the header magnifier, /, ? or Mod+Shift+P. 560 px centered card at 20 % from the top (phone: full-height sheet, search field at the top; opened by touch, Search is not focused, so the keyboard stays down and Recent, the groups and Gestures show until the field is tapped; opened with a mouse, pen or keyboard after a mouse, Search is focused). Search field first; below it "Recent" (5) when empty, else ranked results. Rows 36 px: verb icon, name, context ("in Edit"), key caps right. Enter runs; Tab shows the row's key so it can be remapped. Results include stages, projects, people, speakers and chapters ("Go to Chapter: Intro"). Gestures are a result group ("Gestures") on touch devices.
 - **Story to build:** `Shell/Palette` stories `Empty`, `Search`, `NoMatch`, `Remap`, `Phone`.
 
 ### DLG-GESTURES · Gestures cheatsheet
