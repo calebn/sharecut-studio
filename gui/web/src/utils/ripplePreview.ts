@@ -17,7 +17,13 @@ import {
 } from "../types/limits.generated";
 import type { ClipRow, ProjectView, TrackView } from "../types/project";
 import type { EditMode, TrimEdge } from "./clipEdgePreview";
-import { clipTimingDelta } from "./clipTiming";
+import {
+  clipTimelineEnd,
+  clipTimingDelta,
+  clipVirtualPieces,
+  pieceTimelineEnd,
+  stepsWithin,
+} from "./clipTiming";
 import { clampToTrimLimits, hasTrimRange, trimEdgeLimits } from "./trimLimits";
 
 export type Span = { start: number; end: number };
@@ -192,6 +198,21 @@ export function rippleMoves(
   return moves;
 }
 
+function timedSplitBoundary(clip: ClipRow, timelineSec: number) {
+  for (const part of clipVirtualPieces(clip)) {
+    if (timelineSec < part.tlA) {
+      return { source: part.srcA, timeline: part.tlA };
+    }
+    if (timelineSec < pieceTimelineEnd(part)) {
+      return {
+        source: part.srcA + (timelineSec - part.tlA),
+        timeline: timelineSec,
+      };
+    }
+  }
+  return { source: clip.source_end, timeline: clip.timeline_end };
+}
+
 /** `clip`'s audio between timeline seconds `start` and `end`, moved by `shift`. */
 function piece(
   clip: ClipRow,
@@ -200,6 +221,30 @@ function piece(
   end: number,
   shift = 0,
 ): ClipRow {
+  if (clip.timing?.steps.length) {
+    const first = timedSplitBoundary(clip, start);
+    const last = timedSplitBoundary(clip, end);
+    const steps = stepsWithin(clip.timing, first.source, last.source);
+    const largestMs = Math.round(
+      Math.max(0, ...steps.map((step) => Math.abs(step.delta_sec))) * 1000,
+    );
+    const slice = {
+      ...clip,
+      id,
+      source_start: first.source,
+      source_end: last.source,
+      timeline_start: first.timeline + shift,
+      timing: steps.length ? { ...clip.timing, steps } : undefined,
+      timing_steps: steps.length || undefined,
+      timing_summary:
+        steps.length > 1
+          ? `${steps.length} corrections, largest ${Math.max(1, largestMs)} ms`
+          : steps.length === 1
+            ? "1 correction"
+            : undefined,
+    };
+    return { ...slice, timeline_end: clipTimelineEnd(slice) };
+  }
   return {
     ...clip,
     id,
