@@ -6,6 +6,7 @@ import contextlib
 import multiprocessing as mp
 import os
 import queue
+import subprocess
 import sys
 import threading
 import time
@@ -152,6 +153,70 @@ def test_native_directory_rename_with_one_episode_handle(owned_episode_rename, o
     assert (target / source.name).is_file()
     with capsys.disabled():
         print(f"Episode rename with handle={opened}: {result}, succeeds after release")
+
+
+_PROBE_FILE_LOCK = """
+import sys
+from filelock import FileLock, Timeout
+
+try:
+    with FileLock(sys.argv[1], timeout=0):
+        print("acquired")
+except Timeout:
+    print("busy")
+"""
+
+
+def _probe_file_lock(path: Path) -> str:
+    return subprocess.run(
+        [sys.executable, "-c", _PROBE_FILE_LOCK, str(path)],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    ).stdout.strip()
+
+
+@pytest.mark.parametrize("kind", ["commit", "render"])
+def test_native_directory_rename_with_an_exterior_lock_alias(owned_episode_rename, kind, capsys):
+    kernel, source, destination = owned_episode_rename
+    project = load_project(source)
+    lock_path = (
+        project_commit_lock_path(project)
+        if kind == "commit"
+        else project_state.render_lock_path(project)
+    )
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path.touch()
+    exterior = destination / f"exterior-{kind}.lock"
+    os.link(lock_path, exterior)
+    assert lock_path.samefile(exterior)
+
+    target = destination / source.parent.name
+    moved_lock = target / lock_path.relative_to(source.parent)
+    original = source.read_bytes()
+    with FileLock(exterior, timeout=0):
+        assert _probe_file_lock(lock_path) == "busy"
+        try:
+            source.parent.rename(target)
+        except PermissionError as refused:
+            assert kernel == "nt"
+            assert source.read_bytes() == original
+            assert not target.exists()
+            assert _probe_file_lock(lock_path) == "busy"
+            outcome = f"refused winerror={refused.winerror} while old alias remained busy"
+        else:
+            assert not source.parent.exists()
+            assert moved_lock.samefile(exterior)
+            assert _probe_file_lock(moved_lock) == "busy"
+            outcome = "renamed while old and destination aliases excluded independent contenders"
+
+    if not target.exists():
+        source.parent.rename(target)
+    assert (target / source.name).read_bytes() == original
+    assert _probe_file_lock(moved_lock) == "acquired"
+    with capsys.disabled():
+        print(f"Episode rename with exterior {kind} lock: {outcome}")
 
 
 @pytest.mark.parametrize("host_connected", [False, True], ids=["idle", "own-host-socket"])
