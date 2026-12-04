@@ -57,7 +57,7 @@ export function guestMixBehind(project: ProjectView): boolean {
   return project.render_status.premix.is_stale === true;
 }
 
-/** The host is rebuilding the premix an Editor guest hears: shown as "Updating mix". */
+/** The host is rebuilding the premix a live guest hears: shown as "Updating mix". */
 export function guestMixRebuilding(
   project: ProjectView,
   nowSec: number = Date.now() / 1000,

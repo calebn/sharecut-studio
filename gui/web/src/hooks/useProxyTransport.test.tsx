@@ -1585,4 +1585,91 @@ describe("useProxyTransport", () => {
     expect(useDawStore.getState().isPlaying).toBe(false);
     expect(useDawStore.getState().audioError).toBeNull();
   });
+
+  it("preserves the anchored playhead when a live ripple cut changes basisKey while playing", async () => {
+    const before = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 60,
+      clips: {
+        tracks: {
+          host: [
+            {
+              id: "c1",
+              track_id: "host",
+              source_start: 0,
+              source_end: 60,
+              timeline_start: 0,
+              timeline_end: 60,
+              fade_in_ms: 0,
+              fade_out_ms: 0,
+              join_in_mode: "fade",
+              source_id: "src-host",
+              source_duration_sec: 60,
+              recording_key: "rk-host",
+            },
+          ],
+        },
+        clip_count: 1,
+      },
+    });
+    const after = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 55,
+      clips: {
+        tracks: {
+          host: [
+            {
+              id: "c1-a",
+              track_id: "host",
+              source_start: 0,
+              source_end: 5,
+              timeline_start: 0,
+              timeline_end: 5,
+              fade_in_ms: 0,
+              fade_out_ms: 0,
+              join_in_mode: "fade",
+              source_id: "src-host",
+              source_duration_sec: 60,
+              recording_key: "rk-host",
+            },
+            {
+              id: "c1-b",
+              track_id: "host",
+              source_start: 10,
+              source_end: 60,
+              timeline_start: 5,
+              timeline_end: 55,
+              fade_in_ms: 0,
+              fade_out_ms: 0,
+              join_in_mode: "fade",
+              source_id: "src-host",
+              source_duration_sec: 60,
+              recording_key: "rk-host",
+            },
+          ],
+        },
+        clip_count: 2,
+      },
+    });
+    useDawStore.getState().hydrate(shareProjectKey("tok"), before, "comment");
+    useDawStore.getState().setAudioError(null);
+    renderHook(() => useProxyTransport());
+    await ready();
+
+    act(() => {
+      useDawStore.getState().setPlayheadSec(26);
+      useDawStore.getState().setIsPlaying(true);
+    });
+    engine.pause.mockReturnValue(26);
+    engine.seek.mockClear();
+
+    act(() => {
+      useDawStore.getState().setProject(after);
+    });
+    await vi.waitFor(() => expect(loadProxyManifest).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+
+    expect(useDawStore.getState().playheadSec).toBe(21);
+    expect(engine.seek).toHaveBeenLastCalledWith(21);
+  });
 });

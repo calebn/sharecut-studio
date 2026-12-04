@@ -5,6 +5,7 @@ import {
   type Request,
   test,
 } from "@playwright/test";
+import { postDocumentCommand, waiveRefineGate } from "./documentCommand";
 import { withShareableProject } from "./shareableProject";
 import {
   createReviewShare,
@@ -12,6 +13,7 @@ import {
   openHostShare,
   type ReviewShareRole,
 } from "./shareNavigation";
+import { parseTimecodeSec } from "./timecode";
 import { withBrowserPages } from "./twoBrowserPages";
 
 /**
@@ -51,7 +53,12 @@ async function withLink(
   options: BrowserContextOptions,
   role: ReviewShareRole,
   frozen: boolean,
-  run: (guest: Page, token: string, host: Page) => Promise<void>,
+  run: (
+    guest: Page,
+    token: string,
+    host: Page,
+    projectPath: string,
+  ) => Promise<void>,
 ) {
   await withShareableProject(async (projectPath) => {
     await withBrowserPages(browser, [{}, options], async ([host, guest]) => {
@@ -59,9 +66,18 @@ async function withLink(
       const token = await createReviewShare(host!, projectPath, role, {
         frozen,
       });
-      await run(guest!, token, host!);
+      await run(guest!, token, host!, projectPath);
     });
   });
+}
+
+async function clockSec(page: Page): Promise<number> {
+  return parseTimecodeSec(await page.locator(".sys-player-now").innerText());
+}
+
+async function totalSec(page: Page): Promise<number> {
+  const raw = await page.locator(".sys-player-total").innerText();
+  return parseTimecodeSec(raw.replace(/^\s*\/\s*/, ""));
 }
 
 for (const { name, options } of SIZES) {
@@ -224,6 +240,111 @@ for (const { name, options } of SIZES) {
         await word(guest, "uncle").first().click();
         await expect(bar(guest)).toHaveCount(0);
       });
+    });
+
+    test("an unpinned Commenter's playhead anchors across a live upstream host ripple cut", async ({
+      browser,
+    }) => {
+      await withLink(
+        browser,
+        options,
+        "commenter",
+        false,
+        async (guest, token, host, projectPath) => {
+          await openGuestShare(guest, token);
+          const initialTotal = await totalSec(guest);
+          const forward = guest.getByRole("button", {
+            name: "Forward 15 seconds",
+          });
+          await forward.click();
+          await forward.click();
+          await expect.poll(() => clockSec(guest)).toBe(30);
+
+          const waived = await waiveRefineGate(
+            host,
+            "e2e 5315 playhead anchor",
+            projectPath,
+          );
+          expect(waived.ok(), await waived.text()).toBe(true);
+          await postDocumentCommand(
+            host,
+            "e2e-5315-cut",
+            "CutRange",
+            { mode: "ripple", start: 2, end: 7 },
+            projectPath,
+          );
+
+          await expect
+            .poll(async () => initialTotal - (await totalSec(guest)))
+            .toBeGreaterThan(4);
+          const removed = initialTotal - (await totalSec(guest));
+          await expect
+            .poll(async () =>
+              Math.abs((await clockSec(guest)) - (30 - removed)),
+            )
+            .toBeLessThan(0.5);
+        },
+      );
+    });
+
+    test("an unpinned Commenter can suggest a cut, see it in Your suggestions, and filter to Suggestions", async ({
+      browser,
+    }) => {
+      await withLink(
+        browser,
+        options,
+        "commenter",
+        false,
+        async (guest, token, host, projectPath) => {
+          await openGuestShare(guest, token);
+          await postDocumentCommand(
+            host,
+            "e2e-5315-comment",
+            "AddComment",
+            {
+              body: "Check pacing here",
+              author: "Host",
+              timeline_start: 12,
+            },
+            projectPath,
+          );
+
+          await word(guest, "uncle").first().click();
+          const sent = guest.waitForResponse(
+            (res) =>
+              isDocumentCommand(res.request()) &&
+              res.request().postDataJSON()?.type === "EditSelectedRange",
+          );
+          await bar(guest)
+            .getByRole("button", { name: "Suggest a cut" })
+            .click();
+          expect((await sent).ok()).toBe(true);
+
+          const queueHost =
+            name === "phone"
+              ? await (async () => {
+                  await guest.locator("button.gl-row").click();
+                  return guest.getByRole("dialog", { name: "Comments" });
+                })()
+              : guest;
+
+          await expect(
+            queueHost.getByRole("region", { name: "Your suggestions" }),
+          ).toBeVisible();
+          const filterGroup = queueHost.getByRole("group", { name: "Filter" });
+          const suggestionsPill = filterGroup.getByRole("button", {
+            name: /^Suggestions/,
+          });
+          await expect(suggestionsPill).toBeVisible();
+          await suggestionsPill.click();
+          await expect(
+            queueHost.getByRole("region", { name: "Your suggestions" }),
+          ).toBeVisible();
+          await expect(
+            queueHost.getByRole("region", { name: "Comments" }),
+          ).toHaveCount(0);
+        },
+      );
     });
   });
 }

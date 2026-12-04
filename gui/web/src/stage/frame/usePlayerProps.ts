@@ -89,6 +89,7 @@ export function usePlayerProps(
     editedAudition,
     renderPreviewBusy,
     guestMode,
+    frozenReview,
     followingClientId,
     followDegraded,
     sessionClients,
@@ -111,6 +112,7 @@ export function usePlayerProps(
     editedAudition: s.editedAudition,
     renderPreviewBusy: s.renderPreviewBusy,
     guestMode: s.guestMode,
+    frozenReview: s.frozenReview,
     followingClientId: s.followingClientId,
     followDegraded: s.followDegraded,
     sessionClients: s.sessionClients,
@@ -194,11 +196,11 @@ export function usePlayerProps(
     audioError !== null && audioError !== NO_PREVIEW_ERROR && !frameRecovery;
   const [, setRebuildTick] = useState(0);
   const rebuildingUntil =
-    guestMode === "edit"
+    guest && !frozenReview
       ? project?.render_status.premix.rebuilding_until
       : undefined;
   const guestRebuilding =
-    guestMode === "edit" && project != null && guestMixRebuilding(project);
+    guest && !frozenReview && project != null && guestMixRebuilding(project);
   useEffect(() => {
     if (!guestRebuilding || rebuildingUntil === undefined) return;
     const delayMs = Math.min(

@@ -1,0 +1,419 @@
+import { describe, expect, it } from "vitest";
+import { minimalProject, sampleTrack } from "../test/fixtures";
+import type { ClipRow } from "../types/project";
+import { anchoredPlayheadAfterProject } from "./playheadAnchor";
+
+function clip(overrides: Partial<ClipRow> = {}): ClipRow {
+  return {
+    id: "c1",
+    track_id: "host",
+    source_start: 0,
+    source_end: 60,
+    timeline_start: 0,
+    timeline_end: 60,
+    fade_in_ms: 0,
+    fade_out_ms: 0,
+    join_in_mode: "fade",
+    source_id: "src-host",
+    source_duration_sec: 60,
+    recording_key: "rk-host",
+    ...overrides,
+  };
+}
+
+describe("anchoredPlayheadAfterProject", () => {
+  it("returns null when prev or next is null, playheadSec <= 0, or clip geometry is unchanged", () => {
+    const base = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      clips: { tracks: { host: [clip()] }, clip_count: 1 },
+    });
+    expect(anchoredPlayheadAfterProject(null, base, 20)).toBeNull();
+    expect(anchoredPlayheadAfterProject(base, null, 20)).toBeNull();
+    expect(anchoredPlayheadAfterProject(base, base, 20)).toBeNull();
+    expect(
+      anchoredPlayheadAfterProject(base, structuredClone(base), 20),
+    ).toBeNull();
+
+    const cut = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 55,
+      clips: {
+        tracks: {
+          host: [
+            clip({ id: "c1-a", source_end: 5, timeline_end: 5 }),
+            clip({
+              id: "c1-b",
+              source_start: 10,
+              source_end: 60,
+              timeline_start: 5,
+              timeline_end: 55,
+            }),
+          ],
+        },
+        clip_count: 2,
+      },
+    });
+    expect(anchoredPlayheadAfterProject(base, cut, 0)).toBeNull();
+    expect(anchoredPlayheadAfterProject(base, cut, -1)).toBeNull();
+  });
+
+  it("shifts playhead left by exact upstream ripple cut duration", () => {
+    const prev = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 60,
+      clips: { tracks: { host: [clip()] }, clip_count: 1 },
+    });
+    // Cut [5, 10] -> 5 s removed upstream of playhead at 25 s.
+    const next = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 55,
+      clips: {
+        tracks: {
+          host: [
+            clip({ id: "c1-a", source_end: 5, timeline_end: 5 }),
+            clip({
+              id: "c1-b",
+              source_start: 10,
+              source_end: 60,
+              timeline_start: 5,
+              timeline_end: 55,
+            }),
+          ],
+        },
+        clip_count: 2,
+      },
+    });
+
+    expect(anchoredPlayheadAfterProject(prev, next, 25)).toBe(20);
+    // Downstream of playhead (playhead at 3 s) stays put -> null (no spurious seek).
+    expect(anchoredPlayheadAfterProject(prev, next, 3)).toBeNull();
+  });
+
+  it("keeps the exact moment when a clip splits without shifting, and follows when split shifts", () => {
+    const prev = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 60,
+      clips: { tracks: { host: [clip()] }, clip_count: 1 },
+    });
+    const splitOnly = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 60,
+      clips: {
+        tracks: {
+          host: [
+            clip({ id: "c1-a", source_end: 10, timeline_end: 10 }),
+            clip({
+              id: "c1-b",
+              source_start: 10,
+              source_end: 60,
+              timeline_start: 10,
+              timeline_end: 60,
+            }),
+          ],
+        },
+        clip_count: 2,
+      },
+    });
+    expect(anchoredPlayheadAfterProject(prev, splitOnly, 25)).toBeNull();
+
+    const splitShifted = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 63,
+      clips: {
+        tracks: {
+          host: [
+            clip({ id: "c1-a", source_end: 10, timeline_end: 10 }),
+            clip({
+              id: "c1-b",
+              source_start: 10,
+              source_end: 60,
+              timeline_start: 13,
+              timeline_end: 63,
+            }),
+          ],
+        },
+        clip_count: 2,
+      },
+    });
+    expect(anchoredPlayheadAfterProject(prev, splitShifted, 25)).toBe(28);
+  });
+
+  it("lands on the cut join point when playhead was inside the deleted span", () => {
+    const prev = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 60,
+      clips: { tracks: { host: [clip()] }, clip_count: 1 },
+    });
+    const middleCut = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 55,
+      clips: {
+        tracks: {
+          host: [
+            clip({ id: "c1-a", source_end: 5, timeline_end: 5 }),
+            clip({
+              id: "c1-b",
+              source_start: 10,
+              source_end: 60,
+              timeline_start: 5,
+              timeline_end: 55,
+            }),
+          ],
+        },
+        clip_count: 2,
+      },
+    });
+    expect(anchoredPlayheadAfterProject(prev, middleCut, 7.5)).toBe(5);
+
+    const startCut = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 55,
+      clips: {
+        tracks: {
+          host: [
+            clip({
+              id: "c1-b",
+              source_start: 5,
+              source_end: 60,
+              timeline_start: 0,
+              timeline_end: 55,
+            }),
+          ],
+        },
+        clip_count: 1,
+      },
+    });
+    expect(anchoredPlayheadAfterProject(prev, startCut, 3)).toBe(0);
+  });
+
+  it("preserves offset into a gap after a surviving clip", () => {
+    const prev = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 30,
+      clips: {
+        tracks: {
+          host: [
+            clip({
+              id: "c1",
+              source_start: 0,
+              source_end: 10,
+              timeline_start: 0,
+              timeline_end: 10,
+            }),
+            clip({
+              id: "c2",
+              source_start: 10,
+              source_end: 25,
+              timeline_start: 15,
+              timeline_end: 30,
+            }),
+          ],
+        },
+        clip_count: 2,
+      },
+    });
+    const next = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 27,
+      clips: {
+        tracks: {
+          host: [
+            clip({
+              id: "c1-a",
+              source_start: 0,
+              source_end: 2,
+              timeline_start: 0,
+              timeline_end: 2,
+            }),
+            clip({
+              id: "c1-b",
+              source_start: 5,
+              source_end: 10,
+              timeline_start: 2,
+              timeline_end: 7,
+            }),
+            clip({
+              id: "c2",
+              source_start: 10,
+              source_end: 25,
+              timeline_start: 12,
+              timeline_end: 27,
+            }),
+          ],
+        },
+        clip_count: 3,
+      },
+    });
+    // Playhead at 12 is 2 s after c1's end (10) -> lands at 7 + 2 = 9.
+    expect(anchoredPlayheadAfterProject(prev, next, 12)).toBe(9);
+  });
+
+  it("prefers dialogue tracks over music beds", () => {
+    const prev = minimalProject({
+      tracks: [
+        sampleTrack({ id: "music", role: "music" }),
+        sampleTrack({ id: "host", role: "dialogue" }),
+      ],
+      timeline_duration_sec: 60,
+      clips: {
+        tracks: {
+          music: [
+            clip({
+              id: "m1",
+              track_id: "music",
+              source_id: "src-music",
+              recording_key: "rk-music",
+            }),
+          ],
+          host: [clip({ id: "h1", track_id: "host" })],
+        },
+        clip_count: 2,
+      },
+    });
+    const next = minimalProject({
+      tracks: prev.tracks,
+      timeline_duration_sec: 55,
+      clips: {
+        tracks: {
+          music: prev.clips.tracks.music,
+          host: [
+            clip({
+              id: "h1-a",
+              track_id: "host",
+              source_end: 5,
+              timeline_end: 5,
+            }),
+            clip({
+              id: "h1-b",
+              track_id: "host",
+              source_start: 10,
+              source_end: 60,
+              timeline_start: 5,
+              timeline_end: 55,
+            }),
+          ],
+        },
+        clip_count: 3,
+      },
+    });
+
+    expect(anchoredPlayheadAfterProject(prev, next, 30)).toBe(25);
+  });
+
+  it("clamps to next timeline_duration_sec when the timeline shrinks below playheadSec", () => {
+    const prev = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 60,
+      clips: { tracks: { host: [clip()] }, clip_count: 1 },
+    });
+    const next = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 12,
+      clips: {
+        tracks: {
+          host: [
+            clip({
+              id: "c1",
+              source_start: 0,
+              source_end: 12,
+              timeline_start: 0,
+              timeline_end: 12,
+            }),
+          ],
+        },
+        clip_count: 1,
+      },
+    });
+    expect(anchoredPlayheadAfterProject(prev, next, 40)).toBe(12);
+
+    const empty = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 0,
+      clips: { tracks: { host: [] }, clip_count: 0 },
+    });
+    expect(anchoredPlayheadAfterProject(prev, empty, 40)).toBe(0);
+  });
+
+  it("keeps repeated-source clips on the matching occurrence instead of jumping to an earlier repeat", () => {
+    const prev = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 50,
+      clips: {
+        tracks: {
+          host: [
+            clip({
+              id: "c1",
+              source_start: 0,
+              source_end: 10,
+              timeline_start: 0,
+              timeline_end: 10,
+            }),
+            clip({
+              id: "mid",
+              source_id: "src-mid",
+              recording_key: "rk-mid",
+              source_start: 0,
+              source_end: 30,
+              timeline_start: 10,
+              timeline_end: 40,
+            }),
+            clip({
+              id: "c2",
+              source_start: 0,
+              source_end: 10,
+              timeline_start: 40,
+              timeline_end: 50,
+            }),
+          ],
+        },
+        clip_count: 3,
+      },
+    });
+    // Upstream cut [20, 25) shifts c2 from [40, 50) to [35, 45).
+    const next = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 45,
+      clips: {
+        tracks: {
+          host: [
+            clip({
+              id: "c1",
+              source_start: 0,
+              source_end: 10,
+              timeline_start: 0,
+              timeline_end: 10,
+            }),
+            clip({
+              id: "mid-a",
+              source_id: "src-mid",
+              recording_key: "rk-mid",
+              source_start: 0,
+              source_end: 10,
+              timeline_start: 10,
+              timeline_end: 20,
+            }),
+            clip({
+              id: "mid-b",
+              source_id: "src-mid",
+              recording_key: "rk-mid",
+              source_start: 15,
+              source_end: 30,
+              timeline_start: 20,
+              timeline_end: 35,
+            }),
+            clip({
+              id: "c2",
+              source_start: 0,
+              source_end: 10,
+              timeline_start: 35,
+              timeline_end: 45,
+            }),
+          ],
+        },
+        clip_count: 4,
+      },
+    });
+
+    expect(anchoredPlayheadAfterProject(prev, next, 45)).toBe(40);
+  });
+});

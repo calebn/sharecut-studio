@@ -46,7 +46,7 @@ Personas are **jobs**, not demographics.
 | **Goal** | Same powers as the person the review link went to, via tools |
 | **Fears** | Over-privileged tools; silent failure when host is offline |
 | **Surface** | `{base}/mcp/{token}/mcp` (requires share `mcp`) |
-| **Scenario** | Host creates a Commenter link with **Allow AI assistants (MCP)** (CLI `--with-mcp`) and pastes its MCP URL into Claude; the assistant lists comments and adds notes on a published copy, or also suggests a cut on a live link without one |
+| **Scenario** | Host creates a Commenter link with **Allow AI assistants (MCP)** (CLI `--with-mcp`) and pastes its MCP URL into Claude; the assistant lists comments and adds notes on a pinned link, or also suggests a cut on an unpinned live link |
 
 ### Local agent (Cursor, etc.)
 
@@ -92,7 +92,7 @@ the [UI philosophy](https://github.com/calebn/sharecut-studio/blob/main/docs/ui-
 
 ## Speech-preserving bleed cleanup
 
-When automatic cleanup cannot verify a passage, the agent can offer a bounded mute for listening review. The host listens to the receiving microphone and mix, then approves or rejects the pending range. Listen for quiet speech, breaths and handling sounds before approval. Rendered pending previews, host processed playback, and published review mixes (for approved mutes) include these mutes; live guest source-proxy timeline playback (Editor links and links without a published copy) currently omits them.
+When automatic cleanup cannot verify a passage, the agent can offer a bounded mute for listening review. The host listens to the receiving microphone and mix, then approves or rejects the pending range. Listen for quiet speech, breaths and handling sounds before approval. Rendered pending previews, host processed playback, and published review mixes (for approved mutes) include these mutes; live guest source-proxy timeline playback (unpinned links and links without a published copy) currently omits them.
 
 The current CLI and agent workflow keeps each speaker's speech and uncertain audio
 intact. After transcript reconciliation, cleanup reduces only independently

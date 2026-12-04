@@ -2,7 +2,9 @@ import type { StateCreator } from "zustand";
 import { resetDocumentAuthority } from "../document/authorityState";
 import { isFrozenReviewKey, onFrozenReviewChange } from "../frozenReview";
 import { resetServerClock } from "../presence/clock";
+import { isShareProjectKey } from "../shareMode";
 import type { PipelineJobSnapshot } from "../types/pipeline";
+import { anchoredPlayheadAfterProject } from "../utils/playheadAnchor";
 import { waveformViewState } from "../utils/waveformViewPref";
 import { sessionSecOf } from "../utils/zoom";
 import { afterCutAfterProject } from "./afterCutSlice";
@@ -84,17 +86,34 @@ export const createProjectSlice: StateCreator<
     reviewPeaks: [] as readonly number[],
     projectEditBasis: () => get().project,
     setProject: (project) => {
-      set((state) =>
-        state.project === project
-          ? state
-          : {
-              project,
-              afterCut: afterCutAfterProject(state, project),
-              ...chapterFollowPatch(state, project),
-              ...transcriptSelectionFollowPatch(state, project),
-              ...zoomReclampPatch(state, sessionSecOf({ project })),
-            },
-      );
+      set((state) => {
+        if (state.project === project) return state;
+        const afterCut = afterCutAfterProject(state, project);
+        const anchored =
+          (isShareProjectKey(state.projectPath) || state.guestMode !== null) &&
+          !state.frozenReview &&
+          !state.sourcePreview &&
+          afterCut === null
+            ? anchoredPlayheadAfterProject(
+                state.project,
+                project,
+                state.playheadSec,
+              )
+            : null;
+        return {
+          project,
+          afterCut,
+          ...(anchored !== null
+            ? {
+                playheadSec: anchored,
+                playheadSeekRevision: state.playheadSeekRevision + 1,
+              }
+            : {}),
+          ...chapterFollowPatch(state, project),
+          ...transcriptSelectionFollowPatch(state, project),
+          ...zoomReclampPatch(state, sessionSecOf({ project })),
+        };
+      });
     },
     setGuestMode: (guestMode: string | null) => set({ guestMode }),
     setReviewPeaks: (reviewPeaks) =>
@@ -122,7 +141,8 @@ export const createProjectSlice: StateCreator<
       shareAuthor = null,
       shareTranscriptWords = false,
     ) => {
-      const samePath = get().projectPath === projectPath;
+      const prev = get();
+      const samePath = prev.projectPath === projectPath;
       const {
         exportRequested,
         transcriptRequested,
@@ -134,14 +154,28 @@ export const createProjectSlice: StateCreator<
         resetDocumentAuthority(projectPath);
         resetServerClock();
       }
-      const flipPatch = takeAvailabilityFlipPatch(get(), projectPath);
+      const flipPatch = takeAvailabilityFlipPatch(prev, projectPath);
+      const frozenReview = isFrozenReviewKey(projectPath);
+      const anchored =
+        samePath &&
+        initialProject !== null &&
+        (isShareProjectKey(projectPath) || guestMode !== null) &&
+        !frozenReview &&
+        !prev.sourcePreview &&
+        afterCutAfterProject(prev, initialProject) === null
+          ? anchoredPlayheadAfterProject(
+              prev.project,
+              initialProject,
+              prev.playheadSec,
+            )
+          : null;
       set({
         projectPath,
-        projectEpoch: samePath ? get().projectEpoch : get().projectEpoch + 1,
-        setupWaitingProject: samePath ? get().setupWaitingProject : null,
+        projectEpoch: samePath ? prev.projectEpoch : prev.projectEpoch + 1,
+        setupWaitingProject: samePath ? prev.setupWaitingProject : null,
         project: initialProject,
         guestMode,
-        frozenReview: isFrozenReviewKey(projectPath),
+        frozenReview,
         shareCapabilities,
         shareTranscriptWords,
         shareAuthor,
@@ -151,13 +185,19 @@ export const createProjectSlice: StateCreator<
         ...(samePath
           ? {
               ...flipPatch,
-              ...chapterFollowPatch(get(), initialProject),
-              ...transcriptSelectionFollowPatch(get(), initialProject),
+              ...(anchored !== null
+                ? {
+                    playheadSec: anchored,
+                    playheadSeekRevision: prev.playheadSeekRevision + 1,
+                  }
+                : {}),
+              ...chapterFollowPatch(prev, initialProject),
+              ...transcriptSelectionFollowPatch(prev, initialProject),
             }
           : {
               ...presenceProjectInitial(),
               playbackRate: effectiveChosen({
-                chosenPlaybackRate: get().chosenPlaybackRate,
+                chosenPlaybackRate: prev.chosenPlaybackRate,
                 projectPath,
               }),
               ...transportProjectInitial(),
@@ -165,14 +205,14 @@ export const createProjectSlice: StateCreator<
               ...stageProjectInitial(guestMode),
               ...NO_SELECTION,
               chrome: {
-                ...get().chrome,
+                ...prev.chrome,
                 exportRequested,
                 transcriptRequested,
                 transcriptFindReplaceOpen,
               },
               ...waveformViewState(projectPath),
             }),
-        ...zoomReclampPatch(get(), sessionSecOf({ project: initialProject })),
+        ...zoomReclampPatch(prev, sessionSecOf({ project: initialProject })),
       });
     },
   };
