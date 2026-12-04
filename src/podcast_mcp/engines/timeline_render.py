@@ -897,16 +897,28 @@ def _spans_and_borrow(
                 ),
             )
         )
-    blends = [0.0] * len(sorted_clips)
-    borrow = [0.0] * len(sorted_clips)
-    for index in range(1, len(sorted_clips)):
-        left, right = sorted_clips[index - 1], sorted_clips[index]
+    timeline_spans = [(start, end) if source is not None else None for start, end, source in spans]
+    blends, borrow = _crossfade_borrows(project, sorted_clips, timeline_spans, grid, mutes)
+    return spans, cells, blends, borrow
+
+
+def _crossfade_borrows(
+    project: EpisodeProject,
+    clips: list[Clip],
+    spans: list[tuple[float, float] | None],
+    grid: TrackGrid | None,
+    mutes: MuteIndex,
+) -> tuple[list[float], list[float]]:
+    blends = [0.0] * len(clips)
+    borrow = [0.0] * len(clips)
+    for index in range(1, len(clips)):
+        left, right = clips[index - 1], clips[index]
         blends[index] = crossfade_borrow_sec(project, left, right, mutes)
         left_span, right_span = spans[index - 1], spans[index]
         if (
             blends[index] > 0
-            and left_span[2] is not None
-            and right_span[2] is not None
+            and left_span is not None
+            and right_span is not None
             and left_span[1] >= left.timeline_end - 1e-4
             and right_span[0] <= right.timeline_start + 1e-4
         ):
@@ -915,28 +927,42 @@ def _spans_and_borrow(
             )
             if grid:
                 borrow[index] = grid.frame(borrow[index]) / grid.rate
-    return spans, cells, blends, borrow
+    return blends, borrow
+
+
+def _stem_borrows(
+    project: EpisodeProject, clips: list[Clip], grid: TrackGrid | None, mutes: MuteIndex
+) -> list[float]:
+    """Borrow lengths on the full timeline, without seeking any clip's recording."""
+    spans: list[tuple[float, float] | None] = []
+    for clip in clips:
+        if grid is None:
+            spans.append((clip.timeline_start, clip.timeline_end))
+        else:
+            start, end = grid.frame(clip.timeline_start), grid.frame(clip.timeline_end)
+            spans.append((start / grid.rate, end / grid.rate) if end > start else None)
+    _, borrow = _crossfade_borrows(project, clips, spans, grid, mutes)
+    return borrow
 
 
 def _stem_leaf_bounds(
-    parts: tuple[list, list, list[float], list[float]],
+    clip: Clip,
+    borrow: list[float],
     index: int,
     grid: TrackGrid | None,
     src: Path,
 ) -> tuple[float, float]:
     """The source range clip ``index`` plays in the whole stem, borrowed blends included."""
-    spans, cells, _, borrow = parts
     borrow_in = borrow[index]
     borrow_out = borrow[index + 1] if index + 1 < len(borrow) else 0.0
-    if grid and (cell := cells[index]):
-        start, end, source_origin = cell
+    if grid is not None:
+        source_origin = grid.source_frame(src, clip.source_start)
+        length = grid.frame(clip.timeline_end) - grid.frame(clip.timeline_start)
         return (
             grid.source_time(src, source_origin - grid.frame(borrow_in)),
-            grid.source_time(src, source_origin + end - start + grid.frame(borrow_out)),
+            grid.source_time(src, source_origin + length + grid.frame(borrow_out)),
         )
-    bounds = spans[index][2]
-    assert bounds is not None
-    return bounds[0] - borrow_in, bounds[1] + borrow_out
+    return clip.source_start - borrow_in, clip.source_end + borrow_out
 
 
 def placed_track_audio(
@@ -964,7 +990,7 @@ def placed_track_audio(
     spans, cells, blends, borrow = _spans_and_borrow(
         project, track, sorted_clips, grid, window, origin_frame, mutes, source_paths
     )
-    stem_parts: tuple | None = None
+    stem_borrow: list[float] | None = None
     gap_in, gap_out = edges_facing_gaps(sorted_clips)
     for index, clip in enumerate(sorted_clips):
         timeline_start, timeline_end, source_bounds = spans[index]
@@ -1022,11 +1048,9 @@ def placed_track_audio(
         )
         stem_span = None
         if window and any(region.fill is not None for region in clip.mute_regions):
-            if stem_parts is None:
-                stem_parts = _spans_and_borrow(
-                    project, track, sorted_clips, grid, None, 0, mutes, source_paths
-                )
-            stem_span = _stem_leaf_bounds(stem_parts, index, grid, src)
+            if stem_borrow is None:
+                stem_borrow = _stem_borrows(project, sorted_clips, grid, mutes)
+            stem_span = _stem_leaf_bounds(clip, stem_borrow, index, grid, src)
         tiles = _room_tone_under_mutes(
             project,
             track,

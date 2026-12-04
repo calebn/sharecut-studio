@@ -134,7 +134,10 @@ checks that a late unsafe fade remains a veto.
 
 Each track placement graph resolves a selected source once and shares that path
 across its grid span and audio leaf construction. The next graph resolves its own
-sources against the current project.
+sources against the current project. A Processed Play window keeps the full
+stem's room-tone tile and fade placement for a saved filled mute. It uses the
+lane's timeline geometry to account for crossfades and seeks only recordings
+needed to render the window.
 
 Pause retention counts current once-only original quiet on both sides of the final
 removal. Complete placed flanking words and actual sound activity bound the query.
