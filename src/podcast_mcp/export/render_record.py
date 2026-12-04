@@ -13,7 +13,15 @@ from podcast_mcp.engines.play_audit import mastered_path, read_mastered_hash
 from podcast_mcp.export.audio import ExportFormatSpec
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.atomic_json import load_json_object, write_json_atomic
+from podcast_mcp.util.binaries import (
+    IN_PROCESS_LABEL,
+    IN_PROCESS_SOURCE,
+    FFmpegPairResolutionError,
+    in_process_identity,
+    resolve_ffmpeg_pair,
+)
 from podcast_mcp.util.fingerprint import file_stamp
+from podcast_mcp.util.process import IN_PROCESS_FFMPEG
 
 RECORD_NAME = "export_render.json"
 RECORD_VERSION = 1
@@ -53,15 +61,36 @@ def _valid_audio_ctimes(value: object) -> bool:
     )
 
 
+def _in_process_build_tag() -> str:
+    version, build_id = in_process_identity()
+    return f"in_process:{'.'.join(map(str, version))}:{build_id}"
+
+
 def _ffmpeg_build_tag(eng: FFmpegEngine) -> str | None:
-    if isinstance(eng, FFmpegEngine):
-        tag = eng.ffmpeg_build_tag()
-        return tag if isinstance(tag, str) and tag.strip() else None
     getter = getattr(eng, "ffmpeg_build_tag", None)
     if callable(getter):
         tag = getter()
-        return tag if isinstance(tag, str) and tag.strip() else None
-    return None
+        if isinstance(tag, str) and tag.strip():
+            return tag
+    if not isinstance(eng, FFmpegEngine):
+        return None
+    ffmpeg = getattr(eng, "ffmpeg", None)
+    source = getattr(eng, "source", None)
+    if not isinstance(ffmpeg, str) or not isinstance(source, str):
+        return None
+    if source == IN_PROCESS_SOURCE or ffmpeg in (IN_PROCESS_FFMPEG, IN_PROCESS_LABEL):
+        return _in_process_build_tag()
+    ffprobe_raw = getattr(eng, "ffprobe", None)
+    ffprobe = ffprobe_raw if isinstance(ffprobe_raw, str) else None
+    try:
+        pair = resolve_ffmpeg_pair(ffmpeg, ffprobe)
+        if pair.is_in_process:
+            return _in_process_build_tag()
+        stamp = file_stamp(Path(pair.ffmpeg))
+    except (FFmpegPairResolutionError, OSError):
+        return None
+    ver = ".".join(map(str, pair.version))
+    return f"{pair.source}:{ver}:{stamp.size}:{stamp.mtime_ns}:{stamp.ctime_ns}"
 
 
 def audio_export_input_digest(

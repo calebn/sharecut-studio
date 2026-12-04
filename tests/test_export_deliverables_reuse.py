@@ -17,6 +17,7 @@ from podcast_mcp.engines.play_audit import mastered_hash_path, mastered_path
 from podcast_mcp.export.audio import ExportFormatSpec
 from podcast_mcp.export.episode import export_episode_deliverables
 from podcast_mcp.export.render_record import (
+    _ffmpeg_build_tag,
     audio_export_input_digest,
     export_render_path,
     read_export_render,
@@ -44,7 +45,7 @@ DEFAULT_EXPORT = {
 
 def _make_versioned_mock_engine(build_tag: str = "test-ffmpeg-9.1.0") -> MagicMock:
     eng = MagicMock(spec=FFmpegEngine)
-    eng.ffmpeg_build_tag.return_value = build_tag
+    eng.ffmpeg_build_tag = MagicMock(return_value=build_tag)
     eng.supports_encode.return_value = True
 
     def fake_encode(wav_path: Path, output_path: Path, **kwargs: object) -> Path:
@@ -434,6 +435,31 @@ def test_unversioned_mock_engine_never_reuses_encoded_formats(tmp_path: Path) ->
     assert mock_eng.export_audio.call_count == 1
     export_episode_deliverables(ws.project, mock_eng, master, defaults)
     assert mock_eng.export_audio.call_count == 2
+
+    spec_mock = MagicMock(spec=FFmpegEngine)
+    assert _ffmpeg_build_tag(spec_mock) is None
+
+
+def test_ffmpeg_build_tag_in_process_and_unresolvable(monkeypatch: pytest.MonkeyPatch) -> None:
+    import podcast_mcp.export.render_record as render_record
+    from podcast_mcp.util.binaries import IN_PROCESS_PAIR, FFmpegPairResolutionError
+
+    in_proc = FFmpegEngine(_admitted_pair=IN_PROCESS_PAIR)
+    monkeypatch.setattr(
+        render_record, "in_process_identity", lambda: ((9, 1, 0), "9.1.0-test-build")
+    )
+    assert _ffmpeg_build_tag(in_proc) == "in_process:9.1.0:9.1.0-test-build"
+
+    broken = object.__new__(FFmpegEngine)
+    broken.ffmpeg = "/nonexistent/ffmpeg"
+    broken.ffprobe = "/nonexistent/ffprobe"
+    broken.source = "explicit"
+    monkeypatch.setattr(
+        render_record,
+        "resolve_ffmpeg_pair",
+        lambda *_a, **_k: (_ for _ in ()).throw(FFmpegPairResolutionError("missing")),
+    )
+    assert _ffmpeg_build_tag(broken) is None
 
 
 def test_real_ffmpeg_reused_deliverables_match_fresh_export_byte_for_byte(tmp_path: Path) -> None:
