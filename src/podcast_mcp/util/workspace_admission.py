@@ -7,6 +7,7 @@ import ctypes
 import functools
 import hashlib
 import os
+import shutil
 import sqlite3
 import stat
 import struct
@@ -15,7 +16,7 @@ import time
 import uuid
 import weakref
 from collections.abc import Callable, Iterator
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Generic, ParamSpec, Protocol, TypeVar, cast
@@ -271,6 +272,7 @@ class _Lease:
     ref: WorkspaceRef
     connection: sqlite3.Connection
     exclusive: bool = False
+    creating: bool = False
     _count: int = 1
     _guard: threading.Lock = field(default_factory=threading.Lock)
 
@@ -574,12 +576,51 @@ def _exclusive_paths(
         yield connections
 
 
+def _creation_cleanup_identity(
+    path: Path,
+    location: Path,
+    conn: sqlite3.Connection,
+    reservation: WorkspaceRef | None,
+    cleanup_on_failure: bool,
+) -> str | None:
+    if reservation is not None:
+        identity = _directory_identity(location)
+        if (
+            reservation.path != location
+            or identity is None
+            or _read_identity(conn) != (identity, reservation.generation)
+            or any(location.iterdir())
+        ):
+            raise FileExistsError(f"{path} no longer holds the empty reservation")
+        return identity if cleanup_on_failure else None
+    if cleanup_on_failure and not location.exists():
+        path.mkdir(parents=True)
+        return _directory_identity(location)
+    return None
+
+
 @contextmanager
-def _created_at(location: Path, conn: sqlite3.Connection) -> Iterator[WorkspaceRef]:
+def _created_at(
+    path: Path,
+    location: Path,
+    conn: sqlite3.Connection,
+    *,
+    reservation: WorkspaceRef | None = None,
+    cleanup_on_failure: bool = False,
+) -> Iterator[WorkspaceRef]:
+    cleanup_identity = _creation_cleanup_identity(
+        path, location, conn, reservation, cleanup_on_failure
+    )
     ref = WorkspaceRef(location, uuid.uuid4().hex)
-    with _install(_Lease(ref, conn, exclusive=True)):
+    with _install(_Lease(ref, conn, exclusive=True, creating=True)):
         try:
             yield ref
+        except BaseException:
+            if cleanup_identity is not None:
+                with suppress(OSError, WorkspaceAuthorityError):
+                    if _directory_identity(location) == cleanup_identity:
+                        shutil.rmtree(path, ignore_errors=True)
+            raise
         finally:
             identity = _directory_identity(location)
             if identity is not None:
@@ -589,31 +630,56 @@ def _created_at(location: Path, conn: sqlite3.Connection) -> Iterator[WorkspaceR
 
 @contextmanager
 def creation(
-    path: Path, *, timeout: float = _DEFAULT_TIMEOUT, require_absent: bool = False
+    path: Path,
+    *,
+    timeout: float = _DEFAULT_TIMEOUT,
+    require_absent: bool = False,
+    reservation: WorkspaceRef | None = None,
+    cleanup_on_failure: bool = False,
 ) -> Iterator[WorkspaceRef]:
     location = _location(path)
+    active = _active().get(location)
+    if (
+        active is not None
+        and active.creating
+        and not (require_absent or reservation is not None or cleanup_on_failure)
+    ):
+        yield active.ref
+        return
     with _exclusive_paths((location,), timeout=timeout) as connections:
         if require_absent and location.exists():
             raise FileExistsError(location)
-        with _created_at(location, connections[location]) as ref:
+        with _created_at(
+            path,
+            location,
+            connections[location],
+            reservation=reservation,
+            cleanup_on_failure=cleanup_on_failure,
+        ) as ref:
             yield ref
 
 
-def reserve_workspace_directory(path: Path, *, timeout: float = _DEFAULT_TIMEOUT) -> None:
+def reserve_workspace_directory(path: Path, *, timeout: float = _DEFAULT_TIMEOUT) -> WorkspaceRef:
     location = _location(path)
     with _exclusive_paths((location,), timeout=timeout) as connections:
-        location.mkdir()
+        path.mkdir()
         connection = connections[location]
         identity = _directory_identity(location)
         if identity is None:
             raise _not_found()
-        _set_identity(connection, identity, uuid.uuid4().hex)
+        ref = WorkspaceRef(location, uuid.uuid4().hex)
+        _set_identity(connection, identity, ref.generation)
         connection.commit()
+        return ref
 
 
 @contextmanager
 def copying(
-    source: Path, destination: Path, *, timeout: float = _DEFAULT_TIMEOUT
+    source: Path,
+    destination: Path,
+    *,
+    timeout: float = _DEFAULT_TIMEOUT,
+    reservation: WorkspaceRef | None = None,
 ) -> Iterator[None]:
     origin, target = _location(source), _location(destination)
     if origin == target:
@@ -633,7 +699,13 @@ def copying(
         ref = WorkspaceRef(origin, generation)
         with (
             _install(_Lease(ref, source_conn, exclusive=True)),
-            _created_at(target, connections[target]),
+            _created_at(
+                destination,
+                target,
+                connections[target],
+                reservation=reservation,
+                cleanup_on_failure=reservation is not None,
+            ),
         ):
             yield
         source_conn.commit()

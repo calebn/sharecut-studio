@@ -14,7 +14,7 @@ from podcast_mcp.models.episode import (
 from podcast_mcp.project.store import ProjectStore, TranscriptVocabularyState
 from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedValueError
-from podcast_mcp.util.workspace_admission import copying, operation
+from podcast_mcp.util.workspace_admission import WorkspaceRef, copying, operation
 
 log = logging.getLogger(__name__)
 
@@ -161,6 +161,7 @@ def copy_relocated_workspace(
     *,
     ignore: tuple[str, ...] = WORKSPACE_COPY_IGNORE,
     name: str | None = None,
+    reservation: WorkspaceRef | None = None,
 ) -> Path:
     """Copy an episode tree and rewrite ``workspace_dir`` (and the episode *name*, when given).
 
@@ -176,7 +177,7 @@ def copy_relocated_workspace(
     if dest_ws == src_ws or src_ws in dest_ws.parents:
         raise ValueError("output workspace must not be inside the source project")
     dest_file = dest_ws / EPISODE_PROJECT_FILENAME
-    with copying(src_ws, dest_ws):
+    with copying(src_ws, dest_ws, reservation=reservation):
         require_episode_project_file(src_project)
         dest_ws.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(

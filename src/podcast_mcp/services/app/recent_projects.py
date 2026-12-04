@@ -35,7 +35,6 @@ import logging
 import math
 import os
 import re
-import shutil
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -60,7 +59,7 @@ from podcast_mcp.util import host_platform
 from podcast_mcp.util.atomic_file import atomic_write
 from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.fingerprint import file_stamp
-from podcast_mcp.util.workspace_admission import reserve_workspace_directory
+from podcast_mcp.util.workspace_admission import WorkspaceRef, reserve_workspace_directory
 
 log = logging.getLogger(__name__)
 
@@ -469,6 +468,10 @@ def recent_project_cards(
 
 
 def default_workspace_dir(name: str) -> Path:
+    return default_workspace_reservation(name)[0]
+
+
+def default_workspace_reservation(name: str) -> tuple[Path, WorkspaceRef]:
     """Reserve ``<workspace root>/<name>``, numbered " 2", " 3"... when that folder is taken.
 
     The folder is created here (``mkdir`` without ``exist_ok``), so two creates in flight
@@ -504,11 +507,11 @@ def default_workspace_dir(name: str) -> Path:
         while True:
             candidate = base / (clean if n == 1 else f"{clean} {n}")
             try:
-                reserve_workspace_directory(candidate)
+                reservation = reserve_workspace_directory(candidate)
             except FileExistsError:
                 n += 1
                 continue
-            return candidate
+            return candidate, reservation
 
 
 def duplicate_project(project_path: Path | str) -> tuple[Path, str]:
@@ -522,11 +525,7 @@ def duplicate_project(project_path: Path | str) -> tuple[Path, str]:
     suffix = " copy"
     base = open_project(source)[1].name[: PROJECT_NAME_MAX_CHARS - len(suffix)]
     name = f"{base.strip()}{suffix}"
-    reserved = default_workspace_dir(name)
-    try:
-        copied = copy_relocated_workspace(source, reserved, name=name)
-    except BaseException:
-        shutil.rmtree(reserved, ignore_errors=True)
-        raise
+    reserved, reservation = default_workspace_reservation(name)
+    copied = copy_relocated_workspace(source, reserved, name=name, reservation=reservation)
     record_recent(copied)
     return copied, name

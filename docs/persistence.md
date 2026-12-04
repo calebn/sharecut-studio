@@ -59,10 +59,16 @@ Normal atomic replacement of the episode entry keeps the incarnation. Explicit
 creation and duplication allocate a new one. A portable JSON copy snapshots the
 admitted source before writing its explicit destination. A loaded source stays
 bound to its original workspace. Legacy upgrades stage their result privately
-and acquire destination ownership before publishing a new workspace. Operations
-bound to a loaded project check the incarnation and entry under admission, so they refuse a missing
+and acquire destination ownership before publishing a new workspace. Studio
+creation and duplication verify their empty reservation before using it. Failure
+cleanup runs under exclusive ownership of the directory that operation created or
+reserved. Operations bound to a loaded project check the incarnation and entry under admission, so they refuse a missing
 or replaced workspace before recreating paths, lock files or SQLite stores. A
 fresh explicit open can adopt a new location.
+
+Queued setup runs persist the workspace generation with their options. Runs
+saved before generation tracking stay on disk without blocking a new run. Open
+the episode and start the run again to use the current workspace.
 
 Relocation ownership requires cooperating builds under one account on one
 machine. Existing project-side locks continue to coordinate the commit, render

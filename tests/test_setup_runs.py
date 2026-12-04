@@ -736,3 +736,30 @@ def test_a_replacement_folder_cannot_inherit_a_queued_run(
 
     assert queue._read() == []
     assert calls == []
+
+
+def test_a_legacy_intent_waits_for_an_explicit_enqueue(
+    imported_project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jobs = JobManager()
+    queue = _queued_and_ready(jobs, tmp_path / "setup-runs.json", imported_project, monkeypatch)
+    calls = _failing_start(jobs, monkeypatch, None)
+    (original,) = queue._read()
+    legacy = original.model_copy(update={"generation": None})
+    queue._replace([legacy])
+
+    queue._dispatch(threading.Event())
+
+    assert queue._read() == [legacy]
+    assert not queue.waiting(imported_project)
+    assert calls == []
+
+    monkeypatch.setattr(queue_module, "_models_ready", lambda _entry: False)
+    assert queue.enqueue(imported_project)
+    assert queue._read() == [original]
+    assert queue.waiting(imported_project)
+
+    monkeypatch.setattr(queue_module, "_models_ready", lambda _entry: True)
+    queue._dispatch(threading.Event())
+    assert calls == [imported_project]
+    assert queue._read() == []

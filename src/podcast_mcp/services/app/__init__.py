@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.app.recent_projects import (
         default_workspace_dir,
+        default_workspace_reservation,
         duplicate_project,
         forget_recent,
         recent_project_cards,
@@ -76,6 +77,7 @@ __all__ = [
     "StudioUnresponsive",
     "announce_studio_host",
     "default_workspace_dir",
+    "default_workspace_reservation",
     "drop_oldest_overflow",
     "duplicate_project",
     "ensure_viewer",
@@ -113,6 +115,7 @@ _MODULE_BY_NAME = {
     "MoveRefused": "move_project",
     "move_episode_folder": "move_project",
     "default_workspace_dir": "recent_projects",
+    "default_workspace_reservation": "recent_projects",
     "duplicate_project": "recent_projects",
     "forget_recent": "recent_projects",
     "recent_project_cards": "recent_projects",
