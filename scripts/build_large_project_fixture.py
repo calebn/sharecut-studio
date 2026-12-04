@@ -49,6 +49,7 @@ from podcast_mcp.util.wav import (
     WAV_HEADER_BYTES,
     pcm_wav_header,
 )
+from podcast_mcp.util.workspace_admission import creation
 from podcast_mcp.util.workspace_paths import workspace_relpath
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -352,23 +353,26 @@ def build_project(
         raise ValueError("tone_seconds must be finite and between zero and duration")
     duration_sec = frames / SAMPLE_RATE
     track_ids = _track_ids(track_count)
-    project = load_project(SOURCE_FIXTURE / "episode.sharecut")
+    source = load_project(SOURCE_FIXTURE / "episode.sharecut")
+    project = EpisodeProject.model_validate(source.model_dump())
     _shape_project(project, duration_sec, clip_count, utterance_count, track_ids)
 
     final = output.resolve()
     final.parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=f".{final.name}.", dir=final.parent))
     try:
-        _write_tree(
-            staging,
-            project,
-            frames,
-            track_ids=track_ids,
-            waveform=waveform,
-            history_steps=history_steps,
-            tone_seconds=tone_seconds,
-        )
-        staging.rename(final)
+        with creation(staging):
+            _write_tree(
+                staging,
+                project,
+                frames,
+                track_ids=track_ids,
+                waveform=waveform,
+                history_steps=history_steps,
+                tone_seconds=tone_seconds,
+            )
+        with creation(final, require_absent=True):
+            staging.rename(final)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise

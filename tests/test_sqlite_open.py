@@ -1,4 +1,4 @@
-"""Every sqlite store opens through ``open_sqlite``: WAL, a busy timeout, and no surprises."""
+"""Persisted stores and external SQLite locks share one connection-opening module."""
 
 from __future__ import annotations
 
@@ -12,12 +12,25 @@ from podcast_mcp.config.defaults import repo_root
 from podcast_mcp.services.collaboration.share_registry import SqliteShareRegistry
 from podcast_mcp.services.session_sync.sqlite import connect_session_db
 from podcast_mcp.services.share_auth.store import ShareIdentityStore
-from podcast_mcp.util.sqlite_open import open_sqlite
+from podcast_mcp.util.sqlite_open import open_lock_sqlite, open_sqlite
 from podcast_relay import reports
 
 
 def _pragma(connection: sqlite3.Connection, name: str) -> object:
     return connection.execute(f"PRAGMA {name}").fetchone()[0]
+
+
+def test_lock_database_refuses_persisted_wal_mode(tmp_path: Path) -> None:
+    path = tmp_path / "workspace.lease"
+    with closing(open_lock_sqlite(path, timeout=0.2)) as connection:
+        assert _pragma(connection, "journal_mode") == "delete"
+        assert _pragma(connection, "busy_timeout") == 200
+
+    with closing(open_sqlite(path)) as connection:
+        assert _pragma(connection, "journal_mode") == "wal"
+
+    with pytest.raises(sqlite3.OperationalError, match="requires DELETE journal mode"):
+        open_lock_sqlite(path, timeout=0.2)
 
 
 def test_session_sync_store_is_wal_with_the_default_busy_timeout(tmp_path: Path) -> None:

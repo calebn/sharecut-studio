@@ -47,6 +47,8 @@ OS-backed gate and rollback-journal SQLite lease database. Shared read
 transactions hold the lease. Exclusive ownership closes both path gates in
 path order and waits for admitted readers to drain before proceeding. Neither
 persistent authority filename is unlinked when an operation ends.
+The lease database opens through `util.sqlite_open.open_lock_sqlite`, which
+requires SQLite's DELETE journal mode so exclusive transactions drain readers.
 
 A project loads with its mounted directory identity and an external incarnation.
 On filesystems that report directory birth time, identity includes it so recycling

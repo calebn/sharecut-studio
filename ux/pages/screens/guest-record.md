@@ -33,6 +33,8 @@ Journeys: [Guest journeys § 6–7](#/journeys).
 
 If the host runs room tone again, the previous bed is replaced after a different recording from the same participant finishes uploading and the project saves it.
 
+If the episode folder has moved or a different episode is using its previous path, the host reopens the intended episode in Studio before retrying room commands.
+
 Prefix `/rec/` with a review token opens the recording invalid-link cover: “This link doesn't open a room. Ask the person who invited you for a new link.” A record token on `/r/` opens the review cover: “This link is invalid or has ended. Ask the host for a new link.”
 
 ### Join sheet: where it departs from the record spec (issue 3834)

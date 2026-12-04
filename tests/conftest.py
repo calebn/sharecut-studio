@@ -14,6 +14,7 @@ from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -265,7 +266,10 @@ def _isolate_workspace_authority(root: Path, patch_env: pytest.MonkeyPatch) -> N
 
     authority = root / "workspace-authority"
     authority.mkdir()
+    # This fixture uses the real filesystem even when the test simulates app platform policy.
+    kernel = workspace_admission._filesystem_kernel()
     patch_env.setattr(workspace_admission, "_authority_root", lambda: authority)
+    patch_env.setattr(workspace_admission, "_filesystem_kernel", lambda: kernel)
 
     # Bare CLI subprocesses and multiprocessing spawn do not run pytest fixtures.
     bootstrap = root / "python-bootstrap"
@@ -273,7 +277,8 @@ def _isolate_workspace_authority(root: Path, patch_env: pytest.MonkeyPatch) -> N
     (bootstrap / "sitecustomize.py").write_text(
         "from pathlib import Path\n"
         "from podcast_mcp.util import workspace_admission\n"
-        f"workspace_admission._authority_root = lambda: Path({str(authority)!r})\n",
+        f"workspace_admission._authority_root = lambda: Path({str(authority)!r})\n"
+        f"workspace_admission._filesystem_kernel = lambda: {kernel!r}\n",
         encoding="utf-8",
     )
     previous = os.environ.get("PYTHONPATH")
@@ -810,11 +815,10 @@ def host() -> Iterator[Callable[..., None]]:
 
 
 @pytest.fixture
-def pinned_media_fallback(monkeypatch: pytest.MonkeyPatch, host: Callable[..., None]) -> None:
-    """Route ``open_pinned_media`` through its Windows path fallback on any OS."""
-    monkeypatch.setattr(os, "supports_dir_fd", set())
-    host(WINDOWS, real_syscalls=False)
-    assert not pinned_media.descriptor_walk_supported()
+def pinned_media_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exercise Windows path verification without changing the workspace platform."""
+    monkeypatch.setattr(pinned_media, "descriptor_walk_supported", lambda: False)
+    monkeypatch.setattr(pinned_media, "host_platform", SimpleNamespace(current=lambda: WINDOWS))
 
 
 @pytest.fixture

@@ -397,8 +397,12 @@ def test_a_guest_mcp_call_on_a_damaged_episode_leaves_none_of_it_in_the_bundle(
 
 
 def test_no_route_logs_the_content_of_a_damaged_episode(
-    minimal_project, published_share, bundle_env
+    minimal_project, published_share, bundle_env, monkeypatch
 ):
+    monkeypatch.setattr(
+        "podcast_mcp.services.pipeline.bootstrap.install_model",
+        lambda *_args, **_kwargs: {"ok": True},
+    )
     with write_grant(WriteGrantKind.DISPATCHER):
         token = published_share()[2]["token"]
     _wrong_shape(minimal_project)

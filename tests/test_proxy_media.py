@@ -35,6 +35,7 @@ from podcast_mcp.services.media.proxy_media import (
     upload_track_proxy_to_object_store,
 )
 from podcast_mcp.util.object_store import ObjectStoreConfig
+from podcast_mcp.util.workspace_admission import StaleWorkspaceError
 
 
 def _seed_track(minimal_project) -> ProjectWorkspace:
@@ -203,6 +204,20 @@ def test_proxy_upload_reads_chunks_on_pinned_media_fallback(minimal_project, mon
     monkeypatch.setattr(proxy_media, "ensure_track_proxy", lambda _ws, _tid: proxy)
     upload_track_proxy_to_object_store(ws, "host", object_store=fake)
     assert uploaded == [chunk.read_bytes() for chunk in chunks]
+
+
+def test_stale_upload_refuses_before_sending_proxy_chunks(minimal_project, monkeypatch):
+    import podcast_mcp.services.media.proxy_media as proxy_media
+
+    ws = _seed_track(minimal_project)
+    proxy = ensure_track_proxy(ws, "host")
+    ProjectWorkspace.create(ws.project.workspace_path(), name="replacement")
+    fake = MagicMock()
+    monkeypatch.setattr(proxy_media, "ensure_track_proxy", lambda _ws, _tid: proxy)
+
+    with pytest.raises(StaleWorkspaceError):
+        upload_track_proxy_to_object_store(ws, "host", object_store=fake)
+    fake.upload_fileobj.assert_not_called()
 
 
 def test_delete_proxy_when_no_shares(minimal_project, monkeypatch, tmp_workspace):

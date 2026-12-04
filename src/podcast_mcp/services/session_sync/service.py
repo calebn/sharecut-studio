@@ -431,118 +431,116 @@ class SessionSyncService:
         the event, or ``None`` when there is no foreign row to report.
         """
         with operation(self._workspace()):
-            return self._publish_cross_process_head(after)
-
-    def _publish_cross_process_head(self, after: int | None) -> dict[str, Any] | None:
-        store = self._store_optional()
-        if store is None:
-            return None
-        hub = get_hub()
-        with _publish_lock(self._project_key):
-            snap = store.get_snapshot()
-            if _is_empty_authority(snap):
+            store = self._store_optional()
+            if store is None:
                 return None
-            assert snap is not None
-            head = int(snap.get("server_seq") or 0)
-            seqs = hub.unpublished_seqs(self._project_key, after, head)
-            row = cross_process_command(store, seqs)
-            if row is None:
-                return None
-            clients = store.list_clients()
-            api_snap = {**flatten_for_api(snap, clients), **attribution_fields(row)}
-            event = wire_session_event(
-                row,
-                api_snap,
-                roster_version=self._roster_version(),
-                server_seq=head,
-                after=after,
-            )
-            hub.mark_published(self._project_key, seqs)
-            hub.publish(self._project_key, event)
-        self._fanout_presence_after_commit(clients)
-        return event
+            hub = get_hub()
+            with _publish_lock(self._project_key):
+                snap = store.get_snapshot()
+                if _is_empty_authority(snap):
+                    return None
+                assert snap is not None
+                head = int(snap.get("server_seq") or 0)
+                seqs = hub.unpublished_seqs(self._project_key, after, head)
+                row = cross_process_command(store, seqs)
+                if row is None:
+                    return None
+                clients = store.list_clients()
+                api_snap = {**flatten_for_api(snap, clients), **attribution_fields(row)}
+                event = wire_session_event(
+                    row,
+                    api_snap,
+                    roster_version=self._roster_version(),
+                    server_seq=head,
+                    after=after,
+                )
+                hub.mark_published(self._project_key, seqs)
+                hub.publish(self._project_key, event)
+            self._fanout_presence_after_commit(clients)
+            return event
 
     def submit(self, command: SyncCommand) -> dict[str, Any]:
         """Append command, materialize snapshot, fanout. Idempotent on client_seq."""
         with operation(self._workspace()):
-            return self._submit(command)
+            if command.client_seq is not None and command.client_seq <= 0:
+                raise CodedValueError(
+                    "explicit client_seq must be positive", code="sync_client_seq_invalid"
+                )
+            store = self.store
+            if command.type == "Ack":
+                ack_seq = int(command.payload.get("acked_server_seq") or 0)
+                store.touch_client(
+                    command.client_id,
+                    role=command.role,
+                    acked_server_seq=ack_seq,
+                    playhead_sec=normalize_presence_playhead(command.payload.get("playhead_sec")),
+                    label=_presence_label(command),
+                )
+                snap = self.snapshot()
+                return {
+                    "ok": True,
+                    "type": "Ack",
+                    "server_seq": snap.get("server_seq", 0),
+                    "snapshot": snap,
+                    "command": command.to_row(),
+                }
 
-    def _submit(self, command: SyncCommand) -> dict[str, Any]:
-        if command.client_seq is not None and command.client_seq <= 0:
-            raise CodedValueError(
-                "explicit client_seq must be positive", code="sync_client_seq_invalid"
+            if command.type == "PresenceHeartbeat":
+                meta = normalize_presence_meta(
+                    command.payload.get("meta"), guest=_is_guest(command)
+                )
+                return self._touch_and_fanout(command, meta)
+
+            if command.type == "FollowUser":
+                raw = dict(command.payload.get("meta") or {})
+                raw.setdefault("display_name", command.payload.get("display_name"))
+                raw["following"] = command.payload.get("follow_client_id")
+                meta = normalize_presence_meta(raw, guest=_is_guest(command))
+                return self._touch_and_fanout(command, meta)
+
+            existing = (
+                store.find_by_client_seq(command.client_id, command.client_seq)
+                if command.client_seq is not None
+                else None
             )
-        store = self.store
-        if command.type == "Ack":
-            ack_seq = int(command.payload.get("acked_server_seq") or 0)
-            store.touch_client(
-                command.client_id,
-                role=command.role,
-                acked_server_seq=ack_seq,
-                playhead_sec=normalize_presence_playhead(command.payload.get("playhead_sec")),
-                label=_presence_label(command),
-            )
-            snap = self.snapshot()
-            return {
-                "ok": True,
-                "type": "Ack",
-                "server_seq": snap.get("server_seq", 0),
-                "snapshot": snap,
-                "command": command.to_row(),
-            }
-
-        if command.type == "PresenceHeartbeat":
-            meta = normalize_presence_meta(command.payload.get("meta"), guest=_is_guest(command))
-            return self._touch_and_fanout(command, meta)
-
-        if command.type == "FollowUser":
-            raw = dict(command.payload.get("meta") or {})
-            raw.setdefault("display_name", command.payload.get("display_name"))
-            raw["following"] = command.payload.get("follow_client_id")
-            meta = normalize_presence_meta(raw, guest=_is_guest(command))
-            return self._touch_and_fanout(command, meta)
-
-        existing = (
-            store.find_by_client_seq(command.client_id, command.client_seq)
-            if command.client_seq is not None
-            else None
-        )
-        if existing is not None:
-            store.require_same_command_id(existing, command.command_id)
-            api_snap = self.snapshot()
-            event = _applied_event(existing, api_snap, roster_version=api_snap["roster_version"])
-            return {"ok": True, "idempotent": True, **event}
-
-        with _publish_lock(self._project_key):
-            row, snap, idempotent = store.append_and_apply(
-                command_id=command.command_id,
-                client_id=command.client_id,
-                client_seq=command.client_seq,
-                role=command.role,
-                type=command.type,
-                payload=command.payload,
-                causation_id=command.causation_id,
-                apply_fn=apply_command,
-                empty_snap_fn=empty_snapshot,
-            )
-            if idempotent:
-                api_snap = flatten_for_api(snap, store.list_clients())
-                event = _applied_event(row, api_snap, roster_version=self._roster_version())
+            if existing is not None:
+                store.require_same_command_id(existing, command.command_id)
+                api_snap = self.snapshot()
+                event = _applied_event(
+                    existing, api_snap, roster_version=api_snap["roster_version"]
+                )
                 return {"ok": True, "idempotent": True, **event}
-            store.touch_client(
-                command.client_id,
-                role=command.role,
-                playhead_sec=normalize_presence_playhead(snap.get("playhead_sec")),
-                meta={"display_name": "Agent"} if command.role == "agent" else None,
-            )
-            clients = store.list_clients()
-            api_snap = flatten_for_api(snap, clients)
-            roster_version = self._roster_version()
-            full_event = _applied_event(row, api_snap, roster_version=roster_version)
-            wire_event = wire_session_event(row, api_snap, roster_version=roster_version)
-            get_hub().publish(self._project_key, wire_event)
-        self._fanout_presence_after_commit(clients)
-        return {"ok": True, **full_event}
+
+            with _publish_lock(self._project_key):
+                row, snap, idempotent = store.append_and_apply(
+                    command_id=command.command_id,
+                    client_id=command.client_id,
+                    client_seq=command.client_seq,
+                    role=command.role,
+                    type=command.type,
+                    payload=command.payload,
+                    causation_id=command.causation_id,
+                    apply_fn=apply_command,
+                    empty_snap_fn=empty_snapshot,
+                )
+                if idempotent:
+                    api_snap = flatten_for_api(snap, store.list_clients())
+                    event = _applied_event(row, api_snap, roster_version=self._roster_version())
+                    return {"ok": True, "idempotent": True, **event}
+                store.touch_client(
+                    command.client_id,
+                    role=command.role,
+                    playhead_sec=normalize_presence_playhead(snap.get("playhead_sec")),
+                    meta={"display_name": "Agent"} if command.role == "agent" else None,
+                )
+                clients = store.list_clients()
+                api_snap = flatten_for_api(snap, clients)
+                roster_version = self._roster_version()
+                full_event = _applied_event(row, api_snap, roster_version=roster_version)
+                wire_event = wire_session_event(row, api_snap, roster_version=roster_version)
+                get_hub().publish(self._project_key, wire_event)
+            self._fanout_presence_after_commit(clients)
+            return {"ok": True, **full_event}
 
     def _presence_events(
         self, live_rows: list[dict[str, Any]] | None = None

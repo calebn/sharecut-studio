@@ -1,4 +1,4 @@
-"""The one way a sqlite store opens its connection: WAL, then a busy timeout."""
+"""Shared SQLite connection initialization for persisted stores and external locks."""
 
 from __future__ import annotations
 
@@ -55,6 +55,20 @@ def schema_setup(script: str) -> Callable[[sqlite3.Connection], None]:
         connection.executescript(script)
 
     return apply
+
+
+def open_lock_sqlite(target: Path, *, timeout: float) -> sqlite3.Connection:
+    """Open an external lock database in rollback mode so EXCLUSIVE drains readers."""
+    connection = sqlite3.connect(
+        target, check_same_thread=False, isolation_level=None, timeout=timeout
+    )
+    try:
+        if connection.execute("PRAGMA journal_mode").fetchone() != ("delete",):
+            raise sqlite3.OperationalError("external lock database requires DELETE journal mode")
+    except BaseException:
+        connection.close()
+        raise
+    return connection
 
 
 def open_sqlite(

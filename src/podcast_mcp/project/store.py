@@ -430,6 +430,8 @@ class ProjectStore:
         self._cache_mirror: dict[Path, _CacheMirror] = {}
 
     def load(self) -> EpisodeProject:
+        if not self.project_path.is_file():
+            raise project_not_found(self.project_path)
         with operation(self.project_path.parent):
             project = load_project(self.project_path)
             self.adopt_history_index(project)
