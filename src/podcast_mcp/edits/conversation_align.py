@@ -196,22 +196,35 @@ class AlignResult:
     large_move_sec: float = LARGE_MOVE_SEC
     latency: bleed_latency.LatencySolution | None = None
     lag_segments: dict[str, bleed_lag_segments.LagSteps] = field(default_factory=dict)
+    _retained_timed_clips: frozenset[tuple[str, str]] = field(
+        default_factory=frozenset, init=False, repr=False, compare=False
+    )
 
     def summary(self) -> str:
         if self.skipped_reason:
             return self.skipped_reason
-        moved = [
+        reportable = [
             p
             for p in self.plans
             if p.method not in LOCKED_METHODS and abs(p.offset_sec) > 1e-3 and not p.skipped_reason
         ]
+        moved: list[ClipAlignPlan] = []
+        retained: list[str] = []
+        for plan in reportable:
+            if (plan.track_id, plan.clip_id) in self._retained_timed_clips:
+                retained.append(f"{plan.track_id}/{plan.clip_id}")
+            else:
+                moved.append(plan)
         if not moved:
-            base = f"{len(self.plans)} clips; all near identity (ref={self.reference_track_id})"
+            placement = "no moves applied" if retained else "all near identity"
+            base = f"{len(self.plans)} clips; {placement} (ref={self.reference_track_id})"
         else:
             parts = [f"{p.track_id}:{p.offset_sec:+.2f}s/{p.method}" for p in moved]
             listed = _list_preview(parts)
             base = f"{len(moved)} moved ({listed}); ref={self.reference_track_id}"
         notes: list[str] = []
+        if retained:
+            notes.append(f"kept existing timing for {_list_preview(retained)}")
         locked = sorted({p.track_id for p in self.plans if p.method in ("hold", "manual")})
         if locked:
             notes.append(
@@ -1790,6 +1803,7 @@ class _Placement(NamedTuple):
     geometry: tuple[float, float, float]
     timing: ClipTiming | None
     offset_sec: float
+    timing_guard_kept: bool = False
 
 
 def _timed_placement(
@@ -1838,9 +1852,10 @@ def _planned_placement(
 ) -> _Placement | None:
     ref_shift = _reference_shift_at(clip, ref_clips)
     untimed = clip.timing is None and plan.timing is None
+    timing_guard_kept = clip.timing is not None and plan.method != BLEED_LAG_METHOD
     if (
         plan.method in (REFERENCE_METHOD, "manual", BLEED_LAG_KEPT_METHOD)
-        or (clip.timing is not None and plan.method != BLEED_LAG_METHOD)
+        or timing_guard_kept
         or (
             plan.method == "hold"
             and (
@@ -1856,7 +1871,9 @@ def _planned_placement(
         # guests whose rebased offset is zero keep their placement. A virgin
         # identity hold is rebased onto the reference lead-in once.
         geometry = clip.source_start, clip.source_end, clip.timeline_start
-        return _Placement(geometry, plan.timing, plan.offset_sec)
+        return _Placement(
+            geometry, plan.timing, plan.offset_sec, timing_guard_kept=timing_guard_kept
+        )
     if not untimed:
         return _timed_placement(clip, plan, ref_shift, media_dur)
     target = plan.offset_sec + ref_shift
@@ -2379,10 +2396,12 @@ def apply_alignment_plans(
     project: EpisodeProject, result: AlignResult, *, defaults: EffectiveConfig
 ) -> int:
     """Mutate clips + meta.ingest_alignment. Returns number of clips updated."""
+    result._retained_timed_clips = frozenset()
     if result.skipped_reason or not result.plans:
         return 0
     by_key = {(p.track_id, p.clip_id): p for p in result.plans}
     updated = 0
+    retained_timed_clips: set[tuple[str, str]] = set()
     align_meta: dict[str, SpeakerIngestAlignment] = dict(project.meta.ingest_alignment or {})
 
     ref_clips = (
@@ -2498,9 +2517,12 @@ def apply_alignment_plans(
                 align_meta[key] = SpeakerIngestAlignment.from_source_to_timeline_shift(
                     shift, align_method=plan.method
                 )
+            if placed.timing_guard_kept and plan.method not in (REFERENCE_METHOD, BLEED_LAG_METHOD):
+                retained_timed_clips.add((track.id, clip.id))
 
     project.meta.ingest_alignment = align_meta or None
     refresh_timeline_duration(project)
+    result._retained_timed_clips = frozenset(retained_timed_clips)
     return updated
 
 
