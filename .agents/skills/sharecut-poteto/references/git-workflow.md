@@ -44,7 +44,9 @@ Require successful `pytest`, `frontend`, `frontend-e2e`, and `gitleaks-history`
 checks for the exact final PR head. The Python-floor job is advisory.
 After a rebase or any head change, refresh review evidence and required CI.
 Resolve review threads and valid findings. Respect `needs-user-input`,
-`do-not-merge`, and `pipeline:stalled` holds.
+`owner-check` on a PR, `do-not-merge`, and `pipeline:stalled` holds. Keep
+`owner-check` out of `HOLD_LABELS` in `scripts/poteto_issue_gate.py` so
+follow-up code PRs on an `owner-check` issue are not deadlocked.
 
 Require the native independent per-PR Shipping verdict.
 Complete applicable owner audio listening, live UI checks, and product approval

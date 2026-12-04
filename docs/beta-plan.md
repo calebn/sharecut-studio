@@ -232,7 +232,9 @@ The same rules, in imperative form for agents, are in
 ## Pick work
 
 1. Any open issue without a `v1` or `deferred-v1` label is eligible. Skip `v1`
-   and `deferred-v1` issues. Beta labels never exclude an issue.
+   and `deferred-v1` issues, issues carrying `needs-user-input` with an
+   unanswered **Owner question:** comment, and issues carrying `owner-check`.
+   Beta labels never exclude an issue.
 2. Among eligible issues, take `beta:blocker` first, then `beta:quality`
    ordered by milestone and then by the journey whose bar is furthest away,
    then the rest.
@@ -244,9 +246,9 @@ The same rules, in imperative form for agents, are in
 
 ## Ask the owner
 
-Agents never wait on the owner and never message them. When work needs the
-owner, such as a product call, a listening or device judgment, or a decision
-that proved harmful, the agent does this.
+Agents never wait on the owner and never message them. Use `needs-user-input`
+only for an unanswered owner product or design decision, such as a product call
+or a decision that proved harmful:
 
 1. Add the `needs-user-input` label to the issue or PR.
 2. Post one comment that starts with `**Owner question:**`. It holds the
@@ -257,8 +259,16 @@ that proved harmful, the agent does this.
 4. Move to other work.
 
 The owner answers in a comment when convenient. The next coordinator or agent
-pass removes the label, applies the answer, and records it. Do not pick up an
-issue that carries `needs-user-input` unless its question is answered.
+pass removes `needs-user-input`, applies the answer, and records it. Do not pick
+up an issue that carries `needs-user-input` unless its question is answered.
+
+Use `owner-check` instead of `needs-user-input` when no product decision or
+repo code work remains and only an owner-only check is owed: a physical
+phone, tablet, or desktop check, a signed TestFlight or installer run, an owner
+listening pass, a browser check, or a private CDN or ops upload. State the
+remaining owner action in a comment. Agents skip `owner-check` issues when
+picking up work, never close them without owner confirmation, and
+`scripts/close_issues_on_develop.py` keeps them open.
 
 ## Architecture decisions
 
