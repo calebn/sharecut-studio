@@ -65,6 +65,7 @@ from podcast_mcp.services.collaboration.share_capabilities import (
     guest_reads_transcript_words,
     has_capability,
     is_live_record_role,
+    is_recovery_record_role,
     record_capabilities_for_role,
     review_role_for_capabilities,
     share_author,
@@ -490,17 +491,15 @@ class ShareService:
                 # Revoked or demoted: the registry no longer holds a link for it.
                 continue
             kind = str(row.get("kind") or SHARE_KIND_REVIEW)
+            if kind == SHARE_KIND_RECORD and is_recovery_record_role(row.get("role")):
+                continue
             label = labels.get(self._served_version_id(row)) if kind == SHARE_KIND_REVIEW else None
             presented.append(
                 present_share(
                     row,
                     public_base_url=public_base_url,
                     version_label=label,
-                    invite_closed=(
-                        self._invite_closed(row)
-                        if (kind == SHARE_KIND_RECORD and is_live_record_role(row.get("role")))
-                        else None
-                    ),
+                    invite_closed=(self._invite_closed(row) if kind == SHARE_KIND_RECORD else None),
                 )
             )
         return presented

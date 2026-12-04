@@ -348,3 +348,27 @@ def guest_upload_consented(
     if take is None:
         return False
     return participant_id in take.consented_participant_ids
+
+
+def owed_segments(take: TakeState, person: ParticipantState, have_max: int) -> int:
+    """How many segments ``person`` uploads for ``take``, as far as the server can tell.
+
+    A participant's own ``SegmentReport`` is the count; the uploads already in never shrink it.
+    With no report, a guest is expected to upload one segment plus one per real Resume since
+    they consented (Stop while paused closes the open pause at the stop time: that is not a
+    Resume). The host with no report is not expected: a CLI or MCP host may run no keeper.
+    """
+    report = take.segment_reports.get(person.participant_id)
+    if report is not None:
+        return max(report, have_max + 1)
+    if person.role != "guest":
+        return 0
+    since = person.consented_wall_ms or 0
+    resumes = sum(
+        1
+        for entry in take.pauses
+        if entry.resume_wall_ms is not None
+        and entry.resume_wall_ms != take.stopped_wall_ms
+        and entry.resume_wall_ms >= since
+    )
+    return 1 + resumes
