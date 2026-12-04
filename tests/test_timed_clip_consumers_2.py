@@ -410,14 +410,24 @@ def test_speech_guard_adds_playable_overlap_within_one_part() -> None:
     assert disconnected == []
 
 
-def test_cut_speech_reads_the_voiced_piece_after_a_timing_hole(tmp_path: Path) -> None:
+@pytest.mark.parametrize("audio_in_hole", [False, True])
+def test_cut_speech_reads_the_voiced_piece_after_a_timing_hole(
+    tmp_path: Path, audio_in_hole: bool
+) -> None:
     project = _project(_clip(), words=[TranscriptWord(text="crosses", start=19.8, end=20.3)])
+    if audio_in_hole:
+        project.clips.append(
+            Clip(
+                id="in-hole", track_id="host", source_start=31, source_end=32, timeline_start=110.5
+            )
+        )
     project.meta.workspace_dir = str(tmp_path)
     project.ensure_dirs()
     with wave.open(str(tmp_path / "raw/shared.wav"), "wb") as audio:
         audio.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
-        pulse = b"\xe0\x2e" * 10 + b"\x20\xd1" * 10
-        audio.writeframes(b"\0\0" * 158400 + pulse * 180 + b"\0\0" * 160000)
+        word_tone = b"\xe8\x03" * 10 + b"\x18\xfc" * 10
+        loud_tone = b"\x30\x75" * 10 + b"\xd0\x8a" * 10
+        audio.writeframes(b"\0\0" * 158400 + word_tone * 180 + b"\0\0" * 86000 + loud_tone * 400)
 
     def words(start: float, end: float) -> list[str]:
         return [

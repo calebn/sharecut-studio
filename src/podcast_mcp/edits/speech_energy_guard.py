@@ -1017,17 +1017,17 @@ def measure_peer_speech(
 def word_voice_sounds_in(
     project: EpisodeProject,
     track_id: str,
-    word_span: tuple[float, float],
-    span: tuple[float, float],
+    word_spans: Sequence[tuple[float, float]],
+    cut_spans: Sequence[tuple[float, float]],
     *,
     caches: TrackRmsCacheSet | None = None,
     defaults: EffectiveConfig,
 ) -> bool:
-    """Whether a word's own voice on ``track_id`` sounds inside timeline ``span``.
+    """Whether a word's own voice on ``track_id`` sounds inside its cut spans.
 
     ASR stretches a word's span over the silence beside its voice, so the span alone
-    does not show that ``span`` holds any of it. The word's loudest frame on its own
-    track is its voice level, and a frame of ``span`` is that voice when it sits within
+    does not show that a cut holds any of it. The loudest frame across the word's
+    playable pieces is its voice level, and a cut frame is that voice when it sits within
     the speech range of that level (``JoinSpeechConfig.speech_dynamic_db``). Another
     speaker's bleed on this mic is not discounted: it is no louder than the word's own
     quiet start or end, so telling them apart would hide real speech, and a false
@@ -1048,11 +1048,21 @@ def word_voice_sounds_in(
             defaults=defaults,
         )
 
-    word = levels(*word_span)
-    inside = levels(*span)
-    if word is None or inside is None:
-        return True
-    return bool((inside >= float(word.max()) - JoinSpeechConfig().speech_dynamic_db).any())
+    if not cut_spans:
+        return False
+
+    peaks = []
+    for span in merge_intervals(word_spans, gap=0.0):
+        word = levels(*span)
+        if word is None:
+            return True
+        peaks.append(float(word.max()))
+    threshold = max(peaks) - JoinSpeechConfig().speech_dynamic_db
+    for span in cut_spans:
+        inside = levels(*span)
+        if inside is None or (inside >= threshold).any():
+            return True
+    return False
 
 
 def speech_words_in(
@@ -1097,14 +1107,16 @@ def speech_words_in(
             if not spans:
                 continue
             word_span = (spans[0][0], spans[-1][1])
-            if voiced and not any(
-                word_voice_sounds_in(
-                    project, track_id, word_span, overlap_span, caches=caches, defaults=defaults
-                )
-                for part in parts
-                for overlap_span in intersect_intervals(spans, [part])
-            ):
-                continue
+            if voiced:
+                cut_spans = [
+                    overlap_span
+                    for part in parts
+                    for overlap_span in intersect_intervals(spans, [part])
+                ]
+                if not word_voice_sounds_in(
+                    project, track_id, spans, cut_spans, caches=caches, defaults=defaults
+                ):
+                    continue
             words.append(
                 CutSpeechWord(
                     text=word.text,
