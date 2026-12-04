@@ -57,7 +57,7 @@ Each thing is declared once. A second map from the same key is a bug.
 | Job result feedback | `state/uiSlice.ts` owns unidentified start tokens and one tagged feedback record per real ID. `runAnnouncedJob` binds and hands off owned outcomes. One shell transaction observes, publishes and consumes feedback. | `state/runAnnouncedJob.test.ts`, `hooks/useJobStatusAnnouncement.test.tsx`, `stage/hosts/DeliverHostAnnouncements.test.tsx` |
 | Settings move recovery | Settings opens the confirmed destination through the same navigation for automatic opening and the native Open episode button. | `settings/SettingsSheet.test.tsx`, `e2e/settings-move.spec.ts` |
 | Deliver editable DAW session | The host chooses a format in the labeled native select, then activates Export DAW session. Each package uses the shared Download or Reveal row. | `e2e/deliver-daw.spec.ts` |
-| Deliver Part export | The Episode file Range and name drive either Export button. A conflict uses the shared confirmation with Keep focused. Replace retries the same submission once. | `e2e/deliver-part-export.spec.ts` |
+| Deliver Part export | The Episode file Range and name drive either Export button. A conflict uses the shared confirmation with Keep focused. Replace retries the same submission once. | `e2e/deliver-export-phone.spec.ts` |
 | Deliver loudness | Episode file uses the shared toggle buttons and the host export provider holds the next choice. Export snapshots it. Feed repair always uses Project default. | `stage/hosts/DeliverHostLoudness.test.tsx` |
 | Token (color, space, type, z role) | `gui/web/src/styles/theme/`, `deploy/brand/brand-tokens.css` | Stylelint, `tests/test_css_policy.py` |
 
