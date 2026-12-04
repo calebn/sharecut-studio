@@ -50,6 +50,7 @@ LOCAL_RESTORE_MESSAGE = (
     "You may need to undo later actions first."
 )
 RANGE_MUTE_OPERATION = "edit_selected_range"
+RANGE_MUTE_SOURCE_SPANS = "range_mute_source_spans"
 OVERLAPPED_BY_UNRESTORABLE_MUTE = "overlapped_by_unrestorable_mute"
 UNRESTORABLE_MUTE_MESSAGE = (
     "A later mute that can't be undone on its own covers some of this audio. "
@@ -281,6 +282,17 @@ def _later_source_spans(
     record: AppliedEditRecord, track_id: str
 ) -> list[tuple[float, float, str | None]] | None:
     """Source seconds a later mute record covered on ``track_id``; None when it cannot be told."""
+    if record.operation == RANGE_MUTE_OPERATION and RANGE_MUTE_SOURCE_SPANS in record.params:
+        stored = record.params[RANGE_MUTE_SOURCE_SPANS]
+        if not isinstance(stored, list) or not stored:
+            return None
+        try:
+            written = [UnmuteSpan.model_validate(row) for row in stored]
+        except ValidationError:
+            return None
+        return [
+            (span.start, span.end, span.source_id) for span in written if span.track_id == track_id
+        ]
     exact = record.params.get("exact_range")
     if exact is not None:
         try:
