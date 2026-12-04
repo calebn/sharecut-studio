@@ -122,7 +122,7 @@ from podcast_mcp.util.project_state import (
     file_revision,
     record_room_lock_path,
 )
-from podcast_mcp.util.workspace_admission import operation, project_ref
+from podcast_mcp.util.workspace_admission import WorkspaceRef, operation, project_ref
 
 log = logging.getLogger(__name__)
 _REFUSED_ADOPTIONS: set[Path] = set()
@@ -1258,13 +1258,7 @@ def sweep_all_pending(*, now: datetime | None = None, workspace: str | None = No
     return done
 
 
-def lookup_share(token: str, *, kind: str | None = None) -> dict[str, Any]:
-    """Resolve a usable active share; demote it once expired; touch last_used.
-
-    When *kind* is set, a mismatch raises the same KeyError as a missing token
-    so prefix↔kind checks leak nothing.
-    """
-    reg = get_share_registry()
+def _active_share_registry_row(token: str, kind: str | None) -> dict[str, Any]:
     row = resolve_share(token)
     if row is None or row.get("revoked"):
         raise CodedKeyError("invalid or revoked share token", code="share_not_found")
@@ -1272,8 +1266,34 @@ def lookup_share(token: str, *, kind: str | None = None) -> dict[str, Any]:
     if kind is not None and row_kind != kind:
         raise CodedKeyError("invalid or revoked share token", code="share_not_found")
     if share_hard_expired(row):
-        reg.demote_to_cooldown(token, reason="expired")
+        get_share_registry().demote_to_cooldown(token, reason="expired")
         raise CodedKeyError("invalid or revoked share token", code="share_not_found")
+    return row
+
+
+@contextmanager
+def admitted_share_workspace(
+    token: str, *, kind: str = SHARE_KIND_REVIEW
+) -> Iterator[WorkspaceRef]:
+    """Keep a share's registry target stable through synchronous workspace access."""
+    initial = _active_share_registry_row(token, kind)
+    with operation(Path(initial["project_workspace"])) as workspace:
+        current = _active_share_registry_row(token, kind)
+        if Path(current["project_workspace"]).resolve() != workspace.path:
+            raise CodedFileNotFoundError(
+                "episode project missing for share", code="project_not_found"
+            )
+        yield workspace
+
+
+def lookup_share(token: str, *, kind: str | None = None) -> dict[str, Any]:
+    """Resolve a usable active share; demote it once expired; touch last_used.
+
+    When *kind* is set, a mismatch raises the same KeyError as a missing token
+    so prefix↔kind checks leak nothing.
+    """
+    reg = get_share_registry()
+    row = _active_share_registry_row(token, kind)
     candidate = _share_entry_file(row)
     if candidate.is_file():
         try:

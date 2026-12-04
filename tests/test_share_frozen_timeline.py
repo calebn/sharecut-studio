@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import stat
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -587,6 +588,79 @@ def test_simple_project_publishes_and_serves_a_snapshot(minimal_project, sample_
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+@pytest.mark.parametrize("endpoint", ["audio", "daw/audio"])
+def test_review_audio_refuses_to_pin_a_repointed_workspace(world, tmp_path, monkeypatch, endpoint):
+    from podcast_mcp.gui.pinned_file_response import PinnedFileResponse
+    from podcast_mcp.gui.routes import review_share
+    from podcast_mcp.services.collaboration import share
+    from podcast_mcp.services.collaboration.review_versions import version_audio_path
+    from podcast_mcp.util.workspace_admission import WorkspaceBusyError
+
+    old = ProjectWorkspace.open(world.path)
+    source = old.project.workspace_ref
+    assert source is not None
+    version = _version_id(world)
+    audio_path = (
+        share.share_audio_path(world.tokens["viewer"])
+        if endpoint == "audio"
+        else version_audio_path(old.project, version)
+    )
+    audio = audio_path.read_bytes()
+    moved = tmp_path / "moved"
+    acquire = share.operation
+    pinned = []
+    pin = review_share._audio_file_response
+
+    @contextmanager
+    def move_before_admission(workspace, **kwargs):
+        if workspace == source.path and not moved.exists():
+            with exclusive_relocation(source, moved) as owner:
+                source.path.rename(moved)
+                with owner.episode_at(moved):
+                    share.get_share_registry().rebase_workspace(str(source.path), str(moved))
+            with write_grant(WriteGrantKind.DISPATCHER):
+                ProjectWorkspace.create_new(source.path, name="Replacement")
+        with acquire(workspace, **kwargs) as admitted:
+            yield admitted
+
+    def capture_pin(token, path, workspace, **kwargs):
+        pinned.append((path, workspace))
+        return pin(token, path, workspace, **kwargs)
+
+    monkeypatch.setattr(share, "operation", move_before_admission)
+    monkeypatch.setattr(review_share, "operation", move_before_admission)
+    monkeypatch.setattr(review_share, "_audio_file_response", capture_pin)
+    url = _api(world, "viewer", endpoint)
+    params = {"v": version} if endpoint == "daw/audio" else None
+    headers = {"Range": "bytes=44-107"}
+    stale = world.client.get(url, params=params, headers=headers)
+    assert stale.status_code == 404, stale.text
+    assert _error_code(stale) == "project_not_found"
+    assert not pinned
+
+    stream = PinnedFileResponse.__call__
+    next_destination = tmp_path / "next"
+
+    async def stream_with_lease_check(response, scope, receive, send):
+        [(media_path, workspace)] = pinned
+        assert workspace.path == moved
+        assert media_path.is_relative_to(moved)
+        with (
+            pytest.raises(WorkspaceBusyError),
+            exclusive_relocation(workspace, next_destination, timeout=0),
+        ):
+            pytest.fail("the response did not hold admission while streaming")
+        await stream(response, scope, receive, send)
+
+    monkeypatch.setattr(PinnedFileResponse, "__call__", stream_with_lease_check)
+    fresh = world.client.get(url, params=params, headers=headers)
+    assert fresh.status_code == 206, fresh.text
+    assert fresh.content == audio[44:108]
+    [(_, workspace)] = pinned
+    with exclusive_relocation(workspace, next_destination, timeout=0):
+        pass
 
 
 def test_follow_latest_audio_honors_v_version_key_and_rejects_bad_keys(world, tmp_path):

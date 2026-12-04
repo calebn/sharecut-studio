@@ -70,6 +70,7 @@ if TYPE_CHECKING:
     from podcast_mcp.services.collaboration.share import (
         RecordStaleLinksError,
         ShareService,
+        admitted_share_workspace,
         drop_absolute_path_strings,
         frozen_guest_document_state,
         guest_words,
@@ -203,6 +204,7 @@ __all__ = [
     "SqliteShareRegistry",
     "TunnelError",
     "TunnelSupervisor",
+    "admitted_share_workspace",
     "backup_share_registry",
     "build_share_head_tags",
     "capabilities_for_role",
@@ -332,6 +334,7 @@ _MODULE_BY_NAME = {
     "SessionControlService": "session_control",
     "RecordStaleLinksError": "share",
     "ShareService": "share",
+    "admitted_share_workspace": "share",
     "ShareSource": "share_capabilities",
     "TunnelError": "tunnel_failure",
     "TunnelSupervisor": "tunnel_supervisor",
