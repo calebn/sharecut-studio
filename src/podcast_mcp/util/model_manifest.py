@@ -26,11 +26,12 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator
+from concurrent.futures import Future
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from filelock import FileLock, Timeout
 
@@ -54,6 +55,8 @@ _plain_http_originals: dict[str, object] = {}
 
 _POLL_SEC = 0.25
 """How often the parent measures a child download's growth on disk."""
+
+_T = TypeVar("_T")
 
 _CHILD_KINDS = frozenset({"http", "network", "disk", "other"})
 
@@ -677,8 +680,6 @@ class _Stop:
 
 
 class _SnapshotDownloadLease:
-    """Keep the repository locked while the caller or its HTTP worker can still write."""
-
     def __init__(self, lock: FileLock) -> None:
         self._lock = lock
         self._guard = threading.Lock()
@@ -723,48 +724,49 @@ def _hold_snapshot_download(
 
 
 def _run_with_heartbeat(
-    call: Callable[[], Path],
+    call: Callable[[], _T],
     report: _MonotonicProgress,
     stop: _Stop,
     lease: _SnapshotDownloadLease,
-) -> Path:
-    """Run the in-process download on a thread and tick ``report`` while it runs.
+    *,
+    worker_name: str = "plain-http-fallback",
+    tick_after_completion: bool = True,
+) -> _T:
+    """Run one leased Hub operation and tick progress from its caller's thread.
 
-    The hub only updates its bar when bytes arrive, so a paused hub never lets Cancel through.
-    The tick raises on the calling thread at once, and so does any other ``BaseException``
-    (a ``KeyboardInterrupt`` in ``join``); the download thread stops at its next progress
-    update. That bound is the hub's next byte update: a hub that sends nothing keeps the
-    thread (with the plain-HTTP settings and repository lease) until a byte arrives or
-    its socket times out, but the caller has long returned.
+    A caller interruption leaves the worker's lease in place until its operation settles.
+    Transfer workers see the interruption at their next progress update. A metadata read
+    already blocked on the Hub may finish later.
     """
-    box: dict[str, Any] = {}
+    outcome: Future[_T] = Future()
     admission = threading.Lock()
 
     def work() -> None:
         with admission:
-            if stop.error is not None:
+            stopped = stop.error
+            if stopped is not None:
+                outcome.set_exception(stopped)
                 return
             lease.retain()
         try:
-            box["path"] = call()
-        except BaseException as exc:  # handed back to the caller below
-            box["error"] = exc
+            outcome.set_result(call())
+        except BaseException as exc:
+            outcome.set_exception(exc)
         finally:
             lease.release()
 
-    thread = threading.Thread(target=work, name="plain-http-fallback", daemon=True)
+    thread = threading.Thread(target=work, name=worker_name, daemon=True)
     try:
         thread.start()
         while thread.is_alive():
             thread.join(_POLL_SEC)
-            report.repeat()
+            if tick_after_completion or not outcome.done():
+                report.repeat()
     except BaseException as exc:
         with admission:
             stop.error = exc
         raise
-    if "error" in box:
-        raise box["error"]
-    return box["path"]
+    return outcome.result()
 
 
 def download_pinned_snapshot(
@@ -785,9 +787,9 @@ def download_pinned_snapshot(
     without ``--upgrade``) repairs a corrupt or swapped snapshot, not only ``force``.
 
     ShareCut calls using the same cache and repository run one at a time through verification.
-    A waiting call reports zero bytes with no total so it can still be cancelled.
-    ``on_progress`` gets absolute byte counts against a total from a dry run first; the
-    refetch starts again at zero. It may raise to stop the download.
+    Waiting for the lease or a slow size lookup reports zero bytes with no total so the
+    caller can still cancel. ``on_progress`` gets absolute byte counts against the dry-run
+    total when available. A refetch starts again at zero. It may raise to stop the download.
 
     ``on_notice`` gets ``FALLBACK_NOTICE`` once, when a Xet failure moves the download to plain
     HTTP (a refetch in the same call does not repeat it). It is called on the caller's thread,
@@ -805,7 +807,14 @@ def download_pinned_snapshot(
         report: _MonotonicProgress | None = None
         stop = _Stop()
         if on_progress is not None:
-            total = _dry_run_total(pin, cache_dir, force_download)
+            total = _run_with_heartbeat(
+                lambda: _dry_run_total(pin, cache_dir, force_download),
+                _MonotonicProgress(on_progress, None),
+                stop,
+                lease,
+                worker_name="model-download-metadata",
+                tick_after_completion=False,
+            )
             report = _MonotonicProgress(on_progress, total)
             report(DownloadProgress(0, total))
             extra["tqdm_class"] = _byte_bar(stop.guard(report), total)
