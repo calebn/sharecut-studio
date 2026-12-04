@@ -534,6 +534,68 @@ describe("useAudioTransport project transitions", () => {
     },
   );
 
+  it.each([
+    { existingDrift: 0.17, expectedPeerTime: 1.32 },
+    { existingDrift: 0.29, expectedPeerTime: 1.07 },
+  ])(
+    "applies ordinary drift handling after a lead skip with $existingDrift s of prior drift",
+    async ({ existingDrift, expectedPeerTime }) => {
+      const frames: FrameRequestCallback[] = [];
+      vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) =>
+        frames.push(callback),
+      );
+      vi.stubGlobal("cancelAnimationFrame", () => {});
+      const lead = clipRow({
+        track_id: "host",
+        source_start: 0,
+        source_end: 10,
+        timeline_start: 0,
+        timeline_end: 9.92,
+        timing: {
+          method: "manual",
+          micro_fade_ms: 8,
+          steps: [{ at: 1, delta_sec: -0.08 }],
+        },
+      });
+      const state = useDawStore.getState();
+      state.setProject(
+        minimalProject({
+          tracks: [
+            sampleTrack({
+              id: "host",
+              duration_sec: 10,
+              media_path: "raw/host.wav",
+            }),
+            sampleTrack({
+              id: "peer",
+              duration_sec: 10,
+              media_path: "raw/peer.wav",
+            }),
+          ],
+          clips: { tracks: { host: [lead] }, clip_count: 1 },
+        }),
+      );
+      state.setAuditionMode("raw");
+      const { unmount } = renderHook(() => useAudioTransport());
+      const [host, peer] = FakeAudio.instances;
+      host.readyState = peer.readyState = 4;
+      act(() => state.setIsPlaying(true));
+      await act(async () => {});
+      const advanceTo = (time: number) => {
+        host.currentTime = time;
+        peer.currentTime = time + existingDrift;
+        act(() => {
+          for (const frame of frames.splice(0)) frame(0);
+        });
+      };
+      advanceTo(0.9);
+      advanceTo(1.15);
+      expect(peer.currentTime).toBeCloseTo(expectedPeerTime, 6);
+      expect(peer.playbackRate).toBe(1);
+      unmount();
+    },
+  );
+
   it("does not restart clock updates when an old play promise resolves after project change", async () => {
     let finishPlay: (() => void) | undefined;
     const pending = new Promise<void>((resolve) => {
