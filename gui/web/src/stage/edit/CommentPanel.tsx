@@ -1,0 +1,82 @@
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+  useCallback,
+} from "react";
+import { createPortal } from "react-dom";
+import { isImeKey } from "../../system/imeKey";
+import { SystemIcon } from "../../system/SystemIcon";
+import { CloseButton } from "../../ui";
+import { type DialogAnchor, useAnchoredPanel } from "../../ui/useAnchoredPanel";
+import { useTopLayerPanel } from "../../ui/useTopLayerPanel";
+
+export function CommentPanel({
+  label,
+  anchor,
+  away = false,
+  className,
+  panelRef,
+  onClose,
+  onEscape,
+  children,
+}: {
+  label: string;
+  anchor: DialogAnchor;
+  away?: boolean;
+  className?: string;
+  panelRef: RefObject<HTMLDivElement | null>;
+  onClose: () => void;
+  onEscape: (event: KeyboardEvent<HTMLElement>) => void;
+  children: ReactNode;
+}) {
+  const { ref: topLayerRef, popover } = useTopLayerPanel();
+  const attach = useCallback(
+    (el: HTMLDivElement | null) => {
+      panelRef.current = el;
+      const detach = topLayerRef(el);
+      return () => {
+        panelRef.current = null;
+        detach?.();
+      };
+    },
+    [panelRef, topLayerRef],
+  );
+  useAnchoredPanel(panelRef, anchor, true);
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== "Escape" || event.defaultPrevented || isImeKey(event))
+      return;
+    event.stopPropagation();
+    onEscape(event);
+  };
+  return createPortal(
+    <section
+      ref={attach}
+      popover={popover}
+      className={`sys-sheet sys-inspector sys-inspector--popover${className ? ` ${className}` : ""}`}
+      role="dialog"
+      aria-modal="false"
+      aria-label={label}
+      data-away={away || undefined}
+    >
+      <div
+        role="presentation"
+        className="sys-inspector-keys"
+        onKeyDown={onKeyDown}
+      >
+        <div
+          tabIndex={-1}
+          className="sys-inspector-anchor"
+          data-inspector-anchor
+        />
+        <div className="sys-sheet-header sys-inspector-header">
+          <SystemIcon name="message-square" size={16} />
+          <h2 className="sys-sheet-title">{label}</h2>
+          <CloseButton onClick={onClose} />
+        </div>
+        <div className="sys-inspector-scroll">{children}</div>
+      </div>
+    </section>,
+    document.body,
+  );
+}

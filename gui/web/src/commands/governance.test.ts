@@ -103,8 +103,6 @@ const ON_KEY_DOWN_ALLOWLIST = new Set([
   // Escape closes the Open other popover from its field and its buttons.
   "stages/home/OpenOther.tsx",
   "segments/SegmentRowView.tsx",
-  // Escape closes the Review comment field.
-  "stage/hosts/useReviewComments.tsx",
   "stages/prepare/LanguagePicker.tsx",
   // A focused clip trim handle moves with the arrow keys, 10 ms, 100 ms with Shift.
   "stages/deliver/ClipTrimWave.tsx",
@@ -113,8 +111,8 @@ const ON_KEY_DOWN_ALLOWLIST = new Set([
   // Focused clip handles route key edits locally; Escape cancels their preview.
   "timeline/ClipBlockView.tsx",
   "transcript/TranscriptWordbar.tsx",
-  // Escape in the comment popover keeps a typed reply draft and moves to Close; a second Escape closes.
-  "stage/edit/CommentPopover.tsx",
+  // Escape in the comment panel (a thread popover or a new comment) keeps a typed reply draft and moves to Close; a second Escape closes.
+  "stage/edit/CommentPanel.tsx",
   // The separator pattern: arrows resize the Script pane, Enter resets it.
   "stage/edit/ScriptDivider.tsx",
   "tracks/TrackMuteSoloButtonsView.tsx",

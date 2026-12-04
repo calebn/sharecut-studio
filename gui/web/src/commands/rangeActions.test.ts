@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { submitDocumentCommand } from "../api/documentEdits";
 import { getClipboard, setClipboard } from "../edit/clipboard";
 import { makeRangeTarget, markScriptRange } from "../edit/rangeSelection";
@@ -9,6 +9,7 @@ import { clipRow, minimalProject, sampleTrack } from "../test/fixtures";
 import { SPLIT_MICRO_FADE_MS } from "../types/limits.generated";
 import { ApiError } from "../utils/apiError";
 import { startBounce } from "./bounceRunnerHandle";
+import { registerEditComposer } from "./editComposerMount";
 import { clearRegisteredCommands, execute } from "./execute";
 import {
   armRangeReason,
@@ -329,6 +330,8 @@ describe("shared range action policy and commands", () => {
     expect(submitDocumentCommand).not.toHaveBeenCalled();
   });
   it("opens a comment draft with exact intervals and lanes", async () => {
+    const unmount = registerEditComposer();
+    onTestFinished(unmount);
     expect(await runRangeAction("comment")).toEqual({ status: "ok" });
     expect(useDawStore.getState().commentDraft).toEqual({
       startSec: 11,
@@ -336,8 +339,8 @@ describe("shared range action policy and commands", () => {
       trackIds: ["a"],
       intervals: [{ start: 11, end: 12 }],
     });
-    expect(useDawStore.getState().stage).toBe("review");
-    expect(useDawStore.getState().reviewSection).toBe("queue");
+    expect(useDawStore.getState().stage).toBe("edit");
+    expect(useDawStore.getState().composer.surface).toBe("composer");
   });
   it("exports the range in place through the runner, keeping the stage", async () => {
     vi.mocked(startBounce).mockResolvedValue({ status: "ok" });

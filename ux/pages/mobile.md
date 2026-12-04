@@ -92,7 +92,7 @@ Transcript **Find and replace** row wraps its
 controls on a coarse pointer so landscape panels stay inside the panel. At large text
 or in a short window, the Script pane scrolls as a whole so its chrome does
 not cover the rows under it.
-The envelope point's Time and Level, the effect on/off switches and the comment fields and track picks are 44 CSS px tall on touch too.
+The envelope point's Time and Level, the effect on/off switches and the comment fields and track picks are 44 CSS px tall on touch too. On Edit, a host's or Editor's Comment (the Player's button or C) opens its field in a dock above the Player and leaves Edit current; the field and Post stay pinned at the top of the dock, the track picks and action items scroll under them, and Escape keeps the typed text.
 
 The chips and scale segments in the Edit stage's eye popover are at least 44 CSS px square on touch.
 

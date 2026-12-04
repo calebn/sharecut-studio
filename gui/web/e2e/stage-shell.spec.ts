@@ -520,6 +520,7 @@ test.describe("Stage shell on desktop", () => {
       Number(
         /Review\s*(\d+)/.exec((await reviewTab.textContent()) ?? "")?.[1] ?? 0,
       );
+    await goToStage(page, "review");
     await player(page).getByRole("button", { name: "Comment" }).click();
     const review = page.getByRole("main", { name: "Review" });
     await expect(review).toBeVisible();
@@ -531,6 +532,27 @@ test.describe("Stage shell on desktop", () => {
     await expect(review.getByText("Stage shell comment").first()).toBeVisible();
     // The posted comment waits for review, so the tab badge counts it.
     await expect.poll(waiting).toBeGreaterThan(0);
+  });
+
+  test("Comment from the Player on Edit keeps Edit and focuses the comment field", async ({
+    page,
+  }) => {
+    await openProject(page);
+    await expect(
+      page.getByRole("tablist", { name: "Stages" }).getByRole("tab", {
+        name: /Edit/,
+      }),
+    ).toHaveAttribute("aria-selected", "true");
+    await player(page).getByRole("button", { name: "Comment" }).click();
+    const field = page.getByRole("textbox", { name: "Comment", exact: true });
+    await expect(field).toBeVisible();
+    await expect(field).toBeFocused();
+    await expect(
+      page.getByRole("tablist", { name: "Stages" }).getByRole("tab", {
+        name: /Edit/,
+      }),
+    ).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("main", { name: "Review" })).toHaveCount(0);
   });
 
   test("opens the Record stage from where it lives, and Export is on Deliver while Bounce is not", async ({
@@ -786,6 +808,55 @@ test.describe("Stage shell on a phone", () => {
       player(page).getByRole("button", { name: "Comment" }),
     ).toBeHidden();
   });
+
+  for (const frame of [
+    { width: 320, height: 568 },
+    { width: 390, height: 500 },
+  ]) {
+    test(`Comment on Edit at 200% text in ${frame.width}x${frame.height} keeps Post and the field clear of the Player`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(frame);
+      await openProject(page);
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = "32px";
+      });
+      await expect(page.locator("html")).toHaveAttribute(
+        "data-frame-short",
+        "",
+      );
+      await expect(page.locator(".edit-workspace")).toBeVisible();
+      await expect(
+        player(page).getByRole("button", { name: "Comment" }),
+      ).toBeHidden();
+      await page.locator(".timeline-scroll").first().focus();
+      await page.keyboard.press("c");
+      const field = page.getByRole("textbox", { name: "Comment", exact: true });
+      await expect(field).toBeVisible();
+      await expect(field).toBeFocused();
+      await expect(page.locator(".edit-workspace")).toBeVisible();
+      await expect(page.getByRole("main", { name: "Review" })).toHaveCount(0);
+      await field.fill("Tighten this");
+      const dock = page.getByRole("region", { name: "New comment" });
+      const post = dock.getByRole("button", { name: "Post", exact: true });
+      await expect(post).toBeVisible();
+      const playerBox = await player(page).boundingBox();
+      expect(playerBox).not.toBeNull();
+      for (const control of [field, post]) {
+        const box = await control.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.y).toBeGreaterThanOrEqual(0);
+        expect(box!.y + box!.height).toBeLessThanOrEqual(playerBox!.y);
+        expect(box!.x).toBeGreaterThanOrEqual(0);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(frame.width);
+      }
+      const add = dock.getByRole("button", { name: /Add action item/ });
+      await add.scrollIntoViewIfNeeded();
+      const addBox = await add.boundingBox();
+      expect(addBox!.y + addBox!.height).toBeLessThanOrEqual(playerBox!.y);
+      await add.click();
+    });
+  }
 
   test("a host's phone sheet keeps the Expand button's link colour", async ({
     page,
