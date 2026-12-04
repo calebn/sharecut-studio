@@ -738,8 +738,13 @@ def _run_with_heartbeat(
     its socket times out, but the caller has long returned.
     """
     box: dict[str, Any] = {}
+    admission = threading.Lock()
 
     def work() -> None:
+        with admission:
+            if stop.error is not None:
+                return
+            lease.retain()
         try:
             box["path"] = call()
         except BaseException as exc:  # handed back to the caller below
@@ -748,18 +753,14 @@ def _run_with_heartbeat(
             lease.release()
 
     thread = threading.Thread(target=work, name="plain-http-fallback", daemon=True)
-    lease.retain()
     try:
         thread.start()
-    except RuntimeError:
-        lease.release()
-        raise
-    try:
         while thread.is_alive():
             thread.join(_POLL_SEC)
             report.repeat()
-    except BaseException as exc:  # Cancel, KeyboardInterrupt or anything else out of join/tick
-        stop.error = exc
+    except BaseException as exc:
+        with admission:
+            stop.error = exc
         raise
     if "error" in box:
         raise box["error"]
