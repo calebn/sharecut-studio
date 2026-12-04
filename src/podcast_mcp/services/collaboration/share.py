@@ -122,6 +122,7 @@ from podcast_mcp.util.project_state import (
     file_revision,
     record_room_lock_path,
 )
+from podcast_mcp.util.workspace_admission import operation, project_ref
 
 log = logging.getLogger(__name__)
 _REFUSED_ADOPTIONS: set[Path] = set()
@@ -1865,7 +1866,7 @@ def _frozen_project_view(
     owners = StepOwners(None, None)
     if projection not in LIVE_COMMENTS:
         return dumped, owners
-    with document_submit_lock(ws.project):
+    with operation(project_ref(ws.project)), document_submit_lock(ws.project):
         ws.reload()
         dumped["comments"] = comments_for_view(ws.project)
         if projection in LIVE_HISTORY:
@@ -2314,32 +2315,39 @@ def share_pending_preview_info(
 
     kind = _normalize_pending_preview_mode(mode)
     _, ws = _require_pending_preview_caps(token)
-    window = resolve_pending_preview(ws.project, edit_id, pad_sec=pad_sec)
-    wav = share_pending_preview_wav(token, edit_id=edit_id, mode=kind, pad_sec=pad_sec)
-    span = share_pending_preview_span(token, edit_id=edit_id, mode=kind, pad_sec=pad_sec, wav=wav)
-    out: dict[str, Any] = {
-        "audio_path": _pending_preview_audio_url(token, edit_id, kind, pad_sec),
-        "edit_id": edit_id,
-        "mode": kind,
-        "pad_sec": pad_sec,
-        "play_start": window.play_start,
-        "play_end": window.play_end,
-        "start_sec": round(span.start_sec, 3),
-        "end_sec": round(span.end_sec, 3),
-        "timeline_start": window.timeline_start,
-        "timeline_end": window.timeline_end,
-        "suggest_reason": window.suggest_reason,
-        "note": (
-            "Stream via the share HTTP URLs (or relay public origin). "
-            "Remote MCP does not play audio on the host machine."
-        ),
-    }
-    if visual:
-        share_pending_preview_image(token, edit_id=edit_id, mode=kind, kind="wave", pad_sec=pad_sec)
-        share_pending_preview_image(token, edit_id=edit_id, mode=kind, kind="spec", pad_sec=pad_sec)
-        out["wave_path"] = _pending_preview_image_url(token, edit_id, kind, "wave", pad_sec)
-        out["spec_path"] = _pending_preview_image_url(token, edit_id, kind, "spec", pad_sec)
-    return out
+    with operation(project_ref(ws.project)):
+        window = resolve_pending_preview(ws.project, edit_id, pad_sec=pad_sec)
+        wav = share_pending_preview_wav(token, edit_id=edit_id, mode=kind, pad_sec=pad_sec)
+        span = share_pending_preview_span(
+            token, edit_id=edit_id, mode=kind, pad_sec=pad_sec, wav=wav
+        )
+        out: dict[str, Any] = {
+            "audio_path": _pending_preview_audio_url(token, edit_id, kind, pad_sec),
+            "edit_id": edit_id,
+            "mode": kind,
+            "pad_sec": pad_sec,
+            "play_start": window.play_start,
+            "play_end": window.play_end,
+            "start_sec": round(span.start_sec, 3),
+            "end_sec": round(span.end_sec, 3),
+            "timeline_start": window.timeline_start,
+            "timeline_end": window.timeline_end,
+            "suggest_reason": window.suggest_reason,
+            "note": (
+                "Stream via the share HTTP URLs (or relay public origin). "
+                "Remote MCP does not play audio on the host machine."
+            ),
+        }
+        if visual:
+            share_pending_preview_image(
+                token, edit_id=edit_id, mode=kind, kind="wave", pad_sec=pad_sec
+            )
+            share_pending_preview_image(
+                token, edit_id=edit_id, mode=kind, kind="spec", pad_sec=pad_sec
+            )
+            out["wave_path"] = _pending_preview_image_url(token, edit_id, kind, "wave", pad_sec)
+            out["spec_path"] = _pending_preview_image_url(token, edit_id, kind, "spec", pad_sec)
+        return out
 
 
 def _audition_context_image_url(
@@ -2462,47 +2470,48 @@ def share_audition_context_info(
     from podcast_mcp.util.tracks import dialogue_track_ids
 
     _, ws = _require_pending_preview_caps(token)
-    ctx = build_audition_context(
-        ws.project,
-        start,
-        end,
-        detail="summary",
-        prosody_params=prosody_params_for(ws.path),
-        defaults=ws.effective_config(),
-    )
-    out: dict[str, Any] = {
-        "timeline_start": ctx.get("timeline_start"),
-        "timeline_end": ctx.get("timeline_end"),
-        "mid_sec": ctx.get("mid_sec"),
-        "detail": "visual" if visual else ctx.get("detail"),
-        "tracks": _guest_tracks(ctx.get("tracks") or []),
-        "clip_skew": ctx.get("clip_skew"),
-        "comments": ctx.get("comments"),
-        "edits": ctx.get("edits"),
-        "render_status": ctx.get("render_status"),
-        "warnings": ctx.get("warnings") or [],
-        "summary": ctx.get("summary"),
-        "prosody_notes": ctx.get("prosody_notes") or [],
-        "note": (
-            "Stream PNGs via the share HTTP URLs (or relay public origin). "
-            "Remote MCP does not play audio on the host machine."
-        ),
-    }
-    if not visual:
+    with operation(project_ref(ws.project)):
+        ctx = build_audition_context(
+            ws.project,
+            start,
+            end,
+            detail="summary",
+            prosody_params=prosody_params_for(ws.path),
+            defaults=ws.effective_config(),
+        )
+        out: dict[str, Any] = {
+            "timeline_start": ctx.get("timeline_start"),
+            "timeline_end": ctx.get("timeline_end"),
+            "mid_sec": ctx.get("mid_sec"),
+            "detail": "visual" if visual else ctx.get("detail"),
+            "tracks": _guest_tracks(ctx.get("tracks") or []),
+            "clip_skew": ctx.get("clip_skew"),
+            "comments": ctx.get("comments"),
+            "edits": ctx.get("edits"),
+            "render_status": ctx.get("render_status"),
+            "warnings": ctx.get("warnings") or [],
+            "summary": ctx.get("summary"),
+            "prosody_notes": ctx.get("prosody_notes") or [],
+            "note": (
+                "Stream PNGs via the share HTTP URLs (or relay public origin). "
+                "Remote MCP does not play audio on the host machine."
+            ),
+        }
+        if not visual:
+            return out
+        visuals_out: list[dict[str, Any]] = []
+        for tid in dialogue_track_ids(ws.project):
+            entry: dict[str, Any] = {"track_id": tid}
+            try:
+                share_audition_context_image(token, start=start, end=end, track_id=tid, kind="wave")
+                share_audition_context_image(token, start=start, end=end, track_id=tid, kind="spec")
+                entry["wave_path"] = _audition_context_image_url(token, start, end, tid, "wave")
+                entry["spec_path"] = _audition_context_image_url(token, start, end, tid, "spec")
+            except Exception:
+                entry["error"] = _GUEST_VISUAL_ERROR
+            visuals_out.append(entry)
+        out["visuals"] = visuals_out
         return out
-    visuals_out: list[dict[str, Any]] = []
-    for tid in dialogue_track_ids(ws.project):
-        entry: dict[str, Any] = {"track_id": tid}
-        try:
-            share_audition_context_image(token, start=start, end=end, track_id=tid, kind="wave")
-            share_audition_context_image(token, start=start, end=end, track_id=tid, kind="spec")
-            entry["wave_path"] = _audition_context_image_url(token, start, end, tid, "wave")
-            entry["spec_path"] = _audition_context_image_url(token, start, end, tid, "spec")
-        except Exception:
-            entry["error"] = _GUEST_VISUAL_ERROR
-        visuals_out.append(entry)
-    out["visuals"] = visuals_out
-    return out
 
 
 def share_audition_context_image(
@@ -2521,31 +2530,36 @@ def share_audition_context_image(
     if image_kind not in _AUDITION_IMAGE_KINDS:
         raise CodedValueError("kind must be wave or spec", code="invalid_image_kind")
     _, ws = _require_pending_preview_caps(token)
-    known = {t.id for t in ws.project.tracks}
-    if track_id not in known:
-        raise CodedKeyError("track not found", code="track_not_found")
-    dest = _audition_png_path(ws.project, track_id, start, end, image_kind)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    _require_under_artifacts(ws.project, dest)
-    if dest.is_file():
-        return dest.resolve()
-    src = track_diagnostics_audio_path(ws.project, track_id)
-    duration = end - start
-    eng = FFmpegEngine()
-    if image_kind == "wave":
-        render_atomic(
-            dest,
-            lambda tmp: eng.render_showwavespic(src, tmp, start_sec=start, duration_sec=duration),
-        )
-    else:
-        render_atomic(
-            dest,
-            lambda tmp: eng.render_spectrogram(src, tmp, start_sec=start, duration_sec=duration),
-        )
-    resolved = _require_under_artifacts(ws.project, dest)
-    if not resolved.is_file():
-        raise CodedFileNotFoundError("diagnostic image not found", code="image_not_found")
-    return resolved
+    with operation(project_ref(ws.project)):
+        known = {t.id for t in ws.project.tracks}
+        if track_id not in known:
+            raise CodedKeyError("track not found", code="track_not_found")
+        dest = _audition_png_path(ws.project, track_id, start, end, image_kind)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        _require_under_artifacts(ws.project, dest)
+        if dest.is_file():
+            return dest.resolve()
+        src = track_diagnostics_audio_path(ws.project, track_id)
+        duration = end - start
+        eng = FFmpegEngine()
+        if image_kind == "wave":
+            render_atomic(
+                dest,
+                lambda tmp: eng.render_showwavespic(
+                    src, tmp, start_sec=start, duration_sec=duration
+                ),
+            )
+        else:
+            render_atomic(
+                dest,
+                lambda tmp: eng.render_spectrogram(
+                    src, tmp, start_sec=start, duration_sec=duration
+                ),
+            )
+        resolved = _require_under_artifacts(ws.project, dest)
+        if not resolved.is_file():
+            raise CodedFileNotFoundError("diagnostic image not found", code="image_not_found")
+        return resolved
 
 
 def share_upload_media(
@@ -2561,14 +2575,15 @@ def share_upload_media(
     from podcast_mcp.services.media import write_upload_chunk
 
     _row, ws = require_share_edit(token)
-    return write_upload_chunk(
-        ws.project.workspace_path(),
-        filename=filename,
-        data=data,
-        upload_id=upload_id,
-        chunk_index=chunk_index,
-        total_chunks=total_chunks,
-    )
+    with operation(project_ref(ws.project)):
+        return write_upload_chunk(
+            ws.project.workspace_path(),
+            filename=filename,
+            data=data,
+            upload_id=upload_id,
+            chunk_index=chunk_index,
+            total_chunks=total_chunks,
+        )
 
 
 def share_audio_path(token: str) -> Path:
@@ -2592,20 +2607,21 @@ def resolve_share_audio_redirect(token: str) -> str | None:
         raise CodedPermissionError(
             "share does not allow playback", code="share_capability_required"
         )
-    vid = str(row["review_version_id"])
-    try:
-        upload_review_version_to_object_store(ws, vid)
-    except Exception:
-        log.warning(
-            "Lazy object storage upload failed for review version %s",
+    with operation(project_ref(ws.project)):
+        vid = str(row["review_version_id"])
+        try:
+            upload_review_version_to_object_store(ws, vid)
+        except Exception:
+            log.warning(
+                "Lazy object storage upload failed for review version %s",
+                vid,
+                exc_info=True,
+            )
+        return presigned_review_audio_url(
+            ws.project,
             vid,
-            exc_info=True,
+            expires_at=row.get("expires_at"),
         )
-    return presigned_review_audio_url(
-        ws.project,
-        vid,
-        expires_at=row.get("expires_at"),
-    )
 
 
 _CLIENT_POST_ID_RE = re.compile(r"[0-9a-f]{32}")

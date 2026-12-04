@@ -46,6 +46,7 @@ from podcast_mcp.util.project_state import PROJECT_BUSY_CODE, busy_message
 from podcast_mcp.util.proxy_paths import is_relayed_request
 from podcast_mcp.util.redact import mentions_host_path
 from podcast_mcp.util.tool_refusal import tool_refusal
+from podcast_mcp.util.workspace_admission import StaleWorkspaceError, WorkspaceAuthorityError
 
 logger = logging.getLogger(__name__)
 
@@ -161,9 +162,16 @@ async def project_busy_exception_handler(request: Request, exc: Exception) -> Re
 
 
 async def project_unreadable_exception_handler(request: Request, exc: Exception) -> Response:
-    assert isinstance(exc, ProjectUnreadableError)
+    assert isinstance(exc, (ProjectUnreadableError, WorkspaceAuthorityError))
     return await http_exception_response(
         request, coded_http_error(500, str(exc), code=exc.code, headers=NO_STORE)
+    )
+
+
+async def stale_workspace_exception_handler(request: Request, exc: Exception) -> Response:
+    assert isinstance(exc, StaleWorkspaceError)
+    return await http_exception_response(
+        request, coded_http_error(404, str(exc), code=exc.code, headers=NO_STORE)
     )
 
 

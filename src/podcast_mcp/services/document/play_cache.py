@@ -5,9 +5,12 @@ from __future__ import annotations
 import os
 import re
 import time
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
+from functools import wraps
 from pathlib import Path
+from typing import Concatenate, ParamSpec, TypeVar
 
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.timeline_render import WINDOW_RENDER_SEMANTICS_REV
@@ -22,6 +25,7 @@ from podcast_mcp.util.project_state import (
     play_cache_lock_path,
 )
 from podcast_mcp.util.wav import open_wav
+from podcast_mcp.util.workspace_admission import operation, project_ref
 
 _PLAY_CACHE_MAX_AGE_SEC = 7 * 24 * 60 * 60
 _PLAY_CACHE_MIN_EVICT_AGE_SEC = 60 * 60
@@ -71,6 +75,24 @@ def _cache_last_used(path: Path) -> float:
     Raises ``FileNotFoundError`` when the file is gone.
     """
     return path.stat().st_atime
+
+
+_PlayService = TypeVar("_PlayService", bound="_PlayCache")
+_Params = ParamSpec("_Params")
+_Result = TypeVar("_Result")
+
+
+def _with_workspace(
+    method: Callable[Concatenate[_PlayService, _Params], _Result],
+) -> Callable[Concatenate[_PlayService, _Params], _Result]:
+    """Keep playback cache, media reads, and synchronous child work on the loaded workspace."""
+
+    @wraps(method)
+    def run(self: _PlayService, /, *args: _Params.args, **kwargs: _Params.kwargs) -> _Result:
+        with operation(project_ref(self.project)):
+            return method(self, *args, **kwargs)
+
+    return run
 
 
 class _PlayCache:

@@ -24,7 +24,9 @@ from podcast_mcp.models import (
     load_project,
 )
 from podcast_mcp.services.app.workspace import ProjectWorkspace
+from podcast_mcp.services.document import EpisodeService
 from podcast_mcp.services.media import ensure_audio_in_workspace
+from podcast_mcp.util.coded_error import CodedFileNotFoundError
 
 
 def test_media_asset_from_path(sample_wav):
@@ -147,3 +149,24 @@ def test_resolve_workspace_raw_audio_rejects_symlinked_raw_root(tmp_path):
     (workspace / "raw").symlink_to(outside, target_is_directory=True)
     with pytest.raises(ValueError, match="raw/"):
         resolve_workspace_raw_audio(workspace, "raw/guest.wav")
+
+
+@pytest.mark.parametrize("reuse_location", [False, True])
+def test_stale_add_track_refuses_before_copying_media(
+    minimal_project: Path, sample_wav: Path, reuse_location: bool
+) -> None:
+    ws = ProjectWorkspace.open(minimal_project)
+    source = ws.project.workspace_path()
+    source.rename(source.with_name(source.name + "-moved"))
+    if reuse_location:
+        replacement = ProjectWorkspace.create(source, "replacement")
+        before = replacement.path.read_bytes()
+
+    with pytest.raises(CodedFileNotFoundError) as refusal:
+        EpisodeService(ws).add_track("stale", str(sample_wav))
+    assert refusal.value.code == "project_not_found"
+    if reuse_location:
+        assert replacement.path.read_bytes() == before
+        assert not list((source / "raw").iterdir())
+    else:
+        assert not source.exists()

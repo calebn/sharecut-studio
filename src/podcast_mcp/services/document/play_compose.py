@@ -18,12 +18,14 @@ from podcast_mcp.util.project_state import (
     snapshot_project,
 )
 
+from .play_cache import _with_workspace
 from .play_compose_results import AuditionContextReport, ProsodyOverlayReport
 from .play_stems import _PlayStems
 from .play_support import PlayRequest, PlayResult, _compose_gain_db, _mix_cache_extra
 
 
 class _PlayCompose(_PlayStems):
+    @_with_workspace
     def audition_context(
         self,
         timeline_start: float,
@@ -105,6 +107,7 @@ class _PlayCompose(_PlayStems):
                 else {"status": "clean"}
             )
 
+    @_with_workspace
     def prosody_overlay(self) -> ProsodyOverlayReport:
         """Timeline-mapped prosody profile per dialogue track for the DAW overlay (#719)."""
         from podcast_mcp.edits.prosody_profile import prosody_overlay
@@ -115,6 +118,7 @@ class _PlayCompose(_PlayStems):
             prosody_overlay(self.project, params=prosody_params_for(self.ws.path)),
         )
 
+    @_with_workspace
     def play_compose(
         self,
         track_ids: list[str],
@@ -190,6 +194,7 @@ class _PlayCompose(_PlayStems):
             )
         return result
 
+    @_with_workspace
     def play_ab_wavs(
         self,
         wav_a: Path | str,
@@ -246,6 +251,7 @@ class _PlayCompose(_PlayStems):
             )
         return result
 
+    @_with_workspace
     def play_selected_range(
         self, target: ExactRangeTarget, *, full_mix_path: Path | None = None
     ) -> Path:

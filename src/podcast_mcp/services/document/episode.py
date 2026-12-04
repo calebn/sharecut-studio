@@ -42,6 +42,7 @@ from podcast_mcp.services.media import ensure_audio_in_workspace, schedule_track
 from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedValueError
 from podcast_mcp.util.text import is_utf8
 from podcast_mcp.util.tracks import unknown_track
+from podcast_mcp.util.workspace_admission import operation, project_ref
 
 
 def _is_hidden_char(char: str) -> bool:
@@ -154,33 +155,36 @@ class EpisodeService:
                 f"audio file not found: {audio_in.name}", code="file_not_found"
             )
         _validate_track_names(label=label, speaker=speaker)
-        audio, store = ensure_audio_in_workspace(Path(self.ws.project.workspace_dir), audio_in)
+        with operation(project_ref(self.ws.project)):
+            audio, store = ensure_audio_in_workspace(Path(self.ws.project.workspace_dir), audio_in)
 
-        def mutate(p) -> None:
-            track = Track(
-                id=track_id,
-                label=label or track_id,
-                role=TrackRole(role),
-                speaker=speaker or track_id,
+            def mutate(p) -> None:
+                track = Track(
+                    id=track_id,
+                    label=label or track_id,
+                    role=TrackRole(role),
+                    speaker=speaker or track_id,
+                )
+                p.tracks = [t for t in p.tracks if t.id != track_id]
+                p.tracks.append(track)
+                apply_full_span_media(p, track, store_path=store, audio_path=audio)
+                record_invalidation(p, track_ids=[track_id], reason="other")
+
+            self.ws.mutate(
+                f"before add track {track_id}",
+                f"after add track {track_id}",
+                mutate,
+                operation="add_track",
+                params={"track_id": track_id, "file_path": store},
             )
-            p.tracks = [t for t in p.tracks if t.id != track_id]
-            p.tracks.append(track)
-            apply_full_span_media(p, track, store_path=store, audio_path=audio)
-            record_invalidation(p, track_ids=[track_id], reason="other")
-
-        self.ws.mutate(
-            f"before add track {track_id}",
-            f"after add track {track_id}",
-            mutate,
-            operation="add_track",
-            params={"track_id": track_id, "file_path": store},
-        )
-        track = self.ws.project.track_by_id(track_id)
-        if track is not None:
-            schedule_track_waveforms(self.ws.project, track, defaults=self.ws.effective_config())
-            if track.role == TrackRole.DIALOGUE:
-                schedule_room_tone_pool(self.ws.project, track_id)
-        return f"Added track {track_id}"
+            track = self.ws.project.track_by_id(track_id)
+            if track is not None:
+                schedule_track_waveforms(
+                    self.ws.project, track, defaults=self.ws.effective_config()
+                )
+                if track.role == TrackRole.DIALOGUE:
+                    schedule_room_tone_pool(self.ws.project, track_id)
+            return f"Added track {track_id}"
 
     def add_empty_track(
         self,
@@ -223,32 +227,33 @@ class EpisodeService:
             )
         if self.ws.project.track_by_id(track_id) is None:
             raise unknown_track(track_id)
-        audio, store = ensure_audio_in_workspace(Path(self.ws.project.workspace_dir), audio_in)
+        with operation(project_ref(self.ws.project)):
+            audio, store = ensure_audio_in_workspace(Path(self.ws.project.workspace_dir), audio_in)
 
-        def mutate(p) -> None:
-            track = p.track_by_id(track_id)
-            if track is None:
-                raise unknown_track(track_id)
-            apply_full_span_media(p, track, store_path=store, audio_path=audio)
-            record_invalidation(p, track_ids=[track_id], reason="other")
+            def mutate(p) -> None:
+                track = p.track_by_id(track_id)
+                if track is None:
+                    raise unknown_track(track_id)
+                apply_full_span_media(p, track, store_path=store, audio_path=audio)
+                record_invalidation(p, track_ids=[track_id], reason="other")
 
-        self.ws.mutate(
-            f"before set track media {track_id}",
-            f"after set track media {track_id}",
-            mutate,
-            operation="set_track_media",
-            params={"track_id": track_id, "file_path": store},
-        )
-        track = self.ws.project.track_by_id(track_id)
-        assert track is not None and track.media is not None
-        schedule_track_waveforms(self.ws.project, track, defaults=self.ws.effective_config())
-        if track.role == TrackRole.DIALOGUE:
-            schedule_room_tone_pool(self.ws.project, track_id)
-        return TrackMediaSetResult(
-            track_id=track_id,
-            media_path=track.media.path,
-            duration_sec=track.media.duration_sec,
-        )
+            self.ws.mutate(
+                f"before set track media {track_id}",
+                f"after set track media {track_id}",
+                mutate,
+                operation="set_track_media",
+                params={"track_id": track_id, "file_path": store},
+            )
+            track = self.ws.project.track_by_id(track_id)
+            assert track is not None and track.media is not None
+            schedule_track_waveforms(self.ws.project, track, defaults=self.ws.effective_config())
+            if track.role == TrackRole.DIALOGUE:
+                schedule_room_tone_pool(self.ws.project, track_id)
+            return TrackMediaSetResult(
+                track_id=track_id,
+                media_path=track.media.path,
+                duration_sec=track.media.duration_sec,
+            )
 
     def set_track_meta(
         self,

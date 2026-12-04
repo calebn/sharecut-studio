@@ -28,6 +28,7 @@ from podcast_mcp.util.project_state import (
 )
 from podcast_mcp.util.tracks import stem_path
 
+from .play_cache import _with_workspace
 from .play_stems import _PlayStems
 
 log = logging.getLogger(__name__)
@@ -87,6 +88,7 @@ class _PlayHeadroom(_PlayStems):
             sort_keys=True,
         )
 
+    @_with_workspace
     def mix_trim_db(self, *, lock_timeout: float = RENDER_LOCK_TIMEOUT_SEC) -> float:
         """The headroom trim ``premix.hash`` would record for the current mix, without mixing.
 

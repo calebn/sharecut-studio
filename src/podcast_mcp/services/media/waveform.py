@@ -90,6 +90,7 @@ from podcast_mcp.util.timeline_zoom import (
     pcm_block_frames,
     waveform_format_version,
 )
+from podcast_mcp.util.workspace_admission import WorkspaceRef, operation
 
 __all__ = [
     "PCM_DECODE_MAX_CONCURRENT",
@@ -298,6 +299,7 @@ def _ref_status(
     ref: str,
     entry: MediaEntry,
     *,
+    workspace: WorkspaceRef,
     defaults: EffectiveConfig,
 ) -> WaveformEntry:
     try:
@@ -319,6 +321,7 @@ def _ref_status(
         target.key,
         entry.abs_path,
         target.out,
+        workspace=workspace,
         current_key=functools.partial(current_ref_key, project_path, ref, defaults=defaults),
     ):
         return GeneratingWaveformEntry()
@@ -331,26 +334,32 @@ def _ref_kind(ref: str) -> MediaKind:
 
 def waveform_status(project_path: Path, kind: MediaKind) -> WaveformStatusResult:
     """Typed pyramid status for every ref of *kind*, sorted by media ref."""
-    index = media_index(project_path)
-    try:
-        gc_pyramids(project_path, index)
-    except Exception:
-        log.warning("waveform pyramid GC failed for %s", project_path, exc_info=True)
-    from podcast_mcp.services.pipeline import run_defaults_for
+    with operation(project_path.parent) as workspace:
+        index = media_index(project_path)
+        try:
+            gc_pyramids(project_path, index)
+        except Exception:
+            log.warning("waveform pyramid GC failed for %s", project_path, exc_info=True)
+        from podcast_mcp.services.pipeline import run_defaults_for
 
-    defaults = dict(run_defaults_for(project_path))
-    media: dict[str, WaveformEntry] = {}
-    for ref, entry in index.refs.items():
-        if entry.kind == kind:
-            media[ref] = _ref_status(
-                project_path, index.artifacts_dir, ref, entry, defaults=defaults
-            )
-    for ref, reason in index.unavailable.items():
-        if _ref_kind(ref) == kind:
-            media[ref] = UnavailableWaveformEntry(reason=reason)
-    return WaveformStatusResult(
-        format_version=waveform_format_version(), media=dict(sorted(media.items()))
-    )
+        defaults = dict(run_defaults_for(project_path))
+        media: dict[str, WaveformEntry] = {}
+        for ref, entry in index.refs.items():
+            if entry.kind == kind:
+                media[ref] = _ref_status(
+                    project_path,
+                    index.artifacts_dir,
+                    ref,
+                    entry,
+                    workspace=workspace,
+                    defaults=defaults,
+                )
+        for ref, reason in index.unavailable.items():
+            if _ref_kind(ref) == kind:
+                media[ref] = UnavailableWaveformEntry(reason=reason)
+        return WaveformStatusResult(
+            format_version=waveform_format_version(), media=dict(sorted(media.items()))
+        )
 
 
 def _pyramid_file(project_path: Path, ref: str, key: str) -> Path:
@@ -371,23 +380,24 @@ def tile_bytes(project_path: Path, ref: str, key: str, level: int, start: int, c
     corrupt, including a short read under a cached header (the file and its
     cached header are dropped).
     """
-    path = _pyramid_file(project_path, ref, key)
-    meta = _served_meta(path, key)
-    if not 0 <= level < len(meta.levels):
-        raise CodedValueError("level out of range", code="invalid_waveform_request")
-    if not 1 <= count <= max_tiles_per_request():
-        raise CodedValueError(
-            f"count must be 1..{max_tiles_per_request()}", code="invalid_waveform_request"
-        )
-    first_bin = start * meta.bins_per_tile
-    if start < 0 or first_bin >= meta.levels[level].bins:
-        raise CodedValueError("start out of range", code="invalid_waveform_request")
-    data = read_bins(path, meta, level, first_bin, count * meta.bins_per_tile)
-    want = min(count * meta.bins_per_tile, meta.levels[level].bins - first_bin) * BIN_BYTES
-    if len(data) != want:  # the file changed under a cached header: never serve it as immutable
-        _drop_pyramid(path, key)
-        raise WaveformDecodeError("waveform pyramid could not be read")
-    return data
+    with operation(project_path.parent):
+        path = _pyramid_file(project_path, ref, key)
+        meta = _served_meta(path, key)
+        if not 0 <= level < len(meta.levels):
+            raise CodedValueError("level out of range", code="invalid_waveform_request")
+        if not 1 <= count <= max_tiles_per_request():
+            raise CodedValueError(
+                f"count must be 1..{max_tiles_per_request()}", code="invalid_waveform_request"
+            )
+        first_bin = start * meta.bins_per_tile
+        if start < 0 or first_bin >= meta.levels[level].bins:
+            raise CodedValueError("start out of range", code="invalid_waveform_request")
+        data = read_bins(path, meta, level, first_bin, count * meta.bins_per_tile)
+        want = min(count * meta.bins_per_tile, meta.levels[level].bins - first_bin) * BIN_BYTES
+        if len(data) != want:  # the file changed under a cached header: never serve it as immutable
+            _drop_pyramid(path, key)
+            raise WaveformDecodeError("waveform pyramid could not be read")
+        return data
 
 
 def _read_pcm_bytes(
@@ -459,38 +469,39 @@ def pcm_block(project_path: Path, ref: str, key: str, block: int) -> bytes:
     block gives up with ``WaveformBusyError`` after ``_PCM_WAIT_SEC`` (the ffmpeg
     watchdog).
     """
-    parse_ref(ref)
-    entry = media_index(project_path).refs.get(ref)
-    if entry is None:
-        raise CodedKeyError("unknown media ref", code="waveform_not_found")
-    if live_key(entry) != key:
-        raise StaleWaveformKeyError("waveform key is stale")
-    meta = _served_meta(_pyramid_file(project_path, ref, key), key)
-    frames_per_block = pcm_block_frames()
-    start = block * frames_per_block
-    if block < 0 or start >= meta.total_frames:
-        raise CodedValueError("block out of range", code="invalid_waveform_request")
-    frames = min(frames_per_block, meta.total_frames - start)
-    cache_key: _PcmKey = (str(entry.abs_path), key, block)
-    hit = _PCM.get(cache_key)
-    if hit is not None:  # only compressed blocks are stored, and the key was checked live above
-        return hit
-    lock = _PCM_LOCKS.get(cache_key)
-    try:
-        if not lock.acquire(timeout=_PCM_WAIT_SEC):
-            raise WaveformBusyError(
-                RateLimitDecision(
-                    allowed=False, bucket=_PCM_DECODES.bucket_name, retry_after_sec=1.0
-                )
-            )
+    with operation(project_path.parent):
+        parse_ref(ref)
+        entry = media_index(project_path).refs.get(ref)
+        if entry is None:
+            raise CodedKeyError("unknown media ref", code="waveform_not_found")
+        if live_key(entry) != key:
+            raise StaleWaveformKeyError("waveform key is stale")
+        meta = _served_meta(_pyramid_file(project_path, ref, key), key)
+        frames_per_block = pcm_block_frames()
+        start = block * frames_per_block
+        if block < 0 or start >= meta.total_frames:
+            raise CodedValueError("block out of range", code="invalid_waveform_request")
+        frames = min(frames_per_block, meta.total_frames - start)
+        cache_key: _PcmKey = (str(entry.abs_path), key, block)
+        hit = _PCM.get(cache_key)
+        if hit is not None:  # only compressed blocks are stored, and the key was checked live above
+            return hit
+        lock = _PCM_LOCKS.get(cache_key)
         try:
-            return _read_pcm_block_locked(entry, key, meta, start, frames, cache_key)
+            if not lock.acquire(timeout=_PCM_WAIT_SEC):
+                raise WaveformBusyError(
+                    RateLimitDecision(
+                        allowed=False, bucket=_PCM_DECODES.bucket_name, retry_after_sec=1.0
+                    )
+                )
+            try:
+                return _read_pcm_block_locked(entry, key, meta, start, frames, cache_key)
+            finally:
+                lock.release()
         finally:
-            lock.release()
-    finally:
-        # The block is cached now (or the read failed and the next waiter reads it), so the
-        # lock has done its job; a waiter already holding it re-checks the LRU.
-        _PCM_LOCKS.discard_idle(cache_key)
+            # The block is cached now (or the read failed and the next waiter reads it), so the
+            # lock has done its job; a waiter already holding it re-checks the LRU.
+            _PCM_LOCKS.discard_idle(cache_key)
 
 
 def gc_pyramids(project_path: Path, index: MediaIndex | None = None) -> int:
@@ -499,32 +510,33 @@ def gc_pyramids(project_path: Path, index: MediaIndex | None = None) -> int:
     Per-ref pruning never reaches deleted refs. The age guard protects recent
     files when a guest status poll triggers this pass. Failed passes retry.
     """
-    marker = str(project_path.resolve())
-    with _GC_LOCK:
-        if marker in _GC_DONE:
-            return 0
-        _GC_DONE.add(marker)
-    try:
-        cutoff = time.time() - GC_MIN_AGE_SEC
-        removed = 0
-        peaks = (
-            index.artifacts_dir if index is not None else _artifacts_dir(project_path)
-        ) / "peaks"
-        with hold_shared_file_lock(waveform_lock_path(peaks), timeout=PYRAMID_LOCK_TIMEOUT_SEC):
-            index = media_index(project_path)
-            live = {ref_slug(*parse_ref(ref)) for ref in (*index.refs, *index.unavailable)}
-            for path in peaks.glob("*.wfpk"):
-                match = _PYRAMID_NAME_RE.fullmatch(path.name)
-                if match is None:
-                    continue
-                if match.group(1) in live:
-                    continue
-                with contextlib.suppress(OSError):
-                    if path.stat().st_mtime < cutoff:
-                        path.unlink()
-                        removed += 1
-    except BaseException:
+    with operation(project_path.parent):
+        marker = str(project_path.resolve())
         with _GC_LOCK:
-            _GC_DONE.discard(marker)
-        raise
-    return removed
+            if marker in _GC_DONE:
+                return 0
+            _GC_DONE.add(marker)
+        try:
+            cutoff = time.time() - GC_MIN_AGE_SEC
+            removed = 0
+            peaks = (
+                index.artifacts_dir if index is not None else _artifacts_dir(project_path)
+            ) / "peaks"
+            with hold_shared_file_lock(waveform_lock_path(peaks), timeout=PYRAMID_LOCK_TIMEOUT_SEC):
+                index = media_index(project_path)
+                live = {ref_slug(*parse_ref(ref)) for ref in (*index.refs, *index.unavailable)}
+                for path in peaks.glob("*.wfpk"):
+                    match = _PYRAMID_NAME_RE.fullmatch(path.name)
+                    if match is None:
+                        continue
+                    if match.group(1) in live:
+                        continue
+                    with contextlib.suppress(OSError):
+                        if path.stat().st_mtime < cutoff:
+                            path.unlink()
+                            removed += 1
+        except BaseException:
+            with _GC_LOCK:
+                _GC_DONE.discard(marker)
+            raise
+        return removed

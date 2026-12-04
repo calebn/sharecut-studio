@@ -18,7 +18,13 @@ from typing import Any, Literal, NamedTuple
 from podcast_mcp.models import EpisodeProject, record_artifacts_dir
 from podcast_mcp.services.record.state import ROOM_TONE_DURATION_SEC
 from podcast_mcp.services.record.upload_results import UploadFileRow, UploadPartAck, UploadStatus
-from podcast_mcp.services.session_sync import cached_store, connect_session_db, sync_db_path
+from podcast_mcp.services.session_sync import (
+    cached_store,
+    connect_session_db,
+    open_store_operation,
+    store_access,
+    sync_db_path,
+)
 from podcast_mcp.util.atomic_file import atomic_write, publish_completed_file
 from podcast_mcp.util.body_limits import record_upload_max_part_bytes
 from podcast_mcp.util.coded_error import CodedError
@@ -26,6 +32,7 @@ from podcast_mcp.util.keyed_lock import KeyedLocks
 from podcast_mcp.util.progress import progress_task
 from podcast_mcp.util.sqlite_open import close_sqlite_connection, sqlite_connection_finalizer
 from podcast_mcp.util.wav import pcm_wav_header
+from podcast_mcp.util.workspace_admission import WorkspaceRef, operation, project_ref
 
 KEEPER_SAMPLE_RATE = 48_000
 JOIN_OFFSET_MAX_MS = 24 * 60 * 60 * 1000
@@ -288,11 +295,14 @@ def _valid_rollback_key(key: LandRollbackKey) -> LandRollbackKey:
     )
 
 
-def cached_record_upload_store(path: Path) -> RecordUploadStore:
+def cached_record_upload_store(
+    path: Path, *, workspace_ref: WorkspaceRef | Path | None = None
+) -> RecordUploadStore:
     store = cached_store(
         path,
         kind="record_upload",
-        factory=lambda: RecordUploadStore(path),
+        factory=lambda: RecordUploadStore(path, workspace_ref=workspace_ref),
+        workspace_ref=workspace_ref,
     )
     assert store is not None
     return store
@@ -360,27 +370,31 @@ _NOTE_LAND_ROLLBACK_FAILURE_SQL = (
 
 
 class RecordUploadStore:
-    def __init__(self, db_path: Path) -> None:
+    def __init__(self, db_path: Path, *, workspace_ref: WorkspaceRef | Path | None = None) -> None:
         self.db_path = db_path
-        db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._lock = threading.RLock()
-        self._conn = connect_session_db(db_path, schema=_SCHEMA)
-        self._connection_finalizer = sqlite_connection_finalizer(self, self._conn, lock=self._lock)
-        try:
-            with self._lock:
-                existing = {
-                    str(row["name"])
-                    for row in self._conn.execute("PRAGMA table_info(record_upload_files)")
-                }
-                for name, ddl in _FILE_COLUMN_MIGRATIONS.items():
-                    if name not in existing:
-                        self._conn.execute(
-                            f"ALTER TABLE record_upload_files ADD COLUMN {name} {ddl}"
-                        )
-        except BaseException:
-            with contextlib.suppress(BaseException):
-                self.close()
-            raise
+        with open_store_operation(db_path, workspace_ref) as admitted:
+            self._workspace_ref = admitted
+            db_path.parent.mkdir(parents=True, exist_ok=True)
+            self._lock = threading.RLock()
+            self._conn = connect_session_db(db_path, schema=_SCHEMA)
+            self._connection_finalizer = sqlite_connection_finalizer(
+                self, self._conn, lock=self._lock
+            )
+            try:
+                with self._lock:
+                    existing = {
+                        str(row["name"])
+                        for row in self._conn.execute("PRAGMA table_info(record_upload_files)")
+                    }
+                    for name, ddl in _FILE_COLUMN_MIGRATIONS.items():
+                        if name not in existing:
+                            self._conn.execute(
+                                f"ALTER TABLE record_upload_files ADD COLUMN {name} {ddl}"
+                            )
+            except BaseException:
+                with contextlib.suppress(BaseException):
+                    self.close()
+                raise
 
     def close(self) -> None:
         with self._lock:
@@ -395,7 +409,7 @@ class RecordUploadStore:
         segment_index: int,
         part_seq: int,
     ) -> str | None:
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             row = self._conn.execute(
                 """
                 SELECT sha256 FROM record_upload_parts
@@ -420,7 +434,7 @@ class RecordUploadStore:
         byte_length: int,
     ) -> bool:
         now = time.time_ns()
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             row = self._conn.execute(
                 """
                 SELECT sha256 FROM record_upload_parts
@@ -474,7 +488,7 @@ class RecordUploadStore:
         participant_id: str,
         segment_index: int,
     ) -> list[dict[str, Any]]:
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             rows = self._conn.execute(
                 """
                 SELECT part_seq, sha256, byte_length FROM record_upload_parts
@@ -507,7 +521,7 @@ class RecordUploadStore:
         """Upsert one per-file column. After land only an identical replay passes."""
         spec = _FILE_COLUMNS[column]
         key = (session_id, take_index, participant_id, segment_index)
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             row = self._conn.execute(spec.select_sql, key).fetchone()
             if row is not None and row["landed_ns"] is not None:
                 # A lost response makes the client re-send the final part:
@@ -585,7 +599,7 @@ class RecordUploadStore:
     ) -> None:
         if expected_parts < 1 or expected_parts > RECORD_UPLOAD_MAX_PARTS:
             raise RecordUploadError("invalid expected_parts")
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             existing = self._conn.execute(
                 """
                 SELECT expected_parts FROM record_upload_files
@@ -631,7 +645,7 @@ class RecordUploadStore:
         byte_length: int,
     ) -> None:
         now = time.time_ns()
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             self._conn.execute(
                 """
                 INSERT INTO record_upload_files (
@@ -672,7 +686,7 @@ class RecordUploadStore:
         expected_sha256: str | None = None,
     ) -> bool:
         now = time.time_ns()
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             cursor = self._conn.execute(
                 """
                 UPDATE record_upload_files
@@ -703,7 +717,7 @@ class RecordUploadStore:
         reason: str | None = None,
     ) -> bool:
         now = time.time_ns()
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             cursor = self._conn.execute(
                 """
                 UPDATE record_upload_files
@@ -735,7 +749,7 @@ class RecordUploadStore:
         participant_id: str,
         segment_index: int,
     ) -> UploadFileRow | None:
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             row = self._conn.execute(
                 """
                 SELECT file_sha256, byte_length, expected_parts, acked_ns,
@@ -766,7 +780,7 @@ class RecordUploadStore:
         }
 
     def tombstoned_takes(self, session_id: str) -> set[int]:
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             rows = self._conn.execute(
                 "SELECT take_index FROM record_take_tombstones WHERE session_id = ?",
                 (session_id,),
@@ -774,7 +788,7 @@ class RecordUploadStore:
         return {int(row["take_index"]) for row in rows}
 
     def take_manifest_terminal(self, session_id: str, take_index: int) -> bool:
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             part_rows = self._conn.execute(
                 """
                 SELECT DISTINCT participant_id, segment_index FROM record_upload_parts
@@ -795,7 +809,7 @@ class RecordUploadStore:
 
     def tombstone_take(self, session_id: str, take_index: int) -> None:
         now = time.time_ns()
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             already = self._conn.execute(
                 """
                 SELECT 1 FROM record_take_tombstones
@@ -843,7 +857,7 @@ class RecordUploadStore:
         participant_id: str,
         segment_index: int,
     ) -> None:
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             self._conn.execute(
                 """
                 DELETE FROM record_upload_parts
@@ -870,7 +884,7 @@ class RecordUploadStore:
         prior_json: str,
     ) -> None:
         """Persist a pending stale-ACK rollback; the first deferral wins."""
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             self._conn.execute(
                 """
                 INSERT INTO record_land_rollbacks
@@ -890,7 +904,7 @@ class RecordUploadStore:
 
     def land_rollbacks(self, *, session_id: str) -> list[dict[str, Any]]:
         """Pending rollbacks for a session, oldest first; ``raw_revision`` is stored JSON text."""
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             rows = self._conn.execute(
                 """
                 SELECT take_index, participant_id, segment_index, file_sha256, raw_rel,
@@ -904,17 +918,17 @@ class RecordUploadStore:
         return [dict(zip(row.keys(), row, strict=True)) for row in rows]
 
     def clear_land_rollback(self, key: LandRollbackKey) -> None:
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             self._conn.execute(_DELETE_LAND_ROLLBACK_SQL, key.params())
 
     def note_land_rollback_failure(self, key: LandRollbackKey, *, retry_after_ns: int) -> None:
         """Count a failed retry and hold the row back until *retry_after_ns*."""
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             self._conn.execute(_NOTE_LAND_ROLLBACK_FAILURE_SQL, (retry_after_ns, *key.params()))
 
     def clear_session_land_rollbacks(self, session_id: str) -> int:
         """Drop every deferred rollback of a room; returns how many rows were removed."""
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             cur = self._conn.execute(
                 "DELETE FROM record_land_rollbacks WHERE session_id = ?", (session_id,)
             )
@@ -956,7 +970,7 @@ class RecordUploadStore:
                 WHERE session_id = ?
                 """
             params = (session_id,)
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             part_rows = self._conn.execute(part_sql, params).fetchall()
             file_rows = self._conn.execute(file_sql, params).fetchall()
         tombstoned = self.tombstoned_takes(session_id)
@@ -1019,7 +1033,9 @@ class RecordUploadStore:
 class RecordUploadService:
     def __init__(self, project: EpisodeProject) -> None:
         self._project = project
-        self._store = cached_record_upload_store(sync_db_path(project))
+        self._store = cached_record_upload_store(
+            sync_db_path(project), workspace_ref=project_ref(project)
+        )
         record_dir = record_artifacts_dir(project.workspace_dir)
         self._root = record_dir / "uploads"
         self._acked = record_dir / "acked"
@@ -1086,7 +1102,7 @@ class RecordUploadService:
         parse_upload_index(take_index, name="take_index")
         parse_upload_index(segment_index, name="segment_index")
         seq = parse_upload_index(part_seq, name="part_seq")
-        with _ingest_lock(sid, upload_kind, pid):
+        with operation(project_ref(self._project)), _ingest_lock(sid, upload_kind, pid):
             return self._ingest_part_locked(
                 sid=sid,
                 pid=pid,
@@ -1371,22 +1387,23 @@ class RecordUploadService:
     def tombstone_take(self, session_id: str, take_index: int) -> None:
         sid = parse_session_id(session_id)
         take = parse_upload_index(take_index, name="take_index")
-        root = self._acked / sid / str(take)
-        if root.is_dir():
-            for path in root.rglob("*"):
-                if path.is_file():
-                    path.unlink(missing_ok=True)
-        parts_root = self._root / sid / str(take)
-        if parts_root.is_dir():
-            for path in parts_root.rglob("*"):
-                if path.is_file():
-                    path.unlink(missing_ok=True)
-        self._store.tombstone_take(sid, take)
+        with operation(project_ref(self._project)):
+            root = self._acked / sid / str(take)
+            if root.is_dir():
+                for path in root.rglob("*"):
+                    if path.is_file():
+                        path.unlink(missing_ok=True)
+            parts_root = self._root / sid / str(take)
+            if parts_root.is_dir():
+                for path in parts_root.rglob("*"):
+                    if path.is_file():
+                        path.unlink(missing_ok=True)
+            self._store.tombstone_take(sid, take)
 
     def revoke_room_tone(self, session_id: str, participant_id: str) -> None:
         sid = parse_session_id(session_id)
         pid = parse_participant_id(participant_id)
-        with _ingest_lock(sid, UPLOAD_KIND_ROOM_TONE, pid):
+        with operation(project_ref(self._project)), _ingest_lock(sid, UPLOAD_KIND_ROOM_TONE, pid):
             self._clear_room_tone(sid, pid)
 
     def _clear_room_tone(self, session_id: str, participant_id: str) -> None:

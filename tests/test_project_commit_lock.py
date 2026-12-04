@@ -6,6 +6,7 @@ import contextlib
 import multiprocessing as mp
 import os
 import queue
+import shutil
 import sys
 import threading
 import time
@@ -33,9 +34,12 @@ from podcast_mcp.services.document_sync.service import (
     document_server_seq,
     notify_document_changed,
 )
+from podcast_mcp.services.session_sync import SessionSyncService
 from podcast_mcp.services.session_sync.log import SyncStore
-from podcast_mcp.util import project_state
+from podcast_mcp.util import host_platform, project_state
+from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.file_locks import file_lock_holder_pid
+from podcast_mcp.util.progress import CancelledProgress
 from podcast_mcp.util.project_state import (
     LOCK_BUSY_MESSAGE,
     PROJECT_BUSY_CODE,
@@ -47,6 +51,7 @@ from podcast_mcp.util.project_state import (
     project_commit_lock_path,
 )
 from podcast_mcp.util.tool_refusal import guest_failure_detail, tool_refusal
+from podcast_mcp.util.workspace_admission import WorkspaceBusyError, exclusive_relocation, operation
 from process_helpers import observe_failed_commit_lock_attempt, reap
 from review_platform import requires_safe_failed_cleanup
 from review_platform import (
@@ -60,6 +65,253 @@ def _hold_lock(path: str, ready, release) -> None:
     with FileLock(path):
         ready.set()
         release.wait(20)
+
+
+def _operate_on_open_workspace(path: str, operation: str, ready, proceed, result) -> None:
+    workspace = ProjectWorkspace.open(path, adopt=False)
+    ready.set()
+    if not proceed.wait(20):
+        raise TimeoutError("parent did not release the workspace operation")
+    try:
+        if operation == "save":
+            workspace.project.name = "Stale writer"
+            workspace.save()
+        elif operation == "transaction":
+            workspace.mutate(
+                "before", "after", lambda project: setattr(project, "name", "Stale writer")
+            )
+        elif operation == "render":
+            with project_state.render_lock(workspace.project):
+                pass
+        elif operation == "session":
+            SessionSyncService(workspace.project).claim_client("stale-client")
+        elif operation == "document":
+            DocumentSyncService(workspace).submit(
+                DocumentCommand(
+                    type="AddComment",
+                    payload={"body": "Stale writer", "author": "stale", "timeline_start": 1.0},
+                    client_id="stale-client",
+                    role="viewer",
+                    client_seq=1,
+                )
+            )
+        else:
+            raise AssertionError(operation)
+    except (CodedError, FileNotFoundError) as exc:
+        result.put(f"refused:{getattr(exc, 'code', type(exc).__name__)}")
+    else:
+        result.put("entered")
+
+
+def _workspace_contents(folder: Path) -> dict[str, bytes | None]:
+    return {
+        str(path.relative_to(folder)): path.read_bytes() if path.is_file() else None
+        for path in folder.rglob("*")
+    }
+
+
+@pytest.mark.parametrize("operation", ["save", "transaction", "render", "session", "document"])
+@pytest.mark.parametrize("location", ["absent", "reused", "recreated"])
+def test_loaded_workspace_refuses_stale_location(minimal_project, operation, location):
+    if host_platform.syscall_kernel() not in ("nt", "linux", "darwin"):
+        pytest.skip("requires a native filesystem with independent project writers")
+    source = minimal_project.resolve()
+    if proof_root := os.environ.get("SHARECUT_PROOF_ROOT"):
+        assert source.is_relative_to(Path(proof_root).resolve())
+    original_folder = source.parent
+    relocated = original_folder.with_name("relocated")
+    original_contents = _workspace_contents(original_folder)
+    ready, proceed = _CTX.Event(), _CTX.Event()
+    result = _CTX.Queue()
+    child = _CTX.Process(
+        target=_operate_on_open_workspace,
+        args=(str(source), operation, ready, proceed, result),
+    )
+    child.start()
+    try:
+        assert ready.wait(20)
+        if location == "recreated":
+            folder_before = original_folder.stat()
+            ProjectWorkspace.create(original_folder, "Different episode")
+            assert os.path.samestat(folder_before, original_folder.stat())
+        else:
+            original_folder.rename(relocated)
+            assert not original_folder.exists()
+            if location == "reused":
+                ProjectWorkspace.create(original_folder, "Different episode")
+        prior_contents = _workspace_contents(original_folder)
+        proceed.set()
+        entered = result.get(timeout=20)
+        assert reap(child, 15)
+        assert child.exitcode == 0
+        if location != "recreated":
+            assert _workspace_contents(relocated) == original_contents
+        assert entered == "refused:project_not_found"
+        assert original_folder.exists() is (location != "absent")
+        assert _workspace_contents(original_folder) == prior_contents
+    finally:
+        proceed.set()
+        assert reap(child, 15)
+        result.close()
+
+
+def test_loaded_workspace_refuses_recycled_directory_inode(minimal_project, tmp_path):
+    if host_platform.syscall_kernel() != "linux":
+        pytest.skip("exercise the Linux allocator and statx birth time")
+    source = tmp_path / "recycled" / minimal_project.name
+    saved = minimal_project.read_bytes()
+    previous = None
+    for _ in range(64):
+        source.parent.mkdir()
+        source.write_bytes(saved)
+        info = source.parent.stat()
+        if previous is not None and os.path.samestat(info, previous[0]):
+            loaded = previous[1]
+            break
+        previous = info, ProjectWorkspace.open(source, adopt=False)
+        shutil.rmtree(source.parent)
+    else:
+        pytest.skip("the test filesystem did not recycle a directory inode")
+    with pytest.raises(FileNotFoundError):
+        loaded.reload()
+    assert source.read_bytes() == saved
+
+
+def _hold_workspace_render(path: str, ready, release) -> None:
+    workspace = ProjectWorkspace.open(path, adopt=False)
+    with project_state.render_lock(workspace.project):
+        ready.set()
+        if not release.wait(20):
+            raise TimeoutError("parent did not release the render")
+
+
+def _drain_workspace(source_ref, destination, waiting, owned, release) -> None:
+    waiting.set()
+    with exclusive_relocation(source_ref, destination):
+        owned.set()
+        if not release.wait(20):
+            raise TimeoutError("parent did not release the exclusive ownership")
+
+
+def test_exclusive_admission_drains_process_and_closes_both_paths(minimal_project, tmp_path):
+    source = ProjectWorkspace.open(minimal_project, adopt=False)
+    source_ref = source.project.workspace_ref
+    assert source_ref is not None
+    destination = tmp_path / "new location"
+    unrelated = ProjectWorkspace.create(tmp_path / "unrelated", "Unrelated project")
+    rendering, finish_render, waiting, owned, release = (_CTX.Event() for _ in range(5))
+    renderer = _CTX.Process(
+        target=_hold_workspace_render, args=(str(minimal_project), rendering, finish_render)
+    )
+    drainer = _CTX.Process(
+        target=_drain_workspace, args=(source_ref, destination, waiting, owned, release)
+    )
+    renderer.start()
+    try:
+        assert rendering.wait(20)
+        drainer.start()
+        assert waiting.wait(20)
+        assert not owned.is_set()
+        # Wait for the drainer to close admission while the existing render remains active.
+        deadline = time.monotonic() + 10
+
+        def destination_or_source_closed(location):
+            try:
+                with operation(location, timeout=0.02):
+                    return False
+            except WorkspaceBusyError:
+                return True
+            except FileNotFoundError:
+                return False  # The unreserved destination only refuses after checking admission.
+
+        while not (
+            destination_or_source_closed(source_ref) and destination_or_source_closed(destination)
+        ):
+            assert time.monotonic() < deadline
+        unrelated_ref = unrelated.project.workspace_ref
+        assert unrelated_ref is not None
+        with operation(unrelated_ref, timeout=0.02):
+            assert not owned.is_set()
+        finish_render.set()
+        assert owned.wait(15)
+        release.set()
+        assert reap(renderer, 15)
+        assert reap(drainer, 15)
+        assert renderer.exitcode == drainer.exitcode == 0
+        with operation(source_ref, timeout=0.02):
+            assert not destination.exists()
+    finally:
+        finish_render.set()
+        release.set()
+        assert reap(renderer, 15)
+        if drainer.pid is not None:
+            assert reap(drainer, 15)
+
+
+def test_exclusive_cancel_reopens_both_paths(minimal_project, tmp_path):
+    source = ProjectWorkspace.open(minimal_project, adopt=False)
+    target = ProjectWorkspace.create(tmp_path / "other project", "Other project")
+    source_ref, target_ref = source.project.workspace_ref, target.project.workspace_ref
+    assert source_ref is not None and target_ref is not None
+    rendering, finish_render = _CTX.Event(), _CTX.Event()
+    renderer = _CTX.Process(
+        target=_hold_workspace_render, args=(str(minimal_project), rendering, finish_render)
+    )
+    renderer.start()
+    try:
+        assert rendering.wait(20)
+        cancel_at = time.monotonic() + 0.2
+        with (
+            pytest.raises(CancelledProgress),
+            exclusive_relocation(
+                source_ref,
+                target_ref.path,
+                timeout=2,
+                cancel_check=lambda: time.monotonic() >= cancel_at,
+            ),
+        ):
+            pytest.fail("exclusive relocation passed a still-admitted render")
+        for ref in (source_ref, target_ref):
+            with operation(ref, timeout=0.1):
+                assert not finish_render.is_set()
+    finally:
+        finish_render.set()
+        assert reap(renderer, 15)
+
+
+@pytest.mark.parametrize("rollback", [False, True], ids=["complete", "rollback"])
+def test_exclusive_relocation_owner_reopens_only_original_instance(
+    minimal_project, tmp_path, rollback
+):
+    workspace = ProjectWorkspace.open(minimal_project, adopt=False)
+    source_ref = workspace.project.workspace_ref
+    assert source_ref is not None
+    destination = tmp_path / "destination"
+    with exclusive_relocation(source_ref, destination) as owner:
+        source_ref.path.rename(destination)
+        with pytest.raises(FileNotFoundError), owner.episode_at(source_ref.path):
+            pytest.fail("owner reopened the retired location")
+        with owner.episode_at(destination) as destination_ref:
+            reopened = ProjectWorkspace.open(destination / minimal_project.name, adopt=False)
+            assert reopened.project.workspace_ref == destination_ref
+        if rollback:
+            destination.rename(source_ref.path)
+            with owner.episode_at(source_ref.path):
+                assert (
+                    ProjectWorkspace.open(minimal_project, adopt=False).project.workspace_ref
+                    == source_ref
+                )
+    if rollback:
+        with operation(source_ref):
+            assert not destination.exists()
+    else:
+        with pytest.raises(FileNotFoundError), operation(source_ref):
+            pytest.fail("the old workspace still has admission")
+        resumed = ProjectWorkspace.open(destination / minimal_project.name, adopt=False)
+        assert resumed.project.workspace_ref == destination_ref
+        resumed.project.name = "Still writable"
+        resumed.save()
+        assert ProjectWorkspace.open(resumed.path, adopt=False).project.name == "Still writable"
 
 
 def _fake_mp3(self, wav, mp3, *, bitrate_kbps):

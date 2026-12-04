@@ -13,8 +13,15 @@ from typing import Any, cast
 from podcast_mcp.edits.comments import COMMENT_BODY_MAX
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.record.live_comments_results import LiveCommentRow
-from podcast_mcp.services.session_sync import cached_store, connect_session_db, sync_db_path
+from podcast_mcp.services.session_sync import (
+    cached_store,
+    connect_session_db,
+    open_store_operation,
+    store_access,
+    sync_db_path,
+)
 from podcast_mcp.util.sqlite_open import close_sqlite_connection, sqlite_connection_finalizer
+from podcast_mcp.util.workspace_admission import WorkspaceRef, project_ref
 
 RECORD_LIVE_COMMENT_MAX = 500
 LIVE_COMMENT_ID_PREFIX = "live-"
@@ -47,18 +54,23 @@ def parse_comment_id(value: str) -> str:
     return cid
 
 
-def cached_record_live_comment_store(path: Path) -> RecordLiveCommentStore:
+def cached_record_live_comment_store(
+    path: Path, *, workspace_ref: WorkspaceRef | Path | None = None
+) -> RecordLiveCommentStore:
     store = cached_store(
         path,
         kind="record_live_comment",
-        factory=lambda: RecordLiveCommentStore(path),
+        factory=lambda: RecordLiveCommentStore(path, workspace_ref=workspace_ref),
+        workspace_ref=workspace_ref,
     )
     assert store is not None
     return store
 
 
 def live_comment_store_for(project: EpisodeProject) -> RecordLiveCommentStore:
-    return cached_record_live_comment_store(sync_db_path(project))
+    return cached_record_live_comment_store(
+        sync_db_path(project), workspace_ref=project_ref(project)
+    )
 
 
 def upsert_live_comment(
@@ -147,19 +159,23 @@ def upsert_live_comment(
 
 
 class RecordLiveCommentStore:
-    def __init__(self, db_path: Path) -> None:
+    def __init__(self, db_path: Path, *, workspace_ref: WorkspaceRef | Path | None = None) -> None:
         self.db_path = db_path
-        db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._lock = threading.RLock()
-        self._conn = connect_session_db(db_path, schema=_SCHEMA)
-        self._connection_finalizer = sqlite_connection_finalizer(self, self._conn, lock=self._lock)
+        with open_store_operation(db_path, workspace_ref) as admitted:
+            self._workspace_ref = admitted
+            db_path.parent.mkdir(parents=True, exist_ok=True)
+            self._lock = threading.RLock()
+            self._conn = connect_session_db(db_path, schema=_SCHEMA)
+            self._connection_finalizer = sqlite_connection_finalizer(
+                self, self._conn, lock=self._lock
+            )
 
     def close(self) -> None:
         with self._lock:
             close_sqlite_connection(self._conn, self._connection_finalizer)
 
     def clear_all(self) -> None:
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             self._conn.execute("DELETE FROM record_live_comments")
 
     def upsert(
@@ -173,7 +189,7 @@ class RecordLiveCommentStore:
         author: str,
         body: str,
     ) -> Mapping[str, Any]:
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             cid = upsert_live_comment(
                 self._conn,
                 session_id=session_id,
@@ -187,7 +203,7 @@ class RecordLiveCommentStore:
         return self.get(session_id, cid) or {}
 
     def get(self, session_id: str, comment_id: str) -> LiveCommentRow | None:
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             row = self._conn.execute(
                 """
                 SELECT session_id, comment_id, take_index, recording_ms,
@@ -200,7 +216,7 @@ class RecordLiveCommentStore:
         return cast(LiveCommentRow, dict(row)) if row is not None else None
 
     def list_unlanded(self, session_id: str) -> list[dict[str, Any]]:
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             rows = self._conn.execute(
                 """
                 SELECT session_id, comment_id, take_index, recording_ms,
@@ -214,7 +230,7 @@ class RecordLiveCommentStore:
         return [dict(row) for row in rows]
 
     def ids_for_take(self, session_id: str, take_index: int) -> list[str]:
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             rows = self._conn.execute(
                 """
                 SELECT comment_id FROM record_live_comments
@@ -228,7 +244,7 @@ class RecordLiveCommentStore:
         if not comment_ids:
             return
         now_ns = time.time_ns()
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             self._conn.executemany(
                 """
                 UPDATE record_live_comments SET landed_ns = ?
@@ -241,7 +257,7 @@ class RecordLiveCommentStore:
         ids = self.ids_for_take(session_id, take_index)
         if not ids:
             return []
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             self._conn.execute(
                 """
                 DELETE FROM record_live_comments

@@ -21,6 +21,12 @@ _LOCKS: dict[Path, FileLock] = {}
 _GUARD = threading.Lock()
 
 
+def shared_file_lock_held(lock_path: Path) -> bool:
+    with _GUARD:
+        lock = _LOCKS.get(lock_path.resolve())
+    return lock is not None and lock.is_locked
+
+
 def shared_file_lock(lock_path: Path) -> FileLock:
     """Return this process's single ``FileLock`` for ``lock_path``, creating it on first use.
 
@@ -52,6 +58,11 @@ def exclusive_file_lock(lock_path: Path) -> FileLock:
     this process is refused the same way a second process is."""
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     return FileLock(str(lock_path), timeout=0, thread_local=False)
+
+
+def persistent_file_lock(lock_path: Path, *, timeout: float) -> FileLock:
+    """Create an OS-backed lock whose filename remains the same after each owner exits."""
+    return FileLock(lock_path, timeout=timeout, preserve_lock_file=True, fallback_to_soft=False)
 
 
 @contextmanager

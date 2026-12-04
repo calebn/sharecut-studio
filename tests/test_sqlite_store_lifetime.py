@@ -339,3 +339,55 @@ def test_registry_replacement_retains_cleanup_for_failed_old_close(
             connection.execute("SELECT 1")
     with closing(SqliteShareRegistry(tmp_path / "registry.sqlite")) as reopened:
         assert reopened.recording_key_secret() == secret
+
+
+def test_workspace_rotation_rejects_open_stores_and_fresh_open_uses_current_generation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.util import workspace_admission
+
+    monkeypatch.setattr(workspace_admission, "_authority_root", lambda: tmp_path / "authority")
+    workspace = tmp_path / "episode"
+    path = workspace / "artifacts" / "session" / "sync.db"
+    with workspace_admission.creation(workspace) as original:
+        workspace.mkdir()
+
+    sync = cached_sync_store(path, workspace_ref=original)
+    participants = RecordParticipantStore(path, workspace_ref=original)
+    comments = RecordLiveCommentStore(path, workspace_ref=original)
+    uploads = RecordUploadStore(path, workspace_ref=original)
+    sync.put_snapshot(1, {"original": True})
+
+    with workspace_admission.creation(workspace) as replacement:
+        pass
+    assert original != replacement
+
+    with pytest.raises(FileNotFoundError):
+        cached_sync_store(path, workspace_ref=original)
+    with pytest.raises(FileNotFoundError):
+        sync.put_snapshot(2, {"stale": True})
+    with pytest.raises(FileNotFoundError):
+        participants.mint(session_id="room", share_id="share")
+    with pytest.raises(FileNotFoundError):
+        comments.clear_all()
+    with pytest.raises(FileNotFoundError):
+        uploads.tombstone_take("room", 1)
+
+    absent_db = workspace / "unused" / "sync.db"
+    for store_type in (
+        SyncStore,
+        RecordParticipantStore,
+        RecordLiveCommentStore,
+        RecordUploadStore,
+    ):
+        with pytest.raises(FileNotFoundError):
+            store_type(absent_db, workspace_ref=original)
+    assert not absent_db.parent.exists()
+
+    fresh = cached_sync_store(path, workspace_ref=replacement)
+    assert fresh is cached_sync_store(path)
+    assert fresh is not sync
+    snapshot = fresh.get_snapshot()
+    assert snapshot is not None and snapshot["original"] is True
+    for store in (sync, participants, comments, uploads, fresh):
+        store.close()

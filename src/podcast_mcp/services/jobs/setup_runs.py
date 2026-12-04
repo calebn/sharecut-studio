@@ -6,7 +6,7 @@ import asyncio
 import logging
 import threading
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +17,7 @@ from podcast_mcp import settings
 from podcast_mcp.engines.onnx_session import OnnxOverrideUnsupportedError
 from podcast_mcp.models import EpisodeProject, TrackRole, load_project
 from podcast_mcp.services.jobs import LIVE_JOB_STATUSES, JobManager, JobSlotBusyError
+from podcast_mcp.services.jobs.job import Job
 from podcast_mcp.services.pipeline import (
     config_store,
     ensure_whisper_cached_for_run,
@@ -29,6 +30,7 @@ from podcast_mcp.util import host_platform
 from podcast_mcp.util.atomic_file import atomic_write
 from podcast_mcp.util.file_locks import hold_shared_file_lock
 from podcast_mcp.util.model_missing import ModelMissing
+from podcast_mcp.util.workspace_admission import WorkspaceRef, operation
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +40,7 @@ _POLL_SECONDS = 2.0
 class SetupRun(BaseModel):
     path: Path
     created_at: str
+    generation: str | None = None
     config: dict[str, Any]
     skip_steps: list[str] | None
     unattended: bool
@@ -135,6 +138,10 @@ class SetupRunQueue:
 
     def enqueue(self, project_path: Path) -> bool:
         path = project_path.resolve()
+        with operation(path.parent) as workspace:
+            return self._enqueue_admitted(path, workspace.generation)
+
+    def _enqueue_admitted(self, path: Path, generation: str) -> bool:
         project = load_project(path)
         if (
             not _needs_transcription(project)
@@ -149,6 +156,7 @@ class SetupRunQueue:
         intent = SetupRun(
             path=path,
             created_at=project.created_at,
+            generation=generation,
             config=working.config,
             skip_steps=(
                 skip_steps_from_enabled(working.enabled_steps)
@@ -161,7 +169,14 @@ class SetupRunQueue:
         with hold_shared_file_lock(self.path.with_suffix(".lock"), timeout=2):
             self._parked.pop(path, None)
             entries = self._read()
-            existing = next((entry for entry in entries if entry.path == path), None)
+            existing = next(
+                (
+                    entry
+                    for entry in entries
+                    if (entry.path, entry.generation) == (path, generation)
+                ),
+                None,
+            )
             if existing is not None:
                 return self._owns(existing)
             downloading_model = self._downloading_whisper_model()
@@ -175,10 +190,12 @@ class SetupRunQueue:
                 )
             elif _models_ready(run):
                 return False
-            self._replace([*entries, intent])
+            self._replace([*(entry for entry in entries if entry.path != path), intent])
         return True
 
-    def moved(self, old_project: Path, new_project: Path) -> None:
+    def moved(
+        self, old_project: Path, new_project: Path, *, source: WorkspaceRef | None = None
+    ) -> None:
         """Follow an episode Studio moved: queued runs that name its old project file name the new one.
 
         The episode's own run follows, and so does its park. When this Studio was launched on
@@ -188,19 +205,26 @@ class SetupRunQueue:
         old, new = old_project.resolve(), new_project.resolve()
         launched_here = self._launch_project == old
 
-        def follow_path(path: Path) -> Path:
-            return new if path == old else path
-
-        def follow_launch(path: Path | None) -> Path | None:
-            return new if launched_here and path == old else path
-
-        with hold_shared_file_lock(self.path.with_suffix(".lock"), timeout=2):
+        admission = operation(new.parent, timeout=2) if source is not None else nullcontext()
+        with admission as target, hold_shared_file_lock(self.path.with_suffix(".lock"), timeout=2):
             entries = self._read()
             followed = [
                 entry.model_copy(
                     update={
-                        "path": follow_path(entry.path),
-                        "launch_project": follow_launch(entry.launch_project),
+                        "path": new if entry.path == old else entry.path,
+                        "generation": (
+                            target.generation
+                            if target is not None
+                            and source is not None
+                            and entry.path == old
+                            and entry.generation == source.generation
+                            else entry.generation
+                        ),
+                        "launch_project": (
+                            new
+                            if launched_here and entry.launch_project == old
+                            else entry.launch_project
+                        ),
                     }
                 )
                 for entry in entries
@@ -220,7 +244,8 @@ class SetupRunQueue:
                 [
                     queued
                     for queued in self._read()
-                    if (queued.path, queued.created_at) != (entry.path, entry.created_at)
+                    if (queued.path, queued.created_at, queued.generation)
+                    != (entry.path, entry.created_at, entry.generation)
                 ]
             )
 
@@ -235,38 +260,24 @@ class SetupRunQueue:
                 continue
             epoch = self._model_epoch()
             try:
-                project = load_project(entry.path)
+                with operation(entry.path.parent, timeout=0) as workspace:
+                    if workspace.generation != entry.generation:
+                        # Legacy queue records have no generation and need a fresh enqueue.
+                        self._parked.pop(entry.path, None)
+                        self._remove(entry)
+                        continue
+                    job = self._start_entry(entry, epoch, stop)
             except FileNotFoundError:
                 if entry.path.parent.is_dir():
                     self._parked.pop(entry.path, None)
                     self._remove(entry)
                 continue
-            except (OSError, ValueError):
+            except (OSError, Timeout, ValueError):
                 continue
-            if project.created_at != entry.created_at or not _needs_transcription(project):
-                self._parked.pop(entry.path, None)
-                self._remove(entry)
-                continue
-            if self._parked.get(entry.path) == epoch:
-                continue
-            run = self._resolve_model(entry, self._downloading_whisper_model())
-            try:
-                if not _models_ready(run):
-                    continue
-            except OnnxOverrideUnsupportedError:
-                # The pipeline job reports the refusal before it opens a model.
-                pass
-            if stop.is_set():
-                return
-            try:
-                job = self.jobs.start(
-                    entry.path,
-                    config=run.config,
-                    skip_steps=entry.skip_steps,
-                    unattended=entry.unattended,
-                )
             except JobSlotBusyError:
                 return
+            if job is None:
+                continue
             while job.status in LIVE_JOB_STATUSES:
                 if stop.wait(_POLL_SECONDS):
                     return
@@ -276,6 +287,32 @@ class SetupRunQueue:
                 self._parked.pop(entry.path, None)
                 self._remove(entry)
             return
+
+    def _start_entry(
+        self, entry: SetupRun, epoch: tuple[str | None, str | None], stop: threading.Event
+    ) -> Job | None:
+        project = load_project(entry.path)
+        if project.created_at != entry.created_at or not _needs_transcription(project):
+            self._parked.pop(entry.path, None)
+            self._remove(entry)
+            return None
+        if self._parked.get(entry.path) == epoch:
+            return None
+        run = self._resolve_model(entry, self._downloading_whisper_model())
+        try:
+            if not _models_ready(run):
+                return None
+        except OnnxOverrideUnsupportedError:
+            # The pipeline job reports the refusal before it opens a model.
+            pass
+        if stop.is_set():
+            return None
+        return self.jobs.start(
+            entry.path,
+            config=run.config,
+            skip_steps=entry.skip_steps,
+            unattended=entry.unattended,
+        )
 
     def _run(self, stop: threading.Event) -> None:
         while not stop.wait(_POLL_SECONDS):

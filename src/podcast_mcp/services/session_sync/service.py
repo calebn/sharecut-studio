@@ -33,6 +33,7 @@ from podcast_mcp.services.session_sync.log import (
     cached_sync_store,
     cached_sync_store_if_exists,
     cross_process_command,
+    store_workspace,
 )
 from podcast_mcp.services.session_sync.presence_delta import (
     get_roster_tracker,
@@ -48,6 +49,7 @@ from podcast_mcp.services.session_sync.snapshot import (
 )
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.keyed_lock import KeyedLocks
+from podcast_mcp.util.workspace_admission import WorkspaceRef, operation, project_ref
 
 _SEQ = itertools.count(1)
 
@@ -176,20 +178,23 @@ def sync_db_path(project: EpisodeProject) -> Path:
     return sync_db_path_for_workspace(project.workspace_path())
 
 
-def _open_store(path: Path) -> SyncStore:
+def _open_store(path: Path, workspace_ref: WorkspaceRef | Path | None = None) -> SyncStore:
     """Cached sync.db store at ``path``; creates the file."""
-    return cached_sync_store(path, table_prefix="", enforce_command_ids=True)
+    return cached_sync_store(path, enforce_command_ids=True, workspace_ref=workspace_ref)
 
 
-def _existing_store_at(path: Path) -> SyncStore | None:
+def _existing_store_at(
+    path: Path, workspace_ref: WorkspaceRef | Path | None = None
+) -> SyncStore | None:
     """Cached sync.db store at ``path`` without creating it (meta reads)."""
-    return cached_sync_store_if_exists(path, table_prefix="", enforce_command_ids=True)
+    return cached_sync_store_if_exists(path, enforce_command_ids=True, workspace_ref=workspace_ref)
 
 
 def _store_for(project: EpisodeProject, *, create: bool = False) -> SyncStore | None:
     """Return the project store. Does not create sync.db until ``create``."""
     path = sync_db_path(project)
-    return _open_store(path) if create else _existing_store_at(path)
+    open_store = _open_store if create else _existing_store_at
+    return open_store(path, project_ref(project))
 
 
 def next_client_seq() -> int:
@@ -229,9 +234,11 @@ def _missing_session_meta(path: str) -> dict[str, Any]:
     return {"path": path, "mtime_ns": 0, "size": 0, "exists": False, "server_seq": 0}
 
 
-def _applied_session_snapshot(resolved: Path) -> dict[str, Any] | None:
+def _applied_session_snapshot(
+    resolved: Path, workspace_ref: WorkspaceRef | Path | None = None
+) -> dict[str, Any] | None:
     """Snapshot row of the sync.db at resolved path ``resolved``; ``None`` when missing or empty."""
-    store = _existing_store_at(resolved)
+    store = _existing_store_at(resolved, workspace_ref)
     snap = store.get_snapshot() if store is not None else None
     return None if _is_empty_authority(snap) else snap
 
@@ -239,7 +246,7 @@ def _applied_session_snapshot(resolved: Path) -> dict[str, Any] | None:
 def _read_session_meta(db_path: Path) -> dict[str, Any]:
     resolved = resolve_meta_path(db_path)
     path = str(resolved)
-    snap = _applied_session_snapshot(resolved)
+    snap = _applied_session_snapshot(resolved, store_workspace(db_path, None))
     if snap is None:
         return _missing_session_meta(path)
     return {
@@ -251,7 +258,9 @@ def _read_session_meta(db_path: Path) -> dict[str, Any]:
     }
 
 
-def session_server_seq_at(db_path: Path) -> int | None:
+def session_server_seq_at(
+    db_path: Path, *, workspace_ref: WorkspaceRef | Path | None = None
+) -> int | None:
     """Committed sync.db ``server_seq`` at ``db_path``: 0 when missing or empty, ``None``
     when unreadable (unlike ``session_meta_at``, which reports an error as seq 0).
 
@@ -259,7 +268,9 @@ def session_server_seq_at(db_path: Path) -> int | None:
     The caller must pass a path it has already authorized."""
 
     def _read() -> int:
-        snap = _applied_session_snapshot(resolve_meta_path(db_path))
+        snap = _applied_session_snapshot(
+            resolve_meta_path(db_path), store_workspace(db_path, workspace_ref)
+        )
         return int(snap.get("server_seq") or 0) if snap is not None else 0
 
     return best_effort_meta(_read, None, what="session server_seq", path=db_path)
@@ -351,6 +362,9 @@ class SessionSyncService:
         # Hub key: workspace root (stable across EpisodeProject reloads)
         self._project_key = str(project.workspace_path())
 
+    def _workspace(self) -> WorkspaceRef | Path:
+        return project_ref(self.project)
+
     @property
     def store(self) -> SyncStore:
         if self._store is None:
@@ -399,7 +413,8 @@ class SessionSyncService:
         return snap
 
     def meta(self) -> dict[str, Any]:
-        return session_meta_at(sync_db_path(self.project))
+        with operation(self._workspace()):
+            return session_meta_at(sync_db_path(self.project))
 
     def publish_cross_process_head(self, after: int | None = None) -> dict[str, Any] | None:
         """Fan out rows another process committed to sync.db (#695).
@@ -415,6 +430,10 @@ class SessionSyncService:
         check then applies an agent's command even when a viewer row is the head. Returns
         the event, or ``None`` when there is no foreign row to report.
         """
+        with operation(self._workspace()):
+            return self._publish_cross_process_head(after)
+
+    def _publish_cross_process_head(self, after: int | None) -> dict[str, Any] | None:
         store = self._store_optional()
         if store is None:
             return None
@@ -445,6 +464,10 @@ class SessionSyncService:
 
     def submit(self, command: SyncCommand) -> dict[str, Any]:
         """Append command, materialize snapshot, fanout. Idempotent on client_seq."""
+        with operation(self._workspace()):
+            return self._submit(command)
+
+    def _submit(self, command: SyncCommand) -> dict[str, Any]:
         if command.client_seq is not None and command.client_seq <= 0:
             raise CodedValueError(
                 "explicit client_seq must be positive", code="sync_client_seq_invalid"
@@ -529,12 +552,13 @@ class SessionSyncService:
         never ``snapshot()`` (no need to materialize or flatten the durable snapshot for a
         presence-only run). ``live_rows`` reuses rows this commit already read instead of
         re-reading ``store.list_clients()``."""
-        if live_rows is not None:
-            return get_roster_tracker().events(self._project_key, live_rows)
-        store = self._store_optional()
-        if store is None:
-            return []
-        return get_roster_tracker().events(self._project_key, store.list_clients())
+        with operation(self._workspace()):
+            if live_rows is not None:
+                return get_roster_tracker().events(self._project_key, live_rows)
+            store = self._store_optional()
+            if store is None:
+                return []
+            return get_roster_tracker().events(self._project_key, store.list_clients())
 
     def _on_presence_fanout_failure(self) -> None:
         """Log a failed presence fan-out (call from inside an ``except`` block) and drop
@@ -587,13 +611,14 @@ class SessionSyncService:
         nothing changed, a client just missed a delta (a stale/unknown version) and needs
         to resync. Without a base the tracker reads the live rows at a bumped version
         (``PresenceRosterTracker.roster``)."""
-        store = self._store_optional()
+        with operation(self._workspace()):
+            store = self._store_optional()
 
-        def _live_rows() -> list[dict[str, Any]]:
-            return store.list_clients() if store is not None else []
+            def _live_rows() -> list[dict[str, Any]]:
+                return store.list_clients() if store is not None else []
 
-        rows, version = get_roster_tracker().roster(self._project_key, _live_rows)
-        return presence_roster_event(rows, roster_version=version)
+            rows, version = get_roster_tracker().roster(self._project_key, _live_rows)
+            return presence_roster_event(rows, roster_version=version)
 
     def _touch_and_fanout(
         self,
@@ -618,12 +643,14 @@ class SessionSyncService:
         return {"ok": True, **event, "snapshot": snap, "command": command.to_row()}
 
     def claim_client(self, client_id: str) -> int:
-        return self.store.claim_client(client_id)
+        with operation(self._workspace()):
+            return self.store.claim_client(client_id)
 
     def remove_client(self, client_id: str, *, generation: int | None = None) -> None:
-        store = self._store_optional()
-        if store is not None and store.remove_client(client_id, generation=generation):
-            self._fanout_presence_after_commit()
+        with operation(self._workspace()):
+            store = self._store_optional()
+            if store is not None and store.remove_client(client_id, generation=generation):
+                self._fanout_presence_after_commit()
 
     # --- Convenience builders (agent / CLI / play) ---
 

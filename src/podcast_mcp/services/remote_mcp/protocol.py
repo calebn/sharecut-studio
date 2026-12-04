@@ -41,6 +41,7 @@ from podcast_mcp.util.progress import (
     set_guest_progress_context,
 )
 from podcast_mcp.util.tool_refusal import crash_tool_result, refusal_tool_result, tool_refusal
+from podcast_mcp.util.workspace_admission import operation, project_ref
 
 logger = logging.getLogger(__name__)
 
@@ -194,7 +195,8 @@ def _dispatch(
         set_guest_progress_context(token=ctx.token, mcp_context=mcp_ctx)
         try:
             try:
-                result = call_tool(name, arguments)
+                with operation(project_ref(ctx.workspace.project)):
+                    result = call_tool(name, arguments)
             except Exception as exc:
                 return _tool_failure(req_id, name, exc)
             text = result if isinstance(result, str) else json.dumps(result, indent=2, default=str)

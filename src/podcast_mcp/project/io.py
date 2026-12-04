@@ -14,6 +14,7 @@ from podcast_mcp.models.episode import (
 from podcast_mcp.project.store import ProjectStore, TranscriptVocabularyState
 from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedValueError
+from podcast_mcp.util.workspace_admission import copying, operation
 
 log = logging.getLogger(__name__)
 
@@ -56,19 +57,22 @@ def adopt_retired_entry_file(location: Path | str, *, require_utf8: bool = False
     retired = entry.with_name(RETIRED_PROJECT_FILENAME)
     if not retired.is_file():
         return entry
-    if entry.exists():
-        _warn_if_retired_is_newer(entry, retired)
-        return entry
-    if require_utf8:
-        ensure_utf8_path(entry)
-    try:
-        os.rename(retired, entry)
-    except OSError as exc:
+    with operation(entry.parent):
         if entry.exists():
+            _warn_if_retired_is_newer(entry, retired)
             return entry
-        raise _retired_name_refusal() from exc
-    log.info("renamed %s to %s", retired, entry)
-    return entry
+        if not retired.is_file():
+            return entry
+        if require_utf8:
+            ensure_utf8_path(entry)
+        try:
+            os.rename(retired, entry)
+        except OSError as exc:
+            if entry.exists():
+                return entry
+            raise _retired_name_refusal() from exc
+        log.info("renamed %s to %s", retired, entry)
+        return entry
 
 
 def _warn_if_retired_is_newer(entry: Path, retired: Path) -> None:
@@ -139,15 +143,16 @@ def read_transcript_vocabulary_state(path: Path | str) -> TranscriptVocabularySt
 def rewrite_workspace_dir(project_file: Path, *, name: str | None = None) -> Path:
     """Point ``meta.workspace_dir`` at the directory that contains *project_file*; *name* renames the episode."""
     path = Path(project_file)
-    data = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(data, dict):
-        raise ValueError(f"episode project must be a JSON object: {path}")
-    meta = data.setdefault("meta", {})
-    meta["workspace_dir"] = str(path.parent.resolve())
-    if name is not None:
-        meta["name"] = name
-    write_json_atomic(path, data)
-    return path
+    with operation(path.parent):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError(f"episode project must be a JSON object: {path}")
+        meta = data.setdefault("meta", {})
+        meta["workspace_dir"] = str(path.parent.resolve())
+        if name is not None:
+            meta["name"] = name
+        write_json_atomic(path, data)
+        return path
 
 
 def copy_relocated_workspace(
@@ -164,22 +169,21 @@ def copy_relocated_workspace(
 
     The source is only written to by adopting its retired entry name, which runs first.
     """
-    src_file = require_episode_project_file(src_project)
-    src_ws = src_file.parent.resolve()
+    src_ws = resolve_project_path(src_project).parent
     dest_ws = dest_workspace.expanduser().resolve()
     if dest_ws.exists() and dest_ws.samefile(src_ws):
         raise ValueError("output workspace must not be the source project")
     if dest_ws == src_ws or src_ws in dest_ws.parents:
         raise ValueError("output workspace must not be inside the source project")
     dest_file = dest_ws / EPISODE_PROJECT_FILENAME
-    if dest_ws.exists() and not (dest_ws.is_dir() and not any(dest_ws.iterdir())):
-        raise FileExistsError(f"workspace already exists: {dest_ws}")
-    dest_ws.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(
-        src_ws,
-        dest_ws,
-        ignore=shutil.ignore_patterns(*ignore),
-        symlinks=True,
-        dirs_exist_ok=True,
-    )
-    return rewrite_workspace_dir(dest_file, name=name)
+    with copying(src_ws, dest_ws):
+        require_episode_project_file(src_project)
+        dest_ws.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(
+            src_ws,
+            dest_ws,
+            ignore=shutil.ignore_patterns(*ignore),
+            symlinks=True,
+            dirs_exist_ok=True,
+        )
+        return rewrite_workspace_dir(dest_file, name=name)

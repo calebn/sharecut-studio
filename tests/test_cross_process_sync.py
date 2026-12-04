@@ -798,3 +798,19 @@ def test_app_shutdown_stops_the_cross_process_watchers(minimal_project):
 
     assert not cross_process_bridge().watching(key)
     lease.release()  # no-op
+
+
+def test_watcher_refuses_reused_workspace_generation(minimal_project):
+    from podcast_mcp.project.store import WriteGrantKind, write_grant
+
+    original = ProjectWorkspace.open(minimal_project)
+    watcher = CrossProcessWatcher(original, interval=10.0)
+    with write_grant(WriteGrantKind.LEGACY_CLI):
+        replacement = ProjectWorkspace.create(original.project.workspace_path(), "Replacement")
+    SessionSyncService(replacement.project).submit_control("SetPlayhead", {"playhead_sec": 1.0})
+    fresh = CrossProcessWatcher(replacement, interval=10.0)
+
+    assert fresh.planes[0].read_seq() == 1
+    assert all(plane.read_seq() is None for plane in watcher.planes)
+    with pytest.raises(FileNotFoundError):
+        watcher._publish_document_head(None)

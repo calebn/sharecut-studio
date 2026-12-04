@@ -53,6 +53,7 @@ from podcast_mcp.services.document_sync import (
     parse_view_projection,
 )
 from podcast_mcp.services.session_sync import is_loopback_host
+from podcast_mcp.util.workspace_admission import WorkspaceRef, operation, project_ref
 
 log = logging.getLogger(__name__)
 
@@ -332,24 +333,23 @@ def move_project_folder(
             jobs=getattr(app.state, "jobs", None),
             caller_client_id=body.client_id,
             serve=(lambda target: set_served_project(app, target)) if pinned else (lambda _t: None),
+            on_moved=lambda old, new, source: _follow_setup_runs(app, old, new, source),
         )
     except MovePartial as exc:
-        _follow_setup_runs(app, path, exc.project_path)
         detail = {"detail": str(exc), "project_path": str(exc.project_path)}
         raise coded_http_error(409, detail, code=exc.code) from exc
     except MoveRefused as exc:
         raise coded_http_error(_MOVE_STATUS.get(exc.code, 409), str(exc), code=exc.code) from exc
-    _follow_setup_runs(app, moved.previous_path, moved.project_path)
     return {"project_path": str(moved.project_path), "previous_path": str(moved.previous_path)}
 
 
-def _follow_setup_runs(app: Any, old: Path, new: Path) -> None:
+def _follow_setup_runs(app: Any, old: Path, new: Path, source: WorkspaceRef | None) -> None:
     """Point a queued first run at the moved episode (#4088); the move itself already stands."""
     queue = getattr(app.state, "setup_runs", None)
     if queue is None:
         return
     try:
-        queue.moved(old, new)
+        queue.moved(old, new, source=source)
     except Exception:
         log.warning("Could not move the queued setup run of %s", old, exc_info=True)
 
@@ -473,24 +473,25 @@ def get_audio(
     if review_version_id:
         transport_kind = f"review:{review_version_id}"
         transport_track = None
-    try:
-        transport = resolve_viewer_transport(
-            ws,
-            kind=transport_kind,
-            track_id=transport_track,
-            source_id=source_id,
-            rerender=rerender,
-        )
-    except ValueError as exc:
-        raise bad_request_error(exc) from exc
-    except KeyError as exc:
-        raise coded_exception_error(404, exc, code="audio_source_unknown") from exc
-    except FileNotFoundError as exc:
-        raise coded_exception_error(404, exc, code="audio_file_missing") from exc
-    except ProjectMergeConflict as exc:
-        # The premix re-render's save collided with a concurrent edit; nothing was saved.
-        raise coded_exception_error(409, exc, code="project_merge_conflict") from exc
-    response = audio_file_response(transport.path, request=request)
+    with operation(project_ref(ws.project)) as workspace:
+        try:
+            transport = resolve_viewer_transport(
+                ws,
+                kind=transport_kind,
+                track_id=transport_track,
+                source_id=source_id,
+                rerender=rerender,
+            )
+        except ValueError as exc:
+            raise bad_request_error(exc) from exc
+        except KeyError as exc:
+            raise coded_exception_error(404, exc, code="audio_source_unknown") from exc
+        except FileNotFoundError as exc:
+            raise coded_exception_error(404, exc, code="audio_file_missing") from exc
+        except ProjectMergeConflict as exc:
+            # The premix re-render's save collided with a concurrent edit; nothing was saved.
+            raise coded_exception_error(409, exc, code="project_merge_conflict") from exc
+        response = audio_file_response(transport.path, request=request, workspace=workspace)
     if transport.render_busy:
         # Refresh lost the render-lock race; this is the file already on disk.
         response.headers["X-Sharecut-Render-Busy"] = "1"

@@ -22,6 +22,7 @@ from podcast_mcp.util.hashing import short_digest
 from podcast_mcp.util.process import run
 from podcast_mcp.util.project_state import RENDER_LOCK_TIMEOUT_SEC, snapshot_project
 
+from .play_cache import _with_workspace
 from .play_pending import _PENDING_SIDES, _PlayPending, _window_render_lock
 from .session_hear_results import (
     SessionHearCurrentSide,
@@ -54,6 +55,7 @@ def _digest(*parts: Any) -> str:
 
 
 class _PlaySession(_PlayPending):
+    @_with_workspace
     def hear_session_suggestion(
         self,
         row: SessionSuggestion,

@@ -18,6 +18,7 @@ from starlette.background import BackgroundTask
 from podcast_mcp.gui.pinned_file_response import PinnedFileResponse
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import PendingPreviewSpan, PlayService, TransportPath
+from podcast_mcp.util.workspace_admission import WorkspaceRef, retain_operation
 
 
 def resolve_viewer_audio(
@@ -102,6 +103,7 @@ def pinned_audio_response(
     *,
     request: Request | None = None,
     cache: bool = True,
+    workspace: WorkspaceRef | None = None,
     on_release: Callable[[], None] | None = None,
     **kwargs: Any,
 ) -> PinnedFileResponse | Response:
@@ -109,16 +111,28 @@ def pinned_audio_response(
 
     *on_release* runs once streaming ends. When nothing will stream (the pin fails, a 304 is
     returned, or header setup raises), the descriptor is closed and *on_release* runs here.
+    The workspace admission, when supplied, also lasts until that descriptor is closed.
     """
+    release_workspace: Callable[[], None] | None = None
+
+    def release() -> None:
+        try:
+            if release_workspace is not None:
+                release_workspace()
+        finally:
+            if on_release is not None:
+                on_release()
+
     try:
+        if workspace is not None:
+            release_workspace = retain_operation(workspace)
         response = PinnedFileResponse(
             path,
-            background=BackgroundTask(on_release) if on_release is not None else None,
+            background=BackgroundTask(release) if workspace or on_release else None,
             **kwargs,
         )
     except BaseException:
-        if on_release is not None:
-            on_release()
+        release()
         raise
     not_modified: dict[str, str] | None = None
     try:
@@ -133,13 +147,11 @@ def pinned_audio_response(
                 response.headers.update(headers)
     except BaseException:
         response.close()
-        if on_release is not None:
-            on_release()
+        release()
         raise
     if not_modified is not None:
         response.close()
-        if on_release is not None:
-            on_release()
+        release()
         return Response(status_code=304, headers=not_modified)
     return response
 
@@ -149,11 +161,13 @@ def audio_file_response(
     *,
     filename: str | None = None,
     request: Request | None = None,
+    workspace: WorkspaceRef | None = None,
 ) -> PinnedFileResponse | Response:
     """Stream a WAV with Range + ETag so waveform byte ranges can be cached."""
     return pinned_audio_response(
         path,
         request=request,
+        workspace=workspace,
         media_type="audio/wav",
         filename=filename or path.name,
         content_disposition_type="inline",

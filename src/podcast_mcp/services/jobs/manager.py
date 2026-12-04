@@ -56,6 +56,7 @@ from podcast_mcp.util.export_marker import export_in_progress
 from podcast_mcp.util.model_missing import ModelMissing, failure_text
 from podcast_mcp.util.progress import CancelledProgress, bind_progress
 from podcast_mcp.util.project_state import file_revision
+from podcast_mcp.util.workspace_admission import lease_worker, operation
 
 logger = logging.getLogger(__name__)
 
@@ -660,46 +661,50 @@ class JobManager:
         with self._catalog._lock:
             if self._catalog._job is not None and self._catalog._job.status in LIVE_JOB_STATUSES:
                 raise JobSlotBusyError(SLOT_BUSY)
-        if validate is not None:
-            validate()
-        with self._model_removal_lock, self._catalog._lock:
-            if self._catalog._job is not None and self._catalog._job.status in LIVE_JOB_STATUSES:
-                raise JobSlotBusyError(SLOT_BUSY)
-            current = self._catalog._job
-            if current is not None and current.status in TERMINAL_JOB_STATUSES:
-                self._catalog._archive_job(current)
-            job = Job(
-                id=uuid.uuid4().hex[:12],
-                project_path=str(project_path.resolve()),
-                from_step=from_step,
-                only_step=only_step,
-                kind=kind,
-                label=label,
-                skip_steps=list(skip_steps or []),
-                unattended=unattended,
-                config=copy.deepcopy(config),
-                _retry_source=retry_source,
-                retry_of=retry_of,
-            )
-            self._catalog._job = job
+        with operation(project_path.parent) as workspace:
+            if validate is not None:
+                validate()
+            with self._model_removal_lock, self._catalog._lock:
+                if (
+                    self._catalog._job is not None
+                    and self._catalog._job.status in LIVE_JOB_STATUSES
+                ):
+                    raise JobSlotBusyError(SLOT_BUSY)
+                current = self._catalog._job
+                if current is not None and current.status in TERMINAL_JOB_STATUSES:
+                    self._catalog._archive_job(current)
+                job = Job(
+                    id=uuid.uuid4().hex[:12],
+                    project_path=str(project_path.resolve()),
+                    from_step=from_step,
+                    only_step=only_step,
+                    kind=kind,
+                    label=label,
+                    skip_steps=list(skip_steps or []),
+                    unattended=unattended,
+                    config=copy.deepcopy(config),
+                    _retry_source=retry_source,
+                    retry_of=retry_of,
+                )
+                self._catalog._job = job
 
-        thread = threading.Thread(
-            target=self._run_job,
-            args=(job,),
-            daemon=True,
-            name=f"pipeline-job-{job.id}",
-        )
-        try:
-            thread.start()
-        except Exception:
-            with job._lock:
-                job.status = "error"
-                job.finished_at = time.monotonic()
-            with self._catalog._lock:
-                if self._catalog._job is job:
-                    self._catalog._job = current
-            raise
-        return job
+            try:
+                with lease_worker(workspace, self._run_job) as run:
+                    threading.Thread(
+                        target=run,
+                        args=(job,),
+                        daemon=True,
+                        name=f"pipeline-job-{job.id}",
+                    ).start()
+            except Exception:
+                with job._lock:
+                    job.status = "error"
+                    job.finished_at = time.monotonic()
+                with self._catalog._lock:
+                    if self._catalog._job is job:
+                        self._catalog._job = current
+                raise
+            return job
 
     def _run_job(self, job: Job) -> None:
         with history_author(SYSTEM_AUTHOR):

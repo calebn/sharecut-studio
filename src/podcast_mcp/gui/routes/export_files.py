@@ -27,6 +27,7 @@ from podcast_mcp.services.document import (
     plan_archive,
 )
 from podcast_mcp.util.coded_error import CodedFileNotFoundError, guest_message_for_code
+from podcast_mcp.util.workspace_admission import operation, project_ref, retain_operation
 from podcast_mcp.util.zip_stream import stored_zip_chunks
 
 EXPORT_RUNNING = guest_message_for_code("export_running")
@@ -102,28 +103,30 @@ def download_exported_file(
     must match the file as it is now. For an audio file *acquire_slot* takes the caller's stream slot (it
     raises when none is free; a HEAD takes none) and the slot is released when the download ends.
     """
-    if request.app.state.jobs.export_running(ws):
-        raise coded_http_error(409, EXPORT_RUNNING, code="export_running")
-    found = _open_listed(ws, file_id, host_files=host_files)
-    if ticket_version is not None:
-        export_ticket.require_unchanged(ticket_version, found.version)
-    slot = (
-        acquire_slot()
-        if acquire_slot is not None and found.kind == "audio" and request.method != "HEAD"
-        else None
-    )
-    try:
-        return pinned_audio_response(
-            found.path,
-            request=request,
-            media_type=found.media_type,
-            filename=found.path.name,
-            content_disposition_type="attachment",
-            headers=_DOWNLOAD_HEADERS,
-            on_release=slot,
+    with operation(project_ref(ws.project)) as workspace:
+        if request.app.state.jobs.export_running(ws):
+            raise coded_http_error(409, EXPORT_RUNNING, code="export_running")
+        found = _open_listed(ws, file_id, host_files=host_files)
+        if ticket_version is not None:
+            export_ticket.require_unchanged(ticket_version, found.version)
+        slot = (
+            acquire_slot()
+            if acquire_slot is not None and found.kind == "audio" and request.method != "HEAD"
+            else None
         )
-    except FileNotFoundError as exc:
-        raise coded_http_error(404, EXPORT_FILE_GONE, code="export_file_gone") from exc
+        try:
+            return pinned_audio_response(
+                found.path,
+                request=request,
+                media_type=found.media_type,
+                filename=found.path.name,
+                content_disposition_type="attachment",
+                headers=_DOWNLOAD_HEADERS,
+                on_release=slot,
+                workspace=workspace,
+            )
+        except FileNotFoundError as exc:
+            raise coded_http_error(404, EXPORT_FILE_GONE, code="export_file_gone") from exc
 
 
 def reveal_exported_file(request: Request, ws: ProjectWorkspace, file_id: str) -> dict[str, bool]:
@@ -191,21 +194,41 @@ def download_export_archive(
     when the download ends. A member that changes mid-stream ends the connection short of
     its ``Content-Length``.
     """
-    if request.app.state.jobs.export_running(ws):
-        raise coded_http_error(409, EXPORT_RUNNING, code="export_running")
-    plan = _plan(ws, ExportFilesService(ws).listed())
-    if plan is None:
-        raise coded_http_error(404, EXPORT_FILE_GONE, code="export_file_gone")
-    if ticket_version is not None:
-        export_ticket.require_unchanged(ticket_version, plan.digest)
-    headers = {
-        **_DOWNLOAD_HEADERS,
-        "Content-Type": "application/zip",
-        "Content-Length": str(plan.bytes),
-        "Content-Disposition": _attachment(plan.name),
-        "Cache-Control": "no-store",
-    }
-    if request.method == "HEAD":
-        return Response(headers=headers)
-    release = acquire_slot() if acquire_slot is not None else None
-    return _ArchiveResponse(stored_zip_chunks(plan.members), headers=headers, release=release)
+    with operation(project_ref(ws.project)) as workspace:
+        if request.app.state.jobs.export_running(ws):
+            raise coded_http_error(409, EXPORT_RUNNING, code="export_running")
+        plan = _plan(ws, ExportFilesService(ws).listed())
+        if plan is None:
+            raise coded_http_error(404, EXPORT_FILE_GONE, code="export_file_gone")
+        if ticket_version is not None:
+            export_ticket.require_unchanged(ticket_version, plan.digest)
+        headers = {
+            **_DOWNLOAD_HEADERS,
+            "Content-Type": "application/zip",
+            "Content-Length": str(plan.bytes),
+            "Content-Disposition": _attachment(plan.name),
+            "Cache-Control": "no-store",
+        }
+        if request.method == "HEAD":
+            return Response(headers=headers)
+        release_workspace = retain_operation(workspace)
+        try:
+            slot = acquire_slot() if acquire_slot is not None else None
+        except BaseException:
+            release_workspace()
+            raise
+
+        def release() -> None:
+            try:
+                release_workspace()
+            finally:
+                if slot is not None:
+                    slot()
+
+        try:
+            return _ArchiveResponse(
+                stored_zip_chunks(plan.members), headers=headers, release=release
+            )
+        except BaseException:
+            release()
+            raise

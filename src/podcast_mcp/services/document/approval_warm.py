@@ -7,6 +7,8 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from podcast_mcp.util.workspace_admission import lease_worker
+
 if TYPE_CHECKING:
     from podcast_mcp.services.app import ProjectWorkspace
 
@@ -90,4 +92,12 @@ def warm_in_background(project_path: Path) -> None:
             with _warming_lock:
                 _warming.discard(key)
 
-    threading.Thread(target=run, name="approval-check-warm", daemon=True).start()
+    try:
+        with lease_worker(project_path.parent, run) as worker:
+            threading.Thread(target=worker, name="approval-check-warm", daemon=True).start()
+    except BaseException as exc:
+        with _warming_lock:
+            _warming.discard(key)
+        if not isinstance(exc, Exception):
+            raise
+        log.debug("could not start the approval check warm", exc_info=True)

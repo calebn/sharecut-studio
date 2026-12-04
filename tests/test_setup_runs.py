@@ -685,14 +685,13 @@ def test_an_unmounted_volume_keeps_the_run_until_it_is_back(
     jobs = JobManager()
     queue = _queued_and_ready(jobs, tmp_path / "setup-runs.json", episode, monkeypatch)
     calls = _failing_start(jobs, monkeypatch, None)
-    saved = episode.read_bytes()
-    shutil.rmtree(tmp_path / "volume" / "library")
+    unmounted = tmp_path / "unmounted"
+    episode.parent.rename(unmounted)
     queue._dispatch(threading.Event())
     assert queue.waiting(episode)
     assert calls == []
 
-    episode.parent.mkdir()
-    episode.write_bytes(saved)
+    unmounted.rename(episode.parent)
     queue._dispatch(threading.Event())
     assert calls == [episode]
     assert queue._read() == []
@@ -722,3 +721,18 @@ def test_a_replaced_episode_is_dropped_while_models_are_missing(
     save_project(project, imported_project)
     queue._dispatch(threading.Event())
     assert queue._read() == []
+
+
+def test_a_replacement_folder_cannot_inherit_a_queued_run(
+    imported_project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jobs = JobManager()
+    queue = _queued_and_ready(jobs, tmp_path / "setup-runs.json", imported_project, monkeypatch)
+    calls = _failing_start(jobs, monkeypatch, None)
+    previous = imported_project.parent.rename(tmp_path / "previous")
+    shutil.copytree(previous, imported_project.parent)
+
+    queue._dispatch(threading.Event())
+
+    assert queue._read() == []
+    assert calls == []

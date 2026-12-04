@@ -74,6 +74,7 @@ from podcast_mcp.services.session_sync import (
 )
 from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.workspace_admission import operation, project_ref
 
 
 class InviteClosure(StrEnum):
@@ -373,7 +374,9 @@ def _strip_lease_keys(obj: Any) -> Any:
 
 
 def _store_for(project: EpisodeProject):
-    return cached_sync_store(sync_db_path(project), table_prefix="record_")
+    return cached_sync_store(
+        sync_db_path(project), table_prefix="record_", workspace_ref=project_ref(project)
+    )
 
 
 def infer_host_offline_since(
@@ -415,7 +418,8 @@ def _participants_for(project: EpisodeProject) -> RecordParticipantStore:
     store = cached_store(
         path,
         kind="record_participant",
-        factory=lambda: RecordParticipantStore(path),
+        factory=lambda: RecordParticipantStore(path, workspace_ref=project_ref(project)),
+        workspace_ref=project_ref(project),
     )
     assert store is not None
     return store
@@ -430,35 +434,36 @@ def begin_record_session(
 
     ``target`` is where the session lands (default: the end of the episode).
     """
-    room_target = parse_session_target(target)
-    check_target_for_project(room_target, project)
-    hub = record_hub_key(project)
-    store = _store_for(project)
-    active = RecordSessionService.active_session_id(project)
+    with operation(project_ref(project)):
+        room_target = parse_session_target(target)
+        check_target_for_project(room_target, project)
+        hub = record_hub_key(project)
+        store = _store_for(project)
+        active = RecordSessionService.active_session_id(project)
 
-    def guard(raw: dict[str, Any] | None) -> None:
-        if not active or not raw:
-            return
-        snap = RecordSnapshot.model_validate(raw)
-        if snap.state in ("recording", "paused"):
-            raise RecordStateError(TAKE_OPEN_REMINT_MSG)
+        def guard(raw: dict[str, Any] | None) -> None:
+            if not active or not raw:
+                return
+            snap = RecordSnapshot.model_validate(raw)
+            if snap.state in ("recording", "paused"):
+                raise RecordStateError(TAKE_OPEN_REMINT_MSG)
 
-    previous = store.get_snapshot() or {}
-    outgoing = previous.get("session_id")
-    if outgoing and outgoing != session_id:
-        from podcast_mcp.services.record.sessions import persist_session_summary
+        previous = store.get_snapshot() or {}
+        outgoing = previous.get("session_id")
+        if outgoing and outgoing != session_id:
+            from podcast_mcp.services.record.sessions import persist_session_summary
 
-        persist_session_summary(project, str(outgoing))
-    authority, _removed_ids = _authority_for(project)
-    with authority:
-        fresh = empty_record_snapshot(session_id, room_target)
-        # The Quiet please setting is sticky per project: the next room inherits it.
-        fresh.pre_roll_enabled = previous.get("pre_roll_enabled") is not False
-        store.reset(fresh.model_dump(), guard=guard)
-        _participants_for(project).clear_except(session_id)
-        live_comment_store_for(project).clear_all()
-        clear_connections_for_hub(hub)
-        invalidate_record_session_cache(project)
+            persist_session_summary(project, str(outgoing))
+        authority, _removed_ids = _authority_for(project)
+        with authority:
+            fresh = empty_record_snapshot(session_id, room_target)
+            # The Quiet please setting is sticky per project: the next room inherits it.
+            fresh.pre_roll_enabled = previous.get("pre_roll_enabled") is not False
+            store.reset(fresh.model_dump(), guard=guard)
+            _participants_for(project).clear_except(session_id)
+            live_comment_store_for(project).clear_all()
+            clear_connections_for_hub(hub)
+            invalidate_record_session_cache(project)
 
 
 def assert_no_open_take(project: EpisodeProject) -> None:
@@ -519,10 +524,11 @@ class RecordSessionService:
 
     def _saved_project(self) -> EpisodeProject:
         """The project as saved now, so edits made after this service was built are seen."""
-        try:
-            return open_project(self._saved_project_dir)[1]
-        except FileNotFoundError:
-            return self.project
+        with operation(project_ref(self.project)):
+            try:
+                return open_project(self._saved_project_dir)[1]
+            except FileNotFoundError:
+                return self.project
 
     def _empty(self) -> dict[str, Any]:
         return empty_record_snapshot(self.session_id).model_dump()
@@ -556,7 +562,7 @@ class RecordSessionService:
 
     def participant_active(self, participant_id: str) -> bool:
         """Whether a joined participant still belongs to this room."""
-        with self._authority_lock:
+        with operation(project_ref(self.project)), self._authority_lock:
             if (self.session_id, participant_id) in self._removed_ids:
                 return False
             person = find_participant(self._model(), participant_id)
@@ -577,7 +583,7 @@ class RecordSessionService:
         ``_join_locked`` can call it while holding the lock). SQLite is read only
         once a removal exists.
         """
-        with self._authority_lock:
+        with operation(project_ref(self.project)), self._authority_lock:
             removed = {
                 p.participant_id
                 for p in self._model().participants
@@ -602,7 +608,7 @@ class RecordSessionService:
         capabilities: list[str] | None,
     ) -> dict[str, Any]:
         """Authorize and fan out a Signal against one room membership decision."""
-        with self._authority_lock:
+        with operation(project_ref(self.project)), self._authority_lock:
             snap = self._model()
             person = find_participant(snap, participant_id)
             if person is None or person.removed:
@@ -688,7 +694,7 @@ class RecordSessionService:
 
     def publish_snapshot(self) -> int:
         """Push the room's current snapshot to every watcher (the host's discard uses it)."""
-        with self._authority_lock:
+        with operation(project_ref(self.project)), self._authority_lock:
             return self._publish_snapshot()
 
     def is_current_room(self) -> bool:
@@ -706,7 +712,7 @@ class RecordSessionService:
         (the same rule Join applies) or the looks are full. A failed publish leaves
         no count behind.
         """
-        with self._authority_lock:
+        with operation(project_ref(self.project)), self._authority_lock:
             if self._model().session_id != self.session_id:
                 return None
             if self.invite_closed(share_id) is not None:
@@ -724,7 +730,7 @@ class RecordSessionService:
                 raise
 
     def unwatch(self, connection_id: str) -> None:
-        with self._authority_lock:
+        with operation(project_ref(self.project)), self._authority_lock:
             if _discard_watcher(self._hub_key, self.session_id, connection_id):
                 self._publish_snapshot()
 
@@ -742,7 +748,7 @@ class RecordSessionService:
         client_seq: int | None = None,
         watching_connection_id: str | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
-        with self._authority_lock:
+        with operation(project_ref(self.project)), self._authority_lock:
             return self._join_locked(
                 watching_connection_id=watching_connection_id,
                 share_id=share_id,
@@ -858,7 +864,7 @@ class RecordSessionService:
         connection_id: str | None = None,
         host_offline_since: int | None = None,
     ) -> dict[str, Any]:
-        with self._authority_lock:
+        with operation(project_ref(self.project)), self._authority_lock:
             return self._submit_locked(
                 cmd,
                 now_wall_ms=now_wall_ms,

@@ -58,6 +58,7 @@ from podcast_mcp.util.timeline_zoom import (
 )
 from podcast_mcp.util.wav import open_wav
 from podcast_mcp.util.wav_pcm import decode_integer_pcm
+from podcast_mcp.util.workspace_admission import WorkspaceRef, reserve_worker
 from podcast_mcp.util.workspace_paths import resolve_within
 
 log = logging.getLogger(__name__)
@@ -1003,6 +1004,7 @@ def schedule_pyramid_build(
     audio: Path,
     out: Path,
     *,
+    workspace: WorkspaceRef | None = None,
     current_key: Callable[[], str | None] | None = None,
 ) -> bool:
     """Queue a background build of *audio* into *out* (2 workers).
@@ -1019,11 +1021,14 @@ def schedule_pyramid_build(
         if _failed_locked(key):
             return False
         _PENDING.add(job)
+    lease = None
     try:
-        # A background warm's lower priority reaches its decodes; nothing else of the
-        # caller's context does (a pipeline job's progress reporter is not the build's).
+        if workspace is not None:
+            lease = reserve_worker(workspace, _run_at_niceness)
+        # A background warm's lower priority reaches its decodes; other caller
+        # context stays with the caller except the workspace operation lease.
         fut = _pyramid_pool().submit(
-            _run_at_niceness,
+            lease.run if lease is not None else _run_at_niceness,
             current_niceness(),
             ref,
             slug,
@@ -1033,9 +1038,20 @@ def schedule_pyramid_build(
             current_key,
         )
     except BaseException:
+        if lease is not None:
+            lease.cancel()
         with _JOBS_LOCK:
             _PENDING.discard(job)
         raise
+    if lease is not None:
+
+        def release_if_cancelled(done: Future[None]) -> None:
+            if done.cancelled():
+                lease.cancel()
+                with _JOBS_LOCK:
+                    _PENDING.discard(job)
+
+        fut.add_done_callback(release_if_cancelled)
     with _JOBS_LOCK:
         _JOBS.append(fut)
     fut.add_done_callback(_forget_job)

@@ -130,6 +130,11 @@ Update documentation **in the same change** when behavior, layout, or workflows 
 | Host platform (a platform check, a default data path, a `HostPlatform` row or field, or a fail-closed seam for a host that lacks a capability) | `docs/architecture.md` § Host platform, `docs/persistence.md` § Data roots, `docs/contributing.md` § Host platform, `docs/cross-platform-byok.md`; ask `host_platform.current()`, never `sys.platform`, `os.name` or `platform.*` (Ruff TID251) |
 <!-- /docs-sync:generated -->
 
+Enter external workspace admission before workspace opens, filesystem writes and lower project
+locks. Bind asynchronous work and open handles to the admitted incarnation. See
+[Workspace admission](docs/persistence.md#workspace-admission).
+
+
 If a doc would mislead the next agent or contributor, fix it before finishing the task.
 
 ## Agent bundle

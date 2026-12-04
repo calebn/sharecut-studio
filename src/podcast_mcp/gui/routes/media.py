@@ -18,6 +18,7 @@ from podcast_mcp.services.media import (
 )
 from podcast_mcp.util.body_limits import BodyTooLarge, payload_too_large_response, read_body_capped
 from podcast_mcp.util.coded_error import GuardRefusal
+from podcast_mcp.util.workspace_admission import operation, project_ref
 
 router = APIRouter()
 
@@ -39,19 +40,20 @@ async def upload_media(
         return payload_too_large_response(exc.limit)
 
     ws = ProjectWorkspace.open(project_path)
-    try:
-        result = write_upload_chunk(
-            ws.project.workspace_path(),
-            filename=filename,
-            data=data,
-            upload_id=upload_id,
-            chunk_index=chunk_index,
-            total_chunks=total_chunks,
-        )
-    except ValueError as exc:
-        raise coded_exception_error(400, exc, code="media_upload_invalid") from exc
-    except (Timeout, GuardRefusal):
-        raise
-    except Exception as exc:
-        raise coded_http_error(400, f"invalid audio: {exc}", code="invalid_audio") from exc
-    return result
+    with operation(project_ref(ws.project)):
+        try:
+            result = write_upload_chunk(
+                ws.project.workspace_path(),
+                filename=filename,
+                data=data,
+                upload_id=upload_id,
+                chunk_index=chunk_index,
+                total_chunks=total_chunks,
+            )
+        except ValueError as exc:
+            raise coded_exception_error(400, exc, code="media_upload_invalid") from exc
+        except (Timeout, GuardRefusal):
+            raise
+        except Exception as exc:
+            raise coded_http_error(400, f"invalid audio: {exc}", code="invalid_audio") from exc
+        return result

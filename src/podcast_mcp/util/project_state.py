@@ -22,11 +22,16 @@ from podcast_mcp.models import (
     record_artifacts_dir,
     workspace_artifacts_dir,
 )
-from podcast_mcp.util.file_locks import file_lock_holder_pid, shared_file_lock
+from podcast_mcp.util.file_locks import (
+    file_lock_holder_pid,
+    shared_file_lock,
+    shared_file_lock_held,
+)
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.hashing import short_digest
 from podcast_mcp.util.keyed_lock import KeyedLocks
 from podcast_mcp.util.progress import CancelledProgress
+from podcast_mcp.util.workspace_admission import operation, project_ref
 
 _locks: KeyedLocks[str, RLock] = KeyedLocks(RLock)
 
@@ -277,12 +282,18 @@ def project_commit_lock(project: EpisodeProject, *, timeout: float | None = None
     the transcript-context lock, #396/#401) propagates unchanged — only the acquire is
     rewrapped (#488).
     """
-    lock_path = project_commit_lock_path(project)
-    lock = shared_file_lock(lock_path)
-    with _hold_state_lock(project):
+    admitted_timeout = PROJECT_COMMIT_LOCK_TIMEOUT_SEC if timeout is None else timeout
+    with (
+        operation(
+            project_ref(project), timeout=admitted_timeout, cancel_check=current_cancel_check()
+        ),
+        _hold_state_lock(project),
+    ):
+        lock_path = project_commit_lock_path(project)
+        lock = shared_file_lock(lock_path)
         started = time.monotonic()
         try:
-            lock.acquire(timeout=PROJECT_COMMIT_LOCK_TIMEOUT_SEC if timeout is None else timeout)
+            lock.acquire(timeout=admitted_timeout)
         except Timeout as exc:
             waited = time.monotonic() - started
             raise ProjectBusyError(
@@ -319,11 +330,11 @@ def current_cancel_check() -> Callable[[], bool] | None:
 
 def render_lock_held(project: EpisodeProject) -> bool:
     """Whether this thread holds ``render_lock(project)`` (the file lock is thread-local)."""
-    return shared_file_lock(render_lock_path(project)).is_locked
+    return shared_file_lock_held(render_lock_path(project))
 
 
 def _commit_lock_held(project: EpisodeProject) -> bool:
-    return shared_file_lock(project_commit_lock_path(project)).is_locked
+    return shared_file_lock_held(project_commit_lock_path(project))
 
 
 @contextmanager
@@ -353,12 +364,27 @@ def render_lock(
     ``cancel_check`` (or the one set by ``render_cancel_scope``) returning true raises
     ``CancelledProgress``. After ``timeout`` it raises ``RenderBusyError``.
     """
-    lock = shared_file_lock(render_lock_path(project))
-    if not lock.is_locked and _commit_lock_held(project):
+    if not render_lock_held(project) and _commit_lock_held(project):
         raise RuntimeError(
             "render_lock taken while holding project_commit_lock; lock order is the render "
             "lock, then the project locks (#482)"
         )
+    check = cancel_check if cancel_check is not None else current_cancel_check()
+    deadline = time.monotonic() + timeout
+    with (
+        operation(project_ref(project), timeout=timeout, cancel_check=check),
+        _render_file_lock(
+            project, timeout=max(0.0, deadline - time.monotonic()), cancel_check=check
+        ),
+    ):
+        yield
+
+
+@contextmanager
+def _render_file_lock(
+    project: EpisodeProject, *, timeout: float, cancel_check: Callable[[], bool] | None
+) -> Iterator[None]:
+    lock = shared_file_lock(render_lock_path(project))
     check = cancel_check if cancel_check is not None else current_cancel_check()
     started = time.monotonic()
     deadline = started + timeout

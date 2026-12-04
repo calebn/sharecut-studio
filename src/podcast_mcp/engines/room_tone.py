@@ -71,6 +71,7 @@ from podcast_mcp.util.intervals import subtract_intervals
 from podcast_mcp.util.parallel import run_parallel
 from podcast_mcp.util.project_state import FileRevision, file_revision, project_state_lock
 from podcast_mcp.util.tracks import track_audio_path
+from podcast_mcp.util.workspace_admission import WorkspaceRef, lease_worker, operation
 
 log = logging.getLogger(__name__)
 
@@ -676,6 +677,23 @@ def schedule_room_tone_pools(
     interruptions propagate. Nothing is queued for a project whose workspace directory
     is not absolute.
     """
+    if not Path(project.meta.workspace_dir).is_absolute():
+        return 0
+    try:
+        with operation(project.workspace_ref or project.workspace_path()) as workspace:
+            return _queue_room_tone_pools(project, track_ids, owned=owned, workspace=workspace)
+    except Exception:
+        log.debug("room tone pools not scheduled", exc_info=True)
+        return 0
+
+
+def _queue_room_tone_pools(
+    project: EpisodeProject,
+    track_ids: Sequence[str] | None,
+    *,
+    owned: bool,
+    workspace: WorkspaceRef,
+) -> int:
     claimed: list[tuple[str, PoolKey]] = []
     own: EpisodeProject | None = None
     lock = None if owned else project_state_lock(project)
@@ -688,8 +706,6 @@ def schedule_room_tone_pools(
                 if track_ids is None
                 else list(dict.fromkeys(track_ids))
             )
-            if not Path(project.meta.workspace_dir).is_absolute():
-                wanted = []
             for track_id in wanted:
                 track = project.track_by_id(track_id)
                 key = _pool_key(project, track_id) if track and track.media else None
@@ -733,20 +749,14 @@ def schedule_room_tone_pools(
                         _release_pool(key)
 
         name = "+".join(track_id for track_id, _ in claimed)
-        thread = threading.Thread(target=run, name=f"room-tone-pool-{name}", daemon=True)
+        with lease_worker(workspace, run) as worker:
+            threading.Thread(target=worker, name=f"room-tone-pool-{name}", daemon=True).start()
     except BaseException as exc:
         for _, key in claimed:
             _release_pool(key)
         if not isinstance(exc, Exception):
             raise
         log.debug("room tone pools not scheduled", exc_info=True)
-        return 0
-    try:
-        thread.start()
-    except Exception:
-        log.debug("room tone pool thread did not start", exc_info=True)
-        for _, key in claimed:
-            _release_pool(key)
         return 0
     return len(claimed)
 

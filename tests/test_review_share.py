@@ -43,6 +43,9 @@ def _seed_premix(minimal_project, sample_wav):
 
 
 def test_guest_audio_cache_headers_use_pinned_file(tmp_path, monkeypatch):
+    from fastapi import FastAPI
+    from podcast_mcp.util.workspace_admission import operation
+
     import podcast_mcp.gui.pinned_file_response as pinned_response
     import podcast_mcp.gui.routes.review_share as review_share
 
@@ -61,13 +64,17 @@ def test_guest_audio_cache_headers_use_pinned_file(tmp_path, monkeypatch):
 
     monkeypatch.setattr(pinned_response, "open_pinned_media", swap_after_open)
     monkeypatch.setattr(review_share, "_audio_slot", lambda _token: None)
-    response = review_share._audio_file_response("token", audio, cache_audio=True)
-    try:
-        assert response.headers["etag"] == expected
-        assert response._source.read() == b"old audio"
-        assert audio.read_bytes() == b"replacement audio"
-    finally:
-        response._source.close()
+    app = FastAPI()
+
+    @app.get("/")
+    def stream():
+        with operation(tmp_path) as workspace:
+            return review_share._audio_file_response("token", audio, workspace, cache_audio=True)
+
+    response = TestClient(app).get("/")
+    assert response.headers["etag"] == expected
+    assert response.content == b"old audio"
+    assert audio.read_bytes() == b"replacement audio"
 
 
 def test_share_create_and_api(minimal_project, sample_wav, tmp_workspace, monkeypatch, tmp_path):

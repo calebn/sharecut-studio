@@ -11,6 +11,7 @@ from podcast_mcp.util.hashing import short_digest
 from podcast_mcp.util.process import run
 
 from .play_boundary import _PlayBoundary
+from .play_cache import _with_workspace
 from .play_follow import _PlayFollow
 from .play_session import _PlaySession
 from .play_support import PlayRequest, PlayResult, TransportPath, _compose_gain_db
@@ -19,6 +20,7 @@ __all__ = ["PlayRequest", "PlayResult", "PlayService", "TransportPath", "_compos
 
 
 class PlayService(_PlaySession, _PlayFollow, _PlayBoundary):
+    @_with_workspace
     def play(
         self,
         req: PlayRequest,
@@ -136,6 +138,7 @@ class PlayService(_PlaySession, _PlayFollow, _PlayBoundary):
             )
         return result
 
+    @_with_workspace
     def play_history_ab(
         self,
         before_index: int,

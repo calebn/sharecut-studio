@@ -60,6 +60,7 @@ from podcast_mcp.util import host_platform
 from podcast_mcp.util.atomic_file import atomic_write
 from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.fingerprint import file_stamp
+from podcast_mcp.util.workspace_admission import reserve_workspace_directory
 
 log = logging.getLogger(__name__)
 
@@ -503,7 +504,7 @@ def default_workspace_dir(name: str) -> Path:
         while True:
             candidate = base / (clean if n == 1 else f"{clean} {n}")
             try:
-                os.mkdir(candidate)
+                reserve_workspace_directory(candidate)
             except FileExistsError:
                 n += 1
                 continue

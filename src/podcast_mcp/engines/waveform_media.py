@@ -42,6 +42,7 @@ from podcast_mcp.engines.waveform_pyramid import (
 from podcast_mcp.models import EpisodeProject, Track, load_project, project_file_path
 from podcast_mcp.util.fingerprint import FileStamp, file_stamp
 from podcast_mcp.util.tracks import stem_path, tracks_with_audio
+from podcast_mcp.util.workspace_admission import WorkspaceRef, operation
 from podcast_mcp.util.workspace_paths import (
     resolve_under_workspace,
     resolve_within,
@@ -255,7 +256,12 @@ def pyramid_target(artifacts_dir: Path, ref: str, entry: MediaEntry) -> PyramidT
 
 
 def schedule_media_ref(
-    artifacts_dir: Path, ref: str, entry: MediaEntry, *, defaults: EffectiveConfig
+    artifacts_dir: Path,
+    ref: str,
+    entry: MediaEntry,
+    *,
+    defaults: EffectiveConfig,
+    workspace: WorkspaceRef | None = None,
 ) -> bool:
     """Queue a background build unless the pyramid exists; ``True`` when ready or queued."""
     try:
@@ -269,6 +275,7 @@ def schedule_media_ref(
         target.key,
         entry.abs_path,
         target.out,
+        workspace=workspace,
         current_key=functools.partial(
             current_ref_key, project_file_path(artifacts_dir.parent), ref, defaults=defaults
         ),
@@ -279,23 +286,27 @@ def schedule_track_waveforms(
     project: EpisodeProject, track: Track, *, defaults: EffectiveConfig
 ) -> int:
     """Queue pyramids for *track* and its clips' sources; returns refs ready or queued."""
-    refs = track_media_refs(project, track, defaults=defaults).refs
-    artifacts = project.artifacts_dir()
-    return sum(
-        schedule_media_ref(artifacts, ref, entry, defaults=defaults) for ref, entry in refs.items()
-    )
+    with operation(project.workspace_ref or project.workspace_path()) as workspace:
+        refs = track_media_refs(project, track, defaults=defaults).refs
+        artifacts = project.artifacts_dir()
+        return sum(
+            schedule_media_ref(artifacts, ref, entry, defaults=defaults, workspace=workspace)
+            for ref, entry in refs.items()
+        )
 
 
 def schedule_stem_waveforms(
     project: EpisodeProject, track_ids: list[str], *, defaults: EffectiveConfig
 ) -> int:
     """Queue pyramids for just-rendered stems (safe ids with a stem file)."""
-    candidates = [_stem_candidate(project, track_id) for track_id in track_ids]
-    refs = _resolve(project, candidates, fresh_only=False, defaults=defaults).refs
-    artifacts = project.artifacts_dir()
-    return sum(
-        schedule_media_ref(artifacts, ref, entry, defaults=defaults) for ref, entry in refs.items()
-    )
+    with operation(project.workspace_ref or project.workspace_path()) as workspace:
+        candidates = [_stem_candidate(project, track_id) for track_id in track_ids]
+        refs = _resolve(project, candidates, fresh_only=False, defaults=defaults).refs
+        artifacts = project.artifacts_dir()
+        return sum(
+            schedule_media_ref(artifacts, ref, entry, defaults=defaults, workspace=workspace)
+            for ref, entry in refs.items()
+        )
 
 
 def ensure_track_waveforms(
@@ -306,30 +317,31 @@ def ensure_track_waveforms(
     ``sources=False`` builds only the ``track:<id>`` ref (what social-clip energy
     reads) and skips the source refs of the clips on the lane.
     """
-    refs = track_media_refs(project, track, sources=sources, defaults=defaults).refs
-    ready = 0
-    artifacts = project.artifacts_dir()
-    for ref, entry in refs.items():
-        try:
-            target = pyramid_target(artifacts, ref, entry)
-            if not target.out.is_file():
-                build_pyramid(
-                    ref,
-                    target.key,
-                    entry.abs_path,
-                    target.out,
-                    current_key=functools.partial(
-                        current_ref_key,
-                        project_file_path(artifacts.parent),
+    with operation(project.workspace_ref or project.workspace_path()):
+        refs = track_media_refs(project, track, sources=sources, defaults=defaults).refs
+        ready = 0
+        artifacts = project.artifacts_dir()
+        for ref, entry in refs.items():
+            try:
+                target = pyramid_target(artifacts, ref, entry)
+                if not target.out.is_file():
+                    build_pyramid(
                         ref,
-                        defaults=defaults,
-                    ),
-                )
-        except Exception as exc:
-            log.debug("waveform pyramid build failed for %s: %s", ref, exc)
-            continue
-        ready += 1
-    return ready
+                        target.key,
+                        entry.abs_path,
+                        target.out,
+                        current_key=functools.partial(
+                            current_ref_key,
+                            project_file_path(artifacts.parent),
+                            ref,
+                            defaults=defaults,
+                        ),
+                    )
+            except Exception as exc:
+                log.debug("waveform pyramid build failed for %s: %s", ref, exc)
+                continue
+            ready += 1
+        return ready
 
 
 def ensure_project_waveforms(
@@ -351,15 +363,16 @@ def track_pyramid(
     Never builds. Raises ``ValueError`` when the file is corrupt and ``OSError``
     when the media vanishes mid-call.
     """
-    track = project.track_by_id(track_id)
-    if track is None:
-        return None
-    resolved = track_media_refs(project, track, sources=False, defaults=defaults).refs.get(
-        f"track:{track_id}"
-    )
-    if resolved is None:
-        return None
-    target = pyramid_target(project.artifacts_dir(), f"track:{track_id}", resolved)
-    if not target.out.is_file():
-        return None
-    return target.out, read_meta(target.out)
+    with operation(project.workspace_ref or project.workspace_path()):
+        track = project.track_by_id(track_id)
+        if track is None:
+            return None
+        resolved = track_media_refs(project, track, sources=False, defaults=defaults).refs.get(
+            f"track:{track_id}"
+        )
+        if resolved is None:
+            return None
+        target = pyramid_target(project.artifacts_dir(), f"track:{track_id}", resolved)
+        if not target.out.is_file():
+            return None
+        return target.out, read_meta(target.out)
