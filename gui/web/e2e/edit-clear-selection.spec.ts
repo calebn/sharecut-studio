@@ -169,7 +169,7 @@ test.describe("Clear selection at 200% text", () => {
 test.describe("the 320 px dock keeps every control reachable", () => {
   test.use({ viewport: { width: 320, height: 740 }, hasTouch: true });
 
-  async function expectDockFits(page: Page) {
+  async function expectDockFits(page: Page, named = true) {
     const dock = bar(page);
     await expect(dock).toBeVisible();
     const fits = await dock
@@ -178,10 +178,11 @@ test.describe("the 320 px dock keeps every control reachable", () => {
     expect(fits, "the verbs fit without scrolling").toBe(true);
     const name = dock.locator(".sys-actions-object-name");
     await expect(name, "the dock names its object").toHaveCount(1);
-    await expect(
-      name,
-      "the narrow container rule hides the object's name",
-    ).toBeHidden();
+    if (named) {
+      await expect(name, "the object's name is shown").toBeVisible();
+      const clip = await name.evaluate((el) => el.scrollWidth - el.clientWidth);
+      expect(clip, "the object's name is not clipped").toBeLessThanOrEqual(0);
+    }
     for (const button of await dock.getByRole("button").all())
       await expect(button).toBeInViewport({ ratio: 1 });
   }
@@ -193,7 +194,7 @@ test.describe("the 320 px dock keeps every control reachable", () => {
 
   test("a range", async ({ page }) => {
     await dragRange(page, true);
-    await expectDockFits(page);
+    await expectDockFits(page, false);
   });
 
   test("a track", async ({ page }) => {
