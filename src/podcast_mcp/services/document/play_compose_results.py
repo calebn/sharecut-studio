@@ -364,7 +364,7 @@ class AuditionVisualWordBoundariesWire(TypedDict):
 
 
 class AuditionWindowLoudness(TypedDict):
-    integrated_lufs: float
+    integrated_lufs: float | None
     sample_peak_db: float
 
 
