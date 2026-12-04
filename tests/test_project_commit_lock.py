@@ -6,6 +6,7 @@ import contextlib
 import multiprocessing as mp
 import os
 import queue
+import subprocess
 import sys
 import threading
 import time
@@ -33,8 +34,10 @@ from podcast_mcp.services.document_sync.service import (
     document_server_seq,
     notify_document_changed,
 )
+from podcast_mcp.services.session_sync import SessionSyncService
 from podcast_mcp.services.session_sync.log import SyncStore
-from podcast_mcp.util import project_state
+from podcast_mcp.util import host_platform, project_state
+from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.file_locks import file_lock_holder_pid
 from podcast_mcp.util.project_state import (
     LOCK_BUSY_MESSAGE,
@@ -60,6 +63,109 @@ def _hold_lock(path: str, ready, release) -> None:
     with FileLock(path):
         ready.set()
         release.wait(20)
+
+
+def _operate_on_open_workspace(path: str, operation: str, ready, proceed, result) -> None:
+    workspace = ProjectWorkspace.open(path, adopt=False)
+    ready.set()
+    if not proceed.wait(20):
+        raise TimeoutError("parent did not release the workspace operation")
+    try:
+        if operation == "save":
+            workspace.project.name = "Stale writer"
+            workspace.save()
+        elif operation == "transaction":
+            workspace.mutate(
+                "before", "after", lambda project: setattr(project, "name", "Stale writer")
+            )
+        elif operation == "render":
+            with project_state.render_lock(workspace.project):
+                pass
+        elif operation == "session":
+            SessionSyncService(workspace.project).claim_client("stale-client")
+        elif operation == "document":
+            DocumentSyncService(workspace).submit(
+                DocumentCommand(
+                    type="AddComment",
+                    payload={"body": "Stale writer", "author": "stale", "timeline_start": 1.0},
+                    client_id="stale-client",
+                    role="viewer",
+                    client_seq=1,
+                )
+            )
+        else:
+            raise AssertionError(operation)
+    except (CodedError, FileNotFoundError) as exc:
+        result.put(f"refused:{getattr(exc, 'code', type(exc).__name__)}")
+    else:
+        result.put("entered")
+
+
+def _workspace_contents(folder: Path) -> dict[str, bytes | None]:
+    return {
+        str(path.relative_to(folder)): path.read_bytes() if path.is_file() else None
+        for path in folder.rglob("*")
+    }
+
+
+@pytest.mark.parametrize("operation", ["save", "transaction", "render", "session", "document"])
+@pytest.mark.parametrize("reused", [False, True], ids=["absent", "reused"])
+def test_loaded_workspace_refuses_stale_location(minimal_project, operation, reused, capsys):
+    if host_platform.syscall_kernel() not in ("nt", "linux", "darwin"):
+        pytest.skip("requires a native filesystem with independent project writers")
+    source = minimal_project.resolve()
+    if proof_root := os.environ.get("SHARECUT_PROOF_ROOT"):
+        assert source.is_relative_to(Path(proof_root).resolve())
+    original_folder = source.parent
+    relocated = original_folder.with_name("relocated")
+    original_contents = _workspace_contents(original_folder)
+    ready, proceed = _CTX.Event(), _CTX.Event()
+    result = _CTX.Queue()
+    child = _CTX.Process(
+        target=_operate_on_open_workspace,
+        args=(str(source), operation, ready, proceed, result),
+    )
+    child.start()
+    try:
+        assert ready.wait(20)
+        original_folder.rename(relocated)
+        assert not original_folder.exists()
+        if reused:
+            ProjectWorkspace.create(original_folder, "Different episode")
+        prior_contents = _workspace_contents(original_folder)
+        proceed.set()
+        entered = result.get(timeout=20)
+        assert reap(child, 15)
+        assert child.exitcode == 0
+        after_contents = _workspace_contents(original_folder)
+        with capsys.disabled():
+            print(
+                f"old location {'reused' if reused else 'absent'}, {operation}: "
+                f"{entered}; original path changed={after_contents != prior_contents}"
+            )
+        assert _workspace_contents(relocated) == original_contents
+        assert entered.startswith("refused:"), entered
+        assert original_folder.exists() is reused
+        assert after_contents == prior_contents
+    finally:
+        proceed.set()
+        assert reap(child, 15)
+        result.close()
+
+
+def test_disposable_external_authority_orders_and_drains_leases(tmp_path, capsys):
+    if host_platform.syscall_kernel() not in ("nt", "linux", "darwin"):
+        pytest.skip("requires native filesystem locks")
+    script = Path(__file__).with_name("workspace_admission_control.py")
+    control = subprocess.run(
+        [sys.executable, str(script), str(tmp_path)],
+        capture_output=True,
+        text=True,
+        timeout=90,
+    )
+    assert control.returncode == 0, control.stderr
+    with capsys.disabled():
+        print(control.stdout.strip())
 
 
 def _fake_mp3(self, wav, mp3, *, bitrate_kbps):
