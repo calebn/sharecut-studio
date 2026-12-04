@@ -8,6 +8,7 @@ import {
   test,
 } from "@playwright/test";
 import { STUDIO_AXE_DISABLED_RULES } from "../e2e/axe";
+import { waitForDocumentCommand } from "../e2e/documentCommand";
 import { e2eProjectPath } from "../e2e/env";
 import {
   addEnvelopePoint,
@@ -35,7 +36,9 @@ import {
   lane,
   projectJson,
   save,
+  selectedClipHit,
   setZoom,
+  TRACK,
   watchCommands,
 } from "../e2e/touchTimeline";
 import { onPhoneHeader } from "../e2e/trackHeader";
@@ -132,18 +135,20 @@ const edgePoint = (page: Page) =>
     `${lane} [data-hit-kind="envelope-point"][data-hit-id="env-edge"]`,
   );
 
+async function clipAtTen(page: Page) {
+  const project = await projectJson(page, projectPath);
+  const clip = project.clips.tracks[TRACK].find((c) => c.timeline_start === 10);
+  if (!clip) throw new Error("clip at 10 s missing");
+  return clip;
+}
+
 /** A quick tap low on the body of the clip that starts at 10 s, near its start. */
 async function tapClipBody(page: Page, finger: Finger): Promise<string> {
-  const project = (await projectJson(page, projectPath)) as unknown as {
-    clips: { tracks: Record<string, { id: string; timeline_start: number }[]> };
-  };
-  const id = Object.values(project.clips.tracks)
-    .flat()
-    .find((c) => c.timeline_start === 10)?.id;
+  const { id } = await clipAtTen(page);
   const box = await page
     .locator(`${lane} .clip-block[data-clip-id="${id}"]`)
     .boundingBox({ timeout: 5000 });
-  if (!box || !id) throw new Error("clip 10-40 s has no box");
+  if (!box) throw new Error("clip 10-40 s has no box");
   await finger.tap(
     await uncoveredPoint(page, {
       x: box.x + box.width * 0.1,
@@ -151,7 +156,7 @@ async function tapClipBody(page: Page, finger: Finger): Promise<string> {
       hits: `${lane} .clip-block[data-clip-id="${id}"]`,
     }),
   );
-  await page.waitForTimeout(600);
+  await expect(selectedClipHit(page, id)).toBeVisible();
   return id;
 }
 
@@ -206,6 +211,7 @@ async function tapTarget(
   page: Page,
   finger: Finger,
   locate: string,
+  selected: Locator,
 ): Promise<void> {
   const at = await page.evaluate((locate) => {
     const el = document.querySelector(locate);
@@ -227,7 +233,7 @@ async function tapTarget(
   }, locate);
   if (!at) throw new Error(`${locate} has no box`);
   await finger.tap(await uncoveredPoint(page, { ...at, hits: locate }));
-  await page.waitForTimeout(700);
+  await expect(selected).toBeVisible();
 }
 
 /**
@@ -253,18 +259,7 @@ const trimChip = (page: Page) =>
 
 /** Source start of the clip that starts at 10 s: what a Trim start drag moves. */
 async function trimStartSec(page: Page): Promise<number> {
-  const project = (await projectJson(page, projectPath)) as unknown as {
-    clips: {
-      tracks: Record<
-        string,
-        { timeline_start: number; source_start: number }[]
-      >;
-    };
-  };
-  const clip = Object.values(project.clips.tracks)
-    .flat()
-    .find((c) => c.timeline_start === 10);
-  return clip?.source_start ?? Number.NaN;
+  return (await clipAtTen(page)).source_start;
 }
 
 /** What the Inspector sheet shows: its detent, its heading and the Source start field. */
@@ -342,12 +337,17 @@ const CHIP_CASES: Record<
   string,
   {
     moves: boolean;
-    run: (page: Page, finger: Finger, shot: Shot) => Promise<void>;
+    run: (
+      page: Page,
+      finger: Finger,
+      shot: Shot,
+      releaseTrim: () => Promise<void>,
+    ) => Promise<void>;
   }
 > = {
   "slid on, settled, slid along the axis": {
     moves: true,
-    async run(page, finger, shot) {
+    async run(page, finger, shot, releaseTrim) {
       await holdOpen(page, finger);
       await shot("1-chooser");
       const chip = await centerOfBox(trimChip(page));
@@ -358,22 +358,20 @@ const CHIP_CASES: Record<
         await finger.slide({ x: chip.x + 8 * k, y: chip.y + 1 }, 3, 16);
         await shot(`${2 + k}-dragging`);
       }
-      await finger.up();
-      await page.waitForTimeout(800);
+      await releaseTrim();
       await shot("7-released");
     },
   },
   "lifted at the origin, chip pressed again, slid along the axis": {
     moves: true,
-    async run(page, finger) {
+    async run(page, finger, _shot, releaseTrim) {
       await holdOpen(page, finger);
       await finger.up();
       await page.waitForTimeout(150);
       const chip = await centerOfBox(trimChip(page));
       await finger.down(chip);
       await finger.slide({ x: chip.x + 30, y: chip.y }, 6, 16);
-      await finger.up();
-      await page.waitForTimeout(800);
+      await releaseTrim();
     },
   },
   "slid on and lifted without moving": {
@@ -410,10 +408,28 @@ async function chipCase(
   await page.clock.install();
   const finger = await setUp(page, context, browserName);
   const commands = watchCommands(page);
-  const before = await trimStartSec(page);
+  const { id, source_start: before } = await clipAtTen(page);
+  const releaseTrim = async () => {
+    await Promise.all([
+      waitForDocumentCommand(
+        page,
+        projectPath,
+        "TrimClipEdge",
+        (payload) => payload.clip_id === id && payload.edge === "in",
+      ),
+      finger.up(),
+    ]);
+    await expect.poll(() => trimStartSec(page)).toBeGreaterThan(before);
+    const clip = page.locator(`${lane} .clip-block[data-clip-id="${id}"]`);
+    await expect(clip).not.toHaveClass(/\btrim-dragging\b/);
+    await waitForSettledLayout(clip);
+  };
   const slug = name.split(",")[0].replaceAll(" ", "-");
-  await run(page, finger, (step) =>
-    frame(page, info, `chip-${slug}-${browserName}-${step}`),
+  await run(
+    page,
+    finger,
+    (step) => frame(page, info, `chip-${slug}-${browserName}-${step}`),
+    releaseTrim,
   );
   await ensureInspected(page);
   const row = {
@@ -426,8 +442,8 @@ async function chipCase(
   };
   json(info, `chip-${slug}-${browserName}`, row);
   if (moves) {
-    // The save can land after the read above: wait for it.
-    await expect.poll(() => trimStartSec(page)).toBeGreaterThan(row.before);
+    expect(row.after).toBeGreaterThan(row.before);
+    expect(row.commands).toEqual(["TrimClipEdge"]);
     expect(row.sheet).toMatchObject({ open: true, size: "half" });
   } else {
     expect(row).toMatchObject({
@@ -574,15 +590,6 @@ test("no grab while passing over chips or moving off the axis", async ({
 
 const envC = `${lane} [data-hit-kind="envelope-point"][data-hit-id="env-c"]`;
 
-async function tapBox(
-  page: Page,
-  finger: Finger,
-  locator: Locator,
-): Promise<void> {
-  await finger.tap(await centerOfBox(locator));
-  await page.waitForTimeout(700);
-}
-
 const grip = (page: Page) => page.getByRole("slider", { name: "Sheet height" });
 const sheetDock = (page: Page) =>
   sheet(page).getByRole("group", { name: "Edit actions" });
@@ -634,7 +641,11 @@ test("the half sheet leaves the selection in view; the dock detent keeps its ver
         }
       };
       await open(page, size);
-      await tapTarget(page, finger, locate);
+      const selected =
+        target === "lane 1 point"
+          ? page.locator(`${envC}[data-selected="true"]`)
+          : selectedClipHit(page, guestClip);
+      await tapTarget(page, finger, locate, selected);
       await ensureInspected(page);
       // A lane area too short for half and the dock opens the sheet full-only.
       const opened = await sheet(page).getAttribute("data-detent");
@@ -762,7 +773,8 @@ test("a pending edit's Approve and Reject stay reachable on the sheet at enlarge
           dialog.getByRole("button", { name: "Done" }),
         ).toBeVisible();
       }
-      await page.waitForTimeout(700);
+      await settleAnimations(card);
+      await waitForSettledLayout(card.getByRole("button", { name: "Approve" }));
       await frame(
         page,
         info,
@@ -890,10 +902,10 @@ async function openTrackSheet(page: Page, finger: Finger): Promise<void> {
   const again =
     (await onPhoneHeader(header)) &&
     (await header.getAttribute("aria-pressed")) !== "true";
-  await tapBox(page, finger, header);
+  await finger.tap(await centerOfBox(header));
   if (again) {
     await expect(header).toHaveAttribute("aria-pressed", "true");
-    await tapBox(page, finger, header);
+    await finger.tap(await centerOfBox(header));
   }
   await expect(sheet(page)).toBeVisible();
 }
@@ -923,7 +935,12 @@ test("a timeline tap while a track's sheet is open selects, and Inspect opens th
   await frame(page, info, `tap-while-track-sheet-2-clip-${browserName}`);
   json(info, `tap-while-track-sheet-${browserName}`, { track, clip });
   expect(clip).toMatchObject({ open: true, size: "half" });
-  await tapTarget(page, finger, envC);
+  await tapTarget(
+    page,
+    finger,
+    envC,
+    page.locator(`${envC}[data-selected="true"]`),
+  );
   await expect(page.locator(envC)).toHaveAttribute("data-selected", "true");
   await settleSheetShut(page);
   await ensureInspected(page);

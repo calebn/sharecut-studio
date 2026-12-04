@@ -93,6 +93,7 @@ export type ProjectJson = {
       {
         id: string;
         timeline_start: number;
+        source_start: number;
         source_end: number;
         fade_in_ms: number;
         fade_out_ms: number;
@@ -101,6 +102,12 @@ export type ProjectJson = {
   };
   pending_edits: { id: string; source_start: number }[];
 };
+
+export function selectedClipHit(page: Page, id: string) {
+  return page.locator(
+    `.clip-block[data-clip-id="${id}"] .clip-hit[aria-pressed="true"]`,
+  );
+}
 
 export async function projectJson(
   page: Page,

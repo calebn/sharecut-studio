@@ -24,6 +24,7 @@ import {
   lane,
   projectJson,
   save,
+  selectedClipHit,
   setZoom,
   TRACK,
   watchCommands,
@@ -125,11 +126,6 @@ async function trimEndAt(page: Page, finger: Finger, clip: Clip) {
   return centerOf(page, trimEnd(clip));
 }
 
-async function hold(page: Page, finger: Finger, at: Point) {
-  await finger.down(at);
-  await page.waitForTimeout(HOLD_MS);
-}
-
 test("jog: moves a trim end exactly one 10 ms step and saves it", async ({
   page,
   context,
@@ -140,7 +136,7 @@ test("jog: moves a trim end exactly one 10 ms step and saves it", async ({
   const commands = watchCommands(page);
   const finger = await newFinger(context, page, browserName);
   const at = await trimEndAt(page, finger, clip);
-  await hold(page, finger, at);
+  await finger.down(at);
   await expect(page.locator(".precision-layer")).toHaveAttribute(
     "data-variant",
     variant,
@@ -199,7 +195,6 @@ test("jog: a second finger cancels the drag and saves nothing", async ({
     clip,
   );
   await fingers.down(at);
-  await page.waitForTimeout(HOLD_MS);
   await expect(page.locator(".precision-layer")).toBeVisible();
   await fingers.up();
   const pad = await page.locator(".precision-jog-pad").boundingBox();
@@ -261,7 +256,8 @@ test("jog: a tap outside the pad finishes and saves", async ({
   const clip = await openJog(page);
   const commands = watchCommands(page);
   const finger = await newFinger(context, page, browserName);
-  await hold(page, finger, await trimEndAt(page, finger, clip));
+  await finger.down(await trimEndAt(page, finger, clip));
+  await expect(precisionLayer(page)).toBeVisible();
   await finger.up();
   await jog(page, finger, -6);
   const shown = await readout(page);
@@ -295,22 +291,27 @@ test("jog: a ripple over the guest's speech applies as one manual trim", async (
   context,
   browserName,
 }, info) => {
+  await page.clock.install();
   await openJog(page);
   const pps = await setZoom(page, 1);
   const finger = await newFinger(context, page, browserName);
   const commands = watchCommands(page);
   const seam = `${lane} .seam-mark .sys-seam-hit[data-hit-kind="roll"] >> nth=1`;
   const near = await centerOf(page, seam);
+  const clip = (await projectJson(page, projectPath)).clips.tracks[TRACK].find(
+    (row) => row.timeline_start === 40,
+  );
+  if (!clip) throw new Error("clip at 40 s missing");
   await finger.tap({ x: near.x + 20, y: near.y });
-  await page.waitForTimeout(700);
-  await hold(page, finger, await centerOf(page, seam));
+  await expect(selectedClipHit(page, clip.id)).toBeVisible();
+  await finger.down(await centerOf(page, seam));
   const chooser = page.getByRole("menu", { name: "Targets here" });
   await expect(chooser).toBeVisible();
   const chip = await centerOfLocator(
     chooser.getByRole("menuitem", { name: /^Trim start at / }),
   );
   await finger.slide(chip, 6, 30);
-  await page.waitForTimeout(HOLD_MS);
+  await page.clock.runFor(HOLD_MS);
   await finger.slide({ x: chip.x + 6 * pps, y: chip.y }, 12, 30);
   await expect(page.locator(".trim-readout")).toContainText("Ripple");
   await frame(page, info, `precision-ripple-preview-${browserName}`);
@@ -362,7 +363,7 @@ test("Auto drags directly when a step is 4 px wide at a deep zoom", async ({
   const commands = watchCommands(page);
   const finger = await newFinger(context, page, browserName);
   const at = await trimEndAt(page, finger, clip);
-  await hold(page, finger, at);
+  await finger.down(at);
   await expect(precisionLayer(page)).toHaveAttribute("data-mode", "direct");
   await expect(page.locator(".precision-jog")).toHaveCount(0);
   await finger.slide({ x: at.x - 40, y: at.y }, 8, 16);
