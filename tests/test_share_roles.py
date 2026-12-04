@@ -165,6 +165,7 @@ def test_create_review_share_tool_rejects_unknown_roles(minimal_project, sample_
 def test_record_capabilities_for_role_guest_producer() -> None:
     assert record_capabilities_for_role("guest") == ["join", "monitor", "comment"]
     assert record_capabilities_for_role("producer") == ["monitor", "comment"]
+    assert record_capabilities_for_role("recovery") == ["recover"]
     assert record_capabilities_for_role("GUEST") == ["join", "monitor", "comment"]
 
 
@@ -174,13 +175,14 @@ def test_record_role_unknown_raises() -> None:
 
 
 def test_review_role_presets_unchanged_by_record_presets() -> None:
-    assert {"guest", "producer"}.isdisjoint(ReviewRole)
-    assert set(RECORD_ROLE_PRESETS) == {"guest", "producer"}
+    assert {"guest", "producer", "recovery"}.isdisjoint(ReviewRole)
+    assert set(RECORD_ROLE_PRESETS) == {"guest", "producer", "recovery"}
 
 
 def test_record_role_for_capabilities() -> None:
     assert record_role_for_capabilities(["join", "monitor", "comment"]) == "guest"
     assert record_role_for_capabilities(["monitor", "comment"]) == "producer"
+    assert record_role_for_capabilities(["recover"]) == "recovery"
     assert record_role_for_capabilities(["play", "comment"]) is None
 
 

@@ -1062,9 +1062,6 @@ class ShareService:
             return {"session_id": session_id, "revoked": [*finalized, *revoked]}
 
     def _park_room(self, session_id: str, window: float, now: datetime | None) -> ParkedRoom:
-        from podcast_mcp.services.record import persist_session_summary
-
-        persist_session_summary(self.ws.project, session_id)
         ended = self._end_registry_only_room_links(session_id)
         tokens = [
             str(row["token"])
@@ -1218,23 +1215,16 @@ class ShareService:
             version_id: str | None = None
             kind: str | None = None
             role: str | None = None
-            record_session_id: str | None = None
             for row in rows:
                 if row.get("token") == token:
                     kind = _row_kind(row)
                     role = None if row.get("role") is None else str(row["role"])
-                    record_session_id = (
-                        None if row.get("session_id") is None else str(row["session_id"])
-                    )
                     version_id = self._served_version_id(row) or None
                     break
             if revoke_share(self.ws.project, token):
                 if kind == SHARE_KIND_REVIEW:
                     share_pending.delete_review_effects(self.ws, [version_id or ""])
-                elif kind == SHARE_KIND_RECORD and is_live_record_role(role) and record_session_id:
-                    from podcast_mcp.services.record import persist_session_summary
-
-                    persist_session_summary(self.ws.project, record_session_id)
+                elif kind == SHARE_KIND_RECORD and is_live_record_role(role):
                     self._invalidate_record_cache()
             elif restorable_for is None and (parked := share_pending.pending_row(self.ws, token)):
                 share_pending.finalize_now(self.ws, parked["group_id"], now=now)

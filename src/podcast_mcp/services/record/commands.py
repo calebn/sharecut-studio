@@ -18,7 +18,7 @@ from pydantic import (
 )
 
 from podcast_mcp.edits.comments import COMMENT_BODY_MAX
-from podcast_mcp.services.collaboration import CAP_COMMENT, CAP_JOIN, CAP_MONITOR
+from podcast_mcp.services.collaboration import CAP_COMMENT, CAP_JOIN, CAP_MONITOR, CAP_RECOVER
 from podcast_mcp.services.record.live_comments import (
     RecordLiveCommentError,
     parse_comment_id,
@@ -322,7 +322,12 @@ def authorize_record_command(
         raise CodedValueError("unknown record command type", code="invalid_record_request")
     if command_type in HOST_ONLY and role != "host":
         raise RecordAuthzError("host only")
-    if role != "host" and CAP_JOIN not in capabilities and CAP_MONITOR not in capabilities:
+    if (
+        role != "host"
+        and CAP_RECOVER in capabilities
+        and CAP_JOIN not in capabilities
+        and CAP_MONITOR not in capabilities
+    ):
         raise RecordAuthzError("live room capability required")
     if command_type in REQUIRES_JOIN_CAP and role != "host" and CAP_JOIN not in capabilities:
         raise RecordAuthzError("join capability required")
