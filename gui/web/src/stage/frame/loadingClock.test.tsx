@@ -1,7 +1,11 @@
 import { act, render, renderHook } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetLoadingClockForTests, useLoadingClock } from "./loadingClock";
+import {
+  resetLoadingClockForTests,
+  seedLoadingClock,
+  useLoadingClock,
+} from "./loadingClock";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -15,6 +19,23 @@ describe("useLoadingClock", () => {
   it("starts at 0 for a screen that mounts alone", () => {
     const first = renderHook(() => useLoadingClock());
     expect(waited(first)).toBe(0);
+  });
+
+  it("carries the navigation wait through the first screen and its handoff only", () => {
+    seedLoadingClock(2100);
+    act(() => void vi.advanceTimersByTime(100));
+    const first = renderHook(() => useLoadingClock(), { wrapper: StrictMode });
+    expect(waited(first)).toBe(2200);
+
+    act(() => void vi.advanceTimersByTime(400));
+    const handoff = renderHook(() => useLoadingClock());
+    expect(waited(handoff)).toBe(2600);
+    first.unmount();
+    handoff.unmount();
+
+    act(() => void vi.advanceTimersByTime(251));
+    const later = renderHook(() => useLoadingClock());
+    expect(waited(later)).toBe(0);
   });
 
   it("continues the start of a screen that is replaced by another in the same commit", () => {
