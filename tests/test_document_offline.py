@@ -243,17 +243,16 @@ def test_share_audio_permission_and_redirect_errors(
     assert share_mod.resolve_share_audio_redirect(token) is None
 
 
-def test_open_share_refuses_a_missing_version_without_revoking(
+def test_open_share_refuses_a_pruned_pin_until_its_published_version_returns(
     minimal_project, sample_wav, tmp_workspace, monkeypatch, caplog
 ):
-    """A link whose review version is gone is refused; it is not turned off."""
     import json
     import logging
     from pathlib import Path
 
     import podcast_mcp.services.collaboration.share as share_mod
     from podcast_mcp.services.collaboration.share_registry import get_share_registry
-    from podcast_mcp.util.coded_error import CodedKeyError
+    from podcast_mcp.util.coded_error import CodedValueError
 
     monkeypatch.setattr(
         "podcast_mcp.services.media.proxy_media.load_object_store_config",
@@ -271,6 +270,8 @@ def test_open_share_refuses_a_missing_version_without_revoking(
         capabilities=["play", "view"],
     )
     token = share["token"]
+    assert share_mod.share_project_view(token)["frozen_review_view"] is True
+    version = ws.project.review.versions[-1]
 
     def _clear(p):
         p.review.versions.clear()
@@ -280,9 +281,9 @@ def test_open_share_refuses_a_missing_version_without_revoking(
     ws.mutate("before clear versions", "after clear versions", _clear)
 
     with caplog.at_level(logging.WARNING, logger="podcast_mcp.services.collaboration.share"):
-        with pytest.raises(CodedKeyError) as refused:
+        with pytest.raises(CodedValueError) as refused:
             share_mod.open_share_workspace(token)
-    assert refused.value.code == "review_version_not_found"
+    assert refused.value.code == "frozen_review_view_unavailable"
     assert any("Refusing share" in r.message for r in caplog.records)
     assert get_share_registry().get_active(token) is not None
     sidecar = [
@@ -296,3 +297,13 @@ def test_open_share_refuses_a_missing_version_without_revoking(
     ]
     assert sidecar and sidecar[0].get("revoked") is False
     assert share_mod.lookup_share(token)["id"] == share["id"]
+
+    def _restore(p):
+        p.review.versions.append(version)
+        p.review.active_version_id = version.id
+        return {}
+
+    ws.mutate("before restore version", "after restore version", _restore)
+    recovered = share_mod.share_project_view(token)
+    assert recovered["review_version"]["id"] == version.id
+    assert recovered["frozen_review_view"] is True

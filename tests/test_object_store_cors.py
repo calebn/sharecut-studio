@@ -14,6 +14,7 @@ from podcast_mcp.services.collaboration.review_versions import (
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.collaboration.share_capabilities import ReviewRole, capabilities_for_role
 from podcast_mcp.services.media import object_store_cors as cors
+from podcast_mcp.util.coded_error import guest_message_for_code
 from podcast_mcp.util.object_store import ObjectStoreConfig
 from test_review_share import _seed_premix, _seed_track_for_proxy
 
@@ -116,6 +117,7 @@ def _share(
     *,
     role: ReviewRole = ReviewRole.VIEWER,
     legacy_version: bool = False,
+    follow_latest: bool = False,
 ):
     ws = _seed_premix(minimal_project, sample_wav)
     _seed_track_for_proxy(ws)
@@ -123,17 +125,18 @@ def _share(
     if legacy_version:
         (review_artifacts_dir(ws.project) / ver["id"] / TIMELINE_SNAPSHOT_NAME).unlink()
     return ShareService(ws).create(
-        review_version_id=ver["id"], capabilities=capabilities_for_role(role)
+        review_version_id=ver["id"],
+        capabilities=capabilities_for_role(role),
+        follow_latest=follow_latest,
     )
 
 
-@pytest.mark.usefixtures("live_review_view")
 def test_manifest_serves_chunks_through_the_share_when_the_bucket_blocks_guests(
     minimal_project, sample_wav, tmp_workspace, monkeypatch
 ) -> None:
     _store(monkeypatch)
     monkeypatch.setattr(cors, "_fetch_headers", lambda url, origin: {})
-    share = _share(minimal_project, sample_wav)
+    share = _share(minimal_project, sample_wav, follow_latest=True)
     body = TestClient(create_app()).get(f"/api/review/{share['token']}/daw/proxy/manifest").json()
     urls = body["tracks"]["host"]["urls"]
     assert urls[0].startswith(f"/api/review/{share['token']}/daw/proxy/host/")
@@ -141,7 +144,6 @@ def test_manifest_serves_chunks_through_the_share_when_the_bucket_blocks_guests(
     assert len(urls) == body["tracks"]["host"]["chunk_count"]
 
 
-@pytest.mark.usefixtures("live_review_view")
 def test_manifest_keeps_bucket_urls_when_cors_is_in_place(
     minimal_project, sample_wav, tmp_workspace, monkeypatch
 ) -> None:
@@ -149,7 +151,7 @@ def test_manifest_keeps_bucket_urls_when_cors_is_in_place(
     monkeypatch.setattr(
         cors, "_fetch_headers", lambda url, origin: {"access-control-allow-origin": origin}
     )
-    share = _share(minimal_project, sample_wav)
+    share = _share(minimal_project, sample_wav, follow_latest=True)
     body = TestClient(create_app()).get(f"/api/review/{share['token']}/daw/proxy/manifest").json()
     assert body["tracks"]["host"]["urls"][0].startswith("https://object-store.example.test/")
     assert "object_store_cors" not in body
@@ -166,12 +168,12 @@ def test_create_frozen_share_keeps_only_the_online_availability_warning(
 
 
 @pytest.mark.parametrize("role", [ReviewRole.VIEWER, ReviewRole.COMMENTER])
-def test_create_legacy_share_warns_when_guest_proxies_fall_back_to_the_host(
+def test_follow_latest_share_warns_when_guest_proxies_fall_back_to_the_host(
     role, minimal_project, sample_wav, tmp_workspace, monkeypatch
 ) -> None:
     _store(monkeypatch)
     monkeypatch.setattr(cors, "_fetch_headers", lambda url, origin: {})
-    share = _share(minimal_project, sample_wav, role=role, legacy_version=True)
+    share = _share(minimal_project, sample_wav, role=role, legacy_version=True, follow_latest=True)
     token = share["token"]
     response = TestClient(create_app()).get(f"/api/review/{token}/daw/proxy/manifest")
     assert response.status_code == 200
@@ -182,6 +184,27 @@ def test_create_legacy_share_warns_when_guest_proxies_fall_back_to_the_host(
         "object_store_cors",
         "online_sharing_not_set_up",
     ]
+
+
+@pytest.mark.parametrize("role", [ReviewRole.VIEWER, ReviewRole.COMMENTER])
+def test_legacy_pinned_share_refuses_proxy_manifest_without_cors_probe(
+    role, minimal_project, sample_wav, tmp_workspace, monkeypatch
+) -> None:
+    _store(monkeypatch)
+
+    def unexpected_probe(*_args, **_kwargs):
+        pytest.fail("A pinned link without its published timeline must not probe live proxies")
+
+    monkeypatch.setattr("podcast_mcp.services.media.cached_guest_cors", unexpected_probe)
+    share = _share(minimal_project, sample_wav, role=role, legacy_version=True)
+    assert [warning["code"] for warning in share["warnings"]] == ["online_sharing_not_set_up"]
+
+    token = share["token"]
+    response = TestClient(create_app()).get(f"/api/review/{token}/daw/proxy/manifest")
+    code = "frozen_review_view_unavailable"
+    assert response.status_code == 409
+    assert response.headers["x-sharecut-error-code"] == code
+    assert response.json() == {"detail": guest_message_for_code(code)}
 
 
 def test_create_follow_latest_warning_uses_the_served_review_version(
