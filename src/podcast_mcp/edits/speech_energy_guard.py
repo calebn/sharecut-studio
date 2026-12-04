@@ -52,7 +52,7 @@ from podcast_mcp.engines.level_profile import (
 from podcast_mcp.engines.pcm_cache import RMS_SAMPLE_RATE, TrackRmsCache, TrackRmsCacheSet
 from podcast_mcp.engines.sample_grid import Piece, lay_out
 from podcast_mcp.engines.session_timeline import (
-    clip_timeline_overlap_to_source,
+    map_timeline_spans_over_clips,
     shift_at,
     word_source_span,
 )
@@ -1093,7 +1093,7 @@ def speech_words_in(
         sources = [
             source
             for start, end in parts
-            if (source := clip_timeline_overlap_to_source(clip, start, end)) is not None
+            for source in map_timeline_spans_over_clips([clip], [(start, end)], merge_gap=0.0)
         ]
         if not sources:
             continue
