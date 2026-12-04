@@ -578,6 +578,14 @@ def test_automatic_mute_preserves_skipped_source_and_is_idempotent(tmp_path: Pat
     bounds = [(r.start_s, r.end_s) for r in project.clips[0].off_speaker_mute_regions]
     assert bounds == [pytest.approx((0.1, 0.4)), pytest.approx((0.6, 0.8))]
 
+    project.tracks[0].transcript_gate = False
+    legacy = project.model_copy(deep=True)
+    legacy.clips[0].off_speaker_mute_regions = [ClipOffSpeakerMuteRegion(start_s=0.1, end_s=0.8)]
+    np.testing.assert_array_equal(
+        _render(project, tmp_path / "split.wav", None),
+        _render(legacy, tmp_path / "bounded.wav", None),
+    )
+
     before = project.model_dump(mode="json")
     assert apply_off_speaker_mutes(project, plan, defaults=load_defaults())["applied_count"] == 0
     assert project.model_dump(mode="json") == before

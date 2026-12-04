@@ -616,9 +616,8 @@ def apply_off_speaker_mutes(
     from podcast_mcp.edits.cut_application import apply_ranges
     from podcast_mcp.edits.range_target import build_range_target
     from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
-    from podcast_mcp.engines.off_speaker_regions import MuteOwnership, off_speaker_source_spans
+    from podcast_mcp.engines.off_speaker_regions import MuteOwnership, off_speaker_source_regions
     from podcast_mcp.models import (
-        ClipOffSpeakerMuteRegion,
         CutIntent,
         EditDecision,
         EditDecisionType,
@@ -635,10 +634,10 @@ def apply_off_speaker_mutes(
         if not target.clips:
             continue
         if all(
-            ClipOffSpeakerMuteRegion(start_s=start_s, end_s=end_s) in clip.off_speaker_mute_regions
+            source_region in clip.off_speaker_mute_regions
             for clip in target.clips
             for interval in target.intervals
-            for start_s, end_s in off_speaker_source_spans(clip, interval.start, interval.end)
+            for source_region in off_speaker_source_regions(clip, interval.start, interval.end)
         ):
             continue
         edits.append(
