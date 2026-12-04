@@ -866,3 +866,300 @@ describe("HelpDialog fallback", () => {
     );
   });
 });
+
+describe("HelpDialog support receipts and errors", () => {
+  const REF_COPIED = "Reference copied.";
+  const REF_COPY_FAILED =
+    "Couldn't copy the reference. Select the reference above to copy it.";
+
+  function copyAnnouncements(message: string) {
+    return screen
+      .getAllByRole("status")
+      .filter((node) => node.textContent === message);
+  }
+
+  function AnchoredReceiptReport() {
+    const anchorRef = useRef<HTMLButtonElement>(null);
+    const message = useDawStore((state) => state.statusAnnouncement);
+    const seq = useDawStore((state) => state.statusAnnouncementSeq);
+    return (
+      <>
+        <button ref={anchorRef} type="button">
+          Open help
+        </button>
+        <HelpDialog
+          open
+          anchorRef={anchorRef}
+          initialStep="report"
+          onClose={() => undefined}
+        />
+        <StatusLiveRegion message={message} seq={seq} />
+      </>
+    );
+  }
+
+  it("shows Report received, Waiting to publish, and Copy reference with a receipt", async () => {
+    const user = userEvent.setup();
+    createMock.mockResolvedValue(bundleResult);
+    submitMock.mockResolvedValue({
+      status: "queued",
+      status_url: "https://relay.example.test/api/reports/opaque-1",
+      support_reference: "R-7K9M-2P4Q",
+      issue_url: null,
+    });
+    vi.mocked(fetchDiagnosticsReportStatus).mockResolvedValue({
+      status: "queued",
+      issue_url: null,
+      support_reference: "R-7K9M-2P4Q",
+    });
+
+    const { baseElement: container } = await renderOpenHelp();
+    await user.click(screen.getByRole("button", { name: CREATE_LABEL }));
+    await user.type(
+      await screen.findByLabelText("Describe the problem"),
+      "Export hangs on track two",
+    );
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "Submit report" }));
+
+    expect(
+      await screen.findByText(/Report received\. Waiting to publish\./),
+    ).toBeVisible();
+    expect(screen.getByText("R-7K9M-2P4Q")).toBeVisible();
+
+    const copyBtn = screen.getByRole("button", { name: "Copy reference" });
+    await user.click(copyBtn);
+    expect(
+      await screen.findByText(REF_COPIED, {
+        selector: "p.share-dialog-status",
+      }),
+    ).toBeVisible();
+    expect(await navigator.clipboard.readText()).toBe("R-7K9M-2P4Q");
+    expect(copyAnnouncements(REF_COPIED)).toHaveLength(1);
+    expect(screen.getByRole("dialog")).toContainElement(
+      copyAnnouncements(REF_COPIED)[0],
+    );
+    await expectNoA11yViolations(container);
+  });
+
+  it("retains Copy reference alongside Open and Copy issue link when published", async () => {
+    const user = userEvent.setup();
+    const issueUrl = "https://github.com/example/sharecut-support/issues/411";
+    createMock.mockResolvedValue(bundleResult);
+    submitMock.mockResolvedValue({
+      status: "queued",
+      status_url: "https://relay.example.test/api/reports/opaque-2",
+      support_reference: "R-2345-6789",
+      issue_url: null,
+    });
+    vi.mocked(fetchDiagnosticsReportStatus).mockResolvedValue({
+      status: "published",
+      issue_url: issueUrl,
+      support_reference: "R-2345-6789",
+    });
+
+    const { baseElement: container } = await renderOpenHelp();
+    await user.click(screen.getByRole("button", { name: CREATE_LABEL }));
+    await user.type(
+      await screen.findByLabelText("Describe the problem"),
+      "Episode fails to open",
+    );
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "Submit report" }));
+
+    expect(await screen.findByText(/Report published\./)).toBeVisible();
+    expect(screen.getByText("R-2345-6789")).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Copy reference" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Open published issue" }),
+    ).toHaveAttribute("href", issueUrl);
+    expect(
+      screen.getByRole("button", { name: "Copy issue link" }),
+    ).toBeVisible();
+    await expectNoA11yViolations(container);
+  });
+
+  it.each([
+    [
+      "publish_uncertain",
+      /Publication could not be confirmed\. Check publication status later, or save the ZIP and contact support\./,
+    ],
+    [
+      "failed",
+      /Report publication failed\. Download the ZIP and contact support\./,
+    ],
+  ])(
+    "shows actionable copy and keeps Copy reference on %s",
+    async (status, pattern) => {
+      const user = userEvent.setup();
+      createMock.mockResolvedValue(bundleResult);
+      submitMock.mockResolvedValue({
+        status: "queued",
+        status_url: "https://relay.example.test/api/reports/opaque-3",
+        support_reference: "R-9988-7766",
+        issue_url: null,
+      });
+      vi.mocked(fetchDiagnosticsReportStatus).mockResolvedValue({
+        status,
+        issue_url: null,
+        support_reference: "R-9988-7766",
+      });
+
+      const { baseElement: container } = await renderOpenHelp();
+      await user.click(screen.getByRole("button", { name: CREATE_LABEL }));
+      await user.type(
+        await screen.findByLabelText("Describe the problem"),
+        "Diagnostic upload ambiguity",
+      );
+      await user.click(screen.getByRole("checkbox"));
+      await user.click(screen.getByRole("button", { name: "Submit report" }));
+
+      expect(await screen.findByText(pattern)).toBeVisible();
+      expect(screen.getByText("R-9988-7766")).toBeVisible();
+      expect(
+        screen.getByRole("button", { name: "Copy reference" }),
+      ).toBeVisible();
+      await expectNoA11yViolations(container);
+    },
+  );
+
+  it("omits receipt and Copy reference for local-only and legacy-relay reports", async () => {
+    const user = userEvent.setup();
+    metaMock.mockResolvedValue({
+      support_url: "https://support.example.test",
+      report_available: false,
+      privacy_url: "https://privacy.example.test",
+      repository_url: "https://code.example.test/sharecut",
+      release_manifest_url: null,
+    });
+    createMock.mockResolvedValue(bundleResult);
+    const localView = await renderOpenHelp();
+    await user.click(screen.getByRole("button", { name: CREATE_LABEL }));
+    await screen.findByText(/Saved to/);
+    expect(screen.queryByText(/Report received/)).toBeNull();
+    expect(screen.queryByText(/Reference:/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Copy reference" })).toBeNull();
+    localView.unmount();
+
+    // Legacy relay (report_available=true, no support_reference returned).
+    metaMock.mockResolvedValue({
+      support_url: "https://support.example.test",
+      report_available: true,
+      privacy_url: "https://privacy.example.test",
+      repository_url: "https://code.example.test/sharecut",
+      release_manifest_url: null,
+    });
+    submitMock.mockResolvedValue({
+      status: "queued",
+      status_url: "https://relay.example.test/api/reports/legacy-1",
+    });
+    vi.mocked(fetchDiagnosticsReportStatus).mockResolvedValue({
+      status: "queued",
+      issue_url: null,
+    });
+    const { unmount } = await renderOpenHelp();
+    const legacyDialog = screen.getByRole("dialog");
+    await user.click(
+      within(legacyDialog).getByRole("button", { name: CREATE_LABEL }),
+    );
+    await user.type(
+      await within(legacyDialog).findByLabelText("Describe the problem"),
+      "Legacy relay submission test",
+    );
+    await user.click(within(legacyDialog).getByRole("checkbox"));
+    await user.click(
+      within(legacyDialog).getByRole("button", { name: "Submit report" }),
+    );
+    expect(
+      await within(legacyDialog).findByText(/Report queued for publication\./),
+    ).toBeVisible();
+    expect(within(legacyDialog).queryByText(/Report received/)).toBeNull();
+    expect(within(legacyDialog).queryByText(/Reference:/)).toBeNull();
+    expect(
+      within(legacyDialog).queryByRole("button", { name: "Copy reference" }),
+    ).toBeNull();
+    unmount();
+  });
+
+  it("handles clipboard refusal and single anchored announcement for Copy reference", async () => {
+    const user = userEvent.setup();
+    createMock.mockResolvedValue(bundleResult);
+    submitMock.mockResolvedValue({
+      status: "queued",
+      status_url: "https://relay.example.test/api/reports/opaque-4",
+      support_reference: "R-4455-6677",
+      issue_url: null,
+    });
+    vi.mocked(fetchDiagnosticsReportStatus).mockResolvedValue({
+      status: "queued",
+      issue_url: null,
+      support_reference: "R-4455-6677",
+    });
+
+    render(<AnchoredReceiptReport />);
+    await waitForDialogFocus();
+    await user.click(screen.getByRole("button", { name: CREATE_LABEL }));
+    await user.type(
+      await screen.findByLabelText("Describe the problem"),
+      "Anchored copy test description",
+    );
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "Submit report" }));
+    await screen.findByRole("button", { name: "Copy reference" });
+
+    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValueOnce(
+      new Error("Clipboard permission denied"),
+    );
+    await user.click(screen.getByRole("button", { name: "Copy reference" }));
+    expect(
+      await screen.findByText(REF_COPY_FAILED, { selector: "p.inline-error" }),
+    ).toBeVisible();
+    expect(screen.getByText("R-4455-6677")).toBeVisible();
+    expect(copyAnnouncements(REF_COPY_FAILED)).toHaveLength(1);
+    expect(screen.getByRole("dialog")).not.toContainElement(
+      copyAnnouncements(REF_COPY_FAILED)[0],
+    );
+  });
+
+  it("shows plain-language errors without fabricating a receipt and keeps Submit enabled for retry", async () => {
+    const user = userEvent.setup();
+    createMock.mockResolvedValue(bundleResult);
+    submitMock
+      .mockRejectedValueOnce(
+        new ApiError(
+          "submission outcome could not be confirmed",
+          "report_submission_ambiguous",
+          504,
+        ),
+      )
+      .mockResolvedValueOnce({
+        status: "queued",
+        status_url: "https://relay.example.test/api/reports/opaque-5",
+        support_reference: "R-3322-4455",
+        issue_url: null,
+      });
+
+    await renderOpenHelp();
+    await user.click(screen.getByRole("button", { name: CREATE_LABEL }));
+    await user.type(
+      await screen.findByLabelText("Describe the problem"),
+      "Retry after ambiguous response",
+    );
+    await user.click(screen.getByRole("checkbox"));
+
+    const submitBtn = screen.getByRole("button", { name: "Submit report" });
+    await user.click(submitBtn);
+    expect(
+      await screen.findByText(
+        /Submission couldn't be confirmed\. Try submitting again to check for a receipt/,
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/Reference:/)).toBeNull();
+    expect(submitBtn).toBeEnabled();
+
+    await user.click(submitBtn);
+    expect(await screen.findByText("R-3322-4455")).toBeVisible();
+  });
+});

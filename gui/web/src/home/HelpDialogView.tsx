@@ -38,6 +38,7 @@ export type HelpDialogViewProps = {
   onConsentChange: (value: boolean) => void;
   submitted: string | null;
   reportStatus: string | null;
+  supportReference?: string | null;
   issueUrl: string | null;
   reportAvailable: boolean;
   issueHref: string | null;
@@ -63,6 +64,7 @@ export function HelpDialogView({
   onConsentChange,
   submitted,
   reportStatus,
+  supportReference = null,
   issueUrl,
   reportAvailable,
   issueHref,
@@ -102,18 +104,25 @@ export function HelpDialogView({
     [],
   );
   const title = step === "menu" ? "Help" : REPORT_TITLE;
+  const activeReference =
+    open && step === "report" && submitted && supportReference
+      ? supportReference
+      : null;
   const publishedIssueUrl =
-    open && step === "report" && reportStatus === "published" ? issueUrl : null;
+    open && step === "report" && submitted && reportStatus === "published"
+      ? issueUrl
+      : null;
   const copyTarget = useMemo(
     () =>
-      publishedIssueUrl && submitted
+      submitted && (activeReference || publishedIssueUrl)
         ? {
+            supportReference: activeReference,
             issueUrl: publishedIssueUrl,
             submitted,
             anchored: Boolean(anchorRef),
           }
         : null,
-    [publishedIssueUrl, submitted, anchorRef],
+    [activeReference, publishedIssueUrl, submitted, anchorRef],
   );
   const [copyFeedback, setCopyFeedback] = useState<{
     target: typeof copyTarget;
@@ -129,21 +138,25 @@ export function HelpDialogView({
     };
   }, [copyTarget]);
   const currentCopy = copyFeedback?.target === copyTarget ? copyFeedback : null;
-  const copyIssueLink = async () => {
+  const copyValue = async (kind: "reference" | "issue", value: string) => {
     if (!copyTarget) return;
     const attempt = ++copyAttempt.current;
     let result: "copied" | "failed";
     try {
-      await copyText(copyTarget.issueUrl);
+      await copyText(value);
       result = "copied";
     } catch {
       result = "failed";
     }
     if (attempt !== copyAttempt.current) return;
     const message =
-      result === "copied"
-        ? "Issue link copied."
-        : "Couldn't copy the issue link. Open the published issue to copy its address.";
+      kind === "reference"
+        ? result === "copied"
+          ? "Reference copied."
+          : "Couldn't copy the reference. Select the reference above to copy it."
+        : result === "copied"
+          ? "Issue link copied."
+          : "Couldn't copy the issue link. Open the published issue to copy its address.";
     const tone = result === "failed" ? "error" : "status";
     setCopyFeedback({ target: copyTarget, attempt, message, tone });
     if (copyTarget.anchored) {
@@ -300,16 +313,22 @@ export function HelpDialogView({
                   {reportStatus === "failed"
                     ? "Report publication failed. Download the ZIP and contact support. "
                     : reportStatus === "publish_uncertain"
-                      ? "Publication needs operator review; check status later. "
+                      ? "Publication could not be confirmed. Check publication status later, or save the ZIP and contact support. "
                       : reportStatus === "published"
                         ? "Report published. "
-                        : "Report queued for publication. "}
+                        : supportReference
+                          ? "Report received. Waiting to publish. "
+                          : "Report queued for publication. "}
                   <a href={submitted} target="_blank" rel="noreferrer">
                     Check publication status
                   </a>
                   .{" "}
-                  {issueUrl ? (
-                    <a href={issueUrl} target="_blank" rel="noreferrer">
+                  {publishedIssueUrl ? (
+                    <a
+                      href={publishedIssueUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
                       Open published issue
                     </a>
                   ) : null}
@@ -325,9 +344,34 @@ export function HelpDialogView({
           ) : null}
           {copyTarget ? (
             <div className="stack">
-              <Button type="button" onClick={() => void copyIssueLink()}>
-                Copy issue link
-              </Button>
+              {copyTarget.supportReference ? (
+                <p>
+                  Reference: <code>{copyTarget.supportReference}</code>
+                </p>
+              ) : null}
+              {copyTarget.supportReference ? (
+                <Button
+                  type="button"
+                  onClick={() =>
+                    void copyValue(
+                      "reference",
+                      copyTarget.supportReference as string,
+                    )
+                  }
+                >
+                  Copy reference
+                </Button>
+              ) : null}
+              {copyTarget.issueUrl ? (
+                <Button
+                  type="button"
+                  onClick={() =>
+                    void copyValue("issue", copyTarget.issueUrl as string)
+                  }
+                >
+                  Copy issue link
+                </Button>
+              ) : null}
               {currentCopy ? (
                 <p
                   className={

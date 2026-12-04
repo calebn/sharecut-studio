@@ -20,8 +20,12 @@ Layout: `app.py` builds the shared `RelayState` (`state.py`, on `app.state.relay
 Set `PODCAST_REPORT_STORE` to a persistent writable directory,
 `PODCAST_REPORT_PUBLIC_BASE_URL` to this relay's public HTTPS origin, and
 `PODCAST_REPORT_GITHUB_TOKEN` to a server-only issue-writing token. The report
-endpoint is disabled until all three are set. The background publisher retries
-queued pre-publication reports, holds ambiguous publications for operator review,
-and prunes public ZIPs after 30 days. Create the `beta-report` GitHub label before
-enabling intake. See
+endpoint is disabled until all three are set. `GET /api/reports/capabilities`
+advertises idempotent intake and support receipts (`R-XXXX-XXXX`). The
+background publisher retries queued pre-publication reports, holds ambiguous
+publications for operator review, includes the support reference in GitHub
+issues, prunes public ZIPs after 30 days, and keeps idempotency tombstones for
+7 more days (37 days total). Resolve support references locally with
+`python -m podcast_relay.reports lookup <REF> [--store <DIR>] [--json]`. Create
+the `beta-report` GitHub label before enabling intake. See
 `docs/host-online-relay.md` for caps and consent behavior.
