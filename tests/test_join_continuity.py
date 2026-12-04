@@ -701,6 +701,54 @@ def test_proposed_cut_reports_the_highest_tolerated_placement_risk(
     assert report.detectors[0].detail["score"] == pytest.approx(0.9)
 
 
+@pytest.mark.parametrize("tolerance_ms", [0.0, 3.0])
+@pytest.mark.parametrize("edges", [(8, 485), (234, 485), (234, 1_590)])
+def test_placement_search_reuses_spectral_work_and_matches_every_pair(
+    monkeypatch: pytest.MonkeyPatch, tolerance_ms: float, edges: tuple[int, int]
+) -> None:
+    from podcast_mcp.edits import join_continuity as jc
+    from podcast_mcp.edits import join_cost_spectral as spectral
+
+    rate = 16_000
+    cfg = _cfg(side_sec=0.012, edge_tolerance_ms=tolerance_ms)
+    samples = np.random.default_rng(14).standard_normal(1_600).astype(np.float32) / 16
+    shifts = jc._edge_shifts(cfg, rate)
+    side = max(8, int(cfg.side_sec * rate))
+    expected = []
+    valid_sides = [set(), set()]
+    for dl in shifts:
+        for dr in shifts:
+            left, right = jc._sides(samples, edges[0] + dl, edges[1] + dr, side)
+            if left.size >= 8 and right.size >= 8:
+                valid_sides[0].add(dl)
+                valid_sides[1].add(dr)
+            risk, hits = score_splice_samples(left, right, sample_rate=rate, config=cfg)
+            expected.append(jc._Placement(risk, hits, False, dl, dr))
+
+    real_lpc = spectral.lpc_burg
+    lpc_calls = 0
+
+    def count_lpc(samples: np.ndarray, order: int) -> np.ndarray:
+        nonlocal lpc_calls
+        lpc_calls += 1
+        return real_lpc(samples, order)
+
+    measured_pairs = []
+    real_score = jc.score_splice_samples
+
+    def record_pair(*args, **kwargs):
+        result = real_score(*args, **kwargs)
+        measured_pairs.append(result)
+        return result
+
+    monkeypatch.setattr(spectral, "lpc_burg", count_lpc)
+    monkeypatch.setattr(jc, "score_splice_samples", record_pair)
+    observed = jc._worst_placement(samples, rate, *edges, cfg, inaudible=False)
+    assert observed == max(expected, key=lambda placement: placement.risk)
+    assert measured_pairs == [(placement.risk, placement.hits) for placement in expected]
+    assert lpc_calls == sum(map(len, valid_sides))
+
+
 def test_join_verdicts_and_risks_are_the_same_on_every_run(
     minimal_project: Path, sample_wav: Path
 ) -> None:
