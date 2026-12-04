@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import multiprocessing as mp
 import os
@@ -312,6 +313,40 @@ def test_exclusive_relocation_owner_reopens_only_original_instance(
         resumed.project.name = "Still writable"
         resumed.save()
         assert ProjectWorkspace.open(resumed.path, adopt=False).project.name == "Still writable"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("inherited", [False, True], ids=["sibling", "child"])
+async def test_async_task_enters_workspace_admission_independently(minimal_project, inherited):
+    workspace = ProjectWorkspace.open(minimal_project, adopt=False)
+    ref = workspace.project.workspace_ref
+    assert ref is not None
+    gate = workspace_admission._gate(workspace_admission._authority_root(), ref.path, 0)
+
+    async def assert_not_admitted():
+        with pytest.raises(WorkspaceBusyError), operation(ref, timeout=0):
+            pytest.fail("a new task entered before workspace admission reopened")
+
+    if inherited:
+        with operation(ref), gate:
+            with operation(ref, timeout=0):
+                await asyncio.create_task(assert_not_admitted())
+    else:
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def hold_operation():
+            with operation(ref):
+                entered.set()
+                await release.wait()
+
+        holder = asyncio.create_task(hold_operation())
+        try:
+            await entered.wait()
+            with gate:
+                await assert_not_admitted()
+        finally:
+            release.set()
+            await holder
 
 
 def test_windows_authority_profile_ignores_process_environment(tmp_path, monkeypatch):

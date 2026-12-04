@@ -33,8 +33,9 @@ Workspace operations enter a same-machine, same-OS-account authority before taki
 the existing render, project-state, commit, or SQLite write locks. It protects the
 operation before the first project file or database is opened and until queued
 workers, subprocesses, or response streams release their ownership. Threads that
-run synchronous child work borrow the parent's ownership. Queued work reserves a
-lease before publication and releases it on completion or cancellation.
+run synchronous child work borrow the parent's ownership. Async tasks enter
+independently, including ones scheduled from an admitted task. Queued work reserves
+a lease before publication and releases it on completion or cancellation.
 
 The authority lives outside the episode. Windows uses AppData/Local under the OS
 account profile identified by the process token. Desktop POSIX uses the effective

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import ctypes
 import functools
 import hashlib
@@ -12,6 +13,7 @@ import struct
 import threading
 import time
 import uuid
+import weakref
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
@@ -286,6 +288,17 @@ class _Lease:
 
 
 def _active() -> dict[Path, _Lease]:
+    try:
+        task = asyncio.current_task()
+    except RuntimeError:
+        task = None  # No event loop is running in this thread.
+    if task is not None:
+        # Requests on the same event-loop thread must enter independently.
+        leases_by_task = getattr(_CURRENT, "leases_by_task", None)
+        if leases_by_task is None:
+            leases_by_task = weakref.WeakKeyDictionary()
+            _CURRENT.leases_by_task = leases_by_task
+        return cast("dict[Path, _Lease]", leases_by_task.setdefault(task, {}))
     leases = getattr(_CURRENT, "leases", None)
     if leases is None:
         leases = {}
