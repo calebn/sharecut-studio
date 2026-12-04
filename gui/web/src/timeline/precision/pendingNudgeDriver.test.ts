@@ -196,6 +196,26 @@ describe("pending nudge preview", () => {
     );
   });
 
+  it("announces the kept-offline line with no Undo when a pending nudge queues", async () => {
+    const announceSpy = vi.spyOn(useDawStore.getState(), "announceStatus");
+    api.updatePendingEdit.mockResolvedValueOnce({
+      queued: true,
+      commandId: "cmd1",
+    });
+    const drag = driver(END);
+    drag.begin();
+    drag.show(24.05);
+    await drag.commit();
+    expect(announceSpy).toHaveBeenCalledWith(
+      "Pending edit timing kept. It sends when you can reach the host.",
+      { undo: null },
+    );
+    expect(useDawStore.getState().statusAnnouncement).toContain(
+      "Pending edit timing kept. It sends when you can reach the host.",
+    );
+    expect(useDawStore.getState().feedbackToast?.undo).toBeNull();
+  });
+
   it("saves nothing when no frame was shown", async () => {
     const drag = driver(END);
     drag.begin();

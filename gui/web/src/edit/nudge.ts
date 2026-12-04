@@ -460,7 +460,7 @@ export async function saveNudge(
       }
       const start = field.edge === "start" ? value : edit.source_start;
       const end = field.edge === "end" ? value : edit.source_end;
-      await updatePendingEdit(
+      const res = await updatePendingEdit(
         projectPath,
         edit.id,
         start,
@@ -469,7 +469,7 @@ export async function saveNudge(
         undefined,
         pendingEditBaseline(edit),
       );
-      return { undo: null };
+      return { undo: null, queued: res?.queued };
     }
     case "envelope-time":
     case "envelope-level": {
