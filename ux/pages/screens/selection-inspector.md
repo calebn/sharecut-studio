@@ -18,8 +18,9 @@ The current project shows "This clip changed. Nothing was saved. Adjust the fade
 again." Repeat the gesture against the restored values. The inspector shows the
 error inline; timeline handles and phone nudges show the same recovery in a toast.
 
-When a fade length change waits to send, the Inspector field and timeline
-handle say "Fade kept. It sends when you can reach the host." with no Undo.
+When a fade length change waits to send, the new length stays visible in the
+Inspector and timeline. The status says "Fade kept. It sends when you can reach
+the host." with no Undo.
 A fade the host accepts before it queues says "Fade saved" and offers Undo
 when the host returns a History entry.
 

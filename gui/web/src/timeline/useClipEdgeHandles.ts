@@ -12,6 +12,7 @@ import {
   registerFocusedClipHandle,
 } from "../commands/focusedClipHandle";
 import { keptLine } from "../comments/keptLine";
+import { redisplayDrafts } from "../document/applyDocumentUpdate";
 import { hasPendingLaneGeometry } from "../document/pendingDrafts";
 import { saveClipEdge, TRIM_MODE, TRIM_WAITS_LINE } from "../edit/clipEdgeSave";
 import { CLIP_HANDLE_STEPS } from "../edit/clipHandleSteps";
@@ -497,6 +498,7 @@ export function useClipEdgeHandles(context: Context) {
         after.projectPath === c.projectPath &&
         after.projectEpoch === c.projectEpoch
       ) {
+        if (d.kind === "fade" && saved.queued) redisplayDrafts();
         const noun = d.kind === "fade" ? "Fade" : "Trim";
         after.announceStatus(
           saved.queued ? keptLine(noun, null) : `${noun} saved`,

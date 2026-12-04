@@ -711,8 +711,10 @@ The implementation measurement on a 10,000-clip project produced 4,412-byte and 
 
 Clip fade feedback follows the command reply. Timeline handles and the Inspector
 length fields show "Fade kept. It sends when you can reach the host." for a queued
-command. When the host accepts the edit before it queues, the controls say
-"Fade saved" and use that reply's History entry for Undo when it exists. A missing History entry also occurs on acknowledged
+command. When a Timeline fade queues, the handle shows the command draft
+before it releases the gesture preview. When the host accepts the edit before
+it queues, the controls say "Fade saved" and use that reply's History entry
+for Undo when it exists. A missing History entry also occurs on acknowledged
 commands, so the explicit queued flag distinguishes the two outcomes.
 
 For an unsnapped pending-edit range save that keeps the same track scope,
