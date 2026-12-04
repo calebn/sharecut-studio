@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
 from typing import Any
@@ -19,6 +19,7 @@ from podcast_mcp.export.chapters import render_chapters_json
 from podcast_mcp.export.names import sanitize_export_stem
 from podcast_mcp.export.render_record import (
     audio_export_input_digest,
+    can_reuse_audio,
     read_export_render,
     write_export_render,
 )
@@ -31,7 +32,6 @@ from podcast_mcp.export.transcript import (
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.atomic_render import remove_partials, render_atomic_all
 from podcast_mcp.util.export_marker import with_export_marker
-from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.progress import raise_if_cancel_requested
 
 
@@ -39,35 +39,6 @@ def resolve_episode_audio_plan(export_cfg: dict[str, Any]) -> tuple[ExportFormat
     specs = [ExportFormatSpec(ext="wav")] if export_wav_enabled(export_cfg) else []
     specs.extend(resolve_export_formats(export_cfg))
     return tuple(specs)
-
-
-def _can_reuse_audio(
-    dest: Path,
-    digest: str | None,
-    previous_files: Mapping[str, Any],
-    previous_inputs: Mapping[str, str] | None,
-    previous_ctimes: Mapping[str, int] | None,
-) -> bool:
-    if digest is None or previous_inputs is None:
-        return False
-    if previous_inputs.get(dest.name) != digest:
-        return False
-    expected_stamp = previous_files.get(dest.name)
-    if expected_stamp is None:
-        return False
-    try:
-        if dest.is_symlink() or not dest.is_file():
-            return False
-        current_stamp = file_stamp(dest)
-    except OSError:
-        return False
-    if list(current_stamp.content) != expected_stamp:
-        return False
-    if previous_ctimes is not None:
-        expected_ctime = previous_ctimes.get(dest.name)
-        if expected_ctime is not None and current_stamp.ctime_ns != expected_ctime:
-            return False
-    return True
 
 
 def _can_reuse_sidecar(dest: Path, content: str) -> bool:
@@ -151,7 +122,7 @@ def export_episode_deliverables(
     pending_specs: list[tuple[ExportFormatSpec, Path]] = []
     reused_dests: list[Path] = []
     for spec, dest, digest in zip(specs, audio_dests, current_digests, strict=True):
-        if dest_counts[dest] == 1 and _can_reuse_audio(
+        if dest_counts[dest] == 1 and can_reuse_audio(
             dest, digest, previous_files, previous_inputs, previous_ctimes
         ):
             reused_dests.append(dest)

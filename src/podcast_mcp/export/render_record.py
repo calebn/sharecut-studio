@@ -140,6 +140,36 @@ def audio_export_input_digest(
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def can_reuse_audio(
+    dest: Path,
+    digest: str | None,
+    previous_files: Mapping[str, Any],
+    previous_inputs: Mapping[str, str] | None,
+    previous_ctimes: Mapping[str, int] | None,
+) -> bool:
+    """Whether *dest* on disk still matches the recorded input digest and file stamp."""
+    if digest is None or previous_inputs is None:
+        return False
+    if previous_inputs.get(dest.name) != digest:
+        return False
+    expected_stamp = previous_files.get(dest.name)
+    if expected_stamp is None:
+        return False
+    try:
+        if dest.is_symlink() or not dest.is_file():
+            return False
+        current_stamp = file_stamp(dest)
+    except OSError:
+        return False
+    if list(current_stamp.content) != expected_stamp:
+        return False
+    if previous_ctimes is not None:
+        expected_ctime = previous_ctimes.get(dest.name)
+        if expected_ctime is not None and current_stamp.ctime_ns != expected_ctime:
+            return False
+    return True
+
+
 def read_export_render(project: EpisodeProject) -> dict[str, Any] | None:
     """The valid record, or None when it is missing, unreadable, malformed or of another version."""
     try:
