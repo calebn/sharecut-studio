@@ -161,9 +161,12 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
   report delivery. [#5248](https://github.com/calebn/sharecut-studio/issues/5248)
   shipped idempotent relay intake, the `R-XXXX-XXXX` support reference receipt,
   and **Copy reference** immediately upon relay acceptance (retained alongside
-  **Copy issue link** after publication and on uncertain/failed outcomes). The
-  offline queue ([#5249](https://github.com/calebn/sharecut-studio/issues/5249))
-  remains open. Help keeps the approved public-upload consent control.
+  **Copy issue link** after publication and on uncertain/failed outcomes).
+  [#5249](https://github.com/calebn/sharecut-studio/issues/5249) shipped the
+  explicit opt-in offline diagnostics outbox (**Send when online**) in private
+  app-data storage and the Help → **Reports** view with review, cancellation,
+  expiry, and receipt tracking. Help keeps the approved public-upload consent
+  control.
 
 - [#4712](https://github.com/calebn/sharecut-studio/issues/4712) records the
   Prepare surfaces behind the older [stage inventory](design/stages/inventory.md)

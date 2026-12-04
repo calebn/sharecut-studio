@@ -66,13 +66,22 @@ class RelayCapabilities:
 
 
 @dataclass(frozen=True)
-class _ReportReceipt:
+class ReportReceipt:
     """Normalized submission receipt returned by the diagnostics relay."""
 
     status: str
     status_url: str
     support_reference: str | None
     issue_url: str | None
+
+
+@dataclass(frozen=True)
+class ReportStatusUpdate:
+    """Validated read-only status returned by the diagnostics relay."""
+
+    status: str
+    issue_url: str | None
+    support_reference: str | None
 
 
 @dataclass(frozen=True)
@@ -94,7 +103,7 @@ class _LedgerEntry:
 
 @dataclass(frozen=True)
 class _LedgerDecision:
-    receipt: _ReportReceipt | None = None
+    receipt: ReportReceipt | None = None
     idempotency_key: str | None = None
     relay_supports_idempotency: bool = False
     needs_probe: bool = False
@@ -245,7 +254,7 @@ def _upsert_entry(entries: list[dict[str, Any]], record: dict[str, Any]) -> list
     return [record, *filtered]
 
 
-def _receipt_from_entry(entry: _LedgerEntry) -> _ReportReceipt:
+def _receipt_from_entry(entry: _LedgerEntry) -> ReportReceipt:
     status = (
         entry.status
         if entry.status is not None and entry.status in VALID_REPORT_STATUSES
@@ -257,7 +266,7 @@ def _receipt_from_entry(entry: _LedgerEntry) -> _ReportReceipt:
             code="report_relay_response_invalid",
             outcome="ambiguous",
         )
-    return _ReportReceipt(
+    return ReportReceipt(
         status=status,
         status_url=entry.status_url,
         support_reference=entry.support_reference,
@@ -266,10 +275,8 @@ def _receipt_from_entry(entry: _LedgerEntry) -> _ReportReceipt:
 
 
 def _evaluate_existing_entry(existing: _LedgerEntry | None, *, now: float) -> _LedgerDecision:
-    if existing is None or (now - existing.created_at) >= _RETENTION_SECONDS:
+    if existing is None or (now - existing.created_at) >= _LEDGER_TTL_SECONDS:
         return _LedgerDecision(needs_probe=True)
-    if existing.state == "accepted" and existing.status_url is not None:
-        return _LedgerDecision(receipt=_receipt_from_entry(existing))
     if existing.state == "ambiguous" and not existing.relay_supports_idempotency:
         raise ReportSubmissionError(
             "previous submission could not be confirmed on a legacy relay",
@@ -286,6 +293,10 @@ def _evaluate_existing_entry(existing: _LedgerEntry | None, *, now: float) -> _L
             idempotency_key=existing.idempotency_key,
             relay_supports_idempotency=True,
         )
+    if (now - existing.created_at) >= _RETENTION_SECONDS:
+        return _LedgerDecision(needs_probe=True)
+    if existing.state == "accepted" and existing.status_url is not None:
+        return _LedgerDecision(receipt=_receipt_from_entry(existing))
     return _LedgerDecision(needs_probe=True)
 
 
@@ -469,7 +480,7 @@ def _map_http_failure(response: httpx.Response) -> ReportSubmissionError:
 
 def _parse_submit_success(
     response: httpx.Response, *, relay_url: str, idempotency_key: str | None
-) -> _ReportReceipt:
+) -> ReportReceipt:
     try:
         result = response.json()
     except ValueError as exc:
@@ -509,7 +520,7 @@ def _parse_submit_success(
         idempotency_key=idempotency_key,
     )
     issue_url = _validate_issue_url(result.get("issue_url"))
-    return _ReportReceipt(
+    return ReportReceipt(
         status=status,
         status_url=status_url,
         support_reference=support_reference,
@@ -535,9 +546,46 @@ def _send_submit_post(
         return client.post(f"{relay_url}/api/reports", json=body)
 
 
+def send_diagnostics_report_attempt(
+    *,
+    relay_url: str,
+    description: str,
+    bundle_bytes: bytes,
+    idempotency_key: str,
+) -> ReportReceipt:
+    """Send one idempotent diagnostics POST attempt and classify the response."""
+    encoded_bundle = base64.b64encode(bundle_bytes).decode("ascii")
+    try:
+        response = _send_submit_post(
+            relay_url=relay_url.rstrip("/"),
+            stripped_description=description.strip(),
+            encoded_bundle=encoded_bundle,
+            idempotency_key=idempotency_key,
+        )
+    except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+        raise ReportSubmissionError(
+            "report relay unavailable; use the download fallback",
+            code="report_relay_unavailable",
+            outcome="retryable",
+        ) from exc
+    except (OSError, httpx.HTTPError) as exc:
+        raise ReportSubmissionError(
+            "submission outcome could not be confirmed",
+            code="report_submission_ambiguous",
+            outcome="ambiguous",
+        ) from exc
+    if response.status_code != 200:
+        raise _map_http_failure(response)
+    return _parse_submit_success(
+        response,
+        relay_url=relay_url.rstrip("/"),
+        idempotency_key=idempotency_key,
+    )
+
+
 def _submit_bundle_receipt(
     path: Path, *, description: str, allow_recovery_retry: bool
-) -> _ReportReceipt:
+) -> ReportReceipt:
     url = report_relay_url()
     stripped = description.strip()
     if not 10 <= len(stripped) <= 4000:
@@ -729,8 +777,8 @@ def is_known_report_status_url(status_url: str) -> bool:
     )
 
 
-def get_report_status(status_url: str) -> dict[str, str | None]:
-    url = report_relay_url()
+def fetch_report_status(status_url: str, *, relay_url: str | None = None) -> ReportStatusUpdate:
+    url = (relay_url or report_relay_url()).rstrip("/")
     if not status_url.startswith(f"{url}/api/reports/"):
         raise CodedValueError("invalid report status URL", code="report_status_url_invalid")
     with httpx.Client(timeout=10.0, follow_redirects=False) as client:
@@ -762,8 +810,17 @@ def get_report_status(status_url: str) -> dict[str, str | None]:
         )
     support_reference: str | None = raw_ref
     _record_status_update(status_url, status, issue_url, support_reference)
+    return ReportStatusUpdate(
+        status=status,
+        issue_url=issue_url,
+        support_reference=support_reference,
+    )
+
+
+def get_report_status(status_url: str) -> dict[str, str | None]:
+    update = fetch_report_status(status_url)
     return {
-        "status": status,
-        "issue_url": issue_url,
-        "support_reference": support_reference,
+        "status": update.status,
+        "issue_url": update.issue_url,
+        "support_reference": update.support_reference,
     }

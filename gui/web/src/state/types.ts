@@ -36,7 +36,7 @@ export type KnownPerson = {
   colorIndex: number;
 };
 
-export type HelpStep = "menu" | "report";
+export type HelpStep = "menu" | "report" | "reports";
 
 export type RangeDraft = TimelineSpan & { trackIds: readonly string[] };
 

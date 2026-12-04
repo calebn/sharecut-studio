@@ -2606,7 +2606,7 @@ describe("HomeScreen", () => {
       useDawStore.getState().setHostMcpDialogOpen(false);
     });
 
-    it("opens the Help popover under the app menu with three rows and restores focus on close", async () => {
+    it("opens the Help popover under the app menu with four rows and restores focus on close", async () => {
       const user = userEvent.setup();
       render(<HomeScreen />);
       await screen.findByRole("list", { name: "Recent episodes" });
@@ -2617,7 +2617,12 @@ describe("HomeScreen", () => {
         within(within(sheet).getByRole("list", { name: "Help" }))
           .getAllByRole("button")
           .map((button) => button.textContent),
-      ).toEqual(["Shortcuts and gestures", "Report a problem", "Guides"]);
+      ).toEqual([
+        "Shortcuts and gestures",
+        "Report a problem",
+        "Reports",
+        "Guides",
+      ]);
       await user.keyboard("{Escape}");
       expect(screen.queryByRole("dialog", { name: "Help" })).toBeNull();
       expect(

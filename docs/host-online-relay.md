@@ -1543,7 +1543,26 @@ creating a duplicate issue; reusing a key with a different payload returns `409 
 After the 30-day report retention window, `process_queue` deletes the expired report and
 ZIP, marks the key expired, and retains an idempotency tombstone for 7 additional days (37
 days total) during which replays fail closed with `410 Gone` instead of creating a silent
-duplicate.
+duplicate. The host's submission ledger honors that full 37-day tombstone window for
+`pending_post` and `ambiguous` entries (reusing the saved `idempotency_key` between day 30
+and day 37 instead of minting a fresh key), while `accepted` entries still expire at 30 days.
+
+When the host is offline or the relay cannot be reached during Help → Report a problem,
+ShareCut Studio never queues a report automatically: it offers an explicit opt-in
+(**Send when online**) alongside **Save diagnostics ZIP** and **Open support** (`#5249`).
+Opted-in reports are stored in private app-data storage (`PODCAST_CONFIG_DIR/diagnostics_outbox`,
+verified fail-closed via `util.registry_privacy` with mode `0700` directories and `0600` files,
+bounded to 10 pending entries, 50 total entries, and 25 MiB) with an immutable `ConsentRecord`,
+`payload_digest`, pre-generated `idempotency_key`, and a 7-day expiry that retries never extend.
+A single-concurrency background worker (`DiagnosticsOutboxWorker`) enforces 7-day expiry,
+checks that `PODCAST_REPORT_RELAY_URL` still matches the consented `relay_origin`, probes
+`GET /api/reports/capabilities` (refusing legacy relays without idempotent intake), and
+passes an atomic lock fence (`post_started`) before firing `POST /api/reports`. Cancelling
+before admission removes local files and guarantees zero POSTs; cancelling during an
+in-flight upload stops retries, purges local files, and reports honestly without promising
+remote deletion. Durable acceptance purges local ZIP/description files immediately, clears
+`idempotency_key`, and keeps non-sensitive receipt metadata (`support_reference`,
+`status_url`, `issue_url`) for up to 30 days in Help → Reports.
 
 Each accepted report receives an independent `R-XXXX-XXXX` `support_reference` drawn from
 an unambiguous 30-character alphabet (`23456789ABCDEFGHJKMNPQRSTVWXYZ`) and never derived

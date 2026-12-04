@@ -19,12 +19,23 @@ export {
 } from "./api/bootstrap";
 export type {
   DiagnosticsBundleResult,
+  DiagnosticsOutboxEntry,
+  DiagnosticsOutboxList,
+  DiagnosticsOutboxState,
   DistributionMetadata,
 } from "./api/bootstrapDiagnostics";
 export {
+  cancelDiagnosticsOutboxEntry,
   createDiagnosticsBundle,
+  deleteDiagnosticsOutboxEntry,
+  diagnosticsBundleHref,
+  diagnosticsOutboxBundleHref,
+  discardDiagnosticsOutboxLocal,
+  enqueueDiagnosticsOutbox,
   fetchDiagnosticsMeta,
+  fetchDiagnosticsOutbox,
   fetchDiagnosticsReportStatus,
+  retryDiagnosticsOutboxEntry,
   submitDiagnosticsReport,
 } from "./api/bootstrapDiagnostics";
 export type {

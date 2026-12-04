@@ -1002,6 +1002,7 @@ def test_diagnostics_routes_meta_errors_and_served_project(
     assert meta.status_code == 200
     assert meta.json() == {
         "report_available": False,
+        "pending_reports_count": 0,
         "support_url": "https://support.example.test/help",
         "privacy_url": "https://privacy.example.test/policy",
         "repository_url": "https://code.example.test/sharecut",
@@ -1632,3 +1633,92 @@ def test_host_rejects_malformed_or_leaked_support_reference(
     with pytest.raises(ReportSubmissionError) as exc_info:
         report_submission.submit_bundle(bundle_path, description="Rejects matching report id")
     assert exc_info.value.code == "report_relay_response_invalid"
+
+
+def test_ledger_reuses_pending_and_ambiguous_key_in_tombstone_window_30_to_37_days(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import httpx
+
+    from podcast_mcp.services.support import report_submission
+    from podcast_mcp.util.diagnostics_bundle_contract import (
+        canonical_report_payload_digest,
+        generate_idempotency_key,
+    )
+
+    cfg = tmp_path / "cfg"
+    cfg.mkdir()
+    monkeypatch.setenv("PODCAST_CONFIG_DIR", str(cfg))
+    monkeypatch.setenv("PODCAST_REPORT_RELAY_URL", "https://relay.example.test")
+
+    bundle_path = _make_valid_bundle(tmp_path / "tombstone.zip")
+    description = "Retry aged 33 days should honor 37-day tombstone"
+    digest = canonical_report_payload_digest(description, bundle_path.read_bytes())
+    saved_key = generate_idempotency_key()
+    now = 1_750_000_000.0
+    age_33_days = now - (33 * 86400)
+
+    # 1. Ambiguous/pending entry aged 33 days (inside 30d..37d tombstone window) MUST reuse saved_key.
+    (cfg / "diagnostics_submissions.json").write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "entries": [
+                    {
+                        "relay_url": "https://relay.example.test",
+                        "payload_digest": digest,
+                        "idempotency_key": saved_key,
+                        "relay_supports_idempotency": True,
+                        "state": "ambiguous",
+                        "created_at": age_33_days,
+                        "status_url": None,
+                        "support_reference": None,
+                        "status": None,
+                        "issue_url": None,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(report_submission.time, "time", lambda: now)
+
+    seen_keys: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/reports/capabilities":
+            raise AssertionError("should not probe capabilities when reusing saved tombstone key")
+        body = json.loads(request.content)
+        seen_keys.append(str(body["idempotency_key"]))
+        return httpx.Response(410, json={"detail": "idempotency key expired"})
+
+    transport = httpx.MockTransport(handler)
+    real_client = httpx.Client
+    monkeypatch.setattr(
+        report_submission.httpx, "Client", lambda **kwargs: real_client(transport=transport)
+    )
+
+    with pytest.raises(report_submission.ReportSubmissionError) as exc_info:
+        report_submission.submit_bundle(bundle_path, description=description)
+    assert exc_info.value.code == "report_idempotency_expired"
+    assert seen_keys == [saved_key]
+
+    # 2. Accepted entry aged 33 days still expires at the 30-day retention boundary.
+    decision = report_submission._evaluate_existing_entry(
+        report_submission._LedgerEntry(
+            relay_url="https://relay.example.test",
+            payload_digest=digest,
+            created_at=age_33_days,
+            idempotency_key=saved_key,
+            relay_supports_idempotency=True,
+            state="accepted",
+            status_url="https://relay.example.test/api/reports/old-1",
+            support_reference="R-2345-6789",
+            status="published",
+            issue_url="https://github.com/calebn/sharecut-studio/issues/1",
+            raw={},
+        ),
+        now=now,
+    )
+    assert decision.needs_probe is True
+    assert decision.receipt is None
