@@ -67,11 +67,6 @@ for (const surface of ["Inspector", "timeline"]) {
 
       await expect.poll(() => commands.length).toBe(1);
       await expect.poll(() => hostOfflineQueueCount(page, projectPath)).toBe(1);
-      if (surface === "Inspector") {
-        await expect(fadeIn).toHaveAttribute("aria-valuenow", "10");
-        await expect(handle).not.toHaveClass(/zero/);
-      }
-      expect(await serverFadeIn()).toBe(0);
       const fadeMessages = () =>
         status.evaluate(({ fadeMessages }) => [...fadeMessages]);
       await expect
@@ -82,6 +77,11 @@ for (const surface of ["Inspector", "timeline"]) {
       ]);
       await status.evaluate(({ observer }) => observer.disconnect());
       await status.dispose();
+
+      await expect(fadeIn).toHaveAttribute("aria-valuenow", "10");
+      await expect(handle).toHaveAttribute("aria-label", /· in 10 ms\./);
+      await expect(handle).not.toHaveClass(/zero/);
+      expect(await serverFadeIn()).toBe(0);
 
       offline = false;
       await page.evaluate(() => window.dispatchEvent(new Event("online")));
