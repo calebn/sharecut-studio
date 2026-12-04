@@ -9,7 +9,11 @@ from pathlib import Path
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits.insert_anchor import capture_insert_anchor, resolve_insert_anchor
+from podcast_mcp.edits.insert_anchor import (
+    capture_insert_anchor,
+    capture_range_anchors,
+    resolve_insert_anchor,
+)
 from podcast_mcp.edits.retained_bleed_alignment import (
     PhraseAlignmentProposal,
     _safe_batch_proposals,
@@ -361,3 +365,14 @@ def test_insert_anchor_is_stale_when_a_timing_step_skips_its_source(source_sec: 
     with pytest.raises(CodedValueError) as error:
         resolve_insert_anchor(project, anchor)
     assert error.value.code == "stale_anchor"
+
+
+def test_range_end_anchor_survives_a_terminal_timing_skip() -> None:
+    clip = _clip(
+        timing={"steps": [{"at": 39, "delta_sec": -1, "quiet": {"start_s": 39, "end_s": 40}}]}
+    )
+    project = _project(clip)
+    _, end = capture_range_anchors(project, 105.0, clip.timeline_end, ["host"])
+    assert end is not None
+    assert end.side == "after"
+    assert resolve_insert_anchor(project, end) == pytest.approx(clip.timeline_end)
