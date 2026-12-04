@@ -51,12 +51,12 @@ from podcast_mcp.services.pipeline import (
     reconcile_pending,
     run_bootstrap,
 )
-from podcast_mcp.util.coded_error import CodedError, CodedValueError
+from podcast_mcp.util.coded_error import CodedError, CodedFileNotFoundError, CodedValueError
 from podcast_mcp.util.export_marker import export_in_progress
 from podcast_mcp.util.model_missing import ModelMissing, failure_text
 from podcast_mcp.util.progress import CancelledProgress, bind_progress
 from podcast_mcp.util.project_state import file_revision
-from podcast_mcp.util.workspace_admission import lease_worker, operation
+from podcast_mcp.util.workspace_admission import WorkspaceRef, lease_worker, operation
 
 logger = logging.getLogger(__name__)
 
@@ -589,17 +589,17 @@ class JobManager:
                     "That run cannot resume. Start the run again.",
                     code="pipeline_retry_unavailable",
                 )
-            try:
-                unchanged = file_revision(path) == state.saved_revision
-            except OSError:
-                unchanged = False
-            if not unchanged:
-                raise CodedValueError(
-                    "The project changed. Review it before starting the run again.",
-                    code="pipeline_retry_stale",
-                )
 
             def validate() -> None:
+                try:
+                    unchanged = file_revision(path) == state.saved_revision
+                except OSError:
+                    unchanged = False
+                if not unchanged:
+                    raise CodedValueError(
+                        "The project changed. Review it before starting the run again.",
+                        code="pipeline_retry_stale",
+                    )
                 from podcast_mcp.services.pipeline import (
                     ensure_whisper_cached_for_run,
                     ensure_word_aligner_for_run,
@@ -628,17 +628,24 @@ class JobManager:
                     resolved=True,
                 )
 
-            successor = self._spawn(
-                path,
-                kind="pipeline",
-                from_step=state.from_step,
-                only_step=state.only_step,
-                skip_steps=list(state.skip_steps),
-                unattended=state.unattended,
-                retry_source=state,
-                retry_of=original.id,
-                validate=validate,
-            )
+            try:
+                successor = self._spawn(
+                    path,
+                    kind="pipeline",
+                    from_step=state.from_step,
+                    only_step=state.only_step,
+                    skip_steps=list(state.skip_steps),
+                    unattended=state.unattended,
+                    retry_source=state,
+                    retry_of=original.id,
+                    validate=validate,
+                    workspace_ref=original._workspace_ref,
+                )
+            except CodedFileNotFoundError as exc:
+                raise CodedValueError(
+                    "The project changed. Review it before starting the run again.",
+                    code="pipeline_retry_stale",
+                ) from exc
             with original._lock:
                 original._retry_successor_id = successor.id
             return successor
@@ -657,11 +664,12 @@ class JobManager:
         validate: Callable[[], None] | None = None,
         retry_source: PipelineRunIntent | None = None,
         retry_of: str | None = None,
+        workspace_ref: WorkspaceRef | None = None,
     ) -> Job:
         with self._catalog._lock:
             if self._catalog._job is not None and self._catalog._job.status in LIVE_JOB_STATUSES:
                 raise JobSlotBusyError(SLOT_BUSY)
-        with operation(project_path.parent) as workspace:
+        with operation(workspace_ref or project_path.parent) as workspace:
             if validate is not None:
                 validate()
             with self._model_removal_lock, self._catalog._lock:
@@ -684,6 +692,9 @@ class JobManager:
                     unattended=unattended,
                     config=copy.deepcopy(config),
                     _retry_source=retry_source,
+                    _workspace_ref=WorkspaceRef(
+                        workspace.path, workspace.generation, project_path.name
+                    ),
                     retry_of=retry_of,
                 )
                 self._catalog._job = job

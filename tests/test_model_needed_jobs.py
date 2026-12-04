@@ -509,6 +509,26 @@ def test_normal_progress_save_does_not_expire_retry_intent(empty_project, pipeli
     assert runner_calls[0]["options"] == runner_calls[1]["options"]
 
 
+def test_retry_cannot_enter_a_new_workspace_generation_with_the_same_project_file(
+    empty_project, pipeline_worker, tmp_path
+):
+    manager, calls, entered = pipeline_worker
+    original = manager.start(empty_project)
+    assert entered.wait(30), manager.status()
+    _wait_terminal(manager, original)
+    assert original.error_code == "model_needed"
+
+    previous = empty_project.rename(tmp_path / "previous.sharecut")
+    ProjectWorkspace.create(empty_project.parent, "Replacement episode")
+    previous.replace(empty_project)
+
+    with pytest.raises(Exception) as refusal:
+        manager.retry_pipeline(empty_project, original.id)
+
+    assert getattr(refusal.value, "code", None) == "pipeline_retry_stale"
+    assert len(calls) == 1
+
+
 @pytest.mark.parametrize("mode", ["overwrite", "retime_words"])
 def test_retry_rejects_foreign_saved_transcript_change_without_overwriting(
     empty_project, pipeline_worker, mode
