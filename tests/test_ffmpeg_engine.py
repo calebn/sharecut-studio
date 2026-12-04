@@ -1913,7 +1913,6 @@ def test_concat_with_gap_real_round_trip_length_is_the_sum(tmp_path: Path):
 def test_engine_atomic_writes_preserve_existing_on_replace_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from podcast_mcp.engines.audio import SilenceAudio
     from podcast_mcp.util import atomic_file
 
     def fail_replace(*_args, **_kwargs):
@@ -1953,6 +1952,21 @@ def test_engine_atomic_writes_preserve_existing_on_replace_failure(
     ):
         eng.annotate_time_marks(png, [], png_out)
     assert png_out.read_bytes() == b"previous-png"
+    assert list(tmp_path.glob(".*.tmp")) == []
+
+
+@desktop_ffmpeg("runs real render_timeline to observe clock sidecar write")
+def test_render_timeline_clock_write_preserves_existing_on_replace_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.engines.audio import SilenceAudio
+    from podcast_mcp.util import atomic_file
+
+    def fail_replace(*_args, **_kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(atomic_file.os, "replace", fail_replace)
+    eng = FFmpegEngine()
 
     clock_path = tmp_path / "clock.json"
     clock_path.write_bytes(b'{"existing":true}\n')
