@@ -325,7 +325,10 @@ describe("ModelsSheet", () => {
       expect(screen.getByRole("status")).toHaveTextContent(
         "Checking what is installed",
       );
-      expect(screen.queryByText("Audio tools are unavailable")).toBeNull();
+      expect(screen.queryByText("Audio tools are missing.")).toBeNull();
+      expect(
+        screen.queryByText("Audio tools need a compatible version."),
+      ).toBeNull();
       expect(screen.queryByText(/Reinstall ShareCut Studio/)).toBeNull();
       expect(
         screen.queryByText(/ShareCut's audio tools are missing/),
@@ -349,12 +352,15 @@ describe("ModelsSheet", () => {
 
     await waitFor(() =>
       expect(
-        screen.getByText("ShareCut's audio tools are missing"),
+        screen.getByText("ShareCut's audio tools are missing."),
       ).toBeTruthy(),
     );
     expect(
       screen.getByText(/Download ShareCut Studio again from where you got it/),
     ).toBeTruthy();
+    expect(
+      screen.queryByRole("link", { name: "Setup guide for the audio tools" }),
+    ).toBeNull();
     expect(screen.queryByText("Checking what is installed")).toBeNull();
     expect(names()).toHaveLength(4);
   });
@@ -372,7 +378,7 @@ describe("ModelsSheet", () => {
     );
     expect(await screen.findByText("Status request failed")).toBeVisible();
     expect(screen.queryByText("Checking what is installed")).toBeNull();
-    expect(screen.queryByText("Audio tools are unavailable")).toBeNull();
+    expect(screen.queryByText("Audio tools are missing.")).toBeNull();
     expect(screen.queryByText(/Reinstall ShareCut Studio/)).toBeNull();
     expect(screen.getByText("Couldn't check what is installed")).toBeVisible();
     await userEvent.click(
@@ -380,14 +386,17 @@ describe("ModelsSheet", () => {
     );
     expect(await screen.findByText("Transcription")).toBeVisible();
     expect(screen.queryByText("Status request failed")).toBeNull();
-    expect(screen.queryByText("Audio tools are unavailable")).toBeNull();
+    expect(screen.queryByText("Audio tools are missing.")).toBeNull();
     expect(fetchStatus).toHaveBeenCalledTimes(2);
   });
 
   it("does not warn when the loaded status confirms installed audio tools", () => {
     tauri.on = true;
     mount();
-    expect(screen.queryByText("Audio tools are unavailable")).toBeNull();
+    expect(screen.queryByText("Audio tools are missing.")).toBeNull();
+    expect(
+      screen.queryByText("ShareCut's audio tools are missing."),
+    ).toBeNull();
   });
 
   it("lists a Model need row per capability, in the order a person meets them, with no Apply", async () => {
@@ -572,7 +581,7 @@ describe("ModelsSheet", () => {
     ).toBeDisabled();
   });
 
-  it("says when the audio tools are unavailable", () => {
+  it("shows unified missing-tools copy and the setup guide link in a browser", async () => {
     const status = modelStatus(registryRows());
     status.tools = {
       ffmpeg: {
@@ -586,13 +595,21 @@ describe("ModelsSheet", () => {
     render(<ModelsSheet open onClose={vi.fn()} />, {
       wrapper: modelsWrapper(api),
     });
-    expect(screen.getByText("Audio tools are unavailable")).toBeTruthy();
+    expect(screen.getByText("Audio tools are missing.")).toBeVisible();
     expect(
       screen.getByText("Reinstall ShareCut Studio to restore them."),
-    ).toBeTruthy();
+    ).toBeVisible();
+    const guide = screen.getByRole("link", {
+      name: "Setup guide for the audio tools",
+    });
+    expect(guide).toBeVisible();
+    expect(guide).toHaveAttribute("href", expect.stringContaining("setup.md"));
+    expect(guide).toHaveAttribute("target", "_blank");
+    expect(guide).toHaveAttribute("rel", "noreferrer");
+    await expectNoA11yViolations(document.body);
   });
 
-  it("names the installed and required audio tool versions in a narrow browser", () => {
+  it("names the installed and required audio tool versions with the guide link in a narrow browser", async () => {
     mount(
       registryRows(),
       {
@@ -603,28 +620,42 @@ describe("ModelsSheet", () => {
       "phone",
     );
     expect(
+      screen.getByText("Audio tools need a compatible version."),
+    ).toBeVisible();
+    expect(
       screen.getByText(
         "This computer has FFmpeg 7.1.5 and FFprobe 7.1.5, but ShareCut needs 9.0.2 or a later 9.x.",
       ),
     ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Setup guide for the audio tools" }),
+    ).toBeVisible();
     expect(screen.queryByText(/Reinstall ShareCut Studio/)).toBeNull();
     expect(screen.queryByText(/Private path/)).toBeNull();
+    await expectNoA11yViolations(document.body);
   });
 
-  it("says plainly to download the app again in the desktop app", () => {
+  it("says plainly to download the app again with no guide link in the desktop app", async () => {
     tauri.on = true;
     const status = modelStatus(registryRows());
     status.tools = { ffmpeg: oldAudioTools };
     render(<ModelsSheet open onClose={vi.fn()} />, {
       wrapper: modelsWrapper(modelsApi({ status })),
     });
-    expect(screen.getByText("ShareCut's audio tools are missing")).toBeTruthy();
+    expect(
+      screen.getByText("ShareCut's audio tools are missing."),
+    ).toBeVisible();
     expect(
       screen.getByText(/Download ShareCut Studio again from where you got it/),
-    ).toBeTruthy();
-    expect(screen.queryByText("Audio tools are unavailable")).toBeNull();
+    ).toBeVisible();
+    expect(screen.queryByText("Audio tools are missing.")).toBeNull();
+    expect(
+      screen.queryByText("Audio tools need a compatible version."),
+    ).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
     expect(screen.queryByText(/Reinstall ShareCut Studio/)).toBeNull();
     expect(screen.queryByText(/This computer has FFmpeg/)).toBeNull();
+    await expectNoA11yViolations(document.body);
   });
 
   it("offers Check again on the desktop row and refreshes the status", async () => {
@@ -648,7 +679,7 @@ describe("ModelsSheet", () => {
     expect(models.refresh).toHaveBeenCalled();
   });
 
-  it("names the incompatible app build versions in an iPhone shell", () => {
+  it("names the incompatible app build versions with no guide link in an iPhone shell", async () => {
     tauri.on = true;
     const status = modelStatus(registryRows(), {
       host: IOS_HOST,
@@ -659,15 +690,19 @@ describe("ModelsSheet", () => {
     const { unmount } = render(<ModelsSheet open onClose={vi.fn()} />, {
       wrapper: modelsWrapper(modelsApi({ status })),
     });
-    expect(screen.getByText("Audio tools are unavailable")).toBeTruthy();
+    expect(
+      screen.getByText("Audio tools need a compatible version."),
+    ).toBeVisible();
     expect(
       screen.getByText(
         "This app build has FFmpeg 7.1.5 and FFprobe 7.1.5, but ShareCut needs 9.0.2 or a later 9.x.",
       ),
     ).toBeVisible();
+    expect(screen.queryByRole("link")).toBeNull();
     expect(screen.queryByText(/computer/)).toBeNull();
     expect(screen.queryByText(/Reinstall ShareCut Studio/)).toBeNull();
     expect(screen.queryByText(/Download ShareCut Studio again/)).toBeNull();
+    await expectNoA11yViolations(document.body);
     unmount();
 
     const inProcessStatus = modelStatus(registryRows(), {
@@ -690,17 +725,20 @@ describe("ModelsSheet", () => {
     render(<ModelsSheet open onClose={vi.fn()} />, {
       wrapper: modelsWrapper(modelsApi({ status: inProcessStatus })),
     });
-    expect(screen.getByText("Audio tools are unavailable")).toBeTruthy();
+    expect(
+      screen.getByText("Audio tools need a compatible version."),
+    ).toBeVisible();
     expect(
       screen.getByText(
         "This app build has FFmpeg 8.1.0, but ShareCut needs 9.0.2 or a later 9.x.",
       ),
     ).toBeVisible();
+    expect(screen.queryByRole("link")).toBeNull();
     expect(screen.queryByText(/computer/)).toBeNull();
     expect(screen.queryByText(/Reinstall ShareCut Studio/)).toBeNull();
   });
 
-  it("keeps the reinstall line in an iPhone shell when there is no version problem", () => {
+  it("keeps the missing title, reinstall line, and no link in an iPhone shell when there is no version problem", () => {
     tauri.on = true;
     const status = modelStatus(registryRows(), {
       host: IOS_HOST,
@@ -718,10 +756,11 @@ describe("ModelsSheet", () => {
     render(<ModelsSheet open onClose={vi.fn()} />, {
       wrapper: modelsWrapper(modelsApi({ status })),
     });
-    expect(screen.getByText("Audio tools are unavailable")).toBeTruthy();
+    expect(screen.getByText("Audio tools are missing.")).toBeVisible();
     expect(
       screen.getByText("Reinstall ShareCut Studio to restore them."),
-    ).toBeTruthy();
+    ).toBeVisible();
+    expect(screen.queryByRole("link")).toBeNull();
     expect(screen.queryByText(/Download ShareCut Studio again/)).toBeNull();
   });
 

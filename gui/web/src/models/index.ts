@@ -25,6 +25,7 @@ export {
 export { ModelsProvider } from "./ModelsProvider";
 export { ModelsSheet } from "./ModelsSheet";
 export { needRowProps } from "./needRowProps";
+export { ToolsGuideLink } from "./ToolsGuideLink";
 export type {
   DownloadOptions,
   DownloadOutcome,
@@ -35,9 +36,16 @@ export type {
   WhisperChoice,
 } from "./types";
 export {
+  DESKTOP_TOOLS_MISSING_TITLE,
   NOT_ON_THIS_DEVICE,
+  TOOLS_GUIDE,
+  TOOLS_GUIDE_LABEL,
   TOOLS_MISSING_DESKTOP_DETAIL,
   TOOLS_MISSING_REINSTALL_DETAIL,
+  TOOLS_MISSING_TITLE,
+  TOOLS_WRONG_VERSION_TITLE,
+  type ToolsMissingCopy,
+  toolsMissingCopy,
   unsupportedSentence,
   versionProblemSentence,
 } from "./unsupported";
