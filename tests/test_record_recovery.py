@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import wave
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -14,14 +15,17 @@ from starlette.websockets import WebSocketDisconnect
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import Clip
 from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import (
     CAP_RECOVER,
     RECORD_ROLE_RECOVERY,
     ShareService,
     lookup_share,
 )
+from podcast_mcp.services.collaboration import share as share_service_module
 from podcast_mcp.services.collaboration.review_shares import (
     shares_path,
+    sidecar_share,
     usable_share_tokens,
 )
 from podcast_mcp.services.collaboration.share_registry import get_share_registry
@@ -36,12 +40,20 @@ from podcast_mcp.services.record import (
     RecordUploadService,
     list_record_sessions,
 )
+from podcast_mcp.services.record import sessions as record_sessions
 from podcast_mcp.services.record.commands import RecordCommand, authorize_record_command
 from podcast_mcp.services.record.landing import record_source_id
 from podcast_mcp.services.record.landing_math import record_source_prefix, session_landed_before
 from podcast_mcp.services.record.sessions import _summaries_path
 from podcast_mcp.services.record.upload import KEEPER_SAMPLE_RATE, sha256_hex
+from podcast_mcp.util import host_platform
 from podcast_mcp.util.wav import pcm_wav_header
+from podcast_mcp.util.workspace_admission import (
+    StaleWorkspaceError,
+    WorkspaceBusyError,
+    exclusive_relocation,
+    project_ref,
+)
 from test_record_landing import _ack, _cmd, _consent_room, _isolate, _seed
 
 
@@ -86,6 +98,117 @@ def _setup_stopped_session(
         RecordLandingService(ws, session_id=room["session_id"]).land(align=lambda _p: None)
     client = TestClient(create_app())
     return ws, room, svc, guest_pid, client
+
+
+def _relocate_and_replace(ws):
+    if not host_platform.current().is_posix:
+        pytest.skip("The disposable rename keeps source SQLite handles open on POSIX")
+    source = ws.project.workspace_path()
+    target = source.with_name("moved-episode")
+    replacement = source.with_name("other-episode")
+    with write_grant(WriteGrantKind.LEGACY_CLI):
+        ProjectWorkspace.create(replacement, name="Other episode")
+    ref = project_ref(ws.project)
+
+    def move(*, timeout=0):
+        with exclusive_relocation(ref, target, timeout=timeout):
+            source.rename(target)
+            replacement.rename(source)
+
+    return move, target
+
+
+def _competing_move_is_busy(move):
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        try:
+            worker.submit(move).result(timeout=15)
+        except WorkspaceBusyError:
+            return True
+    return False
+
+
+@pytest.mark.parametrize("entry_point", ["http", "direct"])
+def test_land_retains_admission_through_origin_persistence_and_result(
+    minimal_project, sample_wav, monkeypatch, entry_point
+):
+    ws, room, _service, _guest, client = _setup_stopped_session(
+        minimal_project, sample_wav, monkeypatch, host_land=False
+    )
+    sid = room["session_id"]
+    source = ws.project.workspace_path()
+    move, destination = _relocate_and_replace(ws)
+    _ack(
+        RecordUploadService(ws.project),
+        session_id=sid,
+        take=0,
+        pid=HOST_PARTICIPANT_ID,
+        segment=0,
+        join_offset_ms=0,
+    )
+    service = RecordLandingService(ws, session_id=sid)
+    original = record_sessions.record_session_landed_origin_s
+    collect_conflicts = RecordLandingService._collect_conflicts
+    observations = []
+
+    def persist_origin(project, session_id, origin):
+        observations.append(("origin", _competing_move_is_busy(move)))
+        original(project, session_id, origin)
+
+    def collect_after_land(service, **filters):
+        observations.append(("conflicts", _competing_move_is_busy(move)))
+        return collect_conflicts(service, **filters)
+
+    monkeypatch.setattr(record_sessions, "record_session_landed_origin_s", persist_origin)
+    monkeypatch.setattr(RecordLandingService, "_collect_conflicts", collect_after_land)
+    if entry_point == "http":
+        response = client.post(f"/api/record/sessions/{sid}/land", json={"path": str(ws.path)})
+        assert response.status_code == 200, response.text
+    else:
+        assert service.land_session(align=lambda _project: None)["session_id"] == sid
+    assert observations == [("origin", True), ("conflicts", True)]
+    assert json.loads(_summaries_path(source).read_text())[sid]["landed_origin_s"] == 0.0
+
+    # The waveform job may still hold its own workspace lease after the response.
+    move(timeout=15)
+    with pytest.raises(StaleWorkspaceError):
+        service.land_session()
+    assert not _summaries_path(source).exists()
+    assert json.loads(_summaries_path(destination).read_text())[sid]["landed_origin_s"] == 0.0
+
+
+def test_recovery_link_retains_admission_through_publication(
+    minimal_project, sample_wav, monkeypatch
+):
+    ws, room, _service, guest, client = _setup_stopped_session(
+        minimal_project, sample_wav, monkeypatch
+    )
+    sid = room["session_id"]
+    source = ws.project.workspace_path()
+    move, destination = _relocate_and_replace(ws)
+    original = share_service_module.create_share
+    attempted = []
+
+    def create_after_admission(project, **kwargs):
+        attempted.append(_competing_move_is_busy(move))
+        return original(project, **kwargs)
+
+    monkeypatch.setattr(share_service_module, "create_share", create_after_admission)
+    response = client.post(
+        f"/api/record/sessions/{sid}/recovery-link",
+        json={"path": str(ws.path), "participant_id": guest},
+    )
+    assert response.status_code == 200, response.text
+    link = response.json()["recovery_link"]
+    assert attempted == [True]
+    assert link["token"] in usable_share_tokens(ws.project)
+    original_row = sidecar_share(source, link["id"])
+    assert original_row is not None
+
+    move(timeout=15)
+    with pytest.raises(StaleWorkspaceError):
+        ShareService(ws).revoke_record_recovery_link(session_id=sid, participant_id=guest)
+    assert not shares_path(ProjectWorkspace.open(source / ws.path.name).project).exists()
+    assert sidecar_share(destination, link["id"]) == original_row
 
 
 def test_ended_room_recovery_resume_chunks_and_land_exact_audio(

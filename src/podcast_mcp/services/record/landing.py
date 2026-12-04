@@ -145,6 +145,7 @@ from podcast_mcp.util.project_state import (
     record_land_lock_path,
 )
 from podcast_mcp.util.wav import open_wav
+from podcast_mcp.util.workspace_admission import operation, project_ref
 
 log = logging.getLogger(__name__)
 
@@ -336,7 +337,7 @@ def purge_session_land_rollbacks(project: EpisodeProject, session_id: str) -> No
     rollbacks first instead of writing a row after the purge.
     """
     try:
-        with room_land_lock(project.workspace_path(), session_id):
+        with operation(project_ref(project)), room_land_lock(project.workspace_path(), session_id):
             purged = RecordUploadService(project).clear_session_land_rollbacks(session_id)
     except Exception:
         log.exception(
@@ -637,7 +638,8 @@ class RecordLandingService:
     def _land_guard(self) -> Iterator[None]:
         """Serialize land and discard for this room across threads and processes.
 
-        The session lock orders threads. The workspace file lock orders processes
+        Workspace admission pins the episode before either room lock is taken.
+        The session lock orders threads. The room file lock orders processes
         (GUI ACK auto-land vs. a CLI or MCP ``record land``), so each land's re-read
         of the saved project sees the previous land's commit and landed marks (#503).
         Waits at most ``RECORD_LAND_LOCK_TIMEOUT_SEC`` for another process, then raises
@@ -645,7 +647,11 @@ class RecordLandingService:
         on OS advisory file locks, which network or synced filesystems may not honour (see
         recording-session.md § Timeline landing).
         """
-        with room_land_lock(self.workspace.project.workspace_path(), self.session_id):
+        project = self.workspace.project
+        with (
+            operation(project_ref(project)),
+            room_land_lock(project.workspace_path(), self.session_id),
+        ):
             yield
 
     def _snapshot_and_choices(self) -> tuple[RecordSnapshot, dict[str, str]]:
@@ -713,38 +719,40 @@ class RecordLandingService:
         take_filter = (
             parse_upload_index(take_index, name="take_index") if take_index is not None else None
         )
-        state = load_session_recovery_state(self.workspace.project, self.session_id)
-        if (
-            state is None
-            and RecordSessionService.active_session_id(self.workspace.project) != self.session_id
-        ):
-            raise FileNotFoundError(f"record session not found: {self.session_id}")
-        if state is not None and state[0].state in ("recording", "paused"):
-            raise RecordTakeOpenError
-        try:
-            landed = self.land(
-                align=align,
-                drift_ms=drift_ms,
-                conflict_mode=mode,
-                participant_id=pid_filter,
-                take_index=take_filter,
-            )
-        except SessionSuggestionClosedError:
-            if mode != "skip":
-                raise
-            landed = {
-                "session_id": self.session_id,
-                "clips": [],
-                "comments": [],
-                "staged": [],
-                "align_fallback": False,
-                "ingest_suggest": False,
-                "drift_ms": drift_ms,
-                "drift": [],
-                "deferred_rollbacks_pending": self._deferred_rollbacks_pending(),
-            }
-        conflicts = self._collect_conflicts(participant_id=pid_filter, take_index=take_filter)
-        return {**landed, "conflicts": conflicts}
+        with operation(project_ref(self.workspace.project)):
+            state = load_session_recovery_state(self.workspace.project, self.session_id)
+            if (
+                state is None
+                and RecordSessionService.active_session_id(self.workspace.project)
+                != self.session_id
+            ):
+                raise FileNotFoundError(f"record session not found: {self.session_id}")
+            if state is not None and state[0].state in ("recording", "paused"):
+                raise RecordTakeOpenError
+            try:
+                landed = self.land(
+                    align=align,
+                    drift_ms=drift_ms,
+                    conflict_mode=mode,
+                    participant_id=pid_filter,
+                    take_index=take_filter,
+                )
+            except SessionSuggestionClosedError:
+                if mode != "skip":
+                    raise
+                landed = {
+                    "session_id": self.session_id,
+                    "clips": [],
+                    "comments": [],
+                    "staged": [],
+                    "align_fallback": False,
+                    "ingest_suggest": False,
+                    "drift_ms": drift_ms,
+                    "drift": [],
+                    "deferred_rollbacks_pending": self._deferred_rollbacks_pending(),
+                }
+            conflicts = self._collect_conflicts(participant_id=pid_filter, take_index=take_filter)
+            return {**landed, "conflicts": conflicts}
 
     def _collect_conflicts(
         self,
