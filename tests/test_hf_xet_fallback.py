@@ -516,6 +516,69 @@ def test_a_keyboard_interrupt_in_join_stops_the_worker_at_its_next_update(
     assert outcome == ["stopped"]
 
 
+@pytest.mark.parametrize("position", ["before-launch", "before-admission", "after-admission"])
+def test_a_keyboard_interrupt_during_worker_start_releases_the_repository_lock(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, position: str
+) -> None:
+    import threading
+
+    admitted, release, finished = threading.Event(), threading.Event(), threading.Event()
+    real_start, real_run = threading.Thread.start, threading.Thread.run
+
+    def interrupted_start(thread: threading.Thread) -> None:
+        if thread.name != "plain-http-fallback":
+            real_start(thread)
+            return
+        if position != "before-launch":
+            real_start(thread)
+            if position == "after-admission":
+                assert admitted.wait(5.0)
+        raise KeyboardInterrupt
+
+    def run(thread: threading.Thread) -> None:
+        if thread.name != "plain-http-fallback":
+            real_run(thread)
+            return
+        try:
+            if position == "before-admission":
+                assert release.wait(5.0)
+            real_run(thread)
+        finally:
+            finished.set()
+
+    def download() -> Path:
+        admitted.set()
+        assert release.wait(5.0)
+        return tmp_path
+
+    monkeypatch.setattr(threading.Thread, "start", interrupted_start)
+    monkeypatch.setattr(threading.Thread, "run", run)
+    pin = _payload_pin()
+    contender = model_manifest._snapshot_download_lock(pin, tmp_path)
+    stop = model_manifest._Stop()
+    report = model_manifest._MonotonicProgress(lambda _p: None, 100)
+    try:
+        with (
+            pytest.raises(KeyboardInterrupt),
+            model_manifest._hold_snapshot_download(pin, tmp_path, None) as lease,
+        ):
+            model_manifest._run_with_heartbeat(download, report, stop, lease)
+        if position == "after-admission":
+            with pytest.raises(Timeout), contender.acquire(timeout=0):
+                pass
+        else:
+            with contender.acquire(timeout=0):
+                pass
+    finally:
+        release.set()
+    if position != "before-launch":
+        assert finished.wait(5.0)
+    assert admitted.is_set() == (position == "after-admission")
+    with contender.acquire(timeout=0):
+        pass
+    assert isinstance(stop.error, KeyboardInterrupt)
+
+
 def test_a_child_that_left_no_result_falls_back_but_a_force_refetch_may_spawn_again(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
