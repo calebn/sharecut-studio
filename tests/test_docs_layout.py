@@ -42,3 +42,33 @@ def test_beta_plan_names_every_journey_and_agents_links_it() -> None:
     missing = [f"J{n}" for n in range(1, 10) if f"| J{n} |" not in plan]
     assert missing == []
     assert "docs/beta-plan.md" in (ROOT / "AGENTS.md").read_text()
+
+
+def test_third_party_notices_covers_audited_components() -> None:
+    notices_path = ROOT / "THIRD_PARTY_NOTICES"
+    assert notices_path.is_file()
+    text = notices_path.read_text(encoding="utf-8")
+    required_fragments = (
+        "Whisper",
+        "MIT",
+        "Silero VAD",
+        "wav2vec2-base-960h",
+        "onnx-community/wav2vec2-base-960h-ONNX",
+        "Apache-2.0",
+        "SpeechBrain ECAPA",
+        "ONNX export",
+        "RNNoise",
+        "BSD-3-Clause",
+        "FFmpeg 9.0.2",
+        "LAME 4.0",
+        "Opus 1.6.1",
+        "LGPL",
+        "IBM Plex",
+        "OFL-1.1",
+        "PyAV",
+        "GPL",
+        "prosody",
+        "GPLv3",
+    )
+    missing = [fragment for fragment in required_fragments if fragment not in text]
+    assert missing == [], f"THIRD_PARTY_NOTICES missing: {missing}"

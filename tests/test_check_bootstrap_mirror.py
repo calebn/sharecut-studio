@@ -266,7 +266,7 @@ def test_checked_in_manifest_uses_declared_repos(checker, monkeypatch, tmp_path)
         for entry in manifest["assets"].values()
         if entry["kind"] == "huggingface"
     ]
-    assert len([r for r, _ in calls if r.get_method() == "HEAD"]) == 6
+    assert len([r for r, _ in calls if r.get_method() == "HEAD"]) == 4
 
 
 @pytest.mark.parametrize("status", [301, 302, 303, 307, 308])

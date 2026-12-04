@@ -4,14 +4,6 @@
   "cdn_base_env": "PODCAST_BOOTSTRAP_CDN_BASE",
   "cdn_base_default": null,
   "assets": {
-    "whisper-base": {
-      "kind": "huggingface",
-      "repo": "Systran/faster-whisper-base",
-      "revision": "main",
-      "license": "MIT",
-      "cdn_prefix": "models/whisper-base",
-      "notes": "Pin to a commit SHA before shipping consumer builds; keep LICENSE in the mirror."
-    },
     "whisper-large-v3-turbo": {
       "kind": "huggingface",
       "repo": "dropbox-dash/faster-whisper-large-v3-turbo",
