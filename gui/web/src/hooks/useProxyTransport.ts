@@ -141,7 +141,8 @@ export function useProxyTransport(): boolean {
       engine &&
       acceptedKeyRef.current !== null &&
       state.isPlaying &&
-      !state.sourcePreview
+      !state.sourcePreview &&
+      state.playheadSeekRevision === appliedSeekRevision.current
     )
       state.setPlayheadSec(engine.pause(), "playback");
     else engine?.pause();

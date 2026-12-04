@@ -638,7 +638,17 @@ export function ReviewQueue({
   const [waived, setWaived] = useState<ReadonlySet<string>>(() => new Set());
   const completeness = reviewCompletenessOf(items, detailKind, speaker);
   const { counts } = completeness;
-  const shown = filterItems(items, filter, speaker);
+  const filters = FILTERS.filter(({ id }) =>
+    id === "checks"
+      ? canDecide && !guest
+      : canDecide ||
+        id !== "suggestions" ||
+        items.some((i) => i.kind === "suggestion"),
+  );
+  const effectiveFilter: ReviewFilter = filters.some((f) => f.id === filter)
+    ? filter
+    : "all";
+  const shown = filterItems(items, effectiveFilter, speaker);
   const people = canDecide && onSpeaker ? speakersOf(items) : [];
   // With one kind of item the grouping has nothing to separate, so a
   // comments-only queue (no bulk verbs on the groups) lists by time.
@@ -656,9 +666,9 @@ export function ReviewQueue({
   // The group has left the queue; the row follows the filter that showed it.
   const cuttingAlone =
     !!bulkRunning &&
-    kindInFilter(bulkRunning.kind, filter) &&
+    kindInFilter(bulkRunning.kind, effectiveFilter) &&
     !groups.some((g) => g.kind === bulkRunning.kind);
-  const showAttention = attentionVisible(attention, filter);
+  const showAttention = attentionVisible(attention, effectiveFilter);
   const listed = new Set(attention?.rows.map((row) => row.id));
   if ([...waived].some((id) => !listed.has(id)))
     setWaived(new Set([...waived].filter((id) => listed.has(id))));
@@ -670,10 +680,7 @@ export function ReviewQueue({
     if (!focusFellBack(document.activeElement)) return;
     progressRef.current?.focus();
   }, [showAttention]);
-  const filters = FILTERS.filter(({ id }) =>
-    id === "checks" ? canDecide && !guest : canDecide || id !== "suggestions",
-  );
-  const showFilter = canDecide || !oneKind || filter !== "all";
+  const showFilter = canDecide || !oneKind || effectiveFilter !== "all";
   // Only a host resolves, so a guest's count of resolved comments shows once the
   // host has resolved one; until then the line is a screen-reader anchor.
   const resolvedSome = items.some((item) => item.result !== undefined);
@@ -688,7 +695,7 @@ export function ReviewQueue({
 
   const queueRef = useRef<HTMLElement>(null);
   const revealedFor = useRef<string | null>(null);
-  const revealKey = `${selectedId}|${filter}|${speaker}|${sort}`;
+  const revealKey = `${selectedId}|${effectiveFilter}|${speaker}|${sort}`;
   useLayoutEffect(() => {
     if (state !== "ready") {
       revealedFor.current = null;
@@ -788,7 +795,7 @@ export function ReviewQueue({
               <ToggleButton
                 key={id}
                 quiet
-                pressed={filter === id}
+                pressed={effectiveFilter === id}
                 aria-label={`${label}, ${counts[id] ?? "count unavailable"}`}
                 title={label}
                 onClick={() => onFilter(id)}
@@ -1045,14 +1052,14 @@ export function ReviewQueue({
       inTime.length === 0 &&
       !cuttingAlone &&
       !showAttention &&
-      (counts[filter] === null ||
-        filter !== "all" ||
+      (counts[effectiveFilter] === null ||
+        effectiveFilter !== "all" ||
         !canDecide ||
         !emptyInCard) ? (
         <EmptyState as="div" role="status">
-          {counts[filter] === null
+          {counts[effectiveFilter] === null
             ? completeness.unavailableMessage
-            : filter !== "all"
+            : effectiveFilter !== "all"
               ? "Nothing here"
               : !canDecide
                 ? "No comments yet"
@@ -1091,7 +1098,7 @@ export function ReviewQueue({
               <SystemIcon name="clock" size={16} />
               <span className="rv-group-name">In time order</span>
               <span className="sys-mono rv-group-count">
-                {counts[filter] ?? "Count unavailable"}
+                {counts[effectiveFilter] ?? "Count unavailable"}
               </span>
             </div>
           )}

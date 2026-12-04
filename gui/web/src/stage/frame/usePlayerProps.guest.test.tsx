@@ -1,7 +1,8 @@
 import { act, renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearRegisteredCommands } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
+import { rememberFrozenReview } from "../../frozenReview";
 import { useDawStore } from "../../state/dawStore";
 import { minimalProject, sampleTrack } from "../../test/fixtures";
 import { NO_PREVIEW_ERROR } from "../../utils/audioErrorLabel";
@@ -14,9 +15,14 @@ const STALE = {
 } as const;
 
 beforeEach(() => {
+  rememberFrozenReview("tok", false);
   useDawStore.setState({ stage: "edit" });
   clearRegisteredCommands();
   registerDawCommands();
+});
+
+afterEach(() => {
+  rememberFrozenReview("tok", false);
 });
 
 const BEHIND = {
@@ -153,8 +159,19 @@ describe("usePlayerProps status for a guest", () => {
   });
 
   it.each(["view", "comment"] as const)(
-    "keeps %s guests unaffected by premix.rebuilding",
+    "shows Updating mix for live %s guests while premix.rebuilding is active",
     (mode) => {
+      join(mode, true, REBUILDING);
+      const p = props();
+      expect(p.state).toBe("mix-updating");
+      expect(p.status).toBeUndefined();
+    },
+  );
+
+  it.each(["view", "comment"] as const)(
+    "keeps pinned %s guests unaffected by premix.rebuilding",
+    (mode) => {
+      rememberFrozenReview("tok", true);
       join(mode, true, REBUILDING);
       const p = props();
       expect(p.state).toBe("ready");

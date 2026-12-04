@@ -512,10 +512,10 @@ cue (**Mix out of date**, which hosts never have to click).
 
 Exact pending GUI previews use the same rendered pending preview as every other pending edit, preserving each island and the gaps between them. Target comparison ignores JSON object property order from the server while preserving every sealed value and ordered array. The adapter discards prepared audio, and says so inline, if the edit (exact target, or an ordinary edit's bounds), mix, project, or playback permission changes before it arrives, or the edit is approved or rejected meanwhile. Exact pending titles carry Cut/Mute without a duplicate Type fact, keeping the timeline intervals and selected track value above the phone preview footer. Review reasons for guests without `edit` remain readable beside the disabled controls on desktop and phone; pending labels wrap so their full identity and status stay visible. Exact proposal review controls are enabled for the host and `edit` guests and remain visible with a disabled reason for other guests; source timing and snap controls are absent. Applied exact Cut/Mute ticks retain every recorded timeline edge, including holes and repeated-source occurrences, rather than falling back to the first matching source clock.
 
-On a live guest link (an Editor link or a version without a published review snapshot), while a guest owns a rendered source preview, the loaded proxy transport pauses
+On a live guest link (any unpinned link, or a version without a published review snapshot), while a guest owns a rendered source preview, the loaded proxy transport pauses
 and yields playback, clock, and meter ownership to the existing HTML audio
 transport. The proxy remains loaded and can resume after preview release. Preview
-position stays local and does not move or publish the session playhead. Published Viewer and Commenter links play only the published review WAV and do not load proxy transport or source previews.
+position stays local and does not move or publish the session playhead. Pinned Viewer and Commenter links play only the published review WAV and do not load proxy transport or source previews.
 
 Exact pending Current/Suggested/A-B supports the full mix (`premix`); isolated
 source requests reject before playback. Suggested cache identity includes every
@@ -523,7 +523,7 @@ track's current render and mix state. Guest range Play never renders stems and
 requires a fresh published mix (on a published copy, Viewer and Commenter links are refused `403` `frozen_review_view` on `daw/range-audio` and play the published review mix from the Player instead). Host isolated and guest full-mix extracts use
 separate private paths and atomic publication.
 
-Reviewed exact MUTE proposals require interactive host approval. Rendered pending previews, host processed timeline playback, and published review mixes (for approved mutes) honor clip-local mute envelopes; live guest source-proxy timeline playback (Editor links and links without a published review version) currently omits them. See [reviewed bleed ranges](transcript-reconcile.md#reviewed-bleed-ranges).
+Reviewed exact MUTE proposals require interactive host approval. Rendered pending previews, host processed timeline playback, and published review mixes (for approved mutes) honor clip-local mute envelopes; live guest source-proxy timeline playback (unpinned links and links without a published review version) currently omits them. See [reviewed bleed ranges](transcript-reconcile.md#reviewed-bleed-ranges).
 
 ### Applied edit recovery
 

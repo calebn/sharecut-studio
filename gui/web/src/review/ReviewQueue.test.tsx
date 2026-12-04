@@ -361,6 +361,102 @@ describe("ReviewQueue", () => {
     expect(document.querySelector(".rv-group-name")).not.toBeNull();
   });
 
+  it("shows the Suggestions filter pill to a non-deciding Commenter with comments and own suggestions, and hides it when they have no suggestions", async () => {
+    const commentItem: ReviewItem = {
+      id: "c1",
+      kind: "comment",
+      at: 9,
+      savedSeconds: 0,
+    };
+    const suggestionItem: ReviewItem = {
+      id: "s1",
+      kind: "suggestion",
+      at: 2,
+      savedSeconds: 1,
+      mine: true,
+    };
+    function CommenterQueue({ items }: { items: readonly ReviewItem[] }) {
+      const [filter, setFilter] = useState<ReviewFilter>("all");
+      return (
+        <ReviewQueue
+          items={items}
+          content={reviewContent}
+          selectedId={null}
+          filter={filter}
+          guest
+          onFilter={setFilter}
+          onSort={vi.fn()}
+          onSelect={vi.fn()}
+        />
+      );
+    }
+
+    const { rerender } = render(
+      <CommenterQueue items={[commentItem, suggestionItem]} />,
+    );
+    const filterGroup = screen.getByRole("group", { name: "Filter" });
+    const suggestionsButton = filterGroup.querySelector("button[aria-pressed]")
+      ? screen.getByRole("button", { name: /^Suggestions/ })
+      : null;
+    expect(suggestionsButton).toBeInTheDocument();
+    await userEvent.click(suggestionsButton!);
+    expect(
+      screen.getByRole("region", { name: "Your suggestions" }),
+    ).toBeVisible();
+    expect(screen.queryByRole("region", { name: "Comments" })).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: /^All/ }));
+    rerender(<CommenterQueue items={[commentItem]} />);
+    expect(screen.queryByRole("group", { name: "Filter" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Suggestions/ })).toBeNull();
+
+    rerender(<CommenterQueue items={[commentItem, ...fillers.slice(0, 1)]} />);
+    expect(screen.getByRole("group", { name: "Filter" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Suggestions/ })).toBeNull();
+  });
+
+  it("falls back to All and displays remaining comments when a Commenter's last suggestion is removed while Suggestions is active", async () => {
+    const commentItem: ReviewItem = {
+      id: "c1",
+      kind: "comment",
+      at: 9,
+      savedSeconds: 0,
+    };
+    const suggestionItem: ReviewItem = {
+      id: "s1",
+      kind: "suggestion",
+      at: 2,
+      savedSeconds: 1,
+      mine: true,
+    };
+    function CommenterQueue({ items }: { items: readonly ReviewItem[] }) {
+      const [filter, setFilter] = useState<ReviewFilter>("all");
+      return (
+        <ReviewQueue
+          items={items}
+          content={reviewContent}
+          selectedId={null}
+          filter={filter}
+          guest
+          onFilter={setFilter}
+          onSort={vi.fn()}
+          onSelect={vi.fn()}
+        />
+      );
+    }
+
+    const { rerender } = render(
+      <CommenterQueue items={[commentItem, suggestionItem]} />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: /^Suggestions/ }));
+    expect(screen.queryByRole("region", { name: "Comments" })).toBeNull();
+
+    rerender(<CommenterQueue items={[commentItem]} />);
+    expect(screen.getByRole("region", { name: "In time order" })).toBeVisible();
+    expect(screen.queryByText("Nothing here")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Filter" })).toBeNull();
+  });
+
   it("shows the bulk row for a group that has left the queue, without a fake bar", () => {
     const { getByText, queryByRole, queryByText } = render(
       <ReviewQueue
