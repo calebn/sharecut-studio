@@ -353,28 +353,11 @@ def transcribe_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> Step
 
 
 def precorrect_transcript(project: EpisodeProject, defaults: dict[str, Any]) -> StepSummary:
-    from podcast_mcp.edits.transcript_precorrect import run_precorrect_transcript
+    from podcast_mcp.edits.precorrect_reuse import precorrect_with_reuse
     from podcast_mcp.engines.analysis_policy import AnalysisPolicy
 
     pol = AnalysisPolicy.from_defaults(defaults)
-    result = run_precorrect_transcript(project, dry_run=False, policy=pol, defaults=defaults)
-    parts = [
-        f"{result.glossary_applied} glossary",
-        f"{result.cross_track_applied} cross-track",
-    ]
-    if result.speaker_ran:
-        speaker = result.report.get("speaker_attribution") or {}
-        changed = speaker.get("attributions_changed")
-        if changed is not None:
-            parts.append(f"{changed} speaker attrs")
-        else:
-            parts.append("speaker ran")
-    elif result.speaker_skipped_reason:
-        parts.append(f"speaker skipped ({result.speaker_skipped_reason})")
-    deferred = len(result.report.get("deferred_queue") or [])
-    if deferred:
-        parts.append(f"{deferred} deferred")
-    return ", ".join(parts)
+    return precorrect_with_reuse(project, policy=pol, defaults=defaults)
 
 
 def require_transcript_refine(project: EpisodeProject, defaults: dict[str, Any]) -> StepSummary:
