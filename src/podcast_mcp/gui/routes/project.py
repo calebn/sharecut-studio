@@ -50,7 +50,7 @@ from podcast_mcp.services.document_sync import (
     parse_view_projection,
 )
 from podcast_mcp.services.session_sync import is_loopback_host
-from podcast_mcp.util.workspace_admission import WorkspaceRef, creation, operation, project_ref
+from podcast_mcp.util.workspace_admission import WorkspaceRef, operation, project_ref
 
 log = logging.getLogger(__name__)
 
@@ -137,19 +137,10 @@ def create_project(
         raise coded_exception_error(400, exc, code="project_path_invalid") from exc
 
     try:
+        reservation = None
         if target is None:
             target, reservation = default_workspace_reservation(name)
-            require_absent = False
-        else:
-            reservation = None
-            require_absent = not target.exists()
-        with creation(
-            target,
-            require_absent=require_absent,
-            reservation=reservation,
-            cleanup_on_failure=True,
-        ):
-            ws = ProjectWorkspace.create(target, name=name)
+        ws = ProjectWorkspace.create_new(target, name=name, reservation=reservation)
     except Exception as exc:
         raise coded_exception_error(400, exc, code="project_create_failed") from exc
     pin_served_if_allowed(request, ws.path)

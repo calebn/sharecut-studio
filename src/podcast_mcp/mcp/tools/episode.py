@@ -12,7 +12,7 @@ def episode_create(workspace_dir: str, name: str = "episode") -> str:
 
     ``workspace_dir`` must be a full path (``~`` is allowed); a relative one is refused.
     """
-    ws = ProjectWorkspace.create(resolve_workspace_dir(workspace_dir), name=name)
+    ws = ProjectWorkspace.create_new(resolve_workspace_dir(workspace_dir), name=name)
     return str(ws.path)
 
 

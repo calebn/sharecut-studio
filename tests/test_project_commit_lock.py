@@ -19,10 +19,14 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 from filelock import FileLock, Timeout
+from typer.testing import CliRunner
 
+from podcast_mcp.cli.main import app
 from podcast_mcp.gui.server import create_app
+from podcast_mcp.mcp.tools.episode import episode_create
 from podcast_mcp.models import ReviewMixVersion, load_project, save_project
 from podcast_mcp.project.history import HistoryManager
+from podcast_mcp.project.io import RETIRED_PROJECT_FILENAME
 from podcast_mcp.project.store import ProjectStore
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import review_versions
@@ -39,7 +43,7 @@ from podcast_mcp.services.document_sync.service import (
 from podcast_mcp.services.session_sync import SessionSyncService
 from podcast_mcp.services.session_sync.log import SyncStore
 from podcast_mcp.util import host_platform, project_state, workspace_admission
-from podcast_mcp.util.coded_error import CodedError
+from podcast_mcp.util.coded_error import CodedError, CodedValueError
 from podcast_mcp.util.file_locks import file_lock_holder_pid
 from podcast_mcp.util.progress import CancelledProgress
 from podcast_mcp.util.project_state import (
@@ -472,35 +476,45 @@ def test_reverse_direction_relocation_uses_the_same_gate_order(minimal_project, 
                 assert reap(child, 15)
 
 
-@pytest.mark.parametrize("wait_for_release", [False, True], ids=["busy", "now_occupied"])
+@pytest.mark.parametrize(
+    ("existing_folder", "wait_for_release"),
+    [(False, False), (False, True), (True, True)],
+    ids=["busy", "now_occupied", "selected_folder_now_occupied"],
+)
 def test_explicit_create_keeps_the_episode_published_by_another_owner(
-    minimal_project, tmp_path, monkeypatch, wait_for_release
+    minimal_project, tmp_path, monkeypatch, existing_folder, wait_for_release
 ):
     workspace = ProjectWorkspace.open(minimal_project, adopt=False)
     source_ref = workspace.project.workspace_ref
     assert source_ref is not None
     original = minimal_project.read_bytes()
     target = tmp_path / "new episode"
+    if existing_folder:
+        target.mkdir()
     create_ready, continue_create = threading.Event(), threading.Event()
 
     def timed_creation(path, **kwargs):
         assert path == target
-        assert kwargs["require_absent"] is True
+        assert kwargs["require_absent"] is not existing_folder
         create_ready.set()
         assert continue_create.wait(5)
         return workspace_admission.creation(path, timeout=0.05, **kwargs)
 
-    monkeypatch.setattr("podcast_mcp.gui.routes.project.creation", timed_creation)
+    monkeypatch.setattr("podcast_mcp.services.app.workspace.creation", timed_creation)
 
     def create_episode():
         with TestClient(create_app(), client=("127.0.0.1", 12345)) as client:
             return client.post("/api/project/create", json={"workspace_dir": str(target)})
 
     with ThreadPoolExecutor(max_workers=1) as pool:
-        with exclusive_relocation(source_ref, target):
+        with exclusive_relocation(source_ref, target) as owner:
             request = pool.submit(create_episode)
             assert create_ready.wait(5)
+            if existing_folder:
+                target.rmdir()
             source_ref.path.rename(target)
+            with owner.episode_at(target) as target_ref:
+                pass
             if not wait_for_release:
                 continue_create.set()
                 assert request.result(timeout=10).status_code == 400
@@ -509,7 +523,49 @@ def test_explicit_create_keeps_the_episode_published_by_another_owner(
             assert request.result(timeout=10).status_code == 400
 
     assert not source_ref.path.exists()
-    assert (target / minimal_project.name).read_bytes() == original
+    published = target / minimal_project.name
+    assert published.read_bytes() == original
+    assert ProjectWorkspace.open(published).project.workspace_ref == target_ref
+
+
+@pytest.mark.parametrize("adapter", ["cli", "mcp"])
+@pytest.mark.parametrize("retired", [False, True], ids=["current", "retired"])
+def test_episode_creation_refuses_an_occupied_entry(minimal_project, adapter, retired):
+    parent = minimal_project.parent
+    if retired:
+        entry = minimal_project.with_name(RETIRED_PROJECT_FILENAME)
+        minimal_project.rename(entry)
+    else:
+        entry = minimal_project
+    original = entry.read_bytes()
+    prior = ProjectWorkspace.open(entry, adopt=False).project.workspace_ref
+    if adapter == "cli":
+        result = CliRunner().invoke(app, ["episode", "init", "--dir", str(parent)])
+        assert result.exit_code != 0
+        assert "already in use" in result.output
+    else:
+        with pytest.raises(CodedValueError, match="already in use") as refusal:
+            episode_create(str(parent), name="New episode")
+        assert refusal.value.code == "project_create_failed"
+    assert entry.read_bytes() == original
+    assert ProjectWorkspace.open(entry, adopt=False).project.workspace_ref == prior
+    if retired:
+        assert not minimal_project.exists()
+
+
+@pytest.mark.parametrize("adapter", ["cli", "mcp"])
+def test_episode_creation_keeps_unrelated_files_in_selected_folder(tmp_path, adapter):
+    folder = tmp_path / "notes"
+    folder.mkdir()
+    sentinel = folder / "notes.txt"
+    sentinel.write_text("Keep these notes.", encoding="utf-8")
+    if adapter == "cli":
+        result = CliRunner().invoke(app, ["episode", "init", "--dir", str(folder)])
+        assert result.exit_code == 0, result.output
+    else:
+        assert Path(episode_create(str(folder))).is_file()
+    assert ProjectWorkspace.open(folder).project.name == "episode"
+    assert sentinel.read_text(encoding="utf-8") == "Keep these notes."
 
 
 def _fake_mp3(self, wav, mp3, *, bitrate_kbps):
