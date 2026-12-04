@@ -5,10 +5,15 @@ import {
   test,
 } from "@playwright/test";
 import { expectPageAxeClean } from "./axe";
+import { CHROMIUM_FAKE_MEDIA_ARGS } from "./launchOptions";
 import { LAPTOP, PHONE } from "./recordLiveTake";
+import { createRecordRoom } from "./recordRoom";
+import { phoneAt } from "./recordRoomPages";
 import { withShareableProject } from "./shareableProject";
 import { goToStage, openProject, stageTab } from "./stageNav";
 import { withBrowserPages } from "./twoBrowserPages";
+
+test.use({ launchOptions: { args: [...CHROMIUM_FAKE_MEDIA_ARGS] } });
 
 const PERMISSIONS = ["clipboard-read", "clipboard-write"];
 
@@ -39,7 +44,7 @@ type RecoverySession = {
   planned_number: number;
   name: string | null;
   state: "open" | "ended";
-  target_kind: "end" | "insert" | "replace" | null;
+  target_kind: "start" | "end" | "insert" | "replace" | null;
   takes: { take_index: number; recording_ms: number }[];
   participants: RecoveryParticipant[];
   landed: boolean;
@@ -403,6 +408,166 @@ test("sending to received toast and needs-attention badge appear outside the Rec
         await expect(stageTab(page, "record")).toHaveAccessibleName(
           /Record.*failed|Record.*needs attention/i,
         );
+      },
+    );
+  });
+});
+
+async function hitsItself(
+  locator: ReturnType<Page["locator"]>,
+): Promise<boolean> {
+  return locator.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return false;
+    const hit = document.elementFromPoint(
+      r.left + r.width / 2,
+      r.top + r.height / 2,
+    );
+    return hit !== null && (hit === el || el.contains(hit));
+  });
+}
+
+async function openRoomWithEndedRecovery(
+  page: Page,
+  projectPath: string,
+): Promise<void> {
+  const room = await createRecordRoom(page, projectPath);
+  await page.route("**/api/record/sessions?**", (route) =>
+    route.fulfill({
+      json: {
+        sessions: [
+          makeSession("sess-1", {
+            number: 1,
+            planned_number: 1,
+            target_kind: "end",
+            participants: [
+              makeParticipant({
+                recovery_status: "needs_attention",
+                missing_takes: [0],
+                landed_takes: [],
+                land_failed_takes: [0],
+                conflict_reason: "partial_already_placed",
+              }),
+            ],
+          }),
+          makeSession(room.session_id, {
+            number: null,
+            planned_number: 2,
+            state: "open",
+            takes: [],
+            participants: [],
+            landed: false,
+            ended_at: null,
+          }),
+        ],
+      },
+    }),
+  );
+  await openProject(page, projectPath);
+  await goToStage(page, "record");
+  await expect(page.locator(".sys-room-view[data-embedded]")).toBeVisible();
+  await expect(page.getByRole("region", { name: /^Session 1/ })).toBeAttached();
+}
+
+test("phone landscape (667x375): open room keeps full height and hit-testable controls with ended recovery card below", async ({
+  browser,
+}) => {
+  await withShareableProject(async (projectPath) => {
+    await withBrowserPages(
+      browser,
+      [{ ...phoneAt(667, 375), permissions: PERMISSIONS }],
+      async ([host]) => {
+        const page = host!;
+        await openRoomWithEndedRecovery(page, projectPath);
+
+        const hostEl = page.locator(".stage-host--record");
+        const roomEl = page.locator(".sys-room-view[data-embedded]");
+        const recordBtn = page.locator(".sys-record-btn");
+        const endRoomBtn = page.getByRole("button", { name: "End room" });
+        const tileEl = page.locator(".sys-room-tile").first();
+        const session1 = page.getByRole("region", { name: /^Session 1/ });
+
+        // Review closed: room fills stage height, tile >= 96px, Record & End room hit-testable.
+        const assertRoomHealthy = async () => {
+          const [hostBox, roomBox, tileBox] = await Promise.all([
+            hostEl.boundingBox(),
+            roomEl.boundingBox(),
+            tileEl.boundingBox(),
+          ]);
+          expect(hostBox).not.toBeNull();
+          expect(roomBox).not.toBeNull();
+          expect(tileBox).not.toBeNull();
+          expect(roomBox!.height).toBeGreaterThanOrEqual(hostBox!.height - 1);
+          expect(tileBox!.height).toBeGreaterThanOrEqual(96);
+          expect(await hitsItself(recordBtn)).toBe(true);
+          expect(await hitsItself(endRoomBtn)).toBe(true);
+        };
+
+        await assertRoomHealthy();
+
+        // Scroll down to Session 1 recovery card and open Review.
+        await session1.scrollIntoViewIfNeeded();
+        await expect(session1.getByText("Needs attention")).toBeVisible();
+        await session1
+          .getByRole("button", { name: "Review Ava's recording" })
+          .click();
+        await expect(
+          session1.getByRole("button", { name: "Add alongside" }),
+        ).toBeVisible();
+        await expect(
+          session1.getByRole("button", { name: "Replace" }),
+        ).toBeVisible();
+
+        // Scroll back to top: live room is still full height and hit-testable with Review open!
+        await hostEl.evaluate((el) => {
+          el.scrollTop = 0;
+        });
+        await assertRoomHealthy();
+      },
+    );
+  });
+});
+
+test("phone portrait (390x844): open room stays uncrushed and hit-testable with Review open on ended recovery card", async ({
+  browser,
+}) => {
+  await withShareableProject(async (projectPath) => {
+    await withBrowserPages(
+      browser,
+      [{ ...phoneAt(390, 844), permissions: PERMISSIONS }],
+      async ([host]) => {
+        const page = host!;
+        await openRoomWithEndedRecovery(page, projectPath);
+
+        const hostEl = page.locator(".stage-host--record");
+        const roomEl = page.locator(".sys-room-view[data-embedded]");
+        const recordBtn = page.locator(".sys-record-btn");
+        const session1 = page.getByRole("region", { name: /^Session 1/ });
+
+        // Scroll to Session 1 and expand Review disclosure.
+        await session1.scrollIntoViewIfNeeded();
+        await session1
+          .getByRole("button", { name: "Review Ava's recording" })
+          .click();
+        await expect(
+          session1.getByRole("button", { name: "Add alongside" }),
+        ).toBeVisible();
+        await expect(
+          session1.getByRole("button", { name: "Replace" }),
+        ).toBeVisible();
+
+        // Scroll back to top: room stays full stage height and Record button is hit-testable.
+        await hostEl.evaluate((el) => {
+          el.scrollTop = 0;
+        });
+        const [hostBox, roomBox] = await Promise.all([
+          hostEl.boundingBox(),
+          roomEl.boundingBox(),
+        ]);
+        expect(hostBox).not.toBeNull();
+        expect(roomBox).not.toBeNull();
+        expect(roomBox!.height).toBeGreaterThanOrEqual(hostBox!.height - 1);
+        expect(await hitsItself(recordBtn)).toBe(true);
       },
     );
   });

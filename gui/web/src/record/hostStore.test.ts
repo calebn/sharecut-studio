@@ -198,4 +198,14 @@ describe("the held Quiet please countdown", () => {
     store.getState().markEnded("room2");
     expect(store.getState().preRoll).toBeNull();
   });
+
+  it("bumps recoveryRefreshTick on markEnded and liftEnded", () => {
+    const store = useRecordHostStore;
+    const before = store.getState().recoveryRefreshTick;
+    store.getState().markEnded("room-undo");
+    expect(store.getState().recoveryRefreshTick).toBe(before + 1);
+    store.getState().liftEnded("room-undo");
+    expect(store.getState().recoveryRefreshTick).toBe(before + 2);
+    expect(store.getState().endedSessionId).toBeNull();
+  });
 });

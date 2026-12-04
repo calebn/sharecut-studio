@@ -118,7 +118,12 @@ export const useRecordHostStore = create<RecordHostState>((set) => ({
     }),
   liftEnded: (sessionId) =>
     set((state) =>
-      state.endedSessionId === sessionId ? { endedSessionId: null } : state,
+      state.endedSessionId === sessionId
+        ? {
+            endedSessionId: null,
+            recoveryRefreshTick: state.recoveryRefreshTick + 1,
+          }
+        : state,
     ),
   setSnapshot: (snapshot) =>
     set((state) => {
