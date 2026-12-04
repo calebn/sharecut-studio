@@ -97,7 +97,11 @@ from podcast_mcp.engines.clips_ops import (
 )
 from podcast_mcp.engines.ffmpeg import LateMpegAudioError
 from podcast_mcp.engines.mute_regions import add_source_mute, spans_touch
-from podcast_mcp.engines.off_speaker_regions import MuteOwnership, add_off_speaker_mute
+from podcast_mcp.engines.off_speaker_regions import (
+    MuteOwnership,
+    add_off_speaker_mute,
+    off_speaker_source_spans,
+)
 from podcast_mcp.engines.pcm_cache import TrackRmsCacheSet
 from podcast_mcp.engines.session_timeline import (
     SessionTimeline,
@@ -1893,14 +1897,17 @@ def _range_candidate(
                 if b <= a:
                     continue
                 if action == EditDecisionType.MUTE:
-                    source_span = clip_timeline_overlap_to_source(clip, a, b)
-                    if source_span is not None and source_span[1] > source_span[0]:
-                        start_s, end_s = source_span
+                    off_speaker = mute_ownership is MuteOwnership.OFF_SPEAKER
+                    if off_speaker:
+                        source_spans = off_speaker_source_spans(clip, a, b)
+                    else:
+                        source_span = clip_timeline_overlap_to_source(clip, a, b)
+                        source_spans = [source_span] if source_span is not None else []
+                    for start_s, end_s in source_spans:
                         ordinary_before, off_speaker_before = regions_before_edit.setdefault(
                             edit_id,
                             (list(clip.mute_regions), list(clip.off_speaker_mute_regions)),
                         )
-                        off_speaker = mute_ownership is MuteOwnership.OFF_SPEAKER
                         if off_speaker:
                             wrote = add_off_speaker_mute(
                                 clip, ClipOffSpeakerMuteRegion(start_s=start_s, end_s=end_s)

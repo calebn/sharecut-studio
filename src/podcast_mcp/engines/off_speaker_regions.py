@@ -4,6 +4,7 @@ from enum import StrEnum
 from typing import Any
 
 from podcast_mcp.engines.mute_regions import same_region_span
+from podcast_mcp.engines.session_timeline import map_timeline_spans_over_clips
 from podcast_mcp.models import Clip, ClipOffSpeakerMuteRegion, FadeCurve
 
 
@@ -37,6 +38,22 @@ def nonlinear_fade_curves_payload(clip: Clip) -> dict[str, Any]:
         )
         if curve is not FadeCurve.LINEAR
     }
+
+
+def off_speaker_source_spans(clip: Clip, start: float, end: float) -> list[tuple[float, float]]:
+    spans = [
+        (float(lo), float(hi))
+        for lo, hi in map_timeline_spans_over_clips([clip], [(start, end)], merge_gap=0.0)
+    ]
+    if len(spans) > 1:
+        # An exact preexisting bounding region owns its Restore; nested writes would survive it.
+        bounds = (spans[0][0], spans[-1][1])
+        if (
+            ClipOffSpeakerMuteRegion(start_s=bounds[0], end_s=bounds[1])
+            in clip.off_speaker_mute_regions
+        ):
+            return [bounds]
+    return spans
 
 
 def add_off_speaker_mute(clip: Clip, region: ClipOffSpeakerMuteRegion) -> bool:
