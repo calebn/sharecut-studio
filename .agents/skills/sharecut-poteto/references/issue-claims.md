@@ -18,7 +18,9 @@ labels mean.
 3. Check the result against the bar of the issue's `journey:J#` label, when it
    has one.
 4. Skip an issue that carries `needs-user-input` unless its **Owner question:**
-   comment has an answer.
+   comment has an answer. Skip an issue that carries `owner-check`, because
+   no product decision or repo code work remains and only the owner's manual
+   device, browser, listening, or private-ops action is owed.
 5. Then run the taken check below.
 
 ## Check whether an issue is taken
@@ -69,10 +71,15 @@ while you still own the winning claim. Remove every `pipeline:*` label from
 the claimed issue and the active stage label from its PR. Preserve another
 owner's labels and independent owner holds.
 
-For an owner decision, report the question and retain the applicable owner hold.
+For an unanswered owner product or design decision, report the question and
+retain `needs-user-input`. When all repo work is done and only owner-only
+verification or a private-ops action remains, such as a physical device,
+browser, listening, or private CDN, installer, or ops check, retain
+`owner-check` instead of `needs-user-input`.
 For a technical failure, report the blocker and retain `pipeline:stalled` on
 the PR where appropriate. Clear that PR stall label when an authorized pickup
-reclaims the issue and moves its stage. Release the claim even while a hold remains.
+reclaims the issue and moves its stage. Release the claim even while a hold
+or `owner-check` remains.
 Native Poteto owns any later pickup procedure. An open linked PR remains taken.
 
 Anyone may release a stale claim whose heartbeat is at least six hours old and
@@ -122,9 +129,11 @@ Closing keywords such as `Fixes #N` close an issue only when the commit reaches
 you do. This applies to every agent and lane, including Codex.
 
 1. When your PR merges to `develop`, close each issue it fixes, with a comment
-   that links the PR. Close first, then release the claim. If a check is still
-   owed, such as an owner listening or device check, leave the issue open, add
-   `needs-user-input` and post the **Owner question:** comment.
+   that links the PR. Close first, then release the claim. When all code and
+   docs are merged, no product or design question is open, and only an owner
+   listening, device, browser, or private-ops check remains, leave the issue
+   open, add `owner-check` instead of `needs-user-input`, and comment with the
+   concrete remaining owner action.
 2. When a PR that changes a screen or stage merges, search the open issues with
    that `journey:J#` label and the screen or stage name. Close each one the PR
    fixed or made moot, with a comment that links the PR and says which. Moot
@@ -139,14 +148,16 @@ you do. This applies to every agent and lane, including Codex.
    report. A close counts only when it meets step 4.
 4. Close an issue only with evidence. The evidence is the merged PR and the
    test or proof that shows the behaviour, or the removed control or screen. Never close a
-   `needs-user-input` issue or an issue with another agent's live claim.
+   `needs-user-input` issue, an `owner-check` issue without owner confirmation,
+   or an issue with another agent's live claim.
 5. Whoever reverts a fix on `develop` reopens the issues that fix closed, in
    the same step, with a comment that links the revert.
 
 ## Ask the owner
 
-Never wait on the owner and never message them. When work needs a product
-call, listening, device feel, or a decision that proved harmful:
+Never wait on the owner and never message them. Reserve `needs-user-input`
+and `**Owner question:**` strictly for an unanswered owner product, design,
+or policy decision:
 
 1. Add `needs-user-input` to the issue or PR.
 2. Post one comment that starts with `**Owner question:**`. Include the
@@ -156,5 +167,13 @@ call, listening, device feel, or a decision that proved harmful:
    default and say so in the comment.
 4. Move to other work.
 
-The next coordinator or agent pass removes the label once the owner answers,
-applies the answer, and records it.
+The next coordinator or agent pass removes `needs-user-input` once the owner
+answers, applies the answer, and records it.
+
+When no product decision or repo code work remains and only an owner-only
+check is owed, add `owner-check` instead of `needs-user-input` and state the
+remaining owner action in a comment. This covers a physical phone, tablet, or
+desktop check, a signed TestFlight or installer run, an owner listening pass,
+a browser check, or a private CDN or ops action. Keep `owner-check` out of
+`HOLD_LABELS` in `scripts/poteto_issue_gate.py` so follow-up code PRs on an
+`owner-check` issue are not deadlocked.

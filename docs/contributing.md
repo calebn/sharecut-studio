@@ -178,7 +178,7 @@ advisory, non-blocking step; ignoring a real finding it surfaces still needs
 
 ## Git workflow
 
-Choose work from the [beta plan](beta-plan.md). Any open issue without a `v1` or `deferred-v1` label is eligible. Skip `v1` and `deferred-v1` issues. Beta labels never exclude an issue. Among eligible issues, take `beta:blocker` first, then `beta:quality` ordered by milestone and then by the journey whose bar is furthest away, then the rest. File follow-ups under the plan's filing rules.
+Choose work from the [beta plan](beta-plan.md). Any open issue without a `v1` or `deferred-v1` label is eligible. Skip `v1` and `deferred-v1` issues, `needs-user-input` issues with an unanswered **Owner question:** comment, and `owner-check` issues. Beta labels never exclude an issue. Among eligible issues, take `beta:blocker` first, then `beta:quality` ordered by milestone and then by the journey whose bar is furthest away, then the rest. File follow-ups under the plan's filing rules.
 
 Follow the [Git policy](../.agents/skills/sharecut-poteto/references/git-workflow.md)
 for fresh worktrees, branch names, focused commits, draft PRs, issue links,
@@ -234,7 +234,7 @@ A keyword counts only when the line is the keyword and one issue, so write one c
 
 Other repositories, pull request numbers and closed issues are also skipped.
 
-- **Opt-out labels:** an issue labelled `needs-user-input` or `owner-check` stays open. Put `owner-check` on an issue that needs the owner's confirmation before it closes.
+- **Opt-out labels:** an issue labelled `needs-user-input` or `owner-check` stays open. Reserve `needs-user-input` strictly for an unanswered owner product or design decision (`**Owner question:**` comment). Put `owner-check` on an issue when no product decision or repo code work remains and only the owner's own device, browser, listening, signed TestFlight or installer run, or private-ops check is owed before it closes. Never overload `needs-user-input` for those checks.
 - **Failures:** one failing issue does not stop the others; the run then fails with an `::error::` line per issue.
 - **Not triggered:** a body edited after the merge, and merges made with the Actions `GITHUB_TOKEN`, which start no workflows.
 - **Backfill:** dispatch the workflow with the merged PR's number (`pr`) and `dry-run` (on by default; untick it to write). It reads the body as it is now, and re-closes an issue someone reopened.
