@@ -250,7 +250,7 @@ def _checked_trim(
     defaults: EffectiveConfig,
 ) -> tuple[EpisodeProject, dict, list[CutScopeHold]]:
     """The project with ``plan`` applied, the change report, and what the audio checks hold."""
-    candidate = project.model_copy(deep=True)
+    candidate = _cut_copy(project)
     speech = assess_cut_speech(project, plan.removal, defaults=defaults) if plan.removal else None
     report = _write_trim_clip_edge(candidate, plan, cut_speech=speech, defaults=defaults)
     ids = frozenset({plan.clip_id})
@@ -317,7 +317,7 @@ def apply_timeline_cut(
     params: dict,
     defaults: EffectiveConfig,
 ) -> dict:
-    candidate = project.model_copy(deep=True)
+    candidate = _cut_copy(project)
     speech = (
         assess_cut_speech(project, request.removal, defaults=defaults)
         if request.mode is EditMode.RIPPLE
@@ -1207,7 +1207,7 @@ def _apply_mute_edit(
     the post-pad fade-in, which ends before ``edit.next_burst_sec``. Clips do not move.
     """
     published = project
-    project = project.model_copy(deep=True)
+    project = _cut_copy(project)
 
     room_tone = filler_pad_mode(defaults=defaults) == "room_tone"
     fade_out = pre_pad_fade_out_ms(defaults)
@@ -1700,10 +1700,10 @@ def apply_prefix_edits(
     speech it covers is chosen by none of the removes that apply.
     """
     published = project
-    project = project.model_copy(deep=True)
     prefixes = (reason_prefix,) if isinstance(reason_prefix, str) else reason_prefix
-    applied_decisions: list[EditDecision] = []
-    for e in project.edit_decisions:
+    timeline: SessionTimeline | None = None
+    selected_indices: list[int] = []
+    for index, e in enumerate(published.edit_decisions):
         if e.review_required or e.type not in (
             EditDecisionType.REMOVE,
             EditDecisionType.MUTE,
@@ -1712,13 +1712,18 @@ def apply_prefix_edits(
         reason = e.reason or ""
         if not reason.startswith(prefixes):
             continue
-        mapped = edit_timeline_range(project, e)
+        if timeline is None:
+            timeline = SessionTimeline(published)
+        mapped = edit_timeline_range(published, e, timeline)
         if mapped is None or mapped[1] <= mapped[0]:
             continue
-        applied_decisions.append(e)
+        selected_indices.append(index)
 
-    if not applied_decisions:
+    if not selected_indices:
         return 0
+
+    project = _cut_copy(published)
+    applied_decisions = [project.edit_decisions[i] for i in selected_indices]
 
     mutes = [e for e in applied_decisions if e.type == EditDecisionType.MUTE]
     removes = [e for e in applied_decisions if e.type == EditDecisionType.REMOVE]
@@ -1750,7 +1755,7 @@ def apply_prefix_edits(
     remove_ids = {e.id for e in removes}
     held: set[str] = set()
     while True:
-        working = project.model_copy(deep=True)
+        working = _cut_copy(project)
         working, newly = _apply_auto_removes(
             working,
             [e for e in working.edit_decisions if e.id in remove_ids - held],
@@ -1760,7 +1765,7 @@ def apply_prefix_edits(
         if newly:
             held |= newly
             continue
-        before_fades = working.model_copy(deep=True)
+        before_fades = _cut_copy(working)
         fades = _write_join_fades(
             working,
             [
@@ -1845,13 +1850,13 @@ def _range_candidate(
     defaults: EffectiveConfig,
 ) -> EpisodeProject:
     published = project
-    project = project.model_copy(deep=True)
     plans = [(edit, edit.exact_range) for edit in edits if edit.exact_range is not None]
     if len(plans) != len(edits) or any(not target.clips for _, target in plans):
         raise CodedValueError(
             "No audible media in this range. Select a range that contains audio.",
             code="no_audible_media",
         )
+    project = _cut_copy(project)
     if any(edit.type == EditDecisionType.REMOVE for edit, _target in plans):
         project.timeline.duration_sec = max(
             project.timeline.duration_sec or 0.0,
@@ -2178,7 +2183,7 @@ def apply_lower(
     defaults: EffectiveConfig,
 ) -> bool:
     published = project
-    project = project.model_copy(deep=True)
+    project = _cut_copy(project)
     mapped = cut_placement.inspect_source_remove_placement(
         project, decision.model_copy(update={"type": EditDecisionType.MUTE})
     )
@@ -2280,6 +2285,7 @@ def apply_suggested_to_project(
     """
 
     published = project
+    # record_sound_action appends to editorial.sound_actions, which _cut_copy shares.
     project = project.model_copy(deep=True)
     by_id = {e.id: e for e in project.edit_decisions}
     cut_ids = [i for i, a in actions.items() if a in ("cut", "shorten") and i in by_id]
@@ -2354,7 +2360,7 @@ def apply_edit_plan(
 ) -> list[EditDecision]:
     from podcast_mcp.edits.transcript_cuts import add_remove_decision
 
-    candidate = project.model_copy(deep=True)
+    candidate = _cut_copy(project)
     created: list[EditDecision] = []
     requested: set[str] = set()
     for raw in edits:
