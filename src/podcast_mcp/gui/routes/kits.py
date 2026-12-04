@@ -14,7 +14,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from podcast_mcp.gui.routes.bundle_files import export_response, export_stem
 from podcast_mcp.gui.routes.deps import (
     coded_exception_error,
-    coded_http_error,
     document_conflict_error,
     host_gate,
     resolve_project,
@@ -155,4 +154,4 @@ def kit_apply_route(body: KitApplyRequest, request: Request) -> dict[str, object
     except DocumentConflictError as exc:
         raise document_conflict_error(exc) from exc
     except CodedError as exc:
-        raise coded_http_error(_APPLY_STATUS.get(exc.code, 400), str(exc), code=exc.code) from exc
+        raise coded_exception_error(_APPLY_STATUS.get(exc.code, 400), exc, code=exc.code) from exc

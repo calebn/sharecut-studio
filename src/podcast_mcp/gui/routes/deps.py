@@ -105,9 +105,13 @@ def room_tone_measuring_error(exc: Exception) -> HTTPException:
 def coded_exception_error(status_code: int, exc: Exception, *, code: str) -> HTTPException:
     """HTTP error carrying *exc*'s message; a ``CodedError`` sends its own code, else *code*.
 
-    *code* is the route's fallback for an exception that is not coded (a lookup that raised a
-    bare ``KeyError``): name what the route refused, not the exception class.
+    A ``GuardRefusal`` delegates to ``guard_http_error`` so its canonical status, 401 login
+    payload, and host-path scrubbing are never bypassed. *code* is the route's fallback for an
+    exception that is not coded (a lookup that raised a bare ``KeyError``): name what the route
+    refused, not the exception class.
     """
+    if isinstance(exc, GuardRefusal):
+        return guard_http_error(exc)
     return coded_http_error(
         status_code, str(exc), code=exc.code if isinstance(exc, CodedError) else code
     )

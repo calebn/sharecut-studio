@@ -11,7 +11,7 @@ from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from filelock import Timeout
 
-from podcast_mcp.gui.routes.deps import guard_http_error
+from podcast_mcp.gui.routes.deps import bad_request_error, coded_exception_error, guard_http_error
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace
@@ -21,6 +21,10 @@ from podcast_mcp.services.media.transcript_precorrect import TranscriptContextBu
 from podcast_mcp.util.coded_error import (
     GENERIC_GUEST_MESSAGE,
     AccessDeniedError,
+    CodedKeyError,
+    CodedPermissionError,
+    CodedValueError,
+    GuardRefusal,
     SignInRequiredError,
     UnknownShareError,
     guest_message_for_code,
@@ -471,3 +475,228 @@ def test_guard_refusal_without_a_path_goes_out_as_written():
 def test_guard_refusal_with_an_unknown_code_and_a_path_gets_the_generic_copy():
     error = guard_http_error(AccessDeniedError(HOST_PATH_MESSAGE, code="not_a_known_code"))
     assert error.detail == GENERIC_GUEST_MESSAGE
+
+
+@pytest.mark.parametrize("caller_status", [403, 404, 400])
+@pytest.mark.parametrize(
+    ("exc", "expected_status", "expected_message"),
+    [
+        (
+            AccessDeniedError(HOST_PATH_MESSAGE, code="authz_denied"),
+            403,
+            guest_message_for_code("authz_denied"),
+        ),
+        (
+            UnknownShareError(HOST_PATH_MESSAGE, code="share_not_found"),
+            404,
+            guest_message_for_code("share_not_found"),
+        ),
+        (
+            SignInRequiredError(HOST_PATH_MESSAGE),
+            401,
+            guest_message_for_code("authentication_required"),
+        ),
+        (
+            AccessDeniedError(
+                "no share at %252Fhome%252Fhost%252Fsecret-episode%252Fshares.json",
+                code="authz_denied",
+            ),
+            403,
+            guest_message_for_code("authz_denied"),
+        ),
+        (
+            UnknownShareError(
+                "no share at \uff0fUsers\uff0fhost\uff0fsecret-episode\uff0fshares.json",
+                code="share_not_found",
+            ),
+            404,
+            guest_message_for_code("share_not_found"),
+        ),
+        (
+            SignInRequiredError(
+                "sign in at \uff0fUsers\uff0fhost\uff0fsecret-episode\uff0fshares.json"
+            ),
+            401,
+            guest_message_for_code("authentication_required"),
+        ),
+        (
+            AccessDeniedError(HOST_PATH_MESSAGE, code="not_a_known_code"),
+            403,
+            GENERIC_GUEST_MESSAGE,
+        ),
+    ],
+    ids=[
+        "access-denied-path",
+        "unknown-share-path",
+        "sign-in-path",
+        "access-denied-percent-encoded",
+        "unknown-share-fullwidth",
+        "sign-in-fullwidth",
+        "unknown-guard-code-path",
+    ],
+)
+def test_coded_exception_error_delegates_guard_refusal_and_scrubs_host_paths(
+    caller_status, exc, expected_status, expected_message, caplog
+):
+    with caplog.at_level(logging.WARNING):
+        error = coded_exception_error(caller_status, exc, code="fallback")
+    assert error.status_code == expected_status
+    assert error.headers is not None
+    assert error.headers[CODE] == exc.code
+    if expected_status == 401:
+        assert error.detail == {
+            "error": "authentication_required",
+            "message": expected_message,
+            "login_path": "/auth/login",
+        }
+    else:
+        assert error.detail == expected_message
+    assert "secret-episode" not in str(error.detail)
+    assert "/Users" not in str(error.detail)
+    assert "secret-episode" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("exc", "expected_status"),
+    [
+        (AccessDeniedError("Only the host may do this.", code="authz_denied"), 403),
+        (UnknownShareError("No active share exists.", code="share_not_found"), 404),
+        (SignInRequiredError("Please sign in first."), 401),
+    ],
+)
+def test_coded_exception_error_passes_through_guard_refusal_without_host_path(
+    exc, expected_status, caplog
+):
+    with caplog.at_level(logging.WARNING):
+        error = coded_exception_error(400, exc, code="fallback")
+    assert error.status_code == expected_status
+    assert error.headers is not None
+    assert error.headers[CODE] == exc.code
+    if expected_status == 401:
+        assert error.detail == {
+            "error": "authentication_required",
+            "message": "Please sign in first.",
+            "login_path": "/auth/login",
+        }
+    else:
+        assert error.detail == str(exc)
+    assert not caplog.records
+
+
+def test_bad_request_error_delegates_guard_refusal(caplog):
+    class _ValueGuardRefusal(GuardRefusal, ValueError):
+        code = "authz_denied"
+
+    with caplog.at_level(logging.WARNING):
+        error = bad_request_error(_ValueGuardRefusal(HOST_PATH_MESSAGE))
+    assert error.status_code == 403
+    assert error.headers == {CODE: "authz_denied"}
+    assert error.detail == guest_message_for_code("authz_denied")
+    assert "secret-episode" not in error.detail
+    assert "secret-episode" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("status_code", "exc", "expected_code", "expected_detail"),
+    [
+        (403, CodedPermissionError("blocked op", code="custom_perm"), "custom_perm", "blocked op"),
+        (404, CodedKeyError("missing id", code="custom_key"), "custom_key", "missing id"),
+        (400, CodedValueError("bad value", code="custom_val"), "custom_val", "bad value"),
+        (403, PermissionError("bare perm"), "fallback", "bare perm"),
+        (404, KeyError("missing_key"), "fallback", "'missing_key'"),
+        (400, ValueError("bare val"), "fallback", "bare val"),
+    ],
+)
+def test_coded_exception_error_keeps_non_guard_coded_and_bare_exceptions(
+    status_code, exc, expected_code, expected_detail
+):
+    error = coded_exception_error(status_code, exc, code="fallback")
+    assert error.status_code == status_code
+    assert error.detail == expected_detail
+    assert error.headers == {CODE: expected_code}
+
+
+@pytest.mark.parametrize(
+    ("exc", "expected_status", "expected_body"),
+    [
+        (
+            AccessDeniedError(HOST_PATH_MESSAGE, code="authz_denied"),
+            403,
+            {"detail": guest_message_for_code("authz_denied")},
+        ),
+        (
+            SignInRequiredError(HOST_PATH_MESSAGE),
+            401,
+            {
+                "detail": {
+                    "error": "authentication_required",
+                    "message": guest_message_for_code("authentication_required"),
+                    "login_path": "/auth/login",
+                }
+            },
+        ),
+    ],
+    ids=["access-denied", "sign-in-required"],
+)
+def test_document_command_route_delegates_guard_refusal_caught_as_permission_error(
+    minimal_project, monkeypatch, client, caplog, exc, expected_status, expected_body
+):
+    monkeypatch.setattr("podcast_mcp.gui.routes.document.DocumentSyncService.submit", _raise(exc))
+    with caplog.at_level(logging.WARNING):
+        res = client.post(f"/api/document/command?path={minimal_project}", json=_COMMAND)
+    assert res.status_code == expected_status
+    assert res.headers[CODE] == exc.code
+    assert res.json() == expected_body
+    assert "secret-episode" not in res.text
+    assert "/Users" not in res.text
+    assert "secret-episode" in caplog.text
+
+
+def test_kits_apply_route_delegates_guard_refusal_caught_as_coded_error(
+    minimal_project, monkeypatch, client, caplog
+):
+    monkeypatch.setattr(
+        "podcast_mcp.gui.routes.kits.report_kit_offer",
+        _raise(SignInRequiredError(HOST_PATH_MESSAGE)),
+    )
+    with caplog.at_level(logging.WARNING):
+        res = client.post(
+            "/api/kits/apply",
+            json={
+                "path": str(minimal_project),
+                "kit_id": "kit-1",
+                "kit_version": 1,
+                "client_id": "viewer",
+            },
+        )
+    assert res.status_code == 401
+    assert res.headers[CODE] == "authentication_required"
+    assert res.json() == {
+        "detail": {
+            "error": "authentication_required",
+            "message": guest_message_for_code("authentication_required"),
+            "login_path": "/auth/login",
+        }
+    }
+    assert "secret-episode" not in res.text
+    assert "secret-episode" in caplog.text
+
+
+def test_media_upload_route_reraises_guard_refusal_before_catch_all(
+    minimal_project, monkeypatch, client, caplog
+):
+    monkeypatch.setattr(
+        "podcast_mcp.gui.routes.media.write_upload_chunk",
+        _raise(AccessDeniedError(HOST_PATH_MESSAGE, code="authz_denied")),
+    )
+    with caplog.at_level(logging.WARNING):
+        res = client.post(
+            f"/api/media/upload?path={minimal_project}&filename=a.wav",
+            content=b"x",
+            headers={"Content-Type": "application/octet-stream"},
+        )
+    assert res.status_code == 403
+    assert res.headers[CODE] == "authz_denied"
+    assert res.json() == {"detail": guest_message_for_code("authz_denied")}
+    assert "secret-episode" not in res.text
+    assert "secret-episode" in caplog.text
