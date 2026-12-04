@@ -2,7 +2,13 @@ import path from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { e2eProjectPath } from "./env";
 import { fontsReady } from "./fontsReady";
-import { dismissSetupCard, expectHome, homeRecordTile, openHome } from "./home";
+import {
+  chooseHomeMenuItem,
+  dismissSetupCard,
+  expectHome,
+  homeRecordTile,
+  openHome,
+} from "./home";
 import { expectNoHorizontalScroll, mockBootstrap } from "./modelsMock";
 import { setRootFontSize } from "./rootFontSize";
 
@@ -72,6 +78,46 @@ test.describe("Home states", () => {
         await detail.evaluate((node) => node.clientHeight),
       );
     }
+  });
+
+  test("Models matches Home missing audio-tools copy and setup guide link", async ({
+    page,
+  }) => {
+    await mockBootstrap(page, { ffmpeg: "missing" });
+    await mockRecents(page, []);
+    await openHome(page, { dismissSetup: false });
+
+    const setup = page.locator(".sys-setup");
+    await expect(setup.getByText("Audio tools are missing.")).toBeVisible();
+    await expect(
+      setup.getByText("Reinstall ShareCut Studio to restore them."),
+    ).toBeVisible();
+    const homeGuide = setup.getByRole("link", {
+      name: "Setup guide for the audio tools",
+    });
+    await expect(homeGuide).toBeVisible();
+
+    await chooseHomeMenuItem(page, "Settings");
+    await page.getByRole("button", { name: "Models" }).click();
+    const models = page.getByRole("dialog", { name: "Models" });
+    await expect(models.getByText("Audio tools are missing.")).toBeVisible();
+    await expect(
+      models.getByText("Reinstall ShareCut Studio to restore them."),
+    ).toBeVisible();
+    const modelsGuide = models.getByRole("link", {
+      name: "Setup guide for the audio tools",
+    });
+    await expect(modelsGuide).toBeVisible();
+    await expect(modelsGuide).toHaveAttribute("target", "_blank");
+    await expect(modelsGuide).toHaveAttribute(
+      "href",
+      (await homeGuide.getAttribute("href"))!,
+    );
+
+    await setRootFontSize(page, 32);
+    await page.setViewportSize({ width: 320, height: 844 });
+    await expect(modelsGuide).toBeVisible();
+    await expectNoHorizontalScroll(page);
   });
 
   test("Home setup retry keeps keyboard focus on the available action", async ({

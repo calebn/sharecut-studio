@@ -7,12 +7,8 @@ import { modelActivity } from "./activity";
 import { inSheetOrder, WHISPER, whisperSizeOptions } from "./capability";
 import { progressText } from "./format";
 import { ModelNeedRow } from "./ModelNeedRow";
-import {
-  TOOLS_MISSING_DESKTOP_DETAIL,
-  TOOLS_MISSING_REINSTALL_DETAIL,
-  unsupportedSentence,
-  versionProblemSentence,
-} from "./unsupported";
+import { ToolsGuideLink } from "./ToolsGuideLink";
+import { toolsMissingCopy, unsupportedSentence } from "./unsupported";
 import { useModels } from "./useModels";
 import { WhisperSize } from "./WhisperSize";
 
@@ -37,6 +33,17 @@ export function ModelsSheet({ open, onClose }: Props) {
     onPhone,
   } = useModels();
   const desktop = isTauri() && !onPhone;
+  const missingTools =
+    observation.kind === "current" &&
+    models !== null &&
+    tools.ffmpeg !== "installed" &&
+    tools.ffmpeg !== "unsupported"
+      ? toolsMissingCopy({
+          desktop,
+          onPhone,
+          versionProblem: tools.versionProblem,
+        })
+      : null;
   const sizes = whisperSizeOptions(whisper.variants, whisper.engine);
   const otherDownloads = downloads.filter(
     (row) =>
@@ -57,27 +64,18 @@ export function ModelsSheet({ open, onClose }: Props) {
       <div className="models-sheet-body">
         {observation.kind === "current" &&
         models !== null &&
-        tools.ffmpeg !== "installed" ? (
-          tools.ffmpeg === "unsupported" ? (
-            <StatusRow
-              state="unavailable"
-              title={unsupportedSentence(tools.hint)}
-            />
-          ) : (
+        tools.ffmpeg === "unsupported" ? (
+          <StatusRow
+            state="unavailable"
+            title={unsupportedSentence(tools.hint)}
+          />
+        ) : null}
+        {missingTools ? (
+          <>
             <StatusRow
               state={desktop ? "needs-you" : "failed"}
-              title={
-                desktop
-                  ? "ShareCut's audio tools are missing"
-                  : "Audio tools are unavailable"
-              }
-              detail={
-                desktop
-                  ? TOOLS_MISSING_DESKTOP_DETAIL
-                  : tools.versionProblem
-                    ? versionProblemSentence(tools.versionProblem, { onPhone })
-                    : TOOLS_MISSING_REINSTALL_DETAIL
-              }
+              title={missingTools.title}
+              detail={missingTools.detail}
               action={
                 desktop
                   ? {
@@ -88,7 +86,8 @@ export function ModelsSheet({ open, onClose }: Props) {
                   : undefined
               }
             />
-          )
+            <ToolsGuideLink url={missingTools.guideUrl} />
+          </>
         ) : null}
         <InlineError message={loadError} origin="state" />
         {models === null && loadError ? (

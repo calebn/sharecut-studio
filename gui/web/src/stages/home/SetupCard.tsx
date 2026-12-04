@@ -3,9 +3,8 @@ import type { VersionProblem } from "../../api";
 import { useAfter } from "../../hooks/useAfter";
 import {
   NOT_ON_THIS_DEVICE,
-  TOOLS_MISSING_DESKTOP_DETAIL,
-  TOOLS_MISSING_REINSTALL_DETAIL,
-  versionProblemSentence,
+  ToolsGuideLink,
+  toolsMissingCopy,
 } from "../../models";
 import { Card } from "../../system/Card";
 import { StatusRow } from "../../system/StatusRow";
@@ -44,11 +43,6 @@ export type SetupCardProps = {
 
 const TITLE = "Get ShareCut ready";
 const CHECK_FAILED = "Couldn't check what's installed.";
-const TOOLS_MISSING = "Audio tools are missing.";
-const TOOLS_WRONG_VERSION = "Audio tools need a compatible version.";
-const DESKTOP_TOOLS_MISSING = "ShareCut's audio tools are missing.";
-const TOOLS_GUIDE =
-  "https://github.com/calebn/sharecut-studio/blob/main/docs/setup.md#acquire-the-pinned-ffmpeg-pair";
 
 /** The first status read has not come back: nothing for 300 ms, then static grey blocks. */
 const CHECKING_BLANK_MS = 300;
@@ -192,41 +186,16 @@ function SetupBody({
     );
   }
   if (state === "tools-missing") {
-    const showGuide = !desktop && !onPhone;
-    const versionDetail =
-      !desktop && versionProblem
-        ? versionProblemSentence(versionProblem, { onPhone })
-        : null;
+    const copy = toolsMissingCopy({ desktop, onPhone, versionProblem });
     return (
       <Card title={TITLE}>
         <StatusRow
           state="needs-you"
-          title={
-            desktop
-              ? DESKTOP_TOOLS_MISSING
-              : versionDetail
-                ? TOOLS_WRONG_VERSION
-                : TOOLS_MISSING
-          }
-          detail={
-            desktop
-              ? TOOLS_MISSING_DESKTOP_DETAIL
-              : (versionDetail ?? TOOLS_MISSING_REINSTALL_DETAIL)
-          }
+          title={copy.title}
+          detail={copy.detail}
           action={{ label: "Check again", onAction: onRetry }}
         />
-        {showGuide ? (
-          <p className="sys-setup-line">
-            <a
-              className="sys-text-btn"
-              href={TOOLS_GUIDE}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Setup guide for the audio tools
-            </a>
-          </p>
-        ) : null}
+        <ToolsGuideLink url={copy.guideUrl} />
       </Card>
     );
   }
@@ -261,6 +230,7 @@ const CANCEL_FOCUS_MS = 5000;
 function SetupStatus({
   state,
   desktop,
+  onPhone,
   detail,
   versionProblem,
 }: SetupCardProps) {
@@ -291,11 +261,7 @@ function SetupStatus({
     switch (state) {
       case "tools-missing":
         setMessage(
-          desktop
-            ? DESKTOP_TOOLS_MISSING
-            : versionProblem
-              ? TOOLS_WRONG_VERSION
-              : TOOLS_MISSING,
+          toolsMissingCopy({ desktop, onPhone, versionProblem }).title,
         );
         break;
       case "tools-unsupported":
@@ -310,7 +276,7 @@ function SetupStatus({
       default:
         setMessage("");
     }
-  }, [state, desktop, detail, versionProblem]);
+  }, [state, desktop, onPhone, detail, versionProblem]);
   return (
     <p className="sr-only" role="status">
       {message}
