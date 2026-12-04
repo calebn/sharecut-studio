@@ -1062,8 +1062,11 @@ Default `audition_context_tool` (`detail=summary`) runs **windowed** astats/hum 
 the span (same numbers as `audio_diagnostics_tool` with a window) and emits
 `hum_in_window` / `clipping_in_window` in `hypotheses[]` when the window is at most
 60s. Longer windows emit `dsp_unavailable` instead of a full-file FFT. It does not
-attach PNGs. Windowed extract uses a fresh timeline stem or `SessionTimeline`
-source mapping — never timeline seconds on raw/stale files.
+attach PNGs. Windowed extract uses a fresh timeline stem or one continuous
+run of a selected recording on the current lane. Gaps, overlaps, recording
+switches and source-clock jumps need a fresh stem. Host visual word bounds
+require a proven extract covering the whole plot window. Legacy clipless
+stems can still supply diagnostics when their word clock is unknown.
 
 Host `full` and `visual` detail also report [speech-activity frames](nl-editing.md#editing-mcp-tools).
 They measure mono RMS and Silero detector decisions on the current processed

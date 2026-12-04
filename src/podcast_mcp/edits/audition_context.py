@@ -591,6 +591,7 @@ def build_audition_context(
                 timeline_end,
                 pngs=detail == "visual" if render_visual_pngs is None else render_visual_pngs,
                 stage_plots=stage_plots if detail == "visual" else None,
+                prove_window_clock=detail == "visual",
                 defaults=defaults,
             )
             if include_dsp
@@ -1389,6 +1390,7 @@ def _diagnostics_for_tracks(
     *,
     pngs: bool = True,
     stage_plots: Callable[[Path], Path] | None = None,
+    prove_window_clock: bool = False,
     defaults: EffectiveConfig,
 ) -> list[dict[str, Any]]:
     from podcast_mcp.edits.audio_quality import DiagnosticsWindowError, audio_diagnostics_report
@@ -1410,6 +1412,7 @@ def _diagnostics_for_tracks(
                 end_sec=timeline_end,
                 pngs=pngs,
                 stage_plots=stage_plots,
+                prove_window_clock=prove_window_clock,
                 defaults=defaults,
             )
             row: dict[str, Any] = {
@@ -1418,6 +1421,9 @@ def _diagnostics_for_tracks(
                 "astats": report.get("astats"),
                 "hum": report.get("hum"),
             }
+            if prove_window_clock:
+                row["_window_clock_proven"] = report.get("_window_clock_proven")
+                row["_window_source_id"] = report.get("_window_source_id")
             if pngs:
                 row["spectrogram_png"] = report.get("spectrogram_png")
                 row["waveform_png"] = report.get("waveform_png")
@@ -1460,23 +1466,39 @@ def _enrich_visuals(
     pending = edits.get("pending") or []
     eng = FFmpegEngine()
     for vis in visuals:
+        clock_proven = vis.pop("_window_clock_proven", False)
+        source_id = vis.pop("_window_source_id", None)
         if vis.get("dsp_unavailable") or vis.get("error"):
             continue
         tid = vis["track_id"]
+        boundaries = None
+        if clock_proven:
+            boundaries = _visual_word_boundaries(
+                project, timeline, tid, timeline_start, timeline_end
+            )
+            vis["word_boundaries"] = boundaries
+        words = words_timeline.get(tid) or []
+        if source_id is not None:
+            words = (
+                [
+                    _VisualWord(TimelineSec(word["t"]), word["text"], TimelineSec(word["t_end"]))
+                    for word in boundaries["entries"]
+                    if not word["suppressed"]
+                ]
+                if boundaries is not None
+                else []
+            )
         events = build_visual_events(
             track_id=tid,
             window_start=timeline_start,
             window_end=timeline_end,
-            words=words_timeline.get(tid) or [],
+            words=words,
             comments=comments,
             pending_edits=pending,
             hypotheses=hypotheses,
         )
         vis["plot"] = plot
         vis["events"] = events
-        vis["word_boundaries"] = _visual_word_boundaries(
-            project, timeline, tid, timeline_start, timeline_end
-        )
         marks = _burn_marks(events)
         for key in ("spectrogram_png", "waveform_png"):
             png = vis.get(key)

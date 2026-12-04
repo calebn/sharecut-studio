@@ -109,7 +109,7 @@ _NOT_REQUIRED = {
     AuditionAppliedEditWire: {"track_ids", "source_start", "source_end", "boundary_mode"},
     AuditionListenWire: {"source", "track_ids", "tier", "pair"},
     AuditionVisualEventWire: {"id", "t_end", "x_end"},
-    AuditionVisualMeasuredWire: {"annotate_error"},
+    AuditionVisualMeasuredWire: {"annotate_error", "word_boundaries"},
 }
 
 

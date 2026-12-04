@@ -367,7 +367,7 @@ class AuditionVisualMeasuredWire(TypedDict):
     waveform_png: str | None
     plot: AuditionPlotWire
     events: list[AuditionVisualEventWire]
-    word_boundaries: AuditionVisualWordBoundariesWire
+    word_boundaries: NotRequired[AuditionVisualWordBoundariesWire]
     annotate_error: NotRequired[str]
 
 

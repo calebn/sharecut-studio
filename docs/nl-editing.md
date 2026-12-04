@@ -93,8 +93,9 @@ get their own entries. Bounds stop at the clip piece and window edges. Cut-away
 or ignored words, words without a positive stored span, and placements without a
 matching transcript have no entry. `suppressed` and `audibility_status` are saved
 transcript fields. A null status means no classification was stored. The report
-keeps the first 256 entries in timeline order for each available visual and sets
-`word_boundaries.truncated` if more fit the window.
+keeps the first 256 entries in timeline order and sets
+`word_boundaries.truncated` if more fit the window. The field is present only
+when the extracted audio proves the plot clock across the whole requested window.
 
 In the same host output, each `edits.pending[]` row in the window carries `audio_check`,
 the check `podcast edit held` runs, made on a scratch copy (nothing is saved) only when the window
