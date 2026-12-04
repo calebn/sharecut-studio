@@ -1930,4 +1930,35 @@ describe("ReviewQueue header chrome", () => {
       document.querySelector('[aria-label="Checks"] .rv-group-head'),
     ).not.toBeNull();
   });
+
+  it("marks the Sort and speaker trigger active only while a speaker or time sort is set", () => {
+    const { rerender } = render(view());
+    const trigger = screen.getByRole("button", { name: "Sort and speaker" });
+    expect(trigger).not.toHaveAttribute("data-active");
+    expect(trigger).not.toHaveAttribute("aria-pressed");
+
+    rerender(view({ speaker: "guest" }));
+    expect(trigger).toHaveAttribute("data-active", "true");
+    expect(trigger).not.toHaveAttribute("aria-pressed");
+
+    rerender(view({ speaker: null, sort: "time" }));
+    expect(trigger).toHaveAttribute("data-active", "true");
+
+    rerender(view({ speaker: null, sort: "kind" }));
+    expect(trigger).not.toHaveAttribute("data-active");
+  });
+
+  it("gives speaker menu items an accessible name without a space before the comma", async () => {
+    render(view());
+    await userEvent.click(
+      screen.getByRole("button", { name: "Sort and speaker" }),
+    );
+    const hostItem = screen.getByRole("menuitemradio", { name: "Host, 2" });
+    const guestItem = screen.getByRole("menuitemradio", { name: "Guest, 1" });
+    expect(hostItem.querySelector('[aria-hidden="true"]')).toHaveTextContent(
+      "Host",
+    );
+    expect(hostItem.querySelector(".sr-only")).toHaveTextContent(/^Host, 2$/);
+    expect(guestItem.querySelector(".sr-only")).toHaveTextContent(/^Guest, 1$/);
+  });
 });

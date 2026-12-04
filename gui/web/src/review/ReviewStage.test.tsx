@@ -170,6 +170,35 @@ describe("ReviewStage", () => {
     ).toBeInTheDocument();
   });
 
+  it("keeps a confirm armed and closes the menu when Escape lands before menu focus moves", () => {
+    const raf = vi
+      .spyOn(window, "requestAnimationFrame")
+      .mockImplementation(() => 1);
+    try {
+      const { press } = setup({ initialItems: QUEUE_ITEMS });
+      press("Enter");
+      expect(
+        screen.getByRole("button", { name: "Cut anyway" }),
+      ).toBeInTheDocument();
+      const trigger = screen.getByRole("button", { name: /^Sort/ });
+      act(() => {
+        trigger.focus();
+        fireEvent.click(trigger);
+      });
+      expect(screen.getByRole("menu")).toBeInTheDocument();
+      expect(trigger).toHaveFocus();
+      act(() => {
+        fireEvent.keyDown(trigger, { key: "Escape" });
+      });
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Cut anyway" }),
+      ).toBeInTheDocument();
+    } finally {
+      raf.mockRestore();
+    }
+  });
+
   it("does not decide again while a key is held", () => {
     const { decided, press } = setup();
     press("Enter");
@@ -830,6 +859,37 @@ describe("ReviewStage", () => {
         screen.getByRole("button", { name: "All decided" }),
       ).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /^0 of/ })).toBeNull();
+    });
+
+    it("shows Nothing to decide inside the phone queue sheet when every item is decided", async () => {
+      setup({
+        layout: "phone",
+        initialSelectedId: undefined,
+        initialItems: QUEUE_WITHOUT_CHECKS.map((item) => ({
+          ...item,
+          result: "kept" as const,
+        })),
+      });
+      await userEvent.click(
+        screen.getByRole("button", { name: "All decided" }),
+      );
+      const dialog = screen.getByRole("dialog", { name: "Review queue" });
+      expect(dialog).toHaveTextContent("Nothing to decide");
+    });
+
+    it("keeps Nothing to decide out of the desktop queue when every item is decided", () => {
+      setup({
+        layout: "desktop",
+        initialSelectedId: undefined,
+        initialItems: QUEUE_WITHOUT_CHECKS.map((item) => ({
+          ...item,
+          result: "kept" as const,
+        })),
+      });
+      expect(screen.getAllByText("Nothing to decide")).toHaveLength(1);
+      expect(document.querySelector(".rv-queue")).not.toHaveTextContent(
+        "Nothing to decide",
+      );
     });
 
     it("counts 0 of N when open items exist and nothing is selected", () => {

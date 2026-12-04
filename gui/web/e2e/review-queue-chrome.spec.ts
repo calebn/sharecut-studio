@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { expectSurfaceAxeClean } from "./axe";
 import { createRelocatedE2eProject } from "./liveProject";
 import { setRootFontSize } from "./rootFontSize";
 import { withShareableProject } from "./shareableProject";
@@ -32,6 +33,39 @@ function chromeProject(prefix: string) {
     (t: { track_id: string }) => t.track_id === "reference",
   );
   for (const index of UNSURE_WORDS) track.words[index].confidence = 0.4;
+  fs.writeFileSync(copy.projectPath, `${JSON.stringify(data, null, 2)}\n`);
+  return copy;
+}
+
+function denseChromeProject(prefix: string) {
+  const copy = createRelocatedE2eProject(prefix);
+  const data = JSON.parse(fs.readFileSync(copy.projectPath, "utf8"));
+  data.editorial.edit_decisions = Array.from({ length: 123 }, (_, i) => ({
+    ...DECISION,
+    track_id: i % 2 === 1 ? "guest" : DECISION.track_id,
+    id: `dense-${i}`,
+    start: 1 + i * 0.25,
+    end: 1.1 + i * 0.25,
+    reason: "filler:um",
+  }));
+  data.editorial.edit_log = [];
+  data.review.comments = Array.from({ length: 105 }, (_, i) => ({
+    id: `dense-c-${i}`,
+    body: `Note ${i}`,
+    author: "Host",
+    created_at: "2026-01-01T00:00:00Z",
+    timeline_start: 1 + i * 0.25,
+    resolved: false,
+  }));
+  const track = data.transcripts.per_track.find(
+    (t: { track_id: string }) => t.track_id === "reference",
+  );
+  track.words = Array.from({ length: 105 }, (_, i) => ({
+    text: "um",
+    start: 0.1 + i * 0.1,
+    end: 0.15 + i * 0.1,
+    confidence: 0.4,
+  }));
   fs.writeFileSync(copy.projectPath, `${JSON.stringify(data, null, 2)}\n`);
   return copy;
 }
@@ -248,14 +282,30 @@ test.describe("phone 390x844 touch", () => {
           name: "Sort and speaker",
           exact: true,
         });
+        await expect(trigger).not.toHaveAttribute("data-active", "true");
         await trigger.click();
-        await page.getByRole("menuitemradio", { name: /^guest/i }).click();
+        await page
+          .getByRole("menuitemradio", { name: "guest, 4", exact: true })
+          .click();
         const line = queue.getByText(/^Showing .+ only$/).first();
         await expect(line).toBeVisible();
+        await expect(trigger).toHaveAttribute("data-active", "true");
         await expect(trigger).toBeFocused();
+        await expectSurfaceAxeClean(page, ".rv-head");
         await queue.getByRole("button", { name: "Show everyone" }).click();
         await expect(line).toBeHidden();
+        await expect(trigger).not.toHaveAttribute("data-active", "true");
         await expect(trigger).toBeFocused();
+        await trigger.click();
+        await page
+          .getByRole("menuitemradio", { name: "By time", exact: true })
+          .click();
+        await expect(trigger).toHaveAttribute("data-active", "true");
+        await trigger.click();
+        await page
+          .getByRole("menuitemradio", { name: "By kind", exact: true })
+          .click();
+        await expect(trigger).not.toHaveAttribute("data-active", "true");
         await trigger.click();
         await expect(page.getByRole("menu")).toBeVisible();
         await page.keyboard.press("Escape");
@@ -303,6 +353,66 @@ test.describe("phone 390x844 touch", () => {
       },
       undefined,
       chromeProject,
+    );
+  });
+});
+
+test.describe("phone 320x568 touch", () => {
+  test.use({
+    viewport: { width: 320, height: 568 },
+    hasTouch: true,
+    isMobile: true,
+  });
+
+  test("3-digit counts keep the menu trigger beside the filter strip with 44 px targets and no overflow", async ({
+    page,
+  }) => {
+    await withShareableProject(
+      async (projectPath) => {
+        const queue = await openQueue(page, projectPath, true);
+        await expect(
+          queue.getByRole("button", { name: /^Suggestions, 123$/ }),
+        ).toBeVisible();
+        const m = await measureHeader(queue);
+        expect(m.headOverflow).toBeLessThanOrEqual(0);
+        expect(m.pageOverflow).toBeLessThanOrEqual(0);
+        for (const c of m.controls) {
+          expect(c.h, `${c.name} height`).toBeGreaterThanOrEqual(
+            TOUCH_MIN - 0.5,
+          );
+          expect(c.w, `${c.name} width`).toBeGreaterThanOrEqual(
+            TOUCH_MIN - 0.5,
+          );
+        }
+        const placement = await queue.evaluate((section) => {
+          const strip = section
+            .querySelector(".rv-kind-filter")!
+            .getBoundingClientRect();
+          const trigger = section
+            .querySelector('.rv-filter button[aria-haspopup="menu"]')!
+            .getBoundingClientRect();
+          return {
+            stripRight: strip.right,
+            stripTop: strip.top,
+            stripBottom: strip.bottom,
+            triggerLeft: trigger.left,
+            triggerTop: trigger.top,
+            triggerBottom: trigger.bottom,
+          };
+        });
+        expect(placement.triggerLeft).toBeGreaterThanOrEqual(
+          placement.stripRight,
+        );
+        expect(placement.triggerTop).toBeGreaterThanOrEqual(
+          placement.stripTop - 1,
+        );
+        expect(placement.triggerBottom).toBeLessThanOrEqual(
+          placement.stripBottom + 1,
+        );
+        await expectSurfaceAxeClean(page, ".rv-head");
+      },
+      undefined,
+      denseChromeProject,
     );
   });
 });
