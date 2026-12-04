@@ -114,7 +114,7 @@ Review lists every unsure word as its own item, whether or not the transcript ch
 
 The Studio plays the A and B sides separately from the Action bar (Hear before, Hear after) and, on a sheet with no bar, from the footer's Current / Suggested / A/B; the one-press A/B render is the footer's, the Review Queue's, the CLI's and MCP's.
 
-The Review Decision card's A (original) and B (edited) are two files from one service function, `PlayService.play_pending_preview`, behind `GET /api/pending-preview?path&edit_id&mode=current|suggested&pad_sec` (guest twin `GET /api/review/{token}/daw/pending-preview`, MCP `play_pending_preview_tool`, CLI `podcast play pending-preview --padding`, guest MCP `guest_pending_preview`). The route, MCP tool and CLI only parse arguments. `mode=current` is A and `mode=suggested` is B; `mode=ab` (one WAV with a gap) stays for the agent and the inspector footer.
+The Review Decision card's A (original) and B (edited) are two files from one service function, `PlayService.play_pending_preview`, behind `GET /api/pending-preview?path&edit_id&mode=current|suggested&pad_sec` (guest twin `GET /api/review/{token}/daw/pending-preview`, MCP `play_pending_preview_tool`, CLI `podcast play pending-preview --padding`, guest MCP `guest_pending_preview`). On a published copy (a frozen Viewer or Commenter link), `GET /api/review/{token}/daw/pending-preview` and `guest_pending_preview` are refused with `403` `frozen_review_view`; Editors, the host, play-only links, and versions without a snapshot remain live (see [gui-viewer.md § Frozen review view](gui-viewer.md#frozen-review-view-for-guests-3605)). The route, MCP tool and CLI only parse arguments. `mode=current` is A and `mode=suggested` is B; `mode=ab` (one WAV with a gap) stays for the agent and the inspector footer.
 
 - `pad_sec` is the audio either side of the edit, 0 to 10 seconds (default 0.5, the inspector footer's window; the Review card asks for 3). Out of range is HTTP 422 on the routes and `pending_preview_pad_out_of_range` from the service. The window is clamped to the timeline: it never starts before 0 or ends after the last audio, so an edit near either end, or one shorter than the pad, plays what exists.
 - Each cached file is keyed by its window, pad and edit, so two pads never share a file. `POST /api/pending-preview/warm?edit_id&pad_sec` renders the pad the card will play; a warm at another pad does not make the first press cached.
@@ -332,7 +332,7 @@ The viewer, its launch, routes, decisions, timeline layers and frontend internal
 - JSON responses (project, waveform status, …) are gzip-compressed when the client accepts encoding (`GZipMiddleware`). Document `/api/host/ws` (and guest dual-plane WS) negotiate permessage-deflate.
 - Guest ShareCut Studio (`share:{token}`) does **not** poll `/api/pipeline/*` — pipeline status is host-only.
 - Guest `daw/project` keeps a zeroed `edit_impact` stub (safe for the Stage bar badges), empties
-  `social_clips`, and strips transcript `words[]`; guest waveforms are the host's raw-media pyramid tiles (no stems, no PCM).
+  `social_clips`, and strips transcript `words[]`; guest waveforms are the host's raw-media pyramid tiles (no stems, no PCM). On a published copy (a frozen Viewer or Commenter link), `daw/project`, `daw/document/state`, and `guest_get_project` serve the frozen review timeline snapshot (with live comments and the live history head), `daw/audio?kind=premix` plays the published review WAV, and live-timeline routes (`daw/waveform-snap`, `daw/range-audio`, `daw/pending-preview`, `daw/audition-context`, `daw/proxy/*`, and document commands) are refused with `403` `frozen_review_view` (see [gui-viewer.md § Frozen review view](gui-viewer.md#frozen-review-view-for-guests-3605)).
 - Record lobby (`/rec/{token}`) fetches `GET /api/rec/{token}/bootstrap` then
   connects `WS /api/rec/{token}/ws` (Join / Consent / roster / WebRTC Signal)
   and, with `join`, `GET`/`POST /api/rec/{token}/upload` for full-quality recording resume
@@ -512,18 +512,18 @@ cue (**Mix out of date**, which hosts never have to click).
 
 Exact pending GUI previews use the same rendered pending preview as every other pending edit, preserving each island and the gaps between them. Target comparison ignores JSON object property order from the server while preserving every sealed value and ordered array. The adapter discards prepared audio, and says so inline, if the edit (exact target, or an ordinary edit's bounds), mix, project, or playback permission changes before it arrives, or the edit is approved or rejected meanwhile. Exact pending titles carry Cut/Mute without a duplicate Type fact, keeping the timeline intervals and selected track value above the phone preview footer. Review reasons for guests without `edit` remain readable beside the disabled controls on desktop and phone; pending labels wrap so their full identity and status stay visible. Exact proposal review controls are enabled for the host and `edit` guests and remain visible with a disabled reason for other guests; source timing and snap controls are absent. Applied exact Cut/Mute ticks retain every recorded timeline edge, including holes and repeated-source occurrences, rather than falling back to the first matching source clock.
 
-While a guest owns a rendered source preview, the loaded proxy transport pauses
+On a live guest link (an Editor link or a version without a published review snapshot), while a guest owns a rendered source preview, the loaded proxy transport pauses
 and yields playback, clock, and meter ownership to the existing HTML audio
 transport. The proxy remains loaded and can resume after preview release. Preview
-position stays local and does not move or publish the session playhead.
+position stays local and does not move or publish the session playhead. Published Viewer and Commenter links play only the published review WAV and do not load proxy transport or source previews.
 
 Exact pending Current/Suggested/A-B supports the full mix (`premix`); isolated
 source requests reject before playback. Suggested cache identity includes every
 track's current render and mix state. Guest range Play never renders stems and
-requires a fresh published mix. Host isolated and guest full-mix extracts use
+requires a fresh published mix (on a published copy, Viewer and Commenter links are refused `403` `frozen_review_view` on `daw/range-audio` and play the published review mix from the Player instead). Host isolated and guest full-mix extracts use
 separate private paths and atomic publication.
 
-Reviewed exact MUTE proposals require interactive host approval. Rendered pending previews and host processed timeline playback honor clip-local mute envelopes; guest source-proxy timeline playback currently omits them. See [reviewed bleed ranges](transcript-reconcile.md#reviewed-bleed-ranges).
+Reviewed exact MUTE proposals require interactive host approval. Rendered pending previews, host processed timeline playback, and published review mixes (for approved mutes) honor clip-local mute envelopes; live guest source-proxy timeline playback (Editor links and links without a published review version) currently omits them. See [reviewed bleed ranges](transcript-reconcile.md#reviewed-bleed-ranges).
 
 ### Applied edit recovery
 
@@ -571,5 +571,6 @@ it must not trigger an endless manifest refresh or proxy save cycle.
 Host share preparation publishes the complete manifest after all track upload
 attempts, including their metadata mutations. After successful publication, an
 unchanged guest manifest read reuses that generation without saving or rendering.
+Proxy manifests serve live links (Editors and versions without a published review snapshot); frozen Viewer and Commenter links play the published review WAV and receive `403` `frozen_review_view` from `daw/proxy/manifest`.
 Failed preparation remains best-effort and logs a host warning. A later edit can
 require a new generation.
