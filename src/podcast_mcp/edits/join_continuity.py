@@ -32,8 +32,12 @@ from podcast_mcp.edits.audio_cache import (
     build_track_audio_caches,
     track_level_profile,
 )
-from podcast_mcp.edits.join_cost_spectral import SpectralJoinDetector
-from podcast_mcp.edits.join_detectors import DetectorHit, JoinDetector
+from podcast_mcp.edits.join_cost_spectral import (
+    SpectralJoinDetector,
+    SpectralSide,
+    measure_spectral_side,
+)
+from podcast_mcp.edits.join_detectors import DetectorHit
 from podcast_mcp.edits.join_speech import find_speech_crossings
 from podcast_mcp.engines.align import read_open_wav_mono_window
 from podcast_mcp.engines.clips_ops import clips_for_track, splice_joins
@@ -266,6 +270,7 @@ def score_splice_samples(
     *,
     sample_rate: int,
     config: JoinContinuityConfig,
+    _spectral_sides: tuple[SpectralSide, SpectralSide] | None = None,
 ) -> tuple[float, list[DetectorHit]]:
     if left.size < 8 or right.size < 8:
         hit = DetectorHit(
@@ -327,7 +332,7 @@ def score_splice_samples(
             DetectorHit("spectral_flux", 0.5, config.weight_spectral_flux, {"error": "short"})
         )
 
-    spectral: JoinDetector = SpectralJoinDetector(
+    spectral = SpectralJoinDetector(
         left,
         right,
         sample_rate,
@@ -338,7 +343,7 @@ def score_splice_samples(
             "weighted_spectral_join": config.weight_weighted_spectral,
         },
     )
-    hits.extend(spectral.detect())
+    hits.extend(spectral.detect(sides=_spectral_sides))
 
     def floor_db(x: np.ndarray) -> float:
         hop = max(1, int(0.01 * sample_rate))
@@ -587,10 +592,21 @@ def _worst_placement(
         return _Placement(0.0, [quiet], True, 0, 0)
     shifts = _edge_shifts(cfg, sr)
     worst: _Placement | None = None
+    left_spectra: dict[int, SpectralSide] = {}
+    right_spectra: dict[int, SpectralSide] = {}
     for dl in shifts:
         for dr in shifts:
             left, right = _sides(samples, left_i + dl, right_i + dr, side)
-            risk, hits = score_splice_samples(left, right, sample_rate=sr, config=cfg)
+            spectra = None
+            if len(shifts) > 1 and left.size >= 8 and right.size >= 8:
+                if dl not in left_spectra:
+                    left_spectra[dl] = measure_spectral_side(left, sample_rate=sr, from_end=True)
+                if dr not in right_spectra:
+                    right_spectra[dr] = measure_spectral_side(right, sample_rate=sr, from_end=False)
+                spectra = (left_spectra[dl], right_spectra[dr])
+            risk, hits = score_splice_samples(
+                left, right, sample_rate=sr, config=cfg, _spectral_sides=spectra
+            )
             if worst is None or risk > worst.risk:
                 worst = _Placement(risk, hits, False, dl, dr)
     assert worst is not None

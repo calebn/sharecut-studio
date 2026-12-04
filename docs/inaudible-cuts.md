@@ -282,8 +282,11 @@ edge is scored at −tol, 0 and +tol (nine placements for a proposed cut or a cl
 splice, three for a single point) and the riskiest placement decides. That fails
 closed and roughly halves the verdict flips a nudge or a re-timed word inside the
 tolerance causes; it does not remove them, since the score stays a continuous
-statistic against a hard threshold. Measured with the real gate on the lab tape,
-shifting every gated candidate's edges by ±3 and ±6 ms (left, right, both): point
+statistic against a hard threshold. The scorer measures each distinct side's
+spectral features once per splice. It still compares every pair in the same
+order and uses the same detector scores and weights. Measured with the real
+gate on the lab tape, shifting every gated candidate's edges by ±3 and ±6 ms
+(left, right, both): point
 scoring flips 147 of 1296 shifted scorings on the Whisper run (41 of 108
 candidates) and 643 of 5712 on the aligned run (184 of 476); the 3 ms tolerance
 flips 74 of 1296 (26 of 108) and 285 of 5712 (94 of 476). The report carries the

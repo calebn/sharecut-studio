@@ -201,6 +201,13 @@ class SpectralJoinScores:
 
 
 @dataclass(frozen=True)
+class SpectralSide:
+    mfcc: np.ndarray
+    lsf: np.ndarray | None
+    mca: np.ndarray
+
+
+@dataclass(frozen=True)
 class SpectralJoinDetector:
     """Adapt spectral measurements to the shared weighted-hit contract."""
 
@@ -209,8 +216,14 @@ class SpectralJoinDetector:
     sample_rate: int
     weights: Mapping[str, float]
 
-    def detect(self) -> list[DetectorHit]:
-        scores = score_spectral_join(self.left, self.right, sample_rate=self.sample_rate)
+    def detect(
+        self, *, sides: tuple[SpectralSide, SpectralSide] | None = None
+    ) -> list[DetectorHit]:
+        scores = (
+            score_spectral_join(self.left, self.right, sample_rate=self.sample_rate)
+            if sides is None
+            else _compare_sides(*sides, lpc_order=16)
+        )
         return [
             DetectorHit(name, value, self.weights[name], {"score": round(value, 4)})
             for name, value in (
@@ -230,62 +243,55 @@ def score_spectral_join(
     lpc_order: int = 16,
 ) -> SpectralJoinScores:
     """Return 0..1 discontinuity scores for left|right splice sides."""
-    # Use ~25 ms frames at ends
+    return _compare_sides(
+        measure_spectral_side(left, sample_rate=sample_rate, from_end=True, lpc_order=lpc_order),
+        measure_spectral_side(right, sample_rate=sample_rate, from_end=False, lpc_order=lpc_order),
+        lpc_order=lpc_order,
+    )
+
+
+def measure_spectral_side(
+    samples: np.ndarray, *, sample_rate: int, from_end: bool, lpc_order: int = 16
+) -> SpectralSide:
+    """Read the features of one side independently of its splice partner."""
     n = max(32, int(0.025 * sample_rate))
-    left_f = left[-n:] if left.size >= n else _pad_frame(left, n)
-    right_f = right[:n] if right.size >= n else _pad_frame(right, n)
-    left_f = _preemph(left_f)
-    right_f = _preemph(right_f)
-
-    # MFCC (skip c0 for energy - level handled elsewhere)
-    ma = mfcc_vector(left_f, sample_rate)
-    mb = mfcc_vector(right_f, sample_rate)
-    mfcc_dist = float(np.linalg.norm(ma[1:] - mb[1:]))
-    mfcc_score = _clamp01(mfcc_dist / 35.0)
-
-    # LSF Mahalanobis with identity / diagonal scale
+    frame = samples[-n:] if from_end else samples[:n]
+    frame = _preemph(frame if frame.size >= n else _pad_frame(frame, n))
+    mfcc = mfcc_vector(frame, sample_rate)
     try:
-        a_l = lpc_burg(left_f, lpc_order)
-        a_r = lpc_burg(right_f, lpc_order)
-        lsf_l = lpc_to_lsf(a_l)
-        lsf_r = lpc_to_lsf(a_r)
-        diff = lsf_l - lsf_r
-        # Diagonal cov ~ (pi/order)^2
+        lsf = lpc_to_lsf(lpc_burg(frame, lpc_order))
+    except Exception:  # pragma: no cover
+        lsf = None
+
+    hop = max(16, n // 2)
+    if from_end:
+        starts = (samples.size - n - k * hop for k in range(3))
+    else:
+        starts = (k * hop for k in range(3))
+    vectors = [
+        mca_coefficients(samples[start : start + n], sample_rate)
+        for start in starts
+        if 0 <= start <= samples.size - n
+    ]
+    mca = (
+        np.mean(np.stack(vectors), axis=0)
+        if vectors
+        else mca_coefficients(samples[-n:] if from_end else samples[:n], sample_rate)
+    )
+    return SpectralSide(mfcc, lsf, mca)
+
+
+def _compare_sides(
+    left: SpectralSide, right: SpectralSide, *, lpc_order: int
+) -> SpectralJoinScores:
+    mfcc_score = _clamp01(float(np.linalg.norm(left.mfcc[1:] - right.mfcc[1:])) / 35.0)
+    lsf_score = 0.5
+    if left.lsf is not None and right.lsf is not None:
+        diff = left.lsf - right.lsf
         var = (np.pi / max(lpc_order, 1)) ** 2
         mahal = float(np.sqrt(np.sum((diff * diff) / var)))
         lsf_score = _clamp01(mahal / 8.0)
-    except Exception:  # pragma: no cover
-        lsf_score = 0.5
-
-    # MCA multi-frame: 3 frames each side averaged
-    hop = max(16, n // 2)
-
-    def mca_side(sig: np.ndarray, from_end: bool) -> np.ndarray:
-        vecs = []
-        for k in range(3):
-            if from_end:
-                i1 = sig.size - k * hop
-                i0 = i1 - n
-                if i0 < 0:
-                    break
-                fr = sig[i0:i1]
-            else:
-                i0 = k * hop
-                i1 = i0 + n
-                if i1 > sig.size:
-                    break
-                fr = sig[i0:i1]
-            if fr.size >= 16:
-                vecs.append(mca_coefficients(fr, sample_rate))
-        if not vecs:
-            return mca_coefficients(sig[:n] if not from_end else sig[-n:], sample_rate)
-        return np.mean(np.stack(vecs), axis=0)
-
-    mca_l = mca_side(left, from_end=True)
-    mca_r = mca_side(right, from_end=False)
-    mca_dist = float(np.linalg.norm(mca_l - mca_r))
-    # Centroids in Hz → scale
-    mca_score = _clamp01(mca_dist / 2500.0)
+    mca_score = _clamp01(float(np.linalg.norm(left.mca - right.mca)) / 2500.0)
 
     weighted = _clamp01(0.15 * mfcc_score + 0.35 * lsf_score + 0.5 * mca_score)
     return SpectralJoinScores(mfcc=mfcc_score, lsf=lsf_score, mca=mca_score, weighted=weighted)
