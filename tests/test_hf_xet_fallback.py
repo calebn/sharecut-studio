@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from filelock import Timeout
 from tests.polling import wait_for
 from tests.test_hf_fetch_child import PIN, _payload_pin, _stub
 
@@ -381,18 +382,51 @@ def test_cancel_during_the_fallback_is_honoured_while_the_hub_is_paused(
         if started.is_set():
             raise CancelledProgress("cancel")
 
+    pin = _payload_pin()
+    cache = tmp_path / "hub"
+    contender = model_manifest._snapshot_download_lock(pin, cache)
     try:
         t0 = time.monotonic()
         with pytest.raises(CancelledProgress):
-            download_pinned_snapshot(_payload_pin(), tmp_path / "hub", on_progress=sink)
+            download_pinned_snapshot(pin, cache, on_progress=sink)
         assert time.monotonic() - t0 < 5.0
         assert not release.is_set()
+        with pytest.raises(Timeout), contender.acquire(timeout=0):
+            pass
     finally:
         release.set()
     assert finished.wait(5.0)
     assert outcome == ["stopped"]
     assert not (snap / "model.bin").exists()
     assert wait_for(lambda: model_manifest._plain_http_depth == 0, timeout=5.0)
+    with contender.acquire(timeout=5.0):
+        pass
+
+
+def test_waiting_for_the_same_cache_and_repo_is_cancellable(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cache = tmp_path / "hub"
+    pin = _payload_pin()
+    next_revision = PinnedSnapshot(pin.hf_repo, "b" * 40, pin.file_sha256)
+    another_repo = PinnedSnapshot("acme/other", pin.revision, pin.file_sha256)
+
+    def unexpected_probe(*_args: Any) -> None:
+        pytest.fail("the waiting caller must not reach the Hub")
+
+    def cancel(progress: DownloadProgress) -> None:
+        assert progress == DownloadProgress(0, None)
+        raise CancelledProgress("cancel while waiting")
+
+    monkeypatch.setattr(model_manifest, "_dry_run_total", unexpected_probe)
+    with model_manifest._hold_snapshot_download(pin, cache, None):
+        # A different ref of the same repository and an alias of the cache are still shared.
+        with pytest.raises(CancelledProgress, match="cancel while waiting"):
+            download_pinned_snapshot(next_revision, cache / ".." / "hub", on_progress=cancel)
+        with model_manifest._snapshot_download_lock(another_repo, cache):
+            pass
+        with model_manifest._snapshot_download_lock(pin, tmp_path / "other-cache"):
+            pass
 
 
 def test_a_force_refetch_after_the_fallback_still_honours_cancel_on_a_paused_hub(
@@ -435,7 +469,7 @@ def test_a_force_refetch_after_the_fallback_still_honours_cancel_on_a_paused_hub
 
 
 def test_a_keyboard_interrupt_in_join_stops_the_worker_at_its_next_update(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     import threading
 
@@ -471,8 +505,10 @@ def test_a_keyboard_interrupt_in_join_stops_the_worker_at_its_next_update(
             worker_done.set()
 
     try:
+        pin = _payload_pin()
         with pytest.raises(KeyboardInterrupt):
-            model_manifest._run_with_heartbeat(call, report, stop)
+            with model_manifest._hold_snapshot_download(pin, tmp_path, None) as lease:
+                model_manifest._run_with_heartbeat(call, report, stop, lease)
         assert isinstance(stop.error, KeyboardInterrupt)
     finally:
         release.set()

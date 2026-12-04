@@ -32,9 +32,12 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from filelock import FileLock, Timeout
+
 from podcast_mcp import settings
 from podcast_mcp.util import process
 from podcast_mcp.util.asset_sources import DownloadProgress, OnProgress
+from podcast_mcp.util.file_locks import exclusive_file_lock
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.hashing import sha256_file
 from podcast_mcp.util.keyed_lock import KeyedLocks
@@ -673,15 +676,66 @@ class _Stop:
         return guarded
 
 
-def _run_with_heartbeat(call: Callable[[], Path], report: _MonotonicProgress, stop: _Stop) -> Path:
+class _SnapshotDownloadLease:
+    """Keep the repository locked while the caller or its HTTP worker can still write."""
+
+    def __init__(self, lock: FileLock) -> None:
+        self._lock = lock
+        self._guard = threading.Lock()
+        self._holders = 1
+
+    def retain(self) -> None:
+        with self._guard:
+            self._holders += 1
+
+    def release(self) -> None:
+        with self._guard:
+            self._holders -= 1
+            if self._holders == 0:
+                self._lock.release()
+
+
+def _snapshot_download_lock(pin: PinnedSnapshot, cache_dir: Path) -> FileLock:
+    repo_folder = repo_cache_folder(cache_dir, pin.hf_repo).name
+    return exclusive_file_lock(cache_dir.resolve() / ".sharecut-downloads" / f"{repo_folder}.lock")
+
+
+@contextmanager
+def _hold_snapshot_download(
+    pin: PinnedSnapshot, cache_dir: Path, on_progress: OnProgress | None
+) -> Iterator[_SnapshotDownloadLease]:
+    lock = _snapshot_download_lock(pin, cache_dir)
+    if on_progress is None:
+        lock.acquire(timeout=-1)
+    else:
+        while True:
+            try:
+                lock.acquire(timeout=_POLL_SEC)
+            except Timeout:
+                on_progress(DownloadProgress(0, None))
+            else:
+                break
+    lease = _SnapshotDownloadLease(lock)
+    try:
+        yield lease
+    finally:
+        lease.release()
+
+
+def _run_with_heartbeat(
+    call: Callable[[], Path],
+    report: _MonotonicProgress,
+    stop: _Stop,
+    lease: _SnapshotDownloadLease,
+) -> Path:
     """Run the in-process download on a thread and tick ``report`` while it runs.
 
     The hub only updates its bar when bytes arrive, so a paused hub never lets Cancel through.
     The tick raises on the calling thread at once, and so does any other ``BaseException``
     (a ``KeyboardInterrupt`` in ``join``); the download thread stops at its next progress
     update. That bound is the hub's next byte update: a hub that sends nothing keeps the
-    thread (with the process-wide plain-HTTP settings and the hub's blob lock) until a byte
-    arrives or its socket times out, but the caller has long returned.
+    thread (with the plain-HTTP settings and repository lease) until a byte arrives or
+    its socket times out, but the caller has long returned.
     """
     box: dict[str, Any] = {}
 
@@ -690,9 +744,16 @@ def _run_with_heartbeat(call: Callable[[], Path], report: _MonotonicProgress, st
             box["path"] = call()
         except BaseException as exc:  # handed back to the caller below
             box["error"] = exc
+        finally:
+            lease.release()
 
     thread = threading.Thread(target=work, name="plain-http-fallback", daemon=True)
-    thread.start()
+    lease.retain()
+    try:
+        thread.start()
+    except RuntimeError:
+        lease.release()
+        raise
     try:
         while thread.is_alive():
             thread.join(_POLL_SEC)
@@ -722,6 +783,8 @@ def download_pinned_snapshot(
     ``force_download=True``: a plain download (Studio's Download buttons, bootstrap
     without ``--upgrade``) repairs a corrupt or swapped snapshot, not only ``force``.
 
+    ShareCut calls using the same cache and repository run one at a time through verification.
+    A waiting call reports zero bytes with no total so it can still be cancelled.
     ``on_progress`` gets absolute byte counts against a total from a dry run first; the
     refetch starts again at zero. It may raise to stop the download.
 
@@ -732,7 +795,6 @@ def download_pinned_snapshot(
     from huggingface_hub import snapshot_download
 
     cache_dir = Path(cache_dir)
-    adopt_former_cache(pin, cache_dir)
     child_failed_on_xet = False
 
     def fetch(force_download: bool) -> Path:
@@ -771,19 +833,21 @@ def download_pinned_snapshot(
         if report is None:
             return plain()
         # Every plain-HTTP path honours Cancel, even on a paused hub.
-        done = _run_with_heartbeat(plain, report, stop)
+        done = _run_with_heartbeat(plain, report, stop, lease)
         if (
             total is not None
         ):  # the hub skips blobs the child finished, so its own count falls short
             report(DownloadProgress(total, total))
         return done
 
-    path = fetch(force)
-    mismatch = manifest_mismatch(path, pin.file_sha256)
-    if mismatch is not None and not force:
-        path = fetch(True)
+    with _hold_snapshot_download(pin, cache_dir, on_progress) as lease:
+        adopt_former_cache(pin, cache_dir)
+        path = fetch(force)
         mismatch = manifest_mismatch(path, pin.file_sha256)
-    return path, mismatch
+        if mismatch is not None and not force:
+            path = fetch(True)
+            mismatch = manifest_mismatch(path, pin.file_sha256)
+        return path, mismatch
 
 
 # One lock per resolved file: overlapping status polls hash a file once, not once each,

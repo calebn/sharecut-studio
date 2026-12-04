@@ -8,12 +8,14 @@ import os
 import subprocess
 import sys
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+import pytest
 from tests.polling import wait_for
 
 MIB = 1024 * 1024
@@ -40,12 +42,23 @@ SHA256 = hashlib.sha256(b"".join(_body())).hexdigest()
 
 DRIVER = """
 import json, sys
+from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 cfg = json.loads(sys.argv[2])
+from podcast_mcp.util import model_manifest
 from podcast_mcp.util.model_manifest import PinnedSnapshot, download_pinned_snapshot
 from podcast_mcp.util.progress import CancelledProgress
 
+if "cancel_marker" in cfg:
+    # Hold the real child's network call, not the caller's preliminary size check.
+    model_manifest._dry_run_total = lambda *_: cfg["size"]
+
 def sink(progress):
+    if "cancel_marker" in cfg:
+        if Path(cfg["cancel_marker"]).exists():
+            raise CancelledProgress("cancelled")
+        if progress.total is None:
+            Path(cfg["waiting_marker"]).touch()
     if progress.bytes <= 0:
         return
     print("EVENT", progress.bytes, flush=True)
@@ -70,7 +83,9 @@ class _Hub:
     ended: threading.Event = field(default_factory=threading.Event)
 
 
-def _handler(hub: _Hub) -> type[BaseHTTPRequestHandler]:
+def _handler(
+    hub: _Hub, *, hold_tree: Callable[[], None] | None = None
+) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -93,6 +108,10 @@ def _handler(hub: _Hub) -> type[BaseHTTPRequestHandler]:
             if path.endswith(f"/revision/{REV}"):
                 self._json({"id": REPO, "sha": REV, "siblings": [{"rfilename": "model.bin"}]})
             elif "/tree/" in path:
+                if hold_tree is not None:
+                    hold_tree()
+                    self.close_connection = True
+                    return
                 self._json([{"type": "file", "path": "model.bin", "size": SIZE, "oid": "o"}])
             elif path.endswith("/model.bin"):
                 self._model(head)
@@ -245,3 +264,72 @@ def test_without_cancel_the_whole_file_arrives(tmp_path: Path) -> None:
     assert hub.write_error is None
     assert hub.sent == SIZE
     assert len(run.snapshot_files) == 1
+
+
+def test_cancelling_one_process_leaves_the_other_download_intact(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys.modules[__name__], "PAUSE_AT", 12 * MIB)
+    arrived = threading.Event()
+    release_a = threading.Event()
+    hub = _Hub()
+
+    def hold_first_tree() -> None:
+        arrived.set()
+        release_a.wait(FAIL_SAFE_SEC)
+
+    cache = tmp_path / "hub"
+    with ExitStack() as stack:
+
+        def start(name: str, handler_type: type[BaseHTTPRequestHandler]) -> subprocess.Popen[str]:
+            server = stack.enter_context(ThreadingHTTPServer(("127.0.0.1", 0), handler_type))
+            server.daemon_threads = True
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            stack.callback(server.shutdown)
+            cfg = {
+                "repo": REPO,
+                "rev": REV,
+                "sha256": SHA256,
+                "cache": str(cache),
+                "size": SIZE,
+                "cancel": False,
+                "cancel_marker": str(tmp_path / f"cancel-{name}"),
+                "waiting_marker": str(tmp_path / f"waiting-{name}"),
+            }
+            env = _env(f"http://127.0.0.1:{server.server_port}", tmp_path / f"home-{name}")
+            del env["PODCAST_HF_IN_PROCESS"]
+            env["HF_HUB_DISABLE_XET"] = "1"
+            proc = stack.enter_context(
+                subprocess.Popen(
+                    [sys.executable, "-I", "-c", DRIVER, str(SRC), json.dumps(cfg)],
+                    env=env,
+                    stdout=subprocess.PIPE,
+                    stderr=stack.enter_context((tmp_path / f"{name}.err").open("w")),
+                    text=True,
+                )
+            )
+            stack.callback(lambda: proc.terminate() if proc.poll() is None else None)
+            return proc
+
+        first = start("first", _handler(hub, hold_tree=hold_first_tree))
+        stack.callback(release_a.set)
+        assert arrived.wait(START_SEC), (tmp_path / "first.err").read_text()
+        second = start("second", _handler(hub))
+        stack.callback(hub.release.set)
+        # Without serialization, the second child starts a partial while the first
+        # is waiting. With serialization it is still cancellable at the lock.
+        assert wait_for(
+            lambda: (
+                (tmp_path / "waiting-second").exists()
+                or (hub.sent >= PAUSE_AT and any(cache.glob("models--*/blobs/*.incomplete")))
+            ),
+            timeout=START_SEC,
+        ), (tmp_path / "second.err").read_text()
+        (tmp_path / "cancel-first").touch()
+        stdout, _ = first.communicate(timeout=FAIL_SAFE_SEC)
+        assert first.returncode == 0, (tmp_path / "first.err").read_text()
+        assert stdout.splitlines()[-1] == "RAISED CancelledProgress"
+        hub.release.set()
+        stdout, _ = second.communicate(timeout=START_SEC)
+        assert second.returncode == 0, (tmp_path / "second.err").read_text()
+        assert stdout.splitlines()[-1] == "DONE None"
