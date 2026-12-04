@@ -3,8 +3,7 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Any
 
-from podcast_mcp.engines.mute_regions import same_region_span
-from podcast_mcp.engines.session_timeline import map_timeline_spans_over_clips
+from podcast_mcp.engines.mute_regions import range_mute_regions, same_region_span
 from podcast_mcp.models import Clip, ClipOffSpeakerMuteRegion, FadeCurve
 
 
@@ -43,30 +42,9 @@ def nonlinear_fade_curves_payload(clip: Clip) -> dict[str, Any]:
 def off_speaker_source_regions(
     clip: Clip, start: float, end: float
 ) -> list[ClipOffSpeakerMuteRegion]:
-    spans = map_timeline_spans_over_clips([clip], [(start, end)], merge_gap=0.0)
-    if not spans:
-        return []
-    bounds = ClipOffSpeakerMuteRegion(start_s=float(spans[0][0]), end_s=float(spans[-1][1]))
-    # Reuse a previously saved exact bounding region so its Restore still owns the write.
-    if len(spans) == 1 or bounds in clip.off_speaker_mute_regions:
-        return [bounds]
-    # Separate regions cannot encode an outer fade already in progress at a skip.
-    first_piece_end = float(spans[0][1])
-    last_piece_start = float(spans[-1][0])
-    if (
-        first_piece_end < bounds.start_s + bounds.fade_out_ms / 1000
-        or last_piece_start > bounds.end_s - bounds.fade_in_ms / 1000
-    ):
-        return [bounds]
-    return [
-        ClipOffSpeakerMuteRegion(
-            start_s=float(lo),
-            end_s=float(hi),
-            fade_out_ms=bounds.fade_out_ms if index == 0 else 0,
-            fade_in_ms=bounds.fade_in_ms if index == len(spans) - 1 else 0,
-        )
-        for index, (lo, hi) in enumerate(spans)
-    ]
+    return range_mute_regions(
+        clip, start, end, ClipOffSpeakerMuteRegion, clip.off_speaker_mute_regions
+    )
 
 
 def add_off_speaker_mute(clip: Clip, region: ClipOffSpeakerMuteRegion) -> bool:

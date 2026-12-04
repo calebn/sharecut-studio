@@ -96,17 +96,14 @@ from podcast_mcp.engines.clips_ops import (
     shell_copy_clip,
 )
 from podcast_mcp.engines.ffmpeg import LateMpegAudioError
-from podcast_mcp.engines.mute_regions import add_source_mute, spans_touch
+from podcast_mcp.engines.mute_regions import add_source_mute, range_mute_regions, spans_touch
 from podcast_mcp.engines.off_speaker_regions import (
     MuteOwnership,
     add_off_speaker_mute,
     off_speaker_source_regions,
 )
 from podcast_mcp.engines.pcm_cache import TrackRmsCacheSet
-from podcast_mcp.engines.session_timeline import (
-    SessionTimeline,
-    clip_timeline_overlap_to_source,
-)
+from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.engines.track_media import full_span_clip
 from podcast_mcp.engines.transcript_sync import rebuild_combined
@@ -1902,11 +1899,8 @@ def _range_candidate(
                     if off_speaker:
                         mute_regions = off_speaker_source_regions(clip, a, b)
                     else:
-                        source_span = clip_timeline_overlap_to_source(clip, a, b)
-                        mute_regions = (
-                            [ClipMuteRegion(start_s=source_span[0], end_s=source_span[1])]
-                            if source_span is not None
-                            else []
+                        mute_regions = range_mute_regions(
+                            clip, a, b, ClipMuteRegion, clip.mute_regions
                         )
                     for mute_region in mute_regions:
                         start_s, end_s = mute_region.start_s, mute_region.end_s

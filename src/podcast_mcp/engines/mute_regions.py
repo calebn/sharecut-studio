@@ -17,11 +17,50 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, TypeVar
 
 from podcast_mcp.engines.audio import MuteEnvelope, MuteSampleEnvelope
 from podcast_mcp.engines.ranges import subtract_ranges_from_intervals
-from podcast_mcp.models import Clip, ClipMuteRegion, EpisodeProject, RoomToneFill
+from podcast_mcp.engines.session_timeline import map_timeline_spans_over_clips
+from podcast_mcp.models import (
+    Clip,
+    ClipMuteRegion,
+    ClipOffSpeakerMuteRegion,
+    EpisodeProject,
+    RoomToneFill,
+)
+
+_RangeMute = TypeVar("_RangeMute", ClipMuteRegion, ClipOffSpeakerMuteRegion)
+
+
+def range_mute_regions(
+    clip: Clip,
+    start: float,
+    end: float,
+    region_type: type[_RangeMute],
+    existing: Sequence[_RangeMute],
+) -> list[_RangeMute]:
+    spans = map_timeline_spans_over_clips([clip], [(start, end)], merge_gap=0.0)
+    if not spans:
+        return []
+    bounds = region_type(start_s=float(spans[0][0]), end_s=float(spans[-1][1]))
+    # Keep existing Restore ownership and fades that cannot be split at a skip.
+    if len(spans) == 1 or bounds in existing:
+        return [bounds]
+    if (
+        spans[0][1] < bounds.start_s + bounds.fade_out_ms / 1000
+        or spans[-1][0] > bounds.end_s - bounds.fade_in_ms / 1000
+    ):
+        return [bounds]
+    return [
+        region_type(
+            start_s=float(lo),
+            end_s=float(hi),
+            fade_out_ms=bounds.fade_out_ms if index == 0 else 0,
+            fade_in_ms=bounds.fade_in_ms if index == len(spans) - 1 else 0,
+        )
+        for index, (lo, hi) in enumerate(spans)
+    ]
 
 
 def _linear_gain(region: ClipMuteRegion) -> float:
