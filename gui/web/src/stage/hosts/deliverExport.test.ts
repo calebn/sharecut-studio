@@ -276,6 +276,28 @@ describe("exportStateOf", () => {
     ).toEqual({ phase: "failed", cause: "no disk" });
   });
 
+  it("shows a published Part when cancel came too late", () => {
+    expect(
+      exportStateOf(
+        flowOf({
+          run: {
+            kind: "cancelled",
+            receipt: {
+              kind: "part",
+              name: "Trailer",
+              fileIds: ["Trailer.mp3"],
+            },
+            finishedAt: 0,
+          },
+        }),
+        0,
+      ),
+    ).toEqual({
+      phase: "part-done",
+      summary: "Cancel came too late. Exported “Trailer”.",
+    });
+  });
+
   it("says a cancel wrote nothing, or came too late", () => {
     expect(
       exportStateOf(

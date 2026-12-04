@@ -488,6 +488,7 @@ export function EpisodeFile({
       {dock ? null : (
         <ExportButton
           exporting={running}
+          showShortcut={!part}
           blocker={blocker}
           after={afterExportOf(
             part || namedFiles ? undefined : files,

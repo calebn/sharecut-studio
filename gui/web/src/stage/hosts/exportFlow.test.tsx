@@ -195,42 +195,46 @@ describe("the export flow over the server's routes", () => {
       expect(server.exportRequests).toEqual([payload]);
     });
 
-    it("keeps the prior whole receipt and distinguishes a finished Part", async () => {
-      mount();
-      await loaded();
-      act(() => flow.start(["mp3"], REQUEST));
-      await running();
-      act(() => server.settle(EXPORT_FINISHED));
-      await waitFor(() =>
-        expect(flow.completedWhole?.receipt.kind).toBe("canonical"),
-      );
-      await waitFor(() => expect(flow.settingsStatus).toBe("match"));
-      const whole = flow.completedWhole;
-      const settingsReads = server.settingsRequests.length;
-      server.reopen();
-      server.started = { ...EXPORT_STARTED, id: "part" };
-      act(() => flow.start(["mp3"], part));
-      await waitFor(() => expect(flow.run).toMatchObject({ jobId: "part" }));
-      act(() =>
-        server.settle({
-          ...EXPORT_FINISHED,
-          id: "part",
-          result: {
-            part: { name: "Trailer", start_s: 2, end_s: 6 },
-            file_ids: ["Trailer.wav", "Trailer.mp3"],
-          },
-        }),
-      );
-      await waitFor(() =>
-        expect(flow.run).toMatchObject({
-          kind: "done",
-          receipt: { kind: "part", name: "Trailer" },
-        }),
-      );
-      expect(flow.completedWhole).toBe(whole);
-      expect(flow.settingsStatus).toBe("match");
-      expect(server.settingsRequests).toHaveLength(settingsReads);
-    });
+    it.each(["ok", "cancelled"] as const)(
+      "keeps a published whole receipt with status %s after a Part finishes",
+      async (status) => {
+        mount();
+        await loaded();
+        act(() => flow.start(["mp3"], REQUEST));
+        await running();
+        act(() => server.settle({ ...EXPORT_FINISHED, status }));
+        await waitFor(() =>
+          expect(flow.completedWhole?.receipt.kind).toBe("canonical"),
+        );
+        const settingsStatus = status === "ok" ? "match" : "unknown";
+        await waitFor(() => expect(flow.settingsStatus).toBe(settingsStatus));
+        const whole = flow.completedWhole;
+        const settingsReads = server.settingsRequests.length;
+        server.reopen();
+        server.started = { ...EXPORT_STARTED, id: "part" };
+        act(() => flow.start(["mp3"], part));
+        await waitFor(() => expect(flow.run).toMatchObject({ jobId: "part" }));
+        act(() =>
+          server.settle({
+            ...EXPORT_FINISHED,
+            id: "part",
+            result: {
+              part: { name: "Trailer", start_s: 2, end_s: 6 },
+              file_ids: ["Trailer.wav", "Trailer.mp3"],
+            },
+          }),
+        );
+        await waitFor(() =>
+          expect(flow.run).toMatchObject({
+            kind: "done",
+            receipt: { kind: "part", name: "Trailer" },
+          }),
+        );
+        expect(flow.completedWhole).toBe(whole);
+        expect(flow.settingsStatus).toBe(settingsStatus);
+        expect(server.settingsRequests).toHaveLength(settingsReads);
+      },
+    );
   });
 
   it("loads the project's formats and selects the configured ones", async () => {

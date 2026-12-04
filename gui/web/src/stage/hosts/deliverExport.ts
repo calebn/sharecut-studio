@@ -73,16 +73,21 @@ export function wholeExportStateOf(
   settingsPending: boolean,
 ): ExportState {
   const whole = flow.completedWhole;
-  return whole
-    ? {
+  if (!whole) return { phase: "never" };
+  const published = {
+    when: exportWhen(whole.finishedAt),
+    exported: whole.request,
+    measured: masterMeasuredCopy(whole.receipt.master) ?? undefined,
+  };
+  const summary = receiptCopy(whole.receipt);
+  return whole.kind === "cancelled"
+    ? { ...published, phase: "cancelled", detail: lateCancelCopy(summary) }
+    : {
+        ...published,
         phase: "done",
         settingsStatus: settingsPending ? "unknown" : flow.settingsStatus,
-        when: exportWhen(whole.finishedAt),
-        exported: whole.request,
-        summary: receiptCopy(whole.receipt),
-        measured: masterMeasuredCopy(whole.receipt.master) ?? undefined,
-      }
-    : { phase: "never" };
+        summary,
+      };
 }
 
 export function exportStateOf(
@@ -145,12 +150,17 @@ export function exportStateOf(
     case "failed":
       return { phase: "failed", cause: run.reason };
     case "cancelled":
+      if (run.receipt?.kind === "part")
+        return {
+          phase: "part-done",
+          summary: lateCancelCopy(receiptCopy(run.receipt)),
+        };
       return {
         phase: "cancelled",
         detail: run.receipt
           ? lateCancelCopy(receiptCopy(run.receipt))
           : CANCELLED_NOTHING,
-        ...(run.receipt && run.receipt.kind !== "part" && flow.request
+        ...(run.receipt && flow.request
           ? {
               when: exportWhen(run.finishedAt),
               exported: flow.request,
