@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { expectReadingSurfaceAxeClean } from "./axe";
 import { postDocumentCommand } from "./documentCommand";
 import { fontsReady } from "./fontsReady";
+import { holdScripts } from "./guestBootProbes";
 import {
   blankEpisodeName,
   episodeName,
@@ -247,6 +248,37 @@ for (const size of SIZES) {
         });
       });
     }
+
+    test("a slow guest bundle counts toward the wait for Retry", async ({
+      browser,
+    }) => {
+      await withGuestLink(browser, size, async (guest, token) => {
+        const name = await episodeName(guest, token);
+        await installProbes(guest);
+        const scripts = await holdScripts(guest, 2100);
+        const studio = await holdChunk(guest, "dawApp");
+        await guest.goto(`/r/${token}`, { waitUntil: "commit" });
+
+        try {
+          await expect(guest.locator(".sys-header-title")).toHaveText(name);
+          expect(scripts.released()).toBe(false);
+          const retry = guest.getByRole("button", { name: "Retry" });
+          await expect(retry).toBeVisible({ timeout: 8000 });
+          const { firstLoadingAt, stillLoadingAt } = await readProbes(guest);
+          expect(firstLoadingAt).not.toBeNull();
+          expect(stillLoadingAt).not.toBeNull();
+          const wait = stillLoadingAt! - firstLoadingAt!;
+          test.info().annotations.push({
+            type: "retry-after-first-screen-ms",
+            description: String(wait),
+          });
+          expect(wait).toBeGreaterThan(3900);
+          expect(wait).toBeLessThan(5000);
+        } finally {
+          studio.release();
+        }
+      });
+    });
 
     test("Still loading… comes 4 s after the first screen mounted, not after the second", async ({
       browser,
