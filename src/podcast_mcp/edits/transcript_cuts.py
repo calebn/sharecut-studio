@@ -167,6 +167,15 @@ def append_split_decision(
     return decision
 
 
+def _stage_edit_decisions(project: EpisodeProject, extra: EditDecision) -> EpisodeProject:
+    """Shallow-copy ``project`` and ``editorial`` with a new ``edit_decisions`` list."""
+    editorial = project.editorial.model_copy()
+    editorial.__dict__["edit_decisions"] = [*project.editorial.edit_decisions, extra]
+    staged = project.model_copy()
+    staged.__dict__["editorial"] = editorial
+    return staged
+
+
 def add_remove_decision(
     project: EpisodeProject,
     track_id: str,
@@ -337,8 +346,7 @@ def add_remove_decision(
     require_source_remove(project, decision)
     if guard is not None and guard.blocked:
         record_suggested_cut_speech(project, decision, defaults=defaults)
-    staged = project.model_copy(deep=True)
-    staged.edit_decisions.append(decision)
+    staged = _stage_edit_decisions(project, decision)
     complete_primary_witness = source_aware and source_id is None
     joining_ids = _joining_remove_ids(
         staged.edit_decisions,
