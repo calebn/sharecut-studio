@@ -118,13 +118,21 @@ For visual evidence after an edit or across a join or gap, set
 `audition_context_tool(fresh=true)` or pass `podcast play context --fresh`.
 The host renders the requested dialogue window on demand and returns visual detail.
 Each successfully rendered visual includes `window_render.clock` (first timeline
-sample, sample rate and frame count) and `window_render.loudness` (integrated LUFS
-and sample peak dBFS, or null if unavailable). `window_render.speech_islands`
+sample, sample rate and frame count) and `window_render.loudness`. A finite
+sample peak is reported in dBFS. `integrated_lufs` is null for a window shorter
+than 400 ms or when no signal passes the loudness gate. The whole loudness
+field is null when measurement is unavailable. `window_render.speech_islands`
 contains contiguous detector-positive spans in timeline seconds, or null if the
-detector is unavailable. The waveform, spectrogram and
-speech frames all use that window's rendered audio. An unavailable lane reports
-no visual or measured speech fallback. Saved-stem status still describes the
-cache. Echo checks require their own fresh stems and are skipped in this mode.
+detector is unavailable. The waveform, spectrogram and speech frames all use
+that window's rendered audio. An unavailable lane reports no visual or measured
+speech fallback. Saved-stem status still describes the cache. Echo checks
+require their own fresh stems and are skipped in this mode.
+
+Fresh captions, word counts and suppression describe the selected recordings'
+placed words. The same placements supply each plot's word boundaries. A lane
+reports a `word_aligner` when all placed words share that aligner. Mixed aligners
+or no placed words also report null. The Current report's `whisper_word_times`
+limit identifies placed words without a forced aligner.
 
 Use `compare_edit_id="<pending-id>"` or `--compare <pending-id>` to render the
 current window and the equivalent window after one pending remove or mute.

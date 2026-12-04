@@ -1,4 +1,5 @@
-from math import floor
+import wave
+from math import ceil, floor
 from pathlib import Path
 from shutil import copyfile
 
@@ -9,7 +10,10 @@ from tests.test_pending_preview import _rendered_project, _session_cut
 from podcast_mcp.engines import stem_activity
 from podcast_mcp.models import (
     Clip,
+    EditDecision,
+    EditDecisionType,
     MediaAsset,
+    SourceRecording,
     Track,
     TrackRole,
     Transcript,
@@ -223,3 +227,200 @@ def test_compare_refuses_when_the_suggested_side_leaves_no_window(minimal_projec
         PlayService(ws).audition_context(2.0, 2.6, compare_edit_id="cut")
     assert exc.value.code == "pending_preview_unavailable"
     assert minimal_project.read_bytes() == saved
+
+
+def test_fresh_and_suggested_windows_include_visual_evidence_at_the_limit(
+    minimal_project, sample_wav
+):
+    project = load_project(minimal_project)
+    track_id = "host"
+    with wave.open(str(sample_wav), "rb") as audio:
+        params = audio.getparams()
+        samples = audio.readframes(audio.getnframes())
+    with wave.open(str(project.workspace_path() / "raw" / "host.wav"), "wb") as audio:
+        audio.setparams(params)
+        repeats = ceil(65 * params.framerate / params.nframes)
+        audio.writeframes(samples * repeats)
+    project.tracks = [
+        Track(
+            id=track_id,
+            label="Host",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/host.wav", duration_sec=65.0),
+        )
+    ]
+    project.clips = [
+        Clip(id="host-clip", track_id=track_id, source_start=0, source_end=65, timeline_start=0)
+    ]
+    project.edit_decisions = [
+        EditDecision(
+            id="mute",
+            track_id=track_id,
+            start=13.0,
+            end=13.8,
+            type=EditDecisionType.MUTE,
+            applied=False,
+        )
+    ]
+    save_project(project, minimal_project)
+    play = PlayService(ProjectWorkspace.open(minimal_project))
+
+    start, end = 4.01, 64.01
+    fresh = play.audition_context(start, end, fresh=True)
+    compared = play.audition_context(start, end, compare_edit_id="mute")
+    for report in (fresh, compared, compared["comparison"]["suggested"]):
+        [visual] = report["visuals"]
+        assert Path(visual["waveform_png"]).is_file()
+        assert Path(visual["spectrogram_png"]).is_file()
+        assert visual["window_render"]["loudness"] is not None
+        clock = visual["window_render"]["clock"]
+        assert clock["frames"] == 60 * clock["sample_rate"]
+        assert report["tracks"][0]["speech_activity"]["status"] == "measured"
+
+    for options in ({"fresh": True}, {"compare_edit_id": "mute"}):
+        with pytest.raises(CodedValueError) as exc:
+            play.audition_context(start, 64.011, **options)
+        assert exc.value.code == "audition_window_too_long"
+
+
+@pytest.mark.parametrize(
+    ("duration", "has_integrated"), [(0.2, False), (0.399, False), (0.4, True), (0.8, True)]
+)
+def test_fresh_window_reports_peak_without_claiming_false_loudness(
+    minimal_project, duration, has_integrated
+):
+    project = load_project(minimal_project)
+    project.tracks = [
+        Track(
+            id="host",
+            label="Host",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/host.wav", duration_sec=2.0),
+        )
+    ]
+    save_project(project, minimal_project)
+    play = PlayService(ProjectWorkspace.open(minimal_project))
+
+    report = play.audition_context(1.0, 1.0 + duration, fresh=True)
+    [visual] = report["visuals"]
+    loudness = visual["window_render"]["loudness"]
+    assert loudness["sample_peak_db"] == pytest.approx(-18, abs=1)
+    if has_integrated:
+        assert loudness["integrated_lufs"] == pytest.approx(-22, abs=4)
+    else:
+        assert loudness["integrated_lufs"] is None
+
+
+def test_fresh_window_ignores_the_loudness_floor_but_keeps_finite_peak(minimal_project):
+    project = load_project(minimal_project)
+    raw = project.workspace_path() / "raw" / "host.wav"
+    with wave.open(str(raw), "wb") as audio:
+        audio.setparams((1, 2, 48000, 0, "NONE", "not compressed"))
+        audio.writeframes(b"\x01\x00\xff\xff" * 24000)
+    project.tracks = [
+        Track(
+            id="host",
+            label="Host",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/host.wav", duration_sec=1.0),
+        )
+    ]
+    save_project(project, minimal_project)
+    report = PlayService(ProjectWorkspace.open(minimal_project)).audition_context(
+        0.0, 1.0, fresh=True
+    )
+    assert report["visuals"][0]["window_render"]["loudness"] == {
+        "integrated_lufs": None,
+        "sample_peak_db": pytest.approx(-90.3, abs=0.1),
+    }
+    assert _WIRE.validate_python(report) == report
+
+
+def test_fresh_and_suggested_captions_follow_selected_recordings(minimal_project):
+    ws = _saved_compare_project(minimal_project)
+    project = ws.project
+    root = project.workspace_path()
+    copyfile(root / "raw" / "host.wav", root / "raw" / "alternate.wav")
+    project.sources = [SourceRecording(id="alternate", path="raw/alternate.wav", duration_sec=6.0)]
+    project.clips[0].source_id = "alternate"
+    project.transcripts = [
+        Transcript(
+            track_id="host",
+            words=[TranscriptWord(text="unplayed-primary", start=1.0, end=1.25)],
+        ),
+        Transcript(
+            track_id="host",
+            source_id="alternate",
+            word_aligner="forced-alternate",
+            words=[
+                TranscriptWord(text="placed", start=1.0, end=1.25),
+                TranscriptWord(text="alternate", start=3.0, end=3.25),
+                TranscriptWord(text="suppressed", start=3.5, end=3.75, suppressed=True),
+            ],
+        ),
+    ]
+    project.edit_decisions = [
+        EditDecision(
+            id="mute",
+            track_id="guest",
+            start=2.0,
+            end=2.6,
+            type=EditDecisionType.MUTE,
+            applied=False,
+        )
+    ]
+    save_project(project, minimal_project)
+    play = PlayService(ProjectWorkspace.open(minimal_project))
+
+    ordinary = play.audition_context(0.5, 4.0)
+    assert ordinary["tracks"][0]["text"] == "unplayed-primary"
+    assert "whisper_word_times" in ordinary["limits"]
+    fresh = play.audition_context(0.5, 4.0, fresh=True)
+    compared = play.audition_context(0.5, 4.0, compare_edit_id="mute")
+    for report in (fresh, compared):
+        assert "whisper_word_times" not in report["limits"]
+    for report in (fresh, compared, compared["comparison"]["suggested"]):
+        host = report["tracks"][0]
+        assert host["text"] == "placed alternate"
+        assert host["word_count"] == 2
+        assert host["word_aligner"] == "forced-alternate"
+        assert not host["suppressed_only"]
+        words = report["visuals"][0]["word_boundaries"]["entries"]
+        assert [word["text"] for word in words if not word["suppressed"]] == host["text"].split()
+
+    suppressed = play.audition_context(3.4, 4.0, fresh=True)["tracks"][0]
+    assert suppressed["text"] == ""
+    assert suppressed["word_count"] == 0
+    assert suppressed["suppressed_only"]
+
+    empty = play.audition_context(4.25, 5.0, fresh=True)
+    assert empty["tracks"][0]["word_aligner"] is None
+    assert not empty["tracks"][0]["suppressed_only"]
+    assert "whisper_word_times" not in empty["limits"]
+
+    project.clips[0].source_end = 2.0
+    project.clips.append(
+        Clip(
+            id="played-primary",
+            track_id="host",
+            source_start=0.0,
+            source_end=2.0,
+            timeline_start=2.0,
+        )
+    )
+    project.transcripts[0].word_aligner = "forced-primary"
+    save_project(project, minimal_project)
+    mixed = PlayService(ProjectWorkspace.open(minimal_project)).audition_context(
+        0.5, 4.0, fresh=True
+    )
+    assert mixed["tracks"][0]["text"] == "placed unplayed-primary"
+    assert mixed["tracks"][0]["word_aligner"] is None
+    assert "whisper_word_times" not in mixed["limits"]
+
+    project.transcripts[0].word_aligner = None
+    save_project(project, minimal_project)
+    mixed = PlayService(ProjectWorkspace.open(minimal_project)).audition_context(
+        0.5, 4.0, fresh=True
+    )
+    assert mixed["tracks"][0]["word_aligner"] is None
+    assert "whisper_word_times" in mixed["limits"]

@@ -80,7 +80,9 @@ Both render dialogue lanes through the same timeline window renderer as pending
 preview, with adaptive lead and tail context where needed. The render records its
 sample origin and frame count. It measures activity, integrated LUFS and sample
 peak from the same per-lane audio shown in the plots, before the mix and mastering
-stages. Cached-stem freshness is reported separately. See
+stages. Peak remains available for short windows with a finite reading.
+Integrated loudness is null below the 400 ms gate window or without a signal
+above its floor. Cached-stem freshness is reported separately. See
 [NL editing](nl-editing.md#editing-mcp-tools) for the input and comparison bounds.
 
 ## Objective health stats (`FFmpegEngine.astats`)

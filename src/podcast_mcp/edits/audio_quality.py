@@ -22,6 +22,7 @@ from podcast_mcp.engines.audio_audit import (
 )
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.lane_words import requested_word_keys, transcript_word_key, word_key
+from podcast_mcp.engines.mastering import LOUDNESS_GATE_FLOOR_LUFS, LOUDNESS_GATE_SEC
 from podcast_mcp.engines.play_audit import fresh_stem_hash, stem_hash_matches
 from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.engines.reconciliation_state import mark_reconciliation_fresh
@@ -238,7 +239,7 @@ def audio_diagnostics_report(
     tmp_segment: Path | None = None
     astats: dict[str, Any] | None = None
     hum: dict[str, Any] | None = None
-    loudness: dict[str, float] | None = None
+    loudness: dict[str, float | None] | None = None
     clock_proven = False
     try:
         if extract is not None:
@@ -259,7 +260,17 @@ def audio_diagnostics_report(
         astats = FFmpegEngine.astats(analysis_path)
         hum = detect_mains_hum(analysis_path)
         if rendered_window is not None:
-            loudness = eng.measure_loudness_screen(analysis_path)
+            levels = eng.measure_loudness_screen(analysis_path)
+            if levels is not None:
+                clock = rendered_window.clock
+                integrated = levels["integrated_lufs"]
+                duration = clock["frames"] / clock["sample_rate"]
+                loudness = {
+                    "integrated_lufs": integrated
+                    if duration >= LOUDNESS_GATE_SEC and integrated > LOUDNESS_GATE_FLOOR_LUFS
+                    else None,
+                    "sample_peak_db": levels["sample_peak_db"],
+                }
     finally:
         if tmp_segment is not None:
             tmp_segment.unlink(missing_ok=True)

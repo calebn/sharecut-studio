@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from heapq import nsmallest
 from pathlib import Path
 from statistics import median
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from typing_extensions import TypedDict
 
@@ -70,6 +70,13 @@ class _VisualWord:
     start: TimelineSec
     text: str
     end: TimelineSec | None
+
+
+class _PlacedWord(NamedTuple):
+    start: float
+    end: float
+    word: TranscriptWord
+    word_aligner: str | None
 
 
 class _PlacementRange(TypedDict):
@@ -484,19 +491,39 @@ def build_audition_context(
     source_at_mid: dict[str, float | None] = {}
     alignment_shift: dict[str, tuple[float, ...]] = {}
     words_timeline: dict[str, list[_VisualWord]] = {}
+    rendered_words: dict[str, list[_PlacedWord]] = {}
     whisper_only_tracks: list[str] = []
 
     for tid in track_ids:
-        transcript = project.transcript_for_track(tid)
-        if transcript is not None and transcript.words and transcript.word_aligner is None:
-            whisper_only_tracks.append(tid)
         spans = st.map_timeline_span(tid, TimelineSec(timeline_start), TimelineSec(timeline_end))
         src_mid = st.timeline_to_source(tid, TimelineSec(mid))
         source_at_mid[tid] = float(src_mid) if src_mid is not None else None
         first = next(iter(clips_for_track(project, tid)), None)
         if first is not None:
             alignment_shift[tid] = _alignment_shifts(first, mid, src_mid)
-        words = _words_in_source_spans(project, tid, spans)
+        if rendered_lanes is None:
+            transcript = project.transcript_for_track(tid)
+            word_aligner = transcript.word_aligner if transcript is not None else None
+            whisper_times = bool(transcript and transcript.words and word_aligner is None)
+            words = _words_in_source_spans(project, tid, spans)
+            suppressed_only = not words and _has_any_words(project, tid, spans)
+        else:
+            lane = rendered_lanes.get(tid)
+            start, end = (
+                (lane.start, lane.end) if lane is not None else (timeline_start, timeline_end)
+            )
+            placed = sorted(
+                _placed_visual_words(project, st, tid, start, end),
+                key=lambda entry: (entry.start, entry.end),
+            )
+            rendered_words[tid] = placed
+            words = [entry.word for entry in placed if not entry.word.suppressed]
+            suppressed_only = bool(placed) and not words
+            aligners = {entry.word_aligner for entry in placed}
+            word_aligner = next(iter(aligners)) if len(aligners) == 1 else None
+            whisper_times = None in aligners
+        if whisper_times:
+            whisper_only_tracks.append(tid)
         text = " ".join(w.text for w in words).strip()
         if detail == "visual" and not pngs_requested:
             anchors = st.anchor_source_spans(
@@ -516,12 +543,10 @@ def build_audition_context(
             "source_at_mid": source_at_mid[tid],
             "word_count": len(words),
             "text": text,
-            "suppressed_only": bool(spans) and not words and _has_any_words(project, tid, spans),
+            "suppressed_only": suppressed_only,
             "effects": _active_effects(project, tid),
             "muted": bool(getattr(project.track_by_id(tid), "muted", False)),
-            # None = Whisper's own word times (no forced aligner ran): not reliable for cut
-            # decisions, so an agent double-checks boundaries before cutting (#780).
-            "word_aligner": transcript.word_aligner if transcript is not None else None,
+            "word_aligner": word_aligner,
         }
         if include_prosody:
             track_info["prosody"] = _prosody_for_track(project, st, tid, spans, prosody_params)
@@ -636,6 +661,7 @@ def build_audition_context(
                 timeline_start=timeline_start,
                 timeline_end=timeline_end,
                 words_timeline=words_timeline,
+                rendered_words=rendered_words,
                 comments=comments,
                 edits=edits,
                 hypotheses=hypotheses,
@@ -1451,7 +1477,7 @@ def _diagnostics_for_tracks(
     window = _clock_window(timeline_start, timeline_end)
     span = timeline_end - timeline_start
     visuals: list[dict[str, Any]] = []
-    if span > MAX_DSP_WINDOW_SEC:
+    if rendered_lanes is None and span > MAX_DSP_WINDOW_SEC:
         reason = f"window_too_long:{span:.1f}s>{MAX_DSP_WINDOW_SEC:.0f}s"
         for tid in track_ids:
             visuals.append({"track_id": tid, "dsp_unavailable": True, "reason": reason})
@@ -1514,6 +1540,7 @@ def _enrich_visuals(
     timeline_start: float,
     timeline_end: float,
     words_timeline: dict[str, list[_VisualWord]],
+    rendered_words: Mapping[str, Sequence[_PlacedWord]],
     comments: list[dict[str, Any]],
     edits: dict[str, Any],
     hypotheses: list[dict[str, Any]],
@@ -1538,7 +1565,9 @@ def _enrich_visuals(
             start, end = vis["window"]["start"], vis["window"]["end"]
         words = words_timeline.get(tid) or []
         if vis.get("_window_clock_proven"):
-            boundaries = _visual_word_boundaries(project, timeline, tid, start, end)
+            boundaries = _visual_word_boundaries(
+                project, timeline, tid, start, end, placed=rendered_words.get(tid)
+            )
             vis["word_boundaries"] = boundaries
             words = [
                 _VisualWord(TimelineSec(word["t"]), word["text"], TimelineSec(word["t_end"]))
@@ -1642,7 +1671,7 @@ def _placed_visual_words(
     track_id: str,
     start: float,
     end: float,
-) -> Iterator[tuple[float, float, TranscriptWord]]:
+) -> Iterator[_PlacedWord]:
     transcripts = dict(project.selected_source_transcripts(track_id))
     indexes: dict[str | None, HalfOpenIntervalIndex] = {}
     for source_id, piece in _word_boundary_pieces(project, timeline, track_id):
@@ -1663,7 +1692,7 @@ def _placed_visual_words(
             a = max(start, max(left, word.start) + shift)
             b = min(end, min(right, word.end) + shift)
             if b > a:
-                yield a, b, word
+                yield _PlacedWord(a, b, word, transcript.word_aligner)
 
 
 def _visual_word_boundaries(
@@ -1672,26 +1701,29 @@ def _visual_word_boundaries(
     track_id: str,
     start: float,
     end: float,
+    *,
+    placed: Sequence[_PlacedWord] | None = None,
 ) -> dict[str, Any]:
-    placed = nsmallest(
-        MAX_VISUAL_WORD_BOUNDARIES + 1,
-        _placed_visual_words(project, timeline, track_id, start, end),
-        key=lambda span: (span[0], span[1]),
-    )
+    if placed is None:
+        placed = nsmallest(
+            MAX_VISUAL_WORD_BOUNDARIES + 1,
+            _placed_visual_words(project, timeline, track_id, start, end),
+            key=lambda entry: (entry.start, entry.end),
+        )
     return {
         "truncated": len(placed) > MAX_VISUAL_WORD_BOUNDARIES,
         "entries": [
             {
                 "track_id": track_id,
-                "text": word.text,
-                "t": a,
-                "t_end": b,
-                "x": event_x(a, start, end),
-                "x_end": event_x(b, start, end),
-                "suppressed": word.suppressed,
-                "audibility_status": word.audibility_status,
+                "text": entry.word.text,
+                "t": entry.start,
+                "t_end": entry.end,
+                "x": event_x(entry.start, start, end),
+                "x_end": event_x(entry.end, start, end),
+                "suppressed": entry.word.suppressed,
+                "audibility_status": entry.word.audibility_status,
             }
-            for a, b, word in placed[:MAX_VISUAL_WORD_BOUNDARIES]
+            for entry in placed[:MAX_VISUAL_WORD_BOUNDARIES]
         ],
     }
 
