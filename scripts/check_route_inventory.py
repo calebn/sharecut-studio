@@ -69,6 +69,7 @@ GUEST_CHECKS = frozenset(
     {
         "_guest_call",
         "_check_token",
+        "_review_media_operation",
         "check_share_token",
         "require_share_cap",
         "require_share_edit",

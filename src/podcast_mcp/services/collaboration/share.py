@@ -1258,7 +1258,7 @@ def sweep_all_pending(*, now: datetime | None = None, workspace: str | None = No
     return done
 
 
-def _active_share_registry_row(token: str, kind: str | None) -> dict[str, Any]:
+def _active_share_registry_row(token: str, kind: str | None) -> Mapping[str, Any]:
     row = resolve_share(token)
     if row is None or row.get("revoked"):
         raise CodedKeyError("invalid or revoked share token", code="share_not_found")
@@ -1293,7 +1293,7 @@ def lookup_share(token: str, *, kind: str | None = None) -> dict[str, Any]:
     so prefix↔kind checks leak nothing.
     """
     reg = get_share_registry()
-    row = _active_share_registry_row(token, kind)
+    row = dict(_active_share_registry_row(token, kind))
     candidate = _share_entry_file(row)
     if candidate.is_file():
         try:
