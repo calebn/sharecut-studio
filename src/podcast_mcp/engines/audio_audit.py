@@ -256,7 +256,10 @@ def build_track_rms_caches(
             continue
         proc = _fresh_stem_path(project, tid, defaults=defaults)
         if proc is not None:
-            caches[tid] = TrackRmsCache.from_timeline_stem(proc)
+            caches[tid] = TrackRmsCache.from_timeline_stem(
+                proc,
+                reuse_published=identity is not None and not private_copy and tid not in chained,
+            )
             continue
 
         track = project.track_by_id(tid)

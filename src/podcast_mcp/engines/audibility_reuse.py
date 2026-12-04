@@ -18,16 +18,24 @@ from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
 
 from podcast_mcp.util.fingerprint import file_stamp
+from podcast_mcp.util.progress import raise_if_cancel_requested
+from podcast_mcp.util.project_state import current_cancel_check
 from podcast_mcp.util.tracks import dialogue_track_ids
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
+    import numpy as np
+
     from podcast_mcp.config.defaults import EffectiveConfig
     from podcast_mcp.engines.analysis_policy import AnalysisPolicy
     from podcast_mcp.engines.lane_words import LaneTranscript
     from podcast_mcp.models import EpisodeProject
+    from podcast_mcp.util.fingerprint import FileStamp
 
 
 _RUNTIME_HOOK_PREFIX = "_pipeline_"
+_STEM_PCM_BUDGET = 128 * 1024 * 1024
 
 
 class _RunRows:
@@ -35,6 +43,8 @@ class _RunRows:
         self.lock = threading.Lock()
         self.rows: dict[Hashable, list[dict[str, Any]]] = {}
         self.defaults: dict[str, Any] | None = None
+        self.stems: dict[tuple[Path, FileStamp, Hashable], np.ndarray] = {}
+        self.stem_bytes = 0
 
 
 _run: ContextVar[_RunRows | None] = ContextVar("audibility_run_rows", default=None)
@@ -42,7 +52,7 @@ _run: ContextVar[_RunRows | None] = ContextVar("audibility_run_rows", default=No
 
 @contextmanager
 def audibility_run_scope() -> Iterator[None]:
-    """Share measured audibility rows between the steps of one run; freed when it ends.
+    """Share measured audibility rows and published stem samples for one run.
 
     A nested scope shares the outer one.
     """
@@ -58,6 +68,43 @@ def audibility_run_scope() -> Iterator[None]:
 
 def scope_active() -> bool:
     return _run.get() is not None
+
+
+def _same_stem(path: Path, resolved: Path, stamp: FileStamp) -> bool:
+    try:
+        return path.resolve(strict=True) == resolved and file_stamp(resolved) == stamp
+    except (OSError, RuntimeError):
+        return False
+
+
+def shared_stem_pcm(
+    path: Path,
+    resolved: Path,
+    stamp: FileStamp,
+    decoder: Hashable,
+    decode: Callable[[], np.ndarray],
+) -> np.ndarray | None:
+    """Read one published stem under this run's byte limit, or defer to the caller's reader."""
+    run = _run.get()
+    if run is None:
+        return None
+    key = (resolved, stamp, decoder)
+    with run.lock:
+        kept = run.stems.get(key)
+    if not _same_stem(path, resolved, stamp):
+        return None
+    if kept is not None:
+        raise_if_cancel_requested(current_cancel_check())
+        return kept
+
+    samples = decode()
+    if _same_stem(path, resolved, stamp):
+        with run.lock:
+            if key not in run.stems and 0 < samples.nbytes <= _STEM_PCM_BUDGET - run.stem_bytes:
+                samples.flags.writeable = False
+                run.stems[key] = samples
+                run.stem_bytes += samples.nbytes
+    return samples
 
 
 def audio_identity(

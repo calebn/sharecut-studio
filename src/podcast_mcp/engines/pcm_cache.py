@@ -26,7 +26,11 @@ from podcast_mcp.engines.level_profile import (
     speech_level_profile,
     track_profile,
 )
-from podcast_mcp.engines.ungated_audio import keep_mono_full, load_mono_full
+from podcast_mcp.engines.ungated_audio import (
+    keep_mono_full,
+    load_mono_full,
+    load_published_stem_mono,
+)
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, SPEECH_BAND, band_filter, rms_db
 from podcast_mcp.util.fingerprint import file_stamp
@@ -76,8 +80,11 @@ class TrackRmsCache:
         return speech_level_profile(self.samples, int(self.sample_rate))
 
     @classmethod
-    def from_timeline_stem(cls, path: Path, *, sample_rate: int = RMS_SAMPLE_RATE) -> TrackRmsCache:
-        samples = load_mono_full(path, sample_rate=sample_rate)
+    def from_timeline_stem(
+        cls, path: Path, *, sample_rate: int = RMS_SAMPLE_RATE, reuse_published: bool = False
+    ) -> TrackRmsCache:
+        load = load_published_stem_mono if reuse_published else load_mono_full
+        samples = load(path, sample_rate=sample_rate)
         profile = file_level_profile(path, samples, sample_rate=sample_rate)
         return cls(samples=samples, sample_rate=sample_rate, recording_profile=profile)
 
