@@ -15,6 +15,8 @@ from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, bool_runs
 
+DEFAULT_MIN_ISLAND_SEC = 0.12
+
 
 @dataclass(frozen=True)
 class SilenceIsland:
@@ -41,7 +43,7 @@ class SilenceIsland:
 def silence_islands_from_hops(
     hops: list[tuple[float, float]],
     *,
-    min_duration_sec: float = 0.12,
+    min_duration_sec: float = DEFAULT_MIN_ISLAND_SEC,
 ) -> list[SilenceIsland]:
     """Cluster contiguous quiet hops into silence islands.
 
@@ -164,7 +166,7 @@ def suggest_handoff_cut(
     keep_left_end: float,
     keep_right_start: float,
     *,
-    min_island_sec: float = 0.12,
+    min_island_sec: float = DEFAULT_MIN_ISLAND_SEC,
     hop_ms: int = 20,
     retain_sec: float = 1.0,
     defaults: EffectiveConfig,

@@ -56,6 +56,24 @@ def tracks_with_activity(
     return [{**track, "speech_activity": activity} for track in tracks]
 
 
+def ripple_edges_without_activity(start: float, end: float) -> dict[str, Any]:
+    unknown = {
+        "quiet_evidence": "unavailable",
+        "quiet_before": None,
+        "quiet_after": None,
+        "peer_voiced": {"guest": None},
+    }
+    return {
+        "status": "located",
+        "clock": "timeline",
+        "unit": "sec",
+        "operation": "remove",
+        "scope": "session_ripple",
+        "target_track_ids": ["host", "guest"],
+        "ranges": [{"start": {**unknown, "time": start}, "end": {**unknown, "time": end}}],
+    }
+
+
 def _round(value: Any) -> Any:
     if isinstance(value, float):
         return round(value, _DIGITS)

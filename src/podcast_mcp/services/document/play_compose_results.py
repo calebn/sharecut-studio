@@ -13,6 +13,7 @@ from typing import Any, Literal, NotRequired
 
 from typing_extensions import TypedDict
 
+from podcast_mcp.edits.audition_cut_edges import AuditionCutEdges
 from podcast_mcp.engines.stem_activity import SpeechActivity
 from podcast_mcp.services.document.analysis_report_results import FfmpegAstats, MainsHum
 
@@ -257,6 +258,7 @@ class AuditionPendingEditWire(TypedDict):
     source_end: NotRequired[float]
     boundary_mode: NotRequired[str | None]
     audio_check: NotRequired[AuditionAudioCheck]
+    cut_edges: NotRequired[AuditionCutEdges]
 
 
 class AuditionAppliedEditWire(TypedDict):

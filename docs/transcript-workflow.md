@@ -313,6 +313,8 @@ For acoustic evidence around an approximate word edge, request host
 `audition_context_tool` with `detail="full"` or use `podcast play context --detail full`.
 Its [speech-activity frames](nl-editing.md#editing-mcp-tools) describe the fresh
 rendered stem. A detected speech frame can guide auditioning around the edge.
+For a pending cut, `edits.pending[].cut_edges` locates its selected edges and
+reports nearby measured quiet and detected speech on other dialogue lanes.
 Use `detail="visual"` to locate [placed word boundaries](nl-editing.md#editing-mcp-tools)
 on the waveform clock, including another occurrence of a repeated clip. These
 bounds reflect the saved transcript and current placement when the audio extract

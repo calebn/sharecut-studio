@@ -98,6 +98,148 @@ def _two_track_project(minimal_project, sample_wav, tmp_workspace, *, skew_sec: 
     return load_project(minimal_project)
 
 
+def test_pending_cut_edges_reuse_measured_window(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    from podcast_mcp.models import EditDecision
+
+    project = _two_track_project(minimal_project, sample_wav, tmp_workspace)
+    project.edit_decisions = [
+        EditDecision(id="edge", track_id="host", start=12.0, end=12.5, scope="track", applied=False)
+    ]
+    calls = []
+
+    def activity(_project, track_id, *_args):
+        calls.append(track_id)
+        host_voice = [False] * 3 + [True] * 5 + [False] * 4
+        guest_voice = [False] * 4 + [True] * 4 + [False] * 4
+        return {
+            "status": "measured",
+            "clock": "timeline",
+            "unit": "sec",
+            "start_sec": 1.5,
+            "end_sec": 3.0,
+            "frame_sec": 0.125,
+            "rms_dbfs": [-20.0 if voiced else -200.0 for voiced in host_voice],
+            "voiced": host_voice if track_id == "host" else guest_voice,
+        }
+
+    monkeypatch.setattr(audition_context, "_speech_activity", activity)
+    report = build_audition_context(project, 1.5, 3.0, detail="full", defaults=load_defaults())
+    [pending] = report["edits"]["pending"]
+    assert calls == ["host", "guest"]
+    assert pending["cut_edges"] == {
+        "status": "located",
+        "clock": "timeline",
+        "unit": "sec",
+        "operation": "remove",
+        "scope": "lane_local",
+        "target_track_ids": ["host"],
+        "ranges": [
+            {
+                "start": {
+                    "time": 2.0,
+                    "quiet_evidence": "measured",
+                    "quiet_before": {"start": 1.5, "end": 1.875},
+                    "quiet_after": {"start": 2.5, "end": 3.0},
+                    "peer_voiced": {"guest": True},
+                },
+                "end": {
+                    "time": 2.5,
+                    "quiet_evidence": "measured",
+                    "quiet_before": {"start": 1.5, "end": 1.875},
+                    "quiet_after": {"start": 2.5, "end": 3.0},
+                    "peer_voiced": {"guest": False},
+                },
+            }
+        ],
+    }
+
+    summary = build_audition_context(project, 1.5, 3.0, defaults=load_defaults())
+    assert "cut_edges" not in summary["edits"]["pending"][0]
+    no_dsp = build_audition_context(
+        project, 1.5, 3.0, detail="visual", include_dsp=False, defaults=load_defaults()
+    )
+    edge = no_dsp["edits"]["pending"][0]["cut_edges"]["ranges"][0]["start"]
+    assert edge == {
+        "time": 2.0,
+        "quiet_evidence": "unavailable",
+        "quiet_before": None,
+        "quiet_after": None,
+        "peer_voiced": {"guest": None},
+    }
+
+    def without_peer_detector(project, track_id, *args):
+        row = activity(project, track_id, *args)
+        return {**row, "voiced": None} if track_id == "guest" else row
+
+    monkeypatch.setattr(audition_context, "_speech_activity", without_peer_detector)
+    report = build_audition_context(project, 1.5, 3.0, detail="full", defaults=load_defaults())
+    edge = report["edits"]["pending"][0]["cut_edges"]["ranges"][0]["start"]
+    assert edge["quiet_evidence"] == "measured"
+    assert edge["peer_voiced"] == {"guest": None}
+
+
+def test_pending_cut_edges_keep_exact_intervals_and_reject_stale_selection(
+    minimal_project, sample_wav, tmp_workspace
+):
+    from podcast_mcp.edits.range_target import build_range_target
+    from podcast_mcp.models import EditDecision
+    from podcast_mcp.models.episode import RangeInterval
+
+    project = _two_track_project(minimal_project, sample_wav, tmp_workspace)
+    selected = build_range_target(
+        project,
+        [RangeInterval(start=2, end=2.2), RangeInterval(start=3, end=3.2)],
+        ["host", "guest"],
+    )
+    project.edit_decisions = [
+        EditDecision(
+            id="exact",
+            track_id="host",
+            start=2,
+            end=3.2,
+            exact_range=selected,
+            timebase="timeline",
+            applied=False,
+        )
+    ]
+
+    def pending(start, end):
+        return build_audition_context(
+            project, start, end, detail="full", include_dsp=False, defaults=load_defaults()
+        )["edits"]["pending"]
+
+    [edit] = pending(1.9, 2.3)
+    edges = edit["cut_edges"]
+    assert edges["scope"] == "selected_lanes"
+    assert edges["target_track_ids"] == ["host", "guest"]
+    assert [(r["start"]["time"], r["end"]["time"]) for r in edges["ranges"]] == [(2, 2.2), (3, 3.2)]
+    assert edges["ranges"][1]["start"]["quiet_evidence"] == "unavailable"
+    assert pending(2.3, 2.9) == []
+    project.clips[0].timeline_start = 0.5
+    [edit] = pending(1.9, 2.3)
+    assert edit["cut_edges"] == {"status": "unavailable", "reason": "stale_range"}
+
+
+def test_pending_cut_edges_refuse_repeated_source_span(minimal_project, sample_wav, tmp_workspace):
+    from podcast_mcp.models import EditDecision
+
+    project = _two_track_project(minimal_project, sample_wav, tmp_workspace)
+    project.clips.append(
+        Clip(id="repeat", track_id="host", source_start=12, source_end=13, timeline_start=6)
+    )
+    project.edit_decisions = [
+        EditDecision(id="repeated", track_id="host", start=12.2, end=12.4, applied=False)
+    ]
+    report = build_audition_context(
+        project, 2, 7, detail="full", include_dsp=False, defaults=load_defaults()
+    )
+    [pending] = report["edits"]["pending"]
+    assert pending["cut_edges"] == {"status": "unavailable", "reason": "unresolved_placement"}
+    assert (pending["timeline_start"], pending["timeline_end"]) == pytest.approx((2.2, 6.4))
+
+
 def test_audition_context_captions_and_skew(minimal_project, sample_wav, tmp_workspace):
     # Align guest clip 0.6s later on timeline with same source → mid maps differently
     proj = _two_track_project(minimal_project, sample_wav, tmp_workspace, skew_sec=0.6)

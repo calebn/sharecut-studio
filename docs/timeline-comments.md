@@ -93,6 +93,8 @@ When the comment names a word, `detail="visual"` also locates its surviving
 placements on the plot clock near the comment.
 
 To ask about a **pending cut**: `add_comment_tool(..., edit_decision_id="<id>")` once; then `add_comment_reply_tool` for follow-ups. A second root with the same `edit_decision_id` is rejected. Approve/Reject does not auto-resolve the thread.
+Look up that ID in host audition context `full` detail to read the selected
+`cut_edges` and their nearby audio evidence.
 
 ## Ask threads (pending edits)
 

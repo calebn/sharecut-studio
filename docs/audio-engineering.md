@@ -24,6 +24,20 @@ once for a long cut's speech guard (`build_track_rms_caches`, with `unprocessed=
 a track has an effects chain, same as reconcile); otherwise it reads the
 recordings through each track's clips (`engines/lane_window.lane_window`, on the same native sample grid as the raw projection: `engines/sample_grid.py`).
 
+## Pending cut edge evidence
+
+Host audition context derives nearby quiet spans from its existing bounded 32 ms
+stem frames. For each affected lane it uses the established voice-floor estimator
+when the measured levels have enough contrast. A detector frame marked as speech
+cannot be quiet. When the levels lack contrast, only digital silence qualifies as
+quiet, detected speech counts as measured, and other frames have unknown quiet
+evidence. A gap must last at least the handoff quiet-island minimum across all
+affected lanes. The report clips a gap at the edge when it crosses that edge and
+searches only within contiguous measured coverage. An edge at the exclusive end
+of a stem's measured frames has no coverage on that stem. This pass reuses the
+window readings without rendering or scanning whole stems. Use the handoff and
+approval tools for cut placement and safety checks.
+
 ## Reading a spectrogram
 
 `render_spectrogram` (`showspectrumpic`, log-scaled) plots frequency

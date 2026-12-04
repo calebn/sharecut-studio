@@ -11,6 +11,13 @@ from pydantic import TypeAdapter, ValidationError
 from play_compose_wire_cases import CASES
 from play_compose_wire_helpers import run_service
 from podcast_mcp.edits import audition_context as producer
+from podcast_mcp.edits.audition_cut_edges import (
+    AuditionCutEdge,
+    AuditionCutInterval,
+    AuditionQuietSpan,
+    LocatedCutEdges,
+    UnavailableCutEdges,
+)
 from podcast_mcp.edits.prosody_profile import OVERLAY_SCHEMA
 from podcast_mcp.engines import bleed_echo
 from podcast_mcp.engines import prosody as prosody_engine
@@ -105,7 +112,13 @@ _NOT_REQUIRED = {
     AuditionContextReport: {"speaker_roles", "visuals"},
     AuditionTrackWire: {"speech_activity"},
     AuditionCommentWire: {"track_ids", "action_items"},
-    AuditionPendingEditWire: {"source_start", "source_end", "boundary_mode", "audio_check"},
+    AuditionPendingEditWire: {
+        "source_start",
+        "source_end",
+        "boundary_mode",
+        "audio_check",
+        "cut_edges",
+    },
     AuditionAppliedEditWire: {"track_ids", "source_start", "source_end", "boundary_mode"},
     AuditionListenWire: {"source", "track_ids", "tier", "pair"},
     AuditionVisualEventWire: {"id", "t_end", "x_end"},
@@ -142,6 +155,14 @@ _VARIANTS: dict[str, tuple[type, ...]] = {
     "comments[]": (AuditionCommentWire,),
     "edits.pending[]": (AuditionPendingEditWire,),
     "edits.pending[].audio_check": (AuditionHeldCheckWire, AuditionCleanCheckWire),
+    "edits.pending[].cut_edges": (LocatedCutEdges, UnavailableCutEdges),
+    "edits.pending[].cut_edges.ranges[]": (AuditionCutInterval,),
+    "edits.pending[].cut_edges.ranges[].start": (AuditionCutEdge,),
+    "edits.pending[].cut_edges.ranges[].end": (AuditionCutEdge,),
+    "edits.pending[].cut_edges.ranges[].start.quiet_before": (AuditionQuietSpan,),
+    "edits.pending[].cut_edges.ranges[].start.quiet_after": (AuditionQuietSpan,),
+    "edits.pending[].cut_edges.ranges[].end.quiet_before": (AuditionQuietSpan,),
+    "edits.pending[].cut_edges.ranges[].end.quiet_after": (AuditionQuietSpan,),
     "edits.applied[]": (AuditionAppliedEditWire,),
     "suggested_listen[]": (AuditionListenWire,),
     "hypotheses[]": (AuditionHypothesisWire,),
@@ -157,6 +178,7 @@ _UNPINNED = {
     ("tracks[].prosody", "ProsodyWindowUnavailable"),
     ("visuals[]", "AuditionVisualMeasuredWire.annotate_error"),
     ("visuals[].hum", "HumSkipped"),
+    *((path, "AuditionQuietSpan") for path in _VARIANTS if ".quiet_" in path),
 }
 _DYNAMIC_MAPS = {"render_status.tracks", "speaker_roles"}
 
@@ -206,6 +228,7 @@ def test_every_pinned_node_fits_a_declared_variant_and_every_variant_is_pinned()
 _UNPINNED_ROWS: list[tuple[Any, dict[str, Any]]] = [
     (ProsodyWindowUnavailable, {"status": "unavailable", "error": "OSError: disk error"}),
     (HumSkipped, {"hum_detected": False, "reason": "clip too short to analyze"}),
+    (AuditionQuietSpan, {"start": 1.5, "end": 1.875}),
 ]
 
 
@@ -300,6 +323,7 @@ def test_the_pydantic_models_mirrored_by_the_report_rows_agree():
         "source_start",
         "source_end",
         "audio_check",
+        "cut_edges",
     } <= set(EditDecision.model_fields)
     for key in ("reason", "review_required", "cut_confidence", "boundary_mode"):
         same(AuditionPendingEditWire, EditDecision, key)
