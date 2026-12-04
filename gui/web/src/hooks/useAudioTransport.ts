@@ -71,6 +71,7 @@ function rawSourceSec(
 }
 
 const SIBLING_GAP_FADE_SEC = 0.04;
+const EOF_FADE_GAIN_STEP = 1 / 16;
 
 function originalSiblingGapGain(
   clips: ReturnType<typeof clipsForOriginTrack>,
@@ -591,6 +592,10 @@ export function useAudioTransport(enabled = true): void {
     const gapGains = siblingGapGain.current;
     const inSiblingHole = new WeakSet<HTMLAudioElement>();
     const resumingSibling = new WeakMap<HTMLAudioElement, number>();
+    const restartingSibling = new WeakMap<
+      HTMLAudioElement,
+      { playing: boolean }
+    >();
     const setSiblingGain = (el: HTMLAudioElement, gain: number) => {
       const previous = gapGains.get(el) ?? 1;
       if (gain === previous) return;
@@ -786,21 +791,51 @@ export function useAudioTransport(enabled = true): void {
               if (sourceSec == null && gain === 0) {
                 inSiblingHole.add(el);
                 resumingSibling.delete(el);
+                restartingSibling.delete(el);
               } else if (sourceSec != null && inSiblingHole.delete(el)) {
                 setSiblingGain(el, 0);
-                resumingSibling.set(el, Infinity);
                 const reachedEnd = el.ended;
                 seekElement(el, sourceSec);
                 if (reachedEnd) {
-                  void el.play().catch((error: unknown) => {
-                    if (!cancelled) setAudioError(errorMessage(error));
-                  });
+                  const restart = { playing: false };
+                  restartingSibling.set(el, restart);
+                  void el.play().then(
+                    () => {
+                      if (!cancelled && restartingSibling.get(el) === restart) {
+                        restart.playing = true;
+                      }
+                    },
+                    (error: unknown) => {
+                      if (!cancelled && restartingSibling.get(el) === restart) {
+                        setAudioError(errorMessage(error));
+                      }
+                    },
+                  );
+                } else {
+                  resumingSibling.set(el, Infinity);
                 }
               } else if (
                 sourceSec != null &&
                 Math.abs(el.currentTime - sourceSec) > 0.35
               ) {
                 seekElement(el, sourceSec);
+              }
+              const restart = restartingSibling.get(el);
+              if (restart) {
+                // A delayed output start can otherwise skip the quiet part of the fade.
+                const restartGain =
+                  restart.playing &&
+                  !el.paused &&
+                  !el.seeking &&
+                  el.readyState >= 3
+                    ? Math.min(
+                        gain,
+                        (gapGains.get(el) ?? 0) + EOF_FADE_GAIN_STEP,
+                      )
+                    : 0;
+                setSiblingGain(el, restartGain);
+                if (restartGain === 1) restartingSibling.delete(el);
+                continue;
               }
               const now = performance.now() / 1000;
               let resumedAt = resumingSibling.get(el);
