@@ -4,9 +4,8 @@
   "files": {
     "gui/web/e2e-compat/precision-drag.spec.ts": 1,
     "gui/web/e2e-compat/touch-pinch.spec.ts": 4,
-    "gui/web/e2e/editor-workloads.spec.ts": 4,
+    "gui/web/e2e/editor-workloads.spec.ts": 2,
     "gui/web/e2e/finger.ts": 1,
-    "gui/web/e2e/playback.ts": 1,
     "gui/web/e2e/record-host-reconnect.spec.ts": 2,
     "gui/web/e2e/touchTimeline.ts": 2,
     "tests/conftest.py": 1

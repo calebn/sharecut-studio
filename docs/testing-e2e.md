@@ -430,6 +430,11 @@ each scene. `--scene clip|boundary|playback|cold-waveform|seek|trim`
 selects scenes for validity debugging; a selected scene does not establish
 whole-issue coverage. `--trace --scene cold-waveform` retains a separate Chrome
 diagnostic trace. It uses diagnostic sample phases excluded from primary timing budgets.
+The Original playback workload opens Reference track details before measuring so the
+reference meter is visible. It observes five seconds of media-time advancement after
+the meter shows active audio, then watches the paused Player clock for changes
+throughout 600 ms of real time. The sample records this setup and playback definition
+so the comparison tool rejects pairing it with older playback samples.
 The original `large-project.spec.ts` remains the wheel/zoom/ruler-seek and
 extended editor/memory protocol. The ruler uses click/keyboard seeking; these measurements do not claim
 continuous held-pointer scrubbing.
