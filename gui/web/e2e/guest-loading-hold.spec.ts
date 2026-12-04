@@ -249,12 +249,16 @@ for (const size of SIZES) {
       });
     }
 
-    test("a slow guest bundle counts toward the wait for Retry", async ({
+    test("a slow guest document and bundle count toward the wait for Retry", async ({
       browser,
     }) => {
       await withGuestLink(browser, size, async (guest, token) => {
         const name = await episodeName(guest, token);
         await installProbes(guest);
+        await guest.route(`**/r/${token}`, async (route) => {
+          await new Promise((resolve) => setTimeout(resolve, 275));
+          await route.fallback();
+        });
         const scripts = await holdScripts(guest, 2100);
         const studio = await holdChunk(guest, "dawApp");
         await guest.goto(`/r/${token}`, { waitUntil: "commit" });
@@ -265,36 +269,37 @@ for (const size of SIZES) {
           const retry = guest.getByRole("button", { name: "Retry" });
           await expect(retry).toBeVisible({ timeout: 8000 });
           const { firstLoadingAt, stillLoadingAt } = await readProbes(guest);
-          expect(firstLoadingAt).not.toBeNull();
-          expect(stillLoadingAt).not.toBeNull();
-          const wait = stillLoadingAt! - firstLoadingAt!;
+          expect(firstLoadingAt).toBeGreaterThanOrEqual(250);
           test.info().annotations.push({
-            type: "retry-after-first-screen-ms",
-            description: String(wait),
+            type: "retry-after-navigation-ms",
+            description: String(stillLoadingAt),
           });
-          expect(wait).toBeGreaterThan(3900);
-          expect(wait).toBeLessThan(5000);
+          expect(stillLoadingAt).toBeGreaterThan(3900);
+          expect(stillLoadingAt).toBeLessThan(5000);
         } finally {
           studio.release();
         }
       });
     });
 
-    test("Still loading… comes 4 s after the first screen mounted, not after the second", async ({
+    test("Still loading… stays 4 s from navigation across the studio handoff", async ({
       browser,
     }) => {
       await withGuestLink(browser, size, async (guest, token) => {
         await installProbes(guest);
         await holdFirstProject(guest, token, 1000);
-        await holdChunk(guest, "dawApp");
+        const studio = await holdChunk(guest, "dawApp");
         await guest.goto(`/r/${token}`, { waitUntil: "commit" });
-        await expect(guest.getByText("Still loading…")).toBeVisible({
-          timeout: 8000,
-        });
-        const probes = await readProbes(guest);
-        const wait = probes.stillLoadingAt! - probes.firstLoadingAt!;
-        expect(wait).toBeGreaterThan(3900);
-        expect(wait).toBeLessThan(4600);
+        try {
+          await expect(guest.getByText("Still loading…")).toBeVisible({
+            timeout: 8000,
+          });
+          const { stillLoadingAt } = await readProbes(guest);
+          expect(stillLoadingAt).toBeGreaterThan(3900);
+          expect(stillLoadingAt).toBeLessThan(4600);
+        } finally {
+          studio.release();
+        }
       });
     });
 
