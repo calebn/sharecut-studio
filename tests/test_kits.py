@@ -835,6 +835,56 @@ def test_cli_export_import_and_apply(
     assert json.loads(as_json.output)["dry_run"] is True
 
 
+def test_cli_applies_two_saved_start_entries_in_order(
+    project: str, library: tuple[str, str]
+) -> None:
+    first, second = library
+    saved = runner.invoke(
+        app,
+        ["kit", "save", "Two Starts", "-s", f"{first}:start", "-s", f"{second}:start", "--json"],
+    )
+    assert saved.exit_code == 0, saved.output
+    kit_id = json.loads(saved.output)["id"]
+    original_spans = _spans(project)
+    project_dir = Path(project).parent
+    snapshot = {p: p.read_bytes() for p in project_dir.rglob("*") if p.is_file()}
+
+    preview = runner.invoke(app, ["kit", "apply", kit_id, project, "--dry-run", "--json"])
+    assert preview.exit_code == 0, preview.output
+    plan = json.loads(preview.output)
+    assert plan["dry_run"] is True
+    assert plan["timeline_duration_before_sec"] == pytest.approx(8.0)
+    assert plan["timeline_duration_after_sec"] == pytest.approx(12.0)
+    scheduled = [(first, 0.0), (second, 0.0)]
+    assert [(entry["segment_id"], entry["at"]) for entry in plan["entries"]] == scheduled
+    assert {p: p.read_bytes() for p in project_dir.rglob("*") if p.is_file()} == snapshot
+
+    applied = runner.invoke(
+        app, ["kit", "apply", kit_id, project, "--plan-token", plan["plan_token"], "--json"]
+    )
+    assert applied.exit_code == 0, applied.output
+    report = json.loads(applied.output)
+    assert report["undo_steps"] == 2
+    assert [(entry["segment_id"], entry["at"]) for entry in report["entries"]] == scheduled
+    assert sorted(_spans(project), key=lambda span: span[1]) == [
+        (second, 0.0, 2.0),
+        (first, 2.0, 4.0),
+        ("c1", 4.0, 8.0),
+        ("c2", 8.0, 12.0),
+    ]
+
+    undo_second = runner.invoke(app, ["undo", "--project", project])
+    assert undo_second.exit_code == 0, undo_second.output
+    assert sorted(_spans(project), key=lambda span: span[1]) == [
+        (first, 0.0, 2.0),
+        ("c1", 2.0, 6.0),
+        ("c2", 6.0, 10.0),
+    ]
+    undo_first = runner.invoke(app, ["undo", "--project", project])
+    assert undo_first.exit_code == 0, undo_first.output
+    assert _spans(project) == original_spans
+
+
 def test_cli_apply_errors(project: str, library: tuple[str, str]) -> None:
     assert _code(runner.invoke(app, ["kit", "apply", "ghost-12345678", project])) == "kit_unknown"
     kit = _show_kit(library)
