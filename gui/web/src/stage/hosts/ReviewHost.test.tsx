@@ -988,12 +988,12 @@ describe("Review host opening selection", () => {
       expect(useDawStore.getState().statusAnnouncement).toBe("");
 
       release();
-      await waitFor(() =>
-        expect(heading()).toBe("Check the transcript before cutting"),
-      );
-      expect(useDawStore.getState().statusAnnouncement).toBe(
-        "Opened on: Check the transcript before cutting",
-      );
+      await waitFor(() => {
+        expect(heading()).toBe("Check the transcript before cutting");
+        expect(useDawStore.getState().statusAnnouncement).toBe(
+          "Opened on: Check the transcript before cutting",
+        );
+      });
       expect(useDawStore.getState().feedbackToast).toBeNull();
     } finally {
       act(() => useDawStore.getState().setShellBreakpoint("desktop"));
