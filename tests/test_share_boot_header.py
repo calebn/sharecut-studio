@@ -23,6 +23,13 @@ from podcast_mcp.services.collaboration.share import ShareService
 from test_review_share import _seed_premix
 
 ROOT = '<div id="root"></div>'
+RETRY_TEMPLATE = (
+    '<template id="review-boot-retry">'
+    '<p class="sys-skeleton-slow" role="status"><span>Still loading…</span>'
+    '<button type="button" class="ui-control modifier-action sys-skeleton-retry" '
+    'data-review-boot-retry="">Retry</button></p></template>'
+)
+RETRY_SCRIPT = '<script type="module" async src="/assets/app/review-boot-retry-v1.js"></script>'
 FIXTURE = (
     Path(__file__).resolve().parents[1]
     / "gui"
@@ -75,7 +82,9 @@ def _quiet_audio(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _spliced(markup: str) -> str:
-    return f'<div id="root">{markup}</div>'
+    end = "</div></main>"
+    assert markup.endswith(end)
+    return f'<div id="root">{markup.removesuffix(end)}{RETRY_TEMPLATE}{end}</div>{RETRY_SCRIPT}'
 
 
 @pytest.mark.parametrize("case", CASES, ids=[c["label"] for c in CASES])
@@ -163,6 +172,7 @@ def _assert_unnamed(response) -> None:
     assert response.text.count(ROOT) == 1
     assert "guest-loading" not in response.text
     assert "sys-header-title" not in response.text
+    assert "review-boot-retry" not in response.text
 
 
 def test_a_restricted_link_names_nothing(
