@@ -1,24 +1,29 @@
 from __future__ import annotations
 
+import wave
 from pathlib import Path
 
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.cut_application import approve_edits
 from podcast_mcp.edits.range_edits import edit_selected_range
 from podcast_mcp.edits.range_target import build_range_target
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
 from podcast_mcp.engines.asr_silence import placement_digest
 from podcast_mcp.engines.clips_ops import RangeEdgeFade, extract_clips_in_timeline_range
 from podcast_mcp.engines.lane_window import lane_clip_placements, lane_placements
+from podcast_mcp.engines.timeline_render import render_track_segment
 from podcast_mcp.models import (
+    MUTE_FADE_MS,
     Clip,
     EpisodeProject,
+    MediaAsset,
     Track,
     TrackRole,
 )
 from podcast_mcp.models.clip_timing import ClipTiming, QuietSpan, TimingStep
-from podcast_mcp.models.episode import RangeInterval
+from podcast_mcp.models.episode import RangeInterval, UnmuteSource
 
 # Source 0-10 s at timeline 5 s: a 2 s hole at source 4 s and a skip of source 8-9 s.
 # It plays as source [0,4) at 5, [4,8) at 11 and [9,10) at 15; it ends at 16.
@@ -290,3 +295,62 @@ def test_a_removal_across_a_hole_covers_only_the_source_that_plays(tmp_path: Pat
         (8 * rate, 3 * rate, rate),
         (11 * rate, 4 * rate, rate),
     ]
+
+
+@pytest.mark.parametrize("propose", [False, True], ids=["direct", "staged"])
+@pytest.mark.parametrize(
+    ("start", "end", "expected"),
+    [
+        (14.0, 16.0, [(7.0, 8.0, MUTE_FADE_MS, 0), (9.0, 10.0, 0, MUTE_FADE_MS)]),
+        (15.2, 15.8, [(9.2, 9.8, MUTE_FADE_MS, MUTE_FADE_MS)]),
+    ],
+    ids=["across-skip", "one-piece"],
+)
+def test_ordinary_range_mute_preserves_playable_source_pieces(
+    tmp_path: Path,
+    propose: bool,
+    start: float,
+    end: float,
+    expected: list[tuple[float, float, int, int]],
+) -> None:
+    clip = _clip(_timing())
+    clip.source_id = None
+    project = _project(tmp_path, clip)
+    project.tracks[0].media = MediaAsset(path="raw/host.wav", duration_sec=10.0)
+    project.ensure_dirs()
+    with wave.open(str(project.raw_dir() / "host.wav"), "wb") as raw:
+        raw.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+        raw.writeframes((b"\x00\x10" * 10 + b"\x00\xf0" * 10) * 4000)
+    target = build_range_target(project, [RangeInterval(start=start, end=end)], ["host"])
+    defaults = load_defaults()
+    edit_selected_range(
+        project,
+        [target],
+        "mute",
+        propose=propose,
+        reason="host:range",
+        action_id="timed_mute",
+        defaults=defaults,
+    )
+    if propose:
+        approve_edits(project, ["timed_mute"], defaults=defaults)
+    (updated,) = project.clips
+    assert [
+        (region.start_s, region.end_s, region.fade_out_ms, region.fade_in_ms)
+        for region in updated.mute_regions
+    ] == expected
+    assert updated.timing == clip.timing
+    assert updated.off_speaker_mute_regions == []
+
+    inverse = project.editorial.edit_log[-1].inverse
+    assert isinstance(inverse, UnmuteSource)
+    assert [(span.start, span.end) for span in inverse.spans] == [
+        (lo, hi) for lo, hi, _, _ in expected
+    ]
+    if start == 14.0:
+        assert updated.timing is not None
+        updated.timing = ClipTiming(steps=updated.timing.steps[:1])
+        out = tmp_path / "exposed-source.wav"
+        render_track_segment(project, "host", 15.2, 15.8, out, defaults)
+        with wave.open(str(out), "rb") as audio:
+            assert any(audio.readframes(audio.getnframes()))
