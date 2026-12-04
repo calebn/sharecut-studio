@@ -29,6 +29,7 @@ from podcast_mcp.segments.kit import (
     parse_kit,
 )
 from podcast_mcp.segments.kit_bundle import export_kit, import_kit_bundle
+from podcast_mcp.segments.kit_offer import KitOffer
 from podcast_mcp.segments.kit_summary import resolve_kit, save_kit
 from podcast_mcp.segments.model import SEGMENT_JSON, MediaEntry, segment_json
 from podcast_mcp.segments.store import SegmentStore, sha256_file
@@ -1392,6 +1393,41 @@ def test_the_apply_route_refuses_a_stale_kit_version(
     assert res.status_code == 409
     assert res.headers["X-Sharecut-Error-Code"] == "kit_changed"
     assert _spans(project) == before
+
+
+def test_the_apply_route_keeps_the_accepted_version_when_a_newer_kit_is_saved(
+    project: str, library: tuple[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.gui.routes import kits as routes
+
+    intro, outro = library
+    kit = _show_kit(library)
+    client = _apply_client()
+    preview = client.get("/api/kits/offer", params={"path": project})
+    assert preview.status_code == 200, preview.text
+    offered = preview.json()["kits"][0]
+    assert (offered["id"], offered["version"]) == (kit.id, kit.version)
+    report_kit_offer = routes.report_kit_offer
+
+    def report_then_save(path: str | Path, kits: KitStore, segments: SegmentStore) -> KitOffer:
+        offer = report_kit_offer(path, kits, segments)
+        save_kit(kits, segments, kit.name, [KitEntry(segment_id=outro, at="start")])
+        return offer
+
+    monkeypatch.setattr(routes, "report_kit_offer", report_then_save)
+    res = client.post("/api/kits/apply", json=_apply_body(project, kit))
+
+    assert KitStore().get(kit.id).version == kit.version + 1
+    assert res.status_code == 200, res.text
+    report = res.json()
+    assert report["kit_version"] == offered["version"]
+    assert [entry["segment_id"] for entry in report["entries"]] == [intro, outro]
+    assert {segment: (start, end) for segment, start, end in _spans(project)} == {
+        intro: (0.0, 2.0),
+        "c1": (2.0, 6.0),
+        "c2": (6.0, 10.0),
+        outro: (10.0, 12.0),
+    }
 
 
 def test_the_apply_route_refuses_an_episode_that_already_has_segments(
