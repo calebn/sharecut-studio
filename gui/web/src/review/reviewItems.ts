@@ -496,6 +496,10 @@ export function checkEntryOf(
   };
 }
 
+export const isTranscriptCheckOpen = (
+  status: TranscriptCheckStatus | null | undefined,
+): boolean => status != null && checkEntryOf(status, null) !== null;
+
 export const needsReview = (e: PendingEditView) =>
   !e.applied && e.review_required;
 

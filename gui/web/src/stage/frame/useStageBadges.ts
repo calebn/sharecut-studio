@@ -1,11 +1,16 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { shallow } from "zustand/shallow";
 import {
   useHostRoomSelector,
   useMutedSpeech,
   useRecordHostStore,
 } from "../../record";
-import { reviewCountOf } from "../../review/reviewItems";
+import {
+  isTranscriptCheckOpen,
+  reviewCountOf,
+  unsureEntriesOf,
+} from "../../review/reviewItems";
+import { useHostTranscriptCheck } from "../../review/transcriptCheckCache";
 import { canReviewPendingEdit, isShareProjectKey } from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
 import { useDaw } from "../../state/useDaw";
@@ -21,6 +26,10 @@ type StageBadgeInput = {
   activityJob: PipelineJobSnapshot | null;
   /** Pending edits waiting on a decision. */
   pendingReviewCount: number;
+  /** Open host transcript check (+1 when pending and not clear). */
+  openTranscriptCheckCount: number;
+  /** Open host unsure words waiting on review. */
+  unsureWordCount: number;
   /** Comments nobody has resolved. */
   openCommentCount: number;
   recordAttention: boolean;
@@ -49,7 +58,11 @@ function stageBadges(
   if (input.recordAttention) {
     badges.record = { kind: "failed" };
   }
-  const waiting = input.pendingReviewCount + input.openCommentCount;
+  const waiting =
+    input.pendingReviewCount +
+    input.openTranscriptCheckCount +
+    input.unsureWordCount +
+    input.openCommentCount;
   if (waiting > 0) {
     badges.review = { kind: "needs-you", count: waiting };
   }
@@ -78,23 +91,67 @@ export function useStageBadges(): Partial<Record<StageId, StageBadge>> {
     }
   }, [micLostAway, announceStatus]);
   const deliver = useDeliverBadge();
-  const input = useDaw((s) => ({
-    pipelineJob: s.pipelineJob,
-    activityJob: s.activityJob,
-    pendingReviewCount:
-      (isShareProjectKey(s.projectPath) &&
-      canReviewPendingEdit(s.projectPath, s.shareCapabilities)
-        ? reviewCountOf(s.project?.pending_edits ?? [], true)
-        : (s.project?.edit_impact.pending_review_count ?? 0)) +
-      // Staged record sessions are Pickups in the host's queue only.
-      (!isShareProjectKey(s.projectPath) && s.guestMode === null
-        ? (s.project?.session_suggestions?.length ?? 0)
-        : 0),
-    openCommentCount:
-      s.project?.comments?.filter((c) => !c.resolved).length ?? 0,
+  const {
+    pipelineJob,
+    activityJob,
+    projectPath,
+    projectEpoch,
+    historyHeadId,
+    isHost,
+    pendingEdits,
+    utterances,
+    transcriptWordsReady,
+    pendingReviewCount,
+    openCommentCount,
+  } = useDaw((s) => {
+    const isHost = !isShareProjectKey(s.projectPath) && s.guestMode === null;
+    return {
+      pipelineJob: s.pipelineJob,
+      activityJob: s.activityJob,
+      projectPath: s.projectPath,
+      projectEpoch: s.projectEpoch,
+      historyHeadId: s.project?.history.head_id ?? null,
+      isHost,
+      pendingEdits: s.project?.pending_edits,
+      utterances: s.project?.transcript?.utterances,
+      transcriptWordsReady:
+        s.project?.meta?.hydration?.transcript_words !== false,
+      pendingReviewCount:
+        (isShareProjectKey(s.projectPath) &&
+        canReviewPendingEdit(s.projectPath, s.shareCapabilities)
+          ? reviewCountOf(s.project?.pending_edits ?? [], true)
+          : (s.project?.edit_impact.pending_review_count ?? 0)) +
+        // Staged record sessions are Pickups in the host's queue only.
+        (isHost ? (s.project?.session_suggestions?.length ?? 0) : 0),
+      openCommentCount:
+        s.project?.comments?.filter((c) => !c.resolved).length ?? 0,
+    };
+  });
+  const transcriptCheck = useHostTranscriptCheck(
+    isHost,
+    projectPath,
+    projectEpoch,
+    historyHeadId,
+  );
+  const unsureWordCount = useMemo(
+    () =>
+      isHost && transcriptWordsReady
+        ? unsureEntriesOf(pendingEdits ?? [], utterances ?? []).entries.length
+        : 0,
+    [isHost, transcriptWordsReady, pendingEdits, utterances],
+  );
+  const openTranscriptCheckCount =
+    isHost && isTranscriptCheckOpen(transcriptCheck) ? 1 : 0;
+  return stageBadges({
+    pipelineJob,
+    activityJob,
+    pendingReviewCount,
+    openTranscriptCheckCount,
+    unsureWordCount,
+    openCommentCount,
     recordAttention,
-  }));
-  return stageBadges({ ...input, deliver });
+    deliver,
+  });
 }
 
 /**

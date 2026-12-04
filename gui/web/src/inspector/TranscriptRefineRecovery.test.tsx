@@ -7,7 +7,10 @@ import {
   TranscriptRefineRecovery,
 } from "./TranscriptRefineRecovery";
 
-vi.mock("../api", () => ({ waiveTranscriptRefine: vi.fn() }));
+vi.mock("../api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api")>()),
+  waiveTranscriptRefine: vi.fn(),
+}));
 
 const props = {
   projectPath: "/tmp/p.json",
