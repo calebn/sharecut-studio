@@ -592,12 +592,13 @@ media, so a fill measured on the default stream is not heard; the next `fill_gat
 On single-stream media the field stays unset and the fill stays in force.
 
 **Holes come from the media, not from our edits.** A hole is a run, on every channel, of
-samples below half a 16-bit step (−96 dBFS). It is at least 20 ms long, holds an exact
-zero, and has live audio on both sides. No microphone and converter hold exact zero for
-20 ms, but a gate does. A lossy codec leaves sub-LSB residue at the gate's edges, and the
-run takes it in. Silence before the track's first sound or after its last is a late
-joiner or padding, not a gate closing between words, so it is never filled. Our own
-mutes, cuts and pads are not in the media, so they are never holes.
+samples below half a 16-bit step (−96 dBFS). It is at least 20 ms long, has at least one
+frame that is exactly zero on every channel, and has live audio on both sides. No
+microphone and converter hold exact zero for 20 ms, but a gate does. A lossy codec
+leaves sub-LSB residue at the gate's edges, and the run takes it in. Silence before the
+track's first sound or after its last is a late joiner or padding, not a gate closing
+between words, so it is never filled. Our own mutes, cuts and pads are not in the media,
+so they are never holes.
 
 **Fill sources**, tried in order:
 
