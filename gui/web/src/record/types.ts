@@ -136,6 +136,43 @@ export type RecordSnapshot = {
   unlanded_stalled?: number;
 };
 
+/** Where a person's recorded audio stands for a session; the server's `recovery_status`. */
+export type RecoveryStatus =
+  | "incomplete"
+  | "sending"
+  | "received"
+  | "needs_attention";
+
+/** Why a received recording did not reach the timeline by itself. */
+export type LandConflictReason = "partial_already_placed" | "suggestion_closed";
+
+/** What a late land does when audio for the same take is already on the timeline. */
+export type LandConflictMode = "skip" | "add" | "replace";
+
+/** A guest's active scoped recovery link; the token is the secret in `url`. */
+export type RecoveryLink = {
+  id: string;
+  token: string;
+  url: string;
+  expires_at: string | null;
+};
+
+/** One person of a session in the host's read model, with where their audio stands. */
+export type RecordSessionParticipant = {
+  participant_id: string;
+  display_name: string;
+  role: RecordRole;
+  track_id: string | null;
+  recovery_status: RecoveryStatus;
+  /** Consented takes whose audio the project does not hold yet. */
+  missing_takes: number[];
+  landed_takes: number[];
+  /** Takes whose audio arrived but could not be placed. */
+  land_failed_takes: number[];
+  conflict_reason: LandConflictReason | null;
+  recovery_link: RecoveryLink | null;
+};
+
 /** One row of the host's record-session read model (`GET /api/record/sessions`), open or ended. */
 export type RecordSessionSummary = {
   session_id: string;
@@ -148,12 +185,7 @@ export type RecordSessionSummary = {
   state: "open" | "ended";
   target_kind: SessionTarget["kind"] | null;
   takes: { take_index: number; recording_ms: number }[];
-  participants: {
-    participant_id: string;
-    display_name: string;
-    role: RecordRole;
-    track_id: string | null;
-  }[];
+  participants: RecordSessionParticipant[];
   landed: boolean;
   ended_at: string | null;
 };

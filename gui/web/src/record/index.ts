@@ -62,6 +62,28 @@ export {
   freshHostRows,
   STALE_ROOM_LINKS_WARNING,
 } from "./recordLinks";
+export {
+  anyNeedsAttention,
+  attentionCopy,
+  canOfferLink,
+  conflictCause,
+  endedSessionsToDisplay,
+  hasRecoveryTakes,
+  isPlacementConflict,
+  LATE_PLACEMENT_NOTE,
+  newestEnded,
+  owesAudio,
+  RECOVERY_LABEL,
+  RECOVERY_POLL_MS,
+  receivedCopy,
+  recoveryDetail,
+  recoveryEvents,
+  recoveryInstructions,
+  recoveryName,
+  sessionOwesAudio,
+  sessionsOwingAudio,
+  showsRecoveryStatus,
+} from "./recoveryModel";
 export { roomAlerts } from "./roomAlerts";
 export { HOST_PARTICIPANT_ID, roomPeople } from "./roomPeople";
 export { type RoomToneDelivery, type RoomToneStatus } from "./roomTone";
@@ -72,11 +94,16 @@ export { type TakeInput, takeInputs } from "./takeInputs";
 export {
   type CaptureHealth,
   HEARING_COPY,
+  type LandConflictMode,
+  type LandConflictReason,
   LOCAL_KEEPER_COPY,
   RECORD_ROOM_RECONNECTING_COPY,
   type RecordRoomState,
+  type RecordSessionParticipant,
   type RecordSessionSummary,
   type RecordSnapshot,
+  type RecoveryLink,
+  type RecoveryStatus,
   ROOM_TONE_CAPTURING_COPY,
   ROOM_TONE_DEVICE_COPY,
   ROOM_TONE_HOST_COPY,
@@ -87,6 +114,7 @@ export {
 } from "./types";
 export { UploadStatus } from "./UploadStatus";
 export { useEndRoom } from "./useEndRoom";
+export { useHostRecordRecovery } from "./useHostRecordRecovery";
 export {
   type HostRoom,
   type RecordRoomLookup,
@@ -96,6 +124,7 @@ export { useInputPeakDb } from "./useInputPeakDb";
 export { useLastEndedSession } from "./useLastEndedSession";
 export { useMutedSpeech } from "./useMutedSpeech";
 export { useOpenSessionName } from "./useOpenSessionName";
+export { useRecordSessionFeed } from "./useRecordSessionFeed";
 export {
   usePreRollAnnouncement,
   useRoomToneAnnouncement,

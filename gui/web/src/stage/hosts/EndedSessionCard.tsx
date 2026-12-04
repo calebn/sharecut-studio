@@ -1,15 +1,34 @@
-import { useState } from "react";
-import type { RecordSessionSummary } from "../../record";
+import { useId, useState } from "react";
+import {
+  canOfferLink,
+  isPlacementConflict,
+  LATE_PLACEMENT_NOTE,
+  type LandConflictMode,
+  RECOVERY_LABEL,
+  type RecordSessionParticipant,
+  type RecordSessionSummary,
+  type RecoveryStatus,
+  recoveryDetail,
+  recoveryName,
+  showsRecoveryStatus,
+} from "../../record";
+import { reachOf } from "../../stages/deliver/shareLogic";
+import { ONLINE_SHARING_GUIDE_URL } from "../../stages/deliver/tunnelStatusCopy";
 import { SessionGroup } from "../../system/SessionGroup";
+import type { TunnelStatus } from "../../types/tunnel";
 import {
   Button,
+  InlineConfirm,
   Menu,
   MenuItem,
   MenuSection,
   MenuSeparator,
+  Pill,
+  type PillTone,
   ToggleButton,
 } from "../../ui";
 import { BUSY_REASON } from "../../ui/disabledReason";
+import { localOnlyNoteOf } from "../frame/invite/inviteLogic";
 
 const DATE = new Intl.DateTimeFormat("en-GB", {
   weekday: "short",
@@ -47,6 +66,33 @@ function totalClock({ takes }: RecordSessionSummary): string {
   return clock(takes.reduce((sum, t) => sum + t.recording_ms, 0));
 }
 
+function recoveryTone(status: RecoveryStatus): PillTone {
+  switch (status) {
+    case "received":
+      return "ok";
+    case "sending":
+      return "neutral";
+    case "incomplete":
+    case "needs_attention":
+      return "warning";
+  }
+}
+
+function participantIsLocalOnly(
+  person: RecordSessionParticipant,
+  tunnel: TunnelStatus | null | undefined,
+): boolean {
+  if (!canOfferLink(person)) {
+    return false;
+  }
+  const url =
+    person.recovery_link?.url ??
+    (tunnel?.state === "not_set_up" && typeof window !== "undefined"
+      ? window.location.href
+      : null);
+  return reachOf(tunnel, url) === "network";
+}
+
 export type EndedSessionCardProps = {
   session: RecordSessionSummary;
   trackNames: ReadonlyMap<string, string>;
@@ -66,6 +112,16 @@ export type EndedSessionCardProps = {
   onReviewPickup?: () => void;
   /** Saves the session's name; an empty name clears it. Offered for a landed, numbered session only. */
   onRename?: (name: string) => void;
+  /** Host online-sharing state; warns when a recovery link only works on this network. */
+  tunnel?: TunnelStatus | null;
+  tunnelPending?: boolean;
+  /** Participant currently running a recovery action (copy/revoke/land). */
+  recoveryBusyId?: string | null;
+  /** Ready-to-send recovery text by participant when clipboard write was blocked. */
+  manualCopyByParticipant?: Readonly<Record<string, string>>;
+  onCopyRecoveryLink?: (participantId: string) => void;
+  onRevokeRecoveryLink?: (participantId: string) => void;
+  onResolveConflict?: (participantId: string, mode: LandConflictMode) => void;
 };
 
 const NO_TRACKS: readonly { id: string; label: string }[] = [];
@@ -154,7 +210,19 @@ export function EndedSessionCard({
   hasClips = false,
   onReviewPickup,
   onRename,
+  tunnel,
+  tunnelPending = false,
+  recoveryBusyId = null,
+  manualCopyByParticipant,
+  onCopyRecoveryLink,
+  onRevokeRecoveryLink,
+  onResolveConflict,
 }: EndedSessionCardProps) {
+  const [reviewOpenId, setReviewOpenId] = useState<string | null>(null);
+  const [confirmReplaceId, setConfirmReplaceId] = useState<string | null>(null);
+  const baseId = useId();
+  const localNoteId = `${baseId}-local-note`;
+
   const canRename = session.landed && session.number !== null && !!onRename;
   const handoff = onReviewPickup
     ? {
@@ -172,6 +240,11 @@ export function EndedSessionCard({
           onActivate: onEdit,
         }
       : undefined;
+
+  const localOnly =
+    !tunnelPending &&
+    session.participants.some((p) => participantIsLocalOnly(p, tunnel));
+
   return (
     <div className="stage-host-record-empty">
       <SessionGroup
@@ -189,7 +262,7 @@ export function EndedSessionCard({
       >
         <ul className="stage-host-list">
           {session.participants.map((p) => {
-            const name = p.display_name.trim() || "Guest";
+            const name = recoveryName(p);
             const several =
               session.landed &&
               p.track_id === null &&
@@ -206,39 +279,213 @@ export function EndedSessionCard({
               !!onRemap &&
               (tracks.length > 1 || !!onNewTrack) &&
               movable?.has(p.participant_id);
+            const showStatus = showsRecoveryStatus(p);
+            const detail = recoveryDetail(p);
+            const offerLink = canOfferLink(p) && !!onCopyRecoveryLink;
+            const offerRevoke =
+              p.role === "guest" &&
+              p.recovery_link !== null &&
+              !!onRevokeRecoveryLink;
+            const placementConflict =
+              isPlacementConflict(p) && !!onResolveConflict;
+            const retryLand =
+              p.recovery_status === "needs_attention" &&
+              !isPlacementConflict(p) &&
+              !!onResolveConflict;
+            const hasActions =
+              offerLink || offerRevoke || placementConflict || retryLand;
+            const rowBusy = busy || recoveryBusyId === p.participant_id;
+            const reviewOpen =
+              placementConflict && reviewOpenId === p.participant_id;
+            const confirmingReplace =
+              reviewOpen && confirmReplaceId === p.participant_id;
+            const reviewPanelId = `${baseId}-review-${p.participant_id}`;
+            const manualCopy = manualCopyByParticipant?.[p.participant_id];
+
             return (
-              <li key={p.participant_id} className="stage-host-note">
-                {name}
-                {target === null ? null : (
-                  <>
-                    {" "}
-                    <span aria-hidden="true">→</span>
-                    <span className="sr-only"> to</span>{" "}
-                    {menu ? (
-                      <TrackMenu
-                        name={name}
-                        current={p.track_id}
-                        target={target}
-                        tracks={tracks}
-                        busy={busy}
-                        onPick={(trackId) =>
-                          onRemap?.(p.participant_id, trackId)
+              <li
+                key={p.participant_id}
+                className="stage-host-note stage-host-participant"
+              >
+                <div className="stage-host-participant-head">
+                  <span>
+                    {name}
+                    {target === null ? null : (
+                      <>
+                        {" "}
+                        <span aria-hidden="true">→</span>
+                        <span className="sr-only"> to</span>{" "}
+                        {menu ? (
+                          <TrackMenu
+                            name={name}
+                            current={p.track_id}
+                            target={target}
+                            tracks={tracks}
+                            busy={busy}
+                            onPick={(trackId) =>
+                              onRemap?.(p.participant_id, trackId)
+                            }
+                            onNewTrack={
+                              onNewTrack
+                                ? () => onNewTrack(p.participant_id)
+                                : undefined
+                            }
+                          />
+                        ) : (
+                          target
+                        )}
+                      </>
+                    )}
+                  </span>
+                  {showStatus ? (
+                    <>
+                      {" "}
+                      <Pill tone={recoveryTone(p.recovery_status)}>
+                        {RECOVERY_LABEL[p.recovery_status]}
+                      </Pill>
+                    </>
+                  ) : null}
+                </div>
+                {detail ? (
+                  <p className="stage-host-note stage-host-participant-detail">
+                    {detail}
+                  </p>
+                ) : null}
+                {hasActions ? (
+                  <div className="stage-host-actions stage-host-participant-actions">
+                    {offerLink ? (
+                      <Button
+                        aria-label={`Copy recovery link for ${name}`}
+                        aria-describedby={localOnly ? localNoteId : undefined}
+                        aria-busy={rowBusy || undefined}
+                        disabledReason={rowBusy ? BUSY_REASON : undefined}
+                        onClick={() => onCopyRecoveryLink?.(p.participant_id)}
+                      >
+                        Copy recovery link
+                      </Button>
+                    ) : null}
+                    {offerRevoke ? (
+                      <Button
+                        variant="danger"
+                        aria-label={`Revoke link for ${name}`}
+                        aria-busy={rowBusy || undefined}
+                        disabledReason={rowBusy ? BUSY_REASON : undefined}
+                        onClick={() => onRevokeRecoveryLink?.(p.participant_id)}
+                      >
+                        Revoke link
+                      </Button>
+                    ) : null}
+                    {placementConflict ? (
+                      <Button
+                        aria-label={`Review ${name}'s recording`}
+                        aria-expanded={reviewOpen}
+                        aria-controls={reviewPanelId}
+                        disabledReason={rowBusy ? BUSY_REASON : undefined}
+                        onClick={() => {
+                          setConfirmReplaceId(null);
+                          setReviewOpenId((open) =>
+                            open === p.participant_id ? null : p.participant_id,
+                          );
+                        }}
+                      >
+                        Review
+                      </Button>
+                    ) : null}
+                    {retryLand ? (
+                      <Button
+                        aria-label={`Try placing ${name}'s recording again`}
+                        aria-busy={rowBusy || undefined}
+                        disabledReason={rowBusy ? BUSY_REASON : undefined}
+                        onClick={() =>
+                          onResolveConflict?.(p.participant_id, "skip")
                         }
-                        onNewTrack={
-                          onNewTrack
-                            ? () => onNewTrack(p.participant_id)
-                            : undefined
-                        }
+                      >
+                        Try placing again
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
+                {manualCopy ? (
+                  <div className="stage-host-recovery-manual">
+                    <label
+                      htmlFor={`${baseId}-manual-${p.participant_id}`}
+                      className="stage-host-note"
+                    >
+                      Copy these instructions for {name}
+                    </label>
+                    <textarea
+                      id={`${baseId}-manual-${p.participant_id}`}
+                      className="stage-host-recovery-copybox"
+                      readOnly
+                      rows={4}
+                      value={manualCopy}
+                      onFocus={(e) => e.currentTarget.select()}
+                    />
+                  </div>
+                ) : null}
+                {reviewOpen ? (
+                  <div
+                    id={reviewPanelId}
+                    className="stage-host-recovery-review"
+                  >
+                    <p className="stage-host-note">{LATE_PLACEMENT_NOTE}</p>
+                    {confirmingReplace ? (
+                      <InlineConfirm
+                        prompt={`Replace ${name}'s partial audio already on the timeline with the full recording?`}
+                        keepLabel="Keep existing audio"
+                        actionLabel="Replace audio"
+                        disabledReason={rowBusy ? BUSY_REASON : undefined}
+                        onKeep={() => setConfirmReplaceId(null)}
+                        onConfirm={() => {
+                          setConfirmReplaceId(null);
+                          onResolveConflict?.(p.participant_id, "replace");
+                        }}
                       />
                     ) : (
-                      target
+                      <div className="stage-host-actions">
+                        <Button
+                          variant="primary"
+                          aria-busy={rowBusy || undefined}
+                          disabledReason={rowBusy ? BUSY_REASON : undefined}
+                          onClick={() =>
+                            onResolveConflict?.(p.participant_id, "add")
+                          }
+                        >
+                          Add alongside
+                        </Button>
+                        <Button
+                          variant="danger"
+                          disabledReason={rowBusy ? BUSY_REASON : undefined}
+                          onClick={() => setConfirmReplaceId(p.participant_id)}
+                        >
+                          Replace
+                        </Button>
+                      </div>
                     )}
-                  </>
-                )}
+                  </div>
+                ) : null}
               </li>
             );
           })}
         </ul>
+        {localOnly ? (
+          <p
+            id={localNoteId}
+            className="stage-host-note stage-host-recovery-local"
+          >
+            {localOnlyNoteOf(tunnel)} Turn on online sharing so guests can send
+            their recording from anywhere.{" "}
+            <a
+              className="stage-host-recovery-guide"
+              href={ONLINE_SHARING_GUIDE_URL}
+              target="_blank"
+              rel="noreferrer"
+            >
+              How to turn on online sharing{" "}
+              <span className="sr-only">(opens in a new tab)</span>
+            </a>
+          </p>
+        ) : null}
       </SessionGroup>
     </div>
   );

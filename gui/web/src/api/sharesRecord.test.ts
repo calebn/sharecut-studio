@@ -3,12 +3,15 @@ import { shareProjectKey } from "../shareMode";
 import {
   createHostRecordRoom,
   createHostShare,
+  landHostRecordSession,
   loadHostRecordSessions,
+  mintRecordRecoveryLink,
   restoreHostRoom,
   restoreHostShare,
   restoreRefusal,
   revokeHostRoom,
   revokeHostShare,
+  revokeRecordRecoveryLink,
 } from "./sharesRecord";
 
 const hostFetch = vi.fn();
@@ -347,5 +350,149 @@ describe("host revoke and restore", () => {
       "not available for shared guests",
     );
     expect(hostFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("host record recovery API", () => {
+  const project = "/tmp/ep isode.sharecut";
+
+  beforeEach(() => {
+    hostFetch.mockReset();
+    vi.stubGlobal("fetch", hostFetch);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("mints a recovery link and returns the compact link shape", async () => {
+    hostFetch.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          recovery_link: {
+            id: "sh_1",
+            token: "minted-tok",
+            url: "https://share.example.test/rec/minted-tok",
+            expires_at: "2026-12-11T00:00:00+00:00",
+            role: "recovery",
+            extra_ignored: true,
+          },
+        }),
+        { status: 200 },
+      ),
+    );
+
+    await expect(
+      mintRecordRecoveryLink(project, "sess-1", "p_ava"),
+    ).resolves.toEqual({
+      id: "sh_1",
+      token: "minted-tok",
+      url: "https://share.example.test/rec/minted-tok",
+      expires_at: "2026-12-11T00:00:00+00:00",
+    });
+    expect(String(hostFetch.mock.calls[0][0])).toContain(
+      "/api/record/sessions/sess-1/recovery-link",
+    );
+    expect(hostFetch.mock.calls[0][1].method).toBe("POST");
+    expect(JSON.parse(String(hostFetch.mock.calls[0][1].body))).toEqual({
+      path: project,
+      participant_id: "p_ava",
+    });
+  });
+
+  it("revokes a recovery link via DELETE with encoded path", async () => {
+    hostFetch.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          session_id: "sess-1",
+          participant_id: "p_ava",
+          revoked: ["minted-tok"],
+        }),
+        { status: 200 },
+      ),
+    );
+
+    await expect(
+      revokeRecordRecoveryLink(project, "sess-1", "p_ava"),
+    ).resolves.toBeUndefined();
+    expect(String(hostFetch.mock.calls[0][0])).toContain(
+      "/api/record/sessions/sess-1/recovery-link/p_ava?path=%2Ftmp%2Fep%20isode.sharecut",
+    );
+    expect(hostFetch.mock.calls[0][1].method).toBe("DELETE");
+  });
+
+  it("lands a session with conflict_mode and optional participant/take filters", async () => {
+    hostFetch.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          clips: [{ id: "c1" }],
+          conflicts: [
+            {
+              take_index: 0,
+              participant_id: "p_ava",
+              segment_index: 0,
+              reason: "partial_already_placed",
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+
+    await expect(
+      landHostRecordSession(project, "sess-1", {
+        conflictMode: "replace",
+        participantId: "p_ava",
+        takeIndex: 0,
+      }),
+    ).resolves.toEqual({
+      clips: [{ id: "c1" }],
+      conflicts: [
+        {
+          take_index: 0,
+          participant_id: "p_ava",
+          segment_index: 0,
+          reason: "partial_already_placed",
+        },
+      ],
+    });
+    expect(String(hostFetch.mock.calls[0][0])).toContain(
+      "/api/record/sessions/sess-1/land",
+    );
+    expect(hostFetch.mock.calls[0][1].method).toBe("POST");
+    expect(JSON.parse(String(hostFetch.mock.calls[0][1].body))).toEqual({
+      path: project,
+      conflict_mode: "replace",
+      participant_id: "p_ava",
+      take_index: 0,
+    });
+  });
+
+  it("refuses recovery API calls for a guest share without calling fetch", async () => {
+    const guest = shareProjectKey("tok");
+    await expect(
+      mintRecordRecoveryLink(guest, "sess-1", "p_ava"),
+    ).rejects.toThrow("host-only");
+    await expect(
+      revokeRecordRecoveryLink(guest, "sess-1", "p_ava"),
+    ).rejects.toThrow("host-only");
+    await expect(
+      landHostRecordSession(guest, "sess-1", { conflictMode: "add" }),
+    ).rejects.toThrow("host-only");
+    expect(hostFetch).not.toHaveBeenCalled();
+  });
+
+  it("surfaces recovery API failures as ApiError", async () => {
+    hostFetch.mockResolvedValue(
+      new Response(JSON.stringify({ detail: "forbidden" }), {
+        status: 403,
+        headers: { "X-Sharecut-Error-Code": "record_recovery_forbidden" },
+      }),
+    );
+
+    await expect(
+      mintRecordRecoveryLink(project, "sess-1", "p_ava"),
+    ).rejects.toMatchObject({
+      name: "ApiError",
+      status: 403,
+      code: "record_recovery_forbidden",
+    });
   });
 });

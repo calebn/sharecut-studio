@@ -1,9 +1,18 @@
 import { memo, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { addTrackCommand, setRecordSessionNameCommand } from "../../api";
+import {
+  addTrackCommand,
+  landHostRecordSession,
+  mintRecordRecoveryLink,
+  revokeRecordRecoveryLink,
+  setRecordSessionNameCommand,
+} from "../../api";
 import {
   executePointerCommand,
   runPointerCommand,
 } from "../../commands/pointer";
+import { refreshDocumentProject } from "../../document/applyDocumentUpdate";
+import { useHasFeature } from "../../extensions/FeaturesContext";
+import { FEATURE_TUNNEL_STATUS } from "../../extensions/features";
 import { askConfirm } from "../../feedback/ask";
 import { useElapsedSince } from "../../hooks/useElapsedSince";
 import { useLandscape } from "../../hooks/useLandscape";
@@ -11,18 +20,21 @@ import { useViewportClass } from "../../hooks/useViewportClass";
 import { slugText, uniqueTrackId } from "../../ingest/ingestFiles";
 import {
   COMMENTS_CLOSED_REASON,
+  canOfferLink,
   clippingFromRows,
   clippingGate,
   copyForMicStatus,
   deviceMic,
   deviceTone,
   END_ROOM_UNCHECKED_REASON,
+  endedSessionsToDisplay,
   HEARING_COPY,
   HOST_MIC_STILL_WAITING_COPY,
   HOST_PARTICIPANT_ID,
   type HostRoom,
   hostMicStatus,
   hostRoomPhase,
+  type LandConflictMode,
   LOCAL_KEEPER_COPY,
   liveTakeOpen,
   MIC_PROMPT_SLOW_MS,
@@ -32,6 +44,9 @@ import {
   noteItems,
   preRollLeftMs,
   RECORD_ROOM_RECONNECTING_COPY,
+  type RecordSessionSummary,
+  recoveryInstructions,
+  recoveryName,
   roomAlerts,
   roomPeople,
   roomToneRoundLeftMs,
@@ -66,6 +81,8 @@ import { UnreadStore } from "../../system/useUnreadNotes";
 import { BUSY_REASON } from "../../ui/disabledReason";
 import { dbToFraction } from "../../ui/metering";
 import { takeAutoRoom } from "../../utils/openIntent";
+import { copyWhenReady } from "./copyWhenReady";
+import type { EndedSessionCardProps } from "./EndedSessionCard";
 import { hostStateOf, type LoadFailure } from "./hostModels";
 import { RecordMoreSheet } from "./RecordMoreSheet";
 import {
@@ -89,6 +106,7 @@ import {
 } from "./recordStageModel";
 import { ANOTHER_CHANGE, Flow, type ShareFlow } from "./shareFlowContext";
 import { usePendingRecordTarget } from "./usePendingRecordTarget";
+import { useTunnelStatus } from "./useTunnelStatus";
 
 export type RecordStageProps = {
   loadFailure?: LoadFailure | null;
@@ -178,66 +196,68 @@ function RecordStageBody({
       }
     });
   }, [lookup, projectPath]);
-  const { session: lastSession, refresh: refreshLastSession } =
-    useLastEndedSession(projectPath, lookup === "none");
+  const {
+    session: lastSession,
+    sessions: allSessions,
+    refresh: refreshLastSession,
+  } = useLastEndedSession(projectPath, lookup === "none" || lookup === "found");
   const sessionName = useOpenSessionName(
     projectPath,
     snapshot?.session_id ?? null,
     snapshot?.state,
   );
+  const displayedSessions = useMemo(
+    () =>
+      lookup === "none" || lookup === "found"
+        ? endedSessionsToDisplay(allSessions, lookup === "found")
+        : [],
+    [allSessions, lookup],
+  );
+  const tunnelOffered = useHasFeature(FEATURE_TUNNEL_STATUS);
+  const needsTunnel =
+    tunnelOffered &&
+    displayedSessions.some((s) => s.participants.some(canOfferLink));
+  const { status: tunnel } = useTunnelStatus(needsTunnel);
+  const tunnelPending = needsTunnel && tunnel === null;
+
   const [remapBusy, setRemapBusy] = useState(false);
+  const [recoveryBusyKey, setRecoveryBusyKey] = useState<string | null>(null);
+  const [manualCopies, setManualCopies] = useState<Record<string, string>>({});
   const clipTracks = project?.clips.tracks;
   const projectTracks = useMemo(
     () => (project?.tracks ?? []).map((t) => ({ id: t.id, label: t.label })),
     [project?.tracks],
   );
-  const movable = useMemo(
-    () =>
-      lastSession?.landed
-        ? movableParticipants(
-            clipTracks,
-            lastSession.session_id,
-            lastSession.participants.map((p) => p.participant_id),
-          )
-        : undefined,
-    [clipTracks, lastSession],
-  );
-  // Any move of the session's clips (the card's own, Undo, Redo, another editor)
-  // re-reads the card; the first signature seen for a session is only recorded.
-  const shownId = lastSession?.session_id ?? null;
+  // Any move of a shown session's clips (the card's own, Undo, Redo, another editor)
+  // re-reads the cards; the first signature seen for a session set is only recorded.
+  const shownIds = displayedSessions.map((s) => s.session_id).join(",");
   // The history head moves with every undo, redo and edit, so a rename that is
-  // undone or redone (the name is not in the client project) re-reads the card too.
+  // undone or redone (the name is not in the client project) re-reads the cards too.
   const historyHead = project?.history?.head_id ?? null;
-  const signature = shownId
-    ? `${sessionClipSignature(clipTracks, shownId)}|${historyHead}`
+  const signature = shownIds
+    ? `${displayedSessions.map((s) => `${s.session_id}:${sessionClipSignature(clipTracks, s.session_id)}`).join(",")}|${historyHead}`
     : null;
-  const seen = useRef<{ id: string | null; signature: string | null }>({
-    id: null,
+  const seen = useRef<{ ids: string; signature: string | null }>({
+    ids: "",
     signature: null,
   });
   useEffect(() => {
     const prev = seen.current;
-    seen.current = { id: shownId, signature };
-    if (shownId && prev.id === shownId && prev.signature !== signature) {
+    seen.current = { ids: shownIds, signature };
+    if (shownIds && prev.ids === shownIds && prev.signature !== signature) {
       refreshLastSession();
     }
-  }, [shownId, signature, refreshLastSession]);
-  const handoff = useMemo(
-    () =>
-      lastSession?.landed
-        ? sessionHandoff(clipTracks, lastSession.session_id)
-        : null,
-    [clipTracks, lastSession],
-  );
+  }, [shownIds, signature, refreshLastSession]);
   const failRemap = (why: string) =>
     announceStatus(`Could not change the track: ${why}`, { tone: "error" });
-  const moveTo = async (participantId: string, trackId: string) => {
-    if (!lastSession) {
-      return;
-    }
+  const moveTo = async (
+    targetSession: RecordSessionSummary,
+    participantId: string,
+    trackId: string,
+  ) => {
     const clips = remapMoves(
       clipTracks,
-      lastSession.session_id,
+      targetSession.session_id,
       participantId,
       trackId,
     );
@@ -249,34 +269,41 @@ function RecordStageBody({
       failRemap(result.status === "disabled" ? result.reason : "try again");
     }
   };
-  const remap = async (participantId: string, trackId: string) => {
+  const remap = async (
+    targetSession: RecordSessionSummary,
+    participantId: string,
+    trackId: string,
+  ) => {
     if (remapBusy) {
       return;
     }
     setRemapBusy(true);
     try {
-      await moveTo(participantId, trackId);
+      await moveTo(targetSession, participantId, trackId);
     } finally {
       setRemapBusy(false);
     }
   };
   // The track is made first and stays, empty, if the move then fails.
-  const newTrack = async (participantId: string) => {
-    const person = lastSession?.participants.find(
+  const newTrack = async (
+    targetSession: RecordSessionSummary,
+    participantId: string,
+  ) => {
+    const person = targetSession.participants.find(
       (p) => p.participant_id === participantId,
     );
-    if (!lastSession || !person || remapBusy) {
+    if (!person || remapBusy) {
       return;
     }
     if (
-      remapMoves(clipTracks, lastSession.session_id, participantId, "")
+      remapMoves(clipTracks, targetSession.session_id, participantId, "")
         .length === 0
     ) {
       return;
     }
     setRemapBusy(true);
     try {
-      const name = person.display_name.trim() || "Guest";
+      const name = recoveryName(person);
       const trackId = uniqueTrackId(
         slugText(name),
         new Set((project?.tracks ?? []).map((t) => t.id)),
@@ -286,22 +313,22 @@ function RecordStageBody({
         label: name,
         speaker: name,
       });
-      await moveTo(participantId, trackId);
+      await moveTo(targetSession, participantId, trackId);
     } catch (e) {
       failRemap(e instanceof Error ? e.message : "try again");
     } finally {
       setRemapBusy(false);
     }
   };
-  const rename = async (name: string) => {
-    if (!lastSession || remapBusy) {
+  const rename = async (targetSession: RecordSessionSummary, name: string) => {
+    if (remapBusy) {
       return;
     }
     setRemapBusy(true);
     try {
       await setRecordSessionNameCommand(
         projectPath,
-        lastSession.session_id,
+        targetSession.session_id,
         name,
       );
       refreshLastSession();
@@ -314,10 +341,9 @@ function RecordStageBody({
       setRemapBusy(false);
     }
   };
-  const editSession = async () => {
-    if (!handoff) {
-      return;
-    }
+  const editSession = async (
+    handoff: NonNullable<ReturnType<typeof sessionHandoff>>,
+  ) => {
     const opened = await executePointerCommand("stage.edit");
     if (opened.status !== "ok") {
       return;
@@ -330,15 +356,145 @@ function RecordStageBody({
       ids: handoff.clipIds,
     });
   };
-  const pickup = useMemo(
-    () =>
-      lastSession
-        ? ((project?.session_suggestions ?? []).find(
-            (s) => s.session_id === lastSession.session_id,
-          ) ?? null)
-        : null,
-    [lastSession, project?.session_suggestions],
-  );
+  const copyRecoveryLink = async (
+    targetSession: RecordSessionSummary,
+    participantId: string,
+  ) => {
+    const person = targetSession.participants.find(
+      (p) => p.participant_id === participantId,
+    );
+    const key = `${targetSession.session_id}:${participantId}`;
+    if (!person || !projectPath || recoveryBusyKey === key) {
+      return;
+    }
+    const name = recoveryName(person);
+    setRecoveryBusyKey(key);
+    setManualCopies((current) => {
+      if (!(key in current)) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+    const existing = person.recovery_link;
+    const linkPromise = existing
+      ? Promise.resolve(existing)
+      : mintRecordRecoveryLink(
+          projectPath,
+          targetSession.session_id,
+          participantId,
+        );
+    const textPromise = linkPromise.then((link) =>
+      recoveryInstructions(name, link.url),
+    );
+    // Start the clipboard write synchronously inside the click gesture.
+    const copying = copyWhenReady(textPromise);
+    let text: string;
+    try {
+      text = await textPromise;
+    } catch (e) {
+      copying.catch(() => undefined);
+      announceStatus(
+        `Could not create a recovery link for ${name}: ${e instanceof Error ? e.message : "try again"}`,
+        { tone: "error" },
+      );
+      setRecoveryBusyKey(null);
+      return;
+    }
+    if (!existing) {
+      refreshLastSession();
+    }
+    try {
+      await copying;
+      announceStatus(`Recovery link copied for ${name}.`);
+    } catch {
+      setManualCopies((current) => ({ ...current, [key]: text }));
+      announceStatus(
+        `Recovery link ready for ${name}, but copying was blocked. Copy it from the card.`,
+        { tone: "error" },
+      );
+    } finally {
+      setRecoveryBusyKey(null);
+    }
+  };
+  const revokeRecoveryLink = async (
+    targetSession: RecordSessionSummary,
+    participantId: string,
+  ) => {
+    const person = targetSession.participants.find(
+      (p) => p.participant_id === participantId,
+    );
+    const key = `${targetSession.session_id}:${participantId}`;
+    if (!person || !projectPath || recoveryBusyKey === key) {
+      return;
+    }
+    const name = recoveryName(person);
+    setRecoveryBusyKey(key);
+    try {
+      await revokeRecordRecoveryLink(
+        projectPath,
+        targetSession.session_id,
+        participantId,
+      );
+      setManualCopies((current) => {
+        if (!(key in current)) return current;
+        const next = { ...current };
+        delete next[key];
+        return next;
+      });
+      refreshLastSession();
+      announceStatus(`Recovery link revoked for ${name}.`);
+    } catch (e) {
+      announceStatus(
+        `Could not revoke the recovery link for ${name}: ${e instanceof Error ? e.message : "try again"}`,
+        { tone: "error" },
+      );
+    } finally {
+      setRecoveryBusyKey(null);
+    }
+  };
+  const resolveConflict = async (
+    targetSession: RecordSessionSummary,
+    participantId: string,
+    mode: LandConflictMode,
+  ) => {
+    const person = targetSession.participants.find(
+      (p) => p.participant_id === participantId,
+    );
+    const key = `${targetSession.session_id}:${participantId}`;
+    if (!person || !projectPath || recoveryBusyKey === key) {
+      return;
+    }
+    const name = recoveryName(person);
+    setRecoveryBusyKey(key);
+    try {
+      const result = await landHostRecordSession(
+        projectPath,
+        targetSession.session_id,
+        { conflictMode: mode, participantId },
+      );
+      await refreshDocumentProject(projectPath).catch(() => undefined);
+      refreshLastSession();
+      if (result.conflicts.length > 0) {
+        announceStatus(
+          `Could not place ${name}'s recording: a conflict still remains.`,
+          { tone: "error" },
+        );
+      } else if (mode === "replace") {
+        announceStatus(`Replaced ${name}'s partial audio on the timeline.`);
+      } else if (mode === "add") {
+        announceStatus(`Added ${name}'s recording alongside the timeline.`);
+      } else {
+        announceStatus(`Placed ${name}'s recording on the timeline.`);
+      }
+    } catch (e) {
+      announceStatus(
+        `Could not place ${name}'s recording: ${e instanceof Error ? e.message : "try again"}`,
+        { tone: "error" },
+      );
+    } finally {
+      setRecoveryBusyKey(null);
+    }
+  };
   const reviewPickup = async (suggestionId: string) => {
     useDawStore.getState().setPendingReviewItem(sessionItemId(suggestionId));
     const opened = await executePointerCommand("stage.review", {
@@ -782,6 +938,65 @@ function RecordStageBody({
       />
     ) : null;
 
+  const endedCards: EndedSessionCardProps[] = displayedSessions.map(
+    (cardSession) => {
+      const cardMovable = cardSession.landed
+        ? movableParticipants(
+            clipTracks,
+            cardSession.session_id,
+            cardSession.participants.map((p) => p.participant_id),
+          )
+        : undefined;
+      const cardHandoff = cardSession.landed
+        ? sessionHandoff(clipTracks, cardSession.session_id)
+        : null;
+      const cardPickup =
+        (project?.session_suggestions ?? []).find(
+          (s) => s.session_id === cardSession.session_id,
+        ) ?? null;
+      const prefix = `${cardSession.session_id}:`;
+      const cardManualCopies: Record<string, string> = {};
+      for (const [key, value] of Object.entries(manualCopies)) {
+        if (key.startsWith(prefix)) {
+          cardManualCopies[key.slice(prefix.length)] = value;
+        }
+      }
+      const cardBusyId = recoveryBusyKey?.startsWith(prefix)
+        ? recoveryBusyKey.slice(prefix.length)
+        : null;
+      return {
+        session: cardSession,
+        trackNames,
+        tracks: projectTracks,
+        movable: cardMovable,
+        busy: remapBusy,
+        onRemap: (participantId, trackId) =>
+          void remap(cardSession, participantId, trackId),
+        onNewTrack: (participantId) =>
+          void newTrack(cardSession, participantId),
+        onEdit: cardHandoff ? () => void editSession(cardHandoff) : undefined,
+        onReviewPickup: cardPickup
+          ? () => void reviewPickup(cardPickup.id)
+          : undefined,
+        onRename: (name) => void rename(cardSession, name),
+        hasClips: cardHandoff !== null,
+        tunnel,
+        tunnelPending,
+        recoveryBusyId: cardBusyId,
+        manualCopyByParticipant:
+          Object.keys(cardManualCopies).length > 0
+            ? cardManualCopies
+            : undefined,
+        onCopyRecoveryLink: (participantId) =>
+          void copyRecoveryLink(cardSession, participantId),
+        onRevokeRecoveryLink: (participantId) =>
+          void revokeRecoveryLink(cardSession, participantId),
+        onResolveConflict: (participantId, mode) =>
+          void resolveConflict(cardSession, participantId, mode),
+      };
+    },
+  );
+
   return (
     <RecordStageView
       shell={shell}
@@ -793,16 +1008,7 @@ function RecordStageBody({
       transportError={room.transportError}
       room={roomProps}
       lastSession={lastSession}
-      trackNames={trackNames}
-      tracks={projectTracks}
-      movable={movable}
-      remapBusy={remapBusy}
-      onRemap={(participantId, trackId) => void remap(participantId, trackId)}
-      onNewTrack={(participantId) => void newTrack(participantId)}
-      onEdit={() => void editSession()}
-      onReviewPickup={pickup ? () => void reviewPickup(pickup.id) : undefined}
-      onRename={(name) => void rename(name)}
-      hasClips={handoff !== null}
+      endedCards={endedCards}
       storage={
         <StorageHeadroomWarning
           visible={state === "lobby" || state === "stopped"}

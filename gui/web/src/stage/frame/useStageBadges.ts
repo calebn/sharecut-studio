@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from "react";
 import { shallow } from "zustand/shallow";
 import {
+  anyNeedsAttention,
   useHostRoomSelector,
   useMutedSpeech,
   useRecordHostStore,
@@ -74,6 +75,7 @@ function stageBadges(
 
 export function useStageBadges(): Partial<Record<StageId, StageBadge>> {
   const onRecord = useDawStore((s) => s.stage === "record");
+  const currentProjectPath = useDawStore((s) => s.projectPath);
   const micLost = useHostRoomSelector(
     (room) => room?.micLossNeedsAttention ?? false,
     Object.is,
@@ -82,7 +84,13 @@ export function useStageBadges(): Partial<Record<StageId, StageBadge>> {
     (room) => room?.captureUnavailable || room?.noAudioNeedsAttention || false,
     Object.is,
   );
-  const recordAttention = !onRecord && (micLost || otherAttention);
+  const recoveryAttention = useRecordHostStore(
+    (s) =>
+      s.recoverySessionsProject === currentProjectPath &&
+      anyNeedsAttention(s.recoverySessions),
+  );
+  const recordAttention =
+    !onRecord && (micLost || otherAttention || recoveryAttention);
   const announceStatus = useDawStore((s) => s.announceStatus);
   const micLostAway = !onRecord && micLost;
   useEffect(() => {

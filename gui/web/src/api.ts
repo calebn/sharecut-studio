@@ -312,8 +312,10 @@ export {
   type SessionTakes,
 } from "./api/sessionTakes";
 export type {
+  HostLandConflict,
   HostRevoked,
   HostRevokeOptions,
+  HostSessionLand,
   RestoreRefusalCode,
 } from "./api/sharesRecord";
 export {
@@ -321,9 +323,11 @@ export {
   createHostShare,
   hostLandRecord,
   hostRecordUploadTransport,
+  landHostRecordSession,
   listHostShares,
   loadHostRecordSessions,
   loadHostRecordState,
+  mintRecordRecoveryLink,
   postHostRecordCommand,
   replaceHostRecordInvite,
   restoreHostRoom,
@@ -331,6 +335,7 @@ export {
   restoreRefusal,
   revokeHostRoom,
   revokeHostShare,
+  revokeRecordRecoveryLink,
 } from "./api/sharesRecord";
 export type { SplitSpeakersRequest } from "./api/speakerSplit";
 export { startSplitSpeakersJob } from "./api/speakerSplit";

@@ -32,6 +32,8 @@ export type RecordStageViewProps = {
   transportError: string | null;
   room: RoomViewProps | null;
   lastSession?: RecordSessionSummary | null;
+  /** Ended sessions to show as cards; when omitted, falls back to `lastSession` when no room is open. */
+  endedCards?: readonly EndedSessionCardProps[];
   trackNames?: ReadonlyMap<string, string>;
   tracks?: EndedSessionCardProps["tracks"];
   movable?: EndedSessionCardProps["movable"];
@@ -62,6 +64,7 @@ function createLabel(last: RecordSessionSummary | null | undefined): string {
 function EmptyRoom({
   lookup,
   lastSession,
+  endedCards,
   trackNames,
   tracks,
   movable,
@@ -81,6 +84,7 @@ function EmptyRoom({
   RecordStageViewProps,
   | "lookup"
   | "lastSession"
+  | "endedCards"
   | "trackNames"
   | "tracks"
   | "movable"
@@ -103,23 +107,31 @@ function EmptyRoom({
     </p>
   ) : null;
   if (lookup === "none") {
+    const cards: readonly EndedSessionCardProps[] =
+      endedCards !== undefined
+        ? endedCards
+        : lastSession
+          ? [
+              {
+                session: lastSession,
+                trackNames: trackNames ?? NO_TRACK_NAMES,
+                tracks,
+                movable,
+                busy: remapBusy,
+                onRemap,
+                onNewTrack,
+                onEdit,
+                onReviewPickup,
+                onRename,
+                hasClips,
+              },
+            ]
+          : [];
     return (
       <>
-        {lastSession ? (
-          <EndedSessionCard
-            session={lastSession}
-            trackNames={trackNames ?? NO_TRACK_NAMES}
-            tracks={tracks}
-            movable={movable}
-            busy={remapBusy}
-            onRemap={onRemap}
-            onNewTrack={onNewTrack}
-            onEdit={onEdit}
-            onReviewPickup={onReviewPickup}
-            onRename={onRename}
-            hasClips={hasClips}
-          />
-        ) : null}
+        {cards.map((card) => (
+          <EndedSessionCard key={card.session.session_id} {...card} />
+        ))}
         <section
           className="stage-host-section stage-host-record-empty"
           aria-labelledby="record-room"
@@ -187,6 +199,7 @@ export function RecordStageView({
   transportError,
   room,
   lastSession,
+  endedCards,
   trackNames,
   tracks,
   movable,
@@ -233,12 +246,18 @@ export function RecordStageView({
             {storage}
           </div>
           <RoomView {...room} embedded alertsInFrame />
+          {endedCards && endedCards.length > 0
+            ? endedCards.map((card) => (
+                <EndedSessionCard key={card.session.session_id} {...card} />
+              ))
+            : null}
           {more}
         </>
       ) : (
         <EmptyRoom
           lookup={lookup}
           lastSession={lastSession}
+          endedCards={endedCards}
           trackNames={trackNames}
           tracks={tracks}
           movable={movable}

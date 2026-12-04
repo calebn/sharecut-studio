@@ -31,7 +31,8 @@ Two layers: **Partner terms** (plain language) and **Schema map** (for people wh
 | **ShareCut Studio guest** | Full-ish timeline UI; every review role opens it |
 | **Proxy listen** | Short MP3 chunks for guest playback (faster than full WAVs) |
 | **Shared audio unavailable** | When audio is damaged on a live review link, the alert asks the guest to have the host check the link and offers **Retry**. |
-| **Needs attention** | Host pending edits and host/guest offline conflicts, as Check rows in the Review queue |
+| **Needs attention** | Host pending edits and host/guest offline conflicts, as Check rows in the Review queue; on an ended Record session, a received late recording held back by partial audio already on the timeline or a closed pickup (resolved in **Review** via **Add alongside** or confirmed **Replace**) |
+| **Recovery link** | A host-minted link for one guest's ended recording session (`Copy recovery link`, paired with `Revoke link`). Copies the link with instructions to open it in the same browser and device they recorded on and keep the page open while sending; warns when online sharing is off or unset |
 | **Offline queue** | Guest edits waiting until the network returns |
 | **Presence** | Who is in the session. Avatars show who is here, and remote pointer cursors appear over supported controls. Click an avatar to follow. |
 | **Follow** | Slave viewport (desktop/tablet) or listen-along with the phone playhead (starts at 0, holds the center once passed); Esc or local navigation (including keyboard seek) stops |
