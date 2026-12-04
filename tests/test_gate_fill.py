@@ -11,7 +11,8 @@ import numpy as np
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.engines.gate_fill import detect_gate_holes, fill_gate_holes
+from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.engines.gate_fill import GateHoles, detect_gate_holes, fill_gate_holes
 from podcast_mcp.engines.play_audit import track_render_hash
 from podcast_mcp.engines.room_tone import room_tone_source_id
 from podcast_mcp.engines.timeline_render import (
@@ -305,6 +306,33 @@ def test_a_track_with_a_room_floor_and_no_digital_silence_has_no_holes(tmp_path:
     _write_wav(path, floor)
 
     assert detect_gate_holes(path).spans == ()
+
+
+def test_gate_hole_requires_an_all_channel_zero_frame_across_chunks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "guest.wav"
+    path.touch()
+    near_zero = 2.0**-20
+    samples = np.full((1500, 2), 0.25, dtype=np.float32)
+    samples[:5] = 0.0
+    samples[10:410] = near_zero
+    samples[420:820] = near_zero
+    samples[540, 0] = samples[541, 1] = 0.0
+    samples[830:1230] = near_zero
+    samples[930] = 0.0
+    samples[1390:] = 0.0
+    chunks = (samples[a:b] for a, b in pairwise((0, 160, 500, 930, 931, 1100, 1500)))
+    monkeypatch.setattr(FFmpegEngine, "stream_pcm_f32", lambda self, path: (SR, 2, chunks))
+
+    assert detect_gate_holes(path) == GateHoles(
+        sample_rate=SR,
+        channels=2,
+        frames=1500,
+        live=(5, 1390),
+        bounds=((830, 1230),),
+        lsb=near_zero,
+    )
 
 
 # --- fill sources, in order -------------------------------------------------------

@@ -209,7 +209,6 @@ def _detect(path: Path, revision: FileRevision) -> GateHoles:
             magnitude = np.abs(block[block != 0.0])
             lsb = min(lsb, float(magnitude.min())) if magnitude.size else lsb
             silent = np.all(np.abs(block) < SILENT_AMPLITUDE, axis=1)
-            zeros = np.concatenate(([0], np.cumsum(np.all(block == 0.0, axis=1))))
             live = np.flatnonzero(~silent)
             if live.size:
                 first_live = pos + int(live[0]) if first_live is None else first_live
@@ -219,13 +218,16 @@ def _detect(path: Path, revision: FileRevision) -> GateHoles:
                 if edges[i] > 0:
                     in_run, run_start, run_zero = True, pos + i, False
                     continue
-                run_zero = run_zero or zeros[i] > zeros[max(run_start - pos, 0)]
+                run_end = pos + i
                 interior = first_live is not None and first_live < run_start
-                if interior and run_zero and pos + i - run_start >= min_len:
-                    bounds.append((run_start, pos + i))
+                if interior and run_end - run_start >= min_len:
+                    start = max(run_start - pos, 0)
+                    if run_zero or np.all(block[start:i] == 0.0, axis=1).any():
+                        bounds.append((run_start, run_end))
                 in_run = False
-            if in_run:
-                run_zero = run_zero or zeros[-1] > zeros[max(run_start - pos, 0)]
+            if in_run and not run_zero:
+                start = max(run_start - pos, 0)
+                run_zero = bool(np.all(block[start:] == 0.0, axis=1).any())
             pos += block.shape[0]
     return GateHoles(
         sample_rate=sr,
