@@ -30,6 +30,8 @@ from podcast_mcp.models import (
     RoomToneFill,
 )
 
+REGION_TOUCH_SEC = 1e-6
+
 _RangeMute = TypeVar("_RangeMute", ClipMuteRegion, ClipOffSpeakerMuteRegion)
 
 
@@ -40,7 +42,9 @@ def range_mute_regions(
     region_type: type[_RangeMute],
     existing: Sequence[_RangeMute],
 ) -> list[_RangeMute]:
-    spans = map_timeline_spans_over_clips([clip], [(start, end)], merge_gap=0.0)
+    # Plan the same boundaries the ordinary writer and its Restore receipt will keep.
+    merge_gap = REGION_TOUCH_SEC if region_type is ClipMuteRegion else 0.0
+    spans = map_timeline_spans_over_clips([clip], [(start, end)], merge_gap=merge_gap)
     if not spans:
         return []
     bounds = region_type(start_s=float(spans[0][0]), end_s=float(spans[-1][1]))
@@ -153,7 +157,7 @@ def merge_mute_regions(regions: list[ClipMuteRegion]) -> list[ClipMuteRegion]:
         if (
             region.fill == prev.fill
             and region.gain_db == prev.gain_db
-            and region.start_s <= prev.end_s + 1e-6
+            and region.start_s <= prev.end_s + REGION_TOUCH_SEC
         ):
             last = region if region.end_s > prev.end_s else prev
             merged[-1] = prev.model_copy(
@@ -218,7 +222,6 @@ def muted_source_spans(project: EpisodeProject) -> dict[str, list[ClipMuteRegion
 
 
 REGION_MATCH_SEC = 1e-3
-REGION_TOUCH_SEC = 1e-6
 
 
 def same_region_span(a_start: float, a_end: float, b_start: float, b_end: float) -> bool:
