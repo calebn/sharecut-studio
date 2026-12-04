@@ -588,13 +588,15 @@ def _created_at(location: Path, conn: sqlite3.Connection) -> Iterator[WorkspaceR
 
 
 @contextmanager
-def creation(path: Path, *, timeout: float = _DEFAULT_TIMEOUT) -> Iterator[WorkspaceRef]:
+def creation(
+    path: Path, *, timeout: float = _DEFAULT_TIMEOUT, require_absent: bool = False
+) -> Iterator[WorkspaceRef]:
     location = _location(path)
-    with (
-        _exclusive_paths((location,), timeout=timeout) as connections,
-        _created_at(location, connections[location]) as ref,
-    ):
-        yield ref
+    with _exclusive_paths((location,), timeout=timeout) as connections:
+        if require_absent and location.exists():
+            raise FileExistsError(location)
+        with _created_at(location, connections[location]) as ref:
+            yield ref
 
 
 def reserve_workspace_directory(path: Path, *, timeout: float = _DEFAULT_TIMEOUT) -> None:

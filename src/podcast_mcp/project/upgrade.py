@@ -20,6 +20,7 @@ from podcast_mcp.models.project_format import (
 from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.project_state import project_commit_lock
+from podcast_mcp.util.workspace_admission import creation
 
 
 @dataclass(frozen=True)
@@ -46,10 +47,7 @@ def upgrade_workspace(project_file: Path, output_dir: Path) -> UpgradeResult:
     source_dir = project_file.parent.resolve()
     target = output_dir.resolve()
     if target.exists() or target.is_relative_to(source_dir) or source_dir.is_relative_to(target):
-        raise CodedValueError(
-            "--output must be a new directory outside the source workspace",
-            code="upgrade_output_invalid",
-        )
+        raise _invalid_output()
     target.parent.mkdir(parents=True, exist_ok=True)
     staging = target.parent / f".{target.name}.upgrading-{uuid.uuid4().hex[:8]}"
     lock_key = EpisodeProject.create(source_dir.name, str(source_dir))
@@ -64,11 +62,22 @@ def upgrade_workspace(project_file: Path, output_dir: Path) -> UpgradeResult:
             creation_mode=0o666,
         )
         load_project(staging / EPISODE_PROJECT_FILENAME)
-        staging.rename(target)
+        try:
+            with creation(target, require_absent=True):
+                staging.rename(target)
+        except FileExistsError as exc:
+            raise _invalid_output() from exc
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
     return UpgradeResult(target / EPISODE_PROJECT_FILENAME, from_version, SUPPORTED_PROJECT_VERSION)
+
+
+def _invalid_output() -> CodedValueError:
+    return CodedValueError(
+        "--output must be a new directory outside the source workspace",
+        code="upgrade_output_invalid",
+    )
 
 
 def _upgrade_document(data: dict[str, Any], project_file: Path) -> str:
