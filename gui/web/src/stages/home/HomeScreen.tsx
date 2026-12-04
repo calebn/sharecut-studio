@@ -416,8 +416,10 @@ export function HomeScreen() {
     const problem = models.tools.versionProblem;
     if (desktop) {
       noToolsNotice = NO_TOOLS_DESKTOP;
-    } else if (!models.onPhone && problem) {
-      noToolsNotice = versionProblemSentence(problem);
+    } else if (problem) {
+      noToolsNotice = versionProblemSentence(problem, {
+        onPhone: models.onPhone,
+      });
     } else {
       noToolsNotice = NO_TOOLS;
     }

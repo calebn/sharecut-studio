@@ -2110,10 +2110,35 @@ describe("HomeScreen", () => {
         expect(create).not.toHaveBeenCalled();
       });
 
-      it("keeps the existing Import refusal on an iPhone", async () => {
+      it.each(["Import audio", "Record"])(
+        "%s names the incompatible app build version on an iPhone",
+        async (action) => {
+          tauri.on = true;
+          const user = userEvent.setup();
+          const models = { ...noTools(wrongVersion), onPhone: true };
+          rtlRender(
+            <ModelsContext.Provider value={models}>
+              <HomeScreen />
+            </ModelsContext.Provider>,
+          );
+          await user.click(
+            await screen.findByRole("button", {
+              name: new RegExp(`^${action}`),
+            }),
+          );
+          const alert = await screen.findByRole("alert");
+          expect(alert).toHaveTextContent(
+            "This app build has FFmpeg 8.0.1, but ShareCut needs 9.0.2 or a later 9.x.",
+          );
+          expect(alert).not.toHaveTextContent(/computer/);
+          expect(create).not.toHaveBeenCalled();
+        },
+      );
+
+      it("keeps the existing Import refusal on an iPhone without a version problem", async () => {
         tauri.on = true;
         const user = userEvent.setup();
-        const models = { ...noTools(wrongVersion), onPhone: true };
+        const models = { ...noTools(), onPhone: true };
         rtlRender(
           <ModelsContext.Provider value={models}>
             <HomeScreen />

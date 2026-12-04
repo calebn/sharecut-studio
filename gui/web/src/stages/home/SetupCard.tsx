@@ -31,7 +31,7 @@ export type SetupCardProps = {
   detail?: string;
   /** The download size in words: "about 2 GB". */
   sizeLabel: string;
-  /** Why the tools are unusable when they run but are the wrong release; the browser card says it instead of "Reinstall". */
+  /** Why the tools are unusable when they run but are the wrong release; the browser and iPhone cards say it instead of "Reinstall". */
   versionProblem?: VersionProblem;
   onPhone?: boolean;
   desktop?: boolean;
@@ -45,6 +45,7 @@ export type SetupCardProps = {
 const TITLE = "Get ShareCut ready";
 const CHECK_FAILED = "Couldn't check what's installed.";
 const TOOLS_MISSING = "Audio tools are missing.";
+const TOOLS_WRONG_VERSION = "Audio tools need a compatible version.";
 const DESKTOP_TOOLS_MISSING = "ShareCut's audio tools are missing.";
 const TOOLS_GUIDE =
   "https://github.com/calebn/sharecut-studio/blob/main/docs/setup.md#acquire-the-pinned-ffmpeg-pair";
@@ -118,9 +119,10 @@ function NotNowMenu({ onNotNow }: Pick<SetupCardProps, "onNotNow">) {
  * The Setup card on Home: one download that makes transcription work. Needed
  * offers Get ready and Choose…; the other states are one StatusRow. Missing audio
  * tools offer no download: the packaged desktop app says to download it again,
- * an iPhone to reinstall, and a browser or source install links the setup
- * guide and, for a wrong FFmpeg release, names the versions. Raw error text never shows: the caller logs it for the Help
- * diagnostics bundle.
+ * an iPhone to reinstall (or names the incompatible versions without a guide link),
+ * and a browser or source install links the setup guide and, for a wrong FFmpeg
+ * release, names the versions. Raw error text never shows: the caller logs it
+ * for the Help diagnostics bundle.
  */
 function SetupBody({
   state,
@@ -192,8 +194,8 @@ function SetupBody({
   if (state === "tools-missing") {
     const showGuide = !desktop && !onPhone;
     const versionDetail =
-      showGuide && versionProblem
-        ? versionProblemSentence(versionProblem)
+      !desktop && versionProblem
+        ? versionProblemSentence(versionProblem, { onPhone })
         : null;
     return (
       <Card title={TITLE}>
@@ -203,7 +205,7 @@ function SetupBody({
             desktop
               ? DESKTOP_TOOLS_MISSING
               : versionDetail
-                ? "Audio tools need a compatible version."
+                ? TOOLS_WRONG_VERSION
                 : TOOLS_MISSING
           }
           detail={
@@ -256,7 +258,12 @@ function SetupBody({
 /** A card that changes later for another reason is not the Cancel the person pressed. */
 const CANCEL_FOCUS_MS = 5000;
 
-function SetupStatus({ state, desktop, detail }: SetupCardProps) {
+function SetupStatus({
+  state,
+  desktop,
+  detail,
+  versionProblem,
+}: SetupCardProps) {
   const [message, setMessage] = useState("");
   const wasChecking = useRef(false);
   useEffect(() => {
@@ -283,7 +290,13 @@ function SetupStatus({ state, desktop, detail }: SetupCardProps) {
     wasChecking.current = false;
     switch (state) {
       case "tools-missing":
-        setMessage(desktop ? DESKTOP_TOOLS_MISSING : TOOLS_MISSING);
+        setMessage(
+          desktop
+            ? DESKTOP_TOOLS_MISSING
+            : versionProblem
+              ? TOOLS_WRONG_VERSION
+              : TOOLS_MISSING,
+        );
         break;
       case "tools-unsupported":
         setMessage(detail ?? NOT_ON_THIS_DEVICE);
@@ -297,7 +310,7 @@ function SetupStatus({ state, desktop, detail }: SetupCardProps) {
       default:
         setMessage("");
     }
-  }, [state, desktop, detail]);
+  }, [state, desktop, detail, versionProblem]);
   return (
     <p className="sr-only" role="status">
       {message}

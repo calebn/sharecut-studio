@@ -488,18 +488,43 @@ def test_a_cache_key_reads_the_native_build_id_once(
 
 
 @pytest.mark.parametrize(
-    "build_id",
-    [b"9.0.1+abcd", b"8.1.0+abcd", b"10.0.0+abcd", b"dev+abcd", b"dev-9.0.2+abcd"],
-    ids=["below-minimum", "older-major", "newer-major", "no-version", "version-not-leading"],
+    ("build_id", "parsed_version"),
+    [
+        (b"9.0.1+abcd", (9, 0, 1)),
+        (b"8.1.0+abcd", (8, 1, 0)),
+        (b"10.0.0+abcd", (10, 0, 0)),
+        (b"dev+abcd", None),
+        (b"dev-9.0.2+abcd", None),
+        (b"0.0.0+abcd", None),
+    ],
+    ids=[
+        "below-minimum",
+        "older-major",
+        "newer-major",
+        "no-version",
+        "version-not-leading",
+        "zero-version",
+    ],
 )
 def test_a_build_id_outside_the_ffmpeg_policy_leaves_the_pair_unavailable(
-    host: None, monkeypatch: pytest.MonkeyPatch, build_id: bytes
+    host: None,
+    monkeypatch: pytest.MonkeyPatch,
+    build_id: bytes,
+    parsed_version: tuple[int, int, int] | None,
 ) -> None:
     from podcast_mcp.services.support import doctor
 
     fake = _link(monkeypatch, build_id=build_id)
     with process.using_in_process_backend(NativeFFmpegBackend(fake)):
         assert binaries.in_process_problem() == binaries.IN_PROCESS_UNSUPPORTED_BUILD
+        hint, vp = binaries.in_process_diagnosis()
+        assert hint == binaries.IN_PROCESS_UNSUPPORTED_BUILD
+        if parsed_version is None:
+            assert vp is None
+        else:
+            assert isinstance(vp, binaries.FFmpegVersionProblem)
+            assert vp.kind == "unsupported"
+            assert vp.found == {"ffmpeg": parsed_version, "ffprobe": None}
         assert binaries.IN_PROCESS_PAIR.is_available() is False
         info = doctor.ffmpeg_probe_info()["ffmpeg"]
         assert info["ok"] is False
@@ -516,6 +541,7 @@ def test_doctor_reports_the_linked_build_id_for_both_tools(
     fake = _link(monkeypatch, build_id=build_id)
     with process.using_in_process_backend(NativeFFmpegBackend(fake)):
         assert binaries.in_process_problem() is None
+        assert binaries.in_process_diagnosis() == (None, None)
         info = doctor.ffmpeg_probe_info()
     assert info["ffmpeg"]["ok"] is True
     assert info["ffmpeg"]["build_id"] == build_id.decode()

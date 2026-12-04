@@ -1694,3 +1694,47 @@ def test_an_unreadable_ffmpeg_release_keeps_the_reinstall_line(
 
     assert tool["state"] == "missing"
     assert tool["version_problem"] is None
+
+
+def test_in_process_unsupported_build_reports_versions_and_policy_override(monkeypatch) -> None:
+    import json
+    from dataclasses import replace
+
+    from podcast_mcp.services.pipeline import bootstrap as boot
+    from podcast_mcp.util import binaries, host_platform, native_ffmpeg, process
+
+    class _Backend:
+        pass
+
+    monkeypatch.setattr(native_ffmpeg, "is_available", lambda: True)
+    monkeypatch.setattr(native_ffmpeg, "build_id", lambda: "9.1.0+deadbeef")
+    monkeypatch.setattr(
+        boot, "model_status", lambda *_a, **_k: {"id": "whisper", "state": "installed"}
+    )
+    real = boot.ffmpeg_policy()
+
+    def override():
+        return {**real, "minimum_version": [9, 3, 1]}
+
+    monkeypatch.setattr(boot, "ffmpeg_policy", override)
+    monkeypatch.setattr(binaries, "ffmpeg_policy", override)
+
+    with (
+        host_platform.using(replace(host_platform.IOS, media_tools="in_process")),
+        process.using_in_process_backend(_Backend()),  # type: ignore[arg-type]
+    ):
+        tool = boot.component_status()["tools"]["ffmpeg"]
+
+    assert tool == {
+        "state": "missing",
+        "source": "in_process",
+        "hint": binaries.IN_PROCESS_UNSUPPORTED_BUILD,
+        "version_problem": {
+            "kind": "unsupported",
+            "found": {"ffmpeg": "9.1.0", "ffprobe": None},
+            "needed": "9.3.1",
+        },
+    }
+    wire = json.dumps(tool["version_problem"])
+    assert "deadbeef" not in wire
+    assert "/" not in wire and "\\" not in wire

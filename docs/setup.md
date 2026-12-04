@@ -235,7 +235,7 @@ under its new name; **Remove** frees both folders.
 `hint` and a `bootstrap` command. A pin mismatch (Whisper, word aligner or speaker model) is `update_needed`, the
 mismatch is the `hint`, and the `--upgrade` `bootstrap` command names the model. The bootstrap route
 lists the records as `models`, in registry order, and puts FFmpeg under `tools.ffmpeg`
-(`state`, `source`, `hint`, `version_problem`); `version_problem` is `null` unless a discovered or explicit FFmpeg or FFprobe runs but is the wrong release (never for a bundle), then `{kind: "unsupported" | "mismatch", found: {ffmpeg, ffprobe}, needed}` with parsed versions only (for `unsupported`, a tool that is fine is `null`; for `mismatch` both versions are set) and no path; `ready` is FFmpeg plus every `required` model installed. The Pipeline
+(`state`, `source`, `hint`, `version_problem`); `version_problem` is `null` unless a discovered or explicit FFmpeg or FFprobe runs, or an in-process build reports a leading version outside the FFmpeg policy, and it is the wrong release (never for a desktop bundle or a non-versioned or unreadable build id), then `{kind: "unsupported" | "mismatch", found: {ffmpeg, ffprobe}, needed}` with parsed versions only (for `unsupported`, a tool that is fine or an in-process `ffprobe` is `null`; for `mismatch` both versions are set) and no path; `ready` is FFmpeg plus every `required` model installed. The Pipeline
 config `components` map is the same record keyed by id. `ok`, `pin_mismatch`, `required_for_first_run`,
 `opt_in` and the `components`, `default_components`, `optional_components` and `opt_in_components`
 lists are gone. `sharecut setup` prints `update needed` for an `update_needed` model.

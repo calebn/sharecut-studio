@@ -74,8 +74,8 @@ export function ModelsSheet({ open, onClose }: Props) {
               detail={
                 desktop
                   ? TOOLS_MISSING_DESKTOP_DETAIL
-                  : !onPhone && tools.versionProblem
-                    ? versionProblemSentence(tools.versionProblem)
+                  : tools.versionProblem
+                    ? versionProblemSentence(tools.versionProblem, { onPhone })
                     : TOOLS_MISSING_REINSTALL_DETAIL
               }
               action={
