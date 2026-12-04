@@ -1,4 +1,8 @@
-import type { LoudnessId, PipelineJobSnapshot } from "../types/pipeline";
+import type {
+  LoudnessId,
+  PartExportRange,
+  PipelineJobSnapshot,
+} from "../types/pipeline";
 import type { ExactRangeTarget } from "../types/project";
 import type { ExportDeliverablesRequest } from "../types/project.generated";
 import { type ExportEvidence, parseExportSettingsRead } from "./exportEvidence";
@@ -78,12 +82,6 @@ export type ExportFormats =
       NonNullable<ExportDeliverablesRequest["formats"]>[number]
     >[]
   | null;
-
-export type PartExportRange = {
-  readonly start: number;
-  readonly end: number;
-  readonly name?: string;
-};
 
 function exportPost(
   path: string,

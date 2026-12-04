@@ -158,7 +158,7 @@ describe("Export on the Deliver stage", () => {
     expect(server.exportRequests).toEqual([]);
   });
 
-  it("shows project-default Loudness and leaves Range and Saves to out", async () => {
+  it("shows project-default Loudness and Whole episode range without Saves to", async () => {
     render(<Host />);
     await ready();
     expect(
@@ -167,7 +167,11 @@ describe("Export on the Deliver stage", () => {
         { name: "Project default" },
       ),
     ).toHaveAttribute("aria-pressed", "true");
-    expect(screen.queryByRole("group", { name: "Range" })).toBeNull();
+    const range = within(screen.getByRole("group", { name: "Range" }));
+    expect(
+      range.getByRole("button", { name: "Whole episode" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(range.getByRole("button", { name: "Part…" })).toBeEnabled();
     expect(screen.queryByText(/Saves to/)).toBeNull();
     expect(
       screen.getByText(

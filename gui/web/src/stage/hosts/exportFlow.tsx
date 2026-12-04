@@ -16,7 +16,6 @@ import {
   readExportSettings,
   startExportJob,
 } from "../../api";
-import type { PartExportRange } from "../../api/exportJobs";
 import { answerQuestion, askConfirm, useAskStore } from "../../feedback/ask";
 import { useModelResume } from "../../models";
 import {
@@ -26,7 +25,7 @@ import {
 } from "../../stages/deliver/deliverLogic";
 import { useDawStore } from "../../state/dawStore";
 import { runAnnouncedJob } from "../../state/runAnnouncedJob";
-import type { LoudnessId } from "../../types/pipeline";
+import type { LoudnessId, PartExportRange } from "../../types/pipeline";
 import {
   ApiError,
   errorMessage,
