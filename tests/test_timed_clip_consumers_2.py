@@ -146,7 +146,7 @@ def test_an_insert_anchor_round_trips_before_and_after_the_step() -> None:
         _clip(),
         Clip(id="far", track_id="host", source_start=100, source_end=110, timeline_start=300),
     )
-    for at in (105.0, 110.0, 111.0, 112.0, 115.0, 125.0):
+    for at in (105.0, 110.0, 111.0, 112.0, 115.0, 122.0, 125.0):
         anchor = capture_insert_anchor(project, at)
         assert resolve_insert_anchor(project, anchor) == pytest.approx(at)
     after = capture_insert_anchor(project, 140.0)
@@ -351,10 +351,11 @@ def test_one_timed_clip_goes_through_the_remaining_readers_without_raising(tmp_p
     assert lane.session_span(23, 23.4) is not None
 
 
-def test_insert_anchor_is_stale_when_a_timing_step_skips_its_source() -> None:
+@pytest.mark.parametrize("source_sec", [30.0, 30.04])
+def test_insert_anchor_is_stale_when_a_timing_step_skips_its_source(source_sec: float) -> None:
     project = _project(_clip(timing=None))
-    anchor = capture_insert_anchor(project, 120.04)
-    assert anchor.source_sec == pytest.approx(30.04)
+    anchor = capture_insert_anchor(project, 90 + source_sec)
+    assert anchor.source_sec == pytest.approx(source_sec)
 
     project.clips = [_clip()]
     with pytest.raises(CodedValueError) as error:

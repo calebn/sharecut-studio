@@ -35,6 +35,22 @@ def _clip_anchor(
     )
 
 
+def _anchor_source_at(clip: Clip, at_sec: float) -> float:
+    if clip.timing is not None:
+        for src_a, _, tl_a in clip.virtual_pieces():
+            if abs(at_sec - tl_a) <= _EPS:
+                return src_a
+    return clip_source_at_timeline(clip, at_sec)
+
+
+def _plays_anchor_source(clip: Clip, source_sec: float) -> bool:
+    return any(
+        (src_a - _EPS if src_a == clip.source_start else src_a) <= source_sec
+        and (source_sec < src_b or (src_b == clip.source_end and source_sec <= src_b + _EPS))
+        for src_a, src_b, _ in clip.virtual_pieces()
+    )
+
+
 def capture_insert_anchor(project: EpisodeProject, at_sec: float) -> InsertAnchor:
     """What ``at_sec`` is anchored to on the dialogue tracks now.
 
@@ -48,7 +64,7 @@ def capture_insert_anchor(project: EpisodeProject, at_sec: float) -> InsertAncho
     for clip in clips:
         if clip.timeline_start - _EPS <= at_sec < clip.timeline_end - _EPS:
             return _clip_anchor(
-                clip, at_sec, side="before", source_sec=clip_source_at_timeline(clip, at_sec)
+                clip, at_sec, side="before", source_sec=_anchor_source_at(clip, at_sec)
             )
     earlier = [clip for clip in clips if clip.timeline_end <= at_sec + _EPS]
     if earlier:
@@ -75,7 +91,7 @@ def _range_anchor(
     if not options:
         return None
     clip, side = options[0]
-    source_sec = clip.source_end if side == "after" else clip_source_at_timeline(clip, at_sec)
+    source_sec = clip.source_end if side == "after" else _anchor_source_at(clip, at_sec)
     return InsertAnchor(
         kind="clip",
         at_sec=at_sec,
@@ -125,10 +141,7 @@ def resolve_insert_anchor(project: EpisodeProject, anchor: InsertAnchor) -> floa
     candidates = [
         clip
         for clip in clips_for_track(project, anchor.track_id)
-        if clip.source_id == anchor.source_id
-        and any(
-            src_a - _EPS <= source_sec <= src_b + _EPS for src_a, src_b, _ in clip.virtual_pieces()
-        )
+        if clip.source_id == anchor.source_id and _plays_anchor_source(clip, source_sec)
     ]
     if not candidates:
         raise _stale()
