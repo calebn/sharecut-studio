@@ -3,12 +3,53 @@ from __future__ import annotations
 import contextlib
 import os
 import secrets
+import unicodedata
 from collections.abc import Callable
 from pathlib import Path
 from typing import IO
 from zipfile import ZipFile
 
 from podcast_mcp.util import host_platform
+
+_MAX_TEMP_NAME_UTF8_BYTES = 180
+_MAX_TEMP_NAME_NFD_BYTES = 255
+
+
+def _temp_sibling_name(dest_name: str, token: str) -> str:
+    """Build a hidden sibling temp filename bounded within POSIX/macOS NAME_MAX."""
+    suffix = f".{token}.tmp"
+    if not dest_name:
+        return suffix
+    full = f".{dest_name}{suffix}"
+    if (
+        len(full.encode("utf-8")) <= _MAX_TEMP_NAME_UTF8_BYTES
+        and len(unicodedata.normalize("NFD", full).encode("utf-8")) <= _MAX_TEMP_NAME_NFD_BYTES
+    ):
+        return full
+
+    utf8_budget = _MAX_TEMP_NAME_UTF8_BYTES - 1 - len(suffix.encode("utf-8"))
+    nfd_budget = (
+        _MAX_TEMP_NAME_NFD_BYTES - 1 - len(unicodedata.normalize("NFD", suffix).encode("utf-8"))
+    )
+    if utf8_budget <= 0 or nfd_budget <= 0:
+        return suffix
+
+    prefix_chars: list[str] = []
+    utf8_used = 0
+    nfd_used = 0
+    for char in dest_name:
+        char_utf8 = len(char.encode("utf-8"))
+        char_nfd = len(unicodedata.normalize("NFD", char).encode("utf-8"))
+        if utf8_used + char_utf8 > utf8_budget or nfd_used + char_nfd > nfd_budget:
+            break
+        prefix_chars.append(char)
+        utf8_used += char_utf8
+        nfd_used += char_nfd
+
+    prefix = "".join(prefix_chars).rstrip(".")
+    if not prefix:
+        return suffix
+    return f".{prefix}{suffix}"
 
 
 def atomic_write(
@@ -31,7 +72,7 @@ def atomic_write(
 
     try:
         for _ in range(10):
-            candidate = dest.with_name(f".{dest.name}.{secrets.token_hex(8)}.tmp")
+            candidate = dest.with_name(_temp_sibling_name(dest.name, secrets.token_hex(8)))
             try:
                 with open(
                     candidate, "xb", opener=lambda path, flags: os.open(path, flags, creation_mode)
