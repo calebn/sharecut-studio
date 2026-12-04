@@ -7,13 +7,39 @@ import hmac
 import secrets
 import threading
 import time
+import weakref
 from collections.abc import Collection, Mapping
 from pathlib import Path
 
-from podcast_mcp.services.session_sync import connect_session_db, open_store_operation, store_access
+from podcast_mcp.services.app import normalize_workspace_path
+from podcast_mcp.services.session_sync import (
+    connect_session_db,
+    open_store_operation,
+    register_workspace_store,
+    store_access,
+)
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.sqlite_open import close_sqlite_connection, sqlite_connection_finalizer
 from podcast_mcp.util.workspace_admission import WorkspaceRef
+
+_PARTICIPANT_STORES_LOCK = threading.Lock()
+_LIVE_PARTICIPANT_STORES: weakref.WeakSet[RecordParticipantStore] = weakref.WeakSet()
+
+
+def close_participant_stores_under(workspace: Path) -> None:
+    """Close every live ``RecordParticipantStore`` owned under ``workspace``."""
+    root = normalize_workspace_path(workspace)
+    with _PARTICIPANT_STORES_LOCK:
+        candidates = list(_LIVE_PARTICIPANT_STORES)
+    for store in candidates:
+        store_root = (
+            normalize_workspace_path(store._workspace_ref.path)
+            if store._workspace_ref is not None
+            else None
+        )
+        if store_root == root or normalize_workspace_path(store.db_path).is_relative_to(root):
+            store.close()
+
 
 LEASE_TTL_NS = 7 * 24 * 60 * 60 * 1_000_000_000
 
@@ -49,6 +75,9 @@ class RecordParticipantStore:
             self._connection_finalizer = sqlite_connection_finalizer(
                 self, self._conn, lock=self._lock
             )
+        register_workspace_store(self, self._workspace_ref)
+        with _PARTICIPANT_STORES_LOCK:
+            _LIVE_PARTICIPANT_STORES.add(self)
 
     def close(self) -> None:
         with self._lock:

@@ -83,9 +83,16 @@ and sidecar work they already protected, including while older binaries are
 present. Older binaries and other accounts or machines do not participate in the
 admission protocol and must be absent for any later relocation rollout. The
 Windows relocation authority refuses known network roots, non-NTFS filesystems,
-and cross-volume destinations. The production Move implementation still uses its existing guards. Draining idle
-host-owned connections and wiring rename, repoint and rollback into Move are
-separate from admission.
+and cross-volume destinations. The production Move implementation still uses its existing guards. In-process
+generation-aware draining lives in `services/app/workspace_quiescence.py`
+(`WorkspaceQuiescenceCoordinator`), which fences new store opens, pins, watcher
+acquisitions, background warmups, and Studio host announcements behind a single
+monotonic deadline, waits for in-flight SQLite operations, background workers,
+the cross-process watcher, and idle record runtime handles to drain cleanly
+before closing SQLite connections (never force-closing active transactions or
+deleting WAL/SHM sidecars), and returns an idempotent `QuiescedWorkspace` handle
+(`resume_original`, `rebind`, `abort`). Wiring socket drain, rename, repoint,
+and rollback into production Move remains separate from Slice 1.
 
 Decided non-speech sounds extend the same store: `editorial.sound_actions` holds one
 `SoundActionRecord` (track, source, source-second span, `lower` or `leave`) per sound

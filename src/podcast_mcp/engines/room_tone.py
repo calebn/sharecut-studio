@@ -43,6 +43,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import os
 import threading
 import time
 from collections.abc import Callable, Sequence
@@ -69,6 +70,7 @@ from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, bool_runs, frame_rms_db_stream, rms_db
 from podcast_mcp.util.intervals import subtract_intervals
 from podcast_mcp.util.parallel import run_parallel
+from podcast_mcp.util.progress import CancelledProgress
 from podcast_mcp.util.project_state import FileRevision, file_revision, project_state_lock
 from podcast_mcp.util.tracks import track_audio_path
 from podcast_mcp.util.workspace_admission import WorkspaceRef, lease_worker, operation
@@ -412,11 +414,75 @@ def _pool_key(project: EpisodeProject, track_id: str) -> PoolKey | None:
     return (*own, tuple(sorted((*key, offset) for key, offset in peers)))
 
 
+def _norm_workspace(workspace: Path) -> Path:
+    return Path(os.path.normcase(workspace.resolve()))
+
+
 def forget_workspace_pools(workspace: Path) -> None:
     """Drop the pools remembered for audio under ``workspace`` (its folder moved)."""
+    root = _norm_workspace(workspace)
     with _POOLS_LOCK:
-        for key in [key for key in _POOLS if Path(key[0]).is_relative_to(workspace)]:
+        for key in [key for key in _POOLS if _norm_workspace(Path(key[0])).is_relative_to(root)]:
             del _POOLS[key]
+
+
+def pause_workspace_room_tone(workspace: Path, *, owner: int = 0) -> None:
+    """Suspend new room-tone pool scheduling and disk writes for ``workspace``."""
+    root = _norm_workspace(workspace)
+    with _POOLS_LOCK:
+        _PAUSED_WORKSPACES.setdefault(root, set()).add(owner)
+
+
+def resume_workspace_room_tone(workspace: Path, *, owner: int = 0) -> None:
+    """Re-enable room-tone pool scheduling for ``workspace`` once no owners pause it."""
+    root = _norm_workspace(workspace)
+    with _POOLS_LOCK:
+        owners = _PAUSED_WORKSPACES.get(root)
+        if owners is not None:
+            owners.discard(owner)
+            if not owners:
+                _PAUSED_WORKSPACES.pop(root, None)
+        _POOLS_DONE.notify_all()
+
+
+def clear_room_tone_pause_owner(owner: int) -> None:
+    """Drop every room-tone pause registered by ``owner`` (test/coordinator cleanup)."""
+    with _POOLS_LOCK:
+        for root in list(_PAUSED_WORKSPACES):
+            owners = _PAUSED_WORKSPACES[root]
+            owners.discard(owner)
+            if not owners:
+                _PAUSED_WORKSPACES.pop(root, None)
+        _POOLS_DONE.notify_all()
+
+
+def is_workspace_room_tone_paused(workspace: Path) -> bool:
+    """True while background room-tone scheduling is paused for ``workspace``."""
+    root = _norm_workspace(workspace)
+    with _POOLS_LOCK:
+        return bool(_PAUSED_WORKSPACES.get(root))
+
+
+def drain_workspace_room_tone(
+    workspace: Path,
+    *,
+    deadline: float,
+    cancel_check: Callable[[], bool] | None = None,
+) -> bool:
+    """Wait for all active background room-tone workers for ``workspace`` to exit before ``deadline``."""
+    root = _norm_workspace(workspace)
+    while True:
+        if cancel_check is not None and cancel_check():
+            raise CancelledProgress("cancelled while draining room-tone workers")
+        with _POOLS_LOCK:
+            threads = list(_WORKSPACE_WORKERS.get(root, ()))
+        if not threads:
+            return True
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return False
+        step = remaining if cancel_check is None else min(remaining, _DRAIN_CANCEL_STEP_SEC)
+        threads[0].join(timeout=step)
 
 
 def _remember_pool(key: PoolKey, pool: tuple[Sample, ...]) -> None:
@@ -542,6 +608,8 @@ def _record_room_tone_pool(project: EpisodeProject, track_id: str) -> tuple[Samp
     if any(x.speech_prob is None for x in pool):
         return None  # the detector went away mid-pick
     result = tuple(pool)
+    if is_workspace_room_tone_paused(Path(project.workspace_dir)):
+        return None
     record = _pool_record_path(project, key)
     try:
         if not Path(project.workspace_dir).is_dir():
@@ -560,6 +628,15 @@ def _record_room_tone_pool(project: EpisodeProject, track_id: str) -> tuple[Samp
 
 _PENDING_POOLS: set[PoolKey] = set()
 _POOLS_DONE = threading.Condition(_POOLS_LOCK)
+_PAUSED_WORKSPACES: dict[Path, set[int]] = {}
+_WORKSPACE_WORKERS: dict[Path, set[threading.Thread]] = {}
+_DRAIN_CANCEL_STEP_SEC = 0.05
+
+
+class _RoomTonePausedError(Exception):
+    """Internal signal that scheduling raced a workspace pause."""
+
+
 # Pools that could not be recorded (no voice detector, unreadable recording), with when:
 # a request does not start a thread for one of them again until this many seconds passed.
 _UNRECORDED: dict[PoolKey, float] = {}
@@ -679,6 +756,8 @@ def schedule_room_tone_pools(
     """
     if not Path(project.meta.workspace_dir).is_absolute():
         return 0
+    if is_workspace_room_tone_paused(project.workspace_path()):
+        return 0
     try:
         with operation(project.workspace_ref or project.workspace_path()) as workspace:
             return _queue_room_tone_pools(project, track_ids, owned=owned, workspace=workspace)
@@ -732,6 +811,8 @@ def _queue_room_tone_pools(
                 _release_pool(key)
                 released.add(key)
 
+        ws_key = _norm_workspace(workspace.path)
+
         def run() -> None:
             from podcast_mcp.util.process import low_priority
 
@@ -747,10 +828,37 @@ def _queue_room_tone_pools(
                 for _, key in claimed:
                     if key not in released:
                         _release_pool(key)
+                current_thread = threading.current_thread()
+                with _POOLS_LOCK:
+                    workers = _WORKSPACE_WORKERS.get(ws_key)
+                    if workers is not None:
+                        workers.discard(current_thread)
+                        if not workers:
+                            _WORKSPACE_WORKERS.pop(ws_key, None)
+                    _POOLS_DONE.notify_all()
 
         name = "+".join(track_id for track_id, _ in claimed)
         with lease_worker(workspace, run) as worker:
-            threading.Thread(target=worker, name=f"room-tone-pool-{name}", daemon=True).start()
+            thread = threading.Thread(target=worker, name=f"room-tone-pool-{name}", daemon=True)
+            with _POOLS_LOCK:
+                if ws_key in _PAUSED_WORKSPACES:
+                    raise _RoomTonePausedError
+                _WORKSPACE_WORKERS.setdefault(ws_key, set()).add(thread)
+            try:
+                thread.start()
+            except BaseException:
+                with _POOLS_LOCK:
+                    workers = _WORKSPACE_WORKERS.get(ws_key)
+                    if workers is not None:
+                        workers.discard(thread)
+                        if not workers:
+                            _WORKSPACE_WORKERS.pop(ws_key, None)
+                    _POOLS_DONE.notify_all()
+                raise
+    except _RoomTonePausedError:
+        for _, key in claimed:
+            _release_pool(key)
+        return 0
     except BaseException as exc:
         for _, key in claimed:
             _release_pool(key)

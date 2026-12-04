@@ -17,6 +17,7 @@ from podcast_mcp.services.session_sync import (
     cached_store,
     connect_session_db,
     open_store_operation,
+    register_workspace_store,
     store_access,
     sync_db_path,
 )
@@ -169,6 +170,7 @@ class RecordLiveCommentStore:
             self._connection_finalizer = sqlite_connection_finalizer(
                 self, self._conn, lock=self._lock
             )
+        register_workspace_store(self, self._workspace_ref)
 
     def close(self) -> None:
         with self._lock:
