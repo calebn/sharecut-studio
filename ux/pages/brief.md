@@ -37,7 +37,7 @@ Personas are **jobs**, not demographics.
 | **Goal** | Leave useful feedback without installing tooling |
 | **Fears** | “Am I allowed to edit?”; link dead because host laptop slept |
 | **Surface** | Review link `/r/{token}`. Every review role (Viewer, Commenter by default, Editor) opens ShareCut Studio guest |
-| **Scenario** | Phone: play review mix, leave a note at 11:02, optionally Suggest cut (Commenter link) |
+| **Scenario** | Phone: play the published review mix and leave a note at 11:02 (or suggest a cut on a live Commenter link without a published copy) |
 
 ### AI assistant — “Claude on the review link”
 
@@ -46,7 +46,7 @@ Personas are **jobs**, not demographics.
 | **Goal** | Same powers as the person the review link went to, via tools |
 | **Fears** | Over-privileged tools; silent failure when host is offline |
 | **Surface** | `{base}/mcp/{token}/mcp` (requires share `mcp`) |
-| **Scenario** | Host creates a Commenter link with **Allow AI assistants (MCP)** (CLI `--with-mcp`) and pastes its MCP URL into Claude; the assistant lists comments and suggests a cut |
+| **Scenario** | Host creates a Commenter link with **Allow AI assistants (MCP)** (CLI `--with-mcp`) and pastes its MCP URL into Claude; the assistant lists comments and adds notes on a published copy, or also suggests a cut on a live link without one |
 
 ### Local agent (Cursor, etc.)
 
@@ -62,7 +62,7 @@ Propose tighten/focus/transcript fixes via host MCP/CLI → same project file th
 | ASR wrong-mic / garbled names | Trust transcript enough to cut by words | Bleed suppressed; names fixed |
 | Episode feels slow | Tighten / focus without losing meaning | Dense dialogue, natural joins |
 | About to approve a cut | Hear before commit | Audition Full mix / Edited stems / Original around the decision |
-| Collaborator has no DAW | Review with others | Comments / actions; optional suggest or edit |
+| Collaborator has no DAW | Review with others | Comments / actions; optional suggest (live links without a published copy) or edit |
 | Ready to publish | Export for hosts | Masters with current edited-timeline SRT captions and Markdown transcripts. The Episode file section of Deliver offers the WAV master plus MP3, M4A (AAC) and FLAC, names the captions and transcripts' inclusion before starting, and lists all written files afterward. |
 
 ---
@@ -92,7 +92,7 @@ the [UI philosophy](https://github.com/calebn/sharecut-studio/blob/main/docs/ui-
 
 ## Speech-preserving bleed cleanup
 
-When automatic cleanup cannot verify a passage, the agent can offer a bounded mute for listening review. The host listens to the receiving microphone and mix, then approves or rejects the pending range. Listen for quiet speech, breaths and handling sounds before approval. Rendered pending previews and host processed playback include these mutes; guest source-proxy timeline playback currently omits them.
+When automatic cleanup cannot verify a passage, the agent can offer a bounded mute for listening review. The host listens to the receiving microphone and mix, then approves or rejects the pending range. Listen for quiet speech, breaths and handling sounds before approval. Rendered pending previews, host processed playback, and published review mixes (for approved mutes) include these mutes; live guest source-proxy timeline playback (Editor links and links without a published copy) currently omits them.
 
 The current CLI and agent workflow keeps each speaker's speech and uncertain audio
 intact. After transcript reconciliation, cleanup reduces only independently
@@ -161,7 +161,7 @@ Guest step flows: [Guest journeys](#/journeys).
 | Surface | Audience | Notes |
 |---------|----------|-------|
 | **ShareCut Studio host** | Editor | Full project; document commands + pipeline |
-| **ShareCut Studio guest** | Every review role | Role chip; role gates; proxy MP3 when available; no History/Pipeline |
+| **ShareCut Studio guest** | Every review role | Role chip; role gates; published review mix (Viewer/Commenter) or proxy MP3 when available (Editor and live links without a published copy); no History/Pipeline |
 | **CLI / MCP** | Agent + power user | Same domain services; not a parallel product |
 | **Remote MCP (share)** | Agent as guest | Same caps as the share; `{base}/mcp/{token}/mcp` |
 
