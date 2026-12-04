@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import sqlite3
 import struct
@@ -37,9 +38,15 @@ from podcast_mcp.services.collaboration.review_shares import create_share, revok
 from podcast_mcp.services.collaboration.share_registry import RECORD_REVIEW_VERSION_SENTINEL
 from podcast_mcp.services.document import (
     EditService,
+    approval_warm,
     cross_process_bridge,
     queue_room_tone_pools,
     warm_in_background,
+)
+from podcast_mcp.services.document.cross_process_sync import (
+    CrossProcessBridge,
+    CrossProcessWatcher,
+    _Plane,
 )
 from podcast_mcp.services.document_sync import (
     DocumentCommand,
@@ -956,3 +963,401 @@ def test_quiesced_workspace_lifecycle_methods_are_idempotent(tmp_path: Path) -> 
     assert coord.is_admitting(dest, generation=4)
     with pytest.raises(RuntimeError):
         q3.resume_original()
+
+
+# ---------------------------------------------------------------------------
+# Test 8: Concurrent watcher start, mid-baseline quiesce, and warmer start-under-lock
+# ---------------------------------------------------------------------------
+
+
+def test_concurrent_bridge_acquire_serializes_watcher_start_without_double_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    ep = _make_episode(tmp_path, "concurrent_acquire")
+    ws_dir = ep.parent
+    ws = ProjectWorkspace.open(ep)
+    key = str(ws.project.workspace_path())
+    bridge = CrossProcessBridge(interval=0.05)
+
+    real_baseline = _Plane.baseline
+    in_baseline = threading.Event()
+    release_baseline = threading.Event()
+    baseline_calls = 0
+    baseline_lock = threading.Lock()
+
+    def paused_baseline(self: _Plane) -> None:
+        nonlocal baseline_calls
+        with baseline_lock:
+            baseline_calls += 1
+        if self.name == "session":
+            in_baseline.set()
+            assert release_baseline.wait(_BARRIER_WAIT_SEC)
+        real_baseline(self)
+
+    monkeypatch.setattr(_Plane, "baseline", paused_baseline)
+
+    leases: list[Any] = [None, None]
+    errors: list[BaseException] = []
+
+    def acquire_slot(slot: int) -> None:
+        try:
+            leases[slot] = bridge.acquire(ws)
+        except BaseException as exc:  # pragma: no cover - asserted empty
+            errors.append(exc)
+
+    t1 = threading.Thread(target=acquire_slot, args=(0,), name="test-acquire-1")
+    t2 = threading.Thread(target=acquire_slot, args=(1,), name="test-acquire-2")
+
+    with caplog.at_level(logging.WARNING):
+        try:
+            t1.start()
+            assert in_baseline.wait(_BARRIER_WAIT_SEC)
+
+            with bridge._lock:
+                watcher = bridge._entries[key].watcher
+            real_wait = watcher._start_cond.wait
+            second_waiting = threading.Event()
+
+            def spy_wait(timeout: float | None = None) -> bool:
+                second_waiting.set()
+                return real_wait(timeout=timeout)
+
+            monkeypatch.setattr(watcher._start_cond, "wait", spy_wait)
+
+            t2.start()
+            assert second_waiting.wait(_BARRIER_WAIT_SEC)
+            assert t1.is_alive()
+            assert t2.is_alive()
+
+            release_baseline.set()
+            t1.join(_BARRIER_WAIT_SEC)
+            t2.join(_BARRIER_WAIT_SEC)
+
+            assert not t1.is_alive()
+            assert not t2.is_alive()
+            assert errors == []
+            assert not any("Could not watch" in rec.message for rec in caplog.records)
+            assert baseline_calls == 2
+            assert leases[0] is not None and leases[0]._watcher is watcher
+            assert leases[1] is not None and leases[1]._watcher is watcher
+            assert watcher.is_alive()
+            assert bridge.watching(key)
+
+            leases[0].release()
+            assert bridge.watching(key)
+            assert watcher.is_alive()
+
+            leases[1].release()
+            assert not bridge.watching(key)
+            assert not watcher.is_alive()
+
+            norm_ws = normalize_workspace_path(ws_dir)
+            with session_log._STORE_CACHE_LOCK:
+                leaked_pins = [
+                    p
+                    for p in session_log._PINNED_STORES
+                    if normalize_workspace_path(p).is_relative_to(norm_ws)
+                ]
+            assert leaked_pins == []
+        finally:
+            release_baseline.set()
+            for lease in leases:
+                if lease is not None:
+                    lease.release()
+            bridge.stop_all()
+
+
+def test_watcher_start_quiescing_mid_baseline_cleans_up_entry_and_store_pin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ep = _make_episode(tmp_path, "mid_baseline_quiesce")
+    ws_dir = ep.parent
+    ws = ProjectWorkspace.open(ep)
+    key = str(ws.project.workspace_path())
+    bridge = CrossProcessBridge(interval=0.05)
+    coord = WorkspaceQuiescenceCoordinator()
+
+    real_baseline = _Plane.baseline
+    in_baseline = threading.Event()
+    release_baseline = threading.Event()
+
+    def paused_baseline(self: _Plane) -> None:
+        if self.name == "session" and not in_baseline.is_set():
+            in_baseline.set()
+            assert release_baseline.wait(_BARRIER_WAIT_SEC)
+        real_baseline(self)
+
+    monkeypatch.setattr(_Plane, "baseline", paused_baseline)
+
+    lease_box: list[Any] = []
+    acquire_errors: list[BaseException] = []
+
+    def run_acquire() -> None:
+        try:
+            lease_box.append(bridge.acquire(ws))
+        except BaseException as exc:  # pragma: no cover - asserted empty
+            acquire_errors.append(exc)
+
+    drain_entered = threading.Event()
+    release_participant = threading.Event()
+    cancelled = threading.Event()
+    reg = coord.register_participant(
+        ws_dir,
+        _BarrierParticipant(
+            "hold-before-bridge-drain",
+            on_request=lambda _t: drain_entered.set(),
+            release_event=release_participant,
+        ),
+    )
+
+    drain_outcome: list[Any] = []
+
+    def run_drain() -> None:
+        try:
+            coord.prepare_and_drain(
+                ws_dir,
+                timeout_sec=_BARRIER_WAIT_SEC,
+                cancel_check=cancelled.is_set,
+            )
+        except QuiesceRefused as exc:
+            drain_outcome.append(exc)
+
+    acquire_thread = threading.Thread(target=run_acquire, name="test-quiesce-acquire")
+    drain_thread = threading.Thread(target=run_drain, name="test-quiesce-cancel")
+    try:
+        acquire_thread.start()
+        assert in_baseline.wait(_BARRIER_WAIT_SEC)
+
+        with bridge._lock:
+            watcher = bridge._entries[key].watcher
+
+        # Transition workspace to DRAINING and pause in participant BEFORE drain_workspace runs.
+        drain_thread.start()
+        assert drain_entered.wait(_BARRIER_WAIT_SEC)
+        assert coord.state_of(ws_dir) == QuiesceState.DRAINING
+
+        # Release baseline while DRAINING: watcher.start() raises WorkspaceQuiescingError and
+        # acquire() cleans up entry + StoreCachePin without running drain_workspace.
+        release_baseline.set()
+        acquire_thread.join(_BARRIER_WAIT_SEC)
+        assert not acquire_thread.is_alive()
+
+        # Cancel the drain so cross_process_bridge().drain_workspace never executes.
+        cancelled.set()
+        release_participant.set()
+        drain_thread.join(_BARRIER_WAIT_SEC)
+        assert not drain_thread.is_alive()
+        assert len(drain_outcome) == 1
+        assert drain_outcome[0].outcome == QuiesceOutcome.CANCELLED
+
+        assert acquire_errors == []
+        assert len(lease_box) == 1
+        assert lease_box[0]._watcher is None
+        assert not bridge.watching(key)
+        assert not watcher._started
+        assert not watcher.is_alive()
+
+        norm_ws = normalize_workspace_path(ws_dir)
+        with session_log._STORE_CACHE_LOCK:
+            leaked_pins = [
+                p
+                for p in session_log._PINNED_STORES
+                if normalize_workspace_path(p).is_relative_to(norm_ws)
+            ]
+        assert leaked_pins == []
+
+        # Direct CrossProcessWatcher.start() raises WorkspaceQuiescingError while drained,
+        # and join() on an unstarted watcher is a safe no-op.
+        quiesced = coord.prepare_and_drain(ws_dir, timeout_sec=_BARRIER_WAIT_SEC)
+        try:
+            direct_watcher = CrossProcessWatcher(ws, interval=0.05)
+            direct_watcher.join()
+            with pytest.raises(WorkspaceQuiescingError):
+                direct_watcher.start()
+            direct_watcher.join()
+            assert not direct_watcher._started
+        finally:
+            quiesced.abort()
+    finally:
+        release_baseline.set()
+        cancelled.set()
+        release_participant.set()
+        reg.unregister()
+        bridge.stop_all()
+
+
+def test_background_warmer_registration_serializes_thread_start_with_drain(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    real_room_tone_scheduling: None,
+) -> None:
+    del real_room_tone_scheduling
+    ep = _make_episode(tmp_path, "warmer_race")
+    ws_dir = ep.parent
+    ws_key = normalize_workspace_path(ws_dir)
+    real_thread_start = threading.Thread.start
+
+    # --- 1. approval_warm: thread.start() runs under _warming_lock ---
+    monkeypatch.setattr(verdict_cache, "enabled", lambda: True)
+    monkeypatch.setattr(EditService, "warm_approval_checks", lambda _self: 0)
+
+    warm_start_entered = threading.Event()
+    warm_release_start = threading.Event()
+    warm_lock_held_at_start: list[bool] = []
+
+    def spy_warm_start(self: threading.Thread) -> None:
+        if self.name == "approval-check-warm":
+            warm_lock_held_at_start.append(approval_warm._warming_lock.locked())
+            warm_start_entered.set()
+            assert warm_release_start.wait(_BARRIER_WAIT_SEC)
+        real_thread_start(self)
+
+    monkeypatch.setattr(threading.Thread, "start", spy_warm_start)
+
+    warm_errors: list[BaseException] = []
+    warm_drain_results: list[bool] = []
+    warm_drain_entered = threading.Event()
+
+    def run_warm_spawn() -> None:
+        try:
+            warm_in_background(ep)
+        except BaseException as exc:  # pragma: no cover - asserted empty
+            warm_errors.append(exc)
+
+    def run_warm_drain() -> None:
+        def mark_entered() -> bool:
+            warm_drain_entered.set()
+            return False
+
+        try:
+            warm_drain_results.append(
+                approval_warm.drain_approval_warm(
+                    ws_dir,
+                    deadline=time.monotonic() + _BARRIER_WAIT_SEC,
+                    cancel_check=mark_entered,
+                )
+            )
+        except BaseException as exc:  # pragma: no cover - asserted empty
+            warm_errors.append(exc)
+
+    t_warm_spawn = threading.Thread(target=run_warm_spawn, name="test-warm-spawn")
+    t_warm_drain = threading.Thread(target=run_warm_drain, name="test-warm-drain-race")
+    try:
+        t_warm_spawn.start()
+        assert warm_start_entered.wait(_BARRIER_WAIT_SEC)
+        t_warm_drain.start()
+        assert warm_drain_entered.wait(_BARRIER_WAIT_SEC)
+        warm_release_start.set()
+        t_warm_spawn.join(_BARRIER_WAIT_SEC)
+        t_warm_drain.join(_BARRIER_WAIT_SEC)
+    finally:
+        warm_release_start.set()
+        monkeypatch.setattr(threading.Thread, "start", real_thread_start)
+
+    assert warm_lock_held_at_start == [True]
+    assert warm_errors == []
+    assert warm_drain_results == [True]
+    with approval_warm._warming_lock:
+        assert ws_key not in approval_warm._warming_threads
+
+    # Failure during thread.start() cleans up _warming_threads before releasing lock.
+    def fail_warm_start(self: threading.Thread) -> None:
+        if self.name == "approval-check-warm":
+            raise RuntimeError("simulated thread start failure")
+        real_thread_start(self)
+
+    monkeypatch.setattr(threading.Thread, "start", fail_warm_start)
+    try:
+        warm_in_background(ep)
+    finally:
+        monkeypatch.setattr(threading.Thread, "start", real_thread_start)
+    with approval_warm._warming_lock:
+        assert ws_key not in approval_warm._warming_threads
+        assert str(ep) not in approval_warm._warming
+    assert approval_warm.drain_approval_warm(ws_dir, deadline=time.monotonic() + _BARRIER_WAIT_SEC)
+
+    # --- 2. room_tone: thread.start() runs under _POOLS_LOCK ---
+    project = ProjectWorkspace.open(ep).project
+    monkeypatch.setattr(room_tone, "_record_room_tone_pool", lambda _p, _t: ())
+
+    rt_start_entered = threading.Event()
+    rt_release_start = threading.Event()
+    rt_lock_held_at_start: list[bool] = []
+
+    def spy_rt_start(self: threading.Thread) -> None:
+        if self.name.startswith("room-tone-pool-"):
+            rt_lock_held_at_start.append(room_tone._POOLS_LOCK.locked())
+            rt_start_entered.set()
+            assert rt_release_start.wait(_BARRIER_WAIT_SEC)
+        real_thread_start(self)
+
+    monkeypatch.setattr(threading.Thread, "start", spy_rt_start)
+
+    rt_errors: list[BaseException] = []
+    rt_spawn_results: list[int] = []
+    rt_drain_results: list[bool] = []
+    rt_drain_entered = threading.Event()
+
+    def run_rt_spawn() -> None:
+        try:
+            rt_spawn_results.append(room_tone.schedule_room_tone_pools(project))
+        except BaseException as exc:  # pragma: no cover - asserted empty
+            rt_errors.append(exc)
+
+    def run_rt_drain() -> None:
+        def mark_entered() -> bool:
+            rt_drain_entered.set()
+            return False
+
+        try:
+            rt_drain_results.append(
+                room_tone.drain_workspace_room_tone(
+                    ws_dir,
+                    deadline=time.monotonic() + _BARRIER_WAIT_SEC,
+                    cancel_check=mark_entered,
+                )
+            )
+        except BaseException as exc:  # pragma: no cover - asserted empty
+            rt_errors.append(exc)
+
+    t_rt_spawn = threading.Thread(target=run_rt_spawn, name="test-rt-spawn")
+    t_rt_drain = threading.Thread(target=run_rt_drain, name="test-rt-drain-race")
+    try:
+        t_rt_spawn.start()
+        assert rt_start_entered.wait(_BARRIER_WAIT_SEC)
+        t_rt_drain.start()
+        assert rt_drain_entered.wait(_BARRIER_WAIT_SEC)
+        rt_release_start.set()
+        t_rt_spawn.join(_BARRIER_WAIT_SEC)
+        t_rt_drain.join(_BARRIER_WAIT_SEC)
+    finally:
+        rt_release_start.set()
+        monkeypatch.setattr(threading.Thread, "start", real_thread_start)
+
+    assert rt_lock_held_at_start == [True]
+    assert rt_errors == []
+    assert rt_spawn_results == [1]
+    assert rt_drain_results == [True]
+    with room_tone._POOLS_LOCK:
+        assert ws_key not in room_tone._WORKSPACE_WORKERS
+
+    # Failure during thread.start() cleans up _WORKSPACE_WORKERS before releasing lock.
+    ep_fail = _make_episode(tmp_path, "warmer_race_fail")
+    project_fail = ProjectWorkspace.open(ep_fail).project
+    ws_fail_key = normalize_workspace_path(ep_fail.parent)
+
+    def fail_rt_start(self: threading.Thread) -> None:
+        if self.name.startswith("room-tone-pool-"):
+            raise RuntimeError("simulated room tone thread start failure")
+        real_thread_start(self)
+
+    monkeypatch.setattr(threading.Thread, "start", fail_rt_start)
+    try:
+        assert room_tone.schedule_room_tone_pools(project_fail) == 0
+    finally:
+        monkeypatch.setattr(threading.Thread, "start", real_thread_start)
+    with room_tone._POOLS_LOCK:
+        assert ws_fail_key not in room_tone._WORKSPACE_WORKERS
+    assert room_tone.drain_workspace_room_tone(
+        ep_fail.parent, deadline=time.monotonic() + _BARRIER_WAIT_SEC
+    )

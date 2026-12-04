@@ -157,18 +157,16 @@ def warm_in_background(project_path: Path) -> None:
                     ws_key, generation=generation
                 ):
                     raise _WarmSuspendedError
-                _warming_threads.setdefault(ws_key, set()).add(thread)
-            try:
-                thread.start()
-            except BaseException:
-                with _warming_lock:
-                    threads = _warming_threads.get(ws_key)
-                    if threads is not None:
-                        threads.discard(thread)
-                        if not threads:
-                            _warming_threads.pop(ws_key, None)
+                threads = _warming_threads.setdefault(ws_key, set())
+                threads.add(thread)
+                try:
+                    thread.start()
+                except BaseException:
+                    threads.discard(thread)
+                    if not threads:
+                        _warming_threads.pop(ws_key, None)
                     _warming_cond.notify_all()
-                raise
+                    raise
     except _WarmSuspendedError:
         with _warming_lock:
             _warming.discard(key)

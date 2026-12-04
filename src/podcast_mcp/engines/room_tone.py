@@ -843,18 +843,16 @@ def _queue_room_tone_pools(
             with _POOLS_LOCK:
                 if ws_key in _PAUSED_WORKSPACES:
                     raise _RoomTonePausedError
-                _WORKSPACE_WORKERS.setdefault(ws_key, set()).add(thread)
-            try:
-                thread.start()
-            except BaseException:
-                with _POOLS_LOCK:
-                    workers = _WORKSPACE_WORKERS.get(ws_key)
-                    if workers is not None:
-                        workers.discard(thread)
-                        if not workers:
-                            _WORKSPACE_WORKERS.pop(ws_key, None)
+                workers = _WORKSPACE_WORKERS.setdefault(ws_key, set())
+                workers.add(thread)
+                try:
+                    thread.start()
+                except BaseException:
+                    workers.discard(thread)
+                    if not workers:
+                        _WORKSPACE_WORKERS.pop(ws_key, None)
                     _POOLS_DONE.notify_all()
-                raise
+                    raise
     except _RoomTonePausedError:
         for _, key in claimed:
             _release_pool(key)
