@@ -142,26 +142,33 @@ class CrossProcessWatcher:
     def start(self) -> None:
         """Baseline both planes, then start polling. Idempotent; blocking (store reads)."""
         with self._start_cond:
-            if (
-                self._started
-                or self._stop.is_set()
-                or not is_workspace_admitting(self._workspace_dir)
-            ):
+            while self._starting:
+                self._start_cond.wait()
+            if self._started:
+                return
+            if not is_workspace_admitting(self._workspace_dir):
+                raise WorkspaceQuiescingError(workspace=self._workspace_dir)
+            if self._stop.is_set():
                 return
             self._starting = True
         started = False
         try:
             with operation(self._workspace):
                 for plane in self.planes:
-                    if self._stop.is_set() or not is_workspace_admitting(self._workspace_dir):
+                    if not is_workspace_admitting(self._workspace_dir):
+                        raise WorkspaceQuiescingError(workspace=self._workspace_dir)
+                    if self._stop.is_set():
                         return
                     plane.baseline()
                 with self._start_cond:
-                    if self._stop.is_set() or not is_workspace_admitting(self._workspace_dir):
+                    if not is_workspace_admitting(self._workspace_dir):
+                        raise WorkspaceQuiescingError(workspace=self._workspace_dir)
+                    if self._stop.is_set():
                         return
-                    self._thread.start()
-                    self._started = True
-                    started = True
+                    if not self._started:
+                        self._thread.start()
+                        self._started = True
+                        started = True
         finally:
             with self._start_cond:
                 self._starting = False
@@ -177,6 +184,11 @@ class CrossProcessWatcher:
     def is_alive(self) -> bool:
         """True while the polling thread is still running."""
         return self._started and self._thread.is_alive()
+
+    def is_active(self) -> bool:
+        """True while ``start()`` is in flight or the polling thread is alive."""
+        with self._start_cond:
+            return self._starting or (self._started and self._thread.is_alive())
 
     def close_stores(self) -> None:
         """Release cached service/store references held by this watcher."""
@@ -203,8 +215,24 @@ class CrossProcessWatcher:
                 callback()
 
     def join(self, timeout: float | None = None) -> None:  # tests
-        if self._started:
-            self._thread.join(timeout)
+        deadline = None if timeout is None else time.monotonic() + max(0.0, timeout)
+        with self._start_cond:
+            while self._starting:
+                if deadline is None:
+                    self._start_cond.wait()
+                else:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        return
+                    self._start_cond.wait(timeout=remaining)
+            started = self._started
+        if started:
+            if deadline is None:
+                self._thread.join()
+            else:
+                remaining = deadline - time.monotonic()
+                if remaining > 0:
+                    self._thread.join(timeout=remaining)
 
     def wait_stopped(
         self, *, deadline: float, cancel_check: Callable[[], bool] | None = None
@@ -423,7 +451,7 @@ class CrossProcessBridge:
                 stopped = entry.watcher.wait_stopped(deadline=deadline, cancel_check=cancel_check)
             except CancelledProgress:
                 for pending in matching[index:]:
-                    if pending.watcher.is_alive():
+                    if pending.watcher.is_active():
                         _register_detached_cleanup(pending)
                     else:
                         pending.watcher.close_stores()
@@ -431,7 +459,7 @@ class CrossProcessBridge:
                         with self._lock, contextlib.suppress(ValueError):
                             self._detached.remove(pending)
                 raise
-            if not stopped or entry.watcher.is_alive():
+            if not stopped or entry.watcher.is_active():
                 all_stopped = False
                 _register_detached_cleanup(entry)
                 continue
