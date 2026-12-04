@@ -14,7 +14,7 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from podcast_mcp.engines.models.whisper import DEFAULT_WHISPER_MODEL
 from podcast_mcp.pipeline.results import StepReuse
@@ -37,6 +37,9 @@ from podcast_mcp.services.jobs.job_results import (
 from podcast_mcp.services.pipeline import PipelineRetryUnavailable, PipelineRunIntent
 from podcast_mcp.util.asset_sources import DOWNLOAD_TASK_ID
 from podcast_mcp.util.coded_error import CodedError
+
+if TYPE_CHECKING:
+    from podcast_mcp.util.workspace_admission import WorkspaceRef
 
 JobKind = Literal[SlotJobKind, "bootstrap"]
 
@@ -328,6 +331,7 @@ class Job:
         default=None, repr=False
     )
     _retry_source: PipelineRunIntent | None = field(default=None, repr=False)
+    _workspace_ref: WorkspaceRef | None = field(default=None, repr=False)
     _retry_successor_id: str | None = field(default=None, repr=False)
     _retry_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock)

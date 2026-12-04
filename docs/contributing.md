@@ -534,6 +534,7 @@ Podcast MCP treats **all editable project state** as undoable unless explicitly 
 
 1. **Never modify `raw/`** — source recordings stay untouched; FFmpeg applies cuts/effects at render.
 2. **Undoable mutations** use `ProjectWorkspace.mutate(label_before, label_after, fn)`, which runs [`run_mutation`](../src/podcast_mcp/project/history/session.py) with the workspace's `commit` callback, and:
+   - acquires workspace admission before opening workspace files or taking history locks, then verifies the loaded workspace incarnation,
    - records a snapshot **before** the change,
    - runs the domain mutation on `EpisodeProject`,
    - records a snapshot **after** the change (each `record` and the final record + commit take `project_commit_lock`; the mutation itself runs inside `ProjectWorkspace.transaction()`, which holds the lock from the reload through the commit (#213); `ReviewService.publish` sweeps old media before its state lock, then copies, encodes, and hashes private media before taking the commit lock, and verifies file identity and attaches the promoted version under that lock),
