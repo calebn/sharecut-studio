@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+import unicodedata
 from pathlib import Path
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
@@ -11,6 +12,7 @@ from zipfile import ZipFile
 import pytest
 
 from podcast_mcp.util import atomic_file
+from podcast_mcp.util.atomic_json import copy_file_atomic, write_text_atomic
 from podcast_mcp.util.host_platform import WINDOWS
 
 
@@ -221,3 +223,68 @@ print(json.dumps({name: (root / name).stat().st_mode & 0o777
         "text": public_mode,
         "copy": 0o640,
     }
+
+
+def test_temp_sibling_name_preserves_normal_names_and_bounds_long_utf8_and_nfd() -> None:
+    suffix_id = "0000111122223333"
+    for normal in ("project.json", ".journal.json", "a" * 158):
+        assert atomic_file._temp_sibling_name(normal, suffix_id) == f".{normal}.{suffix_id}.tmp"
+
+    for long_name in (
+        "é" * 120 + ".wav",
+        "é" * 79,
+        "한" * 100 + ".wav",
+        "a" * 157 + ".wav",
+        "a" * 245,
+    ):
+        temp_name = atomic_file._temp_sibling_name(long_name, suffix_id)
+        assert temp_name.startswith(".")
+        assert temp_name.endswith(f".{suffix_id}.tmp")
+        assert not temp_name.endswith(f"..{suffix_id}.tmp")
+        assert len(temp_name.encode("utf-8")) <= 180
+        assert len(unicodedata.normalize("NFD", temp_name).encode("utf-8")) <= 255
+
+    assert atomic_file._temp_sibling_name("", suffix_id) == f".{suffix_id}.tmp"
+    assert atomic_file._temp_sibling_name("." * 200, suffix_id) == f".{suffix_id}.tmp"
+    huge_suffix = "x" * 200
+    assert atomic_file._temp_sibling_name("foo.wav", huge_suffix) == f".{huge_suffix}.tmp"
+
+
+def test_atomic_helpers_succeed_on_near_name_max_destinations(tmp_path: Path) -> None:
+    def near_limit_name(tag: str) -> str:
+        prefix = "é" * 10 + f"-{tag}-"
+        suffix = ".partial.wav"
+        pad = 245 - len(prefix.encode("utf-8")) - len(suffix.encode("utf-8"))
+        name = f"{prefix}{'a' * pad}{suffix}"
+        assert len(name.encode("utf-8")) == 245
+        assert len(unicodedata.normalize("NFD", name).encode("utf-8")) <= 255
+        return name
+
+    seen_temp_names: list[str] = []
+    raw_dest = tmp_path / near_limit_name("raw")
+
+    def fill(handle) -> None:
+        seen_temp_names.append(Path(handle.name).name)
+        handle.write(b"RIFF-RAW")
+
+    assert atomic_file.atomic_write(raw_dest, fill) == raw_dest
+    assert raw_dest.read_bytes() == b"RIFF-RAW"
+    assert len(seen_temp_names) == 1
+    assert len(seen_temp_names[0].encode("utf-8")) <= 180
+    assert len(unicodedata.normalize("NFD", seen_temp_names[0]).encode("utf-8")) <= 255
+
+    text_dest = tmp_path / near_limit_name("txt")
+    assert write_text_atomic(text_dest, "hello near limit\n") == text_dest
+    assert text_dest.read_text(encoding="utf-8") == "hello near limit\n"
+
+    src = tmp_path / "source.wav"
+    src.write_bytes(b"RIFF-COPY")
+    copy_dest = tmp_path / near_limit_name("cpy")
+    assert copy_file_atomic(src, copy_dest) == copy_dest
+    assert copy_dest.read_bytes() == b"RIFF-COPY"
+
+    assert list(tmp_path.glob("*.tmp")) == []
+    assert list(tmp_path.glob(".*.tmp")) == []
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(
+        [raw_dest.name, text_dest.name, copy_dest.name, src.name]
+    )
