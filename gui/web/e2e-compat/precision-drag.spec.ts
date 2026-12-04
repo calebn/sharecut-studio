@@ -185,6 +185,7 @@ test("jog: a second finger cancels the drag and saves nothing", async ({
   context,
   browserName,
 }, info) => {
+  await page.clock.install();
   const variant = "jog";
   const clip = await openJog(page);
   const commands = watchCommands(page);
@@ -202,6 +203,7 @@ test("jog: a second finger cancels the drag and saves nothing", async ({
   const start = { x: pad.x + pad.width / 2, y: pad.y + pad.height / 2 };
   await fingers.down(start);
   const one = { x: start.x - 30, y: start.y };
+  // Precision velocity follows the actual pointer event timestamps.
   for (let k = 1; k <= 6; k += 1) {
     await fingers.move({ x: one.x + (30 * (6 - k)) / 6, y: one.y });
     await page.waitForTimeout(16);
@@ -209,10 +211,11 @@ test("jog: a second finger cancels the drag and saves nothing", async ({
   const moved = await readout(page);
   await frame(page, info, `precision-${variant}-before-second-${browserName}`);
   await fingers.join(one, { x: one.x + 120, y: one.y - 200 });
-  await page.waitForTimeout(100);
+  await expect(page.locator(".precision-layer")).toHaveCount(0);
+  await expect(page.locator("[data-hit-armed]")).toHaveCount(0);
   await frame(page, info, `precision-${variant}-second-finger-${browserName}`);
   await fingers.up();
-  await page.waitForTimeout(800);
+  await page.clock.runFor(800);
   const end = await savedEnd(page, clip.id);
   const layer = await page.locator(".precision-layer").count();
   const armed = await page.locator("[data-hit-armed]").count();

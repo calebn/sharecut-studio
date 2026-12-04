@@ -367,7 +367,9 @@ const CHIP_CASES: Record<
     async run(page, finger, _shot, releaseTrim) {
       await holdOpen(page, finger);
       await finger.up();
-      await page.waitForTimeout(150);
+      await expect(trimChip(page)).toBeVisible();
+      await settleAnimations(chooser(page));
+      await waitForSettledLayout(trimChip(page));
       const chip = await centerOfBox(trimChip(page));
       await finger.down(chip);
       await finger.slide({ x: chip.x + 30, y: chip.y }, 6, 16);
@@ -381,7 +383,7 @@ const CHIP_CASES: Record<
       await finger.slide(await centerOfBox(trimChip(page)), 8, 16);
       await page.clock.runFor(SETTLE_MS);
       await finger.up();
-      await page.waitForTimeout(600);
+      await page.clock.runFor(600);
     },
   },
   "rested a long press, then dragged off the axis (no grab)": {
@@ -394,7 +396,7 @@ const CHIP_CASES: Record<
       await finger.slide({ x: chip.x + 30, y: chip.y + 20 }, 6, 16);
       await finger.slide(chip, 6, 16);
       await finger.up();
-      await page.waitForTimeout(800);
+      await page.clock.runFor(800);
     },
   },
 };
@@ -557,7 +559,7 @@ test("no grab while passing over chips or moving off the axis", async ({
       await finger.slide({ x: chip.x + 4, y: chip.y - 70 }, 6, 16);
     }
     await finger.up();
-    await page.waitForTimeout(400);
+    await page.clock.runFor(400);
     const open = (await chooser(page).count()) > 0;
     // A tap on the dimmed timeline closes the chips with no change.
     await finger.down({ x: 300, y: 470 });
