@@ -14,6 +14,7 @@ import {
 } from "./guestBootProbes";
 import {
   episodeName,
+  holdChunk,
   holdFirstProject,
   SIZES,
   type Size,
@@ -206,31 +207,44 @@ for (const size of SIZES) {
       await withGuestLink(browser, size, async (guest, token) => {
         const name = await episodeName(guest, token);
         const pathname = `/r/${token}`;
+        const search = "?retry-check=1";
         let abortBundle = true;
         let aborted = 0;
         await guest.emulateMedia({
           reducedMotion: size.touch ? "reduce" : "no-preference",
         });
+        await installProbes(guest);
         await guest.route("**/assets/index-*.js", (route) => {
           if (!abortBundle) return route.fallback();
           aborted += 1;
           return route.abort();
         });
-        await guest.goto(pathname, { waitUntil: "commit" });
+        await guest.goto(`${pathname}${search}#retry-check`, {
+          waitUntil: "commit",
+        });
 
         await expect(guest.locator(".sys-header-title")).toHaveText(name);
         await expect.poll(() => aborted).toBe(1);
         const retry = guest.getByRole("button", { name: "Retry" });
         await expect(retry).toHaveCount(0);
         await expect(retry).toBeVisible({ timeout: 5500 });
-        expect(await sinceHtml(guest)).toBeGreaterThanOrEqual(3900);
+        const { stillLoadingAt: elapsed } = await readProbes(guest);
+        expect(elapsed).toBeGreaterThanOrEqual(3900);
+        expect(elapsed).toBeLessThan(5000);
+        test.info().annotations.push({
+          type: "native-retry-from-navigation-ms",
+          description: String(elapsed),
+        });
+        await expect(guest.getByText("Still loading…")).toBeVisible();
         await expect(guest.locator(".sys-header-title")).toHaveText(name);
+        await expectReadingSurfaceAxeClean(guest);
 
         abortBundle = false;
         const reloaded = guest.waitForRequest(
           (request) =>
             request.isNavigationRequest() &&
-            new URL(request.url()).pathname === pathname,
+            new URL(request.url()).pathname === pathname &&
+            new URL(request.url()).search === search,
         );
         if (size.touch) {
           await retry.tap();
@@ -242,6 +256,35 @@ for (const size of SIZES) {
         await reloaded;
         await expect(guest.locator(".stage-frame--guest")).toBeVisible();
         await expect(guest.locator(".sys-header-title")).toHaveText(name);
+        expect(new URL(guest.url()).hash).toBe("#retry-check");
+      });
+    });
+
+    test("a late app bundle keeps focus on Retry", async ({ browser }) => {
+      await withGuestLink(browser, size, async (guest, token) => {
+        const name = await episodeName(guest, token);
+        await installBootProbes(guest, name);
+        const bundle = await holdChunk(guest, "index");
+        await holdFirstProject(guest, token, 1700);
+        await guest.goto(`/r/${token}`, { waitUntil: "commit" });
+
+        try {
+          const writtenRetry = guest.locator("button[data-review-boot-retry]");
+          await expect(writtenRetry).toBeVisible({ timeout: 5500 });
+          await guest.keyboard.press("Tab");
+          await expect(writtenRetry).toBeFocused();
+          bundle.release();
+
+          await expect.poll(() => reactDrewLoadingHeader(guest)).toBe(true);
+          await expect(writtenRetry).toHaveCount(0);
+          await expect(
+            guest.getByRole("button", { name: "Retry" }),
+          ).toBeFocused();
+          await expect(guest.locator(".stage-frame--guest")).toBeVisible();
+          await expect(guest.locator(".sys-header-title")).toHaveText(name);
+        } finally {
+          bundle.release();
+        }
       });
     });
 

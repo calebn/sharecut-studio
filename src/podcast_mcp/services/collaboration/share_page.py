@@ -16,6 +16,15 @@ log = logging.getLogger(__name__)
 _TITLE_RE = re.compile(r"<title>[^<]*</title>", re.IGNORECASE)
 _HEAD_OPEN_RE = re.compile(r"<head[^>]*>", re.IGNORECASE)
 _EMPTY_ROOT = '<div id="root"></div>'
+_BOOT_RETRY = (
+    '<template id="review-boot-retry">'
+    '<p class="sys-skeleton-slow" role="status"><span>Still loading\u2026</span>'
+    '<button type="button" class="ui-control modifier-action sys-skeleton-retry" '
+    'data-review-boot-retry="">Retry</button></p></template>'
+)
+_BOOT_RETRY_SCRIPT = (
+    '<script type="module" async src="/assets/app/review-boot-retry-v1.js"></script>'
+)
 _BOOT_HEADER = (
     '<main class="guest-loading" aria-busy="true">'
     '<h1 class="sr-only">{name}</h1>'
@@ -26,7 +35,7 @@ _BOOT_HEADER = (
     '<div class="sys-header-left"><div class="sys-header-guest">'
     '<span class="sys-header-title" dir="auto" aria-hidden="true">{name}</span>'
     '<span class="sys-header-sub" aria-hidden="true">Loading\u2026</span>'
-    "</div></div></div></header></div></main>"
+    "</div></div></div></header>{retry}</div></main>"
 )
 
 
@@ -132,13 +141,14 @@ def inject_share_boot_header(index_html: str, name: str) -> str:
 
     The markup is what the studio's review loading screen draws for a named link
     (same classes, same words), so the guest sees the name before the script has
-    loaded and nothing moves when React's first commit replaces it. A page that
-    does not hold exactly one empty root, or a blank name, is returned as it came.
+    loaded and nothing moves when React's first commit replaces it. An inert
+    Retry and its independent script cover a failure to load that bundle. A page
+    without exactly one empty root, or with a blank name, is returned unchanged.
     """
     if not name.strip() or index_html.count(_EMPTY_ROOT) != 1:
         return index_html
-    header = _BOOT_HEADER.format(name=html.escape(name, quote=True))
-    return index_html.replace(_EMPTY_ROOT, f'<div id="root">{header}</div>')
+    header = _BOOT_HEADER.format(name=html.escape(name, quote=True), retry=_BOOT_RETRY)
+    return index_html.replace(_EMPTY_ROOT, f'<div id="root">{header}</div>{_BOOT_RETRY_SCRIPT}')
 
 
 def share_audio_url_for_preview(
