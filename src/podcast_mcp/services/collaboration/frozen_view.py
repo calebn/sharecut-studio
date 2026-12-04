@@ -3,9 +3,9 @@
 ``ReviewService.publish`` freezes a guest-sanitized ProjectView beside ``mix.wav`` as
 ``timeline.json`` (``review_versions.version_timeline_snapshot`` reads it). This module
 decides who is served it, slices it by projection, and shapes the document-plane frames
-a frozen guest may still receive. Unpinned links, Editors and the host stay live (#5315). A version with no
-``timeline.json`` (published before #3605) is served live; one whose file exists but cannot
-be read or validated is refused with the coded 409 ``frozen_review_view_unavailable``.
+a frozen guest may still receive. Unpinned links, Editors and the host stay live (#5315).
+A pinned version whose timeline is missing, unreadable or invalid is refused with the
+coded 409 ``frozen_review_view_unavailable``.
 """
 
 from __future__ import annotations
@@ -14,15 +14,16 @@ import os
 import threading
 from collections import OrderedDict
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 from podcast_mcp.services.collaboration.review_versions import (
+    REVIEW_ARTIFACTS_RELDIR,
     TIMELINE_SNAPSHOT_FORMAT,
     TIMELINE_SNAPSHOT_NAME,
     TimelineSnapshot,
     get_version,
-    review_artifacts_dir,
-    version_timeline_snapshot,
+    read_review_timeline_snapshot,
 )
 from podcast_mcp.services.collaboration.share_capabilities import (
     ReviewRole,
@@ -31,7 +32,7 @@ from podcast_mcp.services.collaboration.share_capabilities import (
 from podcast_mcp.services.document_sync import ViewProjection
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 from podcast_mcp.util.fingerprint import file_stamp
-from podcast_mcp.util.workspace_admission import operation, project_ref
+from podcast_mcp.util.workspace_admission import WorkspaceRef, operation, project_ref
 
 FROZEN_CODE = "frozen_review_view"
 UNAVAILABLE_CODE = "frozen_review_view_unavailable"
@@ -151,30 +152,34 @@ class ShareFrozenState:
 def frozen_snapshot_for(row: Mapping[str, Any], ws: Any) -> TimelineSnapshot | None:
     """The frozen timeline this share row is served, or None for live.
 
-    Only pinned Viewer and Commenter links, and only for a version that holds a snapshot. A
-    version with no ``timeline.json`` at all (published before #3605) is served live. A
-    snapshot that exists but cannot be read or validated fails closed: it raises the
-    coded ``frozen_review_view_unavailable`` instead of showing the live timeline. The
-    returned dict is shared: callers must not mutate it.
+    Pinned Viewer and Commenter links require an available version and a readable, valid
+    snapshot. Otherwise raise the coded ``frozen_review_view_unavailable``. The returned
+    dict is shared: callers must not mutate it.
     """
     if not is_pinned_frozen(row):
         return None
     version_id = str(row.get("review_version_id") or "")
-    if not version_id:
-        return None
     project = ws.project
-    with operation(project_ref(project)) as workspace:
-        try:
-            get_version(project, version_id)
-        except KeyError:
-            return None
-        path = review_artifacts_dir(project) / version_id / TIMELINE_SNAPSHOT_NAME
+    try:
+        get_version(project, version_id)
+    except KeyError:
+        raise frozen_review_unavailable() from None
+    return require_frozen_timeline(project_ref(project), version_id)
+
+
+def require_frozen_timeline(
+    workspace_ref: WorkspaceRef | Path, version_id: str
+) -> TimelineSnapshot:
+    """Require the published snapshot of a resolved version in its admitted workspace."""
+    if not version_id:
+        raise frozen_review_unavailable()
+    with operation(workspace_ref) as workspace:
+        directory = workspace.path / REVIEW_ARTIFACTS_RELDIR / version_id
+        path = directory / TIMELINE_SNAPSHOT_NAME
         try:
             st = os.stat(path, follow_symlinks=False)
-        except (FileNotFoundError, NotADirectoryError):
-            return None
         except OSError:
-            raise _unavailable() from None
+            raise frozen_review_unavailable() from None
         key = file_stamp(st).revision
         cache_key = (workspace.generation, str(path), version_id)
         with _cache_lock:
@@ -182,9 +187,9 @@ def frozen_snapshot_for(row: Mapping[str, Any], ws: Any) -> TimelineSnapshot | N
             if hit is not None and hit[0] == key:
                 _cache.move_to_end(cache_key)
                 return hit[1]
-        snapshot = version_timeline_snapshot(project, version_id)
+        snapshot = read_review_timeline_snapshot(directory)
         if snapshot is None:
-            raise _unavailable()
+            raise frozen_review_unavailable()
         with _cache_lock:
             _cache[cache_key] = (key, snapshot)
             _cache.move_to_end(cache_key)
@@ -193,7 +198,7 @@ def frozen_snapshot_for(row: Mapping[str, Any], ws: Any) -> TimelineSnapshot | N
         return snapshot
 
 
-def _unavailable() -> CodedValueError:
+def frozen_review_unavailable() -> CodedValueError:
     return CodedValueError(
         "The published timeline of this version cannot be read.",
         code=UNAVAILABLE_CODE,

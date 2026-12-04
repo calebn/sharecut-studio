@@ -174,6 +174,20 @@ export function isServerTimeoutError(error: unknown): boolean {
   return message.includes("The server didn't answer.");
 }
 
+export function isPublishedReviewUnavailable(error: ApiError): boolean {
+  return (
+    error.status === 409 && error.code === "frozen_review_view_unavailable"
+  );
+}
+
+/** Preserve queued guest text while the host's published version is unavailable. */
+export function isReviewVersionUnavailable(error: ApiError): boolean {
+  return (
+    isPublishedReviewUnavailable(error) ||
+    (error.status === 404 && error.code === "review_version_not_found")
+  );
+}
+
 /** Whether the same request may succeed later, including after a review version returns. */
 export function isRetryLater(error: unknown): boolean {
   if (!(error instanceof ApiError) || error.status === null) {
@@ -183,7 +197,7 @@ export function isRetryLater(error: unknown): boolean {
     error.status === 408 ||
     error.status === 429 ||
     error.status >= 500 ||
-    (error.status === 404 && error.code === "review_version_not_found")
+    isReviewVersionUnavailable(error)
   );
 }
 

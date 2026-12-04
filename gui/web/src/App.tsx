@@ -165,16 +165,20 @@ function abortAll(flight: AbortController[]) {
 
 type Standing = "newest" | "replaced" | "gone";
 
+function bootstrapFailureKind(error: BootstrapError | null) {
+  return error && "failure" in error ? error.failure.kind : null;
+}
+
 /**
  * What an attempt's outcome does to the observation. A replaced attempt (a
  * later attempt for the same link took over) is not thrown away: its answer
  * with the episode opens it, unless the episode is already open or the
- * failure now held says the link is gone (an older answer must not reopen what
- * the newest one found dead), and nothing else it says counts. Pending or
+ * failure now held says the link is gone or its published version unavailable,
+ * and nothing else it says counts. Pending or
  * settled does not matter: a newer attempt that failed fast leaves nothing
  * pending while an older, slower one is still on its way. Once the episode is
  * open the other attempts are aborted, but one that answers anyway can only
- * refresh it (the newest) and a failure or saved copy never covers it.
+ * refresh it (the newest). Definitive published-version refusal also closes a saved copy.
  */
 function settleBootstrap(
   state: BootstrapObservation,
@@ -188,17 +192,29 @@ function settleBootstrap(
   if (isLinkEnded(token)) return state;
   const open = state.guest?.key === shareProjectKey(token);
   if (standing === "replaced") {
-    const gone =
-      state.error !== null &&
-      "failure" in state.error &&
-      state.error.failure.kind === "bad-link";
-    return completed?.kind === "online" && !open && !gone
+    const failure = bootstrapFailureKind(state.error);
+    return completed?.kind === "online" &&
+      !open &&
+      failure !== "bad-link" &&
+      failure !== "published-unavailable"
       ? { ...state, status: "settled", guest: completed.guest, error: null }
       : state;
   }
   if (state.request !== request) return state;
   if (completed?.kind === "online") {
     return { ...state, status: "settled", guest: completed.guest, error: null };
+  }
+  if (
+    completed?.kind === "error" &&
+    bootstrapFailureKind(completed.error) === "published-unavailable"
+  ) {
+    return {
+      ...state,
+      status: "settled",
+      guest: null,
+      cached: null,
+      error: completed.error,
+    };
   }
   if (open) return { ...state, status: "settled" };
   if (completed?.kind === "cached") {
@@ -547,6 +563,10 @@ function AppInner({ bootName }: { bootName: string | null }) {
             kind: "error",
             error: unsent?.length ? { failure, unsent } : { failure },
           };
+          return;
+        }
+        if (failure.kind === "published-unavailable") {
+          outcome = { kind: "error", error: { failure } };
           return;
         }
         // A saved copy that cannot be read is no saved copy: the guest still

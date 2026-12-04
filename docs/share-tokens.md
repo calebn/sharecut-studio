@@ -507,7 +507,9 @@ version. Commenters can still comment, but document commands such as suggesting
 a cut or mute are refused with `frozen_review_view`, so the page does not offer
 them: no **Suggest a cut** in the selection bar, no Cut or Mute range rows in
 the palette and no retiming of the Commenter's own suggestion. Editor links, the host,
-play-only links, unpinned links and versions without a snapshot stay live. See
+play-only links and unpinned links stay live. A pinned link whose published
+version or timeline is unavailable asks the guest to get a new link from the
+host. The host can publish a new mix and send a new pinned link. See
 [Frozen review view](gui-viewer.md#frozen-review-view-for-guests-3605).
 
 ### Decision: Unpinned review links are live, pinned links are frozen
@@ -594,7 +596,9 @@ everyone but an Editor.
 The table describes live timelines (every unpinned link, Commenters included). Pinned Viewer and Commenter links play the published
 version. Commenters can still comment, but document commands such as suggesting
 a cut or mute are refused with `frozen_review_view`. Editor links, the host,
-play-only links, unpinned links and versions without a snapshot stay live. See
+play-only links and unpinned links stay live. A pinned link whose published
+version or timeline is unavailable asks the guest to get a new link from the
+host. The host can publish a new mix and send a new pinned link. See
 [Frozen review view](gui-viewer.md#frozen-review-view-for-guests-3605).
 
 | Role | Reads the transcript (timed words) | Transcript **Select** | Range Cut / Mute (DAW, transcript, guest MCP) | Retime a pending edit | Approve / Reject pending edits |

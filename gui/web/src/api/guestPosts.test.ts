@@ -165,6 +165,12 @@ describe("sendGuestPost", () => {
       "retry",
       true,
     ],
+    [
+      "an unavailable pinned published version",
+      async () => json(409, {}, "frozen_review_view_unavailable"),
+      "retry",
+      true,
+    ],
     ["a 404 with no code", async () => json(404, {}), "refused", undefined],
     [
       "a link that no longer comments",
@@ -264,8 +270,17 @@ describe("a guest's new comment", () => {
 });
 
 describe("a guest's reply", () => {
-  it("is kept for later when the host does not answer", async () => {
-    answer = () => Promise.reject(new TypeError("fetch failed"));
+  it.each([
+    [
+      "the host does not answer",
+      () => Promise.reject(new TypeError("fetch failed")),
+    ],
+    [
+      "the published version is unavailable",
+      async () => json(409, {}, "frozen_review_view_unavailable"),
+    ],
+  ])("is kept for later when %s", async (_example, respond) => {
+    answer = respond;
     const kept = await addCommentReply("share:tok", "c1", {
       body: "Thanks",
       author: "Ana",

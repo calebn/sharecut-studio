@@ -907,19 +907,22 @@ def _read_pinned_timeline(directory: Path) -> bytes:
 def version_timeline_snapshot(project: EpisodeProject, version_id: str) -> TimelineSnapshot | None:
     """The frozen timeline of *version_id*, or None when there is no usable file.
 
-    Never raises. None covers both an absent file (a version published before snapshots) and
-    a damaged one (logged); the caller tells them apart by whether the file exists.
+    Never raises. None covers both an absent file and a damaged one (logged).
     """
     try:
         get_version(project, version_id)
-        directory = review_artifacts_dir(project) / version_id
-        data = _read_pinned_timeline(directory)
-    except FileNotFoundError:
+    except KeyError:
         return None
-    except (KeyError, OSError) as exc:
-        if isinstance(exc, OSError) and exc.errno in _MISSING_ERRNOS:
-            return None
-        if not isinstance(exc, KeyError):
+    return read_review_timeline_snapshot(review_artifacts_dir(project) / version_id)
+
+
+def read_review_timeline_snapshot(directory: Path) -> TimelineSnapshot | None:
+    """Read a validated snapshot from the directory of an already resolved version."""
+    version_id = directory.name
+    try:
+        data = _read_pinned_timeline(directory)
+    except OSError as exc:
+        if exc.errno not in _MISSING_ERRNOS:
             log.warning("Cannot read review timeline of version %s: %s", version_id, exc)
         return None
     try:

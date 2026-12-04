@@ -12,7 +12,7 @@ from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, NotRequired
+from typing import Any, NamedTuple, NotRequired
 
 from filelock import Timeout
 from typing_extensions import TypedDict
@@ -32,8 +32,11 @@ from podcast_mcp.services.collaboration.frozen_view import (
     LIVE_HISTORY,
     frozen_document_snapshot,
     frozen_projection,
+    frozen_review_unavailable,
     frozen_snapshot_for,
+    is_pinned_frozen,
     refuse_if_frozen,
+    require_frozen_timeline,
 )
 from podcast_mcp.services.collaboration.review_shares import (
     create_share,
@@ -146,7 +149,9 @@ def online_sharing_warnings() -> list[dict[str, str]]:
     return [{"code": "online_sharing_not_set_up", "message": _NOT_SET_UP_MESSAGE}]
 
 
-def _missing_version_refusal(row: dict[str, Any], version_id: str) -> CodedKeyError:
+def _missing_version_refusal(
+    row: dict[str, Any], version_id: str
+) -> CodedKeyError | CodedValueError:
     """The refusal for a link whose review version is gone; the link itself stays as it is.
 
     It opens again once the version is back. A guest page asks many times, so the host's log
@@ -156,6 +161,8 @@ def _missing_version_refusal(row: dict[str, Any], version_id: str) -> CodedKeyEr
     level = logging.DEBUG if seen in _REFUSED_VERSIONS else logging.WARNING
     _REFUSED_VERSIONS.add(seen)
     log.log(level, "Refusing share: review version %s missing from %s", version_id, seen[0])
+    if is_pinned_frozen(row):
+        return frozen_review_unavailable()
     return CodedKeyError(f"review version not found: {version_id}", code="review_version_not_found")
 
 
@@ -1379,6 +1386,7 @@ def open_resolved_share_workspace(row: dict[str, Any]) -> tuple[dict[str, Any], 
             raise _missing_version_refusal(row, vid) from None
         # A follow-latest link is refused under its recorded version, so forget that too.
         _version_resolved(row, vid, recorded)
+    frozen_snapshot_for(row, ws)
     return row, ws
 
 
@@ -1936,23 +1944,30 @@ class _ReviewVersionChanged(Exception):
     pass
 
 
+class _ReviewVersionIndex(NamedTuple):
+    ids: frozenset[str]
+    workspace: WorkspaceRef | Path
+
+
 @lru_cache(maxsize=16)
-def _review_version_ids_at_revision(project_path: Path, revision: FileRevision) -> frozenset[str]:
+def _review_versions_at_revision(project_path: Path, revision: FileRevision) -> _ReviewVersionIndex:
     if file_revision(project_path) != revision:
         raise _ReviewVersionChanged
     _, project = open_project(project_path)
     if file_revision(project_path) != revision:
         raise _ReviewVersionChanged
-    return frozenset(version.id for version in project.review.versions)
+    return _ReviewVersionIndex(
+        frozenset(version.id for version in project.review.versions), project_ref(project)
+    )
 
 
-def _current_review_version_ids(project_path: Path) -> frozenset[str]:
+def _current_review_versions(project_path: Path) -> _ReviewVersionIndex:
     for _ in range(2):
         try:
             revision = file_revision(project_path)
-            ids = _review_version_ids_at_revision(project_path, revision)
+            versions = _review_versions_at_revision(project_path, revision)
             if file_revision(project_path) == revision:
-                return ids
+                return versions
         except _ReviewVersionChanged:
             continue
     raise ProjectBusyError(str(project_path))
@@ -1983,15 +1998,18 @@ def share_daw_waveform_tiles(
     row = lookup_share(token, kind=SHARE_KIND_REVIEW)
     project_path = _share_entry_file(row).resolve()
     vid = str(row.get("review_version_id") or "")
-    if vid and row.get("follow_latest"):
-        # Any live version keeps a follow-latest link valid; the check below then
-        # only refuses when the project has lost every version it could serve.
-        live = _current_review_version_ids(project_path)
-        if live:
-            _version_resolved(row, vid)
-            vid = ""
-    if vid:
-        if vid not in _current_review_version_ids(project_path):
+    if is_pinned_frozen(row):
+        if not vid:
+            raise frozen_review_unavailable()
+        versions = _current_review_versions(project_path)
+        if vid not in versions.ids:
+            raise _missing_version_refusal(row, vid)
+        _version_resolved(row, vid)
+        require_frozen_timeline(versions.workspace, vid)
+    elif vid:
+        versions = _current_review_versions(project_path)
+        # Any live version keeps a follow-latest link valid.
+        if vid not in versions.ids and not (row.get("follow_latest") and versions.ids):
             raise _missing_version_refusal(row, vid)
         _version_resolved(row, vid)
     if not has_capability(row.get("capabilities"), CAP_VIEW):

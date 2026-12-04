@@ -37,7 +37,7 @@ Personas are **jobs**, not demographics.
 | **Goal** | Leave useful feedback without installing tooling |
 | **Fears** | “Am I allowed to edit?”; link dead because host laptop slept |
 | **Surface** | Review link `/r/{token}`. Every review role (Viewer, Commenter by default, Editor) opens ShareCut Studio guest |
-| **Scenario** | Phone: play the published review mix and leave a note at 11:02 (or suggest a cut on an unpinned, live Commenter link) |
+| **Scenario** | On a phone, play the published review mix and leave a note at 11:02 (or suggest a cut on an unpinned, live Commenter link). If a pinned version is unavailable, the cover asks the guest to get a new link from the host. |
 
 ### AI assistant — “Claude on the review link”
 

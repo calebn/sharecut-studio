@@ -346,6 +346,23 @@ describe("the words", () => {
     }
   });
 
+  it("shows the published-version recovery after a guest document read is refused", () => {
+    const failure = guest(
+      new ApiError(
+        "discard this detail",
+        "frozen_review_view_unavailable",
+        409,
+      ),
+    );
+    expect(cover(failure)).toMatchObject({
+      title: "This published version isn't available",
+      sentence: "Ask the host to publish a new mix and send a new link.",
+      retry: null,
+      home: false,
+    });
+    expect(autoRetryMsOf(failure)).toBeNull();
+  });
+
   const GUEST_ROWS = [
     [
       { kind: "unreachable" },
