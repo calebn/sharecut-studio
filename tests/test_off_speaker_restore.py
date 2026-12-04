@@ -541,8 +541,18 @@ def test_overlap_projection_counts_saved_automatic_restore_as_potential_audio(tm
     assert same_source_timeline_overlaps(project) == []
 
 
-@pytest.mark.parametrize("existing", [False, True])
-def test_automatic_mute_preserves_skipped_source_and_is_idempotent(tmp_path: Path, existing: bool):
+@pytest.mark.parametrize(
+    ("start", "end", "existing", "split"),
+    [
+        (0.1, 0.6, False, True),
+        (0.1, 0.6, True, False),
+        (0.398, 0.6, False, False),
+        (0.1, 0.402, False, False),
+    ],
+)
+def test_automatic_mute_preserves_skip_envelope_and_is_idempotent(
+    tmp_path: Path, start: float, end: float, existing: bool, split: bool
+):
     from podcast_mcp.models import Clip
 
     project = _project(tmp_path)
@@ -559,7 +569,7 @@ def test_automatic_mute_preserves_skipped_source_and_is_idempotent(tmp_path: Pat
             }
         )
     ]
-    plan = OffSpeakerPlan(track_id="host", regions=[{"start": 0.1, "end": 0.6}])
+    plan = OffSpeakerPlan(track_id="host", regions=[{"start": start, "end": end}])
 
     if existing:
         project.clips[0].off_speaker_mute_regions = [
@@ -576,11 +586,16 @@ def test_automatic_mute_preserves_skipped_source_and_is_idempotent(tmp_path: Pat
 
     assert apply_off_speaker_mutes(project, plan, defaults=load_defaults())["applied_count"] == 1
     bounds = [(r.start_s, r.end_s) for r in project.clips[0].off_speaker_mute_regions]
-    assert bounds == [pytest.approx((0.1, 0.4)), pytest.approx((0.6, 0.8))]
+    if split:
+        assert bounds == [pytest.approx((start, 0.4)), pytest.approx((0.6, end + 0.2))]
+    else:
+        assert bounds == [pytest.approx((start, end + 0.2))]
 
     project.tracks[0].transcript_gate = False
     legacy = project.model_copy(deep=True)
-    legacy.clips[0].off_speaker_mute_regions = [ClipOffSpeakerMuteRegion(start_s=0.1, end_s=0.8)]
+    legacy.clips[0].off_speaker_mute_regions = [
+        ClipOffSpeakerMuteRegion(start_s=start, end_s=end + 0.2)
+    ]
     np.testing.assert_array_equal(
         _render(project, tmp_path / "split.wav", None),
         _render(legacy, tmp_path / "bounded.wav", None),
