@@ -50,6 +50,14 @@ def off_speaker_source_regions(
     # Reuse a previously saved exact bounding region so its Restore still owns the write.
     if len(spans) == 1 or bounds in clip.off_speaker_mute_regions:
         return [bounds]
+    # Separate regions cannot encode an outer fade already in progress at a skip.
+    first_piece_end = float(spans[0][1])
+    last_piece_start = float(spans[-1][0])
+    if (
+        first_piece_end < bounds.start_s + bounds.fade_out_ms / 1000
+        or last_piece_start > bounds.end_s - bounds.fade_in_ms / 1000
+    ):
+        return [bounds]
     return [
         ClipOffSpeakerMuteRegion(
             start_s=float(lo),
