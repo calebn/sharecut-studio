@@ -313,6 +313,7 @@ def _before_occurrences(
     before_ids = {leaf.source.clip_id for leaf in old}
     bindings: list[int | None] = [None] * len(new)
     same_old_recording = _same_recording_leaves(old)
+    origins_by_recording: dict[tuple[str | None, bool, Path], dict[str | None, list[int]]] = {}
     for position in sorted(range(len(new)), key=lambda i: new[i].source.is_fill):
         leaf = new[position]
         source = leaf.source
@@ -320,27 +321,41 @@ def _before_occurrences(
             continue
         qualified = same_old_recording(source)
         origin = clip_split_origin(source.clip_id, before_ids)
-        containing = [
-            i
-            for i in qualified
-            if old[i].source.src_start <= source.src_start + SOURCE_GEOMETRY_TOLERANCE_SEC
-            and old[i].source.src_end >= source.src_end - SOURCE_GEOMETRY_TOLERANCE_SEC
-        ]
-        if not containing and not source.is_fill:
-            # A trim that extends a clip's edge keeps all of the clip's old audio inside the new
-            # leaf; that old leaf is the one this leaf continues, not a removal.
-            containing = [
-                i
-                for i in qualified
-                if old[i].source.clip_id == source.clip_id
-                and source.src_start <= old[i].source.src_start + SOURCE_GEOMETRY_TOLERANCE_SEC
-                and source.src_end >= old[i].source.src_end - SOURCE_GEOMETRY_TOLERANCE_SEC
-            ]
-        matches = (
-            [i for i in containing if old[i].source.clip_id == origin]
-            if origin in before_ids
-            else containing
-        )
+        known_origin = origin in before_ids
+        start_limit = source.src_start + SOURCE_GEOMETRY_TOLERANCE_SEC
+        end_limit = source.src_end - SOURCE_GEOMETRY_TOLERANCE_SEC
+
+        def contains(index: int, start: float = start_limit, end: float = end_limit) -> bool:
+            return old[index].source.src_start <= start and old[index].source.src_end >= end
+
+        matches: list[int] = []
+        if known_origin:
+            recording_key = (source.source_id, source.is_fill, source.path)
+            by_origin = origins_by_recording.get(recording_key)
+            if by_origin is None:
+                by_origin = {}
+                for index in qualified:
+                    by_origin.setdefault(old[index].source.clip_id, []).append(index)
+                origins_by_recording[recording_key] = by_origin
+            matches = [index for index in by_origin.get(origin, []) if contains(index)]
+
+        if not matches:
+            containing = [i for i in qualified if contains(i)]
+            if not containing and not source.is_fill:
+                # A trim that extends a clip's edge keeps all of the clip's old audio inside the new
+                # leaf; that old leaf is the one this leaf continues, not a removal.
+                containing = [
+                    i
+                    for i in qualified
+                    if old[i].source.clip_id == source.clip_id
+                    and source.src_start <= old[i].source.src_start + SOURCE_GEOMETRY_TOLERANCE_SEC
+                    and source.src_end >= old[i].source.src_end - SOURCE_GEOMETRY_TOLERANCE_SEC
+                ]
+            matches = (
+                [i for i in containing if old[i].source.clip_id == origin]
+                if known_origin
+                else containing
+            )
         if source.is_fill:
             parents = [
                 (n, old[binding])
