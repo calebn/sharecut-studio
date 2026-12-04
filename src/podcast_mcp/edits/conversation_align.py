@@ -1811,20 +1811,34 @@ class _Placement(NamedTuple):
 
 
 def _timed_placement(
-    clip: Clip, plan: ClipAlignPlan, ref_shift: float, media_dur: float
+    clip: Clip, plan: ClipAlignPlan, ref_shift: float, media_dur: float, *, whole_source: bool
 ) -> _Placement | None:
     """Placement for a clip that carries or gets a timing map, with the steps that fit.
 
-    The timeline window is kept (the source end gives back the steps' total delta). A step the
-    slipped range no longer holds is dropped, and one passed at the head folds into the shift.
+    A whole source placed at a positive shift keeps its physical end. Other placements
+    keep the timeline window. A step outside the resulting range drops, and a step
+    passed at the head folds into the shift.
     """
     view = _linear_view(clip)
     target = plan.offset_sec + ref_shift
     timing = plan.timing
-    geometry: tuple[float, float, float] | None = None
-    while timing is not None:
-        slipped = slip_clip_to_shift(view, target, media_duration=0.0)
-        placed = None if slipped is None else _timed_range(slipped, timing, media_dur)
+    geometry: tuple[float, float, float] | None
+    while True:
+        keep_source_end = whole_source and target > 0
+        # An earlier slip can pass a head step even when the physical tail stays.
+        if keep_source_end and target >= _base_shift(view):
+            geometry = offset_to_clip_geometry(target, media_duration=media_dur)
+        else:
+            geometry = slip_clip_to_shift(
+                view, target, media_duration=0.0 if timing is not None else media_dur
+            )
+        if geometry is None:
+            return None
+        if timing is None:
+            if keep_source_end:
+                geometry = (geometry[0], media_dur, geometry[2])
+            break
+        placed = _timed_range(geometry, timing, media_dur, keep_source_end=keep_source_end)
         if placed is None:
             return None
         source_start, source_end, timeline_start, timing, head_delta = placed
@@ -1832,10 +1846,6 @@ def _timed_placement(
             geometry = (source_start, source_end, timeline_start)
             break
         target += head_delta
-    else:
-        geometry = slip_clip_to_shift(view, target, media_duration=media_dur)
-    if geometry is None:
-        return None
     stored = (clip.source_start, clip.source_end, clip.timeline_start)
     if clip.timing is not None and all(
         abs(a - b) <= 1e-9 for a, b in zip(geometry, stored, strict=True)
@@ -1882,10 +1892,17 @@ def _planned_placement(
         return _Placement(
             geometry, plan.timing, plan.offset_sec, timing_guard_kept=timing_guard_kept
         )
+    whole_file = _is_whole_file_clip(project, track, clip, media_readers, media_dur)
     if not untimed:
-        return _timed_placement(clip, plan, ref_shift, media_dur)
+        whole_source = (
+            whole_file
+            and media_dur > 0
+            and clip.source_start <= 1e-9
+            and abs(clip.source_end - media_dur) <= 1e-9
+        )
+        return _timed_placement(clip, plan, ref_shift, media_dur, whole_source=whole_source)
     planned: tuple[float, float, float] | None
-    if _is_whole_file_clip(project, track, clip, media_readers, media_dur):
+    if whole_file:
         planned = offset_to_clip_geometry(target, media_duration=media_dur)
     else:
         planned = slip_clip_to_shift(clip, target, media_duration=media_dur)
@@ -2311,13 +2328,18 @@ def _timing_for(
 
 
 def _timed_range(
-    slipped: tuple[float, float, float], timing: ClipTiming, media_dur: float
+    slipped: tuple[float, float, float],
+    timing: ClipTiming,
+    media_dur: float,
+    *,
+    keep_source_end: bool = False,
 ) -> tuple[float, float, float, ClipTiming | None, float] | None:
     """Final ``(source_start, source_end, timeline_start, timing, head_delta)`` for a slipped window.
 
     ``slipped`` is the linear window slipped to the base shift without the media tail clamp.
     The source end gives back the steps' total delta (so the timeline end holds), then clamps
-    to ``media_dur``. A step the final range no longer holds is dropped: its ``at`` or skipped
+    to ``media_dur``. With ``keep_source_end`` the physical media end holds instead. A step
+    the final range no longer holds is dropped: its ``at`` or skipped
     span outside, or its quiet span not inside the window ``(source_start, source_end + total
     delta)`` that a rerun sees. ``head_delta`` is the delta of the steps at or before the start
     (or whose quiet span starts there), which the caller folds into the base shift. None when
@@ -2334,15 +2356,18 @@ def _timed_range(
     steps = [step for step in timing.steps if not at_head(step)]
     while True:
         total = math.fsum(step.delta_sec for step in steps)
-        source_end = view_end - total
+        source_end = media_dur if keep_source_end else view_end - total
         if media_dur > 0:
             source_end = min(source_end, media_dur)
+        quiet_end = source_end + total
+        if keep_source_end:
+            quiet_end = min(quiet_end, source_end)
         fits = [
             step
             for step in steps
             if step.at < source_end
             and step.at + max(0.0, -step.delta_sec) <= source_end + 1e-6
-            and (step.quiet is None or step.quiet.end_s < source_end + total)
+            and (step.quiet is None or step.quiet.end_s < quiet_end)
         ]
         if len(fits) == len(steps):
             break

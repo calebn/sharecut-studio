@@ -338,7 +338,7 @@ def test_apply_gives_a_hole_back_to_the_source_end(tmp_path: Path) -> None:
     assert clip.timeline_start == 1.0
 
 
-def test_apply_trims_the_head_when_the_shift_passes_the_file_start(tmp_path: Path) -> None:
+def test_positive_base_whole_file_keeps_its_physical_end(tmp_path: Path) -> None:
     project = _lane(tmp_path)
     plan = ClipAlignPlan("t", "c", 0.5, "bleed_lag", timing=_timed({"at": 100.0, "delta_sec": 0.2}))
 
@@ -346,7 +346,99 @@ def test_apply_trims_the_head_when_the_shift_passes_the_file_start(tmp_path: Pat
 
     (clip,) = project.clips
     assert (clip.source_start, clip.timeline_start) == (0.0, 0.5)
-    assert clip.source_end == pytest.approx(239.5 - 0.2)
+    assert clip.source_end == 240.0
+    assert clip.timeline_end == pytest.approx(240.7)
+    last_start, last_end, last_timeline = clip.virtual_pieces()[-1]
+    assert last_end == 240.0
+    assert last_timeline + last_end - last_start == pytest.approx(clip.timeline_end)
+
+
+def test_positive_base_whole_file_drops_a_step_past_media_end(tmp_path: Path) -> None:
+    project = _lane(tmp_path)
+    plan = ClipAlignPlan(
+        "t",
+        "c",
+        0.5,
+        "bleed_lag",
+        timing=_timed(
+            {"at": 100.0, "delta_sec": 0.2},
+            {"at": 239.98, "delta_sec": -0.1, "quiet": {"start_s": 239.85, "end_s": 240.1}},
+        ),
+    )
+
+    assert _apply(project, plan) == 1
+
+    (clip,) = project.clips
+    assert clip.timing is not None
+    assert [step.at for step in clip.timing.steps] == [100.0]
+    assert clip.source_end == 240.0
+    assert clip.timeline_end == pytest.approx(240.7)
+
+
+@pytest.mark.parametrize(
+    ("source_start", "source_end"),
+    [(0.0, 230.0), (0.0, 239.96), (0.04, 240.0)],
+    ids=["tail-trim", "legacy-shortened-tail", "small-head-trim"],
+)
+def test_positive_base_preserves_a_shortened_clip_window(
+    tmp_path: Path, source_start: float, source_end: float
+) -> None:
+    project = _lane(tmp_path, _clip(source_start, source_end))
+    timeline_end = project.clips[0].timeline_end
+    plan = ClipAlignPlan("t", "c", 0.5, "bleed_lag", timing=_timed({"at": 100.0, "delta_sec": 0.2}))
+
+    assert _apply(project, plan) == 1
+
+    (clip,) = project.clips
+    assert clip.timeline_end == pytest.approx(timeline_end)
+    assert clip.source_end == pytest.approx(timeline_end - 0.7)
+
+
+@pytest.mark.parametrize("delta", [-0.08, 0.08], ids=["skip", "hole"])
+def test_positive_base_whole_file_keeps_its_map_on_a_rerun(tmp_path: Path, delta: float) -> None:
+    project = _lane(tmp_path)
+    lane = LagSteps(
+        (_segment(0.0, 0.14), _segment(100.0, 0.14 + delta, (98.0, 102.0))),
+        step_cost=0.5,
+    )
+    base = ClipAlignPlan("t", "c", 0.0, "hold")
+    settings = LatencySettings()
+
+    first = _piecewise_plan(base, project.clips[0], lane, 0.0, settings, media_dur=240.0)
+    assert _apply(project, first) == 1
+    saved = project.clips[0].model_copy(deep=True)
+
+    again = _piecewise_plan(base, project.clips[0], lane, 0.0, settings, media_dur=240.0)
+    assert again.method == "bleed_lag_kept"
+    assert _apply(project, again) == 1
+
+    assert project.clips[0] == saved
+    assert saved.source_end == 240.0
+    assert saved.timeline_end == pytest.approx(240.14 + delta)
+
+
+def test_positive_base_whole_file_rolls_back_a_new_same_source_overlap(tmp_path: Path) -> None:
+    project = _lane(tmp_path)
+    project.tracks.append(
+        Track(
+            id="other",
+            label="Other",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/t.wav", duration_sec=240.0),
+        )
+    )
+    project.clips.append(
+        Clip(
+            id="other", track_id="other", source_start=239.5, source_end=240.0, timeline_start=240.1
+        )
+    )
+    original = project.clips[0].model_copy(deep=True)
+    plan = ClipAlignPlan("t", "c", 0.5, "bleed_lag", timing=_timed({"at": 100.0, "delta_sec": 0.2}))
+
+    assert _apply(project, plan) == 0
+
+    assert project.clips[0] == original
+    assert plan.skipped_reason is not None and "would stack" in plan.skipped_reason
 
 
 def test_apply_folds_a_step_the_slipped_head_passes_into_the_base_shift(tmp_path: Path) -> None:
