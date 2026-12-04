@@ -1,5 +1,11 @@
 export type LoudnessId = "podcast" | "broadcast" | "streaming";
 
+export type PartExportRange = {
+  readonly start: number;
+  readonly end: number;
+  readonly name?: string;
+};
+
 /**
  * How many results a step took from the cache and how many it made new.
  * The engine does not report this yet; Prepare shows "1 new · 3 reused" and
