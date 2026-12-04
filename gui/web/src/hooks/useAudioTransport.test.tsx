@@ -1060,6 +1060,35 @@ describe("useAudioTransport playback speed (#3816)", () => {
     expect(live.every((el) => el.playbackRate === 1.5)).toBe(true);
     unmount();
   });
+
+  it("keeps a rebuilt source-preview element at 1x when needsMultitrack changes mid-preview", async () => {
+    useDawStore.getState().setPlaybackSpeed(1.5);
+    useDawStore.getState().beginSourcePreview({
+      ownerId: "word",
+      media: {
+        kind: "raw",
+        trackId: "host",
+        sourceId: "extra",
+        cacheKey: "version",
+      },
+      startSec: 2,
+      endSec: 3,
+    });
+    const { unmount } = renderHook(() => useAudioTransport());
+    await act(async () => {});
+    const first = FakeAudio.instances[0] as Pitched;
+    expect(first.playbackRate).toBe(1);
+
+    act(() => useDawStore.getState().toggleSolo("host"));
+    await act(async () => {});
+
+    expect(FakeAudio.instances.length).toBeGreaterThan(1);
+    const rebuilt = FakeAudio.instances.at(-1) as Pitched;
+    expect(rebuilt).not.toBe(first);
+    expect(rebuilt.src).toContain("source_id=extra");
+    expect(rebuilt.playbackRate).toBe(1);
+    unmount();
+  });
 });
 
 describe("rendered boundary source preview", () => {

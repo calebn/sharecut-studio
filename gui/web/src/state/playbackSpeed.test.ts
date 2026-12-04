@@ -11,6 +11,7 @@ import { minimalProject, sampleTrack } from "../test/fixtures";
 import {
   onPlaybackSpeedPrefChange,
   PLAYBACK_SPEED_STORAGE_KEY,
+  resetPlaybackSpeedPrefStateForTests,
 } from "../utils/playbackSpeedPref";
 import { useDawStore } from "./dawStore";
 import { effectiveChosen, playbackSpeedAvailable } from "./playbackSpeed";
@@ -26,6 +27,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(1_000_000);
   resetShuttleEscalation();
+  resetPlaybackSpeedPrefStateForTests();
   rememberFrozenReview("tok", false);
   useDawStore.setState({ chosenPlaybackRate: 1, followingClientId: null });
   hydrateHost();
@@ -34,6 +36,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   rememberFrozenReview("tok", false);
+  resetPlaybackSpeedPrefStateForTests();
   localStorage.clear();
   useDawStore.setState({ chosenPlaybackRate: 1, playbackRate: 1 });
 });
@@ -107,6 +110,52 @@ describe("a frozen-review flip with no hydrate (confirmDeadLink -> loadReviewBoo
     bootstrap(true);
     await confirmDeadLink("tok");
     expect(s().playbackRate).toBe(1.25);
+  });
+
+  it("frozen to live while playing at chosen 2x returns the rate to 1", async () => {
+    rememberFrozenReview("tok", true);
+    s().setPlaybackSpeed(2);
+    s().hydrate(shareProjectKey("tok"), minimalProject());
+    s().setIsPlaying(true);
+    expect(s().playbackRate).toBe(2);
+    bootstrap(false);
+    await confirmDeadLink("tok");
+    expect(s().playbackRate).toBe(1);
+  });
+
+  it("frozen to live keeps a 4x scan from chosen 2x and a 2x scan from chosen 1.5x", async () => {
+    rememberFrozenReview("tok", true);
+    s().setPlaybackSpeed(2);
+    s().hydrate(shareProjectKey("tok"), minimalProject());
+    useDawStore.setState({ isPlaying: true, playbackRate: 4 });
+    bootstrap(false);
+    await confirmDeadLink("tok");
+    expect(s().playbackRate).toBe(4);
+
+    rememberFrozenReview("tok", true);
+    s().setPlaybackSpeed(1.5);
+    s().hydrate(shareProjectKey("tok"), minimalProject());
+    useDawStore.setState({ isPlaying: true, playbackRate: 2 });
+    bootstrap(false);
+    await confirmDeadLink("tok");
+    expect(s().playbackRate).toBe(2);
+  });
+
+  it("live to frozen while playing at 1x adopts chosen 2x, and leaves a 2x scan alone", async () => {
+    s().setPlaybackSpeed(2);
+    s().hydrate(shareProjectKey("tok"), minimalProject());
+    s().setIsPlaying(true);
+    expect(s().playbackRate).toBe(1);
+    bootstrap(true);
+    await confirmDeadLink("tok");
+    expect(s().playbackRate).toBe(2);
+
+    rememberFrozenReview("tok", false);
+    s().hydrate(shareProjectKey("tok"), minimalProject());
+    useDawStore.setState({ isPlaying: true, playbackRate: 2 });
+    bootstrap(true);
+    await confirmDeadLink("tok");
+    expect(s().playbackRate).toBe(2);
   });
 });
 
