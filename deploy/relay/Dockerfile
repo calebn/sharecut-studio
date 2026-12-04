@@ -2,8 +2,10 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
+# Remove opentelemetry-api<1.46 when supported FastAPI releases can use the 1.46 API (#5314).
 RUN pip install --no-cache-dir \
     "fastapi>=0.116.1" \
+    "opentelemetry-api<1.46" \
     "uvicorn[standard]>=0.32.0" \
     "websockets>=12.0" \
     "filelock>=3.16.0" \
