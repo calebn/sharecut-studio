@@ -1,9 +1,10 @@
 import { type ExportEvidence, parseExportEvidence } from "../../api";
+import type { PartExportRange } from "../../api/exportJobs";
 import { LOUDNESS, plural } from "../../stages/deliver/deliverLogic";
 import type { LoudnessId, PipelineJobSnapshot } from "../../types/pipeline";
 import { exportResultCopy } from "./exportSettings";
 
-export type ExportReceipt = {
+export type WholeExportReceipt = {
   readonly appliedSettings: ExportEvidence | null;
 } & (
   | {
@@ -23,6 +24,10 @@ export type ExportReceipt = {
       };
     }
 );
+
+export type ExportReceipt =
+  | WholeExportReceipt
+  | { kind: "part"; name: string; fileIds: readonly string[] };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -50,6 +55,7 @@ function isNonblankString(value: unknown): value is string {
 export function readExportReceipt(
   job: PipelineJobSnapshot,
   target: LoudnessId | null,
+  requestedPart?: PartExportRange,
 ): ExportReceipt | null {
   const result: unknown = job.result;
   const cancelled = job.status === "cancelled";
@@ -57,6 +63,23 @@ export function readExportReceipt(
   const invalid =
     "The export result could not be verified. Try exporting again.";
   if (!isRecord(result)) throw new Error(invalid);
+  if (requestedPart) {
+    const { part, file_ids: fileIds } = result;
+    if (
+      !isRecord(part) ||
+      !isNonblankString(part.name) ||
+      !Array.isArray(fileIds) ||
+      !fileIds.length ||
+      !fileIds.every(isNonblankString) ||
+      new Set(fileIds).size !== fileIds.length ||
+      !Number.isFinite(part.start_s) ||
+      !Number.isFinite(part.end_s) ||
+      part.start_s !== requestedPart.start ||
+      part.end_s !== requestedPart.end
+    )
+      throw new Error(invalid);
+    return { kind: "part", name: part.name, fileIds };
+  }
   const { edit_head_id: editHeadId, master } = result;
   const appliedSettings =
     job.status === "ok"
@@ -104,7 +127,12 @@ export function exportTargetLabel(target: LoudnessId): string {
 }
 
 export function receiptCopy(receipt: ExportReceipt): string {
-  return receipt.kind === "canonical"
-    ? exportResultCopy(receipt.paths)
-    : `Exported ${plural(receipt.fileIds.length, `${exportTargetLabel(receipt.target)} audio file`)}.`;
+  switch (receipt.kind) {
+    case "canonical":
+      return exportResultCopy(receipt.paths);
+    case "named":
+      return `Exported ${plural(receipt.fileIds.length, `${exportTargetLabel(receipt.target)} audio file`)}.`;
+    case "part":
+      return `Exported “${receipt.name}”.`;
+  }
 }

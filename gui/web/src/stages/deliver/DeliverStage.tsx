@@ -57,6 +57,9 @@ export type DeliverStageProps = {
   initialClips: readonly Clip[];
   saveTo?: string;
   exportState: ExportState;
+  exportScope?:
+    | { current: "whole" }
+    | { current: "part"; previousWhole: ExportState };
   /** The files the export folder holds, shown as rows in the section that owns each. */
   files?: DeliverFiles;
   namedFiles?: NamedExportFiles;
@@ -99,7 +102,7 @@ export type DeliverStageProps = {
   /** True when each clip title is saved as it is finished (Enter or leaving the field), not on every keystroke. */
   clipTitleCommit?: boolean;
   onFix: (stage: StageId, target?: string) => void;
-  onExport: (request: ExportRequest) => void;
+  onExport: (request: ExportRequest, ownsDraft?: () => boolean) => void;
   onCancel?: () => void;
   /** Without it the Saves to line is not shown. */
   onChangeFolder?: () => void;
@@ -126,8 +129,9 @@ export function DeliverStage({
   initialClips,
   saveTo,
   exportState,
+  exportScope,
   files,
-  namedFiles,
+  namedFiles: wholeNamedFiles,
   clock = NO_CLOCK,
   getPlayheadSec,
   words,
@@ -159,6 +163,13 @@ export function DeliverStage({
   onRetry,
 }: DeliverStageProps) {
   const [settings, setSettings] = useState(initialSettings);
+  const partRevision = useRef(0);
+  useEffect(
+    () => () => {
+      partRevision.current += 1;
+    },
+    [],
+  );
   const hostFormats = exportOptions?.selected;
   const hostKey = hostFormats?.join("\n");
   const [seenHostKey, setSeenHostKey] = useState(hostKey);
@@ -170,6 +181,7 @@ export function DeliverStage({
   }
   const onFormats = exportOptions?.onFormats;
   const changeSettings = (next: EpisodeSettings) => {
+    if (next.part !== settings.part) partRevision.current += 1;
     setSettings(next);
     if (next.formats.join("\n") !== settings.formats.join("\n"))
       onFormats?.(next.formats);
@@ -191,9 +203,21 @@ export function DeliverStage({
   const loading = state === "loading";
   const starts = useMemo(() => sentenceStarts(words), [words]);
 
+  const isPart = settings.part.mode === "part";
+  const namedFiles = isPart ? undefined : wholeNamedFiles;
+  const active =
+    exportState.phase === "running" ||
+    exportState.phase === "confirming" ||
+    exportState.phase === "needs-model";
+  const scopedExport =
+    !active && exportScope?.current === "part" && !isPart
+      ? exportScope.previousWhole
+      : !active && exportScope?.current === "whole" && isPart
+        ? { phase: "never" as const }
+        : exportState;
   const blocker = loading
     ? "Still loading."
-    : exportBlocker(settings, exportState, exportOptions);
+    : exportBlocker(settings, scopedExport, exportOptions, total);
   const edits = exportOptions?.edits;
   const hostedLoudness = exportOptions?.loudness;
   const request = exportRequest(
@@ -204,7 +228,7 @@ export function DeliverStage({
     edits,
     hostedLoudness ? hostedLoudness.choice : undefined,
   );
-  const shownState = currentExportState(exportState, request);
+  const shownState = currentExportState(scopedExport, request);
   const exporting = shownState.phase === "running";
 
   const release = useRef<number | null>(null);
@@ -221,7 +245,10 @@ export function DeliverStage({
     if (guest || blocker || exporting || inFlight.current) return;
     inFlight.current = true;
     release.current = window.setTimeout(clearInFlight, IN_FLIGHT_MS);
-    onExport(request);
+    if (isPart && exportScope) {
+      const revision = partRevision.current;
+      onExport(request, () => partRevision.current === revision);
+    } else onExport(request);
   };
   const exportAgain = exportOptions?.onExportAgain;
   const exportAgainAndStart = exportAgain
@@ -385,6 +412,7 @@ export function DeliverStage({
               pendingCuts={facts.suggestions.total - facts.suggestions.decided}
               state={sharedState}
               dock={phone}
+              runningPart={exportScope?.current === "part"}
               hasTranscriptSection={Boolean(transcript)}
               options={
                 exportOptions && {
@@ -412,7 +440,8 @@ export function DeliverStage({
             ) : (
               <DeliverSection title="Listen link" headingRef={listenHeading}>
                 {listen({
-                  highlight: shownState.phase === "done" && !namedFiles,
+                  highlight:
+                    !isPart && shownState.phase === "done" && !namedFiles,
                   phone,
                   returnFocus: () => listenHeading.current,
                 })}
@@ -435,8 +464,10 @@ export function DeliverStage({
             exporting={exporting}
             blocker={blocker}
             after={afterExportOf(
-              namedFiles ? undefined : files,
-              shownState.phase === "done" || shownState.phase === "running",
+              isPart || namedFiles ? undefined : files,
+              shownState.phase === "done" ||
+                (shownState.phase === "running" &&
+                  exportScope?.current !== "part"),
             )}
             onExport={() => startExport()}
           />

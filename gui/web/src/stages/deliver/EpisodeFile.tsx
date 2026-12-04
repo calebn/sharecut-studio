@@ -3,7 +3,13 @@ import { formatBytes, ModelNeedRow, useModelNeedFocus } from "../../models";
 import { ScrubField } from "../../system/ScrubField";
 import { Skeleton } from "../../system/Skeleton";
 import { StatusRow } from "../../system/StatusRow";
-import { Button, InlineError, SegmentedControl, ToggleButton } from "../../ui";
+import {
+  Button,
+  Field,
+  InlineError,
+  SegmentedControl,
+  ToggleButton,
+} from "../../ui";
 import { DeliverSection } from "./DeliverSection";
 import {
   afterExportOf,
@@ -42,6 +48,7 @@ type Props = {
   state?: "ready" | "loading";
   /** The Export button lives in the phone dock instead of here. */
   dock?: boolean;
+  runningPart?: boolean;
   options?: ExportOptions;
   hasTranscriptSection: boolean;
   onSettings: (next: EpisodeSettings) => void;
@@ -61,6 +68,7 @@ export function EpisodeFile({
   pendingCuts = 0,
   state = "ready",
   dock = false,
+  runningPart = false,
   options = {},
   hasTranscriptSection,
   onSettings,
@@ -69,7 +77,9 @@ export function EpisodeFile({
   onCancel,
 }: Props) {
   const hostedLoudness = options.loudness || undefined;
-  const named = hostedLoudness !== undefined && hostedLoudness.choice !== null;
+  const part = settings.part.mode === "part" ? settings.part : null;
+  const named =
+    !part && hostedLoudness !== undefined && hostedLoudness.choice !== null;
   const loudnessNote = useId();
   const note = named
     ? "This export includes audio only."
@@ -123,7 +133,7 @@ export function EpisodeFile({
   const missing = settings.formats.filter(
     (key) => !formats.some((format) => format.id === key),
   );
-  const blocker = exportBlocker(settings, exportState, options);
+  const blocker = exportBlocker(settings, exportState, options, total);
   const toggleFormat = (id: FormatId) =>
     onSettings({
       ...settings,
@@ -288,56 +298,74 @@ export function EpisodeFile({
               </ToggleButton>
             </SegmentedControl>
           </div>
-          {settings.part.mode === "part" ? (
-            <div className="dv-part">
-              <div className="dv-part-field">
-                <span className="dv-part-label" aria-hidden="true">
-                  In
-                </span>
-                <ScrubField
-                  label="In"
-                  value={settings.part.start}
-                  min={0}
-                  max={total}
-                  step={0.1}
-                  unit="s"
-                  decimals={2}
-                  commitOnUnmount
-                  onCommit={(start) =>
-                    settings.part.mode === "part" &&
-                    onSettings({
-                      ...settings,
-                      part: clampPart({ start, end: settings.part.end }, total),
-                    })
-                  }
-                />
+          {part ? (
+            <>
+              <div className="dv-part">
+                <div className="dv-part-field">
+                  <span className="dv-part-label" aria-hidden="true">
+                    In
+                  </span>
+                  <ScrubField
+                    label="In"
+                    value={part.start}
+                    min={0}
+                    max={total}
+                    step={0.1}
+                    unit="s"
+                    decimals={2}
+                    commitOnUnmount
+                    onCommit={(start) =>
+                      settings.part.mode === "part" &&
+                      onSettings({
+                        ...settings,
+                        part: clampPart({ ...settings.part, start }, total),
+                      })
+                    }
+                  />
+                </div>
+                <div className="dv-part-field">
+                  <span className="dv-part-label" aria-hidden="true">
+                    Out
+                  </span>
+                  <ScrubField
+                    label="Out"
+                    value={part.end}
+                    min={0}
+                    max={total}
+                    step={0.1}
+                    unit="s"
+                    decimals={2}
+                    commitOnUnmount
+                    onCommit={(end) =>
+                      settings.part.mode === "part" &&
+                      onSettings({
+                        ...settings,
+                        part: clampPart({ ...settings.part, end }, total),
+                      })
+                    }
+                  />
+                </div>
               </div>
-              <div className="dv-part-field">
-                <span className="dv-part-label" aria-hidden="true">
-                  Out
-                </span>
-                <ScrubField
-                  label="Out"
-                  value={settings.part.end}
-                  min={0}
-                  max={total}
-                  step={0.1}
-                  unit="s"
-                  decimals={2}
-                  commitOnUnmount
-                  onCommit={(end) =>
-                    settings.part.mode === "part" &&
-                    onSettings({
-                      ...settings,
-                      part: clampPart(
-                        { start: settings.part.start, end },
-                        total,
-                      ),
-                    })
-                  }
-                />
-              </div>
-            </div>
+              <Field
+                label="Part name"
+                hint="Leave blank to use the next Part number."
+              >
+                {(control) => (
+                  <input
+                    {...control}
+                    className="ui-control"
+                    type="text"
+                    value={part.name ?? ""}
+                    onChange={(event) =>
+                      onSettings({
+                        ...settings,
+                        part: { ...part, name: event.currentTarget.value },
+                      })
+                    }
+                  />
+                )}
+              </Field>
+            </>
           ) : null}
         </>
       )}
@@ -450,6 +478,9 @@ export function EpisodeFile({
           ) : null}
         </>
       ) : null}
+      {exportState.phase === "part-done" ? (
+        <StatusRow state="done" title="Exported" detail={exportState.summary} />
+      ) : null}
       {"measured" in exportState && exportState.measured ? (
         <p className="dv-note">{exportState.measured}</p>
       ) : null}
@@ -459,8 +490,8 @@ export function EpisodeFile({
           exporting={running}
           blocker={blocker}
           after={afterExportOf(
-            namedFiles ? undefined : files,
-            exportState.phase === "done" || exportState.phase === "running",
+            part || namedFiles ? undefined : files,
+            exportState.phase === "done" || (running && !runningPart),
           )}
           onExport={onExport}
         />

@@ -16,15 +16,19 @@ import {
   readExportSettings,
   startExportJob,
 } from "../../api";
+import type { PartExportRange } from "../../api/exportJobs";
+import { answerQuestion, askConfirm, useAskStore } from "../../feedback/ask";
 import { useModelResume } from "../../models";
-import type {
-  ExportRequest,
-  ExportSettingsStatus,
+import {
+  type ExportRequest,
+  type ExportSettingsStatus,
+  partBlocker,
 } from "../../stages/deliver/deliverLogic";
 import { useDawStore } from "../../state/dawStore";
 import { runAnnouncedJob } from "../../state/runAnnouncedJob";
 import type { LoudnessId } from "../../types/pipeline";
 import {
+  ApiError,
   errorMessage,
   isAbortError,
   isModelNeeded,
@@ -32,7 +36,12 @@ import {
   notDownloadedLine,
 } from "../../utils/apiError";
 import { editHeadOf } from "./deliverModel";
-import { type ExportFlow, type ExportRun, Flow } from "./exportFlowContext";
+import {
+  type ExportFlow,
+  type ExportRun,
+  Flow,
+  type WholeExportCompletion,
+} from "./exportFlowContext";
 import {
   type ExportReceipt,
   readExportReceipt,
@@ -73,7 +82,9 @@ type Submission = Readonly<{
   projectPath: string;
   projectEpoch: number;
   formats: ExportFormats;
-  target: LoudnessId | null;
+  intent:
+    | { kind: "whole"; target: LoudnessId | null }
+    | { kind: "part"; range: PartExportRange; ownsDraft?: () => boolean };
   request: ExportRequest;
   inputOwner: symbol;
 }>;
@@ -86,8 +97,12 @@ type OwnedRun =
       submission: Submission;
     };
 
+type CompletedWhole = WholeExportCompletion & {
+  submission: Submission;
+};
+
 type SettingsRead = {
-  attempt: Extract<OwnedRun, { kind: "done" }>;
+  attempt: CompletedWhole;
   revision: number;
   controller: AbortController;
 };
@@ -186,6 +201,7 @@ export function ExportFlowProvider({ children }: { children: ReactNode }) {
     [invalidateRead, transitionControls],
   );
   const [request, setRequest] = useState<ExportRequest | null>(null);
+  const [wholeResult, setWholeResult] = useState<CompletedWhole | null>(null);
   const restart = useRef<(need: ExportModelNeed) => void>(() => undefined);
   const {
     stop: needs,
@@ -208,6 +224,7 @@ export function ExportFlowProvider({ children }: { children: ReactNode }) {
     setSettingsError(null);
     transitionControls({ kind: "reset" });
     setRequest(null);
+    setWholeResult(null);
     setLoadedGeneration(0);
     clear();
   }, [projectPath, projectEpoch, guestMode, clear, transitionControls]);
@@ -265,14 +282,18 @@ export function ExportFlowProvider({ children }: { children: ReactNode }) {
         projectPath: path,
         projectEpoch: epoch,
         formats,
-        target,
+        intent,
         request: asked,
       } = submission;
       const store = useDawStore.getState();
+      const part = intent.kind === "part" ? intent.range : undefined;
+      const target = intent.kind === "whole" ? intent.target : null;
       if (
         !isHostProject(path, store.guestMode) ||
         store.projectPath !== path ||
         store.projectEpoch !== epoch ||
+        (intent.kind === "part" &&
+          (store.stage !== "deliver" || intent.ownsDraft?.() === false)) ||
         (activeRun.current && !activeRun.current.signal.aborted)
       )
         return;
@@ -280,9 +301,21 @@ export function ExportFlowProvider({ children }: { children: ReactNode }) {
       const controller = new AbortController();
       const { signal } = controller;
       activeRun.current = controller;
-      invalidateRead();
+      if (!part) {
+        invalidateRead();
+        setWholeResult(null);
+      }
       if (resumedModelId === null) clear();
+      let partVisit = store.stage === "deliver";
+      let partQuestionId: number | undefined;
+      const dismissPartQuestion = () => {
+        if (partQuestionId !== undefined) answerQuestion(partQuestionId, null);
+      };
       const unsubscribe = useDawStore.subscribe((state) => {
+        if (state.stage !== "deliver") {
+          partVisit = false;
+          dismissPartQuestion();
+        }
         if (
           state.projectPath !== path ||
           state.projectEpoch !== epoch ||
@@ -291,6 +324,7 @@ export function ExportFlowProvider({ children }: { children: ReactNode }) {
           controller.abort();
       });
       signal.addEventListener("abort", unsubscribe, { once: true });
+      signal.addEventListener("abort", dismissPartQuestion, { once: true });
       const isCurrent = () =>
         activeRun.current === controller && !signal.aborted;
       const running: ExportRun = {
@@ -303,36 +337,98 @@ export function ExportFlowProvider({ children }: { children: ReactNode }) {
       runRef.current = running;
       setRun(running);
       let receipt: ExportReceipt | null = null;
+      let exported = asked;
+      const admit = async () => {
+        if (!part) return startExportJob(path, formats, target);
+        const ownsPart = () =>
+          isCurrent() &&
+          partVisit &&
+          currentControls.current.inputOwner === submission.inputOwner &&
+          intent.kind === "part" &&
+          intent.ownsDraft?.() !== false;
+        try {
+          return await startExportJob(path, formats, null, part);
+        } catch (err) {
+          if (
+            !(err instanceof ApiError) ||
+            err.status !== 409 ||
+            err.code !== "export_part_name_exists" ||
+            !part.name
+          )
+            throw err;
+          if (!ownsPart()) throw new DOMException("Aborted", "AbortError");
+          const confirming: ExportRun = { kind: "confirming" };
+          runRef.current = confirming;
+          setRun(confirming);
+          const answer = askConfirm({
+            title: `Replace “${part.name}”?`,
+            message: "The existing files for this Part will be replaced.",
+            keepLabel: "Keep files",
+            actionLabel: "Replace files",
+            danger: true,
+          });
+          partQuestionId = useAskStore.getState().pending?.id;
+          if (!ownsPart()) dismissPartQuestion();
+          const replace = await answer;
+          partQuestionId = undefined;
+          if (!replace || !ownsPart())
+            throw new DOMException("Aborted", "AbortError");
+          runRef.current = running;
+          setRun(running);
+        }
+        return startExportJob(path, formats, null, {
+          ...part,
+          overwrite: true,
+        });
+      };
       const finish = (kind: "done" | "cancelled") => {
         const finishedAt = Date.now();
         if (receipt?.kind === "named")
-          setRequest({ ...asked, edits: receipt.editHeadId });
-        else if (receipt?.editHeadId !== undefined)
-          setRequest(withEditHead(receipt.editHeadId));
+          exported = { ...asked, edits: receipt.editHeadId };
+        else if (
+          receipt?.kind === "canonical" &&
+          receipt.editHeadId !== undefined
+        )
+          exported = withEditHead(receipt.editHeadId)(exported) ?? exported;
+        setRequest(exported);
         if (kind === "cancelled") setRun({ kind, receipt, finishedAt });
-        else if (receipt)
+        else if (receipt) {
+          if (receipt.kind !== "part")
+            setWholeResult({
+              receipt,
+              finishedAt,
+              request: exported,
+              submission,
+            });
           setRun({ kind, result: { kind, receipt, finishedAt }, submission });
+        }
       };
       try {
-        await runAnnouncedJob(() => startExportJob(path, formats, target), {
+        await runAnnouncedJob(admit, {
           kind: "export",
           failLabel: "Export failed",
           signal,
           summarizeResult: (job) => {
-            receipt = readExportReceipt(job, target);
+            receipt = readExportReceipt(job, target, part);
             return receipt ? { copy: receiptCopy(receipt) } : null;
           },
           onStart: (job) => {
             if (!isCurrent()) return;
-            transitionControls({
-              kind: "admitted",
-              target,
-              inputOwner: submission.inputOwner,
-            });
-            const history = useDawStore.getState().project?.history;
-            const head =
-              history && target === null ? editHeadOf(history) : undefined;
-            if (head !== undefined) setRequest(withEditHead(head));
+            if (!part) {
+              transitionControls({
+                kind: "admitted",
+                target,
+                inputOwner: submission.inputOwner,
+              });
+              const history = useDawStore.getState().project?.history;
+              if (history && target === null) {
+                const head = editHeadOf(history);
+                if (head !== undefined) {
+                  exported = withEditHead(head)(exported) ?? exported;
+                  setRequest(exported);
+                }
+              }
+            }
             setRun((r) => (r.kind === "running" ? { ...r, jobId: job.id } : r));
           },
         });
@@ -359,6 +455,7 @@ export function ExportFlowProvider({ children }: { children: ReactNode }) {
           setRun({ kind: "failed", reason: errorMessage(err) });
         }
       } finally {
+        signal.removeEventListener("abort", dismissPartQuestion);
         signal.removeEventListener("abort", unsubscribe);
         unsubscribe();
         if (activeRun.current === controller) activeRun.current = null;
@@ -404,19 +501,20 @@ export function ExportFlowProvider({ children }: { children: ReactNode }) {
   }, [reload]);
 
   const completed =
-    ownedRun.kind === "done" &&
-    ownedRun.submission.projectPath === projectPath &&
-    ownedRun.submission.projectEpoch === projectEpoch &&
+    wholeResult &&
+    wholeResult.submission.projectPath === projectPath &&
+    wholeResult.submission.projectEpoch === projectEpoch &&
     isHostProject(projectPath, guestMode) &&
     stage === "deliver"
-      ? ownedRun
+      ? wholeResult
       : null;
   const catalogReady =
     loadedGeneration === reloads &&
     (settingsError === null ? settings !== null : settings === null);
   let intent: "same" | "different" | "unknown" = "unknown";
   if (completed) {
-    const { formats, target } = completed.submission;
+    const { formats } = completed.submission;
+    const target = completed.request.namedTarget ?? null;
     if (
       target !== loudness ||
       (settings && hasUnavailableFormats(settings, selected))
@@ -433,13 +531,13 @@ export function ExportFlowProvider({ children }: { children: ReactNode }) {
   }
 
   useEffect(() => {
-    if (!completed?.result.receipt.appliedSettings || intent !== "same") return;
+    if (!completed?.receipt.appliedSettings || intent !== "same") return;
     const {
       projectPath: path,
       projectEpoch: epoch,
       formats,
-      target,
     } = completed.submission;
+    const target = completed.request.namedTarget ?? null;
     const read: SettingsRead = {
       attempt: completed,
       revision: readRevision,
@@ -471,7 +569,7 @@ export function ExportFlowProvider({ children }: { children: ReactNode }) {
     };
   }, [completed, intent, readRevision]);
 
-  const applied = completed?.result.receipt.appliedSettings;
+  const applied = completed?.receipt.appliedSettings;
   let settingsStatus: ExportSettingsStatus = "unknown";
   if (intent === "different") settingsStatus = "different";
   else if (
@@ -507,13 +605,32 @@ export function ExportFlowProvider({ children }: { children: ReactNode }) {
       setLoudness,
       needs,
       request,
-      start: (keys, asked) => {
-        const { projectPath, projectEpoch, guestMode } = useDawStore.getState();
+      completedWhole: completed,
+      start: (keys, asked, ownsDraft) => {
+        const { projectPath, projectEpoch, guestMode, project } =
+          useDawStore.getState();
         if (
           !isHostProject(projectPath, guestMode) ||
           (activeRun.current && !activeRun.current.signal.aborted)
         )
           return;
+        const target = asked.namedTarget ?? null;
+        if (
+          asked.range &&
+          partBlocker(asked.range, project?.timeline_duration_sec ?? 0, target)
+        )
+          return;
+        const name =
+          asked.settings.part.mode === "part"
+            ? asked.settings.part.name
+            : undefined;
+        const intent: Submission["intent"] = asked.range
+          ? {
+              kind: "part",
+              range: { ...asked.range, ...(name ? { name } : {}) },
+              ownsDraft,
+            }
+          : { kind: "whole", target };
         const current = settingsRef.current;
         if (current && hasUnavailableFormats(current, keys)) return;
         const formats = resolveExport(current, keys);
@@ -523,7 +640,7 @@ export function ExportFlowProvider({ children }: { children: ReactNode }) {
           projectPath,
           projectEpoch,
           formats,
-          target: asked.namedTarget ?? null,
+          intent,
           request: {
             ...asked,
             settings: { ...asked.settings, formats: [...keys] },
@@ -549,6 +666,7 @@ export function ExportFlowProvider({ children }: { children: ReactNode }) {
       setLoudness,
       needs,
       request,
+      completed,
       start,
       cancel,
       again,

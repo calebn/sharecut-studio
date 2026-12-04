@@ -100,7 +100,7 @@ describe("format sizes", () => {
 });
 
 describe("exportOptionsOf", () => {
-  it("offers the project's formats and the loudness sentence, and hides what has no backend", () => {
+  it("offers the project's formats and the loudness sentence", () => {
     const options = exportOptionsOf(flowOf());
     expect(options).toEqual({
       formats: [
@@ -115,7 +115,6 @@ describe("exportOptionsOf", () => {
       loudnessNote:
         "Project target preview is −16.0 LUFS, peaks under −1.5 dBTP.",
       loudness: { choice: null, onChoice: expect.any(Function) },
-      range: false,
       onExportAgain: undefined,
     });
   });

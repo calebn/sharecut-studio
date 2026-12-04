@@ -52,7 +52,11 @@ import {
   sendDeliverEdit,
   useDeliverDraft,
 } from "./deliverDraft";
-import { exportOptionsOf, exportStateOf } from "./deliverExport";
+import {
+  exportOptionsOf,
+  exportStateOf,
+  wholeExportStateOf,
+} from "./deliverExport";
 import {
   type ChapterOp,
   type ClipOp,
@@ -281,10 +285,14 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
   const receipt = "receipt" in exportFlow.run ? exportFlow.run.receipt : null;
   const exportDone =
     exportFlow.run.kind === "done" && receipt?.kind === "canonical";
+  const isPartExport = !!exportFlow.request?.range;
+  const wholeReceipt = isPartExport
+    ? exportFlow.completedWhole?.receipt
+    : receipt;
   const namedFiles: NamedExportFiles | undefined =
-    receipt?.kind === "named"
-      ? namedExportFiles(receipt, files)
-      : exportFlow.request?.namedTarget
+    wholeReceipt?.kind === "named"
+      ? namedExportFiles(wholeReceipt, files)
+      : !isPartExport && exportFlow.request?.namedTarget
         ? { state: "unpublished" }
         : undefined;
   useEffect(() => {
@@ -317,7 +325,11 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
       ? exportBlocker(episodeSettings, undefined, { loading: true })
       : formatsBlocker);
   const guardedStart = useCallback(
-    (keys: readonly string[], request: ExportRequest) => {
+    (
+      keys: readonly string[],
+      request: ExportRequest,
+      ownsDraft?: () => boolean,
+    ) => {
       if (
         formatsBlocker ||
         exportBlockedReason ||
@@ -328,7 +340,8 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
         )
       )
         return;
-      startExport(keys, request);
+      if (ownsDraft) startExport(keys, request, ownsDraft);
+      else startExport(keys, request);
     },
     [
       formatsBlocker,
@@ -542,6 +555,17 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
           initialChapters={page.chapters}
           initialClips={page.clips}
           exportState={exportStateOf(exportFlow, nowSec, settingsPending)}
+          exportScope={
+            isPartExport
+              ? {
+                  current: "part",
+                  previousWhole: wholeExportStateOf(
+                    exportFlow,
+                    settingsPending,
+                  ),
+                }
+              : { current: "whole" }
+          }
           exportOptions={{
             ...exportOptions,
             loading: settingsPending,
@@ -633,8 +657,8 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
           onChapters={onChapters}
           onClips={onClips}
           onFix={(stage, target) => runFix(fixRoute(stage, target))}
-          onExport={(request) =>
-            guardedStart(request.settings.formats, request)
+          onExport={(request, ownsDraft) =>
+            guardedStart(request.settings.formats, request, ownsDraft)
           }
           onCancel={exportFlow.cancel}
           onPlayFrom={playFrom}

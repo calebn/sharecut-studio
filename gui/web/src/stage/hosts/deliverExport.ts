@@ -45,7 +45,6 @@ export function exportOptionsOf(flow: ExportFlow): ExportOptions {
     loudnessNote:
       (settings && loudnessTargetCopy(settings.master)) ?? undefined,
     loudness: { choice: flow.loudness, onChoice: flow.setLoudness },
-    range: false,
     onExportAgain:
       run.kind === "failed" || run.kind === "cancelled"
         ? flow.again
@@ -69,6 +68,23 @@ const CANCELLING_DETAIL =
 const CANCELLED_NOTHING =
   "Export cancelled. Files from an earlier export are unchanged.";
 
+export function wholeExportStateOf(
+  flow: ExportFlow,
+  settingsPending: boolean,
+): ExportState {
+  const whole = flow.completedWhole;
+  return whole
+    ? {
+        phase: "done",
+        settingsStatus: settingsPending ? "unknown" : flow.settingsStatus,
+        when: exportWhen(whole.finishedAt),
+        exported: whole.request,
+        summary: receiptCopy(whole.receipt),
+        measured: masterMeasuredCopy(whole.receipt.master) ?? undefined,
+      }
+    : { phase: "never" };
+}
+
 export function exportStateOf(
   flow: ExportFlow,
   nowSec: number,
@@ -81,6 +97,8 @@ export function exportStateOf(
   switch (run.kind) {
     case "idle":
       return { phase: "never" };
+    case "confirming":
+      return { phase: "confirming" };
     case "running": {
       const units = pipelineUnitsLabel(
         job && job.current != null && job.total != null
@@ -112,6 +130,8 @@ export function exportStateOf(
       };
     }
     case "done":
+      if (run.receipt.kind === "part")
+        return { phase: "part-done", summary: receiptCopy(run.receipt) };
       return flow.request
         ? {
             phase: "done",
@@ -130,7 +150,7 @@ export function exportStateOf(
         detail: run.receipt
           ? lateCancelCopy(receiptCopy(run.receipt))
           : CANCELLED_NOTHING,
-        ...(run.receipt && flow.request
+        ...(run.receipt && run.receipt.kind !== "part" && flow.request
           ? {
               when: exportWhen(run.finishedAt),
               exported: flow.request,
