@@ -229,14 +229,16 @@ def completed_audio_effects(
                         envelope,
                         before_leaf=old[binding] if binding is not None else None,
                     )
+        surviving_by_occurrence: dict[int, list[tuple[float, float]]] = {}
+        for leaf, binding in zip(new, bindings, strict=True):
+            if binding is not None:
+                surviving_by_occurrence.setdefault(binding, []).append(
+                    (leaf.source.src_start, leaf.source.src_end)
+                )
         for index, leaf in enumerate(old):
-            surviving = [
-                (n.source.src_start, n.source.src_end)
-                for n, binding in zip(new, bindings, strict=True)
-                if binding == index
-            ]
             for start, end in subtract_intervals(
-                [(leaf.source.src_start, leaf.source.src_end)], surviving
+                [(leaf.source.src_start, leaf.source.src_end)],
+                surviving_by_occurrence.get(index, []),
             ):
                 append(leaf, start, end, CutJoin.SPLICE, before_leaf=leaf)
     return tuple(effects)
