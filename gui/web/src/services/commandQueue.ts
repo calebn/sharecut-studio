@@ -22,7 +22,7 @@ import {
   refreshDocumentDisplay,
   refreshDocumentProject,
 } from "../document/applyDocumentUpdate";
-import { isShareProjectKey, shareTokenFromKey } from "../shareMode";
+import { shareTokenFromKey } from "../shareMode";
 import {
   supportsCommandSendOwnership,
   withCommandSendOwnership,
@@ -60,21 +60,17 @@ import {
   recordVolatileOutcome,
   volatileOutcomeFor,
 } from "./offlineQueue/offlineAttention";
-import {
-  enqueueCommand,
-  enqueueHostCommand,
-  loadCommandQueue,
-  loadHostCommandQueue,
-  type OfflineConflict,
-  type QueueAdmission,
-  type QueuedCommand,
-  removeConflictsWhere,
-  removeHostConflictsWhere,
-  removeHostQueuedCommand,
-  removeQueuedCommand,
-  settleGuestCommandOutcome,
-  settleHostCommandOutcome,
+import type {
+  OfflineConflict,
+  QueueAdmission,
+  QueuedCommand,
 } from "./offlineQueue/offlineStore";
+import {
+  guestQueueNamespace,
+  hostQueueNamespace,
+  type QueueNamespace,
+  queueNamespace,
+} from "./offlineQueue/queueNamespace";
 import {
   requestGuestDrainLazy,
   requestHostDrainLazy,
@@ -151,45 +147,28 @@ function blockingRefusal(
 }
 
 async function settleCommandOutcome(
-  projectPath: string,
+  ns: QueueNamespace,
   command: QueuedCommand,
   outcome: OfflineConflict | null,
   removeFromQueue: boolean,
 ): Promise<void> {
-  const token = shareTokenFromKey(projectPath);
   try {
-    if (token) {
-      await settleGuestCommandOutcome(
-        token,
-        command.command_id,
-        outcome,
-        removeFromQueue,
-      );
-    } else {
-      await settleHostCommandOutcome(
-        projectPath,
-        command.command_id,
-        outcome,
-        removeFromQueue,
-      );
-    }
-    clearVolatileOutcome(projectPath, command.command_id);
+    await ns.settleOutcome(command.command_id, outcome, removeFromQueue);
+    clearVolatileOutcome(ns.path, command.command_id);
   } catch {
     if (outcome) {
-      recordVolatileOutcome(projectPath, outcome);
+      recordVolatileOutcome(ns.path, outcome);
       if (removeFromQueue) throw new Error(outcome.reason);
-    } else clearVolatileOutcome(projectPath, command.command_id);
+    } else clearVolatileOutcome(ns.path, command.command_id);
   }
 }
 
 /** A command saved, so an earlier "project file missing or damaged" outcome no longer holds. */
-async function clearBlockingOutcomes(projectPath: string): Promise<void> {
+async function clearBlockingOutcomes(ns: QueueNamespace): Promise<void> {
   const blocking = (c: OfflineConflict) =>
     c.kind === "refused" && c.blocksSave === true;
-  const token = shareTokenFromKey(projectPath);
   try {
-    if (token) await removeConflictsWhere(token, blocking);
-    else await removeHostConflictsWhere(projectPath, blocking);
+    await ns.removeConflictsWhere(blocking);
   } catch {
     // The light stays red until the outcome is dismissed; the save itself succeeded.
   }
@@ -199,18 +178,15 @@ const HISTORY_UNKNOWN_REASON =
   "Undo or Redo may have been applied. Check History before trying again.";
 
 async function settleHistoryFailure(
-  projectPath: string,
+  ns: QueueNamespace,
   cmd: QueuedCommand,
   reply: Extract<DocumentCommandReply, { ok: false }>,
 ): Promise<Error> {
   const { failure, status } = reply;
-  const unavailable = projectUnavailableReason(
-    failure,
-    isShareProjectKey(projectPath),
-  );
+  const unavailable = projectUnavailableReason(failure, ns.isShare);
   if (unavailable) {
     await settleCommandOutcome(
-      projectPath,
+      ns,
       cmd,
       blockingRefusal(cmd, unavailable),
       true,
@@ -223,7 +199,7 @@ async function settleHistoryFailure(
       ? `${written} Check History before trying again.`
       : HISTORY_UNKNOWN_REASON;
     await settleCommandOutcome(
-      projectPath,
+      ns,
       cmd,
       commandOutcome(cmd, "unknown", reason),
       true,
@@ -231,11 +207,11 @@ async function settleHistoryFailure(
     return new Error(reason);
   }
   if (HISTORY_REFUSAL_CODES.has(failure.code)) {
-    await settleCommandOutcome(projectPath, cmd, null, true);
+    await settleCommandOutcome(ns, cmd, null, true);
     return failure;
   }
   await settleCommandOutcome(
-    projectPath,
+    ns,
     cmd,
     commandOutcome(cmd, "refused", failure.message),
     true,
@@ -257,7 +233,12 @@ export async function reconcileCommandBeforeReplay(
   }
   if (!outcome) return "send";
   try {
-    await settleCommandOutcome(projectPath, command, outcome, true);
+    await settleCommandOutcome(
+      queueNamespace(projectPath),
+      command,
+      outcome,
+      true,
+    );
     return "skip";
   } catch {
     return "stop";
@@ -471,6 +452,9 @@ export async function submitLiveHistoryCommand(
   }
 }
 
+const HISTORY_PERSIST_UNAVAILABLE =
+  "Undo and Redo cannot run right now. Reload the project and try again.";
+
 async function submitLiveHistoryIntent(
   projectPath: string,
   type: HistoryCommandType,
@@ -478,6 +462,8 @@ async function submitLiveHistoryIntent(
   scope: DocumentScope,
   identity: CommandIdentity,
 ): Promise<Record<string, unknown>> {
+  const side = commandSide(projectPath);
+  const { namespace: ns } = side;
   const offline = () =>
     typeof navigator !== "undefined" && navigator.onLine === false;
   const requireCurrent = () => {
@@ -502,18 +488,29 @@ async function submitLiveHistoryIntent(
     payload,
     created_at: Date.now(),
   };
-  if (isShareProjectKey(projectPath)) {
-    const token = shareTokenFromKey(projectPath)!;
+  const cleanupHistoryRow = async () => {
+    try {
+      if (!volatileOutcomeFor(projectPath, identity.command_id)) {
+        await ns.removeOne(identity.command_id);
+      }
+    } catch {}
+  };
+  const send = side.beginHistorySend?.(identity.command_id) ?? null;
+  try {
     requireCurrent();
-    await enqueueCommand(token, cmd);
+    const admitted = await ns.enqueue(cmd);
     try {
       requireCurrent();
-      const pending = await loadCommandQueue(token);
+      if (admitted && !admitted.persisted) {
+        throw new Error(HISTORY_PERSIST_UNAVAILABLE);
+      }
+      const pending = await ns.load();
       requireCurrent();
-      if (!pending.some((item) => item.command_id === identity.command_id)) {
-        throw new Error(
-          "Undo and Redo cannot run right now. Reload the project and try again.",
-        );
+      if (
+        side.requireHistoryInQueue &&
+        !pending.some((item) => item.command_id === identity.command_id)
+      ) {
+        throw new Error(HISTORY_PERSIST_UNAVAILABLE);
       }
       const effective = pending.filter(
         (item) =>
@@ -521,19 +518,19 @@ async function submitLiveHistoryIntent(
           item.command_id === identity.command_id,
       );
       if (effective[0]?.command_id !== identity.command_id) {
-        requestGuestDrainLazy(token);
+        side.requestDrain();
         throw new Error("Undo and Redo must wait until older edits are sent");
       }
       requireCurrent();
       let reply: DocumentCommandReply;
       try {
-        reply = await postGuestDocumentCommand(token, {
+        reply = await side.post({
           ...bodyBase,
-          role: "guest",
+          role: side.role,
         });
       } catch {
         await settleCommandOutcome(
-          projectPath,
+          ns,
           cmd,
           commandOutcome(cmd, "unknown", HISTORY_UNKNOWN_REASON),
           true,
@@ -541,75 +538,21 @@ async function submitLiveHistoryIntent(
         throw new Error(HISTORY_UNKNOWN_REASON);
       }
       if (!reply.ok) {
-        throw await settleHistoryFailure(projectPath, cmd, reply);
+        throw await settleHistoryFailure(ns, cmd, reply);
       }
-      await settleCommandOutcome(projectPath, cmd, null, true);
+      await settleCommandOutcome(ns, cmd, null, true);
       const data = reply.data;
       if (useDawStore.getState().projectPath === projectPath) {
         applyDocumentResult(data, scope);
       }
       return data;
     } catch (error) {
-      try {
-        if (!volatileOutcomeFor(projectPath, identity.command_id)) {
-          await removeQueuedCommand(token, identity.command_id);
-        }
-      } catch {}
+      if (!side.removeHistoryInFinally) await cleanupHistoryRow();
       throw error;
     }
-  }
-
-  const send = beginDocumentSend(projectPath, identity.command_id);
-  try {
-    requireCurrent();
-    const admitted = await enqueueHostCommand(projectPath, cmd);
-    requireCurrent();
-    if (!admitted.persisted) {
-      throw new Error(
-        "Undo and Redo cannot run right now. Reload the project and try again.",
-      );
-    }
-    const pending = await loadHostCommandQueue(projectPath);
-    requireCurrent();
-    const effective = pending.filter(
-      (item) =>
-        !isHistoryCommand(item.type) || item.command_id === identity.command_id,
-    );
-    if (effective[0]?.command_id !== identity.command_id) {
-      requestHostDrainLazy(projectPath);
-      throw new Error("Undo and Redo must wait until older edits are sent");
-    }
-    requireCurrent();
-    let reply: DocumentCommandReply;
-    try {
-      reply = await postHostDocumentCommand(projectPath, {
-        ...bodyBase,
-        role: "viewer",
-      });
-    } catch {
-      await settleCommandOutcome(
-        projectPath,
-        cmd,
-        commandOutcome(cmd, "unknown", HISTORY_UNKNOWN_REASON),
-        true,
-      );
-      throw new Error(HISTORY_UNKNOWN_REASON);
-    }
-    if (!reply.ok) {
-      throw await settleHistoryFailure(projectPath, cmd, reply);
-    }
-    await settleCommandOutcome(projectPath, cmd, null, true);
-    if (useDawStore.getState().projectPath === projectPath) {
-      applyDocumentResult(reply.data, scope);
-    }
-    return reply.data;
   } finally {
-    try {
-      if (!volatileOutcomeFor(projectPath, identity.command_id)) {
-        await removeHostQueuedCommand(projectPath, identity.command_id);
-      }
-    } catch {}
-    send.finish();
+    if (side.removeHistoryInFinally) await cleanupHistoryRow();
+    send?.finish();
   }
 }
 
@@ -651,14 +594,20 @@ const RETRY_REASON =
 /**
  * What differs between the host and share-guest submit paths. Everything else
  * (admit to the persisted queue, wait for an earlier send, post, settle the
- * outcome, apply the result) is one flow in `submitThroughQueue`.
+ * outcome, apply the result) is one flow over `QueueNamespace`.
  */
 interface SubmitSide {
+  namespace: QueueNamespace;
   role: "viewer" | "guest";
   structuralMode(): "propose" | "apply" | undefined;
   /** Persist the command; throws when it must not be sent without a record. */
   admit(cmd: QueuedCommand): Promise<QueueAdmission>;
-  loadQueue: () => Promise<QueuedCommand[]>;
+  /** Begin tracking a live history send when this side tracks history sends. */
+  beginHistorySend?: (commandId: string) => DocumentSend;
+  /** Verify the history reservation appears in a freshly loaded queue. */
+  requireHistoryInQueue: boolean;
+  /** Remove the history reservation in `finally` (host) vs `catch`-only after enqueue (guest). */
+  removeHistoryInFinally: boolean;
   requestDrain: () => void;
   post(body: Record<string, unknown>): Promise<DocumentCommandReply>;
   /** Post the queued head's payload when an earlier send left it ahead of us. */
@@ -672,25 +621,27 @@ interface SubmitSide {
 }
 
 function guestSide(
-  projectPath: string,
+  namespace: QueueNamespace,
+  token: string,
   type: string,
-  opts: ResolvedCommandOptions,
+  opts?: ResolvedCommandOptions,
 ): SubmitSide {
-  const token = shareTokenFromKey(projectPath)!;
   const structural =
     type === DocumentCommand.SplitAtTime ||
     type === DocumentCommand.DeleteClip ||
     type === DocumentCommand.EditSelectedRange;
   const offline =
-    opts.offline === true ||
+    opts?.offline === true ||
     (typeof navigator !== "undefined" && navigator.onLine === false);
   const structural_mode =
-    opts.structural_mode ?? (offline && structural ? "propose" : undefined);
+    opts?.structural_mode ?? (offline && structural ? "propose" : undefined);
   return {
+    namespace,
     role: "guest",
     structuralMode: () => structural_mode,
-    admit: (cmd) => enqueueCommand(token, cmd),
-    loadQueue: () => loadCommandQueue(token),
+    admit: (cmd) => namespace.enqueue(cmd),
+    requireHistoryInQueue: true,
+    removeHistoryInFinally: false,
     requestDrain: () => requestGuestDrainLazy(token),
     post: (body) => postGuestDocumentCommand(token, body),
     adoptQueuedPayload: false,
@@ -701,19 +652,20 @@ function guestSide(
 }
 
 function hostSide(
-  projectPath: string,
-  opts: ResolvedCommandOptions,
+  namespace: QueueNamespace,
+  opts?: ResolvedCommandOptions,
 ): SubmitSide {
   return {
+    namespace,
     role: "viewer",
-    structuralMode: () => opts.structural_mode,
+    structuralMode: () => opts?.structural_mode,
     admit: async (cmd) => {
       // A replay already owns its persisted queue record.
-      if (opts.replaying) return { persisted: true, hadPredecessor: false };
+      if (opts?.replaying) return { persisted: true, hadPredecessor: false };
       let persistenceFailed = false;
       let admitted: QueueAdmission;
       try {
-        admitted = await enqueueHostCommand(projectPath, cmd, () => {
+        admitted = await namespace.enqueue(cmd, () => {
           persistenceFailed = true;
         });
       } catch (error) {
@@ -721,7 +673,7 @@ function hostSide(
         // Direct send is safe only when a readable queue proves there is no older edit.
         let pending;
         try {
-          pending = await loadHostCommandQueue(projectPath);
+          pending = await namespace.load();
         } catch {
           throw error;
         }
@@ -737,15 +689,30 @@ function hostSide(
       }
       return admitted;
     },
-    loadQueue: () => loadHostCommandQueue(projectPath),
-    requestDrain: () => requestHostDrainLazy(projectPath),
-    post: (body) => postHostDocumentCommand(projectPath, body),
+    beginHistorySend: (commandId) =>
+      beginDocumentSend(namespace.path, commandId),
+    requireHistoryInQueue: false,
+    removeHistoryInFinally: true,
+    requestDrain: () => requestHostDrainLazy(namespace.path),
+    post: (body) => postHostDocumentCommand(namespace.path, body),
     adoptQueuedPayload: true,
     rethrowUnlandedReplay: false,
     ownsQueueRow: false,
     unpersistedTransportReason:
       "The server may have applied this edit. Check the project before submitting it again.",
   };
+}
+
+function commandSide(
+  projectPath: string,
+  type = "",
+  opts?: ResolvedCommandOptions,
+): SubmitSide {
+  const token = shareTokenFromKey(projectPath);
+  if (token) {
+    return guestSide(guestQueueNamespace(token), token, type, opts);
+  }
+  return hostSide(hostQueueNamespace(projectPath), opts);
 }
 
 async function submitThroughQueue(
@@ -756,9 +723,8 @@ async function submitThroughQueue(
 ): Promise<Record<string, unknown>> {
   const { command_id, client_seq, type, payload } = body;
   let bodyBase = body.bodyBase;
-  const side = isShareProjectKey(projectPath)
-    ? guestSide(projectPath, type, opts)
-    : hostSide(projectPath, opts);
+  const side = commandSide(projectPath, type, opts);
+  const { namespace: ns } = side;
   const structural_mode = side.structuralMode();
   const queued = (): QueuedCommand => ({
     ...bodyBase,
@@ -779,7 +745,7 @@ async function submitThroughQueue(
     // A predecessor that is this tab's own live send is not an offline edit:
     // wait for it, then send this command if nothing older remains.
     const head = send
-      ? await queueHeadAfterPriorSend(side.loadQueue, command_id, send)
+      ? await queueHeadAfterPriorSend(ns.load, command_id, send)
       : null;
     if (!head) {
       // Nothing in this call will send it, so make sure a drain does.
@@ -807,7 +773,7 @@ async function submitThroughQueue(
     // time.
     const cmd = queued();
     await settleCommandOutcome(
-      projectPath,
+      ns,
       cmd,
       commandOutcome(
         cmd,
@@ -823,13 +789,10 @@ async function submitThroughQueue(
   if (!reply.ok) {
     const { failure, status } = reply;
     const cmd = queued();
-    const unavailable = projectUnavailableReason(
-      failure,
-      isShareProjectKey(projectPath),
-    );
+    const unavailable = projectUnavailableReason(failure, ns.isShare);
     if (unavailable) {
       await settleCommandOutcome(
-        projectPath,
+        ns,
         cmd,
         blockingRefusal(cmd, unavailable),
         side.ownsQueueRow || admitted.persisted,
@@ -838,7 +801,7 @@ async function submitThroughQueue(
     }
     if (isRetryLater(failure) || status >= 500) {
       await settleCommandOutcome(
-        projectPath,
+        ns,
         cmd,
         commandOutcome(
           cmd,
@@ -857,12 +820,12 @@ async function submitThroughQueue(
         opts.refusalInline === failure.code ||
         (failure.code === CUT_SCOPE_CHANGED_CODE ||
         failure.code === FROZEN_REVIEW_VIEW_CODE
-          ? isShareProjectKey(projectPath)
+          ? ns.isShare
           : failure.code === TRANSCRIPT_REFINE_REQUIRED_CODE &&
             opts.refineRecoveryInline === true &&
-            !isShareProjectKey(projectPath)));
+            !ns.isShare));
     await settleCommandOutcome(
-      projectPath,
+      ns,
       cmd,
       answeredInline
         ? null
@@ -878,12 +841,12 @@ async function submitThroughQueue(
     throw failure;
   }
   await settleCommandOutcome(
-    projectPath,
+    ns,
     queued(),
     null,
     side.ownsQueueRow || (admitted.persisted && !opts.replaying),
   );
-  await clearBlockingOutcomes(projectPath);
+  await clearBlockingOutcomes(ns);
   const data = reply.data;
   if (useDawStore.getState().projectPath === projectPath) {
     applyDocumentResult(data, body.scope);

@@ -126,9 +126,15 @@ export function nudgeDriver(field: NudgeField, name: string): PrecisionDriver {
         if (saved) {
           // A queued save keeps the value shown through its own command draft.
           if (owner) endPreview(key, owner);
+          const keptNoun =
+            field.kind === "fade"
+              ? "Fade"
+              : field.kind === "pending"
+                ? "Pending edit timing"
+                : null;
           store.announceStatus(
-            field.kind === "fade" && saved.queued
-              ? keptLine("Fade", null)
+            saved.queued && keptNoun
+              ? keptLine(keptNoun, null)
               : NUDGE_KINDS[field.kind].saved,
             { undo: saved.undo },
           );

@@ -9,13 +9,12 @@ import type { DocumentCommandType } from "../../types/documentCommands.generated
 import { isPermanentRejection } from "../../utils/apiError";
 import { reconcileCommandBeforeReplay } from "../commandQueue";
 import { drainOutbox } from "./drainOutbox";
+import type { QueuedCommand } from "./offlineStore";
 import {
-  loadCommandQueue,
-  loadHostCommandQueue,
-  type QueuedCommand,
-  removeHostQueuedCommands,
-  removeQueuedCommands,
-} from "./offlineStore";
+  guestQueueNamespace,
+  hostQueueNamespace,
+  type QueueNamespace as StoreQueueNamespace,
+} from "./queueNamespace";
 import { clearSupersededCorrectionConflicts } from "./supersededCorrections";
 
 /** What a pass does with one record just before it would send it. */
@@ -97,27 +96,20 @@ function liveSendKey(projectPath: string, commandId: string): string {
  * One persisted queue (host project or share guest) with the calls a replay
  * pass needs. `path` is the project key live sends and drains are tracked under.
  */
-interface QueueNamespace {
-  path: string;
-  load: () => Promise<QueuedCommand[]>;
-  remove: (commandIds: string[]) => Promise<void>;
+type QueueNamespace = StoreQueueNamespace & {
   requestDrain: () => Promise<void>;
-}
+};
 
 function hostNamespace(projectPath: string): QueueNamespace {
   return {
-    path: projectPath,
-    load: () => loadHostCommandQueue(projectPath),
-    remove: (ids) => removeHostQueuedCommands(projectPath, ids),
+    ...hostQueueNamespace(projectPath),
     requestDrain: () => requestHostDrain(projectPath),
   };
 }
 
 function guestNamespace(token: string): QueueNamespace {
   return {
-    path: shareProjectKey(token),
-    load: () => loadCommandQueue(token),
-    remove: (ids) => removeQueuedCommands(token, ids),
+    ...guestQueueNamespace(token),
     requestDrain: () => requestGuestDrain(token),
   };
 }
