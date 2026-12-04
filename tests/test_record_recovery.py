@@ -1,0 +1,760 @@
+"""Slice 1 of #5267: scoped recovery links, ended-session upload/landing, conflict guard, and authz."""
+
+from __future__ import annotations
+
+import json
+import wave
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
+from podcast_mcp.gui.server import create_app
+from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.services.collaboration import (
+    CAP_RECOVER,
+    RECORD_ROLE_RECOVERY,
+    ShareService,
+    lookup_share,
+)
+from podcast_mcp.services.collaboration.review_shares import (
+    shares_path,
+    usable_share_tokens,
+)
+from podcast_mcp.services.collaboration.share_registry import get_share_registry
+from podcast_mcp.services.document import HistoryService, SessionSuggestionService
+from podcast_mcp.services.record import (
+    CONFLICT_PARTIAL_ALREADY_PLACED,
+    CONFLICT_SUGGESTION_CLOSED,
+    HOST_PARTICIPANT_ID,
+    RecordAuthzError,
+    RecordLandingService,
+    RecordSessionService,
+    RecordUploadService,
+    list_record_sessions,
+)
+from podcast_mcp.services.record.commands import RecordCommand, authorize_record_command
+from podcast_mcp.services.record.landing import record_source_id
+from podcast_mcp.services.record.upload import KEEPER_SAMPLE_RATE, sha256_hex
+from podcast_mcp.util.wav import pcm_wav_header
+from test_record_landing import _ack, _cmd, _consent_room, _isolate, _seed
+
+
+def _pcm_samples(n_samples: int, value: int = 1000) -> bytes:
+    sample = int(value).to_bytes(2, "little", signed=True)
+    return sample * n_samples
+
+
+def _wav_bytes(pcm: bytes) -> bytes:
+    return pcm_wav_header(len(pcm)) + pcm
+
+
+def _setup_stopped_session(
+    minimal_project,
+    sample_wav,
+    monkeypatch,
+    *,
+    target: str | dict | None = None,
+    host_land: bool = True,
+    num_takes: int = 1,
+):
+    monkeypatch.delenv("PODCAST_SESSION_AUTHZ", raising=False)
+    _isolate()
+    ws = _seed(minimal_project, sample_wav)
+    room = ShareService(ws).create_record_room(target=target)
+    svc, guest_pid = _consent_room(ws, room)
+    for idx in range(num_takes):
+        base = idx * 10_000
+        svc.submit(_cmd("Start"), now_wall_ms=base)
+        svc.submit(_cmd("Stop"), now_wall_ms=base + 3_000)
+    if host_land:
+        uploader = RecordUploadService(ws.project)
+        for idx in range(num_takes):
+            _ack(
+                uploader,
+                session_id=room["session_id"],
+                take=idx,
+                pid=HOST_PARTICIPANT_ID,
+                segment=0,
+                join_offset_ms=0,
+            )
+        RecordLandingService(ws, session_id=room["session_id"]).land(align=lambda _p: None)
+    client = TestClient(create_app())
+    return ws, room, svc, guest_pid, client
+
+
+def test_ended_room_recovery_resume_chunks_and_land_exact_audio(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    ws, room, _svc, guest_pid, client = _setup_stopped_session(
+        minimal_project, sample_wav, monkeypatch
+    )
+    sid = room["session_id"]
+    pcm_a = _pcm_samples(KEEPER_SAMPLE_RATE // 4, value=900)
+    pcm_b = _pcm_samples(KEEPER_SAMPLE_RATE // 4, value=1400)
+    full_pcm = pcm_a + pcm_b
+    full_wav = _wav_bytes(full_pcm)
+    file_hash = sha256_hex(full_wav)
+
+    uploader = RecordUploadService(ws.project)
+    uploader.ingest_part(
+        session_id=sid,
+        take_index=0,
+        participant_id=guest_pid,
+        segment_index=0,
+        part_seq=0,
+        data=pcm_a,
+        digest=sha256_hex(pcm_a),
+        expected_parts=2,
+        join_offset_ms=0,
+    )
+
+    ShareService(ws).revoke_room(sid)
+    assert RecordSessionService.active_session_id(ws.project) is None
+
+    before_sessions = client.get("/api/record/sessions", params={"path": str(ws.path)})
+    assert before_sessions.status_code == 200, before_sessions.text
+    [s_row] = before_sessions.json()["sessions"]
+    assert s_row["state"] == "ended"
+    assert s_row["ended_at"] is not None
+    guest_before = next(p for p in s_row["participants"] if p["participant_id"] == guest_pid)
+    assert guest_before["recovery_status"] == "sending"
+    assert guest_before["missing_takes"] == [0]
+    assert guest_before["landed_takes"] == []
+    assert guest_before["recovery_link"] is None
+
+    r1 = client.post(
+        f"/api/record/sessions/{sid}/recovery-link",
+        json={"path": str(ws.path), "participant_id": guest_pid, "ttl_hours": 48},
+    )
+    assert r1.status_code == 200, r1.text
+    link = r1.json()["recovery_link"]
+    assert link["role"] == RECORD_ROLE_RECOVERY
+    assert link["capabilities"] == [CAP_RECOVER]
+    assert link["session_id"] == sid
+    assert link["participant_id"] == guest_pid
+    assert link["expires_at"] is not None
+
+    r2 = client.post(
+        f"/api/record/sessions/{sid}/recovery-link",
+        json={"path": str(ws.path), "participant_id": guest_pid},
+    )
+    assert r2.status_code == 200
+    assert r2.json()["recovery_link"]["token"] == link["token"]
+    assert r2.json()["recovery_link"]["id"] == link["id"]
+
+    assert RecordSessionService.active_session_id(ws.project) is None
+    assert link["token"] in usable_share_tokens(ws.project)
+    sidecar_rows = json.loads(shares_path(ws.project).read_text(encoding="utf-8"))
+    rec_sidecar = next(row for row in sidecar_rows if row.get("id") == link["id"])
+    assert rec_sidecar["participant_id"] == guest_pid
+    assert "token" not in rec_sidecar
+    assert "project_workspace" not in rec_sidecar
+
+    token = link["token"]
+    boot = client.get(f"/api/rec/{token}/bootstrap")
+    assert boot.status_code == 200, boot.text
+    boot_json = boot.json()
+    assert boot_json["mode"] == "record_recovery"
+    assert boot_json["kind"] == "record"
+    assert boot_json["role"] == "recovery"
+    assert boot_json["session_id"] == sid
+    assert boot_json["participant_id"] == guest_pid
+    assert boot_json["participant_name"] == "Ava"
+    assert boot_json["build"] == {"capture": False, "monitor": False, "upload": True}
+    assert [t["take_index"] for t in boot_json["takes"]] == [0]
+    assert boot_json["uploads"]["segments"][0]["acked_parts"] == [0]
+    assert str(ws.project.workspace_dir) not in json.dumps(boot_json)
+    assert HOST_PARTICIPANT_ID not in json.dumps(boot_json)
+
+    headers = {"X-Record-Participant": guest_pid}
+    status_res = client.get(f"/api/rec/{token}/upload", headers=headers)
+    assert status_res.status_code == 200, status_res.text
+    assert status_res.json()["segments"][0]["acked_parts"] == [0]
+
+    replay0 = client.post(
+        f"/api/rec/{token}/upload",
+        params={
+            "take_index": 0,
+            "segment_index": 0,
+            "part_seq": 0,
+            "sha256": sha256_hex(pcm_a),
+            "expected_parts": 2,
+        },
+        headers=headers,
+        content=pcm_a,
+    )
+    assert replay0.status_code == 200, replay0.text
+    assert replay0.json()["acked"] is True
+    assert replay0.json()["file_ack"] is False
+
+    final_res = client.post(
+        f"/api/rec/{token}/upload",
+        params={
+            "take_index": 0,
+            "segment_index": 0,
+            "part_seq": 1,
+            "sha256": sha256_hex(pcm_b),
+            "file_sha256": file_hash,
+            "final": True,
+            "expected_parts": 2,
+            "join_offset_ms": 0,
+        },
+        headers=headers,
+        content=pcm_b,
+    )
+    assert final_res.status_code == 200, final_res.text
+    final_json = final_res.json()
+    assert final_json["file_ack"] is True
+    assert final_json["landed"] is True
+    assert final_json["land_failed"] is False
+    assert len(final_json["clips"]) == 1
+
+    dup_res = client.post(
+        f"/api/rec/{token}/upload",
+        params={
+            "take_index": 0,
+            "segment_index": 0,
+            "part_seq": 1,
+            "sha256": sha256_hex(pcm_b),
+            "file_sha256": file_hash,
+            "final": True,
+            "expected_parts": 2,
+            "join_offset_ms": 0,
+        },
+        headers=headers,
+        content=pcm_b,
+    )
+    assert dup_res.status_code == 200, dup_res.text
+    assert dup_res.json()["newly_acked"] is False
+    assert dup_res.json()["landed"] is True
+
+    ws.reload()
+    guest_src_id = record_source_id(sid, 0, guest_pid, 0)
+    guest_clips = [c for c in ws.project.clips if c.source_id == guest_src_id]
+    assert len(guest_clips) == 1
+    src = ws.project.source_by_id(guest_src_id)
+    assert src is not None
+    landed_wav = (Path(ws.project.workspace_dir) / src.path).read_bytes()
+    assert sha256_hex(landed_wav) == file_hash
+    with wave.open(str(Path(ws.project.workspace_dir) / src.path), "rb") as wf:
+        assert wf.readframes(wf.getnframes()) == full_pcm
+
+    after_sessions = client.get("/api/record/sessions", params={"path": str(ws.path)}).json()[
+        "sessions"
+    ]
+    guest_after = next(
+        p for p in after_sessions[0]["participants"] if p["participant_id"] == guest_pid
+    )
+    assert guest_after["recovery_status"] == "received"
+    assert guest_after["landed_takes"] == [0]
+    assert guest_after["missing_takes"] == []
+    assert guest_after["recovery_link"]["token"] == token
+
+
+def test_recovery_succeeds_after_later_session_opens_without_touching_new_room(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    ws, room1, _svc1, guest1_pid, client = _setup_stopped_session(
+        minimal_project, sample_wav, monkeypatch
+    )
+    sid1 = room1["session_id"]
+    ShareService(ws).revoke_room(sid1)
+
+    room2 = ShareService(ws).create_record_room()
+    sid2 = room2["session_id"]
+    assert RecordSessionService.active_session_id(ws.project) == sid2
+
+    sessions_before = {s["session_id"]: s for s in list_record_sessions(ws.project)}
+    assert sessions_before[sid1]["state"] == "ended"
+    assert sessions_before[sid2]["state"] == "open"
+    g1_row = next(
+        p for p in sessions_before[sid1]["participants"] if p["participant_id"] == guest1_pid
+    )
+    assert g1_row["recovery_status"] == "incomplete"
+    assert g1_row["missing_takes"] == [0]
+
+    link_res = client.post(
+        f"/api/record/sessions/{sid1}/recovery-link",
+        json={"path": str(ws.path), "participant_id": guest1_pid},
+    )
+    assert link_res.status_code == 200, link_res.text
+    token = link_res.json()["recovery_link"]["token"]
+
+    assert RecordSessionService.active_session_id(ws.project) == sid2
+
+    pcm = _pcm_samples(KEEPER_SAMPLE_RATE // 2, value=700)
+    wav = _wav_bytes(pcm)
+    up = client.post(
+        f"/api/rec/{token}/upload",
+        params={
+            "take_index": 0,
+            "segment_index": 0,
+            "part_seq": 0,
+            "sha256": sha256_hex(pcm),
+            "file_sha256": sha256_hex(wav),
+            "final": True,
+            "expected_parts": 1,
+            "join_offset_ms": 0,
+        },
+        headers={"X-Record-Participant": guest1_pid},
+        content=pcm,
+    )
+    assert up.status_code == 200, up.text
+    assert up.json()["landed"] is True
+
+    ws.reload()
+    assert any(c.source_id == record_source_id(sid1, 0, guest1_pid, 0) for c in ws.project.clips)
+    assert RecordSessionService.active_session_id(ws.project) == sid2
+    snap2 = RecordSessionService(ws.project, session_id=sid2).snapshot()
+    assert snap2["session_id"] == sid2
+    assert snap2["takes"] == []
+
+
+def test_missing_guest_lands_cleanly_while_host_edits_other_tracks(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    ws, room, _svc, guest_pid, client = _setup_stopped_session(
+        minimal_project, sample_wav, monkeypatch
+    )
+    sid = room["session_id"]
+    ShareService(ws).revoke_room(sid)
+
+    ws.reload()
+    host_src_id = record_source_id(sid, 0, HOST_PARTICIPANT_ID, 0)
+    host_clip = next(c for c in ws.project.clips if c.source_id == host_src_id)
+    orig_host_id = host_clip.id
+
+    def edit_host_track(project):
+        clip = next(c for c in project.clips if c.id == orig_host_id)
+        clip.source_start = 0.001
+        clip.timeline_start = 5.5
+
+    with write_grant(WriteGrantKind.LEGACY_RECORD_LANDING):
+        ws.mutate("before host edit", "after host edit", edit_host_track)
+
+    link = ShareService(ws).create_record_recovery_link(session_id=sid, participant_id=guest_pid)
+    pcm = _pcm_samples(KEEPER_SAMPLE_RATE // 2, value=1200)
+    wav = _wav_bytes(pcm)
+    up = client.post(
+        f"/api/rec/{link['token']}/upload",
+        params={
+            "take_index": 0,
+            "segment_index": 0,
+            "part_seq": 0,
+            "sha256": sha256_hex(pcm),
+            "file_sha256": sha256_hex(wav),
+            "final": True,
+            "expected_parts": 1,
+            "join_offset_ms": 0,
+        },
+        headers={"X-Record-Participant": guest_pid},
+        content=pcm,
+    )
+    assert up.status_code == 200, up.text
+    assert up.json()["landed"] is True
+
+    ws.reload()
+    host_after = next(c for c in ws.project.clips if c.id == orig_host_id)
+    assert host_after.source_start == pytest.approx(0.001)
+    assert host_after.timeline_start == pytest.approx(5.5)
+    guest_clips = [
+        c for c in ws.project.clips if c.source_id == record_source_id(sid, 0, guest_pid, 0)
+    ]
+    assert len(guest_clips) == 1
+
+
+def test_partial_conflict_skip_then_explicit_add_and_replace_are_undoable(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    ws, room, _svc, guest_pid, client = _setup_stopped_session(
+        minimal_project, sample_wav, monkeypatch
+    )
+    sid = room["session_id"]
+
+    uploader = RecordUploadService(ws.project)
+    partial_pcm = _pcm_samples(KEEPER_SAMPLE_RATE // 10, value=300)
+    partial_wav = _wav_bytes(partial_pcm)
+    uploader.ingest_part(
+        session_id=sid,
+        take_index=0,
+        participant_id=guest_pid,
+        segment_index=0,
+        part_seq=0,
+        data=partial_pcm,
+        digest=sha256_hex(partial_pcm),
+        file_sha256=sha256_hex(partial_wav),
+        final=True,
+        expected_parts=1,
+        join_offset_ms=0,
+    )
+    RecordLandingService(ws, session_id=sid).land(align=lambda _p: None)
+    ws.reload()
+    guest_src_0 = record_source_id(sid, 0, guest_pid, 0)
+    partial_clip_id = next(c.id for c in ws.project.clips if c.source_id == guest_src_0)
+
+    def trim_partial(project):
+        clip = next(c for c in project.clips if c.id == partial_clip_id)
+        clip.source_start = 0.02
+
+    with write_grant(WriteGrantKind.LEGACY_RECORD_LANDING):
+        ws.mutate("before trim partial", "after trim partial", trim_partial)
+    ShareService(ws).revoke_room(sid)
+
+    link = ShareService(ws).create_record_recovery_link(session_id=sid, participant_id=guest_pid)
+    full_pcm = _pcm_samples(KEEPER_SAMPLE_RATE // 2, value=1500)
+    full_wav = _wav_bytes(full_pcm)
+    clips_before = [
+        (c.id, c.track_id, c.source_id, c.source_start, c.source_end) for c in ws.project.clips
+    ]
+
+    res = client.post(
+        f"/api/rec/{link['token']}/upload",
+        params={
+            "take_index": 0,
+            "segment_index": 1,
+            "part_seq": 0,
+            "sha256": sha256_hex(full_pcm),
+            "file_sha256": sha256_hex(full_wav),
+            "final": True,
+            "expected_parts": 1,
+            "join_offset_ms": 0,
+        },
+        headers={"X-Record-Participant": guest_pid},
+        content=full_pcm,
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["file_ack"] is True
+    assert body["landed"] is False
+    assert body["land_failed"] is True
+    assert body["land_conflict_reason"] == CONFLICT_PARTIAL_ALREADY_PLACED
+
+    ws.reload()
+    clips_after_skip = [
+        (c.id, c.track_id, c.source_id, c.source_start, c.source_end) for c in ws.project.clips
+    ]
+    assert clips_after_skip == clips_before
+
+    [sess] = client.get("/api/record/sessions", params={"path": str(ws.path)}).json()["sessions"]
+    g_info = next(p for p in sess["participants"] if p["participant_id"] == guest_pid)
+    assert g_info["recovery_status"] == "needs_attention"
+    assert g_info["land_failed_takes"] == [0]
+    assert g_info["conflict_reason"] == CONFLICT_PARTIAL_ALREADY_PLACED
+
+    skip_land = client.post(
+        f"/api/record/sessions/{sid}/land",
+        json={"path": str(ws.path), "conflict_mode": "skip", "participant_id": guest_pid},
+    )
+    assert skip_land.status_code == 200, skip_land.text
+    assert skip_land.json()["clips"] == []
+    assert skip_land.json()["conflicts"] == [
+        {
+            "take_index": 0,
+            "participant_id": guest_pid,
+            "segment_index": 1,
+            "reason": CONFLICT_PARTIAL_ALREADY_PLACED,
+        }
+    ]
+
+    add_land = client.post(
+        f"/api/record/sessions/{sid}/land",
+        json={
+            "path": str(ws.path),
+            "conflict_mode": "add",
+            "participant_id": guest_pid,
+            "take_index": 0,
+        },
+    )
+    assert add_land.status_code == 200, add_land.text
+    add_clips = add_land.json()["clips"]
+    assert len(add_clips) == 1
+    assert add_land.json()["conflicts"] == []
+    ws.reload()
+    still_partial = next(c for c in ws.project.clips if c.id == partial_clip_id)
+    assert still_partial.source_start == pytest.approx(0.02)
+    added_clip = next(c for c in ws.project.clips if c.id == add_clips[0]["clip_id"])
+    assert added_clip.track_id != still_partial.track_id
+
+    with write_grant(WriteGrantKind.LEGACY_RECORD_LANDING):
+        HistoryService(ws).undo()
+    ws.reload()
+    assert not any(c.id == add_clips[0]["clip_id"] for c in ws.project.clips)
+    assert any(c.id == partial_clip_id for c in ws.project.clips)
+    uploader.mark_land_failed(
+        session_id=sid,
+        take_index=0,
+        participant_id=guest_pid,
+        segment_index=1,
+        reason=CONFLICT_PARTIAL_ALREADY_PLACED,
+    )
+
+    replace_land = client.post(
+        f"/api/record/sessions/{sid}/land",
+        json={
+            "path": str(ws.path),
+            "conflict_mode": "replace",
+            "participant_id": guest_pid,
+            "take_index": 0,
+        },
+    )
+    assert replace_land.status_code == 200, replace_land.text
+    rep_clips = replace_land.json()["clips"]
+    assert len(rep_clips) == 1
+    ws.reload()
+    assert not any(c.id == partial_clip_id for c in ws.project.clips)
+    assert any(c.id == rep_clips[0]["clip_id"] for c in ws.project.clips)
+
+    with write_grant(WriteGrantKind.LEGACY_RECORD_LANDING):
+        HistoryService(ws).undo()
+    ws.reload()
+    restored_partial = next(c for c in ws.project.clips if c.id == partial_clip_id)
+    assert restored_partial.source_start == pytest.approx(0.02)
+    assert not any(c.id == rep_clips[0]["clip_id"] for c in ws.project.clips)
+
+
+def test_closed_staged_suggestion_conflict_skip_and_add(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    ws, room, _svc, guest_pid, client = _setup_stopped_session(
+        minimal_project,
+        sample_wav,
+        monkeypatch,
+        target={"kind": "insert", "at_sec": 0.0},
+        host_land=True,
+    )
+    sid = room["session_id"]
+    SessionSuggestionService(ws).accept(f"ss-{sid}")
+    ShareService(ws).revoke_room(sid)
+
+    link = ShareService(ws).create_record_recovery_link(session_id=sid, participant_id=guest_pid)
+    pcm = _pcm_samples(KEEPER_SAMPLE_RATE // 4, value=800)
+    wav = _wav_bytes(pcm)
+    res = client.post(
+        f"/api/rec/{link['token']}/upload",
+        params={
+            "take_index": 0,
+            "segment_index": 0,
+            "part_seq": 0,
+            "sha256": sha256_hex(pcm),
+            "file_sha256": sha256_hex(wav),
+            "final": True,
+            "expected_parts": 1,
+            "join_offset_ms": 0,
+        },
+        headers={"X-Record-Participant": guest_pid},
+        content=pcm,
+    )
+    assert res.status_code == 200, res.text
+    assert res.json()["file_ack"] is True
+    assert res.json()["landed"] is False
+    assert res.json()["land_failed"] is True
+    assert res.json()["land_conflict_reason"] == CONFLICT_SUGGESTION_CLOSED
+
+    skip_res = client.post(
+        f"/api/record/sessions/{sid}/land",
+        json={"path": str(ws.path), "conflict_mode": "skip", "participant_id": guest_pid},
+    )
+    assert skip_res.status_code == 200, skip_res.text
+    assert skip_res.json()["clips"] == []
+    assert skip_res.json()["conflicts"] == [
+        {
+            "take_index": 0,
+            "participant_id": guest_pid,
+            "segment_index": 0,
+            "reason": CONFLICT_SUGGESTION_CLOSED,
+        }
+    ]
+
+    add_res = client.post(
+        f"/api/record/sessions/{sid}/land",
+        json={"path": str(ws.path), "conflict_mode": "add", "participant_id": guest_pid},
+    )
+    assert add_res.status_code == 200, add_res.text
+    assert len(add_res.json()["clips"]) == 1
+    assert add_res.json()["conflicts"] == []
+
+
+def test_recovery_security_and_isolation_negative_cases(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    ws, room, svc, guest_pid, client = _setup_stopped_session(
+        minimal_project, sample_wav, monkeypatch, num_takes=1
+    )
+    sid = room["session_id"]
+
+    unconsented_echo, _ = svc.join(
+        share_id=room["guest"]["id"],
+        role="guest",
+        display_name="NoConsent",
+        client_id="c-nc",
+        connection_id="conn-nc",
+        capabilities=["join", "monitor"],
+    )
+    unconsented_pid = unconsented_echo["participant_id"]
+    svc.submit(
+        RecordCommand.parse(
+            command_type="Consent",
+            payload={"accepted": False},
+            client_id="c-nc",
+            role="guest",
+            participant_id=unconsented_pid,
+            client_seq=2,
+        ),
+        capabilities=["join", "monitor"],
+    )
+
+    prod_echo, _ = svc.join(
+        share_id=room["producer"]["id"],
+        role="producer",
+        display_name="Prod",
+        client_id="c-prod",
+        connection_id="conn-prod",
+        capabilities=["monitor"],
+    )
+    prod_pid = prod_echo["participant_id"]
+
+    removed_echo, _ = svc.join(
+        share_id=room["guest"]["id"],
+        role="guest",
+        display_name="Kicked",
+        client_id="c-kicked",
+        connection_id="conn-kicked",
+        capabilities=["join", "monitor"],
+    )
+    removed_pid = removed_echo["participant_id"]
+    svc.submit(
+        RecordCommand.parse(
+            command_type="Consent",
+            payload={"accepted": True},
+            client_id="c-kicked",
+            role="guest",
+            participant_id=removed_pid,
+            client_seq=2,
+        ),
+        capabilities=["join", "monitor"],
+    )
+    svc.submit(_cmd("Start"), now_wall_ms=10_000)
+    svc.submit(_cmd("Stop"), now_wall_ms=12_000)
+    svc.submit(
+        RecordCommand.parse(
+            command_type="RemoveParticipant",
+            payload={"participant_id": removed_pid},
+            client_id="cli",
+            role="host",
+            participant_id=HOST_PARTICIPANT_ID,
+            client_seq=99,
+        )
+    )
+
+    link_res = client.post(
+        f"/api/record/sessions/{sid}/recovery-link",
+        json={"path": str(ws.path), "participant_id": guest_pid},
+    )
+    assert link_res.status_code == 200, link_res.text
+    token = link_res.json()["recovery_link"]["token"]
+
+    parked = ShareService(ws).revoke_room(sid, restorable_for=10.0)
+    assert token not in parked["revoked"]
+    assert lookup_share(token, kind="record")["token"] == token
+    restored = ShareService(ws).restore_room(sid)
+    assert room["guest"]["token"] in restored["restored"]
+
+    hard = ShareService(ws).revoke_room(sid)
+    assert token not in hard["revoked"]
+    assert lookup_share(token, kind="record")["token"] == token
+    assert RecordSessionService.active_session_id(ws.project) is None
+
+    for bad_pid in ("p_nobody", unconsented_pid, prod_pid, removed_pid):
+        denied = client.post(
+            f"/api/record/sessions/{sid}/recovery-link",
+            json={"path": str(ws.path), "participant_id": bad_pid},
+        )
+        assert denied.status_code == 403, (bad_pid, denied.text)
+
+    with client.websocket_connect(f"/api/rec/{token}/ws") as ws_conn:
+        with pytest.raises(WebSocketDisconnect) as exc_info:
+            ws_conn.receive_text()
+        assert exc_info.value.code == 4403
+
+    for cmd_type in ("Join", "Leave", "Heartbeat", "Consent", "Comment", "Start"):
+        with pytest.raises(RecordAuthzError):
+            authorize_record_command(
+                role="guest", capabilities=[CAP_RECOVER], command_type=cmd_type
+            )
+
+    pcm = _pcm_samples(120)
+    wav = _wav_bytes(pcm)
+    wrong_get = client.get(f"/api/rec/{token}/upload", headers={"X-Record-Participant": "p_other"})
+    assert wrong_get.status_code == 403
+    wrong_post = client.post(
+        f"/api/rec/{token}/upload",
+        params={
+            "take_index": 0,
+            "segment_index": 0,
+            "part_seq": 0,
+            "sha256": sha256_hex(pcm),
+            "file_sha256": sha256_hex(wav),
+            "final": True,
+            "expected_parts": 1,
+        },
+        headers={"X-Record-Participant": "p_other"},
+        content=pcm,
+    )
+    assert wrong_post.status_code == 403
+
+    bad_take = client.post(
+        f"/api/rec/{token}/upload",
+        params={
+            "take_index": 99,
+            "segment_index": 0,
+            "part_seq": 0,
+            "sha256": sha256_hex(pcm),
+            "file_sha256": sha256_hex(wav),
+            "final": True,
+            "expected_parts": 1,
+        },
+        headers={"X-Record-Participant": guest_pid},
+        content=pcm,
+    )
+    assert bad_take.status_code == 403
+
+    del_upload = client.delete(
+        f"/api/rec/{token}/upload",
+        params={"kind": "room_tone"},
+        headers={"X-Record-Participant": guest_pid, "X-Record-Lease": "fake"},
+    )
+    assert del_upload.status_code == 403
+
+    rev = client.delete(
+        f"/api/record/sessions/{sid}/recovery-link/{guest_pid}",
+        params={"path": str(ws.path)},
+    )
+    assert rev.status_code == 200, rev.text
+    assert rev.json()["revoked"] == [token]
+    assert client.get(f"/api/rec/{token}/bootstrap").status_code == 404
+    assert (
+        client.get(
+            f"/api/rec/{token}/upload", headers={"X-Record-Participant": guest_pid}
+        ).status_code
+        == 404
+    )
+
+    fresh_link = ShareService(ws).create_record_recovery_link(
+        session_id=sid, participant_id=guest_pid, ttl_hours=1
+    )
+    expired_token = fresh_link["token"]
+    past = (datetime.now(UTC) - timedelta(hours=2)).isoformat()
+    reg = get_share_registry()
+    active_row = reg.get_active(expired_token)
+    assert active_row is not None
+    reg.upsert_active_metadata({**active_row, "expires_at": past})
+    assert client.get(f"/api/rec/{expired_token}/bootstrap").status_code == 404
+    assert (
+        client.get(
+            f"/api/rec/{expired_token}/upload", headers={"X-Record-Participant": guest_pid}
+        ).status_code
+        == 404
+    )

@@ -27,6 +27,7 @@ from coolname import generate_slug
 from typing_extensions import TypedDict
 
 from podcast_mcp import settings
+from podcast_mcp.services.collaboration.share_capabilities import RECORD_ROLE_RECOVERY
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.registry_backup import _anchor_path, publish_registry_backup
@@ -106,7 +107,8 @@ CREATE TABLE IF NOT EXISTS active_shares (
   capabilities TEXT NOT NULL,
   kind TEXT NOT NULL DEFAULT 'review',
   role TEXT,
-  session_id TEXT
+  session_id TEXT,
+  participant_id TEXT
 );
 
 CREATE TABLE IF NOT EXISTS cooldown_shares (
@@ -280,6 +282,11 @@ class ShareRegistryProtocol(Protocol):
 def _apply_schema(connection: sqlite3.Connection) -> None:
     connection.execute("PRAGMA synchronous=NORMAL")
     connection.executescript(_SCHEMA)
+    cols = {
+        row["name"] for row in connection.execute("PRAGMA table_info(active_shares)").fetchall()
+    }
+    if "participant_id" not in cols:
+        connection.execute("ALTER TABLE active_shares ADD COLUMN participant_id TEXT")
 
 
 def _decode_workspace(stored: str) -> str | None:
@@ -458,6 +465,7 @@ class SqliteShareRegistry:
             )
         role = share.get("role")
         session_id = share.get("session_id")
+        participant_id = share.get("participant_id")
         with self._ready_connection(), self._write_transaction():
             self._purge_expired_cooldown_unlocked(now)
             if self._is_reserved_unlocked(token, now):
@@ -471,8 +479,8 @@ class SqliteShareRegistry:
                     INSERT INTO active_shares (
                       token, id, project_workspace, review_version_id,
                       created_at, last_used_at, expires_at, capabilities,
-                      kind, role, session_id
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                      kind, role, session_id, participant_id
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         token,
@@ -486,6 +494,7 @@ class SqliteShareRegistry:
                         kind,
                         None if role is None else str(role),
                         None if session_id is None else str(session_id),
+                        None if participant_id is None else str(participant_id),
                     ),
                 )
             except sqlite3.IntegrityError as exc:
@@ -538,6 +547,7 @@ class SqliteShareRegistry:
             )
         role = row.get("role")
         session_id = row.get("session_id")
+        participant_id = row.get("participant_id")
         with self._ready_connection(), self._write_transaction():
             self._conn.execute(
                 """
@@ -549,7 +559,8 @@ class SqliteShareRegistry:
                   last_used_at = COALESCE(?, last_used_at),
                   kind = ?,
                   role = ?,
-                  session_id = ?
+                  session_id = ?,
+                  participant_id = ?
                 WHERE token = ?
                 """,
                 (
@@ -561,6 +572,7 @@ class SqliteShareRegistry:
                     kind,
                     None if role is None else str(role),
                     None if session_id is None else str(session_id),
+                    None if participant_id is None else str(participant_id),
                     token,
                 ),
             )
@@ -867,11 +879,15 @@ class SqliteShareRegistry:
 
     def _require_no_live_room(self, rows: Sequence[sqlite3.Row], moment: datetime) -> None:
         snaps = [json.loads(row["snapshot_json"]) for row in rows]
-        if not any(snap.get("kind") == SHARE_KIND_RECORD for snap in snaps):
+        if not any(
+            snap.get("kind") == SHARE_KIND_RECORD and snap.get("role") != RECORD_ROLE_RECOVERY
+            for snap in snaps
+        ):
             return
         others = self._conn.execute(
-            "SELECT expires_at FROM active_shares WHERE project_workspace = ? AND kind = ?",
-            (rows[0]["project_workspace"], SHARE_KIND_RECORD),
+            "SELECT expires_at FROM active_shares"
+            " WHERE project_workspace = ? AND kind = ? AND (role IS NULL OR role != ?)",
+            (rows[0]["project_workspace"], SHARE_KIND_RECORD, RECORD_ROLE_RECOVERY),
         ).fetchall()
         for other in others:
             expires = parse_iso(other["expires_at"])
@@ -891,8 +907,8 @@ class SqliteShareRegistry:
                 INSERT INTO active_shares (
                   token, id, project_workspace, review_version_id,
                   created_at, last_used_at, expires_at, capabilities,
-                  kind, role, session_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                  kind, role, session_id, participant_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     token,
@@ -906,6 +922,7 @@ class SqliteShareRegistry:
                     snap.get("kind") or SHARE_KIND_REVIEW,
                     snap.get("role"),
                     snap.get("session_id"),
+                    snap.get("participant_id"),
                 ),
             )
         except sqlite3.IntegrityError as exc:
@@ -948,7 +965,7 @@ class SqliteShareRegistry:
             caps = json.loads(caps_raw)
         except (TypeError, json.JSONDecodeError):
             caps = []
-        return {
+        out = {
             "token": row["token"],
             "id": row["id"],
             "project_workspace": workspace,
@@ -962,6 +979,10 @@ class SqliteShareRegistry:
             "session_id": row["session_id"],
             "revoked": False,
         }
+        participant_id = row["participant_id"]
+        if participant_id is not None:
+            out["participant_id"] = participant_id
+        return out
 
 
 _registry_singleton: SqliteShareRegistry | None = None

@@ -327,7 +327,7 @@ class _IngestUploader:
 
 
 class _FailingLanding:
-    def __init__(self, workspace):
+    def __init__(self, workspace, *, session_id=None):
         pass
 
     def land(self):

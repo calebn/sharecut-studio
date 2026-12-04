@@ -11,7 +11,7 @@ import wave
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from filelock import Timeout as FileLockTimeout
 
@@ -22,7 +22,12 @@ from podcast_mcp.edits.insert_anchor import (
     capture_range_anchors,
     pending_anchor_holder,
 )
-from podcast_mcp.edits.record_placement import place_room_tone, place_take_clip, upsert_source
+from podcast_mcp.edits.record_placement import (
+    add_recovered_clip,
+    place_room_tone,
+    place_take_clip,
+    upsert_source,
+)
 from podcast_mcp.edits.session_suggestions import (
     drop_staged_room_tone,
     drop_staged_segment,
@@ -96,6 +101,13 @@ from podcast_mcp.services.record.live_comments import (
     RecordLiveCommentStore,
     live_comment_store_for,
 )
+from podcast_mcp.services.record.recovery_results import (
+    CONFLICT_PARTIAL_ALREADY_PLACED,
+    CONFLICT_SUGGESTION_CLOSED,
+    LandConflictEntry,
+    LandConflictMode,
+    SessionLandResult,
+)
 from podcast_mcp.services.record.service import RecordSessionService
 from podcast_mcp.services.record.state import (
     HOST_PARTICIPANT_ID,
@@ -120,7 +132,7 @@ from podcast_mcp.services.record.upload import (
     parse_upload_index,
 )
 from podcast_mcp.util.atomic_json import copy_file_atomic
-from podcast_mcp.util.coded_error import CodedError
+from podcast_mcp.util.coded_error import CodedError, CodedValueError
 from podcast_mcp.util.file_locks import hold_shared_file_lock, unlink_if_unheld
 from podcast_mcp.util.hashing import sha256_file
 from podcast_mcp.util.keyed_lock import KeyedLocks
@@ -149,6 +161,134 @@ RECORD_LAND_ROLLBACK_RETRY_BASE_SEC = 30
 RECORD_LAND_ROLLBACK_RETRY_MAX_SEC = 1800
 
 _MOOT_BED = "room-tone bed revision changed or unknown"
+
+
+def _validate_conflict_mode(conflict_mode: str) -> LandConflictMode:
+    if conflict_mode == "skip":
+        return "skip"
+    if conflict_mode == "add":
+        return "add"
+    if conflict_mode == "replace":
+        return "replace"
+    raise CodedValueError(
+        f"invalid conflict_mode {conflict_mode!r}; expected one of skip, add, replace",
+        code="invalid_record_request",
+    )
+
+
+def _clip_overlaps_window(clip: Any, timeline_s: float, duration_s: float) -> bool:
+    clip_dur = max(0.0, float(clip.source_end) - float(clip.source_start))
+    clip_end = float(clip.timeline_start) + clip_dur
+    return (
+        float(clip.timeline_start) < timeline_s + duration_s - 1e-3 and clip_end > timeline_s + 1e-3
+    )
+
+
+def _detect_partial_conflict(
+    project: EpisodeProject,
+    *,
+    session_id: str,
+    take_index: int,
+    participant_id: str,
+    source_id: str,
+    same_bytes: bool,
+    was_land_failed: bool,
+    timeline_s: float,
+    duration_s: float,
+    target_track_id: str,
+) -> Literal["none", "duplicate", "partial_already_placed"]:
+    same_source_clips = [c for c in project.clips if c.source_id == source_id]
+    if same_source_clips:
+        src = project.source_by_id(source_id)
+        if len(same_source_clips) > 1:
+            return "partial_already_placed"
+        clip = same_source_clips[0]
+        edited = (
+            float(clip.source_start) > 1e-3
+            or (
+                src is not None
+                and src.duration_sec is not None
+                and abs(float(clip.source_end) - float(src.duration_sec)) > 1e-3
+            )
+            or clip.track_id != target_track_id
+            or abs(float(clip.timeline_start) - timeline_s) > 1e-3
+        )
+        if same_bytes:
+            if not was_land_failed and not edited:
+                return "duplicate"
+            return "partial_already_placed" if edited else "none"
+        if edited:
+            return "partial_already_placed"
+        if (
+            src is not None
+            and src.duration_sec is not None
+            and abs(float(src.duration_sec) - duration_s) > 0.05
+        ):
+            return "partial_already_placed"
+        return "none"
+    prefix_tp = f"{record_source_prefix(session_id)}{take_index}-{participant_id}-"
+    prior_clips = [c for c in project.clips if (c.source_id or "").startswith(prefix_tp)]
+    if not prior_clips:
+        return "none"
+    source_counts: dict[str, int] = {}
+    for clip in prior_clips:
+        sid = str(clip.source_id or "")
+        source_counts[sid] = source_counts.get(sid, 0) + 1
+    for clip in prior_clips:
+        if _clip_overlaps_window(clip, timeline_s, duration_s):
+            return "partial_already_placed"
+        sid = str(clip.source_id or "")
+        if source_counts.get(sid, 0) > 1:
+            return "partial_already_placed"
+        if float(clip.source_start) > 1e-3:
+            return "partial_already_placed"
+        src = project.source_by_id(sid)
+        if (
+            src is not None
+            and src.duration_sec is not None
+            and abs(float(clip.source_end) - float(src.duration_sec)) > 1e-3
+        ):
+            return "partial_already_placed"
+        if clip.track_id != target_track_id:
+            return "partial_already_placed"
+    return "none"
+
+
+def _unique_recovered_source_id(project: EpisodeProject, base_source_id: str) -> str:
+    if project.source_by_id(base_source_id) is None:
+        return base_source_id
+    candidate = f"{base_source_id}-recovered"
+    suffix = 2
+    while project.source_by_id(candidate) is not None:
+        candidate = f"{base_source_id}-recovered-{suffix}"
+        suffix += 1
+    return candidate
+
+
+def _non_overlapping_track(
+    project: EpisodeProject,
+    base_track_id: str,
+    base_label: str,
+    *,
+    timeline_s: float,
+    duration_s: float,
+) -> tuple[str, str]:
+    def overlaps(tid: str) -> bool:
+        return any(
+            c.track_id == tid and _clip_overlaps_window(c, timeline_s, duration_s)
+            for c in project.clips
+        )
+
+    if not overlaps(base_track_id):
+        return base_track_id, base_label
+    candidate = f"{base_track_id}_recovered"
+    label = f"{base_label} (recovered)"
+    suffix = 2
+    while overlaps(candidate):
+        candidate = f"{base_track_id}_recovered_{suffix}"
+        label = f"{base_label} (recovered {suffix})"
+        suffix += 1
+    return candidate, label
 
 
 def rollback_retry_after_ns(attempts: int, now_ns: int) -> int:
@@ -461,12 +601,16 @@ def measure_keeper_drifts(
 
 
 class RecordLandingService:
-    def __init__(self, workspace: ProjectWorkspace) -> None:
+    def __init__(self, workspace: ProjectWorkspace, *, session_id: str | None = None) -> None:
         self.workspace = workspace
-        session_id = RecordSessionService.active_session_id(workspace.project)
-        if not session_id:
+        resolved_session_id = (
+            session_id
+            if session_id is not None
+            else RecordSessionService.active_session_id(workspace.project)
+        )
+        if not resolved_session_id:
             raise FileNotFoundError("no active record room")
-        self.session_id = parse_session_id(session_id)
+        self.session_id = parse_session_id(resolved_session_id)
         self._bound_project: EpisodeProject | None = None
         self._bound_room: RecordSessionService | None = None
         self._bound_upload: RecordUploadService | None = None
@@ -516,14 +660,25 @@ class RecordLandingService:
         with room_land_lock(self.workspace.project.workspace_path(), self.session_id):
             yield
 
+    def _snapshot_and_choices(self) -> tuple[RecordSnapshot, dict[str, str]]:
+        from podcast_mcp.services.record.sessions import load_session_recovery_state
+
+        recovered = load_session_recovery_state(self.workspace.project, self.session_id)
+        if recovered is not None:
+            return recovered
+        return RecordSnapshot.model_validate(self._room.snapshot()), self._room.track_choices()
+
     def _snapshot(self) -> RecordSnapshot:
-        return RecordSnapshot.model_validate(self._room.snapshot())
+        return self._snapshot_and_choices()[0]
 
     def land(
         self,
         *,
         align: AlignFn | None = None,
         drift_ms: float | None = None,
+        conflict_mode: LandConflictMode = "skip",
+        participant_id: str | None = None,
+        take_index: int | None = None,
     ) -> LandResult:
         """Land every file-ACKed keeper, room-tone bed and live comment of this room.
 
@@ -533,14 +688,97 @@ class RecordLandingService:
         writer committed since this workspace loaded or last committed, and the land
         commits on the saved copy. Callers open a request-scoped ``ProjectWorkspace`` (#503).
         """
+        mode = _validate_conflict_mode(conflict_mode)
+        pid_filter = parse_participant_id(participant_id) if participant_id is not None else None
+        take_filter = (
+            parse_upload_index(take_index, name="take_index") if take_index is not None else None
+        )
         with self._land_guard():
             try:
-                return self._land_locked(align=align, drift_ms=drift_ms)
+                return self._land_locked(
+                    align=align,
+                    drift_ms=drift_ms,
+                    conflict_mode=mode,
+                    participant_id=pid_filter,
+                    take_index=take_filter,
+                )
             except (SessionSuggestionClosedError, InsertAnchorTakenError):
                 raise
             except Exception:
                 self._mark_pending_land_failed()
                 raise
+
+    def land_session(
+        self,
+        *,
+        conflict_mode: LandConflictMode = "skip",
+        participant_id: str | None = None,
+        take_index: int | None = None,
+        align: AlignFn | None = None,
+        drift_ms: float | None = None,
+    ) -> SessionLandResult:
+        """Host late-landing entry point for any open or ended session with structured conflicts."""
+        from podcast_mcp.services.record.sessions import load_session_recovery_state
+
+        mode = _validate_conflict_mode(conflict_mode)
+        pid_filter = parse_participant_id(participant_id) if participant_id is not None else None
+        take_filter = (
+            parse_upload_index(take_index, name="take_index") if take_index is not None else None
+        )
+        state = load_session_recovery_state(self.workspace.project, self.session_id)
+        if (
+            state is None
+            and RecordSessionService.active_session_id(self.workspace.project) != self.session_id
+        ):
+            raise FileNotFoundError(f"record session not found: {self.session_id}")
+        if state is not None and state[0].state in ("recording", "paused"):
+            raise RecordTakeOpenError
+        try:
+            landed = self.land(
+                align=align,
+                drift_ms=drift_ms,
+                conflict_mode=mode,
+                participant_id=pid_filter,
+                take_index=take_filter,
+            )
+        except SessionSuggestionClosedError:
+            if mode != "skip":
+                raise
+            landed = {
+                "session_id": self.session_id,
+                "clips": [],
+                "comments": [],
+                "staged": [],
+                "align_fallback": False,
+                "ingest_suggest": False,
+                "drift_ms": drift_ms,
+                "drift": [],
+                "deferred_rollbacks_pending": self._deferred_rollbacks_pending(),
+            }
+        conflicts = self._collect_conflicts(participant_id=pid_filter, take_index=take_filter)
+        return {**landed, "conflicts": conflicts}
+
+    def _collect_conflicts(
+        self,
+        *,
+        participant_id: str | None = None,
+        take_index: int | None = None,
+    ) -> list[LandConflictEntry]:
+        status = self._upload.status(session_id=self.session_id, participant_id=participant_id)
+        conflicts: list[LandConflictEntry] = []
+        for row in status["segments"]:
+            if take_index is not None and int(row["take_index"]) != take_index:
+                continue
+            if row.get("land_failed") and row.get("land_conflict_reason"):
+                conflicts.append(
+                    {
+                        "take_index": int(row["take_index"]),
+                        "participant_id": str(row["participant_id"]),
+                        "segment_index": int(row["segment_index"]),
+                        "reason": str(row["land_conflict_reason"]),
+                    }
+                )
+        return conflicts
 
     def _mark_pending_land_failed(self) -> None:
         status = self._upload.status(session_id=self.session_id)
@@ -561,10 +799,19 @@ class RecordLandingService:
         drift_ms: float | None,
         reload: bool = True,
         session_closed: bool | None = None,
+        conflict_mode: LandConflictMode = "skip",
+        participant_id: str | None = None,
+        take_index: int | None = None,
     ) -> LandResult:
         try:
             return self._land_planned(
-                align=align, drift_ms=drift_ms, reload=reload, session_closed=session_closed
+                align=align,
+                drift_ms=drift_ms,
+                reload=reload,
+                session_closed=session_closed,
+                conflict_mode=conflict_mode,
+                participant_id=participant_id,
+                take_index=take_index,
             )
         finally:
             self._plan = None
@@ -576,6 +823,9 @@ class RecordLandingService:
         drift_ms: float | None,
         reload: bool = True,
         session_closed: bool | None = None,
+        conflict_mode: LandConflictMode = "skip",
+        participant_id: str | None = None,
+        take_index: int | None = None,
     ) -> LandResult:
         if reload:
             # Land callers open their workspace before the body read / land lock wait;
@@ -621,12 +871,33 @@ class RecordLandingService:
             tombstoned=tombstoned,
             removed=removed,
         )
+        if participant_id is not None:
+            pending = [row for row in pending if str(row["participant_id"]) == participant_id]
+            pending_room_tone = [
+                row for row in pending_room_tone if str(row["participant_id"]) == participant_id
+            ]
+        if take_index is not None:
+            pending = [row for row in pending if int(row["take_index"]) == take_index]
+            pending_room_tone = []
         refuse_closed = session_closed is None
         closed = staged and (
             self._suggestion_closed() if session_closed is None else session_closed
         )
+        bypass_closed_staged = closed and conflict_mode in ("add", "replace")
+        if bypass_closed_staged:
+            staged = False
+            closed = False
         if closed:
             if pending or pending_room_tone:
+                for row in pending:
+                    self._upload.mark_land_failed(
+                        session_id=self.session_id,
+                        take_index=int(row["take_index"]),
+                        participant_id=str(row["participant_id"]),
+                        segment_index=int(row["segment_index"]),
+                        expected_sha256=row.get("file_sha256"),
+                        reason=CONFLICT_SUGGESTION_CLOSED,
+                    )
                 self._refuse_closed(refuse_closed)
             pending, pending_room_tone = [], []
         if pending and staged and isinstance(snap.target, InsertTarget):
@@ -692,6 +963,49 @@ class RecordLandingService:
                     )
                     take_offset = offsets.get(take, 0.0)
                     source_id = record_source_id(self.session_id, take, pid, segment)
+                    clip_dur = duration_s(samples, sample_rate)
+                    timeline_s = clip_timeline_s(take_offset, join_ms)
+                    registered = _registered_source_file(self.workspace.project, source_id)
+                    same_bytes = bool(
+                        registered is not None
+                        and row.get("file_sha256")
+                        and _verified_file_revision(registered[0], row.get("file_sha256"))
+                        is not None
+                    )
+                    if not staged and session_closed is None:
+                        pre_conflict = _detect_partial_conflict(
+                            self.workspace.project,
+                            session_id=self.session_id,
+                            take_index=take,
+                            participant_id=pid,
+                            source_id=source_id,
+                            same_bytes=same_bytes,
+                            was_land_failed=bool(row.get("land_failed")),
+                            timeline_s=timeline_s,
+                            duration_s=clip_dur,
+                            target_track_id=self._track_id_for(pid),
+                        )
+                        if pre_conflict == "duplicate":
+                            self._upload.mark_landed(
+                                session_id=self.session_id,
+                                take_index=take,
+                                participant_id=pid,
+                                segment_index=segment,
+                                expected_sha256=row.get("file_sha256"),
+                            )
+                            progress.advance()
+                            continue
+                        if pre_conflict == "partial_already_placed" and conflict_mode == "skip":
+                            self._upload.mark_land_failed(
+                                session_id=self.session_id,
+                                take_index=take,
+                                participant_id=pid,
+                                segment_index=segment,
+                                expected_sha256=row.get("file_sha256"),
+                                reason=CONFLICT_PARTIAL_ALREADY_PLACED,
+                            )
+                            progress.advance()
+                            continue
                     _dest, rel = _copy_into_raw(
                         self.workspace.project,
                         acked,
@@ -715,14 +1029,16 @@ class RecordLandingService:
                         "take_index": take,
                         "segment_index": segment,
                         "join_offset_ms": join_ms,
-                        "timeline_s": clip_timeline_s(take_offset, join_ms),
+                        "timeline_s": timeline_s,
                         "staged_offset_s": clip_timeline_s(take_offset - anchor_s, join_ms),
-                        "duration_s": duration_s(samples, sample_rate),
+                        "duration_s": clip_dur,
                         "sample_rate": sample_rate,
                         "channels": channels,
                         "rel": rel,
                         "source_id": source_id,
                         "file_sha256": row.get("file_sha256"),
+                        "same_bytes": same_bytes,
+                        "was_land_failed": bool(row.get("land_failed")),
                         "label": names.get(pid) or pid,
                         "clipping": clipping,
                         "clipping_truncated": bool(row.get("clipping_truncated")),
@@ -757,11 +1073,15 @@ class RecordLandingService:
             if not pending and not pending_room_tone:
                 progress.advance()
 
-        pending_comments = [
-            row
-            for row in self._comments.list_unlanded(self.session_id)
-            if int(row["take_index"]) not in tombstoned
-        ]
+        pending_comments = (
+            []
+            if (participant_id is not None or take_index is not None)
+            else [
+                row
+                for row in self._comments.list_unlanded(self.session_id)
+                if int(row["take_index"]) not in tombstoned
+            ]
+        )
         if staged:
             pending_comments = self._unstaged_comments(pending_comments, copied)
             if closed and pending_comments:
@@ -815,6 +1135,9 @@ class RecordLandingService:
         # is re-applied (the room-tone set from ``_room_tone_missing``).
         # Re-registering a bed is an idempotent upsert, so a stale planning read
         # cannot drop or corrupt newer project state.
+        skipped_conflicts: list[dict[str, Any]] = []
+        duplicate_items: list[dict[str, Any]] = []
+
         def mutate(project: EpisodeProject) -> LandMutation:
             landed_before = session_landed_before(project, self.session_id)
             landed_clips: list[dict[str, Any]] = []
@@ -842,11 +1165,10 @@ class RecordLandingService:
                 track_id, item["label"] = _track_for(matches, item)
                 source_id = str(item["source_id"])
                 rel = str(item["rel"])
-                prior = capture_prior(
-                    project, track_id=track_id, source_id=source_id, rel=rel, room_tone=False
-                )
-                previous_rel = prior.source.path if prior.source is not None else None
                 if staged:
+                    prior = capture_prior(
+                        project, track_id=track_id, source_id=source_id, rel=rel, room_tone=False
+                    )
                     upsert_source(
                         project,
                         source_id=source_id,
@@ -896,6 +1218,114 @@ class RecordLandingService:
                         }
                     )
                     continue
+                conflict = (
+                    "none"
+                    if session_closed is not None
+                    else _detect_partial_conflict(
+                        project,
+                        session_id=self.session_id,
+                        take_index=int(item["take_index"]),
+                        participant_id=str(item["participant_id"]),
+                        source_id=source_id,
+                        same_bytes=bool(item.get("same_bytes")),
+                        was_land_failed=bool(item.get("was_land_failed")),
+                        timeline_s=float(item["timeline_s"]),
+                        duration_s=float(item["duration_s"]),
+                        target_track_id=track_id,
+                    )
+                )
+                if conflict == "duplicate":
+                    duplicate_items.append(item)
+                    continue
+                if conflict == "partial_already_placed" and conflict_mode == "skip":
+                    skipped_conflicts.append(item)
+                    continue
+                if conflict_mode == "add" and (
+                    conflict == "partial_already_placed" or bypass_closed_staged
+                ):
+                    dest_source_id = _unique_recovered_source_id(project, source_id)
+                    dest_track_id, dest_label = _non_overlapping_track(
+                        project,
+                        track_id,
+                        str(item["label"]),
+                        timeline_s=float(item["timeline_s"]),
+                        duration_s=float(item["duration_s"]),
+                    )
+                    prior = capture_prior(
+                        project,
+                        track_id=dest_track_id,
+                        source_id=dest_source_id,
+                        rel=rel,
+                        room_tone=False,
+                    )
+                    clip = add_recovered_clip(
+                        project,
+                        track_id=dest_track_id,
+                        label=dest_label,
+                        source_id=dest_source_id,
+                        rel=rel,
+                        timeline_s=float(item["timeline_s"]),
+                        duration_s=float(item["duration_s"]),
+                        sample_rate=int(item["sample_rate"]),
+                        channels=int(item["channels"]),
+                        clipping_regions=item["clipping"],
+                        clipping_truncated=bool(item["clipping_truncated"]),
+                    )
+                    touched.add(dest_track_id)
+                    accepted.append({**item, "source_id": dest_source_id, "prior": prior})
+                    landed_clips.append(
+                        {
+                            "clip_id": clip.id,
+                            "track_id": dest_track_id,
+                            "source_id": dest_source_id,
+                            "participant_id": item["participant_id"],
+                            "take_index": item["take_index"],
+                            "segment_index": item["segment_index"],
+                            "timeline_start": clip.timeline_start,
+                            "duration_s": float(item["duration_s"]),
+                            "raw_path": rel,
+                        }
+                    )
+                    continue
+                replaced_rels: set[str] = set()
+                if conflict_mode == "replace":
+                    prefix_tp = (
+                        f"{record_source_prefix(self.session_id)}"
+                        f"{int(item['take_index'])}-{item['participant_id']}-"
+                    )
+                    removed_clips = [
+                        c for c in project.clips if (c.source_id or "").startswith(prefix_tp)
+                    ]
+                    if removed_clips:
+                        touched.update(c.track_id for c in removed_clips)
+                        project.clips = [
+                            c
+                            for c in project.clips
+                            if not (c.source_id or "").startswith(prefix_tp)
+                        ]
+                        still_used = {c.source_id for c in project.clips if c.source_id}
+                        for src in project.sources:
+                            if src.id.startswith(prefix_tp) and src.id not in still_used:
+                                replaced_rels.add(src.path)
+                        project.sources = [
+                            s
+                            for s in project.sources
+                            if not s.id.startswith(prefix_tp)
+                            or s.id in still_used
+                            or s.id == source_id
+                        ]
+                prior = capture_prior(
+                    project, track_id=track_id, source_id=source_id, rel=rel, room_tone=False
+                )
+                previous_rel = prior.source.path if prior.source is not None else None
+                track_now = project.track_by_id(track_id)
+                if (
+                    previous_rel is None
+                    and track_now is not None
+                    and track_now.media is not None
+                    and track_now.media.path in replaced_rels
+                ):
+                    previous_rel = track_now.media.path
                 clip = place_take_clip(
                     project,
                     track_id=track_id,
@@ -1020,6 +1450,24 @@ class RecordLandingService:
                 for item in copied + room_tone_copied:
                     self._mark_copied_failed(item)
                 raise
+            for item in duplicate_items:
+                self._upload.mark_landed(
+                    session_id=self.session_id,
+                    take_index=int(item["take_index"]),
+                    participant_id=str(item["participant_id"]),
+                    segment_index=int(item["segment_index"]),
+                    expected_sha256=item.get("file_sha256"),
+                )
+            for item in skipped_conflicts:
+                self._discard_copy(item)
+                self._upload.mark_land_failed(
+                    session_id=self.session_id,
+                    take_index=int(item["take_index"]),
+                    participant_id=str(item["participant_id"]),
+                    segment_index=int(item["segment_index"]),
+                    expected_sha256=item.get("file_sha256"),
+                    reason=CONFLICT_PARTIAL_ALREADY_PLACED,
+                )
             confirmed: set[tuple[str, int, int]] = set()
             stale: list[dict[str, Any]] = []
             for item in landed["accepted"]:
@@ -1033,6 +1481,7 @@ class RecordLandingService:
                     key[1],
                     key[2],
                     expected_sha256=item["file_sha256"],
+                    source_id=item.get("source_id"),
                     verified=(
                         (workspace_dir / str(item["rel"])).resolve(),
                         item.get("raw_revision"),
@@ -1294,11 +1743,10 @@ class RecordLandingService:
     def _track_matches(
         self, project: EpisodeProject, snap: RecordSnapshot | None = None
     ) -> Mapping[str, TrackMatch]:
-        snap = snap or self._snapshot()
+        loaded_snap, choices = self._snapshot_and_choices()
+        resolved_snap = snap or loaded_snap
         return dict(
-            resolve_session_tracks(
-                project, self.session_id, snap.participants, self._room.track_choices()
-            )
+            resolve_session_tracks(project, self.session_id, resolved_snap.participants, choices)
         )
 
     def _contest_inputs(
@@ -1308,7 +1756,7 @@ class RecordLandingService:
 
         Read before the project lock is taken: the room's database is not the project's.
         """
-        snap = self._snapshot()
+        snap, choices = self._snapshot_and_choices()
         gone = set(self._upload.tombstoned_takes(self.session_id)) | (extra_tombstoned or set())
         status = self._upload.status(session_id=self.session_id)
         removed = {person.participant_id for person in snap.participants if person.removed}
@@ -1323,7 +1771,7 @@ class RecordLandingService:
             if row.get("file_ack")
             and (str(row["participant_id"]) not in removed or str(row["participant_id"]) in taken)
         }
-        return list(snap.participants), self._room.track_choices(), recorded
+        return list(snap.participants), choices, recorded
 
     def _contested_tracks(
         self,
@@ -1383,6 +1831,7 @@ class RecordLandingService:
         segment_index: int,
         *,
         expected_sha256: str | None,
+        source_id: str | None = None,
         verified: tuple[Path, FileRevision | None] | None = None,
     ) -> bool:
         """Mark landed only while the registered source still holds the row's bytes.
@@ -1394,9 +1843,13 @@ class RecordLandingService:
         granularity is not detected. ``verified`` is the ``(path, revision)``
         hashed before the land's lock; pass it when called under that lock so nothing hashes.
         """
-        source_id = self._landed_source_id(participant_id, take_index, segment_index)
+        resolved_source_id = (
+            source_id
+            if source_id is not None
+            else self._landed_source_id(participant_id, take_index, segment_index)
+        )
         with project_state_lock(self.workspace.project):
-            registered = self._landing_file(self.workspace.project, source_id, take_index)
+            registered = self._landing_file(self.workspace.project, resolved_source_id, take_index)
         revision: FileRevision | None = None
         if registered is not None:
             if verified is not None:
@@ -1405,7 +1858,7 @@ class RecordLandingService:
             else:
                 revision = _verified_file_revision(registered[0], expected_sha256)
         with self.workspace.transaction() as project:
-            current = self._landing_file(project, source_id, take_index)
+            current = self._landing_file(project, resolved_source_id, take_index)
             present = (
                 registered is not None
                 and current is not None

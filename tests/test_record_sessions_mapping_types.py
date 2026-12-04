@@ -10,8 +10,42 @@ from podcast_mcp.util.atomic_json import write_json_atomic
 ID_B = "rec-bbbbbbbbbbbb-0001"
 ID_A = "rec-aaaaaaaaaaaa-0001"
 ID_NEW = "rec-cccccccccccc-0001"
-TAKES = [{"take_index": 0, "recording_ms": 5}]
-PEOPLE = [{"participant_id": "p_aa", "display_name": "Zoë", "role": "guest", "track_id": None}]
+TAKE_RAW = {
+    "take_index": 0,
+    "session_start_wall_ms": 1_000,
+    "session_start_iso": "2026-01-01T00:00:01Z",
+    "stopped_wall_ms": 1_005,
+    "pauses": [],
+    "consented_participant_ids": ["p_aa"],
+    "segment_reports": {},
+}
+TAKES = [
+    {
+        "take_index": 0,
+        "recording_ms": 5,
+        "started_wall_ms": 1_000,
+        "session_start_wall_ms": 1_000,
+        "session_start_iso": "2026-01-01T00:00:01Z",
+        "stopped_wall_ms": 1_005,
+        "paused_ms": 0,
+        "pauses": [],
+        "consented_participants": ["p_aa"],
+        "consented_participant_ids": ["p_aa"],
+        "segment_reports": {},
+    }
+]
+PEOPLE = [
+    {
+        "participant_id": "p_aa",
+        "display_name": "Zoë",
+        "role": "guest",
+        "track_id": None,
+        "removed": False,
+        "consented": True,
+        "consented_takes": [0],
+        "joined_wall_ms": 500,
+    }
+]
 
 
 def _seed(minimal_project, monkeypatch):
@@ -30,15 +64,38 @@ def _seed(minimal_project, monkeypatch):
     }
     write_json_atomic(sessions._summaries_path(workspace), seed, ensure_ascii=False)
     monkeypatch.setattr(
-        sessions, "_snapshot", lambda *a, **k: ({"state": "stopped", "takes": [{}]}, {})
+        sessions,
+        "_snapshot",
+        lambda *a, **k: (
+            {
+                "state": "stopped",
+                "target": {"kind": "end"},
+                "takes": [TAKE_RAW],
+                "participants": [
+                    {
+                        "participant_id": "p_aa",
+                        "display_name": "Zoë",
+                        "role": "guest",
+                        "removed": False,
+                        "consented": True,
+                        "joined_wall_ms": 500,
+                    }
+                ],
+            },
+            {},
+        ),
     )
-    monkeypatch.setattr(sessions, "_takes", lambda *a, **k: TAKES)
-    monkeypatch.setattr(sessions, "_participants", lambda *a, **k: PEOPLE)
     return project, workspace, seed
 
 
 def _entry(session_id):
-    return {"session_id": session_id, "takes": TAKES, "participants": PEOPLE}
+    return {
+        "session_id": session_id,
+        "target": {"kind": "end"},
+        "takes": TAKES,
+        "participants": PEOPLE,
+        "track_choices": {},
+    }
 
 
 def test_return_hints():
@@ -59,11 +116,12 @@ def test_persist_writes_byte_identical_json(minimal_project, monkeypatch, tmp_pa
     assert list(json.loads(written)) == [ID_B, ID_A, ID_NEW]
 
 
-def test_persist_keeps_the_first_summary(minimal_project, monkeypatch):
+def test_persist_keeps_identical_summary_and_updates_on_change(minimal_project, monkeypatch):
     project, workspace, _seed_rows = _seed(minimal_project, monkeypatch)
+    sessions.persist_session_summary(project, ID_NEW)
     path = sessions._summaries_path(workspace)
     before = path.read_bytes()
-    sessions.persist_session_summary(project, ID_A)
+    sessions.persist_session_summary(project, ID_NEW)
     assert path.read_bytes() == before
 
 
@@ -112,6 +170,16 @@ def test_list_record_sessions_reads_saved_summaries(minimal_project, monkeypatch
     by_id = {row["session_id"]: row for row in out}
     assert set(by_id) == {ID_A, ID_B}
     assert by_id[ID_A]["takes"] == seed[ID_A]["takes"]
-    assert by_id[ID_A]["participants"] == seed[ID_A]["participants"]
+    assert by_id[ID_A]["participants"] == [
+        {
+            **seed[ID_A]["participants"][0],
+            "recovery_status": "received",
+            "missing_takes": [],
+            "landed_takes": [],
+            "land_failed_takes": [],
+            "conflict_reason": None,
+            "recovery_link": None,
+        }
+    ]
     assert by_id[ID_B]["takes"] == []
     assert all(type(row) is dict for row in out)

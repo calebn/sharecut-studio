@@ -19,6 +19,9 @@ from typing import Any
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.collaboration.share_capabilities import (
     RECORD_ROLE_PRESETS,
+    RECORD_ROLE_RECOVERY,
+    is_live_record_role,
+    is_recovery_record_role,
     normalize_capabilities,
     record_capabilities_for_role,
 )
@@ -92,6 +95,7 @@ def create_share(
     kind: str = SHARE_KIND_REVIEW,
     role: str | None = None,
     session_id: str | None = None,
+    participant_id: str | None = None,
     follow_latest: bool = False,
 ) -> dict[str, Any]:
     from podcast_mcp.services.collaboration.review_versions import get_version
@@ -105,6 +109,10 @@ def create_share(
     validate_expires_at(expires_at)
     ga = normalize_general_access(general_access)
     if kind == SHARE_KIND_REVIEW:
+        if participant_id is not None:
+            raise CodedValueError(
+                "review shares do not accept participant_id.", code="invalid_record_request"
+            )
         get_version(project, review_version_id)
         caps_out = normalize_capabilities(capabilities)
     else:
@@ -116,12 +124,25 @@ def create_share(
         record_role = str(role or "").strip().lower()
         if record_role not in RECORD_ROLE_PRESETS:
             raise CodedValueError(
-                "record shares require role guest or producer. Choose the guest or producer role.",
+                "record shares require role guest, producer, or recovery.",
                 code="invalid_record_request",
             )
         if not session_id:
             raise CodedValueError(
                 "record shares require session_id. Pass the recording session id.",
+                code="invalid_record_request",
+            )
+        if record_role == RECORD_ROLE_RECOVERY:
+            pid = str(participant_id or "").strip()
+            if not pid:
+                raise CodedValueError(
+                    "recovery shares require participant_id. Pass the recorded participant id.",
+                    code="invalid_record_request",
+                )
+            participant_id = pid
+        elif participant_id is not None:
+            raise CodedValueError(
+                "live record shares do not bind participant_id.",
                 code="invalid_record_request",
             )
         if ga != "link" or require_sign_in:
@@ -134,23 +155,26 @@ def create_share(
     created = _now_iso()
     reg = get_share_registry()
     # Mint + claim with retry on reservation races; UNIQUE before sidecar write.
+    template: dict[str, Any] = {
+        "id": uuid.uuid4().hex[:12],
+        "project_workspace": str(Path(project.workspace_dir).resolve()),
+        "review_version_id": review_version_id,
+        "created_at": created,
+        "last_used_at": created,
+        "expires_at": expires_at,
+        "capabilities": caps_out,
+        "general_access": ga,
+        "require_sign_in": bool(require_sign_in),
+        "revoked": False,
+        "kind": kind,
+        "role": role,
+        "session_id": session_id,
+        "follow_latest": bool(follow_latest) and kind == SHARE_KIND_REVIEW,
+    }
+    if participant_id is not None:
+        template["participant_id"] = participant_id
     row = claim_with_mint_retry(
-        {
-            "id": uuid.uuid4().hex[:12],
-            "project_workspace": str(Path(project.workspace_dir).resolve()),
-            "review_version_id": review_version_id,
-            "created_at": created,
-            "last_used_at": created,
-            "expires_at": expires_at,
-            "capabilities": caps_out,
-            "general_access": ga,
-            "require_sign_in": bool(require_sign_in),
-            "revoked": False,
-            "kind": kind,
-            "role": role,
-            "session_id": session_id,
-            "follow_latest": bool(follow_latest) and kind == SHARE_KIND_REVIEW,
-        },
+        template,
         registry=reg,
     )
     token = str(row["token"])
@@ -244,12 +268,37 @@ def end_registry_only_share(workspace: Path, token: str) -> bool:
     return True
 
 
-def list_room_shares(project: EpisodeProject, session_id: str) -> list[dict[str, Any]]:
-    """Return sidecar rows for a record room (any revoked state)."""
+def list_room_shares(
+    project: EpisodeProject, session_id: str, *, include_recovery: bool = False
+) -> list[dict[str, Any]]:
+    """Return sidecar rows for a record room (live-room shares by default)."""
     sid = str(session_id or "")
     if not sid:
         return []
-    return [row for row in list_shares(project) if str(row.get("session_id") or "") == sid]
+    return [
+        row
+        for row in list_shares(project)
+        if str(row.get("session_id") or "") == sid
+        and (include_recovery or is_live_record_role(row.get("role")))
+    ]
+
+
+def list_recovery_shares(
+    project: EpisodeProject,
+    session_id: str | None = None,
+    *,
+    participant_id: str | None = None,
+) -> list[dict[str, Any]]:
+    """Return scoped record recovery share rows (any revoked state)."""
+    sid = str(session_id or "") if session_id is not None else None
+    pid = str(participant_id or "") if participant_id is not None else None
+    return [
+        row
+        for row in list_shares(project)
+        if is_recovery_record_role(row.get("role"))
+        and (sid is None or str(row.get("session_id") or "") == sid)
+        and (pid is None or str(row.get("participant_id") or "") == pid)
+    ]
 
 
 def list_usable_shares(project: EpisodeProject) -> list[dict[str, Any]]:

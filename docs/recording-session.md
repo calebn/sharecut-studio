@@ -97,6 +97,7 @@ download; it is at most a lossy backup. Keepers must target WAV/PCM.
 | **Participant** | Anyone in the room (guest, producer, or host-as-talent). |
 | **Guest** | Recorded role: `join monitor comment`. |
 | **Producer** | Listen + comment, not recorded. |
+| **Recovery** | Scoped post-session upload role (`recover` only), bound to `(session_id, participant_id)` for resuming unsent consented audio without live room access. |
 | **Host** | Owns the episode; starts/stops/pauses; is also a recorded participant. |
 | **Live marker (comment)** | Same `TimelineComment` as review comments. `C` (host; a guest keeps `M`) posts `body` `"Marker"` — a live marker comment, **not** a `ChapterMarker` or a second type. Lands in `review.comments[]`. |
 | **Full-quality recording** (code: *keeper*) | Local dry WAV per recorded participant. UI status per participant and segment: "Saving to project…", then "Saved to project". |
@@ -107,7 +108,15 @@ download; it is at most a lossy backup. Keepers must target WAV/PCM.
 | **ACK** | Host ingest confirmation (sha256 + byte length per chunk, then per file). |
 | **Join sheet** | The guest's first view over the shared room: name, microphone, storage check, headphones, then **Join and record** (a producer sees name and **Join to listen**). |
 | **Consent** | Per-person blocking step before any encoder, keeper chunk, or room-tone PUT to the host. **Join and record** sends `Consent {accepted: true}`; **Not now** closes the sheet at once into the declined scrim and sends `accepted: false` as soon as the room has answered this page's Join, and again after each reconnect until the room shows it. Before the room has been reached it only shows the scrim. **Join recording** always drops a decline this page still holds. |
-| **Recovery window** | 7 days to resume saving on the same `/rec/` link. |
+| **Recovery window** | 7 days to resume saving on the same `/rec/` link, or via a host-minted scoped recovery link (`role="recovery"`) after the room ends or a later room opens. |
+
+## Post-session upload recovery
+
+When a guest has unsent local audio after a room ends (or after a newer room opens and resets `sync.db`), the host can mint an idempotent scoped recovery link for that `(session_id, participant_id)` via `POST /api/record/sessions/{session_id}/recovery-link` (and revoke it via `DELETE /api/record/sessions/{session_id}/recovery-link/{participant_id}`).
+
+- **Fail-closed scope**: Recovery links hold `kind="record"`, `role="recovery"`, capability `recover` only (no `join`, `monitor`, or `comment`), and bind `(session_id, participant_id)` in `shares.json` and the host share registry. They are rejected on `/api/rec/{token}/ws` (4403), live room commands, and `DELETE /api/rec/{token}/upload` (403); never count as an open room (`active_session_id` and `list_record_sessions` `state="open"` ignore them); survive `revoke_room()`; and stay in `usable_share_tokens()` so the tunnel/relay proxies `/rec/{token}` and `/api/rec/{token}/*` with no relay changes.
+- **Consent and removal**: Minting, `GET /api/rec/{token}/bootstrap` (`mode="record_recovery"`), and `GET`/`POST /api/rec/{token}/upload` validate against the live snapshot or persisted `artifacts/record_session_summaries.json` (updated on Stop, participant removal/consent, track choice, room revoke, and before `begin_record_session` clears the previous room) and refuse unknown, removed, producer, or zero-consented-take participants (`403`).
+- **Non-destructive late landing**: `RecordLandingService(workspace, session_id=...)` falls back to `record_session_summaries.json` when `sync.db` holds a newer session. Exact duplicate retries are idempotent no-ops. If partial/edited material for the same `(session_id, take_index, participant_id)` is already on the timeline—or a staged `SessionSuggestion` was already accepted/skipped—the default `conflict_mode="skip"` leaves the timeline untouched, preserves `file_ack=True`, and records `land_failed=True` with `land_conflict_reason` (`partial_already_placed` or `suggestion_closed`). The host can resolve conflicts explicitly via `POST /api/record/sessions/{session_id}/land` with `conflict_mode="add"` (places a non-overlapping recovered clip/track) or `conflict_mode="replace"` (replaces prior partial clips for that take/participant in one undoable mutation). `GET /api/record/sessions` reports per-participant `recovery_status` (`incomplete` | `sending` | `received` | `needs_attention`), `missing_takes`, `landed_takes`, `land_failed_takes`, `conflict_reason`, and any active `recovery_link`.
 
 ## Session kind and URLs
 

@@ -14,6 +14,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.record import (
     CLIPPING_MAX_REGIONS,
     CLIPPING_PARAM_MAX_CHARS,
+    CONFLICT_SUGGESTION_CLOSED,
     ROOM_TONE_MAX_PCM_BYTES,
     ROOM_TONE_SEGMENT_INDEX,
     ROOM_TONE_TAKE_INDEX,
@@ -21,6 +22,7 @@ from podcast_mcp.services.record import (
     RecordLandingError,
     RecordLandingService,
     RecordUploadService,
+    SessionSuggestionClosedError,
     parse_upload_kind,
 )
 from podcast_mcp.util.body_limits import (
@@ -117,7 +119,9 @@ async def ingest_record_upload_request(
             ROOM_TONE_SEGMENT_INDEX if parsed_kind == UPLOAD_KIND_ROOM_TONE else segment_index
         )
         try:
-            landed = await asyncio.to_thread(RecordLandingService(workspace).land)
+            landed = await asyncio.to_thread(
+                RecordLandingService(workspace, session_id=session_id).land
+            )
             status_rows = (
                 uploader.room_tone_status(session_id=session_id)
                 if parsed_kind == UPLOAD_KIND_ROOM_TONE
@@ -135,7 +139,11 @@ async def ingest_record_upload_request(
             )
             current_generation = bool(current and current.get("file_sha256") == file_sha256)
             confirmed = bool(current_generation and current and current.get("landed"))
-            if not confirmed and current_generation:
+            if (
+                not confirmed
+                and current_generation
+                and not (current and current.get("land_failed"))
+            ):
                 uploader.mark_land_failed(
                     session_id=session_id,
                     take_index=status_take,
@@ -145,21 +153,31 @@ async def ingest_record_upload_request(
                 )
             result["landed"] = confirmed
             result["land_failed"] = not confirmed
+            if not confirmed and current and current.get("land_conflict_reason"):
+                result["land_conflict_reason"] = str(current["land_conflict_reason"])
             clips = list(landed.get("clips") or [])
             if clip_scope is not None:
                 clips = [clip for clip in clips if clip.get("participant_id") == clip_scope]
             result["clips"] = clips
         except (RecordLandingError, FileNotFoundError) as exc:
             log.warning("record land after ack skipped: %s", exc)
+            reason = (
+                CONFLICT_SUGGESTION_CLOSED
+                if isinstance(exc, SessionSuggestionClosedError)
+                else None
+            )
             uploader.mark_land_failed(
                 session_id=session_id,
                 take_index=status_take,
                 participant_id=participant_id,
                 segment_index=status_segment,
                 expected_sha256=file_sha256,
+                reason=reason,
             )
             result["landed"] = False
             result["land_failed"] = True
+            if reason is not None:
+                result["land_conflict_reason"] = reason
         except Exception:
             log.exception("record land after ack failed")
             uploader.mark_land_failed(

@@ -19,12 +19,15 @@ from podcast_mcp.gui.routes.record_upload_http import (
     ingest_record_upload_request,
 )
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration import ShareService, share_public_origin
 from podcast_mcp.services.record import (
     HOST_PARTICIPANT_ID,
     UPLOAD_KIND_ROOM_TONE,
+    LandConflictMode,
     RecordAuthzError,
     RecordControlService,
     RecordLandingError,
+    RecordLandingService,
     RecordSessionService,
     RecordStateError,
     RecordTakeOpenError,
@@ -35,7 +38,7 @@ from podcast_mcp.services.record import (
     parse_upload_kind,
     with_unsaved_takes,
 )
-from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.coded_error import CodedKeyError, CodedPermissionError, CodedValueError
 
 router = APIRouter()
 
@@ -69,7 +72,85 @@ def get_record_sessions(
     path: str = Query(..., description="Path to episode.sharecut"),
 ) -> dict[str, Any]:
     ws = ProjectWorkspace.open(resolve_project(path, request))
-    return {"sessions": list_record_sessions(ws.project)}
+    origin = share_public_origin(str(request.base_url))
+    return {"sessions": list_record_sessions(ws.project, public_base_url=origin)}
+
+
+class RecordRecoveryLinkBody(BaseModel):
+    path: str
+    participant_id: str
+    ttl_hours: int | None = None
+
+
+class RecordSessionLandBody(BaseModel):
+    path: str
+    conflict_mode: LandConflictMode = "skip"
+    participant_id: str | None = None
+    take_index: int | None = None
+
+
+@router.post("/api/record/sessions/{session_id}/recovery-link")
+def post_record_session_recovery_link(
+    session_id: str,
+    body: RecordRecoveryLinkBody,
+    request: Request,
+) -> dict[str, Any]:
+    ws = ProjectWorkspace.open(resolve_project(body.path, request))
+    origin = share_public_origin(str(request.base_url))
+    try:
+        link = ShareService(ws).create_record_recovery_link(
+            session_id=session_id,
+            participant_id=body.participant_id,
+            ttl_hours=body.ttl_hours,
+            public_base_url=origin,
+        )
+    except CodedPermissionError as exc:
+        raise coded_exception_error(403, exc, code="record_recovery_forbidden") from exc
+    except (CodedKeyError, KeyError) as exc:
+        raise coded_exception_error(404, exc, code="record_session_not_found") from exc
+    except (CodedValueError, ValueError) as exc:
+        raise coded_exception_error(400, exc, code="invalid_record_request") from exc
+    return {"recovery_link": dict(link)}
+
+
+@router.delete("/api/record/sessions/{session_id}/recovery-link/{participant_id}")
+def delete_record_session_recovery_link(
+    session_id: str,
+    participant_id: str,
+    request: Request,
+    path: str = Query(..., description="Path to episode.sharecut"),
+) -> dict[str, Any]:
+    ws = ProjectWorkspace.open(resolve_project(path, request))
+    try:
+        out = ShareService(ws).revoke_record_recovery_link(
+            session_id=session_id,
+            participant_id=participant_id,
+        )
+    except (CodedValueError, ValueError) as exc:
+        raise coded_exception_error(400, exc, code="invalid_record_request") from exc
+    return dict(out)
+
+
+@router.post("/api/record/sessions/{session_id}/land")
+def post_record_session_land(
+    session_id: str,
+    body: RecordSessionLandBody,
+    request: Request,
+) -> dict[str, Any]:
+    ws = ProjectWorkspace.open(resolve_project(body.path, request))
+    try:
+        out = RecordLandingService(ws, session_id=session_id).land_session(
+            conflict_mode=body.conflict_mode,
+            participant_id=body.participant_id,
+            take_index=body.take_index,
+        )
+    except (FileNotFoundError, KeyError) as exc:
+        raise coded_exception_error(404, exc, code="record_session_not_found") from exc
+    except RecordTakeOpenError as exc:
+        raise coded_http_error(409, str(exc), code=exc.code) from exc
+    except (RecordLandingError, CodedValueError, ValueError) as exc:
+        raise coded_exception_error(400, exc, code="record_landing_refused") from exc
+    return dict(out)
 
 
 @router.post("/api/record/command")

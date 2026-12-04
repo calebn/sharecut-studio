@@ -111,6 +111,7 @@ def test_missing_snapshot_returns_what_the_project_holds(
         raise RuntimeError("store gone")
 
     monkeypatch.setattr(sessions_module.RecordSessionService, "snapshot", boom)
+    sessions_module._summaries_path(ws.project.workspace_path()).unlink(missing_ok=True)
     [item] = list_record_sessions(ws.project)
     assert item["session_id"] == room["session_id"]
     assert item["takes"] == []

@@ -35,6 +35,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import (
     CAP_JOIN,
     CAP_MONITOR,
+    CAP_RECOVER,
     SHARE_KIND_RECORD,
     has_capability,
     lookup_share,
@@ -44,6 +45,7 @@ from podcast_mcp.services.collaboration import (
 )
 from podcast_mcp.services.record import (
     CLIENT_VISIBLE_AUTHZ_CODES,
+    RECORDED_ROLES,
     UPLOAD_KIND_ROOM_TONE,
     LeaseInUseError,
     RecordAuthzError,
@@ -52,6 +54,9 @@ from podcast_mcp.services.record import (
     RecordUploadService,
     RoomFullError,
     filter_record_event_for_guest,
+    find_participant,
+    guest_upload_consented,
+    load_session_recovery_state,
     observer_view,
     parse_participant_id,
     parse_upload_kind,
@@ -456,7 +461,8 @@ def _guest_upload_ctx(
     token: str,
 ) -> tuple[RecordUploadService, RecordSessionService, str, str, ProjectWorkspace]:
     row = lookup_share(token, kind=SHARE_KIND_RECORD)
-    if not has_capability(row.get("capabilities"), CAP_JOIN):
+    caps = row.get("capabilities")
+    if not (has_capability(caps, CAP_JOIN) or has_capability(caps, CAP_RECOVER)):
         raise CodedPermissionError("join capability required", code="record_join_required")
     _, ws = open_share_workspace(token, kind=SHARE_KIND_RECORD)
     session_id = str(row.get("session_id") or "")
@@ -471,13 +477,69 @@ def _guest_upload_ctx(
     )
 
 
+def _is_recovery_upload_token(token: str) -> tuple[bool, str | None]:
+    row = lookup_share(token, kind=SHARE_KIND_RECORD)
+    caps = row.get("capabilities")
+    if has_capability(caps, CAP_JOIN):
+        return False, None
+    if has_capability(caps, CAP_RECOVER):
+        bound = row.get("participant_id")
+        return True, (None if bound is None else str(bound))
+    raise CodedPermissionError("join capability required", code="record_join_required")
+
+
 def _require_guest_lease(
-    svc: RecordSessionService, share_id: str, participant_id: str, lease: str
+    svc: RecordSessionService, share_id: str, participant_id: str, lease: str | None
 ) -> str:
     pid = parse_participant_id(participant_id)
     if not lease or not svc.verify_lease(pid, lease, share_id=share_id):
         raise CodedPermissionError("invalid lease", code="invalid_lease")
     return pid
+
+
+def _require_recovery_participant(
+    ws: ProjectWorkspace,
+    session_id: str,
+    bound_participant_id: str | None,
+    participant_id: str,
+) -> str:
+    pid = parse_participant_id(participant_id)
+    if not bound_participant_id or pid != bound_participant_id:
+        raise CodedPermissionError(
+            "participant does not match recovery link",
+            code="record_recovery_participant_mismatch",
+        )
+    state = load_session_recovery_state(ws.project, session_id)
+    if state is None:
+        raise CodedPermissionError(
+            "recovery session metadata unavailable",
+            code="record_recovery_forbidden",
+        )
+    snap, _choices = state
+    person = find_participant(snap, pid)
+    if person is None or person.removed or person.role not in RECORDED_ROLES:
+        raise CodedPermissionError(
+            "participant is not allowed to recover audio",
+            code="record_recovery_forbidden",
+        )
+    return pid
+
+
+def _require_recovery_upload_consent(
+    ws: ProjectWorkspace,
+    session_id: str,
+    pid: str,
+    kind: str | None,
+    take_index: int,
+) -> None:
+    state = load_session_recovery_state(ws.project, session_id)
+    if state is None:
+        raise CodedPermissionError("consent required", code="record_consent_required")
+    snap, _choices = state
+    parsed = parse_upload_kind(kind)
+    scoped_take = None if parsed == UPLOAD_KIND_ROOM_TONE else take_index
+    if not guest_upload_consented(snap, pid, take_index=scoped_take):
+        raise CodedPermissionError("consent required", code="record_consent_required")
 
 
 def _require_guest_upload_consent(
@@ -493,13 +555,25 @@ def _require_guest_upload_consent(
 def get_record_upload_status(
     token: str,
     x_record_participant: str = Header(..., alias="X-Record-Participant"),
-    x_record_lease: str = Header(..., alias="X-Record-Lease"),
+    x_record_lease: str | None = Header(None, alias="X-Record-Lease"),
 ) -> dict[str, Any]:
-    check_share_token(token, kind=SHARE_KIND_RECORD)
+    row = check_share_token(token, kind=SHARE_KIND_RECORD)
     rate_limit_share(token, "read")
     with guest_boundary(log, "record upload"):
-        uploader, session, session_id, share_id, _ws = _guest_upload_ctx(token)
-        pid = _require_guest_lease(session, share_id, x_record_participant, x_record_lease)
+        uploader, session, session_id, share_id, ws = _guest_upload_ctx(token)
+        caps = row.get("capabilities") if isinstance(row, dict) else None
+        is_recovery = bool(
+            caps is not None
+            and has_capability(caps, CAP_RECOVER)
+            and not has_capability(caps, CAP_JOIN)
+        )
+        if is_recovery:
+            bound = row.get("participant_id") if isinstance(row, dict) else None
+            pid = _require_recovery_participant(
+                ws, session_id, None if bound is None else str(bound), x_record_participant
+            )
+        else:
+            pid = _require_guest_lease(session, share_id, x_record_participant, x_record_lease)
         return dict(uploader.status(session_id=session_id, participant_id=pid))
 
 
@@ -519,18 +593,33 @@ async def post_record_upload(
     clipping_truncated: ClippingTruncatedParam = False,
     kind: UploadKindParam = None,
     x_record_participant: str = Header(..., alias="X-Record-Participant"),
-    x_record_lease: str = Header(..., alias="X-Record-Lease"),
+    x_record_lease: str | None = Header(None, alias="X-Record-Lease"),
 ):
     check_share_token(token, kind=SHARE_KIND_RECORD)
     rate_limit_share(token, "mutate")
     with guest_boundary(log, "record upload"):
+        is_recovery, bound_pid = _is_recovery_upload_token(token)
         uploader, session, session_id, share_id, ws = _guest_upload_ctx(token)
-        pid = _require_guest_lease(session, share_id, x_record_participant, x_record_lease)
-        _require_guest_upload_consent(session, pid, kind, take_index)
+        if is_recovery:
+            pid = _require_recovery_participant(ws, session_id, bound_pid, x_record_participant)
+            _require_recovery_upload_consent(ws, session_id, pid, kind, take_index)
 
-        def before_ingest() -> None:
-            _require_guest_lease(session, share_id, x_record_participant, x_record_lease)
+            def before_ingest() -> None:
+                still_recovery, current_bound = _is_recovery_upload_token(token)
+                if not still_recovery:
+                    raise CodedPermissionError(
+                        "invalid recovery token", code="record_recovery_forbidden"
+                    )
+                _require_recovery_participant(ws, session_id, current_bound, x_record_participant)
+                _require_recovery_upload_consent(ws, session_id, pid, kind, take_index)
+
+        else:
+            pid = _require_guest_lease(session, share_id, x_record_participant, x_record_lease)
             _require_guest_upload_consent(session, pid, kind, take_index)
+
+            def before_ingest() -> None:
+                _require_guest_lease(session, share_id, x_record_participant, x_record_lease)
+                _require_guest_upload_consent(session, pid, kind, take_index)
 
         return await ingest_record_upload_request(
             request,
@@ -561,9 +650,11 @@ def delete_record_upload(
     x_record_participant: str = Header(..., alias="X-Record-Participant"),
     x_record_lease: str = Header(..., alias="X-Record-Lease"),
 ) -> dict[str, Any]:
-    check_share_token(token, kind=SHARE_KIND_RECORD)
+    row = check_share_token(token, kind=SHARE_KIND_RECORD)
     rate_limit_share(token, "mutate")
     with guest_boundary(log, "record upload"):
+        if isinstance(row, dict) and not has_capability(row.get("capabilities"), CAP_JOIN):
+            raise CodedPermissionError("join capability required", code="record_join_required")
         uploader, session, session_id, share_id, _ws = _guest_upload_ctx(token)
         pid = _require_guest_lease(session, share_id, x_record_participant, x_record_lease)
         parsed = parse_upload_kind(kind)

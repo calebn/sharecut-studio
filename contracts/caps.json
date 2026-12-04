@@ -10,7 +10,8 @@
     "edit",
     "mcp",
     "join",
-    "monitor"
+    "monitor",
+    "recover"
   ],
   "stable_feature_ids": [
     "share.routes",

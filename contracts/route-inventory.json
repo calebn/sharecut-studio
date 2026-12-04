@@ -642,6 +642,24 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.record_host:post_record_session_land",
+      "method": "POST",
+      "path": "/api/record/sessions/{session_id}/land"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.record_host:post_record_session_recovery_link",
+      "method": "POST",
+      "path": "/api/record/sessions/{session_id}/recovery-link"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.record_host:delete_record_session_recovery_link",
+      "method": "DELETE",
+      "path": "/api/record/sessions/{session_id}/recovery-link/{participant_id}"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.record_host:get_record_state",
       "method": "GET",
       "path": "/api/record/state"

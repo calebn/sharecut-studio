@@ -267,12 +267,12 @@ _ROUTE_NOTES: dict[tuple[str, str], tuple[str, str]] = {
         "Extension / feature manifest",
     ),
     ("GET", "/api/rec/{token}/upload"): (
-        "join",
-        "Full-quality recording chunk ACK status (own participant)",
+        "join or recover",
+        "Full-quality recording chunk ACK status (own participant; recovery links omit lease)",
     ),
     ("POST", "/api/rec/{token}/upload"): (
-        "join",
-        "Full-quality recording chunk upload (sha256 + resume)",
+        "join or recover",
+        "Full-quality recording chunk upload (sha256 + resume; recovery links omit lease)",
     ),
     ("DELETE", "/api/rec/{token}/upload"): (
         "join",
