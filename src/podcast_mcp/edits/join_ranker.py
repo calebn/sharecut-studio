@@ -15,6 +15,7 @@ import numpy as np
 
 from podcast_mcp.edits.join_continuity import JoinContinuityReport
 from podcast_mcp.edits.join_labels import JoinLabel, export_training_table
+from podcast_mcp.util.atomic_json import write_json_atomic
 
 
 @dataclass
@@ -107,8 +108,7 @@ def train_join_ranker(
 
 
 def save_ranker(model: JoinRankerModel, path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(model.to_dict(), indent=2), encoding="utf-8")
+    write_json_atomic(path, model.to_dict())
 
 
 def load_ranker(path: Path) -> JoinRankerModel | None:

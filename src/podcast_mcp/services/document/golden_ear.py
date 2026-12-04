@@ -8,13 +8,14 @@ listener files live under ``listen/`` (``manifest.json`` is blinded).
 from __future__ import annotations
 
 import csv
+import io
 import os
 import random
 import shutil
 import wave
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, cast
+from typing import IO, Any, cast
 
 from pydantic import ValidationError
 
@@ -33,7 +34,8 @@ from podcast_mcp.project.io import (
 )
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.analysis_report_results import FfmpegAstats, MainsHum
-from podcast_mcp.util.atomic_json import load_json_object, write_json_atomic
+from podcast_mcp.util.atomic_file import atomic_write
+from podcast_mcp.util.atomic_json import copy_file_atomic, load_json_object, write_json_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.process import CalledProcessError
@@ -125,11 +127,10 @@ def _copy_premix(src_ws: Path, dest_ws: Path) -> None:
     if not premix.is_file():
         return
     dest_dir = workspace_artifacts_dir(dest_ws)
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(premix, dest_dir / PREMIX_NAME)
+    copy_file_atomic(premix, dest_dir / PREMIX_NAME)
     mix_hash = workspace_artifacts_dir(src_ws) / PREMIX_HASH_NAME
     if mix_hash.is_file():
-        shutil.copy2(mix_hash, dest_dir / PREMIX_HASH_NAME)
+        copy_file_atomic(mix_hash, dest_dir / PREMIX_HASH_NAME)
 
 
 def copy_relocated_project(src_project: Path, dest_workspace: Path) -> Path:
@@ -203,19 +204,25 @@ def _pair_id(index: int) -> str:
 
 
 def _write_answers_template(path: Path, pair_ids: list[str]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=list(ANSWERS_FIELDS))
-        writer.writeheader()
-        for pair_id in pair_ids:
-            writer.writerow(
-                {
-                    "pair_id": pair_id,
-                    "prefer": "",
-                    "leftover_consonant": "",
-                    "notes": "",
-                }
-            )
+    def write(handle: IO[bytes]) -> None:
+        wrapper = io.TextIOWrapper(handle, encoding="utf-8", newline="")
+        try:
+            writer = csv.DictWriter(wrapper, fieldnames=list(ANSWERS_FIELDS))
+            writer.writeheader()
+            for pair_id in pair_ids:
+                writer.writerow(
+                    {
+                        "pair_id": pair_id,
+                        "prefer": "",
+                        "leftover_consonant": "",
+                        "notes": "",
+                    }
+                )
+            wrapper.flush()
+        finally:
+            wrapper.detach()
+
+    atomic_write(path, write)
 
 
 def _wav_frames_and_rate(path: Path) -> tuple[int, int] | None:
@@ -293,8 +300,8 @@ def _render_pair_wavs(
     edit_is_two = bool(rng.randrange(2))
     leave_name = "2.wav" if not edit_is_two else "1.wav"
     edit_name = "2.wav" if edit_is_two else "1.wav"
-    shutil.copy2(leave.wav_path, staging / leave_name)
-    shutil.copy2(edited.wav_path, staging / edit_name)
+    copy_file_atomic(leave.wav_path, staging / leave_name)
+    copy_file_atomic(edited.wav_path, staging / edit_name)
     if not _equalize_clip_lengths(staging / leave_name, staging / edit_name):
         shutil.rmtree(staging, ignore_errors=True)
         return None

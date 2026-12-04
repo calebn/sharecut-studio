@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import filecmp
 import logging
-import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -23,6 +22,7 @@ from podcast_mcp.feed.render import render
 from podcast_mcp.feed.resolve import resolve
 from podcast_mcp.feed.show_store import ShowStore, default_directory
 from podcast_mcp.models import EpisodeProject
+from podcast_mcp.util.atomic_json import copy_file_atomic, write_text_atomic
 from podcast_mcp.util.atomic_render import render_atomic_all
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.project_state import render_lock
@@ -115,9 +115,9 @@ def _write_locked(
     paths = ([art_to] if art_to is not None else []) + [destination]
 
     def render_all(temps: list[Path]) -> None:
-        temps[-1].write_text(xml, encoding="utf-8")
+        write_text_atomic(temps[-1], xml)
         if art_from is not None:
-            shutil.copyfile(art_from, temps[0])
+            copy_file_atomic(art_from, temps[0])
 
     try:
         written = render_atomic_all(paths, render_all)

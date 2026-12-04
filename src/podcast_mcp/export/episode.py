@@ -30,6 +30,7 @@ from podcast_mcp.export.transcript import (
     resolve_caption_limits,
 )
 from podcast_mcp.models import EpisodeProject
+from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.atomic_render import remove_partials, render_atomic_all
 from podcast_mcp.util.export_marker import with_export_marker
 from podcast_mcp.util.progress import raise_if_cancel_requested
@@ -153,7 +154,7 @@ def export_episode_deliverables(
                 cancel_check=cancel_check,
             )
         for output, (_, content) in zip(temps[audio_count:], pending_sidecars, strict=True):
-            output.write_text(content, encoding="utf-8")
+            write_text_atomic(output, content)
 
     if pending_dests:
         render_atomic_all(

@@ -190,14 +190,15 @@ def test_write_is_all_or_none(ws, monkeypatch):
 
     def poisoned(project, defaults, formats, limits=None):
         out = real(project, defaults, formats, limits)
-        out["srt"] = None  # the second write_text fails after the first temp is written
+        out["srt"] = None  # the second write_text_atomic fails after the first temp is written
         return out
 
     monkeypatch.setattr(mod, "render_transcript_formats", poisoned)
-    with pytest.raises(TypeError):
+    with pytest.raises(AttributeError):
         svc.export(["md", "srt"])
     assert {f.name: Path(f.path).read_bytes() for f in first.files} == before
     assert not list(_export_dir(ws).glob("*.partial*"))
+    assert not list(_export_dir(ws).glob(".*.tmp"))
 
 
 def test_non_file_destination_is_refused_before_anything_is_replaced(ws):

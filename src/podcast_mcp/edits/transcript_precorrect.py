@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -24,6 +23,7 @@ from podcast_mcp.project.transcript_context import (
     TranscriptContext,
     load_transcript_context,
 )
+from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.model_missing import ModelMissing
 from podcast_mcp.util.progress import ProgressReporter, resolve_progress_task
 from podcast_mcp.util.wer import normalize_token
@@ -588,8 +588,7 @@ def run_precorrect_transcript(
         )
 
         out = project.artifacts_dir() / "transcript_precorrect_report.json"
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps(report, indent=2), encoding="utf-8")
+        write_json_atomic(out, report)
         result.report_path = str(out)
 
         if not dry_run:

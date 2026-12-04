@@ -257,3 +257,25 @@ def test_apply_focus_skips_review_required():
     ]
     assert apply_focus_decisions(project, defaults=load_defaults()) == 0
     assert len(project.edit_decisions) == 1
+
+
+def test_write_focus_outline_atomic_preserves_original_on_failure(tmp_path, monkeypatch):
+    import pytest
+
+    import podcast_mcp.edits.focus as focus_mod
+
+    project = _project_with_repeated_utterances()
+    project.workspace_dir = str(tmp_path)
+    out_dir = tmp_path / "artifacts"
+    out_dir.mkdir(parents=True)
+    md_path = out_dir / "focus_outline.md"
+    md_path.write_text("previous outline\n", encoding="utf-8")
+
+    def fail_md(path, text, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(focus_mod, "write_text_atomic", fail_md)
+    with pytest.raises(OSError, match="disk full"):
+        write_focus_outline(project, {"focus": {"segment_merge_gap_sec": 2.5}})
+    assert md_path.read_text(encoding="utf-8") == "previous outline\n"
+    assert not list(out_dir.glob(".*.tmp"))

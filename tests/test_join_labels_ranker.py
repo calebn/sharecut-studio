@@ -101,3 +101,25 @@ def test_train_ranker_fail_closed(minimal_project: Path, tmp_path: Path) -> None
     same = apply_ranker_to_report(good, model_path=out)
     # May stay pass if low proba
     assert same.risk >= good.risk
+
+
+def test_save_ranker_atomic_preserves_original_on_failure(tmp_path: Path, monkeypatch) -> None:
+    import pytest
+
+    from podcast_mcp.edits.join_ranker import JoinRankerModel
+    from podcast_mcp.util import atomic_file
+
+    out = tmp_path / "nested" / "join_ranker.json"
+    out.parent.mkdir(parents=True)
+    out.write_text('{"previous": true}\n', encoding="utf-8")
+    model = train_join_ranker([])
+
+    def fail_replace(_src, _dst):
+        raise OSError("replace failed")
+
+    monkeypatch.setattr(atomic_file.os, "replace", fail_replace)
+    with pytest.raises(OSError, match="replace failed"):
+        save_ranker(model, out)
+    assert out.read_text(encoding="utf-8") == '{"previous": true}\n'
+    assert not list(out.parent.glob(".*.tmp"))
+    assert isinstance(model, JoinRankerModel)

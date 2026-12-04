@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 
 from podcast_mcp.models import TrackRole
+from podcast_mcp.util.atomic_json import copy_file_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.hashing import short_digest
 from podcast_mcp.util.process import run
@@ -176,13 +176,13 @@ class PlayService(_PlaySession, _PlayFollow, _PlayBoundary):
         hist.goto(before_index)
         self.project = self.ws.project
         a_result = self.play(req, dry_run=True, publish_audition=False)
-        shutil.copy2(a_result.wav_path, stable_a)
+        copy_file_atomic(a_result.wav_path, stable_a)
         self._mark_play_cache_used(stable_a)
 
         hist.goto(after_index)
         self.project = self.ws.project
         b_result = self.play(req, dry_run=True, publish_audition=False)
-        shutil.copy2(b_result.wav_path, stable_b)
+        copy_file_atomic(b_result.wav_path, stable_b)
         self._mark_play_cache_used(stable_b)
 
         return self.play_ab_wavs(

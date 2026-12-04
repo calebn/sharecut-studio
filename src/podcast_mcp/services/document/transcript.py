@@ -83,6 +83,7 @@ from podcast_mcp.models import (
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.service_base import WorkspaceService
 from podcast_mcp.services.pipeline import export_config_snapshot, transcript_comparison_limits
+from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.atomic_render import render_atomic_all
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
 from podcast_mcp.util.project_state import (
@@ -354,7 +355,7 @@ class TranscriptService(WorkspaceService):
 
         def render(temps: list[Path]) -> None:
             for tmp, content in zip(temps, rendered.values(), strict=True):
-                tmp.write_text(content, encoding="utf-8")
+                write_text_atomic(tmp, content)
 
         render_atomic_all(dests, render, reap_partials=True)
         result.files = [

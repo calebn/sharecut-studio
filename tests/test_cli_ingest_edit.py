@@ -323,6 +323,66 @@ def test_ingest_verify_bad_window(minimal_project):
     assert result.exit_code != 0
 
 
+def test_ingest_suggest_and_verify_out_atomic(minimal_project, tmp_path, sample_wav):
+    audio_dir, manifest = _ingest_fixture(tmp_path, sample_wav)
+    suggest_out = tmp_path / "nested" / "suggest.json"
+    res_suggest = runner.invoke(
+        app,
+        [
+            "ingest",
+            "suggest",
+            "--audio-dir",
+            str(audio_dir),
+            "--manifest",
+            str(manifest),
+            "--analysis-duration",
+            "1.5",
+            "--sweep-max",
+            "0.5",
+            "--sweep-step",
+            "0.5",
+            "--no-waveforms",
+            "--out",
+            str(suggest_out),
+        ],
+    )
+    assert res_suggest.exit_code == 0
+    assert suggest_out.is_file()
+    assert json.loads(suggest_out.read_text(encoding="utf-8"))["reference_speaker"] == "Ref"
+    assert not list(suggest_out.parent.glob(".*.tmp"))
+
+    verify_out = tmp_path / "nested" / "verify.json"
+    fake = VerifyResult(
+        status="pass",
+        simultaneous_speech_sec=1.0,
+        window_start_sec=0.0,
+        window_end_sec=1.5,
+        per_track_segments=[],
+        warnings=[],
+        play_commands=[],
+    )
+    with patch("podcast_mcp.cli.ingest.IngestService") as svc_cls:
+        svc_cls.return_value.verify_alignment.return_value = fake
+        res_verify = runner.invoke(
+            app,
+            [
+                "ingest",
+                "verify",
+                "--project",
+                str(minimal_project),
+                "--window",
+                "0:1.5",
+                "--no-waveforms",
+                "--out",
+                str(verify_out),
+            ],
+        )
+    assert res_verify.exit_code == 0
+    assert verify_out.is_file()
+    assert json.loads(verify_out.read_text(encoding="utf-8"))["status"] == "pass"
+    assert not list(verify_out.parent.glob(".*.tmp"))
+
+
 def test_ingest_consolidate_cmd(minimal_project, tmp_path, sample_wav):
     audio_dir, manifest = _ingest_fixture(tmp_path, sample_wav)
     out_wav = tmp_path / "host_out.wav"

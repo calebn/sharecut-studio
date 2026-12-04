@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,6 +9,7 @@ from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.transcript_cuts import append_remove_decision, coalesce_edits
 from podcast_mcp.edits.transcript_search import ensure_combined_transcript
 from podcast_mcp.models import CombinedUtterance, EditDecision, EpisodeProject
+from podcast_mcp.util.atomic_json import write_json_atomic, write_text_atomic
 from podcast_mcp.util.text import normalize_text
 
 _HOOK_PATTERNS = [
@@ -130,11 +130,10 @@ def format_focus_outline_markdown(outline: dict[str, Any]) -> str:
 def write_focus_outline(project: EpisodeProject, defaults: dict[str, Any]) -> Path:
     outline = build_focus_outline(project, defaults)
     out_dir = project.artifacts_dir()
-    out_dir.mkdir(parents=True, exist_ok=True)
     json_path = out_dir / "focus_outline.json"
     md_path = out_dir / "focus_outline.md"
-    json_path.write_text(json.dumps(outline, indent=2), encoding="utf-8")
-    md_path.write_text(format_focus_outline_markdown(outline), encoding="utf-8")
+    write_json_atomic(json_path, outline)
+    write_text_atomic(md_path, format_focus_outline_markdown(outline))
     return md_path
 
 
