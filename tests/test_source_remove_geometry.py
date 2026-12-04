@@ -1810,6 +1810,39 @@ def _project_pair(tmp_path, before, after):
     return project, candidate
 
 
+def test_surviving_intervals_do_not_rescan_bindings_for_each_old_leaf(tmp_path, monkeypatch):
+    project, candidate = _project_pair(
+        tmp_path,
+        [_clip("a", 0, 4, 0), _clip("b", 4, 6, 5), _clip("c", 6, 9, 8)],
+        [_clip("a", 0, 1, 0), _clip("a-tail", 2, 4, 2), _clip("c", 6, 8, 8)],
+    )
+    original = cut_effects._before_occurrences
+    passes = 0
+
+    class CountedBindings(list[int | None]):
+        def __iter__(self):
+            nonlocal passes
+            passes += 1
+            return super().__iter__()
+
+    def count_bindings(*args):
+        return CountedBindings(original(*args))
+
+    monkeypatch.setattr(cut_effects, "_before_occurrences", count_bindings)
+    effects = cut_effects.completed_audio_effects(
+        project, candidate, frozenset({"remove"}), defaults={}
+    )
+    removals = [
+        (effect.start, effect.end)
+        for effect in effects
+        if effect.join is cut_effects.CutJoin.SPLICE
+        and not effect.retained
+        and effect.start < effect.end
+    ]
+    assert removals == [(1, 2), (4, 6), (8, 9)]
+    assert passes <= 2
+
+
 def test_borrowed_tail_meeting_a_clip_that_is_not_its_partner_is_a_duplicate(tmp_path):
     xfade = ClipJoinMode.CROSSFADE
     a = Clip(
