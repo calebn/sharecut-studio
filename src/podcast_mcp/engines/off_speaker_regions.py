@@ -40,20 +40,25 @@ def nonlinear_fade_curves_payload(clip: Clip) -> dict[str, Any]:
     }
 
 
-def off_speaker_source_spans(clip: Clip, start: float, end: float) -> list[tuple[float, float]]:
-    spans = [
-        (float(lo), float(hi))
-        for lo, hi in map_timeline_spans_over_clips([clip], [(start, end)], merge_gap=0.0)
+def off_speaker_source_regions(
+    clip: Clip, start: float, end: float
+) -> list[ClipOffSpeakerMuteRegion]:
+    spans = map_timeline_spans_over_clips([clip], [(start, end)], merge_gap=0.0)
+    if not spans:
+        return []
+    bounds = ClipOffSpeakerMuteRegion(start_s=float(spans[0][0]), end_s=float(spans[-1][1]))
+    # Reuse a previously saved exact bounding region so its Restore still owns the write.
+    if len(spans) == 1 or bounds in clip.off_speaker_mute_regions:
+        return [bounds]
+    return [
+        ClipOffSpeakerMuteRegion(
+            start_s=float(lo),
+            end_s=float(hi),
+            fade_out_ms=bounds.fade_out_ms if index == 0 else 0,
+            fade_in_ms=bounds.fade_in_ms if index == len(spans) - 1 else 0,
+        )
+        for index, (lo, hi) in enumerate(spans)
     ]
-    if len(spans) > 1:
-        # An exact preexisting bounding region owns its Restore; nested writes would survive it.
-        bounds = (spans[0][0], spans[-1][1])
-        if (
-            ClipOffSpeakerMuteRegion(start_s=bounds[0], end_s=bounds[1])
-            in clip.off_speaker_mute_regions
-        ):
-            return [bounds]
-    return spans
 
 
 def add_off_speaker_mute(clip: Clip, region: ClipOffSpeakerMuteRegion) -> bool:
