@@ -47,6 +47,9 @@ ISOLATED: dict[str, str] = {
     "podcast_mcp.util.hardware:_probed": (
         "Key is empty; the value depends on the providers, nvidia-smi and cgroup files tests patch."
     ),
+    "podcast_mcp.util.workspace_admission:_linux_statx": (
+        "Key is empty; tests replace ctypes.CDLL, which resolves the process's statx symbol."
+    ),
     "podcast_mcp.engines.media_probe:_cached_media_probe": (
         "Tests mock the probe result for a path another test may probe for real."
     ),

@@ -26,11 +26,13 @@ from podcast_mcp.util import host_platform
 from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedValueError
 from podcast_mcp.util.file_locks import persistent_file_lock
 from podcast_mcp.util.progress import CancelledProgress
+from podcast_mcp.util.sqlite_open import open_lock_sqlite
 
 P = ParamSpec("P")
 T = TypeVar("T")
 _DEFAULT_TIMEOUT = 30.0
 _CURRENT = threading.local()
+_filesystem_kernel = host_platform.syscall_kernel
 
 
 @dataclass(frozen=True)
@@ -147,7 +149,7 @@ def _windows_local_ntfs(path: Path) -> str:
 
 def _authority_root() -> Path:
     platform = host_platform.current()
-    if host_platform.syscall_kernel() == "nt":
+    if _filesystem_kernel() == "nt":
         home = _windows_account_dir() / "ShareCut Studio"
     elif platform.app_container:
         home = Path.home() / "Library" / "Application Support" / "ShareCut Studio"
@@ -192,7 +194,7 @@ def _birth_ns(path: Path, info: os.stat_result) -> int | None:
     birth_time = getattr(info, "st_birthtime", None)
     if isinstance(birth_time, float):
         return round(birth_time * 1_000_000_000)
-    kernel = host_platform.syscall_kernel()
+    kernel = _filesystem_kernel()
     if kernel == "nt":
         # Python 3.11 reports the Windows creation time in st_ctime_ns.
         return info.st_ctime_ns
@@ -230,9 +232,7 @@ def _gate(root: Path, location: Path, deadline: float) -> FileLock:
 
 def _connect(root: Path, location: Path, deadline: float) -> sqlite3.Connection:
     db = root / f"{_scope(location)}.lease"
-    conn = sqlite3.connect(
-        db, timeout=_wait_time(deadline), isolation_level=None, check_same_thread=False
-    )
+    conn = open_lock_sqlite(db, timeout=_wait_time(deadline))
     try:
         if conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'identity'").fetchone() is None:
             conn.execute(
@@ -692,7 +692,7 @@ def exclusive_relocation(
     timeout: float = _DEFAULT_TIMEOUT,
     cancel_check: Callable[[], bool] | None = None,
 ) -> Iterator[RelocationOwnership]:
-    windows = host_platform.syscall_kernel() == "nt"
+    windows = _filesystem_kernel() == "nt"
     if windows and destination.drive.startswith("\\\\"):
         raise _unavailable()
     target = _location(destination)

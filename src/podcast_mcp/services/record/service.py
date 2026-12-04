@@ -64,7 +64,7 @@ from podcast_mcp.services.record.state import (
     start_blockers,
     take_containing_wall,
 )
-from podcast_mcp.services.record.upload import RecordUploadService
+from podcast_mcp.services.record.upload import cached_record_upload_store, parse_session_id
 from podcast_mcp.services.session_sync import (
     cached_store,
     cached_sync_store,
@@ -482,13 +482,14 @@ def assert_no_open_take(project: EpisodeProject) -> None:
 class RecordSessionService:
     def __init__(self, project: EpisodeProject, *, session_id: str) -> None:
         self.project = project
-        self._saved_project_dir = project.workspace_path()
         self.session_id = session_id
-        self._store = _store_for(project)
-        self._participants = _participants_for(project)
-        self._comments = live_comment_store_for(project)
-        self._hub_key = record_hub_key(project)
-        self._authority_lock, self._removed_ids = _authority_for(project)
+        with operation(project_ref(project)) as admitted:
+            self._workspace = project.workspace_ref or admitted
+            self._store = _store_for(project)
+            self._participants = _participants_for(project)
+            self._comments = live_comment_store_for(project)
+            self._hub_key = record_hub_key(project)
+            self._authority_lock, self._removed_ids = _authority_for(project)
 
     @staticmethod
     def active_session_id(project: EpisodeProject) -> str | None:
@@ -523,12 +524,11 @@ class RecordSessionService:
         return None
 
     def _saved_project(self) -> EpisodeProject:
-        """The project as saved now, so edits made after this service was built are seen."""
-        with operation(project_ref(self.project)):
-            try:
-                return open_project(self._saved_project_dir)[1]
-            except FileNotFoundError:
-                return self.project
+        """Read current saved edits from the workspace this room originally opened."""
+        workspace = self._workspace
+        location = workspace.path / workspace.entry if workspace.entry else workspace.path
+        with operation(workspace):
+            return open_project(location)[1]
 
     def _empty(self) -> dict[str, Any]:
         return empty_record_snapshot(self.session_id).model_dump()
@@ -562,7 +562,7 @@ class RecordSessionService:
 
     def participant_active(self, participant_id: str) -> bool:
         """Whether a joined participant still belongs to this room."""
-        with operation(project_ref(self.project)), self._authority_lock:
+        with operation(self._workspace), self._authority_lock:
             if (self.session_id, participant_id) in self._removed_ids:
                 return False
             person = find_participant(self._model(), participant_id)
@@ -583,7 +583,7 @@ class RecordSessionService:
         ``_join_locked`` can call it while holding the lock). SQLite is read only
         once a removal exists.
         """
-        with operation(project_ref(self.project)), self._authority_lock:
+        with operation(self._workspace), self._authority_lock:
             removed = {
                 p.participant_id
                 for p in self._model().participants
@@ -608,7 +608,7 @@ class RecordSessionService:
         capabilities: list[str] | None,
     ) -> dict[str, Any]:
         """Authorize and fan out a Signal against one room membership decision."""
-        with operation(project_ref(self.project)), self._authority_lock:
+        with operation(self._workspace), self._authority_lock:
             snap = self._model()
             person = find_participant(snap, participant_id)
             if person is None or person.removed:
@@ -650,7 +650,10 @@ class RecordSessionService:
         # derived here and never stored: the tombstone row is the only authority.
         tombstoned: set[int] = set()
         if snap.takes:
-            tombstoned = RecordUploadService(self.project).tombstoned_takes(self.session_id)
+            upload_store = cached_record_upload_store(
+                self._store.db_path, workspace_ref=self._workspace
+            )
+            tombstoned = upload_store.tombstoned_takes(parse_session_id(self.session_id))
             for take in out["takes"]:
                 take["discarded"] = take["take_index"] in tombstoned
         if snap.state in ("recording", "paused"):
@@ -694,7 +697,7 @@ class RecordSessionService:
 
     def publish_snapshot(self) -> int:
         """Push the room's current snapshot to every watcher (the host's discard uses it)."""
-        with operation(project_ref(self.project)), self._authority_lock:
+        with operation(self._workspace), self._authority_lock:
             return self._publish_snapshot()
 
     def is_current_room(self) -> bool:
@@ -712,7 +715,7 @@ class RecordSessionService:
         (the same rule Join applies) or the looks are full. A failed publish leaves
         no count behind.
         """
-        with operation(project_ref(self.project)), self._authority_lock:
+        with operation(self._workspace), self._authority_lock:
             if self._model().session_id != self.session_id:
                 return None
             if self.invite_closed(share_id) is not None:
@@ -730,7 +733,7 @@ class RecordSessionService:
                 raise
 
     def unwatch(self, connection_id: str) -> None:
-        with operation(project_ref(self.project)), self._authority_lock:
+        with operation(self._workspace), self._authority_lock:
             if _discard_watcher(self._hub_key, self.session_id, connection_id):
                 self._publish_snapshot()
 
@@ -748,7 +751,7 @@ class RecordSessionService:
         client_seq: int | None = None,
         watching_connection_id: str | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
-        with operation(project_ref(self.project)), self._authority_lock:
+        with operation(self._workspace), self._authority_lock:
             return self._join_locked(
                 watching_connection_id=watching_connection_id,
                 share_id=share_id,
@@ -864,7 +867,7 @@ class RecordSessionService:
         connection_id: str | None = None,
         host_offline_since: int | None = None,
     ) -> dict[str, Any]:
-        with operation(project_ref(self.project)), self._authority_lock:
+        with operation(self._workspace), self._authority_lock:
             return self._submit_locked(
                 cmd,
                 now_wall_ms=now_wall_ms,

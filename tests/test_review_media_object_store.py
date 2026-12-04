@@ -28,6 +28,7 @@ from podcast_mcp.util.object_store import (
     load_object_store_config,
     resolve_object_store_client,
 )
+from podcast_mcp.util.workspace_admission import StaleWorkspaceError
 
 
 class _FakeObjectStore:
@@ -245,6 +246,19 @@ def test_upload_idempotent(minimal_project, sample_wav, monkeypatch, request, fa
     key2 = upload_review_version_to_object_store(ws, ver["id"], object_store=cfg)
     assert key1 == key2
     assert len(fake.uploaded) == 1
+
+
+def test_stale_upload_refuses_before_opening_review_media(minimal_project, sample_wav):
+    fake = _FakeObjectStore()
+    ws = _seed_premix(minimal_project, sample_wav)
+    version = ReviewService(ws).publish(label="old workspace")
+    ProjectWorkspace.create(ws.project.workspace_path(), name="replacement")
+
+    with pytest.raises(StaleWorkspaceError):
+        upload_review_version_to_object_store(
+            ws, version["id"], object_store=cast(ObjectStoreClient, fake)
+        )
+    assert fake.uploaded == []
 
 
 def test_load_object_store_config_incomplete_mapping(tmp_path, monkeypatch):

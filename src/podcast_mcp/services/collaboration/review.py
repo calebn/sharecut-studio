@@ -56,91 +56,88 @@ class ReviewService:
         set_active: bool = True,
     ) -> dict[str, Any]:
         with operation(project_ref(self.ws.project)):
-            return self._publish(label=label, prefer=prefer, set_active=set_active)
+            project = self.ws.project
+            created: tuple[Path, DirectoryIdentity] | None = None
+            media_identity: MediaIdentity | None = None
+            public: Path | None = None
+            failure_outcome_received = False
 
-    def _publish(self, *, label: str, prefer: str, set_active: bool) -> dict[str, Any]:
-        project = self.ws.project
-        created: tuple[Path, DirectoryIdentity] | None = None
-        media_identity: MediaIdentity | None = None
-        public: Path | None = None
-        failure_outcome_received = False
+            def remember_media(path: Path, identity: DirectoryIdentity) -> None:
+                nonlocal created
+                created = (path, identity)
 
-        def remember_media(path: Path, identity: DirectoryIdentity) -> None:
-            nonlocal created
-            created = (path, identity)
+            def remember_ready(identity: MediaIdentity) -> None:
+                nonlocal media_identity
+                media_identity = identity
 
-        def remember_ready(identity: MediaIdentity) -> None:
-            nonlocal media_identity
-            media_identity = identity
+            sweep_stale_quarantines(project)
+            with project_state_lock(project):
+                # Media creation (copy + MP3) stays outside the cross-process file lock, but
+                # inside the in-process state lock: other threads on this workspace (mutations,
+                # render snapshots, GUI requests) wait for the encode, which keeps stage +
+                # attach atomic within this process.
+                ver = stage_version(
+                    project,
+                    label=label,
+                    prefer=prefer,
+                    on_media_created=remember_media,
+                    on_media_ready=remember_ready,
+                    defaults=self.ws.effective_config(),
+                    timeline_snapshot=self._timeline_snapshot,
+                )
+                recorded = created
 
-        sweep_stale_quarantines(project)
-        with project_state_lock(project):
-            # Media creation (copy + MP3) stays outside the cross-process file lock, but
-            # inside the in-process state lock: other threads on this workspace (mutations,
-            # render snapshots, GUI requests) wait for the encode, which keeps stage +
-            # attach atomic within this process.
-            ver = stage_version(
-                project,
-                label=label,
-                prefer=prefer,
-                on_media_created=remember_media,
-                on_media_ready=remember_ready,
-                defaults=self.ws.effective_config(),
-                timeline_snapshot=self._timeline_snapshot,
-            )
-            recorded = created
-
-            def handle_failure(outcome: RollbackOutcome) -> None:
-                nonlocal failure_outcome_received
-                failure_outcome_received = True
-                if (
-                    outcome is RollbackOutcome.RESTORED
-                    and recorded is not None
-                    and public is not None
-                ):
-                    self._clean_uncommitted_media(ver.id, public, recorded[1])
-                elif outcome in {RollbackOutcome.UNKNOWN, RollbackOutcome.KEPT}:
-                    log.warning(
-                        "Keeping review version media after failed publication (%s): %s",
-                        outcome,
-                        public,
-                    )
-
-            try:
-                with project_commit_lock(project):
-                    assert recorded is not None
-                    assert media_identity is not None
-                    try:
-                        public = promote_staged_version(
-                            recorded[0], recorded[1], ver.id, expected_media=media_identity
-                        )
-                    except BaseException:
-                        discard_created_version(recorded[0], recorded[1])
-                        discard_created_version(recorded[0].with_name(ver.id), recorded[1])
-                        raise
-
-                    # attach_version only touches project.review, so the audio fingerprint
-                    # is unchanged and run_mutation never auto-reconciles here; the commit
-                    # lock hold stays short.
-                    def mutate(p) -> dict[str, Any]:
-                        attach_version(p, ver, set_active=set_active)
-                        return ver.model_dump()
-
-                    return self.ws.mutate(
-                        "before publish review version",
-                        "after publish review version",
-                        mutate,
-                        on_failure=handle_failure,
-                    )
-            except BaseException:
-                if not failure_outcome_received and recorded is not None:
-                    if public is None:
-                        discard_created_version(recorded[0], recorded[1])
-                    else:
+                def handle_failure(outcome: RollbackOutcome) -> None:
+                    nonlocal failure_outcome_received
+                    failure_outcome_received = True
+                    if (
+                        outcome is RollbackOutcome.RESTORED
+                        and recorded is not None
+                        and public is not None
+                    ):
+                        self._clean_uncommitted_media(ver.id, public, recorded[1])
+                    elif outcome in {RollbackOutcome.UNKNOWN, RollbackOutcome.KEPT}:
                         log.warning(
-                            "Keeping review version media without rollback outcome: %s", public
+                            "Keeping review version media after failed publication (%s): %s",
+                            outcome,
+                            public,
                         )
-                raise
+
+                try:
+                    with project_commit_lock(project):
+                        assert recorded is not None
+                        assert media_identity is not None
+                        try:
+                            public = promote_staged_version(
+                                recorded[0], recorded[1], ver.id, expected_media=media_identity
+                            )
+                        except BaseException:
+                            discard_created_version(recorded[0], recorded[1])
+                            discard_created_version(recorded[0].with_name(ver.id), recorded[1])
+                            raise
+
+                        # attach_version only touches project.review, so the audio fingerprint
+                        # is unchanged and run_mutation never auto-reconciles here; the commit
+                        # lock hold stays short.
+                        def mutate(p) -> dict[str, Any]:
+                            attach_version(p, ver, set_active=set_active)
+                            return ver.model_dump()
+
+                        return self.ws.mutate(
+                            "before publish review version",
+                            "after publish review version",
+                            mutate,
+                            on_failure=handle_failure,
+                        )
+                except BaseException:
+                    if not failure_outcome_received and recorded is not None:
+                        if public is None:
+                            discard_created_version(recorded[0], recorded[1])
+                        else:
+                            log.warning(
+                                "Keeping review version media without rollback outcome: %s", public
+                            )
+                    raise
 
     def _timeline_snapshot(self) -> TimelineSnapshot:
         """The guest-sanitized timeline frozen with this version (#3605).

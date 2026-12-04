@@ -1895,14 +1895,16 @@ def test_share_cors_fallback_preserves_current_complete_restore_generation(
     ],
 )
 def test_manifest_route_withholds_the_loopback_origin_from_relayed_requests(
-    monkeypatch, host, headers, expected
+    monkeypatch, host, headers, expected, tmp_path
 ):
     from starlette.requests import Request
 
     from podcast_mcp.gui.routes import review_share
 
     seen = []
-    monkeypatch.setattr(review_share, "_check_token", lambda *_a, **_k: {})
+    monkeypatch.setattr(
+        review_share, "_check_token", lambda *_a, **_k: {"project_workspace": str(tmp_path)}
+    )
     monkeypatch.setattr(review_share, "_rate_limit", lambda *_a, **_k: None)
     monkeypatch.setattr(
         review_share,

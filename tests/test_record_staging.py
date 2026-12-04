@@ -49,6 +49,7 @@ from podcast_mcp.services.record.state import InsertTarget, ReplaceTarget, TakeS
 from podcast_mcp.services.record.upload import RecordUploadService, sha256_hex
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.wav import pcm_wav_header
+from podcast_mcp.util.workspace_admission import StaleWorkspaceError
 
 CAPS = ["join", "monitor", "comment"]
 
@@ -1732,32 +1733,43 @@ def test_saved_project_sees_edit_saved_after_build(minimal_project, sample_wav, 
     assert "late" in {t.id for t in saved.tracks}
 
 
-def test_saved_project_falls_back_when_project_file_missing(
+def test_saved_project_refuses_when_project_file_missing(
     minimal_project, sample_wav, tmp_workspace
 ):
     ws = _seed(minimal_project, sample_wav)
     svc = _record_service(ws)
     ws.path.unlink()
-    assert svc._saved_project() is svc.project
+    with pytest.raises(StaleWorkspaceError):
+        svc._saved_project()
+    with pytest.raises(StaleWorkspaceError):
+        svc.submit(_cmd("SetTarget", payload={"target": {"kind": "end"}}), now_wall_ms=0)
+    assert not ws.path.exists()
 
 
-def test_saved_project_falls_back_when_workspace_removed_after_build(
+def test_saved_project_refuses_when_workspace_removed_after_build(
     minimal_project, sample_wav, tmp_workspace
 ):
     ws = _seed(minimal_project, sample_wav)
     svc = _record_service(ws)
-    shutil.rmtree(ws.project.workspace_path())
-    assert svc._saved_project() is svc.project
+    workspace = ws.project.workspace_path()
+    shutil.rmtree(workspace)
+    with pytest.raises(StaleWorkspaceError):
+        svc._saved_project()
+    with pytest.raises(StaleWorkspaceError):
+        svc.submit(_cmd("SetTarget", payload={"target": {"kind": "end"}}), now_wall_ms=0)
+    assert not workspace.exists()
 
 
-def test_saved_project_when_workspace_dir_missing_at_build(
+def test_record_service_does_not_recreate_workspace_missing_at_build(
     minimal_project, sample_wav, tmp_workspace
 ):
     ws = _seed(minimal_project, sample_wav)
     room = ShareService(ws).create_record_room()
-    shutil.rmtree(ws.project.workspace_path())
-    svc = RecordSessionService(ws.project, session_id=room["session_id"])
-    assert svc._saved_project() is svc.project
+    workspace = ws.project.workspace_path()
+    shutil.rmtree(workspace)
+    with pytest.raises(StaleWorkspaceError):
+        RecordSessionService(ws.project, session_id=room["session_id"])
+    assert not workspace.exists()
 
 
 def test_replace_target_uses_saved_identity_while_live_workspace_path_is_temporary(
@@ -1775,6 +1787,9 @@ def test_replace_target_uses_saved_identity_while_live_workspace_path_is_tempora
     try:
         with pytest.raises(CodedValueError, match="unsaved"):
             svc.submit(_cmd("SetTarget", payload={"target": target}), now_wall_ms=0)
+        result = svc.submit(_cmd("SetTarget", payload={"target": {"kind": "end"}}), now_wall_ms=0)
+        assert result["target"] == {"kind": "end"}
+        assert not (tmp_path / "artifacts").exists()
     finally:
         ws.project.workspace_dir = original_workspace
     assert RecordSessionService(ws.project, session_id=room["session_id"]).snapshot()["target"] == {

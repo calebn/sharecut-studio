@@ -30,6 +30,7 @@ from podcast_mcp.util.object_store import (
     resolve_object_store_client,
 )
 from podcast_mcp.util.pinned_media import open_pinned_media
+from podcast_mcp.util.workspace_admission import operation, project_ref
 
 log = logging.getLogger(__name__)
 
@@ -115,29 +116,30 @@ def upload_review_version_to_object_store(
     if client is None:
         return None
 
-    mp3 = ensure_version_mp3(ws, version_id)
-    ver = get_version(ws.project, version_id)
-    key = ver.object_store_key or object_store_key_for_version(ws.project, version_id)
-    if ver.object_store_key and ver.object_store_uploaded_at:
-        # Already uploaded for this version - skip re-upload.
-        return ver.object_store_key
+    with operation(project_ref(ws.project)):
+        mp3 = ensure_version_mp3(ws, version_id)
+        ver = get_version(ws.project, version_id)
+        key = ver.object_store_key or object_store_key_for_version(ws.project, version_id)
+        if ver.object_store_key and ver.object_store_uploaded_at:
+            # Already uploaded for this version - skip re-upload.
+            return ver.object_store_key
 
-    with open_pinned_media(mp3) as source:
-        client.upload_fileobj(source, key, content_type="audio/mpeg")
-    uploaded_at = _now_iso()
+        with open_pinned_media(mp3) as source:
+            client.upload_fileobj(source, key, content_type="audio/mpeg")
+        uploaded_at = _now_iso()
 
-    def mutate(p: EpisodeProject) -> ReviewObjectStoreUploaded:
-        v = get_version(p, version_id)
-        v.object_store_key = key
-        v.object_store_uploaded_at = uploaded_at
-        return {"object_store_key": key, "object_store_uploaded_at": uploaded_at}
+        def mutate(p: EpisodeProject) -> ReviewObjectStoreUploaded:
+            v = get_version(p, version_id)
+            v.object_store_key = key
+            v.object_store_uploaded_at = uploaded_at
+            return {"object_store_key": key, "object_store_uploaded_at": uploaded_at}
 
-    ws.mutate(
-        "before object store upload review mp3",
-        "after object store upload review mp3",
-        mutate,
-    )
-    return key
+        ws.mutate(
+            "before object store upload review mp3",
+            "after object store upload review mp3",
+            mutate,
+        )
+        return key
 
 
 def presigned_review_audio_url(

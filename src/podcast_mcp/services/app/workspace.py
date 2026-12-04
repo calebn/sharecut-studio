@@ -143,6 +143,8 @@ class ProjectWorkspace:
         writes is stamped with it, except a job's own ``system`` steps.
         """
         resolved = resolve_project_path(project_path)
+        if not resolved.parent.is_dir():
+            raise project_not_found(resolved)
         with operation(resolved.parent):
             path = adopt_retired_entry_file(resolved) if adopt else _read_in_place(resolved)
             try:

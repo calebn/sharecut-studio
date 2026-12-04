@@ -456,7 +456,7 @@ def test_reverse_direction_relocation_uses_the_same_gate_order(minimal_project, 
         deadline = time.monotonic() + 10
         while not any(owned.is_set() for _, owned, _ in phases):
             assert time.monotonic() < deadline
-            time.sleep(0.02)
+            phases[0][1].wait(0.02)
         first = 0 if phases[0][1].is_set() else 1
         second = 1 - first
         assert not phases[second][1].is_set()
