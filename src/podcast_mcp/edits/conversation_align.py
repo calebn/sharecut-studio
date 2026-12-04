@@ -1761,10 +1761,14 @@ def plan_conversation_alignment(
     )
 
 
-def _at_recorded_placement(project: EpisodeProject, track: Track, clip: Clip) -> bool:
-    """True when ``clip`` still sits at the placement ``meta.ingest_alignment`` records."""
+def _at_recorded_placement(
+    project: EpisodeProject, track: Track, clip: Clip, *, allow_unconfirmed: bool = True
+) -> bool:
+    """Check the clip's recorded shift, with an option to exclude unconfirmed ingest entries."""
     entry = ingest_alignment_entry(project, track, clip)
-    if entry is None:
+    if entry is None or (
+        not allow_unconfirmed and entry.align_method in ("unknown", "audio_rejected")
+    ):
         return False
     return abs(_base_shift(clip) - entry.source_to_timeline_shift_sec) <= DURATION_EPS_SEC
 
@@ -1851,6 +1855,7 @@ def _planned_placement(
     media_dur: float,
 ) -> _Placement | None:
     ref_shift = _reference_shift_at(clip, ref_clips)
+    target = plan.offset_sec + ref_shift
     untimed = clip.timing is None and plan.timing is None
     timing_guard_kept = clip.timing is not None and plan.method != BLEED_LAG_METHOD
     if (
@@ -1862,21 +1867,23 @@ def _planned_placement(
                 _co_timed(clip, ref_clips)
                 or abs(clip.source_start) > 1e-9
                 or abs(clip.timeline_start) > 1e-9
+                or _at_recorded_placement(project, track, clip, allow_unconfirmed=False)
             )
         )
-        or (untimed and abs(plan.offset_sec + ref_shift) < 1e-9)
+        or (
+            untimed
+            and abs(target) < 1e-9
+            and (plan.method != BLEED_LAG_METHOD or abs(_base_shift(clip)) < 1e-9)
+        )
     ):
-        # Identity: reference clips (incl. sequential extras), manifest-pinned clips,
-        # held clips with existing placement (including a prior nudge), and
-        # guests whose rebased offset is zero keep their placement. A virgin
-        # identity hold is rebased onto the reference lead-in once.
+        # An established hold keeps its placement. A first identity hold is
+        # rebased onto the reference lead-in. Measured bleed can move back to zero.
         geometry = clip.source_start, clip.source_end, clip.timeline_start
         return _Placement(
             geometry, plan.timing, plan.offset_sec, timing_guard_kept=timing_guard_kept
         )
     if not untimed:
         return _timed_placement(clip, plan, ref_shift, media_dur)
-    target = plan.offset_sec + ref_shift
     planned: tuple[float, float, float] | None
     if _is_whole_file_clip(project, track, clip, media_readers, media_dur):
         planned = offset_to_clip_geometry(target, media_duration=media_dur)
