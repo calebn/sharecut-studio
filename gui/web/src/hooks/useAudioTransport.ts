@@ -937,20 +937,21 @@ export function useAudioTransport(enabled = true): void {
                 }
               } else if (sourceSec != null) {
                 const siblingAhead = el.currentTime - sourceSec;
-                if (smallSkip) {
-                  const keepSiblingContinuous =
-                    Math.abs(siblingChange) <= TIME_EPS_SEC &&
-                    siblingAhead >= -SIBLING_SKIP_ALIGNED_SEC &&
-                    siblingAhead <=
-                      rate *
-                        SIBLING_SKIP_RATE_ADJUSTMENT *
-                        (SIBLING_SKIP_RECOVERY_MS / 1000);
-                  if (!keepSiblingContinuous) seekElement(el, sourceSec);
+                const seekSiblingSkip =
+                  smallSkip && Math.abs(siblingChange) > TIME_EPS_SEC;
+                const keepSiblingContinuous =
+                  smallSkip &&
+                  !seekSiblingSkip &&
+                  siblingAhead >= -SIBLING_SKIP_ALIGNED_SEC &&
+                  siblingAhead <=
+                    rate *
+                      SIBLING_SKIP_RATE_ADJUSTMENT *
+                      (SIBLING_SKIP_RECOVERY_MS / 1000);
+                if (seekSiblingSkip || keepSiblingContinuous) {
+                  if (seekSiblingSkip) seekElement(el, sourceSec);
                   recoveringSiblings.set(el, {
                     startedMs: performance.now(),
-                    settleMs: keepSiblingContinuous
-                      ? 0
-                      : SIBLING_SKIP_SETTLE_MS,
+                    settleMs: seekSiblingSkip ? SIBLING_SKIP_SETTLE_MS : 0,
                     rate,
                     timeout: window.setTimeout(
                       () =>
