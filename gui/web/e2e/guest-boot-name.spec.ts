@@ -200,6 +200,51 @@ for (const size of SIZES) {
       });
     }
 
+    test("a guest can retry when the app bundle never starts", async ({
+      browser,
+    }) => {
+      await withGuestLink(browser, size, async (guest, token) => {
+        const name = await episodeName(guest, token);
+        const pathname = `/r/${token}`;
+        let abortBundle = true;
+        let aborted = 0;
+        await guest.emulateMedia({
+          reducedMotion: size.touch ? "reduce" : "no-preference",
+        });
+        await guest.route("**/assets/index-*.js", (route) => {
+          if (!abortBundle) return route.fallback();
+          aborted += 1;
+          return route.abort();
+        });
+        await guest.goto(pathname, { waitUntil: "commit" });
+
+        await expect(guest.locator(".sys-header-title")).toHaveText(name);
+        await expect.poll(() => aborted).toBe(1);
+        const retry = guest.getByRole("button", { name: "Retry" });
+        await expect(retry).toHaveCount(0);
+        await expect(retry).toBeVisible({ timeout: 5500 });
+        expect(await sinceHtml(guest)).toBeGreaterThanOrEqual(3900);
+        await expect(guest.locator(".sys-header-title")).toHaveText(name);
+
+        abortBundle = false;
+        const reloaded = guest.waitForRequest(
+          (request) =>
+            request.isNavigationRequest() &&
+            new URL(request.url()).pathname === pathname,
+        );
+        if (size.touch) {
+          await retry.tap();
+        } else {
+          await guest.keyboard.press("Tab");
+          await expect(retry).toBeFocused();
+          await guest.keyboard.press("Enter");
+        }
+        await reloaded;
+        await expect(guest.locator(".stage-frame--guest")).toBeVisible();
+        await expect(guest.locator(".sys-header-title")).toHaveText(name);
+      });
+    });
+
     const NAMES = {
       "markup characters": `A <B> & "C" 'D'`,
       "120 unbroken characters": "x".repeat(120),
