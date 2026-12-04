@@ -1913,7 +1913,7 @@ def test_concat_with_gap_real_round_trip_length_is_the_sum(tmp_path: Path):
 def test_engine_atomic_writes_preserve_existing_on_replace_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from podcast_mcp.engines.audio import ObservedAudio, RenderClock, SilenceAudio
+    from podcast_mcp.engines.audio import SilenceAudio
     from podcast_mcp.util import atomic_file
 
     def fail_replace(*_args, **_kwargs):
@@ -1956,19 +1956,7 @@ def test_engine_atomic_writes_preserve_existing_on_replace_failure(
 
     clock_path = tmp_path / "clock.json"
     clock_path.write_bytes(b'{"existing":true}\n')
-    observed = ObservedAudio(48000, "s16", "stereo", 4800)
-    fake_clock = RenderClock((), (), (), observed, ())
-    with (
-        patch(
-            "podcast_mcp.engines.ffmpeg.render.configure_observers",
-            return_value=({"output": observed}, {}),
-        ),
-        patch(
-            "podcast_mcp.engines.ffmpeg.render.runtime.run", return_value=MagicMock(returncode=0)
-        ),
-        patch("podcast_mcp.engines.ffmpeg.render.observed_clock", return_value=fake_clock),
-        pytest.raises(OSError, match="disk full"),
-    ):
+    with pytest.raises(OSError, match="disk full"):
         eng.render_timeline(
             tmp_path / "render.wav", SilenceAudio(0.1), "anull", clock_path=clock_path
         )
