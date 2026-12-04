@@ -7,14 +7,19 @@ import {
   test,
 } from "@playwright/test";
 import { STUDIO_AXE_DISABLED_RULES } from "../e2e/axe";
-import { postDocumentCommand } from "../e2e/documentCommand";
+import {
+  postDocumentCommand,
+  waitForDocumentCommand,
+} from "../e2e/documentCommand";
 import { e2eProjectPath } from "../e2e/env";
 import { type Finger, newFinger, type Point, twoFingers } from "../e2e/finger";
+import { waitForSettledLayout } from "../e2e/inspectorResponsiveEvidence";
 import { layer } from "../e2e/lifecycleAudit";
 import {
   createRelocatedE2eProject,
   removeRelocatedE2eProject,
 } from "../e2e/liveProject";
+import { settleAnimations } from "../e2e/motion";
 import { openPhoneTimeline } from "../e2e/phoneTimeline";
 import { switchE2eProject } from "../e2e/shareableProject";
 import {
@@ -32,6 +37,7 @@ import {
   lane,
   projectJson,
   save,
+  selectedClipHit,
   setZoom,
   TRACK,
   visiblePoint,
@@ -205,8 +211,10 @@ async function showGap(page: Page, guest: GuestLane) {
       return { pps, center: (left + right) / 2 };
     }, clip);
     if (!layout) throw new Error("guest clip not found");
-    await page.waitForTimeout(300);
-    const box = await page.locator(clip).boundingBox();
+    await waitForSettledLayout(page.locator(".timeline-scroll"));
+    const target = page.locator(clip);
+    await waitForSettledLayout(target);
+    const box = await target.boundingBox();
     if (!box) throw new Error("guest clip has no box");
     if (box.x + 40 < layout.center) {
       const y = box.y + box.height - 8;
@@ -226,11 +234,6 @@ async function frame(page: Page, info: TestInfo, name: string) {
   save(info, `${name}.png`, await page.screenshot());
 }
 
-async function tap(page: Page, finger: Finger, at: Point) {
-  await finger.tap(at);
-  await page.waitForTimeout(600);
-}
-
 const envC = `${lane} [data-hit-id="env-c"]`;
 const armed = (page: Page) => page.locator("[data-hit-armed]");
 
@@ -244,7 +247,8 @@ test("one finger moving never edits; a long-press arms, and the armed point drag
   const commands = watchCommands(page);
   const at = await centerOf(page, envC);
   // Selected, then dragged by one finger: no edit.
-  await tap(page, finger, at);
+  await finger.tap(at);
+  await expect(page.locator(`${envC}[data-selected="true"]`)).toBeVisible();
   await finger.down(at);
   await finger.slide({ x: at.x + 80, y: at.y - 30 });
   await finger.up();
@@ -309,11 +313,10 @@ test("at 390x844 by default, one finger dragging a selected clip's trim end save
   if (!before) throw new Error("no clip at 50 s");
   const finger = await newFinger(context, page, browserName);
   const commands = watchCommands(page);
-  await tap(
-    page,
-    finger,
+  await finger.tap(
     await centerOf(page, `${lane} .clip-block[data-clip-id="${before.id}"]`),
   );
+  await expect(selectedClipHit(page, before.id)).toBeVisible();
   const handle = await centerOf(
     page,
     `${lane} [data-hit-kind="trim-out"][data-hit-id="${before.id}"]`,
@@ -381,13 +384,25 @@ test("a long-press arms a clip, which moves in time only, holds at its neighbour
   );
   const mark = await page.locator(".detent-mark").boundingBox();
   await frame(page, info, `clip-move-detent-${browserName}`);
-  await finger.up();
+  await Promise.all([
+    waitForDocumentCommand(
+      page,
+      projectPath,
+      "MoveClips",
+      (payload) =>
+        Array.isArray(payload.clips) &&
+        payload.clips.some((clip) => clip.clip_id === guest.movedId),
+    ),
+    finger.up(),
+  ]);
   await expect(armed(page)).toHaveCount(0);
   await expect
     .poll(() => commands.filter((c) => c.type === "MoveClips").length)
     .toBe(1);
   await expect.poll(() => clipStart(page, guest)).toBeCloseTo(20, 3);
-  await page.waitForTimeout(400);
+  const moved = page.locator(gap.clip);
+  await expect(moved).not.toHaveClass(/\bclip-moving\b/);
+  await waitForSettledLayout(moved);
   await frame(page, info, `clip-move-saved-${browserName}`);
   const moves = (commands.find((c) => c.type === "MoveClips")?.payload.clips ??
     []) as ClipMove[];
@@ -472,13 +487,19 @@ test("a long-press on empty space opens the create menu; Add volume point adds o
   const items = await menu
     .locator(".sys-row-btn")
     .evaluateAll((els) => els.map((el) => el.textContent?.trim()));
-  await tap(
-    page,
-    finger,
-    await centerOfLocator(
-      menu.getByRole("button", { name: "Add volume point" }),
-    ),
+  const addPoint = await centerOfLocator(
+    menu.getByRole("button", { name: "Add volume point" }),
   );
+  await Promise.all([
+    waitForDocumentCommand(
+      page,
+      projectPath,
+      "SetEnvelope",
+      (payload) => payload.track_id === guest.trackId,
+    ),
+    finger.tap(addPoint),
+  ]);
+  await expect(menu).toBeHidden();
   await expect
     .poll(() => commands.filter((c) => c.type === "SetEnvelope").length)
     .toBe(1);
@@ -588,15 +609,14 @@ test("in a short viewport the create menu stays in view off the finger, and lift
   const commands = watchCommands(page);
   const gap = await showGap(page, guest);
   // The timeline box is short here: bring the guest's lane into it first.
-  const y = await page.evaluate((trackId) => {
-    const row = document.querySelector(`.lane-row[data-track-id="${trackId}"]`);
-    row?.scrollIntoView({ block: "center" });
-    const box = row?.getBoundingClientRect();
-    return box ? box.bottom - 8 : null;
-  }, guest.trackId);
-  if (y === null) throw new Error("guest lane not found");
+  const guestRow = page.locator(`.lane-row[data-track-id="${guest.trackId}"]`);
+  await guestRow.evaluate((row) => row.scrollIntoView({ block: "center" }));
+  await waitForSettledLayout(page.locator(".timeline-scroll"));
+  await waitForSettledLayout(guestRow);
+  const y = await guestRow.evaluate(
+    (row) => row.getBoundingClientRect().bottom - 8,
+  );
   await expectBelowEnvelopeLine(page, guest.trackId, y);
-  await page.waitForTimeout(300);
   const at = { x: gap.start - 5 * gap.pps, y };
   await expectEmptyAt(page, at);
   await finger.down(at);
@@ -673,7 +693,8 @@ async function measureCreateMenu(
   await page.evaluate((px) => {
     document.documentElement.style.fontSize = `${px}px`;
   }, rootPx);
-  await page.waitForTimeout(400);
+  await expect(page.locator("html")).toHaveCSS("font-size", `${rootPx}px`);
+  await waitForSettledLayout(page.locator(".timeline-scroll"));
   const gap = await showGap(page, guest);
   let x = gap.start - 5 * gap.pps;
   if (rightEdge) {
@@ -872,7 +893,8 @@ test("the sheet follows the finger on its grip; a flick opens or closes it, the 
 }, info) => {
   await open(page);
   const finger = await newFinger(context, page, browserName);
-  await tap(page, finger, await centerOf(page, envC));
+  await finger.tap(await centerOf(page, envC));
+  await expect(page.locator(`${envC}[data-selected="true"]`)).toBeVisible();
   await inspectSelection(page);
   const sheet = page.locator(".sys-inspector--phone");
   await expect(sheet).toHaveAttribute("data-detent", "half");
@@ -887,13 +909,16 @@ test("the sheet follows the finger on its grip; a flick opens or closes it, the 
   const flick = async (dy: number, stepMs = 8) => {
     const at = await grab();
     await finger.flick(at, { x: at.x, y: at.y + dy }, 4, stepMs);
-    await page.waitForTimeout(500);
   };
   await flick(-250, 60);
   await expect(sheet).toHaveAttribute("data-detent", "full");
+  await settleAnimations(sheet);
+  await waitForSettledLayout(grip);
   await frame(page, info, `grammar-sheet-flick-full-${browserName}`);
   await flick(150, 60);
   await expect(sheet).toHaveAttribute("data-detent", "half");
+  await settleAnimations(sheet);
+  await waitForSettledLayout(grip);
   await grip.focus();
   await page.keyboard.press("ArrowUp");
   await expect(sheet).toHaveAttribute("data-detent", "full");
@@ -964,7 +989,12 @@ test("#1135: a long-press at a join offers the ripple trim, which shows where la
     page,
     `${lane} .seam-mark .sys-seam-hit[data-hit-kind="roll"] >> nth=1`,
   );
-  await tap(page, finger, { x: seam.x + 60, y: seam.y + 40 });
+  const clip = (await projectJson(page, projectPath)).clips.tracks[TRACK].find(
+    (row) => row.timeline_start === 40,
+  );
+  if (!clip) throw new Error("clip at 40 s missing");
+  await finger.tap({ x: seam.x + 60, y: seam.y + 40 });
+  await expect(selectedClipHit(page, clip.id)).toBeVisible();
   const crowded = await centerOf(
     page,
     `${lane} .seam-mark .sys-seam-hit[data-hit-kind="roll"] >> nth=1`,
@@ -991,11 +1021,34 @@ test("#1135: a long-press at a join offers the ripple trim, which shows where la
   await frame(page, info, `ripple-drag-${browserName}`);
   const arrows = await page.locator(".lane-inner > .ripple-arrow").count();
   const lanes = await rippleLanes(page);
-  await finger.up();
+  await Promise.all([
+    waitForDocumentCommand(
+      page,
+      projectPath,
+      "TrimClipEdge",
+      (payload) =>
+        payload.clip_id === clip.id &&
+        payload.edge === "in" &&
+        payload.mode === "ripple",
+    ),
+    finger.up(),
+  ]);
+  const trims = commands.filter((c) => c.type === "TrimClipEdge");
+  expect(trims).toHaveLength(1);
+  const source = Number(trims[0].payload.source_sec);
+  expect(source).toBeGreaterThan(clip.source_start);
   await expect
-    .poll(() => commands.filter((c) => c.type === "TrimClipEdge").length)
-    .toBe(1);
-  await page.waitForTimeout(400);
+    .poll(
+      async () =>
+        (await projectJson(page, projectPath)).clips.tracks[TRACK].find(
+          (row) => row.id === clip.id,
+        )?.source_start,
+    )
+    .toBeCloseTo(source, 6);
+  await expect(page.locator(".clip-landing, .trim-readout")).toHaveCount(0);
+  await waitForSettledLayout(
+    page.locator(`${lane} .clip-block[data-clip-id="${clip.id}"]`),
+  );
   await frame(page, info, `ripple-landed-${browserName}`);
   json(info, `ripple-${browserName}`, {
     chips,
@@ -1059,7 +1112,10 @@ test("#1154: a touch ripple trim over the guest's speech applies as one manual t
     page,
     `${lane} .seam-mark .sys-seam-hit[data-hit-kind="roll"] >> nth=1`,
   );
-  await tap(page, finger, { x: seam.x + 20, y: seam.y });
+  const clip = before[TRACK].find((row) => row.timeline_start === 40);
+  if (!clip) throw new Error("clip at 40 s missing");
+  await finger.tap({ x: seam.x + 20, y: seam.y });
+  await expect(selectedClipHit(page, clip.id)).toBeVisible();
   const crowded = await centerOf(
     page,
     `${lane} .seam-mark .sys-seam-hit[data-hit-kind="roll"] >> nth=1`,

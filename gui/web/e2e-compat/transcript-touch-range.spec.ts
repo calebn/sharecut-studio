@@ -44,6 +44,7 @@ async function touch(
 test("a long press then a drag selects a word range, and the sheet clears it with no step buttons", async ({
   page,
 }) => {
+  await page.clock.install();
   await page.setViewportSize({ width: 393, height: 852 });
   await withShareableProject(async (projectPath) => {
     await openProject(page, projectPath);
@@ -51,7 +52,7 @@ test("a long press then a drag selects a word range, and the sheet clears it wit
     await expect(page.locator(WORDS).nth(3)).toBeVisible();
 
     await touch(page, "pointerdown", 0);
-    await page.waitForTimeout(650);
+    await page.clock.runFor(650);
     await touch(page, "pointermove", 1);
     await touch(page, "pointermove", 3);
     await expect(page.locator(".sys-script-word[data-selected]")).toHaveCount(
@@ -83,6 +84,7 @@ test("a long press then a drag selects a word range, and the sheet clears it wit
 test("a finger that moves before the hold scrolls and selects nothing", async ({
   page,
 }) => {
+  await page.clock.install();
   await page.setViewportSize({ width: 393, height: 852 });
   await withShareableProject(async (projectPath) => {
     await openProject(page, projectPath);
@@ -91,7 +93,7 @@ test("a finger that moves before the hold scrolls and selects nothing", async ({
 
     await touch(page, "pointerdown", 0);
     await touch(page, "pointermove", 3);
-    await page.waitForTimeout(650);
+    await page.clock.runFor(650);
     await touch(page, "pointermove", 3);
     await touch(page, "pointerup", 3);
     await expect(page.locator(".sys-script-word[data-selected]")).toHaveCount(

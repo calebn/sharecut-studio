@@ -18,6 +18,7 @@ import {
   lane,
   type Point,
   projectJson,
+  selectedClipHit,
   setZoom,
   shot,
   visiblePoint,
@@ -280,7 +281,7 @@ async function secondFingerCancels(
     if (select) {
       const finger = await newFinger(context, p, browserName);
       await finger.tap(await clipBody(p, clip));
-      await p.waitForTimeout(700);
+      await expect(selectedClipHit(p, clip.id)).toBeVisible();
     }
     const before = await state(p);
     const saved = (await clips(p)).find((c) => c.id === clip.id);

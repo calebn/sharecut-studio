@@ -1,6 +1,32 @@
 import { type APIResponse, expect, type Page } from "@playwright/test";
 import { e2eProjectPath } from "./env";
 
+/** Start this before the input that releases the edit. */
+export async function waitForDocumentCommand(
+  page: Page,
+  projectPath: string,
+  type: string,
+  matches: (payload: Record<string, unknown>) => boolean,
+): Promise<void> {
+  const response = await page.waitForResponse((candidate) => {
+    const request = candidate.request();
+    const url = new URL(request.url());
+    if (
+      request.method() !== "POST" ||
+      url.pathname !== "/api/document/command" ||
+      url.searchParams.get("path") !== projectPath
+    ) {
+      return false;
+    }
+    const command = request.postDataJSON() as {
+      type?: string;
+      payload?: Record<string, unknown>;
+    } | null;
+    return command?.type === type && matches(command.payload ?? {});
+  });
+  expect(response.ok(), `${type} returned ${response.status()}`).toBe(true);
+}
+
 export async function postDocumentCommand(
   page: Page,
   clientId: string,
