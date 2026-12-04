@@ -23,13 +23,13 @@
 
 Hear original’s menu (Full mix / Without mix processing / Original) is on every stage; Review keeps its controls focused on playback and comments.
 
-A host's A/B on the Decision card and the A/B on the player bar are one state: pressing either moves both, and the choice stays when you move to the next item.
+A host's A/B on the Decision card and the A/B on the player bar are one state: pressing either moves both, B returns to the chosen mix mode (**Full mix** or **Without mix processing**, named in B's tooltip), pressing A on the card latches the original so Space plays it too, and the choice stays when you move to the next item. A guest's card A/B stays local to the card. Switching A/B on the card announces the active side politely.
 
 When a host reviews an unsure transcript word in the Queue, its card shows up to four indexed words on either side from the same utterance. Suppressed words and edge-suppressed attachments stop the excerpt. The card underlines only the selected word. If word details are unavailable or the target is missing or ambiguous, the card keeps its existing text.
 
 On a phone the host's queue button reads "N of M" (the selected item's place) and "All decided" once nothing is left (opening the sheet then reads "Nothing to decide"). In the queue sheet the header is two rows, so the first item shows without scrolling: the count line with **Find more** (its word beside the icon), then the filter tabs and a **⋯** menu (named "Sort and speaker" when two or more people have open edits, otherwise "Sort", and marked active when sorted by time or narrowed to one speaker). On narrow phones such as 320 px, the filter tabs wrap into a 2 × 2 grid while keeping the **⋯** button on the same row. A chosen speaker shows "Showing X only" with **Show everyone**. Escape closes that menu before it closes the sheet, and Escape closes the sheet without disarming a pending confirm behind it.
 
-Review opens on the first undecided item in queue order, the Check first. Until the person first taps, clicks, scrolls, presses a key, moves focus into the stage or moves a mouse over the card, an item that arrives late and sorts earlier (the Check, unsure words, comments) takes the card. An item picked from Edit opens as picked and is never moved.
+Review opens on the first undecided item in queue order, the Check first. Until the person first taps, clicks, scrolls, presses a key with focus inside the stage, moves focus into the stage or moves a mouse over the card, an item that arrives late and sorts earlier (the Check, unsure words, comments) takes the card; on a phone, when a late-arriving Check replaces the initial auto-opened card this way, a polite status announcement names it without a toast. An item picked from Edit opens as picked and is never moved.
 
 ### Phone guest: Listen
 

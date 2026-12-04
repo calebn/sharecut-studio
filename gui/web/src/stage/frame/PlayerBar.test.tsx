@@ -101,6 +101,36 @@ describe("PlayerBar", () => {
     await waitFor(() => expect(audition()).toBe("fx"));
   });
 
+  it("keeps the chosen B mix mode in B's title while A is active", async () => {
+    const user = userEvent.setup();
+    render(<PlayerBar />);
+    const bButton = () => screen.getByRole("button", { name: "B" });
+
+    expect(bButton()).toHaveAttribute("title", "Hear the edit — Full mix (B)");
+    await user.click(screen.getByRole("button", { name: "A" }));
+    await waitFor(() => expect(audition()).toBe("raw"));
+    expect(bButton()).toHaveAttribute("title", "Hear the edit — Full mix (B)");
+
+    fireEvent.contextMenu(screen.getByRole("group", { name: "Audition" }));
+    await user.click(
+      await screen.findByRole("menuitemradio", {
+        name: "Without mix processing",
+      }),
+    );
+    await waitFor(() => expect(audition()).toBe("fx"));
+    expect(bButton()).toHaveAttribute(
+      "title",
+      "Hear the edit — Without mix processing (B)",
+    );
+
+    await user.click(screen.getByRole("button", { name: "A" }));
+    await waitFor(() => expect(audition()).toBe("raw"));
+    expect(bButton()).toHaveAttribute(
+      "title",
+      "Hear the edit — Without mix processing (B)",
+    );
+  });
+
   it("waits on the project: Play says it is loading", () => {
     useDawStore.setState({ project: null });
     render(<PlayerBar />);

@@ -7,7 +7,10 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { playPendingPreview } from "../../audio/pendingPreview";
+import {
+  playPendingPreview,
+  playSessionPreview,
+} from "../../audio/pendingPreview";
 
 const heard = vi.hoisted(() => ({
   calls: [] as { mode: string; audition: string }[],
@@ -17,6 +20,15 @@ vi.mock("../../audio/pendingPreview", async (importOriginal) => {
   return {
     ...(await importOriginal<typeof import("../../audio/pendingPreview")>()),
     playPendingPreview: vi.fn(
+      async (_path: string, _id: string, mode: string) => {
+        heard.calls.push({
+          mode,
+          audition: useDawStore.getState().auditionMode,
+        });
+        return { status: "ok" };
+      },
+    ),
+    playSessionPreview: vi.fn(
       async (_path: string, _id: string, mode: string) => {
         heard.calls.push({
           mode,
@@ -46,6 +58,7 @@ import {
   minimalProject,
   pendingEditView,
   sampleTrack,
+  sessionSuggestionView,
 } from "../../test/fixtures";
 import { stubViewportShell } from "../../test/viewportShell";
 import { PlayerBar } from "../frame/PlayerBar";
@@ -253,5 +266,42 @@ describe("Review card and player bar share one A/B state", () => {
     } finally {
       useDawStore.setState({ setAuditionMode: real });
     }
+  });
+
+  it("forwards the active A and B side when previewing a pickup item", async () => {
+    useDawStore.getState().hydrate(
+      PATH,
+      minimalProject({
+        tracks: [sampleTrack()],
+        timeline_duration_sec: 600,
+        pending_edits: [],
+        session_suggestions: [sessionSuggestionView()],
+      }),
+    );
+    const user = userEvent.setup();
+    render(<Shell />);
+    await screen.findByRole("article");
+
+    await user.click(cardButton("A"));
+    await waitFor(() =>
+      expect(vi.mocked(playSessionPreview)).toHaveBeenCalledTimes(1),
+    );
+    expect(vi.mocked(playSessionPreview).mock.calls[0]).toEqual([
+      PATH,
+      "ss-1",
+      "current",
+      { padSec: 3, side: "A" },
+    ]);
+
+    await user.click(cardButton("B"));
+    await waitFor(() =>
+      expect(vi.mocked(playSessionPreview)).toHaveBeenCalledTimes(2),
+    );
+    expect(vi.mocked(playSessionPreview).mock.calls[1]).toEqual([
+      PATH,
+      "ss-1",
+      "suggested",
+      { padSec: 3, side: "B" },
+    ]);
   });
 });

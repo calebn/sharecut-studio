@@ -82,6 +82,7 @@ export function usePlayerProps(
     playStartSec,
     audioError,
     auditionMode,
+    editedAudition,
     renderPreviewBusy,
     guestMode,
     followingClientId,
@@ -103,6 +104,7 @@ export function usePlayerProps(
     playStartSec: s.playStartSec,
     audioError: s.audioError,
     auditionMode: s.auditionMode,
+    editedAudition: s.editedAudition,
     renderPreviewBusy: s.renderPreviewBusy,
     guestMode: s.guestMode,
     followingClientId: s.followingClientId,
@@ -294,6 +296,7 @@ export function usePlayerProps(
       ? undefined
       : {
           mode: hearModeOf(auditionMode),
+          editMode: hearModeOf(editedAudition),
           onMode: (mode) => setAudition(auditionOf(mode)),
         },
     onPlayPause: () => runPointerCommand("transport.togglePlay"),

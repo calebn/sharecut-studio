@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { SegmentedControl, ToggleButton } from "../ui";
 import { type AuditionSide, auditionSegments } from "./auditionWindow";
 import type { TimeRange } from "./seconds";
@@ -26,6 +27,12 @@ export function AbAudition({
 }: AbAuditionProps) {
   const before = verbOf("hearBefore");
   const after = verbOf("hearAfter");
+  const [seenSide, setSeenSide] = useState(side);
+  const [spokenSide, setSpokenSide] = useState("");
+  if (seenSide !== side) {
+    setSeenSide(side);
+    setSpokenSide(side === "A" ? "Hearing before" : "Hearing after");
+  }
   const choose = (next: AuditionSide) => () =>
     onSelect(next, auditionSegments(next, change));
   return (
@@ -52,6 +59,9 @@ export function AbAudition({
       </SegmentedControl>
       <span className="sys-ab-note" aria-live="polite">
         {note}
+      </span>
+      <span className="sr-only" aria-live="polite" aria-atomic="true">
+        {spokenSide}
       </span>
     </div>
   );

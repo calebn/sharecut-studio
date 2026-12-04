@@ -107,7 +107,11 @@ export type PlayerProps = {
    * The hear menu, opened by a right-click, a long press or its chevron. Omit
    * it for a guest, who hears the mix only.
    */
-  hearMenu?: { mode: HearMode; onMode: (mode: HearMode) => void };
+  hearMenu?: {
+    mode: HearMode;
+    editMode?: Exclude<HearMode, "original">;
+    onMode: (mode: HearMode) => void;
+  };
   onComment?: () => void;
   /** Phone Editor history actions. Both travel with the Player. */
   history?: HistoryButtonsProps;
@@ -453,6 +457,15 @@ function HearOriginal({
     if (target instanceof Element && target.closest(".sys-player-a")) return;
     setOpen(true);
   });
+  const bMode =
+    hearMenu?.editMode ??
+    (hearMenu && hearMenu.mode !== "original" ? hearMenu.mode : undefined);
+  const bModeLabel = bMode
+    ? HEAR_MODES.find((entry) => entry.id === bMode)?.label
+    : undefined;
+  const bTitle = bModeLabel
+    ? `Hear the edit — ${bModeLabel} (B)`
+    : "Hear the edit (B)";
   const group = (
     <SegmentedControl label="Audition" className="sys-player-ab">
       <ToggleButton
@@ -468,7 +481,7 @@ function HearOriginal({
       <ToggleButton
         quiet
         pressed={!original}
-        title="Hear the edit (B)"
+        title={bTitle}
         aria-keyshortcuts="B"
         onClick={() => onHearOriginal?.(false)}
       >
