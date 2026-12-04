@@ -17,6 +17,7 @@ from podcast_mcp.engines.audition_plot import (
 )
 from podcast_mcp.engines.ffmpeg import runtime
 from podcast_mcp.util.atomic_file import publish_completed_file
+from podcast_mcp.util.atomic_json import write_bytes_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.process import CalledProcessError, SpawnUnavailableError, TimeoutExpired
 
@@ -257,7 +258,7 @@ class DiagnosticsMixin:
                 )
             )
             labels, staged_png = directory / "labels.xbin", directory / "waveform.png"
-            labels.write_bytes(annotation.xbin_rows)
+            write_bytes_atomic(labels, annotation.xbin_rows)
             argv = [self.ffmpeg, "-y", *_VISUAL_DIAGNOSTIC_THREAD_ARGS]
             for path in images:
                 argv.extend(("-i", str(path)))
