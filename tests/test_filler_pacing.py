@@ -1016,7 +1016,9 @@ def test_play_cli_paths_cover_misses(tmp_path, monkeypatch):
                 compare_segments=[{"track": "host"}],
             )
 
-        def audition_context(self, start, end, skew_warn_sec=0.05, detail="summary"):
+        def audition_context(self, start, end, *, skew_warn_sec, detail, fresh, compare_edit_id):
+            assert fresh is False
+            assert compare_edit_id is None
             return {"ok": True, "start": start, "end": end, "detail": detail}
 
     monkeypatch.setattr("podcast_mcp.cli.play.ProjectWorkspace", FakeWS)

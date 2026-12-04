@@ -179,7 +179,9 @@ def test_play_subcommand_has_one_scope(minimal_project, monkeypatch):
         def __init__(self, ws):
             pass
 
-        def audition_context(self, start, end, *, skew_warn_sec, detail):
+        def audition_context(self, start, end, *, skew_warn_sec, detail, fresh, compare_edit_id):
+            assert fresh is False
+            assert compare_edit_id is None
             assert (start, end, skew_warn_sec, detail) == (1.0, 2.0, 0.05, "summary")
             return {"captions": ["hello"]}
 
