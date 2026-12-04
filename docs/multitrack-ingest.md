@@ -27,6 +27,7 @@ direct-source phrase inside the requested region. It preserves the mixed lane,
 requires quiet source slack on both ends, and rejects drift, conflicting peer
 delays, or weak evidence. Mix-muted direct or retained lanes are skipped. Quiet destination overlap is
 trimmed inside the affected region, without removing retained-word coverage.
+On a timed clip, the foreign-word guard checks the source pieces that play in the phrase.
 Existing manual recorder placement and saved local
 manual/declined decisions are honored. Bypassing a recorder lock requires an
 explicit scoped request and records override provenance; saved local choices
