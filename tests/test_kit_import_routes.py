@@ -516,6 +516,37 @@ def test_a_kit_write_that_fails_after_its_segments_landed_is_incomplete_and_kept
     assert client.post("/api/kits/import", json={"token": token}).status_code == 200
 
 
+def test_busy_put_back_at_cap_stays_within_limit_and_retries(
+    client: TestClient, tmp_path: Path, staging_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = _preview(client, _file(tmp_path))["token"]
+    real = SegmentStore.add
+    previews: list[str] = []
+
+    def busy_while_cap_fills(self: SegmentStore, folder: Path) -> AddResult:
+        base = time.time() - 50
+        for idx in range(MAX_STAGED):
+            data = _file(tmp_path, members=(("Warm Intro", b"fLaC-n%d" % idx, 1),))
+            arrived = str(_preview(client, data)["token"])
+            os.utime(staging_dir / f"{arrived}.sharecutkit", (base + idx, base + idx))
+            previews.append(arrived)
+        raise CodedValueError("The library is busy.", code="segment_busy")
+
+    monkeypatch.setattr(SegmentStore, "add", busy_while_cap_fills)
+    res = client.post("/api/kits/import", json={"token": token})
+    assert (res.status_code, res.headers[CODE]) == (409, "kit_busy")
+    staged = _staged(staging_dir)
+    assert len(staged) == MAX_STAGED
+    assert f"{token}.sharecutkit" in staged
+    assert f"{previews[0]}.sharecutkit" not in staged
+
+    monkeypatch.setattr(SegmentStore, "add", real)
+    retried = client.post("/api/kits/import", json={"token": token})
+    assert retried.status_code == 200
+    assert len(_staged(staging_dir)) == MAX_STAGED - 1
+    assert [k.name for k in KitStore().list()] == ["Show Kit"]
+
+
 def test_a_cancel_that_loses_the_race_to_a_commit_is_a_409(
     client: TestClient, tmp_path: Path, staging_dir: Path
 ) -> None:

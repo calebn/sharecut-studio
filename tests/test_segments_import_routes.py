@@ -234,6 +234,37 @@ def test_a_busy_library_keeps_the_staged_file_for_a_retry(
     assert client.post("/api/segments/import", json={"token": token}).status_code == 200
 
 
+def test_busy_put_back_at_cap_stays_within_limit_and_retries(
+    client: TestClient, tmp_path: Path, staging_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = _preview(client, _file(tmp_path, audio=b"fLaC-first"))["token"]
+    bundles = [_file(tmp_path, audio=b"fLaC-n%d" % idx) for idx in range(MAX_STAGED)]
+    real = SegmentStore.add
+    previews: list[str] = []
+
+    def busy_while_cap_fills(self: SegmentStore, folder: Path) -> object:
+        base = time.time() - 50
+        for idx, data in enumerate(bundles):
+            arrived = str(_preview(client, data)["token"])
+            os.utime(staging_dir / f"{arrived}.sharecutseg", (base + idx, base + idx))
+            previews.append(arrived)
+        raise CodedValueError("busy", code="segment_busy")
+
+    monkeypatch.setattr(SegmentStore, "add", busy_while_cap_fills)
+    res = client.post("/api/segments/import", json={"token": token})
+    assert (res.status_code, res.headers[CODE]) == (409, "segment_busy")
+    staged = _staged(staging_dir)
+    assert len(staged) == MAX_STAGED
+    assert f"{token}.sharecutseg" in staged
+    assert f"{previews[0]}.sharecutseg" not in staged
+
+    monkeypatch.setattr(SegmentStore, "add", real)
+    retried = client.post("/api/segments/import", json={"token": token})
+    assert retried.status_code == 200
+    assert len(_staged(staging_dir)) == MAX_STAGED - 1
+    assert [s.name for s in SegmentStore().list()] == ["Warm Intro"]
+
+
 def test_cancel_removes_the_file_and_its_clip_copy(
     client: TestClient, tmp_path: Path, staging_dir: Path
 ) -> None:
@@ -388,18 +419,26 @@ def test_the_oldest_waiting_file_makes_room_when_every_slot_is_taken(
 
 
 def test_parallel_previews_never_hold_more_slots_than_the_cap(staging_dir: Path) -> None:
-    store = SegmentStore()
-    staging = import_staging.ImportStaging(store)
+    staging = import_staging.ImportStaging(SegmentStore())
 
-    def start(_: int) -> None:
-        upload = staging.begin(None)
+    def start(_: int) -> str | None:
+        try:
+            upload = staging.begin(None)
+        except CodedValueError as exc:
+            assert exc.code == "segment_staging_full"
+            return None
         staging.open_partial(upload).close()
         staging.finish(upload)
+        return upload.token
 
     with ThreadPoolExecutor(8) as pool:
-        list(pool.map(start, range(12)))
+        tokens = [t for t in pool.map(start, range(12)) if t is not None]
 
-    assert len(_staged(staging_dir)) <= MAX_STAGED
+    staged = _staged(staging_dir)
+    assert len(tokens) >= MAX_STAGED
+    assert len(staged) == MAX_STAGED
+    assert all(name.removesuffix(".sharecutseg") in tokens for name in staged)
+    assert all(name.endswith(".sharecutseg") for name in staged)
 
 
 def test_a_client_that_left_before_the_answer_leaves_nothing_staged(
