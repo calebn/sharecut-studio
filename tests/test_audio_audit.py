@@ -1784,7 +1784,7 @@ def test_audio_diagnostics_report_with_time_window(tmp_path: Path, sample_wav: P
 def test_window_clock_proof_requires_positive_frames_and_same_input_revision(tmp_path: Path):
     import wave
 
-    from podcast_mcp.edits.audio_quality import _WindowExtract, _window_clock_proven
+    from podcast_mcp.edits.audio_quality import _window_clock_proven, _WindowExtract
     from podcast_mcp.util.project_state import file_revision
 
     source = tmp_path / "source.wav"
