@@ -45,6 +45,19 @@ def _bytes_on_disk(root: Path) -> int:
     return sum(p.stat().st_size for p in root.rglob("*") if p.is_file() and not p.is_symlink())
 
 
+def _transfer_bytes(events: list[DownloadProgress]) -> list[int]:
+    first_total = next((i for i, event in enumerate(events) if event.total is not None), None)
+    assert first_total is not None, "the transfer never reported its size"
+    assert all(event.bytes == 0 for event in events[:first_total])
+    transfer = events[first_total:]
+    assert {event.total for event in transfer} == {TINY_MODEL_BYTES}
+    counts = [event.bytes for event in transfer]
+    assert counts == sorted(counts), "bytes must never decrease"
+    assert counts[0] == 0
+    assert counts[-1] == TINY_MODEL_BYTES
+    return counts
+
+
 @pytest.fixture
 def in_process(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PODCAST_HF_IN_PROCESS", "1")
@@ -61,19 +74,13 @@ def xet_child(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 @pytest.mark.usefixtures("xet_child")
 def test_child_progress_reaches_the_total_in_several_steps(tmp_path: Path) -> None:
     pin = WHISPER_PINS["tiny.en"]
-    events: list[int] = []
+    events: list[DownloadProgress] = []
 
-    def sink(progress: DownloadProgress) -> None:
-        assert progress.total == TINY_MODEL_BYTES
-        events.append(progress.bytes)
-
-    _, mismatch = download_pinned_snapshot(pin, tmp_path, on_progress=sink)
+    _, mismatch = download_pinned_snapshot(pin, tmp_path, on_progress=events.append)
 
     assert mismatch is None
-    assert events == sorted(events), "bytes must never decrease"
-    assert events[0] == 0
-    assert events[-1] == TINY_MODEL_BYTES
-    assert len(set(events)) >= 3, f"bar never moved between 0 and total: {events}"
+    counts = _transfer_bytes(events)
+    assert len(set(counts)) >= 3, f"bar never moved between 0 and total: {counts}"
 
 
 @pytest.mark.usefixtures("xet_child")
@@ -127,23 +134,16 @@ def test_child_cancel_kills_the_transfer_within_seconds(
 @pytest.mark.usefixtures("in_process")
 def test_progress_moves_while_model_bin_downloads(tmp_path: Path) -> None:
     pin = WHISPER_PINS["tiny.en"]
-    events: list[int] = []
-    totals: set[int | None] = set()
+    events: list[DownloadProgress] = []
 
-    def sink(progress: DownloadProgress) -> None:
-        events.append(progress.bytes)
-        totals.add(progress.total)
-
-    _, mismatch = download_pinned_snapshot(pin, tmp_path, on_progress=sink)
+    _, mismatch = download_pinned_snapshot(pin, tmp_path, on_progress=events.append)
 
     assert mismatch is None
-    assert len(events) >= 20
-    assert events == sorted(events), "bytes must never decrease"
-    before_final = events[:-1]
+    counts = _transfer_bytes(events)
+    assert len(counts) >= 20
+    before_final = counts[:-1]
     distinct_big = {b for b in before_final if b > 3 * MIB}
-    assert len(distinct_big) >= 5, f"model.bin progress stuck: {sorted(set(events))[:12]}"
-    assert totals == {TINY_MODEL_BYTES}
-    assert events[-1] == TINY_MODEL_BYTES
+    assert len(distinct_big) >= 5, f"model.bin progress stuck: {sorted(set(counts))[:12]}"
 
 
 @pytest.mark.usefixtures("in_process")
