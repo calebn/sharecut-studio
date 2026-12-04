@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from podcast_mcp.engines import audibility_reuse
 from podcast_mcp.engines.copy_timbre import LIKENESS_FRAMES, confirmed_likeness, copy_similarity
 from podcast_mcp.engines.decode_memo import decode_once
 from podcast_mcp.engines.envelope_lag import (
@@ -214,11 +215,23 @@ class TrackRmsCacheSet:
             from podcast_mcp.engines.bleed_echo import echo_risk_pairs
 
             rate = next((c.sample_rate for c in self.caches.values()), RMS_SAMPLE_RATE)
-            self._echo_pairs = echo_risk_pairs(
-                {tid: self.path_samples(tid) for tid in self.caches},
-                {tid: cache.profile.path_reference_db for tid, cache in self.caches.items()},
-                sample_rate=rate,
-            )
+            can_share = not self._path_samples and audibility_reuse.scope_active()
+            audio = {tid: self.path_samples(tid) for tid in self.caches}
+            voices = {tid: cache.profile.path_reference_db for tid, cache in self.caches.items()}
+
+            def scan() -> list[EchoPairProfile]:
+                return echo_risk_pairs(audio, voices, sample_rate=rate)
+
+            if can_share:
+                tracks = tuple(
+                    (tid, cache.samples, cache.sample_rate, cache.profile.voice_gain, voices[tid])
+                    for tid, cache in self.caches.items()
+                )
+                self._echo_pairs = audibility_reuse.shared_default_echo_pairs(
+                    tracks, sample_rate=rate, scan=scan
+                )
+            else:
+                self._echo_pairs = scan()
         return self._echo_pairs
 
     def bleed_paths(self, track_id: str) -> dict[str, CopyPath]:

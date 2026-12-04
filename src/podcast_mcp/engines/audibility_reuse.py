@@ -11,6 +11,7 @@ hand. Every reader gets its own copy of the rows.
 from __future__ import annotations
 
 import copy
+import math
 import threading
 from collections.abc import Callable, Hashable, Iterator
 from contextlib import contextmanager
@@ -29,13 +30,18 @@ if TYPE_CHECKING:
 
     from podcast_mcp.config.defaults import EffectiveConfig
     from podcast_mcp.engines.analysis_policy import AnalysisPolicy
+    from podcast_mcp.engines.bleed_echo import EchoPairProfile
     from podcast_mcp.engines.lane_words import LaneTranscript
     from podcast_mcp.models import EpisodeProject
     from podcast_mcp.util.fingerprint import FileStamp
 
+    _EchoTrackInput = tuple[str, np.ndarray, int, float, float]
+
 
 _RUNTIME_HOOK_PREFIX = "_pipeline_"
 _STEM_PCM_BUDGET = 128 * 1024 * 1024
+_MAX_SHARED_ECHO_TRACKS = 8
+_EchoKey = tuple[int, tuple[tuple[str, int, int, str, str], ...]]
 
 
 class _RunRows:
@@ -45,6 +51,7 @@ class _RunRows:
         self.defaults: dict[str, Any] | None = None
         self.stems: dict[tuple[Path, FileStamp, Hashable], np.ndarray] = {}
         self.stem_bytes = 0
+        self.echo_fact: tuple[_EchoKey, tuple[EchoPairProfile, ...]] | None = None
 
 
 _run: ContextVar[_RunRows | None] = ContextVar("audibility_run_rows", default=None)
@@ -52,7 +59,7 @@ _run: ContextVar[_RunRows | None] = ContextVar("audibility_run_rows", default=No
 
 @contextmanager
 def audibility_run_scope() -> Iterator[None]:
-    """Share measured audibility rows and published stem samples for one run.
+    """Share audibility rows, published stem samples, and echo facts for one run.
 
     A nested scope shares the outer one.
     """
@@ -105,6 +112,51 @@ def shared_stem_pcm(
                 run.stems[key] = samples
                 run.stem_bytes += samples.nbytes
     return samples
+
+
+def shared_default_echo_pairs(
+    tracks: tuple[_EchoTrackInput, ...],
+    *,
+    sample_rate: int,
+    scan: Callable[[], list[EchoPairProfile]],
+) -> list[EchoPairProfile]:
+    """Share one default echo scan for ordered, already retained published stems."""
+    run = _run.get()
+    if run is None or not 2 <= len(tracks) <= _MAX_SHARED_ECHO_TRACKS:
+        return scan()
+    if any(
+        samples.flags.writeable
+        or not samples.flags.c_contiguous
+        or samples.ndim != 1
+        or samples.dtype != "float32"
+        or not math.isfinite(gain)
+        or not math.isfinite(reference)
+        for _, samples, _, gain, reference in tracks
+    ):
+        return scan()
+
+    key = (
+        sample_rate,
+        tuple(
+            (track_id, id(samples), track_rate, float(gain).hex(), float(reference).hex())
+            for track_id, samples, track_rate, gain, reference in tracks
+        ),
+    )
+    with run.lock:
+        retained_ids = {id(samples) for samples in run.stems.values()}
+        admitted = all(id(samples) in retained_ids for _, samples, _, _, _ in tracks)
+        fact = run.echo_fact
+    if not admitted:
+        return scan()
+    if fact is not None and fact[0] == key:
+        raise_if_cancel_requested(current_cancel_check())
+        return list(fact[1])
+
+    pairs = scan()
+    frozen = tuple(pairs)
+    with run.lock:
+        run.echo_fact = (key, frozen)
+    return pairs
 
 
 def audio_identity(
@@ -173,13 +225,14 @@ def shared_rows(
     with run.lock:
         if run.defaults is None:
             run.defaults = copy.deepcopy(config)
+            same = True
         else:
             try:
                 same = bool(run.defaults == config)
             except (TypeError, ValueError):
                 same = False
-            if not same:
-                return build()
+    if not same:
+        return build()
     key = (identity, policy, _words_signature(lanes))
     with run.lock:
         kept = run.rows.get(key)

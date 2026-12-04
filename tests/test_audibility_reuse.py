@@ -5,6 +5,7 @@ import json
 import os
 import threading
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -14,17 +15,20 @@ import pytest
 
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.transcript_precorrect import run_precorrect_transcript
-from podcast_mcp.engines import audibility_reuse, audio_audit, ungated_audio
+from podcast_mcp.engines import audibility_reuse, audio_audit, bleed_echo, ungated_audio
 from podcast_mcp.engines.analysis_policy import AnalysisPolicy
 from podcast_mcp.engines.audibility_reuse import audibility_run_scope, shared_rows
 from podcast_mcp.engines.audio_audit import build_reconciliation_caches, compute_word_audibility_map
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.lane_words import lane_transcripts
+from podcast_mcp.engines.level_profile import LevelProfile
+from podcast_mcp.engines.pcm_cache import TrackRmsCache, TrackRmsCacheSet
 from podcast_mcp.engines.play_audit import write_stem_hash
 from podcast_mcp.engines.transcript_reconcile import reconcile_transcript
 from podcast_mcp.models import Clip, EpisodeProject, Track, TrackRole, Transcript, TranscriptWord
 from podcast_mcp.models.episode import SourceRecording
 from podcast_mcp.util.batch_scope import batch_scope
+from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.progress import CancelledProgress
 from podcast_mcp.util.project_state import render_cancel_scope
 from test_transcript_reconcile import _echo_stem_project, _voice, _write_stem
@@ -219,6 +223,108 @@ def test_pipeline_consumers_decode_each_fresh_stem_once(
 
     _pipeline_consumers(project)
     assert [decoded_files[path] for path in stems] == [4, 4]
+
+
+def test_fresh_reconciliation_sets_share_the_positive_echo_scan(tmp_path: Path) -> None:
+    project = _echo_stem_project(tmp_path)
+    for track_id in ("host", "guest"):
+        write_stem_hash(project, track_id, defaults=DEFAULTS)
+
+    with (
+        audibility_run_scope(),
+        patch.object(bleed_echo, "echo_risk_pairs", wraps=bleed_echo.echo_risk_pairs) as scan,
+    ):
+        first = build_reconciliation_caches(project, defaults=DEFAULTS)
+        first_pairs = first.echo_pairs()
+        expected = first_pairs.copy()
+        assert [(pair.source_track_id, pair.bleed_track_id) for pair in expected] == [
+            ("guest", "host")
+        ]
+        first_pairs.clear()
+        assert first.echo_pairs() is first_pairs
+
+        second = build_reconciliation_caches(project, defaults=DEFAULTS)
+        assert second.echo_pairs() == expected
+        assert second.echo_pairs() is not first_pairs
+        for track_id in second.caches:
+            assert first.caches[track_id].samples is second.caches[track_id].samples
+            np.testing.assert_array_equal(
+                second._path_samples[track_id], first._path_samples[track_id]
+            )
+        assert scan.call_count == 1
+
+
+def _admitted_echo_track(path: Path, level: float) -> TrackRmsCache:
+    path.write_bytes(np.full(800, level, dtype=np.float32).tobytes())
+    samples = audibility_reuse.shared_stem_pcm(
+        path,
+        path.resolve(),
+        file_stamp(path),
+        8000,
+        lambda: np.frombuffer(path.read_bytes(), dtype=np.float32),
+    )
+    assert samples is not None
+    return TrackRmsCache(samples, recording_profile=LevelProfile(-55.0, -24.0, -20.0))
+
+
+def test_empty_echo_scan_is_reused_and_hits_check_cancellation(tmp_path: Path) -> None:
+    with (
+        audibility_run_scope(),
+        patch.object(bleed_echo, "echo_risk_pairs", return_value=[]) as scan,
+    ):
+        tracks = {
+            "host": _admitted_echo_track(tmp_path / "host", 0.1),
+            "guest": _admitted_echo_track(tmp_path / "guest", 0.2),
+        }
+        first = TrackRmsCacheSet(tracks).echo_pairs()
+        with render_cancel_scope(lambda: True), pytest.raises(CancelledProgress):
+            TrackRmsCacheSet(tracks).echo_pairs()
+
+        changed = {**tracks, "host": replace(tracks["host"], sample_rate=16000)}
+        with (
+            patch.object(bleed_echo, "echo_risk_pairs", side_effect=CancelledProgress) as cold_scan,
+            pytest.raises(CancelledProgress),
+        ):
+            TrackRmsCacheSet(changed).echo_pairs()
+        assert cold_scan.call_count == 1
+        second = TrackRmsCacheSet(tracks).echo_pairs()
+
+    assert first == second == []
+    assert first is not second
+    assert scan.call_count == 1
+
+
+@pytest.mark.parametrize("changed", ["buffer", "profile", "rate", "order", "unadmitted", "view"])
+def test_echo_scan_uses_current_inputs_even_after_a_run_fact(tmp_path: Path, changed: str) -> None:
+    with (
+        audibility_run_scope(),
+        patch.object(bleed_echo, "echo_risk_pairs", return_value=[]) as scan,
+    ):
+        host = _admitted_echo_track(tmp_path / "host", 0.1)
+        guest = _admitted_echo_track(tmp_path / "guest", 0.2)
+        tracks = {"host": host, "guest": guest}
+        TrackRmsCacheSet(tracks).echo_pairs()
+
+        later = TrackRmsCacheSet(tracks.copy())
+        if changed == "buffer":
+            later.caches["host"] = _admitted_echo_track(tmp_path / "other", 0.3)
+        elif changed == "profile":
+            later.caches["host"] = host.with_profile(LevelProfile(-55.0, -19.0, -15.0))
+        elif changed == "rate":
+            later.caches["host"] = replace(host, sample_rate=16000)
+        elif changed == "order":
+            later.caches = {"guest": guest, "host": host}
+        elif changed == "unadmitted":
+            samples = np.frombuffer(host.samples.tobytes(), dtype=np.float32)
+            later.caches["host"] = replace(host, samples=samples)
+        elif changed == "view":
+            warmed = later.path_samples("host")
+            warmed.fill(0)
+
+        later.echo_pairs()
+        assert scan.call_count == 2
+        if changed == "view":
+            assert scan.call_args.args[0]["host"] is warmed
 
 
 def test_published_pcm_cannot_reuse_a_replacement_from_the_same_batch(
