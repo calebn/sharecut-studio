@@ -1747,7 +1747,7 @@ def plan_conversation_alignment(
         raise_if_cancelled(cancel_check)
         prog.set_phase("bleed_latency", "Measuring each lane's lag behind its bleed…")
         latency, lag_segments = _bleed_latency_stage(
-            project, units, offsets, ref_track.id, ref_clips, latency_settings
+            project, units, offsets, ref_track.id, ref_clips, latency_settings, realign=realign
         )
     plans = list(offsets.values())
     # Stable order: reference first, then by track/clip
@@ -1952,6 +1952,8 @@ def _bleed_latency_stage(
     ref_track_id: str,
     ref_clips: list[Clip],
     settings: bleed_latency.LatencySettings,
+    *,
+    realign: bool,
 ) -> tuple[bleed_latency.LatencySolution | None, dict[str, bleed_lag_segments.LagSteps]]:
     """Solve each lane's latency near its planned placement and fold the decision into the plans.
 
@@ -2011,7 +2013,12 @@ def _bleed_latency_stage(
         steps = lanes.get(track.id)
         if steps and plan.method != "manual":
             offsets[key] = _piecewise_plan(
-                plan, clip, steps, _reference_shift_at(clip, ref_clips), settings
+                plan,
+                clip,
+                steps,
+                _reference_shift_at(clip, ref_clips),
+                settings,
+                media_dur=None if realign else clip_media_duration(project, track, clip),
             )
             stepped[track.id] = steps
             continue
@@ -2234,25 +2241,32 @@ def _steps_note(steps: bleed_lag_segments.LagSteps) -> str:
 
 
 def _timing_for(
-    clip: Clip, segments: Sequence[bleed_lag_segments.LagSegment], evidence: str
+    clip: Clip,
+    segments: Sequence[bleed_lag_segments.LagSegment],
+    evidence: str,
+    *,
+    source_window: tuple[float, float] | None = None,
 ) -> tuple[ClipTiming | None, float, str | None]:
     """The clip's timing map, base shift (shift at its first piece) and why it cannot be timed.
 
     A step sits at ``mid + delta/2`` of the quiet span for both signs, and its delta is
     against the last kept segment's shift. A segment whose quiet span is not inside the
-    clip's linear window adds no step. A step that does not fit its span, more steps than a
+    selected linear window adds no step. A step that does not fit its span, more steps than a
     render takes, or a clip with Bleed Restore regions, return no timing and the reason.
     """
-    view = _linear_view(clip)
+    if source_window is None:
+        view = _linear_view(clip)
+        source_window = view.source_start, view.source_end
+    source_start, source_end = source_window
     starts = [segment.start_sec for segment in segments]
-    middle = (view.source_start + view.source_end) / 2
+    middle = (source_start + source_end) / 2
     fallback = segments[max(bisect_right(starts, middle) - 1, 0)].shift_sec
     steps: list[TimingStep] = []
     base: float | None = None
     last = 0.0
     for before, segment in itertools.pairwise(segments):
         quiet = segment.gap_sec
-        if quiet is None or not view.source_start < quiet[0] or not quiet[1] < view.source_end:
+        if quiet is None or not source_start < quiet[0] or not quiet[1] < source_end:
             continue
         delta = segment.shift_sec - (before.shift_sec if base is None else last)
         if abs(delta) < MIN_STEP_GAP_SEC:
@@ -2352,12 +2366,58 @@ def _same_steps(a: ClipTiming | None, b: ClipTiming | None) -> bool:
     )
 
 
+def _fits_slipped_window(
+    slipped: tuple[float, float, float], timing: ClipTiming, media_dur: float
+) -> bool:
+    """Whether the whole map fits without folding the head or shortening the window."""
+    fitted = _timed_range(slipped, timing, media_dur)
+    return (
+        fitted is not None
+        and not fitted[4]
+        and _same_steps(fitted[3], timing)
+        and abs(fitted[1] + math.fsum(s.delta_sec for s in timing.steps) - slipped[1]) <= 1e-9
+    )
+
+
+def _timing_after_tail_slip(
+    clip: Clip,
+    timing: ClipTiming,
+    shift: float,
+    segments: Sequence[bleed_lag_segments.LagSegment],
+    evidence: str,
+    media_dur: float,
+) -> ClipTiming:
+    """Admit tail steps exposed by the planned slip while retaining the original shift and window."""
+    view = _linear_view(clip)
+    slipped = slip_clip_to_shift(view, shift, media_duration=0.0)
+    if (
+        slipped is None
+        or slipped[1] <= view.source_end
+        or not _fits_slipped_window(slipped, timing, media_dur)
+    ):
+        return timing
+    expanded, expanded_shift, _ = _timing_for(
+        clip, segments, evidence, source_window=(slipped[0], slipped[1])
+    )
+    if (
+        expanded is not None
+        and expanded_shift == shift
+        and len(expanded.steps) > len(timing.steps)
+        and expanded.steps[: len(timing.steps)] == timing.steps
+        and _fits_slipped_window(slipped, expanded, media_dur)
+    ):
+        return expanded
+    return timing
+
+
 def _piecewise_plan(
     plan: ClipAlignPlan,
     clip: Clip,
     lane: bleed_lag_segments.LagSteps,
     ref_shift: float,
     settings: bleed_latency.LatencySettings,
+    *,
+    media_dur: float | None = None,
 ) -> ClipAlignPlan:
     """The clip's plan from its lane's segments: one timing step at each silence the clip holds.
 
@@ -2383,6 +2443,12 @@ def _piecewise_plan(
             method=BLEED_LAG_KEPT_METHOD,
             detail=f"{note}; within the deadband of its segment; kept instead of {plan.method}",
         )
+    if (
+        timing is not None
+        and media_dur is not None
+        and clip.source_end < media_dur - DURATION_EPS_SEC
+    ):
+        timing = _timing_after_tail_slip(clip, timing, shift, lane.segments, note, media_dur)
     return replace(
         plan,
         offset_sec=shift - ref_shift,
@@ -2538,7 +2604,7 @@ def clip_drift_rows(project: EpisodeProject, reference_track_id: str) -> list[di
     """Source range and relative drift vs the reference of each non-reference dialogue clip.
 
     Recorded on locked artifact rows and on ``align done`` / a person's waive so export
-    QC can tell whether a clip, or a split piece of it, still sits where it was placed.
+    QC can tell whether a clip still sits where it was placed. Drift accounts for its virtual pieces.
     """
     st = SessionTimeline(project)
     dialogue = {
