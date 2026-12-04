@@ -92,9 +92,10 @@ from podcast_mcp.engines.room_tone import (
 )
 from podcast_mcp.models import EpisodeProject, GateFill, GateFillSource, Track, TrackRole
 from podcast_mcp.util.atomic_render import render_atomic
+from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.dsp import rms_db
-from podcast_mcp.util.fingerprint import file_stamp
+from podcast_mcp.util.fingerprint import FileStamp, file_stamp
 from podcast_mcp.util.pcm_stream import SequentialWindowReader
 from podcast_mcp.util.progress import resolve_progress_task
 from podcast_mcp.util.project_state import FileRevision, file_revision
@@ -424,6 +425,24 @@ def _hold_noise(path: Path, holes: GateHoles) -> _Noise | str:
     )
 
 
+_COMFORT_SPECTRA: BoundedCache[tuple[Path, FileStamp, GateHoles, TrackFloor], _Noise] = (
+    BoundedCache(maxsize=8)
+)
+
+
+def _comfort_spectrum(path: Path, holes: GateHoles, floor: TrackFloor) -> _Noise | str:
+    stamp = file_stamp(path)
+    key = (path, stamp, holes, floor)
+    cached = _COMFORT_SPECTRA.get(key)
+    if cached is not None:
+        return cached
+    held = _hold_noise(path, holes)
+    noise = held if isinstance(held, _Noise) else _room_noise(path, holes, floor) or held
+    if isinstance(noise, _Noise) and file_stamp(path) == stamp:
+        _COMFORT_SPECTRA.put(key, noise)
+    return noise
+
+
 def _comfort_noise(
     project: EpisodeProject, track: Track, path: Path, holes: GateHoles
 ) -> FillLoop | str:
@@ -432,8 +451,7 @@ def _comfort_noise(
     if not isinstance(read, LiveFloor):
         return "no noise measured under its speech"
     floor = read.floor
-    held = _hold_noise(path, holes)
-    noise = held if isinstance(held, _Noise) else _room_noise(path, holes, floor) or held
+    noise = _comfort_spectrum(path, holes, floor)
     if isinstance(noise, str):
         return noise
     if floor.speech_db is None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import wave
 from itertools import pairwise
@@ -11,6 +12,7 @@ import numpy as np
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.engines import gate_fill
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.gate_fill import GateHoles, detect_gate_holes, fill_gate_holes
 from podcast_mcp.engines.play_audit import track_render_hash
@@ -336,6 +338,42 @@ def test_gate_hole_requires_an_all_channel_zero_frame_across_chunks(
 
 
 # --- fill sources, in order -------------------------------------------------------
+
+
+def test_gate_fill_reuses_unchanged_noise_measurement(tmp_path: Path, monkeypatch) -> None:
+    project = _project(tmp_path, _gated_track())
+    track = project.track_by_id("guest")
+    media = tmp_path / "raw" / "guest.wav"
+    calls = []
+    measure = gate_fill._hold_noise
+
+    def counted(path, holes):
+        calls.append(path)
+        return measure(path, holes)
+
+    monkeypatch.setattr(gate_fill, "_hold_noise", counted)
+    before = fill_gate_holes(project, _defaults())
+    fill = track.gate_fill
+    assert fill is not None and fill.source is GateFillSource.COMFORT_NOISE
+    artifact = tmp_path / fill.path
+    expected = artifact.read_bytes()
+
+    # Recreate the output to compare bytes produced from the reused measurement.
+    artifact.unlink()
+    assert fill_gate_holes(project, _defaults()) == before
+    assert track.gate_fill == fill
+    assert artifact.read_bytes() == expected
+    assert calls == [media]
+
+    # Replacing the source with a same-size file at the same mtime must miss.
+    stamp = media.stat()
+    replacement = media.with_suffix(".replacement")
+    replacement.write_bytes(media.read_bytes())
+    os.utime(replacement, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    replacement.replace(media)
+    assert fill_gate_holes(project, _defaults()) == before
+    assert artifact.read_bytes() == expected
+    assert calls == [media, media]
 
 
 def test_gated_track_without_a_bed_gets_comfort_noise_at_its_own_floor(tmp_path: Path) -> None:

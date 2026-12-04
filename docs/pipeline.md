@@ -82,6 +82,9 @@ such media until the step runs again. On single-stream media nothing is recorded
 | `gate_fill.fade_ms` | `10` | Raised-cosine fade in and out inside each hole (half the hole when it is shorter), so the gate's edges keep every sample. |
 
 The step is idempotent: the same media and settings write the same file, which is reused.
+Within a running Studio process, repeated gate fills also reuse a successful comfort-noise
+spectrum when the source revision, hole geometry and measured floor are unchanged. Studio
+still checks the recorded room-tone bed first and applies the current fade setting.
 Undo of `after fill_gate_holes` restores the previous fill. A track with no holes, such as
 a local recorder with a real room floor, is left alone. Rules, the comfort-noise estimate,
 and lab evidence: [audio-engineering.md § Gate fill](audio-engineering.md#gate-fill-fill_gate_holes).
