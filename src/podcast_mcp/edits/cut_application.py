@@ -51,7 +51,7 @@ from podcast_mcp.edits.decisions import (
     reject_edits,
     unplayed_pending_ids,
 )
-from podcast_mcp.edits.edit_log import archive_decision
+from podcast_mcp.edits.edit_log import RANGE_MUTE_SOURCE_SPANS, archive_decision
 from podcast_mcp.edits.filler_pacing import filler_pad_mode, pause_trim_is_imperceptible
 from podcast_mcp.edits.join_modes import automatic_fade_ms, cap_fade_ms
 from podcast_mcp.edits.reinsert import PadEdges, edge_fade, pad_record
@@ -1977,6 +1977,11 @@ def _range_candidate(
                 and spans_touch(lo, hi, lo_b, hi_b)
             ):
                 inexact.update((edit_a, edit_b))
+    history_only_writes: dict[str, list[dict[str, Any]]] = {}
+    for edit_id, _, track_id, source_id, _, start_s, end_s in batch_writes:
+        if edit_id in inexact:
+            span = UnmuteSpan(track_id=track_id, source_id=source_id, start=start_s, end=end_s)
+            history_only_writes.setdefault(edit_id, []).append(span.model_dump(mode="json"))
     rebuild_combined(project, defaults=defaults)
     for edit, target in plans:
         spans = written.get(edit.id)
@@ -1996,6 +2001,11 @@ def _range_candidate(
                 "exact_range": target.model_dump(mode="json"),
                 "action_id": edit.id,
                 "action": "mute" if edit.type == EditDecisionType.MUTE else "cut",
+                **(
+                    {RANGE_MUTE_SOURCE_SPANS: history_only_writes[edit.id]}
+                    if edit.id in history_only_writes
+                    else {}
+                ),
                 **(
                     {"mute_ownership": MuteOwnership.OFF_SPEAKER.value}
                     if edit.type == EditDecisionType.MUTE

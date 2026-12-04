@@ -7,7 +7,7 @@ import pytest
 
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.cut_application import approve_edits
-from podcast_mcp.edits.edit_log import apply_restores, plan_restores
+from podcast_mcp.edits.edit_log import apply_restores, plan_restores, restore_state
 from podcast_mcp.edits.range_edits import edit_selected_range
 from podcast_mcp.edits.range_target import build_range_target
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
@@ -365,3 +365,54 @@ def test_ordinary_range_mute_preserves_playable_source_pieces(
     assert not conflicts
     apply_restores(project, plans, defaults=defaults)
     assert project.clips[0].mute_regions == []
+
+
+def test_restore_ignores_a_later_mute_that_did_not_write_the_skipped_source(
+    tmp_path: Path,
+) -> None:
+    clip = _clip(None)
+    clip.source_id = None
+    project = _project(tmp_path, clip)
+    project.tracks[0].media = MediaAsset(path="raw/host.wav", duration_sec=10.0)
+    project.ensure_dirs()
+    with wave.open(str(project.raw_dir() / "host.wav"), "wb") as raw:
+        raw.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+        raw.writeframes((b"\x00\x10" * 10 + b"\x00\xf0" * 10) * 4000)
+    defaults = load_defaults()
+
+    def mute(start: float, end: float, action_id: str) -> None:
+        target = build_range_target(project, [RangeInterval(start=start, end=end)], ["host"])
+        edit_selected_range(
+            project,
+            [target],
+            "mute",
+            propose=False,
+            reason="host:range",
+            action_id=action_id,
+            defaults=defaults,
+        )
+
+    mute(13.25, 13.75, "prior-skip")
+    mute(12.2, 12.6, "prior-left")
+    project.clips[0].timing = _timing()
+    mute(14.0, 16.0, "later-cross-skip")
+    project = EpisodeProject.model_validate(project.model_dump(mode="json"))
+    skipped, left, later = project.editorial.edit_log
+    assert later.inverse is None
+    assert restore_state(project, left).code == "overlapped_by_unrestorable_mute"
+    assert restore_state(project, skipped).state == "ready"
+
+    legacy = project.model_copy(deep=True)
+    del legacy.editorial.edit_log[-1].params["range_mute_source_spans"]
+    assert (
+        restore_state(legacy, legacy.editorial.edit_log[0]).code
+        == "overlapped_by_unrestorable_mute"
+    )
+
+    plans, conflicts = plan_restores(project, [skipped.id], defaults=defaults)
+    assert not conflicts
+    apply_restores(project, plans, defaults=defaults)
+    assert [(r.start_s, r.end_s) for r in project.clips[0].mute_regions] == [
+        (7.0, 8.0),
+        (9.0, 10.0),
+    ]
