@@ -6,16 +6,20 @@ import contextlib
 import multiprocessing as mp
 import os
 import queue
+import subprocess
 import sys
 import threading
 import time
 import traceback
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
+from urllib.parse import urlencode
 
 import pytest
 from fastapi.testclient import TestClient
 from filelock import FileLock, Timeout
+from filelock._native import _windows
 
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import ReviewMixVersion, load_project
@@ -33,8 +37,9 @@ from podcast_mcp.services.document_sync.service import (
     document_server_seq,
     notify_document_changed,
 )
+from podcast_mcp.services.session_sync import sync_db_path
 from podcast_mcp.services.session_sync.log import SyncStore
-from podcast_mcp.util import project_state
+from podcast_mcp.util import host_platform, project_state
 from podcast_mcp.util.file_locks import file_lock_holder_pid
 from podcast_mcp.util.project_state import (
     LOCK_BUSY_MESSAGE,
@@ -60,6 +65,35 @@ def _hold_lock(path: str, ready, release) -> None:
     with FileLock(path):
         ready.set()
         release.wait(20)
+
+
+def _hold_lock_with_delayed_windows_cleanup(path, held, unlock, unlocked, delete, result):
+    remove = _windows.unlink_without_oplock_wait
+
+    def delayed_remove(name):
+        unlocked.set()
+        if not delete.wait(20):
+            raise TimeoutError("parent did not release delayed lock cleanup")
+        try:
+            remove(name)
+        except OSError as exc:
+            result.put(f"refused WinError {exc.winerror}")
+            raise
+        result.put("removed")
+
+    with patch.object(_windows, "unlink_without_oplock_wait", delayed_remove):
+        with FileLock(path, timeout=0):
+            held.set()
+            if not unlock.wait(20):
+                raise TimeoutError("parent did not release initial writer")
+
+
+def _write_loaded_project(path, loaded, write):
+    workspace = ProjectWorkspace.open(Path(path))
+    loaded.set()
+    if not write.wait(20):
+        raise TimeoutError("parent did not release stale writer")
+    workspace.mutate("before", "after", lambda project: setattr(project, "name", "Stale writer"))
 
 
 def _fake_mp3(self, wav, mp3, *, bitrate_kbps):
@@ -105,6 +139,238 @@ def test_lock_is_reentrant_and_shared_per_workspace(minimal_project):
         assert project_commit_lock_path(project).is_file()
     assert project_commit_lock_path(project).parent.name == "artifacts"
     assert "history" not in project_commit_lock_path(project).parts
+
+
+@pytest.fixture
+def owned_episode_rename(minimal_project, tmp_path):
+    kernel = host_platform.syscall_kernel()
+    if kernel not in ("nt", "linux", "darwin"):
+        pytest.skip("requires a native Windows or POSIX rename")
+    if proof_root := os.environ.get("SHARECUT_PROOF_ROOT"):
+        assert tmp_path.resolve().is_relative_to(Path(proof_root).resolve())
+    source = minimal_project.resolve()
+    destination = tmp_path / "elsewhere"
+    destination.mkdir()
+    assert source.parent.stat().st_dev == destination.stat().st_dev
+    return kernel, source, destination
+
+
+@pytest.mark.parametrize("opened", ["none", "commit", "render", "sqlite"])
+def test_native_directory_rename_with_one_episode_handle(owned_episode_rename, opened, capsys):
+    kernel, source, destination = owned_episode_rename
+    target = destination / source.parent.name
+    project = load_project(source)
+    with contextlib.ExitStack() as handles:
+        if opened == "commit":
+            handles.enter_context(project_commit_lock(project))
+        elif opened == "render":
+            handles.enter_context(project_state.render_lock(project))
+        elif opened == "sqlite":
+            store = SyncStore(sync_db_path(project), enforce_command_ids=True)
+            handles.callback(store.close)
+        if kernel == "nt" and opened != "none":
+            with pytest.raises(PermissionError) as refused:
+                source.parent.rename(target)
+            assert source.is_file()
+            assert not target.exists()
+            result = f"refused winerror={refused.value.winerror}"
+        else:
+            source.parent.rename(target)
+            assert not source.parent.exists()
+            result = "renamed"
+
+    if kernel == "nt" and opened != "none":
+        source.parent.rename(target)
+    assert (target / source.name).is_file()
+    with capsys.disabled():
+        print(f"Episode rename with handle={opened}: {result}, succeeds after release")
+
+
+_PROBE_FILE_LOCK = """
+import sys
+from filelock import FileLock, Timeout
+
+try:
+    with FileLock(sys.argv[1], timeout=0):
+        print("acquired")
+except Timeout:
+    print("busy")
+"""
+
+
+def _probe_file_lock(path: Path) -> str:
+    return subprocess.run(
+        [sys.executable, "-c", _PROBE_FILE_LOCK, str(path)],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    ).stdout.strip()
+
+
+@pytest.mark.parametrize("kind", ["commit", "render"])
+def test_native_directory_rename_with_an_exterior_lock_alias(owned_episode_rename, kind, capsys):
+    kernel, source, destination = owned_episode_rename
+    project = load_project(source)
+    lock_path = (
+        project_commit_lock_path(project)
+        if kind == "commit"
+        else project_state.render_lock_path(project)
+    )
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path.touch()
+    exterior = destination / f"exterior-{kind}.lock"
+    os.link(lock_path, exterior)
+    assert lock_path.samefile(exterior)
+
+    target = destination / source.parent.name
+    moved_lock = target / lock_path.relative_to(source.parent)
+    original = source.read_bytes()
+    with FileLock(exterior, timeout=0):
+        assert _probe_file_lock(lock_path) == "busy"
+        try:
+            source.parent.rename(target)
+        except PermissionError as refused:
+            assert kernel == "nt"
+            assert source.read_bytes() == original
+            assert not target.exists()
+            assert _probe_file_lock(lock_path) == "busy"
+            outcome = f"refused winerror={refused.winerror} while old alias remained busy"
+        else:
+            assert not source.parent.exists()
+            assert moved_lock.samefile(exterior)
+            assert _probe_file_lock(moved_lock) == "busy"
+            outcome = "renamed while old and destination aliases excluded independent contenders"
+
+    if not target.exists():
+        source.parent.rename(target)
+    assert (target / source.name).read_bytes() == original
+    assert _probe_file_lock(moved_lock) == "acquired"
+    with capsys.disabled():
+        print(f"Episode rename with exterior {kind} lock: {outcome}")
+
+
+def test_native_legacy_cleanup_while_exterior_alias_is_locked(owned_episode_rename, capsys):
+    kernel, source, destination = owned_episode_rename
+    if kernel != "nt":
+        pytest.skip("native Windows FileLock releases its original pathname")
+    lock_path = project_commit_lock_path(load_project(source))
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path.touch()
+    exterior = destination / "exterior.lock"
+    os.link(lock_path, exterior)
+    held, unlock, unlocked, delete = (_CTX.Event() for _ in range(4))
+    result = _CTX.Queue()
+    process = _CTX.Process(
+        target=_hold_lock_with_delayed_windows_cleanup,
+        args=(str(lock_path), held, unlock, unlocked, delete, result),
+    )
+    process.start()
+    try:
+        assert held.wait(15)
+        assert _probe_file_lock(exterior) == "busy"
+        unlock.set()
+        assert unlocked.wait(15)
+        with FileLock(exterior, timeout=0):
+            assert lock_path.samefile(exterior)
+            delete.set()
+            cleanup = result.get(timeout=15)
+            contender = _probe_file_lock(lock_path)
+            if cleanup == "removed":
+                assert contender == "acquired"
+            else:
+                assert cleanup.startswith("refused")
+                assert lock_path.samefile(exterior)
+                assert contender == "busy"
+            with capsys.disabled():
+                print(
+                    f"Exterior lock with delayed legacy cleanup: {cleanup}; contender {contender}"
+                )
+    finally:
+        unlock.set()
+        delete.set()
+        assert reap(process, 10)
+        assert process.exitcode == 0
+        result.close()
+
+
+def test_native_exterior_alias_does_not_fence_a_loaded_old_path_writer(
+    owned_episode_rename, capsys
+):
+    _, source, destination = owned_episode_rename
+    lock_path = project_commit_lock_path(load_project(source))
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path.touch()
+    exterior = destination / "exterior.lock"
+    os.link(lock_path, exterior)
+    target = destination / source.parent.name
+    moved = target / source.name
+    moved_lock = target / lock_path.relative_to(source.parent)
+    original = source.read_bytes()
+    loaded, write = _CTX.Event(), _CTX.Event()
+    process = _CTX.Process(target=_write_loaded_project, args=(str(source), loaded, write))
+    process.start()
+    try:
+        assert loaded.wait(15)
+        with FileLock(exterior, timeout=0):
+            source.parent.rename(target)
+            assert not source.parent.exists()
+            assert _probe_file_lock(moved_lock) == "busy"
+            write.set()
+            assert reap(process, 15)
+            assert process.exitcode == 0
+            assert load_project(source).name == "Stale writer"
+            assert moved.read_bytes() == original
+            assert _probe_file_lock(moved_lock) == "busy"
+    finally:
+        if process.is_alive():
+            process.terminate()
+        assert reap(process, 10)
+    with capsys.disabled():
+        print("Exterior lock did not fence a writer loaded before rename at the old path")
+
+
+@pytest.mark.parametrize("host_connected", [False, True], ids=["idle", "own-host-socket"])
+def test_native_api_moves_a_whole_episode(owned_episode_rename, host_connected):
+    _, source, destination = owned_episode_rename
+    target = destination / source.parent.name / source.name
+    project_data = source.read_bytes()
+    media = Path("raw") / "host.wav"
+    media_data = (source.parent / media).read_bytes()
+    app = create_app(served_project=source)
+    body = {"path": str(source), "dest_parent": str(destination)}
+
+    with TestClient(app, client=("127.0.0.1", 50000)) as client:
+        socket_context = contextlib.nullcontext()
+        if host_connected:
+            body["client_id"] = "tab-a"
+            query = urlencode(
+                {"path": str(source), "client_id": "tab-a", "document_client_id": "document-a"}
+            )
+            socket_context = client.websocket_connect(f"/api/host/ws?{query}")
+        with socket_context as socket:
+            if socket is not None:
+                assert socket.receive_json()["plane"] == "session"
+                assert socket.receive_json()["plane"] == "document"
+            response = client.post("/api/project/move", json=body)
+            if response.status_code != 200:
+                assert source.read_bytes() == project_data
+                assert (source.parent / media).read_bytes() == media_data
+                assert not list(destination.iterdir())
+                assert app.state.served_project == source
+            assert response.status_code == 200, (
+                response.headers.get("x-sharecut-error-code"),
+                response.text,
+            )
+            assert response.json() == {
+                "project_path": str(target),
+                "previous_path": str(source),
+            }
+            assert not source.parent.exists()
+            assert target.read_bytes() == project_data
+            assert (target.parent / media).read_bytes() == media_data
+            assert ProjectWorkspace.open(target, adopt=False).path == target
+            assert app.state.served_project == target
 
 
 def test_commit_lock_acquire_timeout_raises_project_busy_error(minimal_project, monkeypatch):
