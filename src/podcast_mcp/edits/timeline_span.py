@@ -36,15 +36,26 @@ def map_source_span_fields(
     return mappable, timeline_spans, timeline_start, timeline_end
 
 
+def validated_source_edit_span(
+    project: EpisodeProject, edit: EditDecision
+) -> tuple[TimelineSec, TimelineSec] | None:
+    """Project one current source remove or mute placement without exposing the guard."""
+    if (
+        edit.type not in (EditDecisionType.REMOVE, EditDecisionType.MUTE)
+        or edit.timebase != "source"
+        or edit.exact_range is not None
+    ):
+        return None
+    placement = inspect_source_remove_placement(project, edit)
+    return None if isinstance(placement, CutScopeHold) else placement
+
+
 def source_remove_matches_approval_placement(
     project: EpisodeProject, edit: EditDecision, span: tuple[float, float]
 ) -> bool:
     """Whether a preview's source remove maps to the same single span approval uses."""
     return (
-        edit.type == EditDecisionType.REMOVE
-        and edit.timebase == "source"
-        and edit.exact_range is None
-        and inspect_source_remove_placement(project, edit) == span
+        edit.type == EditDecisionType.REMOVE and validated_source_edit_span(project, edit) == span
     )
 
 
@@ -55,10 +66,8 @@ def source_remove_timeline_spans(
     if edit.type != EditDecisionType.REMOVE or edit.timebase != "source":
         return None
     if edit.source_timeline_span is not None:
-        placement = inspect_source_remove_placement(project, edit)
-        if isinstance(placement, CutScopeHold):
-            return None
-        return timeline_span_dicts([placement])
+        placement = validated_source_edit_span(project, edit)
+        return timeline_span_dicts([placement]) if placement is not None else None
     timeline = SessionTimeline(project)
     lane_clips = [c for c in project.clips if clip_plays_lane(project, c, edit.track_id)]
     if lane_clips:

@@ -9,10 +9,10 @@ from typing import Literal
 import numpy as np
 from typing_extensions import TypedDict
 
-from podcast_mcp.edits.cut_placement import CutScopeHold, inspect_source_remove_placement
 from podcast_mcp.edits.range_target import range_is_current
 from podcast_mcp.edits.ripple import ripple_track_ids
 from podcast_mcp.edits.silence_islands import DEFAULT_MIN_ISLAND_SEC
+from podcast_mcp.edits.timeline_span import validated_source_edit_span
 from podcast_mcp.engines.level_profile import profile_from_levels
 from podcast_mcp.engines.stem_activity import MeasuredSpeechActivity, SpeechActivity
 from podcast_mcp.models import EditDecision, EditDecisionType, EpisodeProject
@@ -87,10 +87,8 @@ def pending_cut_target(
             selected.track_ids,
             operation,
         )
-    if edit.timebase != "source":
-        return {"status": "unavailable", "reason": "unresolved_placement"}
-    placement = inspect_source_remove_placement(project, edit)
-    if isinstance(placement, CutScopeHold):
+    placement = validated_source_edit_span(project, edit)
+    if placement is None:
         return {"status": "unavailable", "reason": "unresolved_placement"}
     owners = [edit.track_id]
     start, end = placement
