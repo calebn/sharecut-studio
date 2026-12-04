@@ -9,6 +9,8 @@ import { useResizeObserver } from "../ui/useResizeObserver";
 const MODE = "data-room-sheet";
 /** The shortest slot measured to keep the sheet's header off the dock; below it the usual slot stands. */
 const SHEET_MIN_REM = 4;
+/** Embedded host scroll offset beyond which the live room is scrolled away and the fixed sheet suspends. */
+const HOST_SCROLL_THRESHOLD_PX = 4;
 
 /**
  * The pan `useViewportPan` published and `layout.css` applies to the frame;
@@ -56,7 +58,14 @@ export function useRoomSheetFloor(
 
   const measure = () => {
     const root = document.documentElement;
-    const dock = open ? getDock() : null;
+    const host = embedded
+      ? (roomRef.current?.closest<HTMLElement>(".stage-host") ?? null)
+      : null;
+    if (!open || (host && host.scrollTop > HOST_SCROLL_THRESHOLD_PX)) {
+      clear(root);
+      return;
+    }
+    const dock = getDock();
     const rect = dock?.getBoundingClientRect();
     if (!rect || rect.width <= 0 || rect.height <= 0) {
       clear(root);
@@ -116,15 +125,20 @@ export function useRoomSheetFloor(
 
   const remeasure = useEffectEvent(measure);
   useEffect(() => {
-    if (!open) return;
+    if (!open && !embedded) return;
     const viewport = window.visualViewport;
+    const host = embedded
+      ? (roomRef.current?.closest<HTMLElement>(".stage-host") ?? null)
+      : null;
     window.addEventListener("resize", remeasure);
     viewport?.addEventListener("resize", remeasure);
+    host?.addEventListener("scroll", remeasure, { passive: true });
     return () => {
       window.removeEventListener("resize", remeasure);
       viewport?.removeEventListener("resize", remeasure);
+      host?.removeEventListener("scroll", remeasure);
     };
-  }, [open]);
+  }, [open, embedded, roomRef]);
 
   useLayoutEffect(() => () => clear(document.documentElement), []);
 }
