@@ -28,6 +28,7 @@ from podcast_mcp.engines.session_timeline import (
     SessionTimeline,
     clip_media_key,
     clip_timeline_overlap_to_source,
+    map_timeline_spans_over_clips,
 )
 from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
 from podcast_mcp.engines.ungated_audio import (
@@ -604,17 +605,19 @@ def plan_retained_bleed_alignment(
                 skip(direct_id, "unsafe_phrase_boundaries")
                 return None
             phrase_start, phrase_end = complete
-            phrase_source = clip_timeline_overlap_to_source(clip, phrase_start, phrase_end)
-            if phrase_source is None:
+            playable_phrase = map_timeline_spans_over_clips(
+                [clip], [(phrase_start, phrase_end)], merge_gap=0.0
+            )
+            if not playable_phrase:
                 return None
+            phrase_source = (playable_phrase[0][0], playable_phrase[-1][1])
             transcript = project.transcript_for_source(direct_id, clip.source_id)
             if transcript is None:
                 skip(direct_id, "missing_direct_retained_phrase")
                 return None
             if any(
                 _word_has_foreign_attribution(word, direct_id)
-                and word.start < float(phrase_source[1])
-                and word.end > float(phrase_source[0])
+                and any(word.start < end and word.end > start for start, end in playable_phrase)
                 for word in transcript.words
             ):
                 skip(direct_id, "foreign_attribution_in_direct_phrase")
@@ -727,7 +730,7 @@ def plan_retained_bleed_alignment(
             skip(direct_id, "quiet_trim_would_remove_retained_word")
             return None
         source = clip_timeline_overlap_to_source(clip, old_start, old_end)
-        if source is None or phrase_source is None:
+        if source is None:
             return None
         identity = f"{direct_id}:{bleed_track.id}:{media_key}:{float(phrase_source[0]):.9f}:{float(phrase_source[1]):.9f}"
         proposal = PhraseAlignmentProposal(

@@ -1660,3 +1660,57 @@ def test_a_manual_fade_on_a_clip_ending_at_the_trim_edge_is_kept(tmp_path: Path)
     api.apply_retained_bleed_alignment(p, plan, defaults=defaults)
     kept = next(clip for clip in p.clips if clip.id == head.id)
     assert kept.fade_out_ms == 400
+
+
+@pytest.mark.parametrize("foreign_placement", ["none", "skipped", "played", "straddles"])
+def test_local_alignment_foreign_attribution_uses_playable_recording(
+    tmp_path: Path, foreign_placement: str
+) -> None:
+    project = _episode(tmp_path)
+    direct_path = tmp_path / "raw" / "direct.wav"
+    samples = _read(direct_path)
+    split = round(2.15 * RATE)
+    _write(
+        direct_path,
+        np.concatenate((samples[:split], np.zeros(round(0.08 * RATE)), samples[split:])) / 32767,
+    )
+    project.tracks[0].media.duration_sec = 6.08
+    project.clips[0] = Clip.model_validate(
+        {
+            **project.clips[0].model_dump(),
+            "source_end": 6.08,
+            "timing": {
+                "steps": [
+                    {"at": 2.15, "delta_sec": -0.08, "quiet": {"start_s": 2.15, "end_s": 2.23}}
+                ]
+            },
+        }
+    )
+    words = project.transcripts[0].words
+    for word in words[1:]:
+        word.start += 0.08
+        word.end += 0.08
+    if foreign_placement != "none":
+        start, end = {
+            "skipped": (2.16, 2.22),
+            "played": (2.24, 2.27),
+            "straddles": (2.22, 2.24),
+        }[foreign_placement]
+        words.insert(
+            1, TranscriptWord(text="foreign", start=start, end=end, dominant_track="uncertain")
+        )
+    plan = _api().plan_retained_bleed_alignment(
+        project, start_sec=0.8, end_sec=3.5, defaults=load_defaults()
+    )
+    if foreign_placement in {"played", "straddles"}:
+        assert not plan.proposals
+        assert any(row["reason"] == "foreign_attribution_in_direct_phrase" for row in plan.skipped)
+    else:
+        (proposal,) = plan.proposals
+        assert proposal.offset_sec == pytest.approx(-0.15, abs=0.002)
+        assert (
+            _api().apply_retained_bleed_alignment(project, plan, defaults=load_defaults())[
+                "applied_count"
+            ]
+            == 1
+        )
