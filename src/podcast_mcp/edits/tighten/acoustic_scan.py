@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
-from itertools import pairwise
+from itertools import chain, pairwise
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -115,15 +115,27 @@ _ACOUSTIC_RUN_PAD_SEC = 0.05
 _ACOUSTIC_MIN_CUT_SEC = 0.1
 
 
-def _acoustic_scan_gaps(
-    words: list[TranscriptWord], cfg: AcousticGapConfig
-) -> Iterator[tuple[TranscriptWord, TranscriptWord]]:
+AcousticGapPairs = Iterator[tuple[TranscriptWord, TranscriptWord]]
+
+
+def _acoustic_scan_gaps(words: list[TranscriptWord], cfg: AcousticGapConfig) -> AcousticGapPairs:
     """Adjacent live word pairs whose gap is long enough to scan."""
     for word, nxt in pairwise(words):
         if word.suppressed or nxt.suppressed or word.end <= word.start or nxt.end <= nxt.start:
             continue
         if nxt.start - word.end >= cfg.min_gap_sec:
             yield word, nxt
+
+
+def _eligible_acoustic_gaps(
+    transcript: Transcript, cfg: AcousticGapConfig
+) -> AcousticGapPairs | None:
+    """Peek at the first eligible gap and return the same read-only scan for its consumer."""
+    if not cfg.enabled or transcript.source_id is not None:
+        return None
+    gaps = _acoustic_scan_gaps(transcript.words, cfg)
+    first = next(gaps, None)
+    return None if first is None else chain((first,), gaps)
 
 
 def _flanking_speech_rms(
@@ -155,6 +167,7 @@ def _collect_acoustic_candidates(
     audio_cache: TrackAudioCache,
     occupied: HalfOpenIntervalIndex,
     *,
+    gaps: AcousticGapPairs,
     defaults: dict[str, Any],
     peers: _AcousticPeers | None = None,
     skip_counts: dict[str, int] | None = None,
@@ -168,7 +181,7 @@ def _collect_acoustic_candidates(
     """
     candidates: list[_CutCandidate] = []
     silence_ceiling = word_silence_ceiling(words, cfg.min_gap_sec)
-    for word, nxt in _acoustic_scan_gaps(words, cfg):
+    for word, nxt in gaps:
         gap_start, gap_end = word.end, nxt.start
         if _word_not_owner(word, track_id) or _word_not_owner(nxt, track_id):
             _count_skip(skip_counts, "acoustic:not_owner")
@@ -234,6 +247,7 @@ def _add_acoustic_candidates(
     transcript: Transcript,
     defaults: dict[str, Any],
     *,
+    gaps: AcousticGapPairs | None = None,
     project: EpisodeProject | None = None,
     audio_cache: TrackAudioCache | None = None,
     audio_caches: Mapping[str, TrackAudioCache] | None = None,
@@ -246,13 +260,14 @@ def _add_acoustic_candidates(
     runs decide whether a run is peer bleed, read at the pair's ``copy_lags``.
     """
     cfg = AcousticGapConfig.from_tighten(defaults.get("tighten"))
-    if transcript.source_id is not None or not cfg.enabled:
+    if gaps is None:
+        gaps = _eligible_acoustic_gaps(transcript, cfg)
+    if gaps is None:
         return candidates
     if audio_cache is None:
         # Decode failures are only logged at debug level; surface the skipped
         # scan when there was something to scan.
-        if next(_acoustic_scan_gaps(transcript.words, cfg), None) is not None:
-            _count_skip(skip_counts, "acoustic:no_audio")
+        _count_skip(skip_counts, "acoustic:no_audio")
         return candidates
     occupied = HalfOpenIntervalIndex.build(
         (c.start, c.end) for c in candidates if c.cut_kind != "pause"
@@ -263,6 +278,7 @@ def _add_acoustic_candidates(
         cfg,
         audio_cache,
         occupied,
+        gaps=gaps,
         defaults=defaults,
         peers=(
             _AcousticPeers(

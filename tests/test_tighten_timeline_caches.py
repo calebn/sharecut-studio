@@ -15,6 +15,7 @@ from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits import propose_tighten_edits
 from podcast_mcp.edits.cut_application import record_suggested_cut_speech
 from podcast_mcp.edits.cut_proof import shared_timeline_rms_caches
+from podcast_mcp.edits.tighten import acoustic_scan, propose
 from podcast_mcp.edits.tighten.propose import apply_tighten_decisions
 from podcast_mcp.engines import audio_audit
 from podcast_mcp.engines.play_audit import stem_is_fresh, stem_path, write_stem_hash
@@ -23,6 +24,7 @@ from podcast_mcp.models import (
     EditDecisionType,
     ProcessingChain,
     ProcessingEffect,
+    SourceRecording,
     TranscriptWord,
 )
 
@@ -159,3 +161,107 @@ def test_cut_speech_hears_a_gated_peers_recording_not_its_rendered_stem(tmp_path
     from_stem = cut.model_copy()
     record_suggested_cut_speech(project, from_stem, defaults=defaults)
     assert from_stem.cut_speech is None
+
+
+@pytest.mark.parametrize(
+    ("scenario", "prepares_raw", "skips"),
+    [
+        ("short", False, {}),
+        ("disabled", False, {}),
+        ("alternate", False, {}),
+        ("quiet_gaps", True, {}),
+        ("missing", True, {"acoustic:no_audio": 1}),
+    ],
+)
+@pytest.mark.parametrize("replace_existing", [True, False])
+def test_empty_proposal_only_prepares_audio_needed_for_gather(
+    tmp_path, monkeypatch, scenario, prepares_raw, skips, replace_existing
+):
+    project = bench._synthetic_filler_project(4, tmp_path)
+    defaults = load_defaults()
+    defaults["tighten"]["max_pause_sec"] = 10.0
+    for transcript in project.transcripts:
+        first = transcript.words[0].start
+        for index, word in enumerate(transcript.words):
+            word.text = f"word{index}"
+            if scenario == "short":
+                word.start = first + 0.27 * index
+                word.end = word.start + 0.25
+    if scenario == "alternate":
+        for transcript in project.transcripts:
+            source_id = f"take_{transcript.track_id}"
+            project.sources.append(
+                SourceRecording(id=source_id, path=f"raw/{transcript.track_id}.wav")
+            )
+            transcript.source_id = source_id
+    if scenario == "disabled":
+        defaults["tighten"]["acoustic_gap_filler"]["enabled"] = False
+    if scenario == "missing":
+        (tmp_path / "raw" / "guest.wav").unlink()
+    manual = EditDecision(
+        id="manual", track_id="host", start=0.1, end=0.2, reason="manual", applied=False
+    )
+    generated = manual.model_copy(update={"id": "generated", "reason": "filler:um"})
+    applied_review = generated.model_copy(
+        update={"id": "applied", "applied": True, "review_required": True}
+    )
+    project.edit_decisions = [manual, generated, applied_review]
+    expected = [manual, applied_review] if replace_existing else list(project.edit_decisions)
+    before = project.model_dump(exclude={"editorial": {"edit_decisions"}})
+
+    calls = []
+    real_raw = propose.build_track_audio_caches
+    real_stems = propose.shared_timeline_rms_caches
+
+    def raw(*args, **kwargs):
+        calls.append("raw")
+        return real_raw(*args, **kwargs)
+
+    def stems(*args, **kwargs):
+        calls.append("stems")
+        return real_stems(*args, **kwargs)
+
+    monkeypatch.setattr(propose, "build_track_audio_caches", raw)
+    monkeypatch.setattr(propose, "shared_timeline_rms_caches", stems)
+
+    proposal = propose_tighten_edits(project, defaults, replace_existing=replace_existing)
+
+    assert proposal.decisions == []
+    assert proposal.skip_counts == skips
+    assert project.edit_decisions == expected
+    assert project.model_dump(exclude={"editorial": {"edit_decisions"}}) == before
+    assert calls == (["raw"] if prepares_raw else [])
+
+
+def test_parallel_propose_keeps_primary_order_with_an_alternate_transcript(tmp_path, monkeypatch):
+    project = bench._synthetic_filler_project(12, tmp_path)
+    project.sources = [SourceRecording(id="alternate", path="raw/host.wav")]
+    alternate = project.transcripts[0].model_copy(deep=True, update={"source_id": "alternate"})
+    project.transcripts.insert(1, alternate)
+    scanned_words = []
+    real_scan_gaps = acoustic_scan._acoustic_scan_gaps
+
+    def scan_gaps(words, cfg):
+        scanned_words.append(words)
+        return real_scan_gaps(words, cfg)
+
+    monkeypatch.setattr(acoustic_scan, "_acoustic_scan_gaps", scan_gaps)
+    outcomes = []
+    for workers in (1, 4, 4):
+        attempt = project.model_copy(deep=True)
+        defaults = load_defaults()
+        defaults["performance"]["max_workers"] = workers
+        scanned_words.clear()
+
+        proposal = propose_tighten_edits(attempt, defaults)
+
+        assert len(scanned_words) == 2
+        assert {id(words) for words in scanned_words} == {
+            id(transcript.words)
+            for transcript in attempt.transcripts
+            if transcript.source_id is None
+        }
+        assert proposal.decisions
+        outcomes.append((proposal.to_payload(), attempt.model_dump()))
+
+    assert outcomes[0] == outcomes[1] == outcomes[2]
