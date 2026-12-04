@@ -9,6 +9,7 @@ from podcast_mcp.edits.join_cost_spectral import (
     _mel_filterbank,
     lpc_burg,
     lpc_to_lsf,
+    measure_spectral_side,
     mfcc_vector,
     score_spectral_join,
 )
@@ -101,3 +102,31 @@ def test_spectral_adapter_preserves_scores_and_weights() -> None:
         ("mca_join_cost", scores.mca, 0.8),
         ("weighted_spectral_join", scores.weighted, 0.9),
     ]
+
+
+def test_cached_spectral_side_retains_the_lsf_failure_score(monkeypatch) -> None:
+    from podcast_mcp.edits import join_cost_spectral as spectral
+
+    rng = np.random.default_rng(5)
+    left = rng.normal(0, 0.1, 800)
+    right = rng.normal(0, 0.2, 800)
+    weights = {
+        "mfcc_join_cost": 0.6,
+        "lsf_mahalanobis": 0.7,
+        "mca_join_cost": 0.8,
+        "weighted_spectral_join": 0.9,
+    }
+    detector = SpectralJoinDetector(left, right, 16_000, weights)
+    successful = detector.detect()
+
+    def fail_lpc(*args, **kwargs):
+        raise RuntimeError("LPC evidence unavailable")
+
+    monkeypatch.setattr(spectral, "lpc_burg", fail_lpc)
+    left_side = measure_spectral_side(left, sample_rate=16_000, from_end=True)
+    right_side = measure_spectral_side(right, sample_rate=16_000, from_end=False)
+    reused = detector.detect(sides=(left_side, right_side))
+    assert reused == detector.detect()
+    assert reused[0] == successful[0]
+    assert reused[1] == DetectorHit("lsf_mahalanobis", 0.5, 0.7, {"score": 0.5})
+    assert reused[2] == successful[2]

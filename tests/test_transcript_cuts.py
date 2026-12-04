@@ -1026,6 +1026,56 @@ def test_coalesce_keeps_pause_trims_apart_from_each_other_and_from_cuts_waiting_
     ]
 
 
+def test_coalesce_reuses_pause_speech_only_for_one_unchanged_timeline(tmp_path, monkeypatch):
+    from podcast_mcp.edits.session_air import SessionAir
+
+    proj = _project_with_media(tmp_path)
+    proj.transcripts = [
+        Transcript(
+            track_id="host",
+            words=[
+                TranscriptWord(text="first", start=0.2, end=0.3),
+                TranscriptWord(text="second", start=3.0, end=3.2),
+                TranscriptWord(text="third", start=5.0, end=5.2),
+            ],
+        )
+    ]
+    first = _pending(proj, "host", 2.0, 2.3, reason="pause:2.7s", review_required=True)
+    second = _pending(proj, "host", 4.0, 4.09, reason="pause:1.8s", review_required=True)
+    saved = [decision.model_copy(deep=True) for decision in proj.edit_decisions]
+    builds = 0
+    real_build = SessionAir._build_speaking
+
+    def count_build(air, pad):
+        nonlocal builds
+        builds += 1
+        return real_build(air, pad)
+
+    monkeypatch.setattr(SessionAir, "_build_speaking", count_build)
+    defaults = load_defaults()
+    skip_counts: dict[str, int] = {}
+    coalesce_edits(proj, defaults=defaults, skip_counts=skip_counts)
+    assert proj.edit_decisions == [first]
+    assert skip_counts == {"pause_imperceptible": 1}
+    assert builds == 1
+
+    proj.edit_decisions = saved
+    proj.transcripts.append(
+        Transcript(
+            track_id="guest",
+            words=[
+                TranscriptWord(text="here", start=3.9, end=3.95),
+                TranscriptWord(text="too", start=4.2, end=4.3),
+            ],
+        )
+    )
+    skip_counts.clear()
+    coalesce_edits(proj, defaults=defaults, skip_counts=skip_counts)
+    assert proj.edit_decisions == [first, second]
+    assert skip_counts == {}
+    assert builds == 2
+
+
 def _labelled(proj: EpisodeProject) -> list[tuple[float, float, str, bool, str]]:
     return sorted(
         (e.start, e.end, e.reason, e.review_required, e.scope) for e in proj.edit_decisions

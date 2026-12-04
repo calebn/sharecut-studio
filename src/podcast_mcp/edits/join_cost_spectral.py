@@ -22,6 +22,7 @@ from podcast_mcp.edits.join_detectors import DetectorHit
 from podcast_mcp.util.dsp import clamp01
 
 _clamp01 = clamp01
+_DEFAULT_LPC_ORDER = 16
 
 
 def _preemph(x: np.ndarray, a: float = 0.97) -> np.ndarray:
@@ -222,7 +223,7 @@ class SpectralJoinDetector:
         scores = (
             score_spectral_join(self.left, self.right, sample_rate=self.sample_rate)
             if sides is None
-            else _compare_sides(*sides, lpc_order=16)
+            else _compare_sides(*sides, lpc_order=_DEFAULT_LPC_ORDER)
         )
         return [
             DetectorHit(name, value, self.weights[name], {"score": round(value, 4)})
@@ -240,7 +241,7 @@ def score_spectral_join(
     right: np.ndarray,
     *,
     sample_rate: int,
-    lpc_order: int = 16,
+    lpc_order: int = _DEFAULT_LPC_ORDER,
 ) -> SpectralJoinScores:
     """Return 0..1 discontinuity scores for left|right splice sides."""
     return _compare_sides(
@@ -251,7 +252,7 @@ def score_spectral_join(
 
 
 def measure_spectral_side(
-    samples: np.ndarray, *, sample_rate: int, from_end: bool, lpc_order: int = 16
+    samples: np.ndarray, *, sample_rate: int, from_end: bool, lpc_order: int = _DEFAULT_LPC_ORDER
 ) -> SpectralSide:
     """Read the features of one side independently of its splice partner."""
     n = max(32, int(0.025 * sample_rate))
@@ -260,7 +261,7 @@ def measure_spectral_side(
     mfcc = mfcc_vector(frame, sample_rate)
     try:
         lsf = lpc_to_lsf(lpc_burg(frame, lpc_order))
-    except Exception:  # pragma: no cover
+    except Exception:
         lsf = None
 
     hop = max(16, n // 2)

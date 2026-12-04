@@ -73,6 +73,10 @@ Whisper word probe (#1608).
 - Automatic apply processes decisions in reverse source order through the shared ripple or track-local removal path, then archives their actual source bounds and applies join fades.
 - **Audio cache + analysis** — `propose-edits` decodes each track's raw audio once (`edits/audio_cache.py`) instead of spawning `ffmpeg` per tiny window read, gathers candidates per track (including the acoustic gap scan) and analyzes filler, pause, repetition, restart, and acoustic candidates serially by default, on threads (automatic count, capped at the CPU budget) when speaker profiles are enrolled and `performance.max_workers` is 0 or unset (only 1 forces serial there; on the synthetic benchmark project, measured on a 4-CPU cloud machine before #4544 (when auto meant threads for every project), threads lost from 150 to 2400 words, 1000 words taking 13.0 s serial vs 23.3 s on 4 threads, #2364; on the lab tape with enrolled profiles the default took 56.3 s against 130.5 s with `max_workers: 1`; an explicit N >= 2 always uses N threads), then applies decisions serially in the original order. See [docs/pipeline.md#performance](../../../docs/pipeline.md#performance).
 
+Tighten compares all tolerated splice placements using shared side measurements.
+Coalescing reuses placed-speech observations while inspecting pending pauses
+against the same clips and words. Both checks retain their existing thresholds.
+
 If cuts still sound clicky after tighten: run `fade_joins_tool` or `recommend_fades_tool` (see **podcast-audio-cleanup**).
 
 ## Track alignment
