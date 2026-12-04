@@ -13,6 +13,7 @@ from tests.relay_enroll import enable_enrollment
 from podcast_mcp.util.relay_protocol.enroll import ENROLL_PATH, RENEW_PATH
 from podcast_relay.app import create_relay_app
 from podcast_relay.notice import CONTINUE_PATH
+from podcast_relay.offline import OFFLINE_RECORD_SCRIPT_PATH
 
 
 def test_caddyfiles_allowlist_relay_prefixes() -> None:
@@ -29,10 +30,11 @@ def test_every_enrollment_path_the_relay_serves_matches_a_caddy_relay_pattern(
 ) -> None:
     enable_enrollment(monkeypatch, tmp_path)
     client = TestClient(create_relay_app())
-    served = sorted({ENROLL_PATH, RENEW_PATH, CONTINUE_PATH})
+    served = sorted({ENROLL_PATH, RENEW_PATH, CONTINUE_PATH, OFFLINE_RECORD_SCRIPT_PATH})
     assert client.get(ENROLL_PATH).status_code == 200
     assert client.post(RENEW_PATH, json={}).status_code != 404
     assert client.post(CONTINUE_PATH).status_code != 404
+    assert client.get(OFFLINE_RECORD_SCRIPT_PATH).status_code == 200
     for filename in ("Caddyfile.prod", "Caddyfile.local"):
         config = (ROOT / "deploy/relay" / filename).read_text(encoding="utf-8")
         matcher = next(line for line in config.splitlines() if "@relay path" in line)

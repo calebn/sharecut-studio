@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 import wave
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -1502,3 +1503,30 @@ def test_undo_first_land_recomputes_end_origin_after_session_2(
         c for c in ws.project.clips if c.source_id == record_source_id(sid1, 0, guest1_pid, 0)
     )
     assert g1_clip.timeline_start == pytest.approx(4.0)
+
+
+def test_recovery_bootstrap_reports_owed_segments_for_paused_take(
+    minimal_project, sample_wav, monkeypatch
+):
+    monkeypatch.delenv("PODCAST_SESSION_AUTHZ", raising=False)
+    _isolate()
+    ws = _seed(minimal_project, sample_wav)
+    room = ShareService(ws).create_record_room()
+    sid = room["session_id"]
+    svc, guest_pid = _consent_room(ws, room)
+    base = int(time.time() * 1000) + 1_000
+    svc.submit(_cmd("Start"), now_wall_ms=base)
+    svc.submit(_cmd("Pause"), now_wall_ms=base + 1_000)
+    svc.submit(_cmd("Resume"), now_wall_ms=base + 2_000)
+    svc.submit(_cmd("Stop"), now_wall_ms=base + 4_000)
+
+    ShareService(ws).revoke_room(sid)
+    minted = ShareService(ws).create_record_recovery_link(session_id=sid, participant_id=guest_pid)
+    client = TestClient(create_app())
+    boot = client.get(f"/api/rec/{minted['token']}/bootstrap")
+    assert boot.status_code == 200, boot.text
+    payload = boot.json()
+    assert payload["mode"] == "record_recovery"
+    assert len(payload["takes"]) == 1
+    assert payload["takes"][0]["take_index"] == 0
+    assert payload["takes"][0]["owed_segments"] == 2

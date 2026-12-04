@@ -8,7 +8,7 @@ from pathlib import Path
 
 _STATIC = Path(__file__).resolve().parent / "static"
 
-OFFLINE_RECORD_SCRIPT_PATH = "/_relay/static/offline-record.js"
+OFFLINE_RECORD_SCRIPT_PATH = "/api/relay/offline-record.js"
 
 
 @lru_cache(maxsize=8)

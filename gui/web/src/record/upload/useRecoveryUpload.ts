@@ -89,18 +89,26 @@ export function ackedBytesForSegment(
 }
 
 export function allRemoteTakesAcked(
-  takes: readonly { take_index: number }[],
+  takes: readonly { take_index: number; owed_segments?: number }[],
   remoteSegments: readonly SegmentAckRow[],
   participantId: string,
 ): boolean {
   if (takes.length === 0) return false;
   return takes.every((take) => {
+    const expectedCount = Math.max(1, take.owed_segments ?? 1);
     const rows = remoteSegments.filter(
       (row) =>
         row.take_index === take.take_index &&
         row.participant_id === participantId,
     );
-    return rows.length > 0 && rows.every((row) => row.file_ack === true);
+    if (rows.length === 0 || !rows.every((row) => row.file_ack === true)) {
+      return false;
+    }
+    const ackedIndices = new Set(rows.map((row) => row.segment_index));
+    for (let segIdx = 0; segIdx < expectedCount; segIdx += 1) {
+      if (!ackedIndices.has(segIdx)) return false;
+    }
+    return true;
   });
 }
 
@@ -310,7 +318,9 @@ export function useRecoveryUpload(
         const hasLocalCopy =
           complete.length > 0 ||
           recoverable.length > 0 ||
-          unrecoverable.some((seg) => seg.byteLength > 0);
+          unrecoverable.some(
+            (seg) => seg.byteLength > RECORD_UPLOAD_WAV_HEADER,
+          );
         const localSegmentCount =
           complete.length + recoverable.length + unrecoverable.length;
         return {
@@ -325,6 +335,49 @@ export function useRecoveryUpload(
       };
 
       let local = computeLocalFlags(scan.segments);
+
+      // Finalize any interrupted local segments before querying the host so
+      // recoverable OPFS WAVs have valid headers even if the host is 503/410.
+      let recoveryWriteError: string | null = null;
+      if (local.recoverable.length > 0) {
+        let recoveredAny = false;
+        for (const seg of local.recoverable) {
+          if (cancelled || !seg.plan) continue;
+          try {
+            await recoverKeeperSegment(sink, seg.wavPath, seg.plan);
+            recoveredAny = true;
+          } catch (err) {
+            if (cancelled || isAbortError(err)) return;
+            recoveryWriteError = errorMessage(err);
+          }
+        }
+        if (cancelled) return;
+        if (recoveredAny) {
+          try {
+            scan = await scanParticipantKeepers(
+              sink,
+              bootstrap.session_id,
+              bootstrap.participant_id,
+              bootstrapMaxTake,
+            );
+            local = computeLocalFlags(scan.segments);
+          } catch {
+            if (cancelled) return;
+            const alreadySaved = allRemoteTakesAcked(
+              bootstrap.takes,
+              bootstrap.uploads.segments,
+              bootstrap.participant_id,
+            );
+            setState((prev) => ({
+              ...prev,
+              phase: alreadySaved ? "saved" : "unreadable-storage",
+              etaSeconds: null,
+              errorDetail: null,
+            }));
+            return;
+          }
+        }
+      }
 
       let remote: RecordUploadStatus;
       try {
@@ -376,44 +429,16 @@ export function useRecoveryUpload(
 
       if (cancelled) return;
 
-      // Recover any interrupted local segments (capture is always settled in recovery mode).
-      if (local.recoverable.length > 0) {
-        for (const seg of local.recoverable) {
-          if (cancelled || !seg.plan) continue;
-          try {
-            await recoverKeeperSegment(sink, seg.wavPath, seg.plan);
-          } catch (err) {
-            if (cancelled || isAbortError(err)) return;
-            setState((prev) => ({
-              ...prev,
-              phase: "error",
-              hasLocalCopy: true,
-              localSegmentCount: local.localSegmentCount,
-              etaSeconds: null,
-              errorDetail: errorMessage(err),
-            }));
-            return;
-          }
-        }
-        if (cancelled) return;
-        try {
-          scan = await scanParticipantKeepers(
-            sink,
-            bootstrap.session_id,
-            bootstrap.participant_id,
-            bootstrapMaxTake,
-          );
-          local = computeLocalFlags(scan.segments);
-        } catch {
-          if (cancelled) return;
-          setState((prev) => ({
-            ...prev,
-            phase: "unreadable-storage",
-            etaSeconds: null,
-            errorDetail: null,
-          }));
-          return;
-        }
+      if (recoveryWriteError !== null && local.recoverable.length > 0) {
+        setState((prev) => ({
+          ...prev,
+          phase: "error",
+          hasLocalCopy: true,
+          localSegmentCount: local.localSegmentCount,
+          etaSeconds: null,
+          errorDetail: recoveryWriteError,
+        }));
+        return;
       }
 
       // Safely reclaim already-landed complete segments whose fingerprint matches.
@@ -491,11 +516,7 @@ export function useRecoveryUpload(
           });
           return;
         }
-        if (
-          remoteAllDone ||
-          local.complete.length > 0 ||
-          local.reclaimed.length > 0
-        ) {
+        if (remoteAllDone) {
           const allLocalBytes = local.complete.reduce(
             (sum, seg) => sum + segmentPcmBytes(seg.byteLength),
             0,
@@ -516,8 +537,8 @@ export function useRecoveryUpload(
           sentBytes: 0,
           totalBytes: 0,
           etaSeconds: null,
-          hasLocalCopy: false,
-          localSegmentCount: 0,
+          hasLocalCopy: local.hasLocalCopy,
+          localSegmentCount: local.localSegmentCount,
           errorDetail: null,
         });
         return;
@@ -705,9 +726,24 @@ export function useRecoveryUpload(
         }
 
         if (cancelled || pausedRef.current) return;
-        if (allVerified) {
+        const verifiedAllRemote = allRemoteTakesAcked(
+          bootstrap.takes,
+          verified.segments,
+          bootstrap.participant_id,
+        );
+        if (allVerified && verifiedAllRemote) {
           setState({
             phase: "saved",
+            sentBytes: totalBytes,
+            totalBytes,
+            etaSeconds: null,
+            hasLocalCopy: false,
+            localSegmentCount: 0,
+            errorDetail: null,
+          });
+        } else if (allVerified) {
+          setState({
+            phase: "different-browser",
             sentBytes: totalBytes,
             totalBytes,
             etaSeconds: null,

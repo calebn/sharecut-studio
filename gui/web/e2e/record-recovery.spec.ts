@@ -45,7 +45,7 @@ function buildOfflineRelayHtml(): string {
     )
     .replace(
       "__SCRIPT__",
-      '<script src="/_relay/static/offline-record.js" defer></script>',
+      '<script src="/api/relay/offline-record.js" defer></script>',
     );
 }
 
@@ -488,7 +488,7 @@ test.describe("guest post-session recovery UX", () => {
     let studioOnline = false;
     let reloadedToSpa = false;
 
-    await page.route("**/_relay/static/offline-record.js", (route) =>
+    await page.route("**/api/relay/offline-record.js", (route) =>
       route.fulfill({
         status: 200,
         contentType: "application/javascript; charset=utf-8",
@@ -564,13 +564,61 @@ test.describe("guest post-session recovery UX", () => {
     );
 
     await page.goto("/");
-    await seedOpfsKeeper(page, {
-      sessionId: "sess-rec-1",
-      takeIndex: 0,
-      participantId: "p_guest",
-      segmentIndex: 0,
-      pcmBytes: 48_000 + PCM_WAV_HEADER_BYTES,
-    });
+    // Seed BOTH a 44-byte header-only empty WAV (in another session, must be
+    // ignored) and an unfinalized mid-take crash WAV (dataSize=0 + 48001 PCM bytes).
+    await page.evaluate(
+      async ({ rootName, zeroHeader }) => {
+        const root = await navigator.storage.getDirectory();
+        const opfsRoot = await root.getDirectoryHandle(rootName, {
+          create: true,
+        });
+
+        let emptyDir = opfsRoot;
+        for (const part of ["sess-empty-header", "0", "p_guest"]) {
+          emptyDir = await emptyDir.getDirectoryHandle(part, { create: true });
+        }
+        const emptyHandle = await emptyDir.getFileHandle("0.wav", {
+          create: true,
+        });
+        const emptyStream = await emptyHandle.createWritable();
+        await emptyStream.write(new Uint8Array(zeroHeader));
+        await emptyStream.close();
+
+        let dir = opfsRoot;
+        for (const part of ["sess-rec-1", "0", "p_guest"]) {
+          dir = await dir.getDirectoryHandle(part, { create: true });
+        }
+        const crashWav = new Uint8Array(zeroHeader.length + 48_001);
+        crashWav.set(zeroHeader, 0);
+        crashWav[44] = 42;
+        crashWav[45] = 7;
+        const crashHandle = await dir.getFileHandle("0.wav", { create: true });
+        const crashStream = await crashHandle.createWritable();
+        await crashStream.write(crashWav);
+        await crashStream.close();
+
+        const pendingMeta = {
+          sessionId: "sess-rec-1",
+          takeIndex: 0,
+          participantId: "p_guest",
+          segmentIndex: 0,
+          sampleRate: 48000,
+          joinOffsetMs: 0,
+          samplesWritten: 0,
+          complete: false,
+        };
+        const metaHandle = await dir.getFileHandle("0.json", { create: true });
+        const metaStream = await metaHandle.createWritable();
+        await metaStream.write(JSON.stringify(pendingMeta, null, 2));
+        await metaStream.close();
+      },
+      {
+        rootName: KEEPER_OPFS_ROOT,
+        zeroHeader: Array.from(
+          pcmWavHeader(0, KEEPER_SAMPLE_RATE, KEEPER_CHANNELS),
+        ),
+      },
+    );
 
     await page.goto(`/rec/${token}`);
     await expect(
@@ -582,6 +630,8 @@ test.describe("guest post-session recovery UX", () => {
     await expect(
       page.getByText("Waiting for host to come online"),
     ).toBeVisible();
+    // Only the real crash WAV is counted; the 44-byte header-only file is ignored.
+    await expect(page.getByText(/1 full-quality recording/)).toBeVisible();
     await expectReadingSurfaceAxeClean(page);
 
     const downloadPromise = page.waitForEvent("download");
@@ -590,6 +640,30 @@ test.describe("guest post-session recovery UX", () => {
     expect(download.suggestedFilename()).toMatch(
       /^full-quality-take-1-segment-1\.wav$/,
     );
+    const downloadedPath = await download.path();
+    expect(downloadedPath).toBeTruthy();
+    const exportedBytes = readFileSync(downloadedPath!);
+    expect(exportedBytes.byteLength).toBe(PCM_WAV_HEADER_BYTES + 48_000);
+    const exportedView = new DataView(
+      exportedBytes.buffer,
+      exportedBytes.byteOffset,
+      exportedBytes.byteLength,
+    );
+    expect(exportedView.getUint32(4, true)).toBe(36 + 48_000);
+    expect(exportedView.getUint32(40, true)).toBe(48_000);
+
+    // Confirm OPFS 0.wav was NOT mutated by the read-only offline export.
+    const opfsDataSize = await page.evaluate(async (rootName) => {
+      const root = await navigator.storage.getDirectory();
+      let dir = await root.getDirectoryHandle(rootName);
+      for (const part of ["sess-rec-1", "0", "p_guest"]) {
+        dir = await dir.getDirectoryHandle(part);
+      }
+      const file = await (await dir.getFileHandle("0.wav")).getFile();
+      const head = await file.slice(0, 44).arrayBuffer();
+      return new DataView(head).getUint32(40, true);
+    }, KEEPER_OPFS_ROOT);
+    expect(opfsDataSize).toBe(0);
 
     // Bring Studio back online -> offline-record.js polls bootstrap (200) and reloads into SPA.
     studioOnline = true;
