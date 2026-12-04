@@ -199,6 +199,37 @@ describe("ReviewStage", () => {
     }
   });
 
+  it("keeps a confirm armed and closes the phone queue sheet when Escape lands before sheet focus moves", () => {
+    const raf = vi
+      .spyOn(window, "requestAnimationFrame")
+      .mockImplementation(() => 1);
+    try {
+      const { press } = setup({ layout: "phone", initialItems: QUEUE_ITEMS });
+      press("Enter");
+      expect(
+        screen.getByRole("button", { name: "Cut anyway" }),
+      ).toBeInTheDocument();
+      const trigger = screen.getByRole("button", { name: /^\d+ of \d+$/ });
+      act(() => {
+        trigger.focus();
+        fireEvent.click(trigger);
+      });
+      expect(
+        screen.getByRole("dialog", { name: "Review queue" }),
+      ).toBeInTheDocument();
+      expect(trigger).toHaveFocus();
+      act(() => {
+        fireEvent.keyDown(trigger, { key: "Escape" });
+      });
+      expect(screen.queryByRole("dialog", { name: "Review queue" })).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Cut anyway" }),
+      ).toBeInTheDocument();
+    } finally {
+      raf.mockRestore();
+    }
+  });
+
   it("does not decide again while a key is held", () => {
     const { decided, press } = setup();
     press("Enter");
@@ -1986,6 +2017,9 @@ describe("gated Find more Check the transcript under filters", () => {
         name: "Check the transcript before cutting",
       }),
     ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Mark as checked" }),
+    ).toHaveFocus();
 
     await user.click(screen.getByRole("button", { name: "Mark as checked" }));
     expect(
@@ -2023,6 +2057,9 @@ describe("gated Find more Check the transcript under filters", () => {
         name: "Check the transcript before cutting",
       }),
     ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Mark as checked" }),
+    ).toHaveFocus();
 
     await user.click(screen.getByRole("button", { name: "Mark as checked" }));
     expect(

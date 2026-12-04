@@ -464,6 +464,9 @@ test("a Find more refused by the unchecked transcript says so plainly and Check 
           name: "Check the transcript before cutting",
         }),
       ).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Mark as checked", exact: true }),
+      ).toBeFocused();
     },
     undefined,
     queueProject,
@@ -682,6 +685,42 @@ test.describe("the card Review opens on", () => {
         ).toBeVisible();
         await expect(page.locator(".rv-check[data-selected]")).toHaveCount(0);
         await expect(selectedRow(page)).toHaveCount(1);
+      },
+      undefined,
+      queueProject,
+    );
+  });
+
+  test("renders an unselected Check row visually distinct from a selected Check row", async ({
+    page,
+  }) => {
+    await withShareableProject(
+      async (projectPath) => {
+        await openQueue(page, projectPath);
+        await expect(page.locator(".rv-check[data-selected]")).toHaveCount(1);
+        const checkStyle = () =>
+          page.locator(".rv-check").evaluate((el) => {
+            const status = el.querySelector<HTMLElement>(".sys-status");
+            const elStyle = getComputedStyle(el);
+            const statusStyle = status ? getComputedStyle(status) : null;
+            return {
+              selected: el.hasAttribute("data-selected"),
+              wrapBg: elStyle.backgroundColor,
+              wrapShadow: elStyle.boxShadow,
+              statusBg: statusStyle?.backgroundColor ?? "",
+              statusBorderLeft: statusStyle?.borderLeftColor ?? "",
+            };
+          });
+        const selected = await checkStyle();
+        expect(selected.selected).toBe(true);
+
+        await page.locator(".sys-queue-main", { hasText: "0:02" }).click();
+        await expect(page.locator(".rv-check[data-selected]")).toHaveCount(0);
+        const unselected = await checkStyle();
+        expect(unselected.selected).toBe(false);
+        expect(unselected.statusBg).not.toBe(selected.wrapBg);
+        expect(unselected.statusBorderLeft).not.toBe(selected.statusBorderLeft);
+        expect(unselected.wrapShadow).not.toBe(selected.wrapShadow);
       },
       undefined,
       queueProject,

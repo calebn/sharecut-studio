@@ -21,7 +21,7 @@ import { SystemIcon } from "../system/SystemIcon";
 import { hasCutsSaved, type TimeRange } from "../system/seconds";
 import { Button } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
-import { menuOpen } from "../ui/modalGate";
+import { overlayOpen } from "../ui/modalGate";
 import { useResizeObserver } from "../ui/useResizeObserver";
 import { stepUndecided } from "./advance";
 import { ContextStrip } from "./ContextStrip";
@@ -32,6 +32,7 @@ import {
   ReviewQueue,
 } from "./ReviewQueue";
 import { reviewCompletenessOf } from "./reviewCompleteness";
+import { CHECK_ID } from "./reviewItems";
 import { inMenu, stageActionFor } from "./reviewKeys";
 import {
   attentionVisible,
@@ -186,6 +187,7 @@ export function ReviewStage({
   const [pending, setPending] = useState<Pending | null>(null);
   const [waived, setWaived] = useState(false);
   const [focusGate, setFocusGate] = useState(0);
+  const [focusCheck, setFocusCheck] = useState(0);
   const [sheetOpen, setSheetOpen] = useState(false);
   const phone = layout === "phone";
   useEffect(() => {
@@ -283,6 +285,18 @@ export function ReviewStage({
         ?.focus();
   }, [focusGate]);
 
+  useEffect(() => {
+    if (!focusCheck) return;
+    const card = root.current?.querySelector<HTMLElement>(
+      ".rv-card .sys-decision",
+    );
+    (
+      card?.querySelector<HTMLElement>(".sys-actions button.primary") ??
+      card?.querySelector<HTMLElement>("button:not([disabled])") ??
+      root.current
+    )?.focus();
+  }, [focusCheck]);
+
   const keep = (id: string) => {
     if (
       canDecide &&
@@ -361,12 +375,12 @@ export function ReviewStage({
   };
 
   const handleKey = useEffectEvent((event: KeyboardEvent) => {
+    if (sheetOpen || overlayOpen()) return;
     if (
       event.key === "Escape" &&
       armed &&
       !isTypingTarget(event.target) &&
-      !inMenu(event.target) &&
-      !menuOpen()
+      !inMenu(event.target)
     ) {
       event.preventDefault();
       event.stopPropagation();
@@ -552,6 +566,11 @@ export function ReviewStage({
         onSelect={(id) => {
           onSelect(id);
           setSheetOpen(false);
+        }}
+        onOpenCheck={() => {
+          onSelect(CHECK_ID);
+          setSheetOpen(false);
+          setFocusCheck((n) => n + 1);
         }}
         onPlayComment={onPlayComment}
         onVerb={verb}

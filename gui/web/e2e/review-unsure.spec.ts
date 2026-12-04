@@ -90,3 +90,48 @@ test("unsure words: Looks right, Undo, Fix text, and the last word closes the ch
     unsureProject,
   );
 });
+
+test("fixing the last unsure word closes the check and Undo reopens it on the server", async ({
+  page,
+}) => {
+  await withShareableProject(
+    async (projectPath) => {
+      await openQueue(page, projectPath);
+      const stage = page.locator(".rv-stage");
+      await expect(words(page)).toHaveCount(2);
+
+      await words(page).filter({ hasText: "hamlet" }).click();
+      await stage.getByRole("button", { name: "Looks right" }).click();
+      await expect(words(page)).toHaveCount(1);
+
+      await words(page).filter({ hasText: "uncle" }).click();
+      await stage.getByRole("button", { name: "Fix text" }).click();
+      await stage
+        .getByRole("textbox", { name: /^Corrected text for/ })
+        .fill("Uncle");
+      await stage.getByRole("button", { name: "Save" }).click();
+      await expect(toast(page).getByText(/^Fixed/)).toBeVisible();
+      await expect(
+        page.getByText("Check the transcript before cutting", { exact: true }),
+      ).toHaveCount(0);
+
+      await toast(page).getByRole("button", { name: /undo/i }).click();
+      await expect(
+        page
+          .getByRole("region", { name: "Checks" })
+          .getByText("Check the transcript before cutting", { exact: true }),
+      ).toBeVisible();
+      await expect(words(page)).toHaveCount(1);
+      await expect
+        .poll(async () => {
+          const response = await page.request.get(
+            `/api/transcript/refine/status?path=${encodeURIComponent(projectPath)}`,
+          );
+          return (await response.json()).status;
+        })
+        .toBe("pending");
+    },
+    undefined,
+    unsureProject,
+  );
+});

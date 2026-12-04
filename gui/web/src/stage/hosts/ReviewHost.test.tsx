@@ -1832,6 +1832,81 @@ describe("Review host undo of the transcript check", () => {
     expect(server.status).toBe("pending");
   });
 
+  it("reopens the transcript check on the server when undoing a Fix on the last unsure word", async () => {
+    server.status = "pending";
+    server.words = [
+      { text: "uncle", unsure: true, at: 5, listed: true },
+      { text: "gnu", unsure: true, at: 10, listed: true },
+    ];
+    mount([]);
+    await checks();
+    await userEvent.click(
+      within(screen.getByRole("region", { name: "Unsure words" })).getByRole(
+        "button",
+        { name: /uncle/ },
+      ),
+    );
+    press("Enter");
+    await waitFor(() => expect(sent("CorrectTranscriptWord")).toHaveLength(1));
+
+    await userEvent.click(screen.getByRole("button", { name: "Fix text" }));
+    const field = screen.getByRole("textbox", { name: /^Corrected text for/ });
+    await userEvent.clear(field);
+    await userEvent.type(field, "Gnu");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(order).toContain("done"));
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: "Checks" })).toBeNull(),
+    );
+
+    await userEvent.click(await undoButton());
+    await waitFor(() => expect(reopens).toHaveLength(1));
+    expect(order.slice(-2)).toEqual(["UndoHistory", "reopen"]);
+    expect(reopens[0]).toEqual({
+      path: PATH,
+      expected_status: "done",
+      expected_updated_at: "done-at",
+    });
+    await checks();
+    expect(server.status).toBe("pending");
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("region", { name: "Unsure words" })).getByRole(
+          "button",
+          { name: /gnu/ },
+        ),
+      ).toBeVisible(),
+    );
+  });
+
+  it("reopens the transcript check on the server when undoing Looks right on the last unsure word", async () => {
+    server.status = "pending";
+    server.words = [{ text: "gnu", unsure: true, at: 10, listed: true }];
+    mount([]);
+    await checks();
+    await userEvent.click(
+      within(screen.getByRole("region", { name: "Unsure words" })).getByRole(
+        "button",
+        { name: /gnu/ },
+      ),
+    );
+    press("Enter");
+    await waitFor(() => expect(order).toContain("done"));
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: "Checks" })).toBeNull(),
+    );
+
+    await userEvent.click(await undoButton());
+    await waitFor(() => expect(reopens).toHaveLength(1));
+    expect(reopens[0]).toEqual({
+      path: PATH,
+      expected_status: "done",
+      expected_updated_at: "done-at",
+    });
+    await checks();
+    expect(server.status).toBe("pending");
+  });
+
   it("says the check changed and restores nothing when Undo of Mark as checked meets a moved gate", async () => {
     await markChecked();
     server.reopenMoved = true;
