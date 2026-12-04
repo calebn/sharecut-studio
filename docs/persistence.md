@@ -36,8 +36,9 @@ workers, subprocesses, or response streams release their ownership. Threads that
 run synchronous child work borrow the parent's ownership. Queued work reserves a
 lease before publication and releases it on completion or cancellation.
 
-The authority lives outside the episode. Windows uses the account's Local AppData
-known folder, and desktop POSIX uses the effective user's account-database home.
+The authority lives outside the episode. Windows uses AppData/Local under the OS
+account profile identified by the process token. Desktop POSIX uses the effective
+user's account-database home.
 The platform app container uses its account-local application support location.
 The root never depends on `PODCAST_CONFIG_DIR` or individual CLI, MCP, or Studio
 configuration. Each canonical absolute workspace directory has a persistent

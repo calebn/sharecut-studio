@@ -260,6 +260,27 @@ def _default_env(patch_env: pytest.MonkeyPatch, name: str, value: str) -> None:
         patch_env.setenv(name, value)
 
 
+def _isolate_workspace_authority(root: Path, patch_env: pytest.MonkeyPatch) -> None:
+    from podcast_mcp.util import workspace_admission
+
+    authority = root / "workspace-authority"
+    authority.mkdir()
+    patch_env.setattr(workspace_admission, "_authority_root", lambda: authority)
+
+    # Bare CLI subprocesses and multiprocessing spawn do not run pytest fixtures.
+    bootstrap = root / "python-bootstrap"
+    bootstrap.mkdir()
+    (bootstrap / "sitecustomize.py").write_text(
+        "from pathlib import Path\n"
+        "from podcast_mcp.util import workspace_admission\n"
+        f"workspace_admission._authority_root = lambda: Path({str(authority)!r})\n",
+        encoding="utf-8",
+    )
+    previous = os.environ.get("PYTHONPATH")
+    paths = [str(bootstrap), previous] if previous else [str(bootstrap)]
+    patch_env.setenv("PYTHONPATH", os.pathsep.join(paths))
+
+
 def _enter_session_home() -> tuple[Path, pytest.MonkeyPatch]:
     """Point HOME at an empty folder before any test module is imported.
 
@@ -290,6 +311,7 @@ def _enter_session_home() -> tuple[Path, pytest.MonkeyPatch]:
         patch_env.setenv("HF_HOME", str(state / "huggingface"))
     patch_env.setenv("HOME", str(home))
     patch_env.setenv("USERPROFILE", str(home))
+    _isolate_workspace_authority(root, patch_env)
 
     def _leave() -> None:
         patch_env.undo()
