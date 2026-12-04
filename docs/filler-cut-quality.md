@@ -36,8 +36,12 @@ Implementation: `edits/tighten/` (`lexicon`, `repeats`, `acoustic_scan`, `collec
 
 `edits/cut_safety.py` owns breath protection, peer-speech disposition and proposed-join
 assessment; `edits/cut_placement.py` owns source-placement checks and original-recording
-pad eligibility. `edits/cut_application.py` is the only direct caller of `inspect_source_remove_placement`, with the read-only `edits/timeline_span.py` preview projection as the recorded exception; `inspect_source_remove` and `require_source_remove` live in `cut_application.py` and are still called from `decisions`, `transcript_cuts` and `tighten/apply` (#1813). The
-measurement modules retain PCM, level, word, and join measurements. The owner checks
+pad eligibility. Only `edits/cut_application.py` and the read-only projection in
+`edits/timeline_span.py` call `inspect_source_remove_placement` directly. Preview and
+audition share that projection. `inspect_source_remove` and `require_source_remove`
+live in `cut_application.py` and are still called from `decisions`,
+`transcript_cuts` and `tighten/apply` (#1813). The measurement modules retain PCM,
+level, word, and join measurements. The owner checks
 physical recording identity, once-only source occurrences, registered beds, and pad
 receipts. `source_removals` and `fillers` consume those results without forwarding
 implementations. General `SessionTimeline` geometry remains independent.
