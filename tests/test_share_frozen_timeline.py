@@ -21,8 +21,10 @@ from aligned_share_world import MOODY, UNCLE, AlignedShareWorld, build_aligned_s
 from guest_helpers import mcp_ok, mcp_refusal
 from podcast_mcp.gui import assembler
 from podcast_mcp.models import load_project
+from podcast_mcp.project.io import RETIRED_PROJECT_FILENAME
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration.frozen_view import ShareFrozenState, frozen_snapshot_for
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.review_versions import (
     review_artifacts_dir,
@@ -30,6 +32,7 @@ from podcast_mcp.services.collaboration.review_versions import (
 )
 from podcast_mcp.services.collaboration.share import ShareService, share_project_view
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
+from podcast_mcp.util.workspace_admission import StaleWorkspaceError, exclusive_relocation
 
 FROZEN = "frozen_review_view"
 
@@ -612,6 +615,15 @@ def test_follow_latest_audio_honors_v_version_key_and_rejects_bad_keys(world, tm
         assert res.status_code == 200, (query, res.text)
         assert _sha256(res.content) == expected_sha
 
+    older = version_audio_path(load_project(world.path), v1.id).read_bytes()
+    ranged = world.client.get(
+        f"/api/review/{follow}/daw/audio",
+        params={"kind": "premix", "v": v1.id},
+        headers={"Range": "bytes=44-107"},
+    )
+    assert ranged.status_code == 206
+    assert ranged.content == older[44:108]
+
     for bad_v in ("unknown-version", "../other", "a/b", "v1.wav", "", "x\\y"):
         res = world.client.get(
             f"/api/review/{follow}/daw/audio", params={"kind": "premix", "v": bad_v}
@@ -904,6 +916,37 @@ def test_frozen_ws_strips_host_live_presence_while_editor_receives_it(world):
                 for row in frame.get("clients") or []:
                     if row.get("client_id") == "host-browser-1":
                         _assert_host_client_stripped(row)
+
+
+def test_frozen_workspace_refresh_refuses_a_reused_path(world, tmp_path):
+    old = ProjectWorkspace.open(world.path)
+    source = old.project.workspace_ref
+    assert source is not None
+    row = {
+        "capabilities": capabilities_for_role("viewer"),
+        "review_version_id": _version_id(world),
+        "follow_latest": True,
+    }
+    state = ShareFrozenState(row, old)
+    assert state.is_frozen()
+
+    dest = tmp_path / "relocated"
+    with exclusive_relocation(source, dest) as relocation:
+        source.path.rename(dest)
+        with relocation.episode_at(dest):
+            pass
+    with write_grant(WriteGrantKind.DISPATCHER):
+        replacement = ProjectWorkspace.create_new(source.path, name="Replacement")
+    assert state.is_frozen()
+    retired = replacement.path.with_name(RETIRED_PROJECT_FILENAME)
+    original = replacement.path.read_bytes()
+    replacement.path.rename(retired)
+
+    assert state.is_frozen()
+    with pytest.raises(StaleWorkspaceError):
+        frozen_snapshot_for(row, old)
+    assert retired.read_bytes() == original
+    assert not replacement.path.exists()
 
 
 def test_follow_latest_ws_evaluates_frozen_dynamically_without_reconnect(world):
