@@ -14369,6 +14369,24 @@
               "title": "Rerender",
               "type": "boolean"
             }
+          },
+          {
+            "description": "Published review version id for frozen premix or review audio.",
+            "in": "query",
+            "name": "v",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Published review version id for frozen premix or review audio.",
+              "title": "V"
+            }
           }
         ],
         "responses": {

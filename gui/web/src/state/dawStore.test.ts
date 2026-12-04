@@ -1321,4 +1321,17 @@ describe("dawStore frozenReview", () => {
     useDawStore.getState().hydrate("/tmp/ep.project.json", null);
     expect(useDawStore.getState().frozenReview).toBe(false);
   });
+
+  it("keeps playheadSec finite when an agent snapshot strips playhead_sec", () => {
+    useDawStore.getState().hydrate("share:tok", minimalProject());
+    useDawStore.getState().setPlayheadSec(14);
+    useDawStore.getState().applyAgentSession(
+      agentSession({
+        origin: "agent",
+        last_role: "agent",
+        playhead_sec: null as unknown as number,
+      }),
+    );
+    expect(useDawStore.getState().playheadSec).toBe(14);
+  });
 });

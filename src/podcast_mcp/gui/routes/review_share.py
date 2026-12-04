@@ -8,6 +8,7 @@ import json
 import logging
 import re
 import secrets
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlparse
@@ -64,6 +65,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import (
     CAP_VIEW,
     SHARE_KIND_REVIEW,
+    ShareFrozenState,
     episode_peaks,
     frozen_guest_document_state,
     frozen_guest_event,
@@ -413,13 +415,17 @@ def get_daw_audio(
     kind: str = Query("premix"),
     track_id: str | None = Query(None),
     rerender: bool = Query(False),
+    v: str | None = Query(
+        None,
+        description="Published review version id for frozen premix or review audio.",
+    ),
 ):
     """Guest DAW audio - kind whitelist; ``rerender`` is always rejected."""
     _check_token(token)
     if rerender:
         raise coded_http_error(403, "rerender not allowed for shares", code="rerender_not_allowed")
     with guest_boundary(log, "review request"):
-        path = share_daw_audio_path(token, kind=kind, track_id=track_id)
+        path = share_daw_audio_path(token, kind=kind, track_id=track_id, requested_version_id=v)
     return _audio_file_response(
         token,
         path,
@@ -863,10 +869,15 @@ def _recheck_review_ws(websocket: WebSocket, token: str) -> bool | GuestWsClose:
     return resolved if isinstance(resolved, GuestWsClose) else True
 
 
-def _guest_session_frame(event: dict[str, Any], *, guest_client_id: str) -> dict[str, Any]:
+def _guest_session_frame(
+    event: dict[str, Any], *, guest_client_id: str, frozen: bool = False
+) -> dict[str, Any]:
     """Sanitize and tag one session-plane event (a hub event, or a direct ``RosterRequest``
     reply) for the guest wire: adds ``plane`` / the guest's assigned ``client_id``."""
-    return sanitize_guest_session_event({**event, "plane": "session", "client_id": guest_client_id})
+    return sanitize_guest_session_event(
+        {**event, "plane": "session", "client_id": guest_client_id},
+        frozen=frozen,
+    )
 
 
 @dataclass
@@ -894,6 +905,7 @@ def _handle_guest_presence_frame(
     share_id: str,
     websocket: WebSocket,
     malformed: int,
+    is_frozen: Callable[[], bool] | None = None,
 ) -> GuestFrameResult:
     """Parse one guest inbound frame (``Presence`` or ``RosterRequest``)."""
     if len(text) > GUEST_FRAME_MAX_BYTES:
@@ -921,7 +933,11 @@ def _handle_guest_presence_frame(
         # socket's ``host:{client_id}``), so a reconnect does not reset the budget.
         if not ws_roster_request_allowed(f"guest:{guest_client_id}"):
             return GuestFrameResult(seq, malformed, None)
-        reply = _guest_session_frame(session_svc.roster_event(), guest_client_id=guest_client_id)
+        reply = _guest_session_frame(
+            session_svc.roster_event(),
+            guest_client_id=guest_client_id,
+            frozen=is_frozen() if is_frozen is not None else False,
+        )
         return GuestFrameResult(seq, malformed, None, reply=reply)
     try:
         _, seq = apply_ws_client_message(
@@ -1004,7 +1020,8 @@ async def daw_ws(
         q_progress = progress_hub.subscribe(token, loop)
         # After subscribe, before the hello snapshots (#695): a foreign write in between
         # is in the snapshots or published by the watcher.
-        frozen = await run_in_threadpool(frozen_snapshot_for, row, ws_proj) is not None
+        frozen_state = ShareFrozenState(row, ws_proj)
+        await run_in_threadpool(frozen_snapshot_for, row, ws_proj)
         async with cross_process_lease(ws_proj):
             session_svc = await run_in_threadpool(SessionSyncService, ws_proj.project)
             doc_svc = await run_in_threadpool(DocumentSyncService, ws_proj)
@@ -1032,7 +1049,8 @@ async def daw_ws(
                     "plane": "session",
                     "client_id": guest_client_id,
                     "snapshot": sanitize_guest_session_snapshot(
-                        await run_in_threadpool(session_svc.snapshot)
+                        await run_in_threadpool(session_svc.snapshot),
+                        frozen=await run_in_threadpool(frozen_state.is_frozen),
                     ),
                 }
             )
@@ -1056,8 +1074,13 @@ async def daw_ws(
                         event = await q_session.get()
                         if is_own_presence_echo(event, guest_client_id):
                             continue
+                        frozen_now = await run_in_threadpool(frozen_state.is_frozen)
                         await guard.send_json(
-                            _guest_session_frame(event, guest_client_id=guest_client_id)
+                            _guest_session_frame(
+                                event,
+                                guest_client_id=guest_client_id,
+                                frozen=frozen_now,
+                            )
                         )
                 except asyncio.CancelledError:
                     raise
@@ -1072,7 +1095,8 @@ async def daw_ws(
                 try:
                     while True:
                         event = await q_doc.get()
-                        shown = frozen_guest_event(event) if frozen else event
+                        frozen_now = await run_in_threadpool(frozen_state.is_frozen)
+                        shown = frozen_guest_event(event) if frozen_now else event
                         await guard.send_json(sanitize_guest_document_event(shown, viewer=viewer))
                 except asyncio.CancelledError:
                     raise
@@ -1104,6 +1128,7 @@ async def daw_ws(
                     share_id=share_id,
                     websocket=websocket,
                     malformed=guard.malformed,
+                    is_frozen=frozen_state.is_frozen,
                 )
                 seq, guard.malformed = result.seq, result.malformed
                 if result.reply is not None:

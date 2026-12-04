@@ -1957,6 +1957,90 @@ def test_sanitize_guest_session_event_passes_presence() -> None:
     assert out["type"] == "Presence"
 
 
+def test_sanitize_guest_session_frozen_strips_host_presence_only() -> None:
+    from copy import deepcopy
+
+    from podcast_mcp.services.collaboration.share import (
+        sanitize_guest_session_event,
+        sanitize_guest_session_snapshot,
+    )
+
+    raw_snap = {
+        "playhead_sec": 12.5,
+        "selection": {"kind": "clip", "id": "c1", "track_id": "host"},
+        "agent_selection_seq": 7,
+        "fields": {
+            "playhead_sec": {"value": 12.5, "server_seq": 2},
+            "selection": {"value": {"kind": "clip", "id": "c1"}, "server_seq": 3},
+            "audition_mode": {"value": "mix", "server_seq": 1},
+        },
+        "clients": [
+            {
+                "client_id": "host-1",
+                "role": "viewer",
+                "playhead_sec": 12.5,
+                "meta": {
+                    "display_name": "Host",
+                    "selection": {"kind": "clip", "id": "c1"},
+                    "transport": {"playing": True, "playhead_sec": 12.5, "rate": 1.0},
+                    "cursor": {"t_sec": 3.0},
+                },
+            },
+            {
+                "client_id": "guest-abc-1",
+                "role": "viewer",
+                "playhead_sec": 4.25,
+                "meta": {
+                    "display_name": "Guest",
+                    "selection": {"kind": "comment", "id": "cm1"},
+                    "transport": {"playing": False, "playhead_sec": 4.25, "rate": 1.0},
+                },
+            },
+        ],
+    }
+    snap_before = deepcopy(raw_snap)
+    frozen_snap = sanitize_guest_session_snapshot(raw_snap, frozen=True)
+    assert raw_snap == snap_before
+    assert frozen_snap["playhead_sec"] is None
+    assert frozen_snap["selection"] is None
+    assert frozen_snap["agent_selection_seq"] == 0
+    assert list(frozen_snap["fields"].keys()) == ["audition_mode"]
+    host_row, guest_row = frozen_snap["clients"]
+    assert host_row["playhead_sec"] is None
+    assert host_row["meta"]["display_name"] == "Host"
+    assert host_row["meta"]["cursor"] == {"t_sec": 3.0}
+    assert "selection" not in host_row["meta"]
+    assert "transport" not in host_row["meta"]
+    assert guest_row["playhead_sec"] == 4.25
+    assert guest_row["meta"]["selection"] == {"kind": "comment", "id": "cm1"}
+
+    delta_event = {
+        "type": "PresenceDelta",
+        "author_client_id": "host-1",
+        "changes": {
+            "last_seen_ns": 999,
+            "playhead_sec": 20.0,
+            "meta": {
+                "display_name": "Host",
+                "selection": {"kind": "clip", "id": "c2"},
+                "transport": {"playing": True, "playhead_sec": 20.0, "rate": 1.0},
+            },
+        },
+        "roster_version": 5,
+    }
+    clean_delta = sanitize_guest_session_event(delta_event, frozen=True)
+    assert "playhead_sec" not in clean_delta["changes"]
+    assert clean_delta["changes"]["meta"] == {"display_name": "Host"}
+
+    guest_delta = {
+        "type": "PresenceDelta",
+        "author_client_id": "guest-abc-1",
+        "changes": {"last_seen_ns": 1000, "playhead_sec": 8.0},
+        "roster_version": 5,
+    }
+    assert sanitize_guest_session_event(guest_delta, frozen=True)["changes"]["playhead_sec"] == 8.0
+
+
 def test_guest_restricted_origin_helper(monkeypatch) -> None:
     from podcast_mcp.gui.routes.review_share import guest_restricted_origin_allowed
 
