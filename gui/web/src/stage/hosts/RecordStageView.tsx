@@ -229,23 +229,25 @@ export function RecordStageView({
     >
       {room ? (
         <>
-          <div className="stage-host-record-notices" aria-live="polite">
-            {notices.map(({ text, action }) => (
-              <p key={text} className="stage-host-note">
-                {text}
-                {action ? (
-                  <Button onClick={action.onClick}>{action.label}</Button>
-                ) : null}
-              </p>
-            ))}
-            {srNotes.map(({ key, text }) => (
-              <p key={key} className="sr-only">
-                {text}
-              </p>
-            ))}
-            {storage}
+          <div className="stage-host-record-live">
+            <div className="stage-host-record-notices" aria-live="polite">
+              {notices.map(({ text, action }) => (
+                <p key={text} className="stage-host-note">
+                  {text}
+                  {action ? (
+                    <Button onClick={action.onClick}>{action.label}</Button>
+                  ) : null}
+                </p>
+              ))}
+              {srNotes.map(({ key, text }) => (
+                <p key={key} className="sr-only">
+                  {text}
+                </p>
+              ))}
+              {storage}
+            </div>
+            <RoomView {...room} embedded alertsInFrame />
           </div>
-          <RoomView {...room} embedded alertsInFrame />
           {endedCards && endedCards.length > 0
             ? endedCards.map((card) => (
                 <EndedSessionCard key={card.session.session_id} {...card} />

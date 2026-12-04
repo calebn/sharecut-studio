@@ -94,12 +94,21 @@
   overflow-x: hidden;
 }
 
-.stage-host--record > .sys-room-view {
+.stage-host-record-live {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+
+.stage-host-record-live > .sys-room-view {
   flex: 1 1 auto;
 }
 
-.stage-host--record:has(> .stage-host-record-empty) > .sys-room-view {
+.stage-host--record:has(> .stage-host-record-empty) > .stage-host-record-live {
   flex: 0 0 100%;
+  block-size: 100%;
   min-block-size: 100%;
 }
 

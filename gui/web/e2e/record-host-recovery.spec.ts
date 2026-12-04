@@ -469,7 +469,64 @@ async function openRoomWithEndedRecovery(
   await expect(page.getByRole("region", { name: /^Session 1/ })).toBeAttached();
 }
 
-test("phone landscape (667x375): open room keeps full height and hit-testable controls with ended recovery card below", async ({
+async function assertRoomFlushAndReachable(
+  page: Page,
+  options: { checkTileMinHeight?: boolean; checkEndRoom?: boolean } = {},
+): Promise<void> {
+  const hostEl = page.locator(".stage-host--record");
+  const roomEl = page.locator(".sys-room-view[data-embedded]");
+  const recordBtn = page.locator(".sys-record-btn");
+  const recordWrap = page.locator(".sys-record");
+  const tabBar = page.locator(".stage-frame-tabs");
+
+  const [hostBox, roomBox, btnBox] = await Promise.all([
+    hostEl.boundingBox(),
+    roomEl.boundingBox(),
+    recordBtn.boundingBox(),
+  ]);
+  expect(hostBox).not.toBeNull();
+  expect(roomBox).not.toBeNull();
+  expect(btnBox).not.toBeNull();
+  // Room bottom must meet the host container bottom cleanly (zero overflow behind tab bar).
+  const roomBottom = roomBox!.y + roomBox!.height;
+  const hostBottom = hostBox!.y + hostBox!.height;
+  expect(Math.abs(roomBottom - hostBottom)).toBeLessThanOrEqual(1);
+
+  if (await tabBar.isVisible()) {
+    const tabBox = await tabBar.boundingBox();
+    expect(tabBox).not.toBeNull();
+    const wrapBox = (await recordWrap.boundingBox()) ?? btnBox!;
+    expect(wrapBox.y + wrapBox.height).toBeLessThanOrEqual(tabBox!.y + 1);
+  }
+  if (options.checkTileMinHeight) {
+    const tileBox = await page.locator(".sys-room-tile").first().boundingBox();
+    expect(tileBox).not.toBeNull();
+    expect(tileBox!.height).toBeGreaterThanOrEqual(96);
+  }
+  expect(await hitsItself(recordBtn)).toBe(true);
+  if (options.checkEndRoom) {
+    expect(
+      await hitsItself(page.getByRole("button", { name: "End room" })),
+    ).toBe(true);
+  }
+}
+
+async function stubBlockedMic(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: {
+        enumerateDevices: async () => [],
+        getUserMedia: () =>
+          Promise.reject(
+            new DOMException("Permission denied", "NotAllowedError"),
+          ),
+      },
+      configurable: true,
+    });
+  });
+}
+
+test("phone landscape (667x375): open room keeps flush height and hit-testable controls with ended recovery card below", async ({
   browser,
 }) => {
   await withShareableProject(async (projectPath) => {
@@ -481,29 +538,13 @@ test("phone landscape (667x375): open room keeps full height and hit-testable co
         await openRoomWithEndedRecovery(page, projectPath);
 
         const hostEl = page.locator(".stage-host--record");
-        const roomEl = page.locator(".sys-room-view[data-embedded]");
-        const recordBtn = page.locator(".sys-record-btn");
-        const endRoomBtn = page.getByRole("button", { name: "End room" });
-        const tileEl = page.locator(".sys-room-tile").first();
         const session1 = page.getByRole("region", { name: /^Session 1/ });
 
-        // Review closed: room fills stage height, tile >= 96px, Record & End room hit-testable.
-        const assertRoomHealthy = async () => {
-          const [hostBox, roomBox, tileBox] = await Promise.all([
-            hostEl.boundingBox(),
-            roomEl.boundingBox(),
-            tileEl.boundingBox(),
-          ]);
-          expect(hostBox).not.toBeNull();
-          expect(roomBox).not.toBeNull();
-          expect(tileBox).not.toBeNull();
-          expect(roomBox!.height).toBeGreaterThanOrEqual(hostBox!.height - 1);
-          expect(tileBox!.height).toBeGreaterThanOrEqual(96);
-          expect(await hitsItself(recordBtn)).toBe(true);
-          expect(await hitsItself(endRoomBtn)).toBe(true);
-        };
-
-        await assertRoomHealthy();
+        // Review closed: room bottom flush with host, tile >= 96px, Record & End room hit-testable.
+        await assertRoomFlushAndReachable(page, {
+          checkTileMinHeight: true,
+          checkEndRoom: true,
+        });
 
         // Scroll down to Session 1 recovery card and open Review.
         await session1.scrollIntoViewIfNeeded();
@@ -518,17 +559,20 @@ test("phone landscape (667x375): open room keeps full height and hit-testable co
           session1.getByRole("button", { name: "Replace" }),
         ).toBeVisible();
 
-        // Scroll back to top: live room is still full height and hit-testable with Review open!
+        // Scroll back to top: live room stays flush and hit-testable with Review open.
         await hostEl.evaluate((el) => {
           el.scrollTop = 0;
         });
-        await assertRoomHealthy();
+        await assertRoomFlushAndReachable(page, {
+          checkTileMinHeight: true,
+          checkEndRoom: true,
+        });
       },
     );
   });
 });
 
-test("phone portrait (390x844): open room stays uncrushed and hit-testable with Review open on ended recovery card", async ({
+test("phone portrait (390x844): open room stays flush above tabs and hit-testable with Review open on ended recovery card", async ({
   browser,
 }) => {
   await withShareableProject(async (projectPath) => {
@@ -540,9 +584,9 @@ test("phone portrait (390x844): open room stays uncrushed and hit-testable with 
         await openRoomWithEndedRecovery(page, projectPath);
 
         const hostEl = page.locator(".stage-host--record");
-        const roomEl = page.locator(".sys-room-view[data-embedded]");
-        const recordBtn = page.locator(".sys-record-btn");
         const session1 = page.getByRole("region", { name: /^Session 1/ });
+
+        await assertRoomFlushAndReachable(page);
 
         // Scroll to Session 1 and expand Review disclosure.
         await session1.scrollIntoViewIfNeeded();
@@ -556,19 +600,47 @@ test("phone portrait (390x844): open room stays uncrushed and hit-testable with 
           session1.getByRole("button", { name: "Replace" }),
         ).toBeVisible();
 
-        // Scroll back to top: room stays full stage height and Record button is hit-testable.
+        // Scroll back to top: room stays flush above .stage-frame-tabs and Record button is hit-testable.
         await hostEl.evaluate((el) => {
           el.scrollTop = 0;
         });
-        const [hostBox, roomBox] = await Promise.all([
-          hostEl.boundingBox(),
-          roomEl.boundingBox(),
-        ]);
-        expect(hostBox).not.toBeNull();
-        expect(roomBox).not.toBeNull();
-        expect(roomBox!.height).toBeGreaterThanOrEqual(hostBox!.height - 1);
-        expect(await hitsItself(recordBtn)).toBe(true);
+        await assertRoomFlushAndReachable(page);
       },
     );
   });
 });
+
+for (const [label, dims] of [
+  ["phone portrait (390x844)", [390, 844]] as const,
+  ["phone landscape (667x375)", [667, 375]] as const,
+]) {
+  test(`${label}: visible record notice strip + open room + ended recovery card never pushes Record behind tabs`, async ({
+    browser,
+  }) => {
+    await withShareableProject(async (projectPath) => {
+      await withBrowserPages(
+        browser,
+        [{ ...phoneAt(dims[0], dims[1]), permissions: PERMISSIONS }],
+        async ([host]) => {
+          const page = host!;
+          await stubBlockedMic(page);
+          await openRoomWithEndedRecovery(page, projectPath);
+
+          const notices = page.locator(".stage-host-record-notices");
+          await expect(
+            notices.locator(".stage-host-note").first(),
+          ).toBeVisible();
+          const noticeBox = await notices.boundingBox();
+          expect(noticeBox).not.toBeNull();
+          expect(noticeBox!.height).toBeGreaterThan(20);
+
+          await assertRoomFlushAndReachable(page);
+
+          const session1 = page.getByRole("region", { name: /^Session 1/ });
+          await session1.scrollIntoViewIfNeeded();
+          await expect(session1.getByText("Needs attention")).toBeVisible();
+        },
+      );
+    });
+  });
+}
