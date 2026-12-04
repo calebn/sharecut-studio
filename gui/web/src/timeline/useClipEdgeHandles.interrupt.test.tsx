@@ -10,7 +10,7 @@ import { useClipEdgeHandles } from "./useClipEdgeHandles";
 vi.mock("../api", async (original) => ({
   ...(await original<typeof import("../api")>()),
   trimClipEdge: vi.fn(async () => ({ queued: false, asked: false })),
-  setClipFade: vi.fn(async () => ({ queued: false, asked: false })),
+  setClipFade: vi.fn(async () => ({ queued: false, undo: null })),
 }));
 vi.mock("../api/boundary", async (original) => ({
   ...(await original<typeof import("../api/boundary")>()),

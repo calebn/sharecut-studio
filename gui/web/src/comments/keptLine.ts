@@ -1,7 +1,7 @@
 import type { HostCause } from "../state/hostReach";
 
 export function keptLine(
-  noun: "Comment" | "Reply" | "Trim",
+  noun: "Comment" | "Reply" | "Trim" | "Fade",
   cause: HostCause | null,
 ) {
   const when =

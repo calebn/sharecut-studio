@@ -17,7 +17,7 @@ import { SectionsBody } from "./SectionsBody";
 
 vi.mock("../../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api")>()),
-  setClipFade: vi.fn(async () => null),
+  setClipFade: vi.fn(async () => ({ queued: false, undo: null })),
   setClipsFade: vi.fn(async () => null),
   setClipsGain: vi.fn(async () => null),
 }));

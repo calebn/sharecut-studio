@@ -9,7 +9,7 @@ import { useClipEdgeHandles } from "./useClipEdgeHandles";
 
 vi.mock("../api", async (original) => ({
   ...(await original()),
-  setClipFade: vi.fn(async () => undefined),
+  setClipFade: vi.fn(async () => ({ queued: false, undo: null })),
 }));
 
 beforeEach(() => {

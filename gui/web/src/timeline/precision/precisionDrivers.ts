@@ -1,3 +1,4 @@
+import { keptLine } from "../../comments/keptLine";
 import {
   endPreview,
   showPreview,
@@ -125,9 +126,12 @@ export function nudgeDriver(field: NudgeField, name: string): PrecisionDriver {
         if (saved) {
           // A queued save keeps the value shown through its own command draft.
           if (owner) endPreview(key, owner);
-          store.announceStatus(NUDGE_KINDS[field.kind].saved, {
-            undo: saved.undo,
-          });
+          store.announceStatus(
+            field.kind === "fade" && saved.queued
+              ? keptLine("Fade", null)
+              : NUDGE_KINDS[field.kind].saved,
+            { undo: saved.undo },
+          );
         } else {
           revert(from, owner);
         }

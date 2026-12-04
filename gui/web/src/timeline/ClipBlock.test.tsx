@@ -56,7 +56,7 @@ vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
   rollClipJoin: vi.fn(async () => undefined),
   trimClipEdge: vi.fn(async () => ({ queued: false, asked: false })),
-  setClipFade: vi.fn(async () => undefined),
+  setClipFade: vi.fn(async () => ({ queued: false, undo: null })),
   undoHistory: vi.fn(async () => null),
   loadWaveformSnap: vi.fn(async () => ({ ticks: [0.5] })),
 }));
@@ -763,8 +763,8 @@ describe("ClipBlock waveform", () => {
       let resolveFade!: () => void;
       vi.mocked(setClipFade).mockImplementationOnce(
         () =>
-          new Promise<null>((resolve) => {
-            resolveFade = () => resolve(null);
+          new Promise((resolve) => {
+            resolveFade = () => resolve({ queued: false, undo: null });
           }),
       );
       const { container } = renderWithKeymap({ ...clip, fade_in_ms: 10 });
@@ -793,8 +793,8 @@ describe("ClipBlock waveform", () => {
       let resolveOldWrite!: () => void;
       vi.mocked(setClipFade).mockImplementationOnce(
         () =>
-          new Promise<null>((resolve) => {
-            resolveOldWrite = () => resolve(null);
+          new Promise((resolve) => {
+            resolveOldWrite = () => resolve({ queued: false, undo: null });
           }),
       );
       const firstRow = { ...clip, fade_in_ms: 10 };
@@ -870,7 +870,7 @@ describe("ClipBlock waveform", () => {
       let refuse!: (error: Error) => void;
       vi.mocked(setClipFade).mockImplementationOnce(
         () =>
-          new Promise<null>((_resolve, reject) => {
+          new Promise((_resolve, reject) => {
             refuse = reject;
           }),
       );
