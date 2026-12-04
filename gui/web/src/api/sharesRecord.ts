@@ -2,6 +2,7 @@ import { hostFetch } from "../api/documentTransport";
 import type {
   LandConflictMode,
   LandConflictReason,
+  RecordSessionParticipant,
   RecordSessionSummary,
   RecordSnapshot,
   RecoveryLink,
@@ -231,6 +232,41 @@ export async function loadHostRecordState(
   return res.json() as Promise<RecordSnapshot>;
 }
 
+type RawRecordSessionParticipant = Omit<
+  RecordSessionParticipant,
+  | "recovery_status"
+  | "missing_takes"
+  | "landed_takes"
+  | "land_failed_takes"
+  | "conflict_reason"
+  | "recovery_link"
+> &
+  Partial<
+    Pick<
+      RecordSessionParticipant,
+      | "recovery_status"
+      | "missing_takes"
+      | "landed_takes"
+      | "land_failed_takes"
+      | "conflict_reason"
+      | "recovery_link"
+    >
+  >;
+
+function normalizeSessionParticipant(
+  participant: RawRecordSessionParticipant,
+): RecordSessionParticipant {
+  return {
+    ...participant,
+    recovery_status: participant.recovery_status ?? "received",
+    missing_takes: participant.missing_takes ?? [],
+    landed_takes: participant.landed_takes ?? [],
+    land_failed_takes: participant.land_failed_takes ?? [],
+    conflict_reason: participant.conflict_reason ?? null,
+    recovery_link: participant.recovery_link ?? null,
+  };
+}
+
 export async function loadHostRecordSessions(
   projectPath: string,
 ): Promise<RecordSessionSummary[]> {
@@ -243,8 +279,15 @@ export async function loadHostRecordSessions(
   if (!res.ok) {
     throw await readApiFailure(res);
   }
-  const data = (await res.json()) as { sessions: RecordSessionSummary[] };
-  return data.sessions;
+  const data = (await res.json()) as {
+    sessions: (Omit<RecordSessionSummary, "participants"> & {
+      participants: RawRecordSessionParticipant[];
+    })[];
+  };
+  return data.sessions.map((session) => ({
+    ...session,
+    participants: session.participants.map(normalizeSessionParticipant),
+  }));
 }
 
 function requireHost(projectPath: string): void {

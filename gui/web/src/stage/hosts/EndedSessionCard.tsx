@@ -284,7 +284,7 @@ export function EndedSessionCard({
             const offerLink = canOfferLink(p) && !!onCopyRecoveryLink;
             const offerRevoke =
               p.role === "guest" &&
-              p.recovery_link !== null &&
+              p.recovery_link != null &&
               !!onRevokeRecoveryLink;
             const placementConflict =
               isPlacementConflict(p) && !!onResolveConflict;

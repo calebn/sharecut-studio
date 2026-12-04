@@ -34,24 +34,28 @@ export function recoveryName(person: RecordSessionParticipant): string {
   return person.display_name.trim() || "Guest";
 }
 
+function statusOf(person: RecordSessionParticipant): RecoveryStatus {
+  return person.recovery_status ?? "received";
+}
+
 /** Whether the person has takes to account for; a producer or a lone listener has none. */
 export function hasRecoveryTakes(person: RecordSessionParticipant): boolean {
   return (
-    person.missing_takes.length +
-      person.landed_takes.length +
-      person.land_failed_takes.length >
+    (person.missing_takes?.length ?? 0) +
+      (person.landed_takes?.length ?? 0) +
+      (person.land_failed_takes?.length ?? 0) >
     0
   );
 }
 
 /** Whether a participant row displays a recovery status badge. */
 export function showsRecoveryStatus(person: RecordSessionParticipant): boolean {
-  return person.recovery_status !== "received" || hasRecoveryTakes(person);
+  return statusOf(person) !== "received" || hasRecoveryTakes(person);
 }
 
 /** Whether the person's audio is not yet received and still needs tracking. */
 export function owesAudio(person: RecordSessionParticipant): boolean {
-  return person.recovery_status !== "received";
+  return statusOf(person) !== "received";
 }
 
 /** A guest whose recovery link can be copied: audio not yet received, and incomplete or sending. */
@@ -115,11 +119,13 @@ function takeCountCopy(count: number): string {
 export function recoveryDetail(
   person: RecordSessionParticipant,
 ): string | null {
-  switch (person.recovery_status) {
-    case "incomplete":
-      return person.missing_takes.length > 0
-        ? `${takeCountCopy(person.missing_takes.length)} not received yet.`
+  switch (statusOf(person)) {
+    case "incomplete": {
+      const missing = person.missing_takes?.length ?? 0;
+      return missing > 0
+        ? `${takeCountCopy(missing)} not received yet.`
         : "Not received yet.";
+    }
     case "sending":
       return "Sending now. Their page has to stay open until it finishes.";
     case "needs_attention":
@@ -140,8 +146,7 @@ export function conflictCause(person: RecordSessionParticipant): string {
 /** Whether Review offers Add alongside and Replace: the audio is held back by something already on the timeline. */
 export function isPlacementConflict(person: RecordSessionParticipant): boolean {
   return (
-    person.recovery_status === "needs_attention" &&
-    person.conflict_reason !== null
+    statusOf(person) === "needs_attention" && person.conflict_reason != null
   );
 }
 
@@ -171,7 +176,7 @@ function endedStatusByKey(
     for (const person of session.participants) {
       map.set(
         `${session.session_id}:${person.participant_id}`,
-        person.recovery_status,
+        statusOf(person),
       );
     }
   }

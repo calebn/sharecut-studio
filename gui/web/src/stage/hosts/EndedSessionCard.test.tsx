@@ -730,5 +730,37 @@ describe("EndedSessionCard", () => {
       ).toHaveValue("Open https://share.example.test/rec/tok");
       await expectNoA11yViolations(container);
     });
+
+    it("renders cleanly without a bogus Revoke link when recovery fields are omitted", async () => {
+      const partialParticipant = {
+        participant_id: "p_ava",
+        display_name: "Ava",
+        role: "guest",
+        track_id: "t1",
+      } as unknown as RecordSessionParticipant;
+      const { container } = render(
+        <EndedSessionCard
+          session={{ ...base, participants: [partialParticipant] }}
+          trackNames={names}
+          onCopyRecoveryLink={vi.fn()}
+          onRevokeRecoveryLink={vi.fn()}
+          onResolveConflict={vi.fn()}
+        />,
+      );
+
+      expect(screen.getAllByRole("listitem")[0].textContent).toBe(
+        "Ava → to Ava",
+      );
+      expect(
+        screen.queryByRole("button", { name: /Revoke link/ }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: /Copy recovery link/ }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: /Review/ }),
+      ).not.toBeInTheDocument();
+      await expectNoA11yViolations(container);
+    });
   });
 });
