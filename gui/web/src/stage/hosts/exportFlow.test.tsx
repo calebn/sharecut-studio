@@ -1,6 +1,7 @@
 import { act, render, waitFor } from "@testing-library/react";
 import { useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { answerQuestion, useAskStore } from "../../feedback/ask";
 import {
   coversRequest,
   type ExportRequest,
@@ -80,8 +81,156 @@ describe("the export flow over the server's routes", () => {
   });
 
   afterEach(() => {
+    const question = useAskStore.getState().pending;
+    if (question) answerQuestion(question.id, null);
     vi.unstubAllGlobals();
     vi.useRealTimers();
+  });
+
+  describe("a Part export", () => {
+    const part: ExportRequest = {
+      ...REQUEST,
+      settings: {
+        ...REQUEST.settings,
+        part: { mode: "part", start: 2, end: 6, name: "Trailer" },
+      },
+      range: { start: 2, end: 6 },
+    };
+    const payload = {
+      path: EXPORT_PATH,
+      formats: [MP3],
+      range: { start_s: 2, end_s: 6, name: "Trailer" },
+    };
+    const collision = {
+      status: 409,
+      code: "export_part_name_exists",
+      body: { detail: "This Part already exists." },
+    };
+
+    async function pendingQuestion() {
+      await waitFor(() => expect(flow.run.kind).toBe("confirming"));
+      const question = useAskStore.getState().pending;
+      expect(question?.question).toMatchObject({
+        title: "Replace “Trailer”?",
+        keepLabel: "Keep files",
+        actionLabel: "Replace files",
+        danger: true,
+      });
+      if (!question) throw new Error("Expected a Part replacement question");
+      return question.id;
+    }
+
+    it("sends the same Part only once after affirmative replacement", async () => {
+      mount();
+      await loaded();
+      server.startAnswer = collision;
+      act(() => flow.start(["mp3"], part));
+      const question = await pendingQuestion();
+      expect(server.exportRequests).toEqual([payload]);
+
+      act(() => flow.start(["mp3"], part));
+      server.startAnswer = null;
+      act(() => {
+        answerQuestion(question, true);
+        answerQuestion(question, true);
+      });
+      await running();
+      expect(server.exportRequests).toEqual([
+        payload,
+        { ...payload, range: { ...payload.range, overwrite: true } },
+      ]);
+      expect(useAskStore.getState().pending).toBeNull();
+    });
+
+    it("keeps the existing files when the replacement question is declined", async () => {
+      mount();
+      await loaded();
+      server.startAnswer = collision;
+      act(() => flow.start(["mp3"], part));
+      const question = await pendingQuestion();
+      act(() => answerQuestion(question, false));
+      await waitFor(() => expect(flow.run.kind).toBe("idle"));
+      expect(server.exportRequests).toEqual([payload]);
+    });
+
+    it.each(["export_part_name_reserved", "export_busy"])(
+      "reports %s without asking for replacement",
+      async (code) => {
+        mount();
+        await loaded();
+        server.startAnswer = { ...collision, code };
+        act(() => flow.start(["mp3"], part));
+        await waitFor(() => expect(flow.run.kind).toBe("failed"));
+        expect(useAskStore.getState().pending).toBeNull();
+        expect(server.exportRequests).toEqual([payload]);
+      },
+    );
+
+    it("expires the replacement question when Deliver is left", async () => {
+      mount();
+      await loaded();
+      server.startAnswer = collision;
+      act(() => flow.start(["mp3"], part));
+      const question = await pendingQuestion();
+      act(() => {
+        useDawStore.setState({ stage: "review" });
+        useDawStore.setState({ stage: "deliver" });
+        answerQuestion(question, true);
+      });
+      await waitFor(() => expect(flow.run.kind).toBe("idle"));
+      expect(useAskStore.getState().pending).toBeNull();
+      expect(server.exportRequests).toEqual([payload]);
+    });
+
+    it("refuses consent for a draft that changed while a question was open", async () => {
+      mount();
+      await loaded();
+      server.startAnswer = collision;
+      let ownsDraft = true;
+      act(() => flow.start(["mp3"], part, () => ownsDraft));
+      const question = await pendingQuestion();
+      ownsDraft = false;
+      act(() => answerQuestion(question, true));
+      await waitFor(() => expect(flow.run.kind).toBe("idle"));
+      expect(server.exportRequests).toEqual([payload]);
+    });
+
+    it("keeps the prior whole receipt and distinguishes a finished Part", async () => {
+      mount();
+      await loaded();
+      act(() => flow.start(["mp3"], REQUEST));
+      await running();
+      act(() => server.settle(EXPORT_FINISHED));
+      await waitFor(() =>
+        expect(flow.completedWhole?.receipt.kind).toBe("canonical"),
+      );
+      await waitFor(() => expect(flow.settingsStatus).toBe("match"));
+      const whole = flow.completedWhole;
+      const settingsReads = server.settingsRequests.length;
+      server.reopen();
+      server.started = { ...EXPORT_STARTED, id: "part" };
+      act(() => flow.start(["mp3"], part));
+      await waitFor(() => expect(flow.run).toMatchObject({ jobId: "part" }));
+      act(() =>
+        server.settle({
+          ...EXPORT_FINISHED,
+          id: "part",
+          result: {
+            part: { name: "Trailer", start_s: 2, end_s: 6 },
+            file_ids: ["Trailer.wav", "Trailer.mp3"],
+          },
+        }),
+      );
+      await waitFor(() =>
+        expect(flow.run).toMatchObject({
+          kind: "done",
+          receipt: { kind: "part", name: "Trailer" },
+        }),
+      );
+      expect(flow.completedWhole).toBe(whole);
+      expect(flow.settingsStatus).toBe("match");
+      expect(server.settingsRequests).toHaveLength(settingsReads);
+    });
   });
 
   it("loads the project's formats and selects the configured ones", async () => {

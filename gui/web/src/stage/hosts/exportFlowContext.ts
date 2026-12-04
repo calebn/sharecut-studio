@@ -5,11 +5,12 @@ import type {
 } from "../../stages/deliver/deliverLogic";
 import type { LoudnessId, PipelineJobSnapshot } from "../../types/pipeline";
 import type { ModelNeeded } from "../../utils/apiError";
-import type { ExportReceipt } from "./exportReceipt";
+import type { ExportReceipt, WholeExportReceipt } from "./exportReceipt";
 import type { ExportSettings } from "./exportSettings";
 
 export type ExportRun =
   | { kind: "idle" }
+  | { kind: "confirming" }
   | {
       kind: "running";
       jobId: string | null;
@@ -23,6 +24,12 @@ export type ExportRun =
     }
   | { kind: "failed"; reason: string }
   | { kind: "cancelled"; receipt: ExportReceipt | null; finishedAt: number };
+
+export type WholeExportCompletion = {
+  receipt: WholeExportReceipt;
+  finishedAt: number;
+  request: ExportRequest;
+};
 
 export type ExportFlow = {
   run: ExportRun;
@@ -39,7 +46,12 @@ export type ExportFlow = {
   /** The model a start stopped on; the Deliver page shows its Get and the export resumes when it lands. */
   needs: ModelNeeded | null;
   request: ExportRequest | null;
-  start: (keys: readonly string[], request: ExportRequest) => void;
+  completedWhole?: WholeExportCompletion | null;
+  start: (
+    keys: readonly string[],
+    request: ExportRequest,
+    ownsDraft?: () => boolean,
+  ) => void;
   cancel: () => void;
   again: () => void;
   reload: () => number;

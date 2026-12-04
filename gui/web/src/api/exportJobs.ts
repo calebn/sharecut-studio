@@ -79,10 +79,17 @@ export type ExportFormats =
     >[]
   | null;
 
+export type PartExportRange = {
+  readonly start: number;
+  readonly end: number;
+  readonly name?: string;
+};
+
 function exportPost(
   path: string,
   formats: ExportFormats,
   target: LoudnessId | null,
+  range?: NonNullable<ExportDeliverablesRequest["range"]>,
 ): RequestInit {
   return {
     method: "POST",
@@ -91,6 +98,7 @@ function exportPost(
       path,
       formats,
       ...(target === null ? {} : { target }),
+      ...(range === undefined ? {} : { range }),
     }),
   };
 }
@@ -114,11 +122,22 @@ export async function startExportJob(
   projectPath: string,
   formats: ExportFormats = null,
   target: LoudnessId | null = null,
+  part?: PartExportRange & { readonly overwrite?: true },
 ): Promise<PipelineJobSnapshot> {
   const res = await apiFetch(
     projectPath,
     { host: "/api/export/deliverables" },
-    exportPost(projectPath, formats, target),
+    exportPost(
+      projectPath,
+      formats,
+      target,
+      part && {
+        start_s: part.start,
+        end_s: part.end,
+        name: part.name,
+        overwrite: part.overwrite,
+      },
+    ),
   );
   const data = (await res.json()) as {
     job?: PipelineJobSnapshot;

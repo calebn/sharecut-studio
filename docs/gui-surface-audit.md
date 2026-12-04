@@ -177,14 +177,12 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
 - Spec L358 asks for a speaker swatch filter in the Queue header's more menu. The Speaker items show the name and open count, with no swatch.
 
 - [#2455](https://github.com/calebn/sharecut-studio/issues/2455) adds the Part export
-  behind the API, CLI and MCP, and the [Deliver spec](design/stages/spec-review-deliver.md)
-  covers only "Whole episode / Part…". Caleb approved the Part export spec: the name and
+  in Deliver, the API, CLI and MCP. Caleb approved the [Deliver Part design](design/stages/spec-review-deliver.md), including the name and
   number (`<Episode> - Part <N>`, the next number one above the highest existing Part); the Parts group and its
   `Part N · 12:00–24:30` label; re-mastering the Part from the premix while Readiness keeps
   the whole-episode figures; leaving Parts out of the archive; the primary button after a Part
-  export; and refusing a range with a named loudness target. The Parts list in Deliver is
-  built. Still to come: the Part name field, the overwrite confirm and the other open
-  decisions.
+  export; and refusing a range with a named loudness target. Deliver shows the Range fields,
+  Part name, replacement confirmation, and Parts list. The native Save a copy action is still tracked on #2455.
 
 - [#4112](https://github.com/calebn/sharecut-studio/issues/4112) requests empty Home
   tiles at the top on phone and iPad. This differs from the fixed phone bar and

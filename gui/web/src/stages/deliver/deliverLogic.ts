@@ -39,7 +39,7 @@ export const LOUDNESS: readonly {
 /** Whole episode, or the part between In and Out in seconds. */
 export type ExportPart =
   | { mode: "whole" }
-  | { mode: "part"; start: number; end: number };
+  | { mode: "part"; start: number; end: number; name?: string };
 
 export function partSeconds(part: ExportPart, total: number): number {
   return part.mode === "whole" ? total : Math.max(0, part.end - part.start);
@@ -47,13 +47,13 @@ export function partSeconds(part: ExportPart, total: number): number {
 
 /** In and Out stay inside the episode and keep at least a second between them. */
 export function clampPart(
-  next: { start: number; end: number },
+  next: { start: number; end: number; name?: string },
   total: number,
 ): ExportPart {
   const gap = Math.min(1, total);
   const start = Math.min(Math.max(0, next.start), total - gap);
   const end = Math.max(Math.min(total, next.end), start + gap);
-  return { mode: "part", start, end };
+  return { ...next, mode: "part", start, end };
 }
 
 export function estimateBytes(
@@ -257,6 +257,8 @@ export type ExportSettingsStatus = "match" | "different" | "unknown";
 
 export type ExportState =
   | { phase: "never" }
+  | { phase: "confirming" }
+  | { phase: "part-done"; summary: string }
   | { phase: "needs-model"; model: ModelNeeded }
   | {
       phase: "running";
@@ -367,7 +369,8 @@ function requestDifference(
     (a.part.mode === "whole" ||
       (b.part.mode === "part" &&
         a.part.start === b.part.start &&
-        a.part.end === b.part.end)) &&
+        a.part.end === b.part.end &&
+        a.part.name === b.part.name)) &&
     sameSpan(exported.range, now.range);
   if (!sameSettings) return "other";
   return exported.edits === now.edits &&
@@ -439,6 +442,25 @@ export function currentExportState(
   return state;
 }
 
+export function partBlocker(
+  { start, end }: TimeSpan,
+  total: number,
+  target: LoudnessId | null,
+): string | undefined {
+  if (target !== null)
+    return "Choose Project default loudness to export a Part.";
+  if (
+    !Number.isFinite(start) ||
+    !Number.isFinite(end) ||
+    start < 0 ||
+    end > total
+  )
+    return "Choose In and Out within the episode.";
+  if (end <= start) return "Out must come after In.";
+  if (end - start < 1) return "Choose a Part at least one second long.";
+  return undefined;
+}
+
 export function exportBlocker(
   settings: EpisodeSettings,
   state?: ExportState,
@@ -449,9 +471,13 @@ export function exportBlocker(
     | "loading"
     | "blockedReason"
     | "formats"
+    | "loudness"
   > = {},
+  total = Number.POSITIVE_INFINITY,
 ): string | undefined {
   if (host.blockedReason) return host.blockedReason;
+  if (state?.phase === "confirming")
+    return "Answer the replacement question first.";
   if (state?.phase === "needs-model") {
     const { model } = state;
     return `Needs ${capabilityOf(model.id, model.label).what}.`;
@@ -469,9 +495,13 @@ export function exportBlocker(
     !(host.settingsError && !host.formats?.length)
   )
     return "Choose a format first.";
-  if (settings.part.mode === "part" && settings.part.end <= settings.part.start)
-    return "Out must come after In.";
-  return undefined;
+  return settings.part.mode === "part"
+    ? partBlocker(
+        settings.part,
+        total,
+        host.loudness ? host.loudness.choice : null,
+      )
+    : undefined;
 }
 
 export type Chapter = { id: string; at: number; title: string };
