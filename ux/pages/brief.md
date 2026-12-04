@@ -37,7 +37,7 @@ Personas are **jobs**, not demographics.
 | **Goal** | Leave useful feedback without installing tooling |
 | **Fears** | “Am I allowed to edit?”; link dead because host laptop slept |
 | **Surface** | Review link `/r/{token}`. Every review role (Viewer, Commenter by default, Editor) opens ShareCut Studio guest |
-| **Scenario** | Phone: play the published review mix and leave a note at 11:02 (or suggest a cut on a live Commenter link without a published copy) |
+| **Scenario** | Phone: play the published review mix and leave a note at 11:02 (or suggest a cut on an unpinned, live Commenter link) |
 
 ### AI assistant — “Claude on the review link”
 
@@ -62,7 +62,7 @@ Propose tighten/focus/transcript fixes via host MCP/CLI → same project file th
 | ASR wrong-mic / garbled names | Trust transcript enough to cut by words | Bleed suppressed; names fixed |
 | Episode feels slow | Tighten / focus without losing meaning | Dense dialogue, natural joins |
 | About to approve a cut | Hear before commit | Audition Full mix / Edited stems / Original around the decision |
-| Collaborator has no DAW | Review with others | Comments / actions; optional suggest (live links without a published copy) or edit |
+| Collaborator has no DAW | Review with others | Comments / actions; optional suggest (unpinned, live links) or edit |
 | Ready to publish | Export for hosts | Masters with current edited-timeline SRT captions and Markdown transcripts. The Episode file section of Deliver offers the WAV master plus MP3, M4A (AAC) and FLAC, names the captions and transcripts' inclusion before starting, and lists all written files afterward. |
 
 ---
@@ -161,7 +161,7 @@ Guest step flows: [Guest journeys](#/journeys).
 | Surface | Audience | Notes |
 |---------|----------|-------|
 | **ShareCut Studio host** | Editor | Full project; document commands + pipeline |
-| **ShareCut Studio guest** | Every review role | Role chip; role gates; published review mix (Viewer/Commenter) or proxy MP3 when available (Editor and live links without a published copy); no History/Pipeline |
+| **ShareCut Studio guest** | Every review role | Role chip; role gates; published review mix (pinned Viewer/Commenter) or proxy MP3 when available (Editor and every unpinned link); no History/Pipeline |
 | **CLI / MCP** | Agent + power user | Same domain services; not a parallel product |
 | **Remote MCP (share)** | Agent as guest | Same caps as the share; `{base}/mcp/{token}/mcp` |
 

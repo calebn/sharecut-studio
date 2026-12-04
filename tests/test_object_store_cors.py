@@ -194,14 +194,24 @@ def test_create_follow_latest_warning_uses_the_served_review_version(
     review = ReviewService(ws)
     legacy = review.publish(label="Legacy")
     (review_artifacts_dir(ws.project) / legacy["id"] / TIMELINE_SNAPSHOT_NAME).unlink()
-    review.publish(label="Current")
+    current = review.publish(label="Current")
 
-    share = ShareService(ws).create(
+    unpinned = ShareService(ws).create(
         review_version_id=legacy["id"],
         capabilities=capabilities_for_role(ReviewRole.VIEWER),
         follow_latest=True,
     )
-    assert [warning["code"] for warning in share["warnings"]] == ["online_sharing_not_set_up"]
+    assert [warning["code"] for warning in unpinned["warnings"]] == [
+        "object_store_cors",
+        "online_sharing_not_set_up",
+    ]
+
+    pinned = ShareService(ws).create(
+        review_version_id=current["id"],
+        capabilities=capabilities_for_role(ReviewRole.VIEWER),
+        follow_latest=False,
+    )
+    assert [warning["code"] for warning in pinned["warnings"]] == ["online_sharing_not_set_up"]
 
 
 def test_create_warns_the_host_when_the_bucket_blocks_editors(

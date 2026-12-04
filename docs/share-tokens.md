@@ -500,12 +500,38 @@ Editor can also edit directly and approve or reject suggestions. There is no
 suggest-only level: a share that holds `suggest` without the rest of the
 Commenter set is a Viewer and runs no document command.
 
-Viewer and Commenter links served a frozen review snapshot play the published
+Unpinned Viewer and Commenter links are live, so an unpinned Commenter can
+**Suggest a cut** again ([D-review-live-vs-pinned](#decision-unpinned-review-links-are-live-pinned-links-are-frozen)).
+Pinned Viewer and Commenter links (`freeze: true`) play the published
 version. Commenters can still comment, but document commands such as suggesting
 a cut or mute are refused with `frozen_review_view`, so the page does not offer
 them: no **Suggest a cut** in the selection bar, no Cut or Mute range rows in
 the palette and no retiming of the Commenter's own suggestion. Editor links, the host,
-play-only links and versions without a snapshot stay live. See
+play-only links, unpinned links and versions without a snapshot stay live. See
+[Frozen review view](gui-viewer.md#frozen-review-view-for-guests-3605).
+
+### Decision: Unpinned review links are live, pinned links are frozen
+
+<!-- decision
+id: D-review-live-vs-pinned
+status: accepted
+date: 2026-12-04
+decided-by: owner
+evidence:
+- #5315 owner decision (2026-12-04): unpinned Review links feel like Google Docs, with live collaboration and presence; the frozen published snapshot stays for pinned links and Deliver's Listen link. It supersedes the frozen-by-default Viewer and Commenter behavior of #3605 and #4606.
+enforced-by:
+- tests/test_review_live_vs_pinned.py::test_unpinned_links_are_live_and_pinned_links_are_frozen
+- docs-sync: decision-sharing
+-->
+
+Only a **pinned** Viewer or Commenter link (a share row with `follow_latest=False`,
+minted with `freeze: true` or a `review_version_id` pin) and a Deliver Listen
+link get the frozen published snapshot. An **unpinned** (`follow_latest=True`)
+Viewer, Commenter or Editor link is live: the live project and document state,
+live WebSocket deltas, live host and peer presence, and live audio through
+`ProxyEngine`. An unpinned Commenter can **Suggest a cut** again; a Viewer stays
+listen-only. A pinned link keeps `frozen_review_view` (`403`) on document
+commands, `?v=` exact-version audio, no host presence and live comments. See
 [Frozen review view](gui-viewer.md#frozen-review-view-for-guests-3605).
 
 ### Decision: Guest powers follow the share's capabilities
@@ -565,10 +591,10 @@ preview, render job, boundary context and media upload routes call the same
 `edit_commands_allowed` (through `require_share_edit`), so both surfaces refuse
 everyone but an Editor.
 
-The table describes live timelines. Viewer and Commenter links served a frozen review snapshot play the published
+The table describes live timelines (every unpinned link, Commenters included). Pinned Viewer and Commenter links play the published
 version. Commenters can still comment, but document commands such as suggesting
 a cut or mute are refused with `frozen_review_view`. Editor links, the host,
-play-only links and versions without a snapshot stay live. See
+play-only links, unpinned links and versions without a snapshot stay live. See
 [Frozen review view](gui-viewer.md#frozen-review-view-for-guests-3605).
 
 | Role | Reads the transcript (timed words) | Transcript **Select** | Range Cut / Mute (DAW, transcript, guest MCP) | Retime a pending edit | Approve / Reject pending edits |

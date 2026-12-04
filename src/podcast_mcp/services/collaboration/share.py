@@ -33,7 +33,6 @@ from podcast_mcp.services.collaboration.frozen_view import (
     frozen_document_snapshot,
     frozen_projection,
     frozen_snapshot_for,
-    is_frozen_role,
     refuse_if_frozen,
 )
 from podcast_mcp.services.collaboration.review_shares import (
@@ -2152,21 +2151,6 @@ def share_daw_audio_path(
             refuse_if_frozen(row, ws, "Live stem audio")
         vid = _resolve_requested_version_id(row, requested_version_id)
         return version_audio_path(ws.project, vid)
-    if (
-        kind_norm == "premix"
-        and requested_version_id is not None
-        and is_frozen_role(row.get("capabilities"))
-    ):
-        vid = _resolve_requested_version_id(row, requested_version_id)
-        target_row = (
-            row if vid == row.get("review_version_id") else {**row, "review_version_id": vid}
-        )
-        if frozen_snapshot_for(target_row, ws) is not None:
-            return version_audio_path(ws.project, vid)
-        if row.get("follow_latest"):
-            # Do not fall back to live premix for an unknown/deleted version key on a
-            # follow-latest frozen-role link; fail closed with 404.
-            get_version(ws.project, vid)
     if kind_norm in ("stem", "processed") and track_id:
         known = {t.id for t in ws.project.tracks}
         if track_id not in known:
