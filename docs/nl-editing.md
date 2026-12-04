@@ -110,6 +110,8 @@ clipped to the placed recording and excluding saved Bleed Restore choices.
 `bleed_muted: null` means the overlay is unavailable for that lane. Use the
 waveform and listening to inspect what sounds in the mix. When publication
 fails, `waveform_png` is null and `reason` says why.
+The filename contains the SHA-256 of the published PNG. A later request for the
+same window can publish a different image while the earlier report keeps its image.
 
 In the same host output, each `edits.pending[]` row in the window carries `audio_check`,
 the check `podcast edit held` runs, made on a scratch copy (nothing is saved) only when the window

@@ -118,10 +118,13 @@ def build_combined_waveform(
     if destination is None:
         report["reason"] = "no_proven_waveforms"
         return report
-    path = destination / f"combined_waveform_{start:.3f}_{end:.3f}.png"
     try:
-        FFmpegEngine().render_combined_waveform(
-            panels, burn_marks(list(events.values())), path, window_start=start, window_end=end
+        path = FFmpegEngine().render_combined_waveform(
+            panels,
+            burn_marks(list(events.values())),
+            destination,
+            window_start=start,
+            window_end=end,
         )
     except (OSError, ValueError, CalledProcessError, TimeoutExpired):
         report["reason"] = "render_failed"

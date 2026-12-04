@@ -15,7 +15,7 @@ from podcast_mcp.edits import audition_context
 from podcast_mcp.edits.audition_context import build_audition_context
 from podcast_mcp.engines.audition_plot import png_dimensions
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
-from podcast_mcp.engines.play_audit import write_stem_hash
+from podcast_mcp.engines.play_audit import publish_stem, write_stem_hash
 from podcast_mcp.engines.timeline_render import render_track_from_timeline
 from podcast_mcp.models import (
     Clip,
@@ -1011,6 +1011,64 @@ def test_combined_waveform_shares_the_clock_and_shades_only_attached_mutes(
     for timeline in (0.875, 1.4, 1.55):
         column = round(width * (timeline - 0.25) / 1.5)
         assert pixels[above_guest_wave, column, 3] == 0
+
+
+@desktop_ffmpeg("checks the published PNG bytes across repeated host audition requests")
+def test_combined_waveform_preserves_the_image_from_each_report(
+    minimal_project, tmp_workspace, sample_wav
+):
+    project = _two_track_project(minimal_project, sample_wav, tmp_workspace)
+    host, guest = project.tracks
+    project.clips = [
+        Clip(id=track.id, track_id=track.id, source_start=0, source_end=2, timeline_start=0)
+        for track in project.tracks
+    ]
+    defaults = load_defaults()
+
+    def publish(track):
+        publish_stem(
+            project,
+            track.id,
+            lambda path: render_track_from_timeline(project, track, path, defaults),
+            defaults=defaults,
+        )
+
+    def visual(start=0.1, end=0.8):
+        return PlayService(ProjectWorkspace.open(minimal_project)).audition_context(
+            start, end, detail="visual"
+        )
+
+    save_project(project, minimal_project)
+    publish(host)
+    publish(guest)
+    earlier = visual()["combined_waveform"]
+    earlier_plot = Path(earlier["waveform_png"])
+    earlier_bytes = earlier_plot.read_bytes()
+    assert earlier["lanes"][1]["audio"] == "fresh_stem"
+    assert earlier["lanes"][1]["bleed_muted"] == []
+    assert visual()["combined_waveform"] == earlier
+    assert earlier_plot.read_bytes() == earlier_bytes
+
+    project.clips[1].off_speaker_mute_regions = [ClipOffSpeakerMuteRegion(start_s=0.3, end_s=0.6)]
+    save_project(project, minimal_project)
+    publish(guest)
+    newer = visual()["combined_waveform"]
+    newer_plot = Path(newer["waveform_png"])
+    newer_bytes = newer_plot.read_bytes()
+    assert newer["lanes"][1]["audio"] == "fresh_stem"
+    assert newer["lanes"][1]["bleed_muted"] == [{"start": 0.3, "end": 0.6}]
+    assert earlier_plot.read_bytes() == earlier_bytes
+    assert newer_plot != earlier_plot
+    assert newer_bytes != earlier_bytes
+    for plot in (earlier_plot, newer_plot):
+        assert plot.name == f"combined_waveform_{sha256_file(plot)}.png"
+
+    nearby = visual(start=0.1002)
+    nearby_plot = Path(nearby["combined_waveform"]["waveform_png"])
+    assert nearby["window"]["start"] == 0.1002
+    assert nearby_plot != newer_plot
+    assert nearby_plot.name == f"combined_waveform_{sha256_file(nearby_plot)}.png"
+    assert newer_plot.read_bytes() == newer_bytes
 
 
 @pytest.mark.parametrize("stem_change", ["short", "hash_changed"])

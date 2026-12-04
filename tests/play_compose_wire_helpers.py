@@ -42,6 +42,7 @@ _ISO = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?\+00:00")
 _IDS = re.compile(r"\b(alog_[0-9a-f]{8}|cmt_[0-9a-f]{8}|act_[0-9a-f]{8})\b")
 _SHORT_IDS = re.compile(r'(?<="id": ")[0-9a-f]{12}(?=")')
 _HASH = re.compile(r'(?<=")[0-9a-f]{16}(?=")')
+_COMBINED_WAVEFORM_DIGEST = re.compile(r'(?<=/combined_waveform_)[0-9a-f]{64}(?=\.png")')
 _DIGITS = 4
 MISSING_STEM_ACTIVITY = {"status": "unavailable", "reason": "missing_stem"}
 
@@ -98,6 +99,7 @@ def normalize(value: Any, ws: ProjectWorkspace) -> Any:
     text = _IDS.sub(lambda m: token(m, m.group(0).split("_")[0] + ":"), text)
     text = _SHORT_IDS.sub(lambda m: token(m, "id:"), text)
     text = _HASH.sub(lambda m: token(m, "hash:"), text)
+    text = _COMBINED_WAVEFORM_DIGEST.sub("<png-sha256>", text)
     return _round(json.loads(text))
 
 
