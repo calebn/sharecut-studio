@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from typing_extensions import TypedDict
 
 from podcast_mcp.config.defaults import EffectiveConfig
+from podcast_mcp.edits.audition_cut_edges import CutEdgeEvidence, CutTarget, pending_cut_target
 from podcast_mcp.edits.comments import list_comments
 from podcast_mcp.edits.join_speech import SpeechCrossing, speech_crossings_in_window
 from podcast_mcp.edits.tighten_reasons import is_acoustic_filler_reason
@@ -524,9 +525,10 @@ def build_audition_context(
         source_at_mid, mid=mid, alignment_shift=alignment_shift, skew_warn_sec=skew_warn_sec
     )
     render = render_status_report(project, defaults=defaults)
+    activity: dict[str, SpeechActivity] = {}
     if include_dsp and detail != "summary":
         for row in tracks_out:
-            row["speech_activity"] = _speech_activity(
+            activity[row["track_id"]] = row["speech_activity"] = _speech_activity(
                 project,
                 row["track_id"],
                 render["tracks"][row["track_id"]],
@@ -534,7 +536,10 @@ def build_audition_context(
                 timeline_end,
             )
     comments = _comments_in_window(project, timeline_start, timeline_end, full=detail != "summary")
-    edits = _edits_in_window(project, st, timeline_start, timeline_end, full=detail != "summary")
+    edges = CutEdgeEvidence(track_ids, activity) if detail != "summary" else None
+    edits = _edits_in_window(
+        project, st, timeline_start, timeline_end, full=detail != "summary", edges=edges
+    )
     render_status = {
         "needs_rerender": render.get("needs_rerender"),
         "tracks": {
@@ -1273,13 +1278,35 @@ def _edits_in_window(
     timeline_end: float,
     *,
     full: bool,
+    edges: CutEdgeEvidence | None = None,
 ) -> dict[str, Any]:
     pending: list[dict[str, Any]] = []
     for e in project.edit_decisions:
         if e.applied:
             continue
-        tl = st.map_source_span(e.track_id, SourceSec(e.start), SourceSec(e.end))
-        if not tl:
+        selected = e.exact_range if edges is not None else None
+        requested = (
+            tuple((interval.start, interval.end) for interval in selected.intervals)
+            if selected
+            else ()
+        )
+        if requested and not any(a <= timeline_end and b >= timeline_start for a, b in requested):
+            continue
+        target = pending_cut_target(project, e) if edges is not None else None
+        tl: Sequence[tuple[float, float]]
+        if isinstance(target, CutTarget):
+            tl = target.ranges
+        elif requested:
+            # A stale selection belongs in its requested window without claiming placed edges.
+            tl = requested
+        else:
+            tl = st.map_source_span(e.track_id, SourceSec(e.start), SourceSec(e.end))
+        if tl:
+            tl_start = min(a for a, _ in tl)
+            tl_end = max(b for _, b in tl)
+            if tl_end < timeline_start or tl_start > timeline_end:
+                continue
+        else:
             mid_src = (e.start + e.end) / 2.0
             mid_tl = st.source_to_timeline(e.track_id, SourceSec(mid_src))
             if mid_tl is None:
@@ -1287,11 +1314,6 @@ def _edits_in_window(
             if not (timeline_start <= float(mid_tl) <= timeline_end):
                 continue
             tl_start, tl_end = float(mid_tl), float(mid_tl)
-        else:
-            tl_start = min(a for a, _ in tl)
-            tl_end = max(b for _, b in tl)
-            if tl_end < timeline_start or tl_start > timeline_end:
-                continue
         entry: dict[str, Any] = {
             "id": e.id,
             "track_id": e.track_id,
@@ -1309,6 +1331,8 @@ def _edits_in_window(
                     "boundary_mode": e.boundary_mode,
                 }
             )
+        if edges is not None and target is not None:
+            entry["cut_edges"] = edges.report(target) if isinstance(target, CutTarget) else target
         pending.append(entry)
 
     applied: list[dict[str, Any]] = []

@@ -9,7 +9,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 from podcast_mcp.gui.server import create_app
-from podcast_mcp.models import Clip, MediaAsset, Track, TrackRole, load_project, save_project
+from podcast_mcp.models import (
+    Clip,
+    EditDecision,
+    MediaAsset,
+    Track,
+    TrackRole,
+    load_project,
+    save_project,
+)
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.share import (
@@ -151,6 +159,9 @@ def test_share_audition_context_mcp_urls_and_image(
     ws.project.clips.append(
         Clip(id="cue-clip", track_id="cue", source_start=0, source_end=1, timeline_start=0)
     )
+    ws.project.edit_decisions = [
+        EditDecision(id="review-cut", track_id="host", start=0.5, end=0.75, applied=False)
+    ]
     ws.save()
     share = _share(ws, monkeypatch, tmp_workspace, ["play", "view", "mcp"])
     token = share["token"]
@@ -163,6 +174,7 @@ def test_share_audition_context_mcp_urls_and_image(
     monkeypatch.setattr(
         "podcast_mcp.edits.audition_context._visual_word_boundaries", unexpected_activity
     )
+    monkeypatch.setattr("podcast_mcp.edits.audition_context.CutEdgeEvidence", unexpected_activity)
     info = share_audition_context_info(token, start=0.2, end=1.5, visual=True)
     dumped = json.dumps(info)
     assert "/Users/" not in dumped
@@ -173,6 +185,9 @@ def test_share_audition_context_mcp_urls_and_image(
     assert "astats" not in info["visuals"][0]
     assert "hum" not in info["visuals"][0]
     assert "word_boundaries" not in info["visuals"][0]
+    [pending] = info["edits"]["pending"]
+    assert pending["id"] == "review-cut"
+    assert "cut_edges" not in pending
     assert share_audition_context_cached(token, start=0.2, end=1.5)
     first_renders = calls["n"]
     assert first_renders == 2
@@ -192,6 +207,7 @@ def test_share_audition_context_mcp_urls_and_image(
     assert "auxiliary_tracks" not in payload
     assert payload["detail"] == "visual"
     assert "speech_activity" not in payload["tracks"][0]
+    assert payload["edits"]["pending"] == [pending]
     assert payload["visuals"][0]["wave_path"].startswith(f"/api/review/{token}/")
     assert "/Users/" not in json.dumps(payload)
 

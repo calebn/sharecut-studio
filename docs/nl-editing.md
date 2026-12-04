@@ -127,6 +127,27 @@ a complete frame gives `status: unavailable` with a reason. The report reads exi
 stems without rendering. Use the detector as evidence when choosing a range to audition.
 The usual edit safety checks and human listening still govern approval.
 
+For a pending remove or mute in host `full` or `visual` detail, read
+`edits.pending[].cut_edges`. `status: located` gives one `start` and `end` pair in
+timeline seconds for each proven selected range. `scope` and `target_track_ids`
+identify the lanes the proposed operation would affect. An exact range selection
+appears when any requested interval overlaps the audition window. The row's
+`timeline_start` and `timeline_end` give the outer bounds used by the visual
+pending marker. Use `ranges` for the individual edges of a disjoint selection.
+`status: unavailable` gives a reason when the requested placement cannot be proven.
+
+Each edge reports the nearest measured target-lane quiet spans on both sides within
+the window. `quiet_evidence: unavailable` means the target has no qualifying
+coverage at the edge. With `measured`, a null side means no quiet span was found
+there within contiguous measured coverage. `peer_voiced` gives `true` or `false`
+from the containing Silero frame for each other dialogue lane, or `null` when the
+detector or frame is unavailable. For a source cut, peers exclude the named edit
+lane even when the ripple affects every dialogue lane. For an exact selection,
+peers exclude the selected lanes. See the measurement rules in
+[Audio engineering](audio-engineering.md#pending-cut-edge-evidence).
+Use this evidence to choose what to audition. Approval still uses `audio_check`
+and the existing cut checks. Guest and summary output omit `cut_edges`.
+
 MCP edit and playback handlers import `EditService`, `TimelineService`,
 `TranscriptService`, `AnalysisService`, `PlayService`, and their related public
 names from `podcast_mcp.services.document`. `history_diff_tool` serializes the

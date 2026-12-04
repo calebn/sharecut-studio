@@ -9,6 +9,7 @@ from play_compose_wire_helpers import (
     MISSING_STEM_ACTIVITY,
     dump,
     play_case,
+    ripple_edges_without_activity,
     run_service,
     tracks_with_activity,
 )
@@ -225,6 +226,7 @@ _EDIT_SHARED_7 = {
 _EDIT_SHARED_8 = {
     "audio_check": {"status": "clean"},
     "boundary_mode": "vocal_transcript_guided",
+    "cut_edges": ripple_edges_without_activity(3.98, 4.38),
     "cut_confidence": None,
     "id": "ok",
     "reason": "nl:range",
@@ -322,6 +324,7 @@ _EXPECTED = {
                         "status": "held",
                     },
                     "boundary_mode": "vocal_transcript_guided",
+                    "cut_edges": {"status": "unavailable", "reason": "unresolved_placement"},
                     "cut_confidence": None,
                     "id": "held",
                     "reason": "nl:range",
@@ -434,6 +437,7 @@ _EXPECTED = {
                         "status": "held",
                     },
                     "boundary_mode": "vocal_transcript_guided",
+                    "cut_edges": {"status": "unavailable", "reason": "unresolved_placement"},
                     "cut_confidence": None,
                     "id": "held",
                     "reason": "nl:range",
@@ -1170,6 +1174,7 @@ _EXPECTED = {
                 {
                     "audio_check": {"status": "clean"},
                     "boundary_mode": "vocal_transcript_guided",
+                    "cut_edges": ripple_edges_without_activity(4.98, 5.38),
                     "cut_confidence": 0.4,
                     "id": "gap",
                     "reason": "filler:acoustic:risky",

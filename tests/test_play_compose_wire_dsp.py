@@ -8,7 +8,13 @@ from pathlib import Path
 import pytest
 
 from play_compose_wire_cases import CASES
-from play_compose_wire_helpers import MISSING_STEM_ACTIVITY, dump, play_case, tracks_with_activity
+from play_compose_wire_helpers import (
+    MISSING_STEM_ACTIVITY,
+    dump,
+    play_case,
+    ripple_edges_without_activity,
+    tracks_with_activity,
+)
 from podcast_mcp.engines import bleed_echo
 
 pytestmark = pytest.mark.unscoped_ok
@@ -2782,6 +2788,7 @@ _EXPECTED = {
                 {
                     "audio_check": {"status": "clean"},
                     "boundary_mode": "vocal_transcript_guided",
+                    "cut_edges": ripple_edges_without_activity(3.98, 4.38),
                     "cut_confidence": None,
                     "id": "ok",
                     "reason": "nl:range",
