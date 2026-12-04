@@ -29,10 +29,12 @@ from podcast_mcp.services.support import (
     MAX_BUNDLE_BYTES,
     DiagnosticsService,
     EpisodeOpenCode,
+    ReportSubmissionError,
     UnopenedEpisode,
     default_bundle_dir,
     get_report_status,
     is_allowed_bundle_name,
+    is_known_report_status_url,
     preview_bundle,
     report_relay_url,
     resolve_bundle_file,
@@ -215,11 +217,37 @@ def download_diagnostics_bundle(
     )
 
 
+def _submission_http_error(exc: ReportSubmissionError) -> HTTPException:
+    status_by_code = {
+        "report_idempotency_conflict": 409,
+        "report_idempotency_expired": 410,
+        "report_relay_rate_limited": 429,
+        "report_submission_ambiguous": 504,
+        "report_submit_rejected": 400,
+        "report_description_length": 400,
+        "report_bundle_too_large": 400,
+        "report_relay_not_configured": 502,
+        "report_relay_not_https": 502,
+        "report_relay_unavailable": 502,
+        "report_relay_response_invalid": 502,
+        "report_relay_status_url_invalid": 502,
+    }
+    status_code = status_by_code.get(
+        exc.code, 504 if exc.outcome == "ambiguous" else (400 if exc.outcome == "terminal" else 502)
+    )
+    headers = (
+        {"Retry-After": str(int(max(1.0, exc.retry_after)))}
+        if exc.retry_after is not None and exc.retry_after > 0
+        else None
+    )
+    return coded_http_error(status_code, str(exc), code=exc.code, headers=headers)
+
+
 @router.post("/api/diagnostics/submit")
 def submit_diagnostics_report(
     body: DiagnosticsSubmitRequest,
     request: Request,
-) -> dict[str, str]:
+) -> dict[str, str | None]:
     if not body.consent:
         raise coded_http_error(
             400, "public upload consent is required", code="report_consent_required"
@@ -235,9 +263,13 @@ def submit_diagnostics_report(
     try:
         result = submit_bundle(path, description=body.description)
         statuses: set[str] = getattr(request.app.state, "diagnostics_report_statuses", set())
-        statuses.add(result["status_url"])
+        status_url = result.get("status_url")
+        if isinstance(status_url, str):
+            statuses.add(status_url)
         request.app.state.diagnostics_report_statuses = statuses
         return result
+    except ReportSubmissionError as exc:
+        raise _submission_http_error(exc) from exc
     except ValueError as exc:
         raise coded_exception_error(400, exc, code="report_submit_invalid") from exc
     except (OSError, httpx.HTTPError):
@@ -255,7 +287,7 @@ def diagnostics_report_status(
     url: str,
 ) -> dict[str, str | None]:
     statuses: set[str] = getattr(request.app.state, "diagnostics_report_statuses", set())
-    if url not in statuses:
+    if url not in statuses and not is_known_report_status_url(url):
         raise coded_http_error(404, "report not found", code="report_not_found")
     try:
         return get_report_status(url)

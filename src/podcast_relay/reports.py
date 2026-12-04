@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import base64
 import binascii
 import http.client
@@ -9,6 +10,7 @@ import json
 import os
 import secrets
 import sqlite3
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -24,15 +26,27 @@ from starlette.concurrency import run_in_threadpool
 
 from podcast_mcp import settings
 from podcast_mcp.util.diagnostics_bundle_contract import (
+    IDEMPOTENCY_TOMBSTONE_DAYS,
+    REPORT_INTAKE_VERSION,
+    REPORT_RETENTION_DAYS,
+    canonical_report_payload_digest,
+    generate_support_reference,
+    hash_idempotency_key,
+    is_valid_idempotency_key,
     validate_diagnostics_bundle,
 )
 from podcast_mcp.util.file_locks import try_hold_flock
+from podcast_mcp.util.relay_protocol.report_lookup import (
+    format_report_lookup,
+    lookup_report_by_reference,
+)
 from podcast_mcp.util.sqlite_open import open_sqlite
 from podcast_mcp.util.sqlite_tx import immediate_transaction
 
 router = APIRouter()
 _BODY_LIMIT = 7 * 1024 * 1024  # Base64 overhead above the 5 MiB ZIP cap.
-_RETENTION_SECONDS = 30 * 86400
+_RETENTION_SECONDS = REPORT_RETENTION_DAYS * 86400
+_IDEMPOTENCY_TOMBSTONE_SECONDS = IDEMPOTENCY_TOMBSTONE_DAYS * 86400
 _TITLE_LIMIT = 180
 
 
@@ -56,6 +70,7 @@ class ReportRequest(BaseModel):
     bundle: str = Field(min_length=1)
     consent: bool
     proof_of_work: str | None = Field(default=None, max_length=256)
+    idempotency_key: str | None = Field(default=None, max_length=128)
 
 
 def _settings() -> tuple[Path, str, str]:
@@ -84,13 +99,28 @@ def _db(root: Path) -> Iterator[sqlite3.Connection]:
     db = open_sqlite(root / "reports.sqlite3", busy_timeout_ms=10_000)
     try:
         columns = {row[1] for row in db.execute("PRAGMA table_info(reports)")}
-        if not {"claim_token", "post_started"}.issubset(columns):
+        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        indexes = {
+            row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='index'")
+        }
+        needs_migration = (
+            not {"claim_token", "post_started", "support_reference"}.issubset(columns)
+            or "idempotency_keys" not in tables
+            or not {
+                "idx_reports_support_reference",
+                "idx_idempotency_tombstone",
+                "idx_idempotency_report_id",
+            }.issubset(indexes)
+        )
+        if needs_migration:
             with immediate_transaction(db):
                 db.execute(
                     "CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, created REAL NOT NULL, "
                     "day TEXT NOT NULL, ip TEXT NOT NULL, description TEXT NOT NULL, "
                     "state TEXT NOT NULL, issue_url TEXT, attempts INTEGER NOT NULL DEFAULT 0, "
-                    "claimed REAL NOT NULL DEFAULT 0, next_attempt REAL NOT NULL DEFAULT 0)"
+                    "claimed REAL NOT NULL DEFAULT 0, next_attempt REAL NOT NULL DEFAULT 0, "
+                    "claim_token TEXT, post_started INTEGER NOT NULL DEFAULT 0, "
+                    "support_reference TEXT)"
                 )
                 columns = {row[1] for row in db.execute("PRAGMA table_info(reports)")}
                 if "claim_token" not in columns:
@@ -99,6 +129,31 @@ def _db(root: Path) -> Iterator[sqlite3.Connection]:
                     db.execute(
                         "ALTER TABLE reports ADD COLUMN post_started INTEGER NOT NULL DEFAULT 0"
                     )
+                if "support_reference" not in columns:
+                    db.execute("ALTER TABLE reports ADD COLUMN support_reference TEXT")
+                db.execute(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS idx_reports_support_reference "
+                    "ON reports(support_reference) WHERE support_reference IS NOT NULL"
+                )
+                db.execute(
+                    "CREATE TABLE IF NOT EXISTS idempotency_keys ("
+                    "key_hash TEXT PRIMARY KEY, "
+                    "payload_digest TEXT NOT NULL, "
+                    "report_id TEXT NOT NULL, "
+                    "support_reference TEXT NOT NULL, "
+                    "created REAL NOT NULL, "
+                    "expires_at REAL NOT NULL, "
+                    "tombstone_until REAL NOT NULL, "
+                    "expired INTEGER NOT NULL DEFAULT 0)"
+                )
+                db.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_idempotency_tombstone "
+                    "ON idempotency_keys(tombstone_until)"
+                )
+                db.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_idempotency_report_id "
+                    "ON idempotency_keys(report_id)"
+                )
         yield db
     finally:
         db.close()
@@ -150,14 +205,22 @@ def _publish(
     report_id: str,
     created: float,
     before_post: Callable[[], None] | None = None,
+    *,
+    support_reference: str | None = None,
 ) -> str:
     existing = _existing_issue(token, report_id, created)
     if existing:
         return existing
+    ref_section = f"\n\nSupport reference: {support_reference}" if support_reference else ""
     body = json.dumps(
         {
             "title": f"[Beta report] ShareCut Studio {version}"[:_TITLE_LIMIT],
-            "body": f"{description}\n\nDiagnostics ZIP (public for 30 days): {bundle_url}\n\n<!-- sharecut-report-id:{report_id} -->",
+            "body": (
+                f"{description}\n\n"
+                f"Diagnostics ZIP (public for 30 days): {bundle_url}"
+                f"{ref_section}\n\n"
+                f"<!-- sharecut-report-id:{report_id} -->"
+            ),
             "labels": ["beta-report"],
         }
     )
@@ -209,12 +272,18 @@ def process_queue(root: Path, public: str, token: str) -> None:
         now = time.time()
         claim = secrets.token_urlsafe(24)
         with _db(root) as db, immediate_transaction(db):
-            expired = db.execute(
-                "SELECT id FROM reports WHERE created < ?", (now - _RETENTION_SECONDS,)
-            ).fetchall()
-            db.execute("DELETE FROM reports WHERE created < ?", (now - _RETENTION_SECONDS,))
+            cutoff = now - _RETENTION_SECONDS
+            expired = db.execute("SELECT id FROM reports WHERE created < ?", (cutoff,)).fetchall()
+            db.execute(
+                "UPDATE idempotency_keys SET expired = 1 "
+                "WHERE expires_at <= ? OR report_id IN (SELECT id FROM reports WHERE created < ?)",
+                (now, cutoff),
+            )
+            db.execute("DELETE FROM reports WHERE created < ?", (cutoff,))
+            db.execute("DELETE FROM idempotency_keys WHERE tombstone_until < ?", (now,))
             row = db.execute(
-                "SELECT id, description, attempts, created, state, post_started FROM reports WHERE "
+                "SELECT id, description, attempts, created, state, post_started, support_reference "
+                "FROM reports WHERE "
                 "(state='queued' AND next_attempt<=?) OR state='publishing' OR "
                 "(state='publish_uncertain' AND next_attempt<=?) "
                 "ORDER BY created LIMIT 1",
@@ -230,7 +299,15 @@ def process_queue(root: Path, public: str, token: str) -> None:
             (root / "bundles" / f"{expired_id}.zip").unlink(missing_ok=True)
         if not row:
             return
-        report_id, description, previous_attempts, created, prior_state, post_started = row
+        (
+            report_id,
+            description,
+            previous_attempts,
+            created,
+            prior_state,
+            post_started,
+            support_reference,
+        ) = row
         bundle = root / "bundles" / f"{report_id}.zip"
 
         def update(
@@ -267,15 +344,27 @@ def process_queue(root: Path, public: str, token: str) -> None:
                     update("publish_uncertain", delay=3600)
                 return
             preview = validate_diagnostics_bundle(bundle.read_bytes())
-            issue_url = _publish(
-                token,
-                description,
-                f"{public}/api/reports/bundles/{report_id}",
-                preview.app_version,
-                report_id,
-                created,
-                mark_post_started,
-            )
+            if support_reference is not None:
+                issue_url = _publish(
+                    token,
+                    description,
+                    f"{public}/api/reports/bundles/{report_id}",
+                    preview.app_version,
+                    report_id,
+                    created,
+                    mark_post_started,
+                    support_reference=support_reference,
+                )
+            else:
+                issue_url = _publish(
+                    token,
+                    description,
+                    f"{public}/api/reports/bundles/{report_id}",
+                    preview.app_version,
+                    report_id,
+                    created,
+                    mark_post_started,
+                )
         except PublishError as exc:
             if exc.retryable:
                 delay = min(3600, 30 * 2 ** min(previous_attempts + 1, 7))
@@ -321,8 +410,34 @@ def start_report_worker() -> None:
     threading.Thread(target=run, name="report-publisher", daemon=True).start()
 
 
+@router.get("/api/reports/capabilities")
+def report_capabilities() -> dict[str, int | bool]:
+    _settings()
+    return {
+        "intake_version": REPORT_INTAKE_VERSION,
+        "idempotent_intake": True,
+        "support_reference": True,
+        "retention_days": REPORT_RETENTION_DAYS,
+        "idempotency_tombstone_days": IDEMPOTENCY_TOMBSTONE_DAYS,
+    }
+
+
+def _allocate_support_reference(db: sqlite3.Connection) -> str:
+    for _ in range(16):
+        candidate = generate_support_reference()
+        in_reports = db.execute(
+            "SELECT 1 FROM reports WHERE support_reference = ?", (candidate,)
+        ).fetchone()
+        in_keys = db.execute(
+            "SELECT 1 FROM idempotency_keys WHERE support_reference = ?", (candidate,)
+        ).fetchone()
+        if in_reports is None and in_keys is None:
+            return candidate
+    raise RuntimeError("could not allocate unique support reference")
+
+
 @router.post("/api/reports")
-async def submit_report(request: Request) -> dict[str, str]:
+async def submit_report(request: Request) -> dict[str, str | None]:
     root, public, _token = _settings()
     data = bytearray()
     async for chunk in request.stream():
@@ -333,7 +448,7 @@ async def submit_report(request: Request) -> dict[str, str]:
     return await run_in_threadpool(_store_report, root, public, bytes(data), ip)
 
 
-def _store_report(root: Path, public: str, data: bytes, ip: str) -> dict[str, str]:
+def _store_report(root: Path, public: str, data: bytes, ip: str) -> dict[str, str | None]:
     """Validate and durably queue outside the relay event loop."""
     try:
         payload = ReportRequest.model_validate_json(data)
@@ -341,6 +456,10 @@ def _store_report(root: Path, public: str, data: bytes, ip: str) -> dict[str, st
         raise HTTPException(400, "invalid report request") from None
     if not payload.consent:
         raise HTTPException(400, "public upload consent is required")
+    if payload.idempotency_key is not None and not is_valid_idempotency_key(
+        payload.idempotency_key
+    ):
+        raise HTTPException(400, "invalid idempotency key")
     try:
         encoded = payload.bundle.encode("ascii")
         bundle = base64.b64decode(encoded, validate=True)
@@ -350,12 +469,48 @@ def _store_report(root: Path, public: str, data: bytes, ip: str) -> dict[str, st
         validate_diagnostics_bundle(bundle)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
+    payload_digest = canonical_report_payload_digest(payload.description, bundle)
+    key_hash = (
+        hash_idempotency_key(payload.idempotency_key)
+        if payload.idempotency_key is not None
+        else None
+    )
     now = time.time()
     day = datetime.fromtimestamp(now, UTC).date().isoformat()
     report_id = secrets.token_urlsafe(24)
     target = root / "bundles" / f"{report_id}.zip"
+    wrote_bundle = False
     try:
         with _db(root) as db, immediate_transaction(db):
+            if key_hash is not None:
+                key_row = db.execute(
+                    "SELECT payload_digest, report_id, support_reference, expires_at, expired "
+                    "FROM idempotency_keys WHERE key_hash = ?",
+                    (key_hash,),
+                ).fetchone()
+                if key_row is not None:
+                    existing_digest, existing_report_id, existing_ref, expires_at, expired = key_row
+                    if existing_digest != payload_digest:
+                        raise HTTPException(
+                            409, "idempotency key already used with a different report"
+                        )
+                    if expired or now >= expires_at:
+                        raise HTTPException(410, "submission key expired")
+                    report_row = db.execute(
+                        "SELECT state, issue_url, support_reference, created "
+                        "FROM reports WHERE id = ?",
+                        (existing_report_id,),
+                    ).fetchone()
+                    if report_row is None or now - report_row[3] >= _RETENTION_SECONDS:
+                        raise HTTPException(410, "submission key expired")
+                    state, issue_url, row_ref, _created = report_row
+                    return {
+                        "status": "queued" if state == "publishing" else state,
+                        "status_url": f"{public}/api/reports/{existing_report_id}",
+                        "support_reference": row_ref or existing_ref,
+                        "issue_url": issue_url,
+                    }
+
             if db.execute("SELECT COUNT(*) FROM reports WHERE day=?", (day,)).fetchone()[0] >= 100:
                 raise HTTPException(429, "daily report limit reached")
             if (
@@ -373,31 +528,64 @@ def _store_report(root: Path, public: str, data: bytes, ip: str) -> dict[str, st
                 >= 1000
             ):
                 raise HTTPException(503, "report queue full")
+            support_reference = _allocate_support_reference(db)
             target.parent.mkdir(parents=True, exist_ok=True)
             with target.open("xb") as sink:
+                wrote_bundle = True
                 sink.write(bundle)
                 sink.flush()
                 os.fsync(sink.fileno())
             db.execute(
-                "INSERT INTO reports(id,created,day,ip,description,state) VALUES(?,?,?,?,?,'queued')",
-                (report_id, now, day, ip, payload.description),
+                "INSERT INTO reports(id,created,day,ip,description,state,support_reference) "
+                "VALUES(?,?,?,?,?,'queued',?)",
+                (report_id, now, day, ip, payload.description, support_reference),
             )
+            if key_hash is not None:
+                expires_at = now + _RETENTION_SECONDS
+                tombstone_until = expires_at + _IDEMPOTENCY_TOMBSTONE_SECONDS
+                db.execute(
+                    "INSERT INTO idempotency_keys("
+                    "key_hash,payload_digest,report_id,support_reference,"
+                    "created,expires_at,tombstone_until,expired) "
+                    "VALUES(?,?,?,?,?,?,?,0)",
+                    (
+                        key_hash,
+                        payload_digest,
+                        report_id,
+                        support_reference,
+                        now,
+                        expires_at,
+                        tombstone_until,
+                    ),
+                )
     except HTTPException:
+        if wrote_bundle:
+            target.unlink(missing_ok=True)
         raise
-    except (OSError, sqlite3.Error):
-        target.unlink(missing_ok=True)
+    except (OSError, sqlite3.Error, RuntimeError):
+        if wrote_bundle:
+            target.unlink(missing_ok=True)
         raise HTTPException(503, "report storage unavailable") from None
-    return {"status": "queued", "status_url": f"{public}/api/reports/{report_id}"}
+    return {
+        "status": "queued",
+        "status_url": f"{public}/api/reports/{report_id}",
+        "support_reference": support_reference,
+        "issue_url": None,
+    }
 
 
 @router.get("/api/reports/{report_id}")
 def report_status(report_id: str) -> dict[str, str | None]:
     root, _public, _token = _settings()
     row = _report_row(root, report_id)
-    return {"status": "queued" if row[0] == "publishing" else row[0], "issue_url": row[1]}
+    return {
+        "status": "queued" if row[0] == "publishing" else row[0],
+        "issue_url": row[1],
+        "support_reference": row[2],
+    }
 
 
-def _report_row(root: Path, report_id: str) -> tuple[str, str | None]:
+def _report_row(root: Path, report_id: str) -> tuple[str, str | None, str | None]:
     """Apply the same identifier and retention policy to status and downloads."""
     if (
         not report_id
@@ -408,7 +596,7 @@ def _report_row(root: Path, report_id: str) -> tuple[str, str | None]:
         raise HTTPException(404, "report not found")
     with _db(root) as db:
         row = db.execute(
-            "SELECT state,issue_url FROM reports WHERE id=? AND created>=?",
+            "SELECT state, issue_url, support_reference FROM reports WHERE id=? AND created>=?",
             (report_id, time.time() - _RETENTION_SECONDS),
         ).fetchone()
     if not row:
@@ -429,3 +617,44 @@ def public_bundle(report_id: str) -> FileResponse:
         filename="sharecut-diagnostics.zip",
         headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
     )
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Operator CLI for diagnostics report administration."""
+    parser = argparse.ArgumentParser(prog="python -m podcast_relay.reports")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    lookup_parser = subparsers.add_parser(
+        "lookup",
+        help="Look up a diagnostics report by support reference (R-XXXX-XXXX).",
+    )
+    lookup_parser.add_argument("reference", help="Support reference receipt (R-XXXX-XXXX).")
+    lookup_parser.add_argument(
+        "--store",
+        type=Path,
+        default=None,
+        help="Report store directory (default: PODCAST_REPORT_STORE).",
+    )
+    lookup_parser.add_argument("--json", action="store_true", help="Output JSON.")
+    args = parser.parse_args(argv)
+    if args.command == "lookup":
+        store_dir = args.store or (
+            Path(env_store) if (env_store := settings.text("PODCAST_REPORT_STORE")) else None
+        )
+        if store_dir is None:
+            print(
+                "Report store is not configured. Pass --store or set PODCAST_REPORT_STORE.",
+                file=sys.stderr,
+            )
+            return 2
+        result = lookup_report_by_reference(store_dir, args.reference)
+        print(json.dumps(result) if args.json else format_report_lookup(result))
+        if result["outcome"] == "found":
+            return 0
+        if result["outcome"] == "invalid_reference":
+            return 2
+        return 1
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

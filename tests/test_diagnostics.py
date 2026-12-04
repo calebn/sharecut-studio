@@ -914,6 +914,7 @@ def test_report_status_accepts_actionable_publication_states(
     assert report_submission.get_report_status("https://relay.example.test/api/reports/abc") == {
         "status": "publish_uncertain",
         "issue_url": None,
+        "support_reference": None,
     }
 
 
@@ -1271,6 +1272,8 @@ def test_submit_registered_bundle_and_status(
         lambda path, *, description: {
             "status": "queued",
             "status_url": "https://relay.example.test/api/reports/abc",
+            "support_reference": "R-2345-6789",
+            "issue_url": None,
         },
     )
     monkeypatch.setattr(
@@ -1278,6 +1281,7 @@ def test_submit_registered_bundle_and_status(
         lambda url: {
             "status": "published",
             "issue_url": "https://github.com/calebn/sharecut-studio/issues/123",
+            "support_reference": "R-2345-6789",
         },
     )
     sent = client.post(
@@ -1285,13 +1289,346 @@ def test_submit_registered_bundle_and_status(
         json={"filename": name, "description": "Episode fails to open", "consent": True},
     )
     assert sent.status_code == 200
+    assert sent.json()["support_reference"] == "R-2345-6789"
     status = client.get(
         "/api/diagnostics/report-status",
         params={"url": "https://relay.example.test/api/reports/abc"},
     )
     assert status.json()["issue_url"].endswith("/123")
+    assert status.json()["support_reference"] == "R-2345-6789"
     unknown = client.get(
         "/api/diagnostics/report-status",
         params={"url": "https://other.example.test/api/reports/abc"},
     )
     assert unknown.status_code == 404
+
+
+def _make_valid_bundle(path: Path) -> Path:
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("report.json", json.dumps({"app_version": "1.2", "created_at": "now"}))
+        archive.writestr("README.txt", "help")
+    return path
+
+
+def test_host_pre_post_ledger_persistence_and_no_secret_leaks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    import stat
+
+    import httpx
+
+    from podcast_mcp.services.support import report_submission
+
+    cfg = tmp_path / "cfg"
+    monkeypatch.setenv("PODCAST_CONFIG_DIR", str(cfg))
+    monkeypatch.setenv("PODCAST_REPORT_RELAY_URL", "https://relay.example.test")
+    bundle_path = _make_valid_bundle(tmp_path / "bundle.zip")
+    secret_desc = "Sensitive local problem description should not stay in ledger"
+    seen_posts: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/reports/capabilities":
+            return httpx.Response(
+                200,
+                json={
+                    "intake_version": 2,
+                    "idempotent_intake": True,
+                    "support_reference": True,
+                    "retention_days": 30,
+                    "idempotency_tombstone_days": 7,
+                },
+            )
+        assert request.url.path == "/api/reports"
+        seen_posts.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "status": "queued",
+                "status_url": "https://relay.example.test/api/reports/opaque-1",
+                "support_reference": "R-7K9M-2P4Q",
+                "issue_url": None,
+            },
+        )
+
+    transport = httpx.MockTransport(handler)
+    real_client = httpx.Client
+
+    def patched_client(**kwargs: object) -> httpx.Client:
+        return real_client(transport=transport)
+
+    monkeypatch.setattr(report_submission.httpx, "Client", patched_client)
+    with caplog.at_level("DEBUG"):
+        receipt = report_submission.submit_bundle(bundle_path, description=secret_desc)
+
+    assert receipt == {
+        "status": "queued",
+        "status_url": "https://relay.example.test/api/reports/opaque-1",
+        "support_reference": "R-7K9M-2P4Q",
+        "issue_url": None,
+    }
+    sent_key = str(seen_posts[0]["idempotency_key"])
+    assert len(sent_key) >= 32
+    assert sent_key not in json.dumps(receipt)
+    assert sent_key not in caplog.text
+
+    ledger_path = cfg / "diagnostics_submissions.json"
+    assert ledger_path.is_file()
+    mode = stat.S_IMODE(ledger_path.stat().st_mode)
+    assert mode == 0o600
+    ledger_text = ledger_path.read_text(encoding="utf-8")
+    assert secret_desc not in ledger_text
+    ledger_data = json.loads(ledger_text)
+    assert ledger_data["entries"][0]["state"] == "accepted"
+    assert ledger_data["entries"][0]["support_reference"] == "R-7K9M-2P4Q"
+
+    # Submitting the exact same (bundle, description) again returns cached receipt with zero new POSTs.
+    again = report_submission.submit_bundle(bundle_path, description=secret_desc)
+    assert again == receipt
+    assert len(seen_posts) == 1
+
+
+def test_host_lost_response_recovery_and_restart_against_real_relay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import httpx
+    from fastapi import FastAPI
+
+    from podcast_mcp.gui.server import create_app
+    from podcast_mcp.services.support import report_submission
+    from podcast_mcp.services.support.diagnostics import bundle_filename
+    from podcast_relay import reports
+
+    cfg = tmp_path / "cfg"
+    relay_store = tmp_path / "relay-store"
+    monkeypatch.setenv("PODCAST_CONFIG_DIR", str(cfg))
+    monkeypatch.setenv("PODCAST_REPORT_RELAY_URL", "https://relay.example.test")
+    monkeypatch.setenv("PODCAST_REPORT_STORE", str(relay_store))
+    monkeypatch.setenv("PODCAST_REPORT_PUBLIC_BASE_URL", "https://relay.example.test")
+    monkeypatch.setenv("PODCAST_REPORT_GITHUB_TOKEN", "secret")
+
+    relay_app = FastAPI()
+    relay_app.include_router(reports.router)
+    relay_client = TestClient(relay_app)
+
+    # First POST hits the real relay (persists bundle + row) then drops the response!
+    drop_first_reply = True
+    post_count = 0
+
+    def flaky_send(request: httpx.Request) -> httpx.Response:
+        nonlocal drop_first_reply, post_count
+        res = relay_client.request(
+            request.method,
+            request.url.raw_path.decode(),
+            content=request.content,
+            headers=dict(request.headers),
+        )
+        if request.method == "POST" and request.url.path == "/api/reports":
+            post_count += 1
+            if drop_first_reply:
+                drop_first_reply = False
+                raise httpx.ReadTimeout("response lost after relay accepted", request=request)
+        return httpx.Response(res.status_code, content=res.content, headers=dict(res.headers))
+
+    flaky_transport = httpx.MockTransport(flaky_send)
+    real_client = httpx.Client
+
+    def patched_client(**kwargs: object) -> httpx.Client:
+        return real_client(transport=flaky_transport)
+
+    monkeypatch.setattr(report_submission.httpx, "Client", patched_client)
+
+    name = bundle_filename()
+    bundle_dir = tmp_path / "bundles"
+    bundle_dir.mkdir()
+    _make_valid_bundle(bundle_dir / name)
+
+    app1 = create_app()
+    app1.state.diagnostics_bundles = {name: str(bundle_dir)}
+    client1 = TestClient(app1)
+
+    # Recovery retry inside submit_bundle recovers the original receipt without duplicating.
+    res = client1.post(
+        "/api/diagnostics/submit",
+        json={"filename": name, "description": "Episode hangs on export", "consent": True},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["status"] == "queued"
+    assert body["support_reference"].startswith("R-")
+    assert post_count == 2
+    assert len(list((relay_store / "bundles").glob("*.zip"))) == 1
+
+    # Simulate relay publishing to fake GitHub, then host restart (fresh FastAPI app).
+    monkeypatch.setattr(
+        reports,
+        "_publish",
+        lambda *_, **__: "https://github.com/calebn/sharecut-studio/issues/555",
+    )
+    reports.process_queue(relay_store, "https://relay.example.test", "secret")
+
+    app2 = create_app()
+    client2 = TestClient(app2)
+    # Even though app2 has an empty in-memory diagnostics_report_statuses, ledger authorizes it.
+    status = client2.get("/api/diagnostics/report-status", params={"url": body["status_url"]})
+    assert status.status_code == 200
+    assert status.json() == {
+        "status": "published",
+        "issue_url": "https://github.com/calebn/sharecut-studio/issues/555",
+        "support_reference": body["support_reference"],
+    }
+
+
+def test_host_legacy_relay_refuses_unsafe_auto_retry_on_ambiguous_loss(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import httpx
+
+    from podcast_mcp.gui.server import create_app
+    from podcast_mcp.services.support import report_submission
+    from podcast_mcp.services.support.diagnostics import bundle_filename
+
+    cfg = tmp_path / "cfg"
+    monkeypatch.setenv("PODCAST_CONFIG_DIR", str(cfg))
+    monkeypatch.setenv("PODCAST_REPORT_RELAY_URL", "https://relay.example.test")
+
+    post_attempts = 0
+
+    def legacy_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal post_attempts
+        if request.url.path == "/api/reports/capabilities":
+            return httpx.Response(404, json={"detail": "Not Found"})
+        if request.url.path == "/api/reports":
+            post_attempts += 1
+            body = json.loads(request.content)
+            assert "idempotency_key" not in body
+            raise httpx.ReadTimeout("lost response on legacy relay", request=request)
+        raise AssertionError(f"unexpected path: {request.url.path}")
+
+    transport = httpx.MockTransport(legacy_handler)
+    real_client = httpx.Client
+    monkeypatch.setattr(
+        report_submission.httpx, "Client", lambda **kwargs: real_client(transport=transport)
+    )
+
+    name = bundle_filename()
+    bundle_dir = tmp_path / "bundles"
+    bundle_dir.mkdir()
+    _make_valid_bundle(bundle_dir / name)
+
+    app = create_app()
+    app.state.diagnostics_bundles = {name: str(bundle_dir)}
+    client = TestClient(app)
+
+    first = client.post(
+        "/api/diagnostics/submit",
+        json={"filename": name, "description": "Legacy relay drops reply", "consent": True},
+    )
+    assert first.status_code == 504
+    assert first.headers["X-Sharecut-Error-Code"] == "report_submission_ambiguous"
+    assert post_attempts == 1
+
+    # Subsequent call with the same payload also refuses automatic POST retry.
+    second = client.post(
+        "/api/diagnostics/submit",
+        json={"filename": name, "description": "Legacy relay drops reply", "consent": True},
+    )
+    assert second.status_code == 504
+    assert second.headers["X-Sharecut-Error-Code"] == "report_submission_ambiguous"
+    assert post_attempts == 1
+
+
+@pytest.mark.parametrize(
+    ("relay_status", "headers", "expected_http", "expected_code", "expected_outcome"),
+    [
+        (409, {}, 409, "report_idempotency_conflict", "terminal"),
+        (410, {}, 410, "report_idempotency_expired", "terminal"),
+        (400, {}, 400, "report_submit_rejected", "terminal"),
+        (413, {}, 400, "report_submit_rejected", "terminal"),
+        (429, {"Retry-After": "45"}, 429, "report_relay_rate_limited", "retryable"),
+        (503, {}, 502, "report_relay_unavailable", "retryable"),
+    ],
+)
+def test_host_error_classification_and_route_propagation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    relay_status: int,
+    headers: dict[str, str],
+    expected_http: int,
+    expected_code: str,
+    expected_outcome: str,
+) -> None:
+    import httpx
+
+    from podcast_mcp.gui.server import create_app
+    from podcast_mcp.services.support import ReportSubmissionError, report_submission
+    from podcast_mcp.services.support.diagnostics import bundle_filename
+
+    cfg = tmp_path / "cfg"
+    monkeypatch.setenv("PODCAST_CONFIG_DIR", str(cfg))
+    monkeypatch.setenv("PODCAST_REPORT_RELAY_URL", "https://relay.example.test")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/reports/capabilities":
+            return httpx.Response(200, json={"intake_version": 2, "idempotent_intake": True})
+        return httpx.Response(relay_status, headers=headers, json={"detail": "err"})
+
+    transport = httpx.MockTransport(handler)
+    real_client = httpx.Client
+    monkeypatch.setattr(
+        report_submission.httpx, "Client", lambda **kwargs: real_client(transport=transport)
+    )
+
+    bundle_path = _make_valid_bundle(tmp_path / "b.zip")
+    with pytest.raises(ReportSubmissionError) as exc_info:
+        report_submission.submit_bundle(bundle_path, description="Check error classification")
+    assert exc_info.value.code == expected_code
+    assert exc_info.value.outcome == expected_outcome
+
+    # Also verify HTTP route propagation on a fresh bundle.
+    name = bundle_filename()
+    bundle_dir = tmp_path / "bundles"
+    bundle_dir.mkdir()
+    _make_valid_bundle(bundle_dir / name)
+    app = create_app()
+    app.state.diagnostics_bundles = {name: str(bundle_dir)}
+    res = TestClient(app).post(
+        "/api/diagnostics/submit",
+        json={"filename": name, "description": "Route error propagation check", "consent": True},
+    )
+    assert res.status_code == expected_http
+    assert res.headers["X-Sharecut-Error-Code"] == expected_code
+
+
+def test_host_rejects_malformed_or_leaked_support_reference(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import httpx
+
+    from podcast_mcp.services.support import ReportSubmissionError, report_submission
+
+    cfg = tmp_path / "cfg"
+    monkeypatch.setenv("PODCAST_CONFIG_DIR", str(cfg))
+    monkeypatch.setenv("PODCAST_REPORT_RELAY_URL", "https://relay.example.test")
+    bundle_path = _make_valid_bundle(tmp_path / "b.zip")
+
+    def bad_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/reports/capabilities":
+            return httpx.Response(200, json={"intake_version": 2, "idempotent_intake": True})
+        return httpx.Response(
+            200,
+            json={
+                "status": "queued",
+                "status_url": "https://relay.example.test/api/reports/R-2345-6789",
+                "support_reference": "R-2345-6789",
+                "issue_url": None,
+            },
+        )
+
+    transport = httpx.MockTransport(bad_handler)
+    real_client = httpx.Client
+    monkeypatch.setattr(
+        report_submission.httpx, "Client", lambda **kwargs: real_client(transport=transport)
+    )
+    with pytest.raises(ReportSubmissionError) as exc_info:
+        report_submission.submit_bundle(bundle_path, description="Rejects matching report id")
+    assert exc_info.value.code == "report_relay_response_invalid"

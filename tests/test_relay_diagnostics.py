@@ -17,7 +17,19 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx import ASGITransport, AsyncClient
 
-from podcast_mcp.util.diagnostics_bundle_contract import validate_diagnostics_bundle
+from podcast_mcp.util.diagnostics_bundle_contract import (
+    IDEMPOTENCY_TOMBSTONE_DAYS,
+    REPORT_INTAKE_VERSION,
+    REPORT_RETENTION_DAYS,
+    SUPPORT_REFERENCE_ALPHABET,
+    canonical_report_payload_digest,
+    generate_idempotency_key,
+    generate_support_reference,
+    hash_idempotency_key,
+    is_valid_idempotency_key,
+    is_valid_support_reference,
+    validate_diagnostics_bundle,
+)
 from podcast_relay import reports
 
 
@@ -74,11 +86,19 @@ def test_relay_intake_queue_publish_and_public_link(
     }
     created = client.post("/api/reports", json=payload)
     assert created.status_code == 200
-    status_path = created.json()["status_url"].removeprefix("https://relay.example.test")
-    assert client.get(status_path).json() == {"status": "queued", "issue_url": None}
+    created_json = created.json()
+    status_path = created_json["status_url"].removeprefix("https://relay.example.test")
     report_id = status_path.rsplit("/", 1)[-1]
+    support_ref = created_json["support_reference"]
+    assert is_valid_support_reference(support_ref)
+    assert support_ref != report_id
+    assert client.get(status_path).json() == {
+        "status": "queued",
+        "issue_url": None,
+        "support_reference": support_ref,
+    }
     assert client.get(f"/api/reports/bundles/{report_id}").content == bundle_bytes
-    seen: list[tuple[str, str]] = []
+    seen: list[tuple[str, str, str | None]] = []
 
     def publisher(
         token: str,
@@ -88,15 +108,21 @@ def test_relay_intake_queue_publish_and_public_link(
         report_id: str,
         created: float,
         before_post: object,
+        *,
+        support_reference: str | None = None,
     ) -> str:
-        seen.append((token, url))
+        seen.append((token, url, support_reference))
         return "https://github.com/calebn/sharecut-studio/issues/123"
 
     monkeypatch.setattr(reports, "_publish", publisher)
     reports.process_queue(tmp_path, "https://relay.example.test", "secret")
-    assert seen == [("secret", f"https://relay.example.test/api/reports/bundles/{report_id}")]
-    assert client.get(status_path).json()["status"] == "published"
-    assert "secret" not in json.dumps(client.get(status_path).json())
+    assert seen == [
+        ("secret", f"https://relay.example.test/api/reports/bundles/{report_id}", support_ref)
+    ]
+    status_after = client.get(status_path).json()
+    assert status_after["status"] == "published"
+    assert status_after["support_reference"] == support_ref
+    assert "secret" not in json.dumps(status_after)
 
 
 def test_relay_caps_consent_and_retry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -118,7 +144,7 @@ def test_relay_caps_consent_and_retry(tmp_path: Path, monkeypatch: pytest.Monkey
     assert client.post("/api/reports", json=payload).status_code == 429
     attempts = []
 
-    def failing(*args: object) -> str:
+    def failing(*args: object, **kwargs: object) -> str:
         attempts.append(1)
         raise RuntimeError("GitHub offline")
 
@@ -126,7 +152,9 @@ def test_relay_caps_consent_and_retry(tmp_path: Path, monkeypatch: pytest.Monkey
     reports.process_queue(tmp_path, "https://relay.example.test", "secret")
     assert attempts == [1]
     monkeypatch.setattr(
-        reports, "_publish", lambda *_: "https://github.com/calebn/sharecut-studio/issues/123"
+        reports,
+        "_publish",
+        lambda *_, **__: "https://github.com/calebn/sharecut-studio/issues/123",
     )
     reports.process_queue(tmp_path, "https://relay.example.test", "secret")
     with reports._db(tmp_path) as db:
@@ -390,7 +418,7 @@ def test_stale_claim_cannot_commit_success(tmp_path: Path, monkeypatch: pytest.M
     (tmp_path / "bundles").mkdir()
     (tmp_path / "bundles/report.zip").write_bytes(bundle())
 
-    def stale(*args: object) -> str:
+    def stale(*args: object, **kwargs: object) -> str:
         with reports._db(tmp_path) as db:
             db.execute("UPDATE reports SET claim_token='replacement' WHERE id='report'")
         return "https://github.com/calebn/sharecut-studio/issues/123"
@@ -448,7 +476,7 @@ def test_permanent_github_failure_is_actionable_without_retry(
     (tmp_path / "bundles").mkdir()
     (tmp_path / "bundles/report.zip").write_bytes(bundle())
 
-    def rejected(*args: object) -> str:
+    def rejected(*args: object, **kwargs: object) -> str:
         callback = args[-1]
         assert callable(callback)
         callback()
@@ -550,5 +578,458 @@ def test_github_issue_title_is_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
             pass
 
     monkeypatch.setattr(reports.http.client, "HTTPSConnection", Connection)
-    reports._publish("token", "description", "https://relay.test/bundle", "v" * 500, "id", 1)
+    reports._publish(
+        "token",
+        "description",
+        "https://relay.test/bundle",
+        "v" * 500,
+        "id",
+        1,
+        support_reference="R-2345-6789",
+    )
     assert len(sent[0]["title"]) <= reports._TITLE_LIMIT
+    assert "Support reference: R-2345-6789" in str(sent[0]["body"])
+    assert "<!-- sharecut-report-id:id -->" in str(sent[0]["body"])
+
+
+def test_wire_contract_primitives_and_capabilities(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert len(SUPPORT_REFERENCE_ALPHABET) == 30
+    for ambiguous in ("0", "O", "1", "I", "L"):
+        assert ambiguous not in SUPPORT_REFERENCE_ALPHABET
+    ref = generate_support_reference()
+    assert is_valid_support_reference(ref)
+    assert not is_valid_support_reference("R-0O1I-2345")
+    assert not is_valid_support_reference("bad")
+
+    key = generate_idempotency_key()
+    assert is_valid_idempotency_key(key)
+    assert not is_valid_idempotency_key("short")
+    assert not is_valid_idempotency_key("x" * 129)
+    assert not is_valid_idempotency_key("a" * 31 + "!")
+    assert hash_idempotency_key(key) != hash_idempotency_key(generate_idempotency_key())
+    with pytest.raises(ValueError):
+        hash_idempotency_key("bad")
+
+    d1 = canonical_report_payload_digest("  hello world  ", b"zip1")
+    d2 = canonical_report_payload_digest("hello world", b"zip1")
+    d3 = canonical_report_payload_digest("hello world", b"zip2")
+    assert d1 == d2
+    assert d1 != d3
+
+    app = FastAPI()
+    app.include_router(reports.router)
+    client = TestClient(app)
+    monkeypatch.delenv("PODCAST_REPORT_STORE", raising=False)
+    assert client.get("/api/reports/capabilities").status_code == 503
+
+    monkeypatch.setenv("PODCAST_REPORT_STORE", str(tmp_path))
+    monkeypatch.setenv("PODCAST_REPORT_PUBLIC_BASE_URL", "https://relay.example.test")
+    monkeypatch.setenv("PODCAST_REPORT_GITHUB_TOKEN", "secret")
+    caps = client.get("/api/reports/capabilities")
+    assert caps.status_code == 200
+    assert caps.json() == {
+        "intake_version": REPORT_INTAKE_VERSION,
+        "idempotent_intake": True,
+        "support_reference": True,
+        "retention_days": REPORT_RETENTION_DAYS,
+        "idempotency_tombstone_days": IDEMPOTENCY_TOMBSTONE_DAYS,
+    }
+
+
+def test_idempotent_concurrent_intake_single_row_and_quota(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PODCAST_REPORT_STORE", str(tmp_path))
+    monkeypatch.setenv("PODCAST_REPORT_PUBLIC_BASE_URL", "https://relay.example.test")
+    monkeypatch.setenv("PODCAST_REPORT_GITHUB_TOKEN", "secret")
+    key = generate_idempotency_key()
+    payload = {
+        "description": "Opening episode fails reproducibly",
+        "bundle": base64.b64encode(bundle()).decode(),
+        "consent": True,
+        "idempotency_key": key,
+    }
+
+    def submit(_: int) -> tuple[int, dict[str, object]]:
+        app = FastAPI()
+        app.include_router(reports.router)
+        res = TestClient(app).post("/api/reports", json=payload)
+        return res.status_code, res.json()
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        results = list(pool.map(submit, range(6)))
+
+    assert all(code == 200 for code, _ in results)
+    bodies = [body for _, body in results]
+    assert len({body["status_url"] for body in bodies}) == 1
+    assert len({body["support_reference"] for body in bodies}) == 1
+    assert is_valid_support_reference(str(bodies[0]["support_reference"]))
+    assert len(list((tmp_path / "bundles").glob("*.zip"))) == 1
+    with reports._db(tmp_path) as db:
+        assert db.execute("SELECT COUNT(*) FROM reports").fetchone()[0] == 1
+        assert db.execute("SELECT COUNT(*) FROM idempotency_keys").fetchone()[0] == 1
+        stored_hash = db.execute("SELECT key_hash FROM idempotency_keys").fetchone()[0]
+        assert stored_hash == hash_idempotency_key(key)
+        assert stored_hash != key
+
+    # Replay still succeeds even after the IP reaches its 3/day cap on other reports.
+    app = FastAPI()
+    app.include_router(reports.router)
+    client = TestClient(app)
+    for idx in range(2):
+        res = client.post(
+            "/api/reports",
+            json={
+                "description": f"Other issue {idx} description",
+                "bundle": base64.b64encode(bundle()).decode(),
+                "consent": True,
+                "idempotency_key": generate_idempotency_key(),
+            },
+        )
+        assert res.status_code == 200
+    fourth = client.post(
+        "/api/reports",
+        json={
+            "description": "Fourth new report hits IP cap",
+            "bundle": base64.b64encode(bundle()).decode(),
+            "consent": True,
+            "idempotency_key": generate_idempotency_key(),
+        },
+    )
+    assert fourth.status_code == 429
+    replay = client.post("/api/reports", json=payload)
+    assert replay.status_code == 200
+    assert replay.json() == bodies[0]
+
+
+def test_idempotency_replay_conflict_restart_and_invalid_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PODCAST_REPORT_STORE", str(tmp_path))
+    monkeypatch.setenv("PODCAST_REPORT_PUBLIC_BASE_URL", "https://relay.example.test")
+    monkeypatch.setenv("PODCAST_REPORT_GITHUB_TOKEN", "secret")
+    app = FastAPI()
+    app.include_router(reports.router)
+    client = TestClient(app)
+
+    bad_key = "too-short!"
+    rejected = client.post(
+        "/api/reports",
+        json={
+            "description": "Opening episode fails",
+            "bundle": base64.b64encode(bundle()).decode(),
+            "consent": True,
+            "idempotency_key": bad_key,
+        },
+    )
+    assert rejected.status_code == 400
+    assert bad_key not in rejected.text
+
+    key = generate_idempotency_key()
+    first = client.post(
+        "/api/reports",
+        json={
+            "description": "Original problem description",
+            "bundle": base64.b64encode(bundle()).decode(),
+            "consent": True,
+            "idempotency_key": key,
+        },
+    )
+    assert first.status_code == 200
+    first_body = first.json()
+
+    conflict = client.post(
+        "/api/reports",
+        json={
+            "description": "Completely different problem description",
+            "bundle": base64.b64encode(bundle()).decode(),
+            "consent": True,
+            "idempotency_key": key,
+        },
+    )
+    assert conflict.status_code == 409
+
+    # Publish report, then replay across a fresh app instance (simulating restart + lost reply).
+    monkeypatch.setattr(
+        reports,
+        "_publish",
+        lambda *_, **__: "https://github.com/calebn/sharecut-studio/issues/999",
+    )
+    reports.process_queue(tmp_path, "https://relay.example.test", "secret")
+
+    fresh_app = FastAPI()
+    fresh_app.include_router(reports.router)
+    fresh_client = TestClient(fresh_app)
+    replayed = fresh_client.post(
+        "/api/reports",
+        json={
+            "description": "  Original problem description  ",
+            "bundle": base64.b64encode(bundle()).decode(),
+            "consent": True,
+            "idempotency_key": key,
+        },
+    )
+    assert replayed.status_code == 200
+    assert replayed.json() == {
+        "status": "published",
+        "status_url": first_body["status_url"],
+        "support_reference": first_body["support_reference"],
+        "issue_url": "https://github.com/calebn/sharecut-studio/issues/999",
+    }
+
+
+def test_idempotency_expiry_tombstone_and_pruning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PODCAST_REPORT_STORE", str(tmp_path))
+    monkeypatch.setenv("PODCAST_REPORT_PUBLIC_BASE_URL", "https://relay.example.test")
+    monkeypatch.setenv("PODCAST_REPORT_GITHUB_TOKEN", "secret")
+
+    now = 1_700_000_000.0
+    monkeypatch.setattr(reports.time, "time", lambda: now)
+    app = FastAPI()
+    app.include_router(reports.router)
+    client = TestClient(app)
+
+    key = generate_idempotency_key()
+    payload = {
+        "description": "Will expire after thirty days",
+        "bundle": base64.b64encode(bundle()).decode(),
+        "consent": True,
+        "idempotency_key": key,
+    }
+    created = client.post("/api/reports", json=payload)
+    assert created.status_code == 200
+    report_id = created.json()["status_url"].rsplit("/", 1)[-1]
+    support_ref = created.json()["support_reference"]
+
+    # Mark published so process_queue does not try to call GitHub.
+    with reports._db(tmp_path) as db, reports.immediate_transaction(db):
+        db.execute(
+            "UPDATE reports SET state='published', issue_url=? WHERE id=?",
+            ("https://github.com/calebn/sharecut-studio/issues/77", report_id),
+        )
+
+    # At day 31 (inside 37d tombstone window): process_queue deletes report & ZIP, keeps tombstone.
+    now = 1_700_000_000.0 + (31 * 86400)
+    reports.process_queue(tmp_path, "https://relay.example.test", "secret")
+    assert not (tmp_path / "bundles" / f"{report_id}.zip").exists()
+    with reports._db(tmp_path) as db:
+        assert (
+            db.execute("SELECT COUNT(*) FROM reports WHERE id=?", (report_id,)).fetchone()[0] == 0
+        )
+        row = db.execute(
+            "SELECT expired, support_reference FROM idempotency_keys WHERE key_hash=?",
+            (hash_idempotency_key(key),),
+        ).fetchone()
+        assert row == (1, support_ref)
+
+    # Replay inside tombstone window MUST return 410 Gone (never create a duplicate!).
+    gone = client.post("/api/reports", json=payload)
+    assert gone.status_code == 410
+    assert (
+        reports.lookup_report_by_reference(tmp_path, support_ref, now=now)["outcome"] == "expired"
+    )
+
+    # After 37d tombstone window: process_queue prunes tombstone.
+    now = 1_700_000_000.0 + (38 * 86400)
+    reports.process_queue(tmp_path, "https://relay.example.test", "secret")
+    with reports._db(tmp_path) as db:
+        assert db.execute("SELECT COUNT(*) FROM idempotency_keys").fetchone()[0] == 0
+    assert (
+        reports.lookup_report_by_reference(tmp_path, support_ref, now=now)["outcome"] == "not_found"
+    )
+
+
+def test_support_reference_collision_retry_and_never_public_route(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PODCAST_REPORT_STORE", str(tmp_path))
+    monkeypatch.setenv("PODCAST_REPORT_PUBLIC_BASE_URL", "https://relay.example.test")
+    monkeypatch.setenv("PODCAST_REPORT_GITHUB_TOKEN", "secret")
+    app = FastAPI()
+    app.include_router(reports.router)
+    client = TestClient(app)
+
+    refs = iter(["R-AAAA-AAAA", "R-AAAA-AAAA", "R-BBBB-BBBB"])
+    monkeypatch.setattr(reports, "generate_support_reference", lambda: next(refs))
+
+    first = client.post(
+        "/api/reports",
+        json={
+            "description": "First report allocates AAAA",
+            "bundle": base64.b64encode(bundle()).decode(),
+            "consent": True,
+        },
+    )
+    second = client.post(
+        "/api/reports",
+        json={
+            "description": "Second report collides on AAAA then takes BBBB",
+            "bundle": base64.b64encode(bundle()).decode(),
+            "consent": True,
+        },
+    )
+    assert first.json()["support_reference"] == "R-AAAA-AAAA"
+    assert second.json()["support_reference"] == "R-BBBB-BBBB"
+
+    # Public routes must never resolve support_reference.
+    assert client.get("/api/reports/R-AAAA-AAAA").status_code == 404
+    assert client.get("/api/reports/bundles/R-AAAA-AAAA").status_code == 404
+    assert client.get("/api/reports/lookup/R-AAAA-AAAA").status_code == 404
+
+
+def test_operator_lookup_states_lock_safety_and_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from typer.testing import CliRunner
+
+    from podcast_mcp.cli.relay import relay_app
+
+    # Missing store never creates reports.sqlite3.
+    missing_store = tmp_path / "missing-store"
+    res_missing = reports.lookup_report_by_reference(missing_store, "R-2345-6789")
+    assert res_missing["outcome"] == "not_found"
+    assert not (missing_store / "reports.sqlite3").exists()
+
+    # Invalid reference.
+    invalid = reports.lookup_report_by_reference(tmp_path, "not-a-ref")
+    assert invalid["outcome"] == "invalid_reference"
+
+    now = 1_700_000_000.0
+    with reports._db(tmp_path) as db, reports.immediate_transaction(db):
+        db.executemany(
+            "INSERT INTO reports(id,created,day,ip,description,state,issue_url,attempts,support_reference) "
+            "VALUES(?,?,?,?,?,?,?,?,?)",
+            [
+                (
+                    "id-q",
+                    now,
+                    "2026-12-01",
+                    "10.0.0.1",
+                    "secret desc q",
+                    "queued",
+                    None,
+                    0,
+                    "R-2345-6789",
+                ),
+                (
+                    "id-p",
+                    now,
+                    "2026-12-01",
+                    "10.0.0.2",
+                    "secret desc p",
+                    "published",
+                    "https://github.com/calebn/sharecut-studio/issues/42",
+                    1,
+                    "R-3456-789A",
+                ),
+                (
+                    "id-u",
+                    now,
+                    "2026-12-01",
+                    "10.0.0.3",
+                    "secret desc u",
+                    "publish_uncertain",
+                    None,
+                    2,
+                    "R-4567-89AB",
+                ),
+                (
+                    "id-f",
+                    now,
+                    "2026-12-01",
+                    "10.0.0.4",
+                    "secret desc f",
+                    "failed",
+                    None,
+                    1,
+                    "R-5678-9ABC",
+                ),
+                (
+                    "id-old",
+                    now - 35 * 86400,
+                    "2026-11-01",
+                    "10.0.0.5",
+                    "secret desc old",
+                    "published",
+                    "https://github.com/calebn/sharecut-studio/issues/1",
+                    1,
+                    "R-6789-ABCD",
+                ),
+            ],
+        )
+
+    # Does not take writer lock when another connection holds BEGIN IMMEDIATE.
+    writer = sqlite3.connect(tmp_path / "reports.sqlite3", isolation_level=None)
+    try:
+        writer.execute("BEGIN IMMEDIATE")
+        found_q = reports.lookup_report_by_reference(tmp_path, " r-2345-6789 ", now=now)
+    finally:
+        writer.execute("ROLLBACK")
+        writer.close()
+
+    assert found_q["outcome"] == "found"
+    assert found_q["status"] == "queued"
+    assert found_q["support_reference"] == "R-2345-6789"
+    assert set(found_q) == {
+        "outcome",
+        "support_reference",
+        "status",
+        "internal_state",
+        "created_at",
+        "expires_at",
+        "issue_url",
+        "attempts",
+    }
+    assert "id-q" not in json.dumps(found_q)
+    assert "10.0.0.1" not in json.dumps(found_q)
+    assert "secret desc" not in json.dumps(found_q)
+
+    found_p = reports.lookup_report_by_reference(tmp_path, "R-3456-789A", now=now)
+    assert found_p["status"] == "published"
+    assert found_p["issue_url"] == "https://github.com/calebn/sharecut-studio/issues/42"
+
+    assert (
+        reports.lookup_report_by_reference(tmp_path, "R-4567-89AB", now=now)["status"]
+        == "publish_uncertain"
+    )
+    assert (
+        reports.lookup_report_by_reference(tmp_path, "R-5678-9ABC", now=now)["status"] == "failed"
+    )
+
+    expired_unpruned = reports.lookup_report_by_reference(tmp_path, "R-6789-ABCD", now=now)
+    assert expired_unpruned["outcome"] == "expired"
+    assert expired_unpruned["issue_url"] is None
+    assert "secret desc" not in json.dumps(expired_unpruned)
+
+    # Relay container CLI: python -m podcast_relay.reports lookup ...
+    monkeypatch.setattr(reports.time, "time", lambda: now)
+    assert reports.main(["lookup", "R-3456-789A", "--store", str(tmp_path), "--json"]) == 0
+    cli_json = json.loads(capsys.readouterr().out)
+    assert cli_json["outcome"] == "found"
+    assert cli_json["issue_url"].endswith("/42")
+
+    assert reports.main(["lookup", "R-9999-9999", "--store", str(tmp_path)]) == 1
+    capsys.readouterr()
+    assert reports.main(["lookup", "bad", "--store", str(tmp_path)]) == 2
+    capsys.readouterr()
+
+    # Host podcast relay report-lookup CLI.
+    runner = CliRunner()
+    res = runner.invoke(
+        relay_app, ["report-lookup", "R-3456-789A", "--store", str(tmp_path), "--json"]
+    )
+    assert res.exit_code == 0, res.output
+    assert json.loads(res.stdout)["support_reference"] == "R-3456-789A"
+    assert (
+        runner.invoke(relay_app, ["report-lookup", "bad", "--store", str(tmp_path)]).exit_code == 2
+    )
+    assert (
+        runner.invoke(
+            relay_app, ["report-lookup", "R-9999-9999", "--store", str(tmp_path)]
+        ).exit_code
+        == 1
+    )

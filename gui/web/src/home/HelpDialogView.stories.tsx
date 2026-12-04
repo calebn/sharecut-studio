@@ -102,6 +102,7 @@ const meta: Meta<typeof HelpDialogView> = {
     onConsentChange: fn(),
     submitted: null,
     reportStatus: null,
+    supportReference: null,
     issueUrl: null,
     reportAvailable: true,
     issueHref: SUPPORT,
@@ -272,6 +273,28 @@ export const BundleOnly: Story = {
   },
 };
 
+export const ReportReceived: Story = {
+  args: {
+    bundle,
+    description: "The export stalls at 80% on the second render.",
+    consent: true,
+    submitted: `${SUPPORT}/reports/r-41`,
+    reportStatus: "queued",
+    supportReference: "R-7K9M-2P4Q",
+  },
+  play: async ({ canvasElement, viewMode }) => {
+    if (viewMode === "docs") return;
+    const dialog = await openDialog(canvasElement);
+    await expect(
+      within(dialog).getByText(/Report received\. Waiting to publish\./),
+    ).toBeVisible();
+    await expect(within(dialog).getByText("R-7K9M-2P4Q")).toBeVisible();
+    await expect(
+      within(dialog).getByRole("button", { name: "Copy reference" }),
+    ).toBeVisible();
+  },
+};
+
 export const Published: Story = {
   args: {
     bundle,
@@ -279,13 +302,64 @@ export const Published: Story = {
     consent: true,
     submitted: `${SUPPORT}/reports/r-41`,
     reportStatus: "published",
+    supportReference: "R-7K9M-2P4Q",
+    issueUrl: `${SUPPORT}/311`,
+  },
+  play: async ({ canvasElement, viewMode }) => {
+    if (viewMode === "docs") return;
+    const dialog = await openDialog(canvasElement);
+    await expect(within(dialog).getByText("R-7K9M-2P4Q")).toBeVisible();
+    await expect(
+      within(dialog).getByRole("button", { name: "Copy reference" }),
+    ).toBeVisible();
+    await expect(
+      within(dialog).getByRole("link", { name: "Open published issue" }),
+    ).toBeVisible();
+    await expect(
+      within(dialog).getByRole("button", { name: "Copy issue link" }),
+    ).toBeVisible();
+  },
+};
+
+export const PublishedLegacy: Story = {
+  args: {
+    bundle,
+    description: "The export stalls at 80% on the second render.",
+    consent: true,
+    submitted: `${SUPPORT}/reports/r-41`,
+    reportStatus: "published",
+    supportReference: null,
     issueUrl: `${SUPPORT}/311`,
   },
   play: async ({ canvasElement, viewMode }) => {
     if (viewMode === "docs") return;
     const dialog = await openDialog(canvasElement);
     await expect(
+      within(dialog).queryByRole("button", { name: "Copy reference" }),
+    ).toBeNull();
+    await expect(
       within(dialog).getByRole("link", { name: "Open published issue" }),
+    ).toBeVisible();
+  },
+};
+
+export const PublishUncertain: Story = {
+  args: {
+    bundle,
+    description: "The export stalls at 80% on the second render.",
+    consent: true,
+    submitted: `${SUPPORT}/reports/r-41`,
+    reportStatus: "publish_uncertain",
+    supportReference: "R-7K9M-2P4Q",
+  },
+  play: async ({ canvasElement, viewMode }) => {
+    if (viewMode === "docs") return;
+    const dialog = await openDialog(canvasElement);
+    await expect(
+      within(dialog).getByText(/Publication could not be confirmed/),
+    ).toBeVisible();
+    await expect(
+      within(dialog).getByRole("button", { name: "Copy reference" }),
     ).toBeVisible();
   },
 };
@@ -297,12 +371,16 @@ export const PublicationFailed: Story = {
     consent: true,
     submitted: `${SUPPORT}/reports/r-41`,
     reportStatus: "failed",
+    supportReference: "R-7K9M-2P4Q",
   },
   play: async ({ canvasElement, viewMode }) => {
     if (viewMode === "docs") return;
     const dialog = await openDialog(canvasElement);
     await expect(
       within(dialog).getByText(/Report publication failed/),
+    ).toBeVisible();
+    await expect(
+      within(dialog).getByRole("button", { name: "Copy reference" }),
     ).toBeVisible();
   },
 };

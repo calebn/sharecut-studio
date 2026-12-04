@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 from urllib.parse import urlparse
 
 import typer
 
+from podcast_mcp import settings
 from podcast_mcp.config.runtime import (
     ObjectStoreConfig,
     RuntimeConfigError,
@@ -26,6 +28,10 @@ from podcast_mcp.services.media import (
     load_admin_credentials,
     make_admin_client,
     setup_bucket_cors,
+)
+from podcast_mcp.util.relay_protocol.report_lookup import (
+    format_report_lookup,
+    lookup_report_by_reference,
 )
 
 relay_app = typer.Typer(help="Check and set up the object-store bucket used for online sharing.")
@@ -191,3 +197,35 @@ def bucket_setup_cmd(
             f"Added a CORS rule for {result.origin} to bucket {result.bucket} ({others}). "
             "Verified by reading it back."
         )
+
+
+@relay_app.command("report-lookup")
+def report_lookup_cmd(
+    reference: str = typer.Argument(..., help="Support reference receipt (R-XXXX-XXXX)."),
+    store: Path | None = typer.Option(
+        None,
+        "--store",
+        help="Relay report store directory (default: PODCAST_REPORT_STORE).",
+    ),
+    json_output: bool = typer.Option(
+        False,
+        "--json",
+        help="Emit the lookup result as JSON.",
+    ),
+) -> None:
+    """Resolve an operator support reference in a relay diagnostics store."""
+    store_dir = store or (
+        Path(env_store) if (env_store := settings.text("PODCAST_REPORT_STORE")) else None
+    )
+    if store_dir is None:
+        raise _fail(
+            "No report store configured. Pass --store or set PODCAST_REPORT_STORE.",
+            2,
+        )
+    result = lookup_report_by_reference(store_dir, reference)
+    typer.echo(json.dumps(result) if json_output else format_report_lookup(result))
+    outcome = result["outcome"]
+    if outcome == "invalid_reference":
+        raise typer.Exit(2)
+    if outcome != "found":
+        raise typer.Exit(1)

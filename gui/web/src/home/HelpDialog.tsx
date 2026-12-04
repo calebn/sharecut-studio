@@ -33,6 +33,34 @@ function exportFailureSentence(error: unknown): string {
   return "ShareCut couldn't export the diagnostics. Try again.";
 }
 
+function submitFailureSentence(error: unknown): string {
+  if (error instanceof ApiError) {
+    switch (error.code) {
+      case "report_submission_ambiguous":
+        return "Submission couldn't be confirmed. Try submitting again to check for a receipt, or save the ZIP and contact support.";
+      case "report_relay_rate_limited":
+        return "Too many reports were sent right now. Wait a moment and try again, or save the ZIP and contact support.";
+      case "report_idempotency_conflict":
+        return "This submission key was already used for a different report. Export a fresh diagnostics ZIP and try again.";
+      case "report_idempotency_expired":
+        return "This submission expired. Export a fresh diagnostics ZIP and try again.";
+      case "report_relay_unavailable":
+        return "Report submission isn't available right now. Try again, or save the ZIP and contact support.";
+      case "report_submit_rejected":
+      case "report_submit_invalid":
+      case "report_description_length":
+      case "report_bundle_too_large":
+        return "This report couldn't be submitted. Check your description or export a fresh ZIP, then try again.";
+      default:
+        break;
+    }
+    if (noAnswerStatus(error.status, error.code)) {
+      return "ShareCut isn't answering. Check that it is still running on this computer.";
+    }
+  }
+  return errorMessage(error);
+}
+
 type Props = {
   open: boolean;
   anchorRef?: RefObject<HTMLElement | null>;
@@ -68,6 +96,7 @@ export function HelpDialog({
   const activeReportUrl = useRef<string | null>(null);
   const requestGeneration = useRef(0);
   const [reportStatus, setReportStatus] = useState<string | null>(null);
+  const [supportReference, setSupportReference] = useState<string | null>(null);
   const [reportAvailable, setReportAvailable] = useState(false);
   const [issueUrl, setIssueUrl] = useState<string | null>(null);
   const [supportUrl, setSupportUrl] = useState<string | null>(null);
@@ -82,6 +111,7 @@ export function HelpDialog({
       setConsent(false);
       setSubmitted(null);
       setReportStatus(null);
+      setSupportReference(null);
       setIssueUrl(null);
     }
   }
@@ -124,6 +154,9 @@ export function HelpDialog({
             activeReportUrl.current === submitted
           ) {
             setReportStatus(result.status);
+            if (result.support_reference) {
+              setSupportReference(result.support_reference);
+            }
             if (result.status === "published") setIssueUrl(result.issue_url);
           }
         })
@@ -146,6 +179,7 @@ export function HelpDialog({
     activeReportUrl.current = null;
     setSubmitted(null);
     setReportStatus(null);
+    setSupportReference(null);
     setIssueUrl(null);
     setBundle(null);
     setBusy(true);
@@ -186,6 +220,7 @@ export function HelpDialog({
     setBusy(true);
     setError(null);
     setReportStatus(null);
+    setSupportReference(null);
     setIssueUrl(null);
     try {
       const result = await submitDiagnosticsReport({
@@ -206,13 +241,17 @@ export function HelpDialog({
       activeReportUrl.current = result.status_url;
       setReportSent(true);
       setSubmitted(result.status_url);
-      setReportStatus("queued");
+      setReportStatus(result.status);
+      setSupportReference(result.support_reference ?? null);
+      setIssueUrl(
+        result.status === "published" ? (result.issue_url ?? null) : null,
+      );
     } catch (err) {
       if (
         acceptsSession(session.epoch) &&
         generation === requestGeneration.current
       )
-        setError(errorMessage(err));
+        setError(submitFailureSentence(err));
     } finally {
       if (
         acceptsSession(session.epoch) &&
@@ -248,6 +287,7 @@ export function HelpDialog({
       onConsentChange={setConsent}
       submitted={submitted}
       reportStatus={reportStatus}
+      supportReference={supportReference}
       issueUrl={issueUrl}
       reportAvailable={reportAvailable}
       issueHref={issueHref}

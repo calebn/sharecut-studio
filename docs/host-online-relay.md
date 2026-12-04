@@ -1528,11 +1528,38 @@ A self-hosted relay can accept consented bug reports at `POST /api/reports`. Con
 (the public HTTPS origin), and server-only `PODCAST_REPORT_GITHUB_TOKEN` with issue
 write access. Create the repository's `beta-report` issue label before enabling
 intake. The Studio host uses `PODCAST_REPORT_RELAY_URL` (HTTPS, or loopback
-HTTP for local development). No account is required. The relay validates a bounded
-diagnostics ZIP, stores it before queueing publication, and creates a GitHub issue
-with the `beta-report` label. GitHub issues cannot accept ZIP attachments via its
-API, so the public issue links to the ZIP on this relay. Both the description and
-ZIP are publicly accessible. The ZIP and status expire after 30 days.
+HTTP for local development). No account is required.
+
+`GET /api/reports/capabilities` advertises intake capabilities (`intake_version: 2`,
+`idempotent_intake: true`, `support_reference: true`, `retention_days: 30`,
+`idempotency_tombstone_days: 7`) when configured, or `503` otherwise; legacy relays that
+return `404` are treated as non-idempotent (`intake_version: 1`). Clients may include an
+optional `idempotency_key` (32–128 ASCII `[A-Za-z0-9_-]`) on `POST /api/reports`. The
+relay hashes the key with a domain separator (`sharecut-report-idempotency-v1`), binds it
+to the canonical digest of the trimmed description and ZIP bytes, and never stores or logs
+the raw key. Replaying the same key and payload within the 30-day retention window returns
+the original receipt (`200`) without writing a duplicate ZIP, charging daily/IP quotas, or
+creating a duplicate issue; reusing a key with a different payload returns `409 Conflict`.
+After the 30-day report retention window, `process_queue` deletes the expired report and
+ZIP, marks the key expired, and retains an idempotency tombstone for 7 additional days (37
+days total) during which replays fail closed with `410 Gone` instead of creating a silent
+duplicate.
+
+Each accepted report receives an independent `R-XXXX-XXXX` `support_reference` drawn from
+an unambiguous 30-character alphabet (`23456789ABCDEFGHJKMNPQRSTVWXYZ`) and never derived
+from the opaque `report_id`. The relay validates a bounded diagnostics ZIP, stores it
+before queueing publication, and creates a GitHub issue with the `beta-report` label
+containing both `Support reference: R-...` and `<!-- sharecut-report-id:... -->`. GitHub
+issues cannot accept ZIP attachments via its API, so the public issue links to the ZIP on
+this relay. Both the description and ZIP are publicly accessible. The ZIP and status expire
+after 30 days. `support_reference` is never accepted on public status or bundle URLs, and
+there is no public reference lookup endpoint. Operators resolve a `support_reference`
+locally against the relay store (never creating an empty DB or taking a writer lock) via
+`python -m podcast_relay.reports lookup <REF> [--store <DIR>] [--json]` or
+`podcast relay report-lookup <REF> [--store <DIR>] [--json]`; active reports return
+status, timestamps, attempts, and `issue_url` without exposing `report_id`, IP,
+description, or key hashes, while expired or missing references report honestly and direct
+operators to search GitHub issues for published reports.
 
 The JSON POST has a 7 MiB body cap to accommodate the base64 encoding of a 5 MiB
 ZIP; expanded ZIP content is capped at 8 MiB and 34 members. The host uses

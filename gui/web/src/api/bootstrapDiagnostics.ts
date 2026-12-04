@@ -23,11 +23,24 @@ export type DiagnosticsBundleResult = {
   created_at: string;
 };
 
+export type DiagnosticsSubmitResult = {
+  status: string;
+  status_url: string;
+  support_reference?: string | null;
+  issue_url?: string | null;
+};
+
+export type DiagnosticsReportStatusResult = {
+  status: string;
+  issue_url: string | null;
+  support_reference?: string | null;
+};
+
 export async function submitDiagnosticsReport(input: {
   filename: string;
   description: string;
   consent: boolean;
-}): Promise<{ status: string; status_url: string }> {
+}): Promise<DiagnosticsSubmitResult> {
   const res = await apiFetch(
     "",
     { host: "/api/diagnostics/submit" },
@@ -37,16 +50,16 @@ export async function submitDiagnosticsReport(input: {
       body: JSON.stringify(input),
     },
   );
-  return res.json() as Promise<{ status: string; status_url: string }>;
+  return res.json() as Promise<DiagnosticsSubmitResult>;
 }
 
 export async function fetchDiagnosticsReportStatus(
   url: string,
-): Promise<{ status: string; issue_url: string | null }> {
+): Promise<DiagnosticsReportStatusResult> {
   const res = await apiFetch("", {
     host: `/api/diagnostics/report-status?url=${encodeURIComponent(url)}`,
   });
-  return res.json() as Promise<{ status: string; issue_url: string | null }>;
+  return res.json() as Promise<DiagnosticsReportStatusResult>;
 }
 
 export async function createDiagnosticsBundle(opts?: {
