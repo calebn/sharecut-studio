@@ -11,6 +11,8 @@ import { useAfter } from "../hooks/useAfter";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { useElapsedSince } from "../hooks/useElapsedSince";
 import { useLandscape } from "../hooks/useLandscape";
+import { useMountedRef } from "../hooks/useMountedRef";
+import { useSingleFlight } from "../hooks/useSingleFlight";
 import { useViewportClass } from "../hooks/useViewportClass";
 import { DeviceSheet } from "../system/DeviceSheet";
 import { JoinSheet } from "../system/JoinSheet";
@@ -20,12 +22,14 @@ import { lookingInCount, roomViewerWidth } from "../system/roomViewModel";
 import { SKELETON_RETRY_MS } from "../system/Skeleton";
 import { TakesTray } from "../system/TakesTray";
 import { dbToFraction } from "../ui/metering";
+import { errorMessage } from "../utils/apiError";
 import { clippingGate } from "./alertGates";
 import { deviceMic, deviceTone, useSheetMic } from "./deviceSheet";
-import { GuestCovers } from "./GuestCovers";
+import { type GuestCoverRecoveryNotice, GuestCovers } from "./GuestCovers";
 import {
   deviceScan,
   guestCoverProps,
+  guestCovers,
   guestHostName,
   guestRoomAlerts,
   guestRoomPhase,
@@ -41,6 +45,8 @@ import {
 } from "./guestRoomModel";
 import { guestTabTitle } from "./guestTabTitle";
 import { headphonesRule, readHeadphonesEnv } from "./headphonesRule";
+import { type ByteSink, createOpfsSink } from "./keeper/store";
+import { LeaveUnsentDialog } from "./LeaveUnsentDialog";
 import {
   COMMENTS_CLOSED_REASON,
   COMMENTS_NOT_IN_ROOM_REASON,
@@ -51,6 +57,8 @@ import {
   MIC_SAVED_DEVICE_MISSING_COPY,
 } from "./micPermission";
 import { noteItems } from "./noteItems";
+import { RecordRecoveryView } from "./RecordRecoveryView";
+import type { BootFailure, RecordLiveBootstrap } from "./recordBootstrap";
 import { roomPeople } from "./roomPeople";
 import { roomToneCapturingAlert } from "./roomTone";
 import { SaveAnnouncer } from "./SaveAnnouncer";
@@ -62,7 +70,16 @@ import {
   LOCAL_KEEPER_PENDING_COPY,
   resolveCaptureHealth,
 } from "./types";
-import { type KeeperIdentity, useGuestRoom } from "./useGuestRoom";
+import {
+  downloadOriginKeepers,
+  scanAllOriginKeepers,
+  type UnsentOriginKeeperFile,
+} from "./upload/recovery";
+import {
+  type KeeperIdentity,
+  useGuestRoom,
+  useRecordBootstrap,
+} from "./useGuestRoom";
 import { useHostGoneWait } from "./useHostGoneWait";
 import { useInputPeakDb } from "./useInputPeakDb";
 import { useLateRoomTone } from "./useLateRoomTone";
@@ -78,10 +95,9 @@ import { useRosterAnnouncer } from "./useRosterAnnouncer";
 const SPEAKING_FRACTION = 0.2;
 
 /**
- * The guest and producer room: the shared room view with the Join sheet over
- * it until the person joins. A Cover replaces the room for terminal states,
- * but every hook stays here, so the keeper and the upload outlive a Cover.
- * Try again on a full room remounts the session.
+ * The guest and producer room: loads bootstrap first so `record_recovery`
+ * links mount the dedicated upload-only view without ever opening a live room
+ * socket, requesting mic access, or rendering JoinSheet.
  */
 export function GuestRoomApp({ token }: { token: string }) {
   const [attempt, setAttempt] = useState(0);
@@ -104,10 +120,30 @@ export function GuestRoomApp({ token }: { token: string }) {
     setAttempt((n) => n + 1);
   }, []);
   const onlineMissed = useCallback(() => cameOnline.current, []);
+  const boot = useRecordBootstrap(token, attempt);
+
+  if (boot.failure !== null) {
+    return (
+      <GuestBootFailureCover
+        failure={boot.failure}
+        onRetry={onRetry}
+        onlineMissed={onlineMissed}
+      />
+    );
+  }
+  if (!boot.bootstrap) {
+    return (
+      <GuestLoadingView key={attempt} retried={attempt > 0} onRetry={onRetry} />
+    );
+  }
+  if (boot.bootstrap.mode === "record_recovery") {
+    return <RecordRecoveryView bootstrap={boot.bootstrap} token={token} />;
+  }
   return (
     <GuestRoomSession
       key={attempt}
       token={token}
+      bootstrap={boot.bootstrap}
       retried={attempt > 0}
       carried={carried}
       onIdentity={rememberIdentity}
@@ -117,8 +153,167 @@ export function GuestRoomApp({ token }: { token: string }) {
   );
 }
 
+function GuestLoadingView({
+  retried,
+  onRetry,
+}: {
+  retried: boolean;
+  onRetry: () => void;
+}) {
+  const shell = useViewportClass();
+  const viewerWidth = roomViewerWidth(shell, useLandscape());
+  const slow = useAfter(SKELETON_RETRY_MS);
+  useDocumentTitle("Joining the room | ShareCut Studio");
+  return (
+    <RoomView
+      lookingIn={0}
+      loading
+      focusTitle={retried}
+      page
+      seat="guest"
+      title="Recording"
+      people={[]}
+      phase={{ kind: "waiting" }}
+      viewerWidth={viewerWidth}
+      alerts={slow ? [{ kind: "connecting", onAction: onRetry }] : []}
+      notes={[]}
+      selfName=""
+      onSendNote={() => false}
+    />
+  );
+}
+
+const EMPTY_KEEPER_ACTIONS = {
+  busy: false,
+  error: null,
+  notice: null,
+  downloaded: false,
+};
+
+function GuestBootFailureCover({
+  failure,
+  onRetry,
+  onlineMissed,
+}: {
+  failure: BootFailure;
+  onRetry: () => void;
+  onlineMissed: () => boolean;
+}) {
+  const mountedRef = useMountedRef();
+  const { busy: downloadBusy, run: runDownload } = useSingleFlight();
+  const [downloadStatus, setDownloadStatus] = useState<string | null>(null);
+  const [opfsCheck, setOpfsCheck] = useState<{
+    sink: ByteSink | null;
+    files: UnsentOriginKeeperFile[];
+    unreadable: boolean;
+  }>({ sink: null, files: [], unreadable: false });
+
+  useEffect(() => {
+    if (
+      failure !== "not-found" ||
+      typeof navigator === "undefined" ||
+      !navigator.storage?.getDirectory
+    ) {
+      return;
+    }
+    let cancelled = false;
+    void createOpfsSink({ verifyWritable: false })
+      .then(async (sink) => {
+        const files = await scanAllOriginKeepers(sink);
+        if (!cancelled) {
+          setOpfsCheck({ sink, files, unreadable: false });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setOpfsCheck({ sink: null, files: [], unreadable: true });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [failure]);
+
+  const baseCover = guestCovers({
+    bootError: failure,
+    error: null,
+    accessEnded: false,
+    inviteClosed: false,
+    left: false,
+    stake: "none",
+    keeperActions: EMPTY_KEEPER_ACTIONS,
+    onRetry,
+  });
+
+  const handleSaveLocalCopy = useCallback(() => {
+    if (!opfsCheck.sink || opfsCheck.files.length === 0) return;
+    const { sink, files } = opfsCheck;
+    void runDownload(async () => {
+      setDownloadStatus(null);
+      try {
+        await downloadOriginKeepers(sink, files);
+        if (mountedRef.current) {
+          setDownloadStatus(
+            "Local copy download started. Check your downloads folder.",
+          );
+        }
+      } catch (err) {
+        if (mountedRef.current) {
+          setDownloadStatus(errorMessage(err));
+        }
+      }
+    });
+  }, [opfsCheck, runDownload, mountedRef]);
+
+  const hasUnsentFiles = failure === "not-found" && opfsCheck.files.length > 0;
+  const recoveryNotice: GuestCoverRecoveryNotice | null =
+    failure !== "not-found"
+      ? null
+      : hasUnsentFiles
+        ? {
+            heading: "Recordings to send",
+            detail:
+              "Your recording is still on this device. Ask the host for a fresh recovery link and open it in this same browser and device, or save a local copy now.",
+          }
+        : opfsCheck.unreadable
+          ? {
+              heading: "Recordings to send",
+              detail:
+                "Browser storage couldn't be read in this browser or profile. If you recorded in this room, ask the host for a fresh recovery link and open it in the browser and device you recorded on.",
+            }
+          : null;
+
+  const cover = baseCover
+    ? {
+        ...baseCover,
+        primary: hasUnsentFiles
+          ? {
+              label: "Save a local copy",
+              onClick: handleSaveLocalCopy,
+              busy: downloadBusy,
+              busyLabel: "Saving…",
+            }
+          : baseCover.primary,
+      }
+    : null;
+
+  useDocumentTitle(`${cover?.title ?? "Recording"} | ShareCut Studio`);
+
+  if (!cover) return null;
+  return (
+    <GuestCovers
+      cover={cover}
+      recoveryNotice={recoveryNotice}
+      status={downloadStatus}
+      onOnline={failure === "network" ? onRetry : undefined}
+      onlineMissed={onlineMissed}
+    />
+  );
+}
+
 function GuestRoomSession({
   token,
+  bootstrap: initialBootstrap,
   retried,
   carried,
   onIdentity,
@@ -126,6 +321,7 @@ function GuestRoomSession({
   onlineMissed,
 }: {
   token: string;
+  bootstrap: RecordLiveBootstrap;
   retried: boolean;
   carried: KeeperIdentity | null;
   onIdentity: (identity: KeeperIdentity) => void;
@@ -135,8 +331,13 @@ function GuestRoomSession({
   const [rejoinOpen, setRejoinOpen] = useState(false);
   const [joining, setJoining] = useState(false);
   const [deviceOpen, setDeviceOpen] = useState(false);
+  const [leavePromptOpen, setLeavePromptOpen] = useState(false);
   const [headphonesGate] = useState(() => headphonesRule(readHeadphonesEnv()));
-  const room = useGuestRoom(token, { rejoining: rejoinOpen, carried });
+  const room = useGuestRoom(token, {
+    bootstrap: initialBootstrap,
+    rejoining: rejoinOpen,
+    carried,
+  });
   const { keeperIdentity } = room;
   useEffect(() => {
     if (keeperIdentity) {
@@ -463,6 +664,50 @@ function GuestRoomSession({
     !producer && hostGoneMidTake(people, phase, connected),
   );
 
+  const unsentLocalOnLeave =
+    !producer &&
+    !onAir &&
+    consented !== false &&
+    !saved &&
+    (room.localRecording ||
+      upload.recoverable ||
+      (room.localSegments !== null &&
+        room.localSegments > upload.seenSegments));
+  const showLeavePrompt = leavePromptOpen && unsentLocalOnLeave;
+  const handleLeave = () => {
+    if (unsentLocalOnLeave) {
+      setLeavePromptOpen(true);
+      return;
+    }
+    room.leave();
+  };
+  const handleFinishSending = () => {
+    setLeavePromptOpen(false);
+    if (upload.recoverable && keeperActions.recover) {
+      keeperActions.recover();
+    } else {
+      resumeUpload();
+    }
+  };
+  const handleLeaveLater = () => {
+    setLeavePromptOpen(false);
+    room.leave();
+  };
+
+  const endedRecoveryNotice: GuestCoverRecoveryNotice | null =
+    room.accessEnded &&
+    !producer &&
+    !saved &&
+    !keeperActions.downloaded &&
+    (room.localRecording || upload.recoverable || room.localUnreadable)
+      ? {
+          heading: "Recordings to send",
+          detail: room.localUnreadable
+            ? "Browser storage couldn't be read on this device. Ask the host for a fresh recovery link and open it in the browser and device you recorded on."
+            : "Ask the host for a fresh recovery link and open it in this same browser and device to finish sending, or save a local copy now.",
+        }
+      : null;
+
   const cover = guestCoverProps(room, { onRetry, phase });
   useDocumentTitle(
     guestTabTitle({
@@ -482,6 +727,7 @@ function GuestRoomSession({
     return (
       <GuestCovers
         cover={cover}
+        recoveryNotice={endedRecoveryNotice}
         status={keeperActions.error ?? keeperActions.notice}
         onOnline={room.bootError === "network" ? onRetry : undefined}
         onlineMissed={onlineMissed}
@@ -552,7 +798,7 @@ function GuestRoomSession({
         alerts={alerts}
         notes={noteItems(snapshot)}
         selfName={me?.display_name ?? name}
-        focusTitle={producer && !!me}
+        focusTitle={retried || (producer && !!me)}
         onSendNote={(note) => liveComments.postNote(note.text)}
         notesDisabledReason={
           !me
@@ -583,7 +829,7 @@ function GuestRoomSession({
           finishing: !room.captureSettled,
           capturingTone: roomTone.status === "capturing",
         }}
-        onLeave={room.leave}
+        onLeave={handleLeave}
         onDone={() => {
           room.leave();
           window.close();
@@ -672,6 +918,15 @@ function GuestRoomSession({
           </p>
         ) : null}
       </div>
+      <LeaveUnsentDialog
+        open={showLeavePrompt}
+        onFinishSending={handleFinishSending}
+        onLeaveLater={handleLeaveLater}
+        onSaveLocalCopy={keeperActions.download}
+        downloadBusy={
+          keeperActions.busy && keeperActions.running === "download"
+        }
+      />
       <SaveAnnouncer lines={saveLines} />
     </>
   );

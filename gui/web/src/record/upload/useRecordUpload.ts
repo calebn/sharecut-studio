@@ -330,7 +330,7 @@ class UploadPoller {
                 take,
                 segment: segmentIndex,
                 state: "saving",
-                chunks,
+                chunks: { acked: chunks.acked, total: chunks.total },
                 landFailed: false,
               };
               this.observe({

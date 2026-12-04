@@ -37,3 +37,34 @@ button:focus-visible {
   outline: 0.125rem solid var(--color-accent-text);
   outline-offset: 0.125rem;
 }
+
+.offline-recovery {
+  margin-block-start: var(--s1);
+  padding: var(--s0);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-elevated);
+}
+
+.offline-recovery[hidden] {
+  display: none;
+}
+
+.offline-recovery h2 {
+  margin: 0 0 var(--s-1);
+  font-size: var(--s0);
+  color: var(--color-text-primary);
+}
+
+.offline-recovery-status {
+  margin: 0 0 var(--s-1);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.offline-recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1);
+  margin-block-start: var(--s0);
+}

@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadRecordBootstrap } from "./recordBootstrap";
+import {
+  isRecordRecoveryBootstrap,
+  loadRecordBootstrap,
+} from "./recordBootstrap";
 
 const BOOTSTRAP = {
   mode: "record",
@@ -12,6 +15,24 @@ const BOOTSTRAP = {
   room: { recorded_cap: 4, producer_cap: 1 },
   build: { capture: true, monitor: true, upload: true },
   expires_at: null,
+};
+
+const RECOVERY_BOOTSTRAP = {
+  mode: "record_recovery",
+  kind: "record",
+  token: "recover-tok",
+  role: "recovery",
+  session_id: "sess-1",
+  participant_id: "p_guest",
+  participant_name: "Ava",
+  capabilities: ["recover"],
+  episode: { name: "Shot of Truth" },
+  build: { capture: false, monitor: false, upload: true },
+  takes: [
+    { take_index: 0, recording_ms: 42_000, stopped_wall_ms: 1_700_000_000_000 },
+  ],
+  uploads: { session_id: "sess-1", segments: [] },
+  expires_at: "2026-12-11T00:00:00Z",
 };
 
 function stubFetch(response: () => Promise<Response>) {
@@ -103,6 +124,26 @@ describe("loadRecordBootstrap", () => {
     const outcome = await loadRecordBootstrap("rec-tok");
     expect(outcome.failure).toBeNull();
     expect(outcome.bootstrap?.episode.name).toBe("Shot of Truth");
+    expect(isRecordRecoveryBootstrap(outcome.bootstrap)).toBe(false);
+  });
+
+  it("discriminates record_recovery bootstrap payloads cleanly", async () => {
+    stubFetch(reply(200, JSON.stringify(RECOVERY_BOOTSTRAP)));
+    const outcome = await loadRecordBootstrap("recover-tok");
+    expect(outcome.failure).toBeNull();
+    expect(isRecordRecoveryBootstrap(outcome.bootstrap)).toBe(true);
+    if (isRecordRecoveryBootstrap(outcome.bootstrap)) {
+      expect(outcome.bootstrap.session_id).toBe("sess-1");
+      expect(outcome.bootstrap.participant_id).toBe("p_guest");
+      expect(outcome.bootstrap.participant_name).toBe("Ava");
+      expect(outcome.bootstrap.capabilities).toEqual(["recover"]);
+      expect(outcome.bootstrap.build).toEqual({
+        capture: false,
+        monitor: false,
+        upload: true,
+      });
+      expect(outcome.bootstrap.takes).toHaveLength(1);
+    }
   });
 
   it("rethrows an abort", async () => {

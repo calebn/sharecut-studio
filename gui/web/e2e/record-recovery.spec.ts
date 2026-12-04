@@ -1,0 +1,601 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { type Browser, expect, type Page, test } from "@playwright/test";
+import { PCM_WAV_HEADER_BYTES, pcmWavHeader } from "../src/audio/wavHeader";
+import { KEEPER_OPFS_ROOT } from "../src/record/keeper/opfsPath";
+import { KEEPER_CHANNELS, KEEPER_SAMPLE_RATE } from "../src/record/keeper/pcm";
+import { RECORD_UPLOAD_PART_PCM_BYTES } from "../src/record/upload/chunker";
+import { expectReadingSurfaceAxeClean } from "./axe";
+import {
+  keeperSegmentWavBytes,
+  ONE_SECOND_KEEPER_WAV_BYTES,
+} from "./keeperOpfs";
+import { CHROMIUM_FAKE_MEDIA_ARGS } from "./launchOptions";
+import { LAPTOP, withLiveTake } from "./recordLiveTake";
+import { ensureHostRecordCommand } from "./recordRoom";
+
+test.use({
+  launchOptions: { args: [...CHROMIUM_FAKE_MEDIA_ARGS] },
+});
+
+const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
+const RELAY_STATIC_DIR = path.join(REPO_ROOT, "src/podcast_relay/static");
+
+function buildOfflineRelayHtml(): string {
+  const brandCss = readFileSync(
+    path.join(RELAY_STATIC_DIR, "brand-tokens.css"),
+    "utf8",
+  );
+  const offlineCss = readFileSync(
+    path.join(RELAY_STATIC_DIR, "offline.css"),
+    "utf8",
+  );
+  const htmlTemplate = readFileSync(
+    path.join(RELAY_STATIC_DIR, "offline.html"),
+    "utf8",
+  );
+  return htmlTemplate
+    .replace("__TITLE__", "Studio not open yet")
+    .replace("__CSS__", `${brandCss}\n${offlineCss}`)
+    .replace("__HEADING__", "Studio not open yet")
+    .replace(
+      "__BODY__",
+      "<p>The host isn't connected. Keep this link; try again when they are online.</p>\n" +
+        '<section id="offline-recovery" class="offline-recovery" hidden></section>',
+    )
+    .replace(
+      "__SCRIPT__",
+      '<script src="/_relay/static/offline-record.js" defer></script>',
+    );
+}
+
+function readOfflineRelayScript(): string {
+  return readFileSync(path.join(RELAY_STATIC_DIR, "offline-record.js"), "utf8");
+}
+
+async function seedOpfsKeeper(
+  page: Page,
+  opts: {
+    sessionId: string;
+    takeIndex: number;
+    participantId: string;
+    segmentIndex: number;
+    pcmBytes: number;
+  },
+): Promise<{ byteLength: number; fileSha256: string }> {
+  const header = Array.from(
+    pcmWavHeader(opts.pcmBytes, KEEPER_SAMPLE_RATE, KEEPER_CHANNELS),
+  );
+  return page.evaluate(
+    async ({ rootName, headerBytes, ...o }) => {
+      const root = await navigator.storage.getDirectory();
+      let dir = await root.getDirectoryHandle(rootName, { create: true });
+      for (const part of [o.sessionId, String(o.takeIndex), o.participantId]) {
+        dir = await dir.getDirectoryHandle(part, { create: true });
+      }
+      const wavBytes = new Uint8Array(headerBytes.length + o.pcmBytes);
+      wavBytes.set(headerBytes, 0);
+      for (let i = headerBytes.length; i < wavBytes.length; i += 4096) {
+        wavBytes[i] = 17;
+      }
+      const wavHandle = await dir.getFileHandle(`${o.segmentIndex}.wav`, {
+        create: true,
+      });
+      const wavStream = await wavHandle.createWritable();
+      await wavStream.write(wavBytes);
+      await wavStream.close();
+
+      const digestBuf = await crypto.subtle.digest("SHA-256", wavBytes);
+      const fileSha256 = Array.from(new Uint8Array(digestBuf))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+
+      const meta = {
+        sessionId: o.sessionId,
+        takeIndex: o.takeIndex,
+        participantId: o.participantId,
+        segmentIndex: o.segmentIndex,
+        sampleRate: 48000,
+        joinOffsetMs: 0,
+        samplesWritten: Math.floor(o.pcmBytes / 2),
+        complete: true,
+        fileSha256,
+        byteLength: wavBytes.byteLength,
+      };
+      const metaHandle = await dir.getFileHandle(`${o.segmentIndex}.json`, {
+        create: true,
+      });
+      const metaStream = await metaHandle.createWritable();
+      await metaStream.write(JSON.stringify(meta, null, 2));
+      await metaStream.close();
+      return { byteLength: wavBytes.byteLength, fileSha256 };
+    },
+    { rootName: KEEPER_OPFS_ROOT, headerBytes: header, ...opts },
+  );
+}
+
+function recoveryBootstrapPayload(
+  token: string,
+  overrides: Record<string, unknown> = {},
+) {
+  return {
+    mode: "record_recovery",
+    kind: "record",
+    token,
+    role: "recovery",
+    session_id: "sess-rec-1",
+    participant_id: "p_guest",
+    participant_name: "Ava",
+    capabilities: ["recover"],
+    episode: { name: "Recovery Episode" },
+    build: { capture: false, monitor: false, upload: true },
+    takes: [{ take_index: 0, recording_ms: 65_000, stopped_wall_ms: 1000 }],
+    uploads: { session_id: "sess-rec-1", segments: [] },
+    expires_at: "2026-12-11T00:00:00Z",
+    ...overrides,
+  };
+}
+
+test.describe("guest post-session recovery UX", () => {
+  test("Stop/Leave prompts with unsent segments dialog before leaving", async ({
+    browser,
+  }: {
+    browser: Browser;
+  }) => {
+    test.setTimeout(180_000);
+    await withLiveTake(browser, LAPTOP, async (take) => {
+      const { guest, host, projectPath, guestKeeper } = take;
+      // Block guest uploads so local OPFS segment remains unsent after Stop.
+      await guest.route(/\/api\/rec\/[^/]+\/upload/, (route) =>
+        route.abort("failed"),
+      );
+      await ensureHostRecordCommand(host, projectPath, "Stop", "stopped");
+      await expect
+        .poll(() => keeperSegmentWavBytes(guest, guestKeeper, 0), {
+          timeout: 20_000,
+        })
+        .toBeGreaterThan(ONE_SECOND_KEEPER_WAV_BYTES);
+
+      const leaveBtn = guest.getByRole("button", { name: "Leave room" });
+      await expect(leaveBtn).not.toHaveAttribute("aria-disabled", "true", {
+        timeout: 30_000,
+      });
+      await leaveBtn.click();
+
+      const dialog = guest.getByRole("dialog", { name: "Recordings to send" });
+      await expect(dialog).toBeVisible();
+      await expect(
+        dialog.getByText(
+          "Part of your recording is still on this device. The host doesn’t have it yet.",
+        ),
+      ).toBeVisible();
+      await expect(
+        dialog.getByRole("button", { name: "Finish sending" }),
+      ).toBeVisible();
+      await expect(
+        dialog.getByRole("button", { name: "Save a local copy" }),
+      ).toBeVisible();
+      await expect(
+        dialog.getByRole("button", { name: "Leave and finish later" }),
+      ).toBeVisible();
+
+      // Finish sending closes the dialog and keeps the guest in the room.
+      await dialog.getByRole("button", { name: "Finish sending" }).click();
+      await expect(dialog).toBeHidden();
+      await expect(leaveBtn).toBeVisible();
+
+      // Leave and finish later proceeds to leave.
+      await leaveBtn.click();
+      await expect(dialog).toBeVisible();
+      await dialog
+        .getByRole("button", { name: "Leave and finish later" })
+        .click();
+      await expect(
+        guest.getByRole("heading", {
+          name: "Your recording didn't finish saving",
+        }),
+      ).toBeVisible();
+    });
+  });
+
+  test("recovery link uploads from confirmed parts with Pause/Resume, Verifying -> Saved, zero WS/mic, and passes axe on desktop + phone", async ({
+    page,
+  }) => {
+    const token = "rec-resume-e2e";
+    await page.addInitScript(() => {
+      const w = window as unknown as {
+        __WS_OPENED?: number;
+        __MIC_REQUESTED?: number;
+      };
+      w.__WS_OPENED = 0;
+      w.__MIC_REQUESTED = 0;
+      const OrigWs = window.WebSocket;
+      window.WebSocket = new Proxy(OrigWs, {
+        construct(target, args, newTarget) {
+          w.__WS_OPENED = (w.__WS_OPENED ?? 0) + 1;
+          return Reflect.construct(target, args, newTarget);
+        },
+      });
+      if (navigator.mediaDevices) {
+        const orig = navigator.mediaDevices.getUserMedia?.bind(
+          navigator.mediaDevices,
+        );
+        navigator.mediaDevices.getUserMedia = (...args) => {
+          w.__MIC_REQUESTED = (w.__MIC_REQUESTED ?? 0) + 1;
+          return orig
+            ? orig(...args)
+            : Promise.reject(new Error("no mic in recovery"));
+        };
+      }
+    });
+
+    // Navigate once to origin to seed real OPFS WAV (2 parts: 30s + 64KB).
+    await page.route(`**/api/rec/${token}/bootstrap`, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(recoveryBootstrapPayload(token)),
+      }),
+    );
+
+    const ackedParts = new Set<number>([0]); // Part 0 already confirmed on host!
+    const receivedParts: number[] = [];
+    let fileAck = false;
+    let holdPart1 = true;
+    let holdVerify = true;
+    let seeded = { byteLength: 0, fileSha256: "" };
+
+    await page.route(`**/api/rec/${token}/upload*`, async (route) => {
+      const req = route.request();
+      expect(req.headers()["x-record-participant"]).toBe("p_guest");
+      expect(req.headers()["x-record-lease"]).toBeUndefined();
+
+      if (req.method() === "GET") {
+        if (fileAck && holdVerify) {
+          await new Promise((r) => setTimeout(r, 350));
+          holdVerify = false;
+        }
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            session_id: "sess-rec-1",
+            segments: [
+              {
+                take_index: 0,
+                segment_index: 0,
+                participant_id: "p_guest",
+                acked_parts: [...ackedParts].sort((a, b) => a - b),
+                expected_parts: 2,
+                file_ack: fileAck,
+                landed: fileAck,
+                land_failed: false,
+                file_sha256: fileAck ? seeded.fileSha256 : null,
+                byte_length: fileAck ? seeded.byteLength : null,
+              },
+            ],
+          }),
+        });
+        return;
+      }
+
+      const url = new URL(req.url());
+      const partSeq = Number(url.searchParams.get("part_seq"));
+      receivedParts.push(partSeq);
+
+      if (partSeq === 1 && holdPart1) {
+        // Keep part 1 in flight long enough for Pause to abort it.
+        await new Promise((r) => setTimeout(r, 4000));
+      }
+
+      ackedParts.add(partSeq);
+      if (url.searchParams.get("final") === "true") {
+        fileAck = true;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          acked: true,
+          take_index: 0,
+          participant_id: "p_guest",
+          segment_index: 0,
+          part_seq: partSeq,
+          file_ack: fileAck,
+          landed: fileAck,
+          land_failed: false,
+        }),
+      });
+    });
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/");
+    seeded = await seedOpfsKeeper(page, {
+      sessionId: "sess-rec-1",
+      takeIndex: 0,
+      participantId: "p_guest",
+      segmentIndex: 0,
+      pcmBytes: RECORD_UPLOAD_PART_PCM_BYTES + 64_000,
+    });
+
+    await page.goto(`/rec/${token}`);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Recordings to send" }),
+    ).toBeVisible();
+    await expect(page.getByText(/Sending • 2\.7 of 2\.8 MB/)).toBeVisible();
+    await expectReadingSurfaceAxeClean(page);
+
+    // Pause aborts the in-flight part 1 cleanly.
+    await page.getByRole("button", { name: "Pause" }).click();
+    await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
+
+    // Check axe on phone viewport too.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expectReadingSurfaceAxeClean(page);
+
+    // Resume finishes part 1 without ever re-sending part 0, shows Verifying -> Saved to project.
+    holdPart1 = false;
+    await page.getByRole("button", { name: "Resume" }).click();
+    await expect(page.locator(".sys-recovery-status")).toHaveText("Verifying", {
+      timeout: 10_000,
+    });
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Saved to project" }),
+    ).toBeVisible({ timeout: 15_000 });
+    expect(receivedParts.every((seq) => seq === 1)).toBe(true);
+
+    // Verify zero WebSockets opened and zero mic requests made.
+    const counters = await page.evaluate(() => {
+      const w = window as unknown as {
+        __WS_OPENED?: number;
+        __MIC_REQUESTED?: number;
+      };
+      return {
+        ws: w.__WS_OPENED ?? 0,
+        mic: w.__MIC_REQUESTED ?? 0,
+      };
+    });
+    expect(counters).toEqual({ ws: 0, mic: 0 });
+    await expectReadingSurfaceAxeClean(page);
+  });
+
+  test("host offline (503) shows Waiting for host to come online and auto-resumes when host returns", async ({
+    page,
+  }) => {
+    const token = "rec-offline-e2e";
+    let hostOnline = false;
+    let uploaded = false;
+    let seeded = { byteLength: 0, fileSha256: "" };
+
+    await page.route(`**/api/rec/${token}/bootstrap`, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(recoveryBootstrapPayload(token)),
+      }),
+    );
+
+    await page.route(`**/api/rec/${token}/upload*`, (route) => {
+      if (!hostOnline) {
+        return route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ detail: "host offline" }),
+        });
+      }
+      if (route.request().method() === "GET") {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            session_id: "sess-rec-1",
+            segments: uploaded
+              ? [
+                  {
+                    take_index: 0,
+                    segment_index: 0,
+                    participant_id: "p_guest",
+                    acked_parts: [0],
+                    expected_parts: 1,
+                    file_ack: true,
+                    landed: true,
+                    land_failed: false,
+                    file_sha256: seeded.fileSha256,
+                    byte_length: seeded.byteLength,
+                  },
+                ]
+              : [],
+          }),
+        });
+      }
+      uploaded = true;
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          acked: true,
+          take_index: 0,
+          participant_id: "p_guest",
+          segment_index: 0,
+          part_seq: 0,
+          file_ack: true,
+          landed: true,
+          land_failed: false,
+        }),
+      });
+    });
+
+    await page.goto("/");
+    seeded = await seedOpfsKeeper(page, {
+      sessionId: "sess-rec-1",
+      takeIndex: 0,
+      participantId: "p_guest",
+      segmentIndex: 0,
+      pcmBytes: 48_000,
+    });
+
+    await page.goto(`/rec/${token}`);
+    await expect(page.locator(".sys-recovery-status")).toHaveText(
+      "Waiting for host to come online",
+    );
+    await expect(
+      page.getByRole("button", { name: "Save a local copy" }),
+    ).toBeVisible();
+
+    hostOnline = true;
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Saved to project" }),
+    ).toBeVisible({ timeout: 15_000 });
+  });
+
+  test("wrong browser/profile with empty OPFS shows honest copy without saying deleted", async ({
+    page,
+  }) => {
+    const token = "rec-empty-opfs-e2e";
+    await page.route(`**/api/rec/${token}/bootstrap`, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(recoveryBootstrapPayload(token)),
+      }),
+    );
+    await page.route(`**/api/rec/${token}/upload*`, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ session_id: "sess-rec-1", segments: [] }),
+      }),
+    );
+
+    await page.goto(`/rec/${token}`);
+    await expect(page.locator(".sys-recovery-status")).toHaveText(
+      "No full-quality recording found in this browser or profile",
+    );
+    await expect(
+      page.getByText(/browser and device you recorded on/i),
+    ).toBeVisible();
+    const text = (await page.locator("main").textContent()) ?? "";
+    expect(text.toLowerCase()).not.toContain("deleted");
+    await expectReadingSurfaceAxeClean(page);
+  });
+
+  test("cold-start offline relay HTML reads OPFS, exports lossless WAV, and reloads when Studio returns 200", async ({
+    page,
+  }) => {
+    const token = "rec-cold-offline";
+    const offlineHtml = buildOfflineRelayHtml();
+    const offlineJs = readOfflineRelayScript();
+    let studioOnline = false;
+    let reloadedToSpa = false;
+
+    await page.route("**/_relay/static/offline-record.js", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/javascript; charset=utf-8",
+        body: offlineJs,
+      }),
+    );
+
+    await page.route(`**/rec/${token}`, (route) => {
+      if (!studioOnline) {
+        return route.fulfill({
+          status: 503,
+          contentType: "text/html; charset=utf-8",
+          body: offlineHtml,
+        });
+      }
+      reloadedToSpa = true;
+      return route.fallback();
+    });
+
+    await page.route(`**/api/rec/${token}/bootstrap`, (route) => {
+      if (!studioOnline) {
+        return route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ detail: "host offline" }),
+        });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(
+          recoveryBootstrapPayload(token, {
+            uploads: {
+              session_id: "sess-rec-1",
+              segments: [
+                {
+                  take_index: 0,
+                  segment_index: 0,
+                  participant_id: "p_guest",
+                  acked_parts: [0],
+                  expected_parts: 1,
+                  file_ack: true,
+                  landed: true,
+                  land_failed: false,
+                },
+              ],
+            },
+          }),
+        ),
+      });
+    });
+
+    await page.route(`**/api/rec/${token}/upload*`, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          session_id: "sess-rec-1",
+          segments: [
+            {
+              take_index: 0,
+              segment_index: 0,
+              participant_id: "p_guest",
+              acked_parts: [0],
+              expected_parts: 1,
+              file_ack: true,
+              landed: true,
+              land_failed: false,
+            },
+          ],
+        }),
+      }),
+    );
+
+    await page.goto("/");
+    await seedOpfsKeeper(page, {
+      sessionId: "sess-rec-1",
+      takeIndex: 0,
+      participantId: "p_guest",
+      segmentIndex: 0,
+      pcmBytes: 48_000 + PCM_WAV_HEADER_BYTES,
+    });
+
+    await page.goto(`/rec/${token}`);
+    await expect(
+      page.getByRole("heading", { name: "Studio not open yet" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Recordings to send" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Waiting for host to come online"),
+    ).toBeVisible();
+    await expectReadingSurfaceAxeClean(page);
+
+    const downloadPromise = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Save a local copy" }).click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toMatch(
+      /^full-quality-take-1-segment-1\.wav$/,
+    );
+
+    // Bring Studio back online -> offline-record.js polls bootstrap (200) and reloads into SPA.
+    studioOnline = true;
+    await expect.poll(() => reloadedToSpa, { timeout: 15_000 }).toBe(true);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Saved to project" }),
+    ).toBeVisible({ timeout: 15_000 });
+  });
+});

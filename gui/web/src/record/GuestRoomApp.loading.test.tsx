@@ -179,4 +179,64 @@ describe("GuestRoomApp loading", () => {
     expect(container.querySelector(".sys-room-view")).toBeNull();
     expect(container.querySelector(".sys-room-tile--skeleton")).toBeNull();
   });
+
+  it("mounts RecordRecoveryView directly for record_recovery without opening WebSocket, mic, or JoinSheet", async () => {
+    const getUserMedia = vi.fn();
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia, enumerateDevices: vi.fn() },
+    });
+    const wsMock = globalThis.WebSocket as unknown as ReturnType<typeof vi.fn>;
+
+    render(<GuestRoomApp token="recover-tok" />);
+    await act(async () =>
+      pending[0]?.resolve({
+        bootstrap: {
+          mode: "record_recovery",
+          kind: "record",
+          token: "recover-tok",
+          role: "recovery",
+          session_id: "sess-1",
+          participant_id: "p_guest",
+          participant_name: "Ava",
+          capabilities: ["recover"],
+          episode: { name: "Shot of Truth" },
+          build: { capture: false, monitor: false, upload: true },
+          takes: [
+            { take_index: 0, recording_ms: 42_000, stopped_wall_ms: 1000 },
+          ],
+          uploads: {
+            session_id: "sess-1",
+            segments: [
+              {
+                take_index: 0,
+                segment_index: 0,
+                participant_id: "p_guest",
+                acked_parts: [0],
+                expected_parts: 1,
+                file_ack: true,
+                landed: true,
+                land_failed: false,
+              },
+            ],
+          },
+          expires_at: null,
+        },
+        failure: null,
+      }),
+    );
+
+    expect(wsMock).not.toHaveBeenCalled();
+    expect(getUserMedia).not.toHaveBeenCalled();
+    expect(screen.queryByRole("heading", { name: "Join the room" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Join and record" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("heading", {
+        level: 1,
+        name: /Recordings to send|Saved to project/,
+      }),
+    ).toBeInTheDocument();
+  });
 });
