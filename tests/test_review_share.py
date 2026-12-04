@@ -2678,6 +2678,7 @@ def test_guest_waveform_warm_tiles_do_not_parse_project(minimal_project, sample_
     import podcast_mcp.services.app.workspace as workspace
     import podcast_mcp.services.collaboration.share as sharing
     import podcast_mcp.services.media.waveform as waveform
+    from podcast_mcp.services.collaboration.review_versions import review_artifacts_dir
 
     client, token = _waveform_share(minimal_project, sample_wav, ["play", "view"])
     key = client.get(f"/api/review/{token}/daw/waveform/status").json()["media"]["track:host"][
@@ -2693,6 +2694,9 @@ def test_guest_waveform_warm_tiles_do_not_parse_project(minimal_project, sample_
     assert -4096 <= minimum < 0 < maximum <= 4096
     assert 1000 < rms < 4096
 
+    project = load_project(minimal_project)
+    version = project.review.versions[0]
+    sidecar = review_artifacts_dir(project) / version.id / "timeline.json"
     with (
         patch.object(workspace, "open_project", wraps=workspace.open_project) as workspace_load,
         patch.object(waveform, "open_project", wraps=waveform.open_project) as media_load,
@@ -2702,6 +2706,11 @@ def test_guest_waveform_warm_tiles_do_not_parse_project(minimal_project, sample_
             tile = client.get(url, params=params)
             assert tile.status_code == 200
             assert tile.content == expected.content
+        sidecar.unlink()
+        unavailable = client.get(url, params=params)
+        assert unavailable.status_code == 409
+        assert unavailable.headers["x-sharecut-error-code"] == "frozen_review_view_unavailable"
+        assert unavailable.headers["cache-control"] == "no-store"
         assert workspace_load.call_count == 0
         assert media_load.call_count == 0
         assert review_load.call_count == 0
@@ -2799,7 +2808,7 @@ def test_review_version_cache_retries_racing_load(minimal_project, sample_wav, m
 
     ws = _seed_premix(minimal_project, sample_wav)
     version = ReviewService(ws).publish(label="Race")
-    sharing._review_version_ids_at_revision.cache_clear()
+    sharing._review_versions_at_revision.cache_clear()
     real_open = sharing.open_project
     calls = 0
 
@@ -2814,17 +2823,17 @@ def test_review_version_cache_retries_racing_load(minimal_project, sample_wav, m
         return loaded
 
     monkeypatch.setattr(sharing, "open_project", changed_once)
-    assert sharing._current_review_version_ids(minimal_project) == frozenset()
-    assert version["id"] not in sharing._current_review_version_ids(minimal_project)
+    assert sharing._current_review_versions(minimal_project).ids == frozenset()
+    assert version["id"] not in sharing._current_review_versions(minimal_project).ids
     assert calls == 2
-    assert sharing._review_version_ids_at_revision.cache_info().currsize == 1
+    assert sharing._review_versions_at_revision.cache_info().currsize == 1
 
 
 def test_review_version_cache_stops_after_two_races(minimal_project, monkeypatch):
     import podcast_mcp.services.collaboration.share as sharing
     from podcast_mcp.util.project_state import ProjectBusyError
 
-    sharing._review_version_ids_at_revision.cache_clear()
+    sharing._review_versions_at_revision.cache_clear()
     real_open = sharing.open_project
     calls = 0
 
@@ -2839,15 +2848,15 @@ def test_review_version_cache_stops_after_two_races(minimal_project, monkeypatch
 
     monkeypatch.setattr(sharing, "open_project", changing)
     with pytest.raises(ProjectBusyError):
-        sharing._current_review_version_ids(minimal_project)
+        sharing._current_review_versions(minimal_project)
     assert calls == 2
-    assert sharing._review_version_ids_at_revision.cache_info().currsize == 0
+    assert sharing._review_versions_at_revision.cache_info().currsize == 0
 
 
 def test_review_version_cache_is_bounded(minimal_project, tmp_path, monkeypatch):
     import podcast_mcp.services.collaboration.share as sharing
 
-    sharing._review_version_ids_at_revision.cache_clear()
+    sharing._review_versions_at_revision.cache_clear()
     real_open = sharing.open_project
     loaded_paths = []
 
@@ -2860,9 +2869,9 @@ def test_review_version_cache_is_bounded(minimal_project, tmp_path, monkeypatch)
     for index in range(17):
         path = tmp_path / f"project-{index}.json"
         path.write_bytes(minimal_project.read_bytes())
-        assert sharing._current_review_version_ids(path) == frozenset()
-    assert sharing._review_version_ids_at_revision.cache_info().currsize == 16
-    assert sharing._current_review_version_ids(first) == frozenset()
+        assert sharing._current_review_versions(path).ids == frozenset()
+    assert sharing._review_versions_at_revision.cache_info().currsize == 16
+    assert sharing._current_review_versions(first).ids == frozenset()
     assert loaded_paths.count(first) == 2
 
 
@@ -3086,8 +3095,9 @@ def _bring_versions_back(minimal_project, versions: list) -> None:
 
 
 @pytest.mark.parametrize("check", ["admission", "presence", "idle"])
-def test_guest_daw_ws_retries_a_missing_review_version(
-    minimal_project, sample_wav, tmp_workspace, monkeypatch, check
+@pytest.mark.parametrize(("role", "close_code"), [("editor", 1013), ("viewer", 4403)])
+def test_guest_daw_ws_closes_on_a_missing_review_version(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch, check, role, close_code
 ):
     from starlette.websockets import WebSocketDisconnect
 
@@ -3099,7 +3109,7 @@ def test_guest_daw_ws_retries_a_missing_review_version(
     ws = _seed_premix(minimal_project, sample_wav)
     version = ReviewService(ws).publish(label="Temporary missing version")
     token = ShareService(ws).create(
-        review_version_id=version["id"], capabilities=capabilities_for_role("editor")
+        review_version_id=version["id"], capabilities=capabilities_for_role(role)
     )["token"]
     client = TestClient(create_app())
     path = f"/api/review/{token}/daw/ws"
@@ -3116,7 +3126,7 @@ def test_guest_daw_ws_retries_a_missing_review_version(
         if check == "admission":
             with pytest.raises(WebSocketDisconnect) as closed:
                 guest.receive_json()
-            assert closed.value.code == 1013
+            assert closed.value.code == close_code
         else:
             assert {guest.receive_json()["plane"], guest.receive_json()["plane"]} == {
                 "session",
@@ -3125,7 +3135,7 @@ def test_guest_daw_ws_retries_a_missing_review_version(
             versions = _drop_versions(minimal_project)
             if check == "presence":
                 guest.send_json({"type": "Presence", "client_seq": 2})
-            assert receive_close(guest) == 1013
+            assert receive_close(guest) == close_code
     _bring_versions_back(minimal_project, versions)
     with client.websocket_connect(path) as guest:
         assert {guest.receive_json()["plane"], guest.receive_json()["plane"]} == {
@@ -3181,7 +3191,7 @@ def test_a_link_whose_version_is_missing_is_refused_and_not_revoked(
 ):
     from podcast_mcp.services.collaboration.share import open_share_workspace
     from podcast_mcp.services.collaboration.share_registry import get_share_registry
-    from podcast_mcp.util.coded_error import CodedKeyError
+    from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError, guest_message_for_code
 
     ws = _seed_premix(minimal_project, sample_wav)
     version = ReviewService(ws).publish(label="Missing")
@@ -3191,13 +3201,17 @@ def test_a_link_whose_version_is_missing_is_refused_and_not_revoked(
     token = share["token"]
     versions = _drop_versions(minimal_project)
 
-    with pytest.raises(CodedKeyError) as refused:
+    if role == "editor":
+        refusal_type, status, code = CodedKeyError, 404, "review_version_not_found"
+    else:
+        refusal_type, status, code = CodedValueError, 409, "frozen_review_view_unavailable"
+    with pytest.raises(refusal_type) as refused:
         open_share_workspace(token)
-    assert refused.value.code == "review_version_not_found"
+    assert refused.value.code == code
     response = TestClient(create_app()).get(f"/api/review/{token}/daw/project")
-    assert response.status_code == 404
-    assert response.json() == {"detail": MISSING_VERSION_SENTENCE}
-    assert response.headers["x-sharecut-error-code"] == "review_version_not_found"
+    assert response.status_code == status
+    assert response.json() == {"detail": guest_message_for_code(code)}
+    assert response.headers["x-sharecut-error-code"] == code
     assert _share_row(minimal_project, share["id"])["revoked"] is False
     assert get_share_registry().get_active(token) is not None
 
@@ -3211,7 +3225,7 @@ def test_a_refused_link_warns_once_per_version_and_logs_the_rest_quietly(
     import logging
 
     from podcast_mcp.services.collaboration.share import open_share_workspace
-    from podcast_mcp.util.coded_error import CodedKeyError
+    from podcast_mcp.util.coded_error import CodedValueError
 
     ws = _seed_premix(minimal_project, sample_wav)
     version = ReviewService(ws).publish(label="Missing")
@@ -3220,7 +3234,7 @@ def test_a_refused_link_warns_once_per_version_and_logs_the_rest_quietly(
 
     with caplog.at_level(logging.DEBUG, logger="podcast_mcp.services.collaboration.share"):
         for _ in range(2):
-            with pytest.raises(CodedKeyError):
+            with pytest.raises(CodedValueError):
                 open_share_workspace(token)
 
     refusals = [r for r in caplog.records if "Refusing share" in r.getMessage()]
@@ -3233,7 +3247,7 @@ def test_a_version_lost_again_after_it_came_back_warns_again(
     import logging
 
     from podcast_mcp.services.collaboration.share import open_share_workspace
-    from podcast_mcp.util.coded_error import CodedKeyError
+    from podcast_mcp.util.coded_error import CodedValueError
 
     ws = _seed_premix(minimal_project, sample_wav)
     version = ReviewService(ws).publish(label="Comes and goes")
@@ -3241,12 +3255,12 @@ def test_a_version_lost_again_after_it_came_back_warns_again(
 
     with caplog.at_level(logging.DEBUG, logger="podcast_mcp.services.collaboration.share"):
         versions = _drop_versions(minimal_project)
-        with pytest.raises(CodedKeyError):
+        with pytest.raises(CodedValueError):
             open_share_workspace(token)
         _bring_versions_back(minimal_project, versions)
         open_share_workspace(token)
         _drop_versions(minimal_project)
-        with pytest.raises(CodedKeyError):
+        with pytest.raises(CodedValueError):
             open_share_workspace(token)
 
     refusals = [r for r in caplog.records if "Refusing share" in r.getMessage()]
@@ -3288,7 +3302,7 @@ def test_a_refusal_warns_again_for_another_version_in_the_same_workspace(
     import logging
 
     from podcast_mcp.services.collaboration.share import open_share_workspace
-    from podcast_mcp.util.coded_error import CodedKeyError
+    from podcast_mcp.util.coded_error import CodedValueError
 
     ws = _seed_premix(minimal_project, sample_wav)
     first = ReviewService(ws).publish(label="First")
@@ -3301,7 +3315,7 @@ def test_a_refusal_warns_again_for_another_version_in_the_same_workspace(
 
     with caplog.at_level(logging.DEBUG, logger="podcast_mcp.services.collaboration.share"):
         for token in (tokens[0], tokens[1], tokens[0], tokens[1]):
-            with pytest.raises(CodedKeyError):
+            with pytest.raises(CodedValueError):
                 open_share_workspace(token)
 
     refusals = [r for r in caplog.records if "Refusing share" in r.getMessage()]
@@ -3343,8 +3357,8 @@ def test_the_tile_route_refuses_a_missing_version_and_does_not_revoke(minimal_pr
 
     denied = client.get(url, params=params)
 
-    assert denied.status_code == 404
-    assert denied.headers["x-sharecut-error-code"] == "review_version_not_found"
+    assert denied.status_code == 409
+    assert denied.headers["x-sharecut-error-code"] == "frozen_review_view_unavailable"
     assert denied.headers["cache-control"] == "no-store"
     assert resolve_share(token) is not None
     assert _share_row(minimal_project, share_id)["revoked"] is False

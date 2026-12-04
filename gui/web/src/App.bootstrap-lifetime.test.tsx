@@ -86,6 +86,13 @@ function bootstrap(author: string, flag: boolean | "absent" = true) {
   );
 }
 
+function publishedUnavailable() {
+  return new Response("{}", {
+    status: 409,
+    headers: { "X-Sharecut-Error-Code": "frozen_review_view_unavailable" },
+  });
+}
+
 function serve(
   load: (token: string) => Promise<Response>,
   { ignoreAbort = false }: { ignoreAbort?: boolean } = {},
@@ -349,6 +356,32 @@ describe("App bootstrap request lifetime", () => {
     expect(
       screen.queryByRole("heading", { name: "This link did not load" }),
     ).toBeNull();
+  });
+
+  it("closes an open saved copy when the host confirms the published version is unavailable", async () => {
+    offline.load.mockResolvedValue({
+      project: cachedProject(),
+      saved_at: Date.now(),
+    });
+    let calls = 0;
+    serve(async () => {
+      if (++calls === 1) throw new TypeError("offline");
+      return publishedUnavailable();
+    });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<App />);
+    expect(await screen.findByText("Studio body")).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(31_000);
+    });
+    expect(
+      await screen.findByRole("heading", {
+        name: "This published version isn't available",
+      }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Studio body")).toBeNull();
+    expect(offline.load).toHaveBeenCalledTimes(1);
+    expect(offline.clear).not.toHaveBeenCalled();
   });
 
   it("counts the 30 seconds from the start of each attempt, so a press restarts them", async () => {
@@ -729,6 +762,22 @@ describe("App bootstrap request lifetime", () => {
       expect(
         screen.getByRole("heading", {
           name: "This link doesn't open anything",
+        }),
+      ).toBeInTheDocument();
+      expect(screen.queryByText("Studio body")).toBeNull();
+    });
+
+    it("keeps the published-version cover when an older attempt answers successfully", async () => {
+      const { second } = await replacedAfterNewerSettled(publishedUnavailable);
+      await screen.findByRole("heading", {
+        name: "This published version isn't available",
+      });
+      await act(async () => {
+        second.resolve(bootstrap("Alpha"));
+      });
+      expect(
+        screen.getByRole("heading", {
+          name: "This published version isn't available",
         }),
       ).toBeInTheDocument();
       expect(screen.queryByText("Studio body")).toBeNull();

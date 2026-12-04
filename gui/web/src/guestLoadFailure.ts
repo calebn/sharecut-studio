@@ -1,4 +1,4 @@
-import { ApiError } from "./utils/apiError";
+import { ApiError, isPublishedReviewUnavailable } from "./utils/apiError";
 
 /**
  * Why a review link did not load, reduced to what a guest can act on. Chosen
@@ -16,6 +16,7 @@ export type GuestLoadFailure =
         | "sign-in"
         | "restricted"
         | "unavailable"
+        | "published-unavailable"
         | "intercepted"
         | "server"
         | "no-review-routes";
@@ -106,6 +107,9 @@ export function classifyBootstrapFailure(
     return code === null || code === "share_not_found"
       ? { kind: "bad-link" }
       : { kind: "unavailable" };
+  }
+  if (isPublishedReviewUnavailable(error)) {
+    return { kind: "published-unavailable" };
   }
   if (status === 429) {
     return { kind: "rate-limited", retryAfterSec: error.retryAfterSec };
@@ -199,6 +203,13 @@ export function guestLoadCover(
         ...notLoaded,
         sentence:
           "This link isn't available right now; ask the person who sent it to check it.",
+      };
+    case "published-unavailable":
+      return {
+        ...notLoaded,
+        title: "This published version isn't available",
+        sentence: "Ask the host to publish a new mix and send a new link.",
+        button: null,
       };
     case "intercepted":
       return {

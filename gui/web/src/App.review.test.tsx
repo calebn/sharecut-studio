@@ -96,6 +96,48 @@ describe("App review route", () => {
     ).toBe(false);
   });
 
+  it("shows the published version cover before considering a cached copy", async () => {
+    window.history.pushState({}, "", "/r/published");
+    offline.load.mockResolvedValue({
+      project: { meta: { name: "Cached published copy" } },
+      saved_at: Date.now(),
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (urlOf(input).includes("/features")) {
+          return Response.json({
+            api_version: 1,
+            features: ["share.ui.routes", "share.ui.banner", "share.ui.menu"],
+          });
+        }
+        return Response.json(
+          { detail: "Internal details unavailable to the guest" },
+          {
+            status: 409,
+            headers: {
+              "X-Sharecut-Error-Code": "frozen_review_view_unavailable",
+            },
+          },
+        );
+      }),
+    );
+    render(<App />);
+    expect(
+      await screen.findByRole("region", {
+        name: "This published version isn't available",
+      }),
+    ).toHaveTextContent(
+      "Ask the host to publish a new mix and send a new link.",
+    );
+    expect(offline.load).not.toHaveBeenCalled();
+    expect(offline.clear).not.toHaveBeenCalled();
+    expect(screen.queryByText("Cached guest studio")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Internal details unavailable to the guest"),
+    ).not.toBeInTheDocument();
+  });
+
   it("tells a guest with a dead link to ask the host for a new one", async () => {
     window.history.pushState({}, "", "/r/gone");
     vi.stubGlobal(

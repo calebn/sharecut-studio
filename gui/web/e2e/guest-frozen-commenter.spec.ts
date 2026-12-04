@@ -1,3 +1,5 @@
+import { unlink } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import {
   type BrowserContextOptions,
   expect,
@@ -5,6 +7,7 @@ import {
   type Request,
   test,
 } from "@playwright/test";
+import { expectReadingSurfaceAxeClean } from "./axe";
 import { postDocumentCommand, waiveRefineGate } from "./documentCommand";
 import { withShareableProject } from "./shareableProject";
 import {
@@ -82,6 +85,62 @@ async function totalSec(page: Page): Promise<number> {
 
 for (const { name, options } of SIZES) {
   test.describe(`a frozen link on ${name}`, () => {
+    test("an unavailable published version shows the recovery cover", async ({
+      browser,
+    }) => {
+      await withLink(
+        browser,
+        options,
+        "viewer",
+        true,
+        async (guest, token, _host, projectPath) => {
+          const bootstrapPath = `/api/review/${token}/project`;
+          const valid = await guest.request.get(bootstrapPath);
+          expect(valid.ok()).toBe(true);
+          const published = (await valid.json()) as {
+            frozen_review_view: boolean;
+            review_version: { id: string };
+          };
+          expect(published.frozen_review_view).toBe(true);
+          await unlink(
+            join(
+              dirname(projectPath),
+              "artifacts",
+              "review",
+              published.review_version.id,
+              "timeline.json",
+            ),
+          );
+
+          const [refused] = await Promise.all([
+            guest.waitForResponse(
+              (response) => new URL(response.url()).pathname === bootstrapPath,
+            ),
+            guest.goto(`/r/${token}`),
+          ]);
+          expect(refused.status()).toBe(409);
+          expect(refused.headers()["x-sharecut-error-code"]).toBe(
+            "frozen_review_view_unavailable",
+          );
+          await expect(
+            guest.getByRole("heading", {
+              name: "This published version isn't available",
+            }),
+          ).toBeVisible();
+          await expect(
+            guest.getByText(
+              "Ask the host to publish a new mix and send a new link.",
+            ),
+          ).toBeVisible();
+          await expect(
+            guest.getByRole("button", { name: /retry|try now/i }),
+          ).toHaveCount(0);
+          await expect(guest.locator(".stage-frame--guest")).toHaveCount(0);
+          await expectReadingSurfaceAxeClean(guest);
+        },
+      );
+    });
+
     test("a Commenter selects words and is offered Comment, never Suggest a cut", async ({
       browser,
     }) => {

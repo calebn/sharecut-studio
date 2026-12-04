@@ -881,6 +881,11 @@ def _resolve_review_ws(
         if denial is not None:
             return denial
         return open_resolved_share_workspace(row)
+    except CodedValueError as exc:
+        if exc.code != "frozen_review_view_unavailable":
+            raise
+        failure = guest_ws_error(exc, logger=log, operation="review availability")
+        return GuestWsClose(failure.close_code, failure.close_reason)
     except (KeyError, PermissionError, FileNotFoundError) as exc:
         if isinstance(exc, CodedKeyError) and exc.code == "review_version_not_found":
             return GuestWsClose(1013, guest_message_for_code(exc.code))

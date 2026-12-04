@@ -22,7 +22,7 @@ import type {
   TimelineComment,
 } from "../types/project";
 import { withAbortTimeout } from "../utils/abortTimeout";
-import { ApiError } from "../utils/apiError";
+import { ApiError, isReviewVersionUnavailable } from "../utils/apiError";
 import { isKept, type KeptPost, newPostKey } from "../utils/keptPost";
 import { replyHistoryHead, submitDocumentCommand } from "./documentEdits";
 import { apiFetch, NETWORK_ERROR_CODE } from "./http";
@@ -45,7 +45,7 @@ function classifyFailure(error: unknown): GuestSendOutcome {
     if (
       (status === null && error.code === NETWORK_ERROR_CODE) ||
       (status !== null && KEEP_STATUSES.has(status)) ||
-      isVersionMissing(error)
+      isReviewVersionUnavailable(error)
     ) {
       return { status: "retry", error, keep: true };
     }
@@ -72,11 +72,6 @@ function classifyFailure(error: unknown): GuestSendOutcome {
 
 function isDeadLink(error: ApiError): boolean {
   return error.status === 404 && error.code === "share_not_found";
-}
-
-/** The host's published version can be missing for a while and come back, so the post waits for it. */
-function isVersionMissing(error: ApiError): boolean {
-  return error.status === 404 && error.code === "review_version_not_found";
 }
 
 function commentBody(row: OutboxRow): string {

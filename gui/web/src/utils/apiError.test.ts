@@ -6,6 +6,7 @@ import {
   isAbortError,
   isModelNeeded,
   isPermanentRejection,
+  isRetryLater,
   isServerTimeoutError,
   jobErrorText,
   modelNeededFromPayload,
@@ -273,6 +274,13 @@ describe("isPermanentRejection", () => {
     expect(isPermanentRejection(new ApiError("x", null, null))).toBe(false);
     expect(isPermanentRejection(new Error("offline"))).toBe(false);
   });
+});
+
+it("keeps document replay pending when the pinned published version is unavailable", () => {
+  const unavailable = new ApiError("x", "frozen_review_view_unavailable", 409);
+  expect(isRetryLater(unavailable)).toBe(true);
+  expect(isPermanentRejection(unavailable)).toBe(false);
+  expect(isRetryLater(new ApiError("x", "document_conflict", 409))).toBe(false);
 });
 
 describe("isServerTimeoutError", () => {

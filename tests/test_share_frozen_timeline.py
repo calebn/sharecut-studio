@@ -17,11 +17,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from starlette.websockets import WebSocketDisconnect
 
 from aligned_share_world import MOODY, UNCLE, AlignedShareWorld, build_aligned_share_world
 from guest_helpers import mcp_ok, mcp_refusal
 from podcast_mcp.gui import assembler
-from podcast_mcp.models import load_project
+from podcast_mcp.models import load_project, save_project
 from podcast_mcp.project.io import RETIRED_PROJECT_FILENAME
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
@@ -33,6 +34,7 @@ from podcast_mcp.services.collaboration.review_versions import (
 )
 from podcast_mcp.services.collaboration.share import ShareService, share_project_view
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
+from podcast_mcp.util.coded_error import CodedValueError, guest_message_for_code
 from podcast_mcp.util.workspace_admission import StaleWorkspaceError, exclusive_relocation
 
 FROZEN = "frozen_review_view"
@@ -159,18 +161,61 @@ def test_follow_latest_serves_the_next_snapshot_and_pinned_keeps_the_first(world
     assert version_timeline_snapshot(load_project(world.path), second["id"]) is not None
 
 
-# 4. A version without a snapshot, or with a damaged one, falls back to live.
-
-
-def test_missing_sidecar_serves_the_live_view(world):
-    published = _clip_count(_project(world, "viewer"))
-    _sidecar(world).unlink()
-    _cut(world)
-    assert _clip_count(_project(world, "viewer")) > published
-    assert _project(world, "viewer", "full")["meta"]["name"]
-
-
 UNAVAILABLE = "frozen_review_view_unavailable"
+
+
+@pytest.mark.parametrize("state", ["missing", "empty", "pruned"])
+def test_unavailable_pinned_version_refuses_guest_reads_and_socket(world, state):
+    version = _version_id(world)
+    assert _project(world, "viewer")["meta"]["name"]
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws = ProjectWorkspace.open(world.path)
+        service = ShareService(ws)
+        world.tokens["listen"] = service.create(
+            review_version_id=version, capabilities=capabilities_for_role("viewer")
+        )["token"]
+        world.tokens["latest"] = service.create(
+            review_version_id=version,
+            capabilities=capabilities_for_role("viewer"),
+            follow_latest=True,
+        )["token"]
+
+    if state == "pruned":
+        _publish(world, "New version")
+        with write_grant(WriteGrantKind.DISPATCHER):
+            project = load_project(world.path)
+            project.review.versions = [row for row in project.review.versions if row.id != version]
+            save_project(project, world.path)
+    elif state == "empty":
+        _sidecar(world).write_text("")
+    else:
+        _sidecar(world).unlink()
+
+    for link in ("viewer", "commenter", "listen"):
+        for route in (
+            "project",
+            "daw/project?phase=full",
+            "daw/document/state",
+            "daw/meta",
+            "daw/waveform/status",
+            "daw/waveform/tiles/test?ref=track:host&level=0&start=0&count=1",
+            "audio",
+            "peaks",
+            "daw/audio?kind=premix",
+            "daw/audio?kind=review",
+        ):
+            response = world.client.get(_api(world, link, route))
+            assert response.status_code == 409, (link, route)
+            assert _error_code(response) == UNAVAILABLE, (link, route)
+            assert response.json() == {"detail": guest_message_for_code(UNAVAILABLE)}
+        with world.client.websocket_connect(_api(world, link, "daw/ws")) as socket:
+            with pytest.raises(WebSocketDisconnect) as denied:
+                socket.receive_json()
+        assert denied.value.code == 4403
+        assert denied.value.reason == guest_message_for_code(UNAVAILABLE)
+
+    assert share_project_view(world.tokens["latest"])["frozen_review_view"] is False
+    assert _project(world, "latest")["meta"]["name"]
 
 
 @pytest.mark.parametrize("damage", ["garbage", "shape", "duration", "symlink", "directory"])
@@ -213,7 +258,9 @@ def test_bootstrap_says_whether_the_link_plays_a_published_version(world):
     for link, frozen in (("viewer", True), ("commenter", True), ("editor", False)):
         assert share_project_view(world.tokens[link])["frozen_review_view"] is frozen
     _sidecar(world).unlink()
-    assert share_project_view(world.tokens["viewer"])["frozen_review_view"] is False
+    with pytest.raises(CodedValueError) as denied:
+        share_project_view(world.tokens["viewer"])
+    assert denied.value.code == UNAVAILABLE
 
 
 def test_a_zero_published_duration_is_not_replaced_by_the_live_one(world):
@@ -522,7 +569,9 @@ def test_stage_snapshot_writes_a_private_file(world):
     assert stat.S_IMODE(os.stat(path.parent).st_mode) == 0o700
 
 
-def test_oversized_snapshot_is_skipped_and_the_version_plays_live(world, monkeypatch, caplog):
+def test_oversized_snapshot_refuses_a_pin_and_keeps_unpinned_review_live(
+    world, monkeypatch, caplog
+):
     published = _clip_count(_project(world, "viewer"))
     with write_grant(WriteGrantKind.DISPATCHER):
         ws = ProjectWorkspace.open(world.path)
@@ -539,6 +588,13 @@ def test_oversized_snapshot_is_skipped_and_the_version_plays_live(world, monkeyp
         version_id = _publish(world, "huge")["id"]
     assert not _sidecar(world, version_id).exists()
     assert "over the" in caplog.text
+    with write_grant(WriteGrantKind.DISPATCHER):
+        pinned = ShareService(ProjectWorkspace.open(world.path)).create(
+            review_version_id=version_id, capabilities=capabilities_for_role("viewer")
+        )["token"]
+    unavailable = world.client.get(f"/api/review/{pinned}/project")
+    assert unavailable.status_code == 409
+    assert _error_code(unavailable) == UNAVAILABLE
     res = world.client.get(f"/api/review/{follow}/daw/project?phase=clips")
     assert res.status_code == 200, res.text
     assert _clip_count(res.json()) > published
@@ -664,7 +720,6 @@ def test_review_audio_refuses_to_pin_a_repointed_workspace(world, tmp_path, monk
 
 
 def test_unpinned_audio_is_live_and_review_kind_honors_v_version_key(world, tmp_path):
-    from podcast_mcp.models import save_project
     from podcast_mcp.services.collaboration.review_versions import version_audio_path
 
     v1 = load_project(world.path).review.versions[0]
