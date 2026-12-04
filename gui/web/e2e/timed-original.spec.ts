@@ -694,10 +694,13 @@ for (const correctedTrack of correctedTracks) {
         );
         expect(
           seeks.filter(({ atMaster }) => atMaster >= 0.9 && atMaster < 4.4),
-        ).toHaveLength(correction === 0 ? 0 : 1);
+        ).toHaveLength(correctedTrack === "the peer" ? 1 : 0);
         expect(rows.every(({ leadRate }) => leadRate === 1)).toBe(true);
         const peerRows = rows.filter(({ peerRate }) => peerRate !== null);
         expect(peerRows.length).toBeGreaterThan(8);
+        if (correctedTrack === "the lead") {
+          expect(peerRows.some(({ peerRate }) => peerRate === 0.9)).toBe(true);
+        }
         expect(
           peerRows.every(
             ({ peerRate }) => peerRate! >= 0.9 && peerRate! <= 1.1,

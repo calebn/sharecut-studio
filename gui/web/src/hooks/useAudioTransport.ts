@@ -655,7 +655,7 @@ export function useAudioTransport(enabled = true): void {
     const lastSiblingOffsets = new WeakMap<HTMLAudioElement, OriginalOffset>();
     const recoveringSiblings = new Map<
       HTMLAudioElement,
-      { startedMs: number; rate: number; timeout: number }
+      { startedMs: number; settleMs: number; rate: number; timeout: number }
     >();
     const finishSiblingRecovery = (el: HTMLAudioElement, rate: number) => {
       const recovery = recoveringSiblings.get(el);
@@ -935,17 +935,22 @@ export function useAudioTransport(enabled = true): void {
                 } else {
                   resumingSibling.set(el, Infinity);
                 }
-              } else if (
-                sourceSec != null &&
-                (smallSkip ||
-                  (!recoveringSiblings.has(el) &&
-                    Math.abs(el.currentTime - sourceSec) >
-                      SIBLING_DRIFT_SEEK_SEC))
-              ) {
-                seekElement(el, sourceSec);
+              } else if (sourceSec != null) {
+                const siblingAhead = el.currentTime - sourceSec;
                 if (smallSkip) {
+                  const keepSiblingContinuous =
+                    Math.abs(siblingChange) <= TIME_EPS_SEC &&
+                    siblingAhead >= -SIBLING_SKIP_ALIGNED_SEC &&
+                    siblingAhead <=
+                      rate *
+                        SIBLING_SKIP_RATE_ADJUSTMENT *
+                        (SIBLING_SKIP_RECOVERY_MS / 1000);
+                  if (!keepSiblingContinuous) seekElement(el, sourceSec);
                   recoveringSiblings.set(el, {
                     startedMs: performance.now(),
+                    settleMs: keepSiblingContinuous
+                      ? 0
+                      : SIBLING_SKIP_SETTLE_MS,
                     rate,
                     timeout: window.setTimeout(
                       () =>
@@ -956,6 +961,11 @@ export function useAudioTransport(enabled = true): void {
                       SIBLING_SKIP_RECOVERY_MS,
                     ),
                   });
+                } else if (
+                  !recoveringSiblings.has(el) &&
+                  Math.abs(siblingAhead) > SIBLING_DRIFT_SEEK_SEC
+                ) {
+                  seekElement(el, sourceSec);
                 }
               }
               const recovery = recoveringSiblings.get(el);
@@ -968,7 +978,7 @@ export function useAudioTransport(enabled = true): void {
                 ) {
                   finishSiblingRecovery(el, rate);
                 } else if (
-                  ageMs >= SIBLING_SKIP_SETTLE_MS &&
+                  ageMs >= recovery.settleMs &&
                   !el.seeking &&
                   !el.paused &&
                   el.readyState >= 3
