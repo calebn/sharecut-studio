@@ -83,6 +83,53 @@ describe("loadHostRecordSessions", () => {
     expect(hostFetch).not.toHaveBeenCalled();
   });
 
+  it("normalizes participants whose optional recovery fields are omitted", async () => {
+    hostFetch.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          sessions: [
+            {
+              session_id: "bbbbbbbbbbbb",
+              number: 2,
+              planned_number: 2,
+              name: null,
+              state: "ended",
+              target_kind: null,
+              takes: [{ take_index: 0, recording_ms: 4000 }],
+              participants: [
+                {
+                  participant_id: "p_ava",
+                  display_name: "Ava",
+                  role: "guest",
+                  track_id: "t_ava",
+                },
+              ],
+              landed: true,
+              ended_at: "2026-01-02T00:00:00+00:00",
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const [session] = await loadHostRecordSessions("/tmp/episode.sharecut");
+    expect(session.participants).toEqual([
+      {
+        participant_id: "p_ava",
+        display_name: "Ava",
+        role: "guest",
+        track_id: "t_ava",
+        recovery_status: "received",
+        missing_takes: [],
+        landed_takes: [],
+        land_failed_takes: [],
+        conflict_reason: null,
+        recovery_link: null,
+      },
+    ]);
+  });
+
   it("surfaces a failed response as an ApiError", async () => {
     hostFetch.mockResolvedValue(
       new Response(JSON.stringify({ detail: "nope" }), { status: 500 }),
