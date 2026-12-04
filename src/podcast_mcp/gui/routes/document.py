@@ -42,6 +42,7 @@ from podcast_mcp.services.document_sync import (
 from podcast_mcp.util.process import SPAWN_ERRORS
 from podcast_mcp.util.project_state import ProjectBusyError
 from podcast_mcp.util.sqlite_tx import is_sqlite_busy
+from podcast_mcp.util.workspace_admission import operation, project_ref
 from podcast_mcp.util.write_failure import ProjectWriteFailedError
 
 log = logging.getLogger(__name__)
@@ -154,11 +155,17 @@ def range_audio(
     from podcast_mcp.services.document import PlayService
 
     ws = ProjectWorkspace.open(resolve_project(path, request))
-    try:
-        audio = PlayService(ws).play_selected_range(body.target)
-        return pinned_audio_response(audio, media_type="audio/wav", filename=audio.name)
-    except RangeChangedError as exc:
-        raise coded_exception_error(409, exc, code="range_changed") from exc
+    with operation(project_ref(ws.project)) as workspace:
+        try:
+            audio = PlayService(ws).play_selected_range(body.target)
+            return pinned_audio_response(
+                audio,
+                workspace=workspace,
+                media_type="audio/wav",
+                filename=audio.name,
+            )
+        except RangeChangedError as exc:
+            raise coded_exception_error(409, exc, code="range_changed") from exc
 
 
 @router.post("/api/pending-preview/warm", dependencies=_HOST_GATE)
@@ -241,42 +248,44 @@ def pending_preview_audio(
     from podcast_mcp.util.project_state import render_lock
 
     ws = ProjectWorkspace.open(resolve_project(path, request))
-    try:
-        # Before any lock or cache read: a preview plays the room-tone pool Approve will use,
-        # so a pool still being measured is waited for, briefly (#4874).
-        require_room_tone_pools(ws.project, wait_sec=PREVIEW_POOL_WAIT_SEC)
-        play = PlayService(ws)
-        # A preview already rendered (by the warm) is a file read: it waits for no render,
-        # approve or other holder of the lock.
-        audio = play.pending_preview_cached_wav(edit_id, mode=mode, pad_sec=pad_sec)
-        if audio is None:
-            with render_lock(ws.project), ws.transaction():
-                audio = play.play_pending_preview(
-                    edit_id, mode=mode, pad_sec=pad_sec, dry_run=True
-                ).wav_path
-        span = play.pending_preview_span(edit_id, audio, mode=mode, pad_sec=pad_sec)
-        return pinned_audio_response(
-            audio,
-            media_type="audio/wav",
-            filename=audio.name,
-            headers=pending_preview_headers(span),
-        )
-    except RoomToneMeasuringError as exc:
-        raise room_tone_measuring_error(exc) from exc
-    except RangeChangedError as exc:
-        raise coded_exception_error(409, exc, code="range_changed") from exc
-    except KeyError as exc:
-        raise coded_exception_error(404, exc, code="pending_edit_not_found") from exc
-    except ValueError as exc:
-        raise bad_request_error(exc) from exc
-    except SPAWN_ERRORS as exc:
-        log.exception("pending preview render failed")
-        raise coded_http_error(
-            500,
-            "The preview could not be rendered. Try playing it again.",
-            code="pending_preview_render_failed",
-            headers=NO_STORE,
-        ) from exc
+    with operation(project_ref(ws.project)) as workspace:
+        try:
+            # Before any lock or cache read: a preview plays the room-tone pool Approve will use,
+            # so a pool still being measured is waited for, briefly (#4874).
+            require_room_tone_pools(ws.project, wait_sec=PREVIEW_POOL_WAIT_SEC)
+            play = PlayService(ws)
+            # A preview already rendered (by the warm) is a file read: it waits for no render,
+            # approve or other holder of the lock.
+            audio = play.pending_preview_cached_wav(edit_id, mode=mode, pad_sec=pad_sec)
+            if audio is None:
+                with render_lock(ws.project), ws.transaction():
+                    audio = play.play_pending_preview(
+                        edit_id, mode=mode, pad_sec=pad_sec, dry_run=True
+                    ).wav_path
+            span = play.pending_preview_span(edit_id, audio, mode=mode, pad_sec=pad_sec)
+            return pinned_audio_response(
+                audio,
+                media_type="audio/wav",
+                filename=audio.name,
+                headers=pending_preview_headers(span),
+                workspace=workspace,
+            )
+        except RoomToneMeasuringError as exc:
+            raise room_tone_measuring_error(exc) from exc
+        except RangeChangedError as exc:
+            raise coded_exception_error(409, exc, code="range_changed") from exc
+        except KeyError as exc:
+            raise coded_exception_error(404, exc, code="pending_edit_not_found") from exc
+        except ValueError as exc:
+            raise bad_request_error(exc) from exc
+        except SPAWN_ERRORS as exc:
+            log.exception("pending preview render failed")
+            raise coded_http_error(
+                500,
+                "The preview could not be rendered. Try playing it again.",
+                code="pending_preview_render_failed",
+                headers=NO_STORE,
+            ) from exc
 
 
 def _session_heard(request: Request, path: str) -> tuple[Any, Any]:
@@ -386,16 +395,22 @@ def session_suggestion_hear_wav(
     from podcast_mcp.gui.audio import pinned_audio_response
 
     ws, service = _session_heard(request, path)
-    try:
-        heard = _hear_session(ws, service, suggestion_id, mode, take_index, pad_sec)
-        audio = Path(heard.wav)
-        return pinned_audio_response(audio, media_type="audio/wav", filename=audio.name)
-    except KeyError as exc:
-        raise coded_exception_error(404, exc, code="session_suggestion_not_found") from exc
-    except TranscriptRefineRequiredError as exc:
-        raise coded_http_error(409, str(exc), code=exc.code) from exc
-    except ValueError as exc:
-        raise bad_request_error(exc) from exc
+    with operation(project_ref(ws.project)) as workspace:
+        try:
+            heard = _hear_session(ws, service, suggestion_id, mode, take_index, pad_sec)
+            audio = Path(heard.wav)
+            return pinned_audio_response(
+                audio,
+                workspace=workspace,
+                media_type="audio/wav",
+                filename=audio.name,
+            )
+        except KeyError as exc:
+            raise coded_exception_error(404, exc, code="session_suggestion_not_found") from exc
+        except TranscriptRefineRequiredError as exc:
+            raise coded_http_error(409, str(exc), code=exc.code) from exc
+        except ValueError as exc:
+            raise bad_request_error(exc) from exc
 
 
 def _hear_session(

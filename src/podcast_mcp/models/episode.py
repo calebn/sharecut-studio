@@ -14,6 +14,7 @@ from typing import Annotated, Any, Literal, SupportsIndex, TypeVar, cast
 from pydantic import (
     BaseModel,
     Field,
+    PrivateAttr,
     SerializerFunctionWrapHandler,
     ValidationError,
     field_validator,
@@ -35,6 +36,7 @@ from podcast_mcp.util.coded_error import CodedError, CodedFileNotFoundError
 from podcast_mcp.util.intervals import merge_intervals
 from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.project_file_extension import PROJECT_FILE_EXTENSION
+from podcast_mcp.util.workspace_admission import WorkspaceRef, creation, operation, project_ref
 
 logger = logging.getLogger(__name__)
 
@@ -1469,6 +1471,7 @@ class EpisodeProject(BaseModel):
     # A validation error's text goes to logs and bug reports; it must not repeat the file's own
     # words (names, transcript text). The setting reaches every nested model.
     model_config = {"hide_input_in_errors": True}
+    _workspace_incarnation: WorkspaceRef | None = PrivateAttr(default=None)
 
     version: str = SUPPORTED_PROJECT_VERSION
     meta: ProjectMeta
@@ -1540,6 +1543,15 @@ class EpisodeProject(BaseModel):
     @workspace_dir.setter
     def workspace_dir(self, value: str) -> None:
         self.meta.workspace_dir = value
+
+    @property
+    def workspace_ref(self) -> WorkspaceRef | None:
+        return self._workspace_incarnation
+
+    def bind_workspace(self, ref: WorkspaceRef) -> None:
+        if self._workspace_incarnation not in (None, ref):
+            raise project_not_found(project_file_path(self.workspace_path()))
+        self._workspace_incarnation = ref
 
     @property
     def created_at(self) -> str:
@@ -1763,14 +1775,22 @@ class EpisodeProject(BaseModel):
         return self.workspace_path() / "history"
 
     def ensure_dirs(self) -> None:
-        for d in (
-            self.raw_dir(),
-            self.transcripts_dir(),
-            self.artifacts_dir(),
-            self.export_dir(),
-            self.history_dir(),
-        ):
-            d.mkdir(parents=True, exist_ok=True)
+        path = self.workspace_path()
+        admission = (
+            creation(path)
+            if self.workspace_ref is None and not path.exists()
+            else operation(project_ref(self))
+        )
+        with admission as ref:
+            self.bind_workspace(ref)
+            for directory in (
+                self.raw_dir(),
+                self.transcripts_dir(),
+                self.artifacts_dir(),
+                self.export_dir(),
+                self.history_dir(),
+            ):
+                directory.mkdir(parents=True, exist_ok=True)
 
 
 def project_file_path(workspace: Path) -> Path:
@@ -1860,6 +1880,15 @@ def _safe_location(model: type[BaseModel], loc: tuple[int | str, ...]) -> str:
 
 def load_project(path: Path) -> EpisodeProject:
     path = Path(path)
+    if not path.is_file():
+        raise project_not_found(path)
+    with operation(path.parent) as ref:
+        project = _load_admitted_project(path)
+        project.bind_workspace(WorkspaceRef(ref.path, ref.generation, path.name))
+        return project
+
+
+def _load_admitted_project(path: Path) -> EpisodeProject:
     try:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError as exc:
@@ -1889,8 +1918,24 @@ def load_project(path: Path) -> EpisodeProject:
 
 
 def save_project(project: EpisodeProject, path: Path | None = None) -> Path:
-    project.version = SUPPORTED_PROJECT_VERSION
     out = path or project_file_path(project.workspace_path())
+    if project.workspace_ref is not None and (
+        out.parent.resolve() != project.workspace_path().resolve()
+    ):
+        raise project_not_found(out)
+    admission = (
+        creation(out.parent)
+        if project.workspace_ref is None and not out.parent.exists()
+        else operation(project_ref(project) if project.workspace_ref else out.parent)
+    )
+    with admission as ref:
+        saved = _save_admitted_project(project, out)
+        project.bind_workspace(WorkspaceRef(ref.path, ref.generation, out.name))
+        return saved
+
+
+def _save_admitted_project(project: EpisodeProject, out: Path) -> Path:
+    project.version = SUPPORTED_PROJECT_VERSION
     out.parent.mkdir(parents=True, exist_ok=True)
     # Persist portable workspace_dir; load_project remaps to the real directory.
     saved_ws = project.meta.workspace_dir

@@ -449,6 +449,38 @@ def test_pinned_audio_response_releases_callback_once_after_stream(
     assert ran == ["slot"]
 
 
+def test_pinned_workspace_stream_blocks_relocation_until_descriptor_closed(
+    tmp_path: Path, asgi_spec_version: str
+) -> None:
+    from podcast_mcp.util.workspace_admission import (
+        WorkspaceBusyError,
+        exclusive_relocation,
+        operation,
+    )
+
+    from podcast_mcp.gui.audio import pinned_audio_response
+
+    source = tmp_path / "source"
+    source.mkdir()
+    destination = tmp_path / "destination"
+    media = source / "mix.wav"
+    media.write_bytes(b"audio")
+    with operation(source) as workspace:
+        response = pinned_audio_response(media, workspace=workspace)
+    with pytest.raises(WorkspaceBusyError), exclusive_relocation(workspace, destination, timeout=0):
+        pytest.fail("workspace was exclusively held while the response owned a descriptor")
+
+    sent = []
+
+    async def send(event):
+        sent.append(event)
+
+    anyio.run(response, _http_scope("GET", [], asgi_spec_version), _server_receive(), send)
+    assert b"".join(event.get("body", b"") for event in sent) == b"audio"
+    with exclusive_relocation(workspace, destination, timeout=0):
+        pass
+
+
 @posix_only
 @pytest.mark.anyio
 async def test_a_cancelled_response_still_runs_its_release(

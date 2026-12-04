@@ -38,9 +38,11 @@ def test_disabled_guest_render_projects_safe_http_refusal(monkeypatch):
 
 
 @pytest.fixture
-def guest_client(monkeypatch):
+def guest_client(monkeypatch, tmp_path):
     monkeypatch.setenv("PODCAST_GUEST_RENDER", "1")
-    monkeypatch.setattr(review_share, "_check_token", lambda _token: {})
+    monkeypatch.setattr(
+        review_share, "_check_token", lambda _token: {"project_workspace": str(tmp_path)}
+    )
     monkeypatch.setattr(review_share, "_rate_limit", lambda *_args: None)
     app = FastAPI()
     app.include_router(review_share.router)

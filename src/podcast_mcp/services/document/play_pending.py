@@ -57,6 +57,7 @@ from podcast_mcp.util.project_state import (
 from podcast_mcp.util.tracks import stem_path, tracks_with_audio
 from podcast_mcp.util.wav import open_wav
 
+from .play_cache import _with_workspace
 from .play_compose import _PlayCompose
 from .play_headroom import _PlayHeadroom
 from .play_support import PlayResult
@@ -98,6 +99,7 @@ def _window_render_lock(path: Path) -> Iterator[None]:
 
 
 class _PlayPending(_PlayCompose, _PlayHeadroom):
+    @_with_workspace
     def play_pending_preview(
         self,
         edit_id: str,
@@ -162,6 +164,7 @@ class _PlayPending(_PlayCompose, _PlayHeadroom):
             tier=f"pending_{kind}",
         )
 
+    @_with_workspace
     def pending_preview_cached_wav(
         self,
         edit_id: str,
@@ -190,6 +193,7 @@ class _PlayPending(_PlayCompose, _PlayHeadroom):
         self._mark_play_cache_used(out)
         return out if out.is_file() else None
 
+    @_with_workspace
     def pending_preview_span(
         self, edit_id: str, wav: Path, *, mode: str, pad_sec: float = DEFAULT_PAD_SEC
     ) -> PendingPreviewSpan:
@@ -221,6 +225,7 @@ class _PlayPending(_PlayCompose, _PlayHeadroom):
             edit_end_sec=window.timeline_end,
         )
 
+    @_with_workspace
     def warm_pending_preview(
         self,
         edit_id: str | None = None,

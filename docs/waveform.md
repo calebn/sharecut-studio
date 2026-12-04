@@ -235,6 +235,9 @@ only the ffmpeg path).
   gets a new key and is retried at once. A job
   leaves the pending set only after `os.replace`, so a key that is not pending
   either has its file or is marked failed until its retry window ends (#421).
+  A project build holds workspace admission when queued and while it reads
+  media and publishes the pyramid. A cancelled queued build releases admission
+  and clears its pending entry without opening the media.
   - `pyramid_build_pending(slug, key)` and `pyramid_build_failed(key)` report
     job state.
   - `wait_pyramid_jobs()` blocks until builds finish. It is used by tests and

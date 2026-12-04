@@ -24,6 +24,7 @@ from podcast_mcp.models import (
     project_file_path,
     save_project,
 )
+from podcast_mcp.models.episode import project_not_found
 from podcast_mcp.models.history import HistoryEntry, ProjectHistory, ProjectStateSnapshot
 from podcast_mcp.models.project_format import snapshot_editable_state
 from podcast_mcp.util.atomic_file import atomic_write
@@ -31,6 +32,7 @@ from podcast_mcp.util.atomic_json import load_json_object, write_json_atomic
 from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.project_state import FileRevision, project_commit_lock, project_file_revision
+from podcast_mcp.util.workspace_admission import operation
 
 log = logging.getLogger(__name__)
 HISTORY_ENTRY_LIMIT = 400
@@ -428,9 +430,10 @@ class ProjectStore:
         self._cache_mirror: dict[Path, _CacheMirror] = {}
 
     def load(self) -> EpisodeProject:
-        project = load_project(self.project_path)
-        self.adopt_history_index(project)
-        return project
+        with operation(self.project_path.parent):
+            project = load_project(self.project_path)
+            self.adopt_history_index(project)
+            return project
 
     def transcript_vocabulary_state(self) -> TranscriptVocabularyState:
         """Validated transcript metadata, cached for at most 16 saved file revisions.
@@ -464,6 +467,11 @@ class ProjectStore:
 
     def commit(self, project: EpisodeProject) -> Path:
         _check_write_grant(self.project_path)
+        if (
+            project.workspace_ref is not None
+            and self.project_path.parent != project.workspace_path()
+        ):
+            raise project_not_found(self.project_path)
         with project_commit_lock(project):
             try:
                 self.adopt_history_index(project)

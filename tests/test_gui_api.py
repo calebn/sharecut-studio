@@ -3753,7 +3753,7 @@ def test_project_meta_omits_server_seq_when_document_db_is_unreadable(
     from podcast_mcp.gui.poll_meta import project_meta
     from podcast_mcp.services.document_sync import service as document_service
 
-    def _locked(_path):
+    def _locked(_path, _workspace_ref):
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(document_service, "_existing_store_at", _locked)

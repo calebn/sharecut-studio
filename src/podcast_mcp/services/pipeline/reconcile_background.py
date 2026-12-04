@@ -6,6 +6,8 @@ import logging
 import threading
 from pathlib import Path
 
+from podcast_mcp.util.workspace_admission import lease_worker
+
 log = logging.getLogger(__name__)
 _running: set[str] = set()
 _again: dict[str, str] = {}
@@ -38,9 +40,13 @@ def reconcile_in_background(project_path: Path, fingerprint: str) -> None:
             return
         _running.add(key)
     try:
-        threading.Thread(
-            target=_run, args=(Path(project_path), key, fingerprint), name="reconcile", daemon=True
-        ).start()
+        with lease_worker(project_path.parent, _run) as worker:
+            threading.Thread(
+                target=worker,
+                args=(Path(project_path), key, fingerprint),
+                name="reconcile",
+                daemon=True,
+            ).start()
     except BaseException:
         with _lock:
             _running.discard(key)

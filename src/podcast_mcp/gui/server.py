@@ -70,6 +70,7 @@ from podcast_mcp.gui.routes.deps import (
     project_unreadable_exception_handler,
     project_version_exception_handler,
     require_host,
+    stale_workspace_exception_handler,
     untrusted_without_session,
 )
 from podcast_mcp.gui.routes.session import apply_ws_client_message, apply_ws_viewer_state
@@ -96,6 +97,7 @@ from podcast_mcp.util.body_limits import MaxBodySizeMiddleware, gui_max_body_byt
 from podcast_mcp.util.coded_error import GuardRefusal, HostSetupError
 from podcast_mcp.util.model_missing import ModelMissing
 from podcast_mcp.util.progress import register_guest_progress_sink, register_progress_sink
+from podcast_mcp.util.workspace_admission import StaleWorkspaceError, WorkspaceAuthorityError
 
 __all__ = ["apply_ws_client_message", "apply_ws_viewer_state", "create_app"]
 
@@ -342,6 +344,8 @@ def create_app(
     app.add_exception_handler(Timeout, project_busy_exception_handler)
     app.add_exception_handler(TranscriptContextBusyError, project_busy_exception_handler)
     app.add_exception_handler(ProjectUnreadableError, project_unreadable_exception_handler)
+    app.add_exception_handler(WorkspaceAuthorityError, project_unreadable_exception_handler)
+    app.add_exception_handler(StaleWorkspaceError, stale_workspace_exception_handler)
     app.add_exception_handler(ProjectVersionNewerError, project_version_exception_handler)
     app.add_exception_handler(ProjectVersionUnsupportedError, project_version_exception_handler)
     app.add_exception_handler(GuardRefusal, guard_exception_handler)

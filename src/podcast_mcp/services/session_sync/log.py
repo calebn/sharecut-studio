@@ -8,16 +8,18 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from pathlib import Path
 from typing import Any, TypeVar, cast
 from weakref import WeakValueDictionary
 
+from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME
 from podcast_mcp.services.session_sync.commands import presence_color_index
 from podcast_mcp.services.session_sync.sqlite import connect_session_db
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.sqlite_open import close_sqlite_connection, sqlite_connection_finalizer
 from podcast_mcp.util.sqlite_tx import immediate_transaction
+from podcast_mcp.util.workspace_admission import WorkspaceRef, operation
 
 _TABLE_PREFIX_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _StoreT = TypeVar("_StoreT")
@@ -56,6 +58,43 @@ def pin_cached_stores(paths: Iterable[Path]) -> StoreCachePin:
     return StoreCachePin(resolved)
 
 
+def store_workspace(
+    db_path: Path, workspace_ref: WorkspaceRef | Path | None
+) -> WorkspaceRef | Path | None:
+    """Identify explicitly bound stores and path-only workspace SQLite callers."""
+    if workspace_ref is not None:
+        return workspace_ref
+    session = db_path.parent
+    if session.name == "session" and session.parent.name == "artifacts":
+        return session.parent.parent
+    return None
+
+
+def store_operation(
+    workspace: WorkspaceRef | Path | None,
+) -> AbstractContextManager[WorkspaceRef | None]:
+    return operation(workspace) if workspace is not None else nullcontext()
+
+
+@contextmanager
+def open_store_operation(
+    db_path: Path, workspace_ref: WorkspaceRef | Path | None
+) -> Iterator[WorkspaceRef | None]:
+    with store_operation(store_workspace(db_path, workspace_ref)) as admitted:
+        if isinstance(workspace_ref, WorkspaceRef):
+            yield workspace_ref
+        elif admitted is not None and (admitted.path / EPISODE_PROJECT_FILENAME).is_file():
+            yield WorkspaceRef(admitted.path, admitted.generation, EPISODE_PROJECT_FILENAME)
+        else:
+            yield admitted
+
+
+@contextmanager
+def store_access(workspace_ref: WorkspaceRef | None, lock: threading.RLock) -> Iterator[None]:
+    with store_operation(workspace_ref), lock:
+        yield
+
+
 def cached_store(
     path: Path,
     *,
@@ -63,20 +102,25 @@ def cached_store(
     variant: str = "",
     factory: Callable[[], _StoreT],
     create: bool = True,
+    workspace_ref: WorkspaceRef | Path | None = None,
 ) -> _StoreT | None:
-    resolved = path.resolve()
-    key = (resolved, kind, variant)
-    with _STORE_CACHE_LOCK:
-        store = _STORE_CACHE.get(key)
-        if store is None:
-            if not create and not resolved.is_file():
-                return None
-            store = factory()
-            _STORE_CACHE[key] = store
-            pinned = _PINNED_STORES.get(resolved)
-            if pinned is not None:
-                pinned[1][id(store)] = store
-        return cast(_StoreT, store)
+    workspace = store_workspace(path, workspace_ref)
+    if not create and isinstance(workspace, Path) and not workspace.is_dir():
+        return None
+    with store_operation(workspace) as admitted:
+        resolved = path.resolve()
+        key = (resolved, kind, variant, admitted)
+        with _STORE_CACHE_LOCK:
+            store = _STORE_CACHE.get(key)
+            if store is None:
+                if not create and not resolved.is_file():
+                    return None
+                store = factory()
+                _STORE_CACHE[key] = store
+                pinned = _PINNED_STORES.get(resolved)
+                if pinned is not None:
+                    pinned[1][id(store)] = store
+            return cast(_StoreT, store)
 
 
 def drop_cached_stores_for_tests(*, kind: str, variant: str | None = None) -> list[object]:
@@ -111,7 +155,9 @@ def drop_cached_stores_under(workspace: Path) -> None:
             close()
 
 
-_STORE_CACHE: WeakValueDictionary[tuple[Path, str, str], object] = WeakValueDictionary()
+_STORE_CACHE: WeakValueDictionary[tuple[Path, str, str, WorkspaceRef | None], object] = (
+    WeakValueDictionary()
+)
 _STORE_CACHE_LOCK = threading.RLock()
 _PINNED_STORES: dict[Path, tuple[int, dict[int, object]]] = {}
 
@@ -251,7 +297,12 @@ def sync_store_cache_key(path: Path, table_prefix: str = "") -> str:
 
 
 def _cached_sync_store(
-    path: Path, *, table_prefix: str, enforce_command_ids: bool, create: bool
+    path: Path,
+    *,
+    table_prefix: str,
+    enforce_command_ids: bool,
+    create: bool,
+    workspace_ref: WorkspaceRef | Path | None,
 ) -> SyncStore | None:
     store = cached_store(
         path,
@@ -262,8 +313,10 @@ def _cached_sync_store(
             table_prefix=table_prefix,
             enforce_command_ids=enforce_command_ids,
             create=create,
+            workspace_ref=workspace_ref,
         ),
         create=create,
+        workspace_ref=workspace_ref,
     )
     if store is not None and store.enforce_command_ids != enforce_command_ids:
         raise CodedValueError(
@@ -274,17 +327,29 @@ def _cached_sync_store(
 
 
 def cached_sync_store(
-    path: Path, *, table_prefix: str = "", enforce_command_ids: bool = False
+    path: Path,
+    *,
+    table_prefix: str = "",
+    enforce_command_ids: bool = False,
+    workspace_ref: WorkspaceRef | Path | None = None,
 ) -> SyncStore:
     store = _cached_sync_store(
-        path, table_prefix=table_prefix, enforce_command_ids=enforce_command_ids, create=True
+        path,
+        table_prefix=table_prefix,
+        enforce_command_ids=enforce_command_ids,
+        create=True,
+        workspace_ref=workspace_ref,
     )
     assert store is not None
     return store
 
 
 def cached_sync_store_if_exists(
-    path: Path, *, table_prefix: str = "", enforce_command_ids: bool = False
+    path: Path,
+    *,
+    table_prefix: str = "",
+    enforce_command_ids: bool = False,
+    workspace_ref: WorkspaceRef | Path | None = None,
 ) -> SyncStore | None:
     """Cached store for ``path``; else open it only if the file exists. Never creates it.
 
@@ -295,7 +360,11 @@ def cached_sync_store_if_exists(
     ``sqlite3.OperationalError`` (a meta read error) instead of being recreated.
     """
     return _cached_sync_store(
-        path, table_prefix=table_prefix, enforce_command_ids=enforce_command_ids, create=False
+        path,
+        table_prefix=table_prefix,
+        enforce_command_ids=enforce_command_ids,
+        create=False,
+        workspace_ref=workspace_ref,
     )
 
 
@@ -309,6 +378,7 @@ class SyncStore:
         table_prefix: str = "",
         enforce_command_ids: bool = False,
         create: bool = True,
+        workspace_ref: WorkspaceRef | Path | None = None,
     ) -> None:
         self.db_path = db_path
         self.enforce_command_ids = enforce_command_ids
@@ -317,13 +387,15 @@ class SyncStore:
         self._lock = threading.RLock()
         self._tx_depth = 0
         self._client_generation: dict[str, int] = {}
-        if create:
-            db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._conn = connect_session_db(db_path, create=create, schema=_schema(self._p))
+        with open_store_operation(db_path, workspace_ref) as admitted:
+            self._workspace_ref = admitted
+            if create:
+                db_path.parent.mkdir(parents=True, exist_ok=True)
+            self._conn = connect_session_db(db_path, create=create, schema=_schema(self._p))
         self._connection_finalizer = sqlite_connection_finalizer(self, self._conn, lock=self._lock)
 
     def claim_client(self, client_id: str) -> int:
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             gen = self._client_generation.get(client_id, 0) + 1
             self._client_generation[client_id] = gen
             return gen
@@ -342,7 +414,7 @@ class SyncStore:
         return data
 
     def get_snapshot(self) -> dict[str, Any] | None:
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             return self._get_snapshot_unlocked()
 
     def _put_snapshot_unlocked(self, server_seq: int, data: dict[str, Any]) -> None:
@@ -351,7 +423,7 @@ class SyncStore:
         self._conn.execute(self._sql["put_snapshot"], (server_seq, payload, now))
 
     def put_snapshot(self, server_seq: int, data: dict[str, Any]) -> None:
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             self._put_snapshot_unlocked(server_seq, data)
 
     @contextmanager
@@ -367,7 +439,7 @@ class SyncStore:
         Lock order: take a project lock (``ProjectWorkspace.transaction()`` /
         ``project_commit_lock``) before this, never inside it.
         """
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             if self._tx_depth:
                 self._tx_depth += 1
                 try:
@@ -435,11 +507,11 @@ class SyncStore:
         return self._row_to_cmd(row) if row else None
 
     def find_by_client_seq(self, client_id: str, client_seq: int) -> dict[str, Any] | None:
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             return self._find_by_client_seq_unlocked(client_id, client_seq)
 
     def find_by_command_id(self, command_id: str) -> dict[str, Any] | None:
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             return self._find_by_command_id_unlocked(command_id)
 
     def _find_by_command_id_unlocked(self, command_id: str) -> dict[str, Any] | None:
@@ -469,7 +541,7 @@ class SyncStore:
         Idempotent on (client_id, client_seq). When enforce_command_ids is set,
         a retry must also have the same command_id.
         """
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             return self._append_command_unlocked(
                 command_id=command_id,
                 client_id=client_id,
@@ -601,13 +673,13 @@ class SyncStore:
             return row, snap, False
 
     def commands_after(self, server_seq: int) -> list[dict[str, Any]]:
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             rows = self._conn.execute(self._sql["commands_after"], (server_seq,)).fetchall()
         return [self._row_to_cmd(r) for r in rows]
 
     def command_at(self, server_seq: int) -> dict[str, Any] | None:
         """The journal row at ``server_seq`` (the PK), or ``None``."""
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             row = self._conn.execute(self._sql["command_at"], (server_seq,)).fetchone()
         return self._row_to_cmd(row) if row is not None else None
 
@@ -623,7 +695,7 @@ class SyncStore:
     ) -> None:
         now = time.time_ns()
         prune_cutoff = now - 600_000_000_000
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             self._conn.execute(self._sql["prune_clients"], (prune_cutoff,))
             row = self._conn.execute(self._sql["select_client"], (client_id,)).fetchone()
             prev_ack = int(row["acked_server_seq"]) if row else 0
@@ -687,7 +759,7 @@ class SyncStore:
 
     def remove_client(self, client_id: str, *, generation: int | None = None) -> bool:
         """Return whether cleanup ran on the live store for this client."""
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             # A move can close the old store before its host socket disconnects.
             if not self._connection_finalizer.alive:
                 return False
@@ -699,7 +771,7 @@ class SyncStore:
 
     def list_clients(self, *, max_age_ns: int = 30_000_000_000) -> list[dict[str, Any]]:
         cutoff = time.time_ns() - max_age_ns
-        with self._lock:
+        with store_access(self._workspace_ref, self._lock):
             rows = self._conn.execute(self._sql["list_clients"], (cutoff,)).fetchall()
         parsed: list[dict[str, Any]] = []
         for r in rows:

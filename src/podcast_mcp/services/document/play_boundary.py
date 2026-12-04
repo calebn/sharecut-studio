@@ -43,7 +43,7 @@ from .boundary import (
     assert_boundary_token,
     boundary_context,
 )
-from .play_cache import _PlayCache
+from .play_cache import _PlayCache, _with_workspace
 from .play_stems import _PLAY_RENDER_LOCK_TIMEOUT_SEC
 
 _BOUNDARY_CATALOG_MAX = 128
@@ -148,6 +148,7 @@ class _PlayBoundary(_PlayCache):
         self._mark_play_cache_used(output)
         return output
 
+    @_with_workspace
     def audition_boundary(
         self,
         target: TrimBoundaryTarget | RollBoundaryTarget,
@@ -264,6 +265,7 @@ class _PlayBoundary(_PlayCache):
             proposed=window(proposed_path, proposed_start, proposed_end, proposed_seam, "proposed"),
         )
 
+    @_with_workspace
     def boundary_audio_path(self, opaque_id: str, side: str, expected_token: str) -> Path:
         """Resolve one issued, unexpired cache file after host and token checks."""
         if side not in {"current", "proposed"}:

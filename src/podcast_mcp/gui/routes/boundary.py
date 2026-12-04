@@ -18,6 +18,7 @@ from podcast_mcp.services.document import (
     PlayService,
 )
 from podcast_mcp.services.document_sync import DocumentConflictError
+from podcast_mcp.util.workspace_admission import operation, project_ref
 
 router = APIRouter()
 
@@ -63,18 +64,21 @@ def post_boundary_audition(
     request: Request,
 ) -> dict:
     ws = ProjectWorkspace.open(resolve_project(body.path, request))
-    try:
-        return (
-            PlayService(ws)
-            .audition_boundary(body.target, body.edit, body.expected_token, pad_sec=body.pad_sec)
-            .model_dump()
-        )
-    except DocumentConflictError as exc:
-        raise coded_exception_error(409, exc, code="document_conflict") from exc
-    except FileNotFoundError as exc:
-        raise coded_exception_error(404, exc, code="boundary_audio_not_found") from exc
-    except (ValueError, KeyError) as exc:
-        raise coded_exception_error(400, exc, code="invalid_request") from exc
+    with operation(project_ref(ws.project)):
+        try:
+            return (
+                PlayService(ws)
+                .audition_boundary(
+                    body.target, body.edit, body.expected_token, pad_sec=body.pad_sec
+                )
+                .model_dump()
+            )
+        except DocumentConflictError as exc:
+            raise coded_exception_error(409, exc, code="document_conflict") from exc
+        except FileNotFoundError as exc:
+            raise coded_exception_error(404, exc, code="boundary_audio_not_found") from exc
+        except (ValueError, KeyError) as exc:
+            raise coded_exception_error(400, exc, code="invalid_request") from exc
 
 
 @router.get("/api/boundary/audition/{opaque_id}/{side}")
@@ -87,8 +91,9 @@ def get_boundary_audition_audio(
     try:
         project_path = PlayService.issued_boundary_project(opaque_id)
         ws = ProjectWorkspace.open(resolve_project(str(project_path), request))
-        path = PlayService(ws).boundary_audio_path(opaque_id, side, expected_token)
-        return audio_file_response(path, request=request)
+        with operation(project_ref(ws.project)) as workspace:
+            path = PlayService(ws).boundary_audio_path(opaque_id, side, expected_token)
+            return audio_file_response(path, request=request, workspace=workspace)
     except DocumentConflictError as exc:
         raise coded_exception_error(409, exc, code="document_conflict") from exc
     except FileNotFoundError as exc:

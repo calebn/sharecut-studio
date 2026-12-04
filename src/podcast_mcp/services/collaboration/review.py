@@ -25,6 +25,7 @@ from podcast_mcp.services.collaboration.review_versions import (
     version_audio_path,
 )
 from podcast_mcp.util.project_state import project_commit_lock, project_state_lock
+from podcast_mcp.util.workspace_admission import operation, project_ref
 
 log = logging.getLogger(__name__)
 
@@ -54,6 +55,10 @@ class ReviewService:
         prefer: str = "premix",
         set_active: bool = True,
     ) -> dict[str, Any]:
+        with operation(project_ref(self.ws.project)):
+            return self._publish(label=label, prefer=prefer, set_active=set_active)
+
+    def _publish(self, *, label: str, prefer: str, set_active: bool) -> dict[str, Any]:
         project = self.ws.project
         created: tuple[Path, DirectoryIdentity] | None = None
         media_identity: MediaIdentity | None = None

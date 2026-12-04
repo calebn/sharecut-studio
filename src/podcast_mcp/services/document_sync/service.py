@@ -72,6 +72,7 @@ from podcast_mcp.services.session_sync import (
     meta_workspace_dir,
     resolve_meta_path,
     session_dir_for_workspace,
+    store_workspace,
 )
 from podcast_mcp.util.coded_error import CodedError, CodedPermissionError
 from podcast_mcp.util.fingerprint import file_stamp
@@ -82,6 +83,7 @@ from podcast_mcp.util.project_state import (
     project_state_lock,
     render_lock,
 )
+from podcast_mcp.util.workspace_admission import WorkspaceRef, operation, project_ref
 from podcast_mcp.util.write_failure import project_write_failed
 
 log = logging.getLogger(__name__)
@@ -134,19 +136,21 @@ def document_submit_lock(project: EpisodeProject) -> threading.RLock:
     return project_state_lock(project)
 
 
-def _open_store(db_path: Path) -> SyncStore:
+def _open_store(db_path: Path, workspace_ref: WorkspaceRef | Path | None = None) -> SyncStore:
     """Cached store for ``db_path`` (creates it). Write to it only through ``DocumentSyncService.submit`` (project lock first)."""
-    return cached_sync_store(db_path)
+    return cached_sync_store(db_path, workspace_ref=workspace_ref)
 
 
-def _existing_store_at(db_path: Path) -> SyncStore | None:
+def _existing_store_at(
+    db_path: Path, workspace_ref: WorkspaceRef | Path | None = None
+) -> SyncStore | None:
     """Cached store for ``db_path`` without creating document.db (meta reads)."""
-    return cached_sync_store_if_exists(db_path)
+    return cached_sync_store_if_exists(db_path, workspace_ref=workspace_ref)
 
 
 def _store_for(project: EpisodeProject) -> SyncStore:
     """Cached document.db store. Write to it only through ``DocumentSyncService.submit`` (project lock first)."""
-    return _open_store(document_db_path(project))
+    return _open_store(document_db_path(project), project_ref(project))
 
 
 def dump_projection_locked(
@@ -160,7 +164,7 @@ def dump_projection_locked(
     from podcast_mcp.gui.assembler import dump_project_projection
 
     guest_or_host: Literal["host", "guest"] = "guest" if audience == "guest" else "host"
-    with document_submit_lock(ws.project):
+    with operation(project_ref(ws.project)), document_submit_lock(ws.project):
         ws.reload()
         dumped = dump_project_projection(ws, projection=projection, audience=guest_or_host)
         owners = StepOwners(None, None)
@@ -566,15 +570,20 @@ class DocumentSyncService:
 
     @classmethod
     def open(cls, project_path: str | Path) -> DocumentSyncService:
-        from podcast_mcp.project.io import adopt_retired_entry_file
+        from podcast_mcp.project.io import adopt_retired_entry_file, resolve_project_path
 
-        path = adopt_retired_entry_file(project_path)
-        before = file_certificate(path)
-        service = cls(ProjectWorkspace.open(path))
-        after = file_certificate(path)
-        if before == after and after is not None and service.ws.loaded_file_revision == after[:4]:
-            service._certificate = after
-        return service
+        with operation(resolve_project_path(project_path).parent):
+            path = adopt_retired_entry_file(project_path)
+            before = file_certificate(path)
+            service = cls(ProjectWorkspace.open(path))
+            after = file_certificate(path)
+            if (
+                before == after
+                and after is not None
+                and service.ws.loaded_file_revision == after[:4]
+            ):
+                service._certificate = after
+            return service
 
     @property
     def store(self) -> SyncStore:
@@ -737,8 +746,8 @@ class DocumentSyncService:
         own (``journal_saved_command``), then one ``document.db`` write transaction
         (BEGIN IMMEDIATE). Never take the sqlite write lock first. Yields the store;
         ``self.project`` is the adopted project."""
-        store = self.store
         with self._project_ownership():
+            store = self.store
             journal_saved_command(store, self.project)
             self._pending_cache = None
             self._writing = True
@@ -766,15 +775,16 @@ class DocumentSyncService:
     ) -> dict[str, Any]:
         """Apply ``command``; a disk-full, read-only or I/O failure raises ``ProjectWriteFailedError``."""
         try:
-            return self._submit(
-                command,
-                capabilities=capabilities,
-                range_policy=range_policy,
-                structural_mode=structural_mode,
-                author=author,
-                audience=audience,
-                trusted_context=trusted_context,
-            )
+            with operation(project_ref(self.project)):
+                return self._submit(
+                    command,
+                    capabilities=capabilities,
+                    range_policy=range_policy,
+                    structural_mode=structural_mode,
+                    author=author,
+                    audience=audience,
+                    trusted_context=trusted_context,
+                )
         except (OSError, sqlite3.OperationalError) as exc:
             if (failure := project_write_failed(exc)) is not None:
                 raise failure from exc
@@ -1076,7 +1086,7 @@ class DocumentSyncService:
         the event or ``None``.
         """
         with self._project_ownership():
-            store = _existing_store_at(document_db_path(self.project))
+            store = _existing_store_at(document_db_path(self.project), project_ref(self.project))
             if store is None:
                 return None
             hub = get_hub()
@@ -1313,12 +1323,16 @@ def notify_document_changed(project_path: str | Path, *, role: ClientRole = "age
     _notify_changed(project_path, projection="shell", role=role)
 
 
-def document_server_seq_at(db_path: Path) -> int | None:
+def document_server_seq_at(
+    db_path: Path, *, workspace_ref: WorkspaceRef | Path | None = None
+) -> int | None:
     """Journal seq of the document.db at ``db_path``: 0 when missing, ``None`` when
     unreadable (meta polls + cross-process watcher)."""
 
     def _read() -> int | None:
-        store = _existing_store_at(resolve_meta_path(db_path))
+        store = _existing_store_at(
+            resolve_meta_path(db_path), store_workspace(db_path, workspace_ref)
+        )
         return _journal_server_seq(store) if store is not None else 0
 
     return best_effort_meta(_read, None, what="document server_seq", path=db_path)

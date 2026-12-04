@@ -52,7 +52,7 @@ from podcast_mcp.util.project_state import (
 from podcast_mcp.util.tracks import recording_audio_path, stem_path, unknown_track
 from podcast_mcp.util.wav import open_wav, rendered_wav_is_complete
 
-from .play_cache import _SEGMENT_NAME, _cache_label, _PlayCache, _segment_window
+from .play_cache import _SEGMENT_NAME, _cache_label, _PlayCache, _segment_window, _with_workspace
 from .play_support import PlayRequest, PlayResult, TransportPath
 
 log = logging.getLogger(__name__)
@@ -138,6 +138,7 @@ def _wav_peak_abs(path: Path) -> float | None:
 
 
 class _PlayStems(_PlayCache):
+    @_with_workspace
     def resolve_transport_path(
         self,
         kind: str,
@@ -608,6 +609,7 @@ class _PlayStems(_PlayCache):
         """Render full processed stem (assemble_timeline for one track)."""
         return self.ensure_stems([track_id], lock_timeout=lock_timeout)[0]
 
+    @_with_workspace
     def ensure_stems(
         self, track_ids: Sequence[str], *, lock_timeout: float = RENDER_LOCK_TIMEOUT_SEC
     ) -> list[Path]:

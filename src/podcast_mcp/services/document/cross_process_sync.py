@@ -36,6 +36,7 @@ from podcast_mcp.services.session_sync import (
     session_server_seq_at,
     sync_db_path,
 )
+from podcast_mcp.util.workspace_admission import WorkspaceRef, operation, project_ref
 
 log = logging.getLogger(__name__)
 _BACKGROUND_RELEASES: set[asyncio.Task[None]] = set()
@@ -100,6 +101,7 @@ class CrossProcessWatcher:
     def __init__(self, ws: ProjectWorkspace, *, interval: float) -> None:
         project = ws.project
         self._project_path = ws.path
+        self._workspace = project_ref(project)
         self._interval = interval
         self._stop = threading.Event()
         self._start_lock = threading.Lock()
@@ -110,13 +112,15 @@ class CrossProcessWatcher:
             _Plane(
                 "session",
                 str(project.workspace_path()),
-                lambda: session_server_seq_at(sync_db_path(project)),
+                lambda: session_server_seq_at(sync_db_path(project), workspace_ref=self._workspace),
                 session.publish_cross_process_head,
             ),
             _Plane(
                 "document",
                 document_hub_key(project),
-                lambda: document_server_seq_at(document_db_path(project)),
+                lambda: document_server_seq_at(
+                    document_db_path(project), workspace_ref=self._workspace
+                ),
                 self._publish_document_head,
             ),
         )
@@ -124,7 +128,7 @@ class CrossProcessWatcher:
 
     def start(self) -> None:
         """Baseline both planes, then start polling. Idempotent; blocking (store reads)."""
-        with self._start_lock:
+        with operation(self._workspace), self._start_lock:
             if self._started:
                 return
             for plane in self.planes:
@@ -156,9 +160,10 @@ class CrossProcessWatcher:
                 )
 
     def _publish_document_head(self, after: int | None) -> Mapping[str, Any] | None:
-        if self._document is None:
-            self._document = DocumentSyncService.open(self._project_path)
-        return self._document.publish_cross_process_head(after)
+        with operation(self._workspace):
+            if self._document is None:
+                self._document = DocumentSyncService.open(self._project_path)
+            return self._document.publish_cross_process_head(after)
 
     def _run(self) -> None:
         while not self._stop.wait(self._interval):
@@ -169,6 +174,7 @@ class CrossProcessWatcher:
 class _Entry:
     watcher: CrossProcessWatcher
     cache_pin: StoreCachePin
+    workspace: WorkspaceRef
     refs: int = 0
 
 
@@ -203,10 +209,15 @@ class CrossProcessBridge:
         failure logs and returns a no-op lease (tabs keep the 30 s sanity poll)."""
         key: str | None = None
         watcher: CrossProcessWatcher | None = None
+        retired: _Entry | None = None
         try:
             key = str(ws.project.workspace_path())
-            with self._lock:
+            with operation(project_ref(ws.project)) as workspace, self._lock:
                 entry = self._entries.get(key)
+                if entry is not None and entry.workspace != workspace:
+                    retired = self._entries.pop(key)
+                    retired.watcher.stop()
+                    entry = None
                 if entry is None:
                     project = ws.project
                     cache_pin = pin_cached_stores(
@@ -216,7 +227,9 @@ class CrossProcessBridge:
                         self._interval if self._interval is not None else CROSS_PROCESS_POLL_S
                     )
                     try:
-                        entry = _Entry(CrossProcessWatcher(ws, interval=interval), cache_pin)
+                        entry = _Entry(
+                            CrossProcessWatcher(ws, interval=interval), cache_pin, workspace
+                        )
                     except Exception:
                         cache_pin.release()
                         raise
@@ -233,6 +246,10 @@ class CrossProcessBridge:
             if key is not None and watcher is not None:
                 self.release(key, watcher)
             return CrossProcessLease(None, key or "", None)
+        finally:
+            if retired is not None:
+                retired.watcher.join(timeout=_STOP_JOIN_SEC)
+                retired.cache_pin.release()
         return CrossProcessLease(self, key, watcher)
 
     def release(self, key: str, watcher: CrossProcessWatcher) -> None:

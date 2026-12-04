@@ -3097,11 +3097,13 @@ def test_document_server_seq_reads_the_cached_store_when_the_file_check_fails(
 ):
     from pathlib import Path
 
-    from podcast_mcp.services.document_sync.service import document_server_seq
+    from podcast_mcp.services.document_sync.service import document_db_path, document_server_seq
 
     svc = DocumentSyncService.open(minimal_project)
     svc.submit(_comment("first"))
-    monkeypatch.setattr(Path, "is_file", lambda self: False)
+    db_path = document_db_path(svc.project)
+    original_is_file = Path.is_file
+    monkeypatch.setattr(Path, "is_file", lambda self: self != db_path and original_is_file(self))
     assert document_server_seq(minimal_project) == 1
 
 

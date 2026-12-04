@@ -40,6 +40,8 @@ from podcast_mcp.util.project_state import (
     project_commit_lock,
     project_state_lock,
 )
+from podcast_mcp.util.workspace_admission import operation as workspace_operation
+from podcast_mcp.util.workspace_admission import project_ref
 
 T = TypeVar("T")
 log = logging.getLogger(__name__)
@@ -80,7 +82,7 @@ def run_mutation(
     params: dict | None = None,
     on_failure: Callable[[RollbackOutcome], None] | None = None,
 ) -> T:
-    with project_state_lock(project):
+    with workspace_operation(project_ref(project)), project_state_lock(project):
         return _run_mutation_locked(
             store,
             project,

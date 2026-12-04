@@ -49,6 +49,7 @@ from podcast_mcp.util.project_state import (
     project_file_revision,
     project_state_lock,
 )
+from podcast_mcp.util.workspace_admission import creation, operation, project_ref
 
 T = TypeVar("T")
 
@@ -141,20 +142,22 @@ class ProjectWorkspace:
         ``share_author`` is a guest's ``share:<id>``: every history step this workspace
         writes is stamped with it, except a job's own ``system`` steps.
         """
-        path = adopt_retired_entry_file(project_path) if adopt else _read_in_place(project_path)
-        try:
-            before = file_revision(path)
-        except FileNotFoundError as exc:
-            raise project_not_found(path) from exc
-        project = open_project(path)[1] if adopt else ProjectStore(path).load()
-        ws = cls(path, project, share_author=share_author)
-        signature = file_revision(path)
-        if signature == before:
-            ws._loaded_file_signature = signature
-        return ws
+        resolved = resolve_project_path(project_path)
+        with operation(resolved.parent):
+            path = adopt_retired_entry_file(resolved) if adopt else _read_in_place(resolved)
+            try:
+                before = file_revision(path)
+            except FileNotFoundError as exc:
+                raise project_not_found(path) from exc
+            project = open_project(path)[1] if adopt else ProjectStore(path).load()
+            ws = cls(path, project, share_author=share_author)
+            signature = file_revision(path)
+            if signature == before:
+                ws._loaded_file_signature = signature
+            return ws
 
     def reload(self) -> EpisodeProject:
-        with project_state_lock(self.project):
+        with operation(project_ref(self.project)), project_state_lock(self.project):
             signature = file_revision(self.path)
             if signature == self._loaded_file_signature:
                 return self.project
@@ -210,8 +213,8 @@ class ProjectWorkspace:
         """Under ``project_commit_lock``: adopt the saved file in place if another writer moved it."""
         try:
             signature = file_revision(self.path)
-        except FileNotFoundError:
-            return  # nothing saved yet
+        except FileNotFoundError as exc:
+            raise project_not_found(self.path) from exc
         if not force and signature == self._loaded_file_signature:
             return
         adopt_project_state(self.project, self._store.load())
@@ -240,7 +243,7 @@ class ProjectWorkspace:
         ``self.project`` is replaced by the saved file and those unsaved edits are
         dropped.
         """
-        with project_state_lock(self.project):
+        with operation(project_ref(self.project)), project_state_lock(self.project):
             before = file_revision(self.path)
             saved = self._store.load()
             stable = file_revision(self.path) == before
@@ -260,7 +263,7 @@ class ProjectWorkspace:
         matches the file again, so a later ``save()`` / ``save_merged()`` cannot persist
         the failed work's partial state. ``save_merged()`` needs a new ``checkpoint()``.
         """
-        with project_state_lock(self.project):
+        with operation(project_ref(self.project)), project_state_lock(self.project):
             self._loaded_file_signature = None
             self._merge_base = None
             return self.reload()
@@ -300,7 +303,11 @@ class ProjectWorkspace:
         on ``self.project`` in place: re-fetch sub-objects after this call instead of
         keeping references taken before it.
         """
-        with project_state_lock(self.project), share_history_author(self.share_author):
+        with (
+            operation(project_ref(self.project)),
+            project_state_lock(self.project),
+            share_history_author(self.share_author),
+        ):
             if self._merge_base is None:
                 raise RuntimeError("save_merged() needs checkpoint() first")
             with project_commit_lock(self.project):
@@ -464,12 +471,14 @@ class ProjectWorkspace:
     @staticmethod
     def create(workspace_dir: Path | str, name: str = "episode") -> ProjectWorkspace:
         workspace = Path(workspace_dir).expanduser().resolve()
-        project = EpisodeProject.create(name, str(workspace))
-        project.ensure_dirs()
-        path = workspace / EPISODE_PROJECT_FILENAME
-        store = ProjectStore(path)
-        store.commit(project)
-        loaded = store.load()
-        HistoryManager(store).record(loaded, "initial", force=True)
-        store.commit(loaded)
-        return ProjectWorkspace(path, loaded)
+        with creation(workspace) as ref:
+            project = EpisodeProject.create(name, str(workspace))
+            project.bind_workspace(ref)
+            project.ensure_dirs()
+            path = workspace / EPISODE_PROJECT_FILENAME
+            store = ProjectStore(path)
+            store.commit(project)
+            loaded = store.load()
+            HistoryManager(store).record(loaded, "initial", force=True)
+            store.commit(loaded)
+            return ProjectWorkspace(path, loaded)

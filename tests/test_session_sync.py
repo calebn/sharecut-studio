@@ -777,7 +777,7 @@ def test_session_server_seq_at_missing_empty_and_unreadable(minimal_project, mon
     )
     assert session_service.session_server_seq_at(path) == 1
 
-    def _raise(_resolved):
+    def _raise(_resolved, _workspace_ref):
         raise sqlite3.OperationalError("boom")
 
     monkeypatch.setattr(session_service, "_applied_session_snapshot", _raise)
@@ -2445,7 +2445,7 @@ def test_cached_sync_store_if_exists_prefers_the_cached_store(tmp_path, monkeypa
             session_sync_log.cached_sync_store_if_exists(path, enforce_command_ids=True)
     finally:
         monkeypatch.undo()
-        session_sync_log._STORE_CACHE.pop((path.resolve(), "sync", ""), None)
+        session_sync_log._STORE_CACHE.pop((path.resolve(), "sync", "", None), None)
         store.close()
 
 
@@ -2653,7 +2653,7 @@ def test_cached_sync_store_if_exists_does_not_recreate_a_vanished_file(
         session_sync_log.cached_sync_store_if_exists(path)
     monkeypatch.undo()
     assert not path.exists()
-    assert (path.resolve(), "sync", "") not in session_sync_log._STORE_CACHE
+    assert (path.resolve(), "sync", "", None) not in session_sync_log._STORE_CACHE
 
 
 def test_sync_store_closes_its_connection_when_schema_setup_fails(tmp_path, monkeypatch) -> None:

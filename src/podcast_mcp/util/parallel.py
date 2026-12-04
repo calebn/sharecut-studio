@@ -9,6 +9,7 @@ from typing import TypeVar
 from podcast_mcp.util.batch_scope import BatchState, carried, snapshot
 from podcast_mcp.util.hardware import cpu_budget
 from podcast_mcp.util.process import current_niceness, low_priority
+from podcast_mcp.util.workspace_admission import borrow_workspace_operations
 
 T = TypeVar("T")
 R = TypeVar("R")
@@ -56,7 +57,8 @@ def run_parallel(
         # rest of the caller's context (a job's progress reporter) stays with the caller.
         niceness = current_niceness()
         shared = snapshot()
-        futures = [pool.submit(_at_niceness, niceness, shared, fn, item) for item in items]
+        worker = borrow_workspace_operations(fn)
+        futures = [pool.submit(_at_niceness, niceness, shared, worker, item) for item in items]
         return [f.result() for f in futures]
 
 
@@ -86,11 +88,12 @@ def map_in_order(
         return results
     niceness = current_niceness()
     shared = snapshot()
+    worker = borrow_workspace_operations(fn)
     in_flight: deque[Future[R]] = deque()
     with ThreadPoolExecutor(max_workers=workers) as pool:
         try:
             for item in items:
-                in_flight.append(pool.submit(_at_niceness, niceness, shared, fn, item))
+                in_flight.append(pool.submit(_at_niceness, niceness, shared, worker, item))
                 if len(in_flight) >= 2 * workers:
                     _collect(in_flight.popleft(), results, on_result)
             while in_flight:

@@ -28,6 +28,7 @@ from podcast_mcp.services.collaboration.share_capabilities import capabilities_f
 from podcast_mcp.services.document_sync.capabilities import (
     document_command_types_for_caps,
 )
+from podcast_mcp.services.remote_mcp import protocol
 from podcast_mcp.services.remote_mcp.allowlist import (
     tool_allowed,
     tools_for_capabilities,
@@ -936,6 +937,31 @@ def test_guest_share_resolution_crash_is_generic(
         out = handle_mcp_jsonrpc(share["token"], {"jsonrpc": "2.0", "id": 1, "method": "ping"})
     assert out["error"] == {"code": -32603, "message": "internal error"}
     assert any(r.exc_info for r in caplog.records)
+
+
+def test_guest_tool_cannot_use_workspace_moved_after_share_resolution(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    ws = _seed_premix(minimal_project, sample_wav)
+    share = _share(ws, monkeypatch, tmp_workspace, ["play", "view", "mcp"], label="moving")
+    resolve = protocol.resolve_remote_mcp_context
+
+    def resolve_then_move(token):
+        context = resolve(token)
+        minimal_project.parent.rename(minimal_project.parent.with_name("moved"))
+        return context
+
+    def tool_was_called(*_args):
+        pytest.fail("stale request reached the tool")
+
+    monkeypatch.setattr(protocol, "resolve_remote_mcp_context", resolve_then_move)
+    monkeypatch.setattr(protocol, "call_tool", tool_was_called)
+
+    out = _call(share["token"], "guest_get_project")
+
+    assert out["result"]["isError"] is True
+    assert out["result"]["structuredContent"]["error_code"] == "project_not_found"
+    assert str(minimal_project.parent) not in json.dumps(out)
 
 
 def test_guest_mcp_sse_failure_is_generic(monkeypatch, caplog):

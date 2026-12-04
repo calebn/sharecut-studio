@@ -10,6 +10,7 @@ import re
 import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
@@ -155,9 +156,11 @@ from podcast_mcp.util.coded_error import (
     guest_message_for_code,
 )
 from podcast_mcp.util.proxy_paths import is_relayed_request
+from podcast_mcp.util.workspace_admission import WorkspaceRef, operation, project_ref
 from podcast_mcp.util.ws_limits import GUEST_FRAME_MAX_BYTES
 
 router = APIRouter()
+
 log = logging.getLogger(__name__)
 
 _CLIENT_POST_ID_PATTERN = r"^[0-9a-f]{32}$"
@@ -215,12 +218,14 @@ def _is_direct_loopback(request: Request) -> bool:
     return not is_relayed_request(request.headers) and origin_is_loopback(str(request.base_url))
 
 
-def _audio_file_response(token: str, path, **kwargs: Any):
+def _audio_file_response(token: str, path: Path, workspace: WorkspaceRef, **kwargs: Any):
     """Pin authorized media before returning; hold the slot until streaming ends."""
     cache_audio = kwargs.pop("cache_audio", False)
     slot = _audio_slot(token)
     try:
-        return pinned_audio_response(path, cache=cache_audio, on_release=slot, **kwargs)
+        return pinned_audio_response(
+            path, workspace=workspace, cache=cache_audio, on_release=slot, **kwargs
+        )
     except FileNotFoundError as exc:
         raise guest_http_error(
             CodedFileNotFoundError("not found", code="review_media_not_found"),
@@ -250,22 +255,27 @@ def get_review_features(token: str, request: Request) -> dict[str, Any]:
 
 @router.get("/api/review/{token}/audio")
 def get_review_audio(token: str, request: Request):
-    _check_token(token)
-    with guest_boundary(log, "review request"):
-        # The loopback GUI only permits same-origin or blob URLs for media.
-        if not _is_direct_loopback(request):
-            redirect = resolve_share_audio_redirect(token)
-            if redirect:
-                return RedirectResponse(url=redirect, status_code=302)
-        path = share_audio_path(token)
-    return _audio_file_response(
-        token,
-        path,
-        media_type=media_type_for_path(path),
-        filename=path.name,
-        content_disposition_type="inline",
-        headers={"Accept-Ranges": "bytes", "Cache-Control": "no-cache"},
-    )
+    row = _check_token(token)
+    with (
+        guest_boundary(log, "review media admission"),
+        operation(Path(row["project_workspace"])) as workspace,
+    ):
+        with guest_boundary(log, "review request"):
+            # The loopback GUI only permits same-origin or blob URLs for media.
+            if not _is_direct_loopback(request):
+                redirect = resolve_share_audio_redirect(token)
+                if redirect:
+                    return RedirectResponse(url=redirect, status_code=302)
+            path = share_audio_path(token)
+        return _audio_file_response(
+            token,
+            path,
+            workspace,
+            media_type=media_type_for_path(path),
+            filename=path.name,
+            content_disposition_type="inline",
+            headers={"Accept-Ranges": "bytes", "Cache-Control": "no-cache"},
+        )
 
 
 @router.get("/api/review/{token}/peaks", responses=PEAKS_RESPONSES)
@@ -296,7 +306,8 @@ def get_review_peaks(
     except (HTTPException, GuardRefusal) as exc:
         raise no_store_error(exc) from exc
     try:
-        peaks = episode_peaks(project, vid)
+        with operation(project_ref(project)):
+            peaks = episode_peaks(project, vid)
     except Exception as exc:
         raise no_store_error(guest_http_error(exc, logger=log, operation="review peaks")) from exc
     finally:
@@ -421,19 +432,24 @@ def get_daw_audio(
     ),
 ):
     """Guest DAW audio - kind whitelist; ``rerender`` is always rejected."""
-    _check_token(token)
+    row = _check_token(token)
     if rerender:
         raise coded_http_error(403, "rerender not allowed for shares", code="rerender_not_allowed")
-    with guest_boundary(log, "review request"):
-        path = share_daw_audio_path(token, kind=kind, track_id=track_id, requested_version_id=v)
-    return _audio_file_response(
-        token,
-        path,
-        media_type="audio/wav",
-        filename=path.name,
-        content_disposition_type="inline",
-        cache_audio=True,
-    )
+    with (
+        guest_boundary(log, "review media admission"),
+        operation(Path(row["project_workspace"])) as workspace,
+    ):
+        with guest_boundary(log, "review request"):
+            path = share_daw_audio_path(token, kind=kind, track_id=track_id, requested_version_id=v)
+        return _audio_file_response(
+            token,
+            path,
+            workspace,
+            media_type="audio/wav",
+            filename=path.name,
+            content_disposition_type="inline",
+            cache_audio=True,
+        )
 
 
 @router.get("/api/review/{token}/daw/pending-preview")
@@ -451,33 +467,38 @@ def get_daw_pending_preview(
 
     The ``X-Preview-*`` headers say where the file sits, as on the host route.
     """
-    _check_token(token)
-    with guest_boundary(log, "review preview cache"):
-        try:
-            cached = share_pending_preview_wav_cached(
-                token, edit_id=edit_id, mode=mode, pad_sec=pad_sec
+    row = _check_token(token)
+    with (
+        guest_boundary(log, "review media admission"),
+        operation(Path(row["project_workspace"])) as workspace,
+    ):
+        with guest_boundary(log, "review preview cache"):
+            try:
+                cached = share_pending_preview_wav_cached(
+                    token, edit_id=edit_id, mode=mode, pad_sec=pad_sec
+                )
+            except RoomToneMeasuringError as exc:
+                raise room_tone_measuring_error(exc) from exc
+        if cached is None:
+            _rate_limit(token, "mutate")
+        with guest_boundary(log, "review request"):
+            path = share_pending_preview_wav(token, edit_id=edit_id, mode=mode, pad_sec=pad_sec)
+            span = share_pending_preview_span(
+                token, edit_id=edit_id, mode=mode, pad_sec=pad_sec, wav=path
             )
-        except RoomToneMeasuringError as exc:
-            raise room_tone_measuring_error(exc) from exc
-    if cached is None:
-        _rate_limit(token, "mutate")
-    with guest_boundary(log, "review request"):
-        path = share_pending_preview_wav(token, edit_id=edit_id, mode=mode, pad_sec=pad_sec)
-        span = share_pending_preview_span(
-            token, edit_id=edit_id, mode=mode, pad_sec=pad_sec, wav=path
+        return _audio_file_response(
+            token,
+            path,
+            workspace,
+            media_type="audio/wav",
+            filename=path.name,
+            content_disposition_type="inline",
+            headers={
+                "Accept-Ranges": "bytes",
+                "Cache-Control": "no-cache",
+                **pending_preview_headers(span),
+            },
         )
-    return _audio_file_response(
-        token,
-        path,
-        media_type="audio/wav",
-        filename=path.name,
-        content_disposition_type="inline",
-        headers={
-            "Accept-Ranges": "bytes",
-            "Cache-Control": "no-cache",
-            **pending_preview_headers(span),
-        },
-    )
 
 
 @router.get("/api/review/{token}/daw/pending-preview-image")
@@ -493,25 +514,30 @@ def get_daw_pending_preview_image(
     ),
 ):
     """Waveform or spectrogram of a listen-first extract (``play`` + ``view``)."""
-    _check_token(token)
-    with guest_boundary(log, "review preview cache"):
-        cached = share_pending_preview_image_cached(
-            token, edit_id=edit_id, mode=mode, kind=kind, pad_sec=pad_sec
+    row = _check_token(token)
+    with (
+        guest_boundary(log, "review media admission"),
+        operation(Path(row["project_workspace"])) as workspace,
+    ):
+        with guest_boundary(log, "review preview cache"):
+            cached = share_pending_preview_image_cached(
+                token, edit_id=edit_id, mode=mode, kind=kind, pad_sec=pad_sec
+            )
+        if cached is None:
+            _rate_limit(token, "mutate")
+        with guest_boundary(log, "review request"):
+            path = share_pending_preview_image(
+                token, edit_id=edit_id, mode=mode, kind=kind, pad_sec=pad_sec
+            )
+        return _audio_file_response(
+            token,
+            path,
+            workspace,
+            media_type="image/png",
+            filename=path.name,
+            content_disposition_type="inline",
+            headers={"Cache-Control": "no-cache"},
         )
-    if cached is None:
-        _rate_limit(token, "mutate")
-    with guest_boundary(log, "review request"):
-        path = share_pending_preview_image(
-            token, edit_id=edit_id, mode=mode, kind=kind, pad_sec=pad_sec
-        )
-    return _audio_file_response(
-        token,
-        path,
-        media_type="image/png",
-        filename=path.name,
-        content_disposition_type="inline",
-        headers={"Cache-Control": "no-cache"},
-    )
 
 
 @router.get("/api/review/{token}/daw/audition-context")
@@ -522,13 +548,14 @@ def get_daw_audition_context(
     visual: bool = Query(True),
 ) -> dict[str, Any]:
     """Windowed hear context: captions + PNG URLs (``play`` + ``view``)."""
-    _check_token(token)
-    with guest_boundary(log, "review context cache"):
-        cached = not visual or share_audition_context_cached(token, start=start, end=end)
-    if not cached:
-        _rate_limit(token, "mutate")
-    with guest_boundary(log, "review request"):
-        return share_audition_context_info(token, start=start, end=end, visual=visual)
+    row = _check_token(token)
+    with guest_boundary(log, "review media admission"), operation(Path(row["project_workspace"])):
+        with guest_boundary(log, "review context cache"):
+            cached = not visual or share_audition_context_cached(token, start=start, end=end)
+        if not cached:
+            _rate_limit(token, "mutate")
+        with guest_boundary(log, "review request"):
+            return share_audition_context_info(token, start=start, end=end, visual=visual)
 
 
 @router.get("/api/review/{token}/daw/audition-context-image")
@@ -540,54 +567,68 @@ def get_daw_audition_context_image(
     kind: str = Query("wave"),
 ):
     """Waveform or spectrogram of a timeline window (``play`` + ``view``)."""
-    _check_token(token)
-    with guest_boundary(log, "review preview cache"):
-        cached = share_audition_context_image_cached(
-            token, start=start, end=end, track_id=track_id, kind=kind
+    row = _check_token(token)
+    with (
+        guest_boundary(log, "review media admission"),
+        operation(Path(row["project_workspace"])) as workspace,
+    ):
+        with guest_boundary(log, "review preview cache"):
+            cached = share_audition_context_image_cached(
+                token, start=start, end=end, track_id=track_id, kind=kind
+            )
+        if cached is None:
+            _rate_limit(token, "mutate")
+        with guest_boundary(log, "review request"):
+            path = share_audition_context_image(
+                token, start=start, end=end, track_id=track_id, kind=kind
+            )
+        return _audio_file_response(
+            token,
+            path,
+            workspace,
+            media_type="image/png",
+            filename=path.name,
+            content_disposition_type="inline",
+            headers={"Cache-Control": "no-cache"},
         )
-    if cached is None:
-        _rate_limit(token, "mutate")
-    with guest_boundary(log, "review request"):
-        path = share_audition_context_image(
-            token, start=start, end=end, track_id=track_id, kind=kind
-        )
-    return _audio_file_response(
-        token,
-        path,
-        media_type="image/png",
-        filename=path.name,
-        content_disposition_type="inline",
-        headers={"Cache-Control": "no-cache"},
-    )
 
 
 @router.get("/api/review/{token}/daw/proxy/manifest")
 def get_daw_proxy_manifest(token: str, request: Request) -> dict[str, Any]:
-    _check_token(token)
+    row = _check_token(token)
     _rate_limit(token, "read")
-    with guest_boundary(log, "review request"):
+    with (
+        guest_boundary(log, "review media admission"),
+        operation(Path(row["project_workspace"])),
+        guest_boundary(log, "review request"),
+    ):
         return share_proxy_manifest(token, loopback_page=_is_direct_loopback(request))
 
 
 @router.get("/api/review/{token}/daw/proxy/{track_id}/{proxy_hash}/{chunk_idx}")
 def get_daw_proxy_chunk(token: str, track_id: str, proxy_hash: str, chunk_idx: int):
-    _check_token(token)
+    row = _check_token(token)
     _rate_limit(token, "read")
-    with guest_boundary(log, "review request"):
-        path = share_proxy_chunk_path(token, track_id, chunk_idx, proxy_hash=proxy_hash)
-    return _audio_file_response(
-        token,
-        path,
-        media_type="audio/mpeg",
-        filename=path.name,
-        content_disposition_type="inline",
-        headers={
-            "Accept-Ranges": "bytes",
-            # An HTTP cache would keep the audio after the link ends, and the page
-            # cannot clear it. Replays come from Cache Storage, which the page can.
-            "Cache-Control": "private, no-store",
-        },
-    )
+    with (
+        guest_boundary(log, "review media admission"),
+        operation(Path(row["project_workspace"])) as workspace,
+    ):
+        with guest_boundary(log, "review request"):
+            path = share_proxy_chunk_path(token, track_id, chunk_idx, proxy_hash=proxy_hash)
+        return _audio_file_response(
+            token,
+            path,
+            workspace,
+            media_type="audio/mpeg",
+            filename=path.name,
+            content_disposition_type="inline",
+            headers={
+                "Accept-Ranges": "bytes",
+                # An HTTP cache would keep the audio after the link ends, and the page
+                # cannot clear it. Replays come from Cache Storage, which the page can.
+                "Cache-Control": "private, no-store",
+            },
+        )
 
 
 @router.get("/api/review/{token}/daw/document/state")
@@ -1179,15 +1220,20 @@ async def daw_ws(
 
 @router.post("/api/review/{token}/daw/range-audio")
 def guest_range_audio(token: str, body: RangeAudioInput):
-    _check_token(token)
+    row = _check_token(token)
     _rate_limit(token, "read")
-    with guest_boundary(log, "review request"):
+    with (
+        guest_boundary(log, "review media admission"),
+        operation(Path(row["project_workspace"])) as workspace,
+        guest_boundary(log, "review request"),
+    ):
         from podcast_mcp.services.collaboration import share_selected_range_audio
 
         audio = share_selected_range_audio(token, body.target)
         return _audio_file_response(
             token,
             audio,
+            workspace,
             media_type="audio/wav",
             filename="selected-range.wav",
             content_disposition_type="inline",

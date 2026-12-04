@@ -38,6 +38,7 @@ from podcast_mcp.util.project_state import (
     render_cancel_scope,
     render_lock,
 )
+from podcast_mcp.util.workspace_admission import WorkspaceRef
 
 log = logging.getLogger(__name__)
 
@@ -161,6 +162,7 @@ def move_episode_folder(
     jobs: Any,
     caller_client_id: str | None,
     serve: Callable[[Path], None],
+    on_moved: Callable[[Path, Path, WorkspaceRef | None], None] | None = None,
 ) -> MoveResult:
     """Move the folder holding ``project_file`` into ``dest_parent`` and repoint what names it.
 
@@ -185,7 +187,15 @@ def move_episode_folder(
                 held.enter_context(project_commit_lock(ws.project, timeout=LOCK_WAIT_SEC))
         except (Timeout, CancelledProgress):
             raise MoveRefused("This project is busy; try again.", code="project_busy") from None
-        return _move_locked(source_file, dest_root, serve=serve)
+        try:
+            moved = _move_locked(source_file, dest_root, serve=serve)
+        except MovePartial as exc:
+            if on_moved is not None:
+                on_moved(source_file, exc.project_path, ws.project.workspace_ref)
+            raise
+        if on_moved is not None:
+            on_moved(source_file, moved.project_path, ws.project.workspace_ref)
+        return moved
 
 
 def _move_locked(
