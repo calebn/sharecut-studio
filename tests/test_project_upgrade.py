@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import shutil
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -10,8 +11,11 @@ from typer.testing import CliRunner
 from podcast_mcp.cli.main import app
 from podcast_mcp.models import EditDecision, EditDecisionType, load_project, save_project
 from podcast_mcp.models.project_format import SUPPORTED_PROJECT_VERSION
+from podcast_mcp.project import upgrade
 from podcast_mcp.project.store import WriteGrantKind, read_history_index, write_grant
 from podcast_mcp.project.upgrade import upgrade_workspace
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.util import workspace_admission
 from podcast_mcp.util.coded_error import CodedValueError
 from script_loader import load_script
 
@@ -218,6 +222,45 @@ def test_the_output_must_be_new_and_outside_the_source(tmp_path: Path) -> None:
         with pytest.raises(CodedValueError) as refusal:
             upgrade_workspace(source / PROJECT, bad)
         assert refusal.value.code == "upgrade_output_invalid"
+
+
+def test_upgrade_cannot_publish_into_a_closed_destination(tmp_path, monkeypatch):
+    source = synthetic_old(tmp_path)
+    output = tmp_path / "closed"
+    before = compat.inventory(source)
+    monkeypatch.setattr(
+        upgrade, "creation", partial(workspace_admission.creation, timeout=0), raising=False
+    )
+    gate = workspace_admission._gate(
+        workspace_admission._authority_root(), workspace_admission._location(output), 0
+    )
+    with gate, pytest.raises(workspace_admission.WorkspaceBusyError):
+        upgrade_workspace(source / PROJECT, output)
+    assert not output.exists()
+    assert not list(tmp_path.glob(".closed.upgrading-*"))
+    assert compat.inventory(source, ignore_locks=True) == before
+
+
+def test_upgrade_keeps_destination_that_appeared_after_staging(tmp_path, monkeypatch):
+    source = synthetic_old(tmp_path)
+    output = tmp_path / "competing project"
+    competing = None
+    load = upgrade.load_project
+
+    def load_then_publish(path):
+        nonlocal competing
+        loaded = load(path)
+        competing = ProjectWorkspace.create(output, "Competing project")
+        return loaded
+
+    monkeypatch.setattr(upgrade, "load_project", load_then_publish)
+    with pytest.raises(CodedValueError) as refusal:
+        upgrade_workspace(source / PROJECT, output)
+    assert refusal.value.code == "upgrade_output_invalid"
+    assert competing is not None
+    fresh = ProjectWorkspace.open(output)
+    assert fresh.project.name == "Competing project"
+    assert fresh.project.workspace_ref == competing.project.workspace_ref
 
 
 def test_the_source_must_be_a_project_file(tmp_path: Path) -> None:
