@@ -2091,6 +2091,28 @@ def test_before_occurrences_duplicate_check_reads_new_leaves_linearly():
     assert large <= 10 * 400, large
 
 
+def test_before_occurrences_reads_old_leaves_linearly_for_known_origins():
+    count = 400
+    old = _CountingList(_leaf(f"c{i}", float(i), float(i)) for i in range(count))
+    new = [_leaf(f"c{i}", float(i), float(i)) for i in range(count)]
+    _CountingList.reads = 0
+
+    assert cut_effects._before_occurrences(old, new, frozenset()) == list(range(count))
+    assert _CountingList.reads <= 10 * count
+
+
+@pytest.mark.parametrize(("covered_by_other_origin", "binding"), [(False, 0), (True, None)])
+def test_before_occurrences_extends_a_trim_only_without_a_containing_leaf(
+    covered_by_other_origin, binding
+):
+    old = [_leaf("a", 1.0, 1.0)]
+    extended = PlacedSource(SourceAudio(Path("host.wav"), 0.5, 1.5, clip_id="a"), 0.5, ())
+    if covered_by_other_origin:
+        old.append(PlacedSource(SourceAudio(Path("host.wav"), 0.0, 2.0, clip_id="b"), 2.0, ()))
+
+    assert cut_effects._before_occurrences(old, [extended], frozenset()) == [binding]
+
+
 def test_before_occurrences_raises_for_the_replayed_leaf_in_the_same_way():
     old = [_leaf("a", 0.0, 0.0)]
     new = [_leaf("a1", 0.0, 0.0), _leaf("a2", 0.0, 3.0)]
