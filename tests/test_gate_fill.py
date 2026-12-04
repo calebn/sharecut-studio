@@ -376,6 +376,30 @@ def test_gate_fill_reuses_unchanged_noise_measurement(tmp_path: Path, monkeypatc
     assert calls == [media, media]
 
 
+def test_gate_fill_refuses_media_replaced_during_cache_lookup(tmp_path: Path, monkeypatch) -> None:
+    project = _project(tmp_path, _gated_track())
+    track = project.track_by_id("guest")
+    media = tmp_path / "raw" / "guest.wav"
+    fill_gate_holes(project, _defaults())
+    assert track.gate_fill is not None
+    stamp = media.stat()
+    replacement = media.with_suffix(".replacement")
+    _write_wav(replacement, _gated_track() * 0.5)
+    assert replacement.stat().st_size == stamp.st_size
+    os.utime(replacement, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    lookup = gate_fill._COMFORT_SPECTRA.get
+
+    def replace_on_lookup(key):
+        cached = lookup(key)
+        assert cached is not None
+        replacement.replace(media)
+        return cached
+
+    monkeypatch.setattr(gate_fill._COMFORT_SPECTRA, "get", replace_on_lookup)
+    assert "media changed while read" in fill_gate_holes(project, _defaults())
+    assert track.gate_fill is None
+
+
 def test_gated_track_without_a_bed_gets_comfort_noise_at_its_own_floor(tmp_path: Path) -> None:
     project = _project(tmp_path, _gated_track())
 

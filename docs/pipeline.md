@@ -83,7 +83,8 @@ such media until the step runs again. On single-stream media nothing is recorded
 
 The step is idempotent: the same media and settings write the same file, which is reused.
 Within a running Studio process, repeated gate fills also reuse a successful comfort-noise
-spectrum when the source revision, hole geometry and measured floor are unchanged. Studio
+spectrum when the source revision, hole geometry and measured floor are unchanged. A full file
+stamp is checked again after writing a fill so media replaced during the run is refused. Studio
 still checks the recorded room-tone bed first and applies the current fade setting.
 Undo of `after fill_gate_holes` restores the previous fill. A track with no holes, such as
 a local recorder with a real room floor, is left alone. Rules, the comfort-noise estimate,
@@ -1008,7 +1009,7 @@ The repo has three kinds of revision check, and they answer different questions 
 - **File identity** (a stat stamp, `util/fingerprint.py` `file_stamp`: `(dev, ino, size, mtime_ns, ctime_ns)`): "is this the same file I looked at before?" Cheap, no read. Each site keeps the part it always did and builds its own key from it. The extra parts differ on purpose: `ctime_ns` and `ino` catch a replaced file with a restored mtime, and a path in the key keeps shared caches apart.
   - `.revision` `(dev, ino, size, mtime_ns)`: `util/project_state.py` and `engines/decoded_source.py` (plus the sample rate).
   - The whole stamp: `services/document_sync/snapshot_cache.py`, `project/store.py`, `services/document/boundary.py`, `services/collaboration/review_versions.py` and `engines/alignment_audit.py`.
-  - `.content` `(size, mtime_ns)`: `util/batch_scope.py`, `util/model_manifest.py`, the sync poll meta, the golden-ear fingerprint, the waveform pyramid key and watch signature, transcript and prosody reuse (the stored audio size and mtime), the gate-fill media check (`engines/gate_fill.py`: the stored media size and mtime and the recheck after the fill is written, and the fill file's own size and mtime in its render-hash payload) and the media identity in the `play_audit` hashes.
+  - `.content` `(size, mtime_ns)`: `util/batch_scope.py`, `util/model_manifest.py`, the sync poll meta, the golden-ear fingerprint, the waveform pyramid key and watch signature, transcript and prosody reuse (the stored audio size and mtime), the gate-fill media check (`engines/gate_fill.py`: the stored media size and mtime and the fill file's own size and mtime in its render-hash payload) and the media identity in the `play_audit` hashes.
   - Mtime alone: the play-cache keys `path:mtime_ns` (`mtime_ns_if_file`) and the prosody profile ordering.
   - A few readers keep their own `stat` on purpose, because their keys carry other parts or compare against a stored value (pinned in `tests/test_fingerprint.py`).
 - **Render inputs** (the `.hash` beside `artifacts/tracks/<id>.wav`, `premix.wav` and `mastered.wav`): "were these bytes built from the project as it is now?" It names the project snapshot and render parameters, not the file, and is written after the `os.replace` so it only ever names the bytes beside it (#356).

@@ -434,7 +434,7 @@ def _comfort_spectrum(path: Path, holes: GateHoles, floor: TrackFloor) -> _Noise
     stamp = file_stamp(path)
     key = (path, stamp, holes, floor)
     cached = _COMFORT_SPECTRA.get(key)
-    if cached is not None:
+    if cached is not None and file_stamp(path) == stamp:
         return cached
     held = _hold_noise(path, holes)
     noise = held if isinstance(held, _Noise) else _room_noise(path, holes, floor) or held
@@ -736,7 +736,7 @@ def plan_gate_fill(project: EpisodeProject, track: Track, *, fade_ms: int) -> Ga
             continue
         fade = round(fade_ms / 1000.0 * holes.sample_rate)
         rel = _write_fill(project, track.id, holes, made.samples, fade)
-        if file_stamp(path).content != stamp.content:
+        if file_stamp(path) != stamp:
             return GateFillResult(track.id, None, len(holes.bounds), "media changed while read")
         fill = GateFill(
             source=source,
