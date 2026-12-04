@@ -178,7 +178,10 @@ only by Rust for the confirmation dialog. Do not widen
 `capabilities/default.json` or add `remote.urls` to support this guard.
 
 Pinned bootstrap assets, when a distributor elects to mirror them, are described
-by [`contracts/bootstrap-assets.json`](../contracts/bootstrap-assets.json). The
+by [`contracts/bootstrap-assets.json`](../contracts/bootstrap-assets.json). Every
+Hugging Face row in that manifest is commit-pinned (no unpinned `"main"` rows),
+and third-party model and library licenses are summarized in
+[`THIRD_PARTY_NOTICES`](../THIRD_PARTY_NOTICES). The
 manifest lists only assets a consumer build requires, plus the recommended
 speaker model, which carries an `owner_path` on the owner CDN instead of a host:
 official builds embed the CDN origin at build time (see

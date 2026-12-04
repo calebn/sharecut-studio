@@ -601,10 +601,28 @@ def test_public_request_bounds_timeout(monkeypatch, timeout):
 
 
 def test_rnnoise_manifest_attributes_upstream_copyright_statement() -> None:
-    assert asset_entry("rnnoise")["license"] == (
+    license_text = asset_entry("rnnoise")["license"]
+    assert license_text == (
         "Upstream states models are not subject to copyright; "
         "tools/ and README.md are excepted (GregorR/rnnoise-models README.md)."
     )
+    assert "BSD-style" not in license_text
+
+
+def test_bootstrap_manifest_pins_every_huggingface_asset_to_a_commit_sha() -> None:
+    from podcast_mcp.engines.models.whisper import WHISPER_PINS
+
+    assets = load_manifest()["assets"]
+    assert "whisper-base" not in assets
+
+    hf_assets = {name: entry for name, entry in assets.items() if entry["kind"] == "huggingface"}
+    assert hf_assets
+    pins_by_repo = {(pin.hf_repo, pin.revision) for pin in WHISPER_PINS.values()}
+    for name, entry in hf_assets.items():
+        revision = entry["revision"]
+        assert revision != "main", name
+        assert re.fullmatch(r"[0-9a-f]{40}", revision), f"{name}: {revision!r}"
+        assert (entry["repo"], revision) in pins_by_repo, name
 
 
 def _handler_context(opener: urllib.request.OpenerDirector):

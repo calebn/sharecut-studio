@@ -127,6 +127,8 @@ CI places pytest, browser, and extras temporary work in [private disk temporary 
 
 `faster-whisper`, `av`, `onnxruntime` and the `gui` extra's `uvicorn[standard]` (uvloop, httptools, watchfiles) carry the marker `sys_platform != 'ios'`, beside a plain `uvicorn` line in `gui`. The markers let an iOS payload resolve from `uv.lock` without the host-only wheels ([cross-platform-byok.md](cross-platform-byok.md), [contributing.md § Host platform](contributing.md#host-platform)).
 
+**Licensing note:** `av` (PyAV) binary wheels bundle a GPL FFmpeg build (including x264/x265), and the optional `prosody` extra (`praat-parselmouth`) is GPLv3. Both are compatible with ShareCut's `AGPL-3.0-or-later` license; see [`THIRD_PARTY_NOTICES`](../THIRD_PARTY_NOTICES) for full third-party model and library notices.
+
 Intel Macs use ONNX Runtime 1.23.2, the latest release with Intel macOS wheels.
 The pin lives in `pyproject.toml`'s `[tool.uv] constraint-dependencies`, not in
 `[project]` dependencies, so Dependabot keeps updating onnxruntime on other

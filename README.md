@@ -181,4 +181,6 @@ from a disposable copy of the existing showcase fixture.
 
 ## License
 
-ShareCut Studio is licensed under the GNU Affero General Public License, version 3 or later (AGPL-3.0-or-later). See [LICENSE](LICENSE).
+ShareCut Studio is licensed under the GNU Affero General Public License, version 3 or later (AGPL-3.0-or-later). See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
+
+PyAV (`av`) binary wheels bundle a GPL FFmpeg build (including x264/x265), and the optional `prosody` extra (`praat-parselmouth`) is licensed under GPLv3; both are compatible with AGPL-3.0-or-later.
