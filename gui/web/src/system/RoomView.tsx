@@ -316,7 +316,26 @@ export function RoomView({
   const paused = phase.kind === "paused";
 
   const rootRef = useRef<HTMLDivElement>(null);
-  const commentsSheetOpen = model.sheetOpen && !declined && !loading;
+  const [scrolledAway, setScrolledAway] = useState(false);
+  const hostScrolledAway = embedded && scrolledAway;
+  useEffect(() => {
+    if (!embedded) {
+      return;
+    }
+    const host = rootRef.current?.closest<HTMLElement>(".stage-host");
+    if (!host) {
+      return;
+    }
+    const onScroll = () => {
+      setScrolledAway(host.scrollTop > 4);
+    };
+    host.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      host.removeEventListener("scroll", onScroll);
+    };
+  }, [embedded]);
+  const commentsSheetOpen =
+    model.sheetOpen && !declined && !loading && !hostScrolledAway;
   useRoomSheetFloor(rootRef, commentsSheetOpen, embedded);
   const unread = useUnreadNotes({
     notes,
@@ -559,8 +578,15 @@ export function RoomView({
           className="sys-room-view-peek"
           inert={declined ? true : undefined}
           aria-haspopup="dialog"
-          aria-expanded={model.sheetOpen}
+          aria-expanded={commentsSheetOpen}
           onClick={() => {
+            if (embedded) {
+              const host = rootRef.current?.closest<HTMLElement>(".stage-host");
+              if (host && host.scrollTop > 0) {
+                host.scrollTo({ top: 0 });
+                setScrolledAway(false);
+              }
+            }
             setRailTab("comments");
             setNotesChoice(true);
           }}
@@ -643,7 +669,7 @@ export function RoomView({
         <Sheet
           form="bottom"
           title={panelsLabel}
-          open={model.sheetOpen && !declined}
+          open={commentsSheetOpen}
           panelClassName="sys-room-comments"
           onClose={closeSheet}
           detent={detent}

@@ -586,7 +586,7 @@ test("phone portrait (390x844): open room stays flush above tabs and hit-testabl
         const hostEl = page.locator(".stage-host--record");
         const session1 = page.getByRole("region", { name: /^Session 1/ });
 
-        await assertRoomFlushAndReachable(page);
+        await assertRoomFlushAndReachable(page, { checkEndRoom: true });
 
         // Scroll to Session 1 and expand Review disclosure.
         await session1.scrollIntoViewIfNeeded();
@@ -600,11 +600,11 @@ test("phone portrait (390x844): open room stays flush above tabs and hit-testabl
           session1.getByRole("button", { name: "Replace" }),
         ).toBeVisible();
 
-        // Scroll back to top: room stays flush above .stage-frame-tabs and Record button is hit-testable.
+        // Scroll back to top: room stays flush above .stage-frame-tabs and Record + End room are hit-testable.
         await hostEl.evaluate((el) => {
           el.scrollTop = 0;
         });
-        await assertRoomFlushAndReachable(page);
+        await assertRoomFlushAndReachable(page, { checkEndRoom: true });
       },
     );
   });
@@ -634,11 +634,126 @@ for (const [label, dims] of [
           expect(noticeBox).not.toBeNull();
           expect(noticeBox!.height).toBeGreaterThan(20);
 
-          await assertRoomFlushAndReachable(page);
+          await assertRoomFlushAndReachable(page, { checkEndRoom: true });
 
           const session1 = page.getByRole("region", { name: /^Session 1/ });
           await session1.scrollIntoViewIfNeeded();
           await expect(session1.getByText("Needs attention")).toBeVisible();
+        },
+      );
+    });
+  });
+}
+
+for (const [label, dims] of [
+  ["phone portrait (390x844)", [390, 844]] as const,
+  ["compact portrait (360x640)", [360, 640]] as const,
+]) {
+  test(`${label}: fixed Comments sheet suspends on scroll so Copy recovery link is clickable and restores below End room on scroll-back`, async ({
+    browser,
+  }) => {
+    await withShareableProject(async (projectPath) => {
+      await withBrowserPages(
+        browser,
+        [{ ...phoneAt(dims[0], dims[1]), permissions: PERMISSIONS }],
+        async ([host]) => {
+          const page = host!;
+          const room = await createRecordRoom(page, projectPath);
+          let activeLink: RecoveryParticipant["recovery_link"] = null;
+          let mintCalls = 0;
+
+          await page.route("**/api/tunnel/status", (route) =>
+            route.fulfill({ json: tunnelBody("online") }),
+          );
+          await page.route("**/api/record/sessions?**", (route) =>
+            route.fulfill({
+              json: {
+                sessions: [
+                  makeSession("sess-1", {
+                    number: 1,
+                    planned_number: 1,
+                    target_kind: "end",
+                    participants: [
+                      makeParticipant({
+                        recovery_status: "incomplete",
+                        missing_takes: [0],
+                        landed_takes: [],
+                        recovery_link: activeLink,
+                      }),
+                    ],
+                  }),
+                  makeSession(room.session_id, {
+                    number: null,
+                    planned_number: 2,
+                    state: "open",
+                    takes: [],
+                    participants: [],
+                    landed: false,
+                    ended_at: null,
+                  }),
+                ],
+              },
+            }),
+          );
+          await page.route(
+            "**/api/record/sessions/sess-1/recovery-link",
+            (route) => {
+              mintCalls += 1;
+              activeLink = {
+                id: "sh_rec_scroll",
+                token: "recover-scroll-tok",
+                url: "https://share.example.test/rec/recover-scroll-tok",
+                expires_at: "2026-12-11T00:00:00Z",
+              };
+              return route.fulfill({ json: { recovery_link: activeLink } });
+            },
+          );
+
+          await openProject(page, projectPath);
+          await goToStage(page, "record");
+
+          const hostEl = page.locator(".stage-host--record");
+          const sheet = page.locator(".bottom-sheet.sys-room-comments");
+          const endRoomBtn = page.getByRole("button", { name: "End room" });
+          const session1 = page.getByRole("region", { name: /^Session 1/ });
+          const copyBtn = session1.getByRole("button", {
+            name: "Copy recovery link for Ava",
+          });
+
+          // At scrollTop = 0, Comments sheet is open and both Record and End room are hit-testable.
+          await expect(sheet).toBeVisible();
+          await assertRoomFlushAndReachable(page, { checkEndRoom: true });
+
+          // Scroll host container to maxScroll: fixed sheet suspends and Copy recovery link is hit-testable.
+          await hostEl.evaluate((el) => {
+            el.scrollTop = el.scrollHeight;
+          });
+          await expect(sheet).toBeHidden();
+          await expect(copyBtn).toBeVisible();
+          expect(await hitsItself(copyBtn)).toBe(true);
+
+          // Clicking Copy triggers a mint + session refresh re-render while scrolled down.
+          await copyBtn.click();
+          await expect.poll(() => mintCalls).toBe(1);
+          await expect(
+            session1.getByRole("button", { name: "Revoke link for Ava" }),
+          ).toBeVisible();
+
+          // Scroll back to 0: sheet restores below End room, and Record + End room stay hit-testable.
+          await hostEl.evaluate((el) => {
+            el.scrollTop = 0;
+          });
+          await expect(sheet).toBeVisible();
+          await assertRoomFlushAndReachable(page, { checkEndRoom: true });
+          const [endBox, sheetBox] = await Promise.all([
+            endRoomBtn.boundingBox(),
+            sheet.boundingBox(),
+          ]);
+          expect(endBox).not.toBeNull();
+          expect(sheetBox).not.toBeNull();
+          expect(sheetBox!.y).toBeGreaterThanOrEqual(
+            endBox!.y + endBox!.height - 1,
+          );
         },
       );
     });
