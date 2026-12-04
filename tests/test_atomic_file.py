@@ -7,7 +7,7 @@ import sys
 import unicodedata
 from pathlib import Path
 from unittest.mock import Mock, patch
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 import pytest
 
@@ -288,3 +288,35 @@ def test_atomic_helpers_succeed_on_near_name_max_destinations(tmp_path: Path) ->
     assert sorted(p.name for p in tmp_path.iterdir()) == sorted(
         [raw_dest.name, text_dest.name, copy_dest.name, src.name]
     )
+
+
+def test_write_zip_atomic_supports_compression_and_creation_mode(tmp_path: Path) -> None:
+    stored = tmp_path / "stored.zip"
+    deflated = tmp_path / "deflated.zip"
+    payload = b"ABCD" * 256
+
+    previous = os.umask(0o022) if os.name == "posix" else None
+    try:
+        atomic_file.write_zip_atomic(stored, lambda archive: archive.writestr("a.txt", payload))
+        atomic_file.write_zip_atomic(
+            deflated,
+            lambda archive: archive.writestr("a.txt", payload),
+            compression=ZIP_DEFLATED,
+            creation_mode=0o644,
+        )
+    finally:
+        if previous is not None:
+            os.umask(previous)
+
+    with ZipFile(stored) as archive:
+        assert archive.getinfo("a.txt").compress_type == ZIP_STORED
+        assert archive.read("a.txt") == payload
+    with ZipFile(deflated) as archive:
+        info = archive.getinfo("a.txt")
+        assert info.compress_type == ZIP_DEFLATED
+        assert info.compress_size < len(payload)
+        assert archive.read("a.txt") == payload
+    if os.name == "posix":
+        assert stored.stat().st_mode & 0o777 == 0o600
+        assert deflated.stat().st_mode & 0o777 == 0o644
+    assert list(tmp_path.glob(".*.tmp")) == []

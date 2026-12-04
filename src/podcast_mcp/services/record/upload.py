@@ -6,14 +6,13 @@ import contextlib
 import hashlib
 import json
 import re
-import secrets
 import sqlite3
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal, NamedTuple
+from typing import IO, Any, Literal, NamedTuple
 
 from podcast_mcp.models import EpisodeProject, record_artifacts_dir
 from podcast_mcp.services.record.state import ROOM_TONE_DURATION_SEC
@@ -25,7 +24,7 @@ from podcast_mcp.services.session_sync import (
     store_access,
     sync_db_path,
 )
-from podcast_mcp.util.atomic_file import atomic_write, publish_completed_file
+from podcast_mcp.util.atomic_file import atomic_write
 from podcast_mcp.util.body_limits import record_upload_max_part_bytes
 from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.keyed_lock import KeyedLocks
@@ -1565,22 +1564,17 @@ class RecordUploadService:
         if total_pcm + 44 > RECORD_UPLOAD_MAX_ASSEMBLED:
             raise RecordUploadError("assembled file too large")
         dest = self._acked_path(session_id, take_index, participant_id, segment_index, kind=kind)
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        tmp_dest = dest.with_name(f".{dest.name}.{secrets.token_hex(16)}.wav.tmp")
-        hasher = hashlib.sha256()
         header = pcm_wav_header(total_pcm, KEEPER_SAMPLE_RATE)
-        created = False
-        try:
-            out = tmp_dest.open("xb")
-            created = True
-            with (
-                out,
-                progress_task(
-                    "record_upload_assemble",
-                    "Assembling full-quality recording",
-                    total=len(parts),
-                ) as progress,
-            ):
+        digest = ""
+
+        def write_assembled(out: IO[bytes]) -> None:
+            nonlocal digest
+            hasher = hashlib.sha256()
+            with progress_task(
+                "record_upload_assemble",
+                "Assembling full-quality recording",
+                total=len(parts),
+            ) as progress:
                 out.write(header)
                 hasher.update(header)
                 for row in parts:
@@ -1613,12 +1607,8 @@ class RecordUploadService:
             digest = hasher.hexdigest()
             if digest != file_sha256:
                 raise RecordUploadError("file sha256 mismatch")
-            publish_completed_file(tmp_dest, dest)
-        except BaseException:
-            if created:
-                with contextlib.suppress(OSError):
-                    tmp_dest.unlink(missing_ok=True)
-            raise
+
+        atomic_write(dest, write_assembled, creation_mode=0o666)
         self._store.mark_file(
             session_id=session_id,
             take_index=take_index,

@@ -13,17 +13,16 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-import uuid
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Literal
+from typing import IO, Any, Literal
 
 from podcast_mcp import settings
 from podcast_mcp.util import host_platform
-from podcast_mcp.util.atomic_file import publish_completed_file
+from podcast_mcp.util.atomic_file import atomic_write
 from podcast_mcp.util.contracts import load_contract
 from podcast_mcp.util.hashing import sha256_file
 from podcast_mcp.util.owner_cdn import owner_base, owner_url
@@ -420,26 +419,30 @@ def _download_url(
         raise ValueError(f"refusing download host {parsed.hostname!r}")
     dest.parent.mkdir(parents=True, exist_ok=True)
     _remove_stale_partials(dest)
-    tmp = dest.with_name(f"{dest.name}.{uuid.uuid4().hex}.part")
-    try:
-        req = urllib.request.Request(url, method="GET")
-        with (
-            _https_opener().open(req, timeout=timeout) as resp,  # nosec B310
-            tmp.open("wb") as handle,
-        ):
-            total = _content_length(resp)
-            if on_progress is not None:
-                on_progress(DownloadProgress(0, total))
-            _copy_bounded(resp, handle, max_bytes=max_bytes, total=total, on_progress=on_progress)
+
+    def verify_sha256(tmp: Path) -> None:
         if expected_sha256:
             got = sha256_file(tmp)
             if got != expected_sha256.lower():
                 raise AssetIntegrityError(
                     f"sha256 mismatch for {dest.name}: expected {expected_sha256}, got {got}"
                 )
-        publish_completed_file(tmp, dest)
-    finally:
-        tmp.unlink(missing_ok=True)
+
+    req = urllib.request.Request(url, method="GET")
+    with _https_opener().open(req, timeout=timeout) as resp:  # nosec B310
+
+        def write_download(handle: IO[bytes]) -> None:
+            total = _content_length(resp)
+            if on_progress is not None:
+                on_progress(DownloadProgress(0, total))
+            _copy_bounded(resp, handle, max_bytes=max_bytes, total=total, on_progress=on_progress)
+
+        atomic_write(
+            dest,
+            write_download,
+            creation_mode=0o666,
+            prepare_temp=verify_sha256 if expected_sha256 else None,
+        )
 
 
 def download_first_ok(

@@ -305,10 +305,31 @@ def test_a_write_error_while_exporting_is_a_coded_error(
     def broken(*_args: object, **_kwargs: object) -> Path:
         raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr(bundle, "atomic_write", broken)
+    monkeypatch.setattr(bundle, "write_zip_atomic", broken)
     with pytest.raises(CodedValueError) as raised:
         export_segments(source_store, [source_store.list()[0].id], tmp_path / "x.sharecutseg")
     assert raised.value.code == "segment_write_failed"
+
+
+def test_unpack_failure_preserves_existing_dest_and_cleans_temp(
+    bundle_path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dest = tmp_path / "clip.flac"
+    dest.write_bytes(b"existing-audio")
+    real = zipfile.ZipFile.getinfo
+
+    def lying(self: zipfile.ZipFile, name: str) -> zipfile.ZipInfo:
+        info = real(self, name)
+        if info.filename == "clip-01.flac":
+            info.file_size = 1
+        return info
+
+    monkeypatch.setattr(zipfile.ZipFile, "getinfo", lying)
+    with pytest.raises(CodedValueError) as raised:
+        staged_clip(bundle_path, 0, dest)
+    assert raised.value.code == "segment_bundle_invalid"
+    assert dest.read_bytes() == b"existing-audio"
+    assert list(tmp_path.glob(".*.tmp")) == []
 
 
 def test_preview_names_the_segment_and_adds_nothing(

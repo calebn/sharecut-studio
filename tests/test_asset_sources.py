@@ -293,19 +293,18 @@ def test_whisper_manifest_rows_are_not_wired_to_runtime() -> None:
 
 def test_download_uses_unique_part_name(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     dest = tmp_path / "file.bin"
-    part_names: list[str] = []
+    temp_names: list[str] = []
 
-    class _Hex:
-        hex = "abcd1234ef567890"
-
-    monkeypatch.setattr("podcast_mcp.util.asset_sources.uuid.uuid4", lambda: _Hex())
+    monkeypatch.setattr(
+        "podcast_mcp.util.atomic_file.secrets.token_hex", lambda _n: "abcd1234ef567890"
+    )
 
     _serve(monkeypatch, _Opener({"https://cdn.example.test/file.bin": b""}))
     real_with_name = Path.with_name
 
     def tracking_with_name(self: Path, name: str) -> Path:
-        if name.endswith(".part"):
-            part_names.append(name)
+        if name.endswith(".tmp"):
+            temp_names.append(name)
         return real_with_name(self, name)
 
     monkeypatch.setattr(Path, "with_name", tracking_with_name)
@@ -313,7 +312,20 @@ def test_download_uses_unique_part_name(tmp_path: Path, monkeypatch: pytest.Monk
 
     _download_url("https://cdn.example.test/file.bin", dest)
     assert dest.exists()
-    assert part_names == ["file.bin.abcd1234ef567890.part"]
+    assert temp_names == [".file.bin.abcd1234ef567890.tmp"]
+    assert list(tmp_path.glob(".*.tmp")) == []
+
+
+def test_download_url_oversize_leaves_existing_dest_and_cleans_temp(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dest = tmp_path / "file.bin"
+    dest.write_bytes(b"keep")
+    _serve(monkeypatch, _Opener({"https://cdn.example.test/file.bin": b"too-long"}))
+    with pytest.raises(AssetIntegrityError, match="exceeds"):
+        _download_url("https://cdn.example.test/file.bin", dest, max_bytes=4)
+    assert dest.read_bytes() == b"keep"
+    assert list(tmp_path.glob(".*.tmp")) == []
 
 
 def test_download_removes_old_partials_of_the_same_file_only(

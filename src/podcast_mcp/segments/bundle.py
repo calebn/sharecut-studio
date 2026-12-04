@@ -29,7 +29,7 @@ from podcast_mcp.segments.model import (
     read_capped,
 )
 from podcast_mcp.segments.store import AddResult, SegmentStore, sha256_file
-from podcast_mcp.util.atomic_file import atomic_write, publish_completed_file
+from podcast_mcp.util.atomic_file import atomic_write, publish_completed_file, write_zip_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 
 MANIFEST = MANIFEST_NAME
@@ -78,15 +78,16 @@ def export_segments(store: SegmentStore, ids: Sequence[str], out_path: Path) -> 
     names = [SEGMENT_JSON, *sorted(segment.media)]
     manifest = "".join(f"{sha256_file(folder / name)}  {name}\n" for name in names)
 
-    def fill(handle: IO[bytes]) -> None:
-        with zipfile.ZipFile(handle, "w", zipfile.ZIP_DEFLATED) as archive:
-            for name in names:
-                archive.write(folder / name, name)
-            archive.writestr(MANIFEST, manifest)
+    def fill(archive: zipfile.ZipFile) -> None:
+        for name in names:
+            archive.write(folder / name, name)
+        archive.writestr(MANIFEST, manifest)
 
     part = out_path.with_name(f".{out_path.name}.{secrets.token_hex(8)}.part")
     try:
-        written = atomic_write(part, fill, creation_mode=0o644)
+        written = write_zip_atomic(
+            part, fill, compression=zipfile.ZIP_DEFLATED, creation_mode=0o644
+        )
         size = written.stat().st_size
     except OSError as exc:
         raise _invalid(
@@ -192,8 +193,11 @@ def _unpack(
 ) -> int:
     """Copy one entry, stopping if it holds more than its header said. Returns bytes written."""
     written = 0
-    try:
-        with archive.open(info) as source, dest.open("wb") as target:
+
+    def fill(target: IO[bytes]) -> None:
+        nonlocal written
+        written = 0
+        with archive.open(info) as source:
             while block := source.read(_CHUNK):
                 written += len(block)
                 if written > info.file_size or written > budget:
@@ -202,6 +206,9 @@ def _unpack(
                         _bundle_code("segment_bundle_invalid", prefix),
                     )
                 target.write(block)
+
+    try:
+        atomic_write(dest, fill)
     except OSError as exc:
         raise _invalid(
             f"{info.filename} could not be unpacked: {exc.strerror or exc}.",
