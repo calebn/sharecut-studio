@@ -64,8 +64,12 @@ def test_typed_dicts_come_from_typing_extensions():
     assert "from typing_extensions import TypedDict" in source
 
 
-def test_only_the_premix_size_and_mtime_are_optional():
-    assert set(PremixStatus.__optional_keys__) == {"mtime_sec", "size_bytes"}
+def test_only_expected_premix_keys_are_optional():
+    assert set(PremixStatus.__optional_keys__) == {
+        "mtime_sec",
+        "size_bytes",
+        "rebuilding_until",
+    }
     for td in (
         TrackRenderStatus,
         AppliedEditWire,
