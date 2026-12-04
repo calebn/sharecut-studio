@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
-from functools import cache
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
@@ -497,9 +496,13 @@ def coalesce_edits(
 
     # Only copied decisions change during this loop. Keep the speaking index local
     # to these reads of the current clips and transcripts.
-    @cache
+    air: SessionAir | None = None
+
     def pause_air() -> SessionAir:
-        return SessionAir(project)
+        nonlocal air
+        if air is None:
+            air = SessionAir(project)
+        return air
 
     for rows in _merge_groups(
         owned,
