@@ -1,12 +1,6 @@
 {
   "writers": [
     {
-      "module": "cli/comment.py",
-      "primitive": "CommentService.write",
-      "count": 7,
-      "reason": "CLI comment commands call CommentService writes directly"
-    },
-    {
       "module": "cli/edit.py",
       "primitive": "apply_external_document_edit",
       "count": 22,
@@ -23,12 +17,6 @@
       "primitive": "notify_after_mutation",
       "count": 4,
       "reason": "MCP tools call service writes and notify after the fact through the legacy wrapper"
-    },
-    {
-      "module": "mcp/tools/comments.py",
-      "primitive": "CommentService.write",
-      "count": 7,
-      "reason": "MCP comment tools call CommentService writes directly"
     },
     {
       "module": "mcp/tools/episode.py",
