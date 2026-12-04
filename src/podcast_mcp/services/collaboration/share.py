@@ -1401,11 +1401,11 @@ def require_share_cap(
 
 
 def require_share_edit(token: str) -> tuple[dict[str, Any], ProjectWorkspace]:
-    """Lookup share workspace and require the gate's ``edit`` command set."""
-    row, ws = open_share_workspace(token)
+    """Open the workspace for a review link that allows the ``edit`` command set."""
+    row = lookup_share(token, kind=SHARE_KIND_REVIEW)
     if not edit_commands_allowed(row.get("capabilities")):
         raise CodedPermissionError("share does not allow edit", code="share_capability_required")
-    return row, ws
+    return open_resolved_share_workspace(row)
 
 
 def require_share_command(token: str, command_type: str) -> tuple[dict[str, Any], ProjectWorkspace]:

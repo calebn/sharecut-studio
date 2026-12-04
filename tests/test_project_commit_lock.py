@@ -945,9 +945,9 @@ def test_guest_project_reads_saved_history_during_another_process_commit(
         project.review.active_version_id = version.id
         ws.history().record(project, "start")
         ws.save()
-    token = ShareService(ws).create(review_version_id=version.id, capabilities=["play", "view"])[
-        "token"
-    ]
+    token = ShareService(ws).create(
+        review_version_id=version.id, capabilities=["play", "view"], follow_latest=True
+    )["token"]
     head = ws.project.history.head_id()
     monkeypatch.setattr(project_state, "PROJECT_COMMIT_LOCK_TIMEOUT_SEC", 0.3)
     ready, release = _CTX.Event(), _CTX.Event()
