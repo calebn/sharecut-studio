@@ -8,10 +8,12 @@ import {
 } from "../audio/hostPlaybackMeterMonitor";
 import { bindPlaybackClock } from "../audio/playbackClock";
 import { bindPlaybackMeterSource } from "../audio/playbackMeterSource";
+import { FOLLOW_RATE_MAX } from "../presence/followSync";
 import { isShareProjectKey, shareTokenFromKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { pickDaw, useDaw } from "../state/useDaw";
-import type { ProjectView, TrackView } from "../types/project";
+import { TIME_EPS_SEC } from "../types/limits.generated";
+import type { ClipRow, ProjectView, TrackView } from "../types/project";
 import { errorMessage } from "../utils/apiError";
 import {
   anySolo,
@@ -29,6 +31,7 @@ import {
 import {
   clipsForOriginTrack,
   coversSourceSec,
+  coversTimelineSec,
   originalSourceSec,
   sourcePointToTimeline,
   sourceSecInClipToTimeline,
@@ -72,6 +75,12 @@ function rawSourceSec(
 
 const SIBLING_GAP_FADE_SEC = 0.04;
 const EOF_FADE_GAIN_STEP = 1 / 16;
+const SIBLING_DRIFT_SEEK_SEC = 0.35;
+// A raw element can report playing before its audio clock settles after a seek.
+const SIBLING_SKIP_SETTLE_MS = 170;
+const SIBLING_SKIP_RECOVERY_MS = 2_000;
+const SIBLING_SKIP_RATE_ADJUSTMENT = 0.1;
+const SIBLING_SKIP_ALIGNED_SEC = 0.012;
 
 function originalSiblingGapGain(
   clips: ReturnType<typeof clipsForOriginTrack>,
@@ -134,20 +143,61 @@ function seekPlayersToTimeline(
   }
 }
 
+type OriginalOffset = { clip: ClipRow | null; sourceMinusTimeline: number };
+
+function originalOffsetAt(
+  clips: ClipRow[],
+  sourceSec: number,
+  timelineSec: number,
+  clock: "source" | "timeline",
+): OriginalOffset | null {
+  if (clips.length === 0) return { clip: null, sourceMinusTimeline: 0 };
+  const [clip, competing] = clips.filter((row) =>
+    clock === "source"
+      ? coversSourceSec(row, sourceSec)
+      : coversTimelineSec(row, timelineSec),
+  );
+  if (competing || clip?.source_id !== null) return null;
+  return { clip, sourceMinusTimeline: sourceSec - timelineSec };
+}
+
+function originalOffsetChange(
+  before: OriginalOffset | null | undefined,
+  after: OriginalOffset | null,
+): number | null {
+  if (!before || !after || before.clip !== after.clip) return null;
+  return after.sourceMinusTimeline - before.sourceMinusTimeline;
+}
+
 function masterClocks(
   master: HTMLAudioElement,
   masterKey: string,
   project: ProjectView | null,
   auditionMode: string,
-): { transport: number; timeline: number; sourceSkip: boolean } {
+): {
+  transport: number;
+  timeline: number;
+  sourceSkip: boolean;
+  originalOffset: OriginalOffset | null;
+} {
   const sourceSec = master.currentTime;
   if (!project || auditionMode !== "raw" || masterKey === "premix") {
-    return { transport: sourceSec, timeline: sourceSec, sourceSkip: false };
+    return {
+      transport: sourceSec,
+      timeline: sourceSec,
+      sourceSkip: false,
+      originalOffset: null,
+    };
   }
   const clips = clipsForOriginTrack(project.clips.tracks, masterKey);
   const mapped = sourcePointToTimeline(clips, sourceSec);
   if (mapped !== null) {
-    return { transport: mapped, timeline: mapped, sourceSkip: false };
+    return {
+      transport: mapped,
+      timeline: mapped,
+      sourceSkip: false,
+      originalOffset: originalOffsetAt(clips, sourceSec, mapped, "source"),
+    };
   }
   const [clip, competing] = clips.filter((row) =>
     coversSourceSec(row, sourceSec),
@@ -166,6 +216,8 @@ function masterClocks(
     transport: sourceSec,
     timeline: join ?? sourceSec,
     sourceSkip: join !== null,
+    originalOffset:
+      clips.length === 0 ? { clip: null, sourceMinusTimeline: 0 } : null,
   };
 }
 
@@ -598,6 +650,22 @@ export function useAudioTransport(enabled = true): void {
       HTMLAudioElement,
       { playing: boolean }
     >();
+    let lastLeadOffset: OriginalOffset | null = null;
+    let lastSeekRevision = appliedSeekRevision.current;
+    const lastSiblingOffsets = new WeakMap<HTMLAudioElement, OriginalOffset>();
+    const recoveringSiblings = new Map<
+      HTMLAudioElement,
+      { startedMs: number; rate: number; timeout: number }
+    >();
+    const finishSiblingRecovery = (el: HTMLAudioElement, rate: number) => {
+      const recovery = recoveringSiblings.get(el);
+      if (!recovery) return;
+      recoveringSiblings.delete(el);
+      window.clearTimeout(recovery.timeout);
+      if (el.playbackRate !== rate || el.defaultPlaybackRate !== rate) {
+        applyElementRate(el, rate);
+      }
+    };
     const setSiblingGain = (el: HTMLAudioElement, gain: number) => {
       const previous = gapGains.get(el) ?? 1;
       if (gain === previous) return;
@@ -767,6 +835,7 @@ export function useAudioTransport(enabled = true): void {
             transport: t,
             timeline,
             sourceSkip,
+            originalOffset: leadOffset,
           } = masterClocks(master, masterKey, projNow, modeNow);
           drivingPlayheadRef.current = true;
           setPlayheadSec(timeline, "playback");
@@ -774,13 +843,30 @@ export function useAudioTransport(enabled = true): void {
           queueMicrotask(() => {
             drivingPlayheadRef.current = false;
           });
-          const until = playbackInputs().playUntilSec;
+          const {
+            playUntilSec: until,
+            playbackRate: rate,
+            playheadSeekRevision: seekRevision,
+          } = useDawStore.getState();
           if (until != null && timeline >= until - AUDITION_STOP_EPS_SEC) {
             stopAudition(until);
             return;
           }
+          if (sourceSkip || seekRevision !== lastSeekRevision) {
+            for (const el of recoveringSiblings.keys()) {
+              finishSiblingRecovery(el, rate);
+            }
+          }
           // Keep sibling raw players aligned to timeline as media clocks diverge at cuts.
           if (modeNow === "raw" && projNow && !sourceSkip) {
+            const atPlaybackClock =
+              seekRevision === appliedSeekRevision.current && !master.seeking;
+            const leadChange =
+              atPlaybackClock && seekRevision === lastSeekRevision
+                ? originalOffsetChange(lastLeadOffset, leadOffset)
+                : null;
+            lastSeekRevision = seekRevision;
+            lastLeadOffset = atPlaybackClock ? leadOffset : null;
             for (const [key, el] of playersRef.current) {
               if (key === masterKey) {
                 continue;
@@ -790,7 +876,40 @@ export function useAudioTransport(enabled = true): void {
                 ? originalSourceSec(clips, t, false)
                 : t;
               const gain = until == null ? originalSiblingGapGain(clips, t) : 1;
+              const siblingOffset =
+                sourceSec === null
+                  ? null
+                  : originalOffsetAt(clips, sourceSec, t, "timeline");
+              const siblingChange = originalOffsetChange(
+                lastSiblingOffsets.get(el),
+                siblingOffset,
+              );
+              if (siblingOffset) lastSiblingOffsets.set(el, siblingOffset);
+              else lastSiblingOffsets.delete(el);
+              // A source skip raises that clip's source-minus-timeline offset.
+              // Only a relative change needs a seek, even below normal drift tolerance.
+              const relativeChange =
+                leadChange !== null && siblingChange !== null
+                  ? Math.abs(siblingChange - leadChange)
+                  : 0;
+              if (
+                until != null ||
+                leadChange === null ||
+                siblingChange === null ||
+                relativeChange > TIME_EPS_SEC
+              ) {
+                finishSiblingRecovery(el, rate);
+              }
+              const smallSkip =
+                until == null &&
+                leadChange !== null &&
+                siblingChange !== null &&
+                Math.max(leadChange, siblingChange) > TIME_EPS_SEC &&
+                relativeChange > TIME_EPS_SEC &&
+                relativeChange <= SIBLING_DRIFT_SEEK_SEC &&
+                !el.seeking;
               if (sourceSec == null && gain === 0) {
+                finishSiblingRecovery(el, rate);
                 inSiblingHole.add(el);
                 resumingSibling.delete(el);
                 restartingSibling.delete(el);
@@ -818,9 +937,60 @@ export function useAudioTransport(enabled = true): void {
                 }
               } else if (
                 sourceSec != null &&
-                Math.abs(el.currentTime - sourceSec) > 0.35
+                (smallSkip ||
+                  (!recoveringSiblings.has(el) &&
+                    Math.abs(el.currentTime - sourceSec) >
+                      SIBLING_DRIFT_SEEK_SEC))
               ) {
                 seekElement(el, sourceSec);
+                if (smallSkip) {
+                  recoveringSiblings.set(el, {
+                    startedMs: performance.now(),
+                    rate,
+                    timeout: window.setTimeout(
+                      () =>
+                        finishSiblingRecovery(
+                          el,
+                          useDawStore.getState().playbackRate,
+                        ),
+                      SIBLING_SKIP_RECOVERY_MS,
+                    ),
+                  });
+                }
+              }
+              const recovery = recoveringSiblings.get(el);
+              if (recovery) {
+                const ageMs = performance.now() - recovery.startedMs;
+                if (
+                  sourceSec == null ||
+                  recovery.rate !== rate ||
+                  ageMs >= SIBLING_SKIP_RECOVERY_MS
+                ) {
+                  finishSiblingRecovery(el, rate);
+                } else if (
+                  ageMs >= SIBLING_SKIP_SETTLE_MS &&
+                  !el.seeking &&
+                  !el.paused &&
+                  el.readyState >= 3
+                ) {
+                  const error = sourceSec - el.currentTime;
+                  const adjustment = el.playbackRate - rate;
+                  if (
+                    Math.abs(error) <= SIBLING_SKIP_ALIGNED_SEC ||
+                    adjustment * error < 0
+                  ) {
+                    finishSiblingRecovery(el, rate);
+                  } else {
+                    const adjustedRate = Math.min(
+                      FOLLOW_RATE_MAX,
+                      rate *
+                        (1 + Math.sign(error) * SIBLING_SKIP_RATE_ADJUSTMENT),
+                    );
+                    if (el.playbackRate !== adjustedRate) {
+                      applyElementRate(el, adjustedRate);
+                    }
+                  }
+                }
               }
               const restart = restartingSibling.get(el);
               if (restart) {
@@ -871,6 +1041,10 @@ export function useAudioTransport(enabled = true): void {
     return () => {
       cancelled = true;
       runEvents.abort();
+      const rate = useDawStore.getState().playbackRate;
+      for (const el of recoveringSiblings.keys()) {
+        finishSiblingRecovery(el, rate);
+      }
       for (const el of gapGains.keys()) setSiblingGain(el, 1);
       if (rafRef.current != null) {
         cancelAnimationFrame(rafRef.current);

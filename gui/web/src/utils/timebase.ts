@@ -8,7 +8,7 @@ import {
   pieceTimelineEnd,
 } from "./clipTiming";
 
-function coversTimelineSec(clip: ClipRow, timelineSec: number): boolean {
+export function coversTimelineSec(clip: ClipRow, timelineSec: number): boolean {
   return (
     timelineSec + EPS >= clip.timeline_start &&
     timelineSec + EPS < clip.timeline_end

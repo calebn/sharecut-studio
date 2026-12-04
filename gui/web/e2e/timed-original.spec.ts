@@ -5,7 +5,14 @@ import { createScriptRecordingIdentityProject } from "./scriptRecordingIdentityP
 import { switchE2eProject, withShareableProject } from "./shareableProject";
 import { openProject, setAudition } from "./stageNav";
 
-type Sample = { time: number; clock: string; peerTime: number | null };
+type Sample = {
+  time: number;
+  clock: string;
+  leadRate: number;
+  peerTime: number | null;
+  peerRate: number | null;
+  peerPreservesPitch: boolean | null;
+};
 type PeerSeek = { atMaster: number; toPeer: number };
 type ProbeWindow = Window & {
   mediaSamples?: Sample[];
@@ -15,8 +22,8 @@ type ProbeWindow = Window & {
   peerSeeks?: PeerSeek[];
 };
 
-async function observeOriginal(page: Page): Promise<void> {
-  await page.addInitScript(() => {
+async function observeOriginal(page: Page, recoveryLagSec = 0): Promise<void> {
+  await page.addInitScript((lagSec) => {
     const samples: Sample[] = [];
     const watched = new WeakSet<HTMLMediaElement>();
     let primary: HTMLMediaElement | null = null;
@@ -32,7 +39,10 @@ async function observeOriginal(page: Page): Promise<void> {
       if (!el.paused && el.currentTime > 0 && samples.length < 3000) {
         samples.push({
           time: el.currentTime,
+          leadRate: el.playbackRate,
           peerTime: peer && !peer.paused ? peer.currentTime : null,
+          peerRate: peer?.playbackRate ?? null,
+          peerPreservesPitch: peer?.preservesPitch ?? null,
           clock:
             document.querySelector(".stage-frame-player .sys-player-now")
               ?.textContent ?? "",
@@ -50,6 +60,9 @@ async function observeOriginal(page: Page): Promise<void> {
         if (watched.has(this)) seeks.push(second);
         if (this === peer && primary && !primary.paused) {
           peerSeeks.push({ atMaster: primary.currentTime, toPeer: second });
+          if (primary.currentTime >= 0.9 && primary.currentTime < 1.2) {
+            second -= lagSec;
+          }
         }
         time.set!.call(this, second);
       },
@@ -91,7 +104,7 @@ async function observeOriginal(page: Page): Promise<void> {
         },
       },
     );
-  });
+  }, recoveryLagSec);
 }
 
 test("keeps the Original timeline clock at the join while source audio plays through a timing skip", async ({
@@ -594,3 +607,142 @@ for (const delta of [0, -0.75, 0.75, 5]) {
     );
   });
 }
+
+function medianPeerOffset(samples: Sample[], start: number, end: number) {
+  const offsets = samples
+    .filter(({ time }) => start <= time && time < end)
+    .flatMap(({ time, peerTime }) =>
+      peerTime === null ? [] : [peerTime - time],
+    )
+    .sort((a, b) => a - b);
+  expect(offsets.length).toBeGreaterThanOrEqual(3);
+  return offsets[Math.floor(offsets.length / 2)]!;
+}
+
+const correctedTracks = ["neither track", "the peer", "the lead"] as const;
+
+function smallSkipProject(
+  prefix: string,
+  correctedTrack: (typeof correctedTracks)[number],
+) {
+  const timedLead = correctedTrack === "the lead";
+  const created = timedProject(prefix, timedLead ? 0 : 5, -0.08);
+  const doc = JSON.parse(fs.readFileSync(created.projectPath, "utf8"));
+  const host = doc.timeline.tracks[0];
+  doc.timeline.tracks.push({
+    ...host,
+    id: "peer",
+    label: "Peer",
+    media: { ...host.media, path: "raw/other.wav" },
+  });
+  const timing = doc.timeline.clips[0].timing;
+  doc.timeline.clips = [
+    {
+      id: "lead",
+      track_id: "host",
+      source_start: 0,
+      source_end: 10,
+      timeline_start: 0,
+      timing: timedLead ? timing : undefined,
+    },
+    {
+      id: "peer",
+      track_id: "peer",
+      source_start: 5,
+      source_end: 10,
+      timeline_start: 0,
+      timing: correctedTrack === "the peer" ? timing : undefined,
+    },
+  ];
+  doc.timeline.duration_sec = 10;
+  fs.writeFileSync(created.projectPath, JSON.stringify(doc));
+  return created;
+}
+
+async function originalSamples(page: Page): Promise<Sample[]> {
+  return page.evaluate(() => (window as ProbeWindow).mediaSamples ?? []);
+}
+
+for (const correctedTrack of correctedTracks) {
+  test(`Original keeps the sibling on its source clock with a small skip on ${correctedTrack}`, async ({
+    page,
+  }) => {
+    await withShareableProject(
+      async (projectPath) => {
+        await observeOriginal(page);
+        await openProject(page, projectPath);
+        await setAudition(page, "raw");
+        await playButton(page).click();
+        await expect
+          .poll(async () =>
+            (await originalSamples(page)).some(({ time }) => time > 4.4),
+          )
+          .toBe(true);
+        const rows = await originalSamples(page);
+        const before = medianPeerOffset(rows, 0.15, 0.94);
+        const after = medianPeerOffset(rows, 3.18, 4.35);
+        const correction =
+          correctedTrack === "the lead"
+            ? -0.08
+            : correctedTrack === "the peer"
+              ? 0.08
+              : 0;
+        expect(Math.abs(before - 5)).toBeLessThan(0.1);
+        expect(Math.abs(after - (5 + correction))).toBeLessThan(0.025);
+        const seeks = await page.evaluate(
+          () => (window as ProbeWindow).peerSeeks ?? [],
+        );
+        expect(
+          seeks.filter(({ atMaster }) => atMaster >= 0.9 && atMaster < 4.4),
+        ).toHaveLength(correction === 0 ? 0 : 1);
+        expect(rows.every(({ leadRate }) => leadRate === 1)).toBe(true);
+        const peerRows = rows.filter(({ peerRate }) => peerRate !== null);
+        expect(peerRows.length).toBeGreaterThan(8);
+        expect(
+          peerRows.every(
+            ({ peerRate }) => peerRate! >= 0.9 && peerRate! <= 1.1,
+          ),
+        ).toBe(true);
+        expect(
+          peerRows
+            .filter(({ peerRate }) => peerRate !== 1)
+            .every(({ peerPreservesPitch }) => peerPreservesPitch === true),
+        ).toBe(true);
+        expect(
+          peerRows
+            .filter(({ time }) => time > 3.1 || correction === 0)
+            .every(({ peerRate }) => peerRate === 1),
+        ).toBe(true);
+      },
+      switchE2eProject,
+      (prefix) => smallSkipProject(prefix, correctedTrack),
+    );
+  });
+}
+
+test("seeking Original restores the sibling rate during skip recovery", async ({
+  page,
+}) => {
+  await withShareableProject(
+    async (projectPath) => {
+      await observeOriginal(page, 0.1);
+      await openProject(page, projectPath);
+      await setAudition(page, "raw");
+      await playButton(page).click();
+      await expect
+        .poll(async () => (await originalSamples(page)).at(-1)?.peerRate)
+        .toBe(1.1);
+      const first = (await originalSamples(page)).length;
+      await seekTo(page, 0);
+      await expect
+        .poll(async () =>
+          (await originalSamples(page))
+            .slice(first)
+            .some(({ time, peerRate }) => time < 0.7 && peerRate === 1),
+        )
+        .toBe(true);
+    },
+    switchE2eProject,
+    (prefix) => smallSkipProject(prefix, "the peer"),
+  );
+});
