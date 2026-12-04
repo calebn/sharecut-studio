@@ -645,10 +645,15 @@ class SessionSyncService:
             return self.store.claim_client(client_id)
 
     def remove_client(self, client_id: str, *, generation: int | None = None) -> None:
-        with operation(self._workspace()):
-            store = self._store_optional()
-            if store is not None and store.remove_client(client_id, generation=generation):
-                self._fanout_presence_after_commit()
+        from podcast_mcp.services.app import WorkspaceQuiescingError
+
+        try:
+            with operation(self._workspace()):
+                store = self._store_optional()
+                if store is not None and store.remove_client(client_id, generation=generation):
+                    self._fanout_presence_after_commit()
+        except WorkspaceQuiescingError:
+            return
 
     # --- Convenience builders (agent / CLI / play) ---
 

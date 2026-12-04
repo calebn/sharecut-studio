@@ -19,6 +19,7 @@ if TYPE_CHECKING:
         ReconciliationStatus,
     )
     from podcast_mcp.services.document.approval_warm import (
+        drain_approval_warm,
         queue_room_tone_pools,
         warm_in_background,
     )
@@ -382,6 +383,7 @@ __all__ = [
     "cross_process_bridge",
     "cross_process_lease",
     "describe_fields",
+    "drain_approval_warm",
     "insert_saved_segment",
     "parse_range",
     "plan_archive",
@@ -427,6 +429,7 @@ _MODULE_BY_NAME = {
     "run_comment_mutation_with_file_revisions": "comment",
     "cross_process_bridge": "cross_process_sync",
     "cross_process_lease": "cross_process_sync",
+    "drain_approval_warm": "approval_warm",
     "warm_in_background": "approval_warm",
     "queue_room_tone_pools": "approval_warm",
     "APPROVE_POOL_WAIT_SEC": "room_tone_wait",

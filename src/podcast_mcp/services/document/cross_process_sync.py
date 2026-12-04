@@ -17,11 +17,17 @@ import asyncio
 import contextlib
 import logging
 import threading
+import time
 from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.app import (
+    ProjectWorkspace,
+    WorkspaceQuiescingError,
+    is_workspace_admitting,
+    normalize_workspace_path,
+)
 from podcast_mcp.services.document_sync import (
     DocumentSyncService,
     document_db_path,
@@ -36,6 +42,7 @@ from podcast_mcp.services.session_sync import (
     session_server_seq_at,
     sync_db_path,
 )
+from podcast_mcp.util.progress import CancelledProgress
 from podcast_mcp.util.workspace_admission import WorkspaceRef, operation, project_ref
 
 log = logging.getLogger(__name__)
@@ -93,6 +100,7 @@ class _Plane:
 
 
 _STOP_JOIN_SEC = 1.0
+_DRAIN_CANCEL_STEP_SEC = 0.05
 
 
 class CrossProcessWatcher:
@@ -101,11 +109,16 @@ class CrossProcessWatcher:
     def __init__(self, ws: ProjectWorkspace, *, interval: float) -> None:
         project = ws.project
         self._project_path = ws.path
+        self._workspace_dir = normalize_workspace_path(project.workspace_path())
         self._workspace = project_ref(project)
         self._interval = interval
         self._stop = threading.Event()
-        self._start_lock = threading.Lock()
+        self._start_cond = threading.Condition()
+        self._starting = False
         self._started = False
+        self._exit_lock = threading.Lock()
+        self._on_exit: list[Callable[[], None]] = []
+        self._exited = False
         self._document: DocumentSyncService | None = None
         session = SessionSyncService(project)
         self.planes = (
@@ -128,29 +141,110 @@ class CrossProcessWatcher:
 
     def start(self) -> None:
         """Baseline both planes, then start polling. Idempotent; blocking (store reads)."""
-        with operation(self._workspace), self._start_lock:
-            if self._started:
+        with self._start_cond:
+            if (
+                self._started
+                or self._stop.is_set()
+                or not is_workspace_admitting(self._workspace_dir)
+            ):
                 return
-            for plane in self.planes:
-                plane.baseline()
-            self._thread.start()
-            self._started = True
+            self._starting = True
+        started = False
+        try:
+            with operation(self._workspace):
+                for plane in self.planes:
+                    if self._stop.is_set() or not is_workspace_admitting(self._workspace_dir):
+                        return
+                    plane.baseline()
+                with self._start_cond:
+                    if self._stop.is_set() or not is_workspace_admitting(self._workspace_dir):
+                        return
+                    self._thread.start()
+                    self._started = True
+                    started = True
+        finally:
+            with self._start_cond:
+                self._starting = False
+                self._start_cond.notify_all()
+            if not started and self._stop.is_set():
+                self.close_stores()
+                self._fire_exit_callbacks()
 
     def stop(self) -> None:
         """Ask the thread to exit after its current tick (non-blocking)."""
         self._stop.set()
 
+    def is_alive(self) -> bool:
+        """True while the polling thread is still running."""
+        return self._started and self._thread.is_alive()
+
+    def close_stores(self) -> None:
+        """Release cached service/store references held by this watcher."""
+        self._document = None
+
+    def add_exit_callback(self, callback: Callable[[], None]) -> None:
+        """Run ``callback`` once the watcher thread has exited (immediately if already dead)."""
+        run_now = False
+        with self._exit_lock:
+            if self._exited or (not self._starting and not self.is_alive()):
+                run_now = True
+            else:
+                self._on_exit.append(callback)
+        if run_now:
+            callback()
+
+    def _fire_exit_callbacks(self) -> None:
+        with self._exit_lock:
+            self._exited = True
+            callbacks = list(self._on_exit)
+            self._on_exit.clear()
+        for callback in callbacks:
+            with contextlib.suppress(Exception):
+                callback()
+
     def join(self, timeout: float | None = None) -> None:  # tests
         if self._started:
             self._thread.join(timeout)
 
+    def wait_stopped(
+        self, *, deadline: float, cancel_check: Callable[[], bool] | None = None
+    ) -> bool:
+        """Wait until ``start()`` and the polling thread have exited before ``deadline``."""
+        with self._start_cond:
+            while self._starting:
+                if cancel_check is not None and cancel_check():
+                    raise CancelledProgress("cancelled while draining cross-process watcher")
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return False
+                step = remaining if cancel_check is None else min(remaining, _DRAIN_CANCEL_STEP_SEC)
+                self._start_cond.wait(timeout=step)
+            started = self._started
+
+        if started:
+            while self._thread.is_alive():
+                if cancel_check is not None and cancel_check():
+                    raise CancelledProgress("cancelled while draining cross-process watcher")
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return False
+                step = remaining if cancel_check is None else min(remaining, _DRAIN_CANCEL_STEP_SEC)
+                self._thread.join(timeout=step)
+        return not self.is_alive()
+
     def tick(self) -> None:
+        if self._stop.is_set() or not is_workspace_admitting(self._workspace_dir):
+            return
         hub = get_hub()
         if all(hub.listener_count(plane.hub_key) == 0 for plane in self.planes):
             return  # nothing subscribed (e.g. a socket between unsubscribe and release)
         for plane in self.planes:
+            if self._stop.is_set() or not is_workspace_admitting(self._workspace_dir):
+                return
             try:
                 plane.poll()
+            except WorkspaceQuiescingError:
+                return
             except Exception:
                 log.warning(
                     "Cross-process %s sync failed for %s; tabs fall back to the sanity poll",
@@ -166,8 +260,12 @@ class CrossProcessWatcher:
             return self._document.publish_cross_process_head(after)
 
     def _run(self) -> None:
-        while not self._stop.wait(self._interval):
-            self.tick()
+        try:
+            while not self._stop.wait(self._interval):
+                self.tick()
+        finally:
+            self.close_stores()
+            self._fire_exit_callbacks()
 
 
 @dataclass
@@ -201,6 +299,7 @@ class CrossProcessBridge:
         self._interval = interval
         self._lock = threading.Lock()
         self._entries: dict[str, _Entry] = {}
+        self._detached: list[_Entry] = []
 
     def acquire(self, ws: ProjectWorkspace) -> CrossProcessLease:
         """Lease the watcher for ``ws`` (starting it on first use). Blocking: call from a
@@ -211,8 +310,17 @@ class CrossProcessBridge:
         watcher: CrossProcessWatcher | None = None
         retired: _Entry | None = None
         try:
-            key = str(ws.project.workspace_path())
+            workspace_dir = ws.project.workspace_path()
+            key = str(workspace_dir)
+            if not is_workspace_admitting(workspace_dir):
+                log.debug("Refusing cross-process watcher acquire while %s is quiescing", ws.path)
+                return CrossProcessLease(None, key, None)
             with operation(project_ref(ws.project)) as workspace, self._lock:
+                if not is_workspace_admitting(workspace_dir):
+                    log.debug(
+                        "Refusing cross-process watcher acquire while %s is quiescing", ws.path
+                    )
+                    return CrossProcessLease(None, key, None)
                 entry = self._entries.get(key)
                 if entry is not None and entry.workspace != workspace:
                     retired = self._entries.pop(key)
@@ -237,6 +345,11 @@ class CrossProcessBridge:
                 entry.refs += 1
                 watcher = entry.watcher
             watcher.start()
+        except WorkspaceQuiescingError:
+            log.debug("Cross-process watcher acquire deferred while %s is quiescing", ws.path)
+            if key is not None and watcher is not None:
+                self.release(key, watcher)
+            return CrossProcessLease(None, key or "", None)
         except Exception:
             log.warning(
                 "Could not watch %s for cross-process writes; tabs fall back to the sanity poll",
@@ -249,6 +362,7 @@ class CrossProcessBridge:
         finally:
             if retired is not None:
                 retired.watcher.join(timeout=_STOP_JOIN_SEC)
+                retired.watcher.close_stores()
                 retired.cache_pin.release()
         return CrossProcessLease(self, key, watcher)
 
@@ -264,7 +378,68 @@ class CrossProcessBridge:
             del self._entries[key]
         watcher.stop()
         watcher.join()
+        watcher.close_stores()
         entry.cache_pin.release()
+
+    def drain_workspace(
+        self,
+        key: str,
+        *,
+        deadline: float,
+        cancel_check: Callable[[], bool] | None = None,
+    ) -> bool:
+        """Stop the watcher for ``key``, wait until dead before ``deadline``, then release its pin."""
+        target = normalize_workspace_path(key)
+        matching: list[_Entry] = []
+        with self._lock:
+            for entry_key in list(self._entries):
+                if entry_key == key or normalize_workspace_path(entry_key) == target:
+                    matching.append(self._entries.pop(entry_key))
+            for entry in list(self._detached):
+                if entry.watcher._workspace_dir == target:
+                    matching.append(entry)
+        if not matching:
+            return True
+
+        for entry in matching:
+            entry.watcher.stop()
+
+        def _register_detached_cleanup(detached_entry: _Entry) -> None:
+            with self._lock:
+                if detached_entry not in self._detached:
+                    self._detached.append(detached_entry)
+
+            def _cleanup() -> None:
+                detached_entry.watcher.close_stores()
+                detached_entry.cache_pin.release()
+                with self._lock, contextlib.suppress(ValueError):
+                    self._detached.remove(detached_entry)
+
+            detached_entry.watcher.add_exit_callback(_cleanup)
+
+        all_stopped = True
+        for index, entry in enumerate(matching):
+            try:
+                stopped = entry.watcher.wait_stopped(deadline=deadline, cancel_check=cancel_check)
+            except CancelledProgress:
+                for pending in matching[index:]:
+                    if pending.watcher.is_alive():
+                        _register_detached_cleanup(pending)
+                    else:
+                        pending.watcher.close_stores()
+                        pending.cache_pin.release()
+                        with self._lock, contextlib.suppress(ValueError):
+                            self._detached.remove(pending)
+                raise
+            if not stopped or entry.watcher.is_alive():
+                all_stopped = False
+                _register_detached_cleanup(entry)
+                continue
+            entry.watcher.close_stores()
+            entry.cache_pin.release()
+            with self._lock, contextlib.suppress(ValueError):
+                self._detached.remove(entry)
+        return all_stopped
 
     def stop_workspace(self, key: str) -> None:
         """Stop the watcher of one workspace whatever its leases; their later releases are no-ops."""
@@ -275,6 +450,7 @@ class CrossProcessBridge:
         entry.watcher.stop()
         # A tick may be waiting on a lock the caller holds; give up the wait rather than deadlock.
         entry.watcher.join(timeout=_STOP_JOIN_SEC)
+        entry.watcher.close_stores()
         entry.cache_pin.release()
 
     def watching(self, key: str) -> bool:
@@ -284,11 +460,15 @@ class CrossProcessBridge:
     def stop_all(self) -> None:
         with self._lock:
             entries = list(self._entries.values())
+            detached = list(self._detached)
             self._entries.clear()
-        for entry in entries:
+            self._detached.clear()
+        combined = [*entries, *detached]
+        for entry in combined:
             entry.watcher.stop()
-        for entry in entries:
+        for entry in combined:
             entry.watcher.join()
+            entry.watcher.close_stores()
             entry.cache_pin.release()
 
 

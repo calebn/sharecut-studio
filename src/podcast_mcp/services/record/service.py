@@ -6,20 +6,30 @@ import itertools
 import sqlite3
 import threading
 import time
+import weakref
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
+from pathlib import Path
 from typing import Any
 
 from typing_extensions import TypedDict
 
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.project.io import open_project
+from podcast_mcp.services.app import (
+    QuiesceOutcome,
+    QuiesceRefused,
+    assert_workspace_admitted,
+    normalize_workspace_path,
+)
 from podcast_mcp.services.collaboration import (
     SHARE_KIND_RECORD,
     drop_absolute_path_strings,
+    get_share_registry,
     is_live_record_role,
     list_usable_shares,
+    share_is_usable,
 )
 from podcast_mcp.services.record.commands import (
     COMMAND_TYPES,
@@ -37,7 +47,10 @@ from podcast_mcp.services.record.live_comments import (
     live_comment_store_for,
     upsert_live_comment,
 )
-from podcast_mcp.services.record.participants import RecordParticipantStore
+from podcast_mcp.services.record.participants import (
+    RecordParticipantStore,
+    close_participant_stores_under,
+)
 from podcast_mcp.services.record.reducer import (
     RecordStateError,
     RoomFullError,
@@ -71,9 +84,11 @@ from podcast_mcp.services.session_sync import (
     drop_cached_stores_for_tests,
     get_hub,
     sync_db_path,
+    wait_store_operations_idle,
 )
 from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.progress import CancelledProgress
 from podcast_mcp.util.workspace_admission import operation, project_ref
 
 
@@ -90,6 +105,7 @@ _SEQ = itertools.count(1)
 RECORD_WS_COMMAND_TYPES: frozenset[str] = COMMAND_TYPES | {"Signal"}
 _STORE_LOCK = threading.Lock()
 _AUTHORITIES: dict[str, tuple[threading.RLock, set[tuple[str, str]]]] = {}
+_LIVE_SERVICES: dict[str, weakref.WeakSet[RecordSessionService]] = {}
 _SID_CACHE: BoundedCache[str, tuple[float, str | None]] = BoundedCache(256)
 
 
@@ -159,6 +175,7 @@ def reset_record_runtime_for_tests() -> None:
         drop_cached_stores_for_tests(kind=kind, variant=variant)
     with _STORE_LOCK:
         _AUTHORITIES.clear()
+        _LIVE_SERVICES.clear()
 
 
 def next_record_client_seq() -> int:
@@ -192,7 +209,93 @@ def forget_workspace_runtime(workspace: str) -> None:
     _SID_CACHE.pop(workspace)
     with _STORE_LOCK:
         _AUTHORITIES.pop(workspace, None)
+        _LIVE_SERVICES.pop(workspace, None)
     clear_connections_for_hub(f"record:{workspace}")
+
+
+def _hub_has_live_connections(hub_key: str) -> bool:
+    prefix = f"{hub_key}:"
+    with _CONN_LOCK:
+        if _HOST_CONNS.get(hub_key):
+            return True
+        if any(key.startswith(prefix) for key in _CONNECTIONS):
+            return True
+        return any(room[0] == hub_key and ids for room, ids in _WATCHERS.items())
+
+
+def _has_active_record_room(
+    workspace_path: Path, raw_key: str, services: list[RecordSessionService]
+) -> bool:
+    keys = {raw_key, str(workspace_path)}
+    for key in keys:
+        if _hub_has_live_connections(f"record:{key}"):
+            return True
+        _SID_CACHE.pop(key)
+    for svc in services:
+        if RecordSessionService.active_session_id(svc.project):
+            return True
+    registry = get_share_registry()
+    for key in keys:
+        for row in registry.list_active_for_workspace(key):
+            if (
+                str(row.get("kind") or "") == SHARE_KIND_RECORD
+                and is_live_record_role(row.get("role"))
+                and share_is_usable(row)
+                and str(row.get("session_id") or "")
+            ):
+                return True
+    return False
+
+
+def drain_workspace_runtime(
+    workspace_key: str,
+    *,
+    deadline: float,
+    cancel_check: Callable[[], bool] | None = None,
+) -> bool:
+    """Refuse if a recording room is active; otherwise close idle record handles and clear caches."""
+    if cancel_check is not None and cancel_check():
+        raise CancelledProgress("cancelled while draining record runtime")
+    workspace_path = normalize_workspace_path(workspace_key)
+    normalized_key = str(workspace_path)
+
+    with _STORE_LOCK:
+        matched_keys = [
+            key
+            for key in list(_LIVE_SERVICES)
+            if key == workspace_key or normalize_workspace_path(key) == workspace_path
+        ]
+        services: list[RecordSessionService] = []
+        for key in matched_keys:
+            services.extend(list(_LIVE_SERVICES.get(key, ())))
+
+    if _has_active_record_room(workspace_path, workspace_key, services):
+        raise QuiesceRefused(
+            "A recording room is open for this episode.",
+            code="move_room_open",
+            outcome=QuiesceOutcome.REFUSED,
+            retryable=False,
+        )
+
+    if not wait_store_operations_idle(workspace_path, deadline=deadline, cancel_check=cancel_check):
+        return False
+
+    close_participant_stores_under(workspace_path)
+    for svc in services:
+        svc._participants.close()
+
+    keys_to_drop = {workspace_key, normalized_key, *matched_keys}
+    with _STORE_LOCK:
+        for key in list(_AUTHORITIES):
+            if key in keys_to_drop or normalize_workspace_path(key) == workspace_path:
+                _AUTHORITIES.pop(key, None)
+        for key in list(_LIVE_SERVICES):
+            if key in keys_to_drop or normalize_workspace_path(key) == workspace_path:
+                _LIVE_SERVICES.pop(key, None)
+    for key in keys_to_drop:
+        _SID_CACHE.pop(key)
+        clear_connections_for_hub(f"record:{key}")
+    return True
 
 
 def claim_connection(participant_id: str, connection_id: str, *, hub_key: str) -> None:
@@ -434,6 +537,7 @@ def begin_record_session(
 
     ``target`` is where the session lands (default: the end of the episode).
     """
+    assert_workspace_admitted(project.workspace_path())
     with operation(project_ref(project)):
         room_target = parse_session_target(target)
         check_target_for_project(room_target, project)
@@ -481,6 +585,7 @@ def assert_no_open_take(project: EpisodeProject) -> None:
 
 class RecordSessionService:
     def __init__(self, project: EpisodeProject, *, session_id: str) -> None:
+        assert_workspace_admitted(project.workspace_path())
         self.project = project
         self.session_id = session_id
         with operation(project_ref(project)) as admitted:
@@ -490,6 +595,9 @@ class RecordSessionService:
             self._comments = live_comment_store_for(project)
             self._hub_key = record_hub_key(project)
             self._authority_lock, self._removed_ids = _authority_for(project)
+        key = _workspace_cache_key(project)
+        with _STORE_LOCK:
+            _LIVE_SERVICES.setdefault(key, weakref.WeakSet()).add(self)
 
     @staticmethod
     def active_session_id(project: EpisodeProject) -> str | None:
