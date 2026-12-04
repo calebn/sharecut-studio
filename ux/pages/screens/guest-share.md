@@ -25,7 +25,7 @@ The bar and the name hold still between the loading screen and the studio: the s
 | Before the script has loaded, on a link that has a named episode | The page itself carries the header bar with the name and a quiet "Loading…" under it, in the system's light or dark, with nothing else; when the script runs the same header is drawn again from the same name, so nothing moves and no frame is empty | "Loading <name>…" |
 | The link has answered with the episode's name (or the saved copy has it) | The header with the name and a quiet "Loading…" under it, at once; the grey blocks of the guest frame from 300 ms | "Loading <name>…" |
 | The name is not known yet (a link the page does not name: a link that does not open, whether unknown, malformed, turned off, expired or of the wrong kind; a restricted link; or an episode with no name) | Nothing for 300 ms, then the header bar with one grey block where the name goes, and the grey blocks; no words | "Loading the episode…" |
-| Still waiting at 4 s, counted from the first screen | "Still loading…" and **Retry** under the blocks | the same line |
+| Still waiting at 4 s, counted from navigation when the page names the episode before the script runs, and from the first loading screen otherwise | "Still loading…" and **Retry** under the blocks once the script runs | the same line |
 
 The page names the episode only where the browser tab already does. A link that does not open (unknown, malformed, turned off, expired or of the wrong kind), a restricted link and an episode with no name show a blank page until the script runs.
 
