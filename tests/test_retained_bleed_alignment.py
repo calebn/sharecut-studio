@@ -13,6 +13,7 @@ from podcast_mcp.models import (
     Clip,
     EpisodeProject,
     MediaAsset,
+    RetainedBleedAlignmentDecision,
     Track,
     TrackRole,
     Transcript,
@@ -1662,10 +1663,7 @@ def test_a_manual_fade_on_a_clip_ending_at_the_trim_edge_is_kept(tmp_path: Path)
     assert kept.fade_out_ms == 400
 
 
-@pytest.mark.parametrize("foreign_placement", ["none", "skipped", "played", "straddles"])
-def test_local_alignment_foreign_attribution_uses_playable_recording(
-    tmp_path: Path, foreign_placement: str
-) -> None:
+def _direct_phrase_with_timing_skip(tmp_path: Path) -> EpisodeProject:
     project = _episode(tmp_path)
     direct_path = tmp_path / "raw" / "direct.wav"
     samples = _read(direct_path)
@@ -1690,6 +1688,15 @@ def test_local_alignment_foreign_attribution_uses_playable_recording(
     for word in words[1:]:
         word.start += 0.08
         word.end += 0.08
+    return project
+
+
+@pytest.mark.parametrize("foreign_placement", ["none", "skipped", "played", "straddles"])
+def test_local_alignment_foreign_attribution_uses_playable_recording(
+    tmp_path: Path, foreign_placement: str
+) -> None:
+    project = _direct_phrase_with_timing_skip(tmp_path)
+    words = project.transcripts[0].words
     if foreign_placement != "none":
         start, end = {
             "skipped": (2.16, 2.22),
@@ -1714,3 +1721,51 @@ def test_local_alignment_foreign_attribution_uses_playable_recording(
             ]
             == 1
         )
+
+
+@pytest.mark.parametrize("mode", ["manual", "declined"])
+@pytest.mark.parametrize(
+    ("start", "end", "holds"),
+    [(2.16, 2.22, False), (2.24, 2.27, True), (2.22, 2.24, True)],
+    ids=["skipped", "played", "straddles"],
+)
+def test_saved_choice_holds_only_on_playable_source(
+    tmp_path: Path, mode: str, start: float, end: float, holds: bool
+) -> None:
+    project = _direct_phrase_with_timing_skip(tmp_path)
+    choice = RetainedBleedAlignmentDecision.model_validate(
+        {
+            "id": "saved-timing-choice",
+            "direct_track_id": "direct",
+            "bleed_track_id": "uncertain",
+            "start_s": start,
+            "end_s": end,
+            "mode": mode,
+            "previous_timeline_start": start,
+            "timeline_start": start,
+        }
+    )
+    project.editorial.retained_bleed_alignments.append(choice)
+    defaults = load_defaults()
+    plan = _api().plan_retained_bleed_alignment(
+        project, start_sec=0.8, end_sec=3.5, defaults=defaults
+    )
+    if holds:
+        assert plan.proposals == ()
+        assert {"track_id": "direct", "reason": f"saved_{mode}_decision"} in plan.skipped
+        return
+
+    (proposal,) = plan.proposals
+    assert proposal.offset_sec == pytest.approx(-0.15, abs=0.002)
+    assert (
+        _api().apply_retained_bleed_alignment(project, plan, defaults=defaults)["applied_count"]
+        == 1
+    )
+    reopened = EpisodeProject.model_validate(project.model_dump(by_alias=True))
+    assert reopened.editorial.retained_bleed_alignments[0] == choice
+    assert all(
+        source_end <= 2.15 or source_start >= 2.23
+        for clip in reopened.clips
+        if clip.track_id == "direct"
+        for source_start, source_end, _ in clip.virtual_pieces()
+    )

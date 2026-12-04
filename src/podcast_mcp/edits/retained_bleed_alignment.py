@@ -567,8 +567,8 @@ def plan_retained_bleed_alignment(
         if direct_track.muted:
             skip(direct_id, "saved_mix_mute")
             return None
-        mapped_seed = clip_timeline_overlap_to_source(clip, seed_start, seed_end)
-        if mapped_seed is None:
+        played_seed = map_timeline_spans_over_clips([clip], [(seed_start, seed_end)], merge_gap=0.0)
+        if not played_seed:
             return None
         media_key = _recording_key(project, direct_id, clip.source_id)
         decisions = [
@@ -581,8 +581,7 @@ def plan_retained_bleed_alignment(
                 else _recording_key(project, d.direct_track_id, d.source_id)
             )
             == media_key
-            and d.start_s < float(mapped_seed[1])
-            and d.end_s > float(mapped_seed[0])
+            and any(d.start_s < end and d.end_s > start for start, end in played_seed)
         ]
         locked = next((d for d in decisions if d.mode != "auto"), None)
         if locked is not None:
