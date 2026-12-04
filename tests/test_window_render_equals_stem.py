@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import shutil
 import wave
 from pathlib import Path
 
@@ -313,6 +314,52 @@ def test_window_edge_inside_a_stored_fill_ramp_plays_the_stems_samples(
     )
     first, last = (round(edge * rate) for edge in window)
     np.testing.assert_array_equal(segment, stem[first:last])
+
+
+@pytest.mark.parametrize(
+    ("rate", "window"),
+    [(48_000, (3.0025, 4.0025)), (44_100, (3.9975, 4.9975))],
+    ids=["48k-opens-in-fill-ramp", "44k-ends-in-fill-ramp"],
+)
+def test_filled_mute_window_plays_with_a_distinct_recording_outside_it(
+    tmp_path: Path, rate: int, window: tuple[float, float]
+) -> None:
+    engine = FFmpegEngine()
+    if not engine.check_available()[0]:
+        pytest.skip("ffmpeg not available")
+    project = _filled_mute_project(tmp_path, rate)
+    other = tmp_path / "raw" / "other.wav"
+    shutil.copyfile(tmp_path / "raw" / "host.wav", other)
+    project.sources = [
+        SourceRecording(id="other", path="raw/other.wav", speaker="Host", duration_sec=40.0)
+    ]
+    project.timeline.clips.append(
+        Clip(
+            id="later",
+            track_id="host",
+            source_id="other",
+            source_start=2.0,
+            source_end=3.0,
+            timeline_start=10.0,
+        )
+    )
+    project.timeline.duration_sec = 11.0
+    stem_path = tmp_path / "stem.wav"
+    render_track_from_timeline(project, project.tracks[0], stem_path, {}, engine=engine)
+    first, last = (delay_frames(edge, rate) for edge in window)
+    expected = _read_pcm(stem_path)[first:last]
+    assert len(expected) == last - first
+
+    segment = render_track_segment(
+        project, "host", *window, tmp_path / "segment.wav", {}, engine=engine
+    )
+    np.testing.assert_array_equal(_read_pcm(segment), expected)
+
+    other.unlink()
+    without_other = render_track_segment(
+        project, "host", *window, tmp_path / "missing-other.wav", {}, engine=engine
+    )
+    np.testing.assert_array_equal(_read_pcm(without_other), expected)
 
 
 def _blended_pair_project(
