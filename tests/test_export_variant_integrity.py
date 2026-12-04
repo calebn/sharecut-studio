@@ -55,12 +55,18 @@ def done(client, path, job_id):
     return next(job for job in res.json()["jobs"] if job["id"] == job_id)
 
 
-def role_urls(ws):
+def role_urls(ws, *, follow_latest=False):
     version = ws.project.review.versions[-1].id
-    return {
-        role: f"/api/review/{create_share(ws.project, review_version_id=version, capabilities=capabilities_for_role(role))['token']}/daw/export"
-        for role in ("viewer", "commenter", "editor")
-    }
+    urls = {}
+    for role in ("viewer", "commenter", "editor"):
+        share = create_share(
+            ws.project,
+            review_version_id=version,
+            capabilities=capabilities_for_role(role),
+            follow_latest=follow_latest,
+        )
+        urls[role] = f"/api/review/{share['token']}/daw/export"
+    return urls
 
 
 def test_variant_route_round_trip_and_authority(prepared, monkeypatch):
@@ -421,10 +427,12 @@ def test_cache_hit_reports_current_request_edit_head(prepared):
 
 
 @pytest.mark.parametrize("rename_track", [False, True], ids=["comment-only", "mixed-edit"])
-def test_guest_comment_during_variant_export(prepared, monkeypatch, rename_track):
+def test_follow_latest_guest_comment_during_variant_export(prepared, monkeypatch, rename_track):
     ws, engine, _ = prepared
     _seed_canonical_outputs(ws)
-    comment_url = role_urls(ws)["commenter"].removesuffix("/daw/export") + "/comments"
+    comment_url = (
+        role_urls(ws, follow_latest=True)["commenter"].removesuffix("/daw/export") + "/comments"
+    )
     ws = ProjectWorkspace.open(ws.path)
     generation_head = ws.project.history.edit_head_id()
     export_audio = engine.export_audio

@@ -1768,7 +1768,7 @@ def test_namespace_sync_failure_preserves_saved_authority_and_retries(
     ("loopback_page", "local"),
     [(True, True), (False, False)],
 )
-def test_share_manifest_hands_loopback_pages_local_chunk_urls(
+def test_live_share_manifest_hands_loopback_pages_local_chunk_urls(
     workspace, monkeypatch, fast_encode, loopback_page, local
 ):
     from podcast_mcp.services.collaboration import share
@@ -1780,7 +1780,9 @@ def test_share_manifest_hands_loopback_pages_local_chunk_urls(
     ws.save()
     probes = []
     monkeypatch.setattr(
-        share, "require_share_cap", lambda *_: ({"capabilities": ["play", "view"]}, ws)
+        share,
+        "require_share_cap",
+        lambda *_: ({"capabilities": ["play", "view"], "follow_latest": True}, ws),
     )
     monkeypatch.setattr(
         "podcast_mcp.services.media.presigned_proxy_urls",
@@ -1812,7 +1814,7 @@ def test_share_manifest_hands_loopback_pages_local_chunk_urls(
 
 
 @pytest.mark.parametrize("probe_status", ["ok", "blocked", "unknown"])
-def test_share_cors_fallback_preserves_current_complete_restore_generation(
+def test_live_share_cors_fallback_preserves_current_complete_restore_generation(
     workspace, monkeypatch, fast_encode, probe_status
 ):
     from podcast_mcp.services.collaboration import share
@@ -1826,7 +1828,9 @@ def test_share_cors_fallback_preserves_current_complete_restore_generation(
     saved = ws.path.read_bytes()
     probes = []
     monkeypatch.setattr(
-        share, "require_share_cap", lambda *_: ({"capabilities": ["play", "view"]}, ws)
+        share,
+        "require_share_cap",
+        lambda *_: ({"capabilities": ["play", "view"], "follow_latest": True}, ws),
     )
     monkeypatch.setattr(
         "podcast_mcp.services.media.presigned_proxy_urls",
