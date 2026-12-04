@@ -504,7 +504,7 @@ Decision (owner): `SystemIcon` stroke 2.1. Lucide draws on a 24 grid, so the 1.7
 | Replace / Insert | `replace` / `between-horizontal-start` | Enter (primary) | Swipe right | Pickup and session suggestions in Review and Edit |
 | Approve | `check` (word "Looks right" or "Use clip") | Enter (primary) | Swipe right | Check rows (align move, unsure word, transcript check), clip ideas in Deliver |
 | Resolve | `message-square-check` | Enter (primary on a comment) | Swipe right | Decision card (comment), queue rows |
-| Later | `chevron-down` | Tab or ↓ (moves on without deciding) | Swipe up | Decision card, Review dock |
+| Later | `chevron-down` | ↓ (moves on without deciding) | Swipe up | Decision card, Review dock |
 | Next / Previous of the same kind | none | Tab / Shift+Tab (↓/↑ in the queue) | Swipe up / down on the card | Review queue, Edit after a cut (next occurrence), Fix text (next unsure word) |
 | Apply to all like this | the verb's icon with a count | Shift+Enter | Group header button | Queue group bulk, Find "Cut all", toast "Cut all" |
 | Split | `square-split-horizontal` | S or Mod+K at playhead; Alt-click at pointer | Dock "Split" with nothing selected | Action bar (range, clip), playhead menu, phone dock |
@@ -678,7 +678,7 @@ Every place the specs disagreed or collided with each other or with themselves. 
 |---|---|---|---|
 | K1 | Mod+1..5: E has Prepare = 1, Record = 2 | Record = 1, Prepare = 2, then Edit 3, Review 4, Deliver 5 | Stage order (1.1). Edit, Review and Deliver keep their keys |
 | K2 | Enter: E has Enter accept a suggestion and Enter select a focused clip. D has the primary verb. R has Enter on the Record button | Enter is the primary of the selected object. On a focused, unselected object it selects. In a field it commits. On the focused Record button it opens Keep/Stop | One rule ("do the default for what you're on") covers all four |
-| K3 | J/K/L: E has shuttle. D has J/K next and previous and L Later | J/K/L are shuttle everywhere. Review moves with ↓/↑ or Tab/Shift+Tab. Later is Tab or ↓ | The Player persists across stages, so its keys must too. Later is "next without deciding" |
+| K3 | J/K/L: E has shuttle. D has J/K next and previous and L Later | J/K/L are shuttle everywhere. Review moves with ↓/↑ or Tab/Shift+Tab. Later is ↓ | The Player persists across stages, so its keys must too. Later is "next without deciding" |
 | K4 | C: today it is Blade, E makes it Comment, R uses M for Marker and N for notes | C is Comment everywhere: marker, note, reply | A marker is a comment without text. Reply is commenting on a comment |
 | K5 | B: E moves Blade to B, while A/B uses B for "after" | The Blade tool is removed. B is "after". Alt-click splits at the pointer | Removes a mode (E removed modes from the Script for the same reason) and frees B |
 | K6 | O (E: hold to hear the original) next to A/B | Hold A with no suggestion selected (a clip, word, seam or track selection still counts as none) plays the original and returns on release. O is unused | One audition control |
