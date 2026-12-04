@@ -29,7 +29,6 @@ P = ParamSpec("P")
 T = TypeVar("T")
 _DEFAULT_TIMEOUT = 30.0
 _CURRENT = threading.local()
-_LOCAL_APP_DATA = uuid.UUID("f1b32785-6fba-4fcf-9d55-7b8e7f157091")
 
 
 @dataclass(frozen=True)
@@ -75,23 +74,31 @@ def _unavailable() -> WorkspaceAuthorityError:
 
 
 def _windows_account_dir() -> Path:
-    output = ctypes.c_void_p()
-    folder_id = (ctypes.c_ubyte * 16).from_buffer_copy(_LOCAL_APP_DATA.bytes_le)
     win_dll = getattr(ctypes, "WinDLL")  # noqa: B009 - available only on Windows
-    shell32 = win_dll("shell32")
-    lookup = shell32.SHGetKnownFolderPath
-    lookup.argtypes = (ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p)
-    lookup.restype = ctypes.c_long
-    free = win_dll("ole32").CoTaskMemFree
-    free.argtypes = (ctypes.c_void_p,)
-    free.restype = None
+    kernel = win_dll("kernel32", use_last_error=True)
+    current = kernel.GetCurrentProcess
+    current.argtypes = ()
+    current.restype = ctypes.c_void_p
+    close = kernel.CloseHandle
+    close.argtypes = (ctypes.c_void_p,)
+    close.restype = ctypes.c_int
+    open_token = win_dll("advapi32", use_last_error=True).OpenProcessToken
+    open_token.argtypes = (ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p)
+    open_token.restype = ctypes.c_int
+    lookup = win_dll("userenv", use_last_error=True).GetUserProfileDirectoryW
+    lookup.argtypes = (ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_void_p)
+    lookup.restype = ctypes.c_int
+    token = ctypes.c_void_p()
+    if not open_token(current(), 0x0008, ctypes.byref(token)):  # TOKEN_QUERY
+        raise _unavailable()
     try:
-        if lookup(ctypes.byref(folder_id), 0, None, ctypes.byref(output)) or not output.value:
+        profile = ctypes.create_unicode_buffer(32768)
+        length = ctypes.c_uint32(len(profile))
+        if not lookup(token, profile, ctypes.byref(length)):
             raise _unavailable()
-        return Path(ctypes.wstring_at(output))
+        return Path(profile.value) / "AppData" / "Local"
     finally:
-        if output.value:
-            free(output)
+        close(token)
 
 
 def _windows_local_ntfs(path: Path) -> str:
@@ -118,14 +125,15 @@ def _windows_local_ntfs(path: Path) -> str:
     volume_name = kernel.GetVolumeNameForVolumeMountPointW
     volume_name.argtypes = (ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint32)
     volume_name.restype = ctypes.c_int
+    if path.drive.startswith("\\\\"):
+        raise _unavailable()
     while not path.exists() and path != path.parent:
         path = path.parent
     root = ctypes.create_unicode_buffer(32768)
     filesystem = ctypes.create_unicode_buffer(32)
     identifier = ctypes.create_unicode_buffer(128)
     if (
-        path.drive.startswith("\\\\")
-        or not volume_path(str(path), root, len(root))
+        not volume_path(str(path), root, len(root))
         or drive_type(root) != 3  # DRIVE_FIXED
         or not volume_information(root, None, 0, None, None, None, filesystem, len(filesystem))
         or filesystem.value.casefold() != "ntfs"
@@ -669,12 +677,13 @@ def exclusive_relocation(
     timeout: float = _DEFAULT_TIMEOUT,
     cancel_check: Callable[[], bool] | None = None,
 ) -> Iterator[RelocationOwnership]:
+    windows = host_platform.syscall_kernel() == "nt"
+    if windows and destination.drive.startswith("\\\\"):
+        raise _unavailable()
     target = _location(destination)
     if source.path == target:
         raise _unavailable()
-    if host_platform.syscall_kernel() == "nt" and (
-        _windows_local_ntfs(source.path) != _windows_local_ntfs(target)
-    ):
+    if windows and (_windows_local_ntfs(source.path) != _windows_local_ntfs(target)):
         raise _unavailable()
     with _exclusive_paths(
         tuple(sorted((source.path, target))), timeout=timeout, cancel_check=cancel_check

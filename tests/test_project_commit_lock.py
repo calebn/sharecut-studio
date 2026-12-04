@@ -36,7 +36,7 @@ from podcast_mcp.services.document_sync.service import (
 )
 from podcast_mcp.services.session_sync import SessionSyncService
 from podcast_mcp.services.session_sync.log import SyncStore
-from podcast_mcp.util import host_platform, project_state
+from podcast_mcp.util import host_platform, project_state, workspace_admission
 from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.file_locks import file_lock_holder_pid
 from podcast_mcp.util.progress import CancelledProgress
@@ -312,6 +312,93 @@ def test_exclusive_relocation_owner_reopens_only_original_instance(
         resumed.project.name = "Still writable"
         resumed.save()
         assert ProjectWorkspace.open(resumed.path, adopt=False).project.name == "Still writable"
+
+
+def test_windows_authority_profile_ignores_process_environment(tmp_path, monkeypatch):
+    if host_platform.syscall_kernel() != "nt":
+        pytest.skip("uses the Windows account token")
+    profile = workspace_admission._windows_account_dir()
+    assert profile.is_absolute()
+    for key in ("USERPROFILE", "HOME", "LOCALAPPDATA", "PODCAST_CONFIG_DIR"):
+        monkeypatch.setenv(key, str(tmp_path / key))
+    assert workspace_admission._windows_account_dir() == profile
+
+
+def test_workspace_alias_and_process_death_keep_one_authority(minimal_project, tmp_path):
+    source = ProjectWorkspace.open(minimal_project, adopt=False)
+    source_ref = source.project.workspace_ref
+    assert source_ref is not None
+    if host_platform.syscall_kernel() == "nt":
+        alias = minimal_project.parent.with_name(minimal_project.parent.name.swapcase())
+    else:
+        alias = tmp_path / "workspace-alias"
+        alias.symlink_to(minimal_project.parent, target_is_directory=True)
+    assert alias.samefile(minimal_project.parent)
+    with operation(alias) as alias_ref:
+        assert alias_ref == source_ref
+    root = workspace_admission._authority_root()
+    scope = workspace_admission._scope(source_ref.path)
+    gate = root / f"{scope}.gate"
+    lease = root / f"{scope}.lease"
+    before = gate.stat(), lease.stat()
+    rendering, finish_render = _CTX.Event(), _CTX.Event()
+    renderer = _CTX.Process(
+        target=_hold_workspace_render,
+        args=(str(alias / minimal_project.name), rendering, finish_render),
+    )
+    renderer.start()
+    try:
+        assert rendering.wait(20)
+        with (
+            pytest.raises(WorkspaceBusyError),
+            exclusive_relocation(source_ref, tmp_path / "destination", timeout=0.05),
+        ):
+            pytest.fail("the alias used a competing workspace authority")
+        renderer.terminate()
+        assert reap(renderer, 15)
+        assert renderer.exitcode not in (0, None)
+        with exclusive_relocation(source_ref, tmp_path / "destination", timeout=0.5):
+            assert os.path.samestat(gate.stat(), before[0])
+            assert os.path.samestat(lease.stat(), before[1])
+        with project_state.render_lock(source.project, timeout=0.5):
+            assert project_state.render_lock_held(source.project)
+    finally:
+        if renderer.is_alive():
+            finish_render.set()
+        assert reap(renderer, 15)
+
+
+def test_reverse_direction_relocation_uses_the_same_gate_order(minimal_project, tmp_path):
+    source = ProjectWorkspace.open(minimal_project, adopt=False)
+    other = ProjectWorkspace.create(tmp_path / "other", "Other")
+    source_ref, other_ref = source.project.workspace_ref, other.project.workspace_ref
+    assert source_ref is not None and other_ref is not None
+    refs = source_ref, other_ref
+    phases = [(_CTX.Event(), _CTX.Event(), _CTX.Event()) for _ in range(2)]
+    children = [
+        _CTX.Process(target=_drain_workspace, args=(left, right.path, *phase))
+        for left, right, phase in zip(refs, reversed(refs), phases, strict=True)
+    ]
+    try:
+        for child in children:
+            child.start()
+        assert all(waiting.wait(15) for waiting, _, _ in phases)
+        deadline = time.monotonic() + 10
+        while not any(owned.is_set() for _, owned, _ in phases):
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+        first = 0 if phases[0][1].is_set() else 1
+        second = 1 - first
+        assert not phases[second][1].is_set()
+        phases[first][2].set()
+        assert phases[second][1].wait(15)
+        phases[second][2].set()
+        assert all(reap(child, 15) and child.exitcode == 0 for child in children)
+    finally:
+        for (_, _, release), child in zip(phases, children, strict=True):
+            release.set()
+            if child.pid is not None:
+                assert reap(child, 15)
 
 
 def _fake_mp3(self, wav, mp3, *, bitrate_kbps):
