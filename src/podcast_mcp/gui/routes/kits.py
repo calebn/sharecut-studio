@@ -149,7 +149,9 @@ def kit_apply_route(body: KitApplyRequest, request: Request) -> dict[str, object
                     "The show kit changed since it was offered. Reload to see the latest.",
                     code="kit_changed",
                 )
-            report = submit_kit_apply(project_path, body.kit_id, client_id=body.client_id)
+            report = submit_kit_apply(
+                project_path, body.kit_id, kit_version=body.kit_version, client_id=body.client_id
+            )
         return dict(report.wire())
     except DocumentConflictError as exc:
         raise document_conflict_error(exc) from exc
