@@ -22,7 +22,7 @@ from podcast_mcp.edits.comments import comments_for_view
 from podcast_mcp.edits.pending_preview import DEFAULT_PAD_SEC, PendingPreviewSpan
 from podcast_mcp.engines.play_audit import premix_path
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
-from podcast_mcp.models.episode import ExactRangeTarget
+from podcast_mcp.models.episode import EpisodeProject, ExactRangeTarget
 from podcast_mcp.models.history import HISTORY_ROOT_ID, StepOwners
 from podcast_mcp.project.io import EPISODE_PROJECT_FILENAME, adopt_retired_entry_file, open_project
 from podcast_mcp.services.app import ProjectWorkspace
@@ -578,37 +578,42 @@ class ShareService:
         return RecordSessionService.active_session_id(project) == session_id
 
     @contextmanager
-    def _record_room_guard(self) -> Iterator[None]:
+    def _record_room_guard(self, project: EpisodeProject | None = None) -> Iterator[None]:
         """Serialize record room mint, restore and revoke on one project.
 
         The GUI server and the CLI or MCP are separate processes, and each mint revokes the
-        other's new room, so a thread lock alone leaves no usable link. The guard takes a
-        per-workspace thread lock, then ``room.lock`` across processes. Together they wait at
+        other's new room, so a thread lock alone leaves no usable link. After workspace
+        admission, the guard takes a per-workspace thread lock, then ``room.lock`` across
+        processes. Together the room locks wait at
         most ``RECORD_ROOM_LOCK_TIMEOUT_SEC``, then raise ``RecordRoomBusyError``. Re-entrant.
 
         Taken before the land guard and the project commit lock, because a land-first mint
         takes both while holding this guard.
         """
-        workspace = Path(self.ws.project.workspace_dir).resolve()
-        path = record_room_lock_path(workspace)
-        thread_lock = _room_thread_lock(workspace)
-        started = time.monotonic()
-        if not thread_lock.acquire(timeout=RECORD_ROOM_LOCK_TIMEOUT_SEC):
-            raise _room_busy(path, started)
-        try:
-            file_lock = shared_file_lock(path)
+        target_project = self.ws.project if project is None else project
+        with operation(project_ref(target_project)):
+            workspace = target_project.workspace_path()
+            path = record_room_lock_path(workspace)
+            thread_lock = _room_thread_lock(workspace)
+            started = time.monotonic()
+            if not thread_lock.acquire(timeout=RECORD_ROOM_LOCK_TIMEOUT_SEC):
+                raise _room_busy(path, started)
             try:
-                file_lock.acquire(
-                    timeout=max(0.0, RECORD_ROOM_LOCK_TIMEOUT_SEC - (time.monotonic() - started))
-                )
-            except Timeout as exc:
-                raise _room_busy(path, started) from exc
-            try:
-                yield
+                file_lock = shared_file_lock(path)
+                try:
+                    file_lock.acquire(
+                        timeout=max(
+                            0.0, RECORD_ROOM_LOCK_TIMEOUT_SEC - (time.monotonic() - started)
+                        )
+                    )
+                except Timeout as exc:
+                    raise _room_busy(path, started) from exc
+                try:
+                    yield
+                finally:
+                    file_lock.release()
             finally:
-                file_lock.release()
-        finally:
-            thread_lock.release()
+                thread_lock.release()
 
     def create_record_token(
         self,
@@ -675,7 +680,7 @@ class ShareService:
 
     def create_record_recovery_link(
         self,
-        project: Any | None = None,
+        project: EpisodeProject | None = None,
         *,
         session_id: str,
         participant_id: str,
@@ -696,10 +701,10 @@ class ShareService:
             raise CodedValueError(
                 "ttl_hours must be a positive integer.", code="expires_at_invalid"
             )
-        validate_recovery_eligibility(target_project, sid, pid)
         hours = DEFAULT_RECOVERY_TTL_HOURS if ttl_hours is None else int(ttl_hours)
         expires_at = (utc_now() + timedelta(hours=hours)).isoformat()
-        with self._record_room_guard():
+        with self._record_room_guard(target_project):
+            validate_recovery_eligibility(target_project, sid, pid)
             for existing in list_recovery_shares(target_project, sid, participant_id=pid):
                 if existing.get("token") and share_is_usable(existing):
                     return self._present_recovery_link(existing, public_base_url=public_base_url)
@@ -717,7 +722,7 @@ class ShareService:
 
     def revoke_record_recovery_link(
         self,
-        project: Any | None = None,
+        project: EpisodeProject | None = None,
         *,
         session_id: str,
         participant_id: str,
@@ -729,7 +734,7 @@ class ShareService:
         sid = parse_session_id(session_id)
         pid = parse_participant_id(participant_id)
         revoked: list[str] = []
-        with self._record_room_guard():
+        with self._record_room_guard(target_project):
             for row in list_recovery_shares(target_project, sid, participant_id=pid):
                 token = str(row.get("token") or "")
                 if not token or not share_is_usable(row):

@@ -204,10 +204,14 @@ Minting a new room **ends the previous one** when it can: after the new room and
 its `begin_record_session` succeed, every guest and producer token of earlier rooms
 is revoked, so an old link cannot admit anyone into today's room and shows the same
 dead-link cover. Revoking on mint does not purge land rollbacks or the land lock, so
-undo for takes already landed survives. Minting, restoring and revoking a room are
-serialized across processes on one project by a lock file
-(`artifacts/record/room.lock`), so two of them never interleave; a second caller
-waits up to 30 s, then is refused with `project_busy`. A review link that is live or
+undo for takes already landed survives. Minting, restoring and revoking a room enter
+workspace admission before taking the per-workspace room lock
+(`artifacts/record/room.lock`). This serializes the room operations across processes.
+A second caller waits for the room lock up to 30 s, then is refused with
+`project_busy`. A recovery link keeps the workspace pinned from the eligibility
+check through publication. Manual landing and upload auto-land keep their workspace
+lease through timeline work and the landing-origin sidecar. The late-land host
+response also holds that lease while assembling its conflict list. A review link that is live or
 restorable is not blocked by it; one already revoked or expired waits for the lock
 like any unknown token. Ending a room waits behind a land-first mint for up to 30 s,
 then answers `project_busy`, so the host retries. A record link that the share registry
