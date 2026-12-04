@@ -1,4 +1,10 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api/kits";
@@ -138,6 +144,35 @@ describe("KitEditorSheet", () => {
     expect(within(dialog).queryByText("Saves a new kit.")).toBeNull();
     await userEvent.type(within(dialog).getByLabelText("Name"), "Weekly");
     expect(within(dialog).getByText("Saves a new kit.")).toBeVisible();
+  });
+
+  it("shows what to add on Enter in an empty kit, then saves on Enter after adding a segment", async () => {
+    const { user, dialog } = await openSheet();
+    const name = within(dialog).getByLabelText("Name");
+    await user.type(name, "Weekly");
+    fireEvent.keyDown(name, { key: "Enter", isComposing: true });
+    expect(name).toHaveAccessibleDescription("Saves a new kit.");
+    await user.keyboard("{Enter}");
+
+    const guidance = within(dialog).getByText("Add at least one segment.");
+    expect(guidance).toHaveAttribute("role", "status");
+    expect(guidance).toBeVisible();
+    expect(name).toHaveAccessibleDescription("Add at least one segment.");
+    expect(name).toHaveFocus();
+    expect(
+      within(dialog).getByRole("button", { name: "Save kit" }),
+    ).toBeDisabled();
+    expect(saveKit).not.toHaveBeenCalled();
+
+    await add(user, "Cold open");
+    await user.click(name);
+    expect(name).toHaveAccessibleDescription("Saves a new kit.");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(saveKit).toHaveBeenCalledOnce());
+    expect(saveKit).toHaveBeenCalledWith({
+      name: "Weekly",
+      entries: [{ segment_id: HEALTHY.id, at: "start" }],
+    });
   });
 
   it("lists readable segments to add, hides the damaged one and says so", async () => {
