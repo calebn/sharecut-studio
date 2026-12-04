@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
+from podcast_mcp.engines import audibility_reuse
 from podcast_mcp.engines.align import load_mono_window
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.media_probe import probe_media
@@ -19,10 +20,11 @@ from podcast_mcp.engines.session_timeline import (
     clip_timeline_overlap_to_source,
 )
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.util.batch_scope import scoped_by_file, scoped_by_file_if_held, snapshot
+from podcast_mcp.util.batch_scope import scoped_by_file, scoped_by_file_if_held, snapshot, unscoped
 from podcast_mcp.util.binaries import in_process_identity, resolve_ffmpeg_pair
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.fingerprint import FileStamp, file_stamp
+from podcast_mcp.util.process import CalledProcessError
 from podcast_mcp.util.tracks import track_audio_path
 from podcast_mcp.util.wav import open_wav
 
@@ -188,6 +190,26 @@ def _calibrate_locality(from_rate: int, rate: int) -> tuple[int, int] | None:
 
 def load_mono_full(path: Path, *, sample_rate: int = 8000, ffmpeg: str | None = None) -> np.ndarray:
     return _decode_f32(path, sample_rate, ffmpeg, ffmpeg_mono_mean_layout(path))
+
+
+def load_published_stem_mono(path: Path, *, sample_rate: int) -> np.ndarray:
+    """Reuse unchanged PCM for a fresh published stem during a pipeline run."""
+    if not audibility_reuse.scope_active():
+        return load_mono_full(path, sample_rate=sample_rate)
+    try:
+        resolved = path.resolve(strict=True)
+        stamp = file_stamp(resolved)
+        layout = ffmpeg_mono_mean_layout(path)
+        decoder = (sample_rate, ffmpeg_build_id(), tuple(layout))
+    except (OSError, ValueError, RuntimeError, CalledProcessError):
+        return load_mono_full(path, sample_rate=sample_rate)
+
+    def decode() -> np.ndarray:
+        with unscoped():
+            return _decode_f32(path, sample_rate, None, layout)
+
+    samples = audibility_reuse.shared_stem_pcm(path, resolved, stamp, decoder, decode)
+    return samples if samples is not None else load_mono_full(path, sample_rate=sample_rate)
 
 
 def held_mono_full(path: Path, *, sample_rate: int = 8000) -> np.ndarray | None:

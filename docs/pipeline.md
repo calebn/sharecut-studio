@@ -691,6 +691,11 @@ track's raw source audio once for each required sample rate up front
 analysis. Each later cached window read is an in-memory NumPy slice. The
 `engines/pcm_cache.py::TrackRmsCache` applies the same pattern to processed
 stems; `analyze_gate_overreach` also caches raw-audio reads.
+
+Within one pipeline run, reconcile and precorrect can share the decoded PCM
+of a fresh published stem. The run holds up to 128 MiB of these samples in
+memory. A changed file stamp or decoder input gets a fresh read.
+
 A pause trim reads the speech-band level of every dialogue track around the pause. The
 band filter is an FFT, so `TrackAudioCache.band_levels` (`BandLevels`) makes the levels
 a 30 s block at a time, once per track and run, under a lock the candidates

@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import threading
+from collections import Counter
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -12,14 +14,19 @@ import pytest
 
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.transcript_precorrect import run_precorrect_transcript
-from podcast_mcp.engines import audio_audit
+from podcast_mcp.engines import audibility_reuse, audio_audit, ungated_audio
 from podcast_mcp.engines.analysis_policy import AnalysisPolicy
 from podcast_mcp.engines.audibility_reuse import audibility_run_scope, shared_rows
 from podcast_mcp.engines.audio_audit import build_reconciliation_caches, compute_word_audibility_map
+from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.lane_words import lane_transcripts
+from podcast_mcp.engines.play_audit import write_stem_hash
 from podcast_mcp.engines.transcript_reconcile import reconcile_transcript
 from podcast_mcp.models import Clip, EpisodeProject, Track, TrackRole, Transcript, TranscriptWord
 from podcast_mcp.models.episode import SourceRecording
+from podcast_mcp.util.batch_scope import batch_scope
+from podcast_mcp.util.progress import CancelledProgress
+from podcast_mcp.util.project_state import render_cancel_scope
 from test_transcript_reconcile import _echo_stem_project, _voice, _write_stem
 
 DEFAULTS = load_defaults()
@@ -182,6 +189,121 @@ def test_three_pipeline_consumers_build_the_map_once(tmp_path: Path, builds: lis
         _pipeline_consumers(project)
 
     assert builds == [None]
+
+
+@pytest.fixture
+def decoded_files(monkeypatch: pytest.MonkeyPatch) -> Counter[Path]:
+    decoded: Counter[Path] = Counter()
+    original = FFmpegEngine.decode_full_f32
+
+    def record(engine: FFmpegEngine, path: Path, **kwargs: Any) -> np.ndarray:
+        decoded[path] += 1
+        return original(engine, path, **kwargs)
+
+    monkeypatch.setattr(FFmpegEngine, "decode_full_f32", record)
+    return decoded
+
+
+def test_pipeline_consumers_decode_each_fresh_stem_once(
+    tmp_path: Path, decoded_files: Counter[Path]
+) -> None:
+    project = _echo_stem_project(tmp_path)
+    track_ids = ("host", "guest")
+    stems = [project.artifacts_dir() / "tracks" / f"{tid}.wav" for tid in track_ids]
+    for track_id in track_ids:
+        write_stem_hash(project, track_id, defaults=DEFAULTS)
+
+    with audibility_run_scope():
+        _pipeline_consumers(project)
+    assert [decoded_files[path] for path in stems] == [1, 1]
+
+    _pipeline_consumers(project)
+    assert [decoded_files[path] for path in stems] == [4, 4]
+
+
+def test_published_pcm_cannot_reuse_a_replacement_from_the_same_batch(
+    tmp_path: Path, decoded_files: Counter[Path]
+) -> None:
+    path = tmp_path / "stem.wav"
+    replacement = tmp_path / "replacement.wav"
+    _write_stem(path, np.full(800, 0.25))
+    _write_stem(replacement, np.full(800, -0.25))
+    stamp = path.stat()
+    os.utime(replacement, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    expected = ungated_audio.load_mono_full(replacement)
+
+    with batch_scope(), audibility_run_scope():
+        old = ungated_audio.load_mono_full(path)
+        np.testing.assert_array_equal(
+            ungated_audio.load_published_stem_mono(path, sample_rate=8000), old
+        )
+        replacement.replace(path)
+        assert (path.stat().st_mtime_ns, path.stat().st_size) == (stamp.st_mtime_ns, stamp.st_size)
+        for _ in range(2):
+            np.testing.assert_array_equal(
+                ungated_audio.load_published_stem_mono(path, sample_rate=8000), expected
+            )
+
+    assert decoded_files[path] == 3
+
+
+def test_published_pcm_budget_leaves_later_reads_uncached(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, decoded_files: Counter[Path]
+) -> None:
+    first, second = tmp_path / "first.wav", tmp_path / "second.wav"
+    for path in (first, second):
+        _write_stem(path, np.full(800, 0.25))
+    monkeypatch.setattr(audibility_reuse, "_STEM_PCM_BUDGET", 800 * 4)
+
+    with audibility_run_scope():
+        for _ in range(2):
+            for path in (first, second):
+                ungated_audio.load_published_stem_mono(path, sample_rate=8000)
+
+    assert decoded_files[first] == 1
+    assert decoded_files[second] == 2
+
+
+def test_published_pcm_with_unknown_decoder_reads_without_reuse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, decoded_files: Counter[Path]
+) -> None:
+    path = tmp_path / "stem.wav"
+    _write_stem(path, np.full(800, 0.25))
+
+    def missing_identity() -> tuple[object, ...]:
+        raise OSError("decoder identity unavailable")
+
+    monkeypatch.setattr(ungated_audio, "ffmpeg_build_id", missing_identity)
+    with audibility_run_scope():
+        first = ungated_audio.load_published_stem_mono(path, sample_rate=8000)
+        second = ungated_audio.load_published_stem_mono(path, sample_rate=8000)
+
+    np.testing.assert_array_equal(first, second)
+    assert decoded_files[path] == 2
+
+
+def test_cancelled_published_decode_does_not_supply_pcm_to_a_later_reader(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, decoded_files: Counter[Path]
+) -> None:
+    path = tmp_path / "stem.wav"
+    _write_stem(path, np.full(800, 0.25))
+
+    def cancel_decode(*args: Any, **kwargs: Any) -> np.ndarray:
+        raise CancelledProgress
+
+    with audibility_run_scope():
+        with monkeypatch.context() as patch_decode:
+            patch_decode.setattr(ungated_audio, "_decode_f32", cancel_decode)
+            with pytest.raises(CancelledProgress):
+                ungated_audio.load_published_stem_mono(path, sample_rate=8000)
+
+        first = ungated_audio.load_published_stem_mono(path, sample_rate=8000)
+        with render_cancel_scope(lambda: True), pytest.raises(CancelledProgress):
+            ungated_audio.load_published_stem_mono(path, sample_rate=8000)
+        second = ungated_audio.load_published_stem_mono(path, sample_rate=8000)
+
+    np.testing.assert_array_equal(first, second)
+    assert decoded_files[path] == 1
 
 
 def test_without_a_run_scope_every_consumer_builds(tmp_path: Path, builds: list) -> None:
