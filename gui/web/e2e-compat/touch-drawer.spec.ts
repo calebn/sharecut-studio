@@ -15,6 +15,7 @@ import {
   pointSheet,
 } from "../e2e/envelopeCreationEvidence";
 import { type Finger, newFinger, type Point } from "../e2e/finger";
+import { waitForSettledLayout } from "../e2e/inspectorResponsiveEvidence";
 import { layer } from "../e2e/lifecycleAudit";
 import {
   createRelocatedE2eProject,
@@ -240,9 +241,10 @@ async function holdOpen(page: Page, finger: Finger): Promise<Point> {
   }
   const at = await edgePoint(page);
   await finger.down(at);
-  await page.waitForTimeout(HOLD_MS);
-  await expect(chooser(page)).toHaveCount(1);
-  await page.waitForTimeout(200);
+  await expect(chooser(page)).toBeVisible();
+  await settleAnimations(chooser(page));
+  await waitForSettledLayout(page.locator(".timeline-scroll"));
+  await waitForSettledLayout(trimChip(page));
   return at;
 }
 
@@ -350,7 +352,7 @@ const CHIP_CASES: Record<
       await shot("1-chooser");
       const chip = await centerOfBox(trimChip(page));
       await finger.slide(chip, 8, 16);
-      await page.waitForTimeout(SETTLE_MS);
+      await page.clock.runFor(SETTLE_MS);
       await shot("2-armed");
       for (let k = 1; k <= 4; k += 1) {
         await finger.slide({ x: chip.x + 8 * k, y: chip.y + 1 }, 3, 16);
@@ -379,7 +381,7 @@ const CHIP_CASES: Record<
     async run(page, finger) {
       await holdOpen(page, finger);
       await finger.slide(await centerOfBox(trimChip(page)), 8, 16);
-      await page.waitForTimeout(SETTLE_MS);
+      await page.clock.runFor(SETTLE_MS);
       await finger.up();
       await page.waitForTimeout(600);
     },
@@ -390,7 +392,7 @@ const CHIP_CASES: Record<
       await holdOpen(page, finger);
       const chip = await centerOfBox(trimChip(page));
       await finger.slide(chip, 8, 16);
-      await page.waitForTimeout(HOLD_MS);
+      await page.clock.runFor(HOLD_MS);
       await finger.slide({ x: chip.x + 30, y: chip.y + 20 }, 6, 16);
       await finger.slide(chip, 6, 16);
       await finger.up();
@@ -405,6 +407,7 @@ async function chipCase(
   info: TestInfo,
 ): Promise<void> {
   const { moves, run } = CHIP_CASES[name];
+  await page.clock.install();
   const finger = await setUp(page, context, browserName);
   const commands = watchCommands(page);
   const before = await trimStartSec(page);
@@ -534,7 +537,7 @@ test("no grab while passing over chips or moving off the axis", async ({
     } else {
       const chip = await centerOfBox(trimChip(page));
       await finger.slide(chip, 8, 16);
-      await page.waitForTimeout(SETTLE_MS);
+      await page.clock.runFor(SETTLE_MS);
       await finger.slide({ x: chip.x + 4, y: chip.y - 70 }, 6, 16);
     }
     await finger.up();
@@ -543,7 +546,7 @@ test("no grab while passing over chips or moving off the axis", async ({
     // A tap on the dimmed timeline closes the chips with no change.
     await finger.down({ x: 300, y: 470 });
     await finger.up();
-    await page.waitForTimeout(400);
+    await expect(chooser(page)).toBeHidden();
     rows.push({
       variant,
       chips: centers.length,

@@ -226,11 +226,6 @@ async function frame(page: Page, info: TestInfo, name: string) {
   save(info, `${name}.png`, await page.screenshot());
 }
 
-async function hold(page: Page, finger: Finger, at: Point) {
-  await finger.down(at);
-  await page.waitForTimeout(HOLD_MS);
-}
-
 async function tap(page: Page, finger: Finger, at: Point) {
   await finger.tap(at);
   await page.waitForTimeout(600);
@@ -257,7 +252,7 @@ test("one finger moving never edits; a long-press arms, and the armed point drag
   const afterScroll = commands.map((c) => c.type);
 
   const from = await centerOf(page, envC);
-  await hold(page, finger, from);
+  await finger.down(from);
   await expect(armed(page)).toHaveCount(1);
   await frame(page, info, `grammar-arm-held-${browserName}`);
   // The drag locks to one axis once it is past a few px: along time first.
@@ -273,7 +268,7 @@ test("one finger moving never edits; a long-press arms, and the armed point drag
   expect(moved?.value).toBe(1);
   // A second long press drags it along level.
   const next = await centerOf(page, envC);
-  await hold(page, finger, next);
+  await finger.down(next);
   await expect(armed(page)).toHaveCount(1);
   await finger.slide({ x: next.x, y: next.y - 30 }, 8, 16);
   await finger.up();
@@ -370,7 +365,7 @@ test("a long-press arms a clip, which moves in time only, holds at its neighbour
   const gap = await showGap(page, guest);
   const from = onBody(gap);
   await expectClipAt(page, gap.clip, from);
-  await hold(page, finger, from);
+  await finger.down(from);
   await expect(page.locator(`${gap.clip} .clip-hit`)).toHaveAttribute(
     "data-hit-armed",
     "",
@@ -422,7 +417,6 @@ test("a second finger cancels an armed clip move", async ({
   const from = onBody(gap);
   await expectClipAt(page, gap.clip, from);
   await fingers.down(from);
-  await page.waitForTimeout(HOLD_MS);
   await expect(armed(page)).toHaveCount(1);
   await fingers.move({ x: from.x - 40, y: from.y });
   await expect(page.locator(`${gap.clip}.clip-moving`)).toHaveCount(1);
@@ -462,10 +456,11 @@ test("a long-press on empty space opens the create menu; Add volume point adds o
   const gap = await showGap(page, guest);
   const at = { x: gap.start - 5 * gap.pps, y: gap.y };
   await expectEmptyAt(page, at);
-  await hold(page, finger, at);
-  await finger.up();
   // The phone shell shows the create menu as a bottom Sheet of buttons.
   const menu = page.getByRole("dialog", { name: /^Create at / });
+  await finger.down(at);
+  await expect(menu).toBeVisible();
+  await finger.up();
   await expect(menu).toBeVisible();
   await frame(page, info, `grammar-create-menu-${browserName}`);
   const axe = ownsStudioAxe({ suite: "compat", engine: browserName })
@@ -562,12 +557,14 @@ test("a long-press past the last clip opens the create menu and selects no text"
     return style?.webkitUserSelect || style?.userSelect;
   }, pad);
   expect.soft(userSelect).toBe("none");
-  await hold(page, finger, pad);
-  await finger.up();
   // The lane's create menu, at the session's end (the fixture is 60 s).
-  await expect(
-    page.getByRole("dialog", { name: "Create at 01:00.000 · reference" }),
-  ).toBeVisible();
+  const menu = page.getByRole("dialog", {
+    name: "Create at 01:00.000 · reference",
+  });
+  await finger.down(pad);
+  await expect(menu).toBeVisible();
+  await finger.up();
+  await expect(menu).toBeVisible();
   const selected = await page.evaluate(
     () => window.getSelection()?.toString() ?? "",
   );
@@ -602,7 +599,7 @@ test("in a short viewport the create menu stays in view off the finger, and lift
   await page.waitForTimeout(300);
   const at = { x: gap.start - 5 * gap.pps, y };
   await expectEmptyAt(page, at);
-  await hold(page, finger, at);
+  await finger.down(at);
   const menu = page.getByRole("menu", { name: /^Create at / });
   await expect(menu).toBeVisible();
   const box = await menu.boundingBox();
@@ -719,7 +716,8 @@ async function measureCreateMenu(
   await expectBelowEnvelopeLine(page, guest.trackId, clear);
   const at = { x, y: clear };
   await expectEmptyAt(page, at);
-  await hold(page, finger, at);
+  await finger.down(at);
+  await page.clock.runFor(HOLD_MS);
   const measured = await page.evaluate(({ x, y: fy }) => {
     const menu = document.querySelector<HTMLElement>(".edit-create-menu");
     if (!menu) return null;
@@ -752,7 +750,7 @@ async function measureCreateMenu(
   }, at);
   await finger.up();
   await page.keyboard.press("Escape");
-  await page.waitForTimeout(250);
+  await expect(createMenu(page)).toBeHidden();
   return measured ? { rootPx, height, ...measured } : null;
 }
 
@@ -796,6 +794,7 @@ test("the create menu reaches every item and stays off the finger at every text 
   context,
   browserName,
 }, info) => {
+  await page.clock.install();
   const guest = await openWith(page, () => splitGuestLane(page), {
     width: 844,
     height: 390,
@@ -817,6 +816,7 @@ test("a create menu taller than 90% of the screen, with room beside the finger, 
   context,
   browserName,
 }, info) => {
+  await page.clock.install();
   const guest = await openWith(page, () => splitGuestLane(page), {
     width: 844,
     height: 390,
@@ -915,7 +915,6 @@ test("a second finger cancels an armed drag and the create menu", async ({
   const fingers = await twoFingers(context, page, browserName);
   const from = await centerOf(page, envC);
   await fingers.down(from);
-  await page.waitForTimeout(HOLD_MS);
   await expect(armed(page)).toHaveCount(1);
   await fingers.move({ x: from.x + 40, y: from.y });
   await fingers.join(
@@ -935,7 +934,6 @@ test("a second finger cancels an armed drag and the create menu", async ({
   const body = { x: gap.start - 5 * gap.pps, y: gap.y };
   await expectEmptyAt(page, body);
   await fingers.down(body);
-  await page.waitForTimeout(HOLD_MS);
   await expect(createMenu(page)).toBeVisible();
   await fingers.join(body, { x: body.x - 80, y: body.y + 30 });
   await fingers.up();
@@ -956,6 +954,7 @@ test("#1135: a long-press at a join offers the ripple trim, which shows where la
   context,
   browserName,
 }, info) => {
+  await page.clock.install();
   await open(page);
   const finger = await newFinger(context, page, browserName);
   const commands = watchCommands(page);
@@ -970,7 +969,7 @@ test("#1135: a long-press at a join offers the ripple trim, which shows where la
     page,
     `${lane} .seam-mark .sys-seam-hit[data-hit-kind="roll"] >> nth=1`,
   );
-  await hold(page, finger, crowded);
+  await finger.down(crowded);
   const chooser = page.getByRole("menu", { name: "Targets here" });
   await expect(chooser).toBeVisible();
   const chips = await chooser
@@ -981,7 +980,7 @@ test("#1135: a long-press at a join offers the ripple trim, which shows where la
   });
   const chip = await centerOfLocator(trimChip);
   await finger.slide(chip, 6, 30);
-  await page.waitForTimeout(HOLD_MS);
+  await page.clock.runFor(HOLD_MS);
   await expect(chooser).toBeVisible();
   // Resting never grabs; a slide along the axis that stays on the chip does,
   // and the drag then goes on past it.
@@ -1050,6 +1049,7 @@ test("#1154: a touch ripple trim over the guest's speech applies as one manual t
   context,
   browserName,
 }, info) => {
+  await page.clock.install();
   await open(page);
   const pps = await setZoom(page, 1);
   const finger = await newFinger(context, page, browserName);
@@ -1064,14 +1064,14 @@ test("#1154: a touch ripple trim over the guest's speech applies as one manual t
     page,
     `${lane} .seam-mark .sys-seam-hit[data-hit-kind="roll"] >> nth=1`,
   );
-  await hold(page, finger, crowded);
+  await finger.down(crowded);
   const chooser = page.getByRole("menu", { name: "Targets here" });
   await expect(chooser).toBeVisible();
   const chip = await centerOfLocator(
     chooser.getByRole("menuitem", { name: /^Trim start at / }),
   );
   await finger.slide(chip, 6, 30);
-  await page.waitForTimeout(HOLD_MS);
+  await page.clock.runFor(HOLD_MS);
   // The reference clip from 40 s loses its first 6 s; the guest speaks from
   // 43.5 s, so the ripple cuts "antonia pointed up to the sky". A person's
   // trim is an explicit manual action, so it applies without asking.
@@ -1158,7 +1158,8 @@ test("an armed drag holds at a soft boundary, and saves there", async ({
   const from = await centerOf(page, envC);
   const pending = await visiblePoint(page, `${lane} [data-pending-id]`, 0, 0.5);
   if (!pending) throw new Error("pending cut not in view");
-  await hold(page, finger, from);
+  await finger.down(from);
+  await expect(armed(page)).toHaveCount(1);
   await finger.slide({ x: pending.x + 6, y: from.y }, 12, 24);
   await expect(page.locator(".detent-mark")).toBeVisible();
   await expect(page.locator(".detent-mark-caption")).toHaveText(
