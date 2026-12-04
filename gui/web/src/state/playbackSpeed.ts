@@ -31,7 +31,7 @@ export function effectiveChosen(
   return playbackSpeedAvailable(s.projectPath) ? s.chosenPlaybackRate : 1;
 }
 
-// A same-path refresh can flip the frozen-review status (the bootstrap sets it), which changes what the chosen speed is. When availability flipped since the last hydrate, re-apply the chosen speed unless a leader or a scan (playing at 2x or more) owns the rate.
+// A same-path refresh can flip the frozen-review status (the bootstrap sets it). When availability flips, apply the new effective chosen speed unless following or scanning above the previous chosen speed.
 export function sameProjectRatePatch(
   s: Pick<
     DawState,
@@ -47,7 +47,8 @@ export function sameProjectRatePatch(
     return {};
   }
   if (s.followingClientId != null) return {};
-  if (s.isPlaying && s.playbackRate >= 2) return {};
+  const prevChosen = wasAvailable ? s.chosenPlaybackRate : 1;
+  if (s.isPlaying && s.playbackRate > prevChosen) return {};
   return {
     playbackRate: effectiveChosen({
       chosenPlaybackRate: s.chosenPlaybackRate,

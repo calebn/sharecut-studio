@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readLocal, removeLocal, writeLocal } from "./storage";
+import { readLocal, readLocalStatus, removeLocal, writeLocal } from "./storage";
 
 function securityError(): DOMException {
   return new DOMException("The operation is insecure.", "SecurityError");
@@ -14,15 +14,18 @@ describe("storage", () => {
 
   it("round-trips values through localStorage", () => {
     expect(readLocal("sharecut.test")).toBeNull();
+    expect(readLocalStatus("sharecut.test")).toEqual({ ok: true, value: null });
     writeLocal("sharecut.test", "1");
     expect(readLocal("sharecut.test")).toBe("1");
+    expect(readLocalStatus("sharecut.test")).toEqual({ ok: true, value: "1" });
   });
 
-  it("readLocal returns null when getItem throws", () => {
+  it("readLocal returns null and readLocalStatus returns { ok: false } when getItem throws", () => {
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw securityError();
     });
     expect(readLocal("sharecut.test")).toBeNull();
+    expect(readLocalStatus("sharecut.test")).toEqual({ ok: false });
   });
 
   it("writeLocal swallows SecurityError and quota errors from setItem", () => {

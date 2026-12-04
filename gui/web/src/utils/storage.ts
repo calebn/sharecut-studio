@@ -7,12 +7,23 @@
  * helpers never throw: reads fall back to `null`, writes are dropped.
  */
 
-export function readLocal(key: string): string | null {
+export type LocalReadResult =
+  | { ok: true; value: string | null }
+  | { ok: false };
+
+export function readLocalStatus(key: string): LocalReadResult {
   try {
-    return globalThis.localStorage?.getItem(key) ?? null;
+    const storage = globalThis.localStorage;
+    if (!storage) return { ok: false };
+    return { ok: true, value: storage.getItem(key) };
   } catch {
-    return null;
+    return { ok: false };
   }
+}
+
+export function readLocal(key: string): string | null {
+  const result = readLocalStatus(key);
+  return result.ok ? result.value : null;
 }
 
 export function writeLocal(key: string, value: string): boolean {

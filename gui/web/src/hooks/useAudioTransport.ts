@@ -409,8 +409,10 @@ export function useAudioTransport(enabled = true): void {
         { signal: playerEvents.signal },
       );
       players.set(key, el);
-      // A source preview is pinned to 1x by the rate effect below, which runs in the same commit.
-      applyElementRate(el, useDawStore.getState().playbackRate);
+      applyElementRate(
+        el,
+        key === "source-preview" ? 1 : useDawStore.getState().playbackRate,
+      );
     };
 
     if (startingPreviewUrl) {
