@@ -435,10 +435,11 @@ def test_mix_tracks_empty_and_single(tmp_path: Path):
     with pytest.raises(ValueError, match="no tracks"):
         eng.mix_tracks([], tmp_path / "mix.wav")
 
+    source.write_bytes(b"solo wav")
     out = tmp_path / "solo.wav"
-    with patch("shutil.copy2") as copy2:
-        eng.mix_tracks([(source, 0.0)], out)
-    copy2.assert_called_once_with(source, out)
+    result = eng.mix_tracks([(source, 0.0)], out)
+    assert result == out
+    assert out.read_bytes() == b"solo wav"
 
 
 def test_mix_tracks_single_applies_gain(tmp_path: Path):
@@ -1907,3 +1908,69 @@ def test_concat_with_gap_real_round_trip_length_is_the_sum(tmp_path: Path):
     with wave.open(str(out), "rb") as w:
         assert w.getframerate() == 16000
         assert w.getnframes() / 16000 == pytest.approx(1.75, abs=0.02)
+
+
+def test_engine_atomic_writes_preserve_existing_on_replace_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.engines.audio import ObservedAudio, RenderClock, SilenceAudio
+    from podcast_mcp.util import atomic_file
+
+    def fail_replace(*_args, **_kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(atomic_file.os, "replace", fail_replace)
+    eng = FFmpegEngine()
+
+    src = tmp_path / "src.wav"
+    src.write_bytes(b"new-wav")
+    joined_out = tmp_path / "joined.wav"
+    joined_out.write_bytes(b"previous-joined")
+    with pytest.raises(OSError, match="disk full"):
+        eng.join_audio_parts([src], joined_out)
+    assert joined_out.read_bytes() == b"previous-joined"
+
+    src2 = tmp_path / "src2.wav"
+    src2.write_bytes(b"new-wav-2")
+    with pytest.raises(OSError, match="disk full"):
+        eng.join_audio_parts([src, src2], joined_out)
+    assert joined_out.read_bytes() == b"previous-joined"
+    assert not (tmp_path / ".concat_joined.txt").exists()
+
+    mixed_out = tmp_path / "mixed.wav"
+    mixed_out.write_bytes(b"previous-mixed")
+    with pytest.raises(OSError, match="disk full"):
+        eng.mix_tracks([(src, 0.0)], mixed_out)
+    assert mixed_out.read_bytes() == b"previous-mixed"
+
+    png = tmp_path / "wave.png"
+    png.write_bytes(b"new-png")
+    png_out = tmp_path / "out.png"
+    png_out.write_bytes(b"previous-png")
+    with (
+        patch.object(FFmpegEngine, "_has_filter", return_value=False),
+        pytest.raises(OSError, match="disk full"),
+    ):
+        eng.annotate_time_marks(png, [], png_out)
+    assert png_out.read_bytes() == b"previous-png"
+
+    clock_path = tmp_path / "clock.json"
+    clock_path.write_bytes(b'{"existing":true}\n')
+    observed = ObservedAudio(48000, "s16", "stereo", 4800)
+    fake_clock = RenderClock((), (), (), observed, ())
+    with (
+        patch(
+            "podcast_mcp.engines.ffmpeg.render.configure_observers",
+            return_value=({"output": observed}, {}),
+        ),
+        patch(
+            "podcast_mcp.engines.ffmpeg.render.runtime.run", return_value=MagicMock(returncode=0)
+        ),
+        patch("podcast_mcp.engines.ffmpeg.render.observed_clock", return_value=fake_clock),
+        pytest.raises(OSError, match="disk full"),
+    ):
+        eng.render_timeline(
+            tmp_path / "render.wav", SilenceAudio(0.1), "anull", clock_path=clock_path
+        )
+    assert clock_path.read_bytes() == b'{"existing":true}\n'
+    assert list(tmp_path.glob(".*.tmp")) == []

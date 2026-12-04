@@ -53,3 +53,34 @@ def test_native_format_ignores_forged_tag_event(tmp_path: Path, tagged: bool) ->
     except CodedValueError:
         pytest.fail("forged tag text must not break the clock")
     assert (audio.sample_rate, audio.sample_fmt, audio.channel_layout) == (44100, "s16", "mono")
+
+
+def test_graph_file_atomic_failure_preserves_existing_and_cleans_temp(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.engines import render_clock
+    from podcast_mcp.util import atomic_file
+
+    graph_path = tmp_path / "graph.txt"
+    graph_path.write_text("previous-graph\n", encoding="utf-8", newline="\n")
+
+    def fail_replace(*_args, **_kwargs) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(atomic_file.os, "replace", fail_replace)
+
+    with pytest.raises(OSError, match="disk full"):
+        render_clock.graph_file("a\n" * 4005, tmp_path)
+
+    assert graph_path.read_bytes() == b"previous-graph\n"
+    assert list(tmp_path.glob(".*.tmp")) == []
+
+
+def test_graph_file_preserves_lf_newlines_and_leaves_no_temp(tmp_path: Path) -> None:
+    from podcast_mcp.engines import render_clock
+
+    payload = "line1\nline2\n" + ("a" * 8001)
+    written = render_clock.graph_file(payload, tmp_path)
+    assert written == tmp_path / "graph.txt"
+    assert written.read_bytes() == payload.encode("utf-8")
+    assert list(tmp_path.glob(".*.tmp")) == []

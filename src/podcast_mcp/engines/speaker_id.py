@@ -28,6 +28,7 @@ from podcast_mcp.engines.media_probe import has_several_audio_streams
 from podcast_mcp.models import EpisodeProject, TrackRole
 from podcast_mcp.models.words_revision import set_word
 from podcast_mcp.project.transcript_context import SpeakerIdConfig, TranscriptContext
+from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.hashing import sha256_file
 from podcast_mcp.util.model_missing import ModelMissing
@@ -470,7 +471,7 @@ def list_profiles(project: EpisodeProject) -> list[dict[str, Any]]:
 
 def _save_profile(project: EpisodeProject, profile: SpeakerProfile, stem_hash: str) -> Path:
     cache = profile_cache_path(project, profile.speaker_id, stem_hash)
-    cache.write_text(json.dumps(profile.to_dict(), indent=2), encoding="utf-8")
+    write_json_atomic(cache, profile.to_dict())
     _drop_superseded_profiles(cache, profile)
     return cache
 

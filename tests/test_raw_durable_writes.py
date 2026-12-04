@@ -63,19 +63,13 @@ HELPERS = (
 )
 
 RAW_WRITES: dict[str, int] = {
-    "config/runtime.py": 1,
-    "edits/join_labels.py": 1,
-    "engines/ffmpeg/diagnostics.py": 2,
-    "engines/ffmpeg/mix.py": 3,
-    "engines/ffmpeg/render.py": 1,
-    "engines/render_clock.py": 1,
-    "engines/source_proxy_audio.py": 2,
-    "engines/speaker_id.py": 1,
-    "engines/transcript_gated_play.py": 2,
-    "segments/import_staging.py": 1,
-    "services/collaboration/review_versions.py": 6,
-    "util/file_locks.py": 1,
-    "util/zip_stream.py": 1,
+    "config/runtime.py": 1,  # O_CREAT|O_EXCL first-writer-wins relay host_id file
+    "edits/join_labels.py": 1,  # append-only JSONL verdict log
+    "engines/source_proxy_audio.py": 2,  # ffmpeg stderr stream and in-place WAV header patch
+    "segments/import_staging.py": 1,  # chunked partial upload handle before os.replace
+    "services/collaboration/review_versions.py": 6,  # dir_fd+O_NOFOLLOW+O_EXCL, Linux FICLONE, and O_RDONLY scanner matches
+    "util/file_locks.py": 1,  # flock lockfile must keep its stable inode
+    "util/zip_stream.py": 1,  # ZipFile writes into in-memory streaming _Sink, not disk
 }
 
 _WRITE_MODE_CHARS = frozenset("wax+")

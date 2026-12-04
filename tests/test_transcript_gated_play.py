@@ -404,3 +404,30 @@ def test_source_word_intervals_merge_and_window(tmp_path: Path) -> None:
     assert source_word_intervals(project, "host", 10.0, 11.0) == []
     clipped = source_word_intervals(project, "host", 1.2, 2.0)
     assert clipped == [(1.2, 1.4), (1.9, 2.0)]
+
+
+def test_gate_stem_window_atomic_failure_preserves_existing_and_cleans_temp(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.util import atomic_file
+
+    stem = tmp_path / "stem.wav"
+    out = tmp_path / "gated.wav"
+    with wave.open(str(stem), "wb") as wav:
+        wav.setparams((1, 2, 48_000, 0, "NONE", "not compressed"))
+        wav.writeframes(np.full(4800, 1000, dtype=np.int16).tobytes())
+    out.write_bytes(b"previous-gated-wav")
+
+    def fail_replace(*_args, **_kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(atomic_file.os, "replace", fail_replace)
+    with pytest.raises(OSError, match="disk full"):
+        gate_stem_window(stem, [], out, duration_sec=0.1, win_start=0.5, win_end=0.2)
+    assert out.read_bytes() == b"previous-gated-wav"
+    assert list(tmp_path.glob(".*.tmp")) == []
+
+    with pytest.raises(OSError, match="disk full"):
+        gate_stem_window(stem, [(0.0, 0.05)], out, duration_sec=0.1, win_start=0.0, win_end=0.1)
+    assert out.read_bytes() == b"previous-gated-wav"
+    assert list(tmp_path.glob(".*.tmp")) == []

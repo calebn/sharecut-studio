@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import math
 import tempfile
 from contextlib import ExitStack
@@ -55,6 +54,7 @@ from podcast_mcp.models import (
     FadeCurve,
     ProcessingChain,
 )
+from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.process import DEVNULL, CalledProcessError
 
@@ -556,7 +556,7 @@ class RenderMixin:
                     audio,
                     partial=requested_extent is not None,
                 )
-                clock_path.write_text(json.dumps(asdict(clock)))
+                write_json_atomic(clock_path, asdict(clock), compact=True)
         return output_path
 
     def _mix_fills(
