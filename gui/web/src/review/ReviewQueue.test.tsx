@@ -496,14 +496,72 @@ describe("ReviewQueue", () => {
       expect(onFindMore).toHaveBeenCalledOnce();
     });
 
-    it("keeps Try again while a filter hides the Check row", () => {
+    it.each([
+      { label: "Suggestions", filter: "suggestions" as const },
+      { label: "Comments", filter: "comments" as const },
+    ])(
+      "offers Check the transcript instead of Try again while the $label filter hides the Check row",
+      ({ filter }) => {
+        const onSelect = vi.fn();
+        const onFindMore = vi.fn();
+        render(<ReviewQueue {...base({ filter, onSelect, onFindMore })} />);
+        expect(screen.queryByRole("region", { name: "Checks" })).toBeNull();
+        expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+        fireEvent.click(
+          screen.getByRole("button", { name: "Check the transcript" }),
+        );
+        expect(onSelect).toHaveBeenCalledWith("check:transcript");
+        expect(onFindMore).not.toHaveBeenCalled();
+      },
+    );
+
+    it("offers Check the transcript instead of Try again while a speaker filter is active", () => {
+      const onSelect = vi.fn();
       const onFindMore = vi.fn();
-      render(<ReviewQueue {...base({ filter: "suggestions", onFindMore })} />);
-      expect(
-        screen.queryByRole("button", { name: "Check the transcript" }),
-      ).toBeNull();
-      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-      expect(onFindMore).toHaveBeenCalledOnce();
+      const host = { id: "host", label: "Host" };
+      const guest = { id: "guest", label: "Guest" };
+      const withSpeakers = QUEUE_WITHOUT_CHECKS.map((item, idx) => ({
+        ...item,
+        speaker: idx % 2 === 0 ? host : guest,
+      }));
+      const { rerender } = render(
+        <ReviewQueue
+          {...base({
+            items: [checkItem, ...withSpeakers],
+            speaker: "host",
+            onSpeaker: vi.fn(),
+            onSelect,
+            onFindMore,
+          })}
+        />,
+      );
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Check the transcript" }),
+      );
+      expect(onSelect).toHaveBeenCalledWith("check:transcript");
+      expect(onFindMore).not.toHaveBeenCalled();
+
+      onSelect.mockClear();
+      rerender(
+        <ReviewQueue
+          {...base({
+            items: [checkItem, ...withSpeakers],
+            filter: "suggestions",
+            speaker: "host",
+            onSpeaker: vi.fn(),
+            onSelect,
+            onFindMore,
+          })}
+        />,
+      );
+      expect(screen.queryByRole("region", { name: "Checks" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Check the transcript" }),
+      );
+      expect(onSelect).toHaveBeenCalledWith("check:transcript");
+      expect(onFindMore).not.toHaveBeenCalled();
     });
 
     it("keeps Try again for a guest", () => {
