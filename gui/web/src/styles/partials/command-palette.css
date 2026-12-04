@@ -708,7 +708,119 @@ html[data-shell="phone"]
   gap: var(--space-3);
 }
 
+.help-sheet-row-trail {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.help-sheet-row-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 1.25rem;
+  min-block-size: 1.25rem;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-xl);
+  background: var(--color-badge-bg);
+  color: var(--color-badge-fg);
+  font-size: var(--font-size-caption);
+  font-weight: 600;
+}
+
+.help-offline-offer {
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-sunken);
+}
+
+.help-reports-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.help-report-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-sunken);
+}
+
+.help-report-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+}
+
+.help-report-state {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-0) var(--space-3);
+  border-radius: var(--radius-xl);
+  background: var(--color-badge-bg);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-small);
+  font-weight: 600;
+}
+
+.help-report-meta {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}
+
+.help-report-detail {
+  margin: 0;
+  font-size: var(--font-size-small);
+}
+
+.help-report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.help-action-link {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--control-height);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-accent-fg);
+  font-size: var(--font-size-small);
+  text-decoration: none;
+}
+
+.help-action-link:hover {
+  background: var(--color-hover);
+}
+
+.help-action-link:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-offset);
+}
+
+@media (pointer: coarse) {
+  .help-action-link,
+  .help-report-actions .ui-control,
+  .help-offline-offer .ui-control {
+    min-block-size: var(--touch-min);
+  }
+}
+
 html:not([data-shell="phone"], [data-shell="tablet"])
   .command-palette-panel.help-sheet-panel {
-  inline-size: min(100%, 20rem);
+  inline-size: min(100%, 24rem);
 }

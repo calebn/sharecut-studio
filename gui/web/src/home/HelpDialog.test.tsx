@@ -10,10 +10,17 @@ import userEvent from "@testing-library/user-event";
 import { useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  cancelDiagnosticsOutboxEntry,
   createDiagnosticsBundle,
   type DiagnosticsBundleResult,
+  type DiagnosticsOutboxEntry,
+  deleteDiagnosticsOutboxEntry,
+  discardDiagnosticsOutboxLocal,
+  enqueueDiagnosticsOutbox,
   fetchDiagnosticsMeta,
+  fetchDiagnosticsOutbox,
   fetchDiagnosticsReportStatus,
+  retryDiagnosticsOutboxEntry,
   submitDiagnosticsReport,
 } from "../api";
 import { useDawStore } from "../state/dawStore";
@@ -22,23 +29,46 @@ import { waitForDialogFocus } from "../test/dialogFocus";
 import { StatusLiveRegion } from "../ui/StatusLiveRegion";
 import { ApiError } from "../utils/apiError";
 import { HelpDialog } from "./HelpDialog";
-import { CREATE_LABEL, REPORT_TITLE } from "./HelpDialogView";
+import { CREATE_LABEL, REPORT_TITLE, REPORTS_TITLE } from "./HelpDialogView";
 
 vi.mock("../api", () => ({
+  cancelDiagnosticsOutboxEntry: vi.fn(),
   createDiagnosticsBundle: vi.fn(),
+  deleteDiagnosticsOutboxEntry: vi.fn(),
+  diagnosticsBundleHref: (filename: string) =>
+    `/api/diagnostics/bundle/${encodeURIComponent(filename)}`,
+  diagnosticsOutboxBundleHref: (entryId: string) =>
+    `/api/diagnostics/outbox/${encodeURIComponent(entryId)}/bundle`,
+  discardDiagnosticsOutboxLocal: vi.fn(),
+  enqueueDiagnosticsOutbox: vi.fn(),
   fetchDiagnosticsMeta: vi.fn(),
+  fetchDiagnosticsOutbox: vi.fn(),
   fetchDiagnosticsReportStatus: vi.fn(),
+  retryDiagnosticsOutboxEntry: vi.fn(),
   submitDiagnosticsReport: vi.fn(),
 }));
 
 const createMock = vi.mocked(createDiagnosticsBundle);
 const submitMock = vi.mocked(submitDiagnosticsReport);
 const metaMock = vi.mocked(fetchDiagnosticsMeta);
+const outboxListMock = vi.mocked(fetchDiagnosticsOutbox);
+const enqueueOutboxMock = vi.mocked(enqueueDiagnosticsOutbox);
+const retryOutboxMock = vi.mocked(retryDiagnosticsOutboxEntry);
+const cancelOutboxMock = vi.mocked(cancelDiagnosticsOutboxEntry);
+const discardLocalMock = vi.mocked(discardDiagnosticsOutboxLocal);
+const deleteOutboxMock = vi.mocked(deleteDiagnosticsOutboxEntry);
 
 beforeEach(() => {
   createMock.mockReset();
   metaMock.mockReset();
   submitMock.mockReset();
+  outboxListMock.mockReset();
+  enqueueOutboxMock.mockReset();
+  retryOutboxMock.mockReset();
+  cancelOutboxMock.mockReset();
+  discardLocalMock.mockReset();
+  deleteOutboxMock.mockReset();
+  outboxListMock.mockResolvedValue({ entries: [], pending_count: 0 });
   vi.mocked(fetchDiagnosticsReportStatus).mockReset();
   vi.mocked(fetchDiagnosticsReportStatus).mockResolvedValue({
     status: "queued",
@@ -51,6 +81,7 @@ beforeEach(() => {
   metaMock.mockResolvedValue({
     support_url: "https://support.example.test",
     report_available: true,
+    pending_reports_count: 0,
     privacy_url: "https://privacy.example.test",
     repository_url: "https://code.example.test/sharecut",
     release_manifest_url: "https://downloads.example.test/latest.json",
@@ -532,7 +563,7 @@ describe("HelpDialog fallback", () => {
     expect(link.getAttribute("href")).toContain("version=1.0");
   });
 
-  it("opens on the three-row menu and steps into the report and back", async () => {
+  it("opens on the four-row menu and steps into the report and back", async () => {
     const user = userEvent.setup();
     const onShortcuts = vi.fn();
     const onGuides = vi.fn();
@@ -551,6 +582,7 @@ describe("HelpDialog fallback", () => {
     expect(rows).toEqual([
       "Shortcuts and gestures",
       "Report a problem",
+      "Reports",
       "Guides",
     ]);
     expect(screen.queryByRole("button", { name: CREATE_LABEL })).toBeNull();
@@ -1161,5 +1193,421 @@ describe("HelpDialog support receipts and errors", () => {
 
     await user.click(submitBtn);
     expect(await screen.findByText("R-3322-4455")).toBeVisible();
+  });
+});
+
+function makeOutboxEntry(
+  overrides: Partial<DiagnosticsOutboxEntry> = {},
+): DiagnosticsOutboxEntry {
+  return {
+    id: "outbox-000000000000000000000001",
+    state: "saved",
+    queued_at: "2026-12-04T00:00:00Z",
+    expires_at: "2026-12-11T00:00:00Z",
+    updated_at: "2026-12-04T00:00:00Z",
+    app_version: "1.2.3",
+    bundle_size_bytes: 2048,
+    attempts: 1,
+    has_local_payload: true,
+    cancelled_in_flight: false,
+    can_retry: true,
+    can_cancel: true,
+    can_discard_local: false,
+    can_delete: false,
+    last_error_code: "report_relay_unavailable",
+    support_reference: null,
+    status_url: null,
+    report_status: null,
+    issue_url: null,
+    accepted_at: null,
+    receipt_expires_at: null,
+    ...overrides,
+  };
+}
+
+describe("HelpDialog offline outbox and Reports view", () => {
+  function AnchoredReports() {
+    const anchorRef = useRef<HTMLButtonElement>(null);
+    const message = useDawStore((state) => state.statusAnnouncement);
+    const seq = useDawStore((state) => state.statusAnnouncementSeq);
+    return (
+      <>
+        <button ref={anchorRef} type="button">
+          Open help
+        </button>
+        <HelpDialog
+          open
+          anchorRef={anchorRef}
+          initialStep="reports"
+          onClose={() => undefined}
+        />
+        <StatusLiveRegion message={message} seq={seq} />
+      </>
+    );
+  }
+
+  function announcements(message: string) {
+    return screen
+      .getAllByRole("status")
+      .filter((node) => node.textContent === message);
+  }
+
+  it("offers explicit opt-in Send when online on offline failure, never queues automatically, and allows Discard", async () => {
+    const user = userEvent.setup();
+    createMock.mockResolvedValue(bundleResult);
+    submitMock.mockRejectedValueOnce(
+      new ApiError("relay unreachable", "report_relay_unavailable", 502),
+    );
+    const savedEntry = makeOutboxEntry();
+    enqueueOutboxMock.mockResolvedValue(savedEntry);
+    outboxListMock.mockResolvedValue({
+      entries: [savedEntry],
+      pending_count: 1,
+    });
+
+    const { baseElement: container } = await renderOpenHelp();
+    await user.click(screen.getByRole("button", { name: CREATE_LABEL }));
+    await user.type(
+      await screen.findByLabelText("Describe the problem"),
+      "Offline failure keeps draft intact",
+    );
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "Submit report" }));
+
+    expect(
+      await screen.findByText(/Send this report when ShareCut Studio/),
+    ).toBeVisible();
+    expect(enqueueOutboxMock).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("link", { name: "Save diagnostics ZIP" }),
+    ).toHaveAttribute(
+      "href",
+      `/api/diagnostics/bundle/${encodeURIComponent(bundleResult.filename)}`,
+    );
+    expect(screen.getByLabelText("Describe the problem")).toHaveValue(
+      "Offline failure keeps draft intact",
+    );
+    await expectNoA11yViolations(container);
+
+    // Discard dismisses offline prompt without queueing.
+    await user.click(screen.getByRole("button", { name: "Discard" }));
+    expect(enqueueOutboxMock).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole("button", { name: "Send when online" }),
+    ).toBeNull();
+
+    // Retry submit offline again, then explicitly opt in.
+    submitMock.mockRejectedValueOnce(
+      new ApiError("relay unreachable", "report_relay_unavailable", 502),
+    );
+    await user.click(screen.getByRole("button", { name: "Submit report" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Send when online" }),
+    );
+    expect(enqueueOutboxMock).toHaveBeenCalledWith({
+      filename: bundleResult.filename,
+      description: "Offline failure keeps draft intact",
+      consent: true,
+      deferred_consent: true,
+    });
+    expect(
+      await screen.findByRole("dialog", { name: REPORTS_TITLE }),
+    ).toBeVisible();
+    expect(await screen.findByText("Saved on this computer")).toBeVisible();
+  });
+
+  it("never shows offline opt-in for ambiguous submission failure", async () => {
+    const user = userEvent.setup();
+    createMock.mockResolvedValue(bundleResult);
+    submitMock.mockRejectedValueOnce(
+      new ApiError(
+        "submission outcome could not be confirmed",
+        "report_submission_ambiguous",
+        504,
+      ),
+    );
+    await renderOpenHelp();
+    await user.click(screen.getByRole("button", { name: CREATE_LABEL }));
+    await user.type(
+      await screen.findByLabelText("Describe the problem"),
+      "Ambiguous submission must not queue fresh attempt",
+    );
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "Submit report" }));
+    expect(
+      await screen.findByText(/Submission couldn't be confirmed/),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Send when online" }),
+    ).toBeNull();
+  });
+
+  it.each([
+    ["outbox_full", /Too many saved reports are waiting/],
+    ["outbox_storage_not_private", /could not verify private storage/],
+    ["relay_legacy_unsupported", /does not support automatic offline sending/],
+  ])(
+    "does not claim saved and preserves manual fallback when enqueue fails with %s",
+    async (code, expectedPattern) => {
+      const user = userEvent.setup();
+      createMock.mockResolvedValue(bundleResult);
+      submitMock.mockRejectedValueOnce(
+        new ApiError("offline", "report_relay_unavailable", 502),
+      );
+      enqueueOutboxMock.mockRejectedValueOnce(new ApiError("err", code, 409));
+
+      await renderOpenHelp();
+      await user.click(screen.getByRole("button", { name: CREATE_LABEL }));
+      await user.type(
+        await screen.findByLabelText("Describe the problem"),
+        "Enqueue refusal keeps manual fallback",
+      );
+      await user.click(screen.getByRole("checkbox"));
+      await user.click(screen.getByRole("button", { name: "Submit report" }));
+      await user.click(
+        await screen.findByRole("button", { name: "Send when online" }),
+      );
+      expect(await screen.findByText(expectedPattern)).toBeVisible();
+      expect(screen.queryByRole("dialog", { name: REPORTS_TITLE })).toBeNull();
+      expect(
+        screen.getByRole("link", { name: "Save diagnostics ZIP" }),
+      ).toBeVisible();
+      expect(screen.getByRole("link", { name: "Open support" })).toBeVisible();
+    },
+  );
+
+  it("shows pending badge on Reports menu row ONLY when pending_reports_count > 0", async () => {
+    metaMock.mockResolvedValueOnce({
+      support_url: "https://support.example.test",
+      report_available: true,
+      pending_reports_count: 2,
+      privacy_url: "https://privacy.example.test",
+      repository_url: "https://code.example.test/sharecut",
+      release_manifest_url: null,
+    });
+    const { rerender } = render(
+      <HelpDialog open initialStep="menu" onClose={() => undefined} />,
+    );
+    await waitForDialogFocus();
+    expect(
+      await screen.findByRole("button", { name: "Reports, 2 pending" }),
+    ).toBeVisible();
+
+    metaMock.mockResolvedValueOnce({
+      support_url: "https://support.example.test",
+      report_available: true,
+      pending_reports_count: 0,
+      privacy_url: "https://privacy.example.test",
+      repository_url: "https://code.example.test/sharecut",
+      release_manifest_url: null,
+    });
+    rerender(
+      <HelpDialog open={false} initialStep="menu" onClose={() => undefined} />,
+    );
+    rerender(<HelpDialog open initialStep="menu" onClose={() => undefined} />);
+    await waitFor(() => {
+      const btn = screen.getByRole("button", { name: "Reports" });
+      expect(btn.textContent).toBe("Reports");
+    });
+  });
+
+  it("renders all 8 distinct outbox states with exact labels, actions, honest in-flight cancel, and clean axe", async () => {
+    const entries: DiagnosticsOutboxEntry[] = [
+      makeOutboxEntry({
+        id: "outbox-000000000000000000000001",
+        state: "saved",
+      }),
+      makeOutboxEntry({
+        id: "outbox-000000000000000000000002",
+        state: "sending",
+        can_retry: false,
+      }),
+      makeOutboxEntry({
+        id: "outbox-000000000000000000000003",
+        state: "received",
+        has_local_payload: false,
+        can_retry: true,
+        can_cancel: false,
+        can_delete: true,
+        support_reference: "R-2345-6789",
+        status_url: "https://relay.example.test/api/reports/rec-1",
+        report_status: "queued",
+        accepted_at: "2026-12-04T01:00:00Z",
+        receipt_expires_at: "2027-01-03T01:00:00Z",
+      }),
+      makeOutboxEntry({
+        id: "outbox-000000000000000000000004",
+        state: "published",
+        has_local_payload: false,
+        can_retry: false,
+        can_cancel: false,
+        can_delete: true,
+        support_reference: "R-7K9M-2P4Q",
+        status_url: "https://relay.example.test/api/reports/pub-1",
+        report_status: "published",
+        issue_url: "https://github.com/calebn/sharecut-studio/issues/1234",
+        accepted_at: "2026-12-04T01:00:00Z",
+        receipt_expires_at: "2027-01-03T01:00:00Z",
+      }),
+      makeOutboxEntry({
+        id: "outbox-000000000000000000000005",
+        state: "uncertain",
+        cancelled_in_flight: true,
+        has_local_payload: false,
+        can_retry: false,
+        can_cancel: false,
+        can_delete: true,
+      }),
+      makeOutboxEntry({
+        id: "outbox-000000000000000000000006",
+        state: "needs_attention",
+        last_error_code: "relay_origin_changed",
+        can_discard_local: true,
+        can_delete: true,
+      }),
+      makeOutboxEntry({
+        id: "outbox-000000000000000000000007",
+        state: "expired",
+        has_local_payload: false,
+        can_retry: false,
+        can_cancel: false,
+        can_delete: true,
+      }),
+      makeOutboxEntry({
+        id: "outbox-000000000000000000000008",
+        state: "cancelled",
+        has_local_payload: false,
+        can_retry: false,
+        can_cancel: false,
+        can_delete: true,
+      }),
+    ];
+    outboxListMock.mockResolvedValue({ entries, pending_count: 3 });
+
+    const { baseElement: container } = render(
+      <HelpDialog open initialStep="reports" onClose={() => undefined} />,
+    );
+    await waitForDialogFocus();
+
+    for (const label of [
+      "Saved on this computer",
+      "Sending",
+      "Report received",
+      "Published",
+      "Could not confirm submission",
+      "Needs attention",
+      "Expired",
+      "Cancelled",
+    ]) {
+      expect(await screen.findByText(label)).toBeVisible();
+    }
+    expect(screen.getByText(/cannot be deleted remotely/i)).toBeVisible();
+    expect(screen.getByText("R-2345-6789")).toBeVisible();
+    expect(screen.getByText("R-7K9M-2P4Q")).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Open published issue" }),
+    ).toHaveAttribute(
+      "href",
+      "https://github.com/calebn/sharecut-studio/issues/1234",
+    );
+    expect(screen.getAllByRole("link", { name: "Save ZIP" }).length).toBe(3);
+    expect(
+      screen.getByRole("button", { name: "Discard local files" }),
+    ).toBeVisible();
+    await expectNoA11yViolations(container);
+  });
+
+  it("handles retry, cancel, discard local, delete with focus restoration, and single anchored copy announcement", async () => {
+    const user = userEvent.setup();
+    const first = makeOutboxEntry({
+      id: "outbox-000000000000000000000001",
+      state: "published",
+      has_local_payload: false,
+      can_retry: false,
+      can_cancel: false,
+      can_delete: true,
+      support_reference: "R-2345-6789",
+      issue_url: "https://github.com/calebn/sharecut-studio/issues/42",
+    });
+    const second = makeOutboxEntry({
+      id: "outbox-000000000000000000000002",
+      state: "needs_attention",
+      can_retry: true,
+      can_cancel: true,
+      can_discard_local: true,
+      can_delete: true,
+      last_error_code: "relay_legacy_unsupported",
+    });
+    outboxListMock.mockResolvedValue({
+      entries: [first, second],
+      pending_count: 0,
+    });
+    retryOutboxMock.mockResolvedValue({ ...second, state: "saved" });
+    discardLocalMock.mockResolvedValue({
+      ...second,
+      has_local_payload: false,
+      can_discard_local: false,
+    });
+    cancelOutboxMock.mockResolvedValue({
+      ...second,
+      state: "cancelled",
+      has_local_payload: false,
+      can_cancel: false,
+      can_retry: false,
+    });
+    deleteOutboxMock.mockResolvedValue({ deleted: true, id: first.id });
+
+    render(<AnchoredReports />);
+    await waitForDialogFocus();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Copy reference" }),
+    );
+    expect(await navigator.clipboard.readText()).toBe("R-2345-6789");
+    expect(announcements("Reference copied.")).toHaveLength(1);
+    expect(screen.getByRole("dialog")).not.toContainElement(
+      announcements("Reference copied.")[0],
+    );
+
+    // Clipboard refusal fallback on Copy issue link.
+    const ISSUE_COPY_FAILED =
+      "Couldn't copy the issue link. Open the published issue to copy its address.";
+    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValueOnce(
+      new Error("denied"),
+    );
+    await user.click(screen.getByRole("button", { name: "Copy issue link" }));
+    expect(
+      await screen.findByText(ISSUE_COPY_FAILED, {
+        selector: "p.inline-error",
+      }),
+    ).toBeVisible();
+    expect(announcements(ISSUE_COPY_FAILED)).toHaveLength(1);
+    expect(screen.getByRole("dialog")).not.toContainElement(
+      announcements(ISSUE_COPY_FAILED)[0],
+    );
+
+    // Retry, discard local, cancel, and delete restore focus inside dialog (never body).
+    await user.click(screen.getByRole("button", { name: "Retry now" }));
+    expect(retryOutboxMock).toHaveBeenCalledWith(second.id);
+
+    await user.click(
+      screen.getByRole("button", { name: "Discard local files" }),
+    );
+    expect(discardLocalMock).toHaveBeenCalledWith(second.id);
+
+    await user.click(
+      screen.getByRole("button", { name: "Cancel pending upload" }),
+    );
+    expect(cancelOutboxMock).toHaveBeenCalledWith(second.id);
+
+    const deleteButtons = screen.getAllByRole("button", { name: "Delete" });
+    await user.click(deleteButtons[0]);
+    expect(deleteOutboxMock).toHaveBeenCalledWith(first.id);
+    await waitFor(() => {
+      expect(screen.getByRole("dialog")).toContainElement(
+        document.activeElement as HTMLElement,
+      );
+      expect(document.activeElement).not.toBe(document.body);
+    });
   });
 });

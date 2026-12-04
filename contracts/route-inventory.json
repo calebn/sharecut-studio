@@ -126,6 +126,48 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.diagnostics:list_diagnostics_outbox",
+      "method": "GET",
+      "path": "/api/diagnostics/outbox"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.diagnostics:enqueue_diagnostics_outbox",
+      "method": "POST",
+      "path": "/api/diagnostics/outbox"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.diagnostics:delete_diagnostics_outbox_entry",
+      "method": "DELETE",
+      "path": "/api/diagnostics/outbox/{entry_id}"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.diagnostics:download_diagnostics_outbox_bundle",
+      "method": "GET",
+      "path": "/api/diagnostics/outbox/{entry_id}/bundle"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.diagnostics:cancel_diagnostics_outbox_entry",
+      "method": "POST",
+      "path": "/api/diagnostics/outbox/{entry_id}/cancel"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.diagnostics:discard_diagnostics_outbox_local",
+      "method": "POST",
+      "path": "/api/diagnostics/outbox/{entry_id}/discard-local"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.diagnostics:retry_diagnostics_outbox_entry",
+      "method": "POST",
+      "path": "/api/diagnostics/outbox/{entry_id}/retry"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.diagnostics:diagnostics_report_status",
       "method": "GET",
       "path": "/api/diagnostics/report-status"

@@ -1,10 +1,16 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { type ComponentProps, useRef } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
+import type { DiagnosticsOutboxEntry } from "../api";
 import { isolatedStoryParameters } from "../storybook/storyLayout";
 import { DialogLauncher } from "../test/DialogLauncher";
 import { openDialogByLauncher, useArgState } from "../test/storyDialog";
-import { CREATE_LABEL, HelpDialogView, REPORT_TITLE } from "./HelpDialogView";
+import {
+  CREATE_LABEL,
+  HelpDialogView,
+  REPORT_TITLE,
+  REPORTS_TITLE,
+} from "./HelpDialogView";
 
 const openDialog = (canvasElement: HTMLElement, dialogName = REPORT_TITLE) =>
   openDialogByLauncher(canvasElement, {
@@ -23,6 +29,55 @@ const bundle = {
   app_version: "0.9.0",
   created_at: "2031-04-02T10:15:00Z",
 };
+
+const sampleOutboxEntries: DiagnosticsOutboxEntry[] = [
+  {
+    id: "outbox-000000000000000000000001",
+    state: "saved",
+    queued_at: "2031-04-02T10:15:00Z",
+    expires_at: "2031-04-09T10:15:00Z",
+    updated_at: "2031-04-02T10:15:00Z",
+    app_version: "0.9.0",
+    bundle_size_bytes: 48_230,
+    attempts: 1,
+    has_local_payload: true,
+    cancelled_in_flight: false,
+    can_retry: true,
+    can_cancel: true,
+    can_discard_local: false,
+    can_delete: false,
+    last_error_code: "report_relay_unavailable",
+    support_reference: null,
+    status_url: null,
+    report_status: null,
+    issue_url: null,
+    accepted_at: null,
+    receipt_expires_at: null,
+  },
+  {
+    id: "outbox-000000000000000000000002",
+    state: "published",
+    queued_at: "2031-04-01T08:00:00Z",
+    expires_at: "2031-04-08T08:00:00Z",
+    updated_at: "2031-04-01T08:05:00Z",
+    app_version: "0.9.0",
+    bundle_size_bytes: 32_100,
+    attempts: 1,
+    has_local_payload: false,
+    cancelled_in_flight: false,
+    can_retry: false,
+    can_cancel: false,
+    can_discard_local: false,
+    can_delete: true,
+    last_error_code: null,
+    support_reference: "R-7K9M-2P4Q",
+    status_url: `${SUPPORT}/reports/r-41`,
+    report_status: "published",
+    issue_url: `${SUPPORT}/311`,
+    accepted_at: "2031-04-01T08:01:00Z",
+    receipt_expires_at: "2031-05-01T08:01:00Z",
+  },
+];
 
 function HelpDialogPreview({
   initiallyOpen,
@@ -109,6 +164,20 @@ const meta: Meta<typeof HelpDialogView> = {
     fallbackHref: `${SUPPORT}/new?template=bug_report.yml`,
     onCreate: fn(),
     onSubmit: fn(),
+    offlineOffer: false,
+    queueing: false,
+    onQueueOffline: fn(),
+    onDiscardOfflineOffer: fn(),
+    pendingReportsCount: 0,
+    outboxEntries: [],
+    outboxLoading: false,
+    outboxError: null,
+    outboxActionId: null,
+    statusNotice: null,
+    onRetryOutbox: fn(),
+    onCancelOutbox: fn(),
+    onDiscardLocalOutbox: fn(),
+    onDeleteOutbox: fn(),
   },
   argTypes: { open: { control: false } },
   render: (args, context) => (
@@ -382,5 +451,44 @@ export const PublicationFailed: Story = {
     await expect(
       within(dialog).getByRole("button", { name: "Copy reference" }),
     ).toBeVisible();
+  },
+};
+
+export const OfflineOffer: Story = {
+  args: {
+    bundle,
+    description: "The export stalls at 80% on the second render.",
+    consent: true,
+    offlineOffer: true,
+    error:
+      "Report submission isn't available right now. Try again, or save the ZIP and contact support.",
+  },
+  play: async ({ args, canvasElement, viewMode }) => {
+    if (viewMode === "docs") return;
+    const dialog = await openDialog(canvasElement);
+    await expect(
+      within(dialog).getByText(/Send this report when ShareCut Studio/),
+    ).toBeVisible();
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Send when online" }),
+    );
+    await expect(args.onQueueOffline).toHaveBeenCalledOnce();
+  },
+};
+
+export const ReportsList: Story = {
+  args: {
+    step: "reports",
+    pendingReportsCount: 1,
+    outboxEntries: sampleOutboxEntries,
+  },
+  play: async ({ canvasElement, viewMode }) => {
+    if (viewMode === "docs") return;
+    const dialog = await openDialog(canvasElement, REPORTS_TITLE);
+    await expect(
+      within(dialog).getByText("Saved on this computer"),
+    ).toBeVisible();
+    await expect(within(dialog).getByText("Published")).toBeVisible();
+    await expect(within(dialog).getByText("R-7K9M-2P4Q")).toBeVisible();
   },
 };

@@ -90,6 +90,7 @@ from podcast_mcp.services.collaboration import sweep_all_pending
 from podcast_mcp.services.document import cross_process_bridge
 from podcast_mcp.services.jobs import SetupRunQueue, shared_job_manager
 from podcast_mcp.services.media import TranscriptContextBusyError
+from podcast_mcp.services.support import DiagnosticsOutboxWorker
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.body_limits import MaxBodySizeMiddleware, gui_max_body_bytes
 from podcast_mcp.util.coded_error import GuardRefusal, HostSetupError
@@ -274,6 +275,8 @@ async def _gui_lifespan(app: FastAPI) -> AsyncIterator[None]:
         async with AsyncExitStack() as stack:
             if app.state.setup_runs_enabled:
                 await stack.enter_async_context(app.state.setup_runs.running())
+            if getattr(app.state, "diagnostics_outbox_worker", None) is not None:
+                await stack.enter_async_context(app.state.diagnostics_outbox_worker.running())
             if getattr(app.state, "host_mcp_session_manager", None) is not None:
                 from podcast_mcp.gui.host_mcp import host_mcp_lifespan
 
@@ -328,6 +331,7 @@ def create_app(
     app.state.setup_runs_enabled = is_bind_loopback(bind_host)
     app.state.host_sessions = None if loopback_is_trusted else HostSessions()
     app.state.diagnostics_bundles = {}
+    app.state.diagnostics_outbox_worker = DiagnosticsOutboxWorker()
     app.state.studio_host = handoff.StudioHostState(bind_host)
     handoff.set_served_project(
         app, adopt_retired_entry_file(served_project) if served_project is not None else None

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -27,8 +28,12 @@ from podcast_mcp.services.jobs import JobManager
 from podcast_mcp.services.media import TranscriptContextBusyError
 from podcast_mcp.services.support import (
     MAX_BUNDLE_BYTES,
+    DiagnosticsOutboxService,
+    DiagnosticsOutboxWorker,
     DiagnosticsService,
     EpisodeOpenCode,
+    OutboxEntrySummary,
+    OutboxError,
     ReportSubmissionError,
     UnopenedEpisode,
     default_bundle_dir,
@@ -52,9 +57,46 @@ class DiagnosticsSubmitRequest(BaseModel):
     consent: bool
 
 
+class DiagnosticsOutboxEnqueueRequest(BaseModel):
+    filename: str
+    description: str
+    consent: bool
+    deferred_consent: bool
+
+
 class DiagnosticsBundleRequest(BaseModel):
     out_dir: str | None = Field(default=None)
     path: str | None = Field(default=None, description="Optional episode.sharecut")
+
+
+def _outbox_service(request: Request) -> DiagnosticsOutboxService:
+    worker = getattr(request.app.state, "diagnostics_outbox_worker", None)
+    if isinstance(worker, DiagnosticsOutboxWorker):
+        return worker.service
+    return DiagnosticsOutboxService()
+
+
+def _outbox_http_error(exc: OutboxError) -> HTTPException:
+    status_by_code = {
+        "outbox_entry_not_found": 404,
+        "outbox_payload_unavailable": 404,
+        "outbox_invalid_state": 409,
+        "outbox_full": 409,
+        "relay_legacy_unsupported": 409,
+        "outbox_storage_not_private": 500,
+        "outbox_corrupt": 500,
+        "report_consent_required": 400,
+        "report_description_length": 400,
+        "report_bundle_too_large": 400,
+        "report_bundle_invalid": 400,
+        "report_relay_not_configured": 502,
+        "report_relay_not_https": 502,
+    }
+    return coded_http_error(status_by_code.get(exc.code, 400), str(exc), code=exc.code)
+
+
+def _summary_payload(summary: OutboxEntrySummary) -> dict[str, Any]:
+    return asdict(summary)
 
 
 def _jobs(request: Request) -> JobManager | None:
@@ -140,15 +182,20 @@ def _unopened(
 
 
 @router.get("/api/diagnostics")
-def diagnostics_meta() -> dict[str, Any]:
+def diagnostics_meta(request: Request) -> dict[str, Any]:
     metadata = runtime_distribution_metadata()
     try:
         report_relay_url()
         report_available = True
     except ValueError:
         report_available = False
+    try:
+        pending_reports_count = _outbox_service(request).pending_count()
+    except OutboxError:
+        pending_reports_count = 0
     return {
         "report_available": report_available,
+        "pending_reports_count": pending_reports_count,
         "support_url": metadata.support_url,
         "privacy_url": metadata.privacy_url,
         "repository_url": metadata.repository_url,
@@ -287,7 +334,11 @@ def diagnostics_report_status(
     url: str,
 ) -> dict[str, str | None]:
     statuses: set[str] = getattr(request.app.state, "diagnostics_report_statuses", set())
-    if url not in statuses and not is_known_report_status_url(url):
+    if (
+        url not in statuses
+        and not is_known_report_status_url(url)
+        and not _outbox_service(request).is_known_status_url(url)
+    ):
         raise coded_http_error(404, "report not found", code="report_not_found")
     try:
         return get_report_status(url)
@@ -295,3 +346,96 @@ def diagnostics_report_status(
         raise coded_http_error(
             502, "report status unavailable", code="report_status_unavailable"
         ) from None
+
+
+@router.get("/api/diagnostics/outbox")
+def list_diagnostics_outbox(request: Request) -> dict[str, Any]:
+    try:
+        snapshot = _outbox_service(request).list_entries()
+    except OutboxError as exc:
+        raise _outbox_http_error(exc) from exc
+    return {
+        "entries": [_summary_payload(entry) for entry in snapshot.entries],
+        "pending_count": snapshot.pending_count,
+    }
+
+
+@router.post("/api/diagnostics/outbox")
+def enqueue_diagnostics_outbox(
+    body: DiagnosticsOutboxEnqueueRequest,
+    request: Request,
+) -> dict[str, Any]:
+    if not body.consent or not body.deferred_consent:
+        raise coded_http_error(
+            400,
+            "explicit consent is required to save a report for sending later",
+            code="report_consent_required",
+        )
+    if not is_allowed_bundle_name(body.filename):
+        raise coded_http_error(400, "invalid bundle filename", code="bundle_filename_invalid")
+    directory = _bundle_registry(request).get(body.filename)
+    if not directory:
+        raise coded_http_error(404, "bundle not found", code="bundle_not_found")
+    path = resolve_bundle_file(body.filename, extra_dirs=[Path(directory)])
+    if path is None:
+        raise coded_http_error(404, "bundle not found", code="bundle_not_found")
+    try:
+        summary = _outbox_service(request).enqueue(
+            path,
+            description=body.description,
+            consent=body.consent,
+            deferred_consent=body.deferred_consent,
+        )
+    except OutboxError as exc:
+        raise _outbox_http_error(exc) from exc
+    return _summary_payload(summary)
+
+
+@router.post("/api/diagnostics/outbox/{entry_id}/retry")
+def retry_diagnostics_outbox_entry(entry_id: str, request: Request) -> dict[str, Any]:
+    try:
+        summary = _outbox_service(request).retry_now(entry_id)
+    except OutboxError as exc:
+        raise _outbox_http_error(exc) from exc
+    return _summary_payload(summary)
+
+
+@router.post("/api/diagnostics/outbox/{entry_id}/cancel")
+def cancel_diagnostics_outbox_entry(entry_id: str, request: Request) -> dict[str, Any]:
+    try:
+        summary = _outbox_service(request).cancel(entry_id)
+    except OutboxError as exc:
+        raise _outbox_http_error(exc) from exc
+    return _summary_payload(summary)
+
+
+@router.post("/api/diagnostics/outbox/{entry_id}/discard-local")
+def discard_diagnostics_outbox_local(entry_id: str, request: Request) -> dict[str, Any]:
+    try:
+        summary = _outbox_service(request).discard_local_payload(entry_id)
+    except OutboxError as exc:
+        raise _outbox_http_error(exc) from exc
+    return _summary_payload(summary)
+
+
+@router.delete("/api/diagnostics/outbox/{entry_id}")
+def delete_diagnostics_outbox_entry(entry_id: str, request: Request) -> dict[str, Any]:
+    try:
+        _outbox_service(request).delete_entry(entry_id)
+    except OutboxError as exc:
+        raise _outbox_http_error(exc) from exc
+    return {"deleted": True, "id": entry_id}
+
+
+@router.get("/api/diagnostics/outbox/{entry_id}/bundle")
+def download_diagnostics_outbox_bundle(entry_id: str, request: Request) -> FileResponse:
+    try:
+        download = _outbox_service(request).bundle_download(entry_id)
+    except OutboxError as exc:
+        raise _outbox_http_error(exc) from exc
+    return FileResponse(
+        download.path,
+        media_type="application/zip",
+        filename=download.filename,
+        headers={"Cache-Control": "no-store"},
+    )

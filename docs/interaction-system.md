@@ -252,10 +252,13 @@ There are three overlay primitives.
    [Feedback toast](gui-mobile.md#feedback-toast) for the measured
    320x300 limit and the Dismiss or resize workaround. The toast region is
    appended to the page body after the app, outside the tree a dialog makes
-   inert. Anchored Help speaks the reference and issue-link copy results through
-   the shell. Modal Help uses its existing step announcement while the shell is
-   inert. Both show the result and receipt actions outside the ZIP summary's
-   live region.
+   inert. Anchored Help speaks reference/issue-link copy and Reports action
+   results through the shell. Modal Help uses its existing step announcement
+   while the shell is inert. Both show the result and receipt actions outside
+   the ZIP summary's live region. Deleting a row in Help → Reports moves focus
+   to the next row (or the empty-state action / Back button) so focus never
+   drops to `document.body`. Offline queueing requires explicit opt-in via
+   **Send when online** and never triggers automatically.
    The Invite dialog includes its own share Undo in its Tab cycle.
    Escape dismisses the newest message when focus is outside a field and there
    is no selection or followed person to end first (`feedback.dismiss`, last in
