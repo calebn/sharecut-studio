@@ -862,10 +862,20 @@ and the `command` of an `e2e-matrix` entry from
 | Zoom-matched waveforms | `test_timeline_zoom.py`, `test_waveform_pyramid.py`, `test_waveform_service.py`, `test_waveform_routes.py`, `test_waveform_snap.py` (incl. guest snap ACL), `gui/web/src/waveform/*.test.ts` (tile geometry, envelope reduction vs brute force, shared CPU/GL shading, stores, worker), `gui/web/src/timeline/WaveformLayer.test.tsx`, Playwright `e2e/waveform.spec.ts` (host tiles, WebGL2 + raster parity on Chromium, guest tiles through the share route with no PCM) and the compat matrix (`webgl2` or `cpu-worker`; `deep-zoom.spec.ts` geometry at the 15 M px ceiling on Chromium and WebKit) |
 | Brand / public CSS | `test_brand_color_roles.py`, `test_public_sites.py`, `test_css_policy.py`, `test_css_no_important.py` |
 | Body / host security hardening | `test_security_hardening.py` (pure ASGI `MaxBodySizeMiddleware`, authz, served_project) |
-| Tighten propose/apply benchmark | `benchmark_tighten.py` (`pytest -m slow tests/benchmark_tighten.py`; per-cut time budgets: apply 2 s, propose 0.5 s; per-test `@pytest.mark.timeout` above the global 60 s), `test_benchmark_tighten_smoke.py` (two separate 40-word speaker turns with real quiet media, reviewed pauses and default-programmatic fillers; actual apply/archive counts, at most three transcript rebuilds per apply, borrowed-pad identity after later ripples, and no per-window FFmpeg calls; no wall-clock assertion in the normal suite) |
+| Tighten propose/apply benchmark | `benchmark_tighten.py` (`pytest -m slow tests/benchmark_tighten.py`) checks the time budgets and the rebuild count on the synthetic propose/apply case. `test_benchmark_tighten_smoke.py` uses two 40-word speaker turns with quiet media and checks apply/archive counts, exact rebuild counts, borrowed-pad identity after later ripples, and no per-window FFmpeg calls. The smoke tests have no wall-clock assertion. |
 | Large-project benchmark fixture | `test_large_project_fixture.py` (`scripts/build_large_project_fixture.py`; two-hour shape under `e2e_real`), Playwright `e2e/large-project.spec.ts` (opt-in) |
 | Recording keeper landing | `test_record_landing.py` probes a real reader snapshot while each keeper hash is paused and checks that both project locks are free. |
 | PCM WAV header | `test_wav_util.py` (`util/wav.py`, shared by record landing and the benchmark fixture) |
+
+The Tighten benchmark counts direct `rebuild_combined` calls through four imported
+names in `timeline_ops`, `cut_application`, `strip_silence` and `edit_log`. Calls
+elsewhere, including the commit hook, fall outside that counter. The smoke
+tests expect eight counted calls for eight mixed applied decisions, eight
+for four filler decisions, and zero for four pause decisions. The slow
+synthetic propose/apply case expects at least one counted call and caps the
+run total at three times the number of applied decisions. It also checks 2 s
+per merged range for apply and 0.5 s per proposal. The slow tests set their
+own timeouts above the global 60 s limit.
 
 Low-rate MP3 padding coverage lives in `test_waveform_pyramid.py`. The supported
 9 pair reports 1.0 s after gapless trimming. The test also checks a declared
