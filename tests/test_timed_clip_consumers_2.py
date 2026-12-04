@@ -376,3 +376,18 @@ def test_range_end_anchor_survives_a_terminal_timing_skip() -> None:
     assert end is not None
     assert end.side == "after"
     assert resolve_insert_anchor(project, end) == pytest.approx(clip.timeline_end)
+
+
+def test_speech_guard_ignores_words_inside_a_timing_skip() -> None:
+    project = _project(
+        _clip(),
+        words=[
+            TranscriptWord(text="before", start=29.94, end=29.98),
+            TranscriptWord(text="skipped", start=30.01, end=30.06),
+            TranscriptWord(text="after", start=30.10, end=30.15),
+        ],
+    )
+    found = speech_words_in(
+        project, "host", [(121.9, 122.1)], 0.03, voiced=False, defaults=load_defaults()
+    )
+    assert [word.text for word in found] == ["before", "after"]
