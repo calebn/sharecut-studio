@@ -69,6 +69,9 @@ replaced workspace before recreating paths, lock files or SQLite stores. A fresh
 explicit open can adopt a new location.
 Frozen guest sockets keep their original workspace incarnation when refreshing
 the published view. The snapshot cache uses that same incarnation.
+Review media requests recheck the share's registry target under the workspace
+lease before accessing project files. A moved target requires a fresh request,
+and returned local media retains its lease through the end of streaming.
 
 Queued setup runs persist the workspace generation with their options. Runs
 saved before generation tracking stay on disk without blocking a new run. Open
