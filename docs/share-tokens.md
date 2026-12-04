@@ -1024,9 +1024,29 @@ A refusal on these twins keeps the host route's status and code with fixed guest
 host's message, and anything else is the fixed 500. The host's routes are unchanged and a
 relayed call to one is still refused.
 
-The Editor does not get these. The exceptions below are the audit's approved
-list; the routes and tools in them are not document commands, and slices after
-this one decide which owner routes get a share-scoped twin.
+#### Decision: Editor host-only exceptions
+
+<!-- decision
+id: D-editor-host-only-exceptions
+status: accepted
+date: 2026-12-03
+decided-by: calebn
+evidence:
+- #2729 (2026-10-30): "an Editor share link is equal to the host in most ways. The exceptions are written down and kept short."
+- #2729 (2026-12-03): owner approved documenting full History diff, rendered seam A/B, and guest MCP feed writes as explicit host-only exceptions, retaining current guest controls and Deliver surfaces, and deferring guest MCP feed tools to #2684.
+enforced-by:
+- tests/test_gui_project_gate.py::test_every_route_refuses_a_relayed_caller
+- tests/test_gui_speaker_boundary_gate.py::test_every_route_refuses_a_relayed_caller
+- tests/test_security_hardening.py::test_owner_routes_reject_relayed_requests
+- tests/test_share_http_mcp_parity.py::test_share_http_mcp_parity_check_passes
+- tests/test_feed_guest.py::test_a_guest_agent_edits_through_the_generic_command_tool_only_as_an_editor
+- docs-sync: decision-sharing
+-->
+
+The Editor does not get the routes, tools, or powers below. These eleven
+exceptions are the settled host-only list for Editor links; the routes and tools
+in them are not document commands, and dedicated guest MCP feed tools stay
+deferred to `#2684`.
 
 1. Manage share links and roles, including the MCP URL. An Editor could mint
    stronger links or lock the host out.
@@ -1037,12 +1057,30 @@ this one decide which owner routes get a share-scoped twin.
 4. Online-sharing and tunnel setup, the host account, model downloads and
    settings, and API keys.
 5. Publish or upload credentials and the act of publishing to a hosting
-   provider. Feed values and the feed file are allowed.
+   provider. Over HTTP and Deliver (`POST /api/review/{token}/feed/edit`,
+   `POST /api/review/{token}/feed/write`, and `SetFeedField` / `ClearFeedField`),
+   Editors can edit episode values, plain show values, and write the feed file,
+   while dedicated guest MCP feed tools stay deferred to `#2684`.
 6. Diagnostics bundles and agent handoff. They carry host logs and paths, and
    run code on the host.
 7. Raw stems and rendering outside the project: waveform PCM and a custom
    export folder.
 8. Deleting an episode. Renaming a project is allowed.
+9. Full History diff (`GET /api/history/diff`, `history_diff_tool`). Editors can
+   undo and redo their own edits (`UndoHistory` / `RedoHistory`), while full
+   project history diffs stay host-only.
+10. Rendered seam A/B audition (`POST /api/boundary/audition`,
+    `GET /api/boundary/audition/{opaque_id}/{side}`). Editors can read trim and
+    roll limits with `POST /api/review/{token}/daw/boundary/context`, roll or
+    trim a seam (`RollClipJoin` / `TrimClipEdge`), and hear the full mix, while
+    rendered before/after seam A/B stays host-only.
+11. Dedicated guest MCP feed tools and writes (no `feed_read`, `feed_set`,
+    `feed_unset`, or `feed_write` guest MCP twins, deferred to `#2684`). Over
+    guest MCP, an Editor writes episode `item.*` pins with
+    `guest_submit_document_command` (`SetFeedField` / `ClearFeedField`) and
+    reads the listing over HTTP (`GET /api/review/{token}/feed`); plain show
+    edits and writing the feed file are available to Editors over HTTP and
+    Deliver, not guest MCP.
 
 ### Superseded decision: Every guest proposes exact range edits
 
