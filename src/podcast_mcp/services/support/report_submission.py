@@ -65,6 +65,41 @@ class RelayCapabilities:
     idempotency_tombstone_days: int
 
 
+@dataclass(frozen=True)
+class _ReportReceipt:
+    """Normalized submission receipt returned by the diagnostics relay."""
+
+    status: str
+    status_url: str
+    support_reference: str | None
+    issue_url: str | None
+
+
+@dataclass(frozen=True)
+class _LedgerEntry:
+    """Typed view over a persisted diagnostics submission ledger record."""
+
+    relay_url: str
+    payload_digest: str
+    created_at: float
+    idempotency_key: str | None
+    relay_supports_idempotency: bool
+    state: str | None
+    status_url: str | None
+    support_reference: str | None
+    status: str | None
+    issue_url: str | None
+    raw: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class _LedgerDecision:
+    receipt: _ReportReceipt | None = None
+    idempotency_key: str | None = None
+    relay_supports_idempotency: bool = False
+    needs_probe: bool = False
+
+
 def _parse_retry_after(header: str | None) -> float | None:
     if header is None:
         return None
@@ -168,10 +203,32 @@ def _write_ledger_entries_unlocked(
 
 def _find_matching_entry(
     entries: list[dict[str, Any]], *, relay_url: str, payload_digest: str
-) -> dict[str, Any] | None:
+) -> _LedgerEntry | None:
     for entry in entries:
         if entry.get("relay_url") == relay_url and entry.get("payload_digest") == payload_digest:
-            return entry
+            return _LedgerEntry(
+                relay_url=str(entry["relay_url"]),
+                payload_digest=str(entry["payload_digest"]),
+                created_at=float(entry["created_at"]),
+                idempotency_key=(
+                    entry["idempotency_key"]
+                    if isinstance(entry.get("idempotency_key"), str)
+                    else None
+                ),
+                relay_supports_idempotency=bool(entry.get("relay_supports_idempotency")),
+                state=entry["state"] if isinstance(entry.get("state"), str) else None,
+                status_url=(
+                    entry["status_url"] if isinstance(entry.get("status_url"), str) else None
+                ),
+                support_reference=(
+                    entry["support_reference"]
+                    if isinstance(entry.get("support_reference"), str)
+                    else None
+                ),
+                status=entry["status"] if isinstance(entry.get("status"), str) else None,
+                issue_url=entry["issue_url"] if isinstance(entry.get("issue_url"), str) else None,
+                raw=entry,
+            )
     return None
 
 
@@ -188,20 +245,48 @@ def _upsert_entry(entries: list[dict[str, Any]], record: dict[str, Any]) -> list
     return [record, *filtered]
 
 
-def _receipt_from_entry(entry: dict[str, Any]) -> dict[str, str | None]:
-    status = entry.get("status")
-    return {
-        "status": status
-        if isinstance(status, str) and status in VALID_REPORT_STATUSES
-        else "queued",
-        "status_url": str(entry["status_url"]),
-        "support_reference": (
-            entry.get("support_reference")
-            if isinstance(entry.get("support_reference"), str)
-            else None
-        ),
-        "issue_url": entry.get("issue_url") if isinstance(entry.get("issue_url"), str) else None,
-    }
+def _receipt_from_entry(entry: _LedgerEntry) -> _ReportReceipt:
+    status = (
+        entry.status
+        if entry.status is not None and entry.status in VALID_REPORT_STATUSES
+        else "queued"
+    )
+    if entry.status_url is None:
+        raise ReportSubmissionError(
+            "saved submission receipt is missing a status URL",
+            code="report_relay_response_invalid",
+            outcome="ambiguous",
+        )
+    return _ReportReceipt(
+        status=status,
+        status_url=entry.status_url,
+        support_reference=entry.support_reference,
+        issue_url=entry.issue_url,
+    )
+
+
+def _evaluate_existing_entry(existing: _LedgerEntry | None, *, now: float) -> _LedgerDecision:
+    if existing is None or (now - existing.created_at) >= _RETENTION_SECONDS:
+        return _LedgerDecision(needs_probe=True)
+    if existing.state == "accepted" and existing.status_url is not None:
+        return _LedgerDecision(receipt=_receipt_from_entry(existing))
+    if existing.state == "ambiguous" and not existing.relay_supports_idempotency:
+        raise ReportSubmissionError(
+            "previous submission could not be confirmed on a legacy relay",
+            code="report_submission_ambiguous",
+            outcome="ambiguous",
+        )
+    if (
+        existing.state in {"pending_post", "ambiguous"}
+        and existing.relay_supports_idempotency
+        and existing.idempotency_key is not None
+        and is_valid_idempotency_key(existing.idempotency_key)
+    ):
+        return _LedgerDecision(
+            idempotency_key=existing.idempotency_key,
+            relay_supports_idempotency=True,
+        )
+    return _LedgerDecision(needs_probe=True)
 
 
 def _report_id_segment(status_url: str, relay_url: str) -> str:
@@ -334,16 +419,14 @@ def _update_ledger_state(
         if existing is None:
             return
         updated = {
-            **existing,
+            **existing.raw,
             "state": state,
-            "status_url": status_url if status_url is not None else existing.get("status_url"),
+            "status_url": status_url if status_url is not None else existing.status_url,
             "support_reference": (
-                support_reference
-                if support_reference is not None
-                else existing.get("support_reference")
+                support_reference if support_reference is not None else existing.support_reference
             ),
-            "status": status if status is not None else existing.get("status"),
-            "issue_url": issue_url if issue_url is not None else existing.get("issue_url"),
+            "status": status if status is not None else existing.status,
+            "issue_url": issue_url if issue_url is not None else existing.issue_url,
         }
         _write_ledger_entries_unlocked(ledger_path, _upsert_entry(entries, updated), now)
 
@@ -386,7 +469,7 @@ def _map_http_failure(response: httpx.Response) -> ReportSubmissionError:
 
 def _parse_submit_success(
     response: httpx.Response, *, relay_url: str, idempotency_key: str | None
-) -> dict[str, str | None]:
+) -> _ReportReceipt:
     try:
         result = response.json()
     except ValueError as exc:
@@ -426,12 +509,12 @@ def _parse_submit_success(
         idempotency_key=idempotency_key,
     )
     issue_url = _validate_issue_url(result.get("issue_url"))
-    return {
-        "status": status,
-        "status_url": status_url,
-        "support_reference": support_reference,
-        "issue_url": issue_url,
-    }
+    return _ReportReceipt(
+        status=status,
+        status_url=status_url,
+        support_reference=support_reference,
+        issue_url=issue_url,
+    )
 
 
 def _send_submit_post(
@@ -452,9 +535,9 @@ def _send_submit_post(
         return client.post(f"{relay_url}/api/reports", json=body)
 
 
-def submit_bundle(
-    path: Path, *, description: str, allow_recovery_retry: bool = True
-) -> dict[str, str | None]:
+def _submit_bundle_receipt(
+    path: Path, *, description: str, allow_recovery_retry: bool
+) -> _ReportReceipt:
     url = report_relay_url()
     stripped = description.strip()
     if not 10 <= len(stripped) <= 4000:
@@ -468,85 +551,33 @@ def submit_bundle(
     lock_path = _submission_ledger_lock_path(ledger_path)
 
     now = time.time()
-    idempotency_key: str | None = None
-    relay_supports_idempotency = False
-    need_probe = False
-
     with hold_shared_file_lock(lock_path, timeout=_LEDGER_LOCK_TIMEOUT_SEC):
         entries = _read_ledger_entries_unlocked(ledger_path, now)
-        existing = _find_matching_entry(entries, relay_url=url, payload_digest=payload_digest)
-        if existing is not None:
-            age = now - float(existing["created_at"])
-            if age < _RETENTION_SECONDS:
-                state = existing.get("state")
-                if state == "accepted" and isinstance(existing.get("status_url"), str):
-                    return _receipt_from_entry(existing)
-                supports = bool(existing.get("relay_supports_idempotency"))
-                stored_key = existing.get("idempotency_key")
-                if state == "ambiguous" and not supports:
-                    raise ReportSubmissionError(
-                        "previous submission could not be confirmed on a legacy relay",
-                        code="report_submission_ambiguous",
-                        outcome="ambiguous",
-                    )
-                if (
-                    state in {"pending_post", "ambiguous"}
-                    and supports
-                    and isinstance(stored_key, str)
-                    and is_valid_idempotency_key(stored_key)
-                ):
-                    idempotency_key = stored_key
-                    relay_supports_idempotency = True
-                else:
-                    need_probe = True
-            else:
-                need_probe = True
-        else:
-            need_probe = True
+        decision = _evaluate_existing_entry(
+            _find_matching_entry(entries, relay_url=url, payload_digest=payload_digest),
+            now=now,
+        )
+    if decision.receipt is not None:
+        return decision.receipt
 
-    if need_probe:
+    idempotency_key = decision.idempotency_key
+    relay_supports_idempotency = decision.relay_supports_idempotency
+
+    if decision.needs_probe:
         caps = get_relay_capabilities(url)
         candidate_key = generate_idempotency_key() if caps.idempotent_intake else None
         now = time.time()
         with hold_shared_file_lock(lock_path, timeout=_LEDGER_LOCK_TIMEOUT_SEC):
             entries = _read_ledger_entries_unlocked(ledger_path, now)
-            existing = _find_matching_entry(entries, relay_url=url, payload_digest=payload_digest)
-            if existing is not None and (now - float(existing["created_at"])) < _RETENTION_SECONDS:
-                state = existing.get("state")
-                if state == "accepted" and isinstance(existing.get("status_url"), str):
-                    return _receipt_from_entry(existing)
-                supports = bool(existing.get("relay_supports_idempotency"))
-                stored_key = existing.get("idempotency_key")
-                if state == "ambiguous" and not supports:
-                    raise ReportSubmissionError(
-                        "previous submission could not be confirmed on a legacy relay",
-                        code="report_submission_ambiguous",
-                        outcome="ambiguous",
-                    )
-                if (
-                    state in {"pending_post", "ambiguous"}
-                    and supports
-                    and isinstance(stored_key, str)
-                    and is_valid_idempotency_key(stored_key)
-                ):
-                    idempotency_key = stored_key
-                    relay_supports_idempotency = True
-                else:
-                    idempotency_key = candidate_key
-                    relay_supports_idempotency = caps.idempotent_intake
-                    record = {
-                        "relay_url": url,
-                        "payload_digest": payload_digest,
-                        "idempotency_key": idempotency_key,
-                        "relay_supports_idempotency": relay_supports_idempotency,
-                        "state": "pending_post",
-                        "created_at": now,
-                        "status_url": None,
-                        "support_reference": None,
-                        "status": None,
-                        "issue_url": None,
-                    }
-                    _write_ledger_entries_unlocked(ledger_path, _upsert_entry(entries, record), now)
+            rechecked = _evaluate_existing_entry(
+                _find_matching_entry(entries, relay_url=url, payload_digest=payload_digest),
+                now=now,
+            )
+            if rechecked.receipt is not None:
+                return rechecked.receipt
+            if not rechecked.needs_probe:
+                idempotency_key = rechecked.idempotency_key
+                relay_supports_idempotency = rechecked.relay_supports_idempotency
             else:
                 idempotency_key = candidate_key
                 relay_supports_idempotency = caps.idempotent_intake
@@ -629,12 +660,26 @@ def submit_bundle(
         relay_url=url,
         payload_digest=payload_digest,
         state="accepted",
-        status_url=receipt["status_url"],
-        support_reference=receipt["support_reference"],
-        status=receipt["status"],
-        issue_url=receipt["issue_url"],
+        status_url=receipt.status_url,
+        support_reference=receipt.support_reference,
+        status=receipt.status,
+        issue_url=receipt.issue_url,
     )
     return receipt
+
+
+def submit_bundle(
+    path: Path, *, description: str, allow_recovery_retry: bool = True
+) -> dict[str, str | None]:
+    receipt = _submit_bundle_receipt(
+        path, description=description, allow_recovery_retry=allow_recovery_retry
+    )
+    return {
+        "status": receipt.status,
+        "status_url": receipt.status_url,
+        "support_reference": receipt.support_reference,
+        "issue_url": receipt.issue_url,
+    }
 
 
 def _record_status_update(
