@@ -63,6 +63,7 @@ def render_status_report(project: EpisodeProject, *, defaults: EffectiveConfig) 
         # Fader, mute or staging gain changed since the premix was mixed.
         "stale_vs_mix": premix_stale_vs_mix(project, defaults=defaults),
         "is_stale": premix_behind,
+        "rebuilding": False,
     }
     if premix.is_file():
         premix_info["mtime_sec"] = premix.stat().st_mtime

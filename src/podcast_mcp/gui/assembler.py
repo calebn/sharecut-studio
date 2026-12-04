@@ -30,6 +30,7 @@ from podcast_mcp.services.document import (
     TranscriptService,
 )
 from podcast_mcp.services.document_sync import ViewProjection, parse_view_projection
+from podcast_mcp.services.jobs import shared_job_manager
 from podcast_mcp.services.media import project_basis
 from podcast_mcp.util.batch_scope import batch_scope, frozen_state
 
@@ -68,6 +69,13 @@ def _render_status(ws: ProjectWorkspace, edit: EditService) -> dict[str, Any]:
     with frozen_state():
         status: dict[str, Any] = dict(edit.render_status())
         status["proxy_hashes"] = project_basis(ws.project, ws.effective_config()).render_hashes
+    until = shared_job_manager().mix_rebuild_until(ws.path)
+    if until is not None:
+        status["premix"] = {
+            **status["premix"],
+            "rebuilding": True,
+            "rebuilding_until": until,
+        }
     return status
 
 
@@ -365,7 +373,9 @@ def projection_dependencies(
     defaults = hashlib.sha256(
         json.dumps(ws.effective_config(), sort_keys=True).encode()
     ).hexdigest()
+    until = shared_job_manager().mix_rebuild_until(ws.path)
     return (
         *((str(path), file_certificate(path)) for path in sorted(paths)),
         ("defaults", defaults),
+        ("mix_rebuild", None if until is None else f"{until:.6f}"),
     )

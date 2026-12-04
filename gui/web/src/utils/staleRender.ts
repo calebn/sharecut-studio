@@ -57,6 +57,18 @@ export function guestMixBehind(project: ProjectView): boolean {
   return project.render_status.premix.is_stale === true;
 }
 
+/** The host is rebuilding the premix an Editor guest hears: shown as "Updating mix". */
+export function guestMixRebuilding(
+  project: ProjectView,
+  nowSec: number = Date.now() / 1000,
+): boolean {
+  const premix = project.render_status.premix;
+  return (
+    premix.rebuilding === true &&
+    (premix.rebuilding_until === undefined || premix.rebuilding_until > nowSec)
+  );
+}
+
 /** The status pill and chip text for a stale breakdown: no mix, or an old one. */
 export function staleMixLabel(
   breakdown: Pick<StaleRenderBreakdown, "premixMissing">,

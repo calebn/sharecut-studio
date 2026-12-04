@@ -115,6 +115,8 @@ class PremixStatus(TypedDict):
     stale_vs_stems: bool
     stale_vs_mix: bool
     is_stale: bool
+    rebuilding: bool
+    rebuilding_until: NotRequired[float]
     mtime_sec: NotRequired[float]
     size_bytes: NotRequired[int]
 

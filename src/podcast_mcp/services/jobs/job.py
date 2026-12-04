@@ -301,6 +301,8 @@ class Job:
     tool_id: str | None = None
     result: dict[str, Any] | None = None
     started_at: float | None = None
+    created_wall_at: float = field(default_factory=time.time)
+    started_wall_at: float | None = None
     finished_at: float | None = None
     last_progress_at: float | None = None
     error: str | None = None

@@ -1,5 +1,5 @@
-import { renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { act, renderHook } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { clearRegisteredCommands } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
 import { useDawStore } from "../../state/dawStore";
@@ -24,10 +24,36 @@ const BEHIND = {
   premix: { exists: true, is_stale: true },
 } as const;
 
+const REBUILDING = {
+  ...STALE,
+  premix: {
+    exists: true,
+    is_stale: true,
+    rebuilding: true,
+    rebuilding_until: Date.now() / 1000 + 600,
+  },
+} as const;
+
+const EXPIRED_REBUILD = {
+  ...STALE,
+  premix: {
+    exists: true,
+    is_stale: true,
+    rebuilding: true,
+    rebuilding_until: Date.now() / 1000 - 10,
+  },
+} as const;
+
+type RenderStatusFixture =
+  | typeof STALE
+  | typeof BEHIND
+  | typeof REBUILDING
+  | typeof EXPIRED_REBUILD;
+
 function join(
   guestMode: "view" | "comment" | "edit" | null,
   tracks = true,
-  render_status: typeof STALE | typeof BEHIND = STALE,
+  render_status: RenderStatusFixture = STALE,
 ) {
   useDawStore.getState().hydrate(
     guestMode ? "share:tok" : "/tmp/player-props/episode.sharecut",
@@ -110,5 +136,79 @@ describe("usePlayerProps status for a guest", () => {
     expect(props().status).toBe("Mix out of date");
     useDawStore.setState({ audioError: NO_PREVIEW_ERROR });
     expect(props().status).toBe("No mix yet");
+  });
+
+  it("shows Updating mix instead of Mix out of date for an Editor guest while rebuilding", () => {
+    join("edit", true, REBUILDING);
+    const p = props();
+    expect(p.state).toBe("mix-updating");
+    expect(p.status).toBeUndefined();
+  });
+
+  it("drops Updating mix for an Editor guest once rebuilding_until expires", () => {
+    join("edit", true, EXPIRED_REBUILD);
+    const p = props();
+    expect(p.state).toBe("ready");
+    expect(p.status).toBe("Mix out of date");
+  });
+
+  it.each(["view", "comment"] as const)(
+    "keeps %s guests unaffected by premix.rebuilding",
+    (mode) => {
+      join(mode, true, REBUILDING);
+      const p = props();
+      expect(p.state).toBe("ready");
+      expect(p.status).toBe("Mix out of date");
+    },
+  );
+
+  it("keeps the host driven by renderPreviewBusy rather than premix.rebuilding", () => {
+    join(null, true, REBUILDING);
+    useDawStore.setState({ renderPreviewBusy: false });
+    expect(props().state).toBe("ready");
+    useDawStore.setState({ renderPreviewBusy: true });
+    expect(props().state).toBe("mix-updating");
+    useDawStore.setState({ renderPreviewBusy: false });
+  });
+
+  it("re-evaluates an idle Editor guest automatically when rebuilding_until elapses", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(1_700_000_000_000);
+      useDawStore.getState().hydrate(
+        "share:tok",
+        minimalProject({
+          tracks: [sampleTrack({ stem_is_fresh: true })],
+          render_status: {
+            needs_rerender: true,
+            reconciliation: { stale: false },
+            premix: {
+              exists: true,
+              is_stale: true,
+              rebuilding: true,
+              rebuilding_until: 1_700_000_005,
+            },
+          },
+          timeline_duration_sec: 100,
+        }),
+        "edit",
+      );
+      useDawStore.setState({ guestMode: "edit", audioError: null });
+
+      const { result } = renderHook(() =>
+        usePlayerProps("bar", () => undefined),
+      );
+      expect(result.current.state).toBe("mix-updating");
+      expect(result.current.status).toBeUndefined();
+
+      act(() => {
+        vi.advanceTimersByTime(5002);
+      });
+
+      expect(result.current.state).toBe("ready");
+      expect(result.current.status).toBe("Mix out of date");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

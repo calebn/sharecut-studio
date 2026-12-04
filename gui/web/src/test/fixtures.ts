@@ -49,7 +49,7 @@ export function minimalProject(
     render_status: {
       needs_rerender: false,
       reconciliation: { stale: false },
-      premix: { exists: false },
+      premix: { exists: false, rebuilding: false },
     },
     edit_impact: {
       pending_review_count: 0,

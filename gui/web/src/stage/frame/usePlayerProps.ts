@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { dispatchComposer } from "../../commands/composer";
 import { skipListen } from "../../commands/listenSeek";
 import { runPointerCommand } from "../../commands/pointer";
@@ -36,7 +36,11 @@ import {
   SHARED_AUDIO_UNAVAILABLE,
 } from "../../utils/audioErrorLabel";
 import { nextPlaybackSpeed } from "../../utils/playbackSpeedPref";
-import { guestMixBehind, staleMixLabel } from "../../utils/staleRender";
+import {
+  guestMixBehind,
+  guestMixRebuilding,
+  staleMixLabel,
+} from "../../utils/staleRender";
 import {
   clampToSession,
   formatTimeShort,
@@ -188,13 +192,31 @@ export function usePlayerProps(
   );
   const hasAudioError =
     audioError !== null && audioError !== NO_PREVIEW_ERROR && !frameRecovery;
+  const [, setRebuildTick] = useState(0);
+  const rebuildingUntil =
+    guestMode === "edit"
+      ? project?.render_status.premix.rebuilding_until
+      : undefined;
+  const guestRebuilding =
+    guestMode === "edit" && project != null && guestMixRebuilding(project);
+  useEffect(() => {
+    if (!guestRebuilding || rebuildingUntil === undefined) return;
+    const delayMs = Math.min(
+      2_147_483_647,
+      Math.max(1, Math.ceil(rebuildingUntil * 1000 - Date.now()) + 1),
+    );
+    const timer = window.setTimeout(() => {
+      setRebuildTick((tick) => tick + 1);
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [guestRebuilding, rebuildingUntil]);
   const state: PlayerProps["state"] = frameRecovery
     ? "ready"
     : !project
       ? "loading"
       : hasAudioError
         ? "error"
-        : renderPreviewBusy
+        : renderPreviewBusy || guestRebuilding
           ? "mix-updating"
           : "ready";
   const soloIds = Object.keys(soloTracks).filter((id) => soloTracks[id]);
@@ -221,7 +243,9 @@ export function usePlayerProps(
     stage,
   }).togglePlay;
   const mixBehind =
-    project != null && (guest ? guestMixBehind(project) : breakdown.stale);
+    project != null &&
+    !guestRebuilding &&
+    (guest ? guestMixBehind(project) : breakdown.stale);
   const mixStatus =
     audioError === NO_PREVIEW_ERROR
       ? staleMixLabel({ premixMissing: true })
