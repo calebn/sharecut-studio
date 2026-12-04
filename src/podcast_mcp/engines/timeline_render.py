@@ -84,6 +84,17 @@ def resolve_clip_audio_path(
     return _source_audio_path(project, track, clip.source_id, owner=f"clip {clip.id}")
 
 
+def _placement_source_path(
+    project: EpisodeProject, track: Track, clip: Clip, paths: dict[str | None, Path]
+) -> Path:
+    """Resolve this source once within the caller's track placement pass."""
+    path = paths.get(clip.source_id)
+    if path is None:
+        path = resolve_clip_audio_path(project, track, clip)
+        paths[clip.source_id] = path
+    return path
+
+
 def _source_audio_path(
     project: EpisodeProject, track: Track, source_id: str | None, *, owner: str
 ) -> Path:
@@ -654,10 +665,7 @@ def track_grid(
         )
         found: dict[Path, None] = {}
         try:
-            path = source_paths.get(clip.source_id)
-            if path is None:
-                path = resolve_clip_audio_path(project, track, clip)
-                source_paths[clip.source_id] = path
+            path = _placement_source_path(project, track, clip, source_paths)
             found[path] = None
             if (fill := gate_fill_paths(project, track, [path])[0]) is not None:
                 found[fill] = None
@@ -844,6 +852,7 @@ def _spans_and_borrow(
     window: tuple[float, float] | None,
     origin_frame: int,
     mutes: MuteIndex,
+    source_paths: dict[str | None, Path],
 ) -> tuple[
     list[tuple[float, float, tuple[float, float] | None]],
     list[tuple[int, int, int] | None],
@@ -875,7 +884,7 @@ def _spans_and_borrow(
             spans.append((start / grid.rate, end / grid.rate, None))
             cells.append(None)
             continue
-        path = resolve_clip_audio_path(project, track, clip)
+        path = _placement_source_path(project, track, clip, source_paths)
         source_origin = grid.source_frame(path, clip.source_start) + start - first
         cells.append((start, end, source_origin))
         spans.append(
@@ -951,8 +960,9 @@ def placed_track_audio(
     clock_origin = window[0] if window else 0.0
     origin_frame = grid.frame(window[0]) if grid and window else 0
     mutes = MuteIndex(project)
+    source_paths: dict[str | None, Path] = {}
     spans, cells, blends, borrow = _spans_and_borrow(
-        project, track, sorted_clips, grid, window, origin_frame, mutes
+        project, track, sorted_clips, grid, window, origin_frame, mutes, source_paths
     )
     stem_parts: tuple | None = None
     gap_in, gap_out = edges_facing_gaps(sorted_clips)
@@ -963,7 +973,7 @@ def placed_track_audio(
             continue
         borrow_in = borrow[index]
         borrow_out = borrow[index + 1] if index + 1 < len(sorted_clips) else 0.0
-        src = resolve_clip_audio_path(project, track, clip)
+        src = _placement_source_path(project, track, clip, source_paths)
         if grid and (cell := cells[index]):
             start, end, source_origin = cell
             source_start = grid.source_time(src, source_origin - grid.frame(borrow_in))
@@ -1013,7 +1023,9 @@ def placed_track_audio(
         stem_span = None
         if window and any(region.fill is not None for region in clip.mute_regions):
             if stem_parts is None:
-                stem_parts = _spans_and_borrow(project, track, sorted_clips, grid, None, 0, mutes)
+                stem_parts = _spans_and_borrow(
+                    project, track, sorted_clips, grid, None, 0, mutes, source_paths
+                )
             stem_span = _stem_leaf_bounds(stem_parts, index, grid, src)
         tiles = _room_tone_under_mutes(
             project,
@@ -1496,7 +1508,7 @@ def _window_clear_of_blends(
         micro_fade_ms=shell_micro_fade_ms(clips, defaults),
     )
     _spans, _cells, blends, borrow = _spans_and_borrow(
-        project, track, pieces, None, None, 0, MuteIndex(project)
+        project, track, pieces, None, None, 0, MuteIndex(project), {}
     )
     zones = [
         (
