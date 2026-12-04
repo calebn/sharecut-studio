@@ -1078,7 +1078,10 @@ for (const pointer of ["fine", "coarse"] as const) {
       "followerr",
       "followmix",
       "followmixstale",
-    ].map((name): [string, BarArgs] => [name, BAR_STATES[name]]);
+    ].flatMap((name): [string, BarArgs][] => [
+      [name, BAR_STATES[name]],
+      [`${name}+speedReason`, { ...BAR_STATES[name], speedReason: true }],
+    ]);
     const { rows } = await runStates(browser, pointer, states, [
       { root: 16, widths },
     ]);

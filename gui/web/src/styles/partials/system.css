@@ -1038,6 +1038,12 @@ button.sys-version-line {
   display: flex;
   align-items: center;
   gap: var(--space-3);
+}
+
+/* Only the left column shrinks below its content so .sys-player-speed-reason
+   truncates instead of squeezing the center transport or fixed-width right
+   controls at data-fit >= 1 (auto 1fr auto). */
+.sys-player-left {
   min-inline-size: 0;
 }
 
