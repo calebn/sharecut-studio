@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import logging
 import re
-import shutil
 from contextlib import ExitStack
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -11,6 +10,7 @@ from podcast_mcp.engines import render_clock
 from podcast_mcp.engines.ffmpeg import runtime
 from podcast_mcp.engines.media_seek import MediaSeek
 from podcast_mcp.engines.mix_spans import quiet_spans
+from podcast_mcp.util.atomic_json import copy_file_atomic, write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.parallel import run_parallel
 
@@ -63,15 +63,12 @@ class MixMixin:
                 "no parts to join. Pass at least one part.", code="missing_argument"
             )
         if len(part_paths) == 1:
-            shutil.copy2(part_paths[0], output_path)
+            copy_file_atomic(part_paths[0], output_path)
             return output_path
 
         list_file = output_path.parent / f".concat_{output_path.stem}.txt"
         try:
-            list_file.write_text(
-                "\n".join(_concat_list_entry(p) for p in part_paths),
-                encoding="utf-8",
-            )
+            write_text_atomic(list_file, "\n".join(_concat_list_entry(p) for p in part_paths))
             cmd = [
                 self.ffmpeg,
                 "-y",
@@ -302,7 +299,7 @@ class MixMixin:
             if len(track_wavs) == 1:
                 wav, gain_db = track_wavs[0]
                 if float(gain_db) == 0.0:
-                    shutil.copy2(wav, output_path)
+                    copy_file_atomic(wav, output_path)
                     return output_path
                 return self.apply_gain(wav, output_path, float(gain_db))
             self._sum_tracks(track_wavs, output_path)

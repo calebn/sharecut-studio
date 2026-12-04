@@ -6,7 +6,7 @@ import shutil
 import tempfile
 from bisect import bisect_left, bisect_right
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 import numpy as np
 
@@ -19,7 +19,8 @@ from podcast_mcp.engines.bleed_gate import (
 from podcast_mcp.engines.bleed_restore import RestoreSupport
 from podcast_mcp.engines.session_timeline import DEFAULT_MERGE_GAP_SEC, SessionTimeline
 from podcast_mcp.models import EpisodeProject, TrackRole
-from podcast_mcp.util.atomic_file import publish_completed_file
+from podcast_mcp.util.atomic_file import atomic_write, publish_completed_file
+from podcast_mcp.util.atomic_json import copy_file_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.hashing import short_digest
 from podcast_mcp.util.timebase import TimelineSec
@@ -250,7 +251,7 @@ def gate_stem_window(
     win_end = min(duration_sec, win_end)
     if win_end <= win_start:
         if stem_path.resolve() != output_path.resolve():
-            shutil.copyfile(stem_path, output_path)
+            copy_file_atomic(stem_path, output_path)
         return output_path
 
     with stem_path.open("rb") as source:
@@ -275,9 +276,9 @@ def gate_stem_window(
             )
         first = max(0, min(frames, round(win_start * rate)))
         last = max(first, min(frames, round(win_end * rate)))
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        source.seek(0)
-        with output_path.open("wb") as target:
+
+        def write_gated(target: IO[bytes]) -> None:
+            source.seek(0)
             remaining_header = data_start
             while remaining_header:
                 chunk = source.read(min(64 * 1024, remaining_header))
@@ -317,6 +318,8 @@ def gate_stem_window(
                 target.write(raw)
                 frame += count
             shutil.copyfileobj(source, target, length=64 * 1024)
+
+        atomic_write(output_path, write_gated)
     return output_path
 
 

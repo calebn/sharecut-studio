@@ -26,6 +26,7 @@ from podcast_mcp.engines.audio import (
     postorder,
 )
 from podcast_mcp.engines.media_seek import MediaSeek
+from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.fingerprint import FileStamp, file_stamp
@@ -111,7 +112,7 @@ def graph_file(graph: str, scratch: ExitStack | Path) -> Path | None:
     if isinstance(scratch, ExitStack):
         scratch = Path(scratch.enter_context(tempfile.TemporaryDirectory(prefix=".render-graph-")))
     path = scratch / "graph.txt"
-    path.write_text(graph, encoding="utf-8", newline="\n")
+    write_text_atomic(path, graph)
     return path
 
 

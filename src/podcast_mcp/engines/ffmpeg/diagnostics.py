@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import shutil
 import tempfile
 from collections.abc import Sequence
 from contextlib import ExitStack
@@ -18,7 +17,7 @@ from podcast_mcp.engines.audition_plot import (
 )
 from podcast_mcp.engines.ffmpeg import runtime
 from podcast_mcp.util.atomic_file import publish_completed_file
-from podcast_mcp.util.atomic_json import write_bytes_atomic
+from podcast_mcp.util.atomic_json import copy_file_atomic, write_bytes_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.process import CalledProcessError, SpawnUnavailableError, TimeoutExpired
 
@@ -343,7 +342,7 @@ class DiagnosticsMixin:
         )
         if not vf:
             if png_path.resolve() != out_path.resolve():
-                shutil.copy2(png_path, out_path)
+                copy_file_atomic(png_path, out_path)
             return out_path
         if self._overlay_png(png_path, out_path, vf):
             return out_path
@@ -359,7 +358,7 @@ class DiagnosticsMixin:
             if boxes_only and self._overlay_png(png_path, out_path, boxes_only):
                 return out_path
         if png_path.resolve() != out_path.resolve():
-            shutil.copy2(png_path, out_path)
+            copy_file_atomic(png_path, out_path)
         return out_path
 
     def _annotate_plot_png(

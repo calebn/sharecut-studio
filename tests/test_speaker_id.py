@@ -1414,3 +1414,27 @@ def test_save_profile_survives_a_stale_file_that_cannot_be_removed(
     monkeypatch.setattr(Path, "unlink", locked)
     new = _save_profile(project, _profile("host", "host", "bbbb2222"), "bbbb2222")
     assert new.exists()
+
+
+def test_save_profile_atomic_failure_preserves_existing_and_cleans_temp(
+    tmp_path, sample_wav, monkeypatch
+) -> None:
+    import pytest
+
+    from podcast_mcp.util import atomic_file
+
+    project = _two_track_project(tmp_path, sample_wav)
+    existing = _save_profile(project, _profile("host", "host", "aaaa1111"), "aaaa1111")
+    before = existing.read_bytes()
+
+    def fail_replace(*_args, **_kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(atomic_file.os, "replace", fail_replace)
+    updated = _profile("host", "host", "aaaa1111")
+    updated.enrollment_sec = 9.0
+    with pytest.raises(OSError, match="disk full"):
+        _save_profile(project, updated, "aaaa1111")
+
+    assert existing.read_bytes() == before
+    assert list(existing.parent.glob(".*.tmp")) == []
