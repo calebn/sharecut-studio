@@ -577,3 +577,421 @@ def test_simple_project_publishes_and_serves_a_snapshot(minimal_project, sample_
     for ver in (first, second):
         snap = version_timeline_snapshot(project, ver["id"])
         assert snap is not None and snap["view"]["tracks"] == []
+
+
+# 11. Audio version key (?v=) and frozen WS live-presence isolation (#3605).
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def test_follow_latest_audio_honors_v_version_key_and_rejects_bad_keys(world, tmp_path):
+    from podcast_mcp.models import save_project
+    from podcast_mcp.services.collaboration.review_versions import version_audio_path
+
+    v1 = load_project(world.path).review.versions[0]
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws = ProjectWorkspace.open(world.path)
+        follow = ShareService(ws).create(
+            review_version_id=v1.id,
+            capabilities=capabilities_for_role("viewer"),
+            follow_latest=True,
+        )["token"]
+    v2_info = _publish(world, "second mix")
+    assert v2_info["id"] != v1.id
+    assert v2_info["sha256"] != v1.sha256
+
+    for query, expected_sha in (
+        (f"daw/audio?kind=premix&v={v1.id}", v1.sha256),
+        (f"daw/audio?kind=premix&v={v2_info['id']}", v2_info["sha256"]),
+        ("daw/audio?kind=premix", v2_info["sha256"]),
+        (f"daw/audio?kind=review&v={v1.id}", v1.sha256),
+    ):
+        res = world.client.get(f"/api/review/{follow}/{query}")
+        assert res.status_code == 200, (query, res.text)
+        assert _sha256(res.content) == expected_sha
+
+    for bad_v in ("unknown-version", "../other", "a/b", "v1.wav", "", "x\\y"):
+        res = world.client.get(
+            f"/api/review/{follow}/daw/audio", params={"kind": "premix", "v": bad_v}
+        )
+        assert res.status_code == 404, (bad_v, res.status_code, res.text)
+
+    # Another project's version id must 404 (never cross-project).
+    other = tmp_path / "other" / "episode.sharecut"
+    other.parent.mkdir(parents=True)
+    assert (
+        world.client.get(f"/api/review/{follow}/daw/audio?kind=premix&v=other-proj-v1").status_code
+        == 404
+    )
+
+    # If v1's audio or record is removed, requesting ?v=<v1> must 404 — never silently serve v2.
+    version_audio_path(load_project(world.path), v1.id).unlink()
+    missing_file = world.client.get(f"/api/review/{follow}/daw/audio?kind=premix&v={v1.id}")
+    assert missing_file.status_code == 404, missing_file.text
+
+    with write_grant(WriteGrantKind.DISPATCHER):
+        proj = load_project(world.path)
+        proj.review.versions = [ver for ver in proj.review.versions if ver.id != v1.id]
+        save_project(proj, world.path)
+    deleted_ver = world.client.get(f"/api/review/{follow}/daw/audio?kind=premix&v={v1.id}")
+    assert deleted_ver.status_code == 404, deleted_ver.text
+
+
+def test_pinned_audio_rejects_mismatched_v_and_allows_matching_v(world):
+    v1 = load_project(world.path).review.versions[0]
+    v2 = _publish(world, "second mix")
+
+    ok = world.client.get(_api(world, "viewer", f"daw/audio?kind=premix&v={v1.id}"))
+    assert ok.status_code == 200, ok.text
+    assert _sha256(ok.content) == v1.sha256
+
+    for kind in ("premix", "review"):
+        mismatch = world.client.get(_api(world, "viewer", f"daw/audio?kind={kind}&v={v2['id']}"))
+        assert mismatch.status_code == 404, (kind, mismatch.status_code, mismatch.text)
+        traversal = world.client.get(_api(world, "viewer", f"daw/audio?kind={kind}&v=../{v1.id}"))
+        assert traversal.status_code == 404, (kind, traversal.status_code, traversal.text)
+
+
+def test_live_editor_audio_preserves_live_premix_and_stem_cache_keys(world):
+    v1 = load_project(world.path).review.versions[0]
+    premix = load_project(world.path).artifacts_dir() / "premix.wav"
+    premix.write_bytes(premix.read_bytes() + b"\2\2" * 32)
+    live_sha = _sha256(premix.read_bytes())
+    assert live_sha != v1.sha256
+
+    plain = world.client.get(_api(world, "editor", "daw/audio?kind=premix"))
+    assert plain.status_code == 200
+    assert _sha256(plain.content) == live_sha
+
+    with_cache = world.client.get(_api(world, "editor", f"daw/audio?kind=premix&v={v1.id}"))
+    assert with_cache.status_code == 200
+    assert _sha256(with_cache.content) == live_sha
+
+    bad = world.client.get(_api(world, "editor", "daw/audio?kind=premix&v=../escape"))
+    assert bad.status_code == 404
+
+    track = load_project(world.path).tracks[0].id
+    # Live Editor stem requests send cache keys like "f-<hash>-loudnorm:0,eq:1"; must not 404 on v format.
+    stem = world.client.get(
+        _api(world, "editor", f"daw/audio?kind=stem&track_id={track}&v=f-abc123-loudnorm:0,eq:1")
+    )
+    assert (
+        stem.status_code != 404
+        or stem.headers.get("x-sharecut-error-code") != "review_version_not_found"
+    )
+
+
+def _seed_host_session(world: AlignedShareWorld) -> None:
+    from podcast_mcp.services.session_sync import SessionSyncService, SyncCommand
+
+    ws = ProjectWorkspace.open(world.path)
+    svc = SessionSyncService(ws.project)
+    svc.submit(
+        SyncCommand(
+            type="SetPlayhead",
+            payload={"playhead_sec": 12.5, "selection": {"kind": "track", "track_id": "reference"}},
+            client_id="host-browser-1",
+            role="viewer",
+            client_seq=1,
+        )
+    )
+    svc.submit(
+        SyncCommand(
+            type="PresenceHeartbeat",
+            payload={
+                "label": "Host",
+                "playhead_sec": 12.5,
+                "meta": {
+                    "display_name": "Host",
+                    "selection": {"kind": "track", "track_id": "reference"},
+                    "transport": {"playing": True, "playhead_sec": 12.5, "rate": 1.0},
+                },
+            },
+            client_id="host-browser-1",
+            role="viewer",
+            client_seq=2,
+        )
+    )
+
+
+def _session_snapshot(frames: list[dict[str, Any]]) -> dict[str, Any]:
+    for frame in frames:
+        if frame.get("plane") == "session" and frame.get("type") == "Snapshot":
+            return frame["snapshot"]
+    raise AssertionError("missing session Snapshot frame")
+
+
+def _assert_host_client_stripped(client_row: dict[str, Any]) -> None:
+    assert client_row.get("playhead_sec") is None, client_row
+    meta = client_row.get("meta") or {}
+    assert "selection" not in meta, meta
+    assert "transport" not in meta, meta
+
+
+def _host_playhead_arrived(playhead: float):
+    def check(frame: dict[str, Any]) -> bool:
+        if frame.get("plane") != "session":
+            return False
+        if (
+            frame.get("type") == "PresenceDelta"
+            and frame.get("author_client_id") == "host-browser-1"
+        ):
+            return (frame.get("changes") or {}).get("playhead_sec") == playhead
+        if frame.get("type") == "Presence":
+            return any(
+                row.get("client_id") == "host-browser-1" and row.get("playhead_sec") == playhead
+                for row in (frame.get("clients") or [])
+            )
+        return False
+
+    return check
+
+
+def test_frozen_ws_strips_host_live_presence_while_editor_receives_it(world):
+    from podcast_mcp.services.session_sync import SessionSyncService, SyncCommand
+    from test_share_tokens_on_the_wire import Tap
+
+    _seed_host_session(world)
+    with (
+        world.client.websocket_connect(
+            _api(world, "viewer", "daw/ws?client_id=vtab&name=Viewer")
+        ) as v_ws,
+        world.client.websocket_connect(
+            _api(world, "editor", "daw/ws?client_id=etab&name=Editor")
+        ) as e_ws,
+    ):
+        v_tap = Tap(v_ws)
+        e_tap = Tap(e_ws)
+        v_tap.until(
+            "viewer document hello", lambda f: _is_document(f) and f.get("type") == "Snapshot"
+        )
+        e_tap.until(
+            "editor document hello", lambda f: _is_document(f) and f.get("type") == "Snapshot"
+        )
+
+        v_snap = _session_snapshot(v_tap.seen)
+        assert v_snap.get("playhead_sec") is None
+        assert v_snap.get("selection") is None
+        assert v_snap.get("agent_selection_seq") == 0
+        v_host = next(c for c in v_snap["clients"] if c["client_id"] == "host-browser-1")
+        _assert_host_client_stripped(v_host)
+        assert (v_host.get("meta") or {}).get("display_name") == "Host"
+
+        e_snap = _session_snapshot(e_tap.seen)
+        assert e_snap["playhead_sec"] == 12.5
+        assert e_snap["selection"] == {"kind": "track", "track_id": "reference"}
+        e_host = next(c for c in e_snap["clients"] if c["client_id"] == "host-browser-1")
+        assert e_host["playhead_sec"] == 12.5
+        assert (e_host.get("meta") or {}).get("selection") == {
+            "kind": "track",
+            "track_id": "reference",
+        }
+        assert ((e_host.get("meta") or {}).get("transport") or {}).get("playhead_sec") == 12.5
+
+        # Wait for the initial join roster fan-out so subsequent heartbeats emit PresenceDelta.
+        e_tap.until(
+            "editor initial roster",
+            lambda f: f.get("plane") == "session" and f.get("type") == "Presence",
+        )
+        v_tap.until(
+            "viewer initial roster",
+            lambda f: f.get("plane") == "session" and f.get("type") == "Presence",
+        )
+
+        # Frozen guest sends its own presence, and host sends live playhead/selection updates.
+        v_ws.send_json({"type": "Presence", "client_seq": 2, "playhead_sec": 5.5})
+        svc = SessionSyncService(ProjectWorkspace.open(world.path).project)
+        svc.submit(
+            SyncCommand(
+                type="SetPlayhead",
+                payload={"playhead_sec": 33.0, "selection": {"kind": "track", "track_id": "guest"}},
+                client_id="host-browser-1",
+                role="viewer",
+                client_seq=3,
+            )
+        )
+        svc.submit(
+            SyncCommand(
+                type="PresenceHeartbeat",
+                payload={
+                    "label": "Host",
+                    "playhead_sec": 25.0,
+                    "meta": {
+                        "display_name": "Host",
+                        "selection": {"kind": "track", "track_id": "guest"},
+                        "transport": {"playing": False, "playhead_sec": 25.0, "rate": 1.0},
+                    },
+                },
+                client_id="host-browser-1",
+                role="viewer",
+                client_seq=4,
+            )
+        )
+
+        e_applied = e_tap.until(
+            "editor Applied 33.0",
+            lambda f: (
+                f.get("plane") == "session"
+                and f.get("type") == "Applied"
+                and (f.get("snapshot") or {}).get("playhead_sec") == 33.0
+            ),
+        )
+        assert e_applied["snapshot"]["selection"] == {"kind": "track", "track_id": "guest"}
+        e_tap.until("editor host presence 25.0", _host_playhead_arrived(25.0))
+
+        # Viewer receives the same Applied sequence without host playhead_sec/selection.
+        v_applied = v_tap.until(
+            "viewer Applied",
+            lambda f: (
+                f.get("plane") == "session"
+                and f.get("type") == "Applied"
+                and f.get("server_seq") == e_applied["server_seq"]
+            ),
+        )
+        assert v_applied["snapshot"].get("playhead_sec") is None
+        assert v_applied["snapshot"].get("selection") is None
+        assert "playhead_sec" not in ((v_applied.get("command") or {}).get("payload") or {})
+        assert "selection" not in ((v_applied.get("command") or {}).get("payload") or {})
+
+        # Wait until the editor peer sees the viewer's own playhead committed, then send RosterRequest.
+        e_tap.until(
+            "viewer own presence committed on peer",
+            lambda f: (
+                f.get("plane") == "session"
+                and (
+                    (
+                        f.get("type") == "PresenceDelta"
+                        and str(f.get("author_client_id") or "").endswith("-vtab")
+                        and (f.get("changes") or {}).get("playhead_sec") == 5.5
+                    )
+                    or (
+                        f.get("type") == "Presence"
+                        and any(
+                            str(c.get("client_id") or "").endswith("-vtab")
+                            and c.get("playhead_sec") == 5.5
+                            for c in (f.get("clients") or [])
+                        )
+                    )
+                )
+            ),
+        )
+        v_ws.send_json({"type": "RosterRequest"})
+        v_tap.until(
+            "viewer RosterRequest reply",
+            lambda f: (
+                f.get("plane") == "session"
+                and f.get("type") == "Presence"
+                and any(
+                    str(c.get("client_id") or "").endswith("-vtab") and c.get("playhead_sec") == 5.5
+                    for c in (f.get("clients") or [])
+                )
+            ),
+        )
+        for frame in v_tap.seen:
+            if frame.get("plane") != "session":
+                continue
+            if (
+                frame.get("type") == "PresenceDelta"
+                and frame.get("author_client_id") == "host-browser-1"
+            ):
+                changes = frame.get("changes") or {}
+                assert "playhead_sec" not in changes
+                assert "selection" not in (changes.get("meta") or {})
+                assert "transport" not in (changes.get("meta") or {})
+            elif frame.get("type") == "Presence":
+                for row in frame.get("clients") or []:
+                    if row.get("client_id") == "host-browser-1":
+                        _assert_host_client_stripped(row)
+
+
+def test_follow_latest_ws_evaluates_frozen_dynamically_without_reconnect(world):
+    from podcast_mcp.services.session_sync import SessionSyncService, SyncCommand
+    from test_share_tokens_on_the_wire import Tap
+
+    _seed_host_session(world)
+    v1 = _version_id(world)
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws = ProjectWorkspace.open(world.path)
+        follow = ShareService(ws).create(
+            review_version_id=v1,
+            capabilities=capabilities_for_role("viewer"),
+            follow_latest=True,
+        )["token"]
+    # Remove v1's timeline.json so the follow-latest link starts LIVE at connect time.
+    _sidecar(world, v1).unlink()
+
+    with world.client.websocket_connect(
+        f"/api/review/{follow}/daw/ws?client_id=dyn&name=Guest"
+    ) as sock:
+        tap = Tap(sock)
+        tap.until("live document hello", lambda f: _is_document(f) and f.get("type") == "Snapshot")
+        initial_snap = _session_snapshot(tap.seen)
+        assert initial_snap["playhead_sec"] == 12.5
+
+        # While still live, a cut forwards live document delta/patch (Applied, not hello Snapshot).
+        _cut(world, UNCLE)
+        tap.until(
+            "live document Applied delta/patch",
+            lambda f: (
+                _is_document(f)
+                and f.get("type") == "Applied"
+                and any(k in (f.get("snapshot") or {}) for k in ("patch", "delta", "project"))
+            ),
+        )
+
+        # Publish v2 (with timeline.json) mid-socket: follow-latest transitions live -> frozen.
+        v2 = _publish(world, "frozen v2")
+        seen_before_freeze = len(tap.seen)
+
+        # Host makes another cut + updates live playhead/selection WITHOUT the guest reconnecting.
+        _cut(world, MOODY)
+        posted = world.client.post(
+            _api(world, "commenter", "comments"),
+            json={"body": "after freeze", "author": "guest", "timeline_start": 1.0},
+        )
+        assert posted.status_code == 200
+        tap.until("comment after freeze", lambda f: _carries_comment(f, "after freeze"))
+        for frame in tap.seen[seen_before_freeze:]:
+            if _is_document(frame):
+                snap = frame.get("snapshot") or {}
+                assert "patch" not in snap and "delta" not in snap and "project" not in snap
+                if "active_version_id" in snap:
+                    assert snap["active_version_id"] == v2["id"]
+
+        svc = SessionSyncService(ProjectWorkspace.open(world.path).project)
+        applied_res = svc.submit(
+            SyncCommand(
+                type="SetPlayhead",
+                payload={
+                    "playhead_sec": 44.0,
+                    "selection": {"kind": "track", "track_id": "reference"},
+                },
+                client_id="host-browser-1",
+                role="viewer",
+                client_seq=3,
+            )
+        )
+        applied_frame = tap.until(
+            "frozen Applied 44.0",
+            lambda f: (
+                f.get("plane") == "session"
+                and f.get("type") == "Applied"
+                and f.get("server_seq") == applied_res["server_seq"]
+            ),
+        )
+        assert applied_frame["snapshot"].get("playhead_sec") is None
+        assert applied_frame["snapshot"].get("selection") is None
+
+        sock.send_json({"type": "RosterRequest"})
+        roster_frame = tap.until(
+            "frozen RosterRequest reply",
+            lambda f: (
+                f.get("plane") == "session"
+                and f.get("type") == "Presence"
+                and f in tap.seen[seen_before_freeze:]
+            ),
+        )
+        host_row = next(c for c in roster_frame["clients"] if c["client_id"] == "host-browser-1")
+        _assert_host_client_stripped(host_row)

@@ -89,6 +89,64 @@ def is_frozen_role(caps: Sequence[str] | None) -> bool:
     return review_role_for_capabilities(list(caps or [])) in _FROZEN_ROLES
 
 
+class _ProjectHolder:
+    """Minimal read-only workspace stand-in carrying the reloaded ``EpisodeProject``."""
+
+    __slots__ = ("project",)
+
+    def __init__(self, project: Any) -> None:
+        self.project = project
+
+
+class ShareFrozenState:
+    """Thread-safe dynamic frozen-view evaluator for one guest socket.
+
+    Re-evaluates ``follow_latest`` whenever the project file's revision moves and stats
+    the resolved version's ``timeline.json``, so a socket that opened while live (or on
+    an earlier version) reflects a publish or version switch without reconnecting. Never
+    mutates the caller's ``ProjectWorkspace``.
+    """
+
+    def __init__(self, row: Mapping[str, Any], ws: Any) -> None:
+        self._base_row = dict(row)
+        self._project_path = ws.path
+        self._frozen_role = is_frozen_role(row.get("capabilities"))
+        self._lock = threading.Lock()
+        self._cached_rev: Any = None
+        self._cached_row: Mapping[str, Any] = self._base_row
+        self._cached_holder = _ProjectHolder(ws.project)
+
+    def is_frozen(self) -> bool:
+        if not self._frozen_role:
+            return False
+        from podcast_mcp.project.io import open_project
+        from podcast_mcp.services.collaboration.review_shares import effective_review_version_id
+        from podcast_mcp.util.project_state import file_revision
+
+        with self._lock:
+            try:
+                rev = file_revision(self._project_path)
+                if rev != self._cached_rev:
+                    _, project = open_project(self._project_path)
+                    effective_row = self._base_row
+                    if self._base_row.get("follow_latest") and self._base_row.get(
+                        "review_version_id"
+                    ):
+                        effective_row = {
+                            **self._base_row,
+                            "review_version_id": effective_review_version_id(
+                                project, self._base_row
+                            ),
+                        }
+                    self._cached_rev = rev
+                    self._cached_row = effective_row
+                    self._cached_holder = _ProjectHolder(project)
+                return frozen_snapshot_for(self._cached_row, self._cached_holder) is not None
+            except (CodedValueError, OSError, KeyError, ValueError, RuntimeError):
+                # Damaged timeline or transient project read errors fail closed for frozen roles.
+                return True
+
+
 def frozen_snapshot_for(row: Mapping[str, Any], ws: Any) -> TimelineSnapshot | None:
     """The frozen timeline this share row is served, or None for live.
 

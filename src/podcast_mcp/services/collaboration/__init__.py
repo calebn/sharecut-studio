@@ -4,6 +4,7 @@ from podcast_mcp.util.lazy_exports import resolve_export
 
 if TYPE_CHECKING:
     from podcast_mcp.services.collaboration.frozen_view import (
+        ShareFrozenState,
         frozen_guest_event,
         frozen_snapshot_for,
         refuse_frozen_command,
@@ -190,6 +191,7 @@ __all__ = [
     "ReviewService",
     "SessionControlService",
     "ShareExpiredError",
+    "ShareFrozenState",
     "ShareService",
     "ShareSource",
     "SqliteShareRegistry",
@@ -308,6 +310,7 @@ _MODULE_BY_NAME = {
     "frozen_guest_document_state": "share",
     "frozen_guest_event": "frozen_view",
     "frozen_snapshot_for": "frozen_view",
+    "ShareFrozenState": "frozen_view",
     "guest_cancel_job": "guest_project_ops",
     "guest_job_status_view": "guest_project_ops",
     "guest_move_lane_span": "guest_project_ops",

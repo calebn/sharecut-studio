@@ -33,6 +33,7 @@ from podcast_mcp.services.collaboration.frozen_view import (
     frozen_document_snapshot,
     frozen_projection,
     frozen_snapshot_for,
+    is_frozen_role,
     refuse_if_frozen,
 )
 from podcast_mcp.services.collaboration.review_shares import (
@@ -98,7 +99,7 @@ from podcast_mcp.services.media import (
     review_guest_audio_path,
     upload_review_version_to_object_store,
 )
-from podcast_mcp.services.session_sync import guest_display_name
+from podcast_mcp.services.session_sync import GUEST_CLIENT_ID_PREFIX, guest_display_name
 from podcast_mcp.util.atomic_render import render_atomic
 from podcast_mcp.util.coded_error import (
     CodedError,
@@ -1490,25 +1491,132 @@ def sanitize_guest_document_event(
     return _drop_absolute_path_strings(out)
 
 
-def sanitize_guest_session_snapshot(snap: dict[str, Any]) -> dict[str, Any]:
+_SAFE_REVIEW_VERSION_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,128}\Z")
+
+
+def _validate_requested_version_id(version_id: str) -> str:
+    if not _SAFE_REVIEW_VERSION_ID_RE.fullmatch(version_id):
+        raise CodedKeyError("review version not found", code="review_version_not_found")
+    return version_id
+
+
+def _resolve_requested_version_id(row: Mapping[str, Any], requested_version_id: str | None) -> str:
+    current = str(row.get("review_version_id") or "")
+    if requested_version_id is None:
+        return current
+    vid = _validate_requested_version_id(requested_version_id)
+    if not row.get("follow_latest") and vid != current:
+        raise CodedKeyError("review version not found", code="review_version_not_found")
+    return vid
+
+
+def _is_guest_client_id(client_id: Any) -> bool:
+    return isinstance(client_id, str) and client_id.startswith(GUEST_CLIENT_ID_PREFIX)
+
+
+_FROZEN_STRIPPED_META_KEYS = ("selection", "transport")
+
+
+def _strip_live_presence_meta(meta: Mapping[str, Any]) -> Mapping[str, Any]:
+    return {k: v for k, v in meta.items() if k not in _FROZEN_STRIPPED_META_KEYS}
+
+
+def _strip_host_client_presence(client: Mapping[str, Any]) -> Mapping[str, Any]:
+    out = dict(client)
+    if "playhead_sec" in out:
+        out["playhead_sec"] = None
+    meta = out.get("meta")
+    if isinstance(meta, Mapping):
+        out["meta"] = _strip_live_presence_meta(meta)
+    return out
+
+
+def _sanitize_guest_clients(clients: Any, *, frozen: bool) -> Any:
+    if not frozen or not isinstance(clients, list):
+        return clients
+    return [
+        _strip_host_client_presence(c)
+        if isinstance(c, Mapping) and not _is_guest_client_id(c.get("client_id"))
+        else c
+        for c in clients
+    ]
+
+
+def _sanitize_host_presence_delta(changes: Mapping[str, Any]) -> Mapping[str, Any]:
+    out = {k: v for k, v in changes.items() if k != "playhead_sec"}
+    meta = out.get("meta")
+    if isinstance(meta, Mapping):
+        cleaned_meta = _strip_live_presence_meta(meta)
+        if cleaned_meta:
+            out["meta"] = cleaned_meta
+        else:
+            out.pop("meta", None)
+    return out
+
+
+def _sanitize_frozen_command(command: Mapping[str, Any]) -> Mapping[str, Any]:
+    out = dict(command)
+    payload = out.get("payload")
+    if isinstance(payload, Mapping):
+        out["payload"] = {
+            k: v for k, v in payload.items() if k not in ("playhead_sec", "selection")
+        }
+    return out
+
+
+def sanitize_guest_session_snapshot(
+    snap: dict[str, Any], *, frozen: bool = False
+) -> dict[str, Any]:
     """Belt-and-suspenders: never send host wav paths on the guest session plane."""
     out = dict(snap)
     out["wav"] = None
     out.pop("compare_segments", None)
     out["compare_segments"] = None
+    if frozen:
+        if "playhead_sec" in out:
+            out["playhead_sec"] = None
+        if "selection" in out:
+            out["selection"] = None
+        if "agent_selection_seq" in out:
+            out["agent_selection_seq"] = 0
+        fields = out.get("fields")
+        if isinstance(fields, Mapping):
+            out["fields"] = {
+                k: v
+                for k, v in fields.items()
+                if k not in ("playhead_sec", "selection", "agent_selection_seq")
+            }
+        if "clients" in out:
+            out["clients"] = _sanitize_guest_clients(out["clients"], frozen=True)
     return _drop_absolute_path_strings(out)
 
 
-def sanitize_guest_session_event(event: dict[str, Any]) -> dict[str, Any]:
+def sanitize_guest_session_event(event: dict[str, Any], *, frozen: bool = False) -> dict[str, Any]:
     out = dict(event)
     snap = out.get("snapshot")
     if isinstance(snap, dict):
-        out["snapshot"] = sanitize_guest_session_snapshot(snap)
+        out["snapshot"] = sanitize_guest_session_snapshot(snap, frozen=frozen)
     # Some fanout events put fields at the top level.
     if "wav" in out:
         out["wav"] = None
     if "compare_segments" in out:
         out["compare_segments"] = None
+    if frozen:
+        if "playhead_sec" in out:
+            out["playhead_sec"] = None
+        if "selection" in out:
+            out["selection"] = None
+        if "clients" in out:
+            out["clients"] = _sanitize_guest_clients(out["clients"], frozen=True)
+        if out.get("type") == "PresenceDelta" and not _is_guest_client_id(
+            out.get("author_client_id")
+        ):
+            changes = out.get("changes")
+            if isinstance(changes, Mapping):
+                out["changes"] = _sanitize_host_presence_delta(changes)
+        cmd = out.get("command")
+        if isinstance(cmd, Mapping):
+            out["command"] = _sanitize_frozen_command(cmd)
     return _drop_absolute_path_strings(out)
 
 
@@ -1853,6 +1961,7 @@ def share_daw_audio_path(
     *,
     kind: str = "premix",
     track_id: str | None = None,
+    requested_version_id: str | None = None,
 ) -> Path:
     """Resolve guest DAW audio. Whitelists kinds; never rerenders."""
     from podcast_mcp.gui.audio import resolve_viewer_audio
@@ -1863,13 +1972,32 @@ def share_daw_audio_path(
             "share does not allow this audio kind", code="share_capability_required"
         )
     row, ws = require_share_cap(token, CAP_PLAY)
+    if requested_version_id is not None and kind_norm in ("premix", "review"):
+        _validate_requested_version_id(requested_version_id)
     if kind_norm == "review":
-        return version_audio_path(ws.project, row["review_version_id"])
+        vid = _resolve_requested_version_id(row, requested_version_id)
+        return version_audio_path(ws.project, vid)
     if frozen_snapshot_for(row, ws) is not None:
         # The published mix plays the published timeline; live stems and processed audio do not.
         if kind_norm != "premix":
             refuse_if_frozen(row, ws, "Live stem audio")
-        return version_audio_path(ws.project, row["review_version_id"])
+        vid = _resolve_requested_version_id(row, requested_version_id)
+        return version_audio_path(ws.project, vid)
+    if (
+        kind_norm == "premix"
+        and requested_version_id is not None
+        and is_frozen_role(row.get("capabilities"))
+    ):
+        vid = _resolve_requested_version_id(row, requested_version_id)
+        target_row = (
+            row if vid == row.get("review_version_id") else {**row, "review_version_id": vid}
+        )
+        if frozen_snapshot_for(target_row, ws) is not None:
+            return version_audio_path(ws.project, vid)
+        if row.get("follow_latest"):
+            # Do not fall back to live premix for an unknown/deleted version key on a
+            # follow-latest frozen-role link; fail closed with 404.
+            get_version(ws.project, vid)
     if kind_norm in ("stem", "processed") and track_id:
         known = {t.id for t in ws.project.tracks}
         if track_id not in known:

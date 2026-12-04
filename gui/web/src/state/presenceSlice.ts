@@ -196,19 +196,26 @@ export const createPresenceSlice: StateCreator<
     if (fromAgent) {
       const playing =
         Boolean(state.is_playing) && !episodeTransportBlocked(get());
+      const hasPlayhead =
+        typeof state.playhead_sec === "number" &&
+        Number.isFinite(state.playhead_sec);
       set({
         suppressPublish: true,
         _suppressTimer: timer,
         lastAppliedRevision: state.server_seq,
         lastAppliedCommandId: state.last_command_id,
-        playheadSec: state.playhead_sec,
-        playheadSeekRevision: get().playheadSeekRevision + 1,
+        ...(hasPlayhead
+          ? {
+              playheadSec: state.playhead_sec,
+              playheadSeekRevision: get().playheadSeekRevision + 1,
+              ...playStartPatch(get(), playing, state.playhead_sec),
+            }
+          : {}),
         lastAgentQuery: state.query,
         sessionRegion: state.region,
         playUntilSec: state.region && playing ? state.region.end_sec : null,
         isPlaying: playing,
         ...(playing ? {} : unshuttledRate(get())),
-        ...playStartPatch(get(), playing, state.playhead_sec),
         sourcePreview: null,
         sourcePreviewGeneration: get().sourcePreviewGeneration + 1,
         ...hear,
