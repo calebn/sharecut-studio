@@ -14,9 +14,15 @@ import { type ClipGeometry, failureReason } from "./editorProfileReport";
 import { workloadResources } from "./editorWorkloadResources";
 import { assertDisposableE2eProject, e2eProjectPath } from "./env";
 import { begin, draw } from "./lifecycleAudit";
+import {
+  expectPausedClockToHold,
+  expectPlaybackProgress,
+  playButton,
+} from "./playback";
 import { openPanel, openProject, setAudition } from "./stageNav";
 import { parseTimecodeSec } from "./timecode";
 import { zoomTimelineIn } from "./timelineZoom";
+import { inspectTrack } from "./trackHeader";
 import { expectPaintedWaveformTile } from "./waveformHook";
 
 type Recorder = Awaited<ReturnType<typeof createEditorProfiler>>;
@@ -359,30 +365,34 @@ async function playback(page: Page, recorder: Recorder) {
   const clock = page.locator(".stage-frame-player .sys-player-now");
   await setAudition(page, "raw");
   await page.getByRole("slider", { name: "Timeline position" }).press("Home");
+  await inspectTrack(page, "reference");
+  const meter = page.getByRole("meter", { name: "reference playback level" });
+  await expect(meter).toBeVisible();
   await recorder.memory("before-playback");
   await recorder.measure(
     {
       id: "playback",
       phase: "sustained",
-      input: "real Play; 5sec active graph; Pause and 600ms held clock",
+      input:
+        "real Play with Reference details open; 5 s of media-time advance after meter activity; Pause and 600 ms held clock",
     },
     async () => {
       const beforeSeconds = parseTimecodeSec(await clock.innerText());
-      await page.getByRole("button", { name: "Play", exact: true }).click();
-      const meter = page.getByRole("meter", {
-        name: "reference playback level",
-      });
+      await playButton(page).click();
       await expect
         .poll(async () => Number(await meter.getAttribute("aria-valuenow")))
         .toBeGreaterThan(-50);
       const peakDb = Number(await meter.getAttribute("aria-valuenow"));
-      await page.waitForTimeout(5000);
-      const afterSeconds = parseTimecodeSec(await clock.innerText());
+      const activeStart = parseTimecodeSec(await clock.innerText());
+      const afterSeconds = await expectPlaybackProgress(
+        clock,
+        activeStart + 5,
+        15_000,
+      );
       expect(afterSeconds).toBeGreaterThan(beforeSeconds + 3);
       await page.getByRole("button", { name: "Pause", exact: true }).click();
-      const paused = await clock.innerText();
-      await page.waitForTimeout(600);
-      expect(await clock.innerText()).toBe(paused);
+      await expect(playButton(page)).toBeVisible();
+      await expectPausedClockToHold(clock);
       await expect(page.locator(".pill.audio-error")).toHaveCount(0);
       expect(mediaResponses).toBeGreaterThan(0);
       return {
