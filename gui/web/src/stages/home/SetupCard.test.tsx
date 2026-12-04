@@ -186,23 +186,92 @@ describe("SetupCard with the audio tools at the wrong version", () => {
     ).toBeVisible();
   });
 
-  it("leaves the desktop and iPhone copy alone", () => {
+  it("leaves the desktop copy alone", () => {
     const versionProblem: VersionProblem = {
       kind: "unsupported",
       found: { ffmpeg: "8.0.1", ffprobe: null },
       needed,
     };
-    const { unmount } = render(card({ desktop: true, versionProblem }));
+    render(card({ desktop: true, versionProblem }));
     expect(
       screen.getByText("ShareCut's audio tools are missing."),
     ).toBeVisible();
     expect(screen.getByText(/Download ShareCut Studio again/)).toBeVisible();
     expect(screen.queryByText(/FFmpeg 8\.0\.1/)).toBeNull();
-    unmount();
+  });
+
+  it("names the app build versions on an iPhone with no computer wording or guide link", () => {
+    const versionProblem: VersionProblem = {
+      kind: "unsupported",
+      found: { ffmpeg: "8.0.1", ffprobe: null },
+      needed,
+    };
     render(card({ onPhone: true, versionProblem }));
-    expect(screen.getByText("Audio tools are missing.")).toBeVisible();
-    expect(screen.getByText(REINSTALL)).toBeVisible();
-    expect(screen.queryByText(/FFmpeg 8\.0\.1/)).toBeNull();
+    expect(
+      screen.getByText("Audio tools need a compatible version."),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        "This app build has FFmpeg 8.0.1, but ShareCut needs 9.0.2 or a later 9.x.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/computer/)).toBeNull();
+    expect(screen.queryByText(/Reinstall/)).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.getByRole("button", { name: "Check again" })).toBeVisible();
+  });
+
+  it("announces the compatible-version heading when checking lands on tools-missing with a versionProblem", () => {
+    const versionProblem: VersionProblem = {
+      kind: "unsupported",
+      found: { ffmpeg: "8.0.1", ffprobe: null },
+      needed,
+    };
+    const { rerender } = render(
+      <SetupCard
+        state="checking"
+        sizeLabel=""
+        onPhone
+        versionProblem={versionProblem}
+        onGetReady={noop}
+        onChoose={noop}
+        onCancel={noop}
+        onRetry={noop}
+        onNotNow={noop}
+      />,
+    );
+    rerender(card({ onPhone: true, versionProblem }));
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Audio tools need a compatible version.",
+    );
+
+    const { rerender: rerenderPlain } = render(
+      <SetupCard
+        state="checking"
+        sizeLabel=""
+        onPhone
+        onGetReady={noop}
+        onChoose={noop}
+        onCancel={noop}
+        onRetry={noop}
+        onNotNow={noop}
+      />,
+    );
+    rerenderPlain(
+      <SetupCard
+        state="tools-missing"
+        sizeLabel=""
+        onPhone
+        onGetReady={noop}
+        onChoose={noop}
+        onCancel={noop}
+        onRetry={noop}
+        onNotNow={noop}
+      />,
+    );
+    expect(screen.getAllByRole("status")[1]).toHaveTextContent(
+      "Audio tools are missing.",
+    );
   });
 });
 

@@ -47,6 +47,7 @@ from podcast_mcp.util.asset_sources import DOWNLOAD_TASK_ID, DownloadProgress, c
 from podcast_mcp.util.binaries import (
     FFmpegPairResolutionError,
     FFmpegVersionProblem,
+    in_process_diagnosis,
     in_process_problem,
     resolve_ffmpeg_pair,
 )
@@ -171,7 +172,8 @@ def component_status(*, whisper_model: str | None = None) -> ComponentStatus:
         ffmpeg_error = str(exc)
         version_problem = _version_problem(exc)
     if ffmpeg_pair is not None and ffmpeg_pair.is_in_process:
-        ffmpeg_error = in_process_problem()
+        ffmpeg_error, in_process_vp = in_process_diagnosis()
+        version_problem = None if in_process_vp is None else _version_problem(in_process_vp)
         ffmpeg_ok = ffmpeg_error is None
     else:
         ffmpeg_ok = ffmpeg_pair is not None and ffmpeg_pair.is_available()

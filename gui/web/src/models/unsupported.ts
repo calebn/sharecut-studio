@@ -14,7 +14,10 @@ export const TOOLS_MISSING_DESKTOP_DETAIL =
 export const TOOLS_MISSING_REINSTALL_DETAIL =
   "Reinstall ShareCut Studio to restore them.";
 
-export function versionProblemSentence(problem: VersionProblem): string {
+export function versionProblemSentence(
+  problem: VersionProblem,
+  options?: { onPhone?: boolean },
+): string {
   const { kind, found, needed } = problem;
   const wanted = `${needed} or a later ${needed.split(".")[0]}.x`;
   if (kind === "mismatch") {
@@ -24,5 +27,6 @@ export function versionProblemSentence(problem: VersionProblem): string {
     found.ffmpeg ? `FFmpeg ${found.ffmpeg}` : null,
     found.ffprobe ? `FFprobe ${found.ffprobe}` : null,
   ].filter((part) => part !== null);
-  return `This computer has ${have.join(" and ")}, but ShareCut needs ${wanted}.`;
+  const subject = options?.onPhone ? "This app build" : "This computer";
+  return `${subject} has ${have.join(" and ")}, but ShareCut needs ${wanted}.`;
 }

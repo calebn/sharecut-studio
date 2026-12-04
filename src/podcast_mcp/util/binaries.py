@@ -120,23 +120,43 @@ def _supported_version(version: tuple[int, int, int]) -> bool:
     return version[0] == policy["supported_major"] and version >= tuple(policy["minimum_version"])
 
 
+def in_process_diagnosis() -> tuple[str | None, FFmpegVersionProblem | None]:
+    """Return the in-process problem and any parsed version mismatch/unsupported detail.
+
+    Performs one native check: unlinked, not installed, bad build id, or a build id whose
+    leading version is not a supported FFmpeg release under ``contracts/ffmpeg-build.json``.
+    Non-versioned or zero build ids leave the version problem as ``None``.
+    """
+    if not _in_process_linked():
+        return IN_PROCESS_NOT_LINKED, None
+    if not _in_process_installed():
+        return IN_PROCESS_NOT_INSTALLED, None
+    try:
+        build_id = _native_build_id()
+    except OSError:
+        return IN_PROCESS_BAD_BUILD_ID, None
+    version = _id_version(build_id)
+    if not _supported_version(version):
+        if version == IN_PROCESS_VERSION:
+            return IN_PROCESS_UNSUPPORTED_BUILD, None
+        return (
+            IN_PROCESS_UNSUPPORTED_BUILD,
+            FFmpegVersionProblem(
+                IN_PROCESS_UNSUPPORTED_BUILD,
+                "unsupported",
+                {"ffmpeg": version, "ffprobe": None},
+            ),
+        )
+    return None, None
+
+
 def in_process_problem() -> str | None:
     """Why the in-process pair cannot run now, or ``None``.
 
     Not linked, not installed, a bad build id, or a build id whose leading version is not a
     supported FFmpeg release under ``contracts/ffmpeg-build.json``.
     """
-    if not _in_process_linked():
-        return IN_PROCESS_NOT_LINKED
-    if not _in_process_installed():
-        return IN_PROCESS_NOT_INSTALLED
-    try:
-        build_id = _native_build_id()
-    except OSError:
-        return IN_PROCESS_BAD_BUILD_ID
-    if not _supported_version(_id_version(build_id)):
-        return IN_PROCESS_UNSUPPORTED_BUILD
-    return None
+    return in_process_diagnosis()[0]
 
 
 class FFmpegPairResolutionError(RuntimeError):

@@ -182,6 +182,69 @@ def test_unlinked_is_missing_with_the_not_linked_hint(monkeypatch, host):
     host(IN_PROCESS_ROW)
     boot, cfg, info, check = _statuses()
     assert boot["state"] == "missing" and boot["hint"] == IN_PROCESS_NOT_LINKED
+    assert boot["version_problem"] is None
     assert cfg["hint"] == IN_PROCESS_NOT_LINKED
     assert info["version"] == IN_PROCESS_NOT_LINKED
     assert check == (False, IN_PROCESS_NOT_LINKED)
+
+
+@pytest.mark.parametrize(
+    ("build_id", "expected_ver"),
+    [("9.0.1+abcd", "9.0.1"), ("8.1.0+abcd", "8.1.0"), ("10.0.0+abcd", "10.0.0")],
+)
+def test_unsupported_versioned_build_id_reports_version_problem(
+    monkeypatch, host, build_id: str, expected_ver: str
+) -> None:
+    import json
+
+    monkeypatch.setattr(native_ffmpeg, "is_available", lambda: True)
+    monkeypatch.setattr(native_ffmpeg, "build_id", lambda: build_id)
+    host(IN_PROCESS_ROW)
+    with process.using_in_process_backend(_Backend()):  # type: ignore[arg-type]
+        boot = bootstrap.component_status()["tools"]["ffmpeg"]
+    assert boot == {
+        "state": "missing",
+        "source": "in_process",
+        "hint": binaries.IN_PROCESS_UNSUPPORTED_BUILD,
+        "version_problem": {
+            "kind": "unsupported",
+            "found": {"ffmpeg": expected_ver, "ffprobe": None},
+            "needed": "9.0.2",
+        },
+    }
+    wire = json.dumps(boot["version_problem"])
+    assert "+abcd" not in wire
+    assert "/" not in wire and "\\" not in wire
+
+
+@pytest.mark.parametrize("build_id", ["dev+abcd", "dev-9.0.2+abcd", "0.0.0+abcd"])
+def test_non_versioned_or_zero_build_id_keeps_version_problem_none(
+    monkeypatch, host, build_id: str
+) -> None:
+    monkeypatch.setattr(native_ffmpeg, "is_available", lambda: True)
+    monkeypatch.setattr(native_ffmpeg, "build_id", lambda: build_id)
+    host(IN_PROCESS_ROW)
+    with process.using_in_process_backend(_Backend()):  # type: ignore[arg-type]
+        boot = bootstrap.component_status()["tools"]["ffmpeg"]
+    assert boot == {
+        "state": "missing",
+        "source": "in_process",
+        "hint": binaries.IN_PROCESS_UNSUPPORTED_BUILD,
+        "version_problem": None,
+    }
+
+
+def test_bad_build_id_and_not_installed_keep_version_problem_none(monkeypatch, host) -> None:
+    monkeypatch.setattr(native_ffmpeg, "is_available", lambda: True)
+    monkeypatch.setattr(native_ffmpeg, "build_id", lambda: "9.0.1+abcd")
+    host(IN_PROCESS_ROW)
+    assert bootstrap.component_status()["tools"]["ffmpeg"]["version_problem"] is None
+
+    def raise_os_error() -> str:
+        raise OSError("bad id")
+
+    monkeypatch.setattr(native_ffmpeg, "build_id", raise_os_error)
+    with process.using_in_process_backend(_Backend()):  # type: ignore[arg-type]
+        boot = bootstrap.component_status()["tools"]["ffmpeg"]
+    assert boot["hint"] == binaries.IN_PROCESS_BAD_BUILD_ID
+    assert boot["version_problem"] is None

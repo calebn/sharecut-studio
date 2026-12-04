@@ -648,13 +648,72 @@ describe("ModelsSheet", () => {
     expect(models.refresh).toHaveBeenCalled();
   });
 
-  it("keeps the reinstall line in an iPhone shell", () => {
+  it("names the incompatible app build versions in an iPhone shell", () => {
     tauri.on = true;
     const status = modelStatus(registryRows(), {
       host: IOS_HOST,
       whisper_model: "small.en-q5_1",
       whisper_models: IOS_WHISPER_CATALOG,
       tools: { ffmpeg: oldAudioTools },
+    });
+    const { unmount } = render(<ModelsSheet open onClose={vi.fn()} />, {
+      wrapper: modelsWrapper(modelsApi({ status })),
+    });
+    expect(screen.getByText("Audio tools are unavailable")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "This app build has FFmpeg 7.1.5 and FFprobe 7.1.5, but ShareCut needs 9.0.2 or a later 9.x.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/computer/)).toBeNull();
+    expect(screen.queryByText(/Reinstall ShareCut Studio/)).toBeNull();
+    expect(screen.queryByText(/Download ShareCut Studio again/)).toBeNull();
+    unmount();
+
+    const inProcessStatus = modelStatus(registryRows(), {
+      host: IOS_HOST,
+      whisper_model: "small.en-q5_1",
+      whisper_models: IOS_WHISPER_CATALOG,
+      tools: {
+        ffmpeg: {
+          state: "missing",
+          source: "in_process",
+          hint: "unsupported build",
+          version_problem: {
+            kind: "unsupported",
+            found: { ffmpeg: "8.1.0", ffprobe: null },
+            needed: "9.0.2",
+          },
+        },
+      },
+    });
+    render(<ModelsSheet open onClose={vi.fn()} />, {
+      wrapper: modelsWrapper(modelsApi({ status: inProcessStatus })),
+    });
+    expect(screen.getByText("Audio tools are unavailable")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "This app build has FFmpeg 8.1.0, but ShareCut needs 9.0.2 or a later 9.x.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/computer/)).toBeNull();
+    expect(screen.queryByText(/Reinstall ShareCut Studio/)).toBeNull();
+  });
+
+  it("keeps the reinstall line in an iPhone shell when there is no version problem", () => {
+    tauri.on = true;
+    const status = modelStatus(registryRows(), {
+      host: IOS_HOST,
+      whisper_model: "small.en-q5_1",
+      whisper_models: IOS_WHISPER_CATALOG,
+      tools: {
+        ffmpeg: {
+          state: "missing",
+          source: "in_process",
+          hint: "not linked",
+          version_problem: null,
+        },
+      },
     });
     render(<ModelsSheet open onClose={vi.fn()} />, {
       wrapper: modelsWrapper(modelsApi({ status })),
@@ -664,7 +723,6 @@ describe("ModelsSheet", () => {
       screen.getByText("Reinstall ShareCut Studio to restore them."),
     ).toBeTruthy();
     expect(screen.queryByText(/Download ShareCut Studio again/)).toBeNull();
-    expect(screen.queryByText(/This computer has FFmpeg/)).toBeNull();
   });
 
   it("is the full-height bottom sheet on a phone", () => {
