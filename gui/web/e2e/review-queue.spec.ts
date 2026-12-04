@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import { expectSurfaceAxeClean } from "./axe";
 import { createRelocatedE2eProject } from "./liveProject";
 import { withShareableProject } from "./shareableProject";
 import { openPanel, openProject } from "./stageNav";
@@ -532,6 +533,11 @@ test.describe("a check-only queue", () => {
             .click();
           await expect(pill).toHaveText("All decided");
           await expect(page.getByText("Nothing to decide")).toHaveCount(1);
+          await pill.click();
+          const sheet = page.getByRole("dialog", { name: "Review queue" });
+          await expect(sheet).toBeVisible();
+          await expect(sheet.getByText("Nothing to decide")).toBeVisible();
+          await expectSurfaceAxeClean(page, '[role="dialog"]');
         },
         undefined,
         checkOnlyProject,

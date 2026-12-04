@@ -808,6 +808,7 @@ export function ReviewQueue({
                   viewTriggerRef.current = node;
                 }}
                 className="sys-icon-btn"
+                data-active={speaker !== null || byTime ? "true" : undefined}
                 aria-label={menuLabel}
                 title={menuLabel}
               >
@@ -848,9 +849,9 @@ export function ReviewQueue({
                       detail={count === null ? "—" : String(count)}
                       onSelect={() => choose(() => onSpeaker?.(chip.id))}
                     >
-                      {chip.label}
+                      <span aria-hidden="true">{chip.label}</span>
                       <span className="sr-only">
-                        , {count ?? "count unavailable"}
+                        {`${chip.label}, ${count ?? "count unavailable"}`}
                       </span>
                     </MenuItem>
                   );

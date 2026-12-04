@@ -21,6 +21,7 @@ import { SystemIcon } from "../system/SystemIcon";
 import { hasCutsSaved, type TimeRange } from "../system/seconds";
 import { Button } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
+import { menuOpen } from "../ui/modalGate";
 import { useResizeObserver } from "../ui/useResizeObserver";
 import { stepUndecided } from "./advance";
 import { ContextStrip } from "./ContextStrip";
@@ -364,7 +365,8 @@ export function ReviewStage({
       event.key === "Escape" &&
       armed &&
       !isTypingTarget(event.target) &&
-      !inMenu(event.target)
+      !inMenu(event.target) &&
+      !menuOpen()
     ) {
       event.preventDefault();
       event.stopPropagation();
@@ -529,7 +531,7 @@ export function ReviewStage({
         bulkRunning={bulkRunning}
         guest={guest}
         canDecide={canDecide}
-        emptyInCard={!guestColumn}
+        emptyInCard={!guestColumn && !phone}
         detailKind={wordDetail?.kind}
         attention={attention}
         state={state}
