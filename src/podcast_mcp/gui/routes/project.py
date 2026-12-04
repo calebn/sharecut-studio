@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import logging
-import os
-import shutil
 import threading
 from pathlib import Path
 from typing import Any
@@ -29,7 +27,6 @@ from podcast_mcp.gui.routes.deps import (
     resolve_project,
 )
 from podcast_mcp.gui.routes.handoff import set_served_project
-from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME
 from podcast_mcp.project.io import (
     ensure_utf8_path,
     require_episode_project_file,
@@ -39,7 +36,7 @@ from podcast_mcp.services.app import (
     MovePartial,
     MoveRefused,
     ProjectWorkspace,
-    default_workspace_dir,
+    default_workspace_reservation,
     duplicate_project,
     forget_recent,
     move_episode_folder,
@@ -53,7 +50,7 @@ from podcast_mcp.services.document_sync import (
     parse_view_projection,
 )
 from podcast_mcp.services.session_sync import is_loopback_host
-from podcast_mcp.util.workspace_admission import WorkspaceRef, operation, project_ref
+from podcast_mcp.util.workspace_admission import WorkspaceRef, creation, operation, project_ref
 
 log = logging.getLogger(__name__)
 
@@ -130,31 +127,30 @@ def create_project(
             403, "project create not allowed from this client", code="project_create_not_allowed"
         )
     name = body.name.strip() or "episode"
-    reserved: Path | None = None
     requested = body.workspace_dir.strip()
-    created_here: Path | None = None
+    target = None
     try:
         if requested:
             ensure_utf8_path(name)
             target = resolve_workspace_dir(requested)
-            if not os.path.lexists(target):
-                created_here = target
     except ValueError as exc:
         raise coded_exception_error(400, exc, code="project_path_invalid") from exc
+
     try:
-        if requested:
-            workspace_dir = requested
+        if target is None:
+            target, reservation = default_workspace_reservation(name)
+            require_absent = False
         else:
-            reserved = default_workspace_dir(name)
-            workspace_dir = str(reserved)
-            if (reserved / EPISODE_PROJECT_FILENAME).exists():
-                reserved = None
-                raise FileExistsError(f"{workspace_dir} already holds an episode")
-        ws = ProjectWorkspace.create(workspace_dir, name=name)
+            reservation = None
+            require_absent = not target.exists()
+        with creation(
+            target,
+            require_absent=require_absent,
+            reservation=reservation,
+            cleanup_on_failure=True,
+        ):
+            ws = ProjectWorkspace.create(target, name=name)
     except Exception as exc:
-        for leftover in (reserved, created_here):
-            if leftover is not None:
-                shutil.rmtree(leftover, ignore_errors=True)
         raise coded_exception_error(400, exc, code="project_create_failed") from exc
     pin_served_if_allowed(request, ws.path)
     record_recent(ws.path)

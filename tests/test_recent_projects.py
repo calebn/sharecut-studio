@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -19,8 +20,9 @@ from podcast_mcp.gui.server import create_app
 from podcast_mcp.models.episode import PROJECT_NAME_MAX_CHARS
 from podcast_mcp.services.app import recent_projects as recent
 from podcast_mcp.services.app.workspace import ProjectWorkspace
-from podcast_mcp.util import host_platform
+from podcast_mcp.util import host_platform, workspace_admission
 from podcast_mcp.util.atomic_file import atomic_write
+from podcast_mcp.util.workspace_admission import capture_workspace
 
 CODE = "X-Sharecut-Error-Code"
 LOOPBACK = ("127.0.0.1", 50000)
@@ -245,13 +247,108 @@ def test_concurrent_creates_make_distinct_episodes(local, tmp_path):
 def test_blank_folder_create_refuses_an_existing_project_file(local, tmp_path, monkeypatch):
     existing = _make(tmp_path, "taken")
     before = existing.read_bytes()
+    reservation = capture_workspace(existing.parent)
     monkeypatch.setattr(
-        "podcast_mcp.gui.routes.project.default_workspace_dir", lambda name: existing.parent
+        "podcast_mcp.gui.routes.project.default_workspace_reservation",
+        lambda name: (existing.parent, reservation),
     )
     res = local.post("/api/project/create", json={"name": "Pilot"})
     assert res.status_code == 400
     assert res.headers[CODE] == "project_create_failed"
     assert existing.read_bytes() == before
+
+
+def test_blank_create_leaves_project_that_replaced_its_reservation(local, monkeypatch):
+    target, stale_reservation = recent.default_workspace_reservation("Pilot")
+    competing = ProjectWorkspace.create(target, "Another episode")
+    original = competing.path.read_bytes()
+    monkeypatch.setattr(
+        "podcast_mcp.gui.routes.project.default_workspace_reservation",
+        lambda name: (target, stale_reservation),
+    )
+
+    response = local.post("/api/project/create", json={"name": "Pilot"})
+    assert response.status_code == 400
+    assert response.headers[CODE] == "project_create_failed"
+    assert competing.path.read_bytes() == original
+    assert (
+        ProjectWorkspace.open(competing.path).project.workspace_ref
+        == competing.project.workspace_ref
+    )
+
+
+def test_duplicate_leaves_project_that_replaced_its_reservation(tmp_path, monkeypatch):
+    source = _make(tmp_path, "Original")
+    target, stale_reservation = recent.default_workspace_reservation("Original copy")
+    competing = ProjectWorkspace.create(target, "Another episode")
+    original = competing.path.read_bytes()
+    monkeypatch.setattr(
+        recent, "default_workspace_reservation", lambda name: (target, stale_reservation)
+    )
+
+    with pytest.raises(FileExistsError):
+        recent.duplicate_project(source)
+    assert competing.path.read_bytes() == original
+    assert (
+        ProjectWorkspace.open(competing.path).project.workspace_ref
+        == competing.project.workspace_ref
+    )
+
+
+@pytest.mark.parametrize("action", ["create", "duplicate"])
+def test_prefilled_reservation_is_not_removed_by_a_failed_action(
+    action, local, tmp_path, monkeypatch
+):
+    source = _make(tmp_path, "Original")
+    target, reservation = recent.default_workspace_reservation("Reserved")
+    sentinel = target / "notes.txt"
+    sentinel.write_text("another owner's notes", encoding="utf-8")
+    if action == "create":
+        monkeypatch.setattr(
+            "podcast_mcp.gui.routes.project.default_workspace_reservation",
+            lambda name: (target, reservation),
+        )
+        response = local.post("/api/project/create", json={"name": "Reserved"})
+        assert response.status_code == 400
+    else:
+        monkeypatch.setattr(
+            recent, "default_workspace_reservation", lambda name: (target, reservation)
+        )
+        with pytest.raises(FileExistsError):
+            recent.duplicate_project(source)
+    assert sentinel.read_text(encoding="utf-8") == "another owner's notes"
+    assert capture_workspace(target) == reservation
+
+
+def test_duplicate_cleans_its_unfinished_reserved_folder(tmp_path, monkeypatch):
+    source = _make(tmp_path, "Original")
+    target = tmp_path / "workspaces" / "Original copy"
+    removed = []
+    remove = shutil.rmtree
+
+    def incomplete_copy(_source, destination, **kwargs):
+        assert destination == target
+        (destination / "incomplete").write_text("partial copy", encoding="utf-8")
+        raise OSError("disk full")
+
+    def remove_while_admission_is_closed(path, *args, **kwargs):
+        if Path(path) == target:
+            gate = workspace_admission._gate(
+                workspace_admission._authority_root(), workspace_admission._location(target), 0
+            )
+            with pytest.raises(workspace_admission.Timeout), gate:
+                pytest.fail("duplicate cleanup ran after its creation scope released the gate")
+            removed.append(path)
+        return remove(path, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "copytree", incomplete_copy)
+    monkeypatch.setattr(shutil, "rmtree", remove_while_admission_is_closed)
+
+    with pytest.raises(OSError, match="disk full"):
+        recent.duplicate_project(source)
+    assert removed == [target]
+    assert not target.exists()
+    assert source.is_file()
 
 
 def test_failed_blank_folder_create_releases_the_reserved_folder(local, tmp_path, monkeypatch):
@@ -264,14 +361,30 @@ def test_failed_blank_folder_create_releases_the_reserved_folder(local, tmp_path
 
 
 def test_late_failure_releases_the_reserved_folder_with_its_contents(local, tmp_path, monkeypatch):
+    target = tmp_path / "workspaces" / "Pilot"
+    removed = []
+    remove = shutil.rmtree
+
+    def remove_while_admission_is_closed(path, *args, **kwargs):
+        if Path(path) == target:
+            gate = workspace_admission._gate(
+                workspace_admission._authority_root(), workspace_admission._location(target), 0
+            )
+            with pytest.raises(workspace_admission.Timeout), gate:
+                pytest.fail("cleanup ran after its creation scope released the gate")
+            removed.append(path)
+        return remove(path, *args, **kwargs)
+
     def disk_full(self, *args, **kwargs):
         raise OSError("disk full")
 
+    monkeypatch.setattr(shutil, "rmtree", remove_while_admission_is_closed)
     monkeypatch.setattr("podcast_mcp.services.app.workspace.HistoryManager.record", disk_full)
     res = local.post("/api/project/create", json={"name": "Pilot"})
     assert res.status_code == 400
     assert res.headers[CODE] == "project_create_failed"
-    assert not (tmp_path / "workspaces" / "Pilot").exists()
+    assert removed == [target]
+    assert not target.exists()
     assert recent.read_recent() == []
 
 

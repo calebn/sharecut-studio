@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 import traceback
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -469,6 +470,46 @@ def test_reverse_direction_relocation_uses_the_same_gate_order(minimal_project, 
             release.set()
             if child.pid is not None:
                 assert reap(child, 15)
+
+
+@pytest.mark.parametrize("wait_for_release", [False, True], ids=["busy", "now_occupied"])
+def test_explicit_create_keeps_the_episode_published_by_another_owner(
+    minimal_project, tmp_path, monkeypatch, wait_for_release
+):
+    workspace = ProjectWorkspace.open(minimal_project, adopt=False)
+    source_ref = workspace.project.workspace_ref
+    assert source_ref is not None
+    original = minimal_project.read_bytes()
+    target = tmp_path / "new episode"
+    create_ready, continue_create = threading.Event(), threading.Event()
+
+    def timed_creation(path, **kwargs):
+        assert path == target
+        assert kwargs["require_absent"] is True
+        create_ready.set()
+        assert continue_create.wait(5)
+        return workspace_admission.creation(path, timeout=0.05, **kwargs)
+
+    monkeypatch.setattr("podcast_mcp.gui.routes.project.creation", timed_creation)
+
+    def create_episode():
+        with TestClient(create_app(), client=("127.0.0.1", 12345)) as client:
+            return client.post("/api/project/create", json={"workspace_dir": str(target)})
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with exclusive_relocation(source_ref, target):
+            request = pool.submit(create_episode)
+            assert create_ready.wait(5)
+            source_ref.path.rename(target)
+            if not wait_for_release:
+                continue_create.set()
+                assert request.result(timeout=10).status_code == 400
+        if wait_for_release:
+            continue_create.set()
+            assert request.result(timeout=10).status_code == 400
+
+    assert not source_ref.path.exists()
+    assert (target / minimal_project.name).read_bytes() == original
 
 
 def _fake_mp3(self, wav, mp3, *, bitrate_kbps):

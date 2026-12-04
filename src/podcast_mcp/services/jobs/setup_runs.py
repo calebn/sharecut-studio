@@ -109,7 +109,8 @@ class SetupRunQueue:
         try:
             parked = self._parked.get(path) == self._model_epoch()
             return not parked and any(
-                entry.path == path and self._owns(entry) for entry in self._read()
+                entry.path == path and entry.generation is not None and self._owns(entry)
+                for entry in self._read()
             )
         except (OSError, ValueError):
             logger.warning("Could not read queued setup runs")
@@ -256,13 +257,14 @@ class SetupRunQueue:
         for entry in self._read():
             if stop.is_set():
                 return
-            if not self._owns(entry):
+            # Older intents keep their settings on disk. An explicit request can enqueue
+            # the current episode, whose identity an older intent did not capture.
+            if entry.generation is None or not self._owns(entry):
                 continue
             epoch = self._model_epoch()
             try:
                 with operation(entry.path.parent, timeout=0) as workspace:
                     if workspace.generation != entry.generation:
-                        # Legacy queue records have no generation and need a fresh enqueue.
                         self._parked.pop(entry.path, None)
                         self._remove(entry)
                         continue
