@@ -72,6 +72,8 @@ unavailable full-window audio. Purple shading tracks the saved off-speaker
 mute envelope on its fresh-stem placement, outside saved Bleed Restore choices.
 The saved envelope can include fades and overlap other audio. Use clip bleed
 inspection to review late transcript-gate reductions separately.
+The combined plot is named by its PNG content hash, so later requests preserve
+the evidence named by earlier reports.
 
 ## Objective health stats (`FFmpegEngine.astats`)
 

@@ -19,6 +19,7 @@ from podcast_mcp.engines.ffmpeg import runtime
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.atomic_json import write_bytes_atomic
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.hashing import sha256_file
 from podcast_mcp.util.process import CalledProcessError, SpawnUnavailableError, TimeoutExpired
 
 if TYPE_CHECKING:
@@ -238,12 +239,12 @@ class DiagnosticsMixin:
         self: FFmpegSelf,
         panels: Sequence[WaveformPanel],
         marks: list[dict[str, Any]],
-        output_png: Path,
+        output_dir: Path,
         *,
         window_start: float,
         window_end: float,
     ) -> Path:
-        """Stack staged, clock-aligned panels and publish one labeled linear-time PNG."""
+        """Stack staged panels and publish the finished PNG under its SHA-256."""
         images = [panel.path for panel in panels if panel.path is not None]
         dimensions = {png_dimensions(path) for path in images}
         if len(dimensions) != 1:
@@ -254,7 +255,7 @@ class DiagnosticsMixin:
         with ExitStack() as scratch:
             directory = Path(
                 scratch.enter_context(
-                    tempfile.TemporaryDirectory(prefix=".audition-", dir=output_png.parent)
+                    tempfile.TemporaryDirectory(prefix=".audition-", dir=output_dir)
                 )
             )
             labels, staged_png = directory / "labels.xbin", directory / "waveform.png"
@@ -268,8 +269,8 @@ class DiagnosticsMixin:
             render_clock.spawn_or_too_long(runtime.run, argv, check=True, capture_output=True)
             if png_dimensions(staged_png) != (width, expected_height):
                 raise CodedValueError("Incomplete combined waveform", code="invalid_plot_png")
-            publish_completed_file(staged_png, output_png)
-        return output_png
+            output_png = output_dir / f"combined_waveform_{sha256_file(staged_png)}.png"
+            return publish_completed_file(staged_png, output_png)
 
     def _listed_names(self: FFmpegSelf, flag: str) -> set[str] | None:
         """Names from ``ffmpeg -hide_banner <flag>`` (``-filters``, ``-encoders``, ``-muxers``).
