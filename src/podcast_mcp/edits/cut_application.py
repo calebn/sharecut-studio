@@ -669,6 +669,11 @@ def _cut_copy(project: EpisodeProject) -> EpisodeProject:
     )
 
 
+def cut_copy(project: EpisodeProject) -> EpisodeProject:
+    """Return a private cut-scoped copy of ``project`` for staging or checks."""
+    return _cut_copy(project)
+
+
 class SourceRemoved(NamedTuple):
     """What a source removal wrote: the first span, its tracks and params, and every span's cut."""
 

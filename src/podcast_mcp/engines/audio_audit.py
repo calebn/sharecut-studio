@@ -250,7 +250,9 @@ def build_track_rms_caches(
             if not track.transcript_gate and proc is not None:
                 caches[tid] = TrackRmsCache.from_timeline_stem(proc)
             elif private_copy:
-                caches[tid] = _ungated_cache(project.model_copy(deep=True), tid, defaults=defaults)
+                caches[tid] = _ungated_cache(
+                    _without_transcript_gate(project, tid), tid, defaults=defaults
+                )
             else:
                 caches[tid] = _pre_transcript_gate_cache(project, tid, defaults=defaults)
             continue
@@ -367,6 +369,23 @@ def has_active_chain(project: EpisodeProject, track_id: str) -> bool:
         if chain.track_id == track_id
         for fx in chain.effects
     )
+
+
+def _without_transcript_gate(project: EpisodeProject, track_id: str) -> EpisodeProject:
+    """Copy only the project/timeline shell and ``track_id`` with ``transcript_gate=False``."""
+    tracks = []
+    for track in project.timeline.tracks:
+        if track.id == track_id:
+            copied_track = track.model_copy(deep=True)
+            copied_track.transcript_gate = False
+            tracks.append(copied_track)
+        else:
+            tracks.append(track)
+    timeline = project.timeline.model_copy()
+    timeline.__dict__["tracks"] = tracks
+    copied = project.model_copy()
+    copied.__dict__["timeline"] = timeline
+    return copied
 
 
 def _pre_transcript_gate_cache(
@@ -1235,10 +1254,7 @@ def analyze_gate_overreach(
         return _noise_gate_overreach(
             project, track_id, policy=pol, progress=progress, caches=caches, defaults=defaults
         )
-    noise_project = project.model_copy(deep=True)
-    noise_track = noise_project.track_by_id(track_id)
-    assert noise_track is not None
-    noise_track.transcript_gate = False
+    noise_project = _without_transcript_gate(project, track_id)
     if not _track_has_gate(noise_project, track_id):
         return _transcript_gate_overreach(
             project, track_id, pol, progress=progress, defaults=defaults

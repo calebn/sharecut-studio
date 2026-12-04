@@ -9,9 +9,11 @@ the candidate shares and which it owns.
 from __future__ import annotations
 
 import copy
+import datetime as dt
 import hashlib
 import math
 import random
+import uuid
 import wave
 from array import array
 from collections.abc import Callable, Iterator
@@ -21,7 +23,7 @@ from typing import Any
 
 import pytest
 
-from podcast_mcp.edits import cut_application, cut_effects
+from podcast_mcp.edits import cut_application, cut_effects, edit_log, transcript_cuts
 from podcast_mcp.edits.audio_check_override import audio_check_override
 from podcast_mcp.edits.cut_application import (
     TimelineCut,
@@ -41,6 +43,14 @@ from podcast_mcp.edits.cut_speech import UnconfirmedCutSpeech
 from podcast_mcp.edits.range_target import range_geometry, range_media_seal
 from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent, plan_trim
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
+from podcast_mcp.edits.transcript_cuts import add_remove_decision
+from podcast_mcp.engines import audio_audit, render_invalidations, timeline_render
+from podcast_mcp.engines.audio_audit import (
+    _without_transcript_gate,
+    analyze_gate_overreach,
+    build_track_rms_caches,
+)
+from podcast_mcp.engines.pcm_cache import TrackRmsCache
 from podcast_mcp.models import (
     AppliedEditRecord,
     ArchivedTranscriptWord,
@@ -52,6 +62,8 @@ from podcast_mcp.models import (
     EditMode,
     EpisodeProject,
     MediaAsset,
+    ProcessingChain,
+    ProcessingEffect,
     TimelineComment,
     Track,
     TrackRole,
@@ -70,7 +82,9 @@ from podcast_mcp.models.episode import (
     SourceSpan,
     SpeakerIngestAlignment,
 )
+from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document import EditService
 from podcast_mcp.util.coded_error import CodedValueError
 
 RATE = 16_000
@@ -916,3 +930,309 @@ def test_apply_edit_plan_leaves_input_untouched_on_abort_and_writes_no_shared_wo
         )
     assert len(created) == 1 and created[0].applied
     assert _unchanged_words(ok_state)
+
+
+def _deterministic_ids_and_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    fixed_now = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
+
+    class FixedDatetime:
+        @staticmethod
+        def now(_tz=None):
+            return fixed_now
+
+    monkeypatch.setattr(edit_log, "datetime", FixedDatetime)
+    monkeypatch.setattr(render_invalidations, "datetime", FixedDatetime)
+    counter = 0
+
+    def next_uuid() -> uuid.UUID:
+        nonlocal counter
+        counter += 1
+        return uuid.UUID(int=counter << 96)
+
+    monkeypatch.setattr(uuid, "uuid4", next_uuid)
+
+
+def test_edit_service_held_by_checks_preserves_workspace_and_matches_deep_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = build(tmp_path)
+    edits = [
+        _edit("ok", 3.8, 4.2, reason="filler:uh").model_copy(update={"review_required": True}),
+        _edit("held", 31.0, 31.5, reason="filler:er").model_copy(update={"review_required": True}),
+        _edit("asked", 1.0, 1.5, reason="filler:um").model_copy(update={"review_required": True}),
+    ]
+    ws.project.edit_decisions = [d.model_copy(deep=True) for d in edits]
+    ws_deep = ProjectWorkspace.open(
+        save_project(_batch(ws, [d.model_copy(deep=True) for d in edits]))
+    )
+    ws_deep.project.meta.workspace_dir = ws.project.meta.workspace_dir
+
+    before = digest(ws.project)
+    state = _word_state(ws.project)
+    with _no_word_writes(monkeypatch, ws.project):
+        held_cut, asked_cut = EditService(ws).held_by_checks()
+    assert digest(ws.project) == before
+    assert _unchanged_words(state)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(cut_application, "_cut_copy", lambda proj: proj.model_copy(deep=True))
+        held_deep, asked_deep = EditService(ws_deep).held_by_checks()
+    assert held_cut == held_deep
+    assert asked_cut == asked_deep
+    assert ws.project.model_dump() == ws_deep.project.model_dump()
+
+    # Exercise the ScopeChangedAtApproval exception handler in held_by_checks.
+    ws_abort = build(tmp_path / "abort")
+    ws_abort.project.edit_decisions = [
+        _edit("lean", 3.8, 4.2, reason="filler:uh").model_copy(update={"review_required": True}),
+        _edit("adjacent-held", 4.1, 4.3, reason="filler:um").model_copy(
+            update={"review_required": True}
+        ),
+    ]
+    abort_before = digest(ws_abort.project)
+    abort_state = _word_state(ws_abort.project)
+    with _no_word_writes(monkeypatch, ws_abort.project):
+        held_abort, asked_abort = EditService(ws_abort).held_by_checks()
+    assert held_abort
+    assert asked_abort == []
+    assert digest(ws_abort.project) == abort_before
+    assert _unchanged_words(abort_state)
+
+
+def test_edit_service_apply_auto_preserves_words_and_matches_deep_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Zero applied path leaves ws.project untouched.
+    ws_zero = build(tmp_path / "zero")
+    ws_zero.project.edit_decisions = [
+        _edit("review", 3.8, 4.2, reason="filler:um").model_copy(update={"review_required": True}),
+        _edit("nl", 8.8, 9.2, reason="nl:range"),
+    ]
+    zero_before = digest(ws_zero.project)
+    zero_state = _word_state(ws_zero.project)
+    with _no_word_writes(monkeypatch, ws_zero.project):
+        assert EditService(ws_zero).apply_auto() == 0
+    assert digest(ws_zero.project) == zero_before
+    assert _unchanged_words(zero_state)
+
+    # ScopeChangedAtApproval abort path leaves ws.project untouched.
+    ws_abort = build(tmp_path / "abort")
+    ws_abort.project.edit_decisions = [_edit("filler-ok", 3.8, 4.2, reason="filler:uh")]
+    abort_before = digest(ws_abort.project)
+    abort_state = _word_state(ws_abort.project)
+    real_receipts = cut_effects.complete_effect_receipts
+
+    def fail_final_receipts(before_proj, candidate, *args, **kwargs):
+        if len(candidate.edit_decisions) < len(before_proj.edit_decisions):
+            return [CutScopeHold("filler-ok", (), "operation_scope")]
+        return real_receipts(before_proj, candidate, *args, **kwargs)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(cut_effects, "complete_effect_receipts", fail_final_receipts)
+        with _no_word_writes(mp, ws_abort.project), pytest.raises(ScopeChangedAtApproval):
+            EditService(ws_abort).apply_auto()
+    assert digest(ws_abort.project) == abort_before
+    assert _unchanged_words(abort_state)
+
+    # Success parity: cut_copy vs full model_copy(deep=True) produce identical project dumps.
+    ws_cut = build(tmp_path / "cut")
+    ws_deep = build(tmp_path / "deep")
+    ws_deep.project.meta.created_at = ws_cut.project.meta.created_at
+    for ws in (ws_cut, ws_deep):
+        ws.project.edit_decisions = [
+            _mute("filler-mute", 13.8, 14.2).model_copy(update={"reason": "filler:um"}),
+            _edit("filler-ok", 3.8, 4.2, reason="filler:uh"),
+            _edit("filler-held", 31.0, 31.5, reason="filler:er"),
+            _edit("nl-kept", 43.8, 44.2, reason="nl:range"),
+        ]
+    cut_state = _word_state(ws_cut.project)
+    _deterministic_ids_and_clock(monkeypatch)
+    with write_grant(WriteGrantKind.DISPATCHER), _no_word_writes(monkeypatch, ws_cut.project):
+        applied_cut = EditService(ws_cut).apply_auto()
+    assert _unchanged_words(cut_state)
+
+    _deterministic_ids_and_clock(monkeypatch)
+    with monkeypatch.context() as mp:
+        mp.setattr(cut_application, "_cut_copy", lambda proj: proj.model_copy(deep=True))
+        with write_grant(WriteGrantKind.DISPATCHER):
+            applied_deep = EditService(ws_deep).apply_auto()
+
+    assert applied_cut == applied_deep == 2
+    cut_dump = ws_cut.project.model_dump()
+    deep_dump = ws_deep.project.model_dump()
+    cut_dump["meta"]["workspace_dir"] = deep_dump["meta"]["workspace_dir"] = ""
+    cut_dump["history"] = deep_dump["history"] = {}
+    assert cut_dump == deep_dump
+
+
+def test_add_remove_decision_preserves_input_on_abort_and_matches_deep_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws_abort = build(tmp_path / "abort")
+    abort_proj = _batch(ws_abort, [_edit("adj", 3.7, 3.82, reason="nl:range")])
+    abort_before = digest(abort_proj)
+    abort_state = _word_state(abort_proj)
+
+    def boom_coalesce(*_args, **_kwargs):
+        raise RuntimeError("coalesce failed")
+
+    with monkeypatch.context() as mp:
+        mp.setattr(transcript_cuts, "coalesce_edits", boom_coalesce)
+        with _no_word_writes(mp, abort_proj), pytest.raises(RuntimeError, match="coalesce failed"):
+            add_remove_decision(
+                abort_proj,
+                "host",
+                3.8,
+                4.2,
+                reason="nl:range",
+                use_inaudible_opt=False,
+                defaults=ws_abort.effective_config(),
+            )
+    assert digest(abort_proj) == abort_before
+    assert _unchanged_words(abort_state)
+
+    ws_cut = build(tmp_path / "cut")
+    seed = [_edit("adj", 3.7, 3.82, reason="nl:range"), _edit("other", 23.8, 24.2)]
+    proj_cut = _batch(ws_cut, [d.model_copy(deep=True) for d in seed])
+    proj_deep = proj_cut.model_copy(deep=True)
+
+    defaults = ws_cut.effective_config()
+    defaults["tighten"]["min_gap_after_filler_sec"] = 0.0
+    cut_state = _word_state(proj_cut)
+
+    _deterministic_ids_and_clock(monkeypatch)
+    with _no_word_writes(monkeypatch, proj_cut):
+        survivor_cut = add_remove_decision(
+            proj_cut,
+            "host",
+            3.8,
+            4.2,
+            reason="nl:range",
+            use_inaudible_opt=False,
+            defaults=defaults,
+        )
+    assert _unchanged_words(cut_state)
+
+    def deep_stage(project: EpisodeProject, extra: EditDecision) -> EpisodeProject:
+        staged = project.model_copy(deep=True)
+        staged.edit_decisions.append(extra)
+        return staged
+
+    _deterministic_ids_and_clock(monkeypatch)
+    monkeypatch.setattr(transcript_cuts, "_stage_edit_decisions", deep_stage)
+    survivor_deep = add_remove_decision(
+        proj_deep,
+        "host",
+        3.8,
+        4.2,
+        reason="nl:range",
+        use_inaudible_opt=False,
+        defaults=defaults,
+    )
+
+    assert survivor_cut.model_dump() == survivor_deep.model_dump()
+    assert proj_cut.model_dump() == proj_deep.model_dump()
+
+
+def test_audio_audit_gate_helpers_preserve_input_and_match_deep_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = build(tmp_path)
+    project = ws.project
+    project.timeline.tracks[0].transcript_gate = True
+    project.processing_chains = [
+        ProcessingChain(
+            track_id="host",
+            effects=[ProcessingEffect(effect="agate", params={})],
+        )
+    ]
+    defaults = ws.effective_config()
+    before = digest(project)
+    state = _word_state(project)
+
+    noise_copy = _without_transcript_gate(project, "host")
+    assert digest(project) == before
+    assert project.track_by_id("host").transcript_gate is True
+    assert noise_copy.track_by_id("host").transcript_gate is False
+    assert noise_copy.track_by_id("guest") is project.track_by_id("guest")
+    assert noise_copy.transcript_data is project.transcript_data
+    assert noise_copy.timeline.clips is project.timeline.clips
+
+    deep_noise = project.model_copy(deep=True)
+    deep_track = deep_noise.track_by_id("host")
+    assert deep_track is not None
+    deep_track.transcript_gate = False
+    assert noise_copy.model_dump() == deep_noise.model_dump()
+    assert noise_copy.model_dump(exclude_unset=True) == deep_noise.model_dump(exclude_unset=True)
+
+    # Parity and immutability on build_track_rms_caches(..., before_transcript_gate=True, private_copy=True).
+    ungated_src = tmp_path / "raw" / "host.wav"
+
+    def fake_render(snap: EpisodeProject, track: Track, out: Path, _cfg: Any) -> Path:
+        assert snap.track_by_id(track.id) is track
+        assert track.transcript_gate is False
+        out.write_bytes(ungated_src.read_bytes())
+        return out
+
+    with monkeypatch.context() as mp:
+        mp.setattr(timeline_render, "render_track_from_timeline", fake_render)
+        with _no_word_writes(mp, project):
+            caches_light = build_track_rms_caches(
+                project,
+                before_transcript_gate=True,
+                track_ids=["host"],
+                private_copy=True,
+                unprocessed=False,
+                defaults=defaults,
+            )
+        assert digest(project) == before
+        assert _unchanged_words(state)
+
+        def deep_without_gate(proj: EpisodeProject, tid: str) -> EpisodeProject:
+            cpy = proj.model_copy(deep=True)
+            t = cpy.track_by_id(tid)
+            assert t is not None
+            t.transcript_gate = False
+            return cpy
+
+        mp.setattr(audio_audit, "_without_transcript_gate", deep_without_gate)
+        caches_deep = build_track_rms_caches(
+            project,
+            before_transcript_gate=True,
+            track_ids=["host"],
+            private_copy=True,
+            unprocessed=False,
+            defaults=defaults,
+        )
+    assert caches_light.get("host") is not None
+    assert caches_deep.get("host") is not None
+    assert (caches_light.get("host").samples == caches_deep.get("host").samples).all()
+
+    # Parity and immutability on analyze_gate_overreach (noise-gate branch).
+    monkeypatch.setattr(
+        audio_audit,
+        "_pre_transcript_gate_cache",
+        lambda *_a, **_k: TrackRmsCache.from_recording(ungated_src),
+    )
+    stem = project.artifacts_dir() / "tracks" / "host.wav"
+    stem.parent.mkdir(parents=True, exist_ok=True)
+    stem.write_bytes(ungated_src.read_bytes())
+
+    with _no_word_writes(monkeypatch, project):
+        report_light = analyze_gate_overreach(project, "host", defaults=defaults)
+    assert digest(project) == before
+    assert _unchanged_words(state)
+
+    monkeypatch.setattr(audio_audit, "_without_transcript_gate", deep_without_gate)
+    report_deep = analyze_gate_overreach(project, "host", defaults=defaults)
+    assert report_light == report_deep
+
+    # Abort path when _pre_transcript_gate_cache raises still leaves input untouched.
+    monkeypatch.setattr(
+        audio_audit,
+        "_pre_transcript_gate_cache",
+        lambda *_a, **_k: (_ for _ in ()).throw(OSError("evidence missing")),
+    )
+    report_err = analyze_gate_overreach(project, "host", defaults=defaults)
+    assert report_err["risk"] == "unknown"
+    assert digest(project) == before

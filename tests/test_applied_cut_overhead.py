@@ -33,8 +33,15 @@ from podcast_mcp.edits.cut_placement import CutScopeHold
 from podcast_mcp.edits.range_target import range_geometry, range_media_seal
 from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent, plan_trim
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
-from podcast_mcp.engines import session_timeline
+from podcast_mcp.edits.transcript_cuts import add_remove_decision
+from podcast_mcp.engines import audio_audit, session_timeline, timeline_render
 from podcast_mcp.engines.audio import PlacedSource, SourceAudio
+from podcast_mcp.engines.audio_audit import (
+    _without_transcript_gate,
+    analyze_gate_overreach,
+    build_track_rms_caches,
+)
+from podcast_mcp.engines.pcm_cache import TrackRmsCache
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import (
     ArchivedTranscriptWord,
@@ -46,6 +53,8 @@ from podcast_mcp.models import (
     EditMode,
     EpisodeProject,
     MediaAsset,
+    ProcessingChain,
+    ProcessingEffect,
     SourceRecording,
     TimelineComment,
     Track,
@@ -55,7 +64,9 @@ from podcast_mcp.models import (
     save_project,
 )
 from podcast_mcp.models.episode import ExactRangeTarget, RangeInterval, TranscriptWords
+from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document import EditService
 from podcast_mcp.util.batch_scope import batch_scope
 from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
@@ -559,15 +570,17 @@ def test_apply_prefix_edits_mute_visits_no_word_individually(tmp_path):
     ws_large = _audio_project(tmp_path / "large", 2000)
     ws_small.project.edit_decisions = [_decision("m1", 3.8, 4.2, kind=EditDecisionType.MUTE)]
     ws_large.project.edit_decisions = [_decision("m1", 3.8, 4.2, kind=EditDecisionType.MUTE)]
+    defaults_s = ws_small.effective_config()
+    defaults_l = ws_large.effective_config()
 
     few = _deepcopy_calls(
         lambda: apply_prefix_edits(
-            ws_small.project, "filler:", config_key="tighten", defaults=ws_small.effective_config()
+            ws_small.project, "filler:", config_key="tighten", defaults=defaults_s
         )
     )
     many = _deepcopy_calls(
         lambda: apply_prefix_edits(
-            ws_large.project, "filler:", config_key="tighten", defaults=ws_large.effective_config()
+            ws_large.project, "filler:", config_key="tighten", defaults=defaults_l
         )
     )
 
@@ -585,6 +598,8 @@ def test_apply_prefix_edits_retry_and_abort_visits_no_word_individually(tmp_path
     ]
     ws_small.project.edit_decisions = [d.model_copy() for d in batch]
     ws_large.project.edit_decisions = [d.model_copy() for d in batch]
+    defaults_s = ws_small.effective_config()
+    defaults_l = ws_large.effective_config()
     real = cut_effects.complete_effect_receipts
 
     def abort_on_publish(before_proj, candidate, *args, **kwargs):
@@ -594,14 +609,12 @@ def test_apply_prefix_edits_retry_and_abort_visits_no_word_individually(tmp_path
 
     monkeypatch.setattr(cut_effects, "complete_effect_receipts", abort_on_publish)
 
-    def run(ws: ProjectWorkspace) -> None:
+    def run(ws: ProjectWorkspace, defaults: dict) -> None:
         with pytest.raises(ScopeChangedAtApproval):
-            apply_prefix_edits(
-                ws.project, "filler:", config_key="tighten", defaults=ws.effective_config()
-            )
+            apply_prefix_edits(ws.project, "filler:", config_key="tighten", defaults=defaults)
 
-    few = _deepcopy_calls(lambda: run(ws_small))
-    many = _deepcopy_calls(lambda: run(ws_large))
+    few = _deepcopy_calls(lambda: run(ws_small, defaults_s))
+    many = _deepcopy_calls(lambda: run(ws_large, defaults_l))
 
     assert few > 0
     assert many == few
@@ -773,3 +786,232 @@ def test_apply_prefix_edits_cut_copy_matches_deep_copy_output(tmp_path, monkeypa
 
     assert applied_cut == applied_deep == 2
     assert via_cut_copy.model_dump() == via_deep_copy.model_dump()
+
+
+def test_caller_and_audit_paths_visit_no_word_individually(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws_warm = _audio_project(tmp_path / "warm", 20)
+    ws_warm.effective_config()
+
+    # 1. EditService.held_by_checks
+    ws_s_held = _audio_project(tmp_path / "held_s", 20)
+    ws_l_held = _audio_project(tmp_path / "held_l", 2000)
+    held_batch = [
+        _decision("ok", 3.8, 4.2, reason="filler:uh", review_required=True),
+        _decision("held", 31.0, 31.5, reason="filler:er", review_required=True),
+    ]
+    ws_s_held.project.edit_decisions = [d.model_copy() for d in held_batch]
+    ws_l_held.project.edit_decisions = [d.model_copy() for d in held_batch]
+    defaults_s_held = ws_s_held.effective_config()
+    defaults_l_held = ws_l_held.effective_config()
+    monkeypatch.setattr(ws_s_held, "effective_config", lambda: defaults_s_held)
+    monkeypatch.setattr(ws_l_held, "effective_config", lambda: defaults_l_held)
+
+    few_held = _deepcopy_calls(lambda: EditService(ws_s_held).held_by_checks())
+    many_held = _deepcopy_calls(lambda: EditService(ws_l_held).held_by_checks())
+    assert few_held > 0
+    assert many_held == few_held
+
+    # 2. EditService.apply_auto
+    ws_s_auto = _audio_project(tmp_path / "auto_s", 20)
+    ws_l_auto = _audio_project(tmp_path / "auto_l", 2000)
+    auto_batch = [
+        _decision("m1", 13.8, 14.2, kind=EditDecisionType.MUTE),
+        _decision("r1", 3.8, 4.2, reason="filler:uh"),
+        _decision("r-held", 31.0, 31.5, reason="filler:er"),
+    ]
+    ws_s_auto.project.edit_decisions = [d.model_copy() for d in auto_batch]
+    ws_l_auto.project.edit_decisions = [d.model_copy() for d in auto_batch]
+    defaults_s_auto = ws_s_auto.effective_config()
+    defaults_l_auto = ws_l_auto.effective_config()
+    monkeypatch.setattr(ws_s_auto, "effective_config", lambda: defaults_s_auto)
+    monkeypatch.setattr(ws_l_auto, "effective_config", lambda: defaults_l_auto)
+
+    with write_grant(WriteGrantKind.DISPATCHER):
+        few_auto = _deepcopy_calls(lambda: EditService(ws_s_auto).apply_auto())
+        many_auto = _deepcopy_calls(lambda: EditService(ws_l_auto).apply_auto())
+    assert few_auto > 0
+    assert many_auto == few_auto
+
+    # 3. add_remove_decision (with coalescing)
+    ws_s_add = _audio_project(tmp_path / "add_s", 20)
+    ws_l_add = _audio_project(tmp_path / "add_l", 2000)
+    adj = _decision("adj", 3.7, 3.82, reason="nl:range")
+    ws_s_add.project.edit_decisions = [adj.model_copy()]
+    ws_l_add.project.edit_decisions = [adj.model_copy()]
+    defaults_s_add = ws_s_add.effective_config()
+    defaults_l_add = ws_l_add.effective_config()
+    defaults_s_add["tighten"]["min_gap_after_filler_sec"] = 0.0
+    defaults_l_add["tighten"]["min_gap_after_filler_sec"] = 0.0
+
+    few_add = _deepcopy_calls(
+        lambda: add_remove_decision(
+            ws_s_add.project,
+            "host",
+            3.8,
+            4.2,
+            reason="nl:range",
+            use_inaudible_opt=False,
+            defaults=defaults_s_add,
+        )
+    )
+    many_add = _deepcopy_calls(
+        lambda: add_remove_decision(
+            ws_l_add.project,
+            "host",
+            3.8,
+            4.2,
+            reason="nl:range",
+            use_inaudible_opt=False,
+            defaults=defaults_l_add,
+        )
+    )
+    assert few_add == many_add
+
+    # 4. audio_audit per-track helpers (_without_transcript_gate, build_track_rms_caches, analyze_gate_overreach)
+    ws_s_aud = _audio_project(tmp_path / "aud_s", 20)
+    ws_l_aud = _audio_project(tmp_path / "aud_l", 2000)
+    for ws in (ws_s_aud, ws_l_aud):
+        ws.project.timeline.tracks[0].transcript_gate = True
+        ws.project.processing_chains = [
+            ProcessingChain(
+                track_id="host",
+                effects=[ProcessingEffect(effect="agate", params={})],
+            )
+        ]
+    defaults_s_aud = ws_s_aud.effective_config()
+    defaults_l_aud = ws_l_aud.effective_config()
+
+    few_helper = _deepcopy_calls(lambda: _without_transcript_gate(ws_s_aud.project, "host"))
+    many_helper = _deepcopy_calls(lambda: _without_transcript_gate(ws_l_aud.project, "host"))
+    assert few_helper == many_helper
+
+    monkeypatch.setattr(
+        timeline_render,
+        "render_track_from_timeline",
+        lambda snap, track, out, _cfg: (
+            out.write_bytes((snap.workspace_path() / "raw" / "host.wav").read_bytes()) and out
+        ),
+    )
+    few_cache = _deepcopy_calls(
+        lambda: build_track_rms_caches(
+            ws_s_aud.project,
+            before_transcript_gate=True,
+            track_ids=["host"],
+            private_copy=True,
+            unprocessed=False,
+            defaults=defaults_s_aud,
+        )
+    )
+    many_cache = _deepcopy_calls(
+        lambda: build_track_rms_caches(
+            ws_l_aud.project,
+            before_transcript_gate=True,
+            track_ids=["host"],
+            private_copy=True,
+            unprocessed=False,
+            defaults=defaults_l_aud,
+        )
+    )
+    assert few_cache == many_cache
+
+    monkeypatch.setattr(
+        audio_audit,
+        "_pre_transcript_gate_cache",
+        lambda proj, _tid, **_k: TrackRmsCache.from_recording(
+            proj.workspace_path() / "raw" / "host.wav"
+        ),
+    )
+    for ws in (ws_s_aud, ws_l_aud):
+        stem = ws.project.artifacts_dir() / "tracks" / "host.wav"
+        stem.parent.mkdir(parents=True, exist_ok=True)
+        stem.write_bytes((ws.project.workspace_path() / "raw" / "host.wav").read_bytes())
+
+    few_gate = _deepcopy_calls(
+        lambda: analyze_gate_overreach(ws_s_aud.project, "host", defaults=defaults_s_aud)
+    )
+    many_gate = _deepcopy_calls(
+        lambda: analyze_gate_overreach(ws_l_aud.project, "host", defaults=defaults_l_aud)
+    )
+    assert few_gate == many_gate
+
+
+def test_caller_and_audit_paths_never_call_project_deep_model_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    deep_callers: list[str] = []
+    real_model_copy = EpisodeProject.model_copy
+
+    def guard_deep(self, *, update=None, deep=False):
+        if deep:
+            deep_callers.append(sys._getframe(1).f_code.co_filename)
+        return real_model_copy(self, update=update, deep=deep)
+
+    monkeypatch.setattr(EpisodeProject, "model_copy", guard_deep)
+
+    ws_held = _audio_project(tmp_path / "held", 40)
+    ws_held.project.edit_decisions = [
+        _decision("ok", 3.8, 4.2, reason="filler:uh", review_required=True),
+        _decision("held", 31.0, 31.5, reason="filler:er", review_required=True),
+    ]
+    EditService(ws_held).held_by_checks()
+
+    ws_auto = _audio_project(tmp_path / "auto", 40)
+    ws_auto.project.edit_decisions = [
+        _decision("m1", 13.8, 14.2, kind=EditDecisionType.MUTE),
+        _decision("r1", 3.8, 4.2, reason="filler:uh"),
+    ]
+    with write_grant(WriteGrantKind.DISPATCHER):
+        assert EditService(ws_auto).apply_auto() == 2
+
+    ws_add = _audio_project(tmp_path / "add", 40)
+    add_defaults = ws_add.effective_config()
+    add_defaults["tighten"]["min_gap_after_filler_sec"] = 0.0
+    add_remove_decision(
+        ws_add.project,
+        "host",
+        3.8,
+        4.2,
+        reason="nl:range",
+        use_inaudible_opt=False,
+        defaults=add_defaults,
+    )
+
+    ws_aud = _audio_project(tmp_path / "aud", 40)
+    ws_aud.project.timeline.tracks[0].transcript_gate = True
+    ws_aud.project.processing_chains = [
+        ProcessingChain(
+            track_id="host",
+            effects=[ProcessingEffect(effect="agate", params={})],
+        )
+    ]
+    aud_defaults = ws_aud.effective_config()
+    monkeypatch.setattr(
+        timeline_render,
+        "render_track_from_timeline",
+        lambda snap, track, out, _cfg: (
+            out.write_bytes((snap.workspace_path() / "raw" / "host.wav").read_bytes()) and out
+        ),
+    )
+    build_track_rms_caches(
+        ws_aud.project,
+        before_transcript_gate=True,
+        track_ids=["host"],
+        private_copy=True,
+        unprocessed=False,
+        defaults=aud_defaults,
+    )
+    monkeypatch.setattr(
+        audio_audit,
+        "_pre_transcript_gate_cache",
+        lambda proj, _tid, **_k: TrackRmsCache.from_recording(
+            proj.workspace_path() / "raw" / "host.wav"
+        ),
+    )
+    stem = ws_aud.project.artifacts_dir() / "tracks" / "host.wav"
+    stem.parent.mkdir(parents=True, exist_ok=True)
+    stem.write_bytes((ws_aud.project.workspace_path() / "raw" / "host.wav").read_bytes())
+    analyze_gate_overreach(ws_aud.project, "host", defaults=aud_defaults)
+
+    assert deep_callers == []

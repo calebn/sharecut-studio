@@ -27,7 +27,7 @@ from podcast_mcp.edits import (
     search_transcript,
     verdict_cache,
 )
-from podcast_mcp.edits.cut_application import apply_suggested_to_project
+from podcast_mcp.edits.cut_application import apply_suggested_to_project, cut_copy
 from podcast_mcp.edits.cut_policy import review_fields
 from podcast_mcp.edits.cut_speech import (
     CutSpeechConfirmation,
@@ -335,7 +335,7 @@ class EditService(CutMutatingService):
         """
         from podcast_mcp.edits.cut_application import approve_edits as apply_on_copy
 
-        scratch = self.ws.project.model_copy(deep=True)
+        scratch = cut_copy(self.ws.project)
         wanted = (
             ids
             if ids is not None
@@ -683,7 +683,7 @@ class EditService(CutMutatingService):
     def apply_auto(self) -> int:
         with self.ws.transaction() as project:
             self._require_refine_clear()
-            staged = project.model_copy(deep=True)
+            staged = cut_copy(project)
             applied = apply_auto_edits(staged, defaults=self.ws.effective_config())
             if applied == 0:
                 return 0
