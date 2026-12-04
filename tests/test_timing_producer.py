@@ -604,10 +604,36 @@ def test_a_plan_that_is_not_bleed_lag_leaves_a_timed_clip_alone_whatever_its_off
     timed = _clip(0.12, 240.0, 0.0, timing=_skip_step())
     project = _lane(tmp_path, timed)
     before = timed.model_dump()
+    plan = ClipAlignPlan("t", "c", -0.5, "gap")
+    result = AlignResult(plans=[plan])
 
-    _apply(project, ClipAlignPlan("t", "c", -0.5, "gap"))
+    assert result.summary().startswith("1 moved (t:-0.50s/gap)")
+    assert apply_alignment_plans(project, result, defaults=load_defaults()) == 1
 
     assert project.clips[0].model_dump() == before
+    assert plan.offset_sec == -0.5
+    assert "no moves applied" in result.summary()
+    assert "kept existing timing for t/c" in result.summary()
+
+
+def test_alignment_report_distinguishes_a_retained_timed_clip_from_a_moved_sibling(
+    tmp_path: Path,
+) -> None:
+    timed = _clip(0.12, 200.0, 0.0, timing=_skip_step())
+    project = _lane(tmp_path, timed)
+    sibling = _clip(220.0, 230.0, 220.0).model_copy(update={"id": "sibling"})
+    project.clips.append(sibling)
+    before = timed.model_dump()
+    result = AlignResult(
+        plans=[ClipAlignPlan("t", "c", -0.5, "gap"), ClipAlignPlan("t", "sibling", 0.25, "gap")]
+    )
+
+    assert apply_alignment_plans(project, result, defaults=load_defaults()) == 2
+
+    assert project.clips[0].model_dump() == before
+    assert project.clips[1].source_start == pytest.approx(219.75)
+    assert result.summary().startswith("1 moved (t:+0.25s/gap)")
+    assert result.summary().endswith("kept existing timing for t/c")
 
 
 def test_the_lane_shift_is_the_length_weighted_mean_over_the_pieces() -> None:
