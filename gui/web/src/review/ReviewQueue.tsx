@@ -34,7 +34,7 @@ import {
   SegmentedControl,
   ToggleButton,
 } from "../ui";
-import { useDisabledReasonNote } from "../ui/disabledReason";
+import { unavailableReason, useDisabledReasonNote } from "../ui/disabledReason";
 import type { ModelNeeded } from "../utils/apiError";
 import { formatTimeShort } from "../utils/time";
 import type { ConflictSuggestion } from "./conflictRows";
@@ -157,6 +157,8 @@ export type ReviewQueueProps = {
   /** Without it the queue shows no sort control. */
   onSort?: (sort: ReviewSort) => void;
   onSelect: (id: string) => void;
+  /** Opens the transcript check from the gated Find more alert and moves focus to it. */
+  onOpenCheck?: () => void;
   /** A comment row was activated by click or Enter: audition its clip. */
   onPlayComment?: (id: string) => void;
   onVerb?: (id: string) => void;
@@ -620,6 +622,7 @@ export function ReviewQueue({
   onSpeaker,
   onSort,
   onSelect,
+  onOpenCheck,
   onPlayComment,
   onVerb,
   onKeep,
@@ -765,7 +768,11 @@ export function ReviewQueue({
       className="rv-find-more"
       disabledReason={findMoreDisabled}
       onClick={onFindMore}
-      title={`Find more${hintOf(verbOf("propose"))}`}
+      title={
+        unavailableReason(findMoreDisabled)
+          ? undefined
+          : `Find more${hintOf(verbOf("propose"))}`
+      }
       {...reason.describedBy}
     >
       <SystemIcon name={iconOf("propose")} size={14} />
@@ -970,7 +977,8 @@ export function ReviewQueue({
             items.some((i) => i.id === CHECK_ID && i.result === undefined)
               ? {
                   label: "Check the transcript",
-                  onAction: () => onSelect(CHECK_ID),
+                  onAction: () =>
+                    onOpenCheck ? onOpenCheck() : onSelect(CHECK_ID),
                 }
               : onFindMore && !findMoreDisabled
                 ? { label: "Try again", onAction: onFindMore }

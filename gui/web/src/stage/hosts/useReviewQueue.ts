@@ -529,6 +529,7 @@ export function useReviewQueue(guestShare = false) {
     closes: boolean,
     changed: boolean,
     complete: boolean,
+    wrote: Wrote,
   ): Promise<string | false | undefined> => {
     if (closes) {
       if (!complete) {
@@ -543,6 +544,7 @@ export function useReviewQueue(guestShare = false) {
         );
         requests.current++;
         setStatus(next);
+        wrote.token = { status: "done", updated_at: next.updated_at ?? null };
       } catch (error) {
         revert([CHECK_ID]);
         useDawStore
@@ -744,7 +746,7 @@ export function useReviewQueue(guestShare = false) {
       if (!current()) return;
       const freed = target ? releaseCuts(intent.ids[0]) : [];
       const marked = word
-        ? await settleCheck(path, seen, closes, changed, complete)
+        ? await settleCheck(path, seen, closes, changed, complete, wrote)
         : undefined;
       const message = typeof marked === "string" ? `${said}. ${marked}` : said;
       if (intent.waive || closes || changed) void refreshStatus();
@@ -819,10 +821,9 @@ export function useReviewQueue(guestShare = false) {
             : message,
         {
           undo: reply.historyHead,
-          reopen:
-            wrote.token?.status === "waived"
-              ? reopenCheck(path, wrote.token, current)
-              : undefined,
+          reopen: wrote.token
+            ? reopenCheck(path, wrote.token, current)
+            : undefined,
           onUndone: () => {
             confirmed.current.delete(intent.ids[0]);
             session.revert(plan.decidedIds, undefined, freed);
@@ -831,7 +832,7 @@ export function useReviewQueue(guestShare = false) {
               void refreshDocumentProject(path, "full").catch(() => {
                 if (current()) say(RELOAD_FAILED, { tone: "error" });
               });
-            if (closes || changed) void refreshStatus();
+            if (!wrote.token && (closes || changed)) void refreshStatus();
             stageRef.current?.focus({ preventScroll: true });
           },
           returnFocus: () => stageRef.current,

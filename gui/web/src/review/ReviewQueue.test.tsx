@@ -1873,12 +1873,47 @@ describe("ReviewQueue header chrome", () => {
     expect(button).not.toHaveAttribute("aria-label");
   });
 
-  it("keeps a disabled Find more described by its reason", () => {
-    render(view({ findMoreDisabled: "Wait for the settings to load." }));
+  it("keeps a disabled Find more described by its reason and surfaces the reason as title instead of the shortcut hint", () => {
+    const { rerender } = render(
+      view({ findMoreDisabled: "Wait for the settings to load." }),
+    );
     const button = screen.getByRole("button", { name: "Find more" });
     expect(button).toBeDisabled();
     expect(button).toHaveTextContent("Find more");
     expect(button).toHaveAttribute("aria-describedby");
+    expect(button).toHaveAttribute("title", "Wait for the settings to load.");
+
+    rerender(view({ findMoreDisabled: undefined }));
+    expect(button).toBeEnabled();
+    expect(button.getAttribute("title")).toMatch(/^Find more/);
+    expect(button.getAttribute("title")).not.toBe(
+      "Wait for the settings to load.",
+    );
+  });
+
+  it("marks only the selected Check row with data-selected while preserving needs-you on both", () => {
+    const checkItem: ReviewItem = {
+      id: "c1",
+      kind: "check",
+      at: Number.NEGATIVE_INFINITY,
+      savedSeconds: 0,
+      transcript: true,
+    };
+    const { container, rerender } = render(
+      view({ items: [...mixed, checkItem], selectedId: "a" }),
+    );
+    const check = container.querySelector(".rv-check");
+    expect(check).not.toBeNull();
+    expect(check).not.toHaveAttribute("data-selected");
+    expect(
+      check?.querySelector('.sys-status[data-state="needs-you"]'),
+    ).not.toBeNull();
+
+    rerender(view({ items: [...mixed, checkItem], selectedId: "c1" }));
+    expect(container.querySelector(".rv-check")).toHaveAttribute(
+      "data-selected",
+      "true",
+    );
   });
 
   it("keeps the tab names with a screen-reader word and the count", () => {
