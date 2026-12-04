@@ -9,11 +9,13 @@ import subprocess
 import sys
 import tarfile
 import zipfile
+from email import message_from_bytes
 from pathlib import Path
 
 import pytest
 from hatchling.builders.sdist import SdistBuilder
 from hatchling.builders.wheel import WheelBuilder
+from packaging.requirements import Requirement
 
 import podcast_mcp
 from podcast_mcp.gui.static_assets import packaged_gui_dist
@@ -86,6 +88,41 @@ def test_wheel_builds_without_web_build(tmp_path: Path) -> None:
     names = _wheel_names(root, tmp_path / "out")
     assert "podcast_mcp/__init__.py" in names
     assert not [name for name in names if "web_dist" in name]
+
+
+def test_wheel_limits_opentelemetry_api_for_fastapi_extras(tmp_path: Path) -> None:
+    root = _source_tree(tmp_path / "src-tree", web_build=False)
+    wheel = next(WheelBuilder(str(root)).build(directory=str(tmp_path / "out")))
+    with zipfile.ZipFile(wheel) as archive:
+        (metadata_path,) = (
+            name for name in archive.namelist() if name.endswith(".dist-info/METADATA")
+        )
+        metadata = message_from_bytes(archive.read(metadata_path))
+
+    requirements = [Requirement(line) for line in metadata.get_all("Requires-Dist", [])]
+    extras = set(metadata.get_all("Provides-Extra", []))
+    active = {
+        extra: [
+            req
+            for req in requirements
+            if req.marker is None or req.marker.evaluate({"extra": extra})
+        ]
+        for extra in sorted(extras | {""})
+    }
+    fastapi_extras = {
+        extra for extra, reqs in active.items() if any(req.name == "fastapi" for req in reqs)
+    }
+    assert {"gui", "relay", "all"} <= fastapi_extras
+    assert "" not in fastapi_extras
+    for extra, reqs in active.items():
+        otel = [req for req in reqs if req.name == "opentelemetry-api"]
+        if extra in fastapi_extras:
+            assert len(otel) == 1, f"expected one OpenTelemetry API requirement for {extra}"
+            requirement = otel[0]
+            assert "1.45.3" in requirement.specifier
+            assert "1.46.0" not in requirement.specifier
+        else:
+            assert not otel
 
 
 def test_wheel_built_from_sdist_keeps_web_build(tmp_path: Path) -> None:
