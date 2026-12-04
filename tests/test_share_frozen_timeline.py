@@ -995,3 +995,62 @@ def test_follow_latest_ws_evaluates_frozen_dynamically_without_reconnect(world):
         )
         host_row = next(c for c in roster_frame["clients"] if c["client_id"] == "host-browser-1")
         _assert_host_client_stripped(host_row)
+
+
+def test_editor_guest_receives_rebuilding_flag_over_http_and_ws_while_frozen_guests_stay_unchanged(
+    world, monkeypatch
+):
+    import threading
+    import time
+
+    from podcast_mcp.services.jobs import shared_job_manager
+
+    entered = threading.Event()
+    release = threading.Event()
+
+    def fake_preview(
+        self, *, rerender=True, progress=None, cancel_check=None, defer_reconcile=False
+    ):
+        entered.set()
+        release.wait(timeout=5)
+        return {"ok": True}
+
+    monkeypatch.setattr(
+        "podcast_mcp.services.pipeline.PipelineService.render_preview", fake_preview
+    )
+
+    def _rebuilding_is(frame: dict[str, Any], value: bool) -> bool:
+        if not _is_document(frame):
+            return False
+        proj = (frame.get("snapshot") or {}).get("project")
+        if not isinstance(proj, dict):
+            return False
+        return (proj.get("render_status") or {}).get("premix", {}).get("rebuilding") is value
+
+    with world.client.websocket_connect(_api(world, "editor", "daw/ws")) as socket:
+        _frames_until(socket, lambda f: _is_document(f) and "snapshot" in f)
+        job = shared_job_manager().start_render_preview(world.path)
+        try:
+            assert entered.wait(timeout=5)
+            started_frames = _frames_until(socket, lambda f: _rebuilding_is(f, True))
+            pushed = started_frames[-1]["snapshot"]["project"]["render_status"]["premix"]
+            assert pushed["rebuilding"] is True
+            assert pushed["rebuilding_until"] > time.time()
+
+            for phase in ("clips", "full"):
+                editor_premix = _project(world, "editor", phase)["render_status"]["premix"]
+                assert editor_premix["rebuilding"] is True
+                assert editor_premix["rebuilding_until"] > time.time()
+
+            for role in ("viewer", "commenter"):
+                frozen_premix = _project(world, role, "clips")["render_status"]["premix"]
+                assert frozen_premix["rebuilding"] is False
+                assert "rebuilding_until" not in frozen_premix
+        finally:
+            release.set()
+
+        shared_job_manager().wait(job, timeout=5)
+        ended_frames = _frames_until(socket, lambda f: _rebuilding_is(f, False))
+        ended = ended_frames[-1]["snapshot"]["project"]["render_status"]["premix"]
+        assert ended["rebuilding"] is False
+        assert "rebuilding_until" not in ended

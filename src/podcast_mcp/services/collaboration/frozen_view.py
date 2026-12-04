@@ -82,6 +82,12 @@ def build_timeline_snapshot(dumped: Mapping[str, Any]) -> TimelineSnapshot:
     view = sanitize_guest_project_view(dict(dumped), words=GuestWords.SELECTABLE)
     for key in _LIVE_ONLY_KEYS:
         view.pop(key, None)
+    rs = view.get("render_status")
+    if isinstance(rs, dict) and isinstance(rs.get("premix"), dict):
+        premix = dict(rs["premix"])
+        premix["rebuilding"] = False
+        premix.pop("rebuilding_until", None)
+        view["render_status"] = {**rs, "premix": premix}
     return TimelineSnapshot(format=TIMELINE_SNAPSHOT_FORMAT, view=view)
 
 

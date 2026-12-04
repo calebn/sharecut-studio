@@ -60,6 +60,7 @@ from podcast_mcp.util.project_state import file_revision
 logger = logging.getLogger(__name__)
 
 EXPORT_PREVIEW_WAIT_S = 120.0
+MIX_REBUILD_MAX_SEC = 900.0
 RECONCILE_POLL_S = 0.1
 SLOT_BUSY = "Another job is still running. Try again when it finishes."
 MIX_STILL_UPDATING = "The mix is still updating. Try again when it finishes."
@@ -333,6 +334,19 @@ class JobManager:
             if time.monotonic() >= deadline:
                 raise JobSlotBusyError(TRANSCRIPT_STILL_UPDATING)
             time.sleep(RECONCILE_POLL_S)
+
+    def mix_rebuild_until(self, project_path: Path) -> float | None:
+        """Epoch second a live premix rebuild of *project_path* stops counting, else ``None``.
+
+        Derived from the live ``render_preview`` job, so it clears itself when the job
+        finishes, is cancelled or dies; the cap only bounds a job that never ends.
+        """
+        job = self._live_mix_rebuild(str(project_path.resolve()))
+        if job is None:
+            return None
+        started = job.started_wall_at if job.started_wall_at is not None else job.created_wall_at
+        until = started + MIX_REBUILD_MAX_SEC
+        return until if until > time.time() else None
 
     def _live_mix_rebuild(self, scope: str) -> Job | None:
         with self._catalog._lock:
@@ -695,8 +709,10 @@ class JobManager:
         with job._lock:
             job.status = "running"
             job.started_at = time.monotonic()
-            job.last_progress_at = time.time()
+            job.started_wall_at = time.time()
+            job.last_progress_at = job.started_wall_at
         job.publish({"type": "status", "job": job.snapshot()})
+        self._announce_mix_rebuild(job)
         reporter = JobProgressReporter(job)
         try:
             try:
@@ -754,6 +770,16 @@ class JobManager:
             if self._catalog._job is job and job.status in TERMINAL_JOB_STATUSES:
                 self._catalog._archive_job(job)
         job.publish({"type": "done", "job": job.snapshot()})
+        self._announce_mix_rebuild(job)
+
+    @staticmethod
+    def _announce_mix_rebuild(job: Job) -> None:
+        """Push the premix's rebuilding flag to open tabs when a premix rebuild starts or ends."""
+        if job.kind != "render_preview":
+            return
+        from podcast_mcp.services.document_sync import notify_document_changed
+
+        notify_document_changed(job.project_path)
 
     def _execute_job(
         self,

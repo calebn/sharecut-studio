@@ -638,3 +638,116 @@ def test_history_diff_empty_and_out_of_range(minimal_project):
         pass
     else:
         raise AssertionError("expected ValueError for out-of-range diff")
+
+
+def test_job_manager_mix_rebuild_until_lifecycle_and_expiry(minimal_project, tmp_path):
+    import time
+
+    from podcast_mcp.services.jobs.job import Job
+    from podcast_mcp.services.jobs.manager import MIX_REBUILD_MAX_SEC, JobManager
+
+    mgr = JobManager()
+    assert mgr.mix_rebuild_until(minimal_project) is None
+
+    other = tmp_path / "other.sharecut"
+    other.write_text("{}")
+    job = Job(
+        id="j1",
+        project_path=str(minimal_project.resolve()),
+        kind="render_preview",
+        status="running",
+        started_wall_at=time.time(),
+    )
+    mgr._catalog._job = job
+    until = mgr.mix_rebuild_until(minimal_project)
+    assert until is not None and until > time.time()
+    assert mgr.mix_rebuild_until(other) is None
+
+    job.kind = "pipeline"
+    assert mgr.mix_rebuild_until(minimal_project) is None
+    job.kind = "render_preview"
+
+    job.started_wall_at = time.time() - MIX_REBUILD_MAX_SEC - 1.0
+    assert mgr.mix_rebuild_until(minimal_project) is None
+
+    job.started_wall_at = time.time()
+    for terminal in ("ok", "error", "cancelled"):
+        job.status = terminal
+        assert mgr.mix_rebuild_until(minimal_project) is None
+
+
+def test_assembler_render_status_reflects_live_mix_rebuild_and_clears(minimal_project, monkeypatch):
+    import threading
+    import time
+
+    from podcast_mcp.gui import assembler
+    from podcast_mcp.services.app import ProjectWorkspace
+    from podcast_mcp.services.jobs import shared_job_manager
+
+    jobs = shared_job_manager(reset=True)
+    ws = ProjectWorkspace.open(minimal_project)
+    idle = assembler.dump_project_projection(ws, projection="mix")["render_status"]["premix"]
+    assert idle["rebuilding"] is False
+    assert "rebuilding_until" not in idle
+    idle_deps = assembler.projection_dependencies(ws)
+
+    entered = threading.Event()
+    release = threading.Event()
+
+    def fake_preview(
+        self, *, rerender=True, progress=None, cancel_check=None, defer_reconcile=False
+    ):
+        entered.set()
+        release.wait(timeout=5)
+        return {"ok": True}
+
+    monkeypatch.setattr(
+        "podcast_mcp.services.pipeline.PipelineService.render_preview", fake_preview
+    )
+    job = jobs.start_render_preview(minimal_project)
+    try:
+        assert entered.wait(timeout=5)
+        live = assembler.dump_project_projection(ws, projection="mix")["render_status"]["premix"]
+        assert live["rebuilding"] is True
+        assert live["rebuilding_until"] > time.time()
+        assert assembler.projection_dependencies(ws) != idle_deps
+    finally:
+        release.set()
+    jobs.wait(job, timeout=5)
+
+    after = assembler.dump_project_projection(ws, projection="mix")["render_status"]["premix"]
+    assert after["rebuilding"] is False
+    assert "rebuilding_until" not in after
+    assert assembler.projection_dependencies(ws) == idle_deps
+
+    entered.clear()
+    release.clear()
+
+    def failing_preview(
+        self, *, rerender=True, progress=None, cancel_check=None, defer_reconcile=False
+    ):
+        entered.set()
+        release.wait(timeout=5)
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(
+        "podcast_mcp.services.pipeline.PipelineService.render_preview", failing_preview
+    )
+    bad = jobs.start_render_preview(minimal_project)
+    try:
+        assert entered.wait(timeout=5)
+        assert (
+            assembler.dump_project_projection(ws, projection="mix")["render_status"]["premix"][
+                "rebuilding"
+            ]
+            is True
+        )
+    finally:
+        release.set()
+    jobs.wait(bad, timeout=5)
+    assert (
+        assembler.dump_project_projection(ws, projection="mix")["render_status"]["premix"][
+            "rebuilding"
+        ]
+        is False
+    )

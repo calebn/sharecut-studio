@@ -530,6 +530,10 @@ export interface ProjectView
       /** Volume, mute or staging gain changed since the premix was mixed. */
       stale_vs_mix?: boolean;
       is_stale?: boolean;
+      /** The host's premix is rebuilding now (derived from the live job). */
+      rebuilding?: boolean;
+      /** Epoch seconds after which `rebuilding` stops counting, if the job never reports its end. */
+      rebuilding_until?: number;
     };
     invalidations?: Array<{
       id: string;

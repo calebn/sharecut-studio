@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import {
   guestMixBehind,
+  guestMixRebuilding,
   mixRebuildKey,
   reasonChipLabel,
   staleMixLabel,
@@ -559,6 +560,43 @@ describe("guestMixBehind", () => {
   it("reads an older server's payload without the answer as fresh", () => {
     expect(
       guestMixBehind(withPremix({ exists: true, stale_vs_stems: true })),
+    ).toBe(false);
+  });
+});
+
+describe("guestMixRebuilding", () => {
+  const withPremix = (premix: {
+    exists: boolean;
+    rebuilding?: boolean;
+    rebuilding_until?: number;
+  }) =>
+    minimalProject({
+      render_status: {
+        needs_rerender: true,
+        reconciliation: { stale: false },
+        premix,
+      },
+    });
+
+  it("is true only while rebuilding is true and unexpired", () => {
+    expect(guestMixRebuilding(withPremix({ exists: true }), 1000)).toBe(false);
+    expect(
+      guestMixRebuilding(withPremix({ exists: true, rebuilding: false }), 1000),
+    ).toBe(false);
+    expect(
+      guestMixRebuilding(withPremix({ exists: true, rebuilding: true }), 1000),
+    ).toBe(true);
+    expect(
+      guestMixRebuilding(
+        withPremix({ exists: true, rebuilding: true, rebuilding_until: 1200 }),
+        1000,
+      ),
+    ).toBe(true);
+    expect(
+      guestMixRebuilding(
+        withPremix({ exists: true, rebuilding: true, rebuilding_until: 1000 }),
+        1000,
+      ),
     ).toBe(false);
   });
 });
