@@ -6,6 +6,7 @@ import logging
 import types
 import typing
 from collections.abc import Callable, Iterable
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -1919,33 +1920,37 @@ def _load_admitted_project(path: Path) -> EpisodeProject:
 
 def save_project(project: EpisodeProject, path: Path | None = None) -> Path:
     out = path or project_file_path(project.workspace_path())
-    if project.workspace_ref is not None and (
-        out.parent.resolve() != project.workspace_path().resolve()
-    ):
-        raise project_not_found(out)
+    bound = project.workspace_ref
+    if out.parent.resolve() != project.workspace_path().resolve():
+        # A portable copy snapshots the admitted source, then explicitly creates its output.
+        # The two scopes do not overlap, and the caller's loaded workspace stays bound.
+        with operation(project_ref(project)) if bound is not None else nullcontext():
+            payload = _portable_project_json(project)
+        with creation(out.parent):
+            return _write_project_json(out, payload)
     admission = (
         creation(out.parent)
-        if project.workspace_ref is None and not out.parent.exists()
-        else operation(project_ref(project) if project.workspace_ref else out.parent)
+        if bound is None and not out.parent.exists()
+        else operation(project_ref(project) if bound else out.parent)
     )
     with admission as ref:
-        saved = _save_admitted_project(project, out)
-        project.bind_workspace(WorkspaceRef(ref.path, ref.generation, out.name))
+        saved = _write_project_json(out, _portable_project_json(project))
+        if bound is None or bound.entry is None:
+            project.bind_workspace(WorkspaceRef(ref.path, ref.generation, out.name))
         return saved
 
 
-def _save_admitted_project(project: EpisodeProject, out: Path) -> Path:
+def _portable_project_json(project: EpisodeProject) -> str:
     project.version = SUPPORTED_PROJECT_VERSION
-    out.parent.mkdir(parents=True, exist_ok=True)
-    # Persist portable workspace_dir; load_project remaps to the real directory.
-    saved_ws = project.meta.workspace_dir
-    project.meta.workspace_dir = "."
-    try:
-        from podcast_mcp.util.atomic_json import write_text_atomic
+    # Reload resolves the actual workspace, so the serialized path stays portable.
+    portable_meta = project.meta.model_copy(update={"workspace_dir": "."})
+    portable_project = project.model_copy(update={"meta": portable_meta})
+    return portable_project.model_dump_json(indent=2, by_alias=True)
 
-        write_text_atomic(
-            out, project.model_dump_json(indent=2, by_alias=True), creation_mode=0o666
-        )
-    finally:
-        project.meta.workspace_dir = saved_ws
+
+def _write_project_json(out: Path, payload: str) -> Path:
+    from podcast_mcp.util.atomic_json import write_text_atomic
+
+    out.parent.mkdir(parents=True, exist_ok=True)
+    write_text_atomic(out, payload, creation_mode=0o666)
     return out

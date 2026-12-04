@@ -54,8 +54,9 @@ a directory inode does not re-admit an older workspace. On mounts without birth
 time, ordinary editing retains device/inode and explicit-incarnation checks, and
 exclusive relocation refuses the workspace.
 Normal atomic replacement of the episode entry keeps the incarnation. Explicit
-creation and duplication allocate a new one. Operations bound to a loaded
-project check the incarnation and entry under admission, so they refuse a missing
+creation and duplication allocate a new one. A portable JSON copy snapshots the
+admitted source before writing its explicit destination. A loaded source stays
+bound to its original workspace. Operations bound to a loaded project check the incarnation and entry under admission, so they refuse a missing
 or replaced workspace before recreating paths, lock files or SQLite stores. A
 fresh explicit open can adopt a new location.
 

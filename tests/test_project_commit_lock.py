@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 from filelock import FileLock, Timeout
 
 from podcast_mcp.gui.server import create_app
-from podcast_mcp.models import ReviewMixVersion, load_project
+from podcast_mcp.models import ReviewMixVersion, load_project, save_project
 from podcast_mcp.project.history import HistoryManager
 from podcast_mcp.project.store import ProjectStore
 from podcast_mcp.services.app import ProjectWorkspace
@@ -176,6 +176,22 @@ def test_loaded_workspace_refuses_recycled_directory_inode(minimal_project, tmp_
     with pytest.raises(FileNotFoundError):
         loaded.reload()
     assert source.read_bytes() == saved
+
+
+def test_portable_copy_checks_loaded_source_without_rebinding(minimal_project, tmp_path):
+    loaded = load_project(minimal_project)
+    source_ref = loaded.workspace_ref
+    copy = tmp_path / "portable" / minimal_project.name
+    save_project(loaded, copy)
+    assert load_project(copy).name == loaded.name
+    assert loaded.workspace_ref == source_ref
+
+    minimal_project.parent.rename(tmp_path / "relocated source")
+    refused = tmp_path / "refused" / minimal_project.name
+    with pytest.raises(FileNotFoundError):
+        save_project(loaded, refused)
+    assert not refused.parent.exists()
+    assert load_project(copy).name == loaded.name
 
 
 def _hold_workspace_render(path: str, ready, release) -> None:
