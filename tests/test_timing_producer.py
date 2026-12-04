@@ -422,6 +422,51 @@ def test_a_timed_rerun_over_the_same_lane_is_kept_and_a_changed_lane_is_not(
     assert again.offset_sec == pytest.approx(-0.12)
 
 
+@pytest.mark.parametrize(
+    ("quiet_end", "second_shift", "media_dur", "expected_steps", "expected_source_end"),
+    [
+        (10.22, -0.29, 20.0, [4.96, 10.15], 10.29),
+        (10.32, -0.29, 20.0, [4.96], 10.33),
+        (10.22, -0.39, 10.35, [4.96], 10.33),
+    ],
+    ids=["quiet-span-exposed-by-slip", "quiet-span-still-outside", "file-tail-clamps-new-map"],
+)
+def test_a_timed_clip_slip_is_stable_on_an_unchanged_rerun(
+    tmp_path: Path,
+    quiet_end: float,
+    second_shift: float,
+    media_dur: float,
+    expected_steps: list[float],
+    expected_source_end: float,
+) -> None:
+    project = _lane(tmp_path, _clip(0.0, 10.0), media=media_dur)
+    lane = LagSteps(
+        (
+            _segment(0.0, -0.25),
+            _segment(5.0, -0.33, (4.9, 5.1)),
+            _segment(10.13, second_shift, (10.04, quiet_end)),
+        ),
+        step_cost=0.5,
+    )
+    base = ClipAlignPlan("t", "c", 0.0, "hold")
+    settings = LatencySettings()
+
+    first = _piecewise_plan(base, project.clips[0], lane, 0.0, settings, media_dur=media_dur)
+    assert _apply(project, first) == 1
+    placed = project.clips[0].model_copy(deep=True)
+
+    again = _piecewise_plan(base, project.clips[0], lane, 0.0, settings, media_dur=media_dur)
+    assert _apply(project, again) == 1
+
+    assert project.clips[0] == placed
+    assert placed.timing is not None
+    assert [step.at for step in placed.timing.steps] == pytest.approx(expected_steps)
+    assert placed.source_start == pytest.approx(0.25)
+    assert placed.source_end == pytest.approx(expected_source_end)
+    assert placed.timeline_start == 0.0
+    assert placed.timeline_end == pytest.approx(10.0)
+
+
 def _recorded_method(project: EpisodeProject) -> str:
     return next(iter((project.meta.ingest_alignment or {}).values())).align_method
 
