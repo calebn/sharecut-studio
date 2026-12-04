@@ -64,8 +64,10 @@ from podcast_mcp.util.binaries import (
     IN_PROCESS_LABEL,
     FFmpegPair,
     FFmpegPairResolutionError,
+    in_process_identity,
     in_process_problem,
 )
+from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.process import (
     PIPE,
     CalledProcessError,
@@ -87,7 +89,23 @@ class FFmpegEngine(
         self.ffmpeg = pair.ffmpeg
         self.ffprobe = pair.ffprobe
         self.source = pair.source
+        self._pair = pair
         self._listed_names_cache: dict[str, set[str]] = {}
+
+    def ffmpeg_build_tag(self) -> str | None:
+        """Stable build identifier for the FFmpeg executable/library backing this engine."""
+        pair = getattr(self, "_pair", None)
+        if pair is None:
+            return None
+        if pair.is_in_process:
+            version, build_id = in_process_identity()
+            return f"in_process:{'.'.join(map(str, version))}:{build_id}"
+        try:
+            stamp = file_stamp(Path(self.ffmpeg))
+        except OSError:
+            return None
+        ver = ".".join(map(str, pair.version))
+        return f"{pair.source}:{ver}:{stamp.size}:{stamp.mtime_ns}:{stamp.ctime_ns}"
 
     @staticmethod
     def astats(path: Path, *, ffmpeg: str | None = None) -> dict[str, float | int | None]:
