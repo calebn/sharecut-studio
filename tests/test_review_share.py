@@ -44,10 +44,10 @@ def _seed_premix(minimal_project, sample_wav):
 
 def test_guest_audio_cache_headers_use_pinned_file(tmp_path, monkeypatch):
     from fastapi import FastAPI
-    from podcast_mcp.util.workspace_admission import operation
 
     import podcast_mcp.gui.pinned_file_response as pinned_response
     import podcast_mcp.gui.routes.review_share as review_share
+    from podcast_mcp.util.workspace_admission import operation
 
     audio = tmp_path / "mix.wav"
     audio.write_bytes(b"old audio")

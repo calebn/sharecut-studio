@@ -651,13 +651,13 @@ class RelocationOwnership:
         self._target = WorkspaceRef(target, uuid.uuid4().hex, source.entry)
         self._directory = directory
         self._connections = connections
-        self._owner = threading.get_ident()
+        self._owner_operations = _active()
         self._closed = False
 
     @contextmanager
     def episode_at(self, path: Path) -> Iterator[WorkspaceRef]:
         """Let the owner finish private work without admitting a new operation."""
-        if self._closed or threading.get_ident() != self._owner:
+        if self._closed or _active() is not self._owner_operations:
             raise RuntimeError("relocation ownership is no longer available to this caller")
         location = _location(path)
         if location not in self._connections:

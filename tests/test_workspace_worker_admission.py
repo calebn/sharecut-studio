@@ -2,15 +2,15 @@ from concurrent.futures import Future
 from threading import Event
 
 import pytest
+
+from podcast_mcp.engines import waveform_pyramid
+from podcast_mcp.services.jobs.manager import JobManager
 from podcast_mcp.util.workspace_admission import (
     WorkspaceBusyError,
     capture_workspace,
     exclusive_relocation,
     operation,
 )
-
-from podcast_mcp.engines import waveform_pyramid
-from podcast_mcp.services.jobs.manager import JobManager
 
 
 def test_running_job_keeps_its_workspace_admitted(minimal_project, tmp_path, monkeypatch):

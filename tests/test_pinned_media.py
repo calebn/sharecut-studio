@@ -452,13 +452,12 @@ def test_pinned_audio_response_releases_callback_once_after_stream(
 def test_pinned_workspace_stream_blocks_relocation_until_descriptor_closed(
     tmp_path: Path, asgi_spec_version: str
 ) -> None:
+    from podcast_mcp.gui.audio import pinned_audio_response
     from podcast_mcp.util.workspace_admission import (
         WorkspaceBusyError,
         exclusive_relocation,
         operation,
     )
-
-    from podcast_mcp.gui.audio import pinned_audio_response
 
     source = tmp_path / "source"
     source.mkdir()
