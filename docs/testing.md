@@ -143,7 +143,7 @@ may not gain a wait, an unlisted file may not have one, and a file that lost wai
 count with `python scripts/check_test_waits.py --write`, so the list only shrinks. One more rule for
 the soft test budget (#1410): one test per invariant.
 
-Use `finger.tap(point)` for short timeline taps. It supplies the contact duration through CDP touch in Chromium and touch-typed pointer and click events in WebKit. `setZoom` waits for the ruler width implied by Fit and the requested zoom steps. The chooser's quick-sweep test advances Playwright's clock between real pointer moves to preserve the intended dwell time.
+Use `finger.tap(point)` for short timeline taps. It supplies the contact duration through CDP touch in Chromium and touch-typed pointer and click events in WebKit. `setZoom` waits for the ruler width implied by Fit and the requested zoom steps. Use visible arming, settled geometry, or menu dismissal for gesture readiness. Advance Playwright's clock for chooser dwell while keeping real pointer moves.
 
 ### Route gate inventory
 
