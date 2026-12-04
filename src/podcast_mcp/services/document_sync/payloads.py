@@ -1870,6 +1870,13 @@ _CODED_PAYLOAD_TYPES = frozenset(
         "ShortenWordGaps",
         "StripSilence",
         "ProposeTighten",
+        "AddComment",
+        "UpdateComment",
+        "ResolveComment",
+        "DeleteComment",
+        "AddReply",
+        "SetActionDone",
+        "AddAction",
     }
 )
 
@@ -1883,6 +1890,15 @@ def coded_payload_error(command_type: str, exc: ValidationError) -> CodedValueEr
     ):
         return CodedValueError(
             "alignment mode must be auto, manual, or declined", code="invalid_mode"
+        )
+    if (
+        command_type in ("AddComment", "UpdateComment", "AddReply")
+        and errors
+        and all(err["loc"] == ("body",) and err["type"] == "string_too_long" for err in errors)
+    ):
+        kind = "reply" if command_type == "AddReply" else "comment"
+        return CodedValueError(
+            f"{kind} body exceeds {COMMENT_BODY_MAX} characters", code="text_too_long"
         )
     problems = "; ".join(
         f"{'.'.join(str(part) for part in err['loc']) or 'payload'}: {err['msg']}" for err in errors

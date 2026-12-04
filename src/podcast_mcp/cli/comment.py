@@ -2,17 +2,29 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import typer
 
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import CommentService, with_comment_write_grant
+from podcast_mcp.services.document import CommentService
+from podcast_mcp.services.document_sync import DocumentCommandType, submit_host_command_result
 
 comment_app = typer.Typer(help="Timeline review comments and action items.")
 
 
+def _run_comment_command(
+    project: Path, command_type: DocumentCommandType, payload: dict[str, Any]
+) -> None:
+    try:
+        result = submit_host_command_result(project, command_type, payload, client_id="cli")
+    except (ValueError, KeyError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(result, indent=2))
+
+
 @comment_app.command("add")
-@with_comment_write_grant
 def comment_add_cmd(
     project: Path = typer.Option(..., "--project"),
     body: str = typer.Option(..., "--body"),
@@ -27,22 +39,20 @@ def comment_add_cmd(
         None, "--edit-decision-id", help="Link as the Ask thread for a pending edit"
     ),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
     track_ids = [x.strip() for x in tracks.split(",") if x.strip()] if tracks else None
-    try:
-        comment = CommentService(ws).add(
-            body=body,
-            author=author,
-            timeline_start=start,
-            timeline_end=end,
-            track_ids=track_ids,
-            action_texts=list(action or []),
-            edit_decision_id=edit_decision_id,
-        )
-    except (ValueError, KeyError) as exc:
-        typer.echo(str(exc), err=True)
-        raise typer.Exit(1) from exc
-    typer.echo(json.dumps(comment.model_dump(), indent=2))
+    _run_comment_command(
+        project,
+        "AddComment",
+        {
+            "body": body,
+            "author": author,
+            "timeline_start": start,
+            "timeline_end": end,
+            "track_ids": track_ids,
+            "action_texts": list(action or []),
+            "edit_decision_id": edit_decision_id,
+        },
+    )
 
 
 @comment_app.command("list")
@@ -76,7 +86,6 @@ def comment_get_cmd(
 
 
 @comment_app.command("update")
-@with_comment_write_grant
 def comment_update_cmd(
     project: Path = typer.Option(..., "--project"),
     comment_id: str = typer.Option(..., "--id"),
@@ -85,74 +94,62 @@ def comment_update_cmd(
     end: float | None = typer.Option(None, "--end"),
     tracks: str | None = typer.Option(None, "--tracks"),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
     track_ids = [x.strip() for x in tracks.split(",") if x.strip()] if tracks is not None else None
-    try:
-        comment = CommentService(ws).update(
-            comment_id,
-            body=body,
-            track_ids=track_ids,
-            timeline_start=start,
-            timeline_end=end,
-        )
-    except (ValueError, KeyError) as exc:
-        typer.echo(str(exc), err=True)
-        raise typer.Exit(1) from exc
-    typer.echo(json.dumps(comment.model_dump(), indent=2))
+    _run_comment_command(
+        project,
+        "UpdateComment",
+        {
+            "comment_id": comment_id,
+            "body": body,
+            "track_ids": track_ids,
+            "timeline_start": start,
+            "timeline_end": end,
+        },
+    )
 
 
 @comment_app.command("add-action")
-@with_comment_write_grant
 def comment_add_action_cmd(
     project: Path = typer.Option(..., "--project"),
     comment_id: str = typer.Option(..., "--id"),
     text: str = typer.Option(..., "--text"),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
-    try:
-        result = CommentService(ws).add_action(comment_id, text)
-    except (ValueError, KeyError) as exc:
-        typer.echo(str(exc), err=True)
-        raise typer.Exit(1) from exc
-    typer.echo(json.dumps(result.model_dump(), indent=2))
+    _run_comment_command(
+        project,
+        "AddAction",
+        {"comment_id": comment_id, "text": text},
+    )
 
 
 @comment_app.command("reply")
-@with_comment_write_grant
 def comment_reply_cmd(
     project: Path = typer.Option(..., "--project"),
     comment_id: str = typer.Option(..., "--id"),
     body: str = typer.Option(..., "--body"),
     author: str = typer.Option(..., "--author"),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
-    try:
-        result = CommentService(ws).add_reply(comment_id, body=body, author=author)
-    except (ValueError, KeyError) as exc:
-        typer.echo(str(exc), err=True)
-        raise typer.Exit(1) from exc
-    typer.echo(json.dumps(result.model_dump(), indent=2))
+    _run_comment_command(
+        project,
+        "AddReply",
+        {"comment_id": comment_id, "body": body, "author": author},
+    )
 
 
 @comment_app.command("resolve")
-@with_comment_write_grant
 def comment_resolve_cmd(
     project: Path = typer.Option(..., "--project"),
     comment_id: str = typer.Option(..., "--id"),
     by: str = typer.Option(..., "--by"),
     unresolved: bool = typer.Option(False, "--unresolved"),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
-    try:
-        comment = CommentService(ws).resolve(comment_id, by=by, resolved=not unresolved)
-    except (ValueError, KeyError) as exc:
-        typer.echo(str(exc), err=True)
-        raise typer.Exit(1) from exc
-    typer.echo(json.dumps(comment.model_dump(), indent=2))
+    _run_comment_command(
+        project,
+        "ResolveComment",
+        {"comment_id": comment_id, "by": by, "resolved": not unresolved},
+    )
 
 
 @comment_app.command("done")
-@with_comment_write_grant
 def comment_done_cmd(
     project: Path = typer.Option(..., "--project"),
     comment_id: str = typer.Option(..., "--id"),
@@ -160,25 +157,25 @@ def comment_done_cmd(
     by: str = typer.Option(..., "--by"),
     undone: bool = typer.Option(False, "--undone"),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
-    try:
-        result = CommentService(ws).set_action_done(comment_id, action_id, done=not undone, by=by)
-    except (ValueError, KeyError) as exc:
-        typer.echo(str(exc), err=True)
-        raise typer.Exit(1) from exc
-    typer.echo(json.dumps(result.model_dump(), indent=2))
+    _run_comment_command(
+        project,
+        "SetActionDone",
+        {
+            "comment_id": comment_id,
+            "action_id": action_id,
+            "by": by,
+            "done": not undone,
+        },
+    )
 
 
 @comment_app.command("delete")
-@with_comment_write_grant
 def comment_delete_cmd(
     project: Path = typer.Option(..., "--project"),
     comment_id: str = typer.Option(..., "--id"),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
-    try:
-        result = CommentService(ws).delete(comment_id)
-    except KeyError as exc:
-        typer.echo(str(exc), err=True)
-        raise typer.Exit(1) from exc
-    typer.echo(json.dumps(result.model_dump(), indent=2))
+    _run_comment_command(
+        project,
+        "DeleteComment",
+        {"comment_id": comment_id},
+    )

@@ -4,7 +4,8 @@ from mcp.server import MCPServer
 
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import CommentService, with_comment_write_grant
+from podcast_mcp.services.document import CommentService
+from podcast_mcp.services.document_sync import submit_host_command_result
 
 
 def add_comment_tool(
@@ -26,17 +27,21 @@ def add_comment_tool(
     Pass edit_decision_id to open the single Ask thread for a pending cut
     (unique per decision; later notes must use add_comment_reply_tool).
     """
-    ws = ProjectWorkspace.open(project_path)
-    comment = CommentService(ws).add(
-        body=body,
-        author=author,
-        timeline_start=timeline_start,
-        timeline_end=timeline_end,
-        track_ids=track_ids,
-        action_texts=action_texts,
-        edit_decision_id=edit_decision_id,
+    return to_json(
+        submit_host_command_result(
+            project_path,
+            "AddComment",
+            {
+                "body": body,
+                "author": author,
+                "timeline_start": timeline_start,
+                "timeline_end": timeline_end,
+                "track_ids": track_ids,
+                "action_texts": action_texts,
+                "edit_decision_id": edit_decision_id,
+            },
+        )
     )
-    return to_json(comment)
 
 
 def list_comments_tool(
@@ -77,14 +82,17 @@ def update_comment_tool(
 
     ``track_ids=[]`` makes the comment session-wide; omit it to keep the tracks.
     """
-    ws = ProjectWorkspace.open(project_path)
     return to_json(
-        CommentService(ws).update(
-            comment_id,
-            body=body,
-            track_ids=track_ids,
-            timeline_start=timeline_start,
-            timeline_end=timeline_end,
+        submit_host_command_result(
+            project_path,
+            "UpdateComment",
+            {
+                "comment_id": comment_id,
+                "body": body,
+                "track_ids": track_ids,
+                "timeline_start": timeline_start,
+                "timeline_end": timeline_end,
+            },
         )
     )
 
@@ -100,8 +108,13 @@ def resolve_comment_tool(
     Always pass by= identity (e.g. \"agent\" or the human name). Records
     resolved_by / resolved_at. Prefer resolving after action items are done.
     """
-    ws = ProjectWorkspace.open(project_path)
-    return to_json(CommentService(ws).resolve(comment_id, by=by, resolved=resolved))
+    return to_json(
+        submit_host_command_result(
+            project_path,
+            "ResolveComment",
+            {"comment_id": comment_id, "by": by, "resolved": resolved},
+        )
+    )
 
 
 def add_comment_action_tool(
@@ -110,8 +123,13 @@ def add_comment_action_tool(
     text: str,
 ) -> str:
     """Append an action item TODO to an existing comment."""
-    ws = ProjectWorkspace.open(project_path)
-    return to_json(CommentService(ws).add_action(comment_id, text))
+    return to_json(
+        submit_host_command_result(
+            project_path,
+            "AddAction",
+            {"comment_id": comment_id, "text": text},
+        )
+    )
 
 
 def add_comment_reply_tool(
@@ -121,8 +139,13 @@ def add_comment_reply_tool(
     author: str,
 ) -> str:
     """Append a flat reply under an existing timeline comment (threaded discussion)."""
-    ws = ProjectWorkspace.open(project_path)
-    return to_json(CommentService(ws).add_reply(comment_id, body=body, author=author))
+    return to_json(
+        submit_host_command_result(
+            project_path,
+            "AddReply",
+            {"comment_id": comment_id, "body": body, "author": author},
+        )
+    )
 
 
 def set_comment_action_done_tool(
@@ -136,27 +159,33 @@ def set_comment_action_done_tool(
 
     Agents should pass by=\"agent\" (or a stable agent label) when finishing work.
     """
-    ws = ProjectWorkspace.open(project_path)
-    return to_json(CommentService(ws).set_action_done(comment_id, action_id, done=done, by=by))
+    return to_json(
+        submit_host_command_result(
+            project_path,
+            "SetActionDone",
+            {
+                "comment_id": comment_id,
+                "action_id": action_id,
+                "by": by,
+                "done": done,
+            },
+        )
+    )
 
 
 def delete_comment_tool(project_path: str, comment_id: str) -> str:
     """Delete a timeline review comment (undoable via history)."""
-    ws = ProjectWorkspace.open(project_path)
-    return to_json(CommentService(ws).delete(comment_id))
+    return to_json(
+        submit_host_command_result(
+            project_path,
+            "DeleteComment",
+            {"comment_id": comment_id},
+        )
+    )
 
 
 def register(mcp: MCPServer) -> None:
     """Register comment tools on the MCP server."""
-    mutating = {
-        add_comment_tool,
-        update_comment_tool,
-        resolve_comment_tool,
-        add_comment_action_tool,
-        add_comment_reply_tool,
-        set_comment_action_done_tool,
-        delete_comment_tool,
-    }
     for fn in (
         add_comment_tool,
         list_comments_tool,
@@ -168,4 +197,4 @@ def register(mcp: MCPServer) -> None:
         set_comment_action_done_tool,
         delete_comment_tool,
     ):
-        mcp.tool()(with_comment_write_grant(fn) if fn in mutating else fn)
+        mcp.tool()(fn)
