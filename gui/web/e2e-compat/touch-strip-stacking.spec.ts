@@ -107,14 +107,12 @@ async function noRowOverStrip(
   await layer(page, "Volume envelope", true);
   await setZoom(page, 3);
   const finger = await newFinger(context, page, browserName);
-  await finger.down(
+  await finger.tap(
     await centerOf(
       page,
       `${lane} [data-hit-kind="envelope-point"][data-hit-id="env-c"]`,
     ),
   );
-  await page.waitForTimeout(60);
-  await finger.up();
   await inspectSelection(page);
   await expect(page.locator(".sys-inspector--phone")).toBeVisible();
   await expect

@@ -2,19 +2,16 @@
   "api_version": 1,
   "comment": "Fixed waits (time.sleep, asyncio.sleep, waitForTimeout) the tests still hold, per file. A ratchet: counts may only go down. Regenerate with scripts/check_test_waits.py --write.",
   "files": {
-    "gui/web/e2e-compat/action-bar-lifecycle.spec.ts": 1,
-    "gui/web/e2e-compat/compact-history-persistence.spec.ts": 1,
-    "gui/web/e2e-compat/precision-drag.spec.ts": 10,
-    "gui/web/e2e-compat/touch-drawer.spec.ts": 21,
-    "gui/web/e2e-compat/touch-grammar.spec.ts": 21,
-    "gui/web/e2e-compat/touch-pinch.spec.ts": 7,
-    "gui/web/e2e-compat/touch-strip-stacking.spec.ts": 1,
+    "gui/web/e2e-compat/precision-drag.spec.ts": 7,
+    "gui/web/e2e-compat/touch-drawer.spec.ts": 17,
+    "gui/web/e2e-compat/touch-grammar.spec.ts": 20,
+    "gui/web/e2e-compat/touch-pinch.spec.ts": 6,
     "gui/web/e2e-compat/transcript-touch-range.spec.ts": 2,
     "gui/web/e2e/editor-workloads.spec.ts": 4,
     "gui/web/e2e/finger.ts": 1,
     "gui/web/e2e/playback.ts": 1,
     "gui/web/e2e/record-host-reconnect.spec.ts": 2,
-    "gui/web/e2e/touchTimeline.ts": 3,
+    "gui/web/e2e/touchTimeline.ts": 2,
     "tests/conftest.py": 1
   }
 }

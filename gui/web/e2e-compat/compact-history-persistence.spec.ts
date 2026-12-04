@@ -24,11 +24,9 @@ for (const name of ["portrait", "landscape"] as const) {
         }) => {
           await openAt(page, SIZES[name], 16);
           const finger = await newFinger(context, page, browserName);
-          await finger.down(
+          await finger.tap(
             await centerOf(page, `${lane} [data-hit-id="env-c"]`),
           );
-          await page.waitForTimeout(60);
-          await finger.up();
           await inspectSelection(page);
           const sheet = page.locator(".sys-inspector--phone");
           await expect(sheet).toBeVisible();

@@ -278,10 +278,8 @@ async function secondFingerCancels(
     const clip = (await clips(p)).find((c) => c.timeline_start === clipAt);
     if (!clip) throw new Error(`clip at ${clipAt} s missing`);
     if (select) {
-      const tap = await newFinger(context, p, browserName);
-      await tap.down(await clipBody(p, clip));
-      await p.waitForTimeout(60);
-      await tap.up();
+      const finger = await newFinger(context, p, browserName);
+      await finger.tap(await clipBody(p, clip));
       await p.waitForTimeout(700);
     }
     const before = await state(p);

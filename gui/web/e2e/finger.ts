@@ -15,6 +15,7 @@ export type Point = { x: number; y: number };
 
 /** The synthetic finger's pointer id. */
 const SYNTHETIC_POINTER_ID = 41;
+const TAP_CONTACT_MS = 60;
 
 /**
  * Pointer capture for the synthetic finger: no real pointer is active, so the
@@ -75,8 +76,15 @@ export interface Finger {
   down(at: Point): Promise<void>;
   move(to: Point): Promise<void>;
   up(): Promise<void>;
-  /** Moves from where the finger is to `to` in `steps` moves `stepMs` apart. */
-  slide(to: Point, steps?: number, stepMs?: number): Promise<void>;
+  /** A short stationary contact. Its events carry the contact duration. */
+  tap(at: Point): Promise<void>;
+  /** Moves from here to `to` in `steps` moves, advancing `stepMs` after each. */
+  slide(
+    to: Point,
+    steps?: number,
+    stepMs?: number,
+    advance?: (ms: number) => Promise<void>,
+  ): Promise<void>;
   /**
    * A whole touch: down at `from`, `steps` moves to `to` `stepMs` apart, and
    * up there at once. Its events carry those times, so a release-speed reading
@@ -104,11 +112,12 @@ export async function newFinger(
     to: Point,
     steps = 8,
     stepMs = 16,
+    advance = (ms: number) => page.waitForTimeout(ms),
   ): Promise<void> => {
     const from = at;
     for (let k = 1; k <= steps; k += 1) {
       await self.move(lerp(from, to, k, steps));
-      await page.waitForTimeout(stepMs);
+      await advance(stepMs);
     }
   };
   if (browserName === "chromium") {
@@ -133,7 +142,14 @@ export async function newFinger(
       async up() {
         await send("touchEnd", []);
       },
-      slide: (to, steps, stepMs) => slide(finger, to, steps, stepMs),
+      async tap(p) {
+        at = p;
+        const start = Date.now() / 1000;
+        await send("touchStart", [p], start);
+        await send("touchEnd", [], start + TAP_CONTACT_MS / 1000);
+      },
+      slide: (to, steps, stepMs, advance) =>
+        slide(finger, to, steps, stepMs, advance),
       async flick(from, to, steps, stepMs) {
         const t0 = Date.now() / 1000;
         const time = (k: number) => t0 + (k * stepMs) / 1000;
@@ -224,7 +240,14 @@ export async function newFinger(
     async up() {
       await dispatch("pointerup", at);
     },
-    slide: (to, steps, stepMs) => slide(finger, to, steps, stepMs),
+    async tap(p) {
+      at = p;
+      const start = await page.evaluate(() => performance.now());
+      await dispatch("pointerdown", p, start);
+      await dispatch("pointerup", p, start + TAP_CONTACT_MS);
+    },
+    slide: (to, steps, stepMs, advance) =>
+      slide(finger, to, steps, stepMs, advance),
     async flick(from, to, steps, stepMs) {
       const t0 = await page.evaluate(() => performance.now());
       at = from;
