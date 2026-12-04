@@ -349,6 +349,25 @@ async def test_async_task_enters_workspace_admission_independently(minimal_proje
             await holder
 
 
+@pytest.mark.asyncio
+async def test_private_relocation_owner_stays_with_its_async_task(minimal_project, tmp_path):
+    workspace = ProjectWorkspace.open(minimal_project, adopt=False)
+    ref = workspace.project.workspace_ref
+    assert ref is not None
+    with exclusive_relocation(ref, tmp_path / "destination") as owner:
+
+        async def assert_not_the_owner():
+            with (
+                pytest.raises(RuntimeError, match="no longer available"),
+                owner.episode_at(ref.path),
+            ):
+                pytest.fail("a child task used private relocation ownership")
+
+        await asyncio.create_task(assert_not_the_owner())
+        with owner.episode_at(ref.path) as owner_ref:
+            assert owner_ref == ref
+
+
 def test_windows_authority_profile_ignores_process_environment(tmp_path, monkeypatch):
     if host_platform.syscall_kernel() != "nt":
         pytest.skip("uses the Windows account token")
