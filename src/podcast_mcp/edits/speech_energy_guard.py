@@ -1090,12 +1090,12 @@ def speech_words_in(
     """
     words: list[CutSpeechWord] = []
     for clip in clips_for_track(project, track_id):
-        sources = [
-            source
+        sources_by_part = [
+            sources
             for start, end in parts
-            for source in map_timeline_spans_over_clips([clip], [(start, end)], merge_gap=0.0)
+            if (sources := map_timeline_spans_over_clips([clip], [(start, end)], merge_gap=0.0))
         ]
-        if not sources:
+        if not sources_by_part:
             continue
         transcript = project.transcript_for_source(clip.track_id, clip.source_id)
         if transcript is None:
@@ -1104,7 +1104,10 @@ def speech_words_in(
             if word.suppressed or word.ignored or word.suspect_hallucination:
                 continue
             w_start, w_end = word_source_span(word.start, word.end)
-            overlap = max(min(w_end, hi) - max(w_start, lo) for lo, hi in sources)
+            overlap = max(
+                sum(max(0.0, min(w_end, hi) - max(w_start, lo)) for lo, hi in sources)
+                for sources in sources_by_part
+            )
             if overlap <= 0 or overlap < min(min_overlap, w_end - w_start) - 1e-9:
                 continue
             shift = shift_at(clip, w_start)
