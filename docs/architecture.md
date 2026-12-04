@@ -177,8 +177,9 @@ A timing map (#1089) gives each `Clip.virtual_pieces` piece its own `shift_at` o
 maps to the nearer edge. Skipped source plays nothing, and spans crossing a step split by piece.
 `clip_source_at_timeline`, drift, mute and gate spans, room-tone placement and ingest VAD use these clocks.
 Untimed clips have one shift. `align_tracks` builds a map at quiet spans while keeping the lane as one clip.
-[Original playback](gui-viewer.md#audio-transport) corrects the following track's clock at a source skip.
-After the seek, the browser can briefly adjust that track's rate to recover from decoding delay.
+[Original playback](gui-viewer.md#audio-transport) corrects a relative change in source clocks.
+A following track seeks past its own skipped source. After a small skip confined to the lead,
+a following track with continuous source can realign through a brief rate adjustment.
 Cut speech checks sample requested cut spans only where they meet playable pieces of a word, and report the word once across those pieces. Host audition projects selected transcript words and saved bleed-mute envelopes onto each placed piece. The shared-axis waveform reuses proven lane extracts. Fresh audition and Suggested comparison reuse pending preview's window renderer in `engines/window_render.py` and report the actual sample clock without replacing persisted stems. Rendered reports share selected word placements between captions and plots. Pending cut edges use the exact-selection seal or ordinary source placement proof and attach evidence on the bounded stem frame clock.
 
 **Native sample grid** (`engines/sample_grid.py`, #1258). Every reader that turns clips into
