@@ -95,6 +95,8 @@ Host and share **`edit`** guests may add tracks, attach/replace audio, edit trac
 
 ShareCut Studio arrange is the import surface: drop on a lane (replace that track’s media), drop below tracks, or on the Import audio and Record Start tiles of an empty Edit (new tracks), **Menu → Import audio…** / **New track**, inspector Import/Replace. One frontend path: `gui/web/src/ingest/ingestFiles.ts` → upload then `submitDocumentCommand`. Permissions: `canIngestMedia` / `canManageProjects` in `shareMode.ts`. Details: [daw-editing.md](daw-editing.md) § Pass 8.
 
+Create accepts a selected folder containing unrelated files. A folder with `episode.sharecut` or a retired episode entry is already in use and returns `project_create_failed`. This also applies to `podcast episode init` and MCP `episode_create`.
+
 ## Transcript speaker editing
 
 Speaker labels in the transcript open a name editor for hosts and shares with the `edit` capability. Enter a new name or choose an existing speaker, then select **Save speaker** or press Enter. The change applies to every turn on that track through the same `SetTrackMeta` command as the Track inspector. It preserves source audio, word timing, and track identity. **Cancel** or Escape discards the draft. History Undo restores the previous speaker. The adjacent timecode seeks the turn. Queued saves immediately update the visible speaker labels and announce that delivery is pending. Rejected saves restore the previous view only if the originating project and optimistic snapshot are still active.

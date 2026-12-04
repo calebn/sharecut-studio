@@ -4,6 +4,8 @@ Podcast MCP supports agent-driven editing in any **MCP-capable client**. Editing
 
 ## Editing MCP tools
 
+`episode_create` accepts a workspace folder containing unrelated files. If it already contains a current or retired episode entry, choose another folder or open the saved episode instead.
+
 | Tool | Purpose |
 |------|---------|
 | `build_edit_context` | Compact transcript + pending edits for the LLM |

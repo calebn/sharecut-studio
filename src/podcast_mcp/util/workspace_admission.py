@@ -634,6 +634,7 @@ def creation(
     *,
     timeout: float = _DEFAULT_TIMEOUT,
     require_absent: bool = False,
+    unoccupied_entries: tuple[str, ...] = (),
     reservation: WorkspaceRef | None = None,
     cleanup_on_failure: bool = False,
 ) -> Iterator[WorkspaceRef]:
@@ -642,12 +643,16 @@ def creation(
     if (
         active is not None
         and active.creating
-        and not (require_absent or reservation is not None or cleanup_on_failure)
+        and not (
+            require_absent or unoccupied_entries or reservation is not None or cleanup_on_failure
+        )
     ):
         yield active.ref
         return
     with _exclusive_paths((location,), timeout=timeout) as connections:
-        if require_absent and location.exists():
+        if (require_absent and location.exists()) or any(
+            os.path.lexists(location / entry) for entry in unoccupied_entries
+        ):
             raise FileExistsError(location)
         with _created_at(
             path,

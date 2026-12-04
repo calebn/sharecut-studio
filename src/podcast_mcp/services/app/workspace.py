@@ -49,7 +49,7 @@ from podcast_mcp.util.project_state import (
     project_file_revision,
     project_state_lock,
 )
-from podcast_mcp.util.workspace_admission import creation, operation, project_ref
+from podcast_mcp.util.workspace_admission import WorkspaceRef, creation, operation, project_ref
 
 T = TypeVar("T")
 
@@ -469,6 +469,27 @@ class ProjectWorkspace:
                 raise
             self._loaded_file_signature = project_file_revision(self.project)
         return f"{entry.id}: {entry.label}"
+
+    @staticmethod
+    def create_new(
+        workspace_dir: Path | str, name: str = "episode", *, reservation: WorkspaceRef | None = None
+    ) -> ProjectWorkspace:
+        """Create an episode in a folder without a saved project."""
+        workspace = Path(workspace_dir).expanduser().resolve()
+        try:
+            with creation(
+                workspace,
+                require_absent=reservation is None and not workspace.exists(),
+                unoccupied_entries=(EPISODE_PROJECT_FILENAME, RETIRED_PROJECT_FILENAME),
+                reservation=reservation,
+                cleanup_on_failure=True,
+            ):
+                return ProjectWorkspace.create(workspace, name=name)
+        except FileExistsError as exc:
+            raise CodedValueError(
+                "That folder is already in use. Choose another folder.",
+                code="project_create_failed",
+            ) from exc
 
     @staticmethod
     def create(workspace_dir: Path | str, name: str = "episode") -> ProjectWorkspace:

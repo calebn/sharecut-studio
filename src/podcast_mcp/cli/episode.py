@@ -20,7 +20,7 @@ def episode_init(
     ),
     name: str = typer.Option("episode", "--name", help="Episode display name"),
 ) -> None:
-    ws = ProjectWorkspace.create(resolve_workspace_dir(dir), name=name)
+    ws = ProjectWorkspace.create_new(resolve_workspace_dir(dir), name=name)
     typer.echo(f"Created {ws.path}")
 
 
