@@ -663,7 +663,7 @@ def test_review_audio_refuses_to_pin_a_repointed_workspace(world, tmp_path, monk
         pass
 
 
-def test_follow_latest_audio_honors_v_version_key_and_rejects_bad_keys(world, tmp_path):
+def test_unpinned_audio_is_live_and_review_kind_honors_v_version_key(world, tmp_path):
     from podcast_mcp.models import save_project
     from podcast_mcp.services.collaboration.review_versions import version_audio_path
 
@@ -680,7 +680,7 @@ def test_follow_latest_audio_honors_v_version_key_and_rejects_bad_keys(world, tm
     assert v2_info["sha256"] != v1.sha256
 
     for query, expected_sha in (
-        (f"daw/audio?kind=premix&v={v1.id}", v1.sha256),
+        (f"daw/audio?kind=premix&v={v1.id}", v2_info["sha256"]),
         (f"daw/audio?kind=premix&v={v2_info['id']}", v2_info["sha256"]),
         ("daw/audio?kind=premix", v2_info["sha256"]),
         (f"daw/audio?kind=review&v={v1.id}", v1.sha256),
@@ -692,36 +692,38 @@ def test_follow_latest_audio_honors_v_version_key_and_rejects_bad_keys(world, tm
     older = version_audio_path(load_project(world.path), v1.id).read_bytes()
     ranged = world.client.get(
         f"/api/review/{follow}/daw/audio",
-        params={"kind": "premix", "v": v1.id},
+        params={"kind": "review", "v": v1.id},
         headers={"Range": "bytes=44-107"},
     )
     assert ranged.status_code == 206
     assert ranged.content == older[44:108]
 
-    for bad_v in ("unknown-version", "../other", "a/b", "v1.wav", "", "x\\y"):
+    for bad_v in ("../other", "a/b", "v1.wav", "", "x\\y"):
         res = world.client.get(
             f"/api/review/{follow}/daw/audio", params={"kind": "premix", "v": bad_v}
         )
         assert res.status_code == 404, (bad_v, res.status_code, res.text)
+    unknown = world.client.get(f"/api/review/{follow}/daw/audio?kind=review&v=unknown-version")
+    assert unknown.status_code == 404, unknown.text
 
     # Another project's version id must 404 (never cross-project).
     other = tmp_path / "other" / "episode.sharecut"
     other.parent.mkdir(parents=True)
     assert (
-        world.client.get(f"/api/review/{follow}/daw/audio?kind=premix&v=other-proj-v1").status_code
+        world.client.get(f"/api/review/{follow}/daw/audio?kind=review&v=other-proj-v1").status_code
         == 404
     )
 
     # If v1's audio or record is removed, requesting ?v=<v1> must 404 — never silently serve v2.
     version_audio_path(load_project(world.path), v1.id).unlink()
-    missing_file = world.client.get(f"/api/review/{follow}/daw/audio?kind=premix&v={v1.id}")
+    missing_file = world.client.get(f"/api/review/{follow}/daw/audio?kind=review&v={v1.id}")
     assert missing_file.status_code == 404, missing_file.text
 
     with write_grant(WriteGrantKind.DISPATCHER):
         proj = load_project(world.path)
         proj.review.versions = [ver for ver in proj.review.versions if ver.id != v1.id]
         save_project(proj, world.path)
-    deleted_ver = world.client.get(f"/api/review/{follow}/daw/audio?kind=premix&v={v1.id}")
+    deleted_ver = world.client.get(f"/api/review/{follow}/daw/audio?kind=review&v={v1.id}")
     assert deleted_ver.status_code == 404, deleted_ver.text
 
 
@@ -999,7 +1001,7 @@ def test_frozen_workspace_refresh_refuses_a_reused_path(world, tmp_path):
     row = {
         "capabilities": capabilities_for_role("viewer"),
         "review_version_id": _version_id(world),
-        "follow_latest": True,
+        "follow_latest": False,
     }
     state = ShareFrozenState(row, old)
     assert state.is_frozen()
@@ -1023,7 +1025,7 @@ def test_frozen_workspace_refresh_refuses_a_reused_path(world, tmp_path):
     assert not replacement.path.exists()
 
 
-def test_follow_latest_ws_evaluates_frozen_dynamically_without_reconnect(world):
+def test_follow_latest_ws_stays_live_across_publish_without_reconnect(world):
     from podcast_mcp.services.session_sync import SessionSyncService, SyncCommand
     from test_share_tokens_on_the_wire import Tap
 
@@ -1036,8 +1038,6 @@ def test_follow_latest_ws_evaluates_frozen_dynamically_without_reconnect(world):
             capabilities=capabilities_for_role("viewer"),
             follow_latest=True,
         )["token"]
-    # Remove v1's timeline.json so the follow-latest link starts LIVE at connect time.
-    _sidecar(world, v1).unlink()
 
     with world.client.websocket_connect(
         f"/api/review/{follow}/daw/ws?client_id=dyn&name=Guest"
@@ -1047,7 +1047,6 @@ def test_follow_latest_ws_evaluates_frozen_dynamically_without_reconnect(world):
         initial_snap = _session_snapshot(tap.seen)
         assert initial_snap["playhead_sec"] == 12.5
 
-        # While still live, a cut forwards live document delta/patch (Applied, not hello Snapshot).
         _cut(world, UNCLE)
         tap.until(
             "live document Applied delta/patch",
@@ -1058,24 +1057,20 @@ def test_follow_latest_ws_evaluates_frozen_dynamically_without_reconnect(world):
             ),
         )
 
-        # Publish v2 (with timeline.json) mid-socket: follow-latest transitions live -> frozen.
-        v2 = _publish(world, "frozen v2")
-        seen_before_freeze = len(tap.seen)
+        # Publishing v2 (with timeline.json) keeps an unpinned follow-latest link live.
+        _publish(world, "published v2")
+        seen_after_publish = len(tap.seen)
 
-        # Host makes another cut + updates live playhead/selection WITHOUT the guest reconnecting.
         _cut(world, MOODY)
-        posted = world.client.post(
-            _api(world, "commenter", "comments"),
-            json={"body": "after freeze", "author": "guest", "timeline_start": 1.0},
+        tap.until(
+            "live document Applied after publish",
+            lambda f: (
+                f in tap.seen[seen_after_publish:]
+                and _is_document(f)
+                and f.get("type") == "Applied"
+                and any(k in (f.get("snapshot") or {}) for k in ("patch", "delta", "project"))
+            ),
         )
-        assert posted.status_code == 200
-        tap.until("comment after freeze", lambda f: _carries_comment(f, "after freeze"))
-        for frame in tap.seen[seen_before_freeze:]:
-            if _is_document(frame):
-                snap = frame.get("snapshot") or {}
-                assert "patch" not in snap and "delta" not in snap and "project" not in snap
-                if "active_version_id" in snap:
-                    assert snap["active_version_id"] == v2["id"]
 
         svc = SessionSyncService(ProjectWorkspace.open(world.path).project)
         applied_res = svc.submit(
@@ -1091,27 +1086,30 @@ def test_follow_latest_ws_evaluates_frozen_dynamically_without_reconnect(world):
             )
         )
         applied_frame = tap.until(
-            "frozen Applied 44.0",
+            "live Applied 44.0",
             lambda f: (
                 f.get("plane") == "session"
                 and f.get("type") == "Applied"
                 and f.get("server_seq") == applied_res["server_seq"]
             ),
         )
-        assert applied_frame["snapshot"].get("playhead_sec") is None
-        assert applied_frame["snapshot"].get("selection") is None
+        assert applied_frame["snapshot"].get("playhead_sec") == 44.0
+        assert applied_frame["snapshot"].get("selection") == {
+            "kind": "track",
+            "track_id": "reference",
+        }
 
         sock.send_json({"type": "RosterRequest"})
         roster_frame = tap.until(
-            "frozen RosterRequest reply",
+            "live RosterRequest reply",
             lambda f: (
                 f.get("plane") == "session"
                 and f.get("type") == "Presence"
-                and f in tap.seen[seen_before_freeze:]
+                and f in tap.seen[seen_after_publish:]
             ),
         )
         host_row = next(c for c in roster_frame["clients"] if c["client_id"] == "host-browser-1")
-        _assert_host_client_stripped(host_row)
+        assert host_row.get("playhead_sec") == 44.0
 
 
 def test_editor_guest_receives_rebuilding_flag_over_http_and_ws_while_frozen_guests_stay_unchanged(

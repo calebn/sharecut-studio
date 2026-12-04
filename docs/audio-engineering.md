@@ -328,7 +328,7 @@ pins at `x = 0, 0.25, 0.5, 0.75, 1`. Equal power is a property of a pair, so a s
 only fades from or to silence along a quarter sine. A fade at a cut join, a blended join (which
 uses `render.crossfade_curve`), the micro-fades a timing map puts on its inner pieces, and room-tone
 tiles stay linear. A non-linear curve enters the stem render hash, the reconciliation fingerprint
-and the verdict cache key; occurrence source proxies read raw audio and ignore it. The browser proxy preview (`gainCurve.ts` `fadeGainAt`) reads the same fixture and plays the curve live on live share links (Editor links and versions without a published review snapshot); published Viewer and Commenter links play the rendered published review mix, and host playback follows the rebuilt stems and premix.
+and the verdict cache key; occurrence source proxies read raw audio and ignore it. The browser proxy preview (`gainCurve.ts` `fadeGainAt`) reads the same fixture and plays the curve live on live share links (every unpinned link and versions without a published review snapshot); pinned Viewer and Commenter links play the rendered published review mix, and host playback follows the rebuilt stems and premix.
 
 ## Per-clip gain
 
@@ -344,8 +344,8 @@ may be recomputed after a gain edit, but its plan does not depend on the level. 
 inside a clip take its gain; gaps between clips take none. `strip_silence` rebuilds clips at
 gain 0. A saved segment bakes the gain into its audio; inserting it creates clips at unity.
 `balance_tracks` measures the track media through its chain, not the stems, so it ignores clip
-gain and does not compensate for it. Only live guest (share-link) proxy playback (Editor links and versions without a published review snapshot) applies clip gain live (the
-proxy engine multiplies each clip's `10 ** (gain_db / 20)` into its envelope); published Viewer and Commenter links play the rendered published review mix (with clip gain already baked in), and host playback uses
+gain and does not compensate for it. Only live guest (share-link) proxy playback (every unpinned link and versions without a published review snapshot) applies clip gain live (the
+proxy engine multiplies each clip's `10 ** (gain_db / 20)` into its envelope); pinned Viewer and Commenter links play the rendered published review mix (with clip gain already baked in), and host playback uses
 the rebuilt stems and premix, so it hears the gain once the mix rebuilds.
 
 ## Dialogue gain staging (`balance_tracks`)
@@ -1235,7 +1235,7 @@ engine already has `render_stacked_showwavespic` for alignment audit). No
 hypothetical FX graph without mutating the project. Share guests do not get
 host `audition_context_tool` / `play_compose_tool` — see
 [host-online-relay.md](host-online-relay.md) (`guest_audition_context` is the
-review-window twin on live links; published Viewer and Commenter links are refused with `frozen_review_view`).
+review-window twin on live links; pinned Viewer and Commenter links are refused with `frozen_review_view`).
 
 ## Late-start audio (#2175)
 
@@ -1890,5 +1890,5 @@ If the manifest for an Editor link or an older live Viewer or Commenter link
 reports `proxy_artifact_damaged` and the guest has no fresh saved manifest,
 the frame alert asks the guest to have the host check the link. Retry requests
 the manifest again and can resume playback once the shared audio is available.
-Newly published Viewer and Commenter links play the published WAV. The host's
+Newly pinned Viewer and Commenter links play the published WAV. The host's
 **Refresh mix** rebuilds the mix and leaves accepted proxy artifacts as they are.

@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import shutil
 import uuid
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -73,7 +73,9 @@ def _body(
     }
 
 
-def build_aligned_share_world(tmp_path: Path, links: Mapping[str, list[str]]) -> AlignedShareWorld:
+def build_aligned_share_world(
+    tmp_path: Path, links: Mapping[str, list[str]], *, unpinned: Collection[str] = ()
+) -> AlignedShareWorld:
     destination = tmp_path / "aligned"
     shutil.copytree(
         E2E_DIALOGUE_PROJECT.parent,
@@ -93,7 +95,9 @@ def build_aligned_share_world(tmp_path: Path, links: Mapping[str, list[str]]) ->
         version = ReviewService(workspace).publish(label="fixture")["id"]
         tokens = {
             link: ShareService(workspace).create(
-                review_version_id=version, capabilities=capabilities
+                review_version_id=version,
+                capabilities=capabilities,
+                follow_latest=link in unpinned,
             )["token"]
             for link, capabilities in links.items()
         }
