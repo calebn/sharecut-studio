@@ -23,9 +23,23 @@ import pytest
 
 from podcast_mcp.edits import cut_application, cut_effects
 from podcast_mcp.edits.audio_check_override import audio_check_override
-from podcast_mcp.edits.cut_application import _apply_source_remove, approve_edits
+from podcast_mcp.edits.cut_application import (
+    TimelineCut,
+    _apply_mute_edit,
+    _apply_source_remove,
+    _checked_trim,
+    _range_candidate,
+    apply_edit_plan,
+    apply_lower,
+    apply_prefix_edits,
+    apply_timeline_cut,
+    apply_trim,
+    approve_edits,
+)
 from podcast_mcp.edits.cut_placement import CutScopeHold
+from podcast_mcp.edits.cut_speech import UnconfirmedCutSpeech
 from podcast_mcp.edits.range_target import range_geometry, range_media_seal
+from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent, plan_trim
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
 from podcast_mcp.models import (
     AppliedEditRecord,
@@ -35,6 +49,7 @@ from podcast_mcp.models import (
     ClipMuteRegion,
     EditDecision,
     EditDecisionType,
+    EditMode,
     EpisodeProject,
     MediaAsset,
     TimelineComment,
@@ -601,3 +616,303 @@ def test_a_retry_on_the_snapshot_after_a_raise_matches_a_first_try_on_a_fresh_on
     assert [c.model_dump_json(exclude={"id"}) for c in retried.clips] == [
         c.model_dump_json(exclude={"id"}) for c in fresh.clips
     ]
+
+
+def _prefix_batch(ws: ProjectWorkspace) -> EpisodeProject:
+    return _batch(
+        ws,
+        [
+            _mute("filler-mute", 13.8, 14.2).model_copy(update={"reason": "filler:um"}),
+            _edit("filler-ok", 3.8, 4.2, reason="filler:uh"),
+            _edit("filler-held", 31.0, 31.5, reason="filler:er"),
+            _edit("filler-review", 23.8, 24.2, reason="filler:um").model_copy(
+                update={"review_required": True}
+            ),
+            _edit("nl-kept", 43.8, 44.2, reason="nl:range"),
+        ],
+    )
+
+
+def test_apply_prefix_edits_empty_fast_path_makes_no_copies(tmp_path, monkeypatch):
+    ws = build(tmp_path)
+    project = _batch(
+        ws,
+        [
+            _edit("review", 3.8, 4.2, reason="filler:um").model_copy(
+                update={"review_required": True}
+            ),
+            _edit("other", 8.8, 9.2, reason="nl:range"),
+            _edit("unplayed", 900.0, 901.0, reason="filler:um"),
+        ],
+    )
+    before = digest(project)
+    made = _spy_copies(monkeypatch)
+    deep_calls: list[bool] = []
+    real_model_copy = EpisodeProject.model_copy
+
+    def spy_model_copy(self, *, update=None, deep=False):
+        if deep:
+            deep_calls.append(True)
+        return real_model_copy(self, update=update, deep=deep)
+
+    monkeypatch.setattr(EpisodeProject, "model_copy", spy_model_copy)
+
+    assert (
+        apply_prefix_edits(project, "filler:", config_key="tighten", defaults=ws.effective_config())
+        == 0
+    )
+    assert made == []
+    assert deep_calls == []
+    assert digest(project) == before
+
+    project.edit_decisions = []
+    assert (
+        apply_prefix_edits(project, "filler:", config_key="tighten", defaults=ws.effective_config())
+        == 0
+    )
+    assert made == []
+    assert deep_calls == []
+
+
+def test_apply_prefix_edits_writes_no_shared_words_and_leaves_no_aliasing(tmp_path, monkeypatch):
+    ws = build(tmp_path)
+    project = _prefix_batch(ws)
+    before = digest(project)
+    state = _word_state(project)
+    made = _spy_copies(monkeypatch)
+
+    with _no_word_writes(monkeypatch, project):
+        applied = apply_prefix_edits(
+            project, "filler:", config_key="tighten", defaults=ws.effective_config()
+        )
+
+    assert applied == 2
+    assert state and _unchanged_words(state)
+    assert digest(project) != before
+    assert made[0][0] is project
+    for _src, cpy, _src_digest in made:
+        cpy.clips.clear()
+        cpy.transcripts.clear()
+        cpy.edit_decisions.clear()
+    assert [e.id for e in project.edit_decisions] == ["filler-held", "filler-review", "nl-kept"]
+    assert len(project.clips) >= 2
+    assert len(project.transcripts) == 2
+
+
+def test_apply_prefix_edits_scope_abort_leaves_published_project_untouched(tmp_path, monkeypatch):
+    ws = build(tmp_path)
+    project = _prefix_batch(ws)
+    before = digest(project)
+    state = _word_state(project)
+    real = cut_effects.complete_effect_receipts
+
+    def final_check_fails(before_proj, candidate, *args, **kwargs):
+        if before_proj is project:
+            return [CutScopeHold("filler-ok", (), "operation_scope")]
+        return real(before_proj, candidate, *args, **kwargs)
+
+    monkeypatch.setattr(cut_effects, "complete_effect_receipts", final_check_fails)
+
+    with _no_word_writes(monkeypatch, project), pytest.raises(ScopeChangedAtApproval):
+        apply_prefix_edits(project, "filler:", config_key="tighten", defaults=ws.effective_config())
+
+    assert _unchanged_words(state)
+    assert digest(project) == before
+
+
+def test_checked_trim_and_apply_trim_keep_input_shared_sections_untouched(tmp_path, monkeypatch):
+    ws = build(tmp_path)
+    defaults = ws.effective_config()
+
+    held_project = _batch(ws, [])
+    held_before = digest(held_project)
+    held_plan = plan_trim(held_project, "host0", "out", 26.5, EditMode.RIPPLE)
+    with _no_word_writes(monkeypatch, held_project):
+        with pytest.raises(UnconfirmedCutSpeech):
+            _checked_trim(
+                held_project,
+                held_plan,
+                application_intent=CutIntent.PROGRAMMATIC,
+                defaults=defaults,
+            )
+        assert digest(held_project) == held_before
+        with pytest.raises(UnconfirmedCutSpeech):
+            apply_trim(
+                held_project,
+                held_plan,
+                application_intent=CutIntent.PROGRAMMATIC,
+                defaults=defaults,
+            )
+    assert digest(held_project) == held_before
+
+    receipt_project = _batch(ws, [])
+    receipt_before = digest(receipt_project)
+    receipt_plan = plan_trim(receipt_project, "host0", "out", 28.8, EditMode.RIPPLE)
+    real = cut_effects.complete_effect_receipts
+    monkeypatch.setattr(
+        cut_effects,
+        "complete_effect_receipts",
+        lambda before_proj, candidate, *args, **kwargs: (
+            [CutScopeHold("host0", (), "operation_scope")]
+            if before_proj is receipt_project
+            else real(before_proj, candidate, *args, **kwargs)
+        ),
+    )
+    with _no_word_writes(monkeypatch, receipt_project):
+        candidate, _report, holds = _checked_trim(
+            receipt_project,
+            receipt_plan,
+            application_intent=CutIntent.PROGRAMMATIC,
+            defaults=defaults,
+        )
+        assert holds
+        assert digest(receipt_project) == receipt_before
+        assert candidate.mix is receipt_project.mix
+        with pytest.raises(ScopeChangedAtApproval):
+            apply_trim(
+                receipt_project,
+                receipt_plan,
+                application_intent=CutIntent.PROGRAMMATIC,
+                defaults=defaults,
+            )
+    assert digest(receipt_project) == receipt_before
+    monkeypatch.undo()
+
+    ok_project = _batch(ws, [])
+    ok_state = _word_state(ok_project)
+    ok_plan = plan_trim(ok_project, "host0", "out", 28.8, EditMode.RIPPLE)
+    with _no_word_writes(monkeypatch, ok_project):
+        apply_trim(
+            ok_project,
+            ok_plan,
+            application_intent=CutIntent.HUMAN_BOUNDARIES,
+            defaults=defaults,
+        )
+    assert _unchanged_words(ok_state)
+    assert ok_project.timeline.duration_sec < DURATION
+
+
+def test_apply_timeline_cut_keeps_input_untouched_on_abort_and_succeeds_without_word_writes(
+    tmp_path, monkeypatch
+):
+    ws = build(tmp_path)
+    defaults = ws.effective_config()
+
+    held_project = _batch(ws, [])
+    held_before = digest(held_project)
+    held_req = TimelineCut(RippleRemoval.of([TrackExtent("host", 1.0, 1.5)]), EditMode.RIPPLE)
+    with (
+        _no_word_writes(monkeypatch, held_project),
+        pytest.raises((ScopeChangedAtApproval, UnconfirmedCutSpeech)),
+    ):
+        apply_timeline_cut(
+            held_project,
+            held_req,
+            application_intent=CutIntent.PROGRAMMATIC,
+            params={},
+            defaults=defaults,
+        )
+    assert digest(held_project) == held_before
+
+    ok_project = _batch(ws, [])
+    ok_state = _word_state(ok_project)
+    ok_req = TimelineCut(RippleRemoval.of([TrackExtent("host", 3.8, 4.2)]), EditMode.RIPPLE)
+    with _no_word_writes(monkeypatch, ok_project):
+        apply_timeline_cut(
+            ok_project,
+            ok_req,
+            application_intent=CutIntent.PROGRAMMATIC,
+            params={},
+            defaults=defaults,
+        )
+    assert _unchanged_words(ok_state)
+    assert ok_project.timeline.duration_sec < DURATION
+
+
+def test_apply_mute_edit_and_range_candidate_and_apply_lower_preserve_input_project(
+    tmp_path, monkeypatch
+):
+    ws = build(tmp_path)
+    defaults = ws.effective_config()
+
+    mute_proj = _batch(ws, [])
+    mute_before = digest(mute_proj)
+    with _no_word_writes(monkeypatch, mute_proj):
+        held_mute = _apply_mute_edit(mute_proj, _mute("m-held", 1.0, 1.5), defaults=defaults)
+        assert isinstance(held_mute, CutScopeHold)
+        candidate, _report = _apply_mute_edit(mute_proj, _mute("m-ok", 3.8, 4.2), defaults=defaults)
+    assert digest(mute_proj) == mute_before
+    assert candidate.mix is mute_proj.mix
+    assert candidate.clips[0] is not mute_proj.clips[0]
+
+    range_proj = _batch(ws, [])
+    range_before = digest(range_proj)
+    with _no_word_writes(monkeypatch, range_proj):
+        range_cand = _range_candidate(range_proj, [_exact_range_edit(ws, "r")], defaults=defaults)
+    assert digest(range_proj) == range_before
+    assert range_cand.mix is range_proj.mix
+    assert range_cand.clips[0] is not range_proj.clips[0]
+
+    lower_proj = _batch(ws, [])
+    lower_before = digest(lower_proj)
+    with _no_word_writes(monkeypatch, lower_proj):
+        assert not apply_lower(lower_proj, _edit("low-held", 1.0, 1.5), defaults=defaults)
+        assert digest(lower_proj) == lower_before
+        assert apply_lower(lower_proj, _edit("low-ok", 3.8, 4.2), defaults=defaults)
+    assert digest(lower_proj) != lower_before
+
+
+def test_apply_edit_plan_leaves_input_untouched_on_abort_and_writes_no_shared_words(
+    tmp_path, monkeypatch
+):
+    ws = build(tmp_path)
+    defaults = ws.effective_config()
+    defaults["tighten"]["min_gap_after_filler_sec"] = 0.0
+
+    abort_proj = _batch(ws, [])
+    abort_before = digest(abort_proj)
+    real = cut_effects.complete_effect_receipts
+
+    def fail_receipts(before_proj, candidate, *args, **kwargs):
+        if len(candidate.editorial.edit_log) > len(before_proj.editorial.edit_log):
+            return [CutScopeHold("x", (), "operation_scope")]
+        return real(before_proj, candidate, *args, **kwargs)
+
+    monkeypatch.setattr(cut_effects, "complete_effect_receipts", fail_receipts)
+    with _no_word_writes(monkeypatch, abort_proj), pytest.raises(ScopeChangedAtApproval):
+        apply_edit_plan(
+            abort_proj,
+            [
+                {
+                    "track_id": "host",
+                    "start": 3.8,
+                    "end": 4.2,
+                    "applied": True,
+                    "review_required": False,
+                }
+            ],
+            use_inaudible_opt=False,
+            defaults=defaults,
+        )
+    assert digest(abort_proj) == abort_before
+
+    monkeypatch.undo()
+    ok_proj = _batch(ws, [])
+    ok_state = _word_state(ok_proj)
+    with _no_word_writes(monkeypatch, ok_proj):
+        created = apply_edit_plan(
+            ok_proj,
+            [
+                {
+                    "track_id": "host",
+                    "start": 3.8,
+                    "end": 4.2,
+                    "applied": True,
+                    "review_required": False,
+                }
+            ],
+            use_inaudible_opt=False,
+            defaults=defaults,
+        )
+    assert len(created) == 1 and created[0].applied
+    assert _unchanged_words(ok_state)

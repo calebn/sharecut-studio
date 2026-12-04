@@ -1,31 +1,61 @@
 from __future__ import annotations
 
 import copy
+import datetime as dt
+import math
 import os
 import random
 import sys
 import typing
+import uuid
+import wave
+from array import array
 from pathlib import Path
 
 import pytest
 from pydantic import BaseModel
 
-from podcast_mcp.edits import cut_effects
-from podcast_mcp.edits.cut_application import _cut_copy
+from podcast_mcp.edits import cut_application, cut_effects, edit_log
+from podcast_mcp.edits.cut_application import (
+    TimelineCut,
+    _apply_mute_edit,
+    _checked_trim,
+    _cut_copy,
+    _range_candidate,
+    apply_edit_plan,
+    apply_lower,
+    apply_prefix_edits,
+    apply_ranges,
+    apply_timeline_cut,
+    apply_trim,
+)
+from podcast_mcp.edits.cut_placement import CutScopeHold
+from podcast_mcp.edits.range_target import range_geometry, range_media_seal
+from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent, plan_trim
+from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
 from podcast_mcp.engines import session_timeline
 from podcast_mcp.engines.audio import PlacedSource, SourceAudio
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import (
     ArchivedTranscriptWord,
+    ChapterMarker,
     Clip,
+    CutIntent,
+    EditDecision,
+    EditDecisionType,
+    EditMode,
     EpisodeProject,
     MediaAsset,
     SourceRecording,
+    TimelineComment,
     Track,
+    TrackRole,
     Transcript,
     TranscriptWord,
+    save_project,
 )
-from podcast_mcp.models.episode import TranscriptWords
+from podcast_mcp.models.episode import ExactRangeTarget, RangeInterval, TranscriptWords
+from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.util.batch_scope import batch_scope
 from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
@@ -418,3 +448,328 @@ def test_transcript_words_are_held_only_by_the_lists_that_cut_copy_shares():
         "a new field holds TranscriptWord objects; _cut_copy shares words only through "
         "Transcript.words and ArchivedTranscriptWord.word, so it must seed this field too"
     )
+
+
+def _write_burst_wav(path: Path, hz: int, duration_sec: int = 40) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rate = 16_000
+    noise = random.Random(hz)
+    samples = array(
+        "h",
+        (
+            int(2000 * math.sin(2 * math.pi * hz * i / rate))
+            if (i / rate) % 5 < 3.5
+            else noise.randint(-12, 12)
+            for i in range(rate * duration_sec)
+        ),
+    )
+    with wave.open(str(path), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(rate)
+        handle.writeframes(samples.tobytes())
+
+
+def _audio_project(tmp_path: Path, words_per_track: int) -> ProjectWorkspace:
+    duration_sec = 40
+    project = EpisodeProject.create("overhead", str(tmp_path))
+    project.tracks = []
+    project.clips = []
+    for track_id, hz in (("host", 180), ("guest", 230)):
+        _write_burst_wav(tmp_path / "raw" / f"{track_id}.wav", hz, duration_sec)
+        project.tracks.append(
+            Track(
+                id=track_id,
+                label=track_id,
+                role=TrackRole.DIALOGUE,
+                media=MediaAsset(
+                    path=f"raw/{track_id}.wav",
+                    duration_sec=duration_sec,
+                    sample_rate=16_000,
+                    channels=1,
+                ),
+            )
+        )
+        project.clips.extend(
+            Clip(
+                id=f"{track_id}{half}",
+                track_id=track_id,
+                source_start=half * duration_sec / 2,
+                source_end=(half + 1) * duration_sec / 2,
+                timeline_start=half * duration_sec / 2,
+            )
+            for half in (0, 1)
+        )
+    project.timeline.duration_sec = duration_sec
+    step = 3.2 / max(words_per_track, 1)
+    project.transcripts = [
+        Transcript(
+            track_id=track_id,
+            words=[
+                TranscriptWord(text=f"w{i}", start=0.1 + i * step, end=0.1 + i * step + 0.5 * step)
+                for i in range(words_per_track)
+            ],
+            archived_words=[
+                ArchivedTranscriptWord(
+                    ordinal=0, word=TranscriptWord(text="old", start=0.0, end=0.005)
+                )
+            ],
+        )
+        for track_id in ("host", "guest")
+    ]
+    project.chapters = [ChapterMarker(time=2.0, title="Ch1"), ChapterMarker(time=25.0, title="Ch2")]
+    project.comments = [
+        TimelineComment(
+            id="k1",
+            body="note",
+            author="me",
+            created_at="2026-01-01T00:00:00+00:00",
+            timeline_start=12.0,
+            timeline_end=13.0,
+        )
+    ]
+    return ProjectWorkspace.open(save_project(project))
+
+
+def _decision(
+    edit_id: str,
+    start: float,
+    end: float,
+    *,
+    kind: EditDecisionType = EditDecisionType.REMOVE,
+    reason: str = "filler:um",
+    review_required: bool = False,
+) -> EditDecision:
+    return EditDecision(
+        id=edit_id,
+        track_id="host",
+        type=kind,
+        start=start,
+        end=end,
+        reason=reason,
+        review_required=review_required,
+        applied=False,
+        boundary_mode="vocal_transcript_guided",
+        boundary_intent=CutIntent.PROGRAMMATIC,
+    )
+
+
+def test_apply_prefix_edits_mute_visits_no_word_individually(tmp_path):
+    ws_small = _audio_project(tmp_path / "small", 20)
+    ws_large = _audio_project(tmp_path / "large", 2000)
+    ws_small.project.edit_decisions = [_decision("m1", 3.8, 4.2, kind=EditDecisionType.MUTE)]
+    ws_large.project.edit_decisions = [_decision("m1", 3.8, 4.2, kind=EditDecisionType.MUTE)]
+
+    few = _deepcopy_calls(
+        lambda: apply_prefix_edits(
+            ws_small.project, "filler:", config_key="tighten", defaults=ws_small.effective_config()
+        )
+    )
+    many = _deepcopy_calls(
+        lambda: apply_prefix_edits(
+            ws_large.project, "filler:", config_key="tighten", defaults=ws_large.effective_config()
+        )
+    )
+
+    assert few > 0
+    assert many == few
+
+
+def test_apply_prefix_edits_retry_and_abort_visits_no_word_individually(tmp_path, monkeypatch):
+    ws_small = _audio_project(tmp_path / "small", 20)
+    ws_large = _audio_project(tmp_path / "large", 2000)
+    batch = [
+        _decision("m1", 13.8, 14.2, kind=EditDecisionType.MUTE),
+        _decision("r-ok", 3.8, 4.2, reason="filler:uh"),
+        _decision("r-held", 31.0, 31.5, reason="filler:er"),
+    ]
+    ws_small.project.edit_decisions = [d.model_copy() for d in batch]
+    ws_large.project.edit_decisions = [d.model_copy() for d in batch]
+    real = cut_effects.complete_effect_receipts
+
+    def abort_on_publish(before_proj, candidate, *args, **kwargs):
+        if before_proj in (ws_small.project, ws_large.project):
+            return [CutScopeHold("r-ok", (), "operation_scope")]
+        return real(before_proj, candidate, *args, **kwargs)
+
+    monkeypatch.setattr(cut_effects, "complete_effect_receipts", abort_on_publish)
+
+    def run(ws: ProjectWorkspace) -> None:
+        with pytest.raises(ScopeChangedAtApproval):
+            apply_prefix_edits(
+                ws.project, "filler:", config_key="tighten", defaults=ws.effective_config()
+            )
+
+    few = _deepcopy_calls(lambda: run(ws_small))
+    many = _deepcopy_calls(lambda: run(ws_large))
+
+    assert few > 0
+    assert many == few
+
+
+def test_converted_cut_application_paths_visit_no_word_individually(tmp_path):
+    ws_small = _audio_project(tmp_path / "small", 20)
+    ws_large = _audio_project(tmp_path / "large", 2000)
+    defaults_s = ws_small.effective_config()
+    defaults_l = ws_large.effective_config()
+
+    mute_edit = _decision("m", 3.8, 4.2, kind=EditDecisionType.MUTE)
+    assert _deepcopy_calls(
+        lambda: _apply_mute_edit(ws_large.project, mute_edit, defaults=defaults_l)
+    ) == _deepcopy_calls(lambda: _apply_mute_edit(ws_small.project, mute_edit, defaults=defaults_s))
+
+    trim_s = plan_trim(ws_small.project, "host0", "out", 18.8, EditMode.RIPPLE)
+    trim_l = plan_trim(ws_large.project, "host0", "out", 18.8, EditMode.RIPPLE)
+    assert _deepcopy_calls(
+        lambda: _checked_trim(
+            ws_large.project, trim_l, application_intent=CutIntent.PROGRAMMATIC, defaults=defaults_l
+        )
+    ) == _deepcopy_calls(
+        lambda: _checked_trim(
+            ws_small.project, trim_s, application_intent=CutIntent.PROGRAMMATIC, defaults=defaults_s
+        )
+    )
+
+    spans = [RangeInterval(start=13.8, end=14.2)]
+    range_s = _decision("r", 13.8, 14.2).model_copy(
+        update={
+            "timebase": "timeline",
+            "exact_range": ExactRangeTarget(
+                intervals=spans,
+                track_ids=["host"],
+                clips=range_geometry(ws_small.project, spans, ["host"]),
+                media_seals={"host": range_media_seal(ws_small.project, "host")},
+            ),
+        }
+    )
+    range_l = _decision("r", 13.8, 14.2).model_copy(
+        update={
+            "timebase": "timeline",
+            "exact_range": ExactRangeTarget(
+                intervals=spans,
+                track_ids=["host"],
+                clips=range_geometry(ws_large.project, spans, ["host"]),
+                media_seals={"host": range_media_seal(ws_large.project, "host")},
+            ),
+        }
+    )
+    assert _deepcopy_calls(
+        lambda: _range_candidate(ws_large.project, [range_l], defaults=defaults_l)
+    ) == _deepcopy_calls(lambda: _range_candidate(ws_small.project, [range_s], defaults=defaults_s))
+
+    held_lower = _decision("low", 1.0, 1.5)
+    assert _deepcopy_calls(
+        lambda: apply_lower(ws_large.project, held_lower, defaults=defaults_l)
+    ) == _deepcopy_calls(lambda: apply_lower(ws_small.project, held_lower, defaults=defaults_s))
+
+
+def test_converted_hot_paths_never_call_project_deep_model_copy(tmp_path, monkeypatch):
+    ws = _audio_project(tmp_path, 40)
+    defaults = ws.effective_config()
+    deep_callers: list[str] = []
+    real_model_copy = EpisodeProject.model_copy
+
+    def guard_deep(self, *, update=None, deep=False):
+        if deep:
+            deep_callers.append(sys._getframe(1).f_code.co_filename)
+        return real_model_copy(self, update=update, deep=deep)
+
+    monkeypatch.setattr(EpisodeProject, "model_copy", guard_deep)
+
+    p1 = copy.deepcopy(ws.project)
+    p1.edit_decisions = [
+        _decision("m1", 13.8, 14.2, kind=EditDecisionType.MUTE),
+        _decision("r1", 3.8, 4.2),
+        _decision("r2", 31.0, 31.5),
+    ]
+    assert apply_prefix_edits(p1, "filler:", config_key="tighten", defaults=defaults) == 2
+
+    p2 = copy.deepcopy(ws.project)
+    apply_trim(
+        p2,
+        plan_trim(p2, "host0", "out", 19.1, EditMode.RIPPLE),
+        application_intent=CutIntent.HUMAN_BOUNDARIES,
+        defaults=defaults,
+    )
+
+    p3 = copy.deepcopy(ws.project)
+    apply_timeline_cut(
+        p3,
+        TimelineCut(RippleRemoval.of([TrackExtent("host", 3.8, 4.2)]), EditMode.RIPPLE),
+        application_intent=CutIntent.PROGRAMMATIC,
+        params={},
+        defaults=defaults,
+    )
+
+    p4 = copy.deepcopy(ws.project)
+    assert apply_lower(p4, _decision("low", 3.8, 4.2), defaults=defaults)
+
+    p5 = copy.deepcopy(ws.project)
+    spans = [RangeInterval(start=13.8, end=14.2)]
+    range_edit = _decision("r", 13.8, 14.2).model_copy(
+        update={
+            "timebase": "timeline",
+            "exact_range": ExactRangeTarget(
+                intervals=spans,
+                track_ids=["host"],
+                clips=range_geometry(p5, spans, ["host"]),
+                media_seals={"host": range_media_seal(p5, "host")},
+            ),
+        }
+    )
+    apply_ranges(p5, [range_edit], defaults=defaults)
+
+    assert deep_callers == []
+
+    p6 = copy.deepcopy(ws.project)
+    plan_defaults = copy.deepcopy(defaults)
+    plan_defaults["tighten"]["min_gap_after_filler_sec"] = 0.0
+    apply_edit_plan(
+        p6,
+        [{"track_id": "host", "start": 3.8, "end": 4.2, "applied": True, "review_required": False}],
+        use_inaudible_opt=False,
+        defaults=plan_defaults,
+    )
+
+    assert not any(path.endswith("cut_application.py") for path in deep_callers)
+
+
+def test_apply_prefix_edits_cut_copy_matches_deep_copy_output(tmp_path, monkeypatch):
+    ws = _audio_project(tmp_path, 200)
+    ws.project.edit_decisions = [
+        _decision("m1", 13.8, 14.2, kind=EditDecisionType.MUTE, reason="filler:um"),
+        _decision("r-ok", 3.8, 4.2, reason="filler:uh"),
+        _decision("r-held", 31.0, 31.5, reason="filler:er"),
+        _decision("r-review", 23.8, 24.2, reason="filler:um", review_required=True),
+        _decision("nl-other", 8.8, 9.2, reason="nl:range"),
+    ]
+    via_cut_copy = copy.deepcopy(ws.project)
+    via_deep_copy = copy.deepcopy(ws.project)
+    defaults = ws.effective_config()
+    fixed_now = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
+
+    class FixedDatetime:
+        @staticmethod
+        def now(_tz=None):
+            return fixed_now
+
+    monkeypatch.setattr(edit_log, "datetime", FixedDatetime)
+
+    def run_deterministic(project: EpisodeProject) -> int:
+        counter = 0
+
+        def next_uuid() -> uuid.UUID:
+            nonlocal counter
+            counter += 1
+            return uuid.UUID(int=counter << 96)
+
+        monkeypatch.setattr(uuid, "uuid4", next_uuid)
+        return apply_prefix_edits(project, "filler:", config_key="tighten", defaults=defaults)
+
+    applied_cut = run_deterministic(via_cut_copy)
+
+    monkeypatch.setattr(cut_application, "_cut_copy", lambda proj: proj.model_copy(deep=True))
+    applied_deep = run_deterministic(via_deep_copy)
+
+    assert applied_cut == applied_deep == 2
+    assert via_cut_copy.model_dump() == via_deep_copy.model_dump()
