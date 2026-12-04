@@ -79,6 +79,7 @@ def submit_kit_apply(
     project_path: str | Path,
     kit_id: str,
     *,
+    kit_version: int | None = None,
     dry_run: bool = False,
     expected_plan_token: str | None = None,
     client_id: str = "mcp-agent",
@@ -106,7 +107,7 @@ def submit_kit_apply(
     """
     kits = KitStore()
     segments = SegmentStore()
-    kit = kits.get(kit_id)
+    kit = kits.get(kit_id, kit_version)
     resolved = resolve_kit(kit, segments)
     ws = ProjectWorkspace.open(project_path, adopt=False)
     revision = timeline_revision(ws.project) if dry_run or expected_plan_token is not None else None
