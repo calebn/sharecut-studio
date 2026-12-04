@@ -53,7 +53,7 @@ from podcast_mcp.engines.pcm_cache import RMS_SAMPLE_RATE, TrackRmsCache, TrackR
 from podcast_mcp.engines.sample_grid import Piece, lay_out
 from podcast_mcp.engines.session_timeline import (
     map_timeline_spans_over_clips,
-    shift_at,
+    source_span_on_timeline,
     word_source_span,
 )
 from podcast_mcp.models import Clip, CutSpeechWord, EpisodeProject
@@ -1055,23 +1055,6 @@ def word_voice_sounds_in(
     return bool((inside >= float(word.max()) - JoinSpeechConfig().speech_dynamic_db).any())
 
 
-def _voiced_in_parts(
-    project: EpisodeProject,
-    track_id: str,
-    word: CutSpeechWord,
-    parts: Sequence[tuple[float, float]],
-    *,
-    caches: TrackRmsCacheSet | None = None,
-    defaults: EffectiveConfig,
-) -> bool:
-    span = (word.timeline_start, word.timeline_end)
-    return any(
-        word_voice_sounds_in(project, track_id, span, (a, b), caches=caches, defaults=defaults)
-        for start, end in parts
-        if (a := max(start, span[0])) < (b := min(end, span[1]))
-    )
-
-
 def speech_words_in(
     project: EpisodeProject,
     track_id: str,
@@ -1110,20 +1093,25 @@ def speech_words_in(
             )
             if overlap <= 0 or overlap < min(min_overlap, w_end - w_start) - 1e-9:
                 continue
-            shift = shift_at(clip, w_start)
+            spans = source_span_on_timeline(clip, w_start, w_end)
+            if not spans:
+                continue
+            word_span = (spans[0][0], spans[-1][1])
+            if voiced and not any(
+                word_voice_sounds_in(
+                    project, track_id, word_span, overlap_span, caches=caches, defaults=defaults
+                )
+                for part in parts
+                for overlap_span in intersect_intervals(spans, [part])
+            ):
+                continue
             words.append(
                 CutSpeechWord(
                     text=word.text,
-                    timeline_start=w_start + shift,
-                    timeline_end=w_end + shift,
+                    timeline_start=word_span[0],
+                    timeline_end=word_span[1],
                 )
             )
-    if voiced:
-        words = [
-            w
-            for w in words
-            if _voiced_in_parts(project, track_id, w, parts, caches=caches, defaults=defaults)
-        ]
     return sorted(words, key=lambda w: w.timeline_start)
 
 
