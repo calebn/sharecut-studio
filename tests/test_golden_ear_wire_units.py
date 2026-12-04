@@ -431,8 +431,24 @@ def test_write_answers_template_wire(ids, expected, tmp_path):
     path = tmp_path / "deep" / "dir" / "answers.csv"
     _write_answers_template(path, ids)
     assert path.read_bytes() == expected
+    assert not list(path.parent.glob(".*.tmp"))
     with path.open(encoding="utf-8", newline="") as handle:
         assert [row["pair_id"] for row in csv.DictReader(handle)] == ids
+
+
+def test_write_answers_template_preserves_original_on_failure(tmp_path, monkeypatch):
+    path = tmp_path / "answers.csv"
+    original = b"pair_id,prefer,leftover_consonant,notes\r\npair_000,1,no,keep\r\n"
+    path.write_bytes(original)
+
+    def fail_writerow(self, row):
+        raise OSError("csv write failed")
+
+    monkeypatch.setattr(csv.DictWriter, "writerow", fail_writerow)
+    with pytest.raises(OSError, match="csv write failed"):
+        _write_answers_template(path, ["pair_000"])
+    assert path.read_bytes() == original
+    assert not list(tmp_path.glob(".*.tmp"))
 
 
 def test_out_has_content_wire(tmp_path):

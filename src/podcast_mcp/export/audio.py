@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import shutil
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -9,6 +8,7 @@ from typing import Any
 
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.ffmpeg.runtime import ENCODE_CANCELLED
+from podcast_mcp.util.atomic_json import copy_file_atomic
 from podcast_mcp.util.atomic_render import render_atomic_all
 from podcast_mcp.util.parallel import run_parallel
 from podcast_mcp.util.progress import raise_if_cancel_requested
@@ -185,7 +185,7 @@ def render_audio_formats(
         require_preset_encoder(eng, spec)
         if spec.ext == "wav" and spec.codec is None:
             raise_if_cancel_requested(cancel_check, ENCODE_CANCELLED)
-            shutil.copy(source_wav, output)
+            copy_file_atomic(source_wav, output)
         else:
             encodes.append((spec, output))
 

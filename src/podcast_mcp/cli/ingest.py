@@ -16,6 +16,7 @@ from podcast_mcp.services.media import (
     verify_result_to_dict,
     write_alignment_report,
 )
+from podcast_mcp.util.atomic_json import write_json_atomic
 
 ingest_app = typer.Typer(
     help="Align raw audio files and consolidate to one track per speaker (no DAW projects)."
@@ -153,8 +154,7 @@ def ingest_suggest_cmd(
     )
     payload = suggest_result_to_dict(result)
     if out:
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        write_json_atomic(out, dict(payload))
         typer.echo(f"Wrote {out}")
     else:
         typer.echo(json.dumps(payload, indent=2))
@@ -181,8 +181,7 @@ def ingest_verify_cmd(
     )
     payload = verify_result_to_dict(result)
     if out:
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        write_json_atomic(out, dict(payload))
         typer.echo(f"Wrote {out}")
     else:
         typer.echo(json.dumps(payload, indent=2))

@@ -189,14 +189,16 @@ def test_failed_episode_export_preserves_all_previous_files(
         )
         monkeypatch.setattr(f"podcast_mcp.export.transcript.{serializer}", fail_serialization)
     if fault.endswith("_write"):
-        original_write = Path.write_text
+        import podcast_mcp.export.episode as episode_mod
+
+        original_write = episode_mod.write_text_atomic
 
         def fail_text_write(path, *args, **kwargs):
             if path.name.endswith(f".partial.{fault.split('_')[0]}"):
                 raise OSError("Transcript write failed")
             return original_write(path, *args, **kwargs)
 
-        monkeypatch.setattr(Path, "write_text", fail_text_write)
+        monkeypatch.setattr(episode_mod, "write_text_atomic", fail_text_write)
 
     def cancelled() -> bool:
         suffix = ".partial.mp3" if fault == "cancel_encode" else ".partial.srt"
