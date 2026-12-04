@@ -3,7 +3,9 @@ from __future__ import annotations
 import os
 import re
 import uuid
+import wave
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -21,14 +23,17 @@ from podcast_mcp.engines.audio_audit import (
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.lane_words import requested_word_keys, transcript_word_key, word_key
 from podcast_mcp.engines.play_audit import stem_is_fresh
+from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.engines.reconciliation_state import mark_reconciliation_fresh
-from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.engines.session_timeline import SessionTimeline, clip_source_to_timeline_shift
+from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
 from podcast_mcp.engines.transcript_sync import rebuild_combined
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.words_revision import set_word
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.progress import ProgressReporter, resolve_progress
-from podcast_mcp.util.timebase import TimelineSec
+from podcast_mcp.util.project_state import FileRevision, file_revision
+from podcast_mcp.util.wav import open_wav
 from podcast_mcp.util.workspace_paths import resolve_within
 
 _UNSAFE_TRACK_ID = re.compile(r"[/\\]|\.\.")
@@ -94,6 +99,55 @@ def _source_media_path(project: EpisodeProject, track_id: str) -> Path | None:
     return path if path.is_file() else None
 
 
+@dataclass(frozen=True)
+class _WindowExtract:
+    path: Path
+    start_sec: float
+    end_sec: float
+    revision: FileRevision | None = None
+    source_id: str | None = None
+
+
+def _explicit_window_extract(
+    project: EpisodeProject, track_id: str, start_sec: float, end_sec: float
+) -> _WindowExtract:
+    pieces = sorted(
+        (
+            span
+            for span in SessionTimeline(project).lane_clip_spans(track_id)
+            if min(end_sec, span.timeline_end) - max(start_sec, span.timeline_start) > SPAN_EPS_S
+        ),
+        key=lambda span: span.timeline_start,
+    )
+    problem = "timeline window is not a single source span (join or gap); DSP skipped"
+    if not pieces:
+        raise DiagnosticsWindowError(problem)
+    first = pieces[0]
+    shift = clip_source_to_timeline_shift(first)
+    covered = start_sec
+    for piece in pieces:
+        if (
+            piece.clip.source_id != first.clip.source_id
+            or abs(clip_source_to_timeline_shift(piece) - shift) > SPAN_EPS_S
+            or abs(max(start_sec, piece.timeline_start) - covered) > SPAN_EPS_S
+        ):
+            raise DiagnosticsWindowError(problem)
+        covered = min(end_sec, piece.timeline_end)
+    if abs(covered - end_sec) > SPAN_EPS_S:
+        raise DiagnosticsWindowError(problem)
+    track = project.track_by_id(track_id)
+    if track is None:
+        raise DiagnosticsWindowError("no fresh stem or source media for windowed DSP")
+    try:
+        path = resolve_clip_audio_path(project, track, first.clip)
+        revision = file_revision(path)
+    except FileNotFoundError:
+        raise DiagnosticsWindowError("no fresh stem or source media for windowed DSP") from None
+    return _WindowExtract(
+        path, start_sec - shift, end_sec - shift, revision, source_id=first.clip.source_id
+    )
+
+
 def _window_extract_spec(
     project: EpisodeProject,
     track_id: str,
@@ -101,31 +155,41 @@ def _window_extract_spec(
     end_sec: float,
     *,
     defaults: EffectiveConfig,
-) -> tuple[Path, float, float]:
-    """File and file-clock bounds backing a timeline window.
-
-    Fresh timeline-length stems are sliced in timeline seconds. Otherwise the
-    window is mapped through ``SessionTimeline`` onto source media. A join or
-    gap in the window is not a single extract — callers should skip DSP.
-    """
+) -> _WindowExtract:
+    """Select actual audio and its file-clock bounds for one diagnostic window."""
     stem = _processed_track_path(project, track_id)
+    revision = file_revision(stem) if stem is not None else None
     if stem is not None and stem_is_fresh(project, track_id, defaults=defaults):
-        return stem, start_sec, end_sec
+        return _WindowExtract(stem, start_sec, end_sec, revision)
 
-    st = SessionTimeline(project)
-    spans = st.map_timeline_span(track_id, TimelineSec(start_sec), TimelineSec(end_sec))
-    if len(spans) != 1:
-        raise DiagnosticsWindowError(
-            "timeline window is not a single source span (join or gap); DSP skipped"
-        )
-    src_start, src_end = float(spans[0][0]), float(spans[0][1])
-    has_clips = any(c.track_id == track_id for c in project.clips)
-    if not has_clips and stem is not None:
-        return stem, start_sec, end_sec
+    if any(c.track_id == track_id for c in project.clips):
+        return _explicit_window_extract(project, track_id, start_sec, end_sec)
+    track = project.track_by_id(track_id)
+    if track is not None and track.timeline_empty:
+        raise DiagnosticsWindowError("timeline window has no placed audio; DSP skipped")
+    if stem is not None:
+        # Legacy clipless stems still support DSP. Their recording and clock are unproven.
+        return _WindowExtract(stem, start_sec, end_sec)
     media = _source_media_path(project, track_id)
     if media is not None:
-        return media, src_start, src_end
+        return _WindowExtract(media, start_sec, end_sec, file_revision(media))
     raise DiagnosticsWindowError("no fresh stem or source media for windowed DSP")
+
+
+def _window_clock_proven(extract: _WindowExtract, segment: Path) -> bool:
+    if extract.revision is None or extract.start_sec < -SPAN_EPS_S:
+        return False
+    try:
+        if file_revision(extract.path) != extract.revision:
+            return False
+        with open_wav(segment) as wav:
+            rate = wav.getframerate()
+            frames = wav.getnframes()
+            requested_frames = (extract.end_sec - extract.start_sec) * rate
+            # FFmpeg seeks and durations round independently to the sample grid.
+            return rate > 0 and frames > 0 and abs(frames - requested_frames) <= 2
+    except (OSError, EOFError, wave.Error):
+        return False
 
 
 def audio_diagnostics_report(
@@ -136,6 +200,7 @@ def audio_diagnostics_report(
     end_sec: float | None = None,
     pngs: bool = True,
     stage_plots: Callable[[Path], Path] | None = None,
+    prove_window_clock: bool = False,
     defaults: EffectiveConfig,
 ) -> dict[str, Any]:
     """Spectrogram + waveform PNGs plus astats/hum health for one track (or a time window).
@@ -144,11 +209,10 @@ def audio_diagnostics_report(
     window (same segment as the PNGs), not the full stem. ``pngs=False`` skips
     spectrogram/waveform render (windowed numbers only). ``stage_plots`` can
     supply a private render directory while the report retains the final paths.
+    ``prove_window_clock`` supplies internal evidence for aligning word bounds to the plot.
     """
     window: tuple[float, float] | None = None
-    extract_path: Path
-    file_start: float
-    file_end: float
+    extract: _WindowExtract | None = None
     if start_sec is not None and end_sec is not None:
         if end_sec <= start_sec:
             raise CodedValueError(
@@ -156,13 +220,7 @@ def audio_diagnostics_report(
                 code="range_end_before_start",
             )
         window = (start_sec, end_sec)
-        extract_path, file_start, file_end = _window_extract_spec(
-            project, track_id, start_sec, end_sec, defaults=defaults
-        )
-    else:
-        extract_path = track_diagnostics_audio_path(project, track_id)
-        file_start = 0.0
-        file_end = 0.0
+        extract = _window_extract_spec(project, track_id, start_sec, end_sec, defaults=defaults)
 
     eng = FFmpegEngine()
     out_dir = diagnostics_dir(project, track_id)
@@ -170,15 +228,18 @@ def audio_diagnostics_report(
     spectrogram_png = out_dir / f"spectrogram{suffix}.png"
     waveform_png = out_dir / f"waveform{suffix}.png"
 
-    analysis_path = extract_path
+    analysis_path = extract.path if extract else track_diagnostics_audio_path(project, track_id)
     tmp_segment: Path | None = None
     astats: dict[str, Any] | None = None
     hum: dict[str, Any] | None = None
+    clock_proven = False
     try:
-        if window is not None:
+        if extract is not None:
             tmp_segment = out_dir / f".segment_{os.getpid()}_{uuid.uuid4().hex}.wav"
-            eng.extract_segment(extract_path, tmp_segment, file_start, file_end)
+            eng.extract_segment(extract.path, tmp_segment, extract.start_sec, extract.end_sec)
             analysis_path = tmp_segment
+            if prove_window_clock:
+                clock_proven = _window_clock_proven(extract, tmp_segment)
         if pngs:
             plot_dir = stage_plots(out_dir) if stage_plots else out_dir
             eng.render_spectrogram(
@@ -196,6 +257,9 @@ def audio_diagnostics_report(
         "astats": astats,
         "hum": hum,
     }
+    if prove_window_clock and extract is not None:
+        out["_window_clock_proven"] = clock_proven
+        out["_window_source_id"] = extract.source_id
     if pngs:
         out["spectrogram_png"] = str(spectrogram_png)
         out["waveform_png"] = str(waveform_png)

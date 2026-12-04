@@ -179,7 +179,7 @@ relative drift, mute and gate spans, room-tone pool placement, ingest VAD window
 piece: a timeline second inside a hole maps to the nearer piece edge, a source span inside a skip
 plays nothing, and a span crossing a step is split per piece. Untimed clips keep their single shift.
 `align_tracks` produces the map: a lane whose bleed latency steps stays one clip, stepping at its quiet spans.
-Host audition clips the selected recording's transcript word bounds to each plotted piece, keeping repeats separate.
+Host audition clips selected transcript word bounds to each plotted piece, keeping repeats separate once the extract proves the clock.
 
 **Native sample grid** (`engines/sample_grid.py`, #1258). Every reader that turns clips into
 samples asks one function. At a reader's rate `r` a clip piece plays source samples

@@ -1612,10 +1612,11 @@ _EXPECTED = {
                 "code": "stale_render",
                 "confidence": "measured",
                 "evidence": {"needs_rerender": True, "premix_exists": False},
-                "meaning": "Stems and/or premix are stale relative to the current timeline; play may not match these captions.",
+                "meaning": "Stems and/or premix are stale relative to the current timeline; "
+                "play may not match these captions.",
                 "next": {
                     "fix": {"autonomy": "auto_ok", "skill": None},
-                    "listen": "sl-1",
+                    "listen": "sl-2",
                     "tools": ["render_preview"],
                 },
                 "severity": "warn",
@@ -1629,11 +1630,47 @@ _EXPECTED = {
                 "meaning": "Transcript reconciliation is stale versus current audio state.",
                 "next": {
                     "fix": {"autonomy": "auto_ok", "skill": "podcast-transcript-reconcile"},
-                    "listen": "sl-1",
+                    "listen": "sl-2",
                     "tools": ["reconcile_transcript_tool"],
                 },
                 "severity": "warn",
                 "tracks": ["host", "guest"],
+                "window": {"clock": "timeline", "end": 1.0, "start": -1.0, "unit": "sec"},
+            },
+            {
+                "code": "dsp_unavailable",
+                "confidence": "measured",
+                "evidence": {
+                    "reason": "timeline window is not a single source span (join or "
+                    "gap); DSP skipped"
+                },
+                "meaning": "Windowed astats/hum could not run for this span; do not treat the "
+                "window as clean.",
+                "next": {
+                    "fix": {"autonomy": "present_only", "skill": None},
+                    "listen": "sl-1",
+                    "tools": ["audio_diagnostics_tool"],
+                },
+                "severity": "info",
+                "tracks": ["host"],
+                "window": {"clock": "timeline", "end": 1.0, "start": -1.0, "unit": "sec"},
+            },
+            {
+                "code": "dsp_unavailable",
+                "confidence": "measured",
+                "evidence": {
+                    "reason": "timeline window is not a single source span (join or "
+                    "gap); DSP skipped"
+                },
+                "meaning": "Windowed astats/hum could not run for this span; do not treat the "
+                "window as clean.",
+                "next": {
+                    "fix": {"autonomy": "present_only", "skill": None},
+                    "listen": "sl-1",
+                    "tools": ["audio_diagnostics_tool"],
+                },
+                "severity": "info",
+                "tracks": ["guest"],
                 "window": {"clock": "timeline", "end": 1.0, "start": -1.0, "unit": "sec"},
             },
         ],
@@ -1655,9 +1692,18 @@ _EXPECTED = {
                 "source": "premix",
                 "start": -1.0,
                 "why": "Hear what the listener hears in this window",
-            }
+            },
+            {
+                "clock": "timeline",
+                "end": 1.0,
+                "id": "sl-2",
+                "start": -1.0,
+                "tier": "processed",
+                "track_ids": ["host", "guest"],
+                "why": "Hear the named tracks together without the rest of the premix",
+            },
         ],
-        "summary": "host: hello | guest: totally  [2 warnings]",
+        "summary": "host: hello | guest: totally  [4 warnings]",
         "timeline_end": 1.0,
         "timeline_start": -1.0,
         "tracks": [
@@ -1688,7 +1734,15 @@ _EXPECTED = {
                 "word_count": 1,
             },
         ],
-        "warnings": _CORE_SHARED_4,
+        "warnings": [
+            "stale_render: Stems and/or premix are stale relative to the current timeline; "
+            "play may not match these captions.",
+            "stale_reconciliation: Transcript reconciliation is stale versus current audio state.",
+            "dsp_unavailable: Windowed astats/hum could not run for this span; do not treat "
+            "the window as clean.",
+            "dsp_unavailable: Windowed astats/hum could not run for this span; do not treat "
+            "the window as clean.",
+        ],
         "window": {"clock": "timeline", "end": 1.0, "start": -1.0, "unit": "sec"},
     },
     "pair-subsecond-window": {

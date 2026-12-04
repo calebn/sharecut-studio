@@ -1611,7 +1611,8 @@ _EXPECTED = {
                 "code": "stale_render",
                 "confidence": "measured",
                 "evidence": {"needs_rerender": True, "premix_exists": False},
-                "meaning": "Stems and/or premix are stale relative to the current timeline; play may not match these captions.",
+                "meaning": "Stems and/or premix are stale relative to the current timeline; "
+                "play may not match these captions.",
                 "next": {
                     "fix": {"autonomy": "auto_ok", "skill": None},
                     "listen": "sl-1",
@@ -1632,6 +1633,24 @@ _EXPECTED = {
                     "tools": ["reconcile_transcript_tool"],
                 },
                 "severity": "warn",
+                "tracks": ["host"],
+                "window": {"clock": "timeline", "end": 2.5, "start": 2.0, "unit": "sec"},
+            },
+            {
+                "code": "dsp_unavailable",
+                "confidence": "measured",
+                "evidence": {
+                    "reason": "timeline window is not a single source span (join or "
+                    "gap); DSP skipped"
+                },
+                "meaning": "Windowed astats/hum could not run for this span; do not treat the "
+                "window as clean.",
+                "next": {
+                    "fix": {"autonomy": "present_only", "skill": None},
+                    "listen": "sl-1",
+                    "tools": ["audio_diagnostics_tool"],
+                },
+                "severity": "info",
                 "tracks": ["host"],
                 "window": {"clock": "timeline", "end": 2.5, "start": 2.0, "unit": "sec"},
             },
@@ -1661,7 +1680,7 @@ _EXPECTED = {
                 "why": "Hear what the listener hears in this window",
             }
         ],
-        "summary": "host: (silence / no words)  [2 warnings]",
+        "summary": "host: (silence / no words)  [3 warnings]",
         "timeline_end": 2.5,
         "timeline_start": 2.0,
         "tracks": [
@@ -1679,7 +1698,13 @@ _EXPECTED = {
                 "word_count": 0,
             }
         ],
-        "warnings": _DSP_SHARED_7,
+        "warnings": [
+            "stale_render: Stems and/or premix are stale relative to the current timeline; "
+            "play may not match these captions.",
+            "stale_reconciliation: Transcript reconciliation is stale versus current audio state.",
+            "dsp_unavailable: Windowed astats/hum could not run for this span; do not treat "
+            "the window as clean.",
+        ],
         "window": {"clock": "timeline", "end": 2.5, "start": 2.0, "unit": "sec"},
     },
     "echo-risk": {

@@ -34,7 +34,7 @@ measurements retain their values and automatic audio stream selection.
 
 **Analyze before/after (heuristics-first)**
 - `analyze_cleanup_tool` — full report: gate risk, low-audibility words, bleed flags, fade recommendations, reconciliation staleness, and per-track `health` (astats + hum, see below)
-- `audio_diagnostics_tool(project_path, track_id=…, start_sec=…, end_sec=…)` — spectrogram PNG + waveform PNG + `astats` health + mains-hum flag for one track or window. This is the tool to reach for when you need to actually **see** a track (hum, sibilance, room tone, clipping) rather than just read RMS numbers. Full guide: [docs/audio-engineering.md](../../../docs/audio-engineering.md).
+- `audio_diagnostics_tool(project_path, track_id=…, start_sec=…, end_sec=…)` — spectrogram PNG + waveform PNG + `astats` health + mains-hum flag for one track or window. This is the tool to reach for when you need to actually **see** a track (hum, sibilance, room tone, clipping) rather than just read RMS numbers. For a timeline window, use a fresh stem or a single continuous run of the selected recording. Full guide: [docs/audio-engineering.md](../../../docs/audio-engineering.md).
 - `audibility_map_tool` — per-word RMS across all tracks (bleed + inaudible classification)
 - `flagged_words_tool` — words flagged for suppression (inaudible or cross-track bleed)
 - `reconciliation_status_tool` — check if transcript reconciliation is stale after audio changes

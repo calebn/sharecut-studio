@@ -1777,6 +1777,32 @@ def test_audio_diagnostics_report_with_time_window(tmp_path: Path, sample_wav: P
     assert "spectrogram_0.000_1.000" in report["spectrogram_png"]
     assert report["window"]["start"] == 0.0
     assert report["window"]["end"] == 1.0
+    assert "_window_clock_proven" not in report
+    assert "_window_source_id" not in report
+
+
+def test_window_clock_proof_requires_positive_frames_and_same_input_revision(tmp_path: Path):
+    import wave
+
+    from podcast_mcp.edits.audio_quality import _WindowExtract, _window_clock_proven
+    from podcast_mcp.util.project_state import file_revision
+
+    source = tmp_path / "source.wav"
+    source.write_bytes(b"selected audio identity")
+    segment = tmp_path / "segment.wav"
+    extract = _WindowExtract(source, 0, 1 / 16_000, file_revision(source))
+
+    def write(frames: bytes) -> None:
+        with wave.open(str(segment), "wb") as wav:
+            wav.setparams((1, 2, 16_000, 0, "NONE", "not compressed"))
+            wav.writeframes(frames)
+
+    write(b"")
+    assert not _window_clock_proven(extract, segment)
+    write(b"\x00\x00")
+    assert _window_clock_proven(extract, segment)
+    source.write_bytes(b"replacement")
+    assert not _window_clock_proven(extract, segment)
 
 
 def test_audio_diagnostics_report_pngs_false_omits_png_keys(

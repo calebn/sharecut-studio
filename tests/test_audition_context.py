@@ -749,7 +749,8 @@ def test_visual_word_boundaries_follow_each_played_piece_and_its_recording(
         ),
     ]
     monkeypatch.setattr(
-        "podcast_mcp.edits.audio_quality.audio_diagnostics_report", lambda *a, **k: {}
+        "podcast_mcp.edits.audio_quality.audio_diagnostics_report",
+        lambda *a, **k: {"_window_clock_proven": True},
     )
 
     context = build_audition_context(
@@ -786,6 +787,159 @@ def test_visual_word_boundaries_follow_each_played_piece_and_its_recording(
     assert not any("echo" in track["text"] for track in context["tracks"])
 
 
+@pytest.mark.parametrize("has_stale_stem", [False, True])
+def test_visual_raw_window_reads_its_selected_recording(
+    minimal_project, tmp_workspace, sample_wav, ten_second_silence_wav, has_stale_stem
+):
+    project = _two_track_project(minimal_project, sample_wav, tmp_workspace)
+    project.tracks = [project.tracks[0]]
+    copyfile(ten_second_silence_wav, tmp_workspace / "raw/host.wav")
+    copyfile(sample_wav, tmp_workspace / "raw/take.wav")
+    project.sources = [SourceRecording(id="take", path="raw/take.wav", duration_sec=2)]
+    project.clips = [
+        Clip(
+            id="take",
+            track_id="host",
+            source_id="take",
+            source_start=0,
+            source_end=2,
+            timeline_start=0,
+        )
+    ]
+    project.transcripts = [
+        Transcript(track_id="host", words=[TranscriptWord(text="primary", start=0.2, end=0.6)]),
+        Transcript(
+            track_id="host",
+            source_id="take",
+            words=[TranscriptWord(text="alternate", start=0.2, end=0.6)],
+        ),
+    ]
+    if has_stale_stem:
+        stale = stem_path(project, "host")
+        stale.parent.mkdir(parents=True, exist_ok=True)
+        copyfile(ten_second_silence_wav, stale)
+
+    context = build_audition_context(project, 0.1, 0.8, detail="visual", defaults=load_defaults())
+
+    [visual] = context["visuals"]
+    assert visual["astats"]["peak_level_db"] > -30
+    assert Path(visual["waveform_png"]).is_file()
+    [word] = visual["word_boundaries"]["entries"]
+    assert (word["text"], word["t"], word["t_end"]) == ("alternate", 0.2, 0.6)
+    assert [event["text"] for event in visual["events"] if event["kind"] == "word"] == ["alternate"]
+    assert "_window_clock_proven" not in visual
+    assert "_window_source_id" not in visual
+
+
+@pytest.mark.parametrize(
+    "placements",
+    [
+        [(0.0, 1.0, 0.5)],
+        [(0.0, 0.5, 0.0), (0.5, 1.0, 0.6)],
+        [(0.0, 0.6, 0.0), (0.6, 1.0, 0.5)],
+        [(0.0, 0.5, 0.0), (0.0, 0.5, 0.5)],
+    ],
+    ids=["leading-gap", "interior-gap", "overlap", "repeat"],
+)
+def test_visual_raw_window_refuses_noncontiguous_placement(
+    minimal_project, tmp_workspace, sample_wav, placements
+):
+    project = _two_track_project(minimal_project, sample_wav, tmp_workspace)
+    project.tracks = [project.tracks[0]]
+    project.clips = [
+        Clip(id=f"p-{i}", track_id="host", source_start=a, source_end=b, timeline_start=t)
+        for i, (a, b, t) in enumerate(placements)
+    ]
+
+    context = build_audition_context(project, 0.1, 0.9, detail="visual", defaults=load_defaults())
+
+    [visual] = context["visuals"]
+    assert visual["dsp_unavailable"] is True
+    assert "word_boundaries" not in visual
+
+
+def test_visual_raw_window_refuses_recording_switch_but_accepts_shared_source(
+    minimal_project, tmp_workspace, sample_wav
+):
+    project = _two_track_project(minimal_project, sample_wav, tmp_workspace)
+    project.tracks = [project.tracks[0]]
+    copyfile(sample_wav, tmp_workspace / "raw/take.wav")
+    project.sources = [SourceRecording(id="take", path="raw/take.wav", duration_sec=2)]
+    left = Clip(id="a", track_id="host", source_start=0, source_end=0.5, timeline_start=0)
+    right = Clip(id="b", track_id="host", source_start=0.5, source_end=1, timeline_start=0.5)
+    project.clips = [left, right]
+    project.transcripts = [
+        Transcript(track_id="host", words=[TranscriptWord(text="through", start=0.3, end=0.7)])
+    ]
+    defaults = load_defaults()
+
+    [proven] = build_audition_context(project, 0.1, 0.9, detail="visual", defaults=defaults)[
+        "visuals"
+    ]
+    assert proven["astats"]["peak_level_db"] > -30
+    assert "_window_clock_proven" not in proven
+    assert [row["text"] for row in proven["word_boundaries"]["entries"]] == ["through"] * 2
+
+    right.source_id = "take"
+    [unproven] = build_audition_context(project, 0.1, 0.9, detail="visual", defaults=defaults)[
+        "visuals"
+    ]
+    assert unproven["dsp_unavailable"] is True
+    assert "word_boundaries" not in unproven
+
+
+def test_visual_legacy_stem_reports_dsp_without_word_clock(
+    minimal_project, tmp_workspace, sample_wav
+):
+    project = _two_track_project(minimal_project, sample_wav, tmp_workspace)
+    project.tracks = [project.tracks[0]]
+    project.clips = []
+    project.transcripts = [
+        Transcript(track_id="host", words=[TranscriptWord(text="primary", start=0.2, end=0.5)])
+    ]
+    stem = stem_path(project, "host")
+    stem.parent.mkdir(parents=True, exist_ok=True)
+    copyfile(sample_wav, stem)
+
+    [visual] = build_audition_context(project, 0.1, 0.8, detail="visual", defaults=load_defaults())[
+        "visuals"
+    ]
+    assert visual["astats"]["peak_level_db"] > -30
+    assert "word_boundaries" not in visual
+    assert "_window_clock_proven" not in visual
+
+
+def test_visual_short_fresh_stem_cannot_certify_full_plot_window(
+    minimal_project, tmp_workspace, sample_wav
+):
+    project = _two_track_project(minimal_project, sample_wav, tmp_workspace)
+    project.tracks = [project.tracks[0]]
+    project.clips = [
+        Clip(id="long", track_id="host", source_start=0, source_end=4, timeline_start=0)
+    ]
+    project.transcripts = [
+        Transcript(track_id="host", words=[TranscriptWord(text="covered", start=1.5, end=1.8)])
+    ]
+    stem = stem_path(project, "host")
+    stem.parent.mkdir(parents=True, exist_ok=True)
+    copyfile(sample_wav, stem)
+    defaults = load_defaults()
+    write_stem_hash(project, "host", defaults=defaults)
+
+    report = build_audition_context(project, 1.1, 2.4, detail="visual", defaults=defaults)
+
+    assert report["render_status"]["tracks"]["host"]["stem_is_fresh"]
+    [visual] = report["visuals"]
+    assert Path(visual["waveform_png"]).is_file()
+    assert "word_boundaries" not in visual
+    assert "_window_clock_proven" not in visual
+
+    [complete] = build_audition_context(project, 1.1, 1.9, detail="visual", defaults=defaults)[
+        "visuals"
+    ]
+    assert [word["text"] for word in complete["word_boundaries"]["entries"]] == ["covered"]
+
+
 def test_visual_word_boundaries_bound_dense_window_and_signal_truncation(
     minimal_project, tmp_workspace, sample_wav, monkeypatch
 ):
@@ -795,7 +949,8 @@ def test_visual_word_boundaries_bound_dense_window_and_signal_truncation(
         for n in range(300)
     ]
     monkeypatch.setattr(
-        "podcast_mcp.edits.audio_quality.audio_diagnostics_report", lambda *a, **k: {}
+        "podcast_mcp.edits.audio_quality.audio_diagnostics_report",
+        lambda *a, **k: {"_window_clock_proven": True},
     )
     context = build_audition_context(
         project, 2, 4, detail="visual", render_visual_pngs=False, defaults=load_defaults()
@@ -816,7 +971,8 @@ def test_visual_word_boundaries_require_implicit_media_on_clipless_lane(
     host.timeline_empty = timeline_empty
     host.media = MediaAsset(path="raw/host.wav", duration_sec=12.3)
     monkeypatch.setattr(
-        "podcast_mcp.edits.audio_quality.audio_diagnostics_report", lambda *a, **k: {}
+        "podcast_mcp.edits.audio_quality.audio_diagnostics_report",
+        lambda *a, **k: {"_window_clock_proven": True},
     )
     context = build_audition_context(
         project, 11, 14, detail="visual", render_visual_pngs=False, defaults=load_defaults()
