@@ -2,7 +2,9 @@
   "use strict";
 
   const OPFS_ROOT = "Sharecut Recordings";
+  const WAV_HEADER_BYTES = 44;
   const POLL_MS = 4000;
+  const REVOKE_OBJECT_URL_DELAY_MS = 60_000;
   const MAX_TAKES = 1000;
   const MAX_SEGMENTS = 1000;
 
@@ -19,6 +21,71 @@
     if (safe === 0) return "0.0";
     const mb = safe / (1024 * 1024);
     return mb < 0.1 ? "0.1" : mb.toFixed(1);
+  }
+
+  function readFourcc(view, offset) {
+    return String.fromCharCode(
+      view.getUint8(offset),
+      view.getUint8(offset + 1),
+      view.getUint8(offset + 2),
+      view.getUint8(offset + 3),
+    );
+  }
+
+  async function playableWavBlob(blob) {
+    if (!blob || blob.size <= WAV_HEADER_BYTES) return blob;
+    let headBuf;
+    try {
+      headBuf = await blob.slice(0, WAV_HEADER_BYTES).arrayBuffer();
+    } catch {
+      return blob;
+    }
+    if (headBuf.byteLength < WAV_HEADER_BYTES) return blob;
+    const view = new DataView(headBuf);
+    if (
+      readFourcc(view, 0) !== "RIFF" ||
+      readFourcc(view, 8) !== "WAVE" ||
+      readFourcc(view, 12) !== "fmt " ||
+      readFourcc(view, 36) !== "data"
+    ) {
+      return blob;
+    }
+    if (view.getUint16(20, true) !== 1) return blob;
+    const channels = view.getUint16(22, true);
+    const sampleRate = view.getUint32(24, true);
+    const bitsPerSample = view.getUint16(34, true);
+    const blockAlign =
+      view.getUint16(32, true) || Math.floor((channels * bitsPerSample) / 8);
+    if (
+      channels <= 0 ||
+      sampleRate <= 0 ||
+      bitsPerSample <= 0 ||
+      blockAlign <= 0
+    ) {
+      return blob;
+    }
+    const rawPcm = blob.size - WAV_HEADER_BYTES;
+    const alignedPcm = rawPcm - (rawPcm % blockAlign);
+    if (alignedPcm <= 0) return blob;
+    const riffSize = view.getUint32(4, true);
+    const dataSize = view.getUint32(40, true);
+    if (dataSize === alignedPcm && riffSize === 36 + alignedPcm) {
+      return blob;
+    }
+    const patched = new Uint8Array(WAV_HEADER_BYTES);
+    patched.set(new Uint8Array(headBuf, 0, WAV_HEADER_BYTES));
+    const out = new DataView(patched.buffer);
+    out.setUint32(4, 36 + alignedPcm, true);
+    out.setUint32(28, sampleRate * blockAlign, true);
+    out.setUint16(32, blockAlign, true);
+    out.setUint32(40, alignedPcm, true);
+    return new Blob(
+      [
+        patched,
+        blob.slice(WAV_HEADER_BYTES, WAV_HEADER_BYTES + alignedPcm),
+      ],
+      { type: "audio/wav" },
+    );
   }
 
   async function scanOpfsKeepers() {
@@ -62,7 +129,7 @@
               const segmentIndex = Number(segMatch[1]);
               if (segmentIndex < 0 || segmentIndex >= MAX_SEGMENTS) continue;
               const file = await entryHandle.getFile();
-              if (!file || file.size === 0) continue;
+              if (!file || file.size <= WAV_HEADER_BYTES) continue;
               files.push({
                 sessionId,
                 takeIndex,
@@ -89,13 +156,13 @@
     return { unreadable: false, files };
   }
 
-  function downloadFile(file, filename) {
-    const url = URL.createObjectURL(file);
+  function downloadFile(blob, filename) {
+    const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
     link.download = filename;
     link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+    window.setTimeout(() => URL.revokeObjectURL(url), REVOKE_OBJECT_URL_DELAY_MS);
   }
 
   function clearContainer() {
@@ -142,9 +209,12 @@
       saveBtn.type = "button";
       saveBtn.textContent = "Save a local copy";
       saveBtn.addEventListener("click", () => {
-        for (const entry of result.files) {
-          downloadFile(entry.file, entry.filename);
-        }
+        void (async () => {
+          for (const entry of result.files) {
+            const exportBlob = await playableWavBlob(entry.file);
+            downloadFile(exportBlob, entry.filename);
+          }
+        })();
       });
       actions.append(saveBtn);
       container.append(heading, status, detail, actions);

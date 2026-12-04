@@ -118,7 +118,7 @@ def test_rec_root_offline_503_record_copy():
     assert "Studio not open yet" in resp.text
     assert "var(--color-text-primary)" in resp.text
     assert "color:#222" not in resp.text.replace(" ", "")
-    assert 'src="/_relay/static/offline-record.js"' in resp.text
+    assert 'src="/api/relay/offline-record.js"' in resp.text
     assert "<script>" not in resp.text
     assert resp.headers.get("x-content-type-options") == "nosniff"
     assert resp.headers.get("cache-control") == "no-store"
@@ -127,7 +127,7 @@ def test_rec_root_offline_503_record_copy():
 
 def test_offline_record_script_served_with_safe_headers():
     client = TestClient(create_relay_app())
-    resp = client.get("/_relay/static/offline-record.js")
+    resp = client.get("/api/relay/offline-record.js")
     assert resp.status_code == 200
     assert "javascript" in resp.headers.get("content-type", "")
     assert resp.headers.get("x-content-type-options") == "nosniff"

@@ -31,6 +31,7 @@ def lookup_record_share(token: str) -> dict[str, Any]:
 def _recovery_bootstrap(row: dict[str, Any]) -> Mapping[str, Any]:
     from podcast_mcp.services.record import (
         RecordUploadService,
+        owed_segments,
         recording_ms_at,
         validate_recovery_eligibility,
     )
@@ -49,6 +50,11 @@ def _recovery_bootstrap(row: dict[str, Any]) -> Mapping[str, Any]:
     uploads = RecordUploadService(ws.project).status(
         session_id=session_id, participant_id=participant_id
     )
+    have_max_by_take: dict[int, int] = {}
+    for seg in uploads.get("segments") or []:
+        take_idx = int(seg["take_index"])
+        seg_idx = int(seg["segment_index"])
+        have_max_by_take[take_idx] = max(have_max_by_take.get(take_idx, -1), seg_idx)
     takes = [
         {
             "take_index": take.take_index,
@@ -61,6 +67,7 @@ def _recovery_bootstrap(row: dict[str, Any]) -> Mapping[str, Any]:
                 ),
             ),
             "stopped_wall_ms": take.stopped_wall_ms,
+            "owed_segments": owed_segments(take, person, have_max_by_take.get(take.take_index, -1)),
         }
         for take in consented_takes
     ]

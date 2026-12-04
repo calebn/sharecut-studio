@@ -18,10 +18,13 @@ import { KEEPER_ALL_RECLAIMED_COPY } from "../types";
 import {
   downloadLocalKeeper,
   downloadLocalKeepers,
+  downloadOriginKeepers,
   inspectKeeperRecovery,
+  playableWavBlob,
   RECOVERY_RECLAIM_GRACE_MS,
   recoverKeeperSegment,
   recoverLocalKeepers,
+  scanAllOriginKeepers,
 } from "./recovery";
 
 beforeEach(() => vi.stubGlobal("Blob", NodeBlob));
@@ -837,5 +840,83 @@ describe("recoverLocalKeepers", () => {
     expect((await inspectKeeperRecovery(sink, segPath(1))).kind).toBe(
       "recoverable",
     );
+  });
+});
+
+describe("scanAllOriginKeepers and playableWavBlob", () => {
+  it("ignores 44-byte header-only WAVs and keeps WAVs with PCM audio", async () => {
+    const sink = new MemorySink();
+    const emptyPath = keeperWavPath({
+      sessionId: "sess-a",
+      takeIndex: 0,
+      participantId: "p_guest",
+      segmentIndex: 0,
+    });
+    const realPath = keeperWavPath({
+      sessionId: "sess-a",
+      takeIndex: 0,
+      participantId: "p_guest",
+      segmentIndex: 1,
+    });
+    await sink.write(emptyPath, pcmWavHeader(0, KEEPER_SAMPLE_RATE, 1));
+    const realWav = new Uint8Array(44 + 64);
+    realWav.set(pcmWavHeader(0, KEEPER_SAMPLE_RATE, 1), 0);
+    await sink.write(realPath, realWav);
+
+    const found = await scanAllOriginKeepers(sink);
+    expect(found).toHaveLength(1);
+    expect(found[0]?.wavPath).toBe(realPath);
+    expect(found[0]?.byteLength).toBe(44 + 64);
+  });
+
+  it("patches zeroed RIFF and data chunk sizes on unfinalized WAV exports without mutating OPFS", async () => {
+    const sink = new MemorySink();
+    const wavPath = keeperWavPath({
+      sessionId: "sess-crash",
+      takeIndex: 0,
+      participantId: "p_guest",
+      segmentIndex: 0,
+    });
+    // Odd byte count (44 + 101) to also prove frame alignment drops the trailing odd byte.
+    const crashWav = new Uint8Array(44 + 101);
+    crashWav.set(pcmWavHeader(0, KEEPER_SAMPLE_RATE, 1), 0);
+    crashWav[44] = 9;
+    crashWav[45] = 3;
+    await sink.write(wavPath, crashWav);
+
+    const patched = await playableWavBlob(new Blob([crashWav]));
+    expect(patched.size).toBe(44 + 100);
+    const patchedBuf = await patched.arrayBuffer();
+    const header = parseWavHeader(patchedBuf);
+    expect(header.sampleRate).toBe(KEEPER_SAMPLE_RATE);
+    expect(header.channels).toBe(1);
+    expect(header.dataSize).toBe(100);
+    expect(new DataView(patchedBuf).getUint32(4, true)).toBe(36 + 100);
+
+    // downloadOriginKeepers exports the patched WAV without touching OPFS bytes.
+    const exportedBlobs: Blob[] = [];
+    const NativeURL = URL;
+    class CaptureURL extends NativeURL {
+      static createObjectURL(blob: Blob) {
+        exportedBlobs.push(blob);
+        return "blob:patched";
+      }
+      static revokeObjectURL() {}
+    }
+    vi.stubGlobal("URL", CaptureURL);
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+      () => undefined,
+    );
+
+    const files = await scanAllOriginKeepers(sink);
+    await downloadOriginKeepers(sink, files);
+    expect(exportedBlobs).toHaveLength(1);
+    const exportedBuf = await exportedBlobs[0]!.arrayBuffer();
+    expect(new DataView(exportedBuf).getUint32(4, true)).toBe(36 + 100);
+    expect(new DataView(exportedBuf).getUint32(40, true)).toBe(100);
+
+    // Original OPFS file was NOT modified.
+    const rawAfter = await sink.read(wavPath);
+    expect(new DataView(rawAfter!.buffer).getUint32(40, true)).toBe(0);
   });
 });

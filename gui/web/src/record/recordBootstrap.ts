@@ -23,6 +23,7 @@ export type RecordRecoveryTake = {
   take_index: number;
   recording_ms: number;
   stopped_wall_ms: number | null;
+  owed_segments?: number;
 };
 
 export type RecordRecoveryBootstrap = {

@@ -594,4 +594,194 @@ describe("RecordRecoveryView", () => {
       screen.getByText(/Local copy download started/i),
     ).toBeInTheDocument();
   });
+
+  it("does not report Saved to project when a paused take has owed_segments=2 and only segment 0 is file-acked", async () => {
+    const sink = new MemorySink();
+    const bootstrap = makeBootstrap({
+      takes: [
+        {
+          take_index: 0,
+          recording_ms: 65_000,
+          stopped_wall_ms: 1000,
+          owed_segments: 2,
+        },
+      ],
+      uploads: {
+        session_id: "sess-1",
+        segments: [
+          {
+            take_index: 0,
+            segment_index: 0,
+            participant_id: "p_guest",
+            acked_parts: [0],
+            expected_parts: 1,
+            file_ack: true,
+            landed: true,
+            land_failed: false,
+          },
+        ],
+      },
+    });
+    const transport: RecordUploadTransport = {
+      status: vi.fn(async () => bootstrap.uploads),
+      put: vi.fn(),
+    };
+
+    const { container } = render(
+      <RecordRecoveryView
+        bootstrap={bootstrap}
+        token="recover-tok"
+        uploadOptions={{ sinkFactory: async () => sink, transport }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(
+        container.querySelector('[data-phase="different-browser"]'),
+      ).toHaveTextContent(
+        "No full-quality recording found in this browser or profile",
+      );
+    });
+    expect(
+      screen.queryByRole("heading", { name: "Saved to project" }),
+    ).toBeNull();
+  });
+
+  it("does not report Saved to project in a 2-take session when Take 0 is reclaimed/acked locally but Take 1 is missing locally and remotely", async () => {
+    const sink = new MemorySink();
+    const wavPath = keeperWavPath({
+      sessionId: "sess-1",
+      takeIndex: 0,
+      participantId: "p_guest",
+      segmentIndex: 0,
+    });
+    // Simulate Take 0 reclaimed locally (only complete metadata remains) and Take 1 absent.
+    await writeKeeperMeta(sink, wavPath, {
+      sessionId: "sess-1",
+      takeIndex: 0,
+      participantId: "p_guest",
+      segmentIndex: 0,
+      sampleRate: KEEPER_SAMPLE_RATE,
+      joinOffsetMs: 0,
+      samplesWritten: 16_000,
+      complete: true,
+      fileSha256: "a".repeat(64),
+      byteLength: 32_044,
+    });
+
+    const bootstrap = makeBootstrap({
+      takes: [
+        {
+          take_index: 0,
+          recording_ms: 30_000,
+          stopped_wall_ms: 1000,
+          owed_segments: 1,
+        },
+        {
+          take_index: 1,
+          recording_ms: 30_000,
+          stopped_wall_ms: 2000,
+          owed_segments: 1,
+        },
+      ],
+      uploads: {
+        session_id: "sess-1",
+        segments: [
+          {
+            take_index: 0,
+            segment_index: 0,
+            participant_id: "p_guest",
+            acked_parts: [0],
+            expected_parts: 1,
+            file_ack: true,
+            landed: true,
+            land_failed: false,
+          },
+        ],
+      },
+    });
+    const transport: RecordUploadTransport = {
+      status: vi.fn(async () => bootstrap.uploads),
+      put: vi.fn(),
+    };
+
+    const { container } = render(
+      <RecordRecoveryView
+        bootstrap={bootstrap}
+        token="recover-tok"
+        uploadOptions={{ sinkFactory: async () => sink, transport }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(
+        container.querySelector('[data-phase="different-browser"]'),
+      ).toHaveTextContent(
+        "No full-quality recording found in this browser or profile",
+      );
+    });
+    expect(
+      screen.queryByRole("heading", { name: "Saved to project" }),
+    ).toBeNull();
+  });
+
+  it("finalizes a recoverable mid-take WAV before transport.status even when the host returns 503", async () => {
+    const sink = new MemorySink();
+    const wavPath = keeperWavPath({
+      sessionId: "sess-1",
+      takeIndex: 0,
+      participantId: "p_guest",
+      segmentIndex: 0,
+    });
+    // Mid-take crash: 0-length WAV header followed by 4096 PCM bytes, complete: false.
+    const unfinalized = new Uint8Array(44 + 4096);
+    unfinalized.set(pcmWavHeader(0, KEEPER_SAMPLE_RATE, KEEPER_CHANNELS), 0);
+    await sink.write(wavPath, unfinalized);
+    await writeKeeperMeta(sink, wavPath, {
+      sessionId: "sess-1",
+      takeIndex: 0,
+      participantId: "p_guest",
+      segmentIndex: 0,
+      sampleRate: KEEPER_SAMPLE_RATE,
+      joinOffsetMs: 0,
+      samplesWritten: 0,
+      complete: false,
+    });
+
+    const transport: RecordUploadTransport = {
+      status: vi.fn(async () => {
+        throw new ApiError("Host offline", null, 503);
+      }),
+      put: vi.fn(),
+    };
+
+    const { container } = render(
+      <RecordRecoveryView
+        bootstrap={makeBootstrap()}
+        token="recover-tok"
+        uploadOptions={{
+          sinkFactory: async () => sink,
+          transport,
+          offlinePollMs: 60_000,
+        }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(
+        container.querySelector('[data-phase="host-offline"]'),
+      ).toHaveTextContent("Waiting for host to come online");
+    });
+
+    // WAV header in OPFS was finalized even though transport.status() returned 503.
+    const patchedBytes = await sink.read(wavPath);
+    expect(patchedBytes).not.toBeNull();
+    const view = new DataView(
+      patchedBytes!.buffer,
+      patchedBytes!.byteOffset,
+      patchedBytes!.byteLength,
+    );
+    expect(view.getUint32(4, true)).toBe(36 + 4096);
+    expect(view.getUint32(40, true)).toBe(4096);
+  });
 });

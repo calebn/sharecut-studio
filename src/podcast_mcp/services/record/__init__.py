@@ -67,6 +67,7 @@ if TYPE_CHECKING:
         RecordRole,
         find_participant,
         guest_upload_consented,
+        owed_segments,
         parse_session_target,
         recording_ms_at,
     )
@@ -131,6 +132,7 @@ __all__ = [
     "list_record_sessions",
     "load_session_recovery_state",
     "observer_view",
+    "owed_segments",
     "parse_participant_id",
     "parse_session_id",
     "parse_session_target",
@@ -168,6 +170,7 @@ _MODULE_BY_NAME = {
     "RecordRole": "state",
     "find_participant": "state",
     "guest_upload_consented": "state",
+    "owed_segments": "state",
     "recording_ms_at": "state",
     "InviteClosure": "service",
     "RecordRoomChangedError": "service",
