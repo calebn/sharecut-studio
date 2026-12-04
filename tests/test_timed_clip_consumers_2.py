@@ -349,3 +349,14 @@ def test_one_timed_clip_goes_through_the_remaining_readers_without_raising(tmp_p
     )
     (lane,) = lane_transcripts(project, "host")
     assert lane.session_span(23, 23.4) is not None
+
+
+def test_insert_anchor_is_stale_when_a_timing_step_skips_its_source() -> None:
+    project = _project(_clip(timing=None))
+    anchor = capture_insert_anchor(project, 120.04)
+    assert anchor.source_sec == pytest.approx(30.04)
+
+    project.clips = [_clip()]
+    with pytest.raises(CodedValueError) as error:
+        resolve_insert_anchor(project, anchor)
+    assert error.value.code == "stale_anchor"
