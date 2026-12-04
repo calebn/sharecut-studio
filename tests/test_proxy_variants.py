@@ -1895,16 +1895,23 @@ def test_share_cors_fallback_preserves_current_complete_restore_generation(
     ],
 )
 def test_manifest_route_withholds_the_loopback_origin_from_relayed_requests(
-    monkeypatch, host, headers, expected, tmp_path
+    monkeypatch, host, headers, expected, minimal_project, sample_wav
 ):
     from starlette.requests import Request
 
     from podcast_mcp.gui.routes import review_share
+    from podcast_mcp.services.collaboration import ReviewService, ShareService
+
+    ws = ProjectWorkspace.open(minimal_project)
+    premix = ws.project.artifacts_dir() / "premix.wav"
+    premix.parent.mkdir(parents=True, exist_ok=True)
+    premix.write_bytes(sample_wav.read_bytes())
+    version = ReviewService(ws).publish(label="Proxy manifest test")
+    token = ShareService(ws).create(review_version_id=version["id"], capabilities=["play", "view"])[
+        "token"
+    ]
 
     seen = []
-    monkeypatch.setattr(
-        review_share, "_check_token", lambda *_a, **_k: {"project_workspace": str(tmp_path)}
-    )
     monkeypatch.setattr(review_share, "_rate_limit", lambda *_a, **_k: None)
     monkeypatch.setattr(
         review_share,
@@ -1916,11 +1923,11 @@ def test_manifest_route_withholds_the_loopback_origin_from_relayed_requests(
             "type": "http",
             "scheme": "http",
             "server": ("127.0.0.1", 8765),
-            "path": "/api/review/token/daw/proxy/manifest",
+            "path": f"/api/review/{token}/daw/proxy/manifest",
             "headers": [(b"host", host.encode()), *headers],
         }
     )
-    review_share.get_daw_proxy_manifest("token", request)
+    review_share.get_daw_proxy_manifest(token, request)
     assert seen == [expected]
 
 
