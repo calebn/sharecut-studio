@@ -118,6 +118,25 @@ def test_rec_root_offline_503_record_copy():
     assert "Studio not open yet" in resp.text
     assert "var(--color-text-primary)" in resp.text
     assert "color:#222" not in resp.text.replace(" ", "")
+    assert 'src="/_relay/static/offline-record.js"' in resp.text
+    assert "<script>" not in resp.text
+    assert resp.headers.get("x-content-type-options") == "nosniff"
+    assert resp.headers.get("cache-control") == "no-store"
+    assert resp.headers.get("x-robots-tag") == "noindex"
+
+
+def test_offline_record_script_served_with_safe_headers():
+    client = TestClient(create_relay_app())
+    resp = client.get("/_relay/static/offline-record.js")
+    assert resp.status_code == 200
+    assert "javascript" in resp.headers.get("content-type", "")
+    assert resp.headers.get("x-content-type-options") == "nosniff"
+    assert "Sharecut Recordings" in resp.text
+    assert "Recordings to send" in resp.text
+    assert "Waiting for host to come online" in resp.text
+    assert "Save a local copy" in resp.text
+    assert "/api/rec/" in resp.text
+    assert "getUserMedia" not in resp.text
 
 
 def test_api_rec_offline_503_json():

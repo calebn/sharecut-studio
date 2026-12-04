@@ -49,9 +49,10 @@ RUNTIME_CONTRACTS = (
     "timeline-zoom.json",
     "trim-edge-limits.json",
 )
-# podcast_relay/static files the relay's offline page serves (src/podcast_relay/offline.py).
+# podcast_relay/static files the relay's offline pages serve (src/podcast_relay/offline.py).
 RELAY_STATIC = tuple(
-    f"podcast_relay/static/{name}" for name in ("brand-tokens.css", "offline.css", "offline.html")
+    f"podcast_relay/static/{name}"
+    for name in ("brand-tokens.css", "offline-record.js", "offline.css", "offline.html")
 )
 EXTENSIONS_GROUP = "podcast_mcp.extensions"
 FOSS_EXTENSIONS = {"collaboration"}

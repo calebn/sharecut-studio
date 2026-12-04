@@ -31,7 +31,11 @@ from podcast_relay.notice import (
     is_page_navigation,
     notice_response,
 )
-from podcast_relay.offline import offline_page
+from podcast_relay.offline import (
+    OFFLINE_RECORD_SCRIPT_PATH,
+    offline_page,
+    offline_record_script,
+)
 from podcast_relay.state import PendingHttp, RelayState
 
 _OFFLINE_HTML = offline_page(
@@ -46,8 +50,23 @@ _OFFLINE_HTML = offline_page(
 _OFFLINE_RECORD_HTML = offline_page(
     title="Studio not open yet",
     heading="Studio not open yet",
-    body_html=("<p>The host isn't connected. Keep this link; try again when they are online.</p>"),
+    body_html=(
+        "<p>The host isn't connected. Keep this link; try again when they are online.</p>\n"
+        '<section id="offline-recovery" class="offline-recovery" hidden></section>'
+    ),
+    script_src=OFFLINE_RECORD_SCRIPT_PATH,
 )
+
+_OFFLINE_RECORD_HEADERS = {
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "X-Robots-Tag": "noindex",
+}
+
+_OFFLINE_SCRIPT_HEADERS = {
+    "Cache-Control": "no-cache",
+    "X-Content-Type-Options": "nosniff",
+}
 
 _PAUSED_MESSAGE = (
     "Sharing for this link is paused for now because it has reached its limit. "
@@ -173,7 +192,12 @@ async def proxy_to_host(
                 status_code=503,
             )
         if path_suffix.startswith("rec/"):
-            return HTMLResponse(_OFFLINE_RECORD_HTML, status_code=503)
+            origin = f"{request.url.scheme}://{request.url.netloc}"
+            headers = {
+                **_OFFLINE_RECORD_HEADERS,
+                **proxied_security_headers("text/html", origin),
+            }
+            return HTMLResponse(_OFFLINE_RECORD_HTML, status_code=503, headers=headers)
         return HTMLResponse(_OFFLINE_HTML, status_code=503)
 
     caps = session.capabilities.get(token) or []
@@ -326,6 +350,14 @@ async def proxy_to_host(
 
 def build_proxy_router(state: RelayState) -> APIRouter:
     router = APIRouter()
+
+    @router.get(OFFLINE_RECORD_SCRIPT_PATH)
+    async def offline_record_js() -> Response:
+        return Response(
+            offline_record_script(),
+            media_type="application/javascript; charset=utf-8",
+            headers=_OFFLINE_SCRIPT_HEADERS,
+        )
 
     if state.meter is not None:
 

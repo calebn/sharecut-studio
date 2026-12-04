@@ -4,8 +4,9 @@ import {
   isAbortError,
   isPermanentRejection,
 } from "../utils/apiError";
+import type { RecordUploadStatus } from "./upload/transport";
 
-export type RecordBootstrap = {
+export type RecordLiveBootstrap = {
   mode: "record";
   kind: "record";
   token: string;
@@ -17,6 +18,36 @@ export type RecordBootstrap = {
   build: { capture: boolean; monitor: boolean; upload: boolean };
   expires_at: string | null;
 };
+
+export type RecordRecoveryTake = {
+  take_index: number;
+  recording_ms: number;
+  stopped_wall_ms: number | null;
+};
+
+export type RecordRecoveryBootstrap = {
+  mode: "record_recovery";
+  kind: "record";
+  token: string;
+  role: "recovery";
+  session_id: string;
+  participant_id: string;
+  participant_name: string;
+  capabilities: string[];
+  episode: { name: string };
+  build: { capture: false; monitor: false; upload: true };
+  takes: RecordRecoveryTake[];
+  uploads: RecordUploadStatus;
+  expires_at: string | null;
+};
+
+export type RecordBootstrap = RecordLiveBootstrap | RecordRecoveryBootstrap;
+
+export function isRecordRecoveryBootstrap(
+  bootstrap: RecordBootstrap | null | undefined,
+): bootstrap is RecordRecoveryBootstrap {
+  return bootstrap?.mode === "record_recovery";
+}
 
 /** Why `/rec/<token>` did not open. Carries no error text. */
 export type BootFailure = "not-found" | "network" | "server";

@@ -2044,6 +2044,9 @@ describe("GuestRoomApp", () => {
         ).not.toHaveAttribute("aria-disabled", "true"),
       );
       await userEvent.click(screen.getByRole("button", { name: "Leave room" }));
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Leave and finish later" }),
+      );
       await screen.findByRole("heading", {
         name: "Your recording didn't finish saving",
       });

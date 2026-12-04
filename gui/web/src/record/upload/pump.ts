@@ -21,7 +21,12 @@ export async function uploadKeeperWav(args: {
   kind?: string;
   signal?: AbortSignal;
   /** Called when the part total is known and after each part is acknowledged. */
-  onProgress?: (progress: { acked: number; total: number }) => void;
+  onProgress?: (progress: {
+    acked: number;
+    total: number;
+    ackedBytes: number;
+    totalBytes: number;
+  }) => void;
 }): Promise<{
   acked: number;
   total: number;
@@ -46,11 +51,24 @@ export async function uploadKeeperWav(args: {
     );
   }
   const acked = new Set(args.ackedParts);
+  const totalBytes = parts.reduce((sum, part) => sum + part.byteLength, 0);
+  const ackedBytes = () => {
+    let bytes = 0;
+    for (const seq of acked) {
+      bytes += parts[seq]?.byteLength ?? 0;
+    }
+    return bytes;
+  };
   let fileAck = false;
   let landed = false;
   let landFailed = false;
   const fileSha = await sha256Hex(args.wav);
-  args.onProgress?.({ acked: acked.size, total: parts.length });
+  args.onProgress?.({
+    acked: acked.size,
+    total: parts.length,
+    ackedBytes: ackedBytes(),
+    totalBytes,
+  });
   for (let partSeq = 0; partSeq < parts.length; partSeq += 1) {
     args.signal?.throwIfAborted?.();
     const data = parts[partSeq];
@@ -80,7 +98,12 @@ export async function uploadKeeperWav(args: {
       signal: args.signal,
     });
     acked.add(partSeq);
-    args.onProgress?.({ acked: acked.size, total: parts.length });
+    args.onProgress?.({
+      acked: acked.size,
+      total: parts.length,
+      ackedBytes: ackedBytes(),
+      totalBytes,
+    });
     fileAck = result.file_ack;
     landed = Boolean(result.landed);
     landFailed = Boolean(result.land_failed);

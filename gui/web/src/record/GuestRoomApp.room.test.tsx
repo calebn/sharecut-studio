@@ -12,6 +12,16 @@ import { NO_OUTPUT } from "./useOutputDevice";
 const current = vi.hoisted(() => ({ room: null as unknown }));
 vi.mock("./useGuestRoom", () => ({
   useGuestRoom: () => current.room,
+  useRecordBootstrap: () => {
+    const room = current.room as {
+      bootstrap?: unknown;
+      bootError?: unknown;
+    } | null;
+    return {
+      bootstrap: room?.bootstrap ?? null,
+      failure: room?.bootError ?? null,
+    };
+  },
 }));
 
 const speech = vi.hoisted(() => ({ heard: false, calls: [] as unknown[][] }));
@@ -1660,5 +1670,103 @@ describe("GuestRoomApp offline alerts", () => {
     room.connected = false;
     render(<GuestRoomApp token="t" />);
     expect(screen.getByText(SAVING_STOPPED)).toBeInTheDocument();
+  });
+});
+
+describe("GuestRoomApp Leave unsent-segments dialog and ended-link recovery notice", () => {
+  it("intercepts Leave at Stop with unsent local segments and offers Finish sending, Save a local copy, and Leave and finish later", async () => {
+    const download = vi.fn();
+    const room = fakeRoom({
+      snapshot: stopped,
+      localRecording: true,
+      localSegments: 1,
+      upload: { acked: 1, total: 3, error: "upload failed" },
+      keeperActions: { download },
+    });
+    const { baseElement } = render(<GuestRoomApp token="t" />);
+
+    await userEvent.click(leave());
+    expect(room.leave).not.toHaveBeenCalled();
+
+    const dialog = screen.getByRole("dialog", { name: "Recordings to send" });
+    expect(dialog).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        "Part of your recording is still on this device. The host doesn’t have it yet.",
+      ),
+    ).toBeInTheDocument();
+    await expectNoA11yViolations(baseElement);
+
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Save a local copy" }),
+    );
+    expect(download).toHaveBeenCalledOnce();
+
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Finish sending" }),
+    );
+    expect(room.resumeUpload).toHaveBeenCalledOnce();
+    expect(room.leave).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    await userEvent.click(leave());
+    const dialogAgain = screen.getByRole("dialog", {
+      name: "Recordings to send",
+    });
+    await userEvent.click(
+      within(dialogAgain).getByRole("button", {
+        name: "Leave and finish later",
+      }),
+    );
+    expect(room.leave).toHaveBeenCalledOnce();
+  });
+
+  it("does not show the unsent dialog when all segments are acknowledged, declined, or for a producer", async () => {
+    const declined = fakeRoom({
+      snapshot: stopped,
+      me: { ...me, consented: false },
+      localRecording: true,
+      localSegments: 1,
+      upload: { acked: 0, total: 1, error: "upload failed" },
+    });
+    const view = render(<GuestRoomApp token="t" />);
+    await userEvent.click(leave());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(declined.leave).toHaveBeenCalledOnce();
+    view.unmount();
+
+    const producer = fakeRoom({
+      producer: true,
+      me: { ...me, role: "producer" },
+      snapshot: stopped,
+      localRecording: true,
+      localSegments: 1,
+    });
+    render(<GuestRoomApp token="t" />);
+    await userEvent.click(leave());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(producer.leave).toHaveBeenCalledOnce();
+  });
+
+  it("shows persistent Recordings to send notice with recovery link steps on an ended link with unsent OPFS audio", () => {
+    const download = vi.fn();
+    fakeRoom({
+      snapshot: stopped,
+      accessEnded: true,
+      localRecording: true,
+      localSegments: 1,
+      upload: { acked: 0, total: 2, error: "upload failed" },
+      keeperActions: { download },
+    });
+    render(<GuestRoomApp token="t" />);
+    expect(
+      screen.getByRole("heading", { name: "Recordings to send" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/fresh recovery link.*same browser and device/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Save my recording" }),
+    ).toBeInTheDocument();
   });
 });

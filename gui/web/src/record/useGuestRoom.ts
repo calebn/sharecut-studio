@@ -15,6 +15,7 @@ import {
   type BootFailure,
   loadRecordBootstrap,
   type RecordBootstrap,
+  type RecordLiveBootstrap,
 } from "./recordBootstrap";
 import { OPFS_UNAVAILABLE_COPY, UPLOAD_SINK_ERROR_COPY } from "./types";
 import { guestRecordUploadTransport } from "./upload/http";
@@ -67,22 +68,84 @@ export type KeeperIdentity = {
   takeIndex: number;
 };
 
+export type RecordBootstrapState = {
+  bootstrap: RecordBootstrap | null;
+  failure: BootFailure | null;
+};
+
+/** Load `/api/rec/<token>/bootstrap` before choosing live room vs recovery mode. */
+export function useRecordBootstrap(
+  token: string,
+  attempt = 0,
+): RecordBootstrapState {
+  const [boot, setBoot] = useState<{
+    owner: { token: string; attempt: number };
+    bootstrap: RecordBootstrap | null;
+    failure: BootFailure | null;
+  }>(() => ({
+    owner: { token, attempt },
+    bootstrap: null,
+    failure: null,
+  }));
+  if (boot.owner.token !== token || boot.owner.attempt !== attempt) {
+    setBoot({
+      owner: { token, attempt },
+      bootstrap: null,
+      failure: null,
+    });
+  }
+  const { owner: bootOwner } = boot;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadRecordBootstrap(token, controller.signal).then(
+      (outcome) => {
+        if (!controller.signal.aborted) {
+          setBoot((current) =>
+            current.owner === bootOwner ? { ...current, ...outcome } : current,
+          );
+        }
+      },
+      () => undefined,
+    );
+    return () => {
+      controller.abort();
+    };
+  }, [token, bootOwner]);
+
+  return { bootstrap: boot.bootstrap, failure: boot.failure };
+}
+
 export function useGuestRoom(
   token: string,
   {
+    bootstrap: initialBootstrap,
     rejoining = false,
     carried = null,
-  }: { rejoining?: boolean; carried?: KeeperIdentity | null } = {},
+  }: {
+    bootstrap?: RecordLiveBootstrap | null;
+    rejoining?: boolean;
+    carried?: KeeperIdentity | null;
+  } = {},
 ) {
   const [boot, setBoot] = useState<{
     owner: { token: string };
     bootstrap: RecordBootstrap | null;
     failure: BootFailure | null;
-  }>(() => ({ owner: { token }, bootstrap: null, failure: null }));
+  }>(() => ({
+    owner: { token },
+    bootstrap: initialBootstrap ?? null,
+    failure: null,
+  }));
   if (boot.owner.token !== token) {
-    setBoot({ owner: { token }, bootstrap: null, failure: null });
+    setBoot({
+      owner: { token },
+      bootstrap: initialBootstrap ?? null,
+      failure: null,
+    });
   }
-  const { owner: bootOwner, bootstrap } = boot;
+  const { owner: bootOwner } = boot;
+  const bootstrap = initialBootstrap ?? boot.bootstrap;
   const [name, setName] = useState(readRecordName);
   const [nameTyped, setNameTyped] = useState(false);
   const typeName = useCallback((value: string) => {
@@ -103,6 +166,7 @@ export function useGuestRoom(
   const clearDecline = useCallback(() => setDeclineIntent(false), []);
 
   useEffect(() => {
+    if (initialBootstrap) return;
     const controller = new AbortController();
     loadRecordBootstrap(token, controller.signal).then(
       (outcome) => {
@@ -117,7 +181,7 @@ export function useGuestRoom(
     return () => {
       controller.abort();
     };
-  }, [token, bootOwner]);
+  }, [token, bootOwner, initialBootstrap]);
 
   const producer = bootstrap?.role === "producer";
   const episodeName = bootstrap?.episode.name.trim() ?? "";

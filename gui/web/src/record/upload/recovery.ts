@@ -8,6 +8,7 @@ import { errorMessage } from "../../utils/apiError";
 import { plural } from "../../utils/format";
 import type { KeeperClipRegion } from "../keeper/clipRegions";
 import { sha256Hex } from "../keeper/fingerprint";
+import { KEEPER_OPFS_ROOT, keeperSegmentIndex } from "../keeper/opfsPath";
 import {
   isKeeperPcmFormat,
   KEEPER_CHANNELS,
@@ -22,6 +23,10 @@ import {
   keeperMetaMatchesPath,
   keeperMetaPath,
   keeperSegmentPaths,
+  keeperSessionTakeIndices,
+  keeperWavPath,
+  MAX_KEEPER_SEGMENTS,
+  MAX_KEEPER_TAKES,
   missingKeeperWavState,
   type PendingKeeperMeta,
   parseKeeperMeta,
@@ -325,6 +330,233 @@ export async function downloadLocalKeeper(
     if (!blob) return false;
     downloadBlob(blob, filename);
     return true;
+  });
+}
+
+export type ScannedKeeperSegment = {
+  takeIndex: number;
+  segmentIndex: number;
+  wavPath: string;
+  state: "complete" | "recoverable" | "unrecoverable" | "pruned" | "reclaimed";
+  byteLength: number;
+  fileSha256?: string;
+  joinOffsetMs?: number;
+  clippingRegions?: KeeperClipRegion[];
+  clippingTruncated?: boolean;
+  plan?: KeeperRecoveryPlan;
+  reason?: string;
+};
+
+export type ParticipantKeeperScan = {
+  segments: ScannedKeeperSegment[];
+  maxTakeIndex: number;
+};
+
+/**
+ * Scan every take in OPFS for `(sessionId, participantId)` and classify each
+ * segment with its byte size and SHA-256 fingerprint.
+ */
+export async function scanParticipantKeepers(
+  sink: ByteSink,
+  sessionId: string,
+  participantId: string,
+  minLastTakeIndex = -1,
+): Promise<ParticipantKeeperScan> {
+  const takes = await keeperSessionTakeIndices(
+    sink,
+    sessionId,
+    minLastTakeIndex,
+  );
+  const segments: ScannedKeeperSegment[] = [];
+  let maxTakeIndex = minLastTakeIndex;
+  for (const takeIndex of takes) {
+    const count = Math.min(
+      await sink.nextSegmentIndex(sessionId, takeIndex, participantId),
+      MAX_KEEPER_SEGMENTS,
+    );
+    if (count > 0 && takeIndex > maxTakeIndex) {
+      maxTakeIndex = takeIndex;
+    }
+    for (let segmentIndex = 0; segmentIndex < count; segmentIndex += 1) {
+      const wavPath = keeperWavPath({
+        sessionId,
+        takeIndex,
+        participantId,
+        segmentIndex,
+      });
+      const status = await inspectKeeperRecovery(sink, wavPath, {
+        inspectPending: true,
+      });
+      if (status.kind === "pruned") {
+        segments.push({
+          takeIndex,
+          segmentIndex,
+          wavPath,
+          state: "pruned",
+          byteLength: 0,
+        });
+        continue;
+      }
+      if (status.kind === "complete") {
+        const meta = parseKeeperMeta(await sink.read(keeperMetaPath(wavPath)));
+        const blob = await keeperBlob(sink, wavPath);
+        if (!blob) {
+          segments.push({
+            takeIndex,
+            segmentIndex,
+            wavPath,
+            state: "reclaimed",
+            byteLength: meta?.byteLength ?? 0,
+            fileSha256: meta?.fileSha256,
+            joinOffsetMs: status.joinOffsetMs,
+          });
+          continue;
+        }
+        segments.push({
+          takeIndex,
+          segmentIndex,
+          wavPath,
+          state: "complete",
+          byteLength: blob.size,
+          fileSha256: meta?.fileSha256,
+          joinOffsetMs: status.joinOffsetMs,
+          clippingRegions: status.clippingRegions,
+          clippingTruncated: status.clippingTruncated,
+        });
+        continue;
+      }
+      if (status.kind === "recoverable") {
+        segments.push({
+          takeIndex,
+          segmentIndex,
+          wavPath,
+          state: "recoverable",
+          byteLength: PCM_WAV_HEADER_BYTES + status.plan.pcmBytes,
+          plan: status.plan,
+        });
+        continue;
+      }
+      if (status.kind === "unrecoverable") {
+        const blob = await keeperBlob(sink, wavPath);
+        segments.push({
+          takeIndex,
+          segmentIndex,
+          wavPath,
+          state: "unrecoverable",
+          byteLength: blob?.size ?? 0,
+          reason: status.reason,
+        });
+      }
+    }
+  }
+  return { segments, maxTakeIndex };
+}
+
+export type UnsentOriginKeeperFile = {
+  sessionId: string;
+  takeIndex: number;
+  participantId: string;
+  segmentIndex: number;
+  wavPath: string;
+  byteLength: number;
+  complete: boolean;
+};
+
+/**
+ * Scan every session directory under OPFS `Sharecut Recordings/` for any local
+ * unsent `.wav` files (used when an expired/ended `/rec/<token>` link opens
+ * without a live session snapshot).
+ */
+export async function scanAllOriginKeepers(
+  sink: ByteSink,
+): Promise<UnsentOriginKeeperFile[]> {
+  if (!sink.entries) return [];
+  const files: UnsentOriginKeeperFile[] = [];
+  for await (const sessionEntry of sink.entries(KEEPER_OPFS_ROOT)) {
+    if (
+      sessionEntry.kind !== "directory" ||
+      sessionEntry.name.startsWith(".")
+    ) {
+      continue;
+    }
+    const sessionId = sessionEntry.name;
+    const sessionPath = `${KEEPER_OPFS_ROOT}/${sessionId}`;
+    for await (const takeEntry of sink.entries(sessionPath)) {
+      if (takeEntry.kind !== "directory" || !/^\d+$/.test(takeEntry.name)) {
+        continue;
+      }
+      const takeIndex = Number(takeEntry.name);
+      if (takeIndex < 0 || takeIndex >= MAX_KEEPER_TAKES) continue;
+      const takePath = `${sessionPath}/${takeEntry.name}`;
+      for await (const participantEntry of sink.entries(takePath)) {
+        if (participantEntry.kind !== "directory") continue;
+        const participantId = participantEntry.name;
+        const participantPath = `${takePath}/${participantId}`;
+        for await (const entry of sink.entries(participantPath)) {
+          if (entry.kind !== "file" || !/^\d+\.wav$/i.test(entry.name)) {
+            continue;
+          }
+          const segmentIndex = keeperSegmentIndex(entry.name);
+          if (
+            segmentIndex === null ||
+            segmentIndex < 0 ||
+            segmentIndex >= MAX_KEEPER_SEGMENTS
+          ) {
+            continue;
+          }
+          const wavPath = `${participantPath}/${entry.name}`;
+          const blob = await keeperBlob(sink, wavPath);
+          if (!blob || blob.size === 0) continue;
+          const complete = keeperMetaComplete(
+            await sink.read(keeperMetaPath(wavPath)),
+          );
+          files.push({
+            sessionId,
+            takeIndex,
+            participantId,
+            segmentIndex,
+            wavPath,
+            byteLength: blob.size,
+            complete,
+          });
+        }
+      }
+    }
+  }
+  return files.sort(
+    (a, b) =>
+      a.sessionId.localeCompare(b.sessionId) ||
+      a.takeIndex - b.takeIndex ||
+      a.participantId.localeCompare(b.participantId) ||
+      a.segmentIndex - b.segmentIndex,
+  );
+}
+
+/** Export any unsent local WAVs discovered across sessions on this origin. */
+export async function downloadOriginKeepers(
+  sink: ByteSink,
+  files: readonly UnsentOriginKeeperFile[],
+): Promise<void> {
+  return withReclaimHeld(sink, async () => {
+    const entries: Array<{ filename: string; data: Blob }> = [];
+    for (const file of files) {
+      const blob = await keeperBlob(sink, file.wavPath);
+      if (!blob) continue;
+      const suffix = file.complete ? "" : "-partial";
+      entries.push({
+        filename: `full-quality-take-${file.takeIndex + 1}-segment-${file.segmentIndex + 1}${suffix}.wav`,
+        data: blob,
+      });
+    }
+    if (entries.length === 0) {
+      throw new Error("No full-quality recording is available to download.");
+    }
+    if (entries.length === 1 && entries[0]) {
+      downloadBlob(entries[0].data, entries[0].filename);
+      return;
+    }
+    const archive = await makeKeeperArchive(entries);
+    downloadBlob(archive, "full-quality-recordings.zip");
   });
 }
 

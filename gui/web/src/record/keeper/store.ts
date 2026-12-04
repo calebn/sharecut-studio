@@ -281,6 +281,34 @@ export type KeeperSegmentRef = {
   wavPath: string;
 };
 
+/** All take indices present in OPFS for a session, unioned with `0..minLastTakeIndex`. */
+export async function keeperSessionTakeIndices(
+  sink: ByteSink,
+  sessionId: string,
+  minLastTakeIndex = -1,
+): Promise<number[]> {
+  const takes = new Set<number>();
+  const boundedMin = Math.min(minLastTakeIndex, MAX_KEEPER_TAKES - 1);
+  for (let takeIndex = 0; takeIndex <= boundedMin; takeIndex += 1) {
+    takes.add(takeIndex);
+  }
+  if (sink.entries) {
+    const sessionPrefix = `${KEEPER_OPFS_ROOT}/${assertSafePart(sessionId)}`;
+    for await (const entry of sink.entries(sessionPrefix)) {
+      if (entry.kind !== "directory" || !/^\d+$/.test(entry.name)) continue;
+      const takeIndex = Number(entry.name);
+      if (
+        Number.isInteger(takeIndex) &&
+        takeIndex >= 0 &&
+        takeIndex < MAX_KEEPER_TAKES
+      ) {
+        takes.add(takeIndex);
+      }
+    }
+  }
+  return [...takes].sort((a, b) => a - b);
+}
+
 /** Every keeper segment path for one participant, bounded by the MAX_* caps. */
 export async function* keeperSegmentPaths(
   sink: ByteSink,
@@ -466,7 +494,10 @@ export class MemorySink implements ByteSink {
 }
 
 export async function createOpfsSink(
-  options: { syncWriter?: SyncWriterClient | null } = {},
+  options: {
+    syncWriter?: SyncWriterClient | null;
+    verifyWritable?: boolean;
+  } = {},
 ): Promise<ByteSink> {
   const syncWriter =
     options.syncWriter === undefined
@@ -477,7 +508,9 @@ export async function createOpfsSink(
     throw new OpfsUnavailableError();
   }
   const root = await storage.getDirectory();
-  await assertOpfsWritable(root);
+  if (options.verifyWritable !== false) {
+    await assertOpfsWritable(root);
+  }
   const sink: ByteSink = {
     deletionLockName: "sharecut-keeper-deletion",
     async *entries(path) {

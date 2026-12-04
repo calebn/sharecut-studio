@@ -1,6 +1,11 @@
 import { useEffect, useRef } from "react";
 import { Cover, type CoverProps } from "../system/Cover";
 
+export type GuestCoverRecoveryNotice = {
+  heading: string;
+  detail: string;
+};
+
 /**
  * Owns `<main>`; the Cover is its one section. `status` says how the last
  * save or recovery went, in a polite status line under the Cover's text.
@@ -10,11 +15,14 @@ import { Cover, type CoverProps } from "../system/Cover";
 export function GuestCovers({
   cover,
   status,
+  recoveryNotice,
   onOnline,
   onlineMissed,
 }: {
   cover: CoverProps;
   status?: string | null;
+  /** Persistent recovery notice shown on ended links with unsent local audio. */
+  recoveryNotice?: GuestCoverRecoveryNotice | null;
   /** Called once when the browser reports it is back online. Absent: no listener. */
   onOnline?: () => void;
   /** True when the browser came back online while the last attempt was still running. */
@@ -36,20 +44,27 @@ export function GuestCovers({
     window.addEventListener("online", onOnline, { once: true });
     return () => window.removeEventListener("online", onOnline);
   }, [onOnline, onlineMissed]);
+  const extra =
+    recoveryNotice || status ? (
+      <>
+        {recoveryNotice ? (
+          <div className="sys-cover-recovery">
+            <h2 className="sys-cover-recovery-title">
+              {recoveryNotice.heading}
+            </h2>
+            <p className="sys-cover-recovery-text">{recoveryNotice.detail}</p>
+          </div>
+        ) : null}
+        {status ? (
+          <p className="sys-cover-text" role="status">
+            {status}
+          </p>
+        ) : null}
+      </>
+    ) : undefined;
   return (
     <main>
-      <Cover
-        {...cover}
-        headingLevel="h1"
-        titleRef={titleRef}
-        extra={
-          status ? (
-            <p className="sys-cover-text" role="status">
-              {status}
-            </p>
-          ) : undefined
-        }
-      />
+      <Cover {...cover} headingLevel="h1" titleRef={titleRef} extra={extra} />
     </main>
   );
 }
