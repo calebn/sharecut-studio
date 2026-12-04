@@ -403,6 +403,55 @@ def test_cancel_during_the_fallback_is_honoured_while_the_hub_is_paused(
         pass
 
 
+def test_cancel_during_the_size_lookup_keeps_the_lease_until_the_probe_exits(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import threading
+
+    import huggingface_hub
+
+    caller = threading.current_thread()
+    started, release, finished = threading.Event(), threading.Event(), threading.Event()
+    cancelled = CancelledProgress("cancel while reading size")
+
+    def paused_probe(*_args: object) -> int:
+        started.set()
+        try:
+            assert release.wait(5.0), "the caller did not cancel while the size lookup was pending"
+            return 100
+        finally:
+            finished.set()
+
+    def unexpected_transfer(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("the cancelled install must not start a file transfer")
+
+    def cancel(progress: DownloadProgress) -> None:
+        assert started.wait(5.0)
+        assert threading.current_thread() is caller
+        assert progress == DownloadProgress(0, None)
+        raise cancelled
+
+    monkeypatch.setattr(model_manifest, "_dry_run_total", paused_probe)
+    monkeypatch.setattr(model_manifest, "_child_allowed", lambda: True)
+    monkeypatch.setattr(model_manifest, "_run_child", unexpected_transfer)
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", unexpected_transfer)
+
+    pin = _payload_pin()
+    cache = tmp_path / "hub"
+    contender = model_manifest._snapshot_download_lock(pin, cache)
+    try:
+        with pytest.raises(CancelledProgress) as raised:
+            download_pinned_snapshot(pin, cache, on_progress=cancel)
+        assert raised.value is cancelled
+        assert not finished.is_set()
+        with pytest.raises(Timeout), contender.acquire(timeout=0):
+            pass
+    finally:
+        release.set()
+    with contender.acquire(timeout=5.0):
+        assert finished.is_set()
+
+
 def test_waiting_for_the_same_cache_and_repo_is_cancellable(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
