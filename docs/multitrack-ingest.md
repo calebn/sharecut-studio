@@ -46,6 +46,10 @@ retain saved local choices through source pinning and reopening.
 
 After `transcribe_tracks`, the default-on **`align_tracks`** step places dialogue clips on one session clock (bleed phrase Δt, else own-speech/VAD gaps; N speakers). **`require_align_accept`** gates later steps until listen/`podcast align done` (or unattended waive; never for moves above `align.large_move_sec`). Equal-length and manifest-pinned stems are locked (`hold`/`manual`) unless `align.realign`. Uncheck Align in the Pipeline pane when files are not one conversation. The accept sidecar `artifacts/align_accept_status.json` is a `edits/review_gate.ReviewGate` (`ALIGN_GATE` in `edits/align_accept_status.py`), the same gate transcript refine uses; the align module adds only the plan-digest, accepted-drift and unattended-findings policy. See [pipeline.md](pipeline.md) and skill **podcast-align-audio**.
 
+When an existing timing map keeps an estimated move from being applied, the step
+lists the clip as kept. The alignment artifact records the plan's offset and the
+clip's resulting relative drift for review and export checks.
+
 ### Recorder latency from bleed
 
 #### Decision: Shift a lane only when its direct track trails its own bleed
