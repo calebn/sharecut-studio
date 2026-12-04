@@ -196,8 +196,14 @@ def _detect_partial_conflict(
     timeline_s: float,
     duration_s: float,
     target_track_id: str,
+    existing_clip_ids: Collection[str] | None = None,
 ) -> Literal["none", "duplicate", "partial_already_placed"]:
-    same_source_clips = [c for c in project.clips if c.source_id == source_id]
+    pool = (
+        project.clips
+        if existing_clip_ids is None
+        else [c for c in project.clips if c.id in existing_clip_ids]
+    )
+    same_source_clips = [c for c in pool if c.source_id == source_id]
     if same_source_clips:
         src = project.source_by_id(source_id)
         if len(same_source_clips) > 1:
@@ -227,7 +233,7 @@ def _detect_partial_conflict(
             return "partial_already_placed"
         return "none"
     prefix_tp = f"{record_source_prefix(session_id)}{take_index}-{participant_id}-"
-    prior_clips = [c for c in project.clips if (c.source_id or "").startswith(prefix_tp)]
+    prior_clips = [c for c in pool if (c.source_id or "").startswith(prefix_tp)]
     if not prior_clips:
         return "none"
     source_counts: dict[str, int] = {}
@@ -1140,6 +1146,7 @@ class RecordLandingService:
 
         def mutate(project: EpisodeProject) -> LandMutation:
             landed_before = session_landed_before(project, self.session_id)
+            initial_clip_ids = {c.id for c in project.clips}
             landed_clips: list[dict[str, Any]] = []
             staged_takes: list[dict[str, Any]] = []
             accepted: list[dict[str, Any]] = []
@@ -1232,6 +1239,7 @@ class RecordLandingService:
                         timeline_s=float(item["timeline_s"]),
                         duration_s=float(item["duration_s"]),
                         target_track_id=track_id,
+                        existing_clip_ids=initial_clip_ids,
                     )
                 )
                 if conflict == "duplicate":
@@ -1743,8 +1751,12 @@ class RecordLandingService:
     def _track_matches(
         self, project: EpisodeProject, snap: RecordSnapshot | None = None
     ) -> Mapping[str, TrackMatch]:
-        loaded_snap, choices = self._snapshot_and_choices()
-        resolved_snap = snap or loaded_snap
+        if snap is not None and not hasattr(self, "workspace"):
+            choices = self._room.track_choices()
+            resolved_snap = snap
+        else:
+            loaded_snap, choices = self._snapshot_and_choices()
+            resolved_snap = snap or loaded_snap
         return dict(
             resolve_session_tracks(project, self.session_id, resolved_snap.participants, choices)
         )

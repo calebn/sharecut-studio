@@ -88,8 +88,9 @@ _LIVE_RECORD_ROLES = frozenset({RECORD_ROLE_GUEST, RECORD_ROLE_PRODUCER})
 
 
 def is_live_record_role(role: object) -> bool:
-    """True for live-room roles (guest or producer); False for scoped recovery links."""
-    return str(role or "").strip().lower() in _LIVE_RECORD_ROLES
+    """True for live-room record roles (including legacy/untyped rows); False for recovery links."""
+    key = str(role or "").strip().lower()
+    return not key or key in _LIVE_RECORD_ROLES
 
 
 def is_recovery_record_role(role: object) -> bool:
