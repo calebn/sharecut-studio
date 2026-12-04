@@ -1004,6 +1004,18 @@ def _duplicated_source_workspace(root, *, second_regions=()):
     return _workspace(root, clips=clips, sources=sources)
 
 
+def test_off_speaker_mute_abutting_a_prior_mute_on_another_clip_is_history_only(
+    tmp_path, monkeypatch
+):
+    ws = _duplicated_source_workspace(tmp_path)
+    assert _off_speaker(ws, monkeypatch, (5, 5.5))["applied_count"] == 1
+    assert _off_speaker(ws, monkeypatch, (1, 2))["applied_count"] == 1
+
+    assert _states(ws)[-1] == "history_only"
+    by_id = {c.id: c for c in load_project(ws.path).clips}
+    assert [(r.start_s, r.end_s) for r in by_id["two"].off_speaker_mute_regions] == [(2, 2.5)]
+
+
 def test_batch_exactness_does_not_depend_on_clip_order(tmp_path):
     ws = _duplicated_source_workspace(tmp_path)
     svc = EditService(ws)

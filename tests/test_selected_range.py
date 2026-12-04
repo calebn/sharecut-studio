@@ -911,6 +911,25 @@ def cut_targets(project, targets, action_id="batch"):
     )
 
 
+def test_batch_materializes_shared_implicit_clip_once(minimal_project):
+    from podcast_mcp.models import MediaAsset
+
+    project = ProjectWorkspace.open(minimal_project).project
+    project.tracks = [
+        Track(id="a", label="a", media=MediaAsset(path="raw/host.wav", duration_sec=5))
+    ]
+    assert not project.clips
+    cut_targets(
+        project,
+        [
+            target(project, ((1, 2),), ("a",)),
+            target(project, ((3, 4),), ("a",)),
+        ],
+    )
+    assert spans(project, "a") == [(0, 1, 0), (2, 3, 2), (4, 5, 4)]
+    assert len(project.editorial.edit_log) == 2
+
+
 @pytest.mark.parametrize(
     "first_tracks, second_tracks",
     [(("a",), ("a",)), (("a",), ("a", "b")), (("a", "b"), ("b",))],

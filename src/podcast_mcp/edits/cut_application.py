@@ -1819,21 +1819,20 @@ def _touches_region(
     return any(spans_touch(r.start_s, r.end_s, start, end) for r in regions)
 
 
+_PriorMute = tuple[str, Sequence[ClipMuteRegion | ClipOffSpeakerMuteRegion]]
+
+
 def _same_source_neighbour_holds(
-    project: EpisodeProject, clip: Clip, start: float, end: float, off_speaker: bool
+    neighbours: Iterable[_PriorMute], clip_id: str, start: float, end: float
 ) -> bool:
     """True when another clip of this recording on the track already mutes near the span.
 
     Restore takes the span back from every clip of the recording, so such a region would go too.
     """
     return any(
-        _touches_region(
-            other.off_speaker_mute_regions if off_speaker else other.mute_regions, start, end
-        )
-        for other in project.clips
-        if other.id != clip.id
-        and other.track_id == clip.track_id
-        and other.source_id == clip.source_id
+        _touches_region(regions, start, end)
+        for other_id, regions in neighbours
+        if other_id != clip_id
     )
 
 
@@ -1859,6 +1858,15 @@ def _range_candidate(
             timeline_duration_sec(project),
             max(c.timeline_end for _edit, target in plans for c in target.clips),
         )
+    off_speaker = mute_ownership is MuteOwnership.OFF_SPEAKER
+    prior_mutes: dict[tuple[str, str | None], list[_PriorMute]] = {}
+    if any(edit.type == EditDecisionType.MUTE for edit, _target in plans):
+        for other in published.clips:
+            regions = other.off_speaker_mute_regions if off_speaker else other.mute_regions
+            if regions:
+                prior_mutes.setdefault((other.track_id, other.source_id), []).append(
+                    (other.id, regions)
+                )
     operations: dict[str, list[tuple[str, EditDecisionType, RangeInterval]]] = {}
     # An edit whose write Restore could not take back exactly stays a history-only record.
     written: dict[str, dict[tuple[str, str | None, int, int], UnmuteSpan]] = {}
@@ -1866,11 +1874,13 @@ def _range_candidate(
     # Mutes this batch already wrote, as (edit id, clip id, track, source, off_speaker, start, end).
     batch_writes: list[tuple[str, str, str, str | None, bool, float, float]] = []
     track_ids: set[str] = set()
+    clip_ids = {clip.id for clip in project.clips}
     for edit, target in plans:
         track_ids.update(c.track_id for c in target.clips)
         for clip in target.clips:
-            if not any(c.id == clip.id for c in project.clips):
+            if clip.id not in clip_ids:
                 project.clips.append(clip.model_copy(deep=True))
+                clip_ids.add(clip.id)
             operations.setdefault(clip.id, []).extend(
                 (edit.id, edit.type, interval) for interval in target.intervals
             )
@@ -1894,7 +1904,6 @@ def _range_candidate(
                 if b <= a:
                     continue
                 if action == EditDecisionType.MUTE:
-                    off_speaker = mute_ownership is MuteOwnership.OFF_SPEAKER
                     mute_regions: Sequence[ClipMuteRegion | ClipOffSpeakerMuteRegion]
                     if off_speaker:
                         mute_regions = off_speaker_source_regions(clip, a, b)
@@ -1920,7 +1929,10 @@ def _range_candidate(
                             wrote
                             and not _touches_region(same_list_before, start_s, end_s)
                             and not _same_source_neighbour_holds(
-                                published, clip, start_s, end_s, off_speaker
+                                prior_mutes.get((clip.track_id, clip.source_id), ()),
+                                clip.id,
+                                start_s,
+                                end_s,
                             )
                         )
                         if wrote:
