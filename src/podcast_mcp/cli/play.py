@@ -113,7 +113,7 @@ def play_context_cmd(
     detail: str = typer.Option(
         "summary",
         "--detail",
-        help="summary | full | visual (visual adds waveform/spectrogram PNGs)",
+        help="summary | full | visual (visual adds per-lane PNGs and a shared dialogue waveform)",
     ),
 ) -> None:
     """Show dialogue captions, cue placements, clip skew, and stem freshness for a timeline window.

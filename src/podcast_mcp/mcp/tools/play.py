@@ -175,8 +175,8 @@ def audition_context_tool(
     windowed hum/clip hypotheses. ``full`` expands edit/comment payloads and
     adds ``tracks[].speech_activity`` (32 ms levels and detected speech from fresh stems).
     ``edits.pending[].cut_edges`` gives pending cut placements and nearby audio evidence.
-    ``visual`` adds waveform/spectrogram PNGs and placed word boundaries. Returns
-    ``audition_context.v2`` (typed hypotheses, suggested_listen, explicit clocks).
+    ``visual`` adds per-lane waveform/spectrogram PNGs, placed word boundaries, and a shared
+    dialogue waveform. Returns ``audition_context.v2`` with explicit clocks and suggested listens.
     ``auxiliary_tracks`` lists music and sound-effect placements in the window.
     Each dialogue track carries a ``prosody`` window (pitch, rate, energy, prominent
     words, phrase boundaries) read from the pipeline's cached profile

@@ -65,6 +65,14 @@ What to look for:
 - **A hard flat ceiling at the very top of the plot for long stretches** — clipping;
   cross-check with `astats.peak_count`/`flat_factor` from the same window.
 
+The host visual `combined_waveform` stacks up to four full-window dialogue
+waveforms on that same timeline axis. Composition reuses the already extracted
+waveforms. The lane header distinguishes a fresh stem, raw source, and
+unavailable full-window audio. Purple shading tracks the saved off-speaker
+mute envelope on its fresh-stem placement, outside saved Bleed Restore choices.
+The saved envelope can include fades and overlap other audio. Use clip bleed
+inspection to review late transcript-gate reductions separately.
+
 ## Objective health stats (`FFmpegEngine.astats`)
 
 Parses FFmpeg's `astats` filter on the file's first audio stream (`-map 0:a:0`), the one the render plays (#2131). Each field uses the last exact label across channel and `Overall` output. This retains fields FFmpeg prints only in a channel section, such as `Crest factor`.

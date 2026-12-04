@@ -3,12 +3,18 @@ from __future__ import annotations
 import logging
 import shutil
 import tempfile
+from collections.abc import Sequence
 from contextlib import ExitStack
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from podcast_mcp.engines import render_clock
-from podcast_mcp.engines.audition_plot import annotate_plot, png_dimensions
+from podcast_mcp.engines.audition_plot import (
+    WaveformPanel,
+    annotate_plot,
+    png_dimensions,
+    stacked_plot_graph,
+)
 from podcast_mcp.engines.ffmpeg import runtime
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.coded_error import CodedValueError
@@ -227,6 +233,43 @@ class DiagnosticsMixin:
             render_clock.spawn_or_too_long(runtime.run, cmd, check=True, capture_output=True)
         return output_png
 
+    def render_combined_waveform(
+        self: FFmpegSelf,
+        panels: Sequence[WaveformPanel],
+        marks: list[dict[str, Any]],
+        output_png: Path,
+        *,
+        window_start: float,
+        window_end: float,
+    ) -> Path:
+        """Stack staged, clock-aligned panels and publish one labeled linear-time PNG."""
+        images = [panel.path for panel in panels if panel.path is not None]
+        dimensions = {png_dimensions(path) for path in images}
+        if len(dimensions) != 1:
+            raise CodedValueError("Waveform panels differ in size", code="invalid_plot_png")
+        ((width, height),) = dimensions
+        annotation = annotate_plot(width, marks, window_start, window_end, panels=panels)
+        graph, expected_height = stacked_plot_graph(panels, width, height, annotation)
+        with ExitStack() as scratch:
+            directory = Path(
+                scratch.enter_context(
+                    tempfile.TemporaryDirectory(prefix=".audition-", dir=output_png.parent)
+                )
+            )
+            labels, staged_png = directory / "labels.xbin", directory / "waveform.png"
+            labels.write_bytes(annotation.xbin_rows)
+            argv = [self.ffmpeg, "-y", *_VISUAL_DIAGNOSTIC_THREAD_ARGS]
+            for path in images:
+                argv.extend(("-i", str(path)))
+            argv.extend(("-f", "xbin", "-linespeed", "1000000", "-i", str(labels)))
+            argv.extend(render_clock.filter_complex_args(graph, scratch))
+            argv.extend(("-map", "[out]", "-frames:v", "1", str(staged_png)))
+            render_clock.spawn_or_too_long(runtime.run, argv, check=True, capture_output=True)
+            if png_dimensions(staged_png) != (width, expected_height):
+                raise CodedValueError("Incomplete combined waveform", code="invalid_plot_png")
+            publish_completed_file(staged_png, output_png)
+        return output_png
+
     def _listed_names(self: FFmpegSelf, flag: str) -> set[str] | None:
         """Names from ``ffmpeg -hide_banner <flag>`` (``-filters``, ``-encoders``, ``-muxers``).
 
@@ -339,7 +382,7 @@ class DiagnosticsMixin:
         ) as temporary_dir:
             footer = Path(temporary_dir) / "footer.xbin"
             tmp = Path(temporary_dir) / "plot.png"
-            footer.write_bytes(annotation.footer)
+            footer.write_bytes(annotation.xbin_rows)
             cmd = [
                 self.ffmpeg,
                 "-y",

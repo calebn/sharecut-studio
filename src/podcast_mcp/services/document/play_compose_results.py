@@ -14,6 +14,7 @@ from typing import Any, Literal, NotRequired
 from typing_extensions import TypedDict
 
 from podcast_mcp.edits.audition_cut_edges import AuditionCutEdges
+from podcast_mcp.edits.audition_waveform import CombinedWaveform
 from podcast_mcp.engines.stem_activity import SpeechActivity
 from podcast_mcp.services.document.analysis_report_results import FfmpegAstats, MainsHum
 
@@ -410,6 +411,7 @@ class AuditionContextReport(TypedDict):
     prosody_notes: list[str]
     speaker_roles: NotRequired[dict[str, AuditionSpeakerRoleWire]]
     visuals: NotRequired[list[AuditionVisualWire]]
+    combined_waveform: NotRequired[CombinedWaveform]
 
 
 class ProsodyOverlayThirdWire(TypedDict):

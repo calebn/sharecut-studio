@@ -22,7 +22,7 @@ from podcast_mcp.engines.audio_audit import (
 )
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.lane_words import requested_word_keys, transcript_word_key, word_key
-from podcast_mcp.engines.play_audit import stem_is_fresh
+from podcast_mcp.engines.play_audit import fresh_stem_hash, stem_hash_matches
 from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.engines.reconciliation_state import mark_reconciliation_fresh
 from podcast_mcp.engines.session_timeline import SessionTimeline, clip_source_to_timeline_shift
@@ -105,7 +105,7 @@ class _WindowExtract:
     start_sec: float
     end_sec: float
     revision: FileRevision | None = None
-    source_id: str | None = None
+    stem_hash: str | None = None
 
 
 def _explicit_window_extract(
@@ -143,9 +143,7 @@ def _explicit_window_extract(
         revision = file_revision(path)
     except FileNotFoundError:
         raise DiagnosticsWindowError("no fresh stem or source media for windowed DSP") from None
-    return _WindowExtract(
-        path, start_sec - shift, end_sec - shift, revision, source_id=first.clip.source_id
-    )
+    return _WindowExtract(path, start_sec - shift, end_sec - shift, revision)
 
 
 def _window_extract_spec(
@@ -159,8 +157,8 @@ def _window_extract_spec(
     """Select actual audio and its file-clock bounds for one diagnostic window."""
     stem = _processed_track_path(project, track_id)
     revision = file_revision(stem) if stem is not None else None
-    if stem is not None and stem_is_fresh(project, track_id, defaults=defaults):
-        return _WindowExtract(stem, start_sec, end_sec, revision)
+    if stem is not None and (stem_hash := fresh_stem_hash(project, track_id, defaults=defaults)):
+        return _WindowExtract(stem, start_sec, end_sec, revision, stem_hash=stem_hash)
 
     if any(c.track_id == track_id for c in project.clips):
         return _explicit_window_extract(project, track_id, start_sec, end_sec)
@@ -239,7 +237,10 @@ def audio_diagnostics_report(
             eng.extract_segment(extract.path, tmp_segment, extract.start_sec, extract.end_sec)
             analysis_path = tmp_segment
             if prove_window_clock:
-                clock_proven = _window_clock_proven(extract, tmp_segment)
+                clock_proven = _window_clock_proven(extract, tmp_segment) and (
+                    extract.stem_hash is None
+                    or stem_hash_matches(project, track_id, extract.stem_hash)
+                )
         if pngs:
             plot_dir = stage_plots(out_dir) if stage_plots else out_dir
             eng.render_spectrogram(
@@ -259,7 +260,7 @@ def audio_diagnostics_report(
     }
     if prove_window_clock and extract is not None:
         out["_window_clock_proven"] = clock_proven
-        out["_window_source_id"] = extract.source_id
+        out["_window_fresh_stem"] = extract.stem_hash is not None
     if pngs:
         out["spectrogram_png"] = str(spectrogram_png)
         out["waveform_png"] = str(waveform_png)

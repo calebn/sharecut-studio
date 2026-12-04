@@ -46,7 +46,8 @@ speech from the fresh dialogue stems. Listen to the export preview before approv
 If you stage a cut while preparing the clip, inspect its `cut_edges` in the same
 host report to find where to listen around the selected timeline edges.
 Use `detail="visual"` to see where the placed transcript words begin and end in
-the candidate window, including when only part of a word survives a cut.
+the candidate window, including when only part of a word survives a cut. The
+combined waveform lets you inspect dialogue overlap in that same window.
 
 ## Skill
 

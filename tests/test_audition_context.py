@@ -6,16 +6,21 @@ from shutil import copyfile
 from struct import unpack
 from threading import Barrier, Lock
 
+import numpy as np
 import pytest
 
 from ffmpeg_in_process_support import desktop_ffmpeg
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits import audition_context
 from podcast_mcp.edits.audition_context import build_audition_context
+from podcast_mcp.engines.audition_plot import png_dimensions
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.play_audit import write_stem_hash
+from podcast_mcp.engines.timeline_render import render_track_from_timeline
 from podcast_mcp.models import (
     Clip,
+    ClipMuteRegion,
+    ClipOffSpeakerMuteRegion,
     MediaAsset,
     SourceRecording,
     Track,
@@ -26,8 +31,11 @@ from podcast_mcp.models import (
     save_project,
 )
 from podcast_mcp.models.clip_timing import ClipTiming, TimingStep
+from podcast_mcp.models.episode import ClipBleedRestore, SourceSpan
 from podcast_mcp.services.app.workspace import ProjectWorkspace
 from podcast_mcp.services.document import PlayService
+from podcast_mcp.util.hashing import sha256_file
+from podcast_mcp.util.process import run
 from podcast_mcp.util.timebase import TimelineSec
 from podcast_mcp.util.tracks import stem_path
 from podcast_mcp.util.wav import pcm_wav_header
@@ -927,6 +935,164 @@ def test_visual_word_boundaries_follow_each_played_piece_and_its_recording(
     assert boundaries["entries"][3]["x"] == pytest.approx((3 - 0.125) / (4.5 - 0.125), abs=1e-6)
     assert not any(event["text"] == "echo" for event in host["events"])
     assert not any("echo" in track["text"] for track in context["tracks"])
+
+
+@desktop_ffmpeg("decodes the atomic multi-lane PNG and checks its pixels")
+def test_combined_waveform_shares_the_clock_and_shades_only_attached_mutes(
+    minimal_project, tmp_workspace, sample_wav
+):
+    project = _two_track_project(minimal_project, sample_wav, tmp_workspace)
+    host, guest = project.tracks
+    project.clips = [
+        Clip(id="host", track_id=host.id, source_start=0, source_end=2, timeline_start=0),
+        Clip(
+            id="guest",
+            track_id=guest.id,
+            source_start=0.25,
+            source_end=1.75,
+            timeline_start=0.5,
+            mute_regions=[ClipMuteRegion(start_s=1.25, end_s=1.4)],
+            off_speaker_mute_regions=[ClipOffSpeakerMuteRegion(start_s=0.125, end_s=1)],
+            bleed_restore=ClipBleedRestore(
+                source_sha256=sha256_file(tmp_workspace / "raw/guest.wav"),
+                regions=[SourceSpan(start_s=0.5, end_s=0.75)],
+            ),
+        ),
+    ]
+    project.transcripts = [
+        Transcript(track_id=host.id, words=[TranscriptWord(text="here", start=0.75, end=0.9)]),
+        Transcript(
+            track_id=guest.id,
+            words=[
+                TranscriptWord(
+                    text="echo", start=1.05, end=1.2, suppressed=True, audibility_status="bleed"
+                )
+            ],
+        ),
+    ]
+    defaults = load_defaults()
+    for track in project.tracks:
+        stem = stem_path(project, track.id)
+        stem.parent.mkdir(parents=True, exist_ok=True)
+        render_track_from_timeline(project, track, stem, defaults)
+        write_stem_hash(project, track.id, defaults=defaults)
+
+    context = build_audition_context(project, 0.25, 1.75, detail="visual", defaults=defaults)
+
+    combined = context["combined_waveform"]
+    assert combined["lanes"] == [
+        {"track_id": "host", "label": "Host", "audio": "fresh_stem", "bleed_muted": []},
+        {
+            "track_id": "guest",
+            "label": "Guest",
+            "audio": "fresh_stem",
+            "bleed_muted": [{"start": 0.5, "end": 0.75}, {"start": 1, "end": 1.25}],
+        },
+    ]
+    plot = Path(combined["waveform_png"])
+    assert plot.parent == project.artifacts_dir() / "diagnostics"
+    assert not list(plot.parent.glob(".audition-*"))
+    width, height = png_dimensions(plot)
+    raw = run(
+        [FFmpegEngine().ffmpeg, "-i", str(plot), "-f", "rawvideo", "-pix_fmt", "rgba", "-"],
+        check=True,
+        capture_output=True,
+    ).stdout
+    pixels = np.frombuffer(raw, dtype=np.uint8).reshape((height, width, 4))
+    assert height > 400
+    above_host_wave, above_guest_wave = 30, 245
+    marker_column = round(width / 3)
+    assert pixels[above_host_wave, marker_column, 3] > 100
+    assert pixels[above_guest_wave, marker_column, 3] > 100
+    for timeline in (0.625, 1.1):
+        column = round(width * (timeline - 0.25) / 1.5)
+        assert pixels[above_host_wave, column, 3] == 0
+        assert pixels[above_guest_wave, column, 3] > 0
+    for timeline in (0.875, 1.4, 1.55):
+        column = round(width * (timeline - 0.25) / 1.5)
+        assert pixels[above_guest_wave, column, 3] == 0
+
+
+@pytest.mark.parametrize("stem_change", ["short", "hash_changed"])
+def test_combined_waveform_distinguishes_source_audio_from_unproven_stem(
+    minimal_project, tmp_workspace, sample_wav, monkeypatch, stem_change
+):
+    project = _two_track_project(minimal_project, sample_wav, tmp_workspace)
+    project.clips = [
+        Clip(id=track.id, track_id=track.id, source_start=0, source_end=4, timeline_start=0)
+        for track in project.tracks
+    ]
+    copyfile(sample_wav, tmp_workspace / "raw/guest.wav")
+    stem = stem_path(project, "guest")
+    stem.parent.mkdir(parents=True, exist_ok=True)
+    duration = 0.5 if stem_change == "short" else 1.5
+    FFmpegEngine().extract_segment(tmp_workspace / "raw/guest.wav", stem, 0, duration)
+    defaults = load_defaults()
+    write_stem_hash(project, "guest", defaults=defaults)
+
+    if stem_change == "hash_changed":
+        extract = FFmpegEngine.extract_segment
+
+        def replace_hash(self, src, *args, **kwargs):
+            result = extract(self, src, *args, **kwargs)
+            if src == stem:
+                stem.with_suffix(".hash").write_text("superseded\n")
+            return result
+
+        monkeypatch.setattr(FFmpegEngine, "extract_segment", replace_hash)
+
+    context = build_audition_context(project, 0.1, 0.8, detail="visual", defaults=defaults)
+
+    combined = context["combined_waveform"]
+    assert Path(combined["waveform_png"]).is_file()
+    assert combined["lanes"] == [
+        {"track_id": "host", "label": "Host", "audio": "source_audio", "bleed_muted": None},
+        {"track_id": "guest", "label": "Guest", "audio": "unavailable", "bleed_muted": None},
+    ]
+    guest = next(row for row in context["visuals"] if row["track_id"] == "guest")
+    assert "word_boundaries" not in guest
+    assert not any(event["kind"] == "word" for event in guest["events"])
+    assert "combined_waveform" not in build_audition_context(
+        project, 0.1, 0.8, defaults=defaults, include_dsp=False
+    )
+
+
+def test_fresh_alternate_stem_reports_the_played_transcript_marker(
+    minimal_project, tmp_workspace, sample_wav
+):
+    project = _two_track_project(minimal_project, sample_wav, tmp_workspace)
+    project.tracks = project.tracks[:1]
+    copyfile(sample_wav, tmp_workspace / "raw/take.wav")
+    project.sources = [SourceRecording(id="take", path="raw/take.wav", duration_sec=2)]
+    project.clips = [
+        Clip(
+            id="take",
+            track_id="host",
+            source_id="take",
+            source_start=0,
+            source_end=2,
+            timeline_start=0,
+        )
+    ]
+    project.transcripts = [
+        Transcript(track_id="host", words=[TranscriptWord(text="primary", start=0.2, end=0.6)]),
+        Transcript(
+            track_id="host",
+            source_id="take",
+            words=[TranscriptWord(text="alternate", start=0.2, end=0.6)],
+        ),
+    ]
+    stem = stem_path(project, "host")
+    stem.parent.mkdir(parents=True, exist_ok=True)
+    copyfile(sample_wav, stem)
+    defaults = load_defaults()
+    write_stem_hash(project, "host", defaults=defaults)
+
+    context = build_audition_context(project, 0.1, 0.8, detail="visual", defaults=defaults)
+
+    assert "combined_waveform" not in context
+    [visual] = context["visuals"]
+    assert [event["text"] for event in visual["events"] if event["kind"] == "word"] == ["alternate"]
 
 
 @pytest.mark.parametrize("has_stale_stem", [False, True])

@@ -30,6 +30,7 @@ from typing_extensions import TypedDict
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.audition_cut_edges import CutEdgeEvidence, CutTarget, pending_cut_target
+from podcast_mcp.edits.audition_waveform import CombinedWaveform, build_combined_waveform
 from podcast_mcp.edits.comments import list_comments
 from podcast_mcp.edits.join_speech import SpeechCrossing, speech_crossings_in_window
 from podcast_mcp.edits.tighten_reasons import is_acoustic_filler_reason
@@ -460,6 +461,7 @@ def build_audition_context(
             "detail must be summary, full, or visual. Pass one of those levels.",
             code="invalid_detail",
         )
+    pngs_requested = detail == "visual" if render_visual_pngs is None else render_visual_pngs
 
     speaker_roles: dict[str, Any] | None = None
     if detail in ("full", "visual"):
@@ -492,7 +494,7 @@ def build_audition_context(
             alignment_shift[tid] = _alignment_shifts(first, mid, src_mid)
         words = _words_in_source_spans(project, tid, spans)
         text = " ".join(w.text for w in words).strip()
-        if detail == "visual":
+        if detail == "visual" and not pngs_requested:
             anchors = st.anchor_source_spans(
                 tid, [(SourceSec(w.start), SourceSec(w.end)) for w in words]
             )
@@ -576,6 +578,7 @@ def build_audition_context(
             )
         )
 
+    combined_waveform = None
     with contextlib.ExitStack() as plot_scratch:
         staged_plot_dirs: dict[Path, Path] = {}
 
@@ -594,7 +597,7 @@ def build_audition_context(
                 track_ids,
                 timeline_start,
                 timeline_end,
-                pngs=detail == "visual" if render_visual_pngs is None else render_visual_pngs,
+                pngs=pngs_requested,
                 stage_plots=stage_plots if detail == "visual" else None,
                 prove_window_clock=detail == "visual",
                 defaults=defaults,
@@ -618,7 +621,7 @@ def build_audition_context(
         visuals: list[dict[str, Any]] | None = None
         if detail == "visual":
             visuals = dsp
-            _enrich_visuals(
+            combined_waveform = _enrich_visuals(
                 visuals,
                 project=project,
                 timeline=st,
@@ -629,6 +632,7 @@ def build_audition_context(
                 edits=edits,
                 hypotheses=hypotheses,
                 staged_plot_dirs=staged_plot_dirs,
+                include_combined=include_dsp and pngs_requested,
             )
 
     suggested = _build_suggested_listen(hypotheses, window, track_ids)
@@ -664,6 +668,8 @@ def build_audition_context(
         out["speaker_roles"] = speaker_roles
     if visuals is not None:
         out["visuals"] = visuals
+    if combined_waveform is not None:
+        out["combined_waveform"] = combined_waveform
     return out
 
 
@@ -1447,7 +1453,7 @@ def _diagnostics_for_tracks(
             }
             if prove_window_clock:
                 row["_window_clock_proven"] = report.get("_window_clock_proven")
-                row["_window_source_id"] = report.get("_window_source_id")
+                row["_window_fresh_stem"] = report.get("_window_fresh_stem")
             if pngs:
                 row["spectrogram_png"] = report.get("spectrogram_png")
                 row["waveform_png"] = report.get("waveform_png")
@@ -1477,8 +1483,8 @@ def _enrich_visuals(
     edits: dict[str, Any],
     hypotheses: list[dict[str, Any]],
     staged_plot_dirs: dict[Path, Path],
-) -> None:
-    from podcast_mcp.engines.ffmpeg import FFmpegEngine
+    include_combined: bool,
+) -> CombinedWaveform | None:
 
     plot = {
         "x0": 0.0,
@@ -1488,31 +1494,23 @@ def _enrich_visuals(
         "read_for": "degradation_not_asr",
     }
     pending = edits.get("pending") or []
-    eng = FFmpegEngine()
     for vis in visuals:
-        clock_proven = vis.pop("_window_clock_proven", False)
-        source_id = vis.pop("_window_source_id", None)
         if vis.get("dsp_unavailable") or vis.get("error"):
             continue
         tid = vis["track_id"]
-        boundaries = None
-        if clock_proven:
+        words = words_timeline.get(tid) or []
+        if vis.get("_window_clock_proven"):
             boundaries = _visual_word_boundaries(
                 project, timeline, tid, timeline_start, timeline_end
             )
             vis["word_boundaries"] = boundaries
-        words = words_timeline.get(tid) or []
-        if source_id is not None:
-            words = (
-                [
-                    _VisualWord(TimelineSec(word["t"]), word["text"], TimelineSec(word["t_end"]))
-                    for word in boundaries["entries"]
-                    if not word["suppressed"]
-                ]
-                if boundaries is not None
-                else []
-            )
-        events = build_visual_events(
+            words = [
+                _VisualWord(TimelineSec(word["t"]), word["text"], TimelineSec(word["t_end"]))
+                for word in boundaries["entries"]
+                if not word["suppressed"]
+            ]
+        vis["plot"] = plot
+        vis["events"] = build_visual_events(
             track_id=tid,
             window_start=timeline_start,
             window_end=timeline_end,
@@ -1521,9 +1519,30 @@ def _enrich_visuals(
             pending_edits=pending,
             hypotheses=hypotheses,
         )
-        vis["plot"] = plot
-        vis["events"] = events
-        marks = _burn_marks(events)
+    combined = (
+        build_combined_waveform(
+            project, timeline, visuals, staged_plot_dirs, _burn_marks, timeline_start, timeline_end
+        )
+        if include_combined
+        else None
+    )
+    _publish_visuals(visuals, timeline_start, timeline_end, staged_plot_dirs)
+    return combined
+
+
+def _publish_visuals(
+    visuals: list[dict[str, Any]],
+    timeline_start: float,
+    timeline_end: float,
+    staged_plot_dirs: dict[Path, Path],
+) -> None:
+    from podcast_mcp.engines.ffmpeg import FFmpegEngine
+
+    eng = FFmpegEngine()
+    for vis in visuals:
+        vis.pop("_window_clock_proven", None)
+        vis.pop("_window_fresh_stem", None)
+        marks = _burn_marks(vis.get("events") or ())
         for key in ("spectrogram_png", "waveform_png"):
             png = vis.get(key)
             if not png:

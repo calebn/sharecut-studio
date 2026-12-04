@@ -175,6 +175,9 @@ def test_share_audition_context_mcp_urls_and_image(
         "podcast_mcp.edits.audition_context._visual_word_boundaries", unexpected_activity
     )
     monkeypatch.setattr("podcast_mcp.edits.audition_context.CutEdgeEvidence", unexpected_activity)
+    monkeypatch.setattr(
+        "podcast_mcp.edits.audition_context.build_combined_waveform", unexpected_activity
+    )
     info = share_audition_context_info(token, start=0.2, end=1.5, visual=True)
     dumped = json.dumps(info)
     assert "/Users/" not in dumped
@@ -185,6 +188,7 @@ def test_share_audition_context_mcp_urls_and_image(
     assert "astats" not in info["visuals"][0]
     assert "hum" not in info["visuals"][0]
     assert "word_boundaries" not in info["visuals"][0]
+    assert "combined_waveform" not in info
     [pending] = info["edits"]["pending"]
     assert pending["id"] == "review-cut"
     assert "cut_edges" not in pending
@@ -205,6 +209,7 @@ def test_share_audition_context_mcp_urls_and_image(
     payload = json.loads(called["result"]["content"][0]["text"])
     assert "word_boundaries" not in payload["visuals"][0]
     assert "auxiliary_tracks" not in payload
+    assert "combined_waveform" not in payload
     assert payload["detail"] == "visual"
     assert "speech_activity" not in payload["tracks"][0]
     assert payload["edits"]["pending"] == [pending]
