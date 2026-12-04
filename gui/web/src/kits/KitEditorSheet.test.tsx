@@ -151,6 +151,7 @@ describe("KitEditorSheet", () => {
     const name = within(dialog).getByLabelText("Name");
     await user.type(name, "Weekly");
     fireEvent.keyDown(name, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(name, { key: "Enter", keyCode: 229 });
     expect(name).toHaveAccessibleDescription("Saves a new kit.");
     await user.keyboard("{Enter}");
 

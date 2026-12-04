@@ -14,6 +14,7 @@ import type {
   SegmentRow,
 } from "../api";
 import { useViewportClass } from "../hooks/useViewportClass";
+import { isImeKey } from "../system/imeKey";
 import { Sheet } from "../system/Sheet";
 import { Button, Field, InlineError } from "../ui";
 import { KitEntryRow } from "./KitEntryRow";
@@ -85,6 +86,7 @@ export function KitEditorSheet({
   const [draft, dispatch] = useReducer(draftReducer, EMPTY_DRAFT);
   const [name, setName] = useState("");
   const [touched, setTouched] = useState(false);
+  const [attemptedEmptySave, setAttemptedEmptySave] = useState(false);
   const [wasOpen, setWasOpen] = useState(open);
   // Spoken here, not as a toast: a toast would sit over Save in the bottom sheet.
   const [spoken, setSpoken] = useState("");
@@ -98,6 +100,7 @@ export function KitEditorSheet({
       dispatch({ type: "reset" });
       setName("");
       setTouched(false);
+      setAttemptedEmptySave(false);
       setSpoken("");
       clearFailure();
     }
@@ -123,6 +126,11 @@ export function KitEditorSheet({
   else if (entries.length === 0) saveReason = NO_ENTRIES_REASON;
   else if (gone) saveReason = GONE_REASON;
 
+  const emptySaveBlocked = problem === null && saveReason === NO_ENTRIES_REASON;
+  const nameFieldHint =
+    emptySaveBlocked && attemptedEmptySave
+      ? NO_ENTRIES_REASON
+      : nameHint(match);
   const savingId = `${formId}-saving`;
 
   // After a move or a remove the control that had focus may be disabled or gone.
@@ -165,6 +173,7 @@ export function KitEditorSheet({
   const add = (segment: SegmentRow) => {
     if (full) return;
     dispatch({ type: "add", segmentId: segment.id, kind: segment.kind });
+    setAttemptedEmptySave(false);
     clearFailure();
     setSpoken(`Added ${segment.name} at position ${entries.length + 1}.`);
   };
@@ -250,7 +259,7 @@ export function KitEditorSheet({
       >
         <Field
           label="Name"
-          hint={problem === null ? nameHint(match) : undefined}
+          hint={problem === null ? nameFieldHint : undefined}
           hintLive
           error={nameError}
         >
@@ -269,6 +278,16 @@ export function KitEditorSheet({
               }}
               onBlur={() => {
                 if (name !== "") setTouched(true);
+              }}
+              onKeyDown={(event) => {
+                if (
+                  event.key === "Enter" &&
+                  !isImeKey(event) &&
+                  emptySaveBlocked
+                ) {
+                  event.preventDefault();
+                  setAttemptedEmptySave(true);
+                }
               }}
             />
           )}
