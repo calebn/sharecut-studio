@@ -141,7 +141,11 @@ def resolve_insert_anchor(project: EpisodeProject, anchor: InsertAnchor) -> floa
     candidates = [
         clip
         for clip in clips_for_track(project, anchor.track_id)
-        if clip.source_id == anchor.source_id and _plays_anchor_source(clip, source_sec)
+        if clip.source_id == anchor.source_id
+        and (
+            (anchor.side == "after" and abs(clip.source_end - source_sec) <= _EPS)
+            or _plays_anchor_source(clip, source_sec)
+        )
     ]
     if not candidates:
         raise _stale()
