@@ -17,6 +17,7 @@ from podcast_mcp.services.media import (
     write_upload_chunk,
 )
 from podcast_mcp.util.body_limits import BodyTooLarge, payload_too_large_response, read_body_capped
+from podcast_mcp.util.coded_error import GuardRefusal
 
 router = APIRouter()
 
@@ -49,7 +50,7 @@ async def upload_media(
         )
     except ValueError as exc:
         raise coded_exception_error(400, exc, code="media_upload_invalid") from exc
-    except Timeout:
+    except (Timeout, GuardRefusal):
         raise
     except Exception as exc:
         raise coded_http_error(400, f"invalid audio: {exc}", code="invalid_audio") from exc
