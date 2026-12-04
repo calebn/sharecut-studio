@@ -121,6 +121,7 @@ test("desktop Episode file exports an unnamed range as the next numbered Part", 
       start_s: 1,
       end_s: 6,
     });
+    await expect(exportButton(page)).toHaveAttribute("title", "Export");
     expect(part.result?.part).toMatchObject({
       number: 1,
       start_s: 1,
@@ -164,6 +165,7 @@ test("phone replaces a named Part only after confirmation and preserves the epis
     await partMode.click();
     await setPart(page, 1, 6);
     await file.getByRole("textbox", { name: /^Part name/ }).fill(name);
+    await expect(exportButton(page)).toHaveAttribute("title", "Export");
     const first = await clickExport(page);
     expect(first.request().postDataJSON().range).toEqual({
       name,

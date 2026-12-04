@@ -26,6 +26,7 @@ export type ExportRun =
   | { kind: "cancelled"; receipt: ExportReceipt | null; finishedAt: number };
 
 export type WholeExportCompletion = {
+  kind: "done" | "cancelled";
   receipt: WholeExportReceipt;
   finishedAt: number;
   request: ExportRequest;

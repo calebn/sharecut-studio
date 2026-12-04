@@ -391,17 +391,17 @@ export function ExportFlowProvider({ children }: { children: ReactNode }) {
         )
           exported = withEditHead(receipt.editHeadId)(exported) ?? exported;
         setRequest(exported);
+        if (receipt && receipt.kind !== "part")
+          setWholeResult({
+            kind,
+            receipt,
+            finishedAt,
+            request: exported,
+            submission,
+          });
         if (kind === "cancelled") setRun({ kind, receipt, finishedAt });
-        else if (receipt) {
-          if (receipt.kind !== "part")
-            setWholeResult({
-              receipt,
-              finishedAt,
-              request: exported,
-              submission,
-            });
+        else if (receipt)
           setRun({ kind, result: { kind, receipt, finishedAt }, submission });
-        }
       };
       try {
         await runAnnouncedJob(admit, {

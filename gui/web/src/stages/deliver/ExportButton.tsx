@@ -9,10 +9,17 @@ type Props = {
   exporting: boolean;
   blocker?: string;
   after?: AfterExport;
+  showShortcut?: boolean;
   onExport: () => void;
 };
 
-export function ExportButton({ exporting, blocker, after, onExport }: Props) {
+export function ExportButton({
+  exporting,
+  blocker,
+  after,
+  showShortcut = true,
+  onExport,
+}: Props) {
   const verb = verbOf("export");
   const reason = useDisabledReasonNote(exporting ? undefined : blocker);
   return (
@@ -23,7 +30,7 @@ export function ExportButton({ exporting, blocker, after, onExport }: Props) {
         className="dv-export"
         disabledReason={exporting ? "Exporting now." : blocker}
         {...reason.describedBy}
-        title={`${verb.label}${hintOf(verb)}`}
+        title={showShortcut ? `${verb.label}${hintOf(verb)}` : verb.label}
         onClick={onExport}
       >
         <SystemIcon name={iconOf("export")} size={18} />

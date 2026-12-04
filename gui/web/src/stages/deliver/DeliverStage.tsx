@@ -462,6 +462,7 @@ export function DeliverStage({
         {phone ? (
           <ExportButton
             exporting={exporting}
+            showShortcut={!isPart}
             blocker={blocker}
             after={afterExportOf(
               isPart || namedFiles ? undefined : files,
