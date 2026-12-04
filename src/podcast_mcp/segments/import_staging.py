@@ -16,7 +16,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
@@ -94,8 +94,7 @@ class ImportStaging:
                 code=self.kind.code("write_failed"),
             ) from exc
 
-    def sweep(self, now: float | None = None) -> None:
-        """Remove everything older than the expiry (abandoned tabs, crashed uploads)."""
+    def _sweep_locked(self, now: float | None = None) -> None:
         cutoff = (time.time() if now is None else now) - STAGED_TTL_SEC
         if not self.directory.is_dir():
             return
@@ -106,11 +105,25 @@ class ImportStaging:
             except OSError:
                 continue
 
+    def sweep(self, now: float | None = None) -> None:
+        """Remove everything older than the expiry (abandoned tabs, crashed uploads)."""
+        with _BEGIN:
+            self._sweep_locked(now)
+
+    def _is_slot(self, name: str) -> bool:
+        if name.endswith(self.kind.suffix):
+            return bool(_TOKEN.fullmatch(name.removesuffix(self.kind.suffix)))
+        if name.endswith(PARTIAL_SUFFIX):
+            return bool(_TOKEN.fullmatch(name.removesuffix(PARTIAL_SUFFIX)))
+        if name.startswith(_CLAIM_PREFIX):
+            return bool(_TOKEN.fullmatch(name.removeprefix(_CLAIM_PREFIX)))
+        return False
+
     def _waiting(self) -> list[Path]:
-        """Staged files and uploads in progress, oldest first."""
+        """Staged files, uploads in progress and commits in progress, oldest first."""
         aged: list[tuple[float, Path]] = []
         for entry in self.directory.iterdir():
-            if not entry.name.endswith((self.kind.suffix, PARTIAL_SUFFIX)):
+            if not self._is_slot(entry.name):
                 continue
             try:
                 aged.append((entry.stat().st_mtime, entry))
@@ -119,18 +132,18 @@ class ImportStaging:
         return [entry for _, entry in sorted(aged, key=lambda pair: pair[0])]
 
     def begin(self, declared_bytes: int | None) -> Upload:
-        """Make room for one upload and create its partial file, under one lock.
+        """Make room for one upload and create its partial file, under the shared staging lock.
 
         When every slot is taken the oldest staged file goes, so abandoned previews never
-        lock the person out. Raises ``<kind>_staging_full`` only when every slot is an
-        upload still in progress, and ``<kind>_no_room`` for a file the disk cannot take.
+        lock the person out. Raises ``<kind>_staging_full`` when every slot is an upload
+        or commit still in progress, and ``<kind>_no_room`` for a file the disk cannot take.
         """
         self._ensure()
         needed = _ROOM_FACTOR * min(declared_bytes or 0, self.kind.max_bytes)
         if needed and bundle.free_bytes(self.directory) < needed:
             raise bundle_no_room(self.kind)
         with _BEGIN:
-            self.sweep()
+            self._sweep_locked()
             waiting = self._waiting()
             while len(waiting) >= MAX_STAGED:
                 oldest = next(
@@ -141,7 +154,7 @@ class ImportStaging:
                         "Other files are still uploading. Try again in a moment.",
                         code=self.kind.code("staging_full"),
                     )
-                self.discard(oldest.name.removesuffix(self.kind.suffix))
+                self._discard_locked(oldest.name.removesuffix(self.kind.suffix))
                 waiting = self._waiting()
             token = secrets.token_hex(16)
             partial = self.directory / f"{token}{PARTIAL_SUFFIX}"
@@ -157,10 +170,13 @@ class ImportStaging:
         return os.fdopen(os.open(upload.partial, os.O_WRONLY | os.O_TRUNC), "wb")
 
     def finish(self, upload: Upload) -> None:
-        os.replace(upload.partial, self._path(upload.token))
+        with _BEGIN:
+            target = self._path(upload.token)
+            os.replace(upload.partial, target)
 
     def drop_partial(self, upload: Upload) -> None:
-        upload.partial.unlink(missing_ok=True)
+        with _BEGIN:
+            upload.partial.unlink(missing_ok=True)
 
     def _path(self, token: str) -> Path:
         if not _TOKEN.fullmatch(token):
@@ -201,57 +217,72 @@ class ImportStaging:
     def claim(self, token: str) -> Iterator[Path]:
         """Take the staged file for one commit. A second commit finds it gone.
 
+        While the block runs, the claimed file keeps a non-evictable slot under the
+        shared staging lock, so concurrent previews cannot exceed the cap if a retryable
+        failure puts it back.
+
         The file is removed when the block ends. When the library is busy, the disk cannot
-        take it or a write failed in a way a retry can fix, it is put back so the person can try again without uploading twice; any other
-        failure (a file that does not verify) removes it, so a bad file does not keep its slot.
+        take it or a write failed in a way a retry can fix, it is put back so the person
+        can try again without uploading twice; any other failure (a file that does not
+        verify) removes it, so a bad file does not keep its slot.
         """
-        source = self.path(token)
-        claimed = self.directory / f"{_CLAIM_PREFIX}{token}"
-        try:
-            os.rename(source, claimed)
-            os.utime(claimed)
-        except OSError:
-            raise self._unknown() from None
+        with _BEGIN:
+            source = self.path(token)
+            claimed = self.directory / f"{_CLAIM_PREFIX}{token}"
+            try:
+                os.rename(source, claimed)
+                os.utime(claimed)
+            except OSError:
+                raise self._unknown() from None
         try:
             yield claimed
         except CodedValueError as exc:
-            if exc.code in self.kind.keeps_file:
-                os.replace(claimed, source)
-            else:
-                claimed.unlink(missing_ok=True)
-                self.discard(token)
+            with _BEGIN:
+                if exc.code in self.kind.keeps_file:
+                    with suppress(FileNotFoundError):
+                        os.replace(claimed, source)
+                else:
+                    claimed.unlink(missing_ok=True)
+                    self._discard_locked(token)
             raise
         except BaseException:
-            claimed.unlink(missing_ok=True)
-            self.discard(token)
+            with _BEGIN:
+                claimed.unlink(missing_ok=True)
+                self._discard_locked(token)
             raise
-        claimed.unlink(missing_ok=True)
-        self.discard(token)
+        with _BEGIN:
+            claimed.unlink(missing_ok=True)
+            self._discard_locked(token)
 
     def cancel(self, token: str) -> None:
         """Remove a waiting file. Raises ``<kind>_import_committing`` while a commit holds it.
 
-        The file is taken by one rename, the same step a commit takes, so a cancel and a
-        commit that arrive together cannot both succeed.
+        The file is taken by one rename under the shared staging lock, the same step a
+        commit takes, so a cancel and a commit that arrive together cannot both succeed.
         """
         if not _TOKEN.fullmatch(token):
             return
-        try:
-            os.rename(self._path(token), self.directory / f"{_DROP_PREFIX}{token}")
-        except FileNotFoundError:
-            if self.committing(token):
-                raise CodedValueError(
-                    "This file is being added to the library right now.",
-                    code=self.kind.code("import_committing"),
-                ) from None
-        except OSError:
-            pass
-        (self.directory / f"{_DROP_PREFIX}{token}").unlink(missing_ok=True)
-        self.discard(token)
+        with _BEGIN:
+            try:
+                os.rename(self._path(token), self.directory / f"{_DROP_PREFIX}{token}")
+            except FileNotFoundError:
+                if self.committing(token):
+                    raise CodedValueError(
+                        "This file is being added to the library right now.",
+                        code=self.kind.code("import_committing"),
+                    ) from None
+            except OSError:
+                pass
+            (self.directory / f"{_DROP_PREFIX}{token}").unlink(missing_ok=True)
+            self._discard_locked(token)
 
-    def discard(self, token: str) -> None:
-        """Remove a staged file and its clip copies. An unknown token is not an error."""
+    def _discard_locked(self, token: str) -> None:
         if not _TOKEN.fullmatch(token) or not self.directory.is_dir():
             return
         for entry in self.directory.glob(f"{token}*"):
             entry.unlink(missing_ok=True)
+
+    def discard(self, token: str) -> None:
+        """Remove a staged file and its clip copies. An unknown token is not an error."""
+        with _BEGIN:
+            self._discard_locked(token)
