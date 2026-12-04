@@ -432,14 +432,13 @@ export async function saveNudge(
       const clip = laneClip(origin, field.trackId, field.clipId)?.clip;
       if (!clip) throw new Error("The clip is gone.");
       if (field.kind === "fade") {
-        const undo = await setClipFade(
+        return setClipFade(
           projectPath,
           clip.id,
           field.edge === "in" ? value : clip.fade_in_ms,
           field.edge === "out" ? value : clip.fade_out_ms,
           clipFadeBaseline(clip),
         );
-        return { undo };
       }
       return saveClipEdge(
         projectPath,

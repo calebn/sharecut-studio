@@ -22,7 +22,7 @@ vi.mock("../api", async (importOriginal) => ({
 }));
 vi.mock("../api/documentEdits", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/documentEdits")>()),
-  setClipFade: vi.fn(async () => null),
+  setClipFade: vi.fn(async () => ({ queued: false, undo: null })),
 }));
 vi.mock("../commands/trackMix", () => ({
   flushPendingMix: vi.fn(async () => {}),

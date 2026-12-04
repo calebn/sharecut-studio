@@ -27,7 +27,7 @@ import { SectionsBody } from "./SectionsBody";
 
 vi.mock("../../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api")>()),
-  setClipFade: vi.fn(async () => null),
+  setClipFade: vi.fn(async () => ({ queued: false, undo: null })),
   setClipGain: vi.fn(async () => null),
   setClipJoin: vi.fn(async () => undefined),
 }));
@@ -106,7 +106,9 @@ const type = async (name: string, text: string) => {
 };
 
 beforeEach(() => {
-  vi.mocked(setClipFade).mockReset().mockResolvedValue(null);
+  vi.mocked(setClipFade)
+    .mockReset()
+    .mockResolvedValue({ queued: false, undo: null });
   vi.mocked(setClipGain).mockReset().mockResolvedValue(null);
   vi.mocked(setClipJoin).mockReset().mockResolvedValue(undefined);
   vi.mocked(rollSeam).mockReset().mockResolvedValue({ status: "done" });

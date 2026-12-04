@@ -374,16 +374,23 @@ export async function setClipFade(
   fadeOutMs: number,
   expected: ClipFadeBaseline,
   curves: ClipFadeCurves = {},
-): Promise<HistoryEntryId | null> {
-  return replyHistoryHead(
-    await submitDocumentCommand(projectPath, DocumentCommand.SetClipFade, {
+): Promise<
+  { queued: true; undo: null } | { queued: false; undo: HistoryEntryId | null }
+> {
+  const reply = await submitDocumentCommand(
+    projectPath,
+    DocumentCommand.SetClipFade,
+    {
       clip_id: clipId,
       fade_in_ms: fadeInMs,
       fade_out_ms: fadeOutMs,
       ...curves,
       expected: { ...expected },
-    }),
+    },
   );
+  return reply.queued === true
+    ? { queued: true, undo: null }
+    : { queued: false, undo: replyHistoryHead(reply) };
 }
 
 export async function setClipsFade(

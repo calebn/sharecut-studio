@@ -578,16 +578,26 @@ describe("clipFadeBaseline", () => {
 describe("setClipFade curves", () => {
   it("adds a curve to the payload only when one is given", async () => {
     const expected = clipFadeBaseline(clipRow({ fade_out_curve: "s" }));
-    await setClipFade("/tmp/ep", "c1", 5, 6, expected);
+    await expect(setClipFade("/tmp/ep", "c1", 5, 6, expected)).resolves.toEqual(
+      {
+        queued: false,
+        undo: null,
+      },
+    );
     expect(submitQueuedDocumentCommand).toHaveBeenLastCalledWith(
       "/tmp/ep",
       "SetClipFade",
       { clip_id: "c1", fade_in_ms: 5, fade_out_ms: 6, expected },
       undefined,
     );
-    await setClipFade("/tmp/ep", "c1", 5, 6, expected, {
-      fade_in_curve: "equal_power",
+    vi.mocked(submitQueuedDocumentCommand).mockResolvedValueOnce({
+      history_head_id: "fade",
     });
+    await expect(
+      setClipFade("/tmp/ep", "c1", 5, 6, expected, {
+        fade_in_curve: "equal_power",
+      }),
+    ).resolves.toEqual({ queued: false, undo: "fade" });
     expect(submitQueuedDocumentCommand).toHaveBeenLastCalledWith(
       "/tmp/ep",
       "SetClipFade",

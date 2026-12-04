@@ -496,15 +496,13 @@ export function useClipEdgeHandles(context: Context) {
       if (
         after.projectPath === c.projectPath &&
         after.projectEpoch === c.projectEpoch
-      )
+      ) {
+        const noun = d.kind === "fade" ? "Fade" : "Trim";
         after.announceStatus(
-          saved.queued
-            ? keptLine("Trim", null)
-            : d.kind === "fade"
-              ? "Fade saved"
-              : "Trim saved",
+          saved.queued ? keptLine(noun, null) : `${noun} saved`,
           { undo: saved.undo },
         );
+      }
     } catch (error) {
       // A fade or trim that is still in flight is shown over the saved clip, so
       // the clip the gesture captured no longer matches what is on screen:

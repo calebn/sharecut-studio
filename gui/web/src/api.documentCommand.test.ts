@@ -90,7 +90,9 @@ describe("host document command queue", () => {
     vi.stubGlobal("fetch", fetchSpy);
     const { setClipFade, submitDocumentCommand } = await import("./api");
     const expected = { fade_in_ms: 1, fade_out_ms: 0 };
-    await setClipFade("/tmp/episode.sharecut", "c1", 1, 1, expected);
+    await expect(
+      setClipFade("/tmp/episode.sharecut", "c1", 1, 1, expected),
+    ).resolves.toEqual({ queued: true, undo: null });
     expected.fade_in_ms = 0;
     const command = enqueueHostCommand.mock.calls[0][1] as {
       command_id: string;

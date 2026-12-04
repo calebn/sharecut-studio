@@ -26,15 +26,14 @@ export type ClipEdgeChange =
   | { kind: "trim"; edge: TrimEdge; mode: EditMode; sourceSec: number };
 
 /**
- * A save that went out: the History entry it left, for the toast's Undo (null
- * while queued). `queued` is a trim kept to send later, which is not saved yet.
+ * A completed edit attempt. A queued edit is kept to send later and offers no
+ * Undo. An acknowledged edit may return its History entry for Undo.
  */
 export type EdgeSaved = { undo: HistoryEntryId | null; queued?: boolean };
 
 /**
  * Saves `change` to `clip`; a ripple trim moves every dialogue track. Returns null
- * when nothing was saved: `fresh` turned false once the trim's boundary token
- * arrived (the trim is dropped unsent).
+ * if the trim becomes stale while waiting for its boundary token and is never sent.
  * The save counts as in flight from the call, boundary token included, so an
  * Undo pressed meanwhile waits behind it (`trackEditSave`).
  */
@@ -58,14 +57,13 @@ async function send(
   fresh: () => boolean,
 ): Promise<EdgeSaved | null> {
   if (change.kind === "fade") {
-    const undo = await setClipFade(
+    return setClipFade(
       projectPath,
       clip.id,
       change.inMs,
       change.outMs,
       clipFadeBaseline(clip),
     );
-    return { undo };
   }
   if (hasPendingLaneGeometry(clip.track_id)) throw new Error(TRIM_WAITS_LINE);
   const { id, source_start, source_end, timeline_start, source_id } = clip;
