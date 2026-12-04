@@ -32,6 +32,8 @@ class _PlayCompose(_PlayStems):
         skew_warn_sec: float | None = None,
         detail: str = "summary",
         include_dsp: bool = True,
+        fresh: bool = False,
+        compare_edit_id: str | None = None,
     ) -> AuditionContextReport:
         """Caption + skew + freshness report for a timeline window."""
         from podcast_mcp.edits.audition_context import (
@@ -40,19 +42,34 @@ class _PlayCompose(_PlayStems):
         )
         from podcast_mcp.services.pipeline import prosody_params_for
 
-        ctx = cast(
-            AuditionContextReport,
-            build_audition_context(
+        warn_sec = DEFAULT_SKEW_WARN_SEC if skew_warn_sec is None else skew_warn_sec
+        prosody_params = prosody_params_for(self.ws.path)
+        if fresh or compare_edit_id is not None:
+            from .play_audition import fresh_audition
+
+            ctx = fresh_audition(
                 self.project,
                 timeline_start,
                 timeline_end,
-                skew_warn_sec=(DEFAULT_SKEW_WARN_SEC if skew_warn_sec is None else skew_warn_sec),
-                detail=detail,  # type: ignore[arg-type]
-                include_dsp=include_dsp,
-                prosody_params=prosody_params_for(self.ws.path),
+                compare_edit_id=compare_edit_id,
+                skew_warn_sec=warn_sec,
+                prosody_params=prosody_params,
                 defaults=self._defaults,
-            ),
-        )
+            )
+        else:
+            ctx = cast(
+                AuditionContextReport,
+                build_audition_context(
+                    self.project,
+                    timeline_start,
+                    timeline_end,
+                    skew_warn_sec=warn_sec,
+                    detail=detail,  # type: ignore[arg-type]
+                    include_dsp=include_dsp,
+                    prosody_params=prosody_params,
+                    defaults=self._defaults,
+                ),
+            )
         self._add_hold_reasons(ctx)
         return ctx
 

@@ -15,9 +15,10 @@ from podcast_mcp.util.intervals import merge_intervals
 from podcast_mcp.util.process import CalledProcessError, TimeoutExpired
 
 MAX_COMBINED_WAVEFORM_LANES = 4
-_AudioEvidence = Literal["fresh_stem", "source_audio", "unavailable"]
+_AudioEvidence = Literal["fresh_stem", "window_render", "source_audio", "unavailable"]
 _AUDIO_LABELS: dict[_AudioEvidence, str] = {
     "fresh_stem": "Fresh stem",
+    "window_render": "Fresh window render",
     "source_audio": "Raw source audio",
     "unavailable": "Full-window audio unavailable",
 }
@@ -91,8 +92,12 @@ def build_combined_waveform(
             if staged is not None and (staged / final.name).is_file():
                 destination = final.parent.parent
                 candidate = staged / final.name
-                evidence = "fresh_stem" if visual.get("_window_fresh_stem") else "source_audio"
-        if evidence == "fresh_stem":
+                evidence = "source_audio"
+                if visual.get("_window_fresh_stem"):
+                    evidence = "fresh_stem"
+                if "window_render" in visual:
+                    evidence = "window_render"
+        if evidence in ("fresh_stem", "window_render"):
             spans = _bleed_muted_spans(timeline, tid, start, end)
 
         for event in visual.get("events") or ():
@@ -101,6 +106,9 @@ def build_combined_waveform(
                 if candidate is None:
                     continue
                 event = {**event, "text": f"{lane_name} · {event['text']}"}
+            if "window_render" in visual:
+                x = round((event["t"] - start) / (end - start), 6)
+                event = {**event, "x": max(0.0, min(1.0, x))}
             lane_key = tid if kind == "word" else None
             events[kind, event["x"], event.get("id") or event["text"], lane_key] = event
         lanes.append({"track_id": tid, "label": label, "audio": evidence, "bleed_muted": spans})

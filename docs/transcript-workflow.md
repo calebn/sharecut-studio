@@ -322,6 +322,8 @@ covers the plot window on a proven clock.
 Use `combined_waveform` to compare those positions with the other dialogue lanes
 on the same axis.
 
+Use host `fresh=true` when saved stems lag behind current edits, or `compare_edit_id` to compare those placed words on the current and Suggested clocks without applying the pending edit.
+
 The run-only `retime_words` flag (Studio **Re-time words** in the Prepare stage
 Ready column, CLI `pipeline run --retime-words`, MCP
 `pipeline_run(retime_words=true)`) re-times stored transcripts without re-running Whisper:

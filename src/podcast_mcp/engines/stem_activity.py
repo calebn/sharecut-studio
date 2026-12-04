@@ -10,7 +10,7 @@ from typing_extensions import TypedDict
 
 from podcast_mcp.engines.align import read_open_wav_mono_window
 from podcast_mcp.engines.vad_silero import SPEECH_THRESHOLD, SileroVAD, get_shared_vad
-from podcast_mcp.util.dsp import frame_rms_db
+from podcast_mcp.util.dsp import bool_runs, frame_rms_db
 from podcast_mcp.util.wav import open_wav
 
 
@@ -28,11 +28,32 @@ class MeasuredSpeechActivity(TypedDict):
 class UnavailableSpeechActivity(TypedDict):
     status: Literal["unavailable"]
     reason: Literal[
-        "missing_stem", "stale_stem", "unreadable_stem", "no_complete_frame", "window_too_long"
+        "missing_stem",
+        "stale_stem",
+        "unreadable_stem",
+        "no_complete_frame",
+        "window_too_long",
+        "render_unavailable",
     ]
 
 
 SpeechActivity = MeasuredSpeechActivity | UnavailableSpeechActivity
+
+
+class SpeechIsland(TypedDict):
+    start: float
+    end: float
+
+
+def detected_speech_islands(activity: SpeechActivity) -> list[SpeechIsland] | None:
+    """Contiguous detector-positive spans on the activity frame clock."""
+    if activity["status"] != "measured" or activity["voiced"] is None:
+        return None
+    start, frame = activity["start_sec"], activity["frame_sec"]
+    return [
+        {"start": start + lo * frame, "end": start + hi * frame}
+        for lo, hi in bool_runs(np.asarray(activity["voiced"], dtype=bool))
+    ]
 
 
 def _voiced_frames(samples: np.ndarray, frame_count: int) -> list[bool] | None:
@@ -49,7 +70,9 @@ def _voiced_frames(samples: np.ndarray, frame_count: int) -> list[bool] | None:
     return (probs >= SPEECH_THRESHOLD).tolist()
 
 
-def measure_stem_activity(stem: Path, start_sec: float, end_sec: float) -> SpeechActivity:
+def measure_stem_activity(
+    stem: Path, start_sec: float, end_sec: float, *, timeline_origin: float = 0.0
+) -> SpeechActivity:
     """Measure complete native detector frames within a bounded stem window.
 
     The caller establishes stem freshness and bounds the requested window. No
@@ -87,8 +110,8 @@ def measure_stem_activity(stem: Path, start_sec: float, end_sec: float) -> Speec
         "status": "measured",
         "clock": "timeline",
         "unit": "sec",
-        "start_sec": measured_start,
-        "end_sec": measured_start + measured.size / rate,
+        "start_sec": timeline_origin + measured_start,
+        "end_sec": timeline_origin + measured_start + measured.size / rate,
         "frame_sec": frame / rate,
         "rms_dbfs": frame_rms_db(measured, frame, frame).round(2).tolist(),
         "voiced": _voiced_frames(measured, frame_count),

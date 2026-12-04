@@ -168,6 +168,8 @@ def audition_context_tool(
     end_sec: float,
     skew_warn_sec: float = 0.05,
     detail: str = "summary",
+    fresh: bool = False,
+    compare_edit_id: str | None = None,
 ) -> str:
     """Caption each dialogue track in a timeline window + clip-skew / render freshness.
 
@@ -178,6 +180,9 @@ def audition_context_tool(
     ``visual`` adds per-lane waveform/spectrogram PNGs, placed word boundaries, and a shared
     dialogue waveform. Returns ``audition_context.v2`` with explicit clocks and suggested listens.
     ``auxiliary_tracks`` lists music and sound-effect placements in the window.
+    Set ``fresh`` for visual evidence rendered from the current timeline. Set
+    ``compare_edit_id`` for the same evidence before and after hypothetically applying
+    one pending remove or mute inside the requested window. Neither changes the project.
     Each dialogue track carries a ``prosody`` window (pitch, rate, energy, prominent
     words, phrase boundaries) read from the pipeline's cached profile
     (``analyze_prosody`` step); ``status`` is ``missing``/``stale`` with a hint
@@ -192,6 +197,8 @@ def audition_context_tool(
             end_sec,
             skew_warn_sec=skew_warn_sec,
             detail=detail,
+            fresh=fresh,
+            compare_edit_id=compare_edit_id,
         ),
     )
 

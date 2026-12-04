@@ -15,7 +15,8 @@ from typing_extensions import TypedDict
 
 from podcast_mcp.edits.audition_cut_edges import AuditionCutEdges
 from podcast_mcp.edits.audition_waveform import CombinedWaveform
-from podcast_mcp.engines.stem_activity import SpeechActivity
+from podcast_mcp.engines.stem_activity import SpeechActivity, SpeechIsland
+from podcast_mcp.engines.window_render import WindowRenderClock
 from podcast_mcp.services.document.analysis_report_results import FfmpegAstats, MainsHum
 
 AuditionDetail = Literal["summary", "full", "visual"]
@@ -24,6 +25,7 @@ AuditionLimit = Literal[
     "captions_are_transcript_not_audio",
     "needs_rerender",
     "echo_check_needs_fresh_stems",
+    "echo_check_not_run_on_window_render",
     "whisper_word_times",
     "visuals_are_degradation_not_asr",
 ]
@@ -361,6 +363,17 @@ class AuditionVisualWordBoundariesWire(TypedDict):
     entries: list[AuditionVisualWordWire]
 
 
+class AuditionWindowLoudness(TypedDict):
+    integrated_lufs: float
+    sample_peak_db: float
+
+
+class AuditionWindowRender(TypedDict):
+    clock: WindowRenderClock
+    loudness: AuditionWindowLoudness | None
+    speech_islands: list[SpeechIsland] | None
+
+
 class AuditionVisualMeasuredWire(TypedDict):
     track_id: str
     window: TimelineWindowWire
@@ -372,6 +385,7 @@ class AuditionVisualMeasuredWire(TypedDict):
     events: list[AuditionVisualEventWire]
     word_boundaries: NotRequired[AuditionVisualWordBoundariesWire]
     annotate_error: NotRequired[str]
+    window_render: NotRequired[AuditionWindowRender]
 
 
 class AuditionVisualUnavailableWire(TypedDict):
@@ -388,6 +402,19 @@ class AuditionSpeakerRoleWire(TypedDict):
     match_identity: str | None
     margin: float
     best_home_track: str | None
+
+
+class AuditionComparisonSide(TypedDict):
+    window: TimelineWindowWire
+    tracks: list[AuditionTrackWire]
+    visuals: list[AuditionVisualWire]
+    combined_waveform: NotRequired[CombinedWaveform]
+
+
+class AuditionComparison(TypedDict):
+    edit_id: str
+    current_window: TimelineWindowWire
+    suggested: AuditionComparisonSide
 
 
 class AuditionContextReport(TypedDict):
@@ -412,6 +439,7 @@ class AuditionContextReport(TypedDict):
     speaker_roles: NotRequired[dict[str, AuditionSpeakerRoleWire]]
     visuals: NotRequired[list[AuditionVisualWire]]
     combined_waveform: NotRequired[CombinedWaveform]
+    comparison: NotRequired[AuditionComparison]
 
 
 class ProsodyOverlayThirdWire(TypedDict):

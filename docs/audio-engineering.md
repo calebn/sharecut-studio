@@ -67,13 +67,21 @@ What to look for:
 
 The host visual `combined_waveform` stacks up to four full-window dialogue
 waveforms on that same timeline axis. Composition reuses the already extracted
-waveforms. The lane header distinguishes a fresh stem, raw source, and
-unavailable full-window audio. Purple shading tracks the saved off-speaker
-mute envelope on its fresh-stem placement, outside saved Bleed Restore choices.
+waveforms. The lane header distinguishes a fresh stem, a window render, raw
+source, and unavailable full-window audio. Purple shading tracks the saved
+off-speaker mute envelope on its rendered placement, outside saved Bleed Restore choices.
 The saved envelope can include fades and overlap other audio. Use clip bleed
 inspection to review late transcript-gate reductions separately.
 The combined plot is named by its PNG content hash, so later requests preserve
 the evidence named by earlier reports.
+
+Host audition can also render the current or Suggested window on demand.
+Both render dialogue lanes through the same timeline window renderer as pending
+preview, with adaptive lead and tail context where needed. The render records its
+sample origin and frame count. It measures activity, integrated LUFS and sample
+peak from the same per-lane audio shown in the plots, before the mix and mastering
+stages. Cached-stem freshness is reported separately. See
+[NL editing](nl-editing.md#editing-mcp-tools) for the input and comparison bounds.
 
 ## Objective health stats (`FFmpegEngine.astats`)
 

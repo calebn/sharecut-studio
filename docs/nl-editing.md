@@ -103,15 +103,41 @@ With multiple dialogue lanes, host visual output also offers
 `combined_waveform.waveform_png`. Read it from left to right over `window.start`
 to `window.end`. The first four dialogue lanes share the same axis, labeled in
 `combined_waveform.lanes` order. `omitted_track_ids` lists additional lanes.
-Each row identifies `fresh_stem`, `source_audio` (raw), or `unavailable` audio.
+Each row identifies `fresh_stem`, `window_render`, `source_audio` (raw), or
+`unavailable` audio.
 A lane without proven full-window coverage has a blank waveform. On a fresh
-stem, purple shading and `bleed_muted` show saved off-speaker mute coverage,
+stem or fresh window render, purple shading and `bleed_muted` show saved off-speaker mute coverage,
 clipped to the placed recording and excluding saved Bleed Restore choices.
 `bleed_muted: null` means the overlay is unavailable for that lane. Use the
 waveform and listening to inspect what sounds in the mix. When publication
 fails, `waveform_png` is null and `reason` says why.
 The filename contains the SHA-256 of the published PNG. A later request for the
 same window can publish a different image while the earlier report keeps its image.
+
+For visual evidence after an edit or across a join or gap, set
+`audition_context_tool(fresh=true)` or pass `podcast play context --fresh`.
+The host renders the requested dialogue window on demand and returns visual detail.
+Each successfully rendered visual includes `window_render.clock` (first timeline
+sample, sample rate and frame count) and `window_render.loudness` (integrated LUFS
+and sample peak dBFS, or null if unavailable). `window_render.speech_islands`
+contains contiguous detector-positive spans in timeline seconds, or null if the
+detector is unavailable. The waveform, spectrogram and
+speech frames all use that window's rendered audio. An unavailable lane reports
+no visual or measured speech fallback. Saved-stem status still describes the
+cache. Echo checks require their own fresh stems and are skipped in this mode.
+
+Use `compare_edit_id="<pending-id>"` or `--compare <pending-id>` to render the
+current window and the equivalent window after one pending remove or mute.
+The requested current window must contain the edit. The current report is at
+the top level and `comparison.suggested` holds the after window, tracks and
+visuals. A ripple or paced pad can move the after end. Read each side against
+its own window and sample clock. The same bounded dialogue render is used for
+both sides, including adaptive filter context when needed. Suggested uses the
+existing pending-preview rules on a snapshot. It can show what would happen
+after a human approves an acoustic hold that permits preview, and refuses an
+edit whose existing preview is unavailable. Both windows are limited to 60
+seconds. Individual and shared PNGs are content-addressed. The report changes
+neither the saved project nor its rendered stems, and it does not play audio.
 
 In the same host output, each `edits.pending[]` row in the window carries `audio_check`,
 the check `podcast edit held` runs, made on a scratch copy (nothing is saved) only when the window

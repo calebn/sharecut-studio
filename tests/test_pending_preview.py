@@ -15,6 +15,7 @@ from podcast_mcp.edits.pending_preview import (
     SUGGEST_REASON_UNMAPPED,
     resolve_pending_preview,
 )
+from podcast_mcp.engines import window_render
 from podcast_mcp.engines.play_audit import read_premix_trim_db
 from podcast_mcp.models import (
     Clip,
@@ -388,7 +389,6 @@ def test_a_fader_change_previews_both_sides_at_the_premix_trim_without_mixing_on
 def _staged_premix(minimal_project, monkeypatch):
     """A fresh premix of a host with staging gain and a compressor, and a spy on window renders."""
     from podcast_mcp.models.episode import ProcessingChain, ProcessingEffect
-    from podcast_mcp.services.document import play_pending
     from podcast_mcp.services.pipeline.preview import rerender_preview
 
     ws = _rendered_project(minimal_project, _session_cut("cut", 2.0, 2.6))
@@ -402,13 +402,13 @@ def _staged_premix(minimal_project, monkeypatch):
     rerender_preview(ws.project, reconcile=False, defaults=load_defaults())
     ws.save()
     rendered: list[str] = []
-    real = play_pending.render_track_segment
+    real = window_render.render_track_segment
 
     def spy(project, track_id, start, end, out, defaults, **kw):
         rendered.append(track_id)
         return real(project, track_id, start, end, out, defaults, **kw)
 
-    monkeypatch.setattr(play_pending, "render_track_segment", spy)
+    monkeypatch.setattr(window_render, "render_track_segment", spy)
     return ws, rendered
 
 
@@ -648,7 +648,6 @@ def test_a_play_during_the_edit_warm_reads_the_warms_render(
     import threading
 
     from podcast_mcp.services.document import PlayService
-    from podcast_mcp.services.document import play_pending as play_module
 
     ws = _rendered_project(
         minimal_project,
@@ -663,7 +662,7 @@ def test_a_play_during_the_edit_warm_reads_the_warms_render(
             applied=False,
         ),
     )
-    real = play_module.render_track_segment
+    real = window_render.render_track_segment
     started = threading.Event()
     release = threading.Event()
     calls: list[str] = []
@@ -674,7 +673,7 @@ def test_a_play_during_the_edit_warm_reads_the_warms_render(
         release.wait(30)
         return real(project, track_id, *args, **kwargs)
 
-    monkeypatch.setattr(play_module, "render_track_segment", slow)
+    monkeypatch.setattr(window_render, "render_track_segment", slow)
     warm = threading.Thread(target=lambda: PlayService(ws).warm_pending_preview("cut"))
     warm.start()
     assert started.wait(30)
@@ -1016,7 +1015,7 @@ def test_a_suggested_window_on_an_adaptive_track_renders_a_lead_in(
     """loudnorm depends on the audio before it: a cold window differs from the same window in the stem
     (about -16 dB residual against -50 dB with a 12 s lead-in, measured on a 4 min loudnorm track)."""
     from podcast_mcp.models.episode import ProcessingChain, ProcessingEffect
-    from podcast_mcp.services.document import PlayService, play_pending
+    from podcast_mcp.services.document import PlayService
 
     ws = _rendered_project(minimal_project, _session_cut("cut", 2.0, 2.4))
     ws.project.processing_chains = [
@@ -1024,14 +1023,14 @@ def test_a_suggested_window_on_an_adaptive_track_renders_a_lead_in(
     ]
     starts: dict[str, float] = {}
     ends: dict[str, float] = {}
-    real = play_pending.render_track_segment
+    real = window_render.render_track_segment
 
     def spy(project, track_id, start, end, out, defaults, **kw):
         starts[track_id] = start
         ends[track_id] = end
         return real(project, track_id, start, end, out, defaults, **kw)
 
-    monkeypatch.setattr(play_pending, "render_track_segment", spy)
+    monkeypatch.setattr(window_render, "render_track_segment", spy)
     wav = (
         PlayService(ws)
         .play_pending_preview("cut", mode="suggested", pad_sec=1.0, dry_run=True)
@@ -1040,10 +1039,10 @@ def test_a_suggested_window_on_an_adaptive_track_renders_a_lead_in(
     # The host renders from the start of the timeline (the lead-in cannot go before 0) and past the
     # window's end; the guest has no adaptive effect and renders exactly the window.
     assert starts == {"host": 0.0, "guest": 1.0}
-    assert ends["host"] == pytest.approx(ends["guest"] + play_pending.PENDING_TAIL_SEC)
+    assert ends["host"] == pytest.approx(ends["guest"] + window_render.PENDING_TAIL_SEC)
     assert wav.is_file()
-    assert play_pending._warmup_sec(ws.project, "guest") == 0.0
-    assert play_pending._warmup_sec(ws.project, "host") == play_pending.PENDING_WARMUP_SEC
+    assert window_render.window_warmup_sec(ws.project, "guest") == 0.0
+    assert window_render.window_warmup_sec(ws.project, "host") == window_render.PENDING_WARMUP_SEC
 
 
 def test_noise_reduction_gets_the_long_history_and_a_fresh_stem_is_cut_not_rendered(
@@ -1059,22 +1058,22 @@ def test_noise_reduction_gets_the_long_history_and_a_fresh_stem_is_cut_not_rende
     # The stem is rendered before the chain exists: the RNNoise model is not needed (or installed) in CI.
     stem = play_pending.stem_path(ws.project, "host")
     stem.parent.mkdir(parents=True, exist_ok=True)
-    play_pending.render_track_segment(ws.project, "host", 0.0, 6.0, stem, service._defaults)
+    window_render.render_track_segment(ws.project, "host", 0.0, 6.0, stem, service._defaults)
     ws.project.processing_chains = [
         ProcessingChain(track_id="host", effects=[ProcessingEffect(effect="arnndn")])
     ]
-    assert play_pending._warmup_sec(ws.project, "host") == play_pending.PENDING_HISTORY_SEC
+    assert window_render.window_warmup_sec(ws.project, "host") == window_render.PENDING_HISTORY_SEC
     monkeypatch.setattr(service, "_stem_window_tracks", lambda project: ["host"])
     # Measuring the headroom trim would render the arnndn stem, which needs the RNNoise model.
     monkeypatch.setattr(service, "mix_trim_db", lambda **kw: 0.0)
     rendered: list[str] = []
-    real = play_pending.render_track_segment
+    real = window_render.render_track_segment
 
     def spy(project, track_id, start, end, out, defaults, **kw):
         rendered.append(track_id)
         return real(project, track_id, start, end, out, defaults, **kw)
 
-    monkeypatch.setattr(play_pending, "render_track_segment", spy)
+    monkeypatch.setattr(window_render, "render_track_segment", spy)
     service.play_pending_preview("cut", mode="current", pad_sec=1.0, dry_run=True)
     assert rendered == ["guest"]
 

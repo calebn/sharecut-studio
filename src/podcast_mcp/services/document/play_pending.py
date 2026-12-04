@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-import math
 import tempfile
 import threading
 from collections.abc import Iterator
@@ -22,7 +21,6 @@ from podcast_mcp.edits.pending_preview import (
     resolve_pending_preview,
     suggested_transcript_digest,
 )
-from podcast_mcp.engines.effect_filters import ADAPTIVE_EFFECTS
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.play_audit import (
     master_source_hash,
@@ -38,10 +36,9 @@ from podcast_mcp.engines.room_tone import (
 from podcast_mcp.engines.room_tone_synth import room_tone_synth_digest
 from podcast_mcp.engines.timeline_render import (
     WINDOW_RENDER_SEMANTICS_REV,
-    render_track_segment,
-    timeline_duration_sec,
 )
 from podcast_mcp.engines.vad_silero import get_shared_vad
+from podcast_mcp.engines.window_render import render_window_segment, window_warmup_sec
 from podcast_mcp.models import EpisodeProject, Track
 from podcast_mcp.services.document.warm_preview_results import (
     WarmPreviewResult,
@@ -66,15 +63,6 @@ from .play_support import PlayResult
 
 log = logging.getLogger(__name__)
 
-# Seconds of lead-in a window renders (and drops) on a track with an adaptive effect; loudnorm's
-# residual against the whole stem falls from about -16 dB (cold) to about -50 dB at 15 s.
-PENDING_WARMUP_SEC = 15.0
-# arnndn history: a window within this many seconds of the start renders from 0 and is exact.
-PENDING_HISTORY_SEC = 600.0
-LEAD_IN_GRID_SEC = 0.64
-# Seconds rendered past the window and dropped on such a track: noise reduction flushes its last
-# frame differently at the end of a render than mid-stem.
-PENDING_TAIL_SEC = 0.5
 # Most tracks the warm decodes at once: each decodes its whole recording.
 WARM_MAX_WORKERS = 3
 
@@ -107,35 +95,6 @@ def _window_render_lock(path: Path) -> Iterator[None]:
         finally:
             with _WINDOW_LOCKS_GUARD:
                 _WINDOW_LOCKS.pop(str(path), None)
-
-
-def _lead_in_start(project: EpisodeProject, track_id: str, start: float) -> float:
-    """Where a window render begins: ``start`` itself, or earlier on a track with an adaptive effect.
-
-    The lead-in begins on a multiple of ``LEAD_IN_GRID_SEC`` (30720 samples at 48 kHz, a whole number of
-    the 480-sample RNNoise frames and of FFT frames up to 2048), so frame-based filters see the same frame
-    grid as in the whole-episode stem, whose first frame is at 0.
-    """
-    warm = _warmup_sec(project, track_id)
-    if warm <= 0:
-        return start
-    return max(0.0, math.floor(max(0.0, start - warm) / LEAD_IN_GRID_SEC) * LEAD_IN_GRID_SEC)
-
-
-def _warmup_sec(project: EpisodeProject, track_id: str) -> float:
-    """Lead-in a window render needs on ``track_id``: 0 unless its chain has an adaptive effect.
-
-    Noise reduction (``arnndn``) is a recurrent network whose state never settles within a
-    few seconds: the window is only the same as inside the whole-episode stem when it is
-    rendered from the start, so it gets up to ``PENDING_HISTORY_SEC`` of history.
-    """
-    chain = next((c for c in project.processing_chains if c.track_id == track_id), None)
-    if chain is None:
-        return 0.0
-    live = {fx.effect for fx in chain.effects if not fx.bypass}
-    if "arnndn" in live:
-        return PENDING_HISTORY_SEC
-    return PENDING_WARMUP_SEC if live & ADAPTIVE_EFFECTS else 0.0
 
 
 class _PlayPending(_PlayCompose, _PlayHeadroom):
@@ -349,7 +308,7 @@ class _PlayPending(_PlayCompose, _PlayHeadroom):
             for track in project.tracks
             if not track.muted
             and track.media is not None
-            and _warmup_sec(project, track.id) > 0
+            and window_warmup_sec(project, track.id) > 0
             and stem_is_fresh(project, track.id, defaults=self._defaults)
         )
 
@@ -468,21 +427,7 @@ class _PlayPending(_PlayCompose, _PlayHeadroom):
                         stem_path(project, track.id), segment, start, end
                     )
                     return segment, track.output_gain_db
-                if _warmup_sec(project, track.id) > 0:
-                    # Adaptive filters (loudnorm, noise reduction, dynamics) depend on the audio
-                    # around the window: render lead-in and a tail and drop them, so the window
-                    # sounds as it does inside the whole-episode stem.
-                    lead_start = _lead_in_start(project, track.id, start)
-                    tail_end = min(end + PENDING_TAIL_SEC, max(end, timeline_duration_sec(project)))
-                    lead = Path(directory) / f"{track.id}.lead.wav"
-                    render_track_segment(
-                        project, track.id, lead_start, tail_end, lead, self._defaults
-                    )
-                    FFmpegEngine().extract_segment(
-                        lead, segment, start - lead_start, end - lead_start
-                    )
-                else:
-                    render_track_segment(project, track.id, start, end, segment, self._defaults)
+                render_window_segment(project, track.id, start, end, segment, self._defaults)
                 # A window render carries the staging gain; the fader is the mix's.
                 return segment, track.fader_db
 

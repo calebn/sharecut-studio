@@ -28,6 +28,7 @@ from podcast_mcp.engines.reconciliation_state import mark_reconciliation_fresh
 from podcast_mcp.engines.session_timeline import SessionTimeline, clip_source_to_timeline_shift
 from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
 from podcast_mcp.engines.transcript_sync import rebuild_combined
+from podcast_mcp.engines.window_render import RenderedLaneWindow
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.words_revision import set_word
 from podcast_mcp.util.coded_error import CodedValueError
@@ -199,6 +200,7 @@ def audio_diagnostics_report(
     pngs: bool = True,
     stage_plots: Callable[[Path], Path] | None = None,
     prove_window_clock: bool = False,
+    rendered_window: RenderedLaneWindow | None = None,
     defaults: EffectiveConfig,
 ) -> dict[str, Any]:
     """Spectrogram + waveform PNGs plus astats/hum health for one track (or a time window).
@@ -218,7 +220,8 @@ def audio_diagnostics_report(
                 code="range_end_before_start",
             )
         window = (start_sec, end_sec)
-        extract = _window_extract_spec(project, track_id, start_sec, end_sec, defaults=defaults)
+        if rendered_window is None:
+            extract = _window_extract_spec(project, track_id, start_sec, end_sec, defaults=defaults)
 
     eng = FFmpegEngine()
     out_dir = diagnostics_dir(project, track_id)
@@ -226,10 +229,16 @@ def audio_diagnostics_report(
     spectrogram_png = out_dir / f"spectrogram{suffix}.png"
     waveform_png = out_dir / f"waveform{suffix}.png"
 
-    analysis_path = extract.path if extract else track_diagnostics_audio_path(project, track_id)
+    if rendered_window is not None:
+        analysis_path = rendered_window.path
+    elif extract is not None:
+        analysis_path = extract.path
+    else:
+        analysis_path = track_diagnostics_audio_path(project, track_id)
     tmp_segment: Path | None = None
     astats: dict[str, Any] | None = None
     hum: dict[str, Any] | None = None
+    loudness: dict[str, float] | None = None
     clock_proven = False
     try:
         if extract is not None:
@@ -249,6 +258,8 @@ def audio_diagnostics_report(
             eng.render_showwavespic(analysis_path, plot_dir / waveform_png.name)
         astats = FFmpegEngine.astats(analysis_path)
         hum = detect_mains_hum(analysis_path)
+        if rendered_window is not None:
+            loudness = eng.measure_loudness_screen(analysis_path)
     finally:
         if tmp_segment is not None:
             tmp_segment.unlink(missing_ok=True)
@@ -258,6 +269,10 @@ def audio_diagnostics_report(
         "astats": astats,
         "hum": hum,
     }
+    if rendered_window is not None:
+        window = rendered_window.start, rendered_window.end
+        out["_window_clock_proven"] = True
+        out["window_render"] = {"clock": rendered_window.clock, "loudness": loudness}
     if prove_window_clock and extract is not None:
         out["_window_clock_proven"] = clock_proven
         out["_window_fresh_stem"] = extract.stem_hash is not None

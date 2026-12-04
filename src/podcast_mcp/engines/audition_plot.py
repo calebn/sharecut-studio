@@ -7,7 +7,9 @@ from pathlib import Path
 from struct import pack, unpack
 from typing import Any
 
+from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.hashing import sha256_file
 
 _CELL_WIDTH = 8
 _CELL_HEIGHT = 16
@@ -219,3 +221,9 @@ def annotate_plot(
         + b"".join(row + padding for row in [*panel_titles, *rows])
     )
     return PlotAnnotation(grid_filters, tuple(mark_filters), xbin_rows, len(rows) * _CELL_HEIGHT)
+
+
+def publish_audition_png(staged: Path, directory: Path, prefix: str) -> Path:
+    """Publish completed image bytes at their immutable diagnostic path."""
+    name = f"{prefix}_{sha256_file(staged)}.png"
+    return publish_completed_file(staged, directory / name)
