@@ -103,6 +103,66 @@
   max-inline-size: 32rem;
 }
 
+.stage-host-participant {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.stage-host-participant-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.stage-host-participant-detail {
+  color: var(--color-text-secondary);
+}
+
+.stage-host-participant-actions {
+  margin-block-start: var(--space-1);
+}
+
+.stage-host-recovery-review {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-block-start: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-surface);
+}
+
+.stage-host-recovery-local {
+  margin-block-start: var(--space-3);
+}
+
+.stage-host-recovery-guide {
+  color: var(--color-accent-text);
+  text-decoration: underline;
+}
+
+.stage-host-recovery-manual {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-block-start: var(--space-3);
+}
+
+.stage-host-recovery-copybox {
+  inline-size: 100%;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+  font-family: inherit;
+  font-size: var(--font-size-field);
+  color: var(--color-text-primary);
+  background: var(--color-bg-surface);
+  resize: vertical;
+}
+
 .stage-host-record-notices {
   flex: none;
 }

@@ -12,12 +12,16 @@ import {
 } from "vitest";
 import {
   addTrackCommand,
+  landHostRecordSession,
   loadHostRecordSessions,
   loadHostRecordState,
+  mintRecordRecoveryLink,
+  revokeRecordRecoveryLink,
   setRecordSessionNameCommand,
 } from "../../api";
 import { clearRegisteredCommands } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
+import { refreshDocumentProject } from "../../document/applyDocumentUpdate";
 import { answerQuestion, useAskStore } from "../../feedback/ask";
 import { useDawKeymapListener } from "../../keymap/listener";
 import { TAKE_REASON } from "../../record/deviceSheet";
@@ -119,11 +123,18 @@ vi.mock("../../record/keeper/store", async (importOriginal) => {
 
 const uploadStatus = vi.fn(async () => ({ segments: [] as Array<unknown> }));
 
+vi.mock("../../document/applyDocumentUpdate", () => ({
+  refreshDocumentProject: vi.fn(async () => undefined),
+}));
+
 vi.mock("../../api", () => ({
   loadHostRecordState: vi.fn(async () => null),
   addTrackCommand: vi.fn(),
   setRecordSessionNameCommand: vi.fn(),
   loadHostRecordSessions: vi.fn(async () => []),
+  mintRecordRecoveryLink: vi.fn(),
+  revokeRecordRecoveryLink: vi.fn(async () => undefined),
+  landHostRecordSession: vi.fn(async () => ({ clips: [], conflicts: [] })),
   revokeHostRoom: vi.fn(async () => undefined),
   hostRecordUploadTransport: () => ({
     status: () => uploadStatus(),
@@ -213,6 +224,16 @@ beforeEach(() => {
   uploadStatus.mockResolvedValue({ segments: [] });
   vi.mocked(loadHostRecordSessions).mockReset();
   vi.mocked(loadHostRecordSessions).mockResolvedValue([]);
+  vi.mocked(mintRecordRecoveryLink).mockReset();
+  vi.mocked(revokeRecordRecoveryLink).mockReset();
+  vi.mocked(revokeRecordRecoveryLink).mockResolvedValue(undefined);
+  vi.mocked(landHostRecordSession).mockReset();
+  vi.mocked(landHostRecordSession).mockResolvedValue({
+    clips: [],
+    conflicts: [],
+  });
+  vi.mocked(refreshDocumentProject).mockReset();
+  vi.mocked(refreshDocumentProject).mockResolvedValue(minimalProject());
   vi.mocked(addTrackCommand).mockReset();
   vi.mocked(setRecordSessionNameCommand).mockReset();
   vi.mocked(loadHostRecordState).mockReset();
@@ -838,6 +859,12 @@ describe("Record stage", () => {
           display_name: "Ava",
           role: "guest" as const,
           track_id: null,
+          recovery_status: "received" as const,
+          missing_takes: [],
+          landed_takes: [0],
+          land_failed_takes: [],
+          conflict_reason: null,
+          recovery_link: null,
         },
       ],
       landed: true,
@@ -851,7 +878,7 @@ describe("Record stage", () => {
         name: "Session 1 · Sun 25 Oct",
       });
       expect(within(card).getByRole("listitem").textContent).toBe(
-        "Ava → to New track",
+        "Ava → to New track Received",
       );
       expect(within(card).getByText("1 person · 1 take · 1:01")).toBeVisible();
       const create = screen.getByRole("button", { name: "Start Session 2" });
@@ -1418,6 +1445,205 @@ describe("Record stage", () => {
       await waitFor(() => expect(loadHostRecordSessions).toHaveBeenCalled());
       expect(screen.queryByText(/Session 1/)).not.toBeInTheDocument();
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("keeps an incomplete older session visible even when a newer session ended or a new room is open", async () => {
+      const incompleteOlder = {
+        ...ended,
+        session_id: "s1",
+        number: 1,
+        participants: [
+          {
+            ...ended.participants[0],
+            recovery_status: "incomplete" as const,
+            missing_takes: [0],
+            landed_takes: [],
+          },
+        ],
+      };
+      const newerComplete = {
+        ...ended,
+        session_id: "s2",
+        number: 2,
+        planned_number: 2,
+      };
+      vi.mocked(loadHostRecordSessions).mockResolvedValue([
+        incompleteOlder,
+        newerComplete,
+      ]);
+      const { unmount } = mount();
+      expect(
+        await screen.findByRole("region", { name: /^Session 1/ }),
+      ).toBeVisible();
+      expect(screen.getByRole("region", { name: /^Session 2/ })).toBeVisible();
+      expect(
+        screen.getByRole("button", { name: "Start Session 3" }),
+      ).toBeVisible();
+      unmount();
+
+      // Still visible when a newer room is open.
+      setRoom();
+      mount();
+      await waitFor(() => expect(record()).toBeVisible());
+      expect(
+        await screen.findByRole("region", { name: /^Session 1/ }),
+      ).toBeVisible();
+      expect(
+        screen.queryByRole("region", { name: /^Session 2/ }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("mints and copies a recovery link with instructions, then revokes it", async () => {
+      const writeText = vi.fn(async (_text: string) => undefined);
+      const origClipboard = navigator.clipboard;
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText },
+        configurable: true,
+      });
+      onTestFinished(() => {
+        Object.defineProperty(navigator, "clipboard", {
+          value: origClipboard,
+          configurable: true,
+        });
+      });
+
+      const incompleteSession = {
+        ...ended,
+        participants: [
+          {
+            ...ended.participants[0],
+            recovery_status: "incomplete" as const,
+            missing_takes: [0],
+            landed_takes: [],
+            recovery_link: null,
+          },
+        ],
+      };
+      const withActiveLink = {
+        ...ended,
+        participants: [
+          {
+            ...ended.participants[0],
+            recovery_status: "incomplete" as const,
+            missing_takes: [0],
+            landed_takes: [],
+            recovery_link: {
+              id: "sh_1",
+              token: "rec-tok",
+              url: "https://share.example.test/rec/rec-tok",
+              expires_at: "2026-12-11T00:00:00Z",
+            },
+          },
+        ],
+      };
+      vi.mocked(loadHostRecordSessions)
+        .mockResolvedValueOnce([incompleteSession])
+        .mockResolvedValueOnce([withActiveLink])
+        .mockResolvedValue([incompleteSession]);
+      vi.mocked(mintRecordRecoveryLink).mockResolvedValue({
+        id: "sh_1",
+        token: "rec-tok",
+        url: "https://share.example.test/rec/rec-tok",
+        expires_at: "2026-12-11T00:00:00Z",
+      });
+
+      mount();
+      await userEvent.click(
+        await screen.findByRole("button", {
+          name: "Copy recovery link for Ava",
+        }),
+      );
+      await waitFor(() =>
+        expect(mintRecordRecoveryLink).toHaveBeenCalledWith(
+          "/tmp/p.json",
+          "old",
+          "p_g",
+        ),
+      );
+      await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+      const copied = String(writeText.mock.calls[0]?.[0] ?? "");
+      expect(copied).toContain("https://share.example.test/rec/rec-tok");
+      expect(copied).toContain("same browser");
+      expect(copied).toContain("same device");
+      expect(copied).toContain("keep the page open");
+      expect(useDawStore.getState().statusAnnouncement).toBe(
+        "Recovery link copied for Ava.",
+      );
+
+      // Revoke link appears after refresh and calls revokeRecordRecoveryLink.
+      const revokeBtn = await screen.findByRole("button", {
+        name: "Revoke link for Ava",
+      });
+      await userEvent.click(revokeBtn);
+      await waitFor(() =>
+        expect(revokeRecordRecoveryLink).toHaveBeenCalledWith(
+          "/tmp/p.json",
+          "old",
+          "p_g",
+        ),
+      );
+      expect(useDawStore.getState().statusAnnouncement).toBe(
+        "Recovery link revoked for Ava.",
+      );
+    });
+
+    it("resolves a needs_attention conflict with Add alongside and confirmed Replace", async () => {
+      const conflictSession = {
+        ...ended,
+        target_kind: "end" as const,
+        participants: [
+          {
+            ...ended.participants[0],
+            recovery_status: "needs_attention" as const,
+            missing_takes: [0],
+            landed_takes: [],
+            land_failed_takes: [0],
+            conflict_reason: "partial_already_placed" as const,
+          },
+        ],
+      };
+      vi.mocked(loadHostRecordSessions)
+        .mockResolvedValueOnce([conflictSession])
+        .mockResolvedValueOnce([conflictSession])
+        .mockResolvedValue([ended]);
+
+      const { baseElement } = mount();
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Review Ava's recording" }),
+      );
+      expect(screen.getByText(/original timeline position/i)).toBeVisible();
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Add alongside" }),
+      );
+      await waitFor(() =>
+        expect(landHostRecordSession).toHaveBeenCalledWith(
+          "/tmp/p.json",
+          "old",
+          { conflictMode: "add", participantId: "p_g" },
+        ),
+      );
+      expect(refreshDocumentProject).toHaveBeenCalledWith("/tmp/p.json");
+      expect(useDawStore.getState().statusAnnouncement).toBe(
+        "Added Ava's recording alongside the timeline.",
+      );
+
+      // Now confirm Replace.
+      await userEvent.click(screen.getByRole("button", { name: "Replace" }));
+      await userEvent.click(
+        screen.getByRole("button", { name: "Replace audio" }),
+      );
+      await waitFor(() =>
+        expect(landHostRecordSession).toHaveBeenCalledWith(
+          "/tmp/p.json",
+          "old",
+          { conflictMode: "replace", participantId: "p_g" },
+        ),
+      );
+      expect(useDawStore.getState().statusAnnouncement).toBe(
+        "Replaced Ava's partial audio on the timeline.",
+      );
+      await expectNoA11yViolations(baseElement);
     });
   });
 

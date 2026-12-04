@@ -18,6 +18,7 @@ import { usePointerType } from "./hooks/usePointerType";
 import { useProjectBootstrap } from "./hooks/useProjectBootstrap";
 import { useDawKeymapListener } from "./keymap/listener";
 import { ModelsSheet } from "./models";
+import { useHostRecordRecovery } from "./record";
 import { HostRoomProvider } from "./record/hostRoomContext";
 import { useRecordHostStore } from "./record/hostStore";
 import { sendRecordHostCommand } from "./record/hostWire";
@@ -211,6 +212,7 @@ export function DawApp({ guestShare = false }: { guestShare?: boolean }) {
   const hostKeeper = useHostKeeperCapture(
     !guestShare && !isShareProjectKey(projectPath),
   );
+  useHostRecordRecovery(projectPath, syncEnabled && hasProject);
   const hostStartPending = useRecordHostStore((s) => s.startPending);
   useDesktopCloseGuard(
     hostStartPending ||

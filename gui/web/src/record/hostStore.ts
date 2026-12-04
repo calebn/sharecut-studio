@@ -4,6 +4,7 @@ import type { TakeClipping } from "./keeper/clipRegions";
 import type { ByteSink } from "./keeper/store";
 import {
   type CaptureHealth,
+  type RecordSessionSummary,
   type RecordSnapshot,
   shouldApplyRecordSnapshot,
 } from "./types";
@@ -57,6 +58,17 @@ type RecordHostState = {
   resetConnection: () => void;
   beginStart: () => void;
   finishStartRisk: (verified: boolean) => void;
+  /** Host-wide record sessions snapshot published by `useHostRecordRecovery`. */
+  recoverySessions: readonly RecordSessionSummary[];
+  recoverySessionsProject: string | null;
+  recoveryFeedActive: boolean;
+  recoveryRefreshTick: number;
+  setRecoverySessions: (
+    projectPath: string | null,
+    sessions: readonly RecordSessionSummary[],
+  ) => void;
+  setRecoveryFeedActive: (active: boolean) => void;
+  bumpRecoveryRefresh: () => void;
 };
 
 const clearViewport = () => {
@@ -91,6 +103,7 @@ export const useRecordHostStore = create<RecordHostState>((set) => ({
   setEndingRoom: (endingRoom) => set({ endingRoom }),
   markEnded: (sessionId) =>
     set((state) => {
+      const recoveryRefreshTick = state.recoveryRefreshTick + 1;
       if (state.snapshot?.session_id === sessionId) {
         clearViewport();
         return {
@@ -98,9 +111,10 @@ export const useRecordHostStore = create<RecordHostState>((set) => ({
           snapshot: null,
           receivedAtMs: null,
           preRoll: null,
+          recoveryRefreshTick,
         };
       }
-      return { endedSessionId: sessionId };
+      return { endedSessionId: sessionId, recoveryRefreshTick };
     }),
   liftEnded: (sessionId) =>
     set((state) =>
@@ -157,4 +171,13 @@ export const useRecordHostStore = create<RecordHostState>((set) => ({
     set((state) => ({
       startPending: verified ? false : state.startPending,
     })),
+  recoverySessions: [],
+  recoverySessionsProject: null,
+  recoveryFeedActive: false,
+  recoveryRefreshTick: 0,
+  setRecoverySessions: (recoverySessionsProject, recoverySessions) =>
+    set({ recoverySessionsProject, recoverySessions }),
+  setRecoveryFeedActive: (recoveryFeedActive) => set({ recoveryFeedActive }),
+  bumpRecoveryRefresh: () =>
+    set((state) => ({ recoveryRefreshTick: state.recoveryRefreshTick + 1 })),
 }));

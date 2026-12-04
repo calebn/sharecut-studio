@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { type ReactNode, useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { HostRoom } from "../../record";
+import { type HostRoom, useRecordHostStore } from "../../record";
 import { HostRoomProvider } from "../../record/hostRoomContext";
 import {
   markTranscriptCheckDone,
@@ -63,6 +63,74 @@ describe("useStageBadges mic loss", () => {
     });
     expect(result.current.record).toBeUndefined();
     expect(useDawStore.getState().statusAnnouncement).toBe("");
+  });
+});
+
+describe("useStageBadges recovery needs_attention", () => {
+  const needsAttentionSession = {
+    session_id: "s1",
+    number: 1,
+    planned_number: 1,
+    name: null,
+    state: "ended" as const,
+    target_kind: "end" as const,
+    takes: [{ take_index: 0, recording_ms: 10_000 }],
+    participants: [
+      {
+        participant_id: "p_ava",
+        display_name: "Ava",
+        role: "guest" as const,
+        track_id: "t_ava",
+        recovery_status: "needs_attention" as const,
+        missing_takes: [0],
+        landed_takes: [],
+        land_failed_takes: [0],
+        conflict_reason: "partial_already_placed" as const,
+        recovery_link: null,
+      },
+    ],
+    landed: true,
+    ended_at: "2026-12-01T12:00:00Z",
+  };
+
+  beforeEach(() => {
+    useDawStore.setState({
+      stage: "edit",
+      projectPath: "/tmp/ep.sharecut",
+      statusAnnouncement: "",
+    });
+    useRecordHostStore.setState({
+      recoverySessionsProject: "/tmp/ep.sharecut",
+      recoverySessions: [needsAttentionSession],
+    });
+  });
+
+  afterEach(() => {
+    useRecordHostStore.setState({
+      recoverySessionsProject: null,
+      recoverySessions: [],
+    });
+  });
+
+  it("shows a failed/attention badge on Record when a participant needs attention off-stage", () => {
+    const { result } = renderHook(() => useStageBadges(), {
+      wrapper: wrap(room(false)),
+    });
+    expect(result.current.record).toEqual({ kind: "failed" });
+  });
+
+  it("hides the recovery badge when on Record or for another project", () => {
+    useDawStore.setState({ stage: "record" });
+    const onRecord = renderHook(() => useStageBadges(), {
+      wrapper: wrap(room(false)),
+    });
+    expect(onRecord.result.current.record).toBeUndefined();
+
+    useDawStore.setState({ stage: "edit", projectPath: "/tmp/other.sharecut" });
+    const otherProject = renderHook(() => useStageBadges(), {
+      wrapper: wrap(room(false)),
+    });
+    expect(otherProject.result.current.record).toBeUndefined();
   });
 });
 

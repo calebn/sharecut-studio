@@ -1,5 +1,11 @@
 import { hostFetch } from "../api/documentTransport";
-import type { RecordSessionSummary, RecordSnapshot } from "../record/types";
+import type {
+  LandConflictMode,
+  LandConflictReason,
+  RecordSessionSummary,
+  RecordSnapshot,
+  RecoveryLink,
+} from "../record/types";
 import {
   copyUploadBody,
   recordUploadSearchParams,
@@ -239,6 +245,101 @@ export async function loadHostRecordSessions(
   }
   const data = (await res.json()) as { sessions: RecordSessionSummary[] };
   return data.sessions;
+}
+
+function requireHost(projectPath: string): void {
+  if (isShareProjectKey(projectPath)) {
+    throw new Error("Recording recovery is host-only");
+  }
+}
+
+/** The guest's active recovery link for a session, made now when none is active (the server keeps one per person). */
+export async function mintRecordRecoveryLink(
+  projectPath: string,
+  sessionId: string,
+  participantId: string,
+): Promise<RecoveryLink> {
+  requireHost(projectPath);
+  const res = await apiFetch(
+    HOST_KEY,
+    {
+      host: `/api/record/sessions/${encodeURIComponent(sessionId)}/recovery-link`,
+    },
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        path: projectPath,
+        participant_id: participantId,
+      }),
+    },
+  );
+  const data = (await res.json()) as { recovery_link: RecoveryLink };
+  const { id, token, url, expires_at } = data.recovery_link;
+  return { id, token, url, expires_at };
+}
+
+/** Stops a guest's recovery link from opening; the tokens it ended are not returned. */
+export async function revokeRecordRecoveryLink(
+  projectPath: string,
+  sessionId: string,
+  participantId: string,
+): Promise<void> {
+  requireHost(projectPath);
+  await apiFetch(
+    HOST_KEY,
+    {
+      host: `/api/record/sessions/${encodeURIComponent(sessionId)}/recovery-link/${encodeURIComponent(participantId)}?path=${encodeURIComponent(projectPath)}`,
+    },
+    { method: "DELETE" },
+  );
+}
+
+/** A received take the server could not place, and why. */
+export type HostLandConflict = {
+  take_index: number;
+  participant_id: string;
+  segment_index: number;
+  reason: LandConflictReason;
+};
+
+export type HostSessionLand = {
+  clips: unknown[];
+  /** What is still unplaced after this land. */
+  conflicts: HostLandConflict[];
+};
+
+/** Places a session's received audio on the timeline; `add` and `replace` settle a take that has audio there already. */
+export async function landHostRecordSession(
+  projectPath: string,
+  sessionId: string,
+  options: {
+    conflictMode: LandConflictMode;
+    participantId?: string;
+    takeIndex?: number;
+  },
+): Promise<HostSessionLand> {
+  requireHost(projectPath);
+  const res = await apiFetch(
+    HOST_KEY,
+    { host: `/api/record/sessions/${encodeURIComponent(sessionId)}/land` },
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        path: projectPath,
+        conflict_mode: options.conflictMode,
+        ...(options.participantId === undefined
+          ? {}
+          : { participant_id: options.participantId }),
+        ...(options.takeIndex === undefined
+          ? {}
+          : { take_index: options.takeIndex }),
+      }),
+    },
+  );
+  const data = (await res.json()) as Partial<HostSessionLand>;
+  return { clips: data.clips ?? [], conflicts: data.conflicts ?? [] };
 }
 
 export async function postHostRecordCommand(

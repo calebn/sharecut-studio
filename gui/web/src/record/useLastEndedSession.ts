@@ -1,53 +1,62 @@
-import { useCallback, useEffect, useState } from "react";
-import { loadHostRecordSessions } from "../api";
+import { useCallback, useMemo } from "react";
+import { useRecordHostStore } from "./hostStore";
+import {
+  endedSessionsToDisplay,
+  newestEnded,
+  sessionsOwingAudio,
+} from "./recoveryModel";
 import type { RecordSessionSummary } from "./types";
+import { useRecordSessionFeed } from "./useRecordSessionFeed";
 
-type Loaded = { projectPath: string; session: RecordSessionSummary | null };
+const NONE: readonly RecordSessionSummary[] = [];
 
-function newestEnded(
-  sessions: readonly RecordSessionSummary[],
-): RecordSessionSummary | null {
-  return (
-    sessions
-      .filter((s) => s.state === "ended" && (s.takes.length > 0 || s.landed))
-      .at(-1) ?? null
-  );
-}
-
-/** The newest ended session worth summarising, fetched while `enabled`; a failed fetch just shows nothing.
- * `refresh` fetches again and keeps the shown card until the newer answer lands; an answer
- * from a superseded fetch is dropped. */
+/**
+ * Ended sessions for the Record stage. Reads from the app-wide recovery feed
+ * in `useRecordHostStore` when it is mounted (avoiding duplicate fetches), and
+ * falls back to a local `useRecordSessionFeed` when RecordStage runs standalone.
+ * `session` is the newest ended session worth summarising; `sessions` holds all
+ * loaded sessions; `recoverySessions` holds ended sessions still owing audio.
+ */
 export function useLastEndedSession(
   projectPath: string | null,
   enabled: boolean,
-): { session: RecordSessionSummary | null; refresh: () => void } {
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
-  const [round, setRound] = useState(0);
-  const refresh = useCallback(() => setRound((n) => n + 1), []);
-  useEffect(() => {
-    if (!enabled || !projectPath) {
-      return;
+): {
+  session: RecordSessionSummary | null;
+  sessions: readonly RecordSessionSummary[];
+  recoverySessions: readonly RecordSessionSummary[];
+  refresh: () => void;
+} {
+  const feedActive = useRecordHostStore((s) => s.recoveryFeedActive);
+  const storeProject = useRecordHostStore((s) => s.recoverySessionsProject);
+  const storeSessions = useRecordHostStore((s) => s.recoverySessions);
+  const bumpRecoveryRefresh = useRecordHostStore((s) => s.bumpRecoveryRefresh);
+
+  const { sessions: localSessions, refresh: localRefresh } =
+    useRecordSessionFeed(projectPath, enabled && !feedActive);
+
+  const sessions =
+    !enabled || !projectPath
+      ? NONE
+      : feedActive
+        ? storeProject === projectPath
+          ? storeSessions
+          : NONE
+        : localSessions;
+
+  const session = useMemo(() => newestEnded(sessions), [sessions]);
+  const recoverySessions = useMemo(
+    () => sessionsOwingAudio(sessions),
+    [sessions],
+  );
+  const refresh = useCallback(() => {
+    if (feedActive) {
+      bumpRecoveryRefresh();
+    } else {
+      localRefresh();
     }
-    let stale = false;
-    loadHostRecordSessions(projectPath).then(
-      (sessions) => {
-        if (!stale) {
-          setLoaded({ projectPath, session: newestEnded(sessions) });
-        }
-      },
-      () => {
-        if (!stale) {
-          setLoaded({ projectPath, session: null });
-        }
-      },
-    );
-    return () => {
-      stale = true;
-    };
-  }, [enabled, projectPath, round]);
-  // A new project or a switch off clears the card; a refresh keeps it until the answer lands.
-  useEffect(() => () => setLoaded(null), [enabled, projectPath]);
-  const session =
-    enabled && loaded?.projectPath === projectPath ? loaded.session : null;
-  return { session, refresh };
+  }, [feedActive, bumpRecoveryRefresh, localRefresh]);
+
+  return { session, sessions, recoverySessions, refresh };
 }
+
+export { endedSessionsToDisplay };

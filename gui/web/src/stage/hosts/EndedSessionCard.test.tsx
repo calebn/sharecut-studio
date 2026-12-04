@@ -1,10 +1,30 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import type { RecordSessionSummary } from "../../record";
+import type {
+  RecordSessionParticipant,
+  RecordSessionSummary,
+} from "../../record";
 import { expectNoA11yViolations } from "../../test/a11y";
+import type { TunnelStatus } from "../../types/tunnel";
 import { BUSY_REASON } from "../../ui/disabledReason";
 import { EndedSessionCard } from "./EndedSessionCard";
+
+const person = (
+  over: Partial<RecordSessionParticipant> = {},
+): RecordSessionParticipant => ({
+  participant_id: "a",
+  display_name: "Ava",
+  role: "guest",
+  track_id: "t1",
+  recovery_status: "received",
+  missing_takes: [],
+  landed_takes: [0, 1, 2],
+  land_failed_takes: [],
+  conflict_reason: null,
+  recovery_link: null,
+  ...over,
+});
 
 const base: RecordSessionSummary = {
   session_id: "s1",
@@ -19,8 +39,8 @@ const base: RecordSessionSummary = {
     { take_index: 2, recording_ms: 64_000 },
   ],
   participants: [
-    { participant_id: "a", display_name: "Ava", role: "guest", track_id: "t1" },
-    { participant_id: "b", display_name: "Sam", role: "guest", track_id: null },
+    person({ participant_id: "a", display_name: "Ava", track_id: "t1" }),
+    person({ participant_id: "b", display_name: "Sam", track_id: null }),
   ],
   landed: true,
   ended_at: "2026-10-25T12:00:00Z",
@@ -43,8 +63,8 @@ describe("EndedSessionCard", () => {
     ).toBeInTheDocument();
     const rows = within(region).getAllByRole("listitem");
     expect(rows.map((r) => r.textContent)).toEqual([
-      "Ava → to Ava",
-      "Sam → to New track",
+      "Ava → to Ava Received",
+      "Sam → to New track Received",
     ]);
     await expectNoA11yViolations(container);
   });
@@ -66,31 +86,29 @@ describe("EndedSessionCard", () => {
   it("names only the participant when the session never landed", () => {
     mount({ landed: false, number: null });
     expect(screen.getAllByRole("listitem").map((r) => r.textContent)).toEqual([
-      "Ava",
-      "Sam",
+      "Ava Received",
+      "Sam Received",
     ]);
   });
 
   it("falls back to Guest for a blank name and flags a removed track", () => {
     mount({
       participants: [
-        {
+        person({
           participant_id: "a",
           display_name: "  ",
-          role: "guest",
           track_id: null,
-        },
-        {
+        }),
+        person({
           participant_id: "b",
           display_name: "Sam",
-          role: "guest",
           track_id: "gone",
-        },
+        }),
       ],
     });
     expect(screen.getAllByRole("listitem").map((r) => r.textContent)).toEqual([
-      "Guest → to New track",
-      "Sam → to Track removed",
+      "Guest → to New track Received",
+      "Sam → to Track removed Received",
     ]);
   });
 
@@ -281,7 +299,7 @@ describe("EndedSessionCard", () => {
       menuMount({}, { movable: new Set<string>() });
       expect(screen.queryByRole("button")).not.toBeInTheDocument();
       expect(screen.getAllByRole("listitem")[0].textContent).toBe(
-        "Ava → to Ava",
+        "Ava → to Ava Received",
       );
     });
 
@@ -447,6 +465,269 @@ describe("EndedSessionCard", () => {
 
     it("has no axe violations while editing", async () => {
       const { container } = await open({ name: "Cold open" });
+      await expectNoA11yViolations(container);
+    });
+  });
+
+  describe("recovery statuses, links, and conflict review", () => {
+    const tunnel = (state: TunnelStatus["state"]): TunnelStatus => ({
+      state,
+      reason: null,
+      reason_kind: null,
+      relay_host: "relay.example.test",
+      public_base_url: "https://share.example.test",
+      share_count: 1,
+      retry_at: null,
+    });
+
+    it("shows Incomplete, Sending, Received, and Needs attention badges and omits producers", async () => {
+      const { container } = render(
+        <EndedSessionCard
+          session={{
+            ...base,
+            participants: [
+              person({
+                participant_id: "p_inc",
+                display_name: "Ava",
+                recovery_status: "incomplete",
+                missing_takes: [0],
+                landed_takes: [],
+              }),
+              person({
+                participant_id: "p_snd",
+                display_name: "Ben",
+                recovery_status: "sending",
+                missing_takes: [0],
+                landed_takes: [],
+              }),
+              person({
+                participant_id: "p_rcv",
+                display_name: "Cal",
+                recovery_status: "received",
+                landed_takes: [0],
+              }),
+              person({
+                participant_id: "p_att",
+                display_name: "Dee",
+                recovery_status: "needs_attention",
+                land_failed_takes: [0],
+                conflict_reason: "partial_already_placed",
+              }),
+              person({
+                participant_id: "p_prod",
+                display_name: "Pat",
+                role: "producer",
+                track_id: null,
+                landed_takes: [],
+              }),
+            ],
+          }}
+          trackNames={names}
+          onCopyRecoveryLink={vi.fn()}
+          onRevokeRecoveryLink={vi.fn()}
+          onResolveConflict={vi.fn()}
+        />,
+      );
+
+      expect(screen.getByText("Incomplete")).toBeVisible();
+      expect(screen.getByText("Sending")).toBeVisible();
+      expect(screen.getByText("Received")).toBeVisible();
+      expect(screen.getByText("Needs attention")).toBeVisible();
+      // Producer has no recovery pill.
+      const rows = screen.getAllByRole("listitem");
+      expect(rows[4].textContent).not.toContain("Received");
+      await expectNoA11yViolations(container);
+    });
+
+    it("offers Copy recovery link and Revoke link when active, and warns when online sharing is off", async () => {
+      const onCopy = vi.fn();
+      const onRevoke = vi.fn();
+      const { container } = render(
+        <EndedSessionCard
+          session={{
+            ...base,
+            participants: [
+              person({
+                participant_id: "p_ava",
+                display_name: "Ava",
+                recovery_status: "incomplete",
+                missing_takes: [0],
+                landed_takes: [],
+                recovery_link: {
+                  id: "sh_1",
+                  token: "tok1",
+                  url: "http://127.0.0.1:8080/rec/tok1",
+                  expires_at: "2026-12-11T00:00:00Z",
+                },
+              }),
+            ],
+          }}
+          trackNames={names}
+          tunnel={tunnel("off")}
+          onCopyRecoveryLink={onCopy}
+          onRevokeRecoveryLink={onRevoke}
+        />,
+      );
+
+      expect(
+        screen.getByText(
+          /Online sharing is off, so only people on this network/,
+        ),
+      ).toBeVisible();
+      const copyBtn = screen.getByRole("button", {
+        name: "Copy recovery link for Ava",
+      });
+      expect(copyBtn).toHaveAccessibleDescription(
+        /Online sharing is off, so only people on this network/,
+      );
+      await userEvent.click(copyBtn);
+      expect(onCopy).toHaveBeenCalledExactlyOnceWith("p_ava");
+
+      const revokeBtn = screen.getByRole("button", {
+        name: "Revoke link for Ava",
+      });
+      await userEvent.click(revokeBtn);
+      expect(onRevoke).toHaveBeenCalledExactlyOnceWith("p_ava");
+      await expectNoA11yViolations(container);
+    });
+
+    it("hides the local-only warning when online sharing is online or still pending", () => {
+      const incompleteSession: RecordSessionSummary = {
+        ...base,
+        participants: [
+          person({
+            participant_id: "p_ava",
+            display_name: "Ava",
+            recovery_status: "incomplete",
+            missing_takes: [0],
+            landed_takes: [],
+          }),
+        ],
+      };
+
+      const { rerender } = render(
+        <EndedSessionCard
+          session={incompleteSession}
+          trackNames={names}
+          tunnel={tunnel("online")}
+          onCopyRecoveryLink={vi.fn()}
+        />,
+      );
+      expect(
+        screen.queryByText(/only people on this network/),
+      ).not.toBeInTheDocument();
+
+      rerender(
+        <EndedSessionCard
+          session={incompleteSession}
+          trackNames={names}
+          tunnel={tunnel("off")}
+          tunnelPending
+          onCopyRecoveryLink={vi.fn()}
+        />,
+      );
+      expect(
+        screen.queryByText(/only people on this network/),
+      ).not.toBeInTheDocument();
+    });
+
+    it("opens Review disclosure with placement guidance, Add alongside, and confirmed Replace", async () => {
+      const onResolve = vi.fn();
+      const { container } = render(
+        <EndedSessionCard
+          session={{
+            ...base,
+            target_kind: "end",
+            participants: [
+              person({
+                participant_id: "p_ava",
+                display_name: "Ava",
+                recovery_status: "needs_attention",
+                missing_takes: [0],
+                land_failed_takes: [0],
+                conflict_reason: "partial_already_placed",
+              }),
+            ],
+          }}
+          trackNames={names}
+          onResolveConflict={onResolve}
+        />,
+      );
+
+      expect(
+        screen.getByText(/Part of this recording is already on the timeline/),
+      ).toBeVisible();
+      const reviewBtn = screen.getByRole("button", {
+        name: "Review Ava's recording",
+      });
+      expect(reviewBtn).toHaveAttribute("aria-expanded", "false");
+
+      await userEvent.click(reviewBtn);
+      expect(reviewBtn).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByText(/original timeline position/i)).toBeVisible();
+
+      await expectNoA11yViolations(container);
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Add alongside" }),
+      );
+      expect(onResolve).toHaveBeenCalledWith("p_ava", "add");
+
+      // Replace must confirm before calling onResolve.
+      await userEvent.click(screen.getByRole("button", { name: "Replace" }));
+      expect(onResolve).toHaveBeenCalledTimes(1);
+      expect(
+        screen.getByText(
+          "Replace Ava's partial audio already on the timeline with the full recording?",
+        ),
+      ).toBeVisible();
+      await expectNoA11yViolations(container);
+
+      // Keeping cancels without overwriting.
+      await userEvent.click(
+        screen.getByRole("button", { name: "Keep existing audio" }),
+      );
+      expect(onResolve).toHaveBeenCalledTimes(1);
+
+      // Confirming invokes replace.
+      await userEvent.click(screen.getByRole("button", { name: "Replace" }));
+      await userEvent.click(
+        screen.getByRole("button", { name: "Replace audio" }),
+      );
+      expect(onResolve).toHaveBeenCalledWith("p_ava", "replace");
+    });
+
+    it("shows plain cause for suggestion_closed conflicts and manual-copy box when provided", async () => {
+      const { container } = render(
+        <EndedSessionCard
+          session={{
+            ...base,
+            participants: [
+              person({
+                participant_id: "p_ava",
+                display_name: "Ava",
+                recovery_status: "needs_attention",
+                land_failed_takes: [0],
+                conflict_reason: "suggestion_closed",
+              }),
+            ],
+          }}
+          trackNames={names}
+          manualCopyByParticipant={{
+            p_ava: "Open https://share.example.test/rec/tok",
+          }}
+          onResolveConflict={vi.fn()}
+        />,
+      );
+
+      expect(
+        screen.getByText(/pickup was already accepted or skipped/),
+      ).toBeVisible();
+      expect(
+        screen.getByRole("textbox", {
+          name: "Copy these instructions for Ava",
+        }),
+      ).toHaveValue("Open https://share.example.test/rec/tok");
       await expectNoA11yViolations(container);
     });
   });
