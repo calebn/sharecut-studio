@@ -35,21 +35,18 @@ def _workspace_root(workspace: WorkspaceRef | Path | None) -> Path | None:
     return normalize_workspace_path(raw)
 
 
-def _thread_op_depths() -> dict[Path, int]:
-    depths = getattr(_THREAD_STORE_OPS, "depths", None)
-    if depths is None:
-        depths = {}
-        _THREAD_STORE_OPS.depths = depths
-    return cast("dict[Path, int]", depths)
-
-
 @contextmanager
 def _track_store_op(workspace: WorkspaceRef | Path | None) -> Iterator[None]:
     root = _workspace_root(workspace)
     if root is None:
         yield
         return
-    depths = _thread_op_depths()
+    raw_depths = getattr(_THREAD_STORE_OPS, "depths", None)
+    if raw_depths is None:
+        depths: dict[Path, int] = {}
+        _THREAD_STORE_OPS.depths = depths
+    else:
+        depths = cast("dict[Path, int]", raw_depths)
     prev_depth = depths.get(root, 0)
     with _STORE_CACHE_LOCK:
         if prev_depth == 0:
