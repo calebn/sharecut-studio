@@ -67,7 +67,13 @@ def check_target_for_project(target: SessionTarget, project: EpisodeProject) -> 
         )
 
 
-def session_placement(clips: Iterable[Clip], session_id: str, target: SessionTarget) -> float:
+def session_placement(
+    clips: Iterable[Clip],
+    session_id: str,
+    target: SessionTarget,
+    *,
+    origin_override_s: float | None = None,
+) -> float:
     """Where a session's first take starts for ``target``; the one place landing and the live clock agree."""
     if target.kind == "start":
         return 0.0
@@ -75,7 +81,51 @@ def session_placement(clips: Iterable[Clip], session_id: str, target: SessionTar
         return target.at_sec
     if target.kind == "replace":
         return target.from_sec
+    if origin_override_s is not None:
+        return float(origin_override_s)
     return session_origin_s(clips, session_id)
+
+
+def session_end_origin_s(
+    project: EpisodeProject,
+    session_id: str,
+    *,
+    stored_origin_s: float | None = None,
+    take_gap_ms: int = TAKE_GAP_MS,
+) -> float:
+    """Resolve an ``end``-target session's first-take origin without later sessions shifting it."""
+    if not session_landed_before(project, session_id):
+        return session_origin_s(project.clips, session_id, take_gap_ms=take_gap_ms)
+    if stored_origin_s is not None:
+        return float(stored_origin_s)
+    prefix = record_source_prefix(session_id)
+    my_number = next(
+        (row.number for row in project.editorial.record_sessions if row.session_id == session_id),
+        None,
+    )
+    later_sessions = (
+        {row.session_id for row in project.editorial.record_sessions if row.number > my_number}
+        if my_number is not None
+        else set()
+    )
+    own_starts = [
+        float(clip.timeline_start)
+        for clip in project.clips
+        if (clip.source_id or "").startswith(prefix)
+    ]
+    earliest_own = min(own_starts) if own_starts else None
+    ends: list[float] = []
+    for clip in project.clips:
+        src = clip.source_id or ""
+        if src.startswith(prefix):
+            continue
+        found = _RECORD_SOURCE.match(src)
+        if found and found.group(1) in later_sessions:
+            continue
+        if earliest_own is not None and float(clip.timeline_start) >= earliest_own - 1e-3:
+            continue
+        ends.append(clip.timeline_end)
+    return max(ends) + take_gap_ms / 1000.0 if ends else 0.0
 
 
 def session_take_offsets_s(
@@ -85,6 +135,7 @@ def session_take_offsets_s(
     target: SessionTarget,
     *,
     tombstoned: set[int] | frozenset[int] | None = None,
+    origin_override_s: float | None = None,
 ) -> Mapping[int, float]:
     """Each live take's origin on the timeline for ``target``; landing and the live clock share it.
 
@@ -95,7 +146,7 @@ def session_take_offsets_s(
         takes,
         tombstoned=tombstoned,
         take_gap_ms=0 if target.kind == "insert" else TAKE_GAP_MS,
-        origin_s=session_placement(clips, session_id, target),
+        origin_s=session_placement(clips, session_id, target, origin_override_s=origin_override_s),
         alternatives=target.kind == "replace",
     )
 

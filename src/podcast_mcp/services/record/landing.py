@@ -69,6 +69,7 @@ from podcast_mcp.services.record.landing_math import (
     overlap_window_s,
     record_session_number,
     record_source_prefix,
+    session_end_origin_s,
     session_landed_before,
     session_numbered,
     session_placement,
@@ -824,11 +825,33 @@ class RecordLandingService:
         # the placement under the lock cannot disagree.
         self._plan = self._track_matches(self.workspace.project, snap)
         tombstoned = self._upload.tombstoned_takes(self.session_id)
+        from podcast_mcp.services.record.sessions import (
+            load_session_landed_origin_s,
+            record_session_landed_origin_s,
+        )
+
         staged = snap.target.kind in STAGED_TARGET_KINDS
         at_start = snap.target.kind == "start"
+        landed_before_planning = session_landed_before(self.workspace.project, self.session_id)
+        stored_origin_s = load_session_landed_origin_s(self.workspace.project, self.session_id)
+        end_origin_s = (
+            session_end_origin_s(
+                self.workspace.project,
+                self.session_id,
+                stored_origin_s=stored_origin_s,
+            )
+            if snap.target.kind == "end"
+            else None
+        )
         anchor_s = (
             round(
-                session_placement(self.workspace.project.clips, self.session_id, snap.target) * 1000
+                session_placement(
+                    self.workspace.project.clips,
+                    self.session_id,
+                    snap.target,
+                    origin_override_s=end_origin_s,
+                )
+                * 1000
             )
             / 1000.0
         )
@@ -838,6 +861,7 @@ class RecordLandingService:
             self.session_id,
             snap.target,
             tombstoned=tombstoned,
+            origin_override_s=end_origin_s,
         )
         names = {
             person.participant_id: person.display_name
@@ -1507,6 +1531,12 @@ class RecordLandingService:
             self.session_id,
             [str(row["id"]) for row in comments],
         )
+        if (
+            end_origin_s is not None
+            and (clips or comments)
+            and (not landed_before_planning or stored_origin_s is None)
+        ):
+            record_session_landed_origin_s(self.workspace.project, self.session_id, end_origin_s)
         for track_id in {str(item["track_id"]) for item in clips}:
             track = self.workspace.project.track_by_id(track_id)
             if track is not None and track.media is not None:

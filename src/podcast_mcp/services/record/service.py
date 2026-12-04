@@ -29,6 +29,7 @@ from podcast_mcp.services.record.commands import (
 )
 from podcast_mcp.services.record.landing_math import (
     check_target_for_project,
+    session_end_origin_s,
     session_take_offsets_s,
 )
 from podcast_mcp.services.record.live_comments import (
@@ -647,12 +648,24 @@ class RecordSessionService:
             for take in out["takes"]:
                 take["discarded"] = take["take_index"] in tombstoned
         if snap.state in ("recording", "paused"):
+            from podcast_mcp.services.record.sessions import load_session_landed_origin_s
+
+            end_origin_s = (
+                session_end_origin_s(
+                    self.project,
+                    self.session_id,
+                    stored_origin_s=load_session_landed_origin_s(self.project, self.session_id),
+                )
+                if snap.target.kind == "end"
+                else None
+            )
             out["timeline_start_sec"] = session_take_offsets_s(
                 snap.takes,
                 self.project.clips,
                 self.session_id,
                 snap.target,
                 tombstoned=tombstoned,
+                origin_override_s=end_origin_s,
             ).get(snap.take_index)
         out["comments"] = [
             {
