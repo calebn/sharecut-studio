@@ -98,6 +98,15 @@
   flex: 1 1 auto;
 }
 
+.stage-host--record:has(> .stage-host-record-empty) > .sys-room-view {
+  flex: 0 0 100%;
+  min-block-size: 100%;
+}
+
+.stage-host--record > .stage-host-record-empty {
+  flex: none;
+}
+
 .stage-host-record-empty {
   margin: var(--space-4);
   max-inline-size: 32rem;
