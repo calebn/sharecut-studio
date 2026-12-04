@@ -62,11 +62,13 @@ bound to its original workspace. Legacy upgrades stage their result privately
 and acquire destination ownership before publishing a new workspace. Studio
 creation and duplication verify their empty reservation before using it. Studio,
 CLI and MCP check for current or retired episode entries under exclusive ownership
-before creating a new episode. Failure
-cleanup runs under exclusive ownership of the directory that operation created or
-reserved. Operations bound to a loaded project check the incarnation and entry under admission, so they refuse a missing
-or replaced workspace before recreating paths, lock files or SQLite stores. A
-fresh explicit open can adopt a new location.
+before creating a new episode. Failure cleanup runs under exclusive ownership of
+the directory that operation created or reserved. Operations bound to a loaded
+project check the incarnation and entry under admission. They refuse a missing or
+replaced workspace before recreating paths, lock files or SQLite stores. A fresh
+explicit open can adopt a new location.
+Frozen guest sockets keep their original workspace incarnation when refreshing
+the published view. The snapshot cache uses that same incarnation.
 
 Queued setup runs persist the workspace generation with their options. Runs
 saved before generation tracking stay on disk without blocking a new run. Open

@@ -31,6 +31,7 @@ from podcast_mcp.services.collaboration.share_capabilities import (
 from podcast_mcp.services.document_sync import ViewProjection
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 from podcast_mcp.util.fingerprint import file_stamp
+from podcast_mcp.util.workspace_admission import operation, project_ref
 
 FROZEN_CODE = "frozen_review_view"
 UNAVAILABLE_CODE = "frozen_review_view_unavailable"
@@ -68,7 +69,7 @@ _EVENT_SNAPSHOT_KEYS = (
 )
 
 _CACHE_SIZE = 8
-_cache: OrderedDict[tuple[str, str], tuple[tuple[int, int, int, int], TimelineSnapshot]] = (
+_cache: OrderedDict[tuple[str, str, str], tuple[tuple[int, int, int, int], TimelineSnapshot]] = (
     OrderedDict()
 )
 _cache_lock = threading.Lock()
@@ -116,6 +117,7 @@ class ShareFrozenState:
     def __init__(self, row: Mapping[str, Any], ws: Any) -> None:
         self._base_row = dict(row)
         self._project_path = ws.path
+        self._workspace = project_ref(ws.project)
         self._frozen_role = is_frozen_role(row.get("capabilities"))
         self._lock = threading.Lock()
         self._cached_rev: Any = None
@@ -129,8 +131,8 @@ class ShareFrozenState:
         from podcast_mcp.services.collaboration.review_shares import effective_review_version_id
         from podcast_mcp.util.project_state import file_revision
 
-        with self._lock:
-            try:
+        try:
+            with operation(self._workspace), self._lock:
                 rev = file_revision(self._project_path)
                 if rev != self._cached_rev:
                     _, project = open_project(self._project_path)
@@ -148,9 +150,9 @@ class ShareFrozenState:
                     self._cached_row = effective_row
                     self._cached_holder = _ProjectHolder(project)
                 return frozen_snapshot_for(self._cached_row, self._cached_holder) is not None
-            except (CodedValueError, OSError, KeyError, ValueError, RuntimeError):
-                # Damaged timeline or transient project read errors fail closed for frozen roles.
-                return True
+        except (CodedValueError, OSError, KeyError, ValueError, RuntimeError):
+            # Damaged timeline or project read errors fail closed for frozen roles.
+            return True
 
 
 def frozen_snapshot_for(row: Mapping[str, Any], ws: Any) -> TimelineSnapshot | None:
@@ -168,33 +170,34 @@ def frozen_snapshot_for(row: Mapping[str, Any], ws: Any) -> TimelineSnapshot | N
     if not version_id:
         return None
     project = ws.project
-    try:
-        get_version(project, version_id)
-    except KeyError:
-        return None
-    path = review_artifacts_dir(project) / version_id / TIMELINE_SNAPSHOT_NAME
-    try:
-        st = os.stat(path, follow_symlinks=False)
-    except (FileNotFoundError, NotADirectoryError):
-        return None
-    except OSError:
-        raise _unavailable() from None
-    key = file_stamp(st).revision
-    cache_key = (str(path), version_id)
-    with _cache_lock:
-        hit = _cache.get(cache_key)
-        if hit is not None and hit[0] == key:
+    with operation(project_ref(project)) as workspace:
+        try:
+            get_version(project, version_id)
+        except KeyError:
+            return None
+        path = review_artifacts_dir(project) / version_id / TIMELINE_SNAPSHOT_NAME
+        try:
+            st = os.stat(path, follow_symlinks=False)
+        except (FileNotFoundError, NotADirectoryError):
+            return None
+        except OSError:
+            raise _unavailable() from None
+        key = file_stamp(st).revision
+        cache_key = (workspace.generation, str(path), version_id)
+        with _cache_lock:
+            hit = _cache.get(cache_key)
+            if hit is not None and hit[0] == key:
+                _cache.move_to_end(cache_key)
+                return hit[1]
+        snapshot = version_timeline_snapshot(project, version_id)
+        if snapshot is None:
+            raise _unavailable()
+        with _cache_lock:
+            _cache[cache_key] = (key, snapshot)
             _cache.move_to_end(cache_key)
-            return hit[1]
-    snapshot = version_timeline_snapshot(project, version_id)
-    if snapshot is None:
-        raise _unavailable()
-    with _cache_lock:
-        _cache[cache_key] = (key, snapshot)
-        _cache.move_to_end(cache_key)
-        while len(_cache) > _CACHE_SIZE:
-            _cache.popitem(last=False)
-    return snapshot
+            while len(_cache) > _CACHE_SIZE:
+                _cache.popitem(last=False)
+        return snapshot
 
 
 def _unavailable() -> CodedValueError:
