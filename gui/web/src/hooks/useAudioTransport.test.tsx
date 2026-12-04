@@ -535,11 +535,13 @@ describe("useAudioTransport project transitions", () => {
   );
 
   it.each([
-    { existingDrift: 0.17, expectedPeerTime: 1.32 },
-    { existingDrift: 0.29, expectedPeerTime: 1.07 },
+    { rate: 1, existingDrift: 0.17, expectedPeerTime: 1.32 },
+    { rate: 1, existingDrift: 0.29, expectedPeerTime: 1.07 },
+    { rate: 2, existingDrift: 0.29, expectedPeerTime: 1.07 },
+    { rate: 4, existingDrift: 0.29, expectedPeerTime: 1.07 },
   ])(
-    "applies ordinary drift handling after a lead skip with $existingDrift s of prior drift",
-    async ({ existingDrift, expectedPeerTime }) => {
+    "applies ordinary drift handling after a lead skip at $rate× with $existingDrift s of prior drift",
+    async ({ rate, existingDrift, expectedPeerTime }) => {
       const frames: FrameRequestCallback[] = [];
       vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) =>
         frames.push(callback),
@@ -576,6 +578,7 @@ describe("useAudioTransport project transitions", () => {
         }),
       );
       state.setAuditionMode("raw");
+      state.setPlaybackRate(rate);
       const { unmount } = renderHook(() => useAudioTransport());
       const [host, peer] = FakeAudio.instances;
       host.readyState = peer.readyState = 4;
@@ -589,9 +592,11 @@ describe("useAudioTransport project transitions", () => {
         });
       };
       advanceTo(0.9);
+      expect(peer.playbackRate).toBe(rate);
       advanceTo(1.15);
       expect(peer.currentTime).toBeCloseTo(expectedPeerTime, 6);
-      expect(peer.playbackRate).toBe(1);
+      expect(host.playbackRate).toBe(rate);
+      expect(peer.playbackRate).toBe(rate);
       unmount();
     },
   );

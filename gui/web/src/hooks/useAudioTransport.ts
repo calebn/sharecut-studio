@@ -943,6 +943,7 @@ export function useAudioTransport(enabled = true): void {
                   smallSkip &&
                   !seekSiblingSkip &&
                   siblingAhead >= -SIBLING_SKIP_ALIGNED_SEC &&
+                  siblingAhead <= SIBLING_DRIFT_SEEK_SEC &&
                   siblingAhead <=
                     rate *
                       SIBLING_SKIP_RATE_ADJUSTMENT *
