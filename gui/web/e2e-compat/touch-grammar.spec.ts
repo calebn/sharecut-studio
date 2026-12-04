@@ -242,6 +242,7 @@ test("one finger moving never edits; a long-press arms, and the armed point drag
   context,
   browserName,
 }, info) => {
+  await page.clock.install();
   await open(page);
   const finger = await newFinger(context, page, browserName);
   const commands = watchCommands(page);
@@ -252,7 +253,7 @@ test("one finger moving never edits; a long-press arms, and the armed point drag
   await finger.down(at);
   await finger.slide({ x: at.x + 80, y: at.y - 30 });
   await finger.up();
-  await page.waitForTimeout(600);
+  await page.clock.runFor(600);
   const afterScroll = commands.map((c) => c.type);
 
   const from = await centerOf(page, envC);
@@ -296,6 +297,7 @@ test("at 390x844 by default, one finger dragging a selected clip's trim end save
   context,
   browserName,
 }, info) => {
+  await page.clock.install();
   await page.setViewportSize({ width: 390, height: 844 });
   await openProject(page, projectPath);
   await buildFixture(page, projectPath, CLIENT_ID);
@@ -324,7 +326,7 @@ test("at 390x844 by default, one finger dragging a selected clip's trim end save
   await finger.down(handle);
   await finger.slide({ x: handle.x - 30, y: handle.y }, 8, 20);
   await finger.up();
-  await page.waitForTimeout(900);
+  await page.clock.runFor(900);
   await inspectSelection(page);
   await frame(page, info, `grammar-default-trim-drag-${browserName}`);
   const row = {
@@ -425,6 +427,7 @@ test("a second finger cancels an armed clip move", async ({
   context,
   browserName,
 }, info) => {
+  await page.clock.install();
   const guest = await openWithGap(page);
   const commands = watchCommands(page);
   const gap = await showGap(page, guest);
@@ -440,13 +443,15 @@ test("a second finger cancels an armed clip move", async ({
     { x: from.x - 40, y: from.y },
     { x: from.x + 80, y: from.y - 40 },
   );
+  await expect(page.locator(`${gap.clip}.clip-moving`)).toHaveCount(0);
+  await expect(armed(page)).toHaveCount(0);
   await fingers.both(
     { x: from.x - 60, y: from.y },
     { x: from.x + 110, y: from.y - 40 },
   );
   await frame(page, info, `clip-move-second-finger-${browserName}`);
   await fingers.up();
-  await page.waitForTimeout(600);
+  await page.clock.runFor(600);
   const armedAfter = await armed(page).count();
   const start = await clipStart(page, guest);
   json(info, `clip-move-second-finger-${browserName}`, {
@@ -603,6 +608,7 @@ test("in a short viewport the create menu stays in view off the finger, and lift
   context,
   browserName,
 }, info) => {
+  await page.clock.install();
   const landscape = { width: 844, height: 390 };
   const guest = await openWith(page, () => splitGuestLane(page), landscape);
   const finger = await newFinger(context, page, browserName);
@@ -631,7 +637,7 @@ test("in a short viewport the create menu stays in view off the finger, and lift
   );
   await frame(page, info, `grammar-create-short-held-${browserName}`);
   await finger.up();
-  await page.waitForTimeout(700);
+  await page.clock.runFor(700);
   const stillOpen = await menu.isVisible();
   await frame(page, info, `grammar-create-short-lifted-${browserName}`);
   json(info, `grammar-create-short-${browserName}`, {
@@ -935,6 +941,7 @@ test("a second finger cancels an armed drag and the create menu", async ({
   context,
   browserName,
 }, info) => {
+  await page.clock.install();
   const guest = await openWithGap(page);
   const commands = watchCommands(page);
   const fingers = await twoFingers(context, page, browserName);
@@ -946,13 +953,14 @@ test("a second finger cancels an armed drag and the create menu", async ({
     { x: from.x + 40, y: from.y },
     { x: from.x - 60, y: from.y + 40 },
   );
+  await expect(armed(page)).toHaveCount(0);
   await fingers.both(
     { x: from.x + 60, y: from.y },
     { x: from.x - 90, y: from.y + 40 },
   );
   await frame(page, info, `grammar-second-finger-${browserName}`);
   await fingers.up();
-  await page.waitForTimeout(600);
+  await page.clock.runFor(600);
   const armedAfter = await armed(page).count();
 
   const gap = await showGap(page, guest);
@@ -961,8 +969,9 @@ test("a second finger cancels an armed drag and the create menu", async ({
   await fingers.down(body);
   await expect(createMenu(page)).toBeVisible();
   await fingers.join(body, { x: body.x - 80, y: body.y + 30 });
+  await expect(createMenu(page)).toHaveCount(0);
   await fingers.up();
-  await page.waitForTimeout(600);
+  await page.clock.runFor(600);
   const menuAfter = await createMenu(page).count();
   json(info, `grammar-second-finger-${browserName}`, {
     commands: commands.map((c) => c.type),

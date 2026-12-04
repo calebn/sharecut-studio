@@ -2,6 +2,7 @@ import { expect, type Page, type TestInfo, test } from "@playwright/test";
 import { rulerWidthPx } from "../e2e/deepZoom";
 import { e2eProjectPath } from "../e2e/env";
 import { newFinger, type TwoFingers, twoFingers } from "../e2e/finger";
+import { waitForSettledLayout } from "../e2e/inspectorResponsiveEvidence";
 import { layer } from "../e2e/lifecycleAudit";
 import {
   createRelocatedE2eProject,
@@ -250,8 +251,6 @@ async function dragThenPinch(
   }
   await frame("3-pinched");
   await fingers.up();
-  await page.waitForTimeout(700);
-  await frame("4-released");
   return mid;
 }
 
@@ -269,6 +268,7 @@ async function secondFingerCancels(
     { clipAt, select, envelope = false, dragPx, locate },
   ] of Object.entries(STARTS)) {
     const p = await context.newPage();
+    await p.clock.install();
     await p.setViewportSize(viewport);
     await openProject(p, projectPath);
     await expect(p.locator(".stage-frame")).toBeVisible();
@@ -295,6 +295,11 @@ async function secondFingerCancels(
       dragPx,
       (step) => shot(info, p, `${slug}-${step}`),
     );
+    await expect.poll(() => rulerWidthPx(p)).toBeGreaterThan(zoomBefore * 1.2);
+    await waitForSettledLayout(p.locator(".timeline-ruler"));
+    await waitForSettledLayout(p.locator(".timeline-scroll"));
+    await p.clock.runFor(700);
+    await shot(info, p, `${slug}-4-released`);
     rows.push({
       start,
       before,
