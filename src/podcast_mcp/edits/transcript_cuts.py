@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
+from functools import cache
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
@@ -26,6 +27,7 @@ from podcast_mcp.edits.edit_reasons import (
 )
 from podcast_mcp.edits.filler_pacing import paced_pad_for_span
 from podcast_mcp.edits.inaudible_cuts import CutWordIndex, optimize_source_cut_range
+from podcast_mcp.edits.session_air import SessionAir
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
 from podcast_mcp.edits.speech_energy_guard import PeerSpeechBlocked
 from podcast_mcp.edits.tighten_reasons import is_pause_reason
@@ -493,6 +495,12 @@ def coalesce_edits(
     result = [row for row in project.edit_decisions if row.id not in owned_ids]
     merged_count = 0
 
+    # Only copied decisions change during this loop. Keep the speaking index local
+    # to these reads of the current clips and transcripts.
+    @cache
+    def pause_air() -> SessionAir:
+        return SessionAir(project)
+
     for rows in _merge_groups(
         owned,
         merge_gap_sec=merge_gap_sec,
@@ -564,7 +572,7 @@ def coalesce_edits(
                 if len(group) > 1:
                     require_source_remove(project, survivor)
             else:
-                assessment = inspect_source_remove(project, survivor)
+                assessment = inspect_source_remove(project, survivor, pause_air=pause_air)
                 if isinstance(assessment, CutScopeHold):
                     skip_counts[assessment.reason] = skip_counts.get(assessment.reason, 0) + 1
                     continue

@@ -2380,8 +2380,9 @@ def inspect_source_remove(
     heard_pause_sec: float | None = None,
     audio_caches: Mapping[str, TrackAudioCache] | None = None,
     placement: tuple[TimelineSec, TimelineSec] | None = None,
+    pause_air: Callable[[], SessionAir] | None = None,
 ) -> tuple[float, float] | CutScopeHold:
-    """Assess final ordinary SOURCE bounds without publishing or authorizing a later mutation."""
+    """Assess final SOURCE bounds, optionally sharing pause evidence from the same project state."""
     span: tuple[TimelineSec, TimelineSec] | CutScopeHold
     span = (
         placement
@@ -2397,9 +2398,12 @@ def inspect_source_remove(
             return CutScopeHold(edit.id, (), "pause_not_shorter")
         heard = heard_pause_sec
         if heard is None:
-            heard = SessionAir(project, audio_caches=audio_caches or {}).silence_around(
-                float(span[0]), float(span[1])
+            air = (
+                pause_air()
+                if pause_air is not None
+                else SessionAir(project, audio_caches=audio_caches)
             )
+            heard = air.silence_around(float(span[0]), float(span[1]))
         if heard is None:
             transcript = project.transcript_for_track(edit.track_id)
             words = (
