@@ -14,7 +14,6 @@ import type {
   SegmentRow,
 } from "../api";
 import { useViewportClass } from "../hooks/useViewportClass";
-import { isImeKey } from "../system/imeKey";
 import { Sheet } from "../system/Sheet";
 import { Button, Field, InlineError } from "../ui";
 import { KitEntryRow } from "./KitEntryRow";
@@ -205,6 +204,10 @@ export function KitEditorSheet({
       nameField.current?.focus();
       return;
     }
+    if (saveReason === NO_ENTRIES_REASON) {
+      setAttemptedEmptySave(true);
+      return;
+    }
     if (saveReason !== undefined) return;
     const trimmed = name.trim();
     const result = await save({
@@ -241,7 +244,7 @@ export function KitEditorSheet({
           </Button>
           <Button
             ref={saveButton}
-            type="submit"
+            type={emptySaveBlocked ? "button" : "submit"}
             form={formId}
             variant="primary"
             disabledReason={saveReason}
@@ -278,16 +281,6 @@ export function KitEditorSheet({
               }}
               onBlur={() => {
                 if (name !== "") setTouched(true);
-              }}
-              onKeyDown={(event) => {
-                if (
-                  event.key === "Enter" &&
-                  !isImeKey(event) &&
-                  emptySaveBlocked
-                ) {
-                  event.preventDefault();
-                  setAttemptedEmptySave(true);
-                }
               }}
             />
           )}
