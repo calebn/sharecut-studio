@@ -156,6 +156,53 @@ def place_take_clip(
     return clip
 
 
+def add_recovered_clip(
+    project: EpisodeProject,
+    *,
+    track_id: str,
+    label: str,
+    source_id: str,
+    rel: str,
+    timeline_s: float,
+    duration_s: float,
+    sample_rate: int,
+    channels: int,
+    clipping_regions: list[SourceClippingRegion] | None = None,
+    clipping_truncated: bool = False,
+) -> Clip:
+    """Append a non-destructive recovered clip without overwriting any existing clip."""
+    track = ensure_track(project, track_id, label=label)
+    upsert_source(
+        project,
+        source_id=source_id,
+        rel=rel,
+        speaker=label,
+        duration_s=duration_s,
+        sample_rate=sample_rate,
+        channels=channels,
+        clipping_regions=clipping_regions,
+        clipping_truncated=clipping_truncated,
+    )
+    clip = Clip(
+        id=new_clip_id(),
+        track_id=track_id,
+        source_start=0.0,
+        source_end=duration_s,
+        timeline_start=timeline_s,
+        source_id=source_id,
+    )
+    track.timeline_empty = False
+    project.clips.append(clip)
+    if track.media is None:
+        track.media = MediaAsset(
+            path=rel,
+            duration_sec=duration_s,
+            sample_rate=sample_rate,
+            channels=channels,
+        )
+    return clip
+
+
 def place_room_tone(
     project: EpisodeProject,
     *,

@@ -9,7 +9,7 @@ import time
 import uuid
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, NotRequired
@@ -41,6 +41,7 @@ from podcast_mcp.services.collaboration.review_shares import (
     drop_share,
     effective_review_version_id,
     end_registry_only_share,
+    list_recovery_shares,
     list_room_shares,
     list_shares,
     register_share_globally,
@@ -57,11 +58,13 @@ from podcast_mcp.services.collaboration.share_capabilities import (
     CAP_MCP,
     CAP_PLAY,
     CAP_VIEW,
+    RECORD_ROLE_RECOVERY,
     GuestWords,
     capabilities_for_role,
     guest_mode,
     guest_reads_transcript_words,
     has_capability,
+    is_live_record_role,
     record_capabilities_for_role,
     review_role_for_capabilities,
     share_author,
@@ -77,6 +80,7 @@ from podcast_mcp.services.collaboration.share_registry import (
     get_share_registry,
     share_hard_expired,
     share_is_usable,
+    utc_now,
 )
 from podcast_mcp.services.document import (
     CommentReplyResult,
@@ -312,6 +316,33 @@ def present_share(
     return presented
 
 
+DEFAULT_RECOVERY_TTL_HOURS = 168
+
+
+class RecordRecoveryLink(TypedDict):
+    id: str
+    token: str
+    url: str
+    kind: str
+    role: str
+    record_role: str
+    session_id: str
+    participant_id: str
+    capabilities: list[str]
+    created_at: str
+    last_used_at: str
+    expires_at: str | None
+    revoked: bool
+    usable: bool
+    warnings: NotRequired[list[dict[str, str]]]
+
+
+class RevokedRecoveryLinks(TypedDict):
+    session_id: str
+    participant_id: str
+    revoked: list[str]
+
+
 class ParkedShare(TypedDict):
     revoked: bool
     token: str
@@ -465,7 +496,11 @@ class ShareService:
                     row,
                     public_base_url=public_base_url,
                     version_label=label,
-                    invite_closed=(self._invite_closed(row) if kind == SHARE_KIND_RECORD else None),
+                    invite_closed=(
+                        self._invite_closed(row)
+                        if (kind == SHARE_KIND_RECORD and is_live_record_role(row.get("role")))
+                        else None
+                    ),
                 )
             )
         return presented
@@ -585,6 +620,11 @@ class ShareService:
         require_room: bool = True,
     ) -> dict[str, Any]:
         """Mint one kind=record token. No object storage upload, proxies, or mix version."""
+        if str(role or "").strip().lower() == RECORD_ROLE_RECOVERY:
+            raise CodedValueError(
+                "use create_record_recovery_link to mint scoped recovery links.",
+                code="invalid_record_request",
+            )
         caps = record_capabilities_for_role(role)
         with self._record_room_guard():
             if require_room and not self._is_active_usable_room(session_id):
@@ -607,6 +647,100 @@ class ShareService:
         if warnings := online_sharing_warnings():
             presented["warnings"] = warnings
         return presented
+
+    def _present_recovery_link(
+        self, row: Mapping[str, Any], *, public_base_url: str | None
+    ) -> RecordRecoveryLink:
+        base = (public_base_url or _DEFAULT_SHARE_ORIGIN).rstrip("/")
+        token = str(row.get("token") or "")
+        out: RecordRecoveryLink = {
+            "id": str(row.get("id") or ""),
+            "token": token,
+            "url": f"{base}/rec/{token}",
+            "kind": SHARE_KIND_RECORD,
+            "role": RECORD_ROLE_RECOVERY,
+            "record_role": RECORD_ROLE_RECOVERY,
+            "session_id": str(row.get("session_id") or ""),
+            "participant_id": str(row.get("participant_id") or ""),
+            "capabilities": list(row.get("capabilities") or []),
+            "created_at": str(row.get("created_at") or ""),
+            "last_used_at": str(row.get("last_used_at") or ""),
+            "expires_at": None if row.get("expires_at") is None else str(row["expires_at"]),
+            "revoked": bool(row.get("revoked", False)),
+            "usable": share_is_usable(dict(row)),
+        }
+        if warnings := online_sharing_warnings():
+            out["warnings"] = warnings
+        return out
+
+    def create_record_recovery_link(
+        self,
+        project: Any | None = None,
+        *,
+        session_id: str,
+        participant_id: str,
+        ttl_hours: int | None = None,
+        public_base_url: str | None = None,
+    ) -> RecordRecoveryLink:
+        """Mint or return an idempotent scoped recovery link for one recorded participant."""
+        from podcast_mcp.services.record import (
+            parse_participant_id,
+            parse_session_id,
+            validate_recovery_eligibility,
+        )
+
+        target_project = self.ws.project if project is None else project
+        sid = parse_session_id(session_id)
+        pid = parse_participant_id(participant_id)
+        if ttl_hours is not None and ttl_hours <= 0:
+            raise CodedValueError(
+                "ttl_hours must be a positive integer.", code="expires_at_invalid"
+            )
+        validate_recovery_eligibility(target_project, sid, pid)
+        hours = DEFAULT_RECOVERY_TTL_HOURS if ttl_hours is None else int(ttl_hours)
+        expires_at = (utc_now() + timedelta(hours=hours)).isoformat()
+        with self._record_room_guard():
+            for existing in list_recovery_shares(target_project, sid, participant_id=pid):
+                if existing.get("token") and share_is_usable(existing):
+                    return self._present_recovery_link(existing, public_base_url=public_base_url)
+            row = create_share(
+                target_project,
+                review_version_id=RECORD_REVIEW_VERSION_SENTINEL,
+                expires_at=expires_at,
+                kind=SHARE_KIND_RECORD,
+                role=RECORD_ROLE_RECOVERY,
+                session_id=sid,
+                participant_id=pid,
+            )
+            register_share_globally(row)
+        return self._present_recovery_link(row, public_base_url=public_base_url)
+
+    def revoke_record_recovery_link(
+        self,
+        project: Any | None = None,
+        *,
+        session_id: str,
+        participant_id: str,
+    ) -> RevokedRecoveryLinks:
+        """Revoke active scoped recovery link(s) for one (session_id, participant_id)."""
+        from podcast_mcp.services.record import parse_participant_id, parse_session_id
+
+        target_project = self.ws.project if project is None else project
+        sid = parse_session_id(session_id)
+        pid = parse_participant_id(participant_id)
+        revoked: list[str] = []
+        with self._record_room_guard():
+            for row in list_recovery_shares(target_project, sid, participant_id=pid):
+                token = str(row.get("token") or "")
+                if not token or not share_is_usable(row):
+                    continue
+                if revoke_share(target_project, token):
+                    revoked.append(token)
+        return {
+            "session_id": sid,
+            "participant_id": pid,
+            "revoked": revoked,
+        }
 
     def replace_closed_record_invite(
         self,
@@ -789,6 +923,7 @@ class ShareService:
             sid = str(row.get("session_id") or "")
             if (
                 row.get("kind") == SHARE_KIND_RECORD
+                and is_live_record_role(row.get("role"))
                 and sid
                 and sid != session_id
                 and _row_live(row)
@@ -804,7 +939,12 @@ class ShareService:
         links: list[tuple[str, str]] = []
         for row in registry_only_shares(self.ws.project.workspace_path()):
             sid = str(row.get("session_id") or "")
-            if _row_kind(row) == SHARE_KIND_RECORD and sid and row.get("token"):
+            if (
+                _row_kind(row) == SHARE_KIND_RECORD
+                and is_live_record_role(row.get("role"))
+                and sid
+                and row.get("token")
+            ):
                 links.append((sid, str(row["token"])))
         return links
 
@@ -923,6 +1063,9 @@ class ShareService:
             return {"session_id": session_id, "revoked": [*finalized, *revoked]}
 
     def _park_room(self, session_id: str, window: float, now: datetime | None) -> ParkedRoom:
+        from podcast_mcp.services.record import persist_session_summary
+
+        persist_session_summary(self.ws.project, session_id)
         ended = self._end_registry_only_room_links(session_id)
         tokens = [
             str(row["token"])
@@ -1075,14 +1218,25 @@ class ShareService:
 
             version_id: str | None = None
             kind: str | None = None
+            role: str | None = None
+            record_session_id: str | None = None
             for row in rows:
                 if row.get("token") == token:
                     kind = _row_kind(row)
+                    role = None if row.get("role") is None else str(row["role"])
+                    record_session_id = (
+                        None if row.get("session_id") is None else str(row["session_id"])
+                    )
                     version_id = self._served_version_id(row) or None
                     break
             if revoke_share(self.ws.project, token):
                 if kind == SHARE_KIND_REVIEW:
                     share_pending.delete_review_effects(self.ws, [version_id or ""])
+                elif kind == SHARE_KIND_RECORD and is_live_record_role(role) and record_session_id:
+                    from podcast_mcp.services.record import persist_session_summary
+
+                    persist_session_summary(self.ws.project, record_session_id)
+                    self._invalidate_record_cache()
             elif restorable_for is None and (parked := share_pending.pending_row(self.ws, token)):
                 share_pending.finalize_now(self.ws, parked["group_id"], now=now)
             else:

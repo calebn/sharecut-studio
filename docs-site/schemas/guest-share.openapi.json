@@ -13882,10 +13882,17 @@
           {
             "in": "header",
             "name": "X-Record-Lease",
-            "required": true,
+            "required": false,
             "schema": {
-              "title": "X-Record-Lease",
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Record-Lease"
             }
           }
         ],
@@ -14085,10 +14092,17 @@
           {
             "in": "header",
             "name": "X-Record-Lease",
-            "required": true,
+            "required": false,
             "schema": {
-              "title": "X-Record-Lease",
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Record-Lease"
             }
           }
         ],

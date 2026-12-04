@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS record_upload_files (
   clipping_truncated INTEGER,
   landed_ns INTEGER,
   land_failed_ns INTEGER,
+  land_conflict_reason TEXT,
   PRIMARY KEY (session_id, take_index, participant_id, segment_index)
 );
 
@@ -108,6 +109,7 @@ _FILE_COLUMN_MIGRATIONS: dict[str, str] = {
     "landed_ns": "INTEGER",
     "expected_parts": "INTEGER",
     "land_failed_ns": "INTEGER",
+    "land_conflict_reason": "TEXT",
 }
 
 _INGEST_LOCKS: KeyedLocks[tuple[str, str, str], threading.Lock] = KeyedLocks(threading.Lock)
@@ -645,7 +647,8 @@ class RecordUploadStore:
                     WHEN excluded.take_index = ? THEN NULL
                     ELSE record_upload_files.landed_ns
                   END,
-                  land_failed_ns = NULL
+                  land_failed_ns = NULL,
+                  land_conflict_reason = NULL
                 """,
                 (
                     session_id,
@@ -672,7 +675,8 @@ class RecordUploadStore:
         with self._lock:
             cursor = self._conn.execute(
                 """
-                UPDATE record_upload_files SET landed_ns = ?, land_failed_ns = NULL
+                UPDATE record_upload_files
+                SET landed_ns = ?, land_failed_ns = NULL, land_conflict_reason = NULL
                 WHERE session_id = ? AND take_index = ? AND participant_id = ?
                   AND segment_index = ? AND (? IS NULL OR file_sha256 = ?)
                 """,
@@ -696,18 +700,23 @@ class RecordUploadStore:
         participant_id: str,
         segment_index: int,
         expected_sha256: str | None = None,
+        reason: str | None = None,
     ) -> bool:
         now = time.time_ns()
         with self._lock:
             cursor = self._conn.execute(
                 """
-                UPDATE record_upload_files SET land_failed_ns = ?, landed_ns = NULL
+                UPDATE record_upload_files
+                SET land_failed_ns = ?,
+                    landed_ns = NULL,
+                    land_conflict_reason = COALESCE(?, land_conflict_reason)
                 WHERE session_id = ? AND take_index = ? AND participant_id = ?
                   AND segment_index = ? AND acked_ns IS NOT NULL
                   AND (? IS NULL OR file_sha256 = ?)
                 """,
                 (
                     now,
+                    reason,
                     session_id,
                     take_index,
                     participant_id,
@@ -927,7 +936,7 @@ class RecordUploadStore:
             file_sql = """
                 SELECT take_index, participant_id, segment_index, file_sha256, byte_length,
                        expected_parts, acked_ns, join_offset_ms, clipping_regions,
-                       clipping_truncated, landed_ns, land_failed_ns
+                       clipping_truncated, landed_ns, land_failed_ns, land_conflict_reason
                 FROM record_upload_files
                 WHERE session_id = ? AND participant_id = ?
                 """
@@ -942,7 +951,7 @@ class RecordUploadStore:
             file_sql = """
                 SELECT take_index, participant_id, segment_index, file_sha256, byte_length,
                        expected_parts, acked_ns, join_offset_ms, clipping_regions,
-                       clipping_truncated, landed_ns, land_failed_ns
+                       clipping_truncated, landed_ns, land_failed_ns, land_conflict_reason
                 FROM record_upload_files
                 WHERE session_id = ?
                 """
@@ -1002,6 +1011,8 @@ class RecordUploadStore:
             slot["land_failed"] = row["land_failed_ns"] is not None
             if row["expected_parts"] is not None:
                 slot["expected_parts"] = int(row["expected_parts"])
+            if row["land_conflict_reason"] is not None:
+                slot["land_conflict_reason"] = str(row["land_conflict_reason"])
         return list(segments.values())
 
 
@@ -1424,6 +1435,7 @@ class RecordUploadService:
         participant_id: str,
         segment_index: int,
         expected_sha256: str | None = None,
+        reason: str | None = None,
     ) -> bool:
         return self._store.mark_land_failed(
             session_id=parse_session_id(session_id),
@@ -1431,6 +1443,7 @@ class RecordUploadService:
             participant_id=parse_participant_id(participant_id),
             segment_index=parse_upload_index(segment_index, name="segment_index"),
             expected_sha256=expected_sha256,
+            reason=reason,
         )
 
     def acked_file_sha256(

@@ -267,12 +267,17 @@ def render_record_spa_html(
         from podcast_mcp.services.collaboration.share_registry import SHARE_KIND_RECORD
 
         row, ws = open_share_workspace(token, kind=SHARE_KIND_RECORD)
-        producer = str(row.get("role") or "") == "producer"
-        heading = "Producer (not recorded)" if producer else "Join the recording"
+        role = str(row.get("role") or "")
         name = (ws.project.meta.name or "").strip()
-        title = f"{heading} | {name}" if name else heading
-        if producer:
+        if role == "recovery":
+            heading = "Resume recording upload"
+            description = "Finish sending your recording to ShareCut Studio."
+        elif role == "producer":
+            heading = "Producer (not recorded)"
             description = "Silent producer link. You are not recorded in this stub."
+        else:
+            heading = "Join the recording"
+        title = f"{heading} | {name}" if name else heading
     except Exception:
         log.debug("Record SPA meta fallback", exc_info=True)
 

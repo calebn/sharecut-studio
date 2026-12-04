@@ -2,15 +2,23 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from podcast_mcp.services.collaboration.share import (
     drop_absolute_path_strings,
     lookup_share,
     share_episode_name,
+    workspace_from_share_row,
 )
-from podcast_mcp.services.collaboration.share_capabilities import CAP_JOIN, has_capability
+from podcast_mcp.services.collaboration.share_capabilities import (
+    CAP_JOIN,
+    CAP_RECOVER,
+    RECORD_ROLE_RECOVERY,
+    has_capability,
+)
 from podcast_mcp.services.collaboration.share_registry import SHARE_KIND_RECORD
+from podcast_mcp.util.coded_error import CodedPermissionError
 
 RECORDED_CAP = 4
 PRODUCER_CAP = 2
@@ -20,21 +28,84 @@ def lookup_record_share(token: str) -> dict[str, Any]:
     return lookup_share(token, kind=SHARE_KIND_RECORD)
 
 
+def _recovery_bootstrap(row: dict[str, Any]) -> Mapping[str, Any]:
+    from podcast_mcp.services.record import (
+        RecordUploadService,
+        recording_ms_at,
+        validate_recovery_eligibility,
+    )
+
+    session_id = str(row.get("session_id") or "")
+    participant_id = str(row.get("participant_id") or "")
+    if not session_id or not participant_id:
+        raise CodedPermissionError(
+            "recovery link is missing session or participant binding",
+            code="record_recovery_forbidden",
+        )
+    ws = workspace_from_share_row(row)
+    _snap, person, consented_takes = validate_recovery_eligibility(
+        ws.project, session_id, participant_id
+    )
+    uploads = RecordUploadService(ws.project).status(
+        session_id=session_id, participant_id=participant_id
+    )
+    takes = [
+        {
+            "take_index": take.take_index,
+            "recording_ms": recording_ms_at(
+                take,
+                wall_ms=(
+                    take.stopped_wall_ms
+                    if take.stopped_wall_ms is not None
+                    else take.session_start_wall_ms
+                ),
+            ),
+            "stopped_wall_ms": take.stopped_wall_ms,
+        }
+        for take in consented_takes
+    ]
+    payload = {
+        "mode": "record_recovery",
+        "kind": SHARE_KIND_RECORD,
+        "token": row.get("token"),
+        "role": RECORD_ROLE_RECOVERY,
+        "session_id": session_id,
+        "participant_id": participant_id,
+        "participant_name": person.display_name,
+        "capabilities": list(row.get("capabilities") or []),
+        "episode": {"name": str(ws.project.meta.name or "")},
+        "build": {
+            "capture": False,
+            "monitor": False,
+            "upload": True,
+        },
+        "takes": takes,
+        "uploads": uploads,
+        "expires_at": row.get("expires_at"),
+    }
+    return drop_absolute_path_strings(payload)
+
+
 def record_bootstrap(row: dict[str, Any]) -> dict[str, Any]:
     """Guest-safe JSON for the record shell. No host paths; no review data."""
+    caps = list(row.get("capabilities") or [])
+    if str(row.get("role") or "") == RECORD_ROLE_RECOVERY or (
+        has_capability(caps, CAP_RECOVER) and not has_capability(caps, CAP_JOIN)
+    ):
+        return dict(_recovery_bootstrap(row))
     payload = {
         "mode": "record",
         "kind": SHARE_KIND_RECORD,
         "token": row.get("token"),
         "role": row.get("role"),
         "session_id": row.get("session_id"),
-        "capabilities": list(row.get("capabilities") or []),
+        "capabilities": caps,
         "episode": {"name": share_episode_name(row)},
         "room": {"recorded_cap": RECORDED_CAP, "producer_cap": PRODUCER_CAP},
         "build": {
             "capture": True,
             "monitor": True,
-            "upload": has_capability(row.get("capabilities"), CAP_JOIN),
+            "upload": has_capability(caps, CAP_JOIN),
         },
         "expires_at": row.get("expires_at"),
     }

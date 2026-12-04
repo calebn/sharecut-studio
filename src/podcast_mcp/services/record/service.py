@@ -18,6 +18,7 @@ from podcast_mcp.project.io import open_project
 from podcast_mcp.services.collaboration import (
     SHARE_KIND_RECORD,
     drop_absolute_path_strings,
+    is_live_record_role,
     list_usable_shares,
 )
 from podcast_mcp.services.record.commands import (
@@ -494,6 +495,8 @@ class RecordSessionService:
         for row in list_usable_shares(project):
             if str(row.get("kind") or "") != SHARE_KIND_RECORD:
                 continue
+            if not is_live_record_role(row.get("role")):
+                continue
             sid = str(row.get("session_id") or "")
             if sid:
                 last = sid
@@ -533,6 +536,9 @@ class RecordSessionService:
 
     def set_track_choice(self, participant_id: str, track_id: str) -> None:
         self._participants.set_track_choice(self.session_id, participant_id, track_id)
+        from podcast_mcp.services.record.sessions import persist_session_summary
+
+        persist_session_summary(self.project, self.session_id)
 
     def verify_lease(self, participant_id: str, lease: str, *, share_id: str) -> bool:
         if participant_id == HOST_PARTICIPANT_ID:
@@ -949,6 +955,13 @@ class RecordSessionService:
             raise RecordRoomChangedError
         if idempotent:
             return api
+        if cmd.type in ("Stop", "RemoveParticipant", "Consent") and api.get("state") not in (
+            "recording",
+            "paused",
+        ):
+            from podcast_mcp.services.record.sessions import persist_session_summary
+
+            persist_session_summary(self.project, self.session_id)
         event = drop_absolute_path_strings(
             {
                 "plane": "record",

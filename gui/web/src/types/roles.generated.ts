@@ -20,13 +20,14 @@ export const CAPABILITIES = [
   "mcp",
   "join",
   "monitor",
+  "recover",
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
 export const REVIEW_ROLE_IDS = ["viewer", "commenter", "editor"] as const;
 export type ReviewRole = (typeof REVIEW_ROLE_IDS)[number];
 
-export const RECORD_ROLE_IDS = ["guest", "producer"] as const;
+export const RECORD_ROLE_IDS = ["guest", "producer", "recovery"] as const;
 export type RecordPresetRole = (typeof RECORD_ROLE_IDS)[number];
 
 type CapabilityTable<Role extends string> = Readonly<
@@ -42,6 +43,7 @@ export const REVIEW_ROLE_CAPABILITIES: CapabilityTable<ReviewRole> = {
 export const RECORD_ROLE_CAPABILITIES: CapabilityTable<RecordPresetRole> = {
   guest: ["join", "monitor", "comment"],
   producer: ["monitor", "comment"],
+  recovery: ["recover"],
 };
 
 export function roleHolds(role: ReviewRole, cap: Capability): boolean {

@@ -1,4 +1,4 @@
-"""Read model of record sessions, open and ended, for the host Record stage."""
+"""Read model and persisted recovery metadata of record sessions, open and ended."""
 
 from __future__ import annotations
 
@@ -7,24 +7,49 @@ import logging
 import re
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from podcast_mcp.edits.session_suggestions import session_suggestion_for
 from podcast_mcp.models import EpisodeProject, workspace_artifacts_dir
-from podcast_mcp.services.collaboration import SHARE_KIND_RECORD, list_shares, share_is_usable
+from podcast_mcp.services.collaboration import (
+    SHARE_KIND_RECORD,
+    is_live_record_role,
+    is_recovery_record_role,
+    list_shares,
+    share_is_usable,
+)
 from podcast_mcp.services.record.landing_math import (
     record_session_number,
     record_source_prefix,
     session_landed_before,
 )
+from podcast_mcp.services.record.recovery_results import RecoveryLinkSummary, RecoveryStatus
 from podcast_mcp.services.record.service import RecordSessionService
-from podcast_mcp.services.record.state import TakeState, recording_ms_at
+from podcast_mcp.services.record.state import (
+    RECORDED_ROLES,
+    ParticipantState,
+    PauseEntry,
+    RecordRole,
+    RecordSnapshot,
+    TakeState,
+    find_participant,
+    parse_session_target,
+    recording_ms_at,
+)
+from podcast_mcp.services.record.upload import (
+    RecordUploadService,
+    parse_participant_id,
+    parse_session_id,
+)
 from podcast_mcp.util.atomic_json import write_json_atomic
+from podcast_mcp.util.coded_error import CodedKeyError, CodedPermissionError
 
 log = logging.getLogger(__name__)
 _SUMMARIES_NAME = "record_session_summaries.json"
 _summaries_lock = threading.Lock()
+_DEFAULT_SHARE_ORIGIN = "http://127.0.0.1:8765"
 
 _SESSION_ID = re.compile(r"^rec-([0-9a-f]{12})-")
 
@@ -68,6 +93,26 @@ def _landed_tracks(project: EpisodeProject, session_id: str, participant_id: str
     }
 
 
+def _landed_take_indexes_in_project(
+    project: EpisodeProject, session_id: str, participant_id: str
+) -> set[int]:
+    """Take indexes that already have a clip or staged take in the project for this participant."""
+    prefix = record_source_prefix(session_id)
+    pat = re.compile(rf"^(\d+)-{re.escape(participant_id)}-")
+    found: set[int] = set()
+    for clip in project.clips:
+        src = clip.source_id or ""
+        if src.startswith(prefix) and (match := pat.match(src[len(prefix) :])):
+            found.add(int(match.group(1)))
+    suggestion = session_suggestion_for(project, session_id)
+    if suggestion is not None:
+        for staged in suggestion.takes:
+            src = staged.source_id or ""
+            if src.startswith(prefix) and (match := pat.match(src[len(prefix) :])):
+                found.add(int(match.group(1)))
+    return found
+
+
 def _track_of(
     project: EpisodeProject, session_id: str, participant_id: str, fallback: str | None
 ) -> str | None:
@@ -104,13 +149,78 @@ def _load_summaries(workspace: Path) -> Mapping[str, dict[str, Any]]:
     return _read_summaries(workspace) or {}
 
 
+def _paused_ms_at(take: TakeState, *, wall_ms: int) -> int:
+    end = take.stopped_wall_ms if take.stopped_wall_ms is not None else wall_ms
+    clamped = min(max(wall_ms, take.session_start_wall_ms), end)
+    paused = 0
+    for entry in take.pauses:
+        pause_end = entry.resume_wall_ms if entry.resume_wall_ms is not None else clamped
+        paused += max(0, min(pause_end, clamped) - entry.pause_wall_ms)
+    return paused
+
+
+def _persisted_takes(snap: dict[str, Any]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for raw in snap.get("takes") or []:
+        take = TakeState.model_validate(raw)
+        wall = take.stopped_wall_ms or int(snap.get("server_time_ns") or 0) // 1_000_000
+        consented = list(take.consented_participant_ids)
+        out.append(
+            {
+                "take_index": take.take_index,
+                "recording_ms": recording_ms_at(take, wall_ms=wall),
+                "started_wall_ms": take.session_start_wall_ms,
+                "session_start_wall_ms": take.session_start_wall_ms,
+                "session_start_iso": take.session_start_iso,
+                "stopped_wall_ms": take.stopped_wall_ms,
+                "paused_ms": _paused_ms_at(take, wall_ms=wall),
+                "pauses": [entry.model_dump() for entry in take.pauses],
+                "consented_participants": consented,
+                "consented_participant_ids": consented,
+                "segment_reports": dict(take.segment_reports),
+            }
+        )
+    return out
+
+
+def _persisted_participants(
+    project: EpisodeProject,
+    session_id: str,
+    snap: dict[str, Any],
+    choices: Mapping[str, str],
+    persisted_takes: Sequence[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for person in snap.get("participants") or []:
+        pid = str(person["participant_id"])
+        consented_takes = sorted(
+            int(take["take_index"])
+            for take in persisted_takes
+            if pid in (take.get("consented_participants") or ())
+        )
+        out.append(
+            {
+                "participant_id": pid,
+                "display_name": str(person["display_name"]),
+                "role": str(person["role"]),
+                "track_id": _track_of(project, session_id, pid, choices.get(pid)),
+                "removed": bool(person.get("removed", False)),
+                "consented": person.get("consented"),
+                "consented_takes": consented_takes,
+                "joined_wall_ms": int(person.get("joined_wall_ms") or 0),
+            }
+        )
+    return out
+
+
 def persist_session_summary(project: EpisodeProject, session_id: str) -> None:
-    """Keep a session's takes and participants before the single-session store forgets them.
+    """Keep a session's takes, participants, consent, target and track choices across store resets.
 
     Nothing is saved for a session the store holds no takes or participants for, nor while its
-    take is still running (a later save, once it stops, has the whole take). The first
-    summary wins, so a repeated call never replaces it. An unreadable sidecar is renamed aside,
-    never overwritten. Never raises.
+    take is still running (a later save, once it stops, has the whole take). Updates an existing
+    summary when the live session gains stopped takes or changes participant/consent/removal/track
+    state, and never overwrites a non-empty summary with an empty or shrunken snapshot. An
+    unreadable sidecar is renamed aside, never overwritten. Never raises.
     """
     try:
         snap, choices = _snapshot(project, session_id)
@@ -118,6 +228,15 @@ def persist_session_summary(project: EpisodeProject, session_id: str) -> None:
             return
         if snap.get("state") in ("recording", "paused"):
             return
+        takes = _persisted_takes(snap)
+        participants = _persisted_participants(project, session_id, snap, choices, takes)
+        entry: dict[str, Any] = {
+            "session_id": session_id,
+            "target": parse_session_target(snap.get("target")).model_dump(),
+            "takes": takes,
+            "participants": participants,
+            "track_choices": dict(choices),
+        }
         workspace = project.workspace_path()
         with _summaries_lock:
             saved = _read_summaries(workspace)
@@ -127,17 +246,139 @@ def persist_session_summary(project: EpisodeProject, session_id: str) -> None:
                 path.replace(aside)
                 log.warning("unreadable record session summaries kept at %s", aside)
                 saved = {}
-            if session_id in saved:
-                return
+            existing = saved.get(session_id)
+            if existing is not None:
+                if existing == entry:
+                    return
+                existing_takes = existing.get("takes") or []
+                if len(takes) < len(existing_takes):
+                    return
             rows = dict(saved)
-            rows[session_id] = {
-                "session_id": session_id,
-                "takes": _takes(snap),
-                "participants": _participants(project, session_id, snap, choices),
-            }
+            rows[session_id] = entry
             write_json_atomic(_summaries_path(workspace), rows, ensure_ascii=False)
     except Exception:
         log.exception("could not persist the summary of record session %s", session_id)
+
+
+def _snapshot_from_summary(
+    session_id: str, saved: Mapping[str, Any]
+) -> tuple[RecordSnapshot, dict[str, str]]:
+    takes: list[TakeState] = []
+    for raw in saved.get("takes") or []:
+        if not isinstance(raw, Mapping):
+            continue
+        start_wall = int(raw.get("session_start_wall_ms") or raw.get("started_wall_ms") or 0)
+        stopped_wall = raw.get("stopped_wall_ms")
+        if stopped_wall is None and raw.get("recording_ms") is not None:
+            stopped_wall = start_wall + int(raw["recording_ms"]) + int(raw.get("paused_ms") or 0)
+        raw_pauses = raw.get("pauses") or []
+        pauses = [PauseEntry.model_validate(p) for p in raw_pauses if isinstance(p, Mapping)]
+        consented = list(
+            raw.get("consented_participant_ids") or raw.get("consented_participants") or []
+        )
+        takes.append(
+            TakeState(
+                take_index=int(raw["take_index"]),
+                session_start_wall_ms=start_wall,
+                session_start_iso=str(raw.get("session_start_iso") or ""),
+                stopped_wall_ms=None if stopped_wall is None else int(stopped_wall),
+                pauses=pauses,
+                consented_participant_ids=[str(pid) for pid in consented],
+                segment_reports={
+                    str(k): int(v) for k, v in dict(raw.get("segment_reports") or {}).items()
+                },
+            )
+        )
+    participants: list[ParticipantState] = []
+    for raw in saved.get("participants") or []:
+        if not isinstance(raw, Mapping) or not raw.get("participant_id"):
+            continue
+        role_raw = str(raw.get("role") or "guest")
+        role: RecordRole
+        if role_raw == "host":
+            role = "host"
+        elif role_raw == "producer":
+            role = "producer"
+        else:
+            role = "guest"
+        consented_val = raw.get("consented")
+        if consented_val is None and raw.get("consented_takes"):
+            consented_val = True
+        participants.append(
+            ParticipantState(
+                participant_id=str(raw["participant_id"]),
+                role=role,
+                display_name=str(raw.get("display_name") or raw["participant_id"]),
+                connected=False,
+                consented=None if consented_val is None else bool(consented_val),
+                joined_wall_ms=int(raw.get("joined_wall_ms") or 0),
+                removed=bool(raw.get("removed", False)),
+            )
+        )
+    snap = RecordSnapshot(
+        session_id=session_id,
+        state="stopped",
+        take_index=takes[-1].take_index if takes else -1,
+        takes=takes,
+        participants=participants,
+        target=parse_session_target(saved.get("target")),
+    )
+    choices = {str(k): str(v) for k, v in dict(saved.get("track_choices") or {}).items() if k and v}
+    return snap, choices
+
+
+def load_session_recovery_state(
+    project: EpisodeProject, session_id: str
+) -> tuple[RecordSnapshot, dict[str, str]] | None:
+    """Load a session's snapshot and track choices from live sync.db or persisted summaries."""
+    sid = parse_session_id(session_id)
+    snap, choices = _snapshot(project, sid)
+    if snap and snap.get("session_id") == sid:
+        return RecordSnapshot.model_validate(snap), dict(choices)
+    saved = _load_summaries(project.workspace_path()).get(sid)
+    if saved is None:
+        return None
+    return _snapshot_from_summary(sid, saved)
+
+
+def validate_recovery_eligibility(
+    project: EpisodeProject, session_id: str, participant_id: str
+) -> tuple[RecordSnapshot, ParticipantState, list[TakeState]]:
+    """Fail-closed eligibility check for recovery link creation and guest recovery bootstrap."""
+    sid = parse_session_id(session_id)
+    pid = parse_participant_id(participant_id)
+    state = load_session_recovery_state(project, sid)
+    if state is None:
+        raise CodedKeyError(f"record session not found: {sid}", code="record_session_not_found")
+    snap, _choices = state
+    person = find_participant(snap, pid)
+    if person is None:
+        raise CodedPermissionError(
+            "participant not found in this recording session",
+            code="record_recovery_forbidden",
+        )
+    if person.removed:
+        raise CodedPermissionError(
+            "removed participant cannot recover audio",
+            code="record_recovery_forbidden",
+        )
+    if person.role not in RECORDED_ROLES:
+        raise CodedPermissionError(
+            "only recorded participants can recover audio",
+            code="record_recovery_forbidden",
+        )
+    tombstoned = RecordUploadService(project).tombstoned_takes(sid)
+    consented_takes = [
+        take
+        for take in snap.takes
+        if take.take_index not in tombstoned and pid in take.consented_participant_ids
+    ]
+    if not consented_takes:
+        raise CodedPermissionError(
+            "participant has no consented recorded takes",
+            code="record_recovery_forbidden",
+        )
+    return snap, person, consented_takes
 
 
 def _takes(snap: dict[str, Any]) -> list[dict[str, int]]:
@@ -149,6 +390,17 @@ def _takes(snap: dict[str, Any]) -> list[dict[str, int]]:
             {"take_index": take.take_index, "recording_ms": recording_ms_at(take, wall_ms=wall)}
         )
     return out
+
+
+def _read_model_takes(saved: Mapping[str, Any]) -> list[dict[str, int]]:
+    return [
+        {
+            "take_index": int(raw["take_index"]),
+            "recording_ms": int(raw["recording_ms"]),
+        }
+        for raw in saved.get("takes") or []
+        if isinstance(raw, Mapping) and "take_index" in raw and "recording_ms" in raw
+    ]
 
 
 def _participants(
@@ -168,12 +420,144 @@ def _participants(
     ]
 
 
+def _consented_takes_by_participant(
+    snap: Mapping[str, Any],
+    saved: Mapping[str, Any],
+    tombstoned: set[int],
+) -> Mapping[str, list[int]]:
+    by_pid: dict[str, set[int]] = {}
+    if snap:
+        for raw in snap.get("takes") or []:
+            if not isinstance(raw, Mapping) or "take_index" not in raw:
+                continue
+            take_idx = int(raw["take_index"])
+            if take_idx in tombstoned:
+                continue
+            for pid in raw.get("consented_participant_ids") or ():
+                by_pid.setdefault(str(pid), set()).add(take_idx)
+        return {pid: sorted(takes) for pid, takes in by_pid.items()}
+    for raw in saved.get("takes") or []:
+        if not isinstance(raw, Mapping) or "take_index" not in raw:
+            continue
+        take_idx = int(raw["take_index"])
+        if take_idx in tombstoned:
+            continue
+        for pid in raw.get("consented_participant_ids") or raw.get("consented_participants") or ():
+            by_pid.setdefault(str(pid), set()).add(take_idx)
+    for person in saved.get("participants") or []:
+        if not isinstance(person, Mapping) or not person.get("participant_id"):
+            continue
+        pid = str(person["participant_id"])
+        for take_idx in person.get("consented_takes") or ():
+            idx = int(take_idx)
+            if idx not in tombstoned:
+                by_pid.setdefault(pid, set()).add(idx)
+    return {pid: sorted(takes) for pid, takes in by_pid.items()}
+
+
+def _active_recovery_link(
+    recovery_rows: Sequence[Mapping[str, Any]],
+    participant_id: str,
+    *,
+    public_base_url: str | None,
+) -> RecoveryLinkSummary | None:
+    base = (public_base_url or _DEFAULT_SHARE_ORIGIN).rstrip("/")
+    for row in reversed(recovery_rows):
+        if (
+            str(row.get("participant_id") or "") == participant_id
+            and row.get("token")
+            and share_is_usable(dict(row))
+        ):
+            token = str(row["token"])
+            return {
+                "id": str(row.get("id") or ""),
+                "token": token,
+                "url": f"{base}/rec/{token}",
+                "expires_at": None if row.get("expires_at") is None else str(row["expires_at"]),
+            }
+    return None
+
+
+def _attach_recovery_fields(
+    project: EpisodeProject,
+    session_id: str,
+    people: list[dict[str, Any]],
+    *,
+    consented_by_pid: Mapping[str, list[int]],
+    upload_segments: Sequence[Mapping[str, Any]],
+    recovery_rows: Sequence[Mapping[str, Any]],
+    tombstoned: set[int],
+    public_base_url: str | None,
+) -> list[dict[str, Any]]:
+    by_pid_rows: dict[str, list[Mapping[str, Any]]] = {}
+    for seg in upload_segments:
+        if int(seg["take_index"]) in tombstoned:
+            continue
+        by_pid_rows.setdefault(str(seg["participant_id"]), []).append(seg)
+
+    enriched: list[dict[str, Any]] = []
+    for person in people:
+        pid = str(person["participant_id"])
+        role = str(person.get("role") or "guest")
+        consented = list(consented_by_pid.get(pid, ())) if role in RECORDED_ROLES else []
+        rows = by_pid_rows.get(pid, [])
+        project_landed = _landed_take_indexes_in_project(project, session_id, pid) - tombstoned
+
+        land_failed_set: set[int] = set()
+        sending_set: set[int] = set()
+        upload_landed_set: set[int] = set()
+        conflict_reason: str | None = None
+
+        for seg in rows:
+            take_idx = int(seg["take_index"])
+            if seg.get("land_failed"):
+                land_failed_set.add(take_idx)
+                if conflict_reason is None and seg.get("land_conflict_reason"):
+                    conflict_reason = str(seg["land_conflict_reason"])
+            elif seg.get("landed"):
+                upload_landed_set.add(take_idx)
+            elif seg.get("file_ack") or seg.get("acked_parts"):
+                sending_set.add(take_idx)
+
+        landed_set = (upload_landed_set | project_landed) - land_failed_set - sending_set
+        landed_takes = sorted(landed_set)
+        land_failed_takes = sorted(land_failed_set)
+        missing_takes = sorted(t for t in consented if t not in landed_set)
+
+        status: RecoveryStatus
+        if land_failed_takes:
+            status = "needs_attention"
+        elif sending_set:
+            status = "sending"
+        elif missing_takes:
+            status = "incomplete"
+        else:
+            status = "received"
+
+        enriched.append(
+            {
+                **person,
+                "recovery_status": status,
+                "missing_takes": missing_takes,
+                "landed_takes": landed_takes,
+                "land_failed_takes": land_failed_takes,
+                "conflict_reason": conflict_reason,
+                "recovery_link": _active_recovery_link(
+                    recovery_rows, pid, public_base_url=public_base_url
+                ),
+            }
+        )
+    return enriched
+
+
 def _ended_at(rows: list[dict[str, Any]]) -> str | None:
     stamps = [str(row["revoked_at"]) for row in rows if row.get("revoked_at")]
     return max(stamps) if stamps and not any(share_is_usable(row) for row in rows) else None
 
 
-def list_record_sessions(project: EpisodeProject) -> list[dict[str, Any]]:
+def list_record_sessions(
+    project: EpisodeProject, *, public_base_url: str | None = None
+) -> list[dict[str, Any]]:
     """Every record session with a room or a landing, oldest to newest. Never writes.
 
     Ordered by the first link's creation time; a session with no link row sorts first, by number.
@@ -182,37 +566,67 @@ def list_record_sessions(project: EpisodeProject) -> list[dict[str, Any]]:
     landed_ids = _landed_ids(project)
     summaries = _load_summaries(project.workspace_path())
     numbers = {row.session_id: row for row in project.editorial.record_sessions}
+    uploader = RecordUploadService(project)
     out: list[tuple[tuple[str, int], dict[str, Any]]] = []
     for sid in rows.keys() | landed_ids:
         snap, choices = _snapshot(project, sid)
         saved = summaries.get(sid) or {}
-        takes = _takes(snap) if snap else list(saved.get("takes") or [])
-        people = (
+        takes = _takes(snap) if snap else _read_model_takes(saved)
+        base_people = (
             _participants(project, sid, snap, choices)
             if snap
             else [
                 {
-                    **p,
+                    "participant_id": p["participant_id"],
+                    "display_name": p["display_name"],
+                    "role": p["role"],
                     "track_id": _track_of(project, sid, p["participant_id"], p.get("track_id")),
                 }
                 for p in saved.get("participants") or []
+                if isinstance(p, Mapping) and not p.get("removed")
             ]
         )
         stored = numbers.get(sid)
         share_rows = rows.get(sid, [])
-        target = stored.target_kind if stored else (snap.get("target") or {}).get("kind")
+        live_rows = [row for row in share_rows if is_live_record_role(row.get("role"))]
+        recovery_rows = [row for row in share_rows if is_recovery_record_role(row.get("role"))]
+        try:
+            tombstoned = uploader.tombstoned_takes(sid)
+            upload_segments = uploader.status(session_id=sid)["segments"]
+        except Exception:
+            tombstoned = set()
+            upload_segments = []
+        consented_by_pid = _consented_takes_by_participant(snap, saved, tombstoned)
+        people = _attach_recovery_fields(
+            project,
+            sid,
+            base_people,
+            consented_by_pid=consented_by_pid,
+            upload_segments=upload_segments,
+            recovery_rows=recovery_rows,
+            tombstoned=tombstoned,
+            public_base_url=public_base_url,
+        )
+        target = (
+            stored.target_kind
+            if stored
+            else (snap.get("target") or saved.get("target") or {}).get("kind")
+        )
         item = {
             "session_id": sid,
             "number": stored.number if stored else None,
             "planned_number": stored.number if stored else record_session_number(project, sid),
             "name": stored.name if stored else None,
-            "state": "open" if any(share_is_usable(row) for row in share_rows) else "ended",
+            "state": "open" if any(share_is_usable(row) for row in live_rows) else "ended",
             "target_kind": target,
             "takes": takes,
             "participants": people,
             "landed": sid in landed_ids or session_landed_before(project, sid),
-            "ended_at": _ended_at(share_rows),
+            "ended_at": _ended_at(live_rows),
         }
-        created = min((str(row.get("created_at") or "") for row in share_rows), default="")
+        created = min(
+            (str(row.get("created_at") or "") for row in (live_rows or share_rows)),
+            default="",
+        )
         out.append(((created, stored.number if stored else 0), item))
     return [item for _key, item in sorted(out, key=lambda pair: (*pair[0], pair[1]["session_id"]))]

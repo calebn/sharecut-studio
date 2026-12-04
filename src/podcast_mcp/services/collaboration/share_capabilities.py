@@ -20,6 +20,7 @@ CAP_EDIT = "edit"
 CAP_MCP = "mcp"
 CAP_JOIN = "join"
 CAP_MONITOR = "monitor"
+CAP_RECOVER = "recover"
 
 ALL_CAPABILITIES: list[str] = [
     CAP_VIEW,
@@ -32,6 +33,7 @@ ALL_CAPABILITIES: list[str] = [
     CAP_MCP,
     CAP_JOIN,
     CAP_MONITOR,
+    CAP_RECOVER,
 ]
 
 
@@ -75,11 +77,24 @@ _KNOWN = frozenset(ALL_CAPABILITIES)
 
 RECORD_ROLE_GUEST = "guest"
 RECORD_ROLE_PRODUCER = "producer"
+RECORD_ROLE_RECOVERY = "recovery"
 RECORD_ROLE_PRESETS: dict[str, list[str]] = {
     RECORD_ROLE_GUEST: [CAP_JOIN, CAP_MONITOR, CAP_COMMENT],
     RECORD_ROLE_PRODUCER: [CAP_MONITOR, CAP_COMMENT],
+    RECORD_ROLE_RECOVERY: [CAP_RECOVER],
 }
 _RECORD_ROLES = frozenset(RECORD_ROLE_PRESETS)
+_LIVE_RECORD_ROLES = frozenset({RECORD_ROLE_GUEST, RECORD_ROLE_PRODUCER})
+
+
+def is_live_record_role(role: object) -> bool:
+    """True for live-room roles (guest or producer); False for scoped recovery links."""
+    return str(role or "").strip().lower() in _LIVE_RECORD_ROLES
+
+
+def is_recovery_record_role(role: object) -> bool:
+    """True for scoped post-session upload recovery links."""
+    return str(role or "").strip().lower() == RECORD_ROLE_RECOVERY
 
 
 def record_capabilities_for_role(role: str) -> list[str]:
@@ -94,12 +109,14 @@ def record_capabilities_for_role(role: str) -> list[str]:
 
 
 def record_role_for_capabilities(caps: list[str] | None) -> str | None:
-    """Return ``guest`` if join is granted, ``producer`` if monitor without join."""
+    """Return ``guest`` if join, ``producer`` if monitor without join, ``recovery`` if recover only."""
     s = set(caps or [])
     if CAP_JOIN in s:
         return RECORD_ROLE_GUEST
     if CAP_MONITOR in s:
         return RECORD_ROLE_PRODUCER
+    if CAP_RECOVER in s:
+        return RECORD_ROLE_RECOVERY
     return None
 
 

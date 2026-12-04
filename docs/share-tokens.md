@@ -198,7 +198,7 @@ and Undo toasts; counts only, never tokens.
 
 Tables (portable schema contract for a future relay backend):
 
-- `active_shares(token PRIMARY KEY, id, project_workspace, review_version_id, created_at, last_used_at, expires_at, capabilities, kind, role, session_id)`; the per-workspace sidecar row also holds `follow_latest` (the link serves the active review version): `id` is the random per-share id (`EditDecision.author`); `kind` is `review` \| `record` (default `review`)
+- `active_shares(token PRIMARY KEY, id, project_workspace, review_version_id, created_at, last_used_at, expires_at, capabilities, kind, role, session_id, participant_id)`; the per-workspace sidecar row also holds `follow_latest` (the link serves the active review version) and, for recovery links, `participant_id`: `id` is the random per-share id (`EditDecision.author`); `kind` is `review` \| `record` (default `review`)
 - `cooldown_shares(token PRIMARY KEY, last_used_at, reserved_until, reason, project_workspace)`
 - `pending_revokes(token PRIMARY KEY, group_id, project_workspace, snapshot_json, revoked_at, restorable_until, finalize_lease_until)`: one row per link revoked with `restorable_for` and not yet finalized. `snapshot_json` is the full active row, so a restore returns the same token and `id`; `group_id` is the token of a single share or the `session_id` of a record room. Additive: no existing table changed
 - `recording_key_secret(singleton=1, secret BLOB)`: one random 32-byte host installation secret
@@ -403,8 +403,9 @@ See [recording-session.md](recording-session.md).
 A second share **kind** (`review` | `record`) lives on the same coolname
 registry — same active + cooldown pools and rate limits, no third token index.
 Record URLs are `{base}/rec/{token}` (review stays `/r/{token}`). Registry
-columns: `kind`, `role` (record role or NULL), `session_id` (NULL for review).
+columns: `kind`, `role` (`guest`, `producer`, `recovery`, or NULL), `session_id` (NULL for review), `participant_id` (bound participant for `role="recovery"`, NULL otherwise).
 Sidecar rows stay in `artifacts/review/shares.json` with the same fields (no token).
+Scoped post-session recovery links (`role="recovery"`, capability `recover` only) are minted per `(session_id, participant_id)` via `ShareService.create_record_recovery_link` / `POST /api/record/sessions/{session_id}/recovery-link`, revoked via `ShareService.revoke_record_recovery_link` / `DELETE /api/record/sessions/{session_id}/recovery-link/{participant_id}` (or `ShareService.revoke(token)`), never grant live room WebSocket or command access, never keep a room open or block `restore_room`, and stay usable across `revoke_room()`.
 Mint a room (`session_id` + guest + producer tokens) with
 `podcast review share --kind record` or `POST /api/shares/record`; end it with
 `podcast review revoke-share --session-id` / `POST /api/shares/rooms/{session_id}/revoke`
@@ -433,12 +434,12 @@ check and that race.
 Re-invite
 (`--session-id`) requires a usable room that is the active one. A crash after the guest mint can leave a one-token room;
 the same revoke path still clears it. Prefix↔kind is enforced by
-`lookup_share(..., kind=)`. Recorded clients (`join`) upload full-quality recording chunks on
-`GET`/`POST /api/rec/{token}/upload` (lease + sha256 resume) and may
+`lookup_share(..., kind=)`. Recorded clients (`join`) and scoped post-session recovery links (`recover`, bound to `participant_id` without a live-room lease) upload full-quality recording chunks on
+`GET`/`POST /api/rec/{token}/upload` (sha256 + resume); live `join` clients may also
 `DELETE` `kind=room_tone` to revoke an ACK'd bed; the host twin is
 `/api/record/upload`. After file ACK, landing copies assembled WAV into `raw/`
 and registers one clip per segment (`POST /api/record/land`,
-`podcast record land`). Record rooms are **link-access only**
+`POST /api/record/sessions/{session_id}/land`, `podcast record land`). Record rooms are **link-access only**
 (`require_sign_in` is rejected); restricted (sign-in) record shares are
 [Follow-up](../ROADMAP.md#after-the-beta). Decisions and capture follow-up:
 [recording-session.md § Session kind and URLs](recording-session.md#session-kind-and-urls).
