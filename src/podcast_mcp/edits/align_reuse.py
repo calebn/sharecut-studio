@@ -50,7 +50,7 @@ log = logging.getLogger(__name__)
 
 # Bump whenever the planner, apply or artifact writer changes what they produce from the
 # same inputs, so a sidecar an older build wrote never skips a run of the new one.
-ALGO_VERSION = 2
+ALGO_VERSION = 3
 REUSE_SUMMARY = "reused alignment (inputs unchanged)"
 
 # Track fields later pipeline steps or the mixer write and the planner never reads.

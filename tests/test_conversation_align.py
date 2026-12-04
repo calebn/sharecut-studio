@@ -58,6 +58,7 @@ from podcast_mcp.models import (
     Transcript,
     TranscriptWord,
 )
+from podcast_mcp.models.clip_timing import ClipTiming, TimingStep
 from podcast_mcp.util.wer import normalize_token
 
 
@@ -2245,6 +2246,63 @@ def test_hold_rebases_onto_reference_lead_in(tmp_path: Path) -> None:
     apply_alignment_plans(proj, result, defaults=load_defaults())
     g = next(c for c in proj.clips if c.track_id == "guest")
     assert (g.source_start, g.timeline_start) == (3.0, 0.0)
+
+
+@pytest.mark.parametrize(
+    ("recorded_method", "expected_start"),
+    [(None, 0.14), ("unknown", 0.14), ("audio_rejected", 0.14), ("reference", 0.0)],
+)
+def test_hold_after_switching_to_a_timed_reference(
+    tmp_path: Path, recorded_method: str | None, expected_start: float
+) -> None:
+    project = _project(tmp_path, [("host", 100.0, []), ("guest", 100.0, [])])
+    reference, guest = project.clips
+    reference.source_start = 0.14
+    reference.timing = ClipTiming(steps=[TimingStep(at=40.0, delta_sec=0.04)])
+    reference_before = reference.model_copy(deep=True)
+    if recorded_method is not None:
+        project.meta.ingest_alignment = {
+            "Guest": SpeakerIngestAlignment(align_method=recorded_method)
+        }
+    result = plan_conversation_alignment(project, defaults=load_defaults())
+    assert result.reference_track_id == "host"
+    assert next(p for p in result.plans if p.track_id == "guest").method == "hold"
+
+    apply_alignment_plans(project, result, defaults=load_defaults())
+
+    assert reference == reference_before
+    assert (guest.source_start, guest.source_end, guest.timeline_start) == pytest.approx(
+        (expected_start, 100.0, 0.0)
+    )
+
+
+@pytest.mark.parametrize(("source_end", "expected_end"), [(100.0, 100.0), (80.0, 79.86)])
+def test_measured_bleed_return_to_zero_repositions_an_untimed_clip(
+    tmp_path: Path, source_end: float, expected_end: float
+) -> None:
+    project = _project(tmp_path, [("host", 100.0, []), ("guest", 100.0, [])])
+    reference, guest = project.clips
+    reference.source_start = guest.source_start = 0.14
+    reference.timing = ClipTiming(steps=[TimingStep(at=40.0, delta_sec=0.04)])
+    guest.source_end = source_end
+    project.meta.ingest_alignment = {
+        "Guest": SpeakerIngestAlignment.from_source_to_timeline_shift(-0.14, align_method="hold")
+    }
+    result = AlignResult(
+        reference_track_id="host",
+        plans=[
+            *_host_ref(reference.id),
+            ClipAlignPlan(track_id="guest", clip_id=guest.id, offset_sec=0.14, method="bleed_lag"),
+        ],
+    )
+
+    apply_alignment_plans(project, result, defaults=load_defaults())
+
+    assert (guest.source_start, guest.source_end, guest.timeline_start) == pytest.approx(
+        (0.0, expected_end, 0.0)
+    )
+    assert project.meta.ingest_alignment is not None
+    assert project.meta.ingest_alignment["Guest"].source_to_timeline_shift_sec == 0.0
 
 
 def test_equal_duration_hold_keeps_prior_guest_nudge(tmp_path: Path) -> None:

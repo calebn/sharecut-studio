@@ -186,13 +186,17 @@ def test_a_reused_run_pends_an_unattended_waiver_as_a_full_run_does(tmp_path: Pa
     assert (ALIGN_GATE.load(ws.project) or {})["status"] == "pending"
 
 
-def test_a_reused_run_keeps_a_persons_accept(tmp_path: Path) -> None:
+@pytest.mark.parametrize("older_cache", [False, True], ids=["reused", "older-algorithm"])
+def test_unchanged_alignment_keeps_a_persons_accept(tmp_path: Path, older_cache: bool) -> None:
     ws = _armed(tmp_path)
     ALIGN_GATE.mark_done(ws.project, source="cli", notes="listened")
     accepted = ALIGN_GATE.load(ws.project)
+    if older_cache:
+        _older_algorithm(ws)
 
-    assert _align(ws).startswith(align_reuse.REUSE_SUMMARY)
+    summary = _align(ws)
 
+    assert summary.startswith(align_reuse.REUSE_SUMMARY) == (not older_cache)
     assert ALIGN_GATE.load(ws.project) == accepted
     assert ALIGN_GATE.is_clear(ws.project)
 
