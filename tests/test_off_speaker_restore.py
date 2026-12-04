@@ -8,7 +8,8 @@ import pytest
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.off_speaker_mute import OffSpeakerPlan, apply_off_speaker_mutes
 from podcast_mcp.engines.mute_regions import add_source_mute
-from podcast_mcp.models import ClipMuteRegion, RoomToneFill
+from podcast_mcp.engines.off_speaker_regions import remove_off_speaker_mute
+from podcast_mcp.models import ClipMuteRegion, ClipOffSpeakerMuteRegion, RoomToneFill
 from test_bleed_restore_core import RATE, _pcm, _project, _render, _restore
 
 
@@ -538,3 +539,45 @@ def test_overlap_projection_counts_saved_automatic_restore_as_potential_audio(tm
     assert stack.overlap_sec == 0.4
     add_source_mute(project.clips[0], ClipMuteRegion(start_s=0.2, end_s=0.6))
     assert same_source_timeline_overlaps(project) == []
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_automatic_mute_preserves_skipped_source_and_is_idempotent(tmp_path: Path, existing: bool):
+    from podcast_mcp.models import Clip
+
+    project = _project(tmp_path)
+    original = project.clips[0]
+    project.clips = [
+        Clip.model_validate(
+            {
+                **original.model_dump(),
+                "timing": {
+                    "steps": [
+                        {"at": 0.4, "delta_sec": -0.2, "quiet": {"start_s": 0.4, "end_s": 0.61}}
+                    ]
+                },
+            }
+        )
+    ]
+    plan = OffSpeakerPlan(track_id="host", regions=[{"start": 0.1, "end": 0.6}])
+
+    if existing:
+        project.clips[0].off_speaker_mute_regions = [
+            ClipOffSpeakerMuteRegion(start_s=0.1, end_s=0.8)
+        ]
+        before = project.model_dump(mode="json")
+        assert (
+            apply_off_speaker_mutes(project, plan, defaults=load_defaults())["applied_count"] == 0
+        )
+        assert project.model_dump(mode="json") == before
+        assert remove_off_speaker_mute(project.clips[0], 0.1, 0.8)
+        assert project.clips[0].off_speaker_mute_regions == []
+        return
+
+    assert apply_off_speaker_mutes(project, plan, defaults=load_defaults())["applied_count"] == 1
+    bounds = [(r.start_s, r.end_s) for r in project.clips[0].off_speaker_mute_regions]
+    assert bounds == [pytest.approx((0.1, 0.4)), pytest.approx((0.6, 0.8))]
+
+    before = project.model_dump(mode="json")
+    assert apply_off_speaker_mutes(project, plan, defaults=load_defaults())["applied_count"] == 0
+    assert project.model_dump(mode="json") == before
