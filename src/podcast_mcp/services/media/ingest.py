@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -56,6 +55,7 @@ from podcast_mcp.services.media.ingest_results import (
     VerifySegment,
 )
 from podcast_mcp.services.media.waveform import schedule_track_waveforms
+from podcast_mcp.util.atomic_json import write_json_atomic, write_text_atomic
 from podcast_mcp.util.binaries import resolve_ffmpeg_pair
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.progress import ProgressTask, resolve_progress_task
@@ -731,9 +731,7 @@ def _yaml_snippet_for_manifest(
 
 
 def write_alignment_report(path: Path, rows: list[dict]) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(rows, indent=2), encoding="utf-8")
-    return path
+    return write_json_atomic(path, rows)
 
 
 def suggest_result_to_dict(result: SuggestResult) -> SuggestPayload:
@@ -857,10 +855,9 @@ def _write_ingest_manifest(path: Path, manifest: IngestManifest) -> None:
         data.pop("align_anchors", None)
     if not data.get("exclude"):
         data.pop("exclude", None)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
+    write_text_atomic(
+        dest,
         yaml.safe_dump(data, sort_keys=False, allow_unicode=True),
-        encoding="utf-8",
     )
 
 

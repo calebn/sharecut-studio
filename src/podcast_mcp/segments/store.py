@@ -31,7 +31,7 @@ from podcast_mcp.segments.model import (
     segment_id_for,
     segment_json,
 )
-from podcast_mcp.util.atomic_json import write_text_atomic
+from podcast_mcp.util.atomic_json import copy_file_atomic, write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.file_locks import hold_shared_file_lock
 
@@ -318,7 +318,7 @@ class SegmentStore:
             folder.mkdir(parents=True, exist_ok=True)
             staging = Path(tempfile.mkdtemp(prefix=".staging-", dir=folder))
             for name in segment.media:
-                shutil.copyfile(source / name, staging / name)
+                copy_file_atomic(source / name, staging / name)
             write_text_atomic(staging / SEGMENT_JSON, segment_json(segment))
             verify_media(segment, staging)
             staging.rename(folder / f"v{segment.version}")

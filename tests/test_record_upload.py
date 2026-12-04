@@ -1827,3 +1827,27 @@ def test_guest_post_ack_landing_crash_keeps_ack_and_recovers(
     status = uploader.status(session_id=room["session_id"], participant_id=pid)["segments"]
     assert status[0]["landed"] is True
     assert status[0]["land_failed"] is False
+
+
+def test_assemble_failure_preserves_existing_dest_and_cleans_temp(minimal_project, sample_wav):
+    ws = _seed_premix(minimal_project, sample_wav)
+    svc = RecordUploadService(ws.project)
+    pcm, digest, _wav_hash = _pcm_part(32)
+    dest = svc._acked_path("room-fail", 0, "p_aa", 0, kind="keeper")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(b"previous-good-wav")
+    with pytest.raises(RecordUploadError, match="file sha256 mismatch"):
+        svc.ingest_part(
+            session_id="room-fail",
+            take_index=0,
+            participant_id="p_aa",
+            segment_index=0,
+            part_seq=0,
+            data=pcm,
+            digest=digest,
+            file_sha256="0" * 64,
+            final=True,
+            expected_parts=1,
+        )
+    assert dest.read_bytes() == b"previous-good-wav"
+    assert list(dest.parent.glob(".*.tmp")) == []

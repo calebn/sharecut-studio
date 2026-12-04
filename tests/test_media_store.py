@@ -818,3 +818,24 @@ def test_guest_media_upload_maps_lock_timeout_to_project_busy(
     assert res.status_code == 503
     assert res.headers["X-Sharecut-Error-Code"] == "project_busy"
     assert "/artifacts" not in res.json()["detail"]
+
+
+def test_write_complete_upload_from_parts_failure_leaves_no_temp_or_dest(
+    minimal_project, tmp_path, monkeypatch
+):
+    from podcast_mcp.services.media.media_store import write_complete_upload_from_parts
+
+    root = ProjectWorkspace.open(minimal_project).project.workspace_path()
+    part_a = tmp_path / "chunk_0"
+    part_b = tmp_path / "chunk_1"
+    part_a.write_bytes(b"RIFF")
+    part_b.write_bytes(b"WAVE")
+
+    def fail_copy(*_args, **_kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr("podcast_mcp.services.media.media_store.shutil.copyfileobj", fail_copy)
+    with pytest.raises(OSError, match="No space left on device"):
+        write_complete_upload_from_parts(root, filename="broken.wav", part_paths=[part_a, part_b])
+    assert list((root / "raw").glob("broken*.wav")) == []
+    assert list((root / "raw").glob(".*.tmp")) == []

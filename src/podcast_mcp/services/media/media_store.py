@@ -8,6 +8,7 @@ import shutil
 import time
 import uuid
 from pathlib import Path
+from typing import IO
 
 from podcast_mcp.engines.ffmpeg import (
     MAX_PROBED_AUDIO_EXTENT_SEC,
@@ -21,6 +22,8 @@ from podcast_mcp.services.media.media_store_results import (
     UploadedFile,
 )
 from podcast_mcp.util import host_platform
+from podcast_mcp.util.atomic_file import atomic_write
+from podcast_mcp.util.atomic_json import copy_file_atomic, write_bytes_atomic, write_text_atomic
 from podcast_mcp.util.body_limits import env_max_bytes
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.process import CalledProcessError, SpawnUnavailableError, TimeoutExpired
@@ -93,7 +96,7 @@ def ensure_audio_in_workspace(workspace_dir: Path, audio: Path) -> tuple[Path, s
         rel = str(resolved.relative_to(ws)).replace("\\", "/")
         return resolved, rel
     dest = unique_raw_path(ws, resolved.name)
-    dest.write_bytes(resolved.read_bytes())
+    copy_file_atomic(resolved, dest)
     rel = str(dest.relative_to(ws)).replace("\\", "/")
     return dest, rel
 
@@ -155,7 +158,7 @@ def write_complete_upload(
     if not data:
         raise CodedValueError("empty upload", code="empty_upload")
     dest = unique_raw_path(workspace_dir, filename)
-    dest.write_bytes(data)
+    write_bytes_atomic(dest, data)
     return _finalize_upload(workspace_dir, dest)
 
 
@@ -175,14 +178,13 @@ def write_complete_upload_from_parts(
     if total <= 0:
         raise CodedValueError("empty upload", code="empty_upload")
     dest = unique_raw_path(workspace_dir, filename)
-    try:
-        with dest.open("wb") as out:
-            for part in part_paths:
-                with part.open("rb") as src:
-                    shutil.copyfileobj(src, out, length=1024 * 1024)
-    except Exception:
-        dest.unlink(missing_ok=True)
-        raise
+
+    def fill(out: IO[bytes]) -> None:
+        for part in part_paths:
+            with part.open("rb") as src:
+                shutil.copyfileobj(src, out, length=1024 * 1024)
+
+    atomic_write(dest, fill)
     return _finalize_upload(workspace_dir, dest)
 
 
@@ -253,7 +255,7 @@ def write_upload_chunk(
     part_dir.mkdir(parents=True, exist_ok=True)
     meta = part_dir / "meta.txt"
     if not meta.exists():
-        meta.write_text(f"{safe_audio_filename(filename)}\n{total_chunks}\n", encoding="utf-8")
+        write_text_atomic(meta, f"{safe_audio_filename(filename)}\n{total_chunks}\n")
     else:
         lines = meta.read_text(encoding="utf-8").splitlines()
         if len(lines) >= 2 and int(lines[1]) != total_chunks:
@@ -263,7 +265,7 @@ def write_upload_chunk(
     part_path = part_dir / f"chunk_{chunk_index:05d}"
     if part_path.exists():
         raise CodedValueError("duplicate chunk_index", code="invalid_upload_chunk")
-    part_path.write_bytes(data)
+    write_bytes_atomic(part_path, data)
 
     expected = [part_dir / f"chunk_{i:05d}" for i in range(total_chunks)]
     received = [p for p in expected if p.is_file()]

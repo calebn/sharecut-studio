@@ -7,7 +7,7 @@ import unicodedata
 from collections.abc import Callable
 from pathlib import Path
 from typing import IO
-from zipfile import ZipFile
+from zipfile import ZIP_STORED, ZipFile
 
 from podcast_mcp.util import host_platform
 
@@ -95,12 +95,18 @@ def atomic_write(
                 temp.unlink(missing_ok=True)
 
 
-def write_zip_atomic(dest: Path, write_members: Callable[[ZipFile], None]) -> Path:
+def write_zip_atomic(
+    dest: Path,
+    write_members: Callable[[ZipFile], None],
+    *,
+    compression: int = ZIP_STORED,
+    creation_mode: int = 0o600,
+) -> Path:
     def write(handle: IO[bytes]) -> None:
-        with ZipFile(handle, "w") as archive:
+        with ZipFile(handle, "w", compression=compression) as archive:
             write_members(archive)
 
-    return atomic_write(dest, write)
+    return atomic_write(dest, write, creation_mode=creation_mode)
 
 
 def publish_completed_file(

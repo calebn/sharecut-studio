@@ -17,7 +17,7 @@ import zlib
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, Any, Literal
+from typing import Any, Literal
 
 from podcast_mcp.segments import bundle
 from podcast_mcp.segments.bundle import (
@@ -50,7 +50,7 @@ from podcast_mcp.segments.model import (
     segment_id_for,
 )
 from podcast_mcp.segments.store import AddResult, SegmentStore, sha256_file
-from podcast_mcp.util.atomic_file import atomic_write, publish_completed_file
+from podcast_mcp.util.atomic_file import publish_completed_file, write_zip_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 
 # 32 segments, each a segment.json and a few audio files (the manifest holds ~330 lines).
@@ -139,18 +139,19 @@ def export_kit(kits: KitStore, segments: SegmentStore, kit_id: str, out_path: Pa
             code="kit_segment_missing",
         ) from exc
 
-    def fill(handle: IO[bytes]) -> None:
-        with zipfile.ZipFile(handle, "w", zipfile.ZIP_DEFLATED) as archive:
-            for name, source in files:
-                if isinstance(source, Path):
-                    archive.write(source, name)
-                else:
-                    archive.writestr(name, source)
-            archive.writestr(MANIFEST, manifest)
+    def fill(archive: zipfile.ZipFile) -> None:
+        for name, source in files:
+            if isinstance(source, Path):
+                archive.write(source, name)
+            else:
+                archive.writestr(name, source)
+        archive.writestr(MANIFEST, manifest)
 
     part = out_path.with_name(f".{out_path.name}.{secrets.token_hex(8)}.part")
     try:
-        written = atomic_write(part, fill, creation_mode=0o644)
+        written = write_zip_atomic(
+            part, fill, compression=zipfile.ZIP_DEFLATED, creation_mode=0o644
+        )
         size = written.stat().st_size
     except OSError as exc:
         raise _bundle_error(

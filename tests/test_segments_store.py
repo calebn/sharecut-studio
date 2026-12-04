@@ -212,11 +212,12 @@ def test_a_write_failure_is_a_coded_error_and_leaves_no_staging(
     def full(*_args: object, **_kwargs: object) -> None:
         raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr("podcast_mcp.segments.store.shutil.copyfile", full)
+    monkeypatch.setattr("podcast_mcp.segments.store.copy_file_atomic", full)
     with pytest.raises(CodedValueError) as raised:
         store.add(make_segment_dir(tmp_path))
     assert raised.value.code == "segment_write_failed"
     assert not list(store.directory.rglob(".staging-*"))
+    assert not list(store.directory.rglob("*.tmp"))
 
 
 def test_media_names_that_differ_only_in_case_are_refused() -> None:

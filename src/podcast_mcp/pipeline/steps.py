@@ -43,6 +43,7 @@ from podcast_mcp.pipeline.helpers import (
     set_or_replace_chain,
 )
 from podcast_mcp.pipeline.results import StepOutcome, StepReuse
+from podcast_mcp.util.atomic_json import write_json_atomic, write_text_atomic
 from podcast_mcp.util.atomic_render import render_atomic
 from podcast_mcp.util.batch_scope import batch_scope, frozen_state
 from podcast_mcp.util.coded_error import CodedValueError
@@ -265,19 +266,16 @@ def transcribe_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> Step
         }
     punctuation_flags = collect_punctuation_outlier_flags(project)
     timing_path = artifact(project, "transcript_timing.json")
-    timing_path.write_text(
-        json.dumps(
-            {
-                "max_word_sec": pol.max_word_audibility_sec,
-                "flag_count": len(timing_flags),
-                "flags": timing_flags,
-                "forced_alignment": forced_alignment,
-                "asr_loops": asr_loops,
-                "punctuation_flags": punctuation_flags,
-            },
-            indent=2,
-        ),
-        encoding="utf-8",
+    write_json_atomic(
+        timing_path,
+        {
+            "max_word_sec": pol.max_word_audibility_sec,
+            "flag_count": len(timing_flags),
+            "flags": timing_flags,
+            "forced_alignment": forced_alignment,
+            "asr_loops": asr_loops,
+            "punctuation_flags": punctuation_flags,
+        },
     )
     summary = (
         f"{len(transcripts) - len(plan.retime)} processed, {len(plan.reused)} reused, {words} words"
@@ -417,10 +415,7 @@ def merge_transcript(project: EpisodeProject, defaults: dict[str, Any]) -> StepS
     engine = TranscriptionEngine(defaults=defaults)
     project.combined_transcript = engine.merge_transcripts(project)
     out = project.transcripts_dir() / "combined.json"
-    out.write_text(
-        project.combined_transcript.model_dump_json(indent=2),
-        encoding="utf-8",
-    )
+    write_text_atomic(out, project.combined_transcript.model_dump_json(indent=2))
     utts = project.combined_transcript.utterances or []
     return f"{len(utts)} utterances"
 
@@ -1019,10 +1014,7 @@ def _render_track_stems(
         ):
             raise RuntimeError("project changed during stem rendering; retry the render")
         meta = artifact(project, "track_outputs.json")
-        meta.write_text(
-            json.dumps({k: str(v) for k, v in rendered.items()}, indent=2),
-            encoding="utf-8",
-        )
+        write_json_atomic(meta, {k: str(v) for k, v in rendered.items()})
     if waveforms:
         schedule_stem_waveforms(project, list(rendered), defaults=defaults)
     cached = len(rendered) - len(to_render)
@@ -1340,7 +1332,7 @@ def _rejudge_master_qc(project: EpisodeProject, defaults: dict[str, Any]) -> Non
     )
     if qc.get("issues") != issues:
         qc.update(issues=issues, within_tolerance=not issues)
-        artifact(project, "master_qc.json").write_text(json.dumps(qc, indent=2), encoding="utf-8")
+        write_json_atomic(artifact(project, "master_qc.json"), qc)
 
 
 def _reuse_current_master(
@@ -1475,7 +1467,7 @@ def master_loudness(project: EpisodeProject, defaults: dict[str, Any]) -> StepSu
         # Master beside it and swap in whole; its hash was already dropped above.
         render_atomic(mastered, _master_into, reap_partials=True)
         prog.set_phase("qc", "Writing master QC…")
-        qc_path.write_text(json.dumps(qc, indent=2), encoding="utf-8")
+        write_json_atomic(qc_path, qc)
         write_mastered_hash(project, target, fingerprint)
 
     if measured and measured.get("integrated_lufs") is not None:
