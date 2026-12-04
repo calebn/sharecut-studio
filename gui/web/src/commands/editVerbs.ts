@@ -1214,6 +1214,7 @@ export function barModelOf(
             id,
             label: "Cancel export",
             pressed: true,
+            icon: "square",
             ...(cancelReason ? { disabledReason: cancelReason } : {}),
           };
         const reason =

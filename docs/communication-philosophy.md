@@ -386,9 +386,14 @@ the empty state, not a separate discovery task.
   ([gui-mobile.md § Feedback toast](gui-mobile.md#feedback-toast)). The shell's single
   live region speaks it, once per announcement, even when the same text
   repeats.
-  Apart from the Invite status line below, only a status that a persistent control already shows (the job chip,
-  the presence avatars, the Needs attention summary, or a job failure row) passes
-  `{ toast: false }`. The open Invite sheet's status line is that exception:
+  Apart from the Invite status line below, only a status that a persistent control already shows (a job's
+  Status row on Deliver, the presence avatars, the Needs attention summary, or a job failure row) passes
+  `{ toast: false }`. A job with no persistent row toasts instead: Edit's
+  Export shows "Exporting 0:01–0:03 (full mix)…" with Cancel while it runs,
+  "Cancelling export…" after Cancel, and its outcome replaces that toast in
+  the same place ("Exported …", "Export cancelled." or "Couldn't export … Try
+  Export again."). The running toast can be dismissed; Cancel export stays on
+  the Action bar. The open Invite sheet's status line is that exception:
   it is not a persistent control, but while the sheet is on screen it takes
   the sheet's share confirmations with `{ toast: false }`, so no toast covers
   its Copy buttons. It shows the latest one: the next one replaces it, and
@@ -430,7 +435,9 @@ the empty state, not a separate discovery task.
   a real total ([progress.md](progress.md)). The control stays disabled with
   the busy reason, and the status clears when the command ends, leaving the
   result toast and its Undo. The Review queue's Cut all and Shorten all use
-  this working line (#1491, #2165). A job that outlives the panel belongs on the Activity chip.
+  this working line (#1491, #2165). A job that outlives the panel keeps a
+  persistent row where it started (Deliver's Status row), or, with no row, a
+  running toast with Cancel (Edit's Export, #5225).
 - **Destructive list actions get toast-with-undo.** Approve, reject,
   skip, blade, trim: after the mutation, a transient confirmation
   with an Undo action. The History tab is the backstop, not the
@@ -713,6 +720,7 @@ shipped at the port; #1031 shipped it. The adjacent MCP note shipped in #1027.
 
 ## Changelog
 
+- 2026-12-03 Edit's Export says it is running, failed or was cancelled (#5225): while it runs, a toast reads "Exporting 0:01–0:03 (full mix)…" (or "Exporting the full mix…") with Cancel, and the Action bar's Cancel export shows a stop glyph; after Cancel it reads "Cancelling export…", then "Export cancelled." when nothing was written. A job that fails says "Couldn't export 0:01–0:03 (full mix). Try Export again." and never the server's text; a lost connection says "Lost track of the export. It may still finish; check Deliver." A failed cancel keeps a toast with Cancel. The running toast can be dismissed, and an Undo toast from an earlier edit gives way to it (Undo stays on Mod+Z and History). No new term.
 - 2026-12-02 Settings **Saved in** shows the confirmed destination if Studio stays on the old page after a Move (#3670). The line says "The episode moved." and describes **Open episode**, which opens the new path. Added the Open episode after Move term.
 - 2026-12-01 The Invite sheet says when online sharing cannot be checked (#3787): when the online sharing status cannot be read, at once on the first read or after two failed checks in a row once it had an answer (one failed check keeps the last line), the sheet's online sharing line reads "Can't check online sharing right now. Trying again." Neutral, with no cause and no fix, and it clears on the next good answer; Record room cards say nothing about reach meanwhile. Added the Can't check online sharing right now term.
 - 2026-11-30 The finished export says where its files are (#2168): in the desktop app, Deliver's Episode file says "Saved in Field Notes/export" under the exported audio and chapters files (the export folder's parent name and export, never a full path), also under Previously exported files; a browser or phone names no folder and keeps Download all and "Download started. Check your downloads."; share links never see it. "Saved in" is the Settings sheet's word for a folder; no new term.

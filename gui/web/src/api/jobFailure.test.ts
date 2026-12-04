@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PipelineJobSnapshot } from "../types/pipeline";
 import { isModelNeeded } from "../utils/apiError";
-import { followJobToOk, jobFailure } from "./pipeline";
+import { followJobToOk, JobFailedError, jobFailure } from "./pipeline";
 
 const MODEL = {
   id: "rnnoise",
@@ -62,6 +62,7 @@ describe("jobFailure", () => {
     ]) {
       const err = jobFailure(failed(extra), "Export failed");
       expect(isModelNeeded(err)).toBe(false);
+      expect(err).toBeInstanceOf(JobFailedError);
       expect(err.message).toBe("needs RNNoise (~2 MB)");
     }
   });

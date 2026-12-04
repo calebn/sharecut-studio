@@ -1005,3 +1005,51 @@ describe("ActionBar dock with a split item", () => {
     ).toEqual(["Export", "Export options"]);
   });
 });
+
+describe("ActionBar item glyph", () => {
+  const cancelling: BarItem = {
+    ...exportSplit,
+    label: "Cancel export",
+    pressed: true,
+    icon: "square",
+  };
+
+  it("draws the item's own glyph on the bar", () => {
+    render(
+      <ActionBar
+        placement={{ form: "inline" }}
+        items={[{ id: "hear" }, cancelling]}
+        onVerb={vi.fn()}
+      />,
+    );
+    const button = screen.getByRole("button", { name: "Cancel export" });
+    expect(button.querySelector("svg.lucide-square")).not.toBeNull();
+  });
+
+  it("draws it in More and keeps the options glyph on the options row", async () => {
+    render(
+      <ActionBar
+        placement={{ form: "dock" }}
+        items={[
+          ...itemsOf(["hear", "keep", "split", "comment"]),
+          cancelling,
+          { id: "more" },
+        ]}
+        primary={{ id: "cut" }}
+        onVerb={vi.fn()}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    const menu = screen.getByRole("menu", { name: "More actions" });
+    expect(
+      within(menu)
+        .getByRole("menuitem", { name: "Cancel export" })
+        .querySelector("svg.lucide-square"),
+    ).not.toBeNull();
+    expect(
+      within(menu)
+        .getByRole("menuitem", { name: "Export options" })
+        .querySelector("svg.lucide-sliders-horizontal"),
+    ).not.toBeNull();
+  });
+});

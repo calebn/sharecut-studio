@@ -21,6 +21,7 @@ export type BarItem = {
   readonly label?: string;
   /** Hear while it plays, Mute while it is on. */
   readonly pressed?: boolean;
+  readonly icon?: SystemIconName;
   /** `link` is the quiet inline button, such as Review's Later. */
   readonly tone?: "link";
   readonly arg?: string;

@@ -8,6 +8,7 @@ import {
 import {
   cancelPipelineRun,
   JobCancelledError,
+  JobFailedError,
   startBounceJob,
 } from "../../api";
 import {
@@ -21,12 +22,14 @@ import {
   type BounceRequest,
   bounceBody,
   bounceResultCopy,
+  bounceSubject,
 } from "../../edit/exportRange";
 import { useNowSec } from "../../hooks/useNowSec";
 import { useModelResume, useModels } from "../../models";
 import { useDawStore } from "../../state/dawStore";
 import { projectScopedSignal } from "../../state/projectScopedSignal";
 import { runAnnouncedJob } from "../../state/runAnnouncedJob";
+import type { AnnounceOptions } from "../../state/types";
 import {
   errorMessage,
   isAbortError,
@@ -47,6 +50,25 @@ type BounceModelNeed = ModelNeeded & {
 };
 
 const ALREADY_RUNNING = "Export is already running";
+const CUE_DWELL_MS = 600_000;
+const CANCELLING = "Cancelling export…";
+const CANCELLED = "Export cancelled.";
+const LOST_TRACK =
+  "Lost track of the export. It may still finish; check Deliver.";
+
+type ReturnFocus = () => HTMLElement | null;
+
+function focusOrigin(): ReturnFocus {
+  const active = document.activeElement;
+  const origin = active instanceof HTMLElement ? active : null;
+  return () => (origin?.isConnected ? origin : null);
+}
+
+function outcomeStaged(jobId: string | null): boolean {
+  if (jobId === null) return false;
+  const kind = useDawStore.getState().jobFeedback.get(jobId)?.kind;
+  return kind === "ready" || kind === "failure-delivered";
+}
 
 function stopOrphan(jobId: string): void {
   cancelPipelineRun(jobId).catch(() => undefined);
@@ -70,6 +92,36 @@ export function BounceRunnerProvider({ children }: { children: ReactNode }) {
   const { stopFor, clear } = useModelResume<BounceModelNeed>((need) =>
     restart.current(need),
   );
+  const cancelRef = useRef<() => Promise<ExecuteResult>>(() =>
+    Promise.resolve({ status: "ok" }),
+  );
+  const runningToastId = useRef<number | null>(null);
+  const cueFocus = useRef<ReturnFocus | null>(null);
+
+  const showCue = useCallback((message: string, options: AnnounceOptions) => {
+    const before = useDawStore.getState().statusAnnouncementSeq;
+    useDawStore.getState().announceStatus(message, options);
+    const after = useDawStore.getState();
+    if (
+      after.statusAnnouncementSeq !== before &&
+      after.feedbackToast?.id === after.statusAnnouncementSeq
+    )
+      runningToastId.current = after.feedbackToast.id;
+  }, []);
+
+  const dismissCue = useCallback(() => {
+    const id = runningToastId.current;
+    runningToastId.current = null;
+    if (id !== null) useDawStore.getState().dismissFeedbackToast(id);
+  }, []);
+
+  const cancelFromToast = useCallback(async (): Promise<void> => {
+    const result = await cancelRef.current();
+    if (result.status === "disabled")
+      useDawStore
+        .getState()
+        .announceStatus(result.reason, { toast: false, tone: "error" });
+  }, []);
 
   useEffect(() => {
     const previous = runRef.current;
@@ -79,8 +131,10 @@ export function BounceRunnerProvider({ children }: { children: ReactNode }) {
     runRef.current = IDLE;
     setRun(IDLE);
     retried.current = null;
+    dismissCue();
+    cueFocus.current = null;
     clear();
-  }, [projectPath, projectEpoch, clear]);
+  }, [projectPath, projectEpoch, clear, dismissCue]);
 
   const launch = useCallback(
     (
@@ -89,6 +143,9 @@ export function BounceRunnerProvider({ children }: { children: ReactNode }) {
       epoch: number,
     ): Promise<ExecuteResult> => {
       const body = bounceBody(request);
+      const subject = bounceSubject(request);
+      const returnFocus = focusOrigin();
+      cueFocus.current = returnFocus;
       const scope = projectScopedSignal(path);
       const attempt = Symbol();
       activeAttempt.current = attempt;
@@ -109,6 +166,7 @@ export function BounceRunnerProvider({ children }: { children: ReactNode }) {
       runRef.current = running;
       setRun(running);
       let started = false;
+      let jobId: string | null = null;
       void (async () => {
         try {
           await runAnnouncedJob(
@@ -134,12 +192,22 @@ export function BounceRunnerProvider({ children }: { children: ReactNode }) {
                 };
               },
               signal: scope.signal,
+              surface: "toast",
+              failCopy: `Couldn't export ${subject}. Try Export again.`,
+              cancelledCopy: CANCELLED,
+              returnFocus,
               onStart: (job) => {
                 started = true;
+                jobId = job.id;
                 if (!isCurrent()) return;
                 const next: BounceRun = { ...running, jobId: job.id };
                 runRef.current = next;
                 setRun(next);
+                showCue(`Exporting ${subject}…`, {
+                  action: { label: "Cancel", run: cancelFromToast },
+                  dwellMs: CUE_DWELL_MS,
+                  returnFocus,
+                });
               },
             },
           );
@@ -174,10 +242,19 @@ export function BounceRunnerProvider({ children }: { children: ReactNode }) {
             announceStatus(`Export failed. ${errorMessage(err)}`, {
               tone: "error",
             });
+          } else if (
+            !(err instanceof JobCancelledError) &&
+            !(err instanceof JobFailedError) &&
+            !outcomeStaged(jobId)
+          ) {
+            announceStatus(LOST_TRACK);
           }
         } finally {
           scope.dispose();
           if (activeAttempt.current === attempt) {
+            if (outcomeStaged(jobId)) runningToastId.current = null;
+            else dismissCue();
+            cueFocus.current = null;
             activeAttempt.current = null;
             runRef.current = IDLE;
             setRun(IDLE);
@@ -186,7 +263,7 @@ export function BounceRunnerProvider({ children }: { children: ReactNode }) {
       })();
       return Promise.resolve({ status: "ok" });
     },
-    [announceStatus, stopFor],
+    [announceStatus, stopFor, showCue, cancelFromToast, dismissCue],
   );
 
   const start = useCallback(
@@ -232,31 +309,40 @@ export function BounceRunnerProvider({ children }: { children: ReactNode }) {
     const next: BounceRun = { ...r, cancelling: true };
     runRef.current = next;
     setRun(next);
+    const returnFocus = cueFocus.current ?? undefined;
     try {
       await cancelPipelineRun(r.jobId);
+      const now = runRef.current;
+      if (now.kind === "running" && now.jobId === r.jobId)
+        showCue(CANCELLING, { dwellMs: CUE_DWELL_MS, returnFocus });
     } catch (err) {
       const now = runRef.current;
+      const message = `Couldn't cancel the export. ${errorMessage(err)}`;
       if (now.kind === "running" && now.jobId === r.jobId) {
         const back: BounceRun = { ...now, cancelling: false };
         runRef.current = back;
         setRun(back);
+        showCue(message, {
+          tone: "error",
+          action: { label: "Cancel", run: cancelFromToast },
+          dwellMs: CUE_DWELL_MS,
+          returnFocus,
+        });
+      } else {
+        announceStatus(message, { tone: "error" });
       }
-      announceStatus(`Couldn't cancel the export. ${errorMessage(err)}`, {
-        tone: "error",
-      });
     }
     return { status: "ok" };
-  }, [announceStatus]);
+  }, [announceStatus, showCue, cancelFromToast]);
 
-  useEffect(
-    () =>
-      registerBounceRunner({
-        start,
-        cancel,
-        running: () => runRef.current.kind === "running",
-      }),
-    [start, cancel],
-  );
+  useEffect(() => {
+    cancelRef.current = cancel;
+    return registerBounceRunner({
+      start,
+      cancel,
+      running: () => runRef.current.kind === "running",
+    });
+  }, [start, cancel]);
 
   const job =
     run.kind === "running" &&
