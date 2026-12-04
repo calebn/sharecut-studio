@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.engines import timeline_render
 from podcast_mcp.engines.audio import (
     At,
     Audio,
@@ -33,6 +34,7 @@ from podcast_mcp.models import (
     EditDecisionType,
     EpisodeProject,
     MediaAsset,
+    SourceRecording,
     Track,
     TrackRole,
 )
@@ -1230,6 +1232,50 @@ def test_resolve_clip_audio_missing_source_does_not_fallback(
     )
     with pytest.raises(FileNotFoundError, match="missing"):
         resolve_clip_audio_path(project, track, clip)
+
+
+@pytest.mark.parametrize("on_grid", [False, True], ids=["float", "grid"])
+def test_placement_resolves_each_source_once_per_graph(tmp_path, sample_wav, monkeypatch, on_grid):
+    media = tmp_path / "host.wav"
+    media.write_bytes(sample_wav.read_bytes())
+    project = EpisodeProject.create("source paths", str(tmp_path))
+    track = Track(
+        id="host",
+        label="Host",
+        role=TrackRole.DIALOGUE,
+        media=MediaAsset(path=media.name, duration_sec=1.0),
+    )
+    project.tracks = [track]
+    source = SourceRecording(id="alias", path=media.name, speaker="Host", duration_sec=1.0)
+    project.sources = [source]
+    project.clips = [
+        Clip(
+            id=f"c{index}",
+            track_id=track.id,
+            source_id=source_id,
+            source_start=0.0,
+            source_end=0.2,
+            timeline_start=index * 0.2,
+        )
+        for index, source_id in enumerate([None, None, "alias", "alias"])
+    ]
+    grid = track_grid(project, track, project.clips) if on_grid else None
+    assert not on_grid or grid is not None
+    real = timeline_render.resolve_clip_audio_path
+    calls = []
+
+    def resolve(project, track, clip):
+        calls.append(clip.source_id)
+        return real(project, track, clip)
+
+    monkeypatch.setattr(timeline_render, "resolve_clip_audio_path", resolve)
+    placed = placed_track_audio(project, track, project.clips, grid=grid)
+    assert calls == [None, "alias"]
+    assert [leaf.path for leaf in sources(placed.audio)] == [media.resolve()] * 4
+
+    source.path = "unavailable.wav"
+    with pytest.raises(FileNotFoundError, match=r"unavailable\.wav"):
+        placed_track_audio(project, track, project.clips, grid=grid)
 
 
 def test_render_overlapping_multi_source_clips_mixes(sample_wav: Path, tmp_path: Path):

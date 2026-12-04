@@ -132,6 +132,10 @@ the real room-tone PCM path, split descendants, stale registry scope, and ordina
 `tests/test_source_remove_geometry.py::test_completed_effect_acoustics_is_the_only_veto`
 checks that a late unsafe fade remains a veto.
 
+Each track placement graph resolves a selected source once and shares that path
+across its grid span and audio leaf construction. The next graph resolves its own
+sources against the current project.
+
 Pause retention counts current once-only original quiet on both sides of the final
 removal. Complete placed flanking words and actual sound activity bound the query.
 Exact paired mappings qualify source pieces across abutting clips, including retained
