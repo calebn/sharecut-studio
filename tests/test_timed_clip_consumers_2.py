@@ -391,3 +391,20 @@ def test_speech_guard_ignores_words_inside_a_timing_skip() -> None:
         project, "host", [(121.9, 122.1)], 0.03, voiced=False, defaults=load_defaults()
     )
     assert [word.text for word in found] == ["before", "after"]
+
+
+def test_speech_guard_adds_playable_overlap_within_one_part() -> None:
+    project = _project(_clip(), words=[TranscriptWord(text="crossing", start=29.98, end=30.10)])
+    found = speech_words_in(
+        project, "host", [(121.9, 122.1)], 0.03, voiced=False, defaults=load_defaults()
+    )
+    assert [word.text for word in found] == ["crossing"]
+    disconnected = speech_words_in(
+        project,
+        "host",
+        [(121.9, 122), (122.001, 122.1)],
+        0.03,
+        voiced=False,
+        defaults=load_defaults(),
+    )
+    assert disconnected == []
