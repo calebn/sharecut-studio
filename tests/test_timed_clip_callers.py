@@ -7,6 +7,7 @@ import pytest
 
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.cut_application import approve_edits
+from podcast_mcp.edits.edit_log import apply_restores, plan_restores
 from podcast_mcp.edits.range_edits import edit_selected_range
 from podcast_mcp.edits.range_target import build_range_target
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
@@ -299,21 +300,25 @@ def test_a_removal_across_a_hole_covers_only_the_source_that_plays(tmp_path: Pat
 
 @pytest.mark.parametrize("propose", [False, True], ids=["direct", "staged"])
 @pytest.mark.parametrize(
-    ("start", "end", "expected"),
+    ("skip", "start", "end", "expected"),
     [
-        (14.0, 16.0, [(7.0, 8.0, MUTE_FADE_MS, 0), (9.0, 10.0, 0, MUTE_FADE_MS)]),
-        (15.2, 15.8, [(9.2, 9.8, MUTE_FADE_MS, MUTE_FADE_MS)]),
+        (1.0, 14.0, 16.0, [(7.0, 8.0, MUTE_FADE_MS, 0), (9.0, 10.0, 0, MUTE_FADE_MS)]),
+        (1.0, 15.2, 15.8, [(9.2, 9.8, MUTE_FADE_MS, MUTE_FADE_MS)]),
+        (1e-6, 14.0, 17.0 - 1e-6, [(7.0, 10.0, MUTE_FADE_MS, MUTE_FADE_MS)]),
     ],
-    ids=["across-skip", "one-piece"],
+    ids=["across-skip", "one-piece", "at-storage-tolerance"],
 )
 def test_ordinary_range_mute_preserves_playable_source_pieces(
     tmp_path: Path,
     propose: bool,
+    skip: float,
     start: float,
     end: float,
     expected: list[tuple[float, float, int, int]],
 ) -> None:
-    clip = _clip(_timing())
+    timing = _timing()
+    timing.steps[1].delta_sec = -skip
+    clip = _clip(timing)
     clip.source_id = None
     project = _project(tmp_path, clip)
     project.tracks[0].media = MediaAsset(path="raw/host.wav", duration_sec=10.0)
@@ -336,7 +341,7 @@ def test_ordinary_range_mute_preserves_playable_source_pieces(
         approve_edits(project, ["timed_mute"], defaults=defaults)
     (updated,) = project.clips
     assert [
-        (region.start_s, region.end_s, region.fade_out_ms, region.fade_in_ms)
+        (round(region.start_s, 9), round(region.end_s, 9), region.fade_out_ms, region.fade_in_ms)
         for region in updated.mute_regions
     ] == expected
     assert updated.timing == clip.timing
@@ -345,12 +350,18 @@ def test_ordinary_range_mute_preserves_playable_source_pieces(
     inverse = project.editorial.edit_log[-1].inverse
     assert isinstance(inverse, UnmuteSource)
     assert [(span.start, span.end) for span in inverse.spans] == [
-        (lo, hi) for lo, hi, _, _ in expected
+        (region.start_s, region.end_s) for region in updated.mute_regions
     ]
-    if start == 14.0:
-        assert updated.timing is not None
-        updated.timing = ClipTiming(steps=updated.timing.steps[:1])
+    if skip == 1.0 and start == 14.0:
+        exposed = project.model_copy(deep=True)
+        exposed.clips[0].timing = ClipTiming(steps=timing.steps[:1])
         out = tmp_path / "exposed-source.wav"
-        render_track_segment(project, "host", 15.2, 15.8, out, defaults)
+        render_track_segment(exposed, "host", 15.2, 15.8, out, defaults)
         with wave.open(str(out), "rb") as audio:
             assert any(audio.readframes(audio.getnframes()))
+    plans, conflicts = plan_restores(
+        project, [project.editorial.edit_log[-1].id], defaults=defaults
+    )
+    assert not conflicts
+    apply_restores(project, plans, defaults=defaults)
+    assert project.clips[0].mute_regions == []
