@@ -251,6 +251,12 @@ def persist_session_summary(project: EpisodeProject, session_id: str) -> None:
                 saved = {}
             existing = saved.get(session_id)
             if existing is not None:
+                if (
+                    "landed_origin_s" in existing
+                    and isinstance(existing["landed_origin_s"], int | float)
+                    and not isinstance(existing["landed_origin_s"], bool)
+                ):
+                    entry["landed_origin_s"] = float(existing["landed_origin_s"])
                 if existing == entry:
                     return
                 existing_takes = existing.get("takes") or []
@@ -261,6 +267,56 @@ def persist_session_summary(project: EpisodeProject, session_id: str) -> None:
             write_json_atomic(_summaries_path(workspace), rows, ensure_ascii=False)
     except Exception:
         log.exception("could not persist the summary of record session %s", session_id)
+
+
+def load_session_landed_origin_s(project: EpisodeProject, session_id: str) -> float | None:
+    """Return the persisted ``end``-target landing origin for ``session_id``, if recorded."""
+    saved = _load_summaries(project.workspace_path()).get(session_id)
+    if not isinstance(saved, Mapping):
+        return None
+    val = saved.get("landed_origin_s")
+    if isinstance(val, int | float) and not isinstance(val, bool):
+        return float(val)
+    return None
+
+
+def record_session_landed_origin_s(
+    project: EpisodeProject, session_id: str, origin_s: float
+) -> None:
+    """Persist an ``end``-target session's landing origin in ``record_session_summaries.json``."""
+    try:
+        origin = float(origin_s)
+        workspace = project.workspace_path()
+        with _summaries_lock:
+            saved = _read_summaries(workspace)
+            if saved is None:
+                path = _summaries_path(workspace)
+                aside = path.with_name(f"{path.name}.corrupt-{time.time_ns()}")
+                path.replace(aside)
+                log.warning("unreadable record session summaries kept at %s", aside)
+                saved = {}
+            existing = saved.get(session_id)
+            if existing is not None:
+                prev = existing.get("landed_origin_s")
+                if (
+                    isinstance(prev, int | float)
+                    and not isinstance(prev, bool)
+                    and float(prev) == origin
+                ):
+                    return
+                updated = {**existing, "landed_origin_s": origin}
+            else:
+                updated = {
+                    "session_id": session_id,
+                    "takes": [],
+                    "participants": [],
+                    "landed_origin_s": origin,
+                }
+            rows = dict(saved)
+            rows[session_id] = updated
+            write_json_atomic(_summaries_path(workspace), rows, ensure_ascii=False)
+    except Exception:
+        log.exception("could not persist landed origin for record session %s", session_id)
 
 
 def _snapshot_from_summary(

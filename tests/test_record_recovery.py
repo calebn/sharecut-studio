@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from podcast_mcp.gui.server import create_app
+from podcast_mcp.models import Clip
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.collaboration import (
     CAP_RECOVER,
@@ -37,7 +38,8 @@ from podcast_mcp.services.record import (
 )
 from podcast_mcp.services.record.commands import RecordCommand, authorize_record_command
 from podcast_mcp.services.record.landing import record_source_id
-from podcast_mcp.services.record.landing_math import record_source_prefix
+from podcast_mcp.services.record.landing_math import record_source_prefix, session_landed_before
+from podcast_mcp.services.record.sessions import _summaries_path
 from podcast_mcp.services.record.upload import KEEPER_SAMPLE_RATE, sha256_hex
 from podcast_mcp.util.wav import pcm_wav_header
 from test_record_landing import _ack, _cmd, _consent_room, _isolate, _seed
@@ -1057,3 +1059,323 @@ def test_segment_level_recovery_status_for_paused_resumed_take_and_unrecorded_ho
     assert guest_after["recovery_status"] == "received"
     assert guest_after["landed_takes"] == [0]
     assert guest_after["missing_takes"] == []
+
+
+def _land_host_wav(ws, session_id: str, duration_sec: float, *, take_index: int = 0) -> None:
+    pcm = _pcm_samples(int(KEEPER_SAMPLE_RATE * duration_sec), value=300)
+    wav = _wav_bytes(pcm)
+    RecordUploadService(ws.project).ingest_part(
+        session_id=session_id,
+        take_index=take_index,
+        participant_id=HOST_PARTICIPANT_ID,
+        segment_index=0,
+        part_seq=0,
+        data=pcm,
+        digest=sha256_hex(pcm),
+        final=True,
+        expected_parts=1,
+        file_sha256=sha256_hex(wav),
+        join_offset_ms=0,
+    )
+    RecordLandingService(ws, session_id=session_id).land(align=lambda _p: None)
+
+
+def _add_outro_clip(ws, *, start_s: float = 9.0, duration_s: float = 3.0) -> None:
+    def add_clip(project):
+        track = project.tracks[0]
+        src = project.sources[0]
+        project.clips.append(
+            Clip(
+                id="outro-clip",
+                track_id=track.id,
+                source_id=src.id,
+                source_start=0.0,
+                source_end=duration_s,
+                timeline_start=start_s,
+            )
+        )
+
+    with write_grant(WriteGrantKind.LEGACY_RECORD_LANDING):
+        ws.mutate("before add outro", "after add outro", add_clip)
+
+
+def test_end_target_late_recovery_stays_aligned_after_session_2_and_outro_clip(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    ws, room1, svc1, guest1_pid, client = _setup_stopped_session(
+        minimal_project, sample_wav, monkeypatch, host_land=False
+    )
+    sid1 = room1["session_id"]
+    _land_host_wav(ws, sid1, 3.0)
+    svc1.submit(
+        _cmd(
+            "Comment",
+            payload={
+                "id": "live-marker-1",
+                "take_index": 0,
+                "recording_ms": 1_500,
+                "pressed_wall_ms": 1_500,
+                "body": "Late recovery marker",
+            },
+        ),
+        now_wall_ms=3_100,
+    )
+    ShareService(ws).revoke_room(sid1)
+    _add_outro_clip(ws, start_s=9.0, duration_s=3.0)
+
+    comment_land = client.post(
+        f"/api/record/sessions/{sid1}/land",
+        json={"path": str(ws.path)},
+    )
+    assert comment_land.status_code == 200, comment_land.text
+    ws.reload()
+    marker = next(c for c in ws.project.comments if c.id == "live-marker-1")
+    assert marker.timeline_start == pytest.approx(1.5)
+
+    room2 = ShareService(ws).create_record_room()
+    sid2 = room2["session_id"]
+    svc2, _guest2_pid = _consent_room(ws, room2)
+    svc2.submit(_cmd("Start"), now_wall_ms=10_000)
+    svc2.submit(_cmd("Stop"), now_wall_ms=12_000)
+    _land_host_wav(ws, sid2, 2.0)
+
+    ws.reload()
+    s2_clip = next(
+        c
+        for c in ws.project.clips
+        if c.source_id == record_source_id(sid2, 0, HOST_PARTICIPANT_ID, 0)
+    )
+    assert s2_clip.timeline_start == pytest.approx(14.0)
+
+    minted = ShareService(ws).create_record_recovery_link(
+        session_id=sid1, participant_id=guest1_pid
+    )
+    g1_pcm = _pcm_samples(KEEPER_SAMPLE_RATE, value=900)
+    g1_wav = _wav_bytes(g1_pcm)
+    up = client.post(
+        f"/api/rec/{minted['token']}/upload",
+        params={
+            "take_index": 0,
+            "segment_index": 0,
+            "part_seq": 0,
+            "sha256": sha256_hex(g1_pcm),
+            "file_sha256": sha256_hex(g1_wav),
+            "final": True,
+            "expected_parts": 1,
+            "join_offset_ms": 0,
+        },
+        headers={"X-Record-Participant": guest1_pid},
+        content=g1_pcm,
+    )
+    assert up.status_code == 200, up.text
+    assert up.json()["landed"] is True
+
+    ws.reload()
+    g1_clip = next(
+        c for c in ws.project.clips if c.source_id == record_source_id(sid1, 0, guest1_pid, 0)
+    )
+    assert g1_clip.timeline_start == pytest.approx(0.0)
+
+
+def test_partial_conflict_guard_still_triggers_after_session_2_lands(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    ws, room1, _svc1, guest1_pid, client = _setup_stopped_session(
+        minimal_project, sample_wav, monkeypatch, host_land=False
+    )
+    sid1 = room1["session_id"]
+    _land_host_wav(ws, sid1, 3.0)
+
+    uploader = RecordUploadService(ws.project)
+    seg0_pcm = _pcm_samples(KEEPER_SAMPLE_RATE // 2, value=400)
+    seg0_wav = _wav_bytes(seg0_pcm)
+    uploader.ingest_part(
+        session_id=sid1,
+        take_index=0,
+        participant_id=guest1_pid,
+        segment_index=0,
+        part_seq=0,
+        data=seg0_pcm,
+        digest=sha256_hex(seg0_pcm),
+        final=True,
+        expected_parts=1,
+        file_sha256=sha256_hex(seg0_wav),
+        join_offset_ms=0,
+    )
+    RecordLandingService(ws, session_id=sid1).land(align=lambda _p: None)
+
+    seg0_src = record_source_id(sid1, 0, guest1_pid, 0)
+
+    def trim_seg0(project):
+        next(c for c in project.clips if c.source_id == seg0_src).source_start = 0.1
+
+    with write_grant(WriteGrantKind.LEGACY_RECORD_LANDING):
+        ws.mutate("before trim seg0", "after trim seg0", trim_seg0)
+    ShareService(ws).revoke_room(sid1)
+
+    room2 = ShareService(ws).create_record_room()
+    sid2 = room2["session_id"]
+    svc2, _guest2_pid = _consent_room(ws, room2)
+    svc2.submit(_cmd("Start"), now_wall_ms=10_000)
+    svc2.submit(_cmd("Stop"), now_wall_ms=12_000)
+    _land_host_wav(ws, sid2, 2.0)
+
+    minted = ShareService(ws).create_record_recovery_link(
+        session_id=sid1, participant_id=guest1_pid
+    )
+    seg1_pcm = _pcm_samples(KEEPER_SAMPLE_RATE // 2, value=1100)
+    seg1_wav = _wav_bytes(seg1_pcm)
+    up = client.post(
+        f"/api/rec/{minted['token']}/upload",
+        params={
+            "take_index": 0,
+            "segment_index": 1,
+            "part_seq": 0,
+            "sha256": sha256_hex(seg1_pcm),
+            "file_sha256": sha256_hex(seg1_wav),
+            "final": True,
+            "expected_parts": 1,
+            "join_offset_ms": 0,
+        },
+        headers={"X-Record-Participant": guest1_pid},
+        content=seg1_pcm,
+    )
+    assert up.status_code == 200, up.text
+    assert up.json()["file_ack"] is True
+    assert up.json()["landed"] is False
+    assert up.json()["land_failed"] is True
+    assert up.json()["land_conflict_reason"] == CONFLICT_PARTIAL_ALREADY_PLACED
+
+    rep = client.post(
+        f"/api/record/sessions/{sid1}/land",
+        json={"path": str(ws.path), "conflict_mode": "replace", "participant_id": guest1_pid},
+    )
+    assert rep.status_code == 200, rep.text
+    assert rep.json()["conflicts"] == []
+
+    ws.reload()
+    seg1_src = record_source_id(sid1, 0, guest1_pid, 1)
+    assert not any(c.source_id == seg0_src for c in ws.project.clips)
+    seg1_clip = next(c for c in ws.project.clips if c.source_id == seg1_src)
+    assert seg1_clip.timeline_start == pytest.approx(0.0)
+    s2_clip = next(
+        c
+        for c in ws.project.clips
+        if c.source_id == record_source_id(sid2, 0, HOST_PARTICIPANT_ID, 0)
+    )
+    assert s2_clip.timeline_start == pytest.approx(5.0)
+    assert s2_clip.timeline_end == pytest.approx(7.0)
+
+
+def test_legacy_fallback_aligns_end_target_recovery_without_stored_landed_origin(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    ws, room1, _svc1, guest1_pid, client = _setup_stopped_session(
+        minimal_project, sample_wav, monkeypatch, host_land=False
+    )
+    sid1 = room1["session_id"]
+    _land_host_wav(ws, sid1, 3.0)
+    ShareService(ws).revoke_room(sid1)
+
+    room2 = ShareService(ws).create_record_room()
+    sid2 = room2["session_id"]
+    svc2, _guest2_pid = _consent_room(ws, room2)
+    svc2.submit(_cmd("Start"), now_wall_ms=10_000)
+    svc2.submit(_cmd("Stop"), now_wall_ms=12_000)
+    _land_host_wav(ws, sid2, 2.0)
+    _add_outro_clip(ws, start_s=9.0, duration_s=3.0)
+
+    summary_file = _summaries_path(ws.project.workspace_path())
+    raw_summaries = json.loads(summary_file.read_text(encoding="utf-8"))
+    assert raw_summaries[sid1].pop("landed_origin_s", None) == pytest.approx(0.0)
+    summary_file.write_text(json.dumps(raw_summaries), encoding="utf-8")
+
+    minted = ShareService(ws).create_record_recovery_link(
+        session_id=sid1, participant_id=guest1_pid
+    )
+    g1_pcm = _pcm_samples(KEEPER_SAMPLE_RATE, value=850)
+    g1_wav = _wav_bytes(g1_pcm)
+    up = client.post(
+        f"/api/rec/{minted['token']}/upload",
+        params={
+            "take_index": 0,
+            "segment_index": 0,
+            "part_seq": 0,
+            "sha256": sha256_hex(g1_pcm),
+            "file_sha256": sha256_hex(g1_wav),
+            "final": True,
+            "expected_parts": 1,
+            "join_offset_ms": 0,
+        },
+        headers={"X-Record-Participant": guest1_pid},
+        content=g1_pcm,
+    )
+    assert up.status_code == 200, up.text
+    assert up.json()["landed"] is True
+
+    ws.reload()
+    g1_clip = next(
+        c for c in ws.project.clips if c.source_id == record_source_id(sid1, 0, guest1_pid, 0)
+    )
+    assert g1_clip.timeline_start == pytest.approx(0.0)
+
+
+def test_undo_first_land_recomputes_end_origin_after_session_2(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    ws, room1, _svc1, guest1_pid, client = _setup_stopped_session(
+        minimal_project, sample_wav, monkeypatch, host_land=False
+    )
+    sid1 = room1["session_id"]
+    _land_host_wav(ws, sid1, 3.0)
+    ShareService(ws).revoke_room(sid1)
+
+    with write_grant(WriteGrantKind.LEGACY_RECORD_LANDING):
+        HistoryService(ws).undo()
+    ws.reload()
+    assert session_landed_before(ws.project, sid1) is False
+
+    room2 = ShareService(ws).create_record_room()
+    sid2 = room2["session_id"]
+    svc2, _guest2_pid = _consent_room(ws, room2)
+    svc2.submit(_cmd("Start"), now_wall_ms=10_000)
+    svc2.submit(_cmd("Stop"), now_wall_ms=12_000)
+    _land_host_wav(ws, sid2, 2.0)
+
+    ws.reload()
+    s2_clip = next(
+        c
+        for c in ws.project.clips
+        if c.source_id == record_source_id(sid2, 0, HOST_PARTICIPANT_ID, 0)
+    )
+    assert s2_clip.timeline_start == pytest.approx(0.0)
+    assert s2_clip.timeline_end == pytest.approx(2.0)
+
+    minted = ShareService(ws).create_record_recovery_link(
+        session_id=sid1, participant_id=guest1_pid
+    )
+    g1_pcm = _pcm_samples(KEEPER_SAMPLE_RATE, value=750)
+    g1_wav = _wav_bytes(g1_pcm)
+    up = client.post(
+        f"/api/rec/{minted['token']}/upload",
+        params={
+            "take_index": 0,
+            "segment_index": 0,
+            "part_seq": 0,
+            "sha256": sha256_hex(g1_pcm),
+            "file_sha256": sha256_hex(g1_wav),
+            "final": True,
+            "expected_parts": 1,
+            "join_offset_ms": 0,
+        },
+        headers={"X-Record-Participant": guest1_pid},
+        content=g1_pcm,
+    )
+    assert up.status_code == 200, up.text
+    assert up.json()["landed"] is True
+
+    ws.reload()
+    g1_clip = next(
+        c for c in ws.project.clips if c.source_id == record_source_id(sid1, 0, guest1_pid, 0)
+    )
+    assert g1_clip.timeline_start == pytest.approx(4.0)
