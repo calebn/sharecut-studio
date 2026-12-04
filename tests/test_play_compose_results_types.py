@@ -109,7 +109,8 @@ def test_typed_dicts_come_from_typing_extensions():
 
 
 _NOT_REQUIRED = {
-    AuditionContextReport: {"speaker_roles", "visuals", "combined_waveform"},
+    AuditionContextReport: {"speaker_roles", "visuals", "combined_waveform", "comparison"},
+    results.AuditionComparisonSide: {"combined_waveform"},
     results.CombinedWaveform: {"reason"},
     AuditionTrackWire: {"speech_activity"},
     AuditionCommentWire: {"track_ids", "action_items"},
@@ -123,7 +124,7 @@ _NOT_REQUIRED = {
     AuditionAppliedEditWire: {"track_ids", "source_start", "source_end", "boundary_mode"},
     AuditionListenWire: {"source", "track_ids", "tier", "pair"},
     AuditionVisualEventWire: {"id", "t_end", "x_end"},
-    AuditionVisualMeasuredWire: {"annotate_error", "word_boundaries"},
+    AuditionVisualMeasuredWire: {"annotate_error", "word_boundaries", "window_render"},
 }
 
 
@@ -179,6 +180,11 @@ _VARIANTS: dict[str, tuple[type, ...]] = {
 _UNPINNED = {
     ("tracks[].prosody", "ProsodyWindowUnavailable"),
     ("visuals[]", "AuditionVisualMeasuredWire.annotate_error"),
+    (
+        "visuals[]",
+        "AuditionVisualMeasuredWire.window_render",
+    ),  # Real producer in test_audition_fresh.
+    ("", "AuditionContextReport.comparison"),
     ("visuals[].hum", "HumSkipped"),
     *((path, "AuditionQuietSpan") for path in _VARIANTS if ".quiet_" in path),
 }
@@ -306,7 +312,11 @@ def test_a_hypothesis_row_has_the_keys_the_producer_builds():
 def test_the_scalar_literals_follow_the_producer():
     assert set(get_args(results.AuditionDetail)) == set(get_args(producer.DetailLevel))
     every_limit = producer._limits(
-        detail="visual", needs_rerender=True, echo_skipped=True, whisper_word_times=True
+        detail="visual",
+        needs_rerender=True,
+        echo_skipped=True,
+        whisper_word_times=True,
+        window_render=True,
     )
     assert set(get_args(results.AuditionLimit)) == set(every_limit)
     assert get_args(get_type_hints(AuditionContextReport)["schema"]) == (producer.SCHEMA_ID,)

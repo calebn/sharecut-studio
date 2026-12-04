@@ -97,6 +97,8 @@ To ask about a **pending cut**: `add_comment_tool(..., edit_decision_id="<id>")`
 Look up that ID in host audition context `full` detail to read the selected
 `cut_edges` and their nearby audio evidence.
 
+Use host `compare_edit_id` with that ID for fresh Current and Suggested plots and measurements while the pending thread stays open.
+
 ## Ask threads (pending edits)
 
 Listen-first review keeps the conversation on the pending inspector (current timeline, not a modal). The first Ask creates `review.comments[]` with `edit_decision_id`; later notes are `replies[]`. Selecting that comment while the decision is still pending opens the pending sheet section (`stage/edit/pendingSections.tsx`). A bare comment opens the comment popover (`stage/edit/CommentPopover.tsx`) on the desktop and the tablet, and the Inspector bottom sheet (`stage/edit/commentSections.tsx`) on a phone; a tablet that also holds an agent range keeps the comment in the Inspector card so the range actions have a home. The thread shows on the system comment card (`system/CommentCard`) under the heading **Ask**: the first Ask is written in a `system/Composer`, and once the thread exists the card's own reply field takes later notes. Resolve, Reopen and the action-item checkboxes show only to a reviewer who can apply the edit; a Commenter sees the thread and can reply, and a Viewer sees the thread alone. See [daw-editing.md](daw-editing.md) § Listen-first pending preview.

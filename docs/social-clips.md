@@ -49,6 +49,8 @@ Use `detail="visual"` to see where the placed transcript words begin and end in
 the candidate window, including when only part of a word survives a cut. The
 combined waveform lets you inspect dialogue overlap in that same window.
 
+For an edited or stale window, request host `fresh=true` to inspect the rendered dialogue around the candidate without rebuilding the export.
+
 ## Skill
 
 `.agents/skills/podcast-social-clips/SKILL.md`

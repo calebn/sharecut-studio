@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from tests.test_play_stems_batch import _batch_workspace, _play
 
+from podcast_mcp.engines import window_render
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.models.episode import ProcessingChain, ProcessingEffect
 from podcast_mcp.project.store import WriteGrantKind, write_grant
@@ -25,13 +26,13 @@ def _dispatcher_write_grant():
 
 
 def _hook_segments(monkeypatch: pytest.MonkeyPatch, hook) -> None:
-    real = play_pending.render_track_segment
+    real = window_render.render_track_segment
 
     def render(project, track_id, start, end, out, defaults, **kw):
         hook(track_id)
         return real(project, track_id, start, end, out, defaults, **kw)
 
-    monkeypatch.setattr(play_pending, "render_track_segment", render)
+    monkeypatch.setattr(window_render, "render_track_segment", render)
 
 
 def _mix(play, project, out: Path) -> None:
@@ -53,7 +54,7 @@ def test_the_mixed_window_is_the_same_bytes_serial_or_parallel(minimal_project, 
     ws.project.processing_chains = [
         ProcessingChain(track_id="t1", effects=[ProcessingEffect(effect="loudnorm")])
     ]
-    assert play_pending._warmup_sec(ws.project, "t1") > 0
+    assert window_render.window_warmup_sec(ws.project, "t1") > 0
     outs = {}
     for workers in (1, 4):
         out = tmp_path / f"window{workers}.wav"
@@ -122,7 +123,7 @@ def test_the_segments_reach_the_mix_in_track_order(minimal_project, monkeypatch,
     ws = _batch_workspace(minimal_project, 4)
     order = ["t0", "t1", "t2", "t3"]
     done = {track_id: threading.Event() for track_id in order}
-    real = play_pending.render_track_segment
+    real = window_render.render_track_segment
 
     def render(project, track_id, start, end, out, defaults, **kw):
         result = real(project, track_id, start, end, out, defaults, **kw)
@@ -133,7 +134,7 @@ def test_the_segments_reach_the_mix_in_track_order(minimal_project, monkeypatch,
             done[track_id].set()
         return result
 
-    monkeypatch.setattr(play_pending, "render_track_segment", render)
+    monkeypatch.setattr(window_render, "render_track_segment", render)
     mixed: list[list[str]] = []
 
     def capture(self, segments, out, **kw):

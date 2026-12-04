@@ -115,6 +115,10 @@ def play_context_cmd(
         "--detail",
         help="summary | full | visual (visual adds per-lane PNGs and a shared dialogue waveform)",
     ),
+    fresh: bool = typer.Option(False, "--fresh", help="Render current visual evidence on demand"),
+    compare_edit_id: str | None = typer.Option(
+        None, "--compare", help="Compare the current window with one pending remove or mute"
+    ),
 ) -> None:
     """Show dialogue captions, cue placements, clip skew, and stem freshness for a timeline window.
 
@@ -133,6 +137,8 @@ def play_context_cmd(
         parse_time_sec(end),
         skew_warn_sec=skew_warn_ms / 1000.0,
         detail=detail,
+        fresh=fresh,
+        compare_edit_id=compare_edit_id,
     )
     typer.echo(json.dumps(ctx, indent=2))
 

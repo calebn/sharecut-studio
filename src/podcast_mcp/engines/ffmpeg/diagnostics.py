@@ -13,13 +13,13 @@ from podcast_mcp.engines.audition_plot import (
     WaveformPanel,
     annotate_plot,
     png_dimensions,
+    publish_audition_png,
     stacked_plot_graph,
 )
 from podcast_mcp.engines.ffmpeg import runtime
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.atomic_json import write_bytes_atomic
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.hashing import sha256_file
 from podcast_mcp.util.process import CalledProcessError, SpawnUnavailableError, TimeoutExpired
 
 if TYPE_CHECKING:
@@ -269,8 +269,7 @@ class DiagnosticsMixin:
             render_clock.spawn_or_too_long(runtime.run, argv, check=True, capture_output=True)
             if png_dimensions(staged_png) != (width, expected_height):
                 raise CodedValueError("Incomplete combined waveform", code="invalid_plot_png")
-            output_png = output_dir / f"combined_waveform_{sha256_file(staged_png)}.png"
-            return publish_completed_file(staged_png, output_png)
+            return publish_audition_png(staged_png, output_dir, "combined_waveform")
 
     def _listed_names(self: FFmpegSelf, flag: str) -> set[str] | None:
         """Names from ``ffmpeg -hide_banner <flag>`` (``-filters``, ``-encoders``, ``-muxers``).

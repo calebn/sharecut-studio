@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import contextlib
 import tempfile
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from heapq import nsmallest
 from pathlib import Path
@@ -36,6 +36,7 @@ from podcast_mcp.edits.join_speech import SpeechCrossing, speech_crossings_in_wi
 from podcast_mcp.edits.tighten_reasons import is_acoustic_filler_reason
 from podcast_mcp.edits.trim_suggestion import check_suggested_trim
 from podcast_mcp.engines.audio_audit import clipping_indicated
+from podcast_mcp.engines.audition_plot import publish_audition_png
 from podcast_mcp.engines.bleed_echo import EchoConfig, EchoPairProfile, echo_profiles
 from podcast_mcp.engines.clips_ops import clips_for_track, is_session_join
 from podcast_mcp.engines.ranges import SPAN_EPS_S
@@ -46,6 +47,8 @@ from podcast_mcp.engines.session_timeline import (
     clip_source_to_timeline_shift,
     shift_at,
 )
+from podcast_mcp.engines.stem_activity import detected_speech_islands
+from podcast_mcp.engines.window_render import RenderedLaneWindow
 from podcast_mcp.models import Clip, EditMode, EpisodeProject, TrackRole, TranscriptWord
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.batch_scope import batch_scope
@@ -452,6 +455,7 @@ def build_audition_context(
     include_dsp: bool = True,
     include_prosody: bool = True,
     prosody_params: ProsodyParams | None = None,
+    rendered_lanes: Mapping[str, RenderedLaneWindow] | None = None,
     defaults: EffectiveConfig,
 ) -> dict[str, Any]:
     if timeline_end <= timeline_start:
@@ -530,13 +534,14 @@ def build_audition_context(
     activity: dict[str, SpeechActivity] = {}
     if include_dsp and detail != "summary":
         for row in tracks_out:
-            activity[row["track_id"]] = row["speech_activity"] = _speech_activity(
-                project,
-                row["track_id"],
-                render["tracks"][row["track_id"]],
-                timeline_start,
-                timeline_end,
-            )
+            tid = row["track_id"]
+            if rendered_lanes is not None:
+                activity[tid] = _rendered_speech_activity(rendered_lanes.get(tid))
+            else:
+                activity[tid] = _speech_activity(
+                    project, tid, render["tracks"][tid], timeline_start, timeline_end
+                )
+            row["speech_activity"] = activity[tid]
     comments = _comments_in_window(project, timeline_start, timeline_end, full=detail != "summary")
     edges = CutEdgeEvidence(track_ids, activity) if detail != "summary" else None
     edits = _edits_in_window(
@@ -600,6 +605,8 @@ def build_audition_context(
                 pngs=pngs_requested,
                 stage_plots=stage_plots if detail == "visual" else None,
                 prove_window_clock=detail == "visual",
+                rendered_lanes=rendered_lanes,
+                activity=activity,
                 defaults=defaults,
             )
             if include_dsp
@@ -613,10 +620,11 @@ def build_audition_context(
                     project, track_ids, timeline_start, timeline_end, defaults=defaults
                 )
             )
-            echo_hyps, echo_skipped = _echo_hypotheses(
-                project, window, timeline_start, timeline_end, defaults=defaults
-            )
-            hypotheses.extend(echo_hyps)
+            if rendered_lanes is None:
+                echo_hyps, echo_skipped = _echo_hypotheses(
+                    project, window, timeline_start, timeline_end, defaults=defaults
+                )
+                hypotheses.extend(echo_hyps)
 
         visuals: list[dict[str, Any]] | None = None
         if detail == "visual":
@@ -659,6 +667,7 @@ def build_audition_context(
             needs_rerender=bool(render_status.get("needs_rerender")),
             echo_skipped=echo_skipped,
             whisper_word_times=bool(whisper_only_tracks),
+            window_render=rendered_lanes is not None,
         ),
         "warnings": warnings,
         "summary": _summary(tracks_out, warnings, comments),
@@ -1159,12 +1168,15 @@ def _limits(
     needs_rerender: bool,
     echo_skipped: bool = False,
     whisper_word_times: bool = False,
+    window_render: bool = False,
 ) -> list[str]:
     out = ["cannot_hear", "captions_are_transcript_not_audio"]
     if needs_rerender:
         out.append("needs_rerender")
     if echo_skipped:
         out.append("echo_check_needs_fresh_stems")
+    if window_render:
+        out.append("echo_check_not_run_on_window_render")
     if whisper_word_times:
         out.append("whisper_word_times")
     if detail == "visual":
@@ -1412,6 +1424,15 @@ def _speech_activity(
     return activity
 
 
+def _rendered_speech_activity(lane: RenderedLaneWindow | None) -> SpeechActivity:
+    from podcast_mcp.engines.stem_activity import measure_stem_activity
+
+    if lane is None:
+        return {"status": "unavailable", "reason": "render_unavailable"}
+    duration = lane.clock["frames"] / lane.clock["sample_rate"]
+    return measure_stem_activity(lane.path, 0.0, duration, timeline_origin=lane.start)
+
+
 def _diagnostics_for_tracks(
     project: EpisodeProject,
     track_ids: list[str],
@@ -1421,6 +1442,8 @@ def _diagnostics_for_tracks(
     pngs: bool = True,
     stage_plots: Callable[[Path], Path] | None = None,
     prove_window_clock: bool = False,
+    rendered_lanes: Mapping[str, RenderedLaneWindow] | None = None,
+    activity: Mapping[str, SpeechActivity],
     defaults: EffectiveConfig,
 ) -> list[dict[str, Any]]:
     from podcast_mcp.edits.audio_quality import DiagnosticsWindowError, audio_diagnostics_report
@@ -1434,6 +1457,12 @@ def _diagnostics_for_tracks(
             visuals.append({"track_id": tid, "dsp_unavailable": True, "reason": reason})
         return visuals
     for tid in track_ids:
+        lane = rendered_lanes.get(tid) if rendered_lanes is not None else None
+        if rendered_lanes is not None and lane is None:
+            visuals.append(
+                {"track_id": tid, "dsp_unavailable": True, "reason": "render_unavailable"}
+            )
+            continue
         try:
             report = audio_diagnostics_report(
                 project,
@@ -1443,6 +1472,7 @@ def _diagnostics_for_tracks(
                 pngs=pngs,
                 stage_plots=stage_plots,
                 prove_window_clock=prove_window_clock,
+                rendered_window=lane,
                 defaults=defaults,
             )
             row: dict[str, Any] = {
@@ -1451,6 +1481,11 @@ def _diagnostics_for_tracks(
                 "astats": report.get("astats"),
                 "hum": report.get("hum"),
             }
+            if "window_render" in report:
+                row["window_render"] = {
+                    **report["window_render"],
+                    "speech_islands": detected_speech_islands(activity[tid]),
+                }
             if prove_window_clock:
                 row["_window_clock_proven"] = report.get("_window_clock_proven")
                 row["_window_fresh_stem"] = report.get("_window_fresh_stem")
@@ -1498,11 +1533,12 @@ def _enrich_visuals(
         if vis.get("dsp_unavailable") or vis.get("error"):
             continue
         tid = vis["track_id"]
+        start, end = timeline_start, timeline_end
+        if "window_render" in vis:
+            start, end = vis["window"]["start"], vis["window"]["end"]
         words = words_timeline.get(tid) or []
         if vis.get("_window_clock_proven"):
-            boundaries = _visual_word_boundaries(
-                project, timeline, tid, timeline_start, timeline_end
-            )
+            boundaries = _visual_word_boundaries(project, timeline, tid, start, end)
             vis["word_boundaries"] = boundaries
             words = [
                 _VisualWord(TimelineSec(word["t"]), word["text"], TimelineSec(word["t_end"]))
@@ -1512,8 +1548,8 @@ def _enrich_visuals(
         vis["plot"] = plot
         vis["events"] = build_visual_events(
             track_id=tid,
-            window_start=timeline_start,
-            window_end=timeline_end,
+            window_start=start,
+            window_end=end,
             words=words,
             comments=comments,
             pending_edits=pending,
@@ -1543,6 +1579,9 @@ def _publish_visuals(
         vis.pop("_window_clock_proven", None)
         vis.pop("_window_fresh_stem", None)
         marks = _burn_marks(vis.get("events") or ())
+        start, end = timeline_start, timeline_end
+        if "window_render" in vis:
+            start, end = vis["window"]["start"], vis["window"]["end"]
         for key in ("spectrogram_png", "waveform_png"):
             png = vis.get(key)
             if not png:
@@ -1557,13 +1596,17 @@ def _publish_visuals(
                     staged_path,
                     marks,
                     staged_path,
-                    window_start=timeline_start,
-                    window_end=timeline_end,
+                    window_start=start,
+                    window_end=end,
                 )
             except Exception as exc:
                 vis["annotate_error"] = type(exc).__name__
             try:
-                publish_completed_file(staged_path, path)
+                if "window_render" in vis:
+                    path = publish_audition_png(staged_path, path.parent, key.removesuffix("_png"))
+                    vis[key] = str(path)
+                else:
+                    publish_completed_file(staged_path, path)
             except OSError as exc:
                 vis[key] = None
                 vis["annotate_error"] = type(exc).__name__
