@@ -1,17 +1,28 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { type ReactNode, useEffect, useState } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HostRoom } from "../../record";
 import { HostRoomProvider } from "../../record/hostRoomContext";
+import {
+  markTranscriptCheckDone,
+  reopenTranscriptCheckStatus,
+  resetTranscriptCheckCache,
+  waiveTranscriptCheckStatus,
+} from "../../review/transcriptCheckCache";
 import { useDawStore } from "../../state/dawStore";
+import { deferred } from "../../test/deferred";
 import {
   minimalProject,
   pendingEditView,
   sessionSuggestionView,
 } from "../../test/fixtures";
 import { SRC_ROOT, srcRelative, walkTsFiles } from "../../test/sourceFiles";
+import type {
+  CombinedUtterance,
+  TranscriptCheckStatus,
+} from "../../types/project";
 import { useRecordBadge, useStageBadges } from "./useStageBadges";
 
 const room = (micLossNeedsAttention: boolean) =>
@@ -270,5 +281,304 @@ describe("muted-speech tap callers", () => {
       "utf8",
     );
     expect(badge).toContain("useMutedSpeech(away ? mic.stream : null");
+  });
+});
+
+describe("useStageBadges transcript check and unsure words", () => {
+  const HOST_PATH = "/tmp/badge-check/episode.sharecut";
+
+  const checkPayload = (
+    status: TranscriptCheckStatus["status"],
+    over: Partial<TranscriptCheckStatus> = {},
+  ): TranscriptCheckStatus => ({
+    status,
+    clear: status !== "pending",
+    stale: false,
+    mode: "require",
+    fingerprint: "fp:1",
+    source: "user",
+    notes: "",
+    updated_at: `${status}-at`,
+    hint: null,
+    low_confidence_words: 0,
+    low_confidence_threshold: 0.7,
+    ...over,
+  });
+
+  const unsureUtterances = (): CombinedUtterance[] => [
+    {
+      track_id: "host",
+      speaker: "Host",
+      start: 0,
+      end: 10,
+      text: "hello hamlet and uncle",
+      mappable: true,
+      words: [
+        {
+          text: "hello",
+          start: 0,
+          end: 0.4,
+          word_index: 0,
+          timeline_start: 0,
+          timeline_end: 0.4,
+          mappable: true,
+          unsure: false,
+        },
+        {
+          text: "hamlet",
+          start: 1,
+          end: 1.4,
+          word_index: 1,
+          timeline_start: 1,
+          timeline_end: 1.4,
+          mappable: true,
+          unsure: true,
+        },
+        {
+          text: "uncle",
+          start: 2,
+          end: 2.4,
+          word_index: 2,
+          timeline_start: 2,
+          timeline_end: 2.4,
+          mappable: true,
+          unsure: true,
+        },
+      ],
+    },
+  ];
+
+  const stubCheckFetch = (
+    responder: (
+      url: string,
+      init?: RequestInit,
+    ) => Promise<Response> | Response,
+  ) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
+        responder(String(input instanceof Request ? input.url : input), init),
+      ),
+    );
+  };
+
+  beforeEach(() => {
+    resetTranscriptCheckCache();
+    useDawStore.setState({ stage: "edit", statusAnnouncement: "" });
+  });
+
+  afterEach(() => {
+    resetTranscriptCheckCache();
+    vi.unstubAllGlobals();
+  });
+
+  it("badges Review with 1 when host has an open transcript check and no other items", async () => {
+    stubCheckFetch(
+      () =>
+        new Response(JSON.stringify(checkPayload("pending")), { status: 200 }),
+    );
+    useDawStore.getState().hydrate(HOST_PATH, minimalProject());
+    useDawStore.setState({ guestMode: null });
+
+    const { result } = renderHook(() => useStageBadges(), {
+      wrapper: wrap(room(false)),
+    });
+
+    await waitFor(() =>
+      expect(result.current.review).toEqual({ kind: "needs-you", count: 1 }),
+    );
+  });
+
+  it("counts host open check and unsure words without double-counting words covered by a pending cut", async () => {
+    stubCheckFetch(
+      () =>
+        new Response(JSON.stringify(checkPayload("pending")), { status: 200 }),
+    );
+    useDawStore.getState().hydrate(
+      HOST_PATH,
+      minimalProject({
+        edit_impact: {
+          pending_review_count: 1,
+          total_removed_sec: 0,
+          by_track_sec: {},
+        },
+        pending_edits: [
+          pendingEditView({
+            id: "cut-over-hamlet",
+            track_id: "host",
+            unsure_words: [
+              {
+                track_id: "host",
+                source_id: null,
+                word_index: 1,
+                text: "hamlet",
+                confidence: 0.4,
+              },
+            ],
+          }),
+        ],
+        transcript: { utterances: unsureUtterances() },
+      }),
+    );
+    useDawStore.setState({ guestMode: null });
+
+    const { result } = renderHook(() => useStageBadges(), {
+      wrapper: wrap(room(false)),
+    });
+
+    // 1 pending cut + 2 deduplicated unsure words (hamlet, uncle) + 1 open check = 4.
+    await waitFor(() =>
+      expect(result.current.review).toEqual({ kind: "needs-you", count: 4 }),
+    );
+  });
+
+  it("updates immediately when transcript check is marked done, waived, or reopened", async () => {
+    let serverStatus = checkPayload("pending");
+    stubCheckFetch((url) => {
+      if (url.includes("/refine/done")) {
+        serverStatus = checkPayload("done");
+        return new Response(JSON.stringify(serverStatus), { status: 200 });
+      }
+      if (url.includes("/refine/reopen")) {
+        serverStatus = checkPayload("pending");
+        return new Response(JSON.stringify(serverStatus), { status: 200 });
+      }
+      if (url.includes("/refine/waive")) {
+        serverStatus = checkPayload("waived");
+        return new Response(JSON.stringify({ updated_at: "waived-at" }), {
+          status: 200,
+        });
+      }
+      return new Response(JSON.stringify(serverStatus), { status: 200 });
+    });
+
+    useDawStore.getState().hydrate(HOST_PATH, minimalProject());
+    useDawStore.setState({ guestMode: null });
+    const epoch = useDawStore.getState().projectEpoch;
+
+    const { result } = renderHook(() => useStageBadges(), {
+      wrapper: wrap(room(false)),
+    });
+
+    await waitFor(() =>
+      expect(result.current.review).toEqual({ kind: "needs-you", count: 1 }),
+    );
+
+    await act(async () => {
+      await markTranscriptCheckDone(HOST_PATH, epoch, undefined, "fp:1");
+    });
+    expect(result.current.review).toBeUndefined();
+
+    await act(async () => {
+      await reopenTranscriptCheckStatus(HOST_PATH, epoch, {
+        status: "done",
+        updated_at: "done-at",
+      });
+    });
+    expect(result.current.review).toEqual({ kind: "needs-you", count: 1 });
+
+    await act(async () => {
+      await waiveTranscriptCheckStatus(HOST_PATH, epoch, "Cut anyway");
+    });
+    expect(result.current.review).toBeUndefined();
+  });
+
+  it("ignores a stale GET response that resolves after a newer check mutation", async () => {
+    const slowGet = deferred<Response>();
+    stubCheckFetch((url) => {
+      if (url.includes("/refine/done")) {
+        return new Response(JSON.stringify(checkPayload("done")), {
+          status: 200,
+        });
+      }
+      return slowGet.promise;
+    });
+
+    useDawStore.getState().hydrate(HOST_PATH, minimalProject());
+    useDawStore.setState({ guestMode: null });
+    const epoch = useDawStore.getState().projectEpoch;
+
+    const { result } = renderHook(() => useStageBadges(), {
+      wrapper: wrap(room(false)),
+    });
+
+    await act(async () => {
+      await markTranscriptCheckDone(HOST_PATH, epoch);
+    });
+    expect(result.current.review).toBeUndefined();
+
+    await act(async () => {
+      slowGet.resolve(
+        new Response(JSON.stringify(checkPayload("pending")), { status: 200 }),
+      );
+      await slowGet.promise;
+    });
+    expect(result.current.review).toBeUndefined();
+  });
+
+  it("never includes host transcript check or unsure words on guest shares", async () => {
+    const fetchSpy = vi.fn(
+      async () =>
+        new Response(JSON.stringify(checkPayload("pending")), { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetchSpy);
+
+    useDawStore.getState().hydrate(
+      "share:tok-guest",
+      minimalProject({
+        pending_edits: [pendingEditView()],
+        transcript: { utterances: unsureUtterances() },
+      }),
+      "edit",
+      ["view", "comment", "edit"],
+    );
+
+    const { result } = renderHook(() => useStageBadges(), {
+      wrapper: wrap(room(false)),
+    });
+
+    await act(async () => {});
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(result.current.review).toEqual({ kind: "needs-you", count: 1 });
+  });
+
+  it("waits until transcript words are hydrated before counting host unsure words", async () => {
+    stubCheckFetch(
+      () => new Response(JSON.stringify(checkPayload("done")), { status: 200 }),
+    );
+    useDawStore.getState().hydrate(
+      HOST_PATH,
+      minimalProject({
+        meta: {
+          name: "Test Episode",
+          workspace_dir: "/tmp/test",
+          hydration: { transcript_words: false },
+        },
+        pending_edits: [
+          pendingEditView({
+            id: "cut-over-hamlet",
+            track_id: "host",
+            unsure_words: [
+              {
+                track_id: "host",
+                source_id: null,
+                word_index: 1,
+                text: "hamlet",
+                confidence: 0.4,
+              },
+            ],
+          }),
+        ],
+        transcript: { utterances: unsureUtterances() },
+      }),
+    );
+    useDawStore.setState({ guestMode: null });
+
+    const { result } = renderHook(() => useStageBadges(), {
+      wrapper: wrap(room(false)),
+    });
+
+    await act(async () => {});
+    expect(result.current.review).toBeUndefined();
   });
 });

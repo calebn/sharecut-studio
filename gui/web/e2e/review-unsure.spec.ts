@@ -1,8 +1,9 @@
 import fs from "node:fs";
+import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { createRelocatedE2eProject } from "./liveProject";
 import { withShareableProject } from "./shareableProject";
-import { openPanel, openProject } from "./stageNav";
+import { goToStage, openPanel, openProject, stageTab } from "./stageNav";
 
 const INSIDE_CUT = 1;
 const OUTSIDE_CUT = 20;
@@ -31,6 +32,25 @@ function unsureProject(prefix: string) {
   for (const index of [INSIDE_CUT, OUTSIDE_CUT])
     track.words[index].confidence = 0.4;
   fs.writeFileSync(copy.projectPath, `${JSON.stringify(data, null, 2)}\n`);
+  return copy;
+}
+
+function unsureOnlyProject(prefix: string) {
+  const copy = createRelocatedE2eProject(prefix);
+  const data = JSON.parse(fs.readFileSync(copy.projectPath, "utf8"));
+  data.editorial.edit_decisions = [];
+  data.editorial.edit_log = [];
+  if (data.review) data.review.comments = [];
+  const track = data.transcripts.per_track.find(
+    (t: { track_id: string }) => t.track_id === "reference",
+  );
+  for (const index of [INSIDE_CUT, OUTSIDE_CUT])
+    track.words[index].confidence = 0.4;
+  fs.writeFileSync(copy.projectPath, `${JSON.stringify(data, null, 2)}\n`);
+  fs.rmSync(
+    path.join(copy.workspaceDir, "artifacts", "transcript_refine_status.json"),
+    { force: true },
+  );
   return copy;
 }
 
@@ -133,5 +153,42 @@ test("fixing the last unsure word closes the check and Undo reopens it on the se
     },
     undefined,
     unsureProject,
+  );
+});
+
+test("Review stage tab badge counts open Check and unsure words on Edit and clears when resolved", async ({
+  page,
+}) => {
+  await withShareableProject(
+    async (projectPath) => {
+      await openProject(page, projectPath, { stage: "edit" });
+      const reviewTab = stageTab(page, "review");
+      // 1 open Check + 2 unsure words, 0 pending cuts/comments.
+      await expect(reviewTab).toHaveAccessibleName(/Review.*3, Needs you/);
+
+      await goToStage(page, "review");
+      await openPanel(page, "queue");
+      const stage = page.locator(".rv-stage");
+      await expect(words(page)).toHaveCount(2);
+
+      await words(page).filter({ hasText: "hamlet" }).click();
+      await stage.getByRole("button", { name: "Looks right" }).click();
+      await expect(words(page)).toHaveCount(1);
+      await expect(reviewTab).toHaveAccessibleName(/Review.*2, Needs you/);
+
+      await words(page).filter({ hasText: "uncle" }).click();
+      await stage.getByRole("button", { name: "Fix text" }).click();
+      await stage
+        .getByRole("textbox", { name: /^Corrected text for/ })
+        .fill("Uncle");
+      await stage.getByRole("button", { name: "Save" }).click();
+      await expect(toast(page).getByText(/^Fixed/)).toBeVisible();
+      await expect(reviewTab).toHaveAccessibleName("Review");
+
+      await toast(page).getByRole("button", { name: /undo/i }).click();
+      await expect(reviewTab).toHaveAccessibleName(/Review.*2, Needs you/);
+    },
+    undefined,
+    unsureOnlyProject,
   );
 });

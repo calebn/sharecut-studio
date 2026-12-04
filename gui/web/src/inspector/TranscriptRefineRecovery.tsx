@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { waiveTranscriptRefine } from "../api";
+import { markTranscriptCheckWaivedLocally } from "../review/transcriptCheckCache";
 import { Button } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
 import {
@@ -50,7 +51,15 @@ export function TranscriptRefineRecovery({
     setBusy(true);
     setFormError(null);
     try {
-      await waiveTranscriptRefine(projectPath, CUT_ANYWAY_REASON);
+      const waived = await waiveTranscriptRefine(
+        projectPath,
+        CUT_ANYWAY_REASON,
+      );
+      markTranscriptCheckWaivedLocally(
+        projectPath,
+        CUT_ANYWAY_REASON,
+        waived?.updated_at ?? null,
+      );
       setRecovered(true);
       onRecovered();
     } catch (cause) {

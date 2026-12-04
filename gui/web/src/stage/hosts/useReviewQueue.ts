@@ -6,14 +6,11 @@ import {
   correctTranscriptWord,
   loadSessionTakes,
   loadTranscriptCheck,
-  markTranscriptChecked,
   rejectEdits,
-  reopenTranscriptCheck,
   replyHistoryHead,
   type SessionTakes,
   selectSessionTakeCommand,
   skipSessionSuggestionCommand,
-  waiveTranscriptRefine,
 } from "../../api";
 import {
   playPendingPreview,
@@ -54,6 +51,13 @@ import {
 } from "../../review/reviewItems";
 import { itemVerb, landPlan } from "../../review/reviewQueueModel";
 import { useReviewSession } from "../../review/reviewSession";
+import {
+  markTranscriptCheckDone,
+  refreshTranscriptCheck,
+  reopenTranscriptCheckStatus,
+  useHostTranscriptCheck,
+  waiveTranscriptCheckStatus,
+} from "../../review/transcriptCheckCache";
 import {
   canReviewPendingEdit,
   isGuestSession,
@@ -154,14 +158,19 @@ export function useReviewQueue(guestShare = false) {
   const comments = useReviewComments(guest);
   const side = useDawStore((s) => auditionSideOf(s.auditionMode));
   const attention = useReviewAttention(projectPath);
-  const [status, setStatus] = useState<TranscriptCheckStatus | null>(null);
+  const head = project?.history.head_id ?? null;
+  const status = useHostTranscriptCheck(
+    !guest,
+    projectPath,
+    projectEpoch,
+    head,
+  );
   const [bulkRunning, setBulkRunning] = useState<BulkProgress | null>(null);
   const [held, setHeld] = useState<ReadonlyMap<string, Held>>(new Map());
   const settled = useRef(
     new Map<string, { head: HistoryEntryId; seq: number }>(),
   );
   const stageRef = useRef<HTMLDivElement>(null);
-  const requests = useRef(0);
   const confirmed = useRef(new Set<string>());
   const [askedPickups, setAskedPickups] = useState<ReadonlyMap<string, string>>(
     new Map(),
@@ -187,14 +196,8 @@ export function useReviewQueue(guestShare = false) {
 
   const refreshStatus = useStableCallback(async () => {
     if (guest || isShareProjectKey(projectPath)) return null;
-    const mine = ++requests.current;
-    const next = await loadTranscriptCheck(projectPath).catch(() => null);
-    if (next && mine === requests.current) setStatus(next);
-    return next;
+    return refreshTranscriptCheck(projectPath, projectEpoch, { force: true });
   });
-  useEffect(() => {
-    void refreshStatus();
-  }, [refreshStatus, projectPath]);
   const [pendingForHeldRows, setPendingForHeldRows] = useState(pending);
   if (pendingForHeldRows !== pending) {
     setPendingForHeldRows(pending);
@@ -416,7 +419,6 @@ export function useReviewQueue(guestShare = false) {
     },
     [selectedSession],
   );
-  const head = project?.history.head_id;
   const detailKey = selectedRow
     ? `${selectedRow.id}|${selectedRow.selected_take}|${selectedRow.take_indexes.join(",")}|${head}`
     : null;
@@ -454,6 +456,7 @@ export function useReviewQueue(guestShare = false) {
 
   const send = async (
     path: string,
+    epoch: number,
     intent: ReviewIntent,
     ids: string[],
     word?: { target: WordTarget; text: string },
@@ -462,8 +465,9 @@ export function useReviewQueue(guestShare = false) {
     wrote: Wrote = {},
   ) => {
     if (intent.waive) {
-      const waived = await waiveTranscriptRefine(
+      const waived = await waiveTranscriptCheckStatus(
         path,
+        epoch,
         intent.waive.note || WAIVE_NOTE,
       );
       wrote.token = { status: "waived", updated_at: waived.updated_at };
@@ -482,8 +486,9 @@ export function useReviewQueue(guestShare = false) {
     }
     if (ids.length === 0) {
       if (check) {
-        const marked = await markTranscriptChecked(
+        const marked = await markTranscriptCheckDone(
           path,
+          epoch,
           undefined,
           fingerprint,
         );
@@ -524,6 +529,7 @@ export function useReviewQueue(guestShare = false) {
 
   const reopenCheck = (
     path: string,
+    epoch: number,
     token: NonNullable<Wrote["token"]>,
     current: () => boolean,
     after?: () => void,
@@ -531,10 +537,8 @@ export function useReviewQueue(guestShare = false) {
     done: "Transcript check reopened",
     run: async () => {
       try {
-        const next = await reopenTranscriptCheck(path, token);
+        await reopenTranscriptCheckStatus(path, epoch, token);
         if (current()) {
-          requests.current++;
-          setStatus(next);
           after?.();
         }
         return true;
@@ -549,6 +553,7 @@ export function useReviewQueue(guestShare = false) {
 
   const settleCheck = async (
     path: string,
+    epoch: number,
     seen: TranscriptCheckStatus | null,
     closes: boolean,
     changed: boolean,
@@ -561,13 +566,12 @@ export function useReviewQueue(guestShare = false) {
         return OPEN_CHECK;
       }
       try {
-        const next = await markTranscriptChecked(
+        const next = await markTranscriptCheckDone(
           path,
+          epoch,
           undefined,
           (await loadTranscriptCheck(path)).fingerprint,
         );
-        requests.current++;
-        setStatus(next);
         wrote.token = { status: "done", updated_at: next.updated_at ?? null };
       } catch (error) {
         revert([CHECK_ID]);
@@ -581,13 +585,18 @@ export function useReviewQueue(guestShare = false) {
     } else if (changed && seen?.clear) {
       try {
         if (seen.status === "done")
-          await markTranscriptChecked(
+          await markTranscriptCheckDone(
             path,
+            epoch,
             undefined,
             (await loadTranscriptCheck(path)).fingerprint,
           );
         else if (seen.status === "waived")
-          await waiveTranscriptRefine(path, seen.notes || WAIVE_NOTE);
+          await waiveTranscriptCheckStatus(
+            path,
+            epoch,
+            seen.notes || WAIVE_NOTE,
+          );
       } catch (error) {
         return `The transcript check could not be kept. ${changedMessage(error) ?? "Mark it checked again."}`;
       }
@@ -760,6 +769,7 @@ export function useReviewQueue(guestShare = false) {
     try {
       const reply: Reply | void | null = await send(
         path,
+        epoch,
         intent,
         ids,
         word,
@@ -770,7 +780,7 @@ export function useReviewQueue(guestShare = false) {
       if (!current()) return;
       const freed = target ? releaseCuts(intent.ids[0]) : [];
       const marked = word
-        ? await settleCheck(path, seen, closes, changed, complete, wrote)
+        ? await settleCheck(path, epoch, seen, closes, changed, complete, wrote)
         : undefined;
       const message = typeof marked === "string" ? `${said}. ${marked}` : said;
       if (intent.waive || closes || changed) void refreshStatus();
@@ -781,7 +791,7 @@ export function useReviewQueue(guestShare = false) {
           plan.message,
           wrote.token?.status === "done"
             ? {
-                reverse: reopenCheck(path, wrote.token, current, () =>
+                reverse: reopenCheck(path, epoch, wrote.token, current, () =>
                   revert([CHECK_ID]),
                 ),
                 returnFocus: () => stageRef.current,
@@ -846,7 +856,7 @@ export function useReviewQueue(guestShare = false) {
         {
           undo: reply.historyHead,
           reopen: wrote.token
-            ? reopenCheck(path, wrote.token, current)
+            ? reopenCheck(path, epoch, wrote.token, current)
             : undefined,
           onUndone: () => {
             confirmed.current.delete(intent.ids[0]);

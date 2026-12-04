@@ -71,7 +71,8 @@ vi.mock("../../audio/pendingPreview", async (importOriginal) => ({
   warmPendingPreview: vi.fn(),
 }));
 
-vi.mock("../../api", () => ({
+vi.mock("../../api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../api")>()),
   createComment: (...args: unknown[]) => createComment(...args),
   addCommentReply: (...args: unknown[]) => addCommentReply(...args),
   setCommentActionDone: (...args: unknown[]) => setCommentActionDone(...args),
