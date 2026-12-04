@@ -109,7 +109,8 @@ def test_typed_dicts_come_from_typing_extensions():
 
 
 _NOT_REQUIRED = {
-    AuditionContextReport: {"speaker_roles", "visuals"},
+    AuditionContextReport: {"speaker_roles", "visuals", "combined_waveform"},
+    results.CombinedWaveform: {"reason"},
     AuditionTrackWire: {"speech_activity"},
     AuditionCommentWire: {"track_ids", "action_items"},
     AuditionPendingEditWire: {
@@ -171,6 +172,7 @@ _VARIANTS: dict[str, tuple[type, ...]] = {
     "visuals[].hum": (HumAnalyzed, HumSkipped),
     "visuals[].word_boundaries": (AuditionVisualWordBoundariesWire,),
     "visuals[].word_boundaries.entries[]": (AuditionVisualWordWire,),
+    "combined_waveform": (results.CombinedWaveform,),
     "render_status.tracks.*": (AuditionStemWire,),
 }
 # Variants and keys no pin reaches; the synthetic rows below cover them.

@@ -612,23 +612,30 @@ def stem_duration_matches_timeline(
 
 def stem_is_fresh(project: EpisodeProject, track_id: str, *, defaults: EffectiveConfig) -> bool:
     """Hash matches current edit state and stem is not longer than timeline (#2359)."""
+    return fresh_stem_hash(project, track_id, defaults=defaults) is not None
+
+
+def fresh_stem_hash(
+    project: EpisodeProject, track_id: str, *, defaults: EffectiveConfig
+) -> str | None:
+    """Return the current stem hash so a reader can validate it again after extraction."""
     stem = stem_path(project, track_id)
     if not stem.is_file():
-        return False
+        return None
     duration_error: Exception | None = None
     try:
         if not stem_duration_matches_timeline(project, track_id):
-            return False
+            return None
     except Exception as exc:
         # The old order reached the duration check only after a hash match: a stale stem
         # answers False, a fresh one raises.
         duration_error = exc
     stored = read_stem_hash(project, track_id)
     if stored != track_render_hash(project, track_id, defaults=defaults):
-        return False
+        return None
     if duration_error is not None:
         raise duration_error
-    return True
+    return stored
 
 
 def stem_hash_matches(project: EpisodeProject, track_id: str, render_hash: str) -> bool:

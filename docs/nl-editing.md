@@ -96,6 +96,20 @@ transcript fields. A null status means no classification was stored. The report
 keeps the first 256 entries in timeline order and sets
 `word_boundaries.truncated` if more fit the window. The field is present only
 when the extracted audio proves the plot clock across the whole requested window.
+Sparse word markers on a PNG require the same clock proof and placed transcript,
+including when a lane plays an alternate recording.
+
+With multiple dialogue lanes, host visual output also offers
+`combined_waveform.waveform_png`. Read it from left to right over `window.start`
+to `window.end`. The first four dialogue lanes share the same axis, labeled in
+`combined_waveform.lanes` order. `omitted_track_ids` lists additional lanes.
+Each row identifies `fresh_stem`, `source_audio` (raw), or `unavailable` audio.
+A lane without proven full-window coverage has a blank waveform. On a fresh
+stem, purple shading and `bleed_muted` show saved off-speaker mute coverage,
+clipped to the placed recording and excluding saved Bleed Restore choices.
+`bleed_muted: null` means the overlay is unavailable for that lane. Use the
+waveform and listening to inspect what sounds in the mix. When publication
+fails, `waveform_png` is null and `reason` says why.
 
 In the same host output, each `edits.pending[]` row in the window carries `audio_check`,
 the check `podcast edit held` runs, made on a scratch copy (nothing is saved) only when the window

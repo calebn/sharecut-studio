@@ -2222,6 +2222,19 @@ _EXPECTED = {
         "window": {"clock": "timeline", "end": 4.0, "start": 0.0, "unit": "sec"},
     },
     "visual-hum": {
+        "combined_waveform": {
+            "lanes": [
+                {"audio": "source_audio", "bleed_muted": None, "label": "Host", "track_id": "host"},
+                {
+                    "audio": "source_audio",
+                    "bleed_muted": None,
+                    "label": "Guest",
+                    "track_id": "guest",
+                },
+            ],
+            "omitted_track_ids": [],
+            "waveform_png": "<ws>/artifacts/diagnostics/combined_waveform_2.500_4.500.png",
+        },
         "auxiliary_tracks": [],
         "clip_skew": _DSP_SHARED_5,
         "comments": [],
@@ -2415,6 +2428,19 @@ _EXPECTED = {
         "window": {"clock": "timeline", "end": 4.5, "start": 2.5, "unit": "sec"},
     },
     "visual-clipping": {
+        "combined_waveform": {
+            "lanes": [
+                {"audio": "source_audio", "bleed_muted": None, "label": "Host", "track_id": "host"},
+                {
+                    "audio": "source_audio",
+                    "bleed_muted": None,
+                    "label": "Guest",
+                    "track_id": "guest",
+                },
+            ],
+            "omitted_track_ids": [],
+            "waveform_png": "<ws>/artifacts/diagnostics/combined_waveform_7.500_9.500.png",
+        },
         "auxiliary_tracks": [],
         "clip_skew": _DSP_SHARED_5,
         "comments": [],
@@ -2753,6 +2779,19 @@ _EXPECTED = {
         "window": {"clock": "timeline", "end": 2.0, "start": 0.0, "unit": "sec"},
     },
     "visual-events": {
+        "combined_waveform": {
+            "lanes": [
+                {"audio": "unavailable", "bleed_muted": None, "label": "Host", "track_id": "host"},
+                {
+                    "audio": "source_audio",
+                    "bleed_muted": None,
+                    "label": "Guest",
+                    "track_id": "guest",
+                },
+            ],
+            "omitted_track_ids": [],
+            "waveform_png": "<ws>/artifacts/diagnostics/combined_waveform_1.000_5.000.png",
+        },
         "auxiliary_tracks": [],
         "clip_skew": {
             "any_skewed": False,
@@ -3046,6 +3085,14 @@ _EXPECTED = {
         "window": {"clock": "timeline", "end": 5.0, "start": 1.0, "unit": "sec"},
     },
     "visual-echo": {
+        "combined_waveform": {
+            "lanes": [
+                {"audio": "fresh_stem", "bleed_muted": [], "label": "Host", "track_id": "host"},
+                {"audio": "fresh_stem", "bleed_muted": [], "label": "Guest", "track_id": "guest"},
+            ],
+            "omitted_track_ids": [],
+            "waveform_png": "<ws>/artifacts/diagnostics/combined_waveform_3.000_6.000.png",
+        },
         "auxiliary_tracks": [],
         "clip_skew": _DSP_SHARED_5,
         "comments": [],
@@ -3241,6 +3288,20 @@ _EXPECTED = {
         "window": {"clock": "timeline", "end": 1.5, "start": 0.0, "unit": "sec"},
     },
     "visual-too-long": {
+        "combined_waveform": {
+            "lanes": [
+                {"audio": "unavailable", "bleed_muted": None, "label": "Host", "track_id": "host"},
+                {
+                    "audio": "unavailable",
+                    "bleed_muted": None,
+                    "label": "Guest",
+                    "track_id": "guest",
+                },
+            ],
+            "omitted_track_ids": [],
+            "reason": "no_proven_waveforms",
+            "waveform_png": None,
+        },
         "auxiliary_tracks": [],
         "clip_skew": {"any_skewed": False, "pairs": [], "threshold_sec": 0.05, "warnings": []},
         "comments": [],

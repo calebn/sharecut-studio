@@ -319,6 +319,8 @@ Use `detail="visual"` to locate [placed word boundaries](nl-editing.md#editing-m
 on the waveform clock, including another occurrence of a repeated clip. These
 bounds reflect the saved transcript and current placement when the audio extract
 covers the plot window on a proven clock.
+Use `combined_waveform` to compare those positions with the other dialogue lanes
+on the same axis.
 
 The run-only `retime_words` flag (Studio **Re-time words** in the Prepare stage
 Ready column, CLI `pipeline run --retime-words`, MCP

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from struct import pack, unpack
@@ -12,6 +13,7 @@ _CELL_WIDTH = 8
 _CELL_HEIGHT = 16
 _AXIS_INK = 1
 _INK = ("000000", "bcc8d4", "ff6464", "ffac5c", "f8e46c", "f4f4f4")
+_BLEED_INK = "ba72e8"
 _KINDS = {
     "hypothesis": ("Hypothesis", 2),
     "pending_edit": ("Pending edit", 3),
@@ -24,8 +26,54 @@ _KINDS = {
 class PlotAnnotation:
     grid_filters: tuple[str, ...]
     mark_filters: tuple[str, ...]
-    footer: bytes
+    xbin_rows: bytes
     footer_height: int
+
+
+@dataclass(frozen=True)
+class WaveformPanel:
+    path: Path | None
+    title: str
+    bands: tuple[tuple[float, float], ...]
+
+
+def bleed_band_filters(width: int, bands: Sequence[tuple[float, float]]) -> tuple[str, ...]:
+    return tuple(
+        f"drawbox=x={lo}:y=0:w={hi - lo}:h=ih:color=0x{_BLEED_INK}@0.32:t=fill:replace=1"
+        for start, end in bands
+        if (hi := min(width, math.ceil(end * width))) > (lo := max(0, math.ceil(start * width)))
+    )
+
+
+def stacked_plot_graph(
+    panels: Sequence[WaveformPanel], width: int, height: int, annotation: PlotAnnotation
+) -> tuple[str, int]:
+    text_input_index = sum(panel.path is not None for panel in panels)
+    titles = "".join(f"[text{i}]" for i in range(len(panels)))
+    graph = [f"[{text_input_index}:v]format=rgba,split={len(panels) + 1}{titles}[key]"]
+    rows: list[str] = []
+    input_index = 0
+    filters = ",".join(("format=rgba", *annotation.grid_filters, *annotation.mark_filters))
+    for i, panel in enumerate(panels):
+        graph.append(f"[text{i}]crop=w={width}:h={_CELL_HEIGHT}:x=0:y={i * _CELL_HEIGHT}[title{i}]")
+        bands = bleed_band_filters(width, panel.bands)
+        if bands or panel.path is None:
+            canvas = f"color=c=black@0.0:s={width}x{height}:d=0.04,format=rgba"
+            graph.append(f"{','.join((canvas, *bands))}[bg{i}]")
+            wave = f"[bg{i}]"
+            if panel.path is not None:
+                graph.append(f"{wave}[{input_index}:v]overlay=format=auto[wave{i}]")
+                wave = f"[wave{i}]"
+        else:
+            wave = f"[{input_index}:v]"
+        input_index += panel.path is not None
+        graph.append(f"{wave}{filters}[plot{i}]")
+        rows.extend((f"[title{i}]", f"[plot{i}]"))
+
+    key_y = len(panels) * _CELL_HEIGHT
+    graph.append(f"[key]crop=w={width}:h={annotation.footer_height}:x=0:y={key_y}[footer]")
+    graph.append(f"{''.join(rows)}[footer]vstack=inputs={len(rows) + 1}[out]")
+    return ";".join(graph), key_y + len(panels) * height + annotation.footer_height
 
 
 def png_dimensions(path: Path) -> tuple[int, int]:
@@ -103,7 +151,12 @@ def _axis(start: float, end: float, width: int, columns: int) -> tuple[list[byte
 
 
 def annotate_plot(
-    width: int, marks: list[dict[str, Any]], window_start: float, window_end: float
+    width: int,
+    marks: list[dict[str, Any]],
+    window_start: float,
+    window_end: float,
+    *,
+    panels: Sequence[WaveformPanel] = (),
 ) -> PlotAnnotation:
     if not math.isfinite(window_end - window_start) or window_end <= window_start:
         raise CodedValueError("Invalid plot time window", code="invalid_plot_window")
@@ -145,10 +198,24 @@ def annotate_plot(
     title = _blank(columns)
     _place(title, 0, b"Timeline (s)", _AXIS_INK)
     rows = [*axis, title, *(row for row, _ in rails), *legend]
+    colors = (*_INK, _BLEED_INK)
+    if any(panel.bands for panel in panels):
+        key = _blank(columns)
+        _place(key, 0, b"Saved off-speaker mute", len(_INK))
+        rows.append(key)
+    panel_titles = [_blank(columns) for _ in panels]
+    for row, panel in zip(panel_titles, panels, strict=True):
+        _place(row, 0, _cells(panel.title[: columns + 1]), _AXIS_INK)
 
     # XBIN stores RGB channels in six bits and uses FFmpeg's built-in 8x16 font.
-    palette = bytes(int(color[i : i + 2], 16) >> 2 for color in _INK for i in (0, 2, 4))
-    header = b"XBIN\x1a" + pack("<HHBB", frame_columns, len(rows), _CELL_HEIGHT, 1)
+    palette = bytes(int(color[i : i + 2], 16) >> 2 for color in colors for i in (0, 2, 4))
+    header = b"XBIN\x1a" + pack(
+        "<HHBB", frame_columns, len(panel_titles) + len(rows), _CELL_HEIGHT, 1
+    )
     padding = _blank(frame_columns - columns)
-    footer = header + palette.ljust(48, b"\0") + b"".join(row + padding for row in rows)
-    return PlotAnnotation(grid_filters, tuple(mark_filters), footer, len(rows) * _CELL_HEIGHT)
+    xbin_rows = (
+        header
+        + palette.ljust(48, b"\0")
+        + b"".join(row + padding for row in [*panel_titles, *rows])
+    )
+    return PlotAnnotation(grid_filters, tuple(mark_filters), xbin_rows, len(rows) * _CELL_HEIGHT)
