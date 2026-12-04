@@ -1029,6 +1029,51 @@ describe("Player", () => {
         <Player {...base} guest hearMenu={{ mode: "mix", onMode: vi.fn() }} />,
       );
       expect(screen.queryByRole("button", { name: "Hear options" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "B" })).toBeNull();
+    });
+
+    it("names the edit hear mode in B's title, preserves editMode while original is active, and falls back when omitted", () => {
+      const onMode = vi.fn();
+      const { rerender } = render(<Player {...base} />);
+      expect(screen.getByRole("button", { name: "B" })).toHaveAttribute(
+        "title",
+        "Hear the edit (B)",
+      );
+      rerender(<Player {...base} hearMenu={{ mode: "mix", onMode }} />);
+      expect(screen.getByRole("button", { name: "B" })).toHaveAttribute(
+        "title",
+        "Hear the edit — Full mix (B)",
+      );
+      rerender(<Player {...base} hearMenu={{ mode: "edited", onMode }} />);
+      expect(screen.getByRole("button", { name: "B" })).toHaveAttribute(
+        "title",
+        "Hear the edit — Without mix processing (B)",
+      );
+      rerender(
+        <Player
+          {...base}
+          hearMenu={{ mode: "original", editMode: "edited", onMode }}
+        />,
+      );
+      expect(screen.getByRole("button", { name: "B" })).toHaveAttribute(
+        "title",
+        "Hear the edit — Without mix processing (B)",
+      );
+      rerender(
+        <Player
+          {...base}
+          hearMenu={{ mode: "original", editMode: "mix", onMode }}
+        />,
+      );
+      expect(screen.getByRole("button", { name: "B" })).toHaveAttribute(
+        "title",
+        "Hear the edit — Full mix (B)",
+      );
+      rerender(<Player {...base} hearMenu={{ mode: "original", onMode }} />);
+      expect(screen.getByRole("button", { name: "B" })).toHaveAttribute(
+        "title",
+        "Hear the edit (B)",
+      );
     });
   });
 

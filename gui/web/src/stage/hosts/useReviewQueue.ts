@@ -356,8 +356,32 @@ export function useReviewQueue(guestShare = false) {
     askedPickups,
     takeDetails,
   ]);
+  const documentKey = JSON.stringify([projectPath, projectEpoch]);
   const pickup = useDawStore((s) => s.pendingReviewItem);
   const session = useReviewSession(open, { selectedId: pickup ?? undefined });
+  const prevOpeningRef = useRef({
+    key: documentKey,
+    selectedId: session.props.selectedId,
+  });
+  useEffect(() => {
+    const prev = prevOpeningRef.current;
+    const nextSelectedId = session.props.selectedId;
+    prevOpeningRef.current = { key: documentKey, selectedId: nextSelectedId };
+    if (
+      prev.key === documentKey &&
+      shell === "phone" &&
+      session.props.onEngage !== undefined &&
+      prev.selectedId !== null &&
+      prev.selectedId !== CHECK_ID &&
+      nextSelectedId === CHECK_ID
+    ) {
+      useDawStore
+        .getState()
+        .announceStatus("Opened on: Check the transcript before cutting", {
+          toast: false,
+        });
+    }
+  }, [documentKey, shell, session.props.selectedId, session.props.onEngage]);
   useEffect(() => {
     if (pickup) {
       useDawStore.getState().setPendingReviewItem(null);
@@ -999,7 +1023,7 @@ export function useReviewQueue(guestShare = false) {
       layout: shell === "phone" ? ("phone" as const) : ("desktop" as const),
       bulkRunning: bulkRunning ?? undefined,
       wordDetail: guest ? undefined : detail,
-      documentKey: JSON.stringify([projectPath, projectEpoch]),
+      documentKey,
       guest,
       canDecide,
       attention,

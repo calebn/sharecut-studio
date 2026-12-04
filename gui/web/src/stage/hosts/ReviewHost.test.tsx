@@ -972,6 +972,90 @@ describe("Review host opening selection", () => {
     await checks();
     expect(heading()).toBe("filler f2");
   });
+
+  it("announces politely without a toast on phone when a late-arriving Check replaces the auto-opened card", async () => {
+    stubViewportShell("phone");
+    server.status = "pending";
+    const release = holdStatus();
+    useDawStore.setState({
+      statusAnnouncement: "",
+      feedbackToast: null,
+    });
+    mount();
+    act(() => useDawStore.getState().setShellBreakpoint("phone"));
+    try {
+      expect(heading()).toBe("filler f1");
+      expect(useDawStore.getState().statusAnnouncement).toBe("");
+
+      release();
+      await waitFor(() =>
+        expect(heading()).toBe("Check the transcript before cutting"),
+      );
+      expect(useDawStore.getState().statusAnnouncement).toBe(
+        "Opened on: Check the transcript before cutting",
+      );
+      expect(useDawStore.getState().feedbackToast).toBeNull();
+    } finally {
+      act(() => useDawStore.getState().setShellBreakpoint("desktop"));
+    }
+  });
+
+  it("stays quiet on phone when Check opens with no prior card or is explicitly selected", async () => {
+    stubViewportShell("phone");
+    server.status = "pending";
+    useDawStore.setState({
+      statusAnnouncement: "",
+      feedbackToast: null,
+    });
+    const first = mount([]);
+    act(() => useDawStore.getState().setShellBreakpoint("phone"));
+    try {
+      await waitFor(() =>
+        expect(heading()).toBe("Check the transcript before cutting"),
+      );
+      expect(useDawStore.getState().statusAnnouncement).toBe("");
+      first.unmount();
+
+      const release = holdStatus();
+      mount();
+      expect(heading()).toBe("filler f1");
+      press("B");
+      release();
+
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("button", { name: /^1 of \d+$/ }));
+      const checksGroup = await within(
+        screen.getByRole("dialog", { name: "Review queue" }),
+      ).findByRole("region", { name: "Checks" });
+      expect(
+        within(screen.getByRole("article")).getByRole("heading", { level: 2 })
+          .textContent,
+      ).toBe("filler f1");
+      expect(useDawStore.getState().statusAnnouncement).toBe("");
+
+      await user.click(
+        within(checksGroup).getByRole("button", { name: "Review" }),
+      );
+      expect(heading()).toBe("Check the transcript before cutting");
+      expect(useDawStore.getState().statusAnnouncement).toBe("");
+    } finally {
+      act(() => useDawStore.getState().setShellBreakpoint("desktop"));
+    }
+  });
+
+  it("does not emit the phone late-Check announcement on desktop", async () => {
+    server.status = "pending";
+    const release = holdStatus();
+    useDawStore.setState({ statusAnnouncement: "" });
+    mount();
+    expect(heading()).toBe("filler f1");
+    release();
+    await checks();
+    await waitFor(() =>
+      expect(heading()).toBe("Check the transcript before cutting"),
+    );
+    expect(useDawStore.getState().statusAnnouncement).toBe("");
+  });
 });
 
 describe("Review host hearing and editing", () => {

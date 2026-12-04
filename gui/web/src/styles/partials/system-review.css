@@ -177,6 +177,29 @@
   font-size: var(--font-size-small);
 }
 
+.sys-ab .ui-segmented > .ui-control[aria-pressed="true"] {
+  background: var(--color-accent-subtle);
+  border-color: var(--color-accent-strong);
+  color: var(--color-accent-fg);
+}
+
+.sys-ab .ui-segmented > .ui-control[aria-pressed="true"] .sys-ab-glyph {
+  border-color: var(--color-accent-strong);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sys-ab
+    .ui-segmented
+    > .ui-control--quiet[aria-pressed="true"]:hover:not(
+      :disabled,
+      [aria-disabled="true"]
+    ) {
+    background: var(--color-accent-subtle);
+    border-color: var(--color-accent);
+    color: var(--color-accent-fg);
+  }
+}
+
 /* Queue row */
 
 .sys-queue-unread,

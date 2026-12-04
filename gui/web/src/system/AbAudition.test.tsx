@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { expectNoA11yViolations } from "../test/a11y";
 import { AbAudition } from "./AbAudition";
 import { auditionSegments } from "./auditionWindow";
 
@@ -103,5 +104,29 @@ describe("AbAudition", () => {
       "aria-live",
       "polite",
     );
+  });
+
+  it("stays silent on initial mount and announces side changes politely without changing the note", async () => {
+    const { container, rerender } = render(
+      <AbAudition side="B" change={change} onSelect={() => undefined} />,
+    );
+    const live = container.querySelector(
+      '.sr-only[aria-live="polite"][aria-atomic="true"]',
+    ) as HTMLElement;
+    expect(live).toBeEmptyDOMElement();
+    expect(screen.getByText("3 s before and after")).toBeInTheDocument();
+
+    rerender(
+      <AbAudition side="A" change={change} onSelect={() => undefined} />,
+    );
+    expect(live).toHaveTextContent("Hearing before");
+    expect(screen.getByText("3 s before and after")).toBeInTheDocument();
+
+    rerender(
+      <AbAudition side="B" change={change} onSelect={() => undefined} />,
+    );
+    expect(live).toHaveTextContent("Hearing after");
+    expect(screen.getByText("3 s before and after")).toBeInTheDocument();
+    await expectNoA11yViolations(container);
   });
 });

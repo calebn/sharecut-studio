@@ -2294,6 +2294,24 @@ html[data-frame-short] .sys-header-project .sys-header-title {
   gap: var(--space-1);
 }
 
+.sys-player-ab.ui-segmented > .ui-control[aria-pressed="true"] {
+  background: var(--color-accent-subtle);
+  border-color: var(--color-accent-strong);
+  color: var(--color-accent-fg);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sys-player-ab.ui-segmented
+    > .ui-control--quiet[aria-pressed="true"]:hover:not(
+      :disabled,
+      [aria-disabled="true"]
+    ) {
+    background: var(--color-accent-subtle);
+    border-color: var(--color-accent);
+    color: var(--color-accent-fg);
+  }
+}
+
 .sys-player-hear-more {
   min-inline-size: var(--control-height);
 }

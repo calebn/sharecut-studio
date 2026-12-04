@@ -5,11 +5,11 @@ import type { ChapterMarker } from "../../types/project";
 import type { AuditionMode } from "../../types/session";
 import { clampToSession, formatTimeShort } from "../../utils/time";
 
-const HEAR_FOR_AUDITION: Record<AuditionMode, HearMode> = {
+const HEAR_FOR_AUDITION = {
   mix: "mix",
   fx: "edited",
   raw: "original",
-};
+} as const satisfies Record<AuditionMode, HearMode>;
 
 const AUDITION_FOR_HEAR: Record<HearMode, AuditionMode> = {
   mix: "mix",
@@ -17,7 +17,9 @@ const AUDITION_FOR_HEAR: Record<HearMode, AuditionMode> = {
   original: "raw",
 };
 
-export function hearModeOf(mode: AuditionMode): HearMode {
+export function hearModeOf<T extends AuditionMode>(
+  mode: T,
+): (typeof HEAR_FOR_AUDITION)[T] {
   return HEAR_FOR_AUDITION[mode];
 }
 
