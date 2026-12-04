@@ -35,6 +35,7 @@ from podcast_mcp.services.record.state import (
     RecordSnapshot,
     TakeState,
     find_participant,
+    owed_segments,
     parse_session_target,
     recording_ms_at,
 )
@@ -93,23 +94,23 @@ def _landed_tracks(project: EpisodeProject, session_id: str, participant_id: str
     }
 
 
-def _landed_take_indexes_in_project(
+def _landed_segments_in_project(
     project: EpisodeProject, session_id: str, participant_id: str
-) -> set[int]:
-    """Take indexes that already have a clip or staged take in the project for this participant."""
+) -> set[tuple[int, int]]:
+    """``(take_index, segment_index)`` pairs present as clips or staged takes for this participant."""
     prefix = record_source_prefix(session_id)
-    pat = re.compile(rf"^(\d+)-{re.escape(participant_id)}-")
-    found: set[int] = set()
+    pat = re.compile(rf"^(\d+)-{re.escape(participant_id)}-(\d+)(?:-|$)")
+    found: set[tuple[int, int]] = set()
     for clip in project.clips:
         src = clip.source_id or ""
         if src.startswith(prefix) and (match := pat.match(src[len(prefix) :])):
-            found.add(int(match.group(1)))
+            found.add((int(match.group(1)), int(match.group(2))))
     suggestion = session_suggestion_for(project, session_id)
     if suggestion is not None:
         for staged in suggestion.takes:
             src = staged.source_id or ""
             if src.startswith(prefix) and (match := pat.match(src[len(prefix) :])):
-                found.add(int(match.group(1)))
+                found.add((int(match.group(1)), int(match.group(2))))
     return found
 
 
@@ -198,6 +199,7 @@ def _persisted_participants(
             for take in persisted_takes
             if pid in (take.get("consented_participants") or ())
         )
+        consented_wall = person.get("consented_wall_ms")
         out.append(
             {
                 "participant_id": pid,
@@ -206,6 +208,7 @@ def _persisted_participants(
                 "track_id": _track_of(project, session_id, pid, choices.get(pid)),
                 "removed": bool(person.get("removed", False)),
                 "consented": person.get("consented"),
+                "consented_wall_ms": None if consented_wall is None else int(consented_wall),
                 "consented_takes": consented_takes,
                 "joined_wall_ms": int(person.get("joined_wall_ms") or 0),
             }
@@ -304,6 +307,7 @@ def _snapshot_from_summary(
         consented_val = raw.get("consented")
         if consented_val is None and raw.get("consented_takes"):
             consented_val = True
+        consented_wall = raw.get("consented_wall_ms")
         participants.append(
             ParticipantState(
                 participant_id=str(raw["participant_id"]),
@@ -311,6 +315,7 @@ def _snapshot_from_summary(
                 display_name=str(raw.get("display_name") or raw["participant_id"]),
                 connected=False,
                 consented=None if consented_val is None else bool(consented_val),
+                consented_wall_ms=None if consented_wall is None else int(consented_wall),
                 joined_wall_ms=int(raw.get("joined_wall_ms") or 0),
                 removed=bool(raw.get("removed", False)),
             )
@@ -483,6 +488,7 @@ def _attach_recovery_fields(
     session_id: str,
     people: list[dict[str, Any]],
     *,
+    typed_snap: RecordSnapshot | None,
     consented_by_pid: Mapping[str, list[int]],
     upload_segments: Sequence[Mapping[str, Any]],
     recovery_rows: Sequence[Mapping[str, Any]],
@@ -495,39 +501,99 @@ def _attach_recovery_fields(
             continue
         by_pid_rows.setdefault(str(seg["participant_id"]), []).append(seg)
 
+    takes_by_index = (
+        {t.take_index: t for t in typed_snap.takes if t.take_index not in tombstoned}
+        if typed_snap is not None
+        else {}
+    )
+    people_by_pid = (
+        {p.participant_id: p for p in typed_snap.participants} if typed_snap is not None else {}
+    )
+
     enriched: list[dict[str, Any]] = []
     for person in people:
         pid = str(person["participant_id"])
         role = str(person.get("role") or "guest")
+        person_state = people_by_pid.get(pid)
         consented = list(consented_by_pid.get(pid, ())) if role in RECORDED_ROLES else []
         rows = by_pid_rows.get(pid, [])
-        project_landed = _landed_take_indexes_in_project(project, session_id, pid) - tombstoned
+        project_landed_segs = {
+            (t_idx, s_idx)
+            for t_idx, s_idx in _landed_segments_in_project(project, session_id, pid)
+            if t_idx not in tombstoned
+        }
 
-        land_failed_set: set[int] = set()
-        sending_set: set[int] = set()
-        upload_landed_set: set[int] = set()
+        land_failed_segs: set[tuple[int, int]] = set()
+        sending_segs: set[tuple[int, int]] = set()
+        upload_landed_segs: set[tuple[int, int]] = set()
+        have_max_by_take: dict[int, int] = {}
         conflict_reason: str | None = None
 
         for seg in rows:
             take_idx = int(seg["take_index"])
+            seg_idx = int(seg["segment_index"])
+            have_max_by_take[take_idx] = max(have_max_by_take.get(take_idx, -1), seg_idx)
             if seg.get("land_failed"):
-                land_failed_set.add(take_idx)
+                land_failed_segs.add((take_idx, seg_idx))
                 if conflict_reason is None and seg.get("land_conflict_reason"):
                     conflict_reason = str(seg["land_conflict_reason"])
             elif seg.get("landed"):
-                upload_landed_set.add(take_idx)
+                upload_landed_segs.add((take_idx, seg_idx))
             elif seg.get("file_ack") or seg.get("acked_parts"):
-                sending_set.add(take_idx)
+                sending_segs.add((take_idx, seg_idx))
 
-        landed_set = (upload_landed_set | project_landed) - land_failed_set - sending_set
-        landed_takes = sorted(landed_set)
-        land_failed_takes = sorted(land_failed_set)
-        missing_takes = sorted(t for t in consented if t not in landed_set)
+        for take_idx, seg_idx in project_landed_segs:
+            have_max_by_take[take_idx] = max(have_max_by_take.get(take_idx, -1), seg_idx)
+
+        landed_segs = (upload_landed_segs | project_landed_segs) - land_failed_segs - sending_segs
+        candidate_takes = sorted(
+            set(consented)
+            | {t for t, _ in landed_segs}
+            | {t for t, _ in land_failed_segs}
+            | {t for t, _ in sending_segs}
+        )
+
+        landed_takes: list[int] = []
+        land_failed_takes: list[int] = []
+        missing_takes: list[int] = []
+        sending_takes: list[int] = []
+
+        for take_idx in candidate_takes:
+            take_failed = any(t == take_idx for t, _ in land_failed_segs)
+            take_sending = any(t == take_idx for t, _ in sending_segs)
+            take_landed_segs = {s for t, s in landed_segs if t == take_idx}
+            owed = 0
+            if take_idx in consented:
+                take_state = takes_by_index.get(take_idx)
+                if take_state is not None and person_state is not None:
+                    owed = owed_segments(
+                        take_state, person_state, have_max_by_take.get(take_idx, -1)
+                    )
+                elif role == "guest":
+                    owed = max(1, have_max_by_take.get(take_idx, -1) + 1)
+
+            if take_failed:
+                land_failed_takes.append(take_idx)
+                if take_idx in consented:
+                    missing_takes.append(take_idx)
+                continue
+            if take_sending:
+                sending_takes.append(take_idx)
+                if take_idx in consented:
+                    missing_takes.append(take_idx)
+                continue
+            if owed > 0:
+                if all(seg_idx in take_landed_segs for seg_idx in range(owed)):
+                    landed_takes.append(take_idx)
+                else:
+                    missing_takes.append(take_idx)
+            elif take_landed_segs:
+                landed_takes.append(take_idx)
 
         status: RecoveryStatus
         if land_failed_takes:
             status = "needs_attention"
-        elif sending_set:
+        elif sending_takes:
             status = "sending"
         elif missing_takes:
             status = "incomplete"
@@ -596,11 +662,19 @@ def list_record_sessions(
         except Exception:
             tombstoned = set()
             upload_segments = []
+        typed_snap: RecordSnapshot | None = None
+        if snap:
+            typed_snap = RecordSnapshot.model_validate(
+                snap if "session_id" in snap else {**snap, "session_id": sid}
+            )
+        elif saved:
+            typed_snap, _ = _snapshot_from_summary(sid, saved)
         consented_by_pid = _consented_takes_by_participant(snap, saved, tombstoned)
         people = _attach_recovery_fields(
             project,
             sid,
             base_people,
+            typed_snap=typed_snap,
             consented_by_pid=consented_by_pid,
             upload_segments=upload_segments,
             recovery_rows=recovery_rows,

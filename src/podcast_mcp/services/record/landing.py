@@ -233,29 +233,10 @@ def _detect_partial_conflict(
             return "partial_already_placed"
         return "none"
     prefix_tp = f"{record_source_prefix(session_id)}{take_index}-{participant_id}-"
-    prior_clips = [c for c in pool if (c.source_id or "").startswith(prefix_tp)]
-    if not prior_clips:
-        return "none"
-    source_counts: dict[str, int] = {}
-    for clip in prior_clips:
-        sid = str(clip.source_id or "")
-        source_counts[sid] = source_counts.get(sid, 0) + 1
-    for clip in prior_clips:
-        if _clip_overlaps_window(clip, timeline_s, duration_s):
-            return "partial_already_placed"
-        sid = str(clip.source_id or "")
-        if source_counts.get(sid, 0) > 1:
-            return "partial_already_placed"
-        if float(clip.source_start) > 1e-3:
-            return "partial_already_placed"
-        src = project.source_by_id(sid)
-        if (
-            src is not None
-            and src.duration_sec is not None
-            and abs(float(clip.source_end) - float(src.duration_sec)) > 1e-3
+    for clip in pool:
+        if (clip.source_id or "").startswith(prefix_tp) and _clip_overlaps_window(
+            clip, timeline_s, duration_s
         ):
-            return "partial_already_placed"
-        if clip.track_id != target_track_id:
             return "partial_already_placed"
     return "none"
 
@@ -1301,26 +1282,35 @@ class RecordLandingService:
                         f"{record_source_prefix(self.session_id)}"
                         f"{int(item['take_index'])}-{item['participant_id']}-"
                     )
+                    item_timeline_s = float(item["timeline_s"])
+                    item_duration_s = float(item["duration_s"])
                     removed_clips = [
-                        c for c in project.clips if (c.source_id or "").startswith(prefix_tp)
+                        c
+                        for c in project.clips
+                        if c.id in initial_clip_ids
+                        and (c.source_id or "").startswith(prefix_tp)
+                        and (
+                            c.source_id == source_id
+                            or _clip_overlaps_window(c, item_timeline_s, item_duration_s)
+                        )
                     ]
                     if removed_clips:
+                        removed_ids = {c.id for c in removed_clips}
                         touched.update(c.track_id for c in removed_clips)
-                        project.clips = [
-                            c
-                            for c in project.clips
-                            if not (c.source_id or "").startswith(prefix_tp)
-                        ]
+                        project.clips = [c for c in project.clips if c.id not in removed_ids]
                         still_used = {c.source_id for c in project.clips if c.source_id}
+                        removed_source_ids = {
+                            c.source_id
+                            for c in removed_clips
+                            if c.source_id and c.source_id not in still_used
+                        }
                         for src in project.sources:
-                            if src.id.startswith(prefix_tp) and src.id not in still_used:
+                            if src.id in removed_source_ids:
                                 replaced_rels.add(src.path)
                         project.sources = [
                             s
                             for s in project.sources
-                            if not s.id.startswith(prefix_tp)
-                            or s.id in still_used
-                            or s.id == source_id
+                            if s.id not in removed_source_ids or s.id == source_id
                         ]
                 prior = capture_prior(
                     project, track_id=track_id, source_id=source_id, rel=rel, room_tone=False

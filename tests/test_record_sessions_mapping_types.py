@@ -42,6 +42,7 @@ PEOPLE = [
         "track_id": None,
         "removed": False,
         "consented": True,
+        "consented_wall_ms": 550,
         "consented_takes": [0],
         "joined_wall_ms": 500,
     }
@@ -78,6 +79,7 @@ def _seed(minimal_project, monkeypatch):
                         "role": "guest",
                         "removed": False,
                         "consented": True,
+                        "consented_wall_ms": 550,
                         "joined_wall_ms": 500,
                     }
                 ],
@@ -123,6 +125,35 @@ def test_persist_keeps_identical_summary_and_updates_on_change(minimal_project, 
     before = path.read_bytes()
     sessions.persist_session_summary(project, ID_NEW)
     assert path.read_bytes() == before
+
+    take_2 = {**TAKE_RAW, "take_index": 1}
+    monkeypatch.setattr(
+        sessions,
+        "_snapshot",
+        lambda *a, **k: (
+            {
+                "state": "stopped",
+                "target": {"kind": "end"},
+                "takes": [TAKE_RAW, take_2],
+                "participants": [
+                    {
+                        "participant_id": "p_aa",
+                        "display_name": "Zoë",
+                        "role": "guest",
+                        "removed": False,
+                        "consented": True,
+                        "consented_wall_ms": 550,
+                        "joined_wall_ms": 500,
+                    }
+                ],
+            },
+            {"p_aa": "track_1"},
+        ),
+    )
+    sessions.persist_session_summary(project, ID_NEW)
+    updated = json.loads(path.read_bytes())[ID_NEW]
+    assert [t["take_index"] for t in updated["takes"]] == [0, 1]
+    assert updated["track_choices"] == {"p_aa": "track_1"}
 
 
 def test_persist_does_not_mutate_the_read_result(minimal_project, monkeypatch):
