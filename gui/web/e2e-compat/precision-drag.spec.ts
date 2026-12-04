@@ -117,9 +117,7 @@ async function savedEnd(page: Page, id: string) {
 
 async function trimEndAt(page: Page, finger: Finger, clip: Clip) {
   const body = await centerOf(page, `${lane} [data-clip-id="${clip.id}"]`);
-  await finger.down(body);
-  await page.waitForTimeout(60);
-  await finger.up();
+  await finger.tap(body);
   const handle = page.locator(trimEnd(clip));
   await expect(handle).toBeVisible();
   await expect(handle).toHaveCSS("pointer-events", "auto");
@@ -269,12 +267,10 @@ test("jog: a tap outside the pad finishes and saves", async ({
   const shown = await readout(page);
   const area = await page.locator(".timeline-scroll").boundingBox();
   if (!area) throw new Error("no timeline");
-  await finger.down({
+  await finger.tap({
     x: area.x + area.width * 0.6,
     y: area.y + area.height * 0.7,
   });
-  await page.waitForTimeout(60);
-  await finger.up();
   await expect(page.locator(".precision-layer")).toHaveCount(0);
   expect(shown).toMatch(/^−\d+ ms$/);
   const ms = Number(shown?.replace(/[^\d]/g, ""));
@@ -305,9 +301,7 @@ test("jog: a ripple over the guest's speech applies as one manual trim", async (
   const commands = watchCommands(page);
   const seam = `${lane} .seam-mark .sys-seam-hit[data-hit-kind="roll"] >> nth=1`;
   const near = await centerOf(page, seam);
-  await finger.down({ x: near.x + 20, y: near.y });
-  await page.waitForTimeout(60);
-  await finger.up();
+  await finger.tap({ x: near.x + 20, y: near.y });
   await page.waitForTimeout(700);
   await hold(page, finger, await centerOf(page, seam));
   const chooser = page.getByRole("menu", { name: "Targets here" });

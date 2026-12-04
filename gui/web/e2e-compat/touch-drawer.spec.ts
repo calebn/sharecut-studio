@@ -143,15 +143,13 @@ async function tapClipBody(page: Page, finger: Finger): Promise<string> {
     .locator(`${lane} .clip-block[data-clip-id="${id}"]`)
     .boundingBox({ timeout: 5000 });
   if (!box || !id) throw new Error("clip 10-40 s has no box");
-  await finger.down(
+  await finger.tap(
     await uncoveredPoint(page, {
       x: box.x + box.width * 0.1,
       ys: [0.9, 0.75, 0.6, 0.45, 0.3].map((f) => box.y + box.height * f),
       hits: `${lane} .clip-block[data-clip-id="${id}"]`,
     }),
   );
-  await page.waitForTimeout(60);
-  await finger.up();
   await page.waitForTimeout(600);
   return id;
 }
@@ -227,9 +225,7 @@ async function tapTarget(
     };
   }, locate);
   if (!at) throw new Error(`${locate} has no box`);
-  await finger.down(await uncoveredPoint(page, { ...at, hits: locate }));
-  await page.waitForTimeout(60);
-  await finger.up();
+  await finger.tap(await uncoveredPoint(page, { ...at, hits: locate }));
   await page.waitForTimeout(700);
 }
 
@@ -488,6 +484,7 @@ test("no grab while passing over chips or moving off the axis", async ({
   context,
   browserName,
 }, info) => {
+  await page.clock.install();
   await openProject(page, projectPath);
   await buildFixture(page, projectPath, CLIENT_ID);
   const finger = await newFinger(context, page, browserName);
@@ -509,20 +506,31 @@ test("no grab while passing over chips or moving off the axis", async ({
     await holdOpen(page, finger);
     const sheetBefore = await sheetState(page);
     const centers = await allChips();
-    const row = centers[0].y;
     if (variant === "sweep") {
       // Quick sweep across every chip, about 0.75 px per ms, then off the row.
-      await finger.slide({ x: centers[0].x - 30, y: row }, 6, 16);
-      await finger.slide(
-        { x: centers[centers.length - 1].x + 30, y: row },
-        Math.ceil((centers[centers.length - 1].x - centers[0].x + 60) / 12),
-        16,
-      );
-      await finger.slide(
-        { x: centers[centers.length - 1].x + 30, y: row - 60 },
-        4,
-        16,
-      );
+      // The chooser reads wall-clock dwell. Advance it with the gesture so a
+      // delayed pointer acknowledgement cannot make this a hold on a chip.
+      let time = Date.now();
+      const advance = async (ms: number) => {
+        time += ms;
+        await page.clock.setFixedTime(time);
+      };
+      const row = centers[0].y;
+      const left = centers[0].x - 30;
+      const right = centers[centers.length - 1].x + 30;
+      await page.clock.setFixedTime(time);
+      try {
+        await finger.slide({ x: left, y: row }, 6, 16, advance);
+        await finger.slide(
+          { x: right, y: row },
+          Math.ceil((right - left) / 12),
+          16,
+          advance,
+        );
+        await finger.slide({ x: right, y: row - 60 }, 4, 16, advance);
+      } finally {
+        await page.clock.setSystemTime(Math.max(time, Date.now()));
+      }
     } else {
       const chip = await centerOfBox(trimChip(page));
       await finger.slide(chip, 8, 16);
@@ -568,9 +576,7 @@ async function tapBox(
   finger: Finger,
   locator: Locator,
 ): Promise<void> {
-  await finger.down(await centerOfBox(locator));
-  await page.waitForTimeout(60);
-  await finger.up();
+  await finger.tap(await centerOfBox(locator));
   await page.waitForTimeout(700);
 }
 
@@ -713,9 +719,7 @@ test("a pending edit's Approve and Reject stay reachable on the sheet at enlarge
         page,
         await centerOf(page, pendingTarget),
       );
-      await finger.down(at);
-      await page.waitForTimeout(60);
-      await finger.up();
+      await finger.tap(at);
       await expect(
         page.locator(`${pendingTarget} .pending-hit`),
       ).toHaveAttribute("aria-pressed", "true");

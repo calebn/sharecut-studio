@@ -232,9 +232,7 @@ async function hold(page: Page, finger: Finger, at: Point) {
 }
 
 async function tap(page: Page, finger: Finger, at: Point) {
-  await finger.down(at);
-  await page.waitForTimeout(60);
-  await finger.up();
+  await finger.tap(at);
   await page.waitForTimeout(600);
 }
 

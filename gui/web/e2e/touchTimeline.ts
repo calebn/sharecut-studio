@@ -9,6 +9,12 @@ import {
   type PlaywrightWorkerOptions,
   type TestInfo,
 } from "@playwright/test";
+import { timelineCanvasSize } from "../src/utils/timelineViewport";
+import {
+  clampZoomPxPerSec,
+  fitZoomPxPerSec,
+  ZOOM_STEP,
+} from "../src/utils/zoom";
 import { rulerWidthPx } from "./deepZoom";
 import { postDocumentCommand } from "./documentCommand";
 import { layer } from "./lifecycleAudit";
@@ -220,11 +226,29 @@ export async function setZoom(page: Page, steps: number): Promise<number> {
   });
   await ruler.click({ position: { x: Math.max(4, clear + 4), y: 4 } });
   await page.keyboard.press("Home");
+  const { viewportPx, fixedPlayhead } = await page
+    .locator(".timeline-scroll")
+    .evaluate((el) => ({
+      viewportPx:
+        el.clientWidth -
+        (el.querySelector<HTMLElement>(".track-headers")?.offsetWidth ?? 0),
+      fixedPlayhead: !!el.closest(".timeline-area--fixed-playhead"),
+    }));
   await page.keyboard.press("\\");
   for (let i = 0; i < steps; i += 1) await page.keyboard.press("=");
   await page.keyboard.press("Escape");
-  await page.waitForTimeout(150);
-  return Math.round((await rulerWidthPx(page)) / SESSION_SEC);
+  const fit = fitZoomPxPerSec(viewportPx, SESSION_SEC);
+  const zoom = clampZoomPxPerSec(fit * ZOOM_STEP ** steps, SESSION_SEC);
+  const expectedWidth = fixedPlayhead
+    ? SESSION_SEC * zoom
+    : timelineCanvasSize(SESSION_SEC, zoom, viewportPx).widthPx;
+  const width = () => rulerWidthPx(page);
+  await expect
+    .poll(async () => Math.abs((await width()) - expectedWidth), {
+      message: `ruler width after Fit and ${steps} zoom-in presses (expected ${expectedWidth}px)`,
+    })
+    .toBeLessThan(1); // CSS layout can round fractional pixels.
+  return Math.round((await width()) / SESSION_SEC);
 }
 
 export async function centerOf(page: Page, selector: string): Promise<Point> {

@@ -41,9 +41,7 @@ async function selected(
   await open(page);
   const finger = await newFinger(context, page, browserName);
   const at = await centerOf(page, `${lane} [data-pending-id] >> nth=0`);
-  await finger.down(at);
-  await page.waitForTimeout(60);
-  await finger.up();
+  await finger.tap(at);
   await expect(editActions(page)).toBeVisible();
 }
 test("the Cut anyway waiver survives a short to tall tablet resize", async ({
