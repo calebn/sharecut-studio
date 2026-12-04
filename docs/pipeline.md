@@ -82,6 +82,13 @@ such media until the step runs again. On single-stream media nothing is recorded
 | `gate_fill.fade_ms` | `10` | Raised-cosine fade in and out inside each hole (half the hole when it is shorter), so the gate's edges keep every sample. |
 
 The step is idempotent: the same media and settings write the same file, which is reused.
+Across runs and processes, `fill_gate_holes` (`edits/gate_fill_reuse.py`) also caches each
+dialogue track's `GateFillResult` in `artifacts/gate_fill/reuse.json` keyed by `track.id`,
+`gate_fill.fade_ms`, FFmpeg build, full media file stamp (including `ctime_ns`), and the
+track's configured room-tone bed and VAD availability, verifying the written FLAC's
+`[size, mtime_ns, ctime_ns]` stamp before reuse. Unchanged tracks (including 0-hole tracks)
+skip hole detection and noise measurement; changing one track's media or bed recomputes only
+that track, while `gate_fill.mode: off` clears every fill and removes `reuse.json`.
 Within a running Studio process, repeated gate fills also reuse a successful comfort-noise
 spectrum when the source revision, hole geometry and measured floor are unchanged. A full file
 stamp is checked again after writing a fill so media replaced during the run is refused. Studio

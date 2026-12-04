@@ -16,6 +16,7 @@ SRC = Path(__file__).resolve().parents[1] / "src"
 # Modules whose cache keys come from a stamp.
 STAMPED = {
     "podcast_mcp/edits/align_reuse.py",
+    "podcast_mcp/edits/gate_fill_reuse.py",
     "podcast_mcp/edits/prosody_profile.py",
     "podcast_mcp/edits/transcript_reuse.py",
     "podcast_mcp/edits/verdict_cache.py",

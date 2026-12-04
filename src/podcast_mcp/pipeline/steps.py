@@ -651,9 +651,9 @@ def extract_room_tone_beds(project: EpisodeProject, defaults: dict[str, Any]) ->
 
 
 def fill_gate_holes(project: EpisodeProject, defaults: dict[str, Any]) -> StepSummary:
-    from podcast_mcp.engines.gate_fill import fill_gate_holes as fill
+    from podcast_mcp.edits.gate_fill_reuse import fill_gate_holes_with_reuse
 
-    return fill(project, defaults)
+    return fill_gate_holes_with_reuse(project, defaults)
 
 
 def clean_audio(project: EpisodeProject, defaults: dict[str, Any]) -> StepSummary:
