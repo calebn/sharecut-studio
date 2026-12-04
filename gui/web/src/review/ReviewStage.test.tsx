@@ -20,7 +20,7 @@ import {
 } from "../storybook/reviewHarness";
 import type { ReviewContent } from "./ReviewQueue";
 import { ReviewStage } from "./ReviewStage";
-import type { ReviewEntry } from "./reviewItems";
+import { CHECK_ID, type ReviewEntry } from "./reviewItems";
 import {
   OPEN_REVIEW_ATTENTION_EVENT,
   type ReviewAttention,
@@ -1936,5 +1936,99 @@ describe("ReviewStage engagement", () => {
     onEngage.mockClear();
     fireEvent.pointerDown(screen.getAllByLabelText("Review queue")[0]!);
     expect(onEngage).toHaveBeenCalled();
+  });
+});
+
+describe("gated Find more Check the transcript under filters", () => {
+  const GATE = "The transcript isn't checked yet. Check it, then try again.";
+  const host = { id: "host", label: "Host" };
+  const guest = { id: "guest", label: "Guest" };
+  const checkItem: ReviewItem = {
+    id: CHECK_ID,
+    kind: "check",
+    at: Number.NEGATIVE_INFINITY,
+    savedSeconds: 0,
+    transcript: true,
+  };
+  const filteredItems: ReviewItem[] = [
+    checkItem,
+    ...QUEUE_WITHOUT_CHECKS.map((item, idx) => ({
+      ...item,
+      speaker: idx % 2 === 0 ? host : guest,
+    })),
+  ];
+
+  const checkContent = (item: ReviewItem) =>
+    item.id === CHECK_ID
+      ? reviewContent({ ...item, id: "c1" })
+      : reviewContent(item);
+
+  it("opens the Check card and lets the user mark it checked on desktop while filtered", async () => {
+    const user = userEvent.setup();
+    setup({
+      initialItems: filteredItems,
+      content: checkContent,
+      initialSelectedId: "f1",
+      job: { title: "", error: GATE, gated: true },
+      onFindMore: vi.fn(),
+    });
+    await user.click(screen.getByRole("button", { name: /^Suggestions, / }));
+    await user.click(screen.getByRole("button", { name: "Sort and speaker" }));
+    await user.click(screen.getByRole("menuitemradio", { name: /^Host, / }));
+    expect(screen.queryByRole("region", { name: "Checks" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+
+    await user.click(
+      screen.getByRole("button", { name: "Check the transcript" }),
+    );
+    expect(
+      screen.getByRole("heading", {
+        name: "Check the transcript before cutting",
+      }),
+    ).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Mark as checked" }));
+    expect(
+      screen.queryByRole("heading", {
+        name: "Check the transcript before cutting",
+      }),
+    ).toBeNull();
+  });
+
+  it("closes the phone queue sheet and opens the Check card while filtered", async () => {
+    const user = userEvent.setup();
+    setup({
+      layout: "phone",
+      initialItems: filteredItems,
+      content: checkContent,
+      initialSelectedId: "f1",
+      job: { title: "", error: GATE, gated: true },
+      onFindMore: vi.fn(),
+    });
+    await user.click(screen.getByRole("button", { name: /^\d+ of \d+$/ }));
+    expect(
+      screen.getByRole("dialog", { name: "Review queue" }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^Comments, / }));
+    expect(screen.queryByRole("region", { name: "Checks" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+
+    await user.click(
+      screen.getByRole("button", { name: "Check the transcript" }),
+    );
+    expect(screen.queryByRole("dialog", { name: "Review queue" })).toBeNull();
+    expect(
+      screen.getByRole("heading", {
+        name: "Check the transcript before cutting",
+      }),
+    ).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Mark as checked" }));
+    expect(
+      screen.queryByRole("heading", {
+        name: "Check the transcript before cutting",
+      }),
+    ).toBeNull();
   });
 });

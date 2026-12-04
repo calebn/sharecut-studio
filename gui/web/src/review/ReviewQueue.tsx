@@ -967,7 +967,7 @@ export function ReviewQueue({
           action={
             job.gated &&
             !guest &&
-            shown.some((i) => i.id === CHECK_ID && i.result === undefined)
+            items.some((i) => i.id === CHECK_ID && i.result === undefined)
               ? {
                   label: "Check the transcript",
                   onAction: () => onSelect(CHECK_ID),
