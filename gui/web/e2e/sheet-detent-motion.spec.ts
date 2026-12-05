@@ -105,9 +105,9 @@ async function dragSheet(
 ) {
   const box = (await grip(sheet).boundingBox())!;
   const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-  await finger.down(from);
-  await finger.slide({ x: from.x, y: from.y + dy }, 12, 30);
-  await finger.up();
+  // A deliberate slow drag: each timestamped move is outside the 100 ms
+  // release-velocity window, regardless of how quickly the host sends events.
+  await finger.flick(from, { x: from.x, y: from.y + dy }, 12, 120);
 }
 
 test.describe("motion allowed", () => {
