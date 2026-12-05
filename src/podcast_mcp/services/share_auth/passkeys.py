@@ -10,6 +10,13 @@ import secrets
 from typing import Any
 
 from podcast_mcp import settings
+from podcast_mcp.services.share_auth.results import (
+    PasskeyCredentialDescriptor,
+    PasskeyLoginBeginOptions,
+    PasskeyRegisterBeginOptions,
+    PasskeyRegisterFinishResult,
+    ShareUserRecord,
+)
 from podcast_mcp.services.share_auth.store import ShareIdentityStore
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -22,10 +29,12 @@ def _rp_id() -> str:
     return settings.text("PODCAST_WEBAUTHN_RP_ID", "localhost") or "localhost"
 
 
-def begin_registration(store: ShareIdentityStore, user: dict[str, Any]) -> dict[str, Any]:
+def begin_registration(
+    store: ShareIdentityStore, user: ShareUserRecord
+) -> PasskeyRegisterBeginOptions:
     challenge = _b64url(secrets.token_bytes(32))
     store.put_webauthn_challenge(challenge, purpose="register", user_id=user["id"])
-    existing = [
+    existing: list[PasskeyCredentialDescriptor] = [
         {"type": "public-key", "id": p["credential_id"]} for p in store.list_passkeys(user["id"])
     ]
     return {
@@ -53,14 +62,14 @@ def begin_registration(store: ShareIdentityStore, user: dict[str, Any]) -> dict[
 
 def finish_registration(
     store: ShareIdentityStore,
-    user: dict[str, Any],
+    user: ShareUserRecord,
     *,
     credential_id: str,
     public_key_b64: str,
     challenge: str,
     attestation_object: str | None = None,
     client_data_json: str | None = None,
-) -> dict[str, Any]:
+) -> PasskeyRegisterFinishResult:
     """Persist a passkey. Production should verify attestation via ``webauthn``.
 
     When ``PODCAST_WEBAUTHN_TEST_MODE=1`` (default in tests), attestation is not
@@ -88,10 +97,12 @@ def finish_registration(
     return {"ok": True, "credential_id": credential_id}
 
 
-def begin_authentication(store: ShareIdentityStore, *, email: str | None = None) -> dict[str, Any]:
+def begin_authentication(
+    store: ShareIdentityStore, *, email: str | None = None
+) -> PasskeyLoginBeginOptions:
     challenge = _b64url(secrets.token_bytes(32))
     user_id = None
-    allow: list[dict[str, str]] = []
+    allow: list[PasskeyCredentialDescriptor] = []
     if email:
         user = store.get_user_by_email(email)
         if user:
@@ -121,7 +132,7 @@ def finish_authentication(
     client_data_json: str | None = None,
     signature: str | None = None,
     sign_count: int = 0,
-) -> dict[str, Any]:
+) -> ShareUserRecord:
     ch = store.take_webauthn_challenge(challenge, purpose="authenticate")
     if ch is None:
         raise CodedValueError(

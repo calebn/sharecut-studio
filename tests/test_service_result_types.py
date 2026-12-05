@@ -60,10 +60,6 @@ DICT_RETURNS: dict[str, int] = {
     "session_sync/service.py": 17,
     "session_sync/snapshot.py": 6,
     "session_sync/viewer.py": 2,
-    "share_auth/oauth_credentials.py": 1,
-    "share_auth/oauth_flow.py": 2,
-    "share_auth/passkeys.py": 4,
-    "share_auth/store.py": 13,
 }
 
 

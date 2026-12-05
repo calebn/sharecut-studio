@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import secrets
+from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlencode
 
@@ -13,6 +14,7 @@ from podcast_mcp.services.share_auth.oauth_credentials import (
     load_github_oauth,
     load_google_oauth,
 )
+from podcast_mcp.services.share_auth.results import OAuthUserProfile
 from podcast_mcp.util.coded_error import CodedValueError
 
 _GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -77,7 +79,7 @@ def exchange_code(
     code_verifier: str,
     http_post=None,
     http_get=None,
-) -> dict[str, Any]:
+) -> OAuthUserProfile:
     """Exchange auth code → profile ``{sub, email, email_verified, display_name}``.
 
     ``http_post`` / ``http_get`` are injectable for tests (``(url, **kwargs) -> dict``).
@@ -163,7 +165,7 @@ def exchange_code(
     raise CodedValueError(f"unsupported provider {provider!r}", code="oauth_provider_unsupported")
 
 
-def _default_post(url: str, **kwargs: Any) -> dict[str, Any]:  # pragma: no cover
+def _default_post(url: str, **kwargs: Any) -> Mapping[str, Any]:  # pragma: no cover
     import httpx
 
     with httpx.Client(timeout=30.0) as client:

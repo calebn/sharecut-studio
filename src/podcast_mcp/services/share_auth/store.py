@@ -8,10 +8,18 @@ import sqlite3
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
 
 from podcast_mcp import settings
 from podcast_mcp.services.share_auth.passwords import hash_password, verify_password
+from podcast_mcp.services.share_auth.results import (
+    AgentCredentialRecord,
+    MagicLinkConsumeResult,
+    PasskeyRecord,
+    ShareAclRow,
+    ShareInviteRecord,
+    ShareUserRecord,
+    WebAuthnChallengeRow,
+)
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.sqlite_open import (
@@ -115,6 +123,36 @@ def default_identity_db_path() -> Path:
     return host_platform.data_roots().state / "share_identity.sqlite"
 
 
+def _acl_row(row: sqlite3.Row) -> ShareAclRow:
+    return {
+        "share_token": row["share_token"],
+        "user_id": row["user_id"],
+        "role": row["role"],
+        "invited_email": row["invited_email"],
+        "created_at": row["created_at"],
+    }
+
+
+def _passkey_row(row: sqlite3.Row) -> PasskeyRecord:
+    return {
+        "credential_id": row["credential_id"],
+        "user_id": row["user_id"],
+        "public_key_b64": row["public_key_b64"],
+        "sign_count": row["sign_count"],
+        "transports": row["transports"],
+        "created_at": row["created_at"],
+    }
+
+
+def _challenge_row(row: sqlite3.Row) -> WebAuthnChallengeRow:
+    return {
+        "challenge": row["challenge"],
+        "user_id": row["user_id"],
+        "purpose": row["purpose"],
+        "expires_at": row["expires_at"],
+    }
+
+
 class ShareIdentityStore:
     def __init__(self, path: Path | None = None) -> None:
         self.path = path or default_identity_db_path()
@@ -140,7 +178,7 @@ class ShareIdentityStore:
     def close(self) -> None:
         close_sqlite_connection(self._conn, self._connection_finalizer)
 
-    def _user_row(self, row: sqlite3.Row | None) -> dict[str, Any] | None:
+    def _user_row(self, row: sqlite3.Row | None) -> ShareUserRecord | None:
         if row is None:
             return None
         return {
@@ -154,11 +192,11 @@ class ShareIdentityStore:
             "created_at": row["created_at"],
         }
 
-    def get_user(self, user_id: str) -> dict[str, Any] | None:
+    def get_user(self, user_id: str) -> ShareUserRecord | None:
         cur = self._conn.execute("SELECT * FROM users WHERE id = ?", (user_id,))
         return self._user_row(cur.fetchone())
 
-    def get_user_by_email(self, email: str) -> dict[str, Any] | None:
+    def get_user_by_email(self, email: str) -> ShareUserRecord | None:
         cur = self._conn.execute(
             "SELECT * FROM users WHERE email = ? COLLATE NOCASE",
             (email.strip().lower(),),
@@ -173,7 +211,7 @@ class ShareIdentityStore:
         email: str,
         email_verified: bool = True,
         display_name: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> ShareUserRecord:
         """Merge by verified email; attach Google/GitHub subject to one users row."""
         email_n = email.strip().lower()
         if not email_n:
@@ -243,7 +281,7 @@ class ShareIdentityStore:
         *,
         email_verified: bool = False,
         display_name: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> ShareUserRecord:
         email_n = email.strip().lower()
         existing = self.get_user_by_email(email_n)
         if existing:
@@ -264,7 +302,7 @@ class ShareIdentityStore:
         password: str,
         *,
         display_name: str | None = None,
-    ) -> tuple[dict[str, Any], bool]:
+    ) -> tuple[ShareUserRecord, bool]:
         email_n = email.strip().lower()
         pw_hash = hash_password(password)
         uid = uuid.uuid4().hex
@@ -295,7 +333,7 @@ class ShareIdentityStore:
         assert updated is not None
         return updated, True
 
-    def verify_email_password(self, email: str, password: str) -> dict[str, Any] | None:
+    def verify_email_password(self, email: str, password: str) -> ShareUserRecord | None:
         row = self._conn.execute(
             "SELECT * FROM users WHERE email = ? COLLATE NOCASE",
             (email.strip().lower(),),
@@ -324,7 +362,7 @@ class ShareIdentityStore:
         *,
         email: str,
         role: str = "commenter",
-    ) -> dict[str, Any]:
+    ) -> ShareInviteRecord:
         email_n = email.strip().lower()
         user = self.create_or_get_email_user(email_n)
         now = _iso(_now())
@@ -362,12 +400,12 @@ class ShareIdentityStore:
         self._conn.commit()
         return cur.rowcount > 0
 
-    def acl_allows(self, share_token: str, user_id: str) -> dict[str, Any] | None:
+    def acl_allows(self, share_token: str, user_id: str) -> ShareAclRow | None:
         row = self._conn.execute(
             "SELECT * FROM share_acl WHERE share_token = ? AND user_id = ?",
             (share_token, user_id),
         ).fetchone()
-        return dict(row) if row else None
+        return _acl_row(row) if row else None
 
     def create_session(self, user_id: str, *, ttl_hours: int = 24 * 14) -> str:
         raw = secrets_token()
@@ -389,7 +427,7 @@ class ShareIdentityStore:
             return None
         return raw
 
-    def resolve_session(self, raw_token: str | None) -> dict[str, Any] | None:
+    def resolve_session(self, raw_token: str | None) -> ShareUserRecord | None:
         if not raw_token:
             return None
         row = self._conn.execute(
@@ -428,7 +466,7 @@ class ShareIdentityStore:
         self._conn.commit()
         return raw
 
-    def consume_magic_link(self, raw_token: str) -> dict[str, Any] | None:
+    def consume_magic_link(self, raw_token: str) -> MagicLinkConsumeResult | None:
         th = _hash_token(raw_token)
         row = self._conn.execute("SELECT * FROM magic_links WHERE token_hash = ?", (th,)).fetchone()
         if row is None:
@@ -460,7 +498,7 @@ class ShareIdentityStore:
         self._conn.commit()
         return raw
 
-    def resolve_agent_credential(self, raw_token: str | None) -> dict[str, Any] | None:
+    def resolve_agent_credential(self, raw_token: str | None) -> AgentCredentialRecord | None:
         if not raw_token or not raw_token.startswith("pmcp_agent_"):
             return None
         row = self._conn.execute(
@@ -500,18 +538,18 @@ class ShareIdentityStore:
         )
         self._conn.commit()
 
-    def list_passkeys(self, user_id: str) -> list[dict[str, Any]]:
+    def list_passkeys(self, user_id: str) -> list[PasskeyRecord]:
         rows = self._conn.execute(
             "SELECT credential_id, user_id, public_key_b64, sign_count, transports, created_at FROM passkeys WHERE user_id = ?",
             (user_id,),
         ).fetchall()
-        return [dict(r) for r in rows]
+        return [_passkey_row(r) for r in rows]
 
-    def get_passkey(self, credential_id: str) -> dict[str, Any] | None:
+    def get_passkey(self, credential_id: str) -> PasskeyRecord | None:
         row = self._conn.execute(
             "SELECT * FROM passkeys WHERE credential_id = ?", (credential_id,)
         ).fetchone()
-        return dict(row) if row else None
+        return _passkey_row(row) if row else None
 
     def update_passkey_sign_count(self, credential_id: str, sign_count: int) -> None:
         self._conn.execute(
@@ -529,7 +567,9 @@ class ShareIdentityStore:
         )
         self._conn.commit()
 
-    def take_webauthn_challenge(self, challenge: str, *, purpose: str) -> dict[str, Any] | None:
+    def take_webauthn_challenge(
+        self, challenge: str, *, purpose: str
+    ) -> WebAuthnChallengeRow | None:
         row = self._conn.execute(
             "SELECT * FROM webauthn_challenges WHERE challenge = ? AND purpose = ?",
             (challenge, purpose),
@@ -540,7 +580,7 @@ class ShareIdentityStore:
         self._conn.commit()
         if _parse_iso(row["expires_at"]) < _now():
             return None
-        return dict(row)
+        return _challenge_row(row)
 
 
 def secrets_token() -> str:

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from podcast_mcp import settings
+from podcast_mcp.services.share_auth.results import OAuthProvidersMap
 from podcast_mcp.util.coded_error import CodedValueError
 
 
@@ -119,7 +120,7 @@ def load_github_oauth() -> OAuthClientConfig | None:
     )
 
 
-def oauth_providers_available() -> dict[str, bool]:
+def oauth_providers_available() -> OAuthProvidersMap:
     return {
         "google": load_google_oauth() is not None,
         "github": load_github_oauth() is not None,

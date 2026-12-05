@@ -29,6 +29,9 @@ from podcast_mcp.gui.routes.guest_errors import guest_boundary
 from podcast_mcp.services.remote_mcp import get_host_limiters, host_rate_limit_enabled
 from podcast_mcp.services.share_auth import (
     SESSION_COOKIE,
+    PasskeyLoginBeginOptions,
+    PasskeyRegisterBeginOptions,
+    PasskeyRegisterFinishResult,
     authorization_url,
     begin_authentication,
     begin_registration,
@@ -308,19 +311,21 @@ def auth_magic_consume(
     _limit_auth("auth_magic_consume", peer_host(request))
     store = get_identity_store()
     result = store.consume_magic_link(token)
-    if not result or not result.get("user"):
+    user = result.get("user") if result else None
+    if user is None:
         raise coded_http_error(400, "invalid or expired magic link", code="magic_link_invalid")
-    session = store.create_session(result["user"]["id"])
+    session = store.create_session(user["id"])
     dest = safe_next_path(next)
-    if result.get("share_token"):
-        dest = f"/r/{result['share_token']}"
+    share_token = result.get("share_token") if result else None
+    if share_token:
+        dest = f"/r/{share_token}"
     redirect = RedirectResponse(dest, status_code=302)
     _set_session_cookie(redirect, session)
     return redirect
 
 
 @router.post("/auth/passkey/register/begin", response_model=PasskeyRegisterBeginResponse)
-def passkey_register_begin(request: Request) -> dict[str, Any]:
+def passkey_register_begin(request: Request) -> PasskeyRegisterBeginOptions:
     store = get_identity_store()
     raw = request.cookies.get(SESSION_COOKIE)
     user = store.resolve_session(raw)
@@ -330,7 +335,9 @@ def passkey_register_begin(request: Request) -> dict[str, Any]:
 
 
 @router.post("/auth/passkey/register/finish", response_model=PasskeyRegisterFinishResponse)
-def passkey_register_finish(body: PasskeyRegisterFinish, request: Request) -> dict[str, Any]:
+def passkey_register_finish(
+    body: PasskeyRegisterFinish, request: Request
+) -> PasskeyRegisterFinishResult:
     store = get_identity_store()
     user = store.resolve_session(request.cookies.get(SESSION_COOKIE))
     if not user:
@@ -350,7 +357,7 @@ def passkey_register_finish(body: PasskeyRegisterFinish, request: Request) -> di
 
 
 @router.post("/auth/passkey/login/begin", response_model=PasskeyLoginBeginResponse)
-def passkey_login_begin(body: PasskeyAuthBegin, request: Request) -> dict[str, Any]:
+def passkey_login_begin(body: PasskeyAuthBegin, request: Request) -> PasskeyLoginBeginOptions:
     _limit_auth("auth_passkey_begin", peer_host(request))
     return begin_authentication(get_identity_store(), email=body.email)
 
