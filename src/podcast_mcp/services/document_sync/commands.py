@@ -2,12 +2,85 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any, Literal
 from uuid import uuid4
 
 from podcast_mcp.models import CutIntent
 from podcast_mcp.services.session_sync import ClientRole
+from podcast_mcp.util.coded_error import CodedValueError
+
+ActorKind = Literal["host", "agent", "cli", "guest", "system"]
+
+_ROLE_TO_ACTOR_KIND: dict[ClientRole, ActorKind] = {
+    "viewer": "host",
+    "agent": "agent",
+    "cli": "cli",
+    "guest": "guest",
+}
+
+
+def _normalize_capabilities(capabilities: Iterable[str] | None) -> tuple[str, ...] | None:
+    if capabilities is None:
+        return None
+    return tuple(sorted(set(capabilities)))
+
+
+def _kind_for_role(role: ClientRole) -> ActorKind:
+    kind = _ROLE_TO_ACTOR_KIND.get(role)
+    if kind is None:
+        raise CodedValueError(f"Unknown client role: {role!r}", code="unknown_client_role")
+    return kind
+
+
+@dataclass(frozen=True)
+class Actor:
+    """Explicit identity of the client or system submitting a document command."""
+
+    kind: ActorKind
+    client_id: str
+    role: ClientRole
+    capabilities: tuple[str, ...] | None = None
+    author: str | None = None
+
+    @classmethod
+    def host(cls, client_id: str, *, author: str | None = None) -> Actor:
+        """Interactive host viewer submitting from ShareCut Studio."""
+        return cls(kind="host", client_id=client_id, role="viewer", author=author)
+
+    @classmethod
+    def agent(cls, client_id: str = "mcp-agent", *, author: str | None = None) -> Actor:
+        """Host MCP or embedded agent submitting a document command."""
+        return cls(kind="agent", client_id=client_id, role="agent", author=author)
+
+    @classmethod
+    def cli(cls, client_id: str = "cli", *, author: str | None = None) -> Actor:
+        """Host CLI submitting a document command."""
+        return cls(kind="cli", client_id=client_id, role="cli", author=author)
+
+    @classmethod
+    def guest(
+        cls,
+        client_id: str,
+        *,
+        capabilities: Iterable[str] | None = None,
+        author: str | None = None,
+    ) -> Actor:
+        """Share guest submitting via review link or remote MCP."""
+        return cls(
+            kind="guest",
+            client_id=client_id,
+            role="guest",
+            capabilities=_normalize_capabilities(capabilities),
+            author=author,
+        )
+
+    @classmethod
+    def system(cls, client_id: str = "system", *, author: str | None = None) -> Actor:
+        """Internal host system operation submitting a document command."""
+        return cls(kind="system", client_id=client_id, role="agent", author=author)
+
 
 DocumentCommandType = Literal[
     "AddComment",
@@ -156,3 +229,35 @@ def command_context_for_share(capabilities: list[str] | None) -> TrustedCommandC
     from podcast_mcp.services.document_sync.capabilities import edit_commands_allowed
 
     return INTERACTIVE_COMMAND if edit_commands_allowed(capabilities) else PROGRAMMATIC_COMMAND
+
+
+def actor_from_command(
+    command: DocumentCommand,
+    *,
+    capabilities: Iterable[str] | None = None,
+    author: str | None = None,
+) -> Actor:
+    """Derive an ``Actor`` from a ``DocumentCommand`` when no explicit actor was passed."""
+    kind = _ROLE_TO_ACTOR_KIND.get(command.role, "agent")
+    return Actor(
+        kind=kind,
+        client_id=command.client_id,
+        role=command.role,
+        capabilities=_normalize_capabilities(capabilities),
+        author=author,
+    )
+
+
+def actor_for_host_role(
+    role: ClientRole,
+    client_id: str,
+    *,
+    author: str | None = None,
+) -> Actor:
+    """Build the ``Actor`` matching a host adapter's ``ClientRole``."""
+    return Actor(
+        kind=_kind_for_role(role),
+        client_id=client_id,
+        role=role,
+        author=author,
+    )

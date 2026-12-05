@@ -39,9 +39,11 @@ from podcast_mcp.services.document import (
 )
 from podcast_mcp.services.document_sync.commands import (
     PROGRAMMATIC_COMMAND,
+    Actor,
     ClientRole,
     DocumentCommand,
     TrustedCommandContext,
+    actor_from_command,
 )
 from podcast_mcp.services.document_sync.errors import (
     DocumentSequenceConflictError,
@@ -753,6 +755,7 @@ class DocumentSyncService:
         audience: str = "host",
         trusted_context: TrustedCommandContext = PROGRAMMATIC_COMMAND,
         include_snapshot: bool = True,
+        actor: Actor | None = None,
     ) -> dict[str, Any]:
         """Apply ``command``; a disk-full, read-only or I/O failure raises ``ProjectWriteFailedError``."""
         try:
@@ -766,6 +769,7 @@ class DocumentSyncService:
                     audience=audience,
                     trusted_context=trusted_context,
                     include_snapshot=include_snapshot,
+                    actor=actor,
                 )
         except (OSError, sqlite3.OperationalError) as exc:
             if (failure := project_write_failed(exc)) is not None:
@@ -855,7 +859,17 @@ class DocumentSyncService:
         audience: str,
         trusted_context: TrustedCommandContext,
         include_snapshot: bool = True,
+        actor: Actor | None = None,
     ) -> dict[str, Any]:
+        resolved_actor = (
+            actor
+            if actor is not None
+            else actor_from_command(command, capabilities=capabilities, author=author)
+        )
+        if capabilities is None and resolved_actor.capabilities is not None:
+            capabilities = list(resolved_actor.capabilities)
+        if author is None and resolved_actor.author is not None:
+            author = resolved_actor.author
         if capabilities is not None:
             from podcast_mcp.services.document_sync.capabilities import (
                 authorize_document_command,
