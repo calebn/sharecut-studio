@@ -521,7 +521,9 @@ def test_each_tool_has_the_rate_kind_of_its_registry_row() -> None:
 
 
 def test_a_refusal_without_copy_stays_generic() -> None:
-    assert guest_message_for_code("job_running") == GENERIC_GUEST_MESSAGE
+    assert guest_message_for_code("unregistered_guest_code") == GENERIC_GUEST_MESSAGE
+    assert guest_message_for_code("job_running") != GENERIC_GUEST_MESSAGE
+    assert guest_message_for_code("job_running") != guest_message_for_code("job_not_found")
 
 
 @pytest.mark.parametrize("tool", sorted(ARGS))

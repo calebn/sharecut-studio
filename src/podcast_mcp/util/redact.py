@@ -48,16 +48,34 @@ _IPV6 = re.compile(
 )
 _HEX_RUN = re.compile(r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{32,}(?![0-9A-Fa-f])")
 _B64_RUN = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{32,}={1,2}(?![A-Za-z0-9+/=])")
+# Delimiter boundary before a relative/POSIX path token (start of string, whitespace, or common
+# message/JSON/shell delimiters). Fixed-width so every anchored branch scans in O(N) time.
+_PATH_BOUND = r"[\s'\"(\[=,:;<>{}]"
+_PATH_SEG_END = r"[\s'\")\].,;:>}]"
 _HOST_PATH = re.compile(
     r"[A-Za-z]:[\\/]"
     r"|\\"
     r"|[\\/](?i:Users|home)"
     r"|~[\w.-]*[\\/]"
-    r"|/"
+    # Bare ``/``, absolute POSIX paths (``/tmp/foo``, ``file:///...``), dot-relative paths
+    # (``./foo``, ``../bar``), or dot-hidden directories (``.git/config``, ``.ssh/config``);
+    # never inline prose slashes such as ``and/or``, ``24/7``, ``e.g./i.e.``.
+    rf"|(?:^|(?<={_PATH_BOUND}|/))(?:\.[A-Za-z0-9._-]*/|/)"
+    # Trailing slash on a path token (``exports/out/``, ``"exports/out/"``)
+    rf"|(?<![A-Za-z0-9._-])[A-Za-z0-9._-]+/(?=$|{_PATH_SEG_END})"
+    # Three-or-more-segment relative POSIX paths (``a/b/c``, ``"a/b/c"``), anchored for O(N) scan
+    rf"|(?:^|(?<={_PATH_BOUND}))[^\s/'\"(\[=,:;<>{{\}}\)\]]+(?:/[^\s/'\"(\[=,:;<>{{\}}\)\]]+){{2,}}"
+    # Relative or spaced slash-bearing path ending in a 1..10 char file extension (``raw/host.wav``, ``dir/a.c``)
+    r"|(?<![A-Za-z]\.)/\s*[^\s/'\"(\[=,:;<>{}\)\]]+\.[A-Za-z0-9]{1,10}(?![A-Za-z0-9.])"
+    # Two-segment relative path containing an underscore (``media/clip_1``, ``my_dir/file``);
+    # disjoint ``[^\s/_...]`` prefix guarantees O(N) scanning even on repeated underscores.
+    rf"|(?:^|(?<={_PATH_BOUND}))(?:[^\s/_'\"(\[=,:;<>{{\}}\)\]]*_[^\s/'\"(\[=,:;<>{{\}}\)\]]*/[^\s/'\"(\[=,:;<>{{\}}\)\]]+|[^\s/_'\"(\[=,:;<>{{\}}\)\]]+/[^\s/_'\"(\[=,:;<>{{\}}\)\]]*_[^\s/'\"(\[=,:;<>{{\}}\)\]]*)"
+    # Two-segment relative path rooted at a common OS, user, or project directory name
+    rf"|(?:^|(?<={_PATH_BOUND}))(?i:raw|exports|media|stems|artifacts|clips|tracks|segments|cache|tmp|var|etc|usr|home|users|opt|bin|lib|src|dir|folder|volumes|library|applications|system|private|mnt|srv|root|proc|dev|desktop|documents|downloads|podcasts|projects)/[^\s/'\"(\[=,:;<>{{\}}\)\]]+"
     r"|(?i:%(?:25)?2f|%(?:25)?5c)"
-    # separators NFKC leaves alone: division slash, fraction slash, big solidus, its reverse and
-    # the white-circle variant (U+29F5), set minus, box-drawing diagonals
-    "|[\u2215\u2044\u29f8\u29f9\u29f5\u2216\u2571\u2572]"
+    # separators NFKC leaves alone: division slash, fraction slash, big solidus, its reverse,
+    # the white-circle variant (U+29F5), set minus, box-drawing diagonals, and fullwidth solidus
+    "|[\u2215\u2044\u29f8\u29f9\u29f5\u2216\u2571\u2572\uff0f]"
 )
 # drive-relative candidate (``C:raw.wav``): one letter, a colon, a token. The token is checked in
 # ``_drive_relative_file`` (a letter in the stem, a known extension) so no pattern backtracks.
@@ -351,21 +369,29 @@ def mentions_host_path(text: str) -> bool:
     in prose (``Talkin' Shop`` ends at an apostrophe), so replacing the part that matched leaves
     folder-name fragments behind. Text bound for a share guest either has no path or is replaced
     whole (``CodedError.guest_message``, ``scrub_guest_progress_text``).
-    Detection conservatively matches slash- or backslash-separated prose and URLs, the lookalike
+    Detection matches Windows/home/UNC prefixes, bare ``/`` or leading ``/``/``./``/``../``
+    and dot-hidden directory paths (``.git/config``, ``.ssh/config``), trailing-slash tokens,
+    multi-segment (``a/b/c``), file-extension, underscore-bearing, and OS/user/project-directory-
+    rooted relative paths (including quoted or delimiter-wrapped forms), URLs, lookalike
     separators (fullwidth, division and fraction slashes and the like), their percent-encodings
-    (up to four layers), and a drive-relative file such as ``C:raw.wav`` (one letter, a colon, a
-    stem with a letter, a known file extension; a one-letter label such as ``Take A:mix.wav`` is
-    withheld too). The text is normalized (NFKC, unquote) for the match only; the caller still
-    replaces the whole text. Bare filenames without a path prefix remain allowed.
+    (up to four layers), and a drive-relative file such as ``C:raw.wav`` (one letter, a colon,
+    a stem with a letter, a known file extension; a one-letter label such as ``Take A:mix.wav``
+    is withheld too), while leaving harmless inline slash tokens such as ``and/or``, ``24/7``,
+    ``yes/no``, ``10/10``, ``w/o``, and ``host/guest`` alone. The text is normalized (NFKC,
+    unquote) for the match only; the caller still replaces the whole text. Bare filenames without
+    a path prefix remain allowed.
 
     Residual (also in ``docs/contributing.md``): drive-relative names with an unknown extension,
     a digit-only stem, no extension or a space (``D:Podcasts``, ``C:1.wav``, ``D:01 raw.wav``),
-    a path spelled through more than four encoding layers, and a separator-less folder name are
-    not detected.
+    unmarked two-segment ``folder/leaf`` relative paths with no extension, no underscore, and an
+    unlisted root, a path spelled through more than four encoding layers, and a separator-less
+    folder name are not detected.
     """
     forms = [text]
     folded = text
     for _ in range(_DECODE_ROUNDS):
-        folded = normalize("NFKC", unquote(normalize("NFKC", folded)))
+        unquoted = unquote(normalize("NFKC", folded))
+        forms.append(unquoted)
+        folded = normalize("NFKC", unquoted)
         forms.append(folded)
     return any(_HOST_PATH.search(f) is not None or _drive_relative_file(f) for f in forms)

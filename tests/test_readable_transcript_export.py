@@ -7,7 +7,6 @@ import pytest
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.transcript_search import ensure_combined_transcript
 from podcast_mcp.export.transcript import ReadableTranscriptTimingError
-from podcast_mcp.gui.schemas import GuestTranscriptExportRequest
 from podcast_mcp.models import (
     Clip,
     CombinedTranscript,
@@ -22,6 +21,7 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.models.clip_timing import ClipTiming, QuietSpan, TimingStep
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration.guest_requests import GuestTranscriptExportRequest
 from podcast_mcp.services.document import TranscriptService
 from podcast_mcp.services.document.export_files import ExportFilesService
 from podcast_mcp.util.coded_error import CodedFileNotFoundError

@@ -1135,9 +1135,9 @@ def test_guest_render_preview_disabled_by_default(
     denied = client.post(f"/api/review/{edit_tok}/daw/render-preview")
     assert denied.status_code == 403
     assert denied.json() == {
-        "detail": "This action isn't available on this link. Ask the host to update its access."
+        "detail": "Heavy rendering on shared links is turned off on this host. Ask the host to enable it."
     }
-    assert denied.headers["x-sharecut-error-code"] == "share_capability_required"
+    assert denied.headers["x-sharecut-error-code"] == "guest_render_disabled"
 
 
 def test_guest_render_preview_returns_before_render_finishes(

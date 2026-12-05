@@ -27,13 +27,13 @@ def test_disabled_guest_render_projects_safe_http_refusal(monkeypatch):
     assert projected.status_code == 403
     assert (
         projected.detail
-        == "This action isn't available on this link. Ask the host to update its access."
+        == "Heavy rendering on shared links is turned off on this host. Ask the host to enable it."
     )
-    assert projected.headers == {"X-Sharecut-Error-Code": "share_capability_required"}
+    assert projected.headers == {"X-Sharecut-Error-Code": "guest_render_disabled"}
     assert tool_refusal(failure.value) == ToolRefusal(
         "Guest render_preview is disabled. Set PODCAST_GUEST_RENDER=1 on the host "
         "to allow edit/mcp shares to rebuild stems/premix.",
-        "share_capability_required",
+        "guest_render_disabled",
     )
 
 

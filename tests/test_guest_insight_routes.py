@@ -11,7 +11,6 @@ from pydantic import ValidationError
 
 from guest_helpers import call_tool, mcp_ok
 from podcast_mcp.edits import edit_impact_report
-from podcast_mcp.gui.schemas import GuestEditImpactRequest, GuestRequest, GuestSocialClipsRequest
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import (
     AppliedEditRecord,
@@ -23,6 +22,11 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.guest_insight_ops import GUEST_LIST_MAX, WITHHELD
+from podcast_mcp.services.collaboration.guest_requests import (
+    GuestEditImpactRequest,
+    GuestRequest,
+    GuestSocialClipsRequest,
+)
 from podcast_mcp.services.collaboration.guest_routes import GUEST_OWNER_ROUTES
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.share import ShareService

@@ -16,13 +16,13 @@ from guest_helpers import raising, seed_transcript_project, share_id, sidecar
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE, TranscriptRefineRequiredError
 from podcast_mcp.edits.transcript_timing import TranscriptTimingChangedError
 from podcast_mcp.export.transcript import TRANSCRIPT_FORMATS
-from podcast_mcp.gui.schemas import GuestTranscriptExportRequest
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import (
     load_project,
     save_project,
 )
 from podcast_mcp.services.collaboration import guest_transcript_ops
+from podcast_mcp.services.collaboration.guest_requests import GuestTranscriptExportRequest
 from podcast_mcp.services.collaboration.guest_routes import GUEST_OWNER_ROUTES
 from podcast_mcp.services.collaboration.guest_transcript_ops import (
     GUEST_EXPORT_FILE_KEYS,

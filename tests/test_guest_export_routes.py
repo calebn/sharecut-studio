@@ -15,9 +15,9 @@ from fastapi.testclient import TestClient
 
 from guest_job_helpers import create_guest_job_app
 from podcast_mcp.export.audio import GUEST_EXPORT_FORMATS, M4A_AAC, ExportFormatSpec
-from podcast_mcp.gui.schemas import GuestExportRequest, GuestRequest
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration.guest_requests import GuestExportRequest, GuestRequest
 from podcast_mcp.services.collaboration.guest_routes import GUEST_OWNER_ROUTES
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.share import ShareService, lookup_share
@@ -31,7 +31,7 @@ from podcast_mcp.services.jobs import (
     Job,
     shared_job_manager,
 )
-from podcast_mcp.util.coded_error import GENERIC_GUEST_MESSAGE, guest_message_for_code
+from podcast_mcp.util.coded_error import guest_message_for_code
 from podcast_mcp.util.proxy_paths import is_allowed_local_gui_path
 
 OPS_LOGGER = "podcast_mcp.services.collaboration.guest_project_ops"
@@ -147,7 +147,8 @@ def test_the_start_needs_the_host_opt_in(world, monkeypatch) -> None:
 
     res = _start(world)
 
-    assert (res.status_code, res.headers[CODE]) == (403, "share_capability_required")
+    assert (res.status_code, res.headers[CODE]) == (403, "guest_render_disabled")
+    assert res.json() == {"detail": guest_message_for_code("guest_render_disabled")}
     assert world.calls == []
 
 
@@ -237,7 +238,7 @@ def test_a_second_start_while_a_job_runs_is_409_job_running(world) -> None:
     assert first.status_code == 202
     assert second.status_code == 409
     assert second.headers[CODE] == "job_running"
-    assert second.json() == {"detail": GENERIC_GUEST_MESSAGE}
+    assert second.json() == {"detail": guest_message_for_code("job_running")}
     assert str(world.ws.path.parent) not in second.text
 
 
@@ -251,7 +252,7 @@ def test_another_job_holding_the_slot_is_the_same_409(world, monkeypatch, kind) 
 
     assert time.monotonic() - began < 5
     assert (res.status_code, res.headers[CODE]) == (409, "job_running")
-    assert res.json() == {"detail": GENERIC_GUEST_MESSAGE}
+    assert res.json() == {"detail": guest_message_for_code("job_running")}
     assert job.id not in res.text
     assert world.calls == []
 
@@ -582,7 +583,7 @@ def test_an_export_holding_the_slot_refuses_an_editor_pipeline_run(
     res = world.client.post(f"/api/review/{world.tokens['editor']}/daw/pipeline/run", json={})
 
     assert (res.status_code, res.headers[CODE]) == (409, "job_running")
-    assert res.json() == {"detail": GENERIC_GUEST_MESSAGE}
+    assert res.json() == {"detail": guest_message_for_code("job_running")}
 
 
 def test_a_host_started_export_is_visible_and_cancellable_with_the_fixed_projection(

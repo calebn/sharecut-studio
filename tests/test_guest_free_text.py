@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from podcast_mcp.gui.schemas import (
+from podcast_mcp.services.collaboration.guest_requests import (
     GuestRefineDoneRequest,
     GuestRefineWaiveRequest,
     GuestVocabularyPutRequest,

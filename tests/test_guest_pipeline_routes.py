@@ -17,9 +17,9 @@ from guest_job_helpers import create_guest_job_app
 from model_pin_helpers import isolate_model_env
 from podcast_mcp.gui import job_events
 from podcast_mcp.gui.routes import sse_common
-from podcast_mcp.gui.schemas import STEP_NAMES, GuestPipelineRunRequest, GuestRequest
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration.guest_requests import GuestPipelineRunRequest, GuestRequest
 from podcast_mcp.services.collaboration.guest_routes import GUEST_OWNER_ROUTES
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.share import ShareService
@@ -30,8 +30,8 @@ from podcast_mcp.services.jobs import (
     guest_status_view,
 )
 from podcast_mcp.services.jobs.job import GUEST_JOB_VIEW, GuestJobView
-from podcast_mcp.services.pipeline import config_store
-from podcast_mcp.util.coded_error import GENERIC_GUEST_MESSAGE, guest_message_for_code
+from podcast_mcp.services.pipeline import STEP_NAMES, config_store
+from podcast_mcp.util.coded_error import guest_message_for_code
 
 CODE = "x-sharecut-error-code"
 RELAYED = {"x-sharecut-relayed": "1"}
@@ -676,7 +676,8 @@ def test_the_start_needs_the_host_opt_in(runner, monkeypatch) -> None:
 
     res = _run(runner)
 
-    assert (res.status_code, res.headers[CODE]) == (403, "share_capability_required")
+    assert (res.status_code, res.headers[CODE]) == (403, "guest_render_disabled")
+    assert res.json() == {"detail": guest_message_for_code("guest_render_disabled")}
     assert runner.calls == []
 
 
@@ -703,6 +704,9 @@ def test_the_editor_starts_a_run_and_gets_only_the_projection(runner) -> None:
         {"enabled_steps": ["ingest_tracks"]},
         {"overwrite_edited": True},
         {"skip_steps": ["ingest_tracks"] * (len(STEP_NAMES) + 1)},
+        {"from_step": "x" * 65},
+        {"only_step": "x" * 65},
+        {"skip_steps": ["x" * 65]},
     ],
 )
 def test_the_run_body_refuses_what_only_the_host_may_send(runner, field) -> None:
@@ -721,6 +725,13 @@ def test_the_run_body_models_only_the_run_choices() -> None:
         "force_transcribe",
         "retime_words",
     }
+    schema = GuestPipelineRunRequest.model_json_schema()
+    props = schema["properties"]
+    expected_steps = list(dict.fromkeys(STEP_NAMES))
+    expected_runnable = [s for s in expected_steps if s != "export_deliverables"]
+    assert props["from_step"]["anyOf"][0]["enum"] == expected_runnable
+    assert props["only_step"]["anyOf"][0]["enum"] == expected_runnable
+    assert props["skip_steps"]["anyOf"][0]["items"]["enum"] == expected_steps
 
 
 @pytest.mark.parametrize(
@@ -876,7 +887,7 @@ def test_a_second_start_while_a_job_runs_is_409_job_running(runner) -> None:
     assert first.status_code == 202
     assert second.status_code == 409
     assert second.headers[CODE] == "job_running"
-    assert second.json() == {"detail": GENERIC_GUEST_MESSAGE}
+    assert second.json() == {"detail": guest_message_for_code("job_running")}
     assert str(runner.ws.path.parent) not in second.text
 
 
@@ -887,7 +898,7 @@ def test_a_host_job_holding_the_slot_is_the_same_409(runner, kind) -> None:
     res = _run(runner)
 
     assert (res.status_code, res.headers[CODE]) == (409, "job_running")
-    assert res.json() == {"detail": GENERIC_GUEST_MESSAGE}
+    assert res.json() == {"detail": guest_message_for_code("job_running")}
     assert job.id not in res.text
     assert runner.calls == []
 

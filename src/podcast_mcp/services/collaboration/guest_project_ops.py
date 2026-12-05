@@ -25,12 +25,12 @@ from podcast_mcp.services.jobs import (
 )
 from podcast_mcp.services.media import SpeakerService
 from podcast_mcp.services.pipeline import (
-    STEP_NAMES,
     WordAlignerMissingError,
+    check_steps,
     config_store,
     ensure_whisper_cached_for_run,
     ensure_word_aligner_for_run,
-    skip_steps_from_enabled,
+    resolve_skip_steps,
     transcribe_run_config,
 )
 from podcast_mcp.util.coded_error import CodedError, CodedValueError, guest_message_for_code
@@ -38,9 +38,6 @@ from podcast_mcp.util.model_missing import ModelMissing
 
 log = logging.getLogger(__name__)
 
-JOB_NOT_FOUND = "Job not found"
-STEP_NOT_SHARED = "That step is not available on a share link."
-RUN_ATTENDED = "The host set this project to attended runs; ask the host to start it."
 GUEST_BLOCKED_STEPS = frozenset({"export_deliverables"})
 GUEST_MOVE_LANE_SPAN_KEYS = (
     "from_lane",
@@ -76,14 +73,14 @@ def lookup_guest_job(
     """The share's job of one of *kinds*, else the shared 404."""
     job = guest_visible_job(jobs.get_job(job_id), ws.path, kinds)
     if job is None:
-        raise GuestRefusal(404, JOB_NOT_FOUND, code="job_not_found")
+        raise guest_refusal(404, "job_not_found")
     return job
 
 
 def guest_projected_job(job: Job, ws: ProjectWorkspace, kinds: frozenset[str]) -> dict[str, Any]:
     projected = guest_job_view(job, ws.path, kinds)
     if projected is None:
-        raise GuestRefusal(404, JOB_NOT_FOUND, code="job_not_found")
+        raise guest_refusal(404, "job_not_found")
     return {"job": projected}
 
 
@@ -92,7 +89,7 @@ def guest_cancel_job(
 ) -> dict[str, Any]:
     cancelled = jobs.cancel(job.id)
     if cancelled is None:
-        raise GuestRefusal(404, JOB_NOT_FOUND, code="job_not_found")
+        raise guest_refusal(404, "job_not_found")
     return guest_projected_job(cancelled, ws, kinds)
 
 
@@ -100,22 +97,6 @@ def guest_job_status_view(
     jobs: JobManager, ws: ProjectWorkspace, kinds: frozenset[str]
 ) -> dict[str, Any]:
     return dict(guest_status_view(jobs.status(), ws.path, kinds))
-
-
-def _check_steps(
-    from_step: str | None, only_step: str | None, skip_steps: list[str] | None
-) -> None:
-    if from_step and from_step not in STEP_NAMES:
-        raise GuestRefusal(
-            400, f"Unknown from_step: {from_step}", code="pipeline_from_step_unknown"
-        )
-    if only_step and only_step not in STEP_NAMES:
-        raise GuestRefusal(
-            400, f"Unknown only_step: {only_step}", code="pipeline_only_step_unknown"
-        )
-    bad = [s for s in skip_steps or [] if s not in STEP_NAMES]
-    if bad:
-        raise GuestRefusal(400, f"Unknown skip_steps: {bad}", code="pipeline_skip_steps_unknown")
 
 
 def guest_start_pipeline_run(
@@ -128,14 +109,16 @@ def guest_start_pipeline_run(
     force_transcribe: bool,
     retime_words: bool,
 ) -> dict[str, Any]:
-    _check_steps(from_step, only_step, skip_steps)
+    try:
+        check_steps(from_step, only_step, skip_steps)
+    except CodedValueError as exc:
+        raise guest_refusal(400, exc.code) from exc
     if {from_step, only_step} & GUEST_BLOCKED_STEPS:
-        raise GuestRefusal(400, STEP_NOT_SHARED, code="pipeline_step_not_shared")
+        raise guest_refusal(400, "pipeline_step_not_shared")
     working = config_store().get(ws.path, stage=False)
     if not working.unattended:
-        raise GuestRefusal(409, RUN_ATTENDED, code="pipeline_attended")
-    if skip_steps is None and working.enabled_steps is not None:
-        skip_steps = skip_steps_from_enabled(working.enabled_steps)
+        raise guest_refusal(409, "pipeline_attended")
+    skip_steps = resolve_skip_steps(skip_steps, working.enabled_steps)
     skip_steps = [*(skip_steps or []), *sorted(GUEST_BLOCKED_STEPS - set(skip_steps or []))]
     try:
         run_config = transcribe_run_config(

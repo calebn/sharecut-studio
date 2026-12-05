@@ -270,10 +270,46 @@ HOST_PATH_TEXTS = [
     "missing: a\u2571b",
     "missing: a\u2572b",
     "missing: d:Secret.MP3",
+    "/Users/host/ep",
+    "/tmp/foo",
+    "~/Desktop",
+    "./foo",
+    "../bar",
+    "a/b/c",
+    "raw/host.wav",
+    "exports/ep.mp3",
+    "dir/file.json",
+    "exports/out",
+    '"exports/out"',
+    "'exports/out'",
+    "(exports/out)",
+    "path=exports/out",
+    '"Users/host"',
+    "Volumes/SSD",
+    "Library/Caches",
+    "Applications/App",
+    "Desktop/episode",
+    "Documents/notes",
+    "Downloads/file",
+    "Podcasts/show",
+    "projects/studio",
+    ".git/config",
+    ".ssh/config",
+    ".aws/credentials",
+    ".config/podcast",
+    ".cache/whisper",
+    ".local/share",
+    "media/clip_1",
+    '"media/clip_1"',
+    "failed reading dir/file",
+    "exports/out/",
+    "/",
+    "dir/a.c",
+    r"C:\Users\host\ep.wav",
+    r"foo\bar",
 ]
 CONSERVATIVE_PATH_TEXTS = [
     "mode must be current/suggested/ab",
-    "1/2 of 3/4",
     "see https://example.com/a/b ok",
 ]
 PATH_FREE_TEXTS = [
@@ -298,6 +334,16 @@ PATH_FREE_TEXTS = [
     "Q:v1.2 notes",
     "a:b.c",
     "Grade A:4.0",
+    "and/or",
+    "24/7",
+    "yes/no",
+    "10/10",
+    "w/o",
+    "either/or",
+    "host/guest",
+    "use either/or option 24/7 with yes/no and 10/10 w/o errors",
+    "1/2 of 3/4",
+    "e.g./i.e.",
 ]
 
 
@@ -308,6 +354,7 @@ def test_mentions_host_path_finds_a_path_whatever_its_folders_hold(text: str) ->
 
 @pytest.mark.parametrize("text", CONSERVATIVE_PATH_TEXTS)
 def test_guest_message_conservatively_withholds_slash_bearing_prose(text: str) -> None:
+    assert mentions_host_path(text)
     assert (
         CodedError(text, code="invalid_state").guest_message()
         == "That didn't work; ask the host to check this episode."
@@ -1076,8 +1123,26 @@ def test_a_seven_digit_count_is_no_header() -> None:
         "a:" * 100000,
         "C:" + "1." * 100000,
         "C:a" + ".wav" * 50000,
+        "_" * 200000,
+        "word_" * 40000,
+        "." * 200000,
+        "a" * 200000 + "/b",
+        "a/b " * 50000,
     ],
-    ids=["letters", "dots", "percents", "percent-two", "colons", "digit-dots", "ext-run"],
+    ids=[
+        "letters",
+        "dots",
+        "percents",
+        "percent-two",
+        "colons",
+        "digit-dots",
+        "ext-run",
+        "underscores",
+        "word-underscores",
+        "dot-run",
+        "long-prefix-slash",
+        "two-seg-pairs",
+    ],
 )
 def test_mentions_host_path_is_linear_on_adversarial_text(text: str) -> None:
     started = time.perf_counter()

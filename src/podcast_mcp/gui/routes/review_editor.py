@@ -26,26 +26,24 @@ from podcast_mcp.gui.routes.export_files import (
 from podcast_mcp.gui.routes.guest_errors import guest_boundary
 from podcast_mcp.gui.routes.share_common import audio_slot, check_share_token, rate_limit_share
 from podcast_mcp.gui.routes.sse_common import guest_job_events_response
-from podcast_mcp.gui.schemas import (
+from podcast_mcp.gui.schemas import TranscriptRefineStatusView
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration import (
+    GUEST_OWNER_ROUTES,
     GuestEditImpactRequest,
     GuestExportRequest,
     GuestPipelineRunRequest,
     GuestRefineDoneRequest,
     GuestRefineWaiveRequest,
+    GuestRefusal,
     GuestReplacementPreviewRequest,
+    GuestRoute,
     GuestSocialClipsRequest,
     GuestSpeakerMoveLaneSpanRequest,
     GuestSpeakerSplitRequest,
     GuestTranscriptExportRequest,
     GuestVocabularyPutRequest,
     GuestWordTimingContextRequest,
-    TranscriptRefineStatusView,
-)
-from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.collaboration import (
-    GUEST_OWNER_ROUTES,
-    GuestRefusal,
-    GuestRoute,
     ShareSource,
     guest_cancel_job,
     guest_edit_impact_view,
@@ -96,9 +94,10 @@ def _share_scope(name: str) -> Callable[[str], tuple[dict[str, Any], ProjectWork
         check_share_token(token)
         rate_limit_share(token, row.rate_kind)
         with guest_boundary(log, "review request"):
+            scope = require_share_edit(token)
             if row.needs_guest_render:
                 require_guest_render()
-            return require_share_edit(token)
+            return scope
 
     return dependency
 

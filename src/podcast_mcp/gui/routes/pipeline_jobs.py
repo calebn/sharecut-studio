@@ -11,14 +11,16 @@ from fastapi import HTTPException
 from podcast_mcp.gui.routes.deps import bad_request_error, coded_exception_error, coded_http_error
 from podcast_mcp.services.jobs import Job, JobManager
 from podcast_mcp.services.pipeline import (
-    STEP_NAMES,
     OnnxOverrideUnsupportedError,
     ensure_whisper_cached_for_run,
     ensure_word_aligner_for_run,
     ensure_word_aligner_override_supported_for_run,
-    skip_steps_from_enabled,
     transcribe_run_config,
 )
+from podcast_mcp.services.pipeline import (
+    check_steps as validate_pipeline_steps,
+)
+from podcast_mcp.util.coded_error import CodedValueError
 
 NO_PIPELINE_JOB = "No pipeline job"
 
@@ -38,31 +40,10 @@ def cancel_job(jobs: JobManager, job_id: str | None, *, detail: str = NO_PIPELIN
 
 
 def check_steps(from_step: str | None, only_step: str | None, skip_steps: list[str] | None) -> None:
-    if from_step and from_step not in STEP_NAMES:
-        raise coded_http_error(
-            400, f"Unknown from_step: {from_step}", code="pipeline_from_step_unknown"
-        )
-    if only_step and only_step not in STEP_NAMES:
-        raise coded_http_error(
-            400, f"Unknown only_step: {only_step}", code="pipeline_only_step_unknown"
-        )
-    if skip_steps:
-        bad = [s for s in skip_steps if s not in STEP_NAMES]
-        if bad:
-            raise coded_http_error(
-                400, f"Unknown skip_steps: {bad}", code="pipeline_skip_steps_unknown"
-            )
-
-
-def resolve_skip_steps(
-    explicit: list[str] | None, *enabled_options: list[str] | None
-) -> list[str] | None:
-    if explicit is not None:
-        return explicit
-    for enabled in enabled_options:
-        if enabled is not None:
-            return skip_steps_from_enabled(enabled)
-    return None
+    try:
+        validate_pipeline_steps(from_step, only_step, skip_steps)
+    except CodedValueError as exc:
+        raise coded_http_error(400, str(exc), code=exc.code) from exc
 
 
 def owner_busy_error(exc: RuntimeError) -> HTTPException:

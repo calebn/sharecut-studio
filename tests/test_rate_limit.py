@@ -76,7 +76,7 @@ def test_concurrency_gate_decrement_and_zero_rate_bucket():
     detail = rate_limit_detail(
         RateLimitDecision(allowed=False, bucket="host_read", retry_after_sec=1.2)
     )
-    assert detail["bucket"] == "host_read"
+    assert detail["bucket"] == "read"
     assert detail["detail"] == "rate limit exceeded"
 
 
@@ -407,6 +407,10 @@ def test_host_mcp_mutate_429(minimal_project, sample_wav, tmp_workspace, monkeyp
     err = r2.json()["error"]
     assert err["code"] == -32029
     assert "rate limit" in err["message"].lower()
+    assert err["data"]["bucket"] == "mutate"
+    assert "(mutate)" in err["message"]
+    assert "host_mutate" not in r2.text
+    assert "host_read" not in r2.text
     reset_host_limiters_for_tests()
 
 
@@ -448,7 +452,9 @@ def test_host_review_and_mcp_info_read_429(minimal_project, sample_wav, tmp_work
     r2 = client.get(f"/api/review/{token}/daw/meta")
     assert r2.status_code == 429
     assert r2.headers.get("Retry-After")
-    assert r2.json()["detail"]["bucket"] == "host_read"
+    assert r2.json()["detail"]["bucket"] == "read"
+    assert "host_read" not in r2.text
+    assert "host_mutate" not in r2.text
 
     reset_host_limiters_for_tests(clock=lambda: 0.0)
     info1 = client.get(f"/mcp/{token}")
@@ -475,7 +481,7 @@ def test_ws_roster_request_allowed_throttles_per_key_and_honours_the_flag(
 
 
 _DENIED = RateLimitDecision(allowed=False, bucket="host_read", retry_after_sec=1.5)
-_DENIED_BODY = {"detail": "rate limit exceeded", "bucket": "host_read", "retry_after_sec": 1.5}
+_DENIED_BODY = {"detail": "rate limit exceeded", "bucket": "read", "retry_after_sec": 1.5}
 
 
 def test_host_http_routes_raise_429_with_the_detail_dict_and_retry_after(monkeypatch):
@@ -509,7 +515,7 @@ def test_a_full_guest_audio_gate_raises_429_and_the_slot_is_released(monkeypatch
     assert caught.value.status_code == 429
     assert caught.value.detail == {
         "detail": "rate limit exceeded",
-        "bucket": "host_audio_concurrent",
+        "bucket": "audio_concurrent",
         "retry_after_sec": 1.0,
     }
     assert caught.value.headers == {"Retry-After": "1", "X-Sharecut-Error-Code": "rate_limited"}
@@ -554,7 +560,7 @@ async def test_the_mcp_bridge_answers_a_throttled_rpc_with_429_json_rpc_and_retr
         "id": 7,
         "error": {
             "code": -32029,
-            "message": "rate limit exceeded (host_read); retry after 2s",
+            "message": "rate limit exceeded (read); retry after 2s",
             "data": _DENIED_BODY,
         },
     }

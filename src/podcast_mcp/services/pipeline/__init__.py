@@ -74,6 +74,10 @@ if TYPE_CHECKING:
         stale_stream_notices,
         validate_part_request,
     )
+    from podcast_mcp.services.pipeline.step_selection import (
+        check_steps,
+        resolve_skip_steps,
+    )
 
 __all__ = [
     "DEFAULT_WHISPER_MODEL",
@@ -99,6 +103,7 @@ __all__ = [
     "analyze_working_set",
     "asr_options_for",
     "build_config_payload",
+    "check_steps",
     "completed_variant_files",
     "component_status",
     "config_assignment_paths",
@@ -123,6 +128,7 @@ __all__ = [
     "reconcile_pending",
     "render_preview_result",
     "rerender_preview",
+    "resolve_skip_steps",
     "resolve_whisper_model",
     "run_bootstrap",
     "run_defaults_for",
@@ -172,6 +178,8 @@ _MODULE_BY_NAME = {
     "format_export_qc_lines": "service",
     "stale_stream_notices": "service",
     "validate_part_request": "service",
+    "check_steps": "step_selection",
+    "resolve_skip_steps": "step_selection",
     "render_preview_result": "preview",
     "rerender_preview": "preview",
     "reconcile_pending": "reconcile_background",

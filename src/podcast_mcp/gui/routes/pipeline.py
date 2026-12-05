@@ -19,7 +19,6 @@ from podcast_mcp.gui.routes.pipeline_jobs import (
     check_steps,
     find_job,
     owner_busy_error,
-    resolve_skip_steps,
     start_pipeline_job,
 )
 from podcast_mcp.gui.routes.sse_common import job_events_response
@@ -38,6 +37,7 @@ from podcast_mcp.services.pipeline import (
     build_config_payload,
     config_store,
     merge_pipeline_config,
+    resolve_skip_steps,
 )
 from podcast_mcp.util.coded_error import CodedValueError
 
