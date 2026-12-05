@@ -242,7 +242,10 @@ is the fix, enforced in copy review.
   Native `disabled` stays for a short wait the control itself caused, such as
   a boundary edit saving; the footer's play action is the exception, which
   stays `aria-disabled` while its preview prepares (no note then, the busy
-  label is the status). (Surface 1.)
+  label is the status). The Track Inspector’s Effects switches stay disabled
+  during a save. The Effects section keeps a shared visible wait note in view,
+  with one live accessible description for all affected switches until the
+  action settles. (Surface 1.)
 - **Mutually exclusive states get one contextual control.** Pause and
   Resume are one button that flips; never two buttons with one
   permanently disabled. (Surface 1.)

@@ -100,6 +100,39 @@
   align-items: center;
 }
 
+.sys-inspector-row[data-row="effect-wait"] {
+  min-block-size: 0;
+  position: sticky;
+  inset-block-end: 0;
+  background: var(--color-bg-overlay);
+}
+
+.sys-inspector-row[data-row="effect-wait"]:not(:has(.track-effect-wait)) {
+  margin-block-start: calc(-1 * var(--space-3));
+}
+
+.sys-inspector-row[data-row="effect-wait"] .sys-inspector-slot {
+  justify-content: flex-start;
+}
+
+.sys-inspector--takeover {
+  container: sys-inspector / inline-size;
+}
+
+@container sys-inspector (inline-size <= 13rem) {
+  .sys-inspector--takeover .sys-inspector-row[data-row^="fx-"] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+    overflow-wrap: anywhere;
+  }
+
+  .sys-inspector--takeover
+    .sys-inspector-row[data-row^="fx-"]
+    .sys-inspector-slot {
+    justify-content: flex-start;
+  }
+}
+
 @media (pointer: coarse) {
   .inspector
     dd

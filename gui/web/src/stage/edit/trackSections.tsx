@@ -18,7 +18,7 @@ import { TrackMuteSoloButtons } from "../../tracks/TrackMuteSoloButtons";
 import { TrackPlaybackMeter } from "../../tracks/TrackPlaybackMeter";
 import type { Selection, TrackView } from "../../types/project";
 import { Button, CommandButton } from "../../ui";
-import { BUSY_REASON } from "../../ui/disabledReason";
+import { BUSY_REASON, useDisabledReasonNote } from "../../ui/disabledReason";
 import {
   FADER_MAX_DB,
   FADER_MIN_DB,
@@ -102,6 +102,12 @@ export function useTrackSections(
   const track = project?.tracks.find((t) => t.id === trackId);
   const { busy, error, setError, run, saveMetaFields, saveSpeaker } =
     useTrackMetaMutation(trackId ?? "");
+  const busyReason = busy ? BUSY_REASON : undefined;
+  const effectWait = useDisabledReasonNote(
+    busyReason,
+    "sys-inspector-note track-effect-wait",
+    true,
+  );
   useEffect(() => {
     setError(null);
   }, [track?.id, track?.speaker, setError]);
@@ -130,7 +136,6 @@ export function useTrackSections(
   const mayIngest = canIngestMedia(projectPath, guestMode, shareCapabilities);
   const hostCanSplit = canManageProjects(projectPath);
   const splitBlocker = splitSpeakersBlocker(track, hostCanSplit);
-  const busyReason = busy ? BUSY_REASON : undefined;
   const bedBlocker = roomToneBedBlocker(
     track,
     hostCanSplit,
@@ -349,51 +354,57 @@ export function useTrackSections(
           {
             id: "effects",
             title: "Effects",
-            rows: effects.map((e, i) => {
-              const bypassed = Boolean(e.bypass);
-              return {
-                id: `fx-${i}`,
-                label: e.effect,
-                control: (
-                  <div>
-                    <p className="sys-inspector-note">
-                      {formatEffectParams(e.params, e.effect) ||
-                        "Default settings"}
-                    </p>
-                    {e.warning ? (
-                      <p className="sys-inspector-note" role="status">
-                        {e.warning}
+            rows: [
+              ...effects.map((e, i) => {
+                const bypassed = Boolean(e.bypass);
+                return {
+                  id: `fx-${i}`,
+                  label: e.effect,
+                  control: (
+                    <div>
+                      <p className="sys-inspector-note">
+                        {formatEffectParams(e.params, e.effect) ||
+                          "Default settings"}
                       </p>
-                    ) : null}
-                    {editable ? (
-                      <label className="track-sheet-switch">
-                        <input
-                          type="checkbox"
-                          role="switch"
-                          className="sys-adv-switch"
-                          checked={!bypassed}
-                          aria-checked={!bypassed}
-                          disabled={busy}
-                          aria-label={e.effect}
-                          onChange={(ev) =>
-                            void run(() =>
-                              setEffectBypass(
-                                projectPath,
-                                track.id,
-                                i,
-                                !ev.target.checked,
-                              ),
-                            )
-                          }
-                        />
-                      </label>
-                    ) : (
-                      <span>{bypassed ? "off" : "on"}</span>
-                    )}
-                  </div>
-                ),
-              };
-            }),
+                      {e.warning ? (
+                        <p className="sys-inspector-note" role="status">
+                          {e.warning}
+                        </p>
+                      ) : null}
+                      {editable ? (
+                        <label className="track-sheet-switch">
+                          <input
+                            type="checkbox"
+                            role="switch"
+                            className="sys-adv-switch"
+                            checked={!bypassed}
+                            aria-checked={!bypassed}
+                            disabled={busy}
+                            {...effectWait.describedBy}
+                            aria-label={e.effect}
+                            onChange={(ev) =>
+                              void run(() =>
+                                setEffectBypass(
+                                  projectPath,
+                                  track.id,
+                                  i,
+                                  !ev.target.checked,
+                                ),
+                              )
+                            }
+                          />
+                        </label>
+                      ) : (
+                        <span>{bypassed ? "off" : "on"}</span>
+                      )}
+                    </div>
+                  ),
+                };
+              }),
+              ...(editable
+                ? [{ id: "effect-wait", control: effectWait.note }]
+                : []),
+            ],
           },
         ]
       : []),
