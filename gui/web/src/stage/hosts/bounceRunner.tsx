@@ -35,6 +35,7 @@ import {
   notDownloadedLine,
 } from "../../utils/apiError";
 import { jobResultPaths } from "../../utils/pipeline";
+import { toastCopy } from "../../utils/toastCatalog";
 import { bounceResultAction, fileIdsOf } from "./bounceResultAction";
 import { type BounceRun, BounceRunContext, IDLE } from "./bounceRunnerContext";
 import { hostFileAccess } from "./useDeliverFiles";
@@ -171,9 +172,10 @@ export function BounceRunnerProvider({ children }: { children: ReactNode }) {
               });
             }
           } else if (!(err instanceof JobCancelledError) && !started) {
-            announceStatus(`Export failed. ${errorMessage(err)}`, {
-              tone: "error",
-            });
+            announceStatus(
+              toastCopy("deliver.exportFailed", errorMessage(err)),
+              { tone: "error" },
+            );
           }
         } finally {
           scope.dispose();
@@ -241,9 +243,10 @@ export function BounceRunnerProvider({ children }: { children: ReactNode }) {
         runRef.current = back;
         setRun(back);
       }
-      announceStatus(`Couldn't cancel the export. ${errorMessage(err)}`, {
-        tone: "error",
-      });
+      announceStatus(
+        toastCopy("deliver.cancelExportFailed", errorMessage(err)),
+        { tone: "error" },
+      );
     }
     return { status: "ok" };
   }, [announceStatus]);

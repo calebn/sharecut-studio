@@ -42,6 +42,7 @@ import type { LoudnessId } from "../../types/pipeline";
 import type { HistoryEntryId } from "../../types/project";
 import { useCommand } from "../../ui/useCommand";
 import { shownTitle } from "../../utils/clipTitle";
+import { toastCopy } from "../../utils/toastCatalog";
 import { mediaSignature } from "../../waveform/mediaRef";
 import { ListenLinkRow } from "../frame/invite/ListenLinkRow";
 import { useStageScroll } from "../useStageScroll";
@@ -449,7 +450,9 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
     if (
       !canApplyPass12(daw.projectPath, daw.guestMode, daw.shareCapabilities)
     ) {
-      daw.announceStatus("Undo needs Editor access", { tone: "error" });
+      daw.announceStatus(toastCopy("deliver.undoNeedsEditor"), {
+        tone: "error",
+      });
       return;
     }
     sendDeliverEdit(projectPath, async (path) => {

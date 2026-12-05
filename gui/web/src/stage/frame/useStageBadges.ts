@@ -19,6 +19,7 @@ import type { RecordBadge, StageBadge } from "../../system/StageBadgeViews";
 import type { PipelineJobSnapshot } from "../../types/pipeline";
 import type { StageId } from "../../types/stage";
 import { isPipelineKindJob, isPipelineSlotBusy } from "../../utils/pipeline";
+import { toastCopy } from "../../utils/toastCatalog";
 import { recordBadge } from "./recordBadge";
 import { useDeliverBadge } from "./useDeliverBadge";
 
@@ -95,7 +96,7 @@ export function useStageBadges(): Partial<Record<StageId, StageBadge>> {
   const micLostAway = !onRecord && micLost;
   useEffect(() => {
     if (micLostAway) {
-      announceStatus("Your mic stopped. Open Record to reconnect it.");
+      announceStatus(toastCopy("record.micStopped"));
     }
   }, [micLostAway, announceStatus]);
   const deliver = useDeliverBadge();

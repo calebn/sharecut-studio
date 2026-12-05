@@ -24,6 +24,7 @@ import type { ClipRow } from "../types/project";
 import { type RollPreview } from "../utils/clipEdgePreview";
 import { EMPTY_ARR } from "../utils/empty";
 import { rippleTrimOf } from "../utils/ripplePreview";
+import { toastCopy } from "../utils/toastCatalog";
 import { useStableCallback } from "../utils/useStableCallback";
 import {
   clipDrawsPieces,
@@ -159,7 +160,9 @@ export function ClipBlockLive({
     if (limited)
       useDawStore
         .getState()
-        .announceStatus(`${HIT_KINDS.clip.label} is at its limit`);
+        .announceStatus(
+          toastCopy("timeline.targetAtLimit", HIT_KINDS.clip.label),
+        );
   }, []);
   const cancelBodyDrag = useStableCallback(() => {
     const drag = bodyRef.current;

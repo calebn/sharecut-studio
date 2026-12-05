@@ -4,18 +4,9 @@ import * as t from "@babel/types";
 import { describe, expect, it } from "vitest";
 import { SRC_ROOT, srcRelative, walkTsFiles } from "../test/sourceFiles";
 import { isStoryOrTestFile } from "../test/storyGovernance";
-import baseline from "./toastCatalogBaseline.json";
 
 // Fast regex prefilter so Babel parses only files that reference `announceStatus`.
 const ANNOUNCE_STATUS_RE = /\bannounceStatus\b/;
-
-type BaselineFile = Readonly<{
-  api_version: number;
-  comment: string;
-  files: Readonly<Record<string, number>>;
-}>;
-
-const BASELINE: BaselineFile = baseline;
 
 function isExcluded(rel: string): boolean {
   return (
@@ -243,46 +234,16 @@ describe("toast catalog governance", () => {
     expect(scanned).not.toContain("utils/toastCatalog.test.ts");
   }, 15_000);
 
-  it("forbids new inline toast literals and regressions above toastCatalogBaseline.json", () => {
+  it("forbids inline toast literals in announceStatus across all non-test source files", () => {
     const { hitsByFile } = scanTree();
-    const regressions: string[] = [];
-
-    for (const [rel, hits] of [...hitsByFile.entries()].sort(([a], [b]) =>
-      a.localeCompare(b),
-    )) {
-      const allowed = BASELINE.files[rel] ?? 0;
-      if (hits.length > allowed) {
-        const lines = hits.map((h) => `    ${h.rel}:${h.line}: ${h.snippet}`);
-        regressions.push(
-          `  ${rel}: found ${hits.length} inline toast literal(s), baseline allows ${allowed}:\n${lines.join("\n")}`,
-        );
-      }
-    }
+    const violations = [...hitsByFile.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .flatMap(([, hits]) => hits)
+      .map((h) => `  ${h.rel}:${h.line}: ${h.snippet}`);
 
     expect(
-      regressions,
-      `New or increased inline toast literal(s) in announceStatus(...). Add keys to src/utils/toastCatalog.ts and call toastCopy(...) instead:\n${regressions.join("\n")}`,
-    ).toEqual([]);
-  });
-
-  it("tightens toastCatalogBaseline.json whenever inline toast literals are migrated", () => {
-    const { hitsByFile } = scanTree();
-    const stale: string[] = [];
-
-    for (const [rel, expected] of Object.entries(BASELINE.files).sort(
-      ([a], [b]) => a.localeCompare(b),
-    )) {
-      const actual = hitsByFile.get(rel)?.length ?? 0;
-      if (expected <= 0 || actual < expected) {
-        stale.push(
-          `  ${rel}: baseline has ${expected}, actual is ${actual} (update or remove entry)`,
-        );
-      }
-    }
-
-    expect(
-      stale,
-      `Stale entries in src/utils/toastCatalogBaseline.json — tighten the baseline counts to lock in progress:\n${stale.join("\n")}`,
+      violations,
+      `Inline toast literal(s) in announceStatus(...). Add keys to src/utils/toastCatalog.ts and call toastCopy(...) instead:\n${violations.join("\n")}`,
     ).toEqual([]);
   });
 });

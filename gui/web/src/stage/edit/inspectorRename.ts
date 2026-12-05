@@ -3,6 +3,7 @@ import { canIngestMedia } from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
 import type { ProjectView, Selection } from "../../types/project";
 import { errorMessage } from "../../utils/apiError";
+import { toastCopy } from "../../utils/toastCatalog";
 
 type Rename = (name: string) => void;
 
@@ -20,9 +21,10 @@ function renameTrack(
     void sendTrackMeta(selection.trackId, { label: name }).catch((error) => {
       useDawStore
         .getState()
-        .announceStatus(`Could not rename the track: ${errorMessage(error)}`, {
-          tone: "error",
-        });
+        .announceStatus(
+          toastCopy("prepare.renameTrackFailed", errorMessage(error)),
+          { tone: "error" },
+        );
     });
   };
 }

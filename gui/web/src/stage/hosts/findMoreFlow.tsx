@@ -17,6 +17,7 @@ import {
   notDownloadedLine,
   TRANSCRIPT_REFINE_PLAIN,
 } from "../../utils/apiError";
+import { toastCopy } from "../../utils/toastCatalog";
 import {
   type FindMoreFlow,
   type FindMoreRequest,
@@ -51,7 +52,7 @@ export function FindMoreFlowProvider({ children }: { children: ReactNode }) {
       if (!ownsRequest(request)) return;
       setRun({ path, jobId: started.id, error: null });
       if (useDawStore.getState().projectPath === path) {
-        store.announceStatus("Finding more suggestions…");
+        store.announceStatus(toastCopy("review.findingMore"));
       }
     } catch (error) {
       if (!ownsRequest(request)) return;
@@ -62,7 +63,7 @@ export function FindMoreFlowProvider({ children }: { children: ReactNode }) {
           ? TRANSCRIPT_REFINE_PLAIN
           : errorMessage(error);
       setRun({ path, jobId: null, error: refused, gated });
-      store.announceStatus("Could not find more suggestions.", {
+      store.announceStatus(toastCopy("review.findMoreFailed"), {
         tone: "error",
       });
     }

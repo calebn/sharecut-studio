@@ -5,6 +5,7 @@ import { GHOST_CLICK_MS } from "../../hooks/gestureConstants";
 import { listenForDragInterrupt } from "../../hooks/useInterruptCancel";
 import { useDawStore } from "../../state/dawStore";
 import type { ProjectView } from "../../types/project";
+import { toastCopy } from "../../utils/toastCatalog";
 import type { HitPoint } from "../hitCandidates";
 import { ARMED_ATTR, type PrecisionHandoff } from "../hitRouting";
 import { clipEdgeOf, HIT_KINDS, isHitKind } from "../inputContract";
@@ -215,8 +216,12 @@ function dispatch(s: Session, event: PrecisionEvent) {
       .getState()
       .announceStatus(
         st.stop.kind === "boundary"
-          ? `${st.target.name} stopped at ${st.stop.boundary.label}`
-          : `${st.target.name} is at its limit`,
+          ? toastCopy(
+              "timeline.targetStoppedAt",
+              st.target.name,
+              st.stop.boundary.label,
+            )
+          : toastCopy("timeline.targetAtLimit", st.target.name),
         { gesture: true },
       );
   }
@@ -240,7 +245,9 @@ function end(s: Session, event: "commit" | "cancel") {
   } else {
     s.driver.cancel();
     if (st.phase === "cancelled") {
-      store.announceStatus(`${st.target.name} not changed`);
+      store.announceStatus(
+        toastCopy("timeline.targetNotChanged", st.target.name),
+      );
     }
   }
 }
@@ -407,9 +414,10 @@ function arm(element: Element, down: PointerEvent): boolean {
   store.setTimelineDragging(true);
   dispatch(s, { type: "arm", variant, target, origin: nudge.value });
   dispatch(s, { type: "enter", pxPerSec: store.zoomPxPerSec });
-  store.announceStatus(`${target.name} armed: ${HINTS[variant]}`, {
-    gesture: true,
-  });
+  store.announceStatus(
+    toastCopy("timeline.targetArmed", target.name, HINTS[variant]),
+    { gesture: true },
+  );
   vibrate();
   return true;
 }

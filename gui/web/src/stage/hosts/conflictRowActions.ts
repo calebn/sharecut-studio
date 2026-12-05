@@ -16,6 +16,7 @@ import type { OfflineConflict } from "../../services/offlineQueue/offlineStore";
 import { hasShareCapability } from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
 import { formatTimeShort } from "../../utils/time";
+import { toastCopy } from "../../utils/toastCatalog";
 
 const HEAR_PAD_SEC = 2;
 
@@ -101,9 +102,11 @@ export function conflictRowActions(projectPath: string): Actions {
         if (!found) return;
         const at = formatTimeShort(found.suggestion.startSec);
         if (await dismissOneConflict(projectPath, found.conflict)) {
-          useDawStore.getState().announceStatus(`Dropped your cut at ${at}`);
+          useDawStore
+            .getState()
+            .announceStatus(toastCopy("review.droppedCut", at));
         } else {
-          tell("Could not drop your cut. Try again.");
+          tell(toastCopy("review.dropCutFailed"));
         }
       }),
     onSuggestAgain: (row) =>

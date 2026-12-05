@@ -23,8 +23,12 @@ export const TOAST_COPY = {
   "clipBleed.restoreUnconfirmed":
     "Restore could not be confirmed. Refresh regions to check the saved choice.",
   "clipBleed.restoreUndone": "Restore choice undone",
+  "deliver.cancelExportFailed": (detail: string) =>
+    `Couldn't cancel the export. ${detail}`,
   "deliver.copyFailed": (what: string) =>
     `Could not copy ${what}. Select it and copy by hand.`,
+  "deliver.exportFailed": (detail: string) => `Export failed. ${detail}`,
+  "deliver.undoNeedsEditor": "Undo needs Editor access",
   "ducking.lowering": "Lowering music under speech...",
   "ducking.queued":
     "Studio is out of reach. Ducking is queued and will try to apply when it is back.",
@@ -40,6 +44,7 @@ export const TOAST_COPY = {
   "edit.pasted": (atFormatted?: string | null) =>
     `Pasted at ${atFormatted ?? "playhead"} (same track)`,
   "edit.recordRemoved": (noun: string) => `${noun} removed`,
+  "edit.returnToPinned": (label: string) => `${label} to return to it`,
   "edit.seamRestored": (removedSec: number, trackCount: number) => {
     const length = removedSec > 0 ? `${removedSec.toFixed(1)} s` : "cut";
     return trackCount > 1
@@ -57,6 +62,8 @@ export const TOAST_COPY = {
     `Envelope point added at ${formattedTime}`,
   "envelope.pointChanged": "Envelope point changed",
   "envelope.pointRemoved": "Envelope point removed",
+  "feedback.redoStale":
+    "Can't redo: the project changed since. Nothing was redone.",
   "feedback.reopenCheckError": (detail: string) =>
     `The transcript check could not be reopened: ${detail}`,
   "feedback.reopenCheckFailed": "The transcript check could not be reopened.",
@@ -106,6 +113,8 @@ export const TOAST_COPY = {
   "models.removeFailed": (name: string, detail: string) =>
     `Couldn't remove ${name}. ${detail}`,
   "models.removed": (name: string) => `${name} removed.`,
+  "palette.shortcutConflict": (key: string, label: string) =>
+    `${key} is already ${label}`,
   "pending.appliedFallback": "Applied the suggestion",
   "pending.nothingApplied": "Nothing was applied",
   "pending.savedOffline": "Saved. It sends when you reconnect.",
@@ -123,6 +132,8 @@ export const TOAST_COPY = {
     "Another job is running. Processing starts when it finishes.",
   "prepare.loadVocabularyFailed": (detail: string) =>
     `Could not load names and terms: ${detail}`,
+  "prepare.renameTrackFailed": (detail: string) =>
+    `Could not rename the track: ${detail}`,
   "prepare.saveCleanupFailed": (detail: string) =>
     `Could not save Cleanup: ${detail}`,
   "prepare.saveSettingsFailed": (detail: string) => `Could not save: ${detail}`,
@@ -138,6 +149,7 @@ export const TOAST_COPY = {
   "project.trackReordered": "Reordered track",
   "range.applied": (action: string) =>
     `Range ${action} applied. Use Undo to restore it.`,
+  "range.noAudioOnTracks": "No audio on those tracks in this range",
   "range.roomToneFilled": (
     filled: number,
     detail?: {
@@ -161,12 +173,66 @@ export const TOAST_COPY = {
   "range.roomToneQueued": "Room tone fill queued. Reconnect to send it.",
   "range.suggestionQueued": "Range suggestion queued. Reconnect to send it.",
   "range.suggestionSent": "Range suggestion sent for host review",
+  "record.changeTrackFailed": (reason: string) =>
+    `Could not change the track: ${reason}`,
+  "record.micStopped": "Your mic stopped. Open Record to reconnect it.",
+  "record.placeRecordingFailed": (name: string, reason: string) =>
+    `Could not place ${name}'s recording: ${reason}`,
+  "record.placedRecording": (name: string) =>
+    `Placed ${name}'s recording on the timeline.`,
+  "record.placedRecordingAdded": (name: string) =>
+    `Added ${name}'s recording alongside the timeline.`,
+  "record.placedRecordingReplaced": (name: string) =>
+    `Replaced ${name}'s partial audio on the timeline.`,
+  "record.recoveryLinkCopied": (name: string) =>
+    `Recovery link copied for ${name}.`,
+  "record.recoveryLinkCopyBlocked": (name: string) =>
+    `Recovery link ready for ${name}, but copying was blocked. Copy it from the card.`,
+  "record.recoveryLinkCreateFailed": (name: string, reason: string) =>
+    `Could not create a recovery link for ${name}: ${reason}`,
+  "record.recoveryLinkRevokeFailed": (name: string, reason: string) =>
+    `Could not revoke the recovery link for ${name}: ${reason}`,
+  "record.recoveryLinkRevoked": (name: string) =>
+    `Recovery link revoked for ${name}.`,
+  "record.renameSessionFailed": (reason: string) =>
+    `Could not rename the session: ${reason}`,
+  "record.takeNotOnTimeline": "That take is not on the timeline yet.",
+  "review.dropCutFailed": "Could not drop your cut. Try again.",
+  "review.droppedCut": (at: string) => `Dropped your cut at ${at}`,
+  "review.findMoreFailed": "Could not find more suggestions.",
+  "review.findingMore": "Finding more suggestions…",
+  "review.sendingInProgress": "Sending is in progress. Try again in a moment.",
+  "review.wordNotOnTimeline": "This word is not on the timeline.",
   "roomTone.cut": (label: string) => `Cut room tone from ${label}`,
   "roomTone.cutting": (label: string) => `Cutting room tone from ${label}…`,
   "roomTone.removed": (label: string) => `Removed room tone from ${label}`,
   "roomTone.removing": (label: string) => `Removing room tone from ${label}…`,
+  "script.cutAllNotApplied": "Nothing was cut. The edit was not applied.",
+  "script.cutAllQueued": "Cut all queued. Still sending.",
+  "script.cutAllSuggested":
+    "Cut all was suggested for review. Nothing was cut yet.",
+  "script.cutAllSuggestionQueued":
+    "Cut all queued as a suggestion for host review. Reconnect to send it.",
+  "script.replaceQueued": "Replace queued. Still sending.",
+  "script.replacedAll": "Replaced the matching words",
+  "script.replacedOne": "Replaced 1",
+  "script.textFixed": (text: string) => `Text fixed: ${text}`,
   "speaker.movedRange": (label: string) =>
     `Moved the range to ${label}. Use Undo to restore it.`,
+  "timeline.chooseTrack": "Choose at least one track",
+  "timeline.edgeSaved": (noun: string) => `${noun} saved`,
+  "timeline.rangeSelected": (startSec: number, endSec: number) =>
+    `Range ${startSec.toFixed(2)}–${endSec.toFixed(2)} s selected`,
+  "timeline.targetArmed": (target: string, hint: string) =>
+    `${target} armed: ${hint}`,
+  "timeline.targetAtLimit": (target: string) => `${target} is at its limit`,
+  "timeline.targetNotChanged": (target: string) => `${target} not changed`,
+  "timeline.targetNotSaved": (target: string, detail: string) =>
+    `${target} not saved: ${detail}`,
+  "timeline.targetStoppedAt": (target: string, boundary: string) =>
+    `${target} stopped at ${boundary}`,
+  "timeline.touchArmed": (target: string, hint: string) =>
+    `${target} armed: ${hint}, lift to finish`,
   "trackMeta.queued": "Track metadata change queued. Still sending.",
   "transcript.ignored": (ignored: boolean, suffix: string = "") =>
     `${ignored ? "Ignored selection" : "Restored selection"}${suffix}`,

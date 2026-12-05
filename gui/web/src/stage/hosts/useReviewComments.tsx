@@ -60,6 +60,7 @@ import {
   sessionDisplayName,
 } from "../../utils/commentAuthor";
 import { plural } from "../../utils/format";
+import { toastCopy } from "../../utils/toastCatalog";
 import { useStableCallback } from "../../utils/useStableCallback";
 import { ActionItemsField } from "./ActionItemsField";
 import { filledActions } from "./actionItems";
@@ -349,7 +350,7 @@ export function useReviewComments(guest: boolean) {
     if (removed === null) {
       useDawStore
         .getState()
-        .announceStatus("Sending is in progress. Try again in a moment.");
+        .announceStatus(toastCopy("review.sendingInProgress"));
       return;
     }
     if (removed.length === 0) return;

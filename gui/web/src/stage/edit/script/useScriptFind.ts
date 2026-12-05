@@ -18,6 +18,7 @@ import {
 } from "../../../stages/edit/findMatches";
 import { useDawStore } from "../../../state/dawStore";
 import type { FindHit } from "../../../system/scriptPieces";
+import { toastCopy } from "../../../utils/toastCatalog";
 import { useStableCallback } from "../../../utils/useStableCallback";
 import { cutHits } from "./cutHits";
 import type { ScriptModel } from "./scriptModel";
@@ -261,10 +262,12 @@ export function useScriptFind(
       if (result.queued) {
         pendingAdvance.current = null;
         replaceBusy.current = false;
-        announceStatus("Replace queued. Still sending.");
+        announceStatus(toastCopy("script.replaceQueued"));
         return;
       }
-      announceStatus("Replaced 1", { undo: replyHistoryHead(result) });
+      announceStatus(toastCopy("script.replacedOne"), {
+        undo: replyHistoryHead(result),
+      });
     } catch (error) {
       pendingAdvance.current = null;
       replaceBusy.current = false;
@@ -288,9 +291,7 @@ export function useScriptFind(
     );
     // The result may be queued, with no count to give, so the toast carries none.
     announceStatus(
-      result.queued
-        ? "Replace queued. Still sending."
-        : "Replaced the matching words",
+      toastCopy(result.queued ? "script.replaceQueued" : "script.replacedAll"),
     );
     return replacementChanges(model.turns, matches, replaceText).length;
   };

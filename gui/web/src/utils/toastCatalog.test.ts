@@ -16,6 +16,52 @@ describe("toastCatalog", () => {
     expect(toastCopy("prepare.dropNonAudioOnCard")).toBe(
       "Only audio files can replace a track.",
     );
+    expect(toastCopy("deliver.undoNeedsEditor")).toBe(
+      "Undo needs Editor access",
+    );
+    expect(toastCopy("feedback.redoStale")).toBe(
+      "Can't redo: the project changed since. Nothing was redone.",
+    );
+    expect(toastCopy("range.noAudioOnTracks")).toBe(
+      "No audio on those tracks in this range",
+    );
+    expect(toastCopy("record.micStopped")).toBe(
+      "Your mic stopped. Open Record to reconnect it.",
+    );
+    expect(toastCopy("record.takeNotOnTimeline")).toBe(
+      "That take is not on the timeline yet.",
+    );
+    expect(toastCopy("review.dropCutFailed")).toBe(
+      "Could not drop your cut. Try again.",
+    );
+    expect(toastCopy("review.findMoreFailed")).toBe(
+      "Could not find more suggestions.",
+    );
+    expect(toastCopy("review.findingMore")).toBe("Finding more suggestions…");
+    expect(toastCopy("review.sendingInProgress")).toBe(
+      "Sending is in progress. Try again in a moment.",
+    );
+    expect(toastCopy("review.wordNotOnTimeline")).toBe(
+      "This word is not on the timeline.",
+    );
+    expect(toastCopy("script.cutAllNotApplied")).toBe(
+      "Nothing was cut. The edit was not applied.",
+    );
+    expect(toastCopy("script.cutAllQueued")).toBe(
+      "Cut all queued. Still sending.",
+    );
+    expect(toastCopy("script.cutAllSuggested")).toBe(
+      "Cut all was suggested for review. Nothing was cut yet.",
+    );
+    expect(toastCopy("script.cutAllSuggestionQueued")).toBe(
+      "Cut all queued as a suggestion for host review. Reconnect to send it.",
+    );
+    expect(toastCopy("script.replaceQueued")).toBe(
+      "Replace queued. Still sending.",
+    );
+    expect(toastCopy("script.replacedAll")).toBe("Replaced the matching words");
+    expect(toastCopy("script.replacedOne")).toBe("Replaced 1");
+    expect(toastCopy("timeline.chooseTrack")).toBe("Choose at least one track");
   });
 
   it("formats parameterized builders with exact spacing and punctuation", () => {
@@ -108,6 +154,80 @@ describe("toastCatalog", () => {
     expect(toastCopy("view.trackHeight", 88)).toBe("Track height 88 px");
     expect(toastCopy("view.trackHeightMode", true)).toBe(
       "Tracks fit window height",
+    );
+    expect(toastCopy("deliver.cancelExportFailed", "Offline")).toBe(
+      "Couldn't cancel the export. Offline",
+    );
+    expect(toastCopy("deliver.exportFailed", "Disk full")).toBe(
+      "Export failed. Disk full",
+    );
+    expect(toastCopy("edit.returnToPinned", "Show edit")).toBe(
+      "Show edit to return to it",
+    );
+    expect(toastCopy("palette.shortcutConflict", "K", "Split")).toBe(
+      "K is already Split",
+    );
+    expect(toastCopy("prepare.renameTrackFailed", "nope")).toBe(
+      "Could not rename the track: nope",
+    );
+    expect(toastCopy("record.changeTrackFailed", "try again")).toBe(
+      "Could not change the track: try again",
+    );
+    expect(toastCopy("record.placeRecordingFailed", "Ava", "conflict")).toBe(
+      "Could not place Ava's recording: conflict",
+    );
+    expect(toastCopy("record.placedRecording", "Ava")).toBe(
+      "Placed Ava's recording on the timeline.",
+    );
+    expect(toastCopy("record.placedRecordingAdded", "Ava")).toBe(
+      "Added Ava's recording alongside the timeline.",
+    );
+    expect(toastCopy("record.placedRecordingReplaced", "Ava")).toBe(
+      "Replaced Ava's partial audio on the timeline.",
+    );
+    expect(toastCopy("record.recoveryLinkCopied", "Ava")).toBe(
+      "Recovery link copied for Ava.",
+    );
+    expect(toastCopy("record.recoveryLinkCopyBlocked", "Ava")).toBe(
+      "Recovery link ready for Ava, but copying was blocked. Copy it from the card.",
+    );
+    expect(toastCopy("record.recoveryLinkCreateFailed", "Ava", "offline")).toBe(
+      "Could not create a recovery link for Ava: offline",
+    );
+    expect(toastCopy("record.recoveryLinkRevokeFailed", "Ava", "offline")).toBe(
+      "Could not revoke the recovery link for Ava: offline",
+    );
+    expect(toastCopy("record.recoveryLinkRevoked", "Ava")).toBe(
+      "Recovery link revoked for Ava.",
+    );
+    expect(toastCopy("record.renameSessionFailed", "try again")).toBe(
+      "Could not rename the session: try again",
+    );
+    expect(toastCopy("review.droppedCut", "12:04")).toBe(
+      "Dropped your cut at 12:04",
+    );
+    expect(toastCopy("script.textFixed", "hello")).toBe("Text fixed: hello");
+    expect(toastCopy("timeline.edgeSaved", "Trim")).toBe("Trim saved");
+    expect(toastCopy("timeline.rangeSelected", 2, 3)).toBe(
+      "Range 2.00–3.00 s selected",
+    );
+    expect(toastCopy("timeline.targetArmed", "End", "drag")).toBe(
+      "End armed: drag",
+    );
+    expect(toastCopy("timeline.targetAtLimit", "Trim end")).toBe(
+      "Trim end is at its limit",
+    );
+    expect(toastCopy("timeline.targetNotChanged", "End")).toBe(
+      "End not changed",
+    );
+    expect(toastCopy("timeline.targetNotSaved", "End", "refused")).toBe(
+      "End not saved: refused",
+    );
+    expect(toastCopy("timeline.targetStoppedAt", "Trim end", "playhead")).toBe(
+      "Trim end stopped at playhead",
+    );
+    expect(toastCopy("timeline.touchArmed", "Clip", "drag to move it")).toBe(
+      "Clip armed: drag to move it, lift to finish",
     );
   });
 
