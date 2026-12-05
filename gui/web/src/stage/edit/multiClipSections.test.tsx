@@ -439,6 +439,77 @@ describe("several clips: fade shape", () => {
     expect(screen.getAllByText(reason)[0]).toBeVisible();
   });
 
+  it("names the temporary wait for every applicable field and curve", async () => {
+    let finish!: () => void;
+    vi.mocked(setClipsGain).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve(null);
+        }),
+    );
+    open();
+    const reason = "Wait for the current action to finish.";
+    const fields = screen.getAllByRole("spinbutton");
+    const shapes = [
+      ...within(group("Fade in shape")).getAllByRole("button"),
+      ...within(group("Fade out shape")).getAllByRole("button"),
+    ];
+    const region = screen
+      .getAllByRole("status")
+      .find((status) => !status.textContent)!;
+    expect(region).toBeInTheDocument();
+    await key("Gain", "ArrowUp");
+    expect(screen.getByText(reason)).toBeVisible();
+    expect(region).toHaveTextContent(reason);
+    for (const field of fields) {
+      expect(field).toHaveAttribute("aria-readonly", "true");
+      expect(field).toHaveAccessibleDescription(reason);
+    }
+    for (const shape of shapes) {
+      expect(shape).toBeDisabled();
+      expect(shape).toHaveAccessibleDescription(reason);
+    }
+    await key("Fade in", "ArrowUp");
+    expect(setClipsGain).toHaveBeenCalledTimes(1);
+    expect(setClipsFade).not.toHaveBeenCalled();
+    await act(async () => finish());
+    expect(region).toBeEmptyDOMElement();
+    for (const field of fields) {
+      expect(field).not.toHaveAttribute("aria-readonly", "true");
+      expect(field).toHaveAccessibleDescription("");
+    }
+    for (const shape of shapes) expect(shape).not.toBeDisabled();
+  });
+
+  it("keeps a permanently ignored edge's own reason during a gain save", async () => {
+    let finish!: () => void;
+    vi.mocked(setClipsGain).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve(null);
+        }),
+    );
+    open([
+      { ...first, join_left_clip_id: "c0", join_in_mode: "cut" },
+      { ...second, join_left_clip_id: "c1", join_in_mode: "cut" },
+    ]);
+    const field = screen.getByRole("spinbutton", { name: "Fade in" });
+    const shape = choice("Fade in shape", "S");
+    const reason =
+      "Shape ignored: every selected clip's join here is a cut or a crossfade";
+    expect(field).toHaveAttribute("aria-readonly", "true");
+    expect(shape).toHaveAccessibleDescription(reason);
+    await key("Gain", "ArrowUp");
+    expect(field).toHaveAccessibleDescription("");
+    expect(shape).toHaveAccessibleDescription(reason);
+    expect(
+      screen.getByRole("spinbutton", { name: "Gain" }),
+    ).toHaveAccessibleDescription("Wait for the current action to finish.");
+    await act(async () => finish());
+    expect(field).toHaveAttribute("aria-readonly", "true");
+    expect(shape).toHaveAccessibleDescription(reason);
+  });
+
   it("shows a Viewer the shapes as text", () => {
     open();
     act(() => {
