@@ -7,11 +7,12 @@ import contextlib
 import json
 import logging
 import threading
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from typing import Any
 
 from podcast_mcp.services.collaboration import scrub_guest_progress_text
 from podcast_mcp.services.remote_mcp.executor import run_guest_mcp_call
+from podcast_mcp.services.remote_mcp.results import JsonRpcResponse
 from podcast_mcp.util.progress import (
     NotificationProgress,
     mcp_progress_token,
@@ -121,7 +122,7 @@ class GuestMcpProgressContext(NotificationProgress):
         self.report_progress(self._current, self._total, message or self._label)
 
 
-def format_mcp_sse(payload: dict[str, Any]) -> str:
+def format_mcp_sse(payload: Mapping[str, Any]) -> str:
     """One Streamable HTTP ``message`` event wrapping a JSON-RPC object."""
     data = json.dumps(payload, default=str)
     return f"event: message\ndata: {data}\n\n"
@@ -142,7 +143,7 @@ async def iter_mcp_sse(token: str, body: dict[str, Any]) -> AsyncIterator[str]:
     sink = McpProgressSink(loop, queue)
     yield ": progress\n\n"
     fut = run_guest_mcp_call(lambda: handle_mcp_jsonrpc(token, body, progress_sink=sink))
-    result: dict[str, Any] | None = None
+    result: JsonRpcResponse | None = None
     err: BaseException | None = None
 
     async def _finish() -> None:

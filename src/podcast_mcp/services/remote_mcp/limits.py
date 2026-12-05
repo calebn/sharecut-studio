@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from podcast_mcp.services.remote_mcp.results import JsonRpcErrorResponse
 from podcast_mcp.util.rate_limit import (
     ConcurrencyGate,
     GateSpec,
@@ -208,7 +209,7 @@ def check_host_bucket(token: str, kind: str) -> RateLimitDecision:
     return lim.read.allow(token)
 
 
-def mcp_rate_limit_error(req_id: Any, decision: RateLimitDecision) -> dict[str, Any]:
+def mcp_rate_limit_error(req_id: Any, decision: RateLimitDecision) -> JsonRpcErrorResponse:
     bucket = public_bucket_name(decision.bucket)
     return {
         "jsonrpc": "2.0",

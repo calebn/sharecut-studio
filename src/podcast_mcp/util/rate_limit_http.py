@@ -6,6 +6,7 @@ without the ``gui`` / ``relay`` extras, and this one needs starlette.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from fastapi import HTTPException
@@ -27,7 +28,7 @@ def rate_limited_error(decision: RateLimitDecision) -> HTTPException:
 
 
 def rate_limited_response(
-    decision: RateLimitDecision, body: dict[str, Any] | None = None
+    decision: RateLimitDecision, body: Mapping[str, Any] | None = None
 ) -> JSONResponse:
     """Bare JSON response: ``rate_limit_detail`` as the body unless a protocol error replaces it."""
     return JSONResponse(

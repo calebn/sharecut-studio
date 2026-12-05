@@ -35,6 +35,15 @@ if TYPE_CHECKING:
         rpc_progress_token,
     )
     from podcast_mcp.services.remote_mcp.protocol import handle_mcp_jsonrpc
+    from podcast_mcp.services.remote_mcp.results import (
+        GuestAudioInfoResult,
+        GuestCommentResult,
+        GuestJobEnvelopeResult,
+        JsonRpcErrorObj,
+        JsonRpcErrorResponse,
+        JsonRpcResponse,
+        JsonRpcResultResponse,
+    )
     from podcast_mcp.services.remote_mcp.tools import (
         TOOL_HANDLERS,
         call_tool,
@@ -54,6 +63,13 @@ __all__ = [
     "TOOL_HANDLERS",
     "TRANSCRIPT_TOOLS",
     "VIEW_TOOLS",
+    "GuestAudioInfoResult",
+    "GuestCommentResult",
+    "GuestJobEnvelopeResult",
+    "JsonRpcErrorObj",
+    "JsonRpcErrorResponse",
+    "JsonRpcResponse",
+    "JsonRpcResultResponse",
     "RemoteMcpContext",
     "call_tool",
     "check_host_bucket",
@@ -81,6 +97,13 @@ _MODULE_BY_NAME = {
     "PLAY_AND_VIEW_TOOLS": "allowlist",
     "PLAY_TOOLS": "allowlist",
     "TRANSCRIPT_TOOLS": "allowlist",
+    "GuestAudioInfoResult": "results",
+    "GuestCommentResult": "results",
+    "GuestJobEnvelopeResult": "results",
+    "JsonRpcErrorObj": "results",
+    "JsonRpcErrorResponse": "results",
+    "JsonRpcResponse": "results",
+    "JsonRpcResultResponse": "results",
     "RemoteMcpContext": "context",
     "DOCUMENT_COMMAND_TOOLS": "allowlist",
     "TOOL_HANDLERS": "tools",
