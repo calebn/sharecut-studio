@@ -1,6 +1,11 @@
 import { type ReactNode, useEffect, useId, useRef } from "react";
 import { Button } from "../ui";
-import { useDisabledReasonNote } from "../ui/disabledReason";
+import {
+  BUSY_REASON,
+  disabledAttrs,
+  unavailableReason,
+  useDisabledReasonNote,
+} from "../ui/disabledReason";
 import { RecordButton, type RecordButtonProps } from "./RecordButton";
 import { SystemIcon } from "./SystemIcon";
 import { usePressHint } from "./usePressHint";
@@ -130,11 +135,13 @@ export function RecordDock({
         ? () => (confirmShown ? onExit?.() : showConfirm())
         : onExit,
   });
-  // The explicit reason only: a busy press clears itself and is not worth printing.
-  const reasonNote = useDisabledReasonNote(
-    seat === "host" ? record?.disabledReason : undefined,
-    "sys-dock-reason",
-  );
+  const recordReason =
+    seat === "host"
+      ? unavailableReason(
+          record?.disabledReason ?? (record?.busy ? BUSY_REASON : undefined),
+        )
+      : undefined;
+  const reasonNote = useDisabledReasonNote(recordReason, "sys-dock-reason");
   const word = (text: string) =>
     labelled ? <DockLabel>{text}</DockLabel> : null;
   const mute = (
@@ -227,7 +234,8 @@ export function RecordDock({
             className="sys-dock-btn"
             size={20}
             caption={labelled ? "Stop" : undefined}
-            disabled={record.busy}
+            {...disabledAttrs(record.busy ? BUSY_REASON : undefined)}
+            {...(record.busy ? reasonNote.describedBy : {})}
             onClick={onStop}
           />
         ) : null}
@@ -260,6 +268,11 @@ export function RecordDock({
       aria-label="Recording controls"
     >
       {dock.kind === "controls" ? reasonNote.note : null}
+      {seat === "host" ? (
+        <p className="sr-only" role="status">
+          {dock.kind === "controls" && record?.busy ? recordReason : undefined}
+        </p>
+      ) : null}
       <div className="sys-dock-center">{center}</div>
       <div className="sys-dock-far">
         {seat === "host" ? (
