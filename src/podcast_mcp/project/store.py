@@ -27,6 +27,7 @@ from podcast_mcp.models import (
 from podcast_mcp.models.episode import project_not_found
 from podcast_mcp.models.history import HistoryEntry, ProjectHistory, ProjectStateSnapshot
 from podcast_mcp.models.project_format import snapshot_editable_state
+from podcast_mcp.project.invariants import validate_project_invariants
 from podcast_mcp.util.atomic_file import atomic_write
 from podcast_mcp.util.atomic_json import load_json_object, write_json_atomic
 from podcast_mcp.util.bounded_cache import BoundedCache
@@ -469,6 +470,7 @@ class ProjectStore:
         ):
             raise project_not_found(self.project_path)
         with project_commit_lock(project):
+            validate_project_invariants(project)
             try:
                 self.adopt_history_index(project)
             except ValueError:

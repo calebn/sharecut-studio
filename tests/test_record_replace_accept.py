@@ -71,6 +71,20 @@ def _seed_two_speakers(ws) -> None:
                 Track(id="music", label="Music", role=TrackRole.MUSIC),
             ]
         )
+        for source_id, speaker in (
+            ("src-host", "Host"),
+            ("src-guest", "Guest"),
+            ("src-music", None),
+        ):
+            upsert_source(
+                project,
+                source_id=source_id,
+                rel=f"raw/{source_id}.wav",
+                speaker=speaker,
+                duration_s=10.0,
+                sample_rate=48_000,
+                channels=1,
+            )
         project.clips.extend(
             [
                 Clip(
@@ -588,10 +602,18 @@ def test_a_range_that_was_cut_away_whole_and_a_second_copy_of_the_audio_are_stal
 
 def test_an_episode_appended_after_the_range_end_does_not_grow_the_range(ws) -> None:
     sid = _stage_replace(ws, 6.0, 10.0, {0: [("host", 0.0, 1.0)]})
-    ws.mutate(
-        "append",
-        "appended",
-        lambda p: p.clips.append(
+
+    def append_tail(p: EpisodeProject) -> None:
+        upsert_source(
+            p,
+            source_id="src-tail",
+            rel="raw/src-tail.wav",
+            speaker="Host",
+            duration_s=5.0,
+            sample_rate=48_000,
+            channels=1,
+        )
+        p.clips.append(
             Clip(
                 id="tail",
                 track_id="host",
@@ -600,8 +622,9 @@ def test_an_episode_appended_after_the_range_end_does_not_grow_the_range(ws) -> 
                 source_end=5.0,
                 timeline_start=10.0,
             )
-        ),
-    )
+        )
+
+    ws.mutate("append", "appended", append_tail)
     result = SessionSuggestionService(ws).accept(sid)
     assert (result["from_sec"], result["to_sec"]) == (6.0, 10.0)
     assert _clips(ws, "host")[-1].timeline_start == pytest.approx(7.0)
@@ -831,6 +854,15 @@ def test_a_replace_staged_by_landing_captures_its_anchors_and_accepts(ws) -> Non
 
     def seed(project: EpisodeProject) -> None:
         project.tracks.append(Track(id=track, label="Ava", role=TrackRole.DIALOGUE))
+        upsert_source(
+            project,
+            source_id="src-gc",
+            rel="raw/src-gc.wav",
+            speaker="Ava",
+            duration_s=10.0,
+            sample_rate=48_000,
+            channels=1,
+        )
         project.clips.append(
             Clip(
                 id="gc",

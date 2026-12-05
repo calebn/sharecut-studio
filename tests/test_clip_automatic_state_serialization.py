@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from podcast_mcp.models import Clip, EpisodeProject, load_project, save_project
+from podcast_mcp.models import Clip, EpisodeProject, MediaAsset, Track, load_project, save_project
 from podcast_mcp.models.episode import ClipBleedRestore, ClipOffSpeakerMuteRegion, SourceSpan
 from podcast_mcp.models.project_format import apply_editable_snapshot, snapshot_editable_state
 from podcast_mcp.services.app import ProjectWorkspace
@@ -75,6 +75,7 @@ def test_in_place_automatic_mask_and_restore_survive_save_and_history(tmp_path: 
 
 def test_workspace_undo_and_redo_preserve_absence_and_automatic_choices(tmp_path: Path):
     project = EpisodeProject.create("history presence", str(tmp_path))
+    project.tracks = [Track(id="host", label="Host", media=MediaAsset(path="raw/host.wav"))]
     project.clips = [
         Clip(id="clip", track_id="host", source_start=0, source_end=4, timeline_start=0)
     ]

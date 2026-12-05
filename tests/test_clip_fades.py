@@ -1,7 +1,7 @@
 import pytest
 
 from podcast_mcp.edits.clip_fades import ClipFadeBaseline, ClipFadeEdit
-from podcast_mcp.models import Clip, load_project
+from podcast_mcp.models import Clip, Track, load_project
 from podcast_mcp.services.app import ProjectWorkspace
 
 
@@ -11,6 +11,7 @@ def test_service_checks_both_fades_after_adopting_another_writer(minimal_project
     from podcast_mcp.services.document import TimelineService
 
     ws = ProjectWorkspace.open(minimal_project)
+    ws.project.timeline.tracks = [Track(id="host", label="Host")]
     ws.project.timeline.clips = [
         Clip(
             id="fade",
@@ -37,6 +38,7 @@ def test_fade_baseline_allows_unrelated_change_and_refuses_missing_clip(minimal_
     from podcast_mcp.services.document import TimelineService
 
     ws = ProjectWorkspace.open(minimal_project)
+    ws.project.timeline.tracks = [Track(id="host", label="Host")]
     ws.project.timeline.clips = [
         Clip(
             id="fade",
@@ -84,6 +86,7 @@ def test_document_fade_requires_a_complete_saved_pair(expected):
 
 def _two_clips(minimal_project):
     ws = ProjectWorkspace.open(minimal_project)
+    ws.project.timeline.tracks = [Track(id="host", label="Host")]
     ws.project.timeline.clips = [
         Clip(
             id=cid,

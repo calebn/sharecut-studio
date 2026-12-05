@@ -24,6 +24,7 @@ from podcast_mcp.models import (
     ProcessingEffect,
     Track,
     TrackRole,
+    save_project,
 )
 from podcast_mcp.models.episode import SegmentRef, SourceRecording, SourceSpan
 from podcast_mcp.services.app import ProjectWorkspace
@@ -637,6 +638,7 @@ def test_retention_read_authority_without_current_track_and_unknown_hash(workspa
     hash_ = current.tracks["host"].hash
     with ws.transaction():
         ws.project.tracks = []
+        ws.project.clips = []
         ws.save()
     assert pv.accepted_proxy_chunk_path(ws, "host", 0, expected_hash=hash_).is_file()
     with pytest.raises(CodedKeyError) as unknown:
@@ -2106,7 +2108,7 @@ def test_dialogue_segment_lane_preserves_legacy_and_missing_source_errors(worksp
     assert no_media.value.code == "track_has_no_media"
 
     ws.project.sources = []
-    ws.save()
+    save_project(ws.project, ws.path)
     with pytest.raises(CodedValueError) as missing_source:
         pv.ensure_proxy_manifest(ws)
     assert missing_source.value.code == "clip_source_missing"

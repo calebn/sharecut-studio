@@ -150,7 +150,7 @@ def _restore_second(ws):
 def test_clip_with_unknown_source_id_fails_with_clip_source_missing(two_recording_track):
     ws = two_recording_track
     next(c for c in ws.project.clips if c.id == "second").source_id = "nope"
-    ws.save()
+    save_project(ws.project, ws.path)
     with pytest.raises(CodedValueError) as raised:
         pv.ensure_proxy_manifest(ws)
     assert raised.value.code == "clip_source_missing"
@@ -159,7 +159,7 @@ def test_clip_with_unknown_source_id_fails_with_clip_source_missing(two_recordin
 def test_restored_clip_with_unknown_source_id_fails_with_clip_source_missing(two_recording_track):
     ws = two_recording_track
     _restore_second(ws).source_id = "nope"
-    ws.save()
+    save_project(ws.project, ws.path)
     with pytest.raises(CodedValueError) as raised:
         pv.ensure_proxy_manifest(ws)
     assert raised.value.code == "clip_source_missing"

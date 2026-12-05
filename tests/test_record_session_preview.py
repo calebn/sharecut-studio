@@ -125,7 +125,14 @@ def _insert(ws, at_sec: float, durations: list[float], *, bed: float | None = No
         takes = []
         for index, duration in enumerate(durations):
             source_id = f"rec-{SID}-0-host-{index}"
-            project.sources.append(_source(source_id, f"raw/{source_id}.wav", duration))
+            src = _source(source_id, f"raw/{source_id}.wav", duration)
+            existing_idx = next(
+                (i for i, s in enumerate(project.sources) if s.id == source_id), None
+            )
+            if existing_idx is None:
+                project.sources.append(src)
+            else:
+                project.sources[existing_idx] = src
             takes.append(
                 StagedTake(
                     take_index=0,

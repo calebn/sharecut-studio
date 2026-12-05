@@ -1386,7 +1386,7 @@ def test_balance_levels_conflicts_and_consecutive_reverse_restore(tmp_path):
     missing_id = ws_missing.project.editorial.edit_log[0].id
     with write_grant(WriteGrantKind.DISPATCHER):
         ws_missing.project.tracks = []
-        ws_missing.save()
+        save_project(ws_missing.project, ws_missing.path)
     conflict_missing = EditService(ws_missing).revert_applied([missing_id])
     assert conflict_missing["status"] == "conflict"
     assert conflict_missing["conflicts"][0]["code"] == "track_missing"
@@ -1460,7 +1460,7 @@ def test_extract_room_tone_beds_restore_parity_conflicts_and_consecutive(tmp_pat
     missing_id = ws_missing.project.editorial.edit_log[0].id
     with write_grant(WriteGrantKind.DISPATCHER):
         ws_missing.project.tracks = []
-        ws_missing.save()
+        save_project(ws_missing.project, ws_missing.path)
     assert (
         EditService(ws_missing).revert_applied([missing_id])["conflicts"][0]["code"]
         == "track_missing"
@@ -1544,7 +1544,7 @@ def test_fill_gate_holes_restore_parity_conflicts_and_consecutive(tmp_path):
     missing_id = ws_missing.project.editorial.edit_log[0].id
     with write_grant(WriteGrantKind.DISPATCHER):
         ws_missing.project.tracks = []
-        ws_missing.save()
+        save_project(ws_missing.project, ws_missing.path)
     assert (
         EditService(ws_missing).revert_applied([missing_id])["conflicts"][0]["code"]
         == "track_missing"
@@ -1839,7 +1839,7 @@ def test_rejoin_split_conflicts_and_no_partial_restore_atomicity(tmp_path):
     split_id = _ids(ws_track)[0]
     with write_grant(WriteGrantKind.DISPATCHER):
         ws_track.project.tracks = [t for t in ws_track.project.tracks if t.id == "host"]
-        ws_track.save()
+        save_project(ws_track.project, ws_track.path)
     before_track = _post_state(ws_track)
     res_track = EditService(ws_track).revert_applied([split_id])
     assert res_track["status"] == "conflict"

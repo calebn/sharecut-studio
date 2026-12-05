@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from podcast_mcp.gui.server import create_app
-from podcast_mcp.models import Clip, Track, TrackRole, load_project, save_project
+from podcast_mcp.models import Clip, SourceRecording, Track, TrackRole, load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share import (
     RecordStaleLinksError,
@@ -2292,6 +2292,9 @@ def test_http_set_target_refusals_name_the_field(
 
     def build(project):
         project.tracks.append(Track(id="host", label="Host", role=TrackRole.DIALOGUE))
+        project.sources.append(
+            SourceRecording(id="src-base", path="raw/base.wav", duration_sec=10.0)
+        )
         project.clips.append(
             Clip(
                 id="base",
