@@ -78,6 +78,12 @@ for (const viewport of VIEWPORTS) {
       await expect(
         deliver.getByRole("button", { name: "Reveal aligned_dialogue.wav" }),
       ).toBeVisible();
+      const copy = deliver.getByRole("button", {
+        name: "Save a copy of aligned_dialogue.wav",
+      });
+      await expect(copy).toBeVisible();
+      await copy.scrollIntoViewIfNeeded();
+      await expectFitsViewport(page, copy);
       const line = deliver.getByText(/^Saved in/);
       await expect(line).toHaveText(
         `Saved in ${path.basename(path.dirname(projectPath))}/export`,
@@ -107,6 +113,9 @@ for (const viewport of VIEWPORTS) {
       await expect(
         deliver.getByRole("link", { name: /^Download aligned_dialogue\.wav/ }),
       ).toBeVisible();
+      await expect(
+        deliver.getByRole("button", { name: /Save a copy/ }),
+      ).toHaveCount(0);
       await expect(deliver.getByText(/Saved in/)).toHaveCount(0);
       await page.screenshot({
         path: testInfo.outputPath(`browser-no-folder-${viewport.width}.png`),

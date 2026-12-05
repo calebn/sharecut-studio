@@ -6,7 +6,7 @@ import re
 from collections.abc import Callable, Generator, Mapping
 from dataclasses import asdict
 from datetime import UTC, datetime
-from pathlib import PurePath
+from pathlib import Path, PurePath
 from typing import Any
 from urllib.parse import quote
 
@@ -16,6 +16,7 @@ from starlette.responses import Response, StreamingResponse
 
 from podcast_mcp.export.names import sanitize_export_stem
 from podcast_mcp.gui.audio import pinned_audio_response
+from podcast_mcp.gui.host_file_dialog import HOST_PICK_LOCK, pick_folder
 from podcast_mcp.gui.host_reveal import REVEAL_UNAVAILABLE, reveal_in_file_manager
 from podcast_mcp.gui.routes import export_ticket
 from podcast_mcp.gui.routes.deps import coded_http_error, require_loopback_peer
@@ -152,6 +153,52 @@ def reveal_exported_file(request: Request, ws: ProjectWorkspace, file_id: str) -
     if not reveal_in_file_manager(found.path):
         raise coded_http_error(409, REVEAL_UNAVAILABLE, code="reveal_unavailable")
     return {"revealed": True}
+
+
+def save_exported_file_copy(
+    request: Request, ws: ProjectWorkspace, file_id: str
+) -> dict[str, bool]:
+    require_loopback_peer(request)
+    if request.app.state.jobs.export_running(ws):
+        raise coded_http_error(409, EXPORT_RUNNING, code="export_running")
+    original = _open_listed(ws, file_id, host_files=True)
+    if not HOST_PICK_LOCK.acquire(blocking=False):
+        raise coded_http_error(409, "A file dialog is already open", code="file_dialog_open")
+    try:
+        picked = pick_folder(for_export_copy=True)
+    finally:
+        HOST_PICK_LOCK.release()
+    if picked.unavailable:
+        raise coded_http_error(
+            409, "This computer could not open a folder picker.", code="export_copy_no_picker"
+        )
+    if picked.cancelled or not picked.path:
+        return {"saved": False}
+    with operation(project_ref(ws.project)):
+        if request.app.state.jobs.export_running(ws):
+            raise coded_http_error(409, EXPORT_RUNNING, code="export_running")
+        found = _open_listed(ws, file_id, host_files=True)
+        if original.version != found.version or original.path != found.path:
+            raise coded_http_error(
+                409, "The export changed. Refresh and try again.", code="export_copy_changed"
+            )
+        try:
+            ExportFilesService(ws, host_files=True).save_copy(found, Path(picked.path))
+        except CodedFileNotFoundError as exc:
+            raise coded_http_error(
+                409, "The export changed. Refresh and try again.", code=exc.code
+            ) from exc
+        except FileExistsError as exc:
+            raise coded_http_error(
+                409, "That folder already has a file with this name.", code="export_copy_exists"
+            ) from exc
+        except (OSError, ValueError) as exc:
+            raise coded_http_error(
+                409,
+                "Studio could not save that copy. Choose another folder and try again.",
+                code="export_copy_failed",
+            ) from exc
+    return {"saved": True}
 
 
 class _ArchiveResponse(StreamingResponse):

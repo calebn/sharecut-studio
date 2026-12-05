@@ -7,6 +7,7 @@ Callers must keep this loopback-only — the dialog is a privileged local agent.
 from __future__ import annotations
 
 import shutil
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,7 @@ from podcast_mcp.util import host_platform, process
 from podcast_mcp.util.project_file_extension import PROJECT_FILE_EXTENSION
 
 _DIALOG_TIMEOUT_SEC = 600.0
+HOST_PICK_LOCK = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -48,18 +50,18 @@ def pick_episode_project_path() -> HostPickResult:
     )
 
 
-def pick_folder() -> HostPickResult:
+def pick_folder(*, for_export_copy: bool = False) -> HostPickResult:
     """Show a native choose-folder dialog and return the folder path in ``path``.
 
     Same outcomes as :func:`pick_episode_project_path`; the folder is not checked here.
     """
     row = host_platform.current()
     if row.file_dialog == "osascript":
-        return _pick_folder_macos()
+        return _pick_folder_macos(for_export_copy=for_export_copy)
     if row.file_dialog == "powershell":
-        return _pick_folder_windows()
+        return _pick_folder_windows(for_export_copy=for_export_copy)
     if row.file_dialog == "zenity":
-        return _pick_folder_linux()
+        return _pick_folder_linux(for_export_copy=for_export_copy)
     return HostPickResult(
         unavailable=True,
         detail=f"No OS folder dialog for platform {row.system_label!r}; paste the path instead.",
@@ -194,7 +196,8 @@ def _run_linux_dialog(argv: list[str]) -> HostPickResult:
     return _normalize_chosen(completed.stdout)
 
 
-def _pick_folder_macos() -> HostPickResult:
+def _pick_folder_macos(*, for_export_copy: bool) -> HostPickResult:
+    title = "Save an export copy to" if for_export_copy else "Move the episode to"
     script = """
 try
   set theFolder to choose folder with prompt "Move the episode to"
@@ -203,6 +206,7 @@ on error number -128
   return ""
 end try
 """
+    script = script.replace("Move the episode to", title)
     completed = _run_dialog_process(["osascript", "-e", script])
     if isinstance(completed, HostPickResult):
         return completed
@@ -216,7 +220,8 @@ end try
     return _normalize_folder(completed.stdout)
 
 
-def _pick_folder_windows() -> HostPickResult:
+def _pick_folder_windows(*, for_export_copy: bool) -> HostPickResult:
+    title = "Save an export copy to" if for_export_copy else "Move the episode to"
     ps = """
 Add-Type -AssemblyName System.Windows.Forms | Out-Null
 $d = New-Object System.Windows.Forms.FolderBrowserDialog
@@ -226,6 +231,7 @@ if ($r -eq [System.Windows.Forms.DialogResult]::OK) {
   Write-Output $d.SelectedPath
 }
 """
+    ps = ps.replace("Move the episode to", title)
     exe = shutil.which("powershell") or shutil.which("pwsh")
     if not exe:
         return HostPickResult(
@@ -240,10 +246,11 @@ if ($r -eq [System.Windows.Forms.DialogResult]::OK) {
     return _normalize_folder(completed.stdout)
 
 
-def _pick_folder_linux() -> HostPickResult:
+def _pick_folder_linux(*, for_export_copy: bool) -> HostPickResult:
+    title = "Save an export copy to" if for_export_copy else "Move the episode to"
     zenity = shutil.which("zenity")
     if zenity:
-        argv = [zenity, "--file-selection", "--directory", "--title=Move the episode to"]
+        argv = [zenity, "--file-selection", "--directory", f"--title={title}"]
     else:
         kdialog = shutil.which("kdialog")
         if not kdialog:
@@ -252,6 +259,8 @@ def _pick_folder_linux() -> HostPickResult:
                 detail="No OS folder dialog available (install zenity or kdialog); paste the folder path.",
             )
         argv = [kdialog, "--getexistingdirectory", "."]
+        if for_export_copy:
+            argv.extend(["--title", title])
     completed = _run_dialog_process(argv)
     if isinstance(completed, HostPickResult):
         return completed

@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   guest: vi.fn(),
   reveal: vi.fn(),
+  saveCopy: vi.fn(),
 }));
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => mocks.tauri }));
 vi.mock("../../api", async (importOriginal) => ({
@@ -13,9 +14,11 @@ vi.mock("../../api", async (importOriginal) => ({
   listExportedFiles: mocks.list,
   readGuestExportedFiles: mocks.guest,
   revealExportedFile: mocks.reveal,
+  saveExportedFileCopy: mocks.saveCopy,
 }));
 
 import { useDawStore } from "../../state/dawStore";
+import { ApiError } from "../../utils/apiError";
 import { hostFileAccess, useDeliverFiles } from "./useDeliverFiles";
 
 const PATH = "/tmp/ep/episode.sharecut";
@@ -38,6 +41,7 @@ beforeEach(() => {
   });
   mocks.guest.mockReset();
   mocks.reveal.mockReset().mockResolvedValue(undefined);
+  mocks.saveCopy.mockReset().mockResolvedValue(true);
   useDawStore.setState({ statusMessage: null } as never);
 });
 
@@ -102,5 +106,65 @@ describe("useDeliverFiles", () => {
     );
     await waitFor(() => expect(result.current.load).toBe("ready"));
     expect(result.current.lastExportedAt).toBe("2026-06-01T12:00:00Z");
+  });
+
+  it("announces save-copy outcomes via toastCatalog in desktop mode", async () => {
+    const announce = vi.fn();
+    useDawStore.setState({
+      stage: "deliver",
+      projectPath: PATH,
+      projectEpoch: 1,
+      announceStatus: announce,
+    } as never);
+    const { result } = renderHook(() =>
+      useDeliverFiles(PATH, { access: "reveal" }),
+    );
+    await waitFor(() => expect(result.current.load).toBe("ready"));
+
+    const file = result.current.files[0] as never;
+    await result.current.onSaveCopy?.(file);
+    expect(mocks.saveCopy).toHaveBeenCalledWith(PATH, "ep.mp3");
+    expect(announce).toHaveBeenCalledWith("Export copy saved.", {});
+
+    announce.mockClear();
+    mocks.saveCopy.mockResolvedValueOnce(false);
+    await result.current.onSaveCopy?.(file);
+    expect(announce).not.toHaveBeenCalled();
+
+    mocks.saveCopy.mockRejectedValueOnce(
+      new ApiError("exists", "export_copy_exists", 409),
+    );
+    await result.current.onSaveCopy?.(file);
+    expect(announce).toHaveBeenLastCalledWith(
+      "That folder already has a file with this name. Choose another folder.",
+      { tone: "error" },
+    );
+
+    mocks.saveCopy.mockRejectedValueOnce(
+      new ApiError("no picker", "export_copy_no_picker", 409),
+    );
+    await result.current.onSaveCopy?.(file);
+    expect(announce).toHaveBeenLastCalledWith(
+      "This computer couldn't open a folder picker. Use Download in your browser.",
+      { tone: "error" },
+    );
+
+    mocks.saveCopy.mockRejectedValueOnce(
+      new ApiError("changed", "export_copy_changed", 409),
+    );
+    await result.current.onSaveCopy?.(file);
+    expect(announce).toHaveBeenLastCalledWith(
+      "That export changed. Refresh the file list and try again.",
+      { tone: "error" },
+    );
+
+    mocks.saveCopy.mockRejectedValueOnce(
+      new ApiError("failed", "export_copy_failed", 409),
+    );
+    await result.current.onSaveCopy?.(file);
+    expect(announce).toHaveBeenLastCalledWith(
+      "Studio couldn't save that copy. Choose another folder or try again.",
+      { tone: "error" },
+    );
   });
 });

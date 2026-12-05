@@ -8,10 +8,11 @@ import logging
 import os
 import re
 import shutil
+import tempfile
 import uuid
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any, cast
+from typing import IO, Any, cast
 
 from podcast_mcp.util.atomic_file import _fsync_directory, publish_completed_file
 from podcast_mcp.util.atomic_json import write_json_atomic
@@ -92,6 +93,16 @@ def render_atomic_all(
     finally:
         for tmp in temps:
             tmp.unlink(missing_ok=True)
+
+
+def write_new_file(dest: Path, write: Callable[[IO[bytes]], object]) -> None:
+    """Write in a private sibling directory and publish without replacing dest."""
+    with tempfile.TemporaryDirectory(prefix=".sharecut-copy-", dir=dest.parent) as staging:
+        temp = Path(staging) / "output"
+        with open(temp, "xb", opener=lambda path, flags: os.open(path, flags, 0o600)) as handle:
+            write(handle)
+        _link_new(temp, dest)
+        _fsync_directory(dest.parent)
 
 
 def render_atomic_new_all(

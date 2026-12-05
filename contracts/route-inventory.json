@@ -265,6 +265,12 @@
       "path": "/api/export/files/reveal"
     },
     {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.export_routes:save_export_file_copy",
+      "method": "POST",
+      "path": "/api/export/files/save-copy"
+    },
+    {
       "gate": "other",
       "handler": "podcast_mcp.gui.routes.export_routes:download_export_file",
       "host_direct": true,

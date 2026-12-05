@@ -1,6 +1,6 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { useMemo } from "react";
-import { revealExportedFile } from "../../api";
+import { revealExportedFile, saveExportedFileCopy } from "../../api";
 import type {
   DeliverFiles,
   NamedExportFiles,
@@ -16,6 +16,7 @@ import {
 } from "../../stages/deliver/useExportedFiles";
 import { useDawStore } from "../../state/dawStore";
 import { ApiError } from "../../utils/apiError";
+import { toastCopy } from "../../utils/toastCatalog";
 import { type ExportReceipt, exportTargetLabel } from "./exportReceipt";
 
 const STARTED = "Download started. Check your downloads.";
@@ -74,6 +75,45 @@ export function useDeliverFiles(
       access,
       onStarted: () =>
         useDawStore.getState().announceStatus(STARTED, { toast: false }),
+      onSaveCopy:
+        access === "reveal" && projectPath
+          ? async (file: ExportedFile) => {
+              const { projectEpoch } = useDawStore.getState();
+              const currentDeliver = () => {
+                const state = useDawStore.getState();
+                return (
+                  state.stage === "deliver" &&
+                  state.projectPath === projectPath &&
+                  state.projectEpoch === projectEpoch
+                );
+              };
+              try {
+                if (
+                  (await saveExportedFileCopy(projectPath, file.id)) &&
+                  currentDeliver()
+                ) {
+                  useDawStore
+                    .getState()
+                    .announceStatus(toastCopy("deliver.exportCopySaved"), {});
+                }
+              } catch (error) {
+                if (!currentDeliver()) return;
+                const code = error instanceof ApiError ? error.code : null;
+                const message =
+                  code === "export_copy_exists"
+                    ? toastCopy("deliver.exportCopyExists")
+                    : code === "export_copy_no_picker"
+                      ? toastCopy("deliver.exportCopyNoPicker")
+                      : code === "export_copy_changed" ||
+                          code === "export_file_gone"
+                        ? toastCopy("deliver.exportCopyChanged")
+                        : toastCopy("deliver.exportCopyFailed");
+                useDawStore
+                  .getState()
+                  .announceStatus(message, { tone: "error" });
+              }
+            }
+          : undefined,
       onReveal: (file: ExportedFile) => {
         if (projectPath === null) return;
         const {

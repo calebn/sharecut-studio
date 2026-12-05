@@ -326,6 +326,14 @@
   color: var(--color-warning);
 }
 
+.dv-file-actions {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: var(--space-1);
+}
+
 .dv-file-action {
   display: inline-flex;
   align-items: center;
