@@ -22,6 +22,8 @@ from podcast_mcp.engines.reconciliation_state import (
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import (
+    AutomationEnvelope,
+    AutomationPoint,
     Clip,
     MediaAsset,
     Track,
@@ -2038,3 +2040,185 @@ def test_a_kit_entry_preview_has_no_revision(tmp_path: Path, project: str) -> No
         ws, ws.project.model_copy(deep=True), segment.id, 4.0
     )
     assert "timeline_revision" not in report.model_dump()
+
+
+# --- ripple segment insert shifts volume envelopes on affected tracks (#1777) ---------------
+
+
+def _envelope_points(path: str, track_id: str) -> list[tuple[str, float, float]]:
+    env = load_project(Path(path)).volume_envelope_for(track_id)
+    assert env is not None
+    return [(p.id, p.time, p.value) for p in env.points]
+
+
+def test_ripple_insert_splitting_dialogue_shifts_dialogue_envelope_and_fade_ids(
+    tmp_path: Path, project: str
+) -> None:
+    from podcast_mcp.engines.envelope_fades import fade_point_id, shift_fade_point_id
+
+    pristine_at = fade_point_id("in1", 2.0, 1.0)
+    pristine_after = fade_point_id("out0", 6.0, 1.0)
+    non_pristine = "mix:fade:out1:custom000000"
+
+    proj = load_project(Path(project))
+    proj.mix.automation_envelopes = [
+        AutomationEnvelope(
+            track_id="host",
+            points=[
+                AutomationPoint(id="user-before", time=1.0, value=0.8),
+                AutomationPoint(id=pristine_at, time=2.0, value=1.0),
+                AutomationPoint(id="user-at", time=2.0, value=0.6),
+                AutomationPoint(id=pristine_after, time=6.0, value=1.0),
+                AutomationPoint(id=non_pristine, time=7.0, value=0.5),
+                AutomationPoint(id="user-after", time=7.5, value=0.4),
+            ],
+        )
+    ]
+    save_project(proj, Path(project))
+
+    segment = _save(tmp_path, "Sponsor Read", role="dialogue")
+    assert _insert(project, segment.id, 2.0).exit_code == 0
+
+    loaded = load_project(Path(project))
+    host_clips = sorted(
+        (c.timeline_start, c.timeline_end) for c in loaded.clips if c.track_id == "host"
+    )
+    assert host_clips == [(0.0, 2.0), (4.0, 6.0), (6.0, 10.0)]
+
+    assert _envelope_points(project, "host") == [
+        ("user-before", 1.0, 0.8),
+        (shift_fade_point_id(pristine_at, 2.0, 4.0, 1.0), 4.0, 1.0),
+        ("user-at", 4.0, 0.6),
+        (shift_fade_point_id(pristine_after, 6.0, 8.0, 1.0), 8.0, 1.0),
+        (non_pristine, 9.0, 0.5),
+        ("user-after", 9.5, 0.4),
+    ]
+
+
+def test_ripple_insert_scopes_envelope_shifts_to_affected_tracks_only(
+    tmp_path: Path, project: str
+) -> None:
+    from podcast_mcp.engines.envelope_fades import fade_point_id, shift_fade_point_id
+
+    jingle_fade = fade_point_id("out0", 5.0, 1.0)
+    bed_fade = fade_point_id("out0", 6.0, 1.0)
+
+    proj = load_project(Path(project))
+    proj.tracks.append(Track(id="bed", label="Bed", role=TrackRole.MUSIC))
+    proj.clips.append(
+        Clip(id="bed-1", track_id="bed", source_start=0.0, source_end=8.0, timeline_start=0.0)
+    )
+    proj.mix.automation_envelopes = [
+        AutomationEnvelope(
+            track_id="jingles",
+            points=[
+                AutomationPoint(id="jingle-before", time=1.0, value=0.7),
+                AutomationPoint(id=jingle_fade, time=5.0, value=1.0),
+            ],
+        ),
+        AutomationEnvelope(
+            track_id="bed",
+            points=[
+                AutomationPoint(id="bed-before", time=1.0, value=0.5),
+                AutomationPoint(id=bed_fade, time=6.0, value=1.0),
+            ],
+        ),
+    ]
+    save_project(proj, Path(project))
+
+    # Intro segment reuses the existing "jingles" (intro) track, so jingles ripples while bed stays put.
+    segment = _save(tmp_path, "Warm Intro", role="intro")
+    assert _insert(project, segment.id, 4.0).exit_code == 0
+
+    assert _envelope_points(project, "jingles") == [
+        ("jingle-before", 1.0, 0.7),
+        (shift_fade_point_id(jingle_fade, 5.0, 7.0, 1.0), 7.0, 1.0),
+    ]
+    assert _envelope_points(project, "bed") == [
+        ("bed-before", 1.0, 0.5),
+        (bed_fade, 6.0, 1.0),
+    ]
+
+
+def test_own_lane_insert_leaves_all_track_envelopes_untouched(tmp_path: Path, project: str) -> None:
+    from podcast_mcp.engines.envelope_fades import fade_point_id
+
+    host_pts = [
+        AutomationPoint(id="host-before", time=1.0, value=0.9),
+        AutomationPoint(id=fade_point_id("out0", 6.0, 1.0), time=6.0, value=1.0),
+    ]
+    jingle_pts = [
+        AutomationPoint(id="jingle-at", time=2.0, value=0.5),
+        AutomationPoint(id="jingle-after", time=5.0, value=0.8),
+    ]
+    bed_pts = [AutomationPoint(id="bed-after", time=7.0, value=0.3)]
+
+    proj = load_project(Path(project))
+    proj.tracks.append(Track(id="bed", label="Bed", role=TrackRole.MUSIC))
+    proj.mix.automation_envelopes = [
+        AutomationEnvelope(track_id="host", points=host_pts),
+        AutomationEnvelope(track_id="jingles", points=jingle_pts),
+        AutomationEnvelope(track_id="bed", points=bed_pts),
+    ]
+    save_project(proj, Path(project))
+
+    segment = _save(tmp_path, "Music Stinger", role="music")
+    assert _insert(project, segment.id, 2.0, "--own-lane").exit_code == 0
+
+    assert _envelope_points(project, "host") == [(p.id, p.time, p.value) for p in host_pts]
+    assert _envelope_points(project, "jingles") == [(p.id, p.time, p.value) for p in jingle_pts]
+    assert _envelope_points(project, "bed") == [(p.id, p.time, p.value) for p in bed_pts]
+
+
+def test_insert_saved_segment_envelope_shifts_round_trip_through_undo_and_redo(
+    tmp_path: Path, project: str
+) -> None:
+    from podcast_mcp.engines.envelope_fades import fade_point_id, shift_fade_point_id
+    from podcast_mcp.services.app import ProjectWorkspace
+    from podcast_mcp.services.document import HistoryService, insert_saved_segment
+
+    pristine_fade = fade_point_id("out0", 6.0, 1.0)
+    non_pristine = "mix:fade:out1:custom000000"
+
+    proj = load_project(Path(project))
+    proj.tracks.append(Track(id="bed", label="Bed", role=TrackRole.MUSIC))
+    proj.mix.automation_envelopes = [
+        AutomationEnvelope(
+            track_id="host",
+            points=[
+                AutomationPoint(id="user-before", time=1.0, value=0.8),
+                AutomationPoint(id="user-at", time=2.0, value=0.6),
+                AutomationPoint(id=pristine_fade, time=6.0, value=1.0),
+                AutomationPoint(id=non_pristine, time=7.0, value=0.5),
+            ],
+        ),
+        AutomationEnvelope(
+            track_id="bed",
+            points=[AutomationPoint(id="bed-stay", time=5.0, value=0.4)],
+        ),
+    ]
+    save_project(proj, Path(project))
+
+    before_host = _envelope_points(project, "host")
+    before_bed = _envelope_points(project, "bed")
+
+    segment = _save(tmp_path, "Warm Intro", role="intro")
+    ws = ProjectWorkspace.open(project)
+    insert_saved_segment(ws, segment.id, 2.0)
+
+    expected_after_host = [
+        ("user-before", 1.0, 0.8),
+        ("user-at", 4.0, 0.6),
+        (shift_fade_point_id(pristine_fade, 6.0, 8.0, 1.0), 8.0, 1.0),
+        (non_pristine, 9.0, 0.5),
+    ]
+    assert _envelope_points(project, "host") == expected_after_host
+    assert _envelope_points(project, "bed") == before_bed
+
+    HistoryService(ws).undo()
+    assert _envelope_points(project, "host") == before_host
+    assert _envelope_points(project, "bed") == before_bed
+
+    HistoryService(ws).redo()
+    assert _envelope_points(project, "host") == expected_after_host
+    assert _envelope_points(project, "bed") == before_bed

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from typing import Any
 
-from podcast_mcp.models import EpisodeProject
+from podcast_mcp.edits.comment_remap import start_after_insert
+from podcast_mcp.engines.envelope_fades import shift_fade_point_id
+from podcast_mcp.models import AutomationEnvelope, EpisodeProject
 from podcast_mcp.util.coded_error import CodedValueError
 
 
@@ -65,3 +67,28 @@ def validate_envelope_point_times(
             continue
         if not 0.0 <= time <= timeline_end:
             raise CodedValueError(envelope_time_range_message(timeline_end), code="out_of_range")
+
+
+def _shift_envelope(env: AutomationEnvelope, at_sec: float, span_s: float) -> AutomationEnvelope:
+    points = []
+    for point in env.points:
+        new_time = max(start_after_insert(point.time, at_sec, span_s), 0.0)
+        new_id = shift_fade_point_id(point.id, point.time, new_time, point.value)
+        points.append(point.model_copy(update={"id": new_id, "time": new_time}))
+    return env.model_copy(update={"points": points})
+
+
+def shift_envelopes_for_insert(
+    project: EpisodeProject,
+    at_sec: float,
+    span_s: float,
+    track_ids: Collection[str],
+) -> None:
+    """Shift volume-envelope points on ``track_ids`` when time opens or closes at ``at_sec``."""
+    tracks = set(track_ids)
+    if not tracks:
+        return
+    project.mix.automation_envelopes = [
+        _shift_envelope(env, at_sec, span_s) if env.track_id in tracks else env
+        for env in project.mix.automation_envelopes
+    ]
