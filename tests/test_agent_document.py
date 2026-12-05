@@ -118,8 +118,13 @@ def _seed_transcribed(path: str, sample_wav) -> None:
     _seed_project(path, sample_wav)
 
 
-def _journal_types(path: str) -> list[str]:
-    return [r["type"] for r in DocumentSyncService.open(path).store.commands_after(0)]
+def _journal_seq(path: str) -> int:
+    rows = DocumentSyncService.open(path).store.commands_after(0)
+    return max((int(r["server_seq"]) for r in rows), default=0)
+
+
+def _journal_types(path: str, *, after: int = 0) -> list[str]:
+    return [r["type"] for r in DocumentSyncService.open(path).store.commands_after(after)]
 
 
 def test_delete_clips_tool_leaves_a_gap_through_the_document_plane(
@@ -431,6 +436,7 @@ def test_transcript_batch_tools_journal_and_keep_their_codes(tmp_path, sample_wa
     path = mcp_server.episode_create(str(tmp_path / "ws"))
     _seed_transcribed(path, sample_wav)
     transcript_refine_waive_tool(path, "probe")
+    before_seq = _journal_seq(path)
     cleaned = json.loads(
         mcp_transcript.apply_transcript_cleanup_tool(
             path, "host", {"words": [{"word_index": 0, "text": "hi"}]}
@@ -441,7 +447,10 @@ def test_transcript_batch_tools_journal_and_keep_their_codes(tmp_path, sample_wa
     )
     assert cleaned == {"track_id": "host", "applied": 1}
     assert verified == {"verified": 1}
-    assert _journal_types(path) == ["ApplyTranscriptCleanup", "VerifyTranscript"]
+    assert _journal_types(path, after=before_seq) == [
+        "ApplyTranscriptCleanup",
+        "VerifyTranscript",
+    ]
     with pytest.raises(ValueError) as caught:
         mcp_transcript.apply_transcript_cleanup_tool(
             path, "host", {"words": [{"word_index": 99, "text": "x"}]}
@@ -450,7 +459,10 @@ def test_transcript_batch_tools_journal_and_keep_their_codes(tmp_path, sample_wa
     with pytest.raises(ValueError) as bad_item:
         mcp_transcript.verify_transcript_tool(path, "host", [{"word_index": 1}])
     assert "text" in str(bad_item.value)
-    assert _journal_types(path) == ["ApplyTranscriptCleanup", "VerifyTranscript"]
+    assert _journal_types(path, after=before_seq) == [
+        "ApplyTranscriptCleanup",
+        "VerifyTranscript",
+    ]
 
 
 def test_ripple_delete_keeps_its_coded_errors(tmp_path, ten_second_silence_wav):

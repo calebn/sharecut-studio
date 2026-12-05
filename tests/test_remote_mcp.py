@@ -1248,9 +1248,18 @@ def test_guest_get_session_presence_requires_view(minimal_project, monkeypatch):
 def test_guest_submit_without_client_seq_applies_each_command(
     minimal_project, sample_wav, tmp_workspace, monkeypatch
 ):
+    from podcast_mcp.services.document_sync import DocumentSyncService
+
     ws = _seed_premix(minimal_project, sample_wav)
     share = _share(
         ws, monkeypatch, tmp_workspace, capabilities_for_role("editor", with_mcp=True), label="seq"
+    )
+    before_seq = max(
+        (
+            int(r["server_seq"])
+            for r in DocumentSyncService.open(minimal_project).store.commands_after(0)
+        ),
+        default=0,
     )
     for _ in range(2):
         out = _call(
@@ -1260,9 +1269,7 @@ def test_guest_submit_without_client_seq_applies_each_command(
         )
         assert "error" not in out, out
         assert not json.loads(out["result"]["content"][0]["text"]).get("idempotent")
-    from podcast_mcp.services.document_sync import DocumentSyncService
-
-    rows = DocumentSyncService.open(minimal_project).store.commands_after(0)
+    rows = DocumentSyncService.open(minimal_project).store.commands_after(before_seq)
     assert [r["client_seq"] for r in rows] == [-1, -2]
 
 

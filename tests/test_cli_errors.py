@@ -40,6 +40,26 @@ def _build_app() -> typer.Typer:
     return demo
 
 
+def test_handled_domain_error_does_not_pin_traceback_locals_on_exit():
+    import weakref
+
+    class _Resource:
+        pass
+
+    demo = _build_app()
+    refs: list[weakref.ref[_Resource]] = []
+
+    @demo.command("boom-with-resource")
+    def _boom_with_resource() -> None:
+        resource = _Resource()
+        refs.append(weakref.ref(resource))
+        raise ValueError(f"failed while holding {id(resource)}")
+
+    result = runner.invoke(demo, ["boom-with-resource"])
+    assert result.exit_code == 1
+    assert refs[0]() is None
+
+
 def test_value_error_prints_one_line_and_exits_1():
     result = runner.invoke(_build_app(), ["boom-value"])
     assert result.exit_code == 1

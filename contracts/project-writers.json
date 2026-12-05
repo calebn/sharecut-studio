@@ -19,22 +19,10 @@
       "reason": "MCP tools call service writes and notify after the fact through the legacy wrapper"
     },
     {
-      "module": "services/app/review_gate.py",
-      "primitive": "ws.save",
-      "count": 1,
-      "reason": "Review flow writes the project without a document command"
-    },
-    {
       "module": "services/app/workspace.py",
       "primitive": "_store.commit",
       "count": 5,
       "reason": "Workspace is the single caller of ProjectStore.commit and still serves every legacy writer"
-    },
-    {
-      "module": "services/collaboration/review.py",
-      "primitive": "ws.mutate",
-      "count": 2,
-      "reason": "Review flow writes the project without a document command"
     },
     {
       "module": "services/document/analysis.py",

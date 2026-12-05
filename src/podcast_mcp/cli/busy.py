@@ -93,6 +93,7 @@ class BusyErrorGroup(TyperGroup):
     """See module docstring: the CLI's one choke point for a busy lock or domain error."""
 
     def invoke(self, ctx: Any) -> Any:
+        error_line: str
         try:
             handed_off = try_hand_off(self, ctx)
             if handed_off is not None:
@@ -103,10 +104,12 @@ class BusyErrorGroup(TyperGroup):
         except Timeout as exc:
             if _debug_enabled():
                 raise
-            typer.echo(f"Error: {_host_busy_message(exc)} {_DEBUG_HINT}", err=True)
-            raise typer.Exit(1) from exc
+            error_line = f"Error: {_host_busy_message(exc)} {_DEBUG_HINT}"
         except _DOMAIN_ERRORS as exc:
             if _debug_enabled():
                 raise
-            typer.echo(f"Error: {describe_error(exc)} {_DEBUG_HINT}", err=True)
-            raise typer.Exit(1) from exc
+            error_line = f"Error: {describe_error(exc)} {_DEBUG_HINT}"
+        # Exit outside the except block so the caught traceback does not stay chained
+        # onto typer.Exit(1) and pin stack locals (such as a WAL SyncStore handle).
+        typer.echo(error_line, err=True)
+        raise typer.Exit(1)

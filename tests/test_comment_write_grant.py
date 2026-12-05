@@ -81,11 +81,21 @@ def _seed_on_share(token: str) -> tuple[str, str]:
     return comment.id, comment.action_items[0].id
 
 
+def _journal_seq(project: Path) -> int:
+    rows = DocumentSyncService(ProjectWorkspace.open(project)).store.commands_after(0)
+    return max((int(r["server_seq"]) for r in rows), default=0)
+
+
 def _only_dispatcher_and_journaled(
-    project: Path, command_type: str, *, client_id: str = "host-gui", role: str = "viewer"
+    project: Path,
+    command_type: str,
+    *,
+    client_id: str = "host-gui",
+    role: str = "viewer",
+    after_seq: int = 0,
 ) -> None:
     assert write_counts() == {WriteGrantKind.DISPATCHER.value: 1}
-    rows = DocumentSyncService(ProjectWorkspace.open(project)).store.commands_after(0)
+    rows = DocumentSyncService(ProjectWorkspace.open(project)).store.commands_after(after_seq)
     assert [(r["type"], r["client_id"], r["role"]) for r in rows] == [
         (command_type, client_id, role)
     ]
@@ -210,34 +220,49 @@ def test_host_deletes(client: TestClient, seeded) -> None:
 
 def test_guest_adds_a_comment(minimal_project: Path, sample_wav: Path) -> None:
     row = _shared_row(minimal_project, sample_wav)
+    before_seq = _journal_seq(minimal_project)
 
     result = share_add_comment(str(row["token"]), body="b", author="g", timeline_start=1.0)
 
     assert result["body"] == "b"
     _only_dispatcher_and_journaled(
-        minimal_project, "AddComment", client_id=f"guest:{row['id']}", role="guest"
+        minimal_project,
+        "AddComment",
+        client_id=f"guest:{row['id']}",
+        role="guest",
+        after_seq=before_seq,
     )
 
 
 def test_guest_replies(minimal_project: Path, sample_wav: Path) -> None:
     row = _shared_row(minimal_project, sample_wav)
     cid, _ = _seed_on_share(str(row["token"]))
+    before_seq = _journal_seq(minimal_project)
 
     share_add_reply(str(row["token"]), cid, body="r", author="g")
 
     _only_dispatcher_and_journaled(
-        minimal_project, "AddReply", client_id=f"guest:{row['id']}", role="guest"
+        minimal_project,
+        "AddReply",
+        client_id=f"guest:{row['id']}",
+        role="guest",
+        after_seq=before_seq,
     )
 
 
 def test_guest_marks_an_action_done(minimal_project: Path, sample_wav: Path) -> None:
     row = _shared_row(minimal_project, sample_wav)
     cid, aid = _seed_on_share(str(row["token"]))
+    before_seq = _journal_seq(minimal_project)
 
     share_set_action_done(str(row["token"]), cid, aid, done=True)
 
     _only_dispatcher_and_journaled(
-        minimal_project, "SetActionDone", client_id=f"guest:{row['id']}", role="guest"
+        minimal_project,
+        "SetActionDone",
+        client_id=f"guest:{row['id']}",
+        role="guest",
+        after_seq=before_seq,
     )
 
 
@@ -249,12 +274,17 @@ def test_partial_capability_guest_share_comments_through_dispatcher(
     minimal_project: Path, sample_wav: Path
 ) -> None:
     row = _shared_row(minimal_project, sample_wav, capabilities=["play", "comment"])
+    before_seq = _journal_seq(minimal_project)
 
     result = share_add_comment(str(row["token"]), body="partial", author="g", timeline_start=1.0)
 
     assert result["body"] == "partial"
     _only_dispatcher_and_journaled(
-        minimal_project, "AddComment", client_id=f"guest:{row['id']}", role="guest"
+        minimal_project,
+        "AddComment",
+        client_id=f"guest:{row['id']}",
+        role="guest",
+        after_seq=before_seq,
     )
 
 
@@ -263,6 +293,7 @@ def test_guest_comment_http_errors_keep_400_and_404_status_codes(
 ) -> None:
     token = _shared(minimal_project, sample_wav)
     cid, _ = _seed_on_share(token)
+    before_seq = _journal_seq(minimal_project)
 
     bad_track = client.post(
         f"/api/review/{token}/comments",
@@ -298,7 +329,10 @@ def test_guest_comment_http_errors_keep_400_and_404_status_codes(
     assert missing_action.headers["X-Sharecut-Error-Code"] == "action_item_not_found"
 
     assert write_counts() == {}
-    assert DocumentSyncService(ProjectWorkspace.open(minimal_project)).store.commands_after(0) == []
+    assert (
+        DocumentSyncService(ProjectWorkspace.open(minimal_project)).store.commands_after(before_seq)
+        == []
+    )
 
 
 def test_a_direct_service_mutation_without_a_grant_still_raises(minimal_project: Path) -> None:

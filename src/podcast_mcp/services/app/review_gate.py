@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from podcast_mcp.edits.review_gate import ReviewGate, ReviewSource, check_gate_text_length
+from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app.workspace import ProjectWorkspace
 
 
@@ -31,23 +32,45 @@ class ReviewGateService:
         self, *, notes: str | None = None, source: ReviewSource = "cli"
     ) -> Mapping[str, Any]:
         self.check_notes(notes)
-        return self._stamp(lambda: self.gate.mark_done(self.ws.project, source=source, notes=notes))
+        return self._stamp(
+            lambda: self.gate.mark_done(self.ws.project, source=source, notes=notes),
+            label=f"mark {self.gate.name} done",
+        )
 
     def waive(self, *, reason: str, source: ReviewSource = "cli") -> Mapping[str, Any]:
         check_gate_text_length(reason, subject="The reason is")
         return self._stamp(
-            lambda: self.gate.mark_waived(self.ws.project, reason=reason, source=source)
+            lambda: self.gate.mark_waived(self.ws.project, reason=reason, source=source),
+            label=f"waive {self.gate.name}",
         )
 
     @staticmethod
     def check_notes(notes: str | None) -> None:
         check_gate_text_length(notes, subject="The notes are")
 
-    def _stamp(self, write: Callable[[], Mapping[str, Any]]) -> Mapping[str, Any]:
+    def _stamp(
+        self,
+        write: Callable[[], Mapping[str, Any]],
+        *,
+        label: str | None = None,
+        before_write: Callable[[], bool] | None = None,
+    ) -> Mapping[str, Any]:
         if not self.transactional:
             self.ws.reload()
+            if before_write is not None and not before_write():
+                return {}
             return write()
-        with self.ws.transaction():
-            payload = write()
-            self.ws.save()
-            return payload
+        from podcast_mcp.services.document_sync import SkipSystemMutation, submit_system_mutation
+
+        def _apply(_project: EpisodeProject) -> Mapping[str, Any]:
+            if before_write is not None and not before_write():
+                raise SkipSystemMutation({})
+            return write()
+
+        return submit_system_mutation(
+            self.ws,
+            label or f"{self.gate.name} review gate",
+            _apply,
+            mode="save",
+            client_id=f"system:{self.gate.name}",
+        )

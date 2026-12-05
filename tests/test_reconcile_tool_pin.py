@@ -137,15 +137,23 @@ def _history_total(path: str) -> int:
     return json.loads(history_status_tool(path))["total"]
 
 
+def _journal_seq(path: str) -> int:
+    from podcast_mcp.services.document_sync import DocumentSyncService
+
+    rows = DocumentSyncService.open(path).store.commands_after(0)
+    return max((int(r["server_seq"]) for r in rows), default=0)
+
+
 @_GUEST_TO_HOST_MEASURED
 @pytest.mark.parametrize("dry_run", [None, False])
 def test_an_applying_run_journals_through_the_document_plane(tmp_path, dry_run):
     from podcast_mcp.services.document_sync import DocumentSyncService
 
     path = _two_track_path(tmp_path)
+    before_seq = _journal_seq(path)
     with patch("podcast_mcp.engines.audio_audit._rms_for_track_at_timeline", side_effect=_fake_rms):
         mcp_transcript.reconcile_transcript_tool(path, track_id="host", dry_run=dry_run)
-    types = [r["type"] for r in DocumentSyncService.open(path).store.commands_after(0)]
+    types = [r["type"] for r in DocumentSyncService.open(path).store.commands_after(before_seq)]
     assert types == ["ReconcileTranscript"]
 
 
@@ -154,10 +162,11 @@ def test_a_dry_run_is_read_only_and_never_journals(tmp_path):
     from podcast_mcp.services.document_sync import DocumentSyncService
 
     path = _two_track_path(tmp_path)
+    before_seq = _journal_seq(path)
     before = _history_total(path)
     with patch("podcast_mcp.engines.audio_audit._rms_for_track_at_timeline", side_effect=_fake_rms):
         mcp_transcript.reconcile_transcript_tool(path, track_id="host", dry_run=True)
-    assert DocumentSyncService.open(path).store.commands_after(0) == []
+    assert DocumentSyncService.open(path).store.commands_after(before_seq) == []
     assert _history_total(path) == before
 
 
@@ -172,6 +181,7 @@ def test_unknown_track_journals_nothing(tmp_path):
     from podcast_mcp.services.document_sync import DocumentSyncService
 
     path = _two_track_path(tmp_path)
+    before_seq = _journal_seq(path)
     with pytest.raises(ValueError):
         mcp_transcript.reconcile_transcript_tool(path, track_id="nope", dry_run=False)
-    assert DocumentSyncService.open(path).store.commands_after(0) == []
+    assert DocumentSyncService.open(path).store.commands_after(before_seq) == []
