@@ -20,12 +20,20 @@ from podcast_mcp.engines.level_profile import (
     SILENT,
     LevelProfile,
     file_level_profile,
+    frame_levels_db,
     level_profile,
+    profile_from_levels,
     room_floor_db,
     speech_level_db,
 )
 from podcast_mcp.models import EpisodeProject, MediaAsset, Track, TrackRole
-from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, LOW_BAND, SPEECH_BAND, frame_band_filtered_db
+from podcast_mcp.util.dsp import (
+    DIGITAL_SILENCE_DB,
+    LOW_BAND,
+    SPEECH_BAND,
+    frame_band_filtered_db,
+    frame_rms_db_stream,
+)
 
 RATE = 16_000
 
@@ -298,3 +306,80 @@ def test_the_per_file_profile_memory_is_bounded() -> None:
         cache.put((f"/f/{i}", (1, i, 3, 4), 16000), SILENT)
     assert cache.maxsize == 256
     assert len(cache) == cache.maxsize
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_contiguous_profile_frames_do_not_copy_chunk_inputs(monkeypatch, dtype):
+    frame = 80
+    chunk = frame * 5
+    samples = np.random.default_rng(23).normal(0, 0.03, chunk * 3 + 17).astype(dtype)
+    samples[frame : 2 * frame] = 0
+    samples.setflags(write=False)
+    before = samples.copy()
+    expected = frame_rms_db_stream(
+        (samples[i : i + chunk] for i in range(0, samples.size, chunk)), frame, frame
+    )
+    monkeypatch.setattr(level_profile_module, "_PROFILE_CHUNK_SEC", 0.05)
+    calls = []
+    from podcast_mcp.util import dsp
+
+    real = dsp.frame_rms_db
+
+    def observe(part, *args, **kwargs):
+        calls.append(np.shares_memory(part, samples))
+        return real(part, *args, **kwargs)
+
+    monkeypatch.setattr(dsp, "frame_rms_db", observe)
+    monkeypatch.setattr(level_profile_module, "frame_rms_db", observe, raising=False)
+    assert np.array_equal(frame_levels_db(samples, 8000), expected)
+    assert calls == [True] * 4
+    assert np.array_equal(samples, before)
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("whole_track", [False, True])
+@pytest.mark.parametrize("live_count", [0, 1, 49, 50, 503])
+def test_profile_private_live_partition_preserves_scalar_percentiles(
+    dtype, whole_track, live_count
+):
+    levels = np.concatenate(
+        [
+            np.full(40, DIGITAL_SILENCE_DB, dtype=dtype),
+            np.random.default_rng(42).normal(-40, 8, live_count).astype(dtype),
+        ]
+    )[::-1]
+    levels.setflags(write=False)
+    before = levels.copy()
+    speech = speech_level_db(levels, min_live_sec=0.0 if whole_track else 0.5)
+    live = levels > DIGITAL_SILENCE_DB
+    expected = (
+        None
+        if speech is None
+        else LevelProfile(
+            room_db=room_floor_db(levels, among=None if whole_track else live),
+            speech_db=speech,
+            loud_db=float(np.percentile(levels[live], 99.0)),
+        )
+    )
+    assert profile_from_levels(levels, whole_track=whole_track) == expected
+    assert np.array_equal(levels, before)
+
+
+@pytest.mark.parametrize("layout", ["strided", "integer", "empty", "short"])
+def test_profile_frame_fallback_preserves_stream_reduction(monkeypatch, layout):
+    frame = 80
+    chunk = frame * 5
+    samples = np.random.default_rng(13).normal(0, 0.1, 3 * chunk + 17).astype(np.float32)
+    if layout == "strided":
+        samples = samples[::2]
+    elif layout == "integer":
+        samples = (samples * 300).astype(np.int16)
+    elif layout == "empty":
+        samples = samples[:0]
+    elif layout == "short":
+        samples = samples[: frame - 1]
+    monkeypatch.setattr(level_profile_module, "_PROFILE_CHUNK_SEC", 0.05)
+    expected = frame_rms_db_stream(
+        (samples[i : i + chunk] for i in range(0, samples.size, chunk)), frame, frame
+    )
+    assert np.array_equal(frame_levels_db(samples, 8000), expected)

@@ -33,6 +33,7 @@ from podcast_mcp.util.dsp import (
     SPEECH_BAND,
     db_to_amplitude,
     frame_band_filtered_db,
+    frame_rms_db,
     frame_rms_db_stream,
 )
 from podcast_mcp.util.hashing import short_digest
@@ -99,6 +100,19 @@ def frame_levels_db(samples: np.ndarray, sample_rate: int) -> np.ndarray:
     """
     frame = max(1, round(sample_rate * LEVEL_FRAME_SEC))
     chunk = frame * round(_PROFILE_CHUNK_SEC / LEVEL_FRAME_SEC)
+    if (
+        samples.size
+        and samples.ndim == 1
+        and samples.flags.c_contiguous
+        and samples.dtype in (np.dtype(np.float32), np.dtype(np.float64))
+    ):
+        # Every chunk ends on a frame boundary, so no carry or dtype conversion is needed.
+        return np.concatenate(
+            [
+                frame_rms_db(samples[i : i + chunk], frame, frame, floor_db=DIGITAL_SILENCE_DB)
+                for i in range(0, samples.size, chunk)
+            ]
+        )
     return frame_rms_db_stream(
         (samples[i : i + chunk] for i in range(0, samples.size, chunk)),
         frame,
@@ -216,14 +230,21 @@ def profile_from_levels(levels: np.ndarray, *, whole_track: bool = False) -> Lev
     quietest live frames are the words' own soft edges, not a room. Any live audio is
     enough for it: its percentiles cover the whole recording, not a few seconds.
     """
-    speech_db = speech_level_db(levels, min_live_sec=0.0 if whole_track else _MIN_LIVE_SEC)
-    if speech_db is None:
+    live = levels[levels > DIGITAL_SILENCE_DB]
+    min_live_sec = 0.0 if whole_track else _MIN_LIVE_SEC
+    if live.size == 0 or live.size < min_live_sec / LEVEL_FRAME_SEC:
         return None
-    live = levels > DIGITAL_SILENCE_DB
+    # Boolean selection owns its storage. Partition that copy, never the caller's levels.
+    speech_db = float(np.percentile(live, _SPEECH_PERCENTILE, overwrite_input=True))
+    room_db = (
+        room_floor_db(levels)
+        if whole_track
+        else float(np.percentile(live, _ROOM_PERCENTILE, overwrite_input=True))
+    )
     return LevelProfile(
-        room_db=room_floor_db(levels, among=None if whole_track else live),
+        room_db=room_db,
         speech_db=speech_db,
-        loud_db=float(np.percentile(levels[live], _LOUD_PERCENTILE)),
+        loud_db=float(np.percentile(live, _LOUD_PERCENTILE, overwrite_input=True)),
     )
 
 
