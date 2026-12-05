@@ -16,6 +16,7 @@ import {
   removeRelocatedE2eProject,
 } from "./liveProject";
 import { openPhoneMix } from "./phoneMix";
+import { openPhoneTimeline } from "./phoneTimeline";
 import { createScriptRecordingIdentityProject } from "./scriptRecordingIdentityProject";
 import {
   silenceWav,
@@ -785,6 +786,62 @@ test.describe("Stage shell on a phone", () => {
     await expect(
       player(page).getByRole("button", { name: "Comment" }),
     ).toBeHidden();
+  });
+
+  test("a folded phone Player indicates the audio error and opens labeled actions (#4569)", async ({
+    page,
+  }) => {
+    await withShareableProject(async (projectPath) => {
+      const premix = path.join(
+        path.dirname(projectPath),
+        "artifacts",
+        "premix.wav",
+      );
+      fs.writeFileSync(premix, "not audio");
+      for (const [width, height] of [
+        [360, 780],
+        [390, 844],
+      ]) {
+        await page.setViewportSize({ width, height });
+        await openHostShare(page, projectPath);
+        await openPhoneTimeline(page);
+        await page.evaluate(() => {
+          document.documentElement.style.fontSize = "32px";
+        });
+        const bar = player(page);
+        const expand = bar.getByRole("button", { name: /Expand player/ });
+        await expect(expand.locator(".sys-player-error-mark")).toBeVisible();
+        await expect(bar.getByRole("button", { name: "Retry" })).toBeHidden();
+        const errorLabel = (
+          await bar
+            .locator(".sys-pill--danger .sys-player-pill-text")
+            .textContent()
+        )?.trim();
+        expect(errorLabel).toBeTruthy();
+        expect(await expand.getAttribute("aria-label")).toContain(errorLabel);
+        await expand.tap();
+        const expanded = page.locator(".sys-player--expanded");
+        await expect(expanded).toBeVisible();
+        await expect(
+          expanded.locator(".sys-pill--danger .sys-player-pill-text"),
+        ).toHaveText(errorLabel!);
+        for (const label of ["Retry", "Comment"]) {
+          const action = expanded.getByRole("button", { name: label });
+          await expect(action).toHaveText(label);
+          await action.scrollIntoViewIfNeeded();
+          expect((await action.boundingBox())?.height).toBeGreaterThanOrEqual(
+            88,
+          );
+          await action.tap({ trial: true });
+        }
+        const collapse = expanded.getByRole("button", {
+          name: "Collapse player",
+        });
+        await collapse.scrollIntoViewIfNeeded();
+        await collapse.press("Enter");
+        await expect(expand).toBeFocused();
+      }
+    });
   });
 
   test("a host's phone sheet keeps the Expand button's link colour", async ({
