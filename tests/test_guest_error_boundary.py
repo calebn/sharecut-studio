@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from podcast_mcp.gui.routes import review_share
-from podcast_mcp.util.coded_error import GENERIC_GUEST_MESSAGE
+from podcast_mcp.util.coded_error import GENERIC_GUEST_MESSAGE, guest_message_for_code
 
 
 def test_disabled_guest_render_projects_safe_http_refusal(monkeypatch):
@@ -223,7 +223,9 @@ def test_remote_mcp_preflight_never_discloses_exception(monkeypatch, caplog, kin
         "/mcp/token/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize"}
     )
     assert response.status_code == (404 if kind == "key" else 500)
-    assert response.json() == {"detail": "share not found" if kind == "key" else "internal error"}
+    assert response.json() == {
+        "detail": (guest_message_for_code("share_not_found") if kind == "key" else "internal error")
+    }
     assert diagnostic not in response.text
     assert bool([r for r in caplog.records if r.exc_info]) == (kind == "crash")
 

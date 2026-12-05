@@ -82,22 +82,26 @@ def coded_http_error(
     )
 
 
-def document_conflict_error(exc: DocumentConflictError) -> HTTPException:
+def document_conflict_error(
+    exc: DocumentConflictError, *, for_guest: bool = False
+) -> HTTPException:
     """HTTP 409 for a refused document command, with its code as ``X-Sharecut-Error-Code``
     (``document_conflict``, or a stale guard's own code such as ``history_stale``).
 
     Shared by the host and guest document-command routes.
     """
-    return coded_http_error(409, {"detail": str(exc), "conflict": True}, code=exc.code)
+    detail = exc.guest_message() if for_guest else str(exc)
+    return coded_http_error(409, {"detail": detail, "conflict": True}, code=exc.code)
 
 
-def room_tone_measuring_error(exc: Exception) -> HTTPException:
+def room_tone_measuring_error(exc: Exception, *, for_guest: bool = False) -> HTTPException:
     """503 ``room_tone_measuring`` with ``Retry-After``: ask again once the room tone is measured (#4874)."""
     from podcast_mcp.services.document import MEASURING_RETRY_AFTER_SEC
 
+    detail = guest_message_for_code("room_tone_measuring") if for_guest else str(exc)
     return coded_http_error(
         503,
-        str(exc),
+        detail,
         code="room_tone_measuring",
         headers={"Retry-After": str(MEASURING_RETRY_AFTER_SEC), "Cache-Control": "no-store"},
     )
@@ -123,16 +127,18 @@ def bad_request_error(exc: ValueError) -> HTTPException:
     return coded_exception_error(400, exc, code="invalid_request")
 
 
-def guard_http_error(exc: GuardRefusal) -> HTTPException:
+def guard_http_error(exc: GuardRefusal, *, for_guest: bool = True) -> HTTPException:
     """HTTP 401 (sign-in needed), 403 (denied) or 404 (unknown share) for an auth guard's refusal.
 
     The 401 detail is a dict the sign-in page reads; the others are the message as a string.
-    A message that names a host path is replaced by the code's guest copy.
+    Guest callers always receive approved copy for ``exc.code`` (never raw exception text);
+    host callers receive ``str(exc)`` unless it names a host path (defense in depth).
     """
-    message = str(exc)
-    if mentions_host_path(message):
-        logger.warning("Guard refusal %s withheld a host path: %r", exc.code, message)
-        message = guest_message_for_code(exc.code)
+    raw = str(exc)
+    has_host_path = mentions_host_path(raw)
+    if has_host_path:
+        logger.warning("Guard refusal %s withheld a host path: %r", exc.code, raw)
+    message = guest_message_for_code(exc.code) if for_guest or has_host_path else raw
     if isinstance(exc, SignInRequiredError):
         detail = {"error": exc.code, "message": message, "login_path": SHARE_LOGIN_PATH}
         return coded_http_error(401, detail, code=exc.code)
@@ -140,10 +146,26 @@ def guard_http_error(exc: GuardRefusal) -> HTTPException:
     return coded_http_error(status, message, code=exc.code)
 
 
+_GUEST_ROUTE_PREFIXES = ("/api/review/", "/api/rec/", "/mcp/", "/r/", "/rec/", "/auth/")
+
+
+def _is_guest_route_path(path: str) -> bool:
+    return path.startswith(_GUEST_ROUTE_PREFIXES)
+
+
+def _is_guest_request(request: Request) -> bool:
+    return (
+        is_relayed_request(request.headers)
+        or _is_guest_route_path(request.url.path)
+        or not _is_host(request)
+    )
+
+
 async def guard_exception_handler(request: Request, exc: Exception) -> Response:
     """App-wide: an auth guard's refusal leaves as ``guard_http_error``."""
     assert isinstance(exc, GuardRefusal)
-    return await http_exception_response(request, guard_http_error(exc))
+    for_guest = is_relayed_request(request.headers) or _is_guest_route_path(request.url.path)
+    return await http_exception_response(request, guard_http_error(exc, for_guest=for_guest))
 
 
 async def project_busy_exception_handler(request: Request, exc: Exception) -> Response:
@@ -155,7 +177,10 @@ async def project_busy_exception_handler(request: Request, exc: Exception) -> Re
     documents that and narrows the type. Busy answers are never cached.
     """
     assert isinstance(exc, (Timeout, TranscriptContextBusyError))
-    message = str(exc) if isinstance(exc, TranscriptContextBusyError) else busy_message(exc)
+    if _is_guest_request(request):
+        message = guest_message_for_code(PROJECT_BUSY_CODE)
+    else:
+        message = str(exc) if isinstance(exc, TranscriptContextBusyError) else busy_message(exc)
     return await http_exception_response(
         request, coded_http_error(503, message, code=PROJECT_BUSY_CODE, headers=NO_STORE)
     )
@@ -163,22 +188,25 @@ async def project_busy_exception_handler(request: Request, exc: Exception) -> Re
 
 async def project_unreadable_exception_handler(request: Request, exc: Exception) -> Response:
     assert isinstance(exc, (ProjectUnreadableError, WorkspaceAuthorityError))
+    message = guest_message_for_code(exc.code) if _is_guest_request(request) else str(exc)
     return await http_exception_response(
-        request, coded_http_error(500, str(exc), code=exc.code, headers=NO_STORE)
+        request, coded_http_error(500, message, code=exc.code, headers=NO_STORE)
     )
 
 
 async def stale_workspace_exception_handler(request: Request, exc: Exception) -> Response:
     assert isinstance(exc, StaleWorkspaceError)
+    message = guest_message_for_code(exc.code) if _is_guest_request(request) else str(exc)
     return await http_exception_response(
-        request, coded_http_error(404, str(exc), code=exc.code, headers=NO_STORE)
+        request, coded_http_error(404, message, code=exc.code, headers=NO_STORE)
     )
 
 
 async def project_version_exception_handler(request: Request, exc: Exception) -> Response:
     assert isinstance(exc, (ProjectVersionNewerError, ProjectVersionUnsupportedError))
+    message = guest_message_for_code(exc.code) if _is_guest_request(request) else str(exc)
     return await http_exception_response(
-        request, coded_http_error(400, str(exc), code=exc.code, headers=NO_STORE)
+        request, coded_http_error(400, message, code=exc.code, headers=NO_STORE)
     )
 
 
@@ -255,8 +283,7 @@ async def host_setup_exception_handler(request: Request, exc: Exception) -> Resp
     reads the refusal's guest message, like every refusal a guest sees (``util/tool_refusal.py``).
     """
     assert isinstance(exc, HostSetupError)
-    host = _is_host(request)
-    refusal = tool_refusal(exc, for_guest=not host)
+    refusal = tool_refusal(exc, for_guest=_is_guest_request(request))
     assert refusal is not None
     return await http_exception_response(
         request, coded_http_error(500, refusal.message, code=refusal.code)
@@ -270,7 +297,7 @@ async def model_missing_exception_handler(request: Request, exc: Exception) -> R
     guest) reads only the guest copy, with no model, command or size.
     """
     assert isinstance(exc, ModelMissing)
-    host = _is_host(request)
+    host = not _is_guest_request(request)
     refusal = tool_refusal(exc, for_guest=not host)
     assert refusal is not None
     detail = {"detail": refusal.message, **(refusal.extra or {})} if host else refusal.message

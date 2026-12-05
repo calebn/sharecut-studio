@@ -485,7 +485,7 @@ async def record_ws(
             except Exception as exc:
                 failure = guest_ws_error(exc, logger=log, operation="record command")
                 if failure.close_code == 1011:
-                    await guard.close(1011, failure.detail)
+                    await guard.close(1011, failure.close_reason)
                     break
                 await guard.send_json(
                     {
@@ -506,7 +506,7 @@ async def record_ws(
             elif guard is not None:
                 await guard.close(failure.close_code, failure.close_reason)
             else:
-                await websocket.close(code=failure.close_code, reason=failure.detail)
+                await websocket.close(code=failure.close_code, reason=failure.close_reason)
     finally:
         with CancelScope(shield=True):
             try:

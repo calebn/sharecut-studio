@@ -65,9 +65,8 @@ from podcast_mcp.feed.urls import (
     is_local_art,
 )
 from podcast_mcp.models.feed import Pin, PinAuthor
-from podcast_mcp.util.coded_error import GENERIC_GUEST_MESSAGE, CodedValueError
+from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.hashing import short_digest
-from podcast_mcp.util.redact import mentions_host_path
 from podcast_mcp.util.text import is_utf8
 
 _SEVERITY_RANK = {"blocker": 0, "warn": 1, "info": 2}
@@ -632,17 +631,12 @@ def clears(edit: FeedEdit) -> bool:
 
 
 class FeedValueInvalidError(CodedValueError):
-    """A value the field refuses. The sentence names the field in plain words and is safe for a guest."""
+    """A value the field refuses. The host message names the field in plain words; guest copy is selected by code."""
 
     code = "feed_value_invalid"
 
     def __init__(self, sentence: str) -> None:
         super().__init__(sentence)
-
-    def guest_message(self) -> str:
-        """The sentence, unless it mentions a path on the host's machine."""
-        text = str(self)
-        return GENERIC_GUEST_MESSAGE if mentions_host_path(text) else text
 
 
 _PERSON_ATTR_KEY = re.compile(

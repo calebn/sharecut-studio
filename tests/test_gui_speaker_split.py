@@ -438,7 +438,7 @@ def test_the_route_hands_the_enrollment_to_the_service_unchanged(
 
 
 def test_a_relayed_guest_cannot_start_a_split(room: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from podcast_mcp.services.session_sync.authz import HOST_ROLE_RELAYED_REASON
+    from podcast_mcp.util.coded_error import guest_message_for_code
 
     monkeypatch.delenv("PODCAST_SESSION_AUTHZ", raising=False)
     before = room.read_bytes()
@@ -449,7 +449,7 @@ def test_a_relayed_guest_cannot_start_a_split(room: Path, monkeypatch: pytest.Mo
         headers={"X-Sharecut-Relayed": "1"},
     )
     assert res.status_code == 403
-    assert res.json() == {"detail": HOST_ROLE_RELAYED_REASON}
+    assert res.json() == {"detail": guest_message_for_code("authz_denied")}
     assert client.get("/api/pipeline/status").json().get("job") is None
     assert room.read_bytes() == before
     assert [t.id for t in ProjectWorkspace.open(room).project.tracks] == ["room"]
@@ -574,7 +574,7 @@ def test_the_speaker_doctor_route_is_host_only_and_uses_the_service_report(
 
     from podcast_mcp.gui.server import create_app
     from podcast_mcp.services.media.speaker import SpeakerService
-    from podcast_mcp.services.session_sync.authz import HOST_ROLE_RELAYED_REASON
+    from podcast_mcp.util.coded_error import guest_message_for_code
 
     monkeypatch.delenv("PODCAST_SESSION_AUTHZ", raising=False)
     report = {"available_backends": ["mock"], "recommended": "mock"}
@@ -587,7 +587,7 @@ def test_the_speaker_doctor_route_is_host_only_and_uses_the_service_report(
 
     guest = client.get("/api/speaker/doctor", headers={"X-Sharecut-Relayed": "1"})
     assert guest.status_code == 403
-    assert guest.json() == {"detail": HOST_ROLE_RELAYED_REASON}
+    assert guest.json() == {"detail": guest_message_for_code("authz_denied")}
 
 
 def test_move_lane_span_route_moves_timeline_range_on_split_lanes(room: Path) -> None:
@@ -595,7 +595,7 @@ def test_move_lane_span_route_moves_timeline_range_on_split_lanes(room: Path) ->
 
     from podcast_mcp.gui.server import create_app
     from podcast_mcp.models import Transcript, TranscriptWord
-    from podcast_mcp.services.session_sync.authz import HOST_ROLE_RELAYED_REASON
+    from podcast_mcp.util.coded_error import guest_message_for_code
     from test_speaker_split import SCRIPTED, _split_track
 
     ws = ProjectWorkspace.open(room)
@@ -627,7 +627,7 @@ def test_move_lane_span_route_moves_timeline_range_on_split_lanes(room: Path) ->
         headers={"X-Sharecut-Relayed": "1"},
     )
     assert guest.status_code == 403
-    assert guest.json() == {"detail": HOST_ROLE_RELAYED_REASON}
+    assert guest.json() == {"detail": guest_message_for_code("authz_denied")}
     res = client.post(
         "/api/speaker/move-lane-span",
         json={

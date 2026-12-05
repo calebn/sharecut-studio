@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from podcast_mcp.gui.routes import document, export_routes
 from podcast_mcp.gui.routes.deps import host_gate
 from podcast_mcp.gui.server import create_app
-from podcast_mcp.services.session_sync.authz import HOST_ROLE_RELAYED_REASON
+from podcast_mcp.util.coded_error import guest_message_for_code
 from podcast_mcp.util.proxy_paths import RELAYED_REQUEST_HEADER
 
 ROUTES = [
@@ -61,7 +61,7 @@ def test_every_route_refuses_a_relayed_caller(method: str, path: str) -> None:
     )
 
     assert res.status_code == 403
-    assert res.json() == {"detail": HOST_ROLE_RELAYED_REASON}
+    assert res.json() == {"detail": guest_message_for_code("authz_denied")}
     assert res.headers["X-Sharecut-Error-Code"] == "authz_denied"
 
 

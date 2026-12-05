@@ -25,7 +25,7 @@ from podcast_mcp.services.document_sync.capabilities import (
     authorize_document_payload,
 )
 from podcast_mcp.services.remote_mcp.protocol import handle_mcp_jsonrpc
-from podcast_mcp.util.coded_error import CodedPermissionError
+from podcast_mcp.util.coded_error import CodedPermissionError, guest_message_for_code
 
 Share = Callable[..., tuple[Any, dict[str, Any], dict[str, Any]]]
 FEED_COMMANDS = ("SetFeedField", "ClearFeedField")
@@ -294,9 +294,7 @@ def test_a_guest_value_is_checked_like_the_hosts(episode: Path, published_share:
 
     assert res.status_code == 400
     assert res.headers["X-Sharecut-Error-Code"] == "feed_value_invalid"
-    assert res.json()["detail"] == (
-        "Episode hosting address must be an https address with no spaces or special characters."
-    )
+    assert res.json()["detail"] == guest_message_for_code("feed_value_invalid")
     assert _pins(episode) == {}
 
 
@@ -408,7 +406,8 @@ def test_a_guest_text_with_a_lone_surrogate_is_refused_not_a_server_error(
 
     assert res.status_code == 400, res.text
     assert res.headers["X-Sharecut-Error-Code"] == "feed_value_invalid"
-    assert "lone surrogate" in res.json()["detail"]
+    assert res.json()["detail"] == guest_message_for_code("feed_value_invalid")
+    assert "ud800" not in res.text
     assert _pins(episode) == {}
 
 

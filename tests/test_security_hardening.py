@@ -431,6 +431,8 @@ def test_owner_routes_reject_relayed_requests(
     minimal_project,
     monkeypatch,
 ) -> None:
+    from podcast_mcp.util.coded_error import guest_message_for_code
+
     monkeypatch.delenv("PODCAST_SESSION_AUTHZ", raising=False)
     P = str(minimal_project)
     client = TestClient(create_app())
@@ -447,7 +449,7 @@ def test_owner_routes_reject_relayed_requests(
     caller = getattr(client, method)
     response = caller(path, **kwargs)
     assert response.status_code == 403
-    assert response.json() == {"detail": HOST_ROLE_RELAYED_REASON}
+    assert response.json() == {"detail": guest_message_for_code("authz_denied")}
     assert minimal_project.read_bytes() == before
 
 
