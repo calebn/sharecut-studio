@@ -1223,7 +1223,11 @@ chooser lab until the owner made it the default (2026-10-07).
 - **Arming.** A long press (`LONG_PRESS_MS`) on one target arms it, if its
   contract gives it an axis, or selects it (a Seam diamond, a pending split).
   Over two or more targets the chooser opens, and a chip arms its target as
-  before. An armed target wears an accent halo, the screen
+  before. While an ambiguous touch is still deciding, a subtle ring appears
+  at the contact after about 120 ms. It disappears on movement beyond the
+  slop, scroll, lift, cancellation, pinch or when the chooser opens. It does
+  not mark a candidate as selected or armed, consume input or change the
+  long-press timing. An armed target wears an accent halo, the screen
   reader hears "Fade in armed: drag sideways to move it, lift to finish",
   and Android gives a haptic tick. It drags along its own axes only: the
   router holds an edge's y, and an envelope point moves freely. Lifting

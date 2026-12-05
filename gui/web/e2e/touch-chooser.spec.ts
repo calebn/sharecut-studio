@@ -1346,3 +1346,169 @@ async function expectPageChooserAxe(page: Page) {
     })),
   ).toEqual([]);
 }
+
+for (const cell of [
+  { theme: "light", viewport: "phone", size: { width: 390, height: 844 } },
+  { theme: "dark", viewport: "phone", size: { width: 390, height: 844 } },
+  { theme: "dark", viewport: "tablet", size: VIEWPORTS.tablet },
+] as const) {
+  test(`ambiguous hold has an early neutral press ring in ${cell.theme} on ${cell.viewport}`, async ({
+    page,
+  }, info) => {
+    const cdp = await page.context().newCDPSession(page);
+    await openProject(page, projectPath);
+    await buildFixture(page);
+    await openTimeline(page, cell.viewport, cell.theme, cell.size);
+    await setZoom(page, 0);
+    const at = await clusterPoint(page, "edge");
+    const before = JSON.stringify(await editedProject(page));
+    const commands = watchCommands(page);
+    const cue = page.locator(".timeline-prehold-ring");
+    const snapshot = () =>
+      page.evaluate(({ x, y }) => {
+        const root = document.querySelector(".timeline-hit-root")!;
+        const box = root.getBoundingClientRect().toJSON();
+        const target = document
+          .elementFromPoint(x, y)
+          ?.closest("[data-hit-kind]");
+        return {
+          box,
+          hit: target?.getAttribute("data-hit-id"),
+          kind: target?.getAttribute("data-hit-kind"),
+          targetBox: target?.getBoundingClientRect().toJSON(),
+        };
+      }, at);
+    const beforePress = await snapshot();
+    expect(beforePress.hit).toBeTruthy();
+    await page.clock.pauseAt(
+      new Date(await page.evaluate(() => Date.now() + 1000)),
+    );
+    await touch(cdp, "touchStart", [at]);
+    await page.clock.runFor(119);
+    expect(await cue.count()).toBe(0);
+    expect(await chooser(page).count()).toBe(0);
+    await page.clock.runFor(17);
+    expect(await cue.count()).toBe(1);
+    await expect(cue).toBeVisible();
+    expect(await chooser(page).count()).toBe(0);
+    const box = (await cue.boundingBox())!;
+    const ring = await cue.evaluate((el) => {
+      const style = getComputedStyle(el);
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const ctx = canvas.getContext("2d")!;
+      const alpha = (color: string) => {
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, 1, 1);
+        return ctx.getImageData(0, 0, 1, 1).data[3];
+      };
+      return {
+        borderAlpha: alpha(style.borderTopColor),
+        backgroundAlpha: alpha(style.backgroundColor),
+        pointerEvents: style.pointerEvents,
+        position: style.position,
+        hidden: el.getAttribute("aria-hidden"),
+        border: style.borderTopColor,
+        background: style.backgroundColor,
+      };
+    });
+    expect(ring).toMatchObject({
+      pointerEvents: "none",
+      position: "fixed",
+      hidden: "true",
+    });
+    expect(ring.backgroundAlpha).toBeGreaterThan(0);
+    expect(ring.borderAlpha).toBeGreaterThan(ring.backgroundAlpha);
+    expect(ring.borderAlpha).toBeLessThan(255);
+    expect(box.width).toBeGreaterThan(0);
+    expect(box.height).toBeGreaterThan(0);
+    expect(box.x + box.width / 2).toBeCloseTo(at.x, 0);
+    expect(box.y + box.height / 2).toBeCloseTo(at.y, 0);
+    expect(await snapshot()).toEqual(beforePress);
+    await page.screenshot({ path: info.outputPath("held-136.png") });
+    await page.clock.runFor(LONG_PRESS_MS - 136 - 1);
+    expect(await cue.count()).toBe(1);
+    expect(await chooser(page).count()).toBe(0);
+    await page.clock.runFor(17);
+    await expect(chooser(page)).toBeVisible();
+    expect(await cue.count()).toBe(0);
+    await page.screenshot({ path: info.outputPath("chooser-open.png") });
+    await touch(cdp, "touchEnd");
+    await page.clock.runFor(32);
+    await closeChooser(page);
+    expect(commands).toHaveLength(0);
+    expect(JSON.stringify(await editedProject(page))).toBe(before);
+    json(info, "prehold", { at, box, ring, beforePress });
+  });
+}
+
+test("early press ring clears on release, movement, cancel and pinch", async ({
+  page,
+}, info) => {
+  const cdp = await page.context().newCDPSession(page);
+  await openProject(page, projectPath);
+  await buildFixture(page);
+  await openTimeline(page, "phone", "dark", { width: 390, height: 844 });
+  await setZoom(page, 0);
+  const before = JSON.stringify(await editedProject(page));
+  const commands = watchCommands(page);
+  const cue = page.locator(".timeline-prehold-ring");
+  await page.clock.pauseAt(
+    new Date(await page.evaluate(() => Date.now() + 1000)),
+  );
+  const start = async (ms: number) => {
+    const at = await clusterPoint(page, "edge");
+    await touch(cdp, "touchStart", [at]);
+    await page.clock.runFor(ms);
+    return at;
+  };
+  const checkGone = async () => {
+    await page.clock.runFor(17);
+    expect(await cue.count()).toBe(0);
+    expect(await chooser(page).count()).toBe(0);
+  };
+  const finish = async () => {
+    await touch(cdp, "touchEnd");
+    await page.clock.runFor(LONG_PRESS_MS);
+    expect(await cue.count()).toBe(0);
+    expect(await chooser(page).count()).toBe(0);
+  };
+  await start(90);
+  expect(await cue.count()).toBe(0);
+  await finish();
+  await start(136);
+  await expect(cue).toBeVisible();
+  await touch(cdp, "touchEnd");
+  await checkGone();
+  await page.clock.runFor(LONG_PRESS_MS);
+  await expect(chooser(page)).toHaveCount(0);
+
+  let at = await start(136);
+  await expect(cue).toBeVisible();
+  await touch(cdp, "touchMove", [{ x: at.x, y: at.y - 30 }]);
+  await checkGone();
+  await finish();
+
+  at = await start(136);
+  await expect(cue).toBeVisible();
+  await touch(cdp, "touchCancel");
+  await checkGone();
+  await page.clock.runFor(LONG_PRESS_MS);
+  expect(await cue.count()).toBe(0);
+
+  expect(commands).toHaveLength(0);
+  at = await start(136);
+  await expect(cue).toBeVisible();
+  await touch(cdp, "touchStart", [at, { x: at.x + 60, y: at.y + 80 }]);
+  await checkGone();
+  await touch(cdp, "touchMove", [
+    { x: at.x - 16, y: at.y - 16 },
+    { x: at.x + 80, y: at.y + 100 },
+  ]);
+  await checkGone();
+  await finish();
+  await page.screenshot({ path: info.outputPath("after-pinch.png") });
+  expect(commands).toHaveLength(0);
+  expect(JSON.stringify(await editedProject(page))).toBe(before);
+});

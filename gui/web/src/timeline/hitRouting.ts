@@ -87,6 +87,7 @@ import {
   longPressAction,
   needsDirectHit,
 } from "./inputContract";
+import { beginPreHold } from "./preHoldFeedback";
 
 const replayed = new WeakSet<Event>();
 
@@ -212,6 +213,7 @@ export interface DetentView {
 export interface HitRoutingOptions {
   /** A settled touch tap where holding would have opened the chooser. */
   onAmbiguousTap?: (element: Element, origin: HitPoint) => void;
+  onPreHold?: (origin: HitPoint | null) => void;
   onChooser?: (view: ChooserView | null) => void;
   onCreate?: (view: CreateView | null) => void;
   /** A target was armed (`null`: the armed drag ended or was cancelled). */
@@ -294,6 +296,7 @@ type Phase =
       origin: HitPoint;
       at: HitPoint;
       hits: ResolvedHit[];
+      stopPreHold: (() => void) | null;
       winner: Element;
       /** Where a tap goes: the winner, or a mark a finger's tap reaches. */
       tap: Element;
@@ -431,6 +434,7 @@ export function attachHitRouting(
   const emit = (view: ChooserView | null) => options.onChooser?.(view);
   const emitCreate = (view: CreateView | null) => options.onCreate?.(view);
   const setPhase = (next: Phase) => {
+    if (phase.kind === "pressing") phase.stopPreHold?.();
     if (phase.kind === "open") {
       for (const timer of phase.timers) clearTimeout(timer);
       if (next.kind !== "open") emit(null);
@@ -662,12 +666,14 @@ export function attachHitRouting(
     // waits for the press layer, which arms only on a long press. An armed
     // Select range is the one mode that owns its touches.
     if (touch && !event.target.closest("[data-range-armed]")) {
+      const preHold = hits.length >= 2 ? options.onPreHold : undefined;
       phase = {
         kind: "pressing",
         down: event,
         origin,
         at: origin,
         hits,
+        stopPreHold: beginPreHold(scope, origin, preHold),
         winner,
         tap:
           !hit && !ownsTap(event.target)
@@ -728,7 +734,10 @@ export function attachHitRouting(
     const at = pointOf(event);
     switch (phase.kind) {
       case "pressing": {
-        if (event.pointerId === phase.down.pointerId) phase.at = at;
+        if (event.pointerId === phase.down.pointerId) {
+          phase.at = at;
+          if (travel(at, phase.origin) > TOUCH_SLOP_PX) phase.stopPreHold?.();
+        }
         return;
       }
       case "open": {

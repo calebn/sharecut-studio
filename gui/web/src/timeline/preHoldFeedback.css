@@ -1,0 +1,11 @@
+.timeline-prehold-ring {
+  position: fixed;
+  z-index: var(--z-timeline-chrome);
+  inline-size: 2rem;
+  block-size: 2rem;
+  border: var(--focus-ring-width) solid var(--color-accent-strong);
+  border-radius: 50%;
+  background: var(--color-accent-subtle);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}

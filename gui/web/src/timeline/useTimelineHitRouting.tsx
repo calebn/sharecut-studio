@@ -1,4 +1,6 @@
+import "./preHoldFeedback.css";
 import { useCallback, useState } from "react";
+import { createPortal } from "react-dom";
 import { registerCreateMenuOpener } from "../commands/createMenuHost";
 import { clipBleedSession } from "../edit/clipBleedSession";
 import { useDawStore } from "../state/dawStore";
@@ -44,6 +46,7 @@ export function useTimelineHitRouting() {
       choiceCoach.show();
     },
   );
+  const [preHold, setPreHold] = useState<HitPoint | null>(null);
   const [chooser, setChooser] = useState<ChooserView | null>(null);
   const [create, setCreate] = useState<{
     view: CreateView;
@@ -74,6 +77,7 @@ export function useTimelineHitRouting() {
           if (next) vibrate();
           setDetent(next);
         },
+        onPreHold: setPreHold,
         onChooser: setChooser,
         onAmbiguousTap,
         onTarget: (hit) => useDawStore.getState().setSelectionHit(hit),
@@ -127,5 +131,23 @@ export function useTimelineHitRouting() {
         }}
       />
     ) : null;
-  return { hitRootRef, hitRouter, chooser, create, detent, choiceHint };
+  const preHoldRing = preHold
+    ? createPortal(
+        <div
+          className="timeline-prehold-ring"
+          aria-hidden="true"
+          style={{ left: preHold.x, top: preHold.y }}
+        />,
+        document.body,
+      )
+    : null;
+  return {
+    hitRootRef,
+    hitRouter,
+    chooser,
+    create,
+    detent,
+    choiceHint,
+    preHoldRing,
+  };
 }
