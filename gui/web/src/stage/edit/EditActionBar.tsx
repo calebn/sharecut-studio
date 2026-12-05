@@ -27,6 +27,7 @@ import type { Selection } from "../../types/project";
 import { CloseButton } from "../../ui/CloseButton";
 import { CommandButton } from "../../ui/CommandButton";
 import { dialogueTrackIds } from "../../utils/bladeTracks";
+import { toastCopy } from "../../utils/toastCatalog";
 import { useBounceRun } from "../hosts/bounceRunnerContext";
 import { scopeOf } from "./barScope";
 import { ExportRangeOptions } from "./ExportRangeOptions";
@@ -51,7 +52,7 @@ function toggleRangeScope(narrow: { current: readonly string[] | null }) {
   ]);
   if (target) s.setSelection({ kind: "range", target });
   else
-    s.announceStatus("No audio on those tracks in this range", {
+    s.announceStatus(toastCopy("range.noAudioOnTracks"), {
       tone: "error",
     });
 }
@@ -277,7 +278,9 @@ function EditActionBarImpl({
     if (floating && pinned)
       useDawStore
         .getState()
-        .announceStatus(`${announceLabel.current} to return to it`);
+        .announceStatus(
+          toastCopy("edit.returnToPinned", announceLabel.current),
+        );
   }, [pinned, floating]);
   const narrow = useRef<readonly string[] | null>(null);
   const factsRef = useRef(facts);

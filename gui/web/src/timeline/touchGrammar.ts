@@ -8,6 +8,7 @@ import { useDawStore } from "../state/dawStore";
 import { selectedTrackIdsOf } from "../state/selection";
 import { dialogueTrackIds } from "../utils/bladeTracks";
 import { clientXToTimelineSec } from "../utils/timelinePointer";
+import { toastCopy } from "../utils/toastCatalog";
 import type { HitPoint } from "./hitCandidates";
 import type { ArmedTarget, CreateView, RoutedTarget } from "./hitRouting";
 import { closestHitSurface, closestHitTarget } from "./hitTargets";
@@ -44,9 +45,10 @@ export function announceArmed(armed: ArmedTarget | null): void {
   const { label } = HIT_KINDS[armed.kind];
   useDawStore
     .getState()
-    .announceStatus(`${label} armed: ${ARM_HINT[armed.axis]}, lift to finish`, {
-      gesture: true,
-    });
+    .announceStatus(
+      toastCopy("timeline.touchArmed", label, ARM_HINT[armed.axis]),
+      { gesture: true },
+    );
   vibrate();
 }
 

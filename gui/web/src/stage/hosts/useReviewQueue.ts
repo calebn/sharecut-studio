@@ -84,6 +84,7 @@ import {
   type HeldCut,
   heldReasonText,
 } from "../../utils/pendingReviewPass";
+import { toastCopy } from "../../utils/toastCatalog";
 import { useStableCallback } from "../../utils/useStableCallback";
 import { chooseAuditionSide } from "../frame/auditionSide";
 import { auditionSideOf } from "../frame/playerModel";
@@ -900,24 +901,20 @@ export function useReviewQueue(guestShare = false) {
   });
 
   const onHear = useStableCallback(async (id: string, side: AuditionSide) => {
+    const { announceStatus } = useDawStore.getState();
     if (id.startsWith("word:")) {
       const word = currentWord(id);
       if (!word) {
-        useDawStore
-          .getState()
-          .announceStatus(wordDisabledReason ?? WORD_LOADING_REASON);
+        announceStatus(wordDisabledReason ?? WORD_LOADING_REASON);
         return;
       }
       const { at, endSec } = word;
       if (at === null)
-        return useDawStore
-          .getState()
-          .announceStatus("This word is not on the timeline.", {
-            tone: "error",
-          });
+        return announceStatus(toastCopy("review.wordNotOnTimeline"), {
+          tone: "error",
+        });
       const r = playSpan(at, endSec ?? at, HEAR_PAD_SEC);
-      if (r.status === "disabled")
-        useDawStore.getState().announceStatus(r.reason, { tone: "error" });
+      if (r.status === "disabled") announceStatus(r.reason, { tone: "error" });
       return;
     }
     const suggestionId = sessionIdOf(id);
@@ -935,9 +932,7 @@ export function useReviewQueue(guestShare = false) {
         },
       );
       if (outcome.status === "disabled")
-        useDawStore
-          .getState()
-          .announceStatus(outcome.reason, { tone: "error" });
+        announceStatus(outcome.reason, { tone: "error" });
       return;
     }
     const editId = editIdOf(id);

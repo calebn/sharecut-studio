@@ -8,6 +8,7 @@ import { isShareProjectKey, shareTokenFromKey } from "../../../shareMode";
 import { useDawStore } from "../../../state/dawStore";
 import type { FindHit } from "../../../system/scriptPieces";
 import { ApiError, CUT_SCOPE_CHANGED_CODE } from "../../../utils/apiError";
+import { toastCopy } from "../../../utils/toastCatalog";
 import { cutAllMessage, cutKey, matchCutOf } from "./findCut";
 import type { ScriptModel } from "./scriptModel";
 
@@ -94,18 +95,20 @@ export async function cutHits(
     if (result.queued === true) {
       queued.set(key, { epoch, commandId: String(result.command_id) });
       announceStatus(
-        isShareProjectKey(projectPath) && offline
-          ? "Cut all queued as a suggestion for host review. Reconnect to send it."
-          : "Cut all queued. Still sending.",
+        toastCopy(
+          isShareProjectKey(projectPath) && offline
+            ? "script.cutAllSuggestionQueued"
+            : "script.cutAllQueued",
+        ),
       );
       return;
     }
     if (wasProposed(result)) {
-      announceStatus("Cut all was suggested for review. Nothing was cut yet.");
+      announceStatus(toastCopy("script.cutAllSuggested"));
       return;
     }
     if (result.type !== "Applied") {
-      announceStatus("Nothing was cut. The edit was not applied.", {
+      announceStatus(toastCopy("script.cutAllNotApplied"), {
         tone: "error",
       });
       return;

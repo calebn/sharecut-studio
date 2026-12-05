@@ -26,6 +26,7 @@ import {
   findHitsRunGated,
   tightenProposeRunOptions,
 } from "../../utils/tightenIntensity";
+import { toastCopy } from "../../utils/toastCatalog";
 
 import {
   type FindMoreRequest,
@@ -94,7 +95,7 @@ export function useFindMore(enabled: boolean) {
       setPipelineJob(started);
       if (!current()) return;
       setRun({ path, jobId: started.id, error: null });
-      useDawStore.getState().announceStatus("Finding more suggestions…");
+      useDawStore.getState().announceStatus(toastCopy("review.findingMore"));
     } catch (e) {
       if (
         isModelNeeded(e) &&
@@ -114,7 +115,7 @@ export function useFindMore(enabled: boolean) {
       if (current())
         useDawStore
           .getState()
-          .announceStatus("Could not find more suggestions.", {
+          .announceStatus(toastCopy("review.findMoreFailed"), {
             tone: "error",
           });
     } finally {

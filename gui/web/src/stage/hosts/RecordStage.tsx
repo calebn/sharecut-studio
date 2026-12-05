@@ -81,6 +81,7 @@ import { UnreadStore } from "../../system/useUnreadNotes";
 import { BUSY_REASON } from "../../ui/disabledReason";
 import { dbToFraction } from "../../ui/metering";
 import { takeAutoRoom } from "../../utils/openIntent";
+import { toastCopy } from "../../utils/toastCatalog";
 import { copyWhenReady } from "./copyWhenReady";
 import type { EndedSessionCardProps } from "./EndedSessionCard";
 import { hostStateOf, type LoadFailure } from "./hostModels";
@@ -248,8 +249,12 @@ function RecordStageBody({
       refreshLastSession();
     }
   }, [shownIds, signature, refreshLastSession]);
+  const announceError = (message: string) =>
+    announceStatus(message, { tone: "error" });
+  const errText = (e: unknown) =>
+    e instanceof Error ? e.message : "try again";
   const failRemap = (why: string) =>
-    announceStatus(`Could not change the track: ${why}`, { tone: "error" });
+    announceError(toastCopy("record.changeTrackFailed", why));
   const moveTo = async (
     targetSession: RecordSessionSummary,
     participantId: string,
@@ -333,10 +338,7 @@ function RecordStageBody({
       );
       refreshLastSession();
     } catch (e) {
-      announceStatus(
-        `Could not rename the session: ${e instanceof Error ? e.message : "try again"}`,
-        { tone: "error" },
-      );
+      announceError(toastCopy("record.renameSessionFailed", errText(e)));
     } finally {
       setRemapBusy(false);
     }
@@ -393,9 +395,8 @@ function RecordStageBody({
       text = await textPromise;
     } catch (e) {
       copying.catch(() => undefined);
-      announceStatus(
-        `Could not create a recovery link for ${name}: ${e instanceof Error ? e.message : "try again"}`,
-        { tone: "error" },
+      announceError(
+        toastCopy("record.recoveryLinkCreateFailed", name, errText(e)),
       );
       setRecoveryBusyKey(null);
       return;
@@ -405,13 +406,10 @@ function RecordStageBody({
     }
     try {
       await copying;
-      announceStatus(`Recovery link copied for ${name}.`);
+      announceStatus(toastCopy("record.recoveryLinkCopied", name));
     } catch {
       setManualCopies((current) => ({ ...current, [key]: text }));
-      announceStatus(
-        `Recovery link ready for ${name}, but copying was blocked. Copy it from the card.`,
-        { tone: "error" },
-      );
+      announceError(toastCopy("record.recoveryLinkCopyBlocked", name));
     } finally {
       setRecoveryBusyKey(null);
     }
@@ -442,11 +440,10 @@ function RecordStageBody({
         return next;
       });
       refreshLastSession();
-      announceStatus(`Recovery link revoked for ${name}.`);
+      announceStatus(toastCopy("record.recoveryLinkRevoked", name));
     } catch (e) {
-      announceStatus(
-        `Could not revoke the recovery link for ${name}: ${e instanceof Error ? e.message : "try again"}`,
-        { tone: "error" },
+      announceError(
+        toastCopy("record.recoveryLinkRevokeFailed", name, errText(e)),
       );
     } finally {
       setRecoveryBusyKey(null);
@@ -475,22 +472,22 @@ function RecordStageBody({
       await refreshDocumentProject(projectPath).catch(() => undefined);
       refreshLastSession();
       if (result.conflicts.length > 0) {
-        announceStatus(
-          `Could not place ${name}'s recording: a conflict still remains.`,
-          { tone: "error" },
+        announceError(
+          toastCopy(
+            "record.placeRecordingFailed",
+            name,
+            "a conflict still remains.",
+          ),
         );
       } else if (mode === "replace") {
-        announceStatus(`Replaced ${name}'s partial audio on the timeline.`);
+        announceStatus(toastCopy("record.placedRecordingReplaced", name));
       } else if (mode === "add") {
-        announceStatus(`Added ${name}'s recording alongside the timeline.`);
+        announceStatus(toastCopy("record.placedRecordingAdded", name));
       } else {
-        announceStatus(`Placed ${name}'s recording on the timeline.`);
+        announceStatus(toastCopy("record.placedRecording", name));
       }
     } catch (e) {
-      announceStatus(
-        `Could not place ${name}'s recording: ${e instanceof Error ? e.message : "try again"}`,
-        { tone: "error" },
-      );
+      announceError(toastCopy("record.placeRecordingFailed", name, errText(e)));
     } finally {
       setRecoveryBusyKey(null);
     }
@@ -641,7 +638,7 @@ function RecordStageBody({
       runPointerCommand("stage.edit");
       jump();
     } else {
-      announceStatus("That take is not on the timeline yet.");
+      announceStatus(toastCopy("record.takeNotOnTimeline"));
     }
   };
   const takes = (

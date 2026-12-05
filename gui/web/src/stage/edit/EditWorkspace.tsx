@@ -17,6 +17,7 @@ import { RangeFields } from "../../timeline/RangeFields";
 import { TimelineView } from "../../timeline/TimelineView";
 import { requestAutoRun, takeAutoRun } from "../../utils/openIntent";
 import { isPipelineSlotBusy } from "../../utils/pipeline";
+import { toastCopy } from "../../utils/toastCatalog";
 import { HostBody } from "../hosts/HostBody";
 import type { LoadFailure } from "../hosts/hostModels";
 import { useStageScroll } from "../useStageScroll";
@@ -208,7 +209,7 @@ function EditWorkspaceAdapter({
   const startTranscribe = async () => {
     const { pipelineJob, activityJob, announceStatus } = useDawStore.getState();
     if (isPipelineSlotBusy(pipelineJob) || isPipelineSlotBusy(activityJob)) {
-      announceStatus("Another job is running. Try again when it finishes.", {
+      announceStatus(toastCopy("prepare.jobBusyOther"), {
         tone: "error",
       });
       return;

@@ -13,9 +13,9 @@ import { isRangeSelection } from "../state/selection";
 import { useDaw } from "../state/useDaw";
 import { ScrubField } from "../system/ScrubField";
 import { Button } from "../ui";
+import { toastCopy } from "../utils/toastCatalog";
 
 const SCOPE_HINT = "Pick a track in Scope to apply this range.";
-const NO_TRACKS = "Choose at least one track";
 
 /** A picked track can be removed before adoption, so only tracks still in the project count. */
 function chosenScope(
@@ -110,14 +110,14 @@ export function RangeFields({
     const next = makeRangeTarget(project, [{ start, end }], scope);
     if (!next) {
       if (drafting) state.setRangeDraft({ start, end, trackIds: scope });
-      state.announceStatus(NO_TRACKS, { tone: "error" });
+      state.announceStatus(toastCopy("timeline.chooseTrack"), {
+        tone: "error",
+      });
       return;
     }
     state.commitRange(next);
     if (!target)
-      state.announceStatus(
-        `Range ${start.toFixed(2)}–${end.toFixed(2)} s selected`,
-      );
+      state.announceStatus(toastCopy("timeline.rangeSelected", start, end));
   };
   const commitScope = (ids: string[]) => {
     const spans = target?.intervals ?? (draftSpan ? [draftSpan] : null);
@@ -131,7 +131,7 @@ export function RangeFields({
       return;
     }
     if (draftSpan) state.setRangeDraft({ ...draftSpan, trackIds: ids });
-    state.announceStatus(NO_TRACKS, { tone: "error" });
+    state.announceStatus(toastCopy("timeline.chooseTrack"), { tone: "error" });
   };
   const field = (
     label: string,
@@ -227,7 +227,10 @@ export function RangeFields({
                   scope.length ? scope : defaultScope(project, selection),
                 );
                 if (next) state.commitRange(next);
-                else state.announceStatus(NO_TRACKS, { tone: "error" });
+                else
+                  state.announceStatus(toastCopy("timeline.chooseTrack"), {
+                    tone: "error",
+                  });
               }}
             >
               Use agent range on selected tracks

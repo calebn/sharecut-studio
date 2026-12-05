@@ -20,17 +20,13 @@ import {
   HISTORY_REFUSAL_CODES,
   HISTORY_STALE_CODE,
 } from "../utils/apiError";
+import { toastCopy } from "../utils/toastCatalog";
 import { execute, registerCommand } from "./execute";
 import { historyRoleRefusal } from "./historyAvailability";
 import { restoreConsumedRange } from "./rangeUndo";
 import { flushPendingMix } from "./trackMix";
 import type { ExecuteResult } from "./types";
 import { queueMove, runsAfterSaveCopy } from "./undoWait";
-
-const STALE_COPY = {
-  undo: "Can't undo: the project changed since. Nothing was undone.",
-  redo: "Can't redo: the project changed since. Nothing was redone.",
-} as const;
 
 const FAILED_COPY = {
   undo: "Undo did not run.",
@@ -121,7 +117,11 @@ function moveHistory(
   const run = async (): Promise<ExecuteResult> => {
     let landed: HistoryEntryId | null = null;
     try {
-      const refuse = (reason: string = STALE_COPY[action]): ExecuteResult => {
+      const refuse = (
+        reason: string = toastCopy(
+          action === "undo" ? "feedback.undoStale" : "feedback.redoStale",
+        ),
+      ): ExecuteResult => {
         queued?.drop(reason);
         const standing = useDawStore.getState().feedbackToast;
         useDawStore
@@ -212,7 +212,7 @@ export function runHistoryAction(
   const announce = (message: string) =>
     useDawStore.getState().announceStatus(message, { tone: "error" });
   const report = (reason: string) =>
-    announce(`${HISTORY_LABEL[action]} failed: ${reason}`);
+    announce(toastCopy("action.failed", HISTORY_LABEL[action], reason));
   void dispatch(`history.${action}`)
     .then((result) => {
       if (result.status === "ok") return;

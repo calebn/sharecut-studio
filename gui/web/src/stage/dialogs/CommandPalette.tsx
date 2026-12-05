@@ -16,6 +16,7 @@ import { useLivePresenceClients } from "../../presence/useLivePresenceClients";
 import { useDawStore } from "../../state/dawStore";
 import { useDaw } from "../../state/useDaw";
 import type { SessionClient } from "../../types/session";
+import { toastCopy } from "../../utils/toastCatalog";
 import { CommandPaletteView } from "./CommandPaletteView";
 import { paletteCommands, paletteEntries } from "./commandPaletteRows";
 import { readPaletteRecent, rememberPaletteRecent } from "./paletteRecent";
@@ -205,7 +206,9 @@ export function CommandPalette({
         if (conflict) {
           useDawStore
             .getState()
-            .announceStatus(`${trimmedKey} is already ${conflict.label}`);
+            .announceStatus(
+              toastCopy("palette.shortcutConflict", trimmedKey, conflict.label),
+            );
           return;
         }
         setKeymapOverride(id, [trimmedKey]);

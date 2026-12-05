@@ -28,6 +28,7 @@ import type { ClipRow } from "../types/project";
 import { errorMessage } from "../utils/apiError";
 import { clampTrimSourceSec, type TrimEdge } from "../utils/clipEdgePreview";
 import { rippleTrackIds, trimDraft } from "../utils/ripplePreview";
+import { toastCopy } from "../utils/toastCatalog";
 import {
   clampToTrimLimits,
   hasTrimRange,
@@ -417,9 +418,10 @@ export function useClipEdgeHandles(context: Context) {
     } catch (error) {
       useDawStore
         .getState()
-        .announceStatus(`Clip edit failed: ${errorMessage(error)}`, {
-          tone: "error",
-        });
+        .announceStatus(
+          toastCopy("action.failed", "Clip edit", errorMessage(error)),
+          { tone: "error" },
+        );
       return false;
     }
   };
@@ -446,9 +448,10 @@ export function useClipEdgeHandles(context: Context) {
       if (limited) {
         useDawStore
           .getState()
-          .announceStatus(`${HIT_KINDS[handle].label} is at its limit`, {
-            gesture: true,
-          });
+          .announceStatus(
+            toastCopy("timeline.targetAtLimit", HIT_KINDS[handle].label),
+            { gesture: true },
+          );
       }
     }
     update(d, candidate);
@@ -501,7 +504,9 @@ export function useClipEdgeHandles(context: Context) {
         if (d.kind === "fade" && saved.queued) redisplayDrafts();
         const noun = d.kind === "fade" ? "Fade" : "Trim";
         after.announceStatus(
-          saved.queued ? keptLine(noun, null) : `${noun} saved`,
+          saved.queued
+            ? keptLine(noun, null)
+            : toastCopy("timeline.edgeSaved", noun),
           { undo: saved.undo },
         );
       }
@@ -516,9 +521,10 @@ export function useClipEdgeHandles(context: Context) {
       )
         useDawStore
           .getState()
-          .announceStatus(`Clip edit failed: ${errorMessage(error)}`, {
-            tone: "error",
-          });
+          .announceStatus(
+            toastCopy("action.failed", "Clip edit", errorMessage(error)),
+            { tone: "error" },
+          );
     } finally {
       if (draftRef.current === owner) publish(null);
     }
@@ -603,8 +609,12 @@ export function useClipEdgeHandles(context: Context) {
       const name = HIT_KINDS[handle].label;
       s.announceStatus(
         next.stop.kind === "boundary"
-          ? `${name} stopped at ${next.stop.boundary.label}`
-          : `${name} is at its limit`,
+          ? toastCopy(
+              "timeline.targetStoppedAt",
+              name,
+              next.stop.boundary.label,
+            )
+          : toastCopy("timeline.targetAtLimit", name),
         { gesture: true },
       );
     }

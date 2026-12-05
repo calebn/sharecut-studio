@@ -20,6 +20,7 @@ import {
 import { useDawStore } from "../../state/dawStore";
 import type { ProjectView } from "../../types/project";
 import { errorMessage } from "../../utils/apiError";
+import { toastCopy } from "../../utils/toastCatalog";
 
 export interface PrecisionDriver {
   /** Starts a draft at the saved value; false when it cannot edit now. */
@@ -145,9 +146,10 @@ export function nudgeDriver(field: NudgeField, name: string): PrecisionDriver {
         revert(from, owner);
         // A refusal for a project that is no longer open is not news in this one.
         if (useDawStore.getState().projectPath === path)
-          store.announceStatus(`${name} not saved: ${errorMessage(error)}`, {
-            tone: "error",
-          });
+          store.announceStatus(
+            toastCopy("timeline.targetNotSaved", name, errorMessage(error)),
+            { tone: "error" },
+          );
       }
     },
     cancel() {
