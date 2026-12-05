@@ -5,7 +5,7 @@ import logging
 import math
 import tempfile
 from collections import Counter
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Hashable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -27,16 +27,11 @@ from podcast_mcp.engines.lane_words import (
     transcript_word_key,
     word_timeline_window,
 )
-from podcast_mcp.engines.level_profile import (
-    file_level_profile,
-)
+from podcast_mcp.engines.level_profile import file_level_profile
 from podcast_mcp.engines.pcm_cache import RMS_SAMPLE_RATE, TrackRmsCache, TrackRmsCacheSet
 from podcast_mcp.engines.session_timeline import SessionTimeline, TimelineClipSpan
 from podcast_mcp.engines.timemap import timeline_to_source
-from podcast_mcp.engines.ungated_audio import (
-    load_mono_full,
-    raw_samples_on_timeline,
-)
+from podcast_mcp.engines.ungated_audio import load_mono_full, raw_samples_on_timeline
 from podcast_mcp.models import EpisodeProject, TrackRole
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.dsp import (
@@ -152,6 +147,35 @@ def detect_mains_hum(
     }
 
 
+def audio_identity(
+    project: EpisodeProject, *, unprocessed: bool, defaults: EffectiveConfig
+) -> Hashable | None:
+    """What decoded dialogue audio of a cache set was read from, or ``None`` if unshareable.
+
+    ``None`` outside a run scope and for a project with a transcript-gated dialogue track,
+    whose evidence is rendered from the suppressed words and not named by the audio state.
+    ``unprocessed`` only changes the audio of a track with an active effects chain, so
+    without one the two build modes share an identity.
+    """
+    if not audibility_reuse.scope_active():
+        return None
+    from podcast_mcp.engines.reconciliation_state import audio_state_fingerprint
+    from podcast_mcp.util.project_state import file_revision
+
+    track_ids = sorted(dialogue_track_ids(project))
+    if any(
+        (track := project.track_by_id(tid)) is not None and track.transcript_gate
+        for tid in track_ids
+    ):
+        return None
+    stems = []
+    for tid in track_ids:
+        stem = _fresh_stem_path(project, tid, defaults=defaults)
+        stems.append((tid, file_revision(stem) if stem is not None else None))
+    chained = unprocessed and any(has_active_chain(project, tid) for tid in track_ids)
+    return (chained, audio_state_fingerprint(project, defaults=defaults), tuple(stems))
+
+
 def build_reconciliation_caches(
     project: EpisodeProject, *, private_copy: bool = False, defaults: EffectiveConfig
 ) -> TrackRmsCacheSet:
@@ -164,16 +188,12 @@ def build_reconciliation_caches(
     so the build takes no project lock: a pool worker inside a mutation, whose thread
     does not own the lock, can run it, for a gated track (#1471) and a chained one (#2214).
     """
-    if any(track.transcript_gate for track in project.tracks):
-        return build_track_rms_caches(
-            project,
-            before_transcript_gate=True,
-            private_copy=private_copy,
-            unprocessed=True,
-            defaults=defaults,
-        )
     return build_track_rms_caches(
-        project, private_copy=private_copy, unprocessed=True, defaults=defaults
+        project,
+        before_transcript_gate=any(track.transcript_gate for track in project.tracks),
+        private_copy=private_copy,
+        unprocessed=True,
+        defaults=defaults,
     )
 
 
@@ -203,9 +223,7 @@ def build_track_rms_caches(
     identity = None
     if track_ids is None and window is None:
         try:
-            identity = audibility_reuse.audio_identity(
-                project, unprocessed=unprocessed, defaults=defaults
-            )
+            identity = audio_identity(project, unprocessed=unprocessed, defaults=defaults)
         except (OSError, CalledProcessError, ValueError):
             identity = None
     degraded = False
@@ -264,7 +282,6 @@ def build_track_rms_caches(
             )
             continue
 
-        track = project.track_by_id(tid)
         if track is None:
             continue
         try:
@@ -413,6 +430,34 @@ def _ungated_cache(
         return TrackRmsCache.from_timeline_stem(path)
 
 
+def _file_window_rms_db(
+    path: Path,
+    start_sec: float,
+    end_sec: float,
+    sample_rate: int,
+    floor_db: float,
+    *,
+    speech_only: bool = False,
+) -> float | None:
+    dur = end_sec - start_sec
+    if dur <= 0.005:
+        return None
+    try:
+        window = load_mono_window(
+            path, start_sec=start_sec, duration_sec=dur, sample_rate=sample_rate, antialias=True
+        )
+    except (ValueError, CalledProcessError):
+        return None
+    except SpawnUnavailableError:
+        _LOG.warning("Window level not measured: media tools are unavailable", exc_info=True)
+        return None
+    if window.size == 0:
+        return None
+    if speech_only:
+        window = band_filter(window, sample_rate, SPEECH_BAND)
+    return rms_db(window, floor_db=floor_db)
+
+
 def measure_window_rms_db(
     path: Path,
     start_sec: float,
@@ -424,21 +469,7 @@ def measure_window_rms_db(
 ) -> float | None:
     if cache is not None:
         return cache.rms_db(start_sec, end_sec, floor_db=floor_db)
-    dur = end_sec - start_sec
-    if dur <= 0.005:
-        return None
-    try:
-        window = load_mono_window(
-            path, start_sec=start_sec, duration_sec=dur, sample_rate=sample_rate, antialias=True
-        )
-    except (ValueError, CalledProcessError):
-        return None
-    except SpawnUnavailableError:
-        _LOG.warning("Window level not measured: media tools are unavailable", exc_info=True)
-        return None
-    if window.size == 0:
-        return None
-    return rms_db(window, floor_db=floor_db)
+    return _file_window_rms_db(path, start_sec, end_sec, sample_rate, floor_db)
 
 
 def _speech_rms_from_file(
@@ -449,22 +480,7 @@ def _speech_rms_from_file(
     sample_rate: int = RMS_SAMPLE_RATE,
     floor_db: float = DIGITAL_SILENCE_DB,
 ) -> float | None:
-    dur = end_sec - start_sec
-    if dur <= 0.005:
-        return None
-    try:
-        window = load_mono_window(
-            path, start_sec=start_sec, duration_sec=dur, sample_rate=sample_rate, antialias=True
-        )
-    except (ValueError, CalledProcessError):
-        return None
-    except SpawnUnavailableError:
-        _LOG.warning("Window level not measured: media tools are unavailable", exc_info=True)
-        return None
-    if window.size == 0:
-        return None
-    filtered = band_filter(window, sample_rate, SPEECH_BAND)
-    return rms_db(filtered, floor_db=floor_db)
+    return _file_window_rms_db(path, start_sec, end_sec, sample_rate, floor_db, speech_only=True)
 
 
 def _processed_track_path(project: EpisodeProject, track_id: str) -> Path | None:
@@ -488,9 +504,7 @@ def _fresh_stem_path(
 
 
 def _effective_rms_db(rms: float | None, gain_db: float) -> float | None:
-    if rms is None:
-        return None
-    return rms + gain_db
+    return None if rms is None else rms + gain_db
 
 
 def _word_timeline_span(
@@ -892,6 +906,40 @@ def _measure_word_audibility(
             if done % 50 == 0 or done == total_words:
                 task.advance_to(done, total=total_words)
 
+        def _speech_if_quiet(
+            tid: str, tl_start: float, tl_end: float, own_level: float | None
+        ) -> float | None:
+            if own_level is None or own_level >= floors.get(tid, -math.inf):
+                return None
+            raw = _speech_rms_for_track_at_timeline(
+                project,
+                tid,
+                tl_start,
+                tl_end,
+                caches=caches,
+                recorded_gain=False,
+                defaults=defaults,
+            )
+            return None if raw is None else raw - speech_offsets.get(tid, 0.0)
+
+        def _unmeasured_row(
+            tid: str, tr: Any, i: int, w: Any, status: str, reason: str
+        ) -> dict[str, Any]:
+            return {
+                "track_id": tid,
+                "source_id": tr.source_id,
+                "word_index": i,
+                "text": w.text,
+                "start": w.start,
+                "end": w.end,
+                "own_rms_db": None,
+                "track_rms_db": {},
+                "audibility_status": status,
+                "dominant_track": None,
+                "suppressed": w.suppressed,
+                "reason": reason,
+            }
+
         for lane in lanes:
             tid, tr = lane.track_id, lane.transcript
             paths = caches.leak_paths(tid)
@@ -909,24 +957,14 @@ def _measure_word_audibility(
                         and tr.words[i + 1].end > tr.words[i + 1].start + _min_rms_dur
                     )
                     out.append(
-                        {
-                            "track_id": tid,
-                            "source_id": tr.source_id,
-                            "word_index": i,
-                            "text": w.text,
-                            "start": w.start,
-                            "end": w.end,
-                            "own_rms_db": None,
-                            "track_rms_db": {},
-                            "audibility_status": "deferred" if sandwiched else "inaudible",
-                            "dominant_track": None,
-                            "suppressed": w.suppressed,
-                            "reason": (
-                                "sandwiched_zero_duration_word"
-                                if sandwiched
-                                else "zero_duration_word"
-                            ),
-                        }
+                        _unmeasured_row(
+                            tid,
+                            tr,
+                            i,
+                            w,
+                            "deferred" if sandwiched else "inaudible",
+                            "sandwiched_zero_duration_word" if sandwiched else "zero_duration_word",
+                        )
                     )
                     done += 1
                     _tick()
@@ -937,20 +975,7 @@ def _measure_word_audibility(
                     # Full-span mean RMS on stretched ASR tokens is unreliable (speech +
                     # silence + peer talk). Do not suppress from that mean.
                     out.append(
-                        {
-                            "track_id": tid,
-                            "source_id": tr.source_id,
-                            "word_index": i,
-                            "text": w.text,
-                            "start": w.start,
-                            "end": w.end,
-                            "own_rms_db": None,
-                            "track_rms_db": {},
-                            "audibility_status": "deferred",
-                            "dominant_track": None,
-                            "suppressed": w.suppressed,
-                            "reason": ANOMALOUS_WORD_DURATION_REASON,
-                        }
+                        _unmeasured_row(tid, tr, i, w, "deferred", ANOMALOUS_WORD_DURATION_REASON)
                     )
                     done += 1
                     _tick()
@@ -988,19 +1013,7 @@ def _measure_word_audibility(
                     defaults=defaults,
                 )
                 own_rms = track_rms.get(tid)
-                own_speech: float | None = None
-                if own_rms is not None and own_rms < floors.get(tid, -math.inf):
-                    raw_speech = _speech_rms_for_track_at_timeline(
-                        project,
-                        tid,
-                        tl_start,
-                        tl_end,
-                        caches=caches,
-                        recorded_gain=False,
-                        defaults=defaults,
-                    )
-                    if raw_speech is not None:
-                        own_speech = raw_speech - speech_offsets.get(tid, 0.0)
+                own_speech = _speech_if_quiet(tid, tl_start, tl_end, own_rms)
                 status, dominant = _classify_word_audibility(
                     tid,
                     own_rms,
@@ -1024,20 +1037,7 @@ def _measure_word_audibility(
                         word_dur=word_dur,
                         defaults=defaults,
                     )
-                    zero_speech: float | None = None
-                    zero_own = at_zero.get(tid)
-                    if zero_own is not None and zero_own < floors.get(tid, -math.inf):
-                        raw_zero = _speech_rms_for_track_at_timeline(
-                            project,
-                            tid,
-                            tl_start,
-                            tl_end,
-                            caches=caches,
-                            recorded_gain=False,
-                            defaults=defaults,
-                        )
-                        if raw_zero is not None:
-                            zero_speech = raw_zero - speech_offsets.get(tid, 0.0)
+                    zero_speech = _speech_if_quiet(tid, tl_start, tl_end, at_zero.get(tid))
                     zero = _classify_word_audibility(
                         tid,
                         at_zero.get(tid),
@@ -1164,9 +1164,7 @@ def list_low_audibility_words(
         for lane in lanes:
             tid, tr = lane.track_id, lane.transcript
             proc_cache = caches.get(tid)
-            floor_db: float | None = (
-                proc_cache.profile.audibility_floor_db if proc_cache is not None else None
-            )
+            floor_db: float | None = proc_cache.profile.audibility_floor_db if proc_cache else None
             for i, w in enumerate(tr.words):
                 if w.suppressed:
                     continue
@@ -1568,8 +1566,7 @@ def fade_ms_for_level_jump(jump_db: float, policy: AnalysisPolicy | None = None)
     if jump_db < float(pol.boundary_jump_db):
         return base
     # ~2 ms per dB of jump, floored at recommended_fade_ms, capped for dialogue.
-    scaled = max(base, min(int(pol.harsh_fade_max_ms), int(jump_db * 2)))
-    return scaled
+    return max(base, min(int(pol.harsh_fade_max_ms), int(jump_db * 2)))
 
 
 def recommend_boundary_fades(
@@ -1819,7 +1816,7 @@ def analyze_cleanup(
 
     from podcast_mcp.engines.reconciliation_state import reconciliation_status
 
-    result: dict[str, Any] = {
+    return {
         "tracks": per_track,
         "policy": {
             "bleed_dominance_db": pol.bleed_dominance_db,
@@ -1831,7 +1828,6 @@ def analyze_cleanup(
         "reconciliation": reconciliation_status(project, defaults=defaults),
         "summary": _summarize_report(per_track),
     }
-    return result
 
 
 def _summarize_report(per_track: list[dict[str, Any]]) -> str:

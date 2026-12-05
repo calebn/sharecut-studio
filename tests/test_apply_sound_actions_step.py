@@ -172,9 +172,10 @@ def test_with_tighten_off_the_scan_shares_its_repeat_reads(sounds_project, monke
 
     steps.apply_sound_actions(sounds_project, load_defaults())
 
-    scope, block = seen["state"]
+    scope, block, extras = seen["state"]
     assert scope is not None and block is not None
-    assert batch_scope.snapshot() == (None, None)
+    assert extras == ()
+    assert batch_scope.snapshot() == (None, None, ())
 
 
 def _stale_run_then_scan(monkeypatch, sounds_project, found):

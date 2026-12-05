@@ -15,26 +15,63 @@ import pytest
 
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.transcript_precorrect import run_precorrect_transcript
-from podcast_mcp.engines import audibility_reuse, audio_audit, bleed_echo, ungated_audio
+from podcast_mcp.engines import (
+    audibility_reuse,
+    audio_audit,
+    bleed_echo,
+    track_evidence,
+    ungated_audio,
+)
 from podcast_mcp.engines.analysis_policy import AnalysisPolicy
 from podcast_mcp.engines.audibility_reuse import audibility_run_scope, shared_rows
-from podcast_mcp.engines.audio_audit import build_reconciliation_caches, compute_word_audibility_map
+from podcast_mcp.engines.audio_audit import (
+    build_reconciliation_caches,
+    build_track_rms_caches,
+    compute_word_audibility_map,
+)
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.lane_words import lane_transcripts
 from podcast_mcp.engines.level_profile import LevelProfile
 from podcast_mcp.engines.pcm_cache import TrackRmsCache, TrackRmsCacheSet
 from podcast_mcp.engines.play_audit import write_stem_hash
 from podcast_mcp.engines.transcript_reconcile import reconcile_transcript
-from podcast_mcp.models import Clip, EpisodeProject, Track, TrackRole, Transcript, TranscriptWord
+from podcast_mcp.engines.windowed_rms import TimelineWindow
+from podcast_mcp.models import (
+    Clip,
+    EpisodeProject,
+    ProcessingChain,
+    ProcessingEffect,
+    Track,
+    TrackRole,
+    Transcript,
+    TranscriptWord,
+)
 from podcast_mcp.models.episode import SourceRecording
 from podcast_mcp.util.batch_scope import batch_scope
 from podcast_mcp.util.fingerprint import file_stamp
-from podcast_mcp.util.progress import CancelledProgress
-from podcast_mcp.util.project_state import render_cancel_scope
+from podcast_mcp.util.parallel import map_in_order, run_parallel
+from podcast_mcp.util.pcm_stream import NoAudioDecodedError
+from podcast_mcp.util.process import CalledProcessError
+from podcast_mcp.util.progress import (
+    CancelledProgress,
+    NullProgress,
+    bind_progress,
+    current_progress,
+)
+from podcast_mcp.util.progress.reporters import RecordingProgress
+from podcast_mcp.util.project_state import file_revision, render_cancel_scope
 from test_transcript_reconcile import _echo_stem_project, _voice, _write_stem
 
 DEFAULTS = load_defaults()
 POLICY = AnalysisPolicy(transcript_mode="reconcile", bleed_text_match_enabled=True)
+
+
+@pytest.fixture
+def fresh_stem_project(tmp_path: Path) -> EpisodeProject:
+    project = _echo_stem_project(tmp_path)
+    for track_id in ("host", "guest"):
+        write_stem_hash(project, track_id, defaults=DEFAULTS)
+    return project
 
 
 @pytest.fixture
@@ -643,9 +680,7 @@ def test_an_identity_that_cannot_be_read_degrades_the_set_instead_of_failing(
 
     with (
         audibility_run_scope(),
-        patch.object(
-            audio_audit.audibility_reuse, "audio_identity", side_effect=ValueError("duration")
-        ),
+        patch.object(audio_audit, "audio_identity", side_effect=ValueError("duration")),
     ):
         caches = build_reconciliation_caches(project, defaults=DEFAULTS)
 
@@ -707,3 +742,315 @@ def test_defaults_that_cannot_be_compared_build_instead_of_failing(
             )
 
     assert builds == [None, None]
+
+
+def test_audio_identity_includes_fresh_stem_revisions_and_omits_stale_or_missing(
+    fresh_stem_project: EpisodeProject,
+) -> None:
+    assert (
+        audio_audit.audio_identity(fresh_stem_project, unprocessed=False, defaults=DEFAULTS) is None
+    )
+    guest_stem = fresh_stem_project.artifacts_dir() / "tracks" / "guest.wav"
+    host_stem = fresh_stem_project.artifacts_dir() / "tracks" / "host.wav"
+
+    with audibility_run_scope():
+        initial = audio_audit.audio_identity(
+            fresh_stem_project, unprocessed=False, defaults=DEFAULTS
+        )
+        assert initial is not None
+        assert initial[2] == (
+            ("guest", file_revision(guest_stem)),
+            ("host", file_revision(host_stem)),
+        )
+
+        _write_stem(host_stem, _voice(20.0, seed=9))
+        write_stem_hash(fresh_stem_project, "host", defaults=DEFAULTS)
+        rewritten = audio_audit.audio_identity(
+            fresh_stem_project, unprocessed=False, defaults=DEFAULTS
+        )
+        assert rewritten is not None
+        assert rewritten != initial
+        assert rewritten[2] == (
+            ("guest", file_revision(guest_stem)),
+            ("host", file_revision(host_stem)),
+        )
+
+        (fresh_stem_project.artifacts_dir() / "tracks" / "host.hash").write_text(
+            "stale", encoding="utf-8"
+        )
+        stale = audio_audit.audio_identity(fresh_stem_project, unprocessed=False, defaults=DEFAULTS)
+        assert stale is not None
+        assert stale[2] == (("guest", file_revision(guest_stem)), ("host", None))
+
+        guest_stem.unlink()
+        missing = audio_audit.audio_identity(
+            fresh_stem_project, unprocessed=False, defaults=DEFAULTS
+        )
+        assert missing is not None
+        assert missing[2] == (("guest", None), ("host", None))
+
+
+def test_shared_rows_evicts_least_recently_used_row_set(
+    placed_word_project: EpisodeProject, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(audibility_reuse, "MAX_ROW_SETS", 2)
+    project = placed_word_project
+    lanes = lane_transcripts(project, "speaker")
+    built_ids: list[str] = []
+
+    def fetch(tag: str) -> list[dict[str, Any]]:
+        def build() -> list[dict[str, Any]]:
+            built_ids.append(tag)
+            return [
+                {
+                    "track_id": "speaker",
+                    "source_id": None,
+                    "word_index": 0,
+                    "text": "hello",
+                    "suppressed": False,
+                    "tag": tag,
+                }
+            ]
+
+        return shared_rows(
+            project, lanes, identity=(tag,), policy=POLICY, defaults=DEFAULTS, build=build
+        )
+
+    with audibility_run_scope():
+        assert fetch("A")[0]["tag"] == "A"
+        assert fetch("B")[0]["tag"] == "B"
+        # Hitting A refreshes its recency, so B becomes least recently used.
+        assert fetch("A")[0]["tag"] == "A"
+        assert fetch("C")[0]["tag"] == "C"
+        assert fetch("A")[0]["tag"] == "A"
+        assert fetch("B")[0]["tag"] == "B"
+
+    assert built_ids == ["A", "B", "C", "B"]
+
+
+def test_shared_rows_isolates_row_mutations_without_deepcopy(
+    placed_word_project: EpisodeProject, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = placed_word_project
+    lanes = lane_transcripts(project, "speaker")
+    deepcopy_calls: list[Any] = []
+    real_deepcopy = copy.deepcopy
+
+    def spy_deepcopy(value: Any, memo: dict[int, Any] | None = None) -> Any:
+        deepcopy_calls.append(type(value))
+        return real_deepcopy(value, memo)
+
+    monkeypatch.setattr(audibility_reuse.copy, "deepcopy", spy_deepcopy)
+    built = 0
+
+    def fetch() -> list[dict[str, Any]]:
+        def build() -> list[dict[str, Any]]:
+            nonlocal built
+            built += 1
+            return [
+                {
+                    "track_id": "speaker",
+                    "source_id": None,
+                    "word_index": 0,
+                    "text": "hello",
+                    "suppressed": False,
+                    "track_rms_db": {"speaker": -14.2},
+                    "copy_lag_ms": {"guest": 3},
+                    "nested": [{"k": [1, 2]}, {"tags": {"a"}}],
+                }
+            ]
+
+        return shared_rows(
+            project, lanes, identity=("copy-iso",), policy=POLICY, defaults=DEFAULTS, build=build
+        )
+
+    with audibility_run_scope():
+        first = fetch()
+        pristine = real_deepcopy(first)
+        first[0]["audibility_status"] = "mutated"
+        first[0]["track_rms_db"]["speaker"] = 99.0
+        first[0]["copy_lag_ms"]["guest"] = -99
+        first[0]["nested"][0]["k"].append(3)
+        first[0]["nested"][1]["tags"].add("b")
+
+        second = fetch()
+        second[0]["track_rms_db"].clear()
+        second[0]["copy_lag_ms"].clear()
+
+        third = fetch()
+
+    assert built == 1
+    assert third == pristine
+    # Only run.defaults is deepcopied once; rows never use copy.deepcopy.
+    assert deepcopy_calls == [dict]
+
+
+@pytest.mark.parametrize("pool_fn", [run_parallel, map_in_order])
+def test_pool_workers_carry_audibility_scope_without_progress_reporter(
+    placed_word_project: EpisodeProject, tmp_path: Path, pool_fn: Any
+) -> None:
+    project = placed_word_project
+    lanes = lane_transcripts(project, "speaker")
+    stem = tmp_path / "stem.wav"
+    _write_stem(stem, np.full(800, 0.25))
+    resolved = stem.resolve()
+    stamp = file_stamp(resolved)
+    row_builds = 0
+    pcm_decodes = 0
+    lock = threading.Lock()
+    reporter = RecordingProgress()
+
+    def build_rows() -> list[dict[str, Any]]:
+        nonlocal row_builds
+        with lock:
+            row_builds += 1
+        return [
+            {
+                "track_id": "speaker",
+                "source_id": None,
+                "word_index": 0,
+                "text": "hello",
+                "suppressed": False,
+                "track_rms_db": {"speaker": -12.0},
+            }
+        ]
+
+    def decode_pcm() -> np.ndarray:
+        nonlocal pcm_decodes
+        with lock:
+            pcm_decodes += 1
+        return np.full(800, 0.25, dtype=np.float32)
+
+    def probe(_item: int) -> tuple[bool, bool, float, float]:
+        active = audibility_reuse.scope_active()
+        no_reporter = isinstance(current_progress(), NullProgress)
+        rows = shared_rows(
+            project,
+            lanes,
+            identity=("worker-share",),
+            policy=POLICY,
+            defaults=DEFAULTS,
+            build=build_rows,
+        )
+        pcm = audibility_reuse.shared_stem_pcm(stem, resolved, stamp, 8000, decode_pcm)
+        level = float(pcm[0]) if pcm is not None else float(decode_pcm()[0])
+        return active, no_reporter, rows[0]["track_rms_db"]["speaker"], level
+
+    with bind_progress(reporter), audibility_run_scope():
+        assert current_progress() is reporter
+        caller_rows = shared_rows(
+            project,
+            lanes,
+            identity=("worker-share",),
+            policy=POLICY,
+            defaults=DEFAULTS,
+            build=build_rows,
+        )
+        caller_pcm = audibility_reuse.shared_stem_pcm(stem, resolved, stamp, 8000, decode_pcm)
+        assert caller_pcm is not None
+        inside = pool_fn([0, 1, 2], probe, max_workers=2)
+
+    assert inside == [(True, True, caller_rows[0]["track_rms_db"]["speaker"], 0.25)] * 3
+    assert row_builds == 1
+    assert pcm_decodes == 1
+
+    outside = pool_fn([0, 1], probe, max_workers=2)
+    assert outside == [(False, True, -12.0, 0.25)] * 2
+    assert row_builds == 3
+    assert pcm_decodes == 3
+
+
+def test_build_track_rms_caches_track_ids_guard_clears_identity(
+    fresh_stem_project: EpisodeProject,
+) -> None:
+    with audibility_run_scope():
+        caches = build_track_rms_caches(fresh_stem_project, track_ids=["host"], defaults=DEFAULTS)
+    assert caches.audio_identity is None
+    assert set(caches.caches) == {"host"}
+
+
+def test_build_track_rms_caches_window_guard_clears_identity(
+    fresh_stem_project: EpisodeProject,
+) -> None:
+    window = TimelineWindow(start_sec=0.0, end_sec=5.0, profiles={})
+    with audibility_run_scope():
+        caches = build_track_rms_caches(
+            fresh_stem_project, unprocessed=True, window=window, defaults=DEFAULTS
+        )
+    assert caches.audio_identity is None
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        OSError("unreadable"),
+        CalledProcessError(1, ["ffmpeg"]),
+        NoAudioDecodedError("empty"),
+        ValueError("bad stream"),
+    ],
+)
+def test_unprocessed_chained_reader_failure_degrades_and_skips_row_cache(
+    fresh_stem_project: EpisodeProject, builds: list, error: Exception
+) -> None:
+    fresh_stem_project.processing_chains.append(
+        ProcessingChain(
+            track_id="host",
+            effects=[ProcessingEffect(effect="acompressor", params={"threshold": "-20dB"})],
+        )
+    )
+
+    def failing_reader() -> TrackRmsCache:
+        raise error
+
+    with (
+        audibility_run_scope(),
+        patch.object(track_evidence, "rms_readers", return_value={"host": failing_reader}),
+    ):
+        caches = build_track_rms_caches(fresh_stem_project, unprocessed=True, defaults=DEFAULTS)
+        assert caches.audio_identity is None
+        assert "host" in caches.caches
+        compute_word_audibility_map(
+            fresh_stem_project, policy=POLICY, caches=caches, defaults=DEFAULTS
+        )
+        compute_word_audibility_map(
+            fresh_stem_project, policy=POLICY, caches=caches, defaults=DEFAULTS
+        )
+
+    assert builds == [None, None]
+
+
+def test_audio_identity_chained_flag_tracks_active_effects_chains(
+    fresh_stem_project: EpisodeProject,
+) -> None:
+    with audibility_run_scope():
+        plain_unproc = audio_audit.audio_identity(
+            fresh_stem_project, unprocessed=True, defaults=DEFAULTS
+        )
+        plain_proc = audio_audit.audio_identity(
+            fresh_stem_project, unprocessed=False, defaults=DEFAULTS
+        )
+        assert plain_unproc is not None
+        assert plain_unproc == plain_proc
+        assert plain_unproc[0] is False
+
+        fresh_stem_project.processing_chains.append(
+            ProcessingChain(
+                track_id="host",
+                effects=[ProcessingEffect(effect="acompressor", bypass=True)],
+            )
+        )
+        assert audio_audit.audio_identity(
+            fresh_stem_project, unprocessed=True, defaults=DEFAULTS
+        ) == audio_audit.audio_identity(fresh_stem_project, unprocessed=False, defaults=DEFAULTS)
+
+        fresh_stem_project.processing_chains[0].effects[0].bypass = False
+        active_unproc = audio_audit.audio_identity(
+            fresh_stem_project, unprocessed=True, defaults=DEFAULTS
+        )
+        active_proc = audio_audit.audio_identity(
+            fresh_stem_project, unprocessed=False, defaults=DEFAULTS
+        )
+        assert active_unproc is not None and active_proc is not None
+        assert active_unproc != active_proc
+        assert active_unproc[0] is True
+        assert active_proc[0] is False

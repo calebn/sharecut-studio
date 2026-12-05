@@ -13,15 +13,16 @@ from __future__ import annotations
 import copy
 import math
 import threading
+from collections import OrderedDict
 from collections.abc import Callable, Hashable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
 
+from podcast_mcp.util.batch_scope import carry_context_var
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.progress import raise_if_cancel_requested
 from podcast_mcp.util.project_state import current_cancel_check
-from podcast_mcp.util.tracks import dialogue_track_ids
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -41,13 +42,14 @@ if TYPE_CHECKING:
 _RUNTIME_HOOK_PREFIX = "_pipeline_"
 _STEM_PCM_BUDGET = 128 * 1024 * 1024
 _MAX_SHARED_ECHO_TRACKS = 8
+MAX_ROW_SETS = 8
 _EchoKey = tuple[int, tuple[tuple[str, int, int, str, str], ...]]
 
 
 class _RunRows:
     def __init__(self) -> None:
         self.lock = threading.Lock()
-        self.rows: dict[Hashable, list[dict[str, Any]]] = {}
+        self.rows: OrderedDict[Hashable, list[dict[str, Any]]] = OrderedDict()
         self.defaults: dict[str, Any] | None = None
         self.stems: dict[tuple[Path, FileStamp, Hashable], np.ndarray] = {}
         self.stem_bytes = 0
@@ -55,6 +57,7 @@ class _RunRows:
 
 
 _run: ContextVar[_RunRows | None] = ContextVar("audibility_run_rows", default=None)
+carry_context_var(_run)
 
 
 @contextmanager
@@ -159,33 +162,18 @@ def shared_default_echo_pairs(
     return pairs
 
 
-def audio_identity(
-    project: EpisodeProject, *, unprocessed: bool, defaults: EffectiveConfig
-) -> Hashable | None:
-    """What the decoded dialogue audio of a cache set was read from, or ``None`` if unshareable.
+def _copy_row_value(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {k: _copy_row_value(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_copy_row_value(v) for v in value]
+    if isinstance(value, set):
+        return {_copy_row_value(v) for v in value}
+    return value
 
-    ``None`` outside a run scope and for a project with a transcript-gated dialogue track,
-    whose evidence is rendered from the suppressed words and not named by the audio state.
-    ``unprocessed`` only changes the audio of a track with an active effects chain, so
-    without one the two build modes share an identity.
-    """
-    if not scope_active():
-        return None
-    from podcast_mcp.engines.audio_audit import _fresh_stem_path, has_active_chain
-    from podcast_mcp.engines.reconciliation_state import audio_state_fingerprint
 
-    track_ids = sorted(dialogue_track_ids(project))
-    if any(
-        (track := project.track_by_id(tid)) is not None and track.transcript_gate
-        for tid in track_ids
-    ):
-        return None
-    stems = []
-    for tid in track_ids:
-        stem = _fresh_stem_path(project, tid, defaults=defaults)
-        stems.append((tid, file_stamp(stem).revision if stem is not None else None))
-    chained = unprocessed and any(has_active_chain(project, tid) for tid in track_ids)
-    return (chained, audio_state_fingerprint(project, defaults=defaults), tuple(stems))
+def _copy_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{k: _copy_row_value(v) for k, v in row.items()} for row in rows]
 
 
 def _words_signature(lanes: list[LaneTranscript]) -> Hashable:
@@ -236,13 +224,20 @@ def shared_rows(
     key = (identity, policy, _words_signature(lanes))
     with run.lock:
         kept = run.rows.get(key)
+        if kept is not None:
+            run.rows.move_to_end(key)
     if kept is None:
         built = build()
-        kept = copy.deepcopy(built)
+        kept = _copy_rows(built)
         with run.lock:
-            run.rows.setdefault(key, kept)
+            if key in run.rows:
+                run.rows.move_to_end(key)
+            else:
+                run.rows[key] = kept
+                while len(run.rows) > MAX_ROW_SETS:
+                    run.rows.popitem(last=False)
         return built
-    rows = copy.deepcopy(kept)
+    rows = _copy_rows(kept)
     words = {tr.key: tr.words for tr in project.transcripts}
     try:
         stamped = [
