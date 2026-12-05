@@ -33,6 +33,86 @@ async function mockRecents(page: Page, projects: object[]): Promise<void> {
   );
 }
 
+async function expectFocusedHomeAction(target: Locator): Promise<void> {
+  await expect(target).toBeFocused();
+  await expect
+    .poll(() =>
+      target.evaluate((element) => {
+        const rect = element.getBoundingClientRect();
+        const bar = document.querySelector(".sys-home-bar");
+        const top = visualViewport?.offsetTop ?? 0;
+        const bottom = top + (visualViewport?.height ?? innerHeight);
+        const clearBottom = bar
+          ? Math.min(bottom, bar.getBoundingClientRect().top)
+          : bottom;
+        return (
+          rect.top >= top &&
+          rect.bottom <= clearBottom + 0.5 &&
+          element.contains(
+            document.elementFromPoint(
+              rect.left + rect.width / 2,
+              rect.top + rect.height / 2,
+            ),
+          )
+        );
+      }),
+    )
+    .toBe(true);
+}
+
+test.describe("Home action focus at enlarged text", () => {
+  test.use({
+    viewport: { width: 320, height: 568 },
+    isMobile: true,
+    hasTouch: true,
+  });
+
+  test("removing the sole Recent row reveals the focused Import tile", async ({
+    page,
+  }) => {
+    await mockBootstrap(page);
+    let listed = [{ ...RECENT, folder_missing: true }];
+    await page.route(
+      (url) => url.pathname === "/api/projects/recent",
+      (route) => {
+        if (route.request().method() === "DELETE") {
+          listed = [];
+          return route.fulfill({ json: { removed: true } });
+        }
+        return route.fulfill({ json: { projects: listed } });
+      },
+    );
+    await openHome(page);
+    await setRootFontSize(page, 32);
+    const remove = page.getByRole("button", {
+      name: "Remove from list, Rosa and Maya",
+      exact: true,
+    });
+    await remove.tap();
+    await expect(remove).toHaveCount(0);
+    await expectFocusedHomeAction(
+      page.getByRole("button", { name: /^Import audio/ }),
+    );
+  });
+
+  test("Show setup reveals Get ready above the pinned Home bar", async ({
+    page,
+  }) => {
+    await mockBootstrap(page);
+    await mockRecents(page, [
+      { ...RECENT, chip: { text: "Waiting for setup", state: "needs-you" } },
+    ]);
+    await openHome(page);
+    await setRootFontSize(page, 32);
+    const show = page.getByRole("button", { name: "Show setup" });
+    await show.focus();
+    await show.press("Enter");
+    await expectFocusedHomeAction(
+      page.getByRole("button", { name: "Get ready" }),
+    );
+  });
+});
+
 test.describe("Home states", () => {
   test.use({
     viewport: { width: 390, height: 844 },

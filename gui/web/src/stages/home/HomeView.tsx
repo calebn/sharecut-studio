@@ -26,6 +26,7 @@ import {
   Menu,
   useResizeObserver,
 } from "../../ui";
+import { revealHomeAction } from "./homeActionFocus";
 import { waitingForSetupLine } from "./homeModel";
 import { OpenOther, type OpenOtherProps } from "./OpenOther";
 import { SetupCard, type SetupCardProps } from "./SetupCard";
@@ -275,6 +276,7 @@ export function HomeView({
     }
   }, [empty, narrow, showBar, held]);
   const setupFocus = useRef<SetupFocus | null>(null);
+  const lastRemoval = useRef(false);
   const lineButton = useRef<HTMLButtonElement | null>(null);
   const lineId = useId();
   const lineRef = useCallback((node: HTMLButtonElement | null) => {
@@ -306,7 +308,12 @@ export function HomeView({
       }
     } else {
       const card = root.querySelector<HTMLElement>(".sys-setup");
-      if (card && focusSetupAction(card, true, true)) return;
+      if (card && focusSetupAction(card, true, true)) {
+        if (kind === "reopen" && doc.activeElement instanceof HTMLElement) {
+          revealHomeAction(root, doc.activeElement);
+        }
+        return;
+      }
     }
     root
       .querySelector<HTMLElement>(
@@ -319,6 +326,17 @@ export function HomeView({
   useEffect(() => {
     if (phase !== "loading") setSlowLoad(false);
   }, [phase]);
+  useEffect(() => {
+    if (!lastRemoval.current) return;
+    lastRemoval.current = false;
+    const root = host.current;
+    if (phase !== "empty" || !root) return;
+    if (root.ownerDocument.activeElement !== root.ownerDocument.body) return;
+    const tile = root.querySelector<HTMLButtonElement>(".sys-start--import");
+    if (!tile) return;
+    tile.focus({ preventScroll: true });
+    revealHomeAction(root, tile);
+  }, [phase, projects]);
   useEffect(() => {
     if (!autoFocusPrimary || (phase !== "ready" && phase !== "empty")) return;
     const root = host.current;
@@ -379,7 +397,11 @@ export function HomeView({
         actions={{
           onReveal: onRevealProject,
           onDuplicate: onDuplicateProject,
-          onRemove: onRemoveProject,
+          onRemove: (id) => {
+            lastRemoval.current =
+              projects.length === 1 && projects[0].id === id;
+            return onRemoveProject(id);
+          },
         }}
       />
     );
