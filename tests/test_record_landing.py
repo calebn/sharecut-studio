@@ -1956,8 +1956,18 @@ def test_room_tone_reack_during_landed_mark_keeps_replacement_pending(
     assert track is None or track.room_tone is None
 
 
-def test_land_notifies_document_plane(minimal_project, sample_wav, tmp_workspace, monkeypatch):
+def test_land_notifies_document_plane(minimal_project, sample_wav, tmp_workspace):
+    import asyncio
+
+    from podcast_mcp.services.document_sync import (
+        SYSTEM_MUTATION,
+        DocumentSyncService,
+        document_hub_key,
+    )
+    from podcast_mcp.services.session_sync import get_hub
+
     _isolate()
+    get_hub().clear_for_tests()
     ws = _seed(minimal_project, sample_wav)
     room = ShareService(ws).create_record_room()
     svc, guest = _consent_room(ws, room)
@@ -1971,13 +1981,28 @@ def test_land_notifies_document_plane(minimal_project, sample_wav, tmp_workspace
         segment=0,
         join_offset_ms=0,
     )
-    seen: list[object] = []
-    monkeypatch.setattr(
-        "podcast_mcp.services.record.landing.after_agent_mutation",
-        lambda workspace: seen.append(workspace),
-    )
-    RecordLandingService(ws).land(align=lambda _p: None)
-    assert seen
+
+    async def _run() -> list[dict]:
+        loop = asyncio.get_running_loop()
+        key = document_hub_key(ws.project)
+        queue = get_hub().subscribe(key, loop)
+        try:
+            RecordLandingService(ws).land(align=lambda _p: None)
+            return [await asyncio.wait_for(queue.get(), timeout=2.0)]
+        finally:
+            get_hub().unsubscribe(key, queue)
+
+    events = asyncio.run(_run())
+    assert len(events) == 1
+    assert events[0]["type"] == "Applied"
+    assert events[0]["command"]["type"] == SYSTEM_MUTATION
+    assert events[0]["command"]["client_id"] == "system:record"
+    assert events[0]["command"]["audit"]["actor_kind"] == "system"
+    rows = DocumentSyncService.open(minimal_project).store.commands_after(0)
+    assert len(rows) == 1
+    assert rows[0]["type"] == SYSTEM_MUTATION
+    assert rows[0]["client_id"] == "system:record"
+    assert rows[0]["audit"]["actor_kind"] == "system"
 
 
 def test_discard_drops_empty_track_and_repeat_keeps_landed(

@@ -173,18 +173,6 @@
       "primitive": "ws.save_merged",
       "count": 3,
       "reason": "Pipeline stage lands results without a document command"
-    },
-    {
-      "module": "services/record/landing.py",
-      "primitive": "ws.mutate",
-      "count": 4,
-      "reason": "Recording landing writes the project without a document command"
-    },
-    {
-      "module": "services/record/track_choice.py",
-      "primitive": "ws.mutate",
-      "count": 1,
-      "reason": "Recording landing writes the project without a document command"
     }
   ]
 }

@@ -330,13 +330,13 @@ def test_undoing_the_staging_land_restores_the_project_and_relands(
 ):
     ws = _seed(minimal_project, sample_wav)
     first_room = _land_end_session(ws)
-    before = ws.project.model_dump(mode="json", exclude={"history"})
+    before = ws.project.model_dump(mode="json", exclude={"history", "document_sync"})
     room, _guest, _svc, _landed = _stage(ws, INSERT, comment_in_take=0)
     assert _suggestion(ws, room["session_id"]).takes
 
     HistoryService(ws).undo()
     ws.reload()
-    assert ws.project.model_dump(mode="json", exclude={"history"}) == before
+    assert ws.project.model_dump(mode="json", exclude={"history", "document_sync"}) == before
     assert [r.session_id for r in ws.project.editorial.record_sessions] == [
         first_room["session_id"]
     ]
