@@ -17,11 +17,12 @@ import { selectedTrackIdsOf } from "../state/selection";
 import { withAbortTimeout } from "../utils/abortTimeout";
 import { errorMessage, openPathFailure } from "../utils/apiError";
 import { homeUrl, projectUrl } from "../utils/projectUrl";
+import { toastCopy } from "../utils/toastCatalog";
 import { registerCommand } from "./execute";
 import { enqueueTrackMutate } from "./trackMutation";
 import type { ExecuteResult } from "./types";
 
-const PROJECT_SWITCH_BLOCKED = "Stop the take before switching projects";
+const PROJECT_SWITCH_BLOCKED = toastCopy("project.switchBlocked");
 export const REMOVE_ONE_TRACK = "Select one track to remove";
 
 let projectOpenInFlight = false;
@@ -96,7 +97,7 @@ async function applyTrackReorder(
   const optimistic = useDawStore.getState().project;
   try {
     const reply = await sending;
-    useDawStore.getState().announceStatus("Reordered track", {
+    useDawStore.getState().announceStatus(toastCopy("project.trackReordered"), {
       undo: replyHistoryHead(reply),
     });
     return { status: "ok" };
@@ -111,7 +112,9 @@ async function applyTrackReorder(
     const msg = errorMessage(e);
     useDawStore
       .getState()
-      .announceStatus(`Reorder failed: ${msg}`, { tone: "error" });
+      .announceStatus(toastCopy("action.failed", "Reorder", msg), {
+        tone: "error",
+      });
     return { status: "disabled", reason: msg, told: true };
   }
 }
@@ -126,7 +129,7 @@ function closeProjectAndGoHome(failure: string): ExecuteResult {
     return { status: "ok" };
   }
   projectNewInFlight = true;
-  useDawStore.getState().announceStatus("Closing project…");
+  useDawStore.getState().announceStatus(toastCopy("project.closing"));
   const projectPath = useDawStore.getState().projectPath;
   void (async () => {
     try {
@@ -138,9 +141,11 @@ function closeProjectAndGoHome(failure: string): ExecuteResult {
     } catch (e) {
       // Home would show while host MCP stays pinned; stay and say so.
       projectNewInFlight = false;
-      useDawStore.getState().announceStatus(`${failure}: ${errorMessage(e)}`, {
-        tone: "error",
-      });
+      useDawStore
+        .getState()
+        .announceStatus(toastCopy("action.failed", failure, errorMessage(e)), {
+          tone: "error",
+        });
       // A timed-out close may still land on the server; re-pin what Studio shows.
       if (
         e instanceof DOMException &&
@@ -161,12 +166,10 @@ function closeProjectAndGoHome(failure: string): ExecuteResult {
 }
 
 export function registerProjectMediaCommands(): void {
-  registerCommand("project.new", () =>
-    closeProjectAndGoHome("New project failed"),
-  );
+  registerCommand("project.new", () => closeProjectAndGoHome("New project"));
 
   registerCommand("project.home", () =>
-    closeProjectAndGoHome("Closing the project failed"),
+    closeProjectAndGoHome("Closing the project"),
   );
 
   registerCommand("project.open", (args) => {
@@ -207,7 +210,9 @@ export function registerProjectMediaCommands(): void {
           const reason = openPathFailure(err) ?? errorMessage(err);
           useDawStore
             .getState()
-            .announceStatus(`Open failed: ${reason}`, { tone: "error" });
+            .announceStatus(toastCopy("project.openFailed", reason), {
+              tone: "error",
+            });
           return;
         }
         if (!path?.trim()) {
@@ -238,7 +243,9 @@ export function registerProjectMediaCommands(): void {
           const reason = openPathFailure(err) ?? errorMessage(err);
           useDawStore
             .getState()
-            .announceStatus(`Open failed: ${reason}`, { tone: "error" });
+            .announceStatus(toastCopy("project.openFailed", reason), {
+              tone: "error",
+            });
         }
       } finally {
         projectOpenInFlight = false;
@@ -289,10 +296,12 @@ export function registerProjectMediaCommands(): void {
       }
       try {
         const reply = await removeTrackCommand(s.projectPath, trackId);
-        useDawStore.getState().announceStatus(`Removed ${label}`, {
-          undo: replyHistoryHead(reply),
-          kind: "delete",
-        });
+        useDawStore
+          .getState()
+          .announceStatus(toastCopy("project.trackRemoved", label), {
+            undo: replyHistoryHead(reply),
+            kind: "delete",
+          });
         const next = useDawStore.getState();
         next.setSelection(null);
         return { status: "ok" };
@@ -300,7 +309,9 @@ export function registerProjectMediaCommands(): void {
         const msg = errorMessage(e);
         useDawStore
           .getState()
-          .announceStatus(`Remove failed: ${msg}`, { tone: "error" });
+          .announceStatus(toastCopy("action.failed", "Remove", msg), {
+            tone: "error",
+          });
         return { status: "disabled", reason: msg, told: true };
       }
     });

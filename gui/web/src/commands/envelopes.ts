@@ -14,6 +14,7 @@ import {
 } from "../utils/envelopes";
 import { randomUuid } from "../utils/randomUuid";
 import { clampToSession, formatTime } from "../utils/time";
+import { toastCopy } from "../utils/toastCatalog";
 import { buildCommandContext, evaluateWhen } from "./context";
 import { registerCommand } from "./execute";
 import type { ExecuteResult } from "./types";
@@ -143,7 +144,9 @@ export async function addEnvelopePointAt(
     if (inProject({ projectPath, projectEpoch })) {
       useDawStore
         .getState()
-        .announceStatus(`Point not added: ${reason}`, { tone: "error" });
+        .announceStatus(toastCopy("envelope.addFailed", reason), {
+          tone: "error",
+        });
     }
     return { status: "disabled", reason, told: true };
   } finally {
@@ -152,7 +155,9 @@ export async function addEnvelopePointAt(
   const live = useDawStore.getState();
   if (live.projectEpoch !== projectEpoch) return { status: "ok" };
   live.setSelection({ kind: "envelopePoint", trackId, pointId: point.id });
-  live.announceStatus(`Envelope point added at ${formatTime(at)}`, { undo });
+  live.announceStatus(toastCopy("envelope.pointAdded", formatTime(at)), {
+    undo,
+  });
   return { status: "ok" };
 }
 
@@ -280,7 +285,9 @@ export function setEnvelopePoint(
     },
     "Could not save the volume envelope",
     (undo) =>
-      useDawStore.getState().announceStatus("Envelope point changed", { undo }),
+      useDawStore
+        .getState()
+        .announceStatus(toastCopy("envelope.pointChanged"), { undo }),
   );
 }
 
@@ -298,7 +305,7 @@ export function removeEnvelopePoint(
     (undo) => {
       const live = useDawStore.getState();
       live.setSelection({ kind: "envelope", trackId });
-      live.announceStatus("Envelope point removed", { undo });
+      live.announceStatus(toastCopy("envelope.pointRemoved"), { undo });
     },
   );
 }

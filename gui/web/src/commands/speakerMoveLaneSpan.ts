@@ -9,6 +9,7 @@ import {
   siblingSplitLanes,
   speakerLaneMoveTarget,
 } from "../utils/speakerSplit";
+import { toastCopy } from "../utils/toastCatalog";
 import { registerCommand } from "./execute";
 import type { ExecuteResult } from "./types";
 
@@ -70,12 +71,9 @@ export async function runMoveSpeakerLaneSpan(
     if (after.projectEpoch !== epoch) return { status: "ok" };
     if (after.selection === selection) after.setSelection(null);
     const label = sibling.label || sibling.id;
-    after.announceStatus(
-      `Moved the range to ${label}. Use Undo to restore it.`,
-      {
-        undo: replyHistoryHead({ history_head_id: result.history_head_id }),
-      },
-    );
+    after.announceStatus(toastCopy("speaker.movedRange", label), {
+      undo: replyHistoryHead({ history_head_id: result.history_head_id }),
+    });
     return { status: "ok" };
   } catch (error) {
     const message = errorMessage(error);

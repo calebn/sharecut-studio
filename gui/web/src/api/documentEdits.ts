@@ -31,6 +31,7 @@ import type { EditMode, TrimEdge } from "../utils/clipEdgePreview";
 import { documentClientId, newCommandId } from "../utils/documentClient";
 import { type ClipFadeCurves, clipEdgeCurve } from "../utils/fadeCurves";
 import { type HeldCut, type ReviewOutcome } from "../utils/pendingReviewPass";
+import { toastCopy } from "../utils/toastCatalog";
 import { postHostDocumentCommand } from "./documentTransport";
 import { apiFetch, HOST_KEY } from "./http";
 import { loadDocumentState } from "./project";
@@ -76,13 +77,12 @@ async function moveHistoryHead(
     opts.scope,
   );
   if (result.guest_step === true) {
-    useDawStore
-      .getState()
-      .announceStatus(
-        type === DocumentCommand.UndoHistory
-          ? "Undid a guest's change."
-          : "Redid a guest's change.",
-      );
+    const msg = toastCopy(
+      type === DocumentCommand.UndoHistory
+        ? "api.undidGuestChange"
+        : "api.redidGuestChange",
+    );
+    useDawStore.getState().announceStatus(msg);
   }
   return replyHistoryHead(result);
 }

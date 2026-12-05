@@ -16,6 +16,7 @@ import { inspectorOpenFor } from "../state/selection";
 import type { JoinMode } from "../types/project";
 import { ApiError, errorMessage } from "../utils/apiError";
 import { joinModeOf } from "../utils/editMarkerRegistry";
+import { toastCopy } from "../utils/toastCatalog";
 import { playSpan } from "./playSpan";
 import type { ExecuteResult } from "./types";
 
@@ -210,14 +211,6 @@ export async function rollSeam(
   }
 }
 
-function restoredMessage(seam: CutSeam, trackCount: number): string {
-  const length =
-    seam.removedSec > 0 ? `${seam.removedSec.toFixed(1)} s` : "cut";
-  return trackCount > 1
-    ? `Restored ${length} on ${trackCount} tracks`
-    : `Restored ${length}`;
-}
-
 export async function restoreSeam(seam: CutSeam): Promise<ExecuteResult> {
   const store = useDawStore.getState();
   const { projectPath, projectEpoch, project } = store;
@@ -248,7 +241,9 @@ export async function restoreSeam(seam: CutSeam): Promise<ExecuteResult> {
   const live = useDawStore.getState();
   if (live.projectEpoch === projectEpoch) {
     live.setSelection(null);
-    live.announceStatus(restoredMessage(current, plan.trackCount));
+    live.announceStatus(
+      toastCopy("edit.seamRestored", current.removedSec, plan.trackCount),
+    );
   }
   return { status: "ok" };
 }

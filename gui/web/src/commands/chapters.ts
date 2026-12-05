@@ -1,6 +1,7 @@
 import { addChapter } from "../api";
 import { useDawStore } from "../state/dawStore";
 import { errorMessage } from "../utils/apiError";
+import { toastCopy } from "../utils/toastCatalog";
 import { registerCommand } from "./execute";
 import { hostProjectGate } from "./host";
 import type { ExecuteResult } from "./types";
@@ -45,7 +46,7 @@ export function registerChapterCommands(): void {
         useDawStore.getState().projectEpoch === projectEpoch;
       useDawStore
         .getState()
-        .announceStatus(`Adding chapter at ${atSec.toFixed(1)}s…`);
+        .announceStatus(toastCopy("chapters.adding", atSec));
       try {
         const undo = await addChapter(projectPath, atSec, title);
         if (!sameProject()) {
@@ -58,14 +59,16 @@ export function registerChapterCommands(): void {
         });
         useDawStore
           .getState()
-          .announceStatus(`Chapter added at ${atSec.toFixed(1)}s`, { undo });
+          .announceStatus(toastCopy("chapters.added", atSec), { undo });
         return { status: "ok" };
       } catch (err) {
         const reason = errorMessage(err);
         if (sameProject()) {
           useDawStore
             .getState()
-            .announceStatus(`Add chapter failed: ${reason}`, { tone: "error" });
+            .announceStatus(toastCopy("action.failed", "Add chapter", reason), {
+              tone: "error",
+            });
         }
         return { status: "disabled", reason, told: true };
       } finally {

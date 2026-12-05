@@ -3,6 +3,7 @@ import { canEditMix, canManageProjects } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { requestDuckingReplan } from "../state/duckingReplan";
 import { ApiError, errorMessage } from "../utils/apiError";
+import { toastCopy } from "../utils/toastCatalog";
 import {
   DUCKING_CURRENT,
   duckingAppliedLine,
@@ -34,7 +35,7 @@ async function duck(args: Record<string, unknown>): Promise<ExecuteResult> {
   );
   if (blocker) return { status: "disabled", reason: blocker };
   const run = await flight.run(async (): Promise<ExecuteResult> => {
-    s.announceStatus("Lowering music under speech...");
+    s.announceStatus(toastCopy("ducking.lowering"));
     try {
       // The inspector passes the token of the plan it showed; the palette has
       // none, so it plans here and applies exactly that plan.
@@ -50,9 +51,7 @@ async function duck(args: Record<string, unknown>): Promise<ExecuteResult> {
       const outcome = await applyDuckingCommand(projectPath, token);
       const live = useDawStore.getState();
       if (outcome.queued) {
-        live.announceStatus(
-          "Studio is out of reach. Ducking is queued and will try to apply when it is back.",
-        );
+        live.announceStatus(toastCopy("ducking.queued"));
         return { status: "ok" };
       }
       if (!outcome.applied) {

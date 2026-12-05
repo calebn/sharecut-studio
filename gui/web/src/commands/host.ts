@@ -43,6 +43,7 @@ import { isRangeSelection } from "../state/selection";
 import { shareUndoOpen, UNDO_STILL_OPEN } from "../state/shareUndoOpen";
 import { errorMessage } from "../utils/apiError";
 import { projectHasSourceAudio } from "../utils/projectMedia";
+import { toastCopy } from "../utils/toastCatalog";
 import { startBounce } from "./bounceRunnerHandle";
 import { type CommandContext, evaluateWhen } from "./context";
 import { registerCommand } from "./execute";
@@ -122,7 +123,7 @@ export function registerHostCommands(): void {
       return { status: "disabled", reason: "Refresh mix not allowed" };
     }
     if (!projectHasSourceAudio(s.project)) {
-      const nothingToMix = "Nothing to mix yet. Import audio first.";
+      const nothingToMix = toastCopy("host.nothingToMix");
       if (quiet) return { status: "disabled", reason: nothingToMix };
       s.announceStatus(nothingToMix);
       return { status: "disabled", reason: nothingToMix, told: true };
@@ -135,7 +136,7 @@ export function registerHostCommands(): void {
       useDawStore.getState().projectEpoch === projectEpoch;
     s.setRenderPreviewBusy(true, !quiet);
     if (!quiet) {
-      s.announceStatus("Refreshing mix preview…");
+      s.announceStatus(toastCopy("host.refreshingMix"));
     }
     try {
       const started = await startRenderPreview(s.projectPath);
@@ -156,7 +157,9 @@ export function registerHostCommands(): void {
           if (isCurrentProject()) {
             useDawStore
               .getState()
-              .announceStatus(`Refresh failed: ${reason}`, { tone: "error" });
+              .announceStatus(toastCopy("host.refreshFailed", reason), {
+                tone: "error",
+              });
           }
           return {
             status: "disabled",
@@ -169,7 +172,9 @@ export function registerHostCommands(): void {
         if (isCurrentProject()) {
           useDawStore
             .getState()
-            .announceStatus(`Refresh failed: ${reason}`, { tone: "error" });
+            .announceStatus(toastCopy("host.refreshFailed", reason), {
+              tone: "error",
+            });
         }
         return { status: "disabled", reason, told: true };
       }
@@ -191,7 +196,7 @@ export function registerHostCommands(): void {
       const store = useDawStore.getState();
       store.setHighlightStaleRender(false);
       if (!quiet) {
-        store.announceStatus("Mix preview refreshed");
+        store.announceStatus(toastCopy("host.mixRefreshed"));
       }
       return { status: "ok" };
     } catch (err) {
@@ -199,7 +204,9 @@ export function registerHostCommands(): void {
       if (isCurrentProject()) {
         useDawStore
           .getState()
-          .announceStatus(`Refresh failed: ${reason}`, { tone: "error" });
+          .announceStatus(toastCopy("host.refreshFailed", reason), {
+            tone: "error",
+          });
       }
       return {
         status: "disabled",
@@ -334,14 +341,14 @@ export function registerHostCommands(): void {
       if (snap) {
         useRecordHostStore.getState().setSnapshot(snap);
       }
-      const base = copied
-        ? "Record room created and guest link copied"
-        : "Record room created";
       const notes = createdRoomNotes(room);
       if (notes.length > 0) {
-        s.announceStatus(`${base}. ${notes.join(" ")}`, { tone: "error" });
+        s.announceStatus(
+          toastCopy("host.recordRoomCreated", copied, notes.join(" ")),
+          { tone: "error" },
+        );
       } else {
-        s.announceStatus(base);
+        s.announceStatus(toastCopy("host.recordRoomCreated", copied));
       }
       return { status: "ok" };
     });
@@ -366,7 +373,7 @@ export function registerHostCommands(): void {
         );
       }
       await copyText(url);
-      s.announceStatus("Guest link copied");
+      s.announceStatus(toastCopy("host.guestLinkCopied"));
       return { status: "ok" };
     });
   });
@@ -390,7 +397,7 @@ export function registerHostCommands(): void {
   registerCommand("record.roomTone", () =>
     runRecordCommand(async () => {
       await submitHostRecordTransport("RoomToneCountdown");
-      useDawStore.getState().announceStatus("Room tone started. Quiet please.");
+      useDawStore.getState().announceStatus(toastCopy("host.roomToneStarted"));
       return { status: "ok" };
     }),
   );
@@ -419,9 +426,7 @@ export function registerHostCommands(): void {
       const result = await hostLandRecord(s.projectPath);
       const n = Array.isArray(result.clips) ? result.clips.length : 0;
       await refreshDocumentProject(s.projectPath);
-      useDawStore
-        .getState()
-        .announceStatus(`Landed ${n} clip(s) on the timeline`);
+      useDawStore.getState().announceStatus(toastCopy("host.landedClips", n));
       return { status: "ok" };
     });
   });
@@ -437,7 +442,7 @@ export function registerHostCommands(): void {
       recordingMs: snap.recording_ms ?? 0,
       author: "p_host",
     });
-    useDawStore.getState().announceStatus("Marker");
+    useDawStore.getState().announceStatus(toastCopy("host.marker"));
     return { status: "ok" };
   });
 
