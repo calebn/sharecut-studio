@@ -42,11 +42,12 @@ def submit_host_document_command(
     validated = validate_payload(command_type, payload)
     ws = ProjectWorkspace.open(project_path)
     svc = DocumentSyncService(ws)
+    resolved_actor = actor if actor is not None else actor_for_host_role(role, client_id)
     cmd = DocumentCommand(
         type=command_type,
         payload=validated,
-        client_id=client_id,
-        role=role,
+        client_id=resolved_actor.client_id,
+        role=resolved_actor.role,
         client_seq=None,  # server-assigned: separate CLI/MCP processes never collide
     )
     if command_id is not None:
@@ -55,7 +56,7 @@ def submit_host_document_command(
         cmd.command_id = command_id
     return svc.submit(
         cmd,
-        actor=actor if actor is not None else actor_for_host_role(role, client_id),
+        actor=resolved_actor,
         range_policy=range_policy,
         include_snapshot=include_snapshot,
     )

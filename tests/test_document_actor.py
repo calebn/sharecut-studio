@@ -23,7 +23,13 @@ from podcast_mcp.models import (
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
-from podcast_mcp.services.collaboration.share import ShareService, share_add_comment
+from podcast_mcp.services.collaboration.share import (
+    ShareService,
+    sanitize_guest_document_event,
+    share_add_comment,
+    share_add_reply,
+    share_set_action_done,
+)
 from podcast_mcp.services.collaboration.share_capabilities import (
     capabilities_for_role,
     share_author,
@@ -420,3 +426,177 @@ def test_call_sites_pass_expected_actor(
         Actor.guest("guest-browser", capabilities=expected_caps, author=guest_author),
         Actor.guest("guest-mcp", capabilities=expected_caps, author=guest_author),
     ]
+
+
+@pytest.mark.parametrize(
+    ("actor", "client_seq"),
+    [
+        (Actor.host("tab-audit", author="Host User"), 1),
+        (Actor.agent("mcp-audit", author="Agent Bot"), None),
+        (Actor.cli("cli-audit", author="CLI User"), None),
+        (Actor.guest("guest:audit", author="Guest User"), 1),
+        (Actor.system("pipeline", author="Pipeline"), None),
+    ],
+)
+def test_document_submit_persists_audit_stamp_for_every_actor_kind(
+    minimal_project: Path, actor: Actor, client_seq: int | None
+) -> None:
+    svc = DocumentSyncService.open(minimal_project)
+    cmd = DocumentCommand(
+        type="AddComment",
+        payload={
+            "body": f"from {actor.kind}",
+            "author": actor.author or "x",
+            "timeline_start": 1.0,
+        },
+        client_id=actor.client_id,
+        role=actor.role,
+        client_seq=client_seq,
+    )
+    reply = svc.submit(cmd, actor=actor)
+    seq = int(reply["server_seq"])
+
+    audit = reply["command"]["audit"]
+    assert audit["actor_kind"] == actor.kind
+    assert audit["actor_author"] == actor.author
+    assert audit["outcome"] == "applied"
+    assert audit["file_before"] is not None
+    assert audit["file_after"] is not None
+    assert audit["file_after"] != audit["file_before"]
+
+    persisted_row = svc.store.command_at(seq)
+    assert persisted_row is not None
+    assert persisted_row["audit"] == audit
+    persisted_audit = svc.store.audit_at(seq)
+    assert persisted_audit is not None
+    assert persisted_audit.to_wire() == audit
+
+
+def test_document_submit_unchanged_outcome_preserves_file_revision(minimal_project: Path) -> None:
+    svc = DocumentSyncService.open(minimal_project)
+    actor = Actor.agent("mcp-unchanged", author="Agent")
+    # Warm combined_transcript once so the second non-matching query returns unchanged=True.
+    svc.submit(
+        DocumentCommand(
+            type="StageTextMatchCut",
+            payload={"query": "warm-transcript-miss"},
+            client_id=actor.client_id,
+            role=actor.role,
+            client_seq=1,
+        ),
+        actor=actor,
+    )
+    cmd = DocumentCommand(
+        type="StageTextMatchCut",
+        payload={"query": "phrase-that-does-not-exist-anywhere"},
+        client_id=actor.client_id,
+        role=actor.role,
+        client_seq=2,
+    )
+    reply = svc.submit(cmd, actor=actor)
+    seq = int(reply["server_seq"])
+    audit = reply["command"]["audit"]
+    assert audit["actor_kind"] == "agent"
+    assert audit["actor_author"] == "Agent"
+    assert audit["outcome"] == "unchanged"
+    assert audit["file_before"] is not None
+    assert audit["file_after"] == audit["file_before"]
+    persisted = svc.store.audit_at(seq)
+    assert persisted is not None
+    assert persisted.to_wire() == audit
+
+
+def test_idempotent_retry_returns_persisted_audit_stamp(minimal_project: Path) -> None:
+    svc = DocumentSyncService.open(minimal_project)
+    actor = Actor.host("tab-retry", author="Alice")
+    cmd = DocumentCommand(
+        type="AddComment",
+        payload={"body": "retry me", "author": "Alice", "timeline_start": 1.0},
+        client_id="tab-retry",
+        role="viewer",
+        client_seq=1,
+    )
+    first = svc.submit(cmd, actor=actor)
+    retry = svc.submit(cmd, actor=actor)
+    assert retry["idempotent"] is True
+    assert retry["command"]["audit"] == first["command"]["audit"]
+
+
+def test_submit_host_document_command_aligns_explicit_actor_identity(
+    minimal_project: Path,
+) -> None:
+    actor = Actor.system("pipeline", author="AutoPipeline")
+    reply = submit_host_document_command(
+        minimal_project,
+        "AddComment",
+        {"body": "from pipeline", "author": "AutoPipeline", "timeline_start": 0.5},
+        actor=actor,
+    )
+    seq = int(reply["server_seq"])
+    svc = DocumentSyncService.open(minimal_project)
+    row = svc.store.command_at(seq)
+    assert row is not None
+    assert row["client_id"] == "pipeline"
+    assert row["role"] == "agent"
+    assert row["audit"]["actor_kind"] == "system"
+    assert row["audit"]["actor_author"] == "AutoPipeline"
+    assert row["audit"]["outcome"] == "applied"
+
+
+def test_share_guest_comments_stamp_guest_actor_and_author(
+    minimal_project: Path, sample_wav: Path
+) -> None:
+    share = _share(
+        minimal_project,
+        sample_wav,
+        ["play", "comment", "reply", "action"],
+        label="commenter",
+    )
+    comment = share_add_comment(
+        share["token"],
+        body="needs trim",
+        author="  Dana  ",
+        timeline_start=1.0,
+    )
+    share_add_reply(
+        share["token"],
+        comment["id"],
+        body="agreed",
+        author="Eli",
+    )
+    added_action = submit_host_document_command(
+        minimal_project,
+        "AddAction",
+        {"comment_id": comment["id"], "text": "cut intro"},
+    )
+    action_id = added_action["command"]["payload"]["result"]["action_item"]["id"]
+    share_set_action_done(
+        share["token"],
+        comment["id"],
+        action_id,
+        done=True,
+        by="Fran",
+    )
+
+    svc = DocumentSyncService.open(minimal_project)
+    rows = svc.store.commands_after(0)
+    by_type = {row["type"]: row for row in rows}
+    assert by_type["AddComment"]["audit"]["actor_kind"] == "guest"
+    assert by_type["AddComment"]["audit"]["actor_author"] == "Dana"
+    assert by_type["AddReply"]["audit"]["actor_kind"] == "guest"
+    assert by_type["AddReply"]["audit"]["actor_author"] == "Eli"
+    assert by_type["SetActionDone"]["audit"]["actor_kind"] == "guest"
+    assert by_type["SetActionDone"]["audit"]["actor_author"] == "Fran"
+
+
+def test_sanitize_guest_document_event_strips_audit_stamp(minimal_project: Path) -> None:
+    svc = DocumentSyncService.open(minimal_project)
+    reply = svc.submit(
+        _add_comment_cmd("tab-1", "viewer", client_seq=1),
+        actor=Actor.host("tab-1", author="SecretHost"),
+    )
+    assert "audit" in reply["command"]
+    sanitized = sanitize_guest_document_event(reply)
+    assert sanitized["command"] == {"type": "AddComment"}
+    assert "audit" not in sanitized["command"]
+    assert "SecretHost" not in str(sanitized)

@@ -26,14 +26,13 @@ from podcast_mcp.edits.edit_log import RestoreResult
 from podcast_mcp.edits.range_target import RangeChangedError
 from podcast_mcp.edits.transcript_correct import TranscriptTextChangedError
 from podcast_mcp.edits.transcript_timing import TranscriptTimingChangedError
-from podcast_mcp.models import EpisodeProject, SavedDocumentCommand, TimelineComment
+from podcast_mcp.models import EpisodeProject, SavedDocumentCommand
 from podcast_mcp.models.history import StepOwners
 from podcast_mcp.project.history import StaleHistoryError
 from podcast_mcp.project.store import WriteGrantKind, commit_landed, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import (
     HISTORY_RERENDER_ERRORS,
-    CommentReplyResult,
     HistoryListResult,
     HistoryService,
 )
@@ -48,6 +47,10 @@ from podcast_mcp.services.document_sync.commands import (
 from podcast_mcp.services.document_sync.errors import (
     DocumentSequenceConflictError,
     names_missing_target,
+)
+from podcast_mcp.services.document_sync.handlers.comments import (
+    attach_guest_comment_context,
+    guest_comment_repeat,
 )
 from podcast_mcp.services.document_sync.projection_delta import diff_projection
 from podcast_mcp.services.document_sync.projection_types import (
@@ -73,6 +76,7 @@ from podcast_mcp.services.document_sync.snapshot_cache import (
     state_token,
 )
 from podcast_mcp.services.session_sync import (
+    CommandAudit,
     SyncStore,
     best_effort_meta,
     cached_sync_store,
@@ -84,8 +88,9 @@ from podcast_mcp.services.session_sync import (
     resolve_meta_path,
     session_dir_for_workspace,
     store_workspace,
+    write_command_audit,
 )
-from podcast_mcp.util.coded_error import CodedError, CodedPermissionError, CodedValueError
+from podcast_mcp.util.coded_error import CodedError, CodedPermissionError
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.project_state import (
     REQUEST_RENDER_LOCK_TIMEOUT_SEC,
@@ -262,61 +267,6 @@ def existing_document_command(store: SyncStore, command: DocumentCommand) -> dic
         # Scoped to the sender: another client's command_id never returns its row (or result).
         raise DocumentSequenceConflictError("command_id already names a different edit")
     return row
-
-
-def _attach_guest_comment_context(
-    command_type: str,
-    payload: dict[str, Any],
-    trusted_context: TrustedCommandContext,
-) -> None:
-    if command_type == "AddComment":
-        if trusted_context.comment_id is not None:
-            payload["_comment_id"] = trusted_context.comment_id
-        if trusted_context.review_version_id is not None:
-            payload["_review_version_id"] = trusted_context.review_version_id
-        if trusted_context.record_guest_receipt:
-            payload["_record_guest_receipt"] = True
-    elif command_type == "AddReply":
-        if trusted_context.reply_id is not None:
-            payload["_reply_id"] = trusted_context.reply_id
-        if trusted_context.record_guest_receipt:
-            payload["_record_guest_receipt"] = True
-
-
-def _guest_comment_repeat(
-    project: EpisodeProject,
-    command: DocumentCommand,
-    trusted_context: TrustedCommandContext,
-) -> TimelineComment | CommentReplyResult | None:
-    """Resolve an idempotent guest comment/reply retry under the project lock.
-
-    Returns the existing comment/reply when the same author repeats an active retry key,
-    raises ``comment_exists`` when another author/parent collides or when a receipt shows
-    the key was already posted and later deleted/undone, and returns ``None`` for a new post.
-    """
-    if command.type == "AddComment" and trusted_context.comment_id is not None:
-        stored_id = trusted_context.comment_id
-        prior = next((c for c in project.comments if c.id == stored_id), None)
-        if prior is not None:
-            if prior.author != command.payload["author"]:
-                raise CodedValueError("comment id already exists", code="comment_exists")
-            return prior
-        if f"comment:{stored_id}" in project.document_sync.guest_post_receipts:
-            raise CodedValueError("This comment was already posted", code="comment_exists")
-    elif command.type == "AddReply" and trusted_context.reply_id is not None:
-        stored_id = trusted_context.reply_id
-        comment_id = command.payload["comment_id"]
-        who = command.payload["author"]
-        for parent in project.comments:
-            prior_reply = next((r for r in parent.replies if r.id == stored_id), None)
-            if prior_reply is None:
-                continue
-            if prior_reply.author != who or parent.id != comment_id:
-                raise CodedValueError("reply id already exists", code="comment_exists")
-            return CommentReplyResult(comment_id=comment_id, reply=prior_reply)
-        if f"reply:{stored_id}" in project.document_sync.guest_post_receipts:
-            raise CodedValueError("This reply was already posted", code="comment_exists")
-    return None
 
 
 def _stored_asks(row: dict[str, Any]) -> dict[str, Any]:
@@ -786,6 +736,7 @@ class DocumentSyncService:
         before: dict[str, Any] | None,
         file_before: dict[str, int] | None,
         need_snapshot: bool,
+        audit: CommandAudit | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any] | None, StepOwners]:
         row, _snap, claimed = store.append_and_apply(
             command_id=command.command_id,
@@ -797,9 +748,18 @@ class DocumentSyncService:
             causation_id=command.causation_id,
             apply_fn=_journal_snapshot,
             empty_snap_fn=_empty_journal_snapshot,
+            side_effect_fn=(
+                None
+                if audit is None
+                else lambda conn, appended: write_command_audit(
+                    conn, store.table_prefix, int(appended["server_seq"]), audit
+                )
+            ),
         )
         if claimed:
             raise RuntimeError("document journal row was claimed outside the project transaction")
+        if audit is not None:
+            row = {**row, "audit": audit.to_wire()}
         guest_snapshot = None
         frozen_snapshot = None
         if not need_snapshot:
@@ -964,7 +924,7 @@ class DocumentSyncService:
                         "_history_owners": self._history_owners(),
                     }
                 return retry_reply
-            guest_repeat = _guest_comment_repeat(self.ws.project, command, trusted_context)
+            guest_repeat = guest_comment_repeat(self.ws.project, command, trusted_context)
             if guest_repeat is not None:
                 seq = _journal_server_seq(store)
                 return {
@@ -1002,6 +962,13 @@ class DocumentSyncService:
                 trusted_context=trusted_context,
             )
             head_after = self.ws.project.history.head_id()
+            audit = CommandAudit(
+                actor_kind=resolved_actor.kind,
+                actor_author=resolved_actor.author,
+                outcome="unchanged" if result_payload.get("unchanged") is True else "applied",
+                file_before=file_before,
+                file_after=_file_wire(self.ws.loaded_file_revision),
+            )
             event, guest_snapshot, history_owners = self._append_and_publish(
                 store,
                 command,
@@ -1010,6 +977,7 @@ class DocumentSyncService:
                 before=before,
                 file_before=file_before,
                 need_snapshot=need_snapshot,
+                audit=audit,
             )
         confirmation = result_payload.get("needs_confirmation")
         asks = {"needs_confirmation": confirmation} if confirmation is not None else {}
@@ -1200,7 +1168,7 @@ class DocumentSyncService:
             payload["_structural_mode"] = mode.value
         if command.type in AUTHORED_COMMANDS:
             payload["_author"] = author
-        _attach_guest_comment_context(command.type, payload, trusted_context)
+        attach_guest_comment_context(command.type, payload, trusted_context)
         if payload.get(OVERRIDE_FLAG) is True and capabilities is not None:
             from podcast_mcp.services.document_sync.capabilities import edit_commands_allowed
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+from collections.abc import Callable
 from pathlib import Path
 
 from podcast_mcp.util.keyed_lock import KeyedLocks
@@ -44,11 +45,29 @@ def _with_empty_uri_authority(uri: str) -> str:
     return uri
 
 
+def _build_setup(
+    schema: str | None,
+    migrate: Callable[[sqlite3.Connection], None] | None,
+) -> Callable[[sqlite3.Connection], None] | None:
+    if schema is None and migrate is None:
+        return None
+    apply_schema = None if schema is None else schema_setup(schema)
+
+    def apply(connection: sqlite3.Connection) -> None:
+        if apply_schema is not None:
+            apply_schema(connection)
+        if migrate is not None:
+            migrate(connection)
+
+    return apply
+
+
 def connect_session_db(
     db_path: Path,
     *,
     create: bool = True,
     schema: str | None = None,
+    migrate: Callable[[sqlite3.Connection], None] | None = None,
 ) -> sqlite3.Connection:
     """Open a session database after atomically establishing WAL mode.
 
@@ -66,8 +85,9 @@ def connect_session_db(
     ``_WAL_INIT_TIMEOUT_SEC``; the connection then gets SQLite's default 5 s
     busy timeout back for its writes.
 
-    A store passes its idempotent *schema* so it is applied inside the same bounded
-    retry as the switch (a concurrent first open can answer readonly to either, #1932).
+    A store passes its idempotent *schema* and optional *migrate* callback so both run
+    inside the same bounded retry as the switch (a concurrent first open can answer
+    readonly to either, #1932).
 
     With ``create=False`` the file is opened with sqlite's ``mode=rw`` URI, so a
     missing file raises ``sqlite3.OperationalError`` instead of being created.
@@ -93,7 +113,7 @@ def connect_session_db(
                 row_factory=sqlite3.Row,
                 wal_timeout_sec=_WAL_INIT_TIMEOUT_SEC,
                 wal_retry_sec=_WAL_INIT_RETRY_SEC,
-                setup=None if schema is None else schema_setup(schema),
+                setup=_build_setup(schema, migrate),
             )
             connected = True
     finally:

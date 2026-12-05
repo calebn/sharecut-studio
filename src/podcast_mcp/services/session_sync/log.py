@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 import sqlite3
 import threading
 import time
@@ -16,6 +15,14 @@ from weakref import WeakKeyDictionary, WeakValueDictionary
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME
 from podcast_mcp.services.app import assert_workspace_admitted, normalize_workspace_path
 from podcast_mcp.services.session_sync.commands import presence_color_index
+from podcast_mcp.services.session_sync.schema import (
+    CommandAudit,
+    _schema,
+    _sql_bundle,
+    _validate_table_prefix,
+    audit_from_row,
+    ensure_commands_audit_columns,
+)
 from podcast_mcp.services.session_sync.sqlite import connect_session_db
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.progress import CancelledProgress
@@ -23,7 +30,6 @@ from podcast_mcp.util.sqlite_open import close_sqlite_connection, sqlite_connect
 from podcast_mcp.util.sqlite_tx import immediate_transaction
 from podcast_mcp.util.workspace_admission import WorkspaceRef, operation
 
-_TABLE_PREFIX_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _StoreT = TypeVar("_StoreT")
 _DRAIN_CANCEL_STEP_SEC = 0.05
 
@@ -310,132 +316,6 @@ class ClientSequenceConflictError(ValueError):
     """An explicit sequence names a different persisted command."""
 
 
-def _validate_table_prefix(prefix: str) -> str:
-    if prefix == "":
-        return prefix
-    if not _TABLE_PREFIX_RE.fullmatch(prefix):
-        raise CodedValueError(f"invalid table_prefix: {prefix!r}", code="sync_table_prefix_invalid")
-    return prefix
-
-
-def _schema(prefix: str) -> str:
-    p = prefix
-    return f"""
-CREATE TABLE IF NOT EXISTS {p}commands (
-  server_seq INTEGER PRIMARY KEY AUTOINCREMENT,
-  command_id TEXT NOT NULL UNIQUE,
-  client_id TEXT NOT NULL,
-  client_seq INTEGER NOT NULL,
-  role TEXT NOT NULL,
-  type TEXT NOT NULL,
-  payload TEXT NOT NULL,
-  causation_id TEXT,
-  ts_ns INTEGER NOT NULL,
-  UNIQUE (client_id, client_seq)
-);
-
-CREATE TABLE IF NOT EXISTS {p}snapshot (
-  id INTEGER PRIMARY KEY CHECK (id = 1),
-  server_seq INTEGER NOT NULL DEFAULT 0,
-  data TEXT NOT NULL,
-  updated_at_ns INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS {p}clients (
-  client_id TEXT PRIMARY KEY,
-  role TEXT NOT NULL,
-  label TEXT,
-  acked_server_seq INTEGER NOT NULL DEFAULT 0,
-  last_seen_ns INTEGER NOT NULL,
-  playhead_sec REAL,
-  meta TEXT
-);
-"""
-
-
-def _table(prefix: str, name: str) -> str:
-    ident = prefix + name
-    if ident != name and not _TABLE_PREFIX_RE.fullmatch(ident):
-        raise CodedValueError(f"invalid table name: {ident!r}", code="sync_table_name_invalid")
-    return ident
-
-
-def _sql_bundle(prefix: str) -> dict[str, str]:
-    """Bind validated table names once so execute() never interpolates identifiers."""
-    commands = _table(prefix, "commands")
-    snapshot = _table(prefix, "snapshot")
-    clients = _table(prefix, "clients")
-
-    def bind(sql: str) -> str:
-        return (
-            sql.replace("__COMMANDS__", commands)
-            .replace("__SNAPSHOT__", snapshot)
-            .replace("__CLIENTS__", clients)
-        )
-
-    return {
-        "get_snapshot": bind(
-            "SELECT server_seq, data, updated_at_ns FROM __SNAPSHOT__ WHERE id = 1"
-        ),
-        "put_snapshot": bind(
-            "INSERT INTO __SNAPSHOT__ (id, server_seq, data, updated_at_ns) "
-            "VALUES (1, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET "
-            "server_seq = excluded.server_seq, data = excluded.data, "
-            "updated_at_ns = excluded.updated_at_ns"
-        ),
-        "find_client_seq": bind(
-            "SELECT server_seq, command_id, client_id, client_seq, role, "
-            "type, payload, causation_id, ts_ns FROM __COMMANDS__ "
-            "WHERE client_id = ? AND client_seq = ?"
-        ),
-        "find_command_id": bind(
-            "SELECT server_seq, command_id, client_id, client_seq, role, "
-            "type, payload, causation_id, ts_ns FROM __COMMANDS__ WHERE command_id = ?"
-        ),
-        "insert_command": bind(
-            "INSERT INTO __COMMANDS__ (command_id, client_id, client_seq, role, type, "
-            "payload, causation_id, ts_ns) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-        ),
-        "insert_generated_command": bind(
-            "INSERT INTO __COMMANDS__ (command_id, client_id, client_seq, role, type, "
-            "payload, causation_id, ts_ns) VALUES (?, ?, "
-            "(SELECT COALESCE(MIN(client_seq), 0) - 1 FROM __COMMANDS__ "
-            "WHERE client_id = ? AND client_seq < 0), "
-            "?, ?, ?, ?, ?)"
-        ),
-        "commands_after": bind(
-            "SELECT server_seq, command_id, client_id, client_seq, role, "
-            "type, payload, causation_id, ts_ns FROM __COMMANDS__ "
-            "WHERE server_seq > ? ORDER BY server_seq ASC"
-        ),
-        "command_at": bind(
-            "SELECT server_seq, command_id, client_id, client_seq, role, "
-            "type, payload, causation_id, ts_ns FROM __COMMANDS__ WHERE server_seq = ?"
-        ),
-        "prune_clients": bind("DELETE FROM __CLIENTS__ WHERE last_seen_ns < ?"),
-        "select_client": bind("SELECT acked_server_seq, meta FROM __CLIENTS__ WHERE client_id = ?"),
-        "upsert_client": bind(
-            "INSERT INTO __CLIENTS__ (client_id, role, label, acked_server_seq, "
-            "last_seen_ns, playhead_sec, meta) VALUES (?, ?, ?, ?, ?, ?, ?) "
-            "ON CONFLICT(client_id) DO UPDATE SET role = excluded.role, "
-            "label = COALESCE(excluded.label, __CLIENTS__.label), "
-            "acked_server_seq = CASE WHEN excluded.acked_server_seq > "
-            "__CLIENTS__.acked_server_seq THEN excluded.acked_server_seq ELSE "
-            "__CLIENTS__.acked_server_seq END, last_seen_ns = excluded.last_seen_ns, "
-            "playhead_sec = COALESCE(excluded.playhead_sec, __CLIENTS__.playhead_sec), "
-            "meta = excluded.meta"
-        ),
-        "live_client_ids": bind("SELECT client_id FROM __CLIENTS__ WHERE last_seen_ns >= ?"),
-        "delete_client": bind("DELETE FROM __CLIENTS__ WHERE client_id = ?"),
-        "delete_all_commands": bind("DELETE FROM __COMMANDS__"),
-        "delete_all_clients": bind("DELETE FROM __CLIENTS__"),
-        "list_clients": bind(
-            "SELECT client_id, role, label, acked_server_seq, last_seen_ns, "
-            "playhead_sec, meta FROM __CLIENTS__ WHERE last_seen_ns >= ? ORDER BY client_id"
-        ),
-    }
-
-
 def sync_store_cache_key(path: Path, table_prefix: str = "") -> str:
     return f"{path.resolve()}|{table_prefix}"
 
@@ -535,9 +415,19 @@ class SyncStore:
             self._workspace_ref = admitted
             if create:
                 db_path.parent.mkdir(parents=True, exist_ok=True)
-            self._conn = connect_session_db(db_path, create=create, schema=_schema(self._p))
+            self._conn = connect_session_db(
+                db_path,
+                create=create,
+                schema=_schema(self._p),
+                migrate=lambda conn: ensure_commands_audit_columns(conn, self._p),
+            )
         self._connection_finalizer = sqlite_connection_finalizer(self, self._conn, lock=self._lock)
         register_workspace_store(self, self._workspace_ref)
+
+    @property
+    def table_prefix(self) -> str:
+        """Validated SQLite table prefix for this store (empty string for unprefixed tables)."""
+        return self._p
 
     def claim_client(self, client_id: str) -> int:
         with store_access(self._workspace_ref, self._lock):
@@ -550,7 +440,7 @@ class SyncStore:
             close_sqlite_connection(self._conn, self._connection_finalizer)
 
     def _get_snapshot_unlocked(self) -> dict[str, Any] | None:
-        row = self._conn.execute(self._sql["get_snapshot"]).fetchone()
+        row = self._conn.execute(self._sql.get_snapshot).fetchone()
         if row is None:
             return None
         data = json.loads(row["data"])
@@ -565,7 +455,7 @@ class SyncStore:
     def _put_snapshot_unlocked(self, server_seq: int, data: dict[str, Any]) -> None:
         payload = json.dumps(data, separators=(",", ":"))
         now = time.time_ns()
-        self._conn.execute(self._sql["put_snapshot"], (server_seq, payload, now))
+        self._conn.execute(self._sql.put_snapshot, (server_seq, payload, now))
 
     def put_snapshot(self, server_seq: int, data: dict[str, Any]) -> None:
         with store_access(self._workspace_ref, self._lock):
@@ -609,8 +499,8 @@ class SyncStore:
         with self.write_transaction():
             if guard is not None:
                 guard(self._get_snapshot_unlocked())
-            self._conn.execute(self._sql["delete_all_commands"])
-            self._conn.execute(self._sql["delete_all_clients"])
+            self._conn.execute(self._sql.delete_all_commands)
+            self._conn.execute(self._sql.delete_all_clients)
             self._client_generation.clear()
             self._put_snapshot_unlocked(0, empty_snap)
 
@@ -646,7 +536,7 @@ class SyncStore:
         self, client_id: str, client_seq: int
     ) -> dict[str, Any] | None:
         row = self._conn.execute(
-            self._sql["find_client_seq"],
+            self._sql.find_client_seq,
             (client_id, client_seq),
         ).fetchone()
         return self._row_to_cmd(row) if row else None
@@ -660,7 +550,7 @@ class SyncStore:
             return self._find_by_command_id_unlocked(command_id)
 
     def _find_by_command_id_unlocked(self, command_id: str) -> dict[str, Any] | None:
-        row = self._conn.execute(self._sql["find_command_id"], (command_id,)).fetchone()
+        row = self._conn.execute(self._sql.find_command_id, (command_id,)).fetchone()
         return self._row_to_cmd(row) if row else None
 
     @staticmethod
@@ -722,12 +612,12 @@ class SyncStore:
             encoded = json.dumps(payload, separators=(",", ":"))
             if client_seq is None:
                 cur = self._conn.execute(
-                    self._sql["insert_generated_command"],
+                    self._sql.insert_generated_command,
                     (command_id, client_id, client_id, role, type, encoded, causation_id, now),
                 )
             else:
                 cur = self._conn.execute(
-                    self._sql["insert_command"],
+                    self._sql.insert_command,
                     (command_id, client_id, client_seq, role, type, encoded, causation_id, now),
                 )
             if cur.lastrowid is None:
@@ -819,14 +709,20 @@ class SyncStore:
 
     def commands_after(self, server_seq: int) -> list[dict[str, Any]]:
         with store_access(self._workspace_ref, self._lock):
-            rows = self._conn.execute(self._sql["commands_after"], (server_seq,)).fetchall()
+            rows = self._conn.execute(self._sql.commands_after, (server_seq,)).fetchall()
         return [self._row_to_cmd(r) for r in rows]
 
     def command_at(self, server_seq: int) -> dict[str, Any] | None:
         """The journal row at ``server_seq`` (the PK), or ``None``."""
         with store_access(self._workspace_ref, self._lock):
-            row = self._conn.execute(self._sql["command_at"], (server_seq,)).fetchone()
+            row = self._conn.execute(self._sql.command_at, (server_seq,)).fetchone()
         return self._row_to_cmd(row) if row is not None else None
+
+    def audit_at(self, server_seq: int) -> CommandAudit | None:
+        """The persisted audit stamp at ``server_seq``, or ``None`` when missing or unaudited."""
+        with store_access(self._workspace_ref, self._lock):
+            row = self._conn.execute(self._sql.select_command_audit, (server_seq,)).fetchone()
+        return audit_from_row(row) if row is not None else None
 
     def touch_client(
         self,
@@ -841,8 +737,8 @@ class SyncStore:
         now = time.time_ns()
         prune_cutoff = now - 600_000_000_000
         with store_access(self._workspace_ref, self._lock):
-            self._conn.execute(self._sql["prune_clients"], (prune_cutoff,))
-            row = self._conn.execute(self._sql["select_client"], (client_id,)).fetchone()
+            self._conn.execute(self._sql.prune_clients, (prune_cutoff,))
+            row = self._conn.execute(self._sql.select_client, (client_id,)).fetchone()
             prev_ack = int(row["acked_server_seq"]) if row else 0
             ack = prev_ack if acked_server_seq is None else int(acked_server_seq)
             existing_meta: dict[str, Any] = {}
@@ -855,7 +751,7 @@ class SyncStore:
                     existing_meta = parsed
             merged = self._merge_client_meta(client_id, existing_meta, meta, now=now)
             self._conn.execute(
-                self._sql["upsert_client"],
+                self._sql.upsert_client,
                 (
                     client_id,
                     role,
@@ -899,7 +795,7 @@ class SyncStore:
 
     def _live_ids_unlocked(self, now: int, *, max_age_ns: int = 30_000_000_000) -> set[str]:
         cutoff = now - max_age_ns
-        rows = self._conn.execute(self._sql["live_client_ids"], (cutoff,)).fetchall()
+        rows = self._conn.execute(self._sql.live_client_ids, (cutoff,)).fetchall()
         return {str(r["client_id"]) for r in rows}
 
     def remove_client(self, client_id: str, *, generation: int | None = None) -> bool:
@@ -910,14 +806,14 @@ class SyncStore:
                 return False
             if generation is not None and self._client_generation.get(client_id) != generation:
                 return False
-            self._conn.execute(self._sql["delete_client"], (client_id,))
+            self._conn.execute(self._sql.delete_client, (client_id,))
             self._client_generation.pop(client_id, None)
             return True
 
     def list_clients(self, *, max_age_ns: int = 30_000_000_000) -> list[dict[str, Any]]:
         cutoff = time.time_ns() - max_age_ns
         with store_access(self._workspace_ref, self._lock):
-            rows = self._conn.execute(self._sql["list_clients"], (cutoff,)).fetchall()
+            rows = self._conn.execute(self._sql.list_clients, (cutoff,)).fetchall()
         parsed: list[dict[str, Any]] = []
         for r in rows:
             meta = json.loads(r["meta"]) if r["meta"] else None
@@ -945,7 +841,7 @@ class SyncStore:
 
     @staticmethod
     def _row_to_cmd(row: sqlite3.Row) -> dict[str, Any]:
-        return {
+        cmd: dict[str, Any] = {
             "server_seq": int(row["server_seq"]),
             "command_id": row["command_id"],
             "client_id": row["client_id"],
@@ -956,6 +852,10 @@ class SyncStore:
             "causation_id": row["causation_id"],
             "ts_ns": int(row["ts_ns"]),
         }
+        audit = audit_from_row(row)
+        if audit is not None:
+            cmd["audit"] = audit.to_wire()
+        return cmd
 
 
 def cross_process_command(store: SyncStore, seqs: Iterable[int]) -> dict[str, Any] | None:

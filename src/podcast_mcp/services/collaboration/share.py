@@ -2695,6 +2695,7 @@ def share_add_comment(
             "share does not allow comments", code="share_capability_required"
         )
     stored_id = guest_post_id(row, comment_id)
+    who = guest_display_name(author)
     return dict(
         submit_guest_comment_command(
             ws,
@@ -2702,7 +2703,7 @@ def share_add_comment(
             "AddComment",
             {
                 "body": body,
-                "author": guest_display_name(author),
+                "author": who,
                 "timeline_start": timeline_start,
                 "timeline_end": timeline_end,
                 "timeline_spans": timeline_spans,
@@ -2714,6 +2715,7 @@ def share_add_comment(
                 review_version_id=row["review_version_id"],
                 record_guest_receipt=stored_id is not None,
             ),
+            author=who,
         )
     )
 
@@ -2732,6 +2734,7 @@ def share_add_reply(
     if comment_id.startswith("g-") and _CLIENT_POST_ID_RE.fullmatch(comment_id[2:]):
         comment_id = f"g-{row['id']}-{comment_id[2:]}"
     stored_id = guest_post_id(row, reply_id)
+    who = guest_display_name(author)
     return dict(
         submit_guest_comment_command(
             ws,
@@ -2740,12 +2743,13 @@ def share_add_reply(
             {
                 "comment_id": comment_id,
                 "body": body,
-                "author": guest_display_name(author),
+                "author": who,
             },
             trusted_context=TrustedCommandContext(
                 reply_id=stored_id,
                 record_guest_receipt=stored_id is not None,
             ),
+            author=who,
         )
     )
 
@@ -2766,6 +2770,7 @@ def share_set_action_done(
         raise CodedPermissionError(
             "share does not allow action items", code="share_capability_required"
         )
+    who = guest_display_name(by)
     return dict(
         submit_guest_comment_command(
             ws,
@@ -2775,8 +2780,9 @@ def share_set_action_done(
                 "comment_id": comment_id,
                 "action_id": action_id,
                 "done": done,
-                "by": guest_display_name(by),
+                "by": who,
             },
+            author=who,
         )
     )
 
