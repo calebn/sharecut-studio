@@ -9,6 +9,7 @@ from typing import Any
 from fastapi import Request
 
 from podcast_mcp.services.share_auth.access import access_required
+from podcast_mcp.services.share_auth.results import ShareUserRecord
 from podcast_mcp.services.share_auth.store import ShareIdentityStore, get_identity_store
 from podcast_mcp.util.coded_error import AccessDeniedError, SignInRequiredError
 
@@ -17,7 +18,7 @@ SESSION_COOKIE = "podcast_share_session"
 
 @dataclass(frozen=True)
 class SharePrincipal:
-    user: dict[str, Any]
+    user: ShareUserRecord
     source: str  # session | agent
     acl_role: str | None = None
 
