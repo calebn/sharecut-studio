@@ -78,6 +78,24 @@ describe("ExportedFiles", () => {
     expect(onReveal).toHaveBeenCalledWith(files[1]);
   });
 
+  it("saves the chosen desktop export and keeps browser downloads unchanged", async () => {
+    const onSaveCopy = vi.fn(async () => {});
+    const desktop = render(
+      <ExportedFiles files={files} access="reveal" onSaveCopy={onSaveCopy} />,
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Save a copy of broadcast.mp3" }),
+    );
+    expect(onSaveCopy).toHaveBeenCalledExactlyOnceWith(files[1]);
+    desktop.rerender(
+      <ExportedFiles files={files} access="download" onSaveCopy={onSaveCopy} />,
+    );
+    expect(screen.queryByRole("button", { name: /Save a copy/ })).toBeNull();
+    expect(
+      screen.getByRole("link", { name: /^Download broadcast.mp3,/ }),
+    ).toBeVisible();
+  });
+
   it("groups Part files under one heading per label without repeating the label in a row", async () => {
     const { container } = render(
       <ExportedFiles

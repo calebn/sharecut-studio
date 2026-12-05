@@ -33,6 +33,7 @@ from podcast_mcp.gui.routes.export_files import (
     export_folder_label,
     list_exported_files,
     reveal_exported_file,
+    save_exported_file_copy,
 )
 from podcast_mcp.gui.schemas import (
     BounceRequestBody,
@@ -272,3 +273,9 @@ def reveal_export_file(
     """Show one listed file in this computer's file manager (the desktop app's Reveal)."""
     ws = ProjectWorkspace.open(resolve_project(body.path, request), adopt=False)
     return reveal_exported_file(request, ws, body.id)
+
+
+@router.post("/api/export/files/save-copy", dependencies=_HOST_GATE)
+def save_export_file_copy(body: ExportRevealRequest, request: Request) -> dict[str, bool]:
+    ws = ProjectWorkspace.open(resolve_project(body.path, request), adopt=False)
+    return save_exported_file_copy(request, ws, body.id)

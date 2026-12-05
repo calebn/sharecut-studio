@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 import re
+import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from stat import S_ISDIR
-from typing import Literal
+from typing import IO, Literal
 
 from podcast_mcp.export.audio import AUDIO_EXPORT_MEDIA
 from podcast_mcp.export.chapters import render_chapters_json
@@ -48,9 +50,10 @@ from podcast_mcp.services.pipeline import (
     current_source_digest,
     export_config_snapshot,
 )
-from podcast_mcp.util.atomic_render import recover_replace_journals
+from podcast_mcp.util.atomic_render import recover_replace_journals, write_new_file
 from podcast_mcp.util.coded_error import CodedFileNotFoundError
 from podcast_mcp.util.fingerprint import FileStamp, file_stamp
+from podcast_mcp.util.pinned_media import open_pinned_media
 from podcast_mcp.util.project_state import RenderBusyError, render_lock, render_lock_held
 from podcast_mcp.util.zip_stream import ZipMember, stored_zip_length
 
@@ -364,6 +367,23 @@ class ExportFilesService:
             if found.id == file_id:
                 return found
         raise CodedFileNotFoundError("That export file is not listed.", code="export_file_gone")
+
+    def save_copy(self, found: ServedFile, folder: Path) -> None:
+        """Publish a copy without changing the canonical export or replacing a file."""
+        if not folder.is_dir():
+            raise FileNotFoundError(folder)
+        destination = folder / found.path.name
+
+        def copy_to_temp(output: IO[bytes]) -> None:
+            with open_pinned_media(found.path) as source:
+                before = file_stamp(os.fstat(source.fileno()))
+                if before.content != (found.size, found.mtime_ns):
+                    raise CodedFileNotFoundError("The export changed.", code="export_copy_changed")
+                shutil.copyfileobj(source, output)
+                if file_stamp(os.fstat(source.fileno())) != before:
+                    raise CodedFileNotFoundError("The export changed.", code="export_copy_changed")
+
+        write_new_file(destination, copy_to_temp)
 
     def list(self) -> list[ExportedFile]:
         """Every listed file; see ``listed``."""

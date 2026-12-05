@@ -1828,15 +1828,15 @@ def test_api_project_pick(tmp_path, monkeypatch) -> None:
     assert bad_name.status_code == 400
     assert "episode.sharecut" in bad_name.json()["detail"]
 
-    from podcast_mcp.gui.routes import project as project_routes
+    from podcast_mcp.gui.host_file_dialog import HOST_PICK_LOCK
 
-    held = project_routes._PICK_LOCK.acquire(blocking=False)
+    held = HOST_PICK_LOCK.acquire(blocking=False)
     assert held
     try:
         busy = client.post("/api/project/pick")
         assert busy.status_code == 409
     finally:
-        project_routes._PICK_LOCK.release()
+        HOST_PICK_LOCK.release()
 
     monkeypatch.setattr(
         "podcast_mcp.gui.routes.project.peer_host",

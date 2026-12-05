@@ -1,4 +1,4 @@
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { formatBytes } from "../../models";
 import { SystemIcon } from "../../system/SystemIcon";
 import { Button } from "../../ui";
@@ -21,6 +21,7 @@ type Props = {
   largeFileNote?: string;
   staleLabel?: string;
   onReveal?: (file: ExportedFile) => void;
+  onSaveCopy?: (file: ExportedFile) => Promise<void>;
   onStarted?: (file: ExportedFile) => void;
 };
 
@@ -37,12 +38,14 @@ function Row({
   hideLabel,
   staleLabel,
   onReveal,
+  onSaveCopy,
   onStarted,
 }: Omit<Props, "files" | "grouped" | "largeFileNote"> & {
   file: ExportedFile;
   describedBy: Record<string, string>;
   hideLabel?: boolean;
 }) {
+  const [copying, setCopying] = useState(false);
   const verb = access === "reveal" ? "Reveal" : "Download";
   const name = `${verb} ${file.name}, ${formatBytes(file.bytes)}`;
   const icon = (
@@ -76,29 +79,53 @@ function Row({
           )}
         </span>
       </span>
-      {access === "download" && file.href && !running ? (
-        <a
-          className="ui-control modifier-action dv-file-action"
-          href={file.href}
-          download={file.name}
-          aria-label={name}
-          onClick={() => onStarted?.(file)}
-        >
-          {icon}
-          <span className="dv-file-verb">{verb}</span>
-        </a>
-      ) : (
-        <Button
-          className="dv-file-action"
-          aria-label={name}
-          disabledReason={running ? RUNNING_REASON : undefined}
-          {...(running ? describedBy : {})}
-          onClick={() => onReveal?.(file)}
-        >
-          {icon}
-          <span className="dv-file-verb">{verb}</span>
-        </Button>
-      )}
+      <span className="dv-file-actions">
+        {access === "download" && file.href && !running ? (
+          <a
+            className="ui-control modifier-action dv-file-action"
+            href={file.href}
+            download={file.name}
+            aria-label={name}
+            onClick={() => onStarted?.(file)}
+          >
+            {icon}
+            <span className="dv-file-verb">{verb}</span>
+          </a>
+        ) : (
+          <Button
+            className="dv-file-action"
+            aria-label={name}
+            disabledReason={running ? RUNNING_REASON : undefined}
+            {...(running ? describedBy : {})}
+            onClick={() => onReveal?.(file)}
+          >
+            {icon}
+            <span className="dv-file-verb">{verb}</span>
+          </Button>
+        )}
+        {access === "reveal" && onSaveCopy ? (
+          <Button
+            className="dv-file-action"
+            aria-label={`Save a copy of ${file.name}`}
+            disabledReason={
+              running
+                ? RUNNING_REASON
+                : copying
+                  ? "Choose a folder to save this copy."
+                  : undefined
+            }
+            onClick={() => {
+              setCopying(true);
+              void onSaveCopy(file).finally(() => setCopying(false));
+            }}
+          >
+            <SystemIcon name="copy" size={16} />
+            <span className="dv-file-verb">
+              {copying ? "Saving copy…" : "Save a copy…"}
+            </span>
+          </Button>
+        ) : null}
+      </span>
     </li>
   );
 }
@@ -129,6 +156,7 @@ export function ExportedFiles({
   largeFileNote = "The master is large. Use Wi-Fi, or choose the listening file.",
   staleLabel,
   onReveal,
+  onSaveCopy,
   onStarted,
 }: Props) {
   const { note: runningNote, describedBy } = useDisabledReasonNote(
@@ -148,6 +176,7 @@ export function ExportedFiles({
           hideLabel={hideLabel}
           staleLabel={staleLabel}
           onReveal={onReveal}
+          onSaveCopy={onSaveCopy}
           onStarted={onStarted}
         />
       ))}
