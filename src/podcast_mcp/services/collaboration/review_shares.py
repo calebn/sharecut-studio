@@ -15,7 +15,7 @@ import threading
 import uuid
 from collections.abc import Callable, Collection, Iterable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.collaboration.share_capabilities import (
@@ -36,6 +36,7 @@ from podcast_mcp.services.collaboration.share_registry import (
     parse_iso,
     share_is_usable,
 )
+from podcast_mcp.services.collaboration.share_results import ShareRegistryRow
 from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.datetime_utils import now_iso as _now_iso
@@ -99,7 +100,7 @@ def create_share(
     session_id: str | None = None,
     participant_id: str | None = None,
     follow_latest: bool = False,
-) -> dict[str, Any]:
+) -> ShareRegistryRow:
     from podcast_mcp.services.collaboration.review_versions import get_version
     from podcast_mcp.services.share_auth import normalize_general_access
 
@@ -175,16 +176,19 @@ def create_share(
     }
     if participant_id is not None:
         template["participant_id"] = participant_id
-    row = claim_with_mint_retry(
-        template,
-        registry=reg,
+    row = cast(
+        ShareRegistryRow,
+        claim_with_mint_retry(
+            template,
+            registry=reg,
+        ),
     )
     token = str(row["token"])
     try:
         path = shares_path(project)
         with _sidecar_lock:
             rows = _load(path)
-            rows.append(row)
+            rows.append(dict(row))
             _save(path, rows)
     except Exception:
         # Release without the slug cooldown - flaky disk must not burn coolnames.
@@ -193,7 +197,7 @@ def create_share(
     return row
 
 
-def effective_review_version_id(project: EpisodeProject, row: dict[str, Any]) -> str:
+def effective_review_version_id(project: EpisodeProject, row: Mapping[str, Any]) -> str:
     """The version a share serves: the active one for a follow-latest link (#1763).
 
     A pinned link, or a follow-latest link whose project has no live active
@@ -230,7 +234,7 @@ def list_shares_for_workspace(workspace: Path) -> list[dict[str, Any]]:
     return rows
 
 
-def sidecar_share(workspace: Path, share_id: str) -> dict[str, Any] | None:
+def sidecar_share(workspace: Path, share_id: str) -> Mapping[str, Any] | None:
     """The sidecar row for one share id (no token)."""
     for row in _load(shares_path_for_workspace(workspace)):
         if row.get("id") == share_id:
@@ -239,7 +243,7 @@ def sidecar_share(workspace: Path, share_id: str) -> dict[str, Any] | None:
     return None
 
 
-def registry_only_shares(workspace: Path) -> list[dict[str, Any]]:
+def registry_only_shares(workspace: Path) -> list[ShareRegistryRow]:
     """Active registry rows of one workspace that ``shares.json`` has no row for.
 
     A mint that stopped between its registry claim and its sidecar write leaves one, and so
@@ -393,7 +397,7 @@ def settle_shares_pending(workspace: Path, share_ids: Iterable[str], *, restored
     _rewrite_rows(workspace, select, settle)
 
 
-def share_holds_media(row: dict[str, Any]) -> bool:
+def share_holds_media(row: Mapping[str, Any]) -> bool:
     """True while a link still needs its review media: live, or revoked but restorable."""
     return not row.get("revoked") or bool(row.get("restorable_until"))
 
@@ -455,7 +459,7 @@ def resolve_share(
     token: str,
     *,
     registry_path: Path | None = None,
-) -> dict[str, Any] | None:
+) -> ShareRegistryRow | None:
     """Resolve token via the host sqlite share registry (active pool only).
 
     *registry_path* defaults to the process registry (see ``get_share_registry``).
@@ -468,7 +472,7 @@ def resolve_share(
 
 
 def register_share_globally(
-    row: dict[str, Any],
+    row: Mapping[str, Any],
     *,
     registry_path: Path | None = None,
 ) -> None:

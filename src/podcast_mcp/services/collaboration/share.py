@@ -282,7 +282,7 @@ def _latest_review_version_id(versions: Sequence[dict[str, Any]]) -> str | None:
 
 
 def present_share(
-    row: dict[str, Any],
+    row: Mapping[str, Any],
     *,
     public_base_url: str | None = None,
     version_label: str | None = None,
@@ -440,7 +440,7 @@ class ShareService:
         return presented
 
     def _object_store_warnings(
-        self, row: dict[str, Any], public_base_url: str | None
+        self, row: Mapping[str, Any], public_base_url: str | None
     ) -> list[dict[str, Any]]:
         """Warn when a live review link's proxy chunks are blocked by bucket CORS."""
         if not has_capability(row.get("capabilities"), CAP_VIEW):
@@ -507,7 +507,7 @@ class ShareService:
             )
         return presented
 
-    def _served_version_id(self, row: dict[str, Any]) -> str:
+    def _served_version_id(self, row: Mapping[str, Any]) -> str:
         return effective_review_version_id(self.ws.project, row)
 
     def _invite_closed(self, row: dict[str, Any]) -> bool:
@@ -1322,7 +1322,7 @@ def lookup_share(token: str, *, kind: str | None = None) -> dict[str, Any]:
     return row
 
 
-def _share_entry_file(row: dict[str, Any]) -> Path:
+def _share_entry_file(row: Mapping[str, Any]) -> Path:
     """The entry file of a share row's workspace, adopting a retired name.
 
     The workspace comes from the trusted registry row, so a share created before the
@@ -1339,14 +1339,16 @@ def _share_entry_file(row: dict[str, Any]) -> Path:
         return workspace / EPISODE_PROJECT_FILENAME
 
 
-def workspace_from_share_row(row: dict[str, Any], *, author: str | None = None) -> ProjectWorkspace:
+def workspace_from_share_row(
+    row: Mapping[str, Any], *, author: str | None = None
+) -> ProjectWorkspace:
     candidate = _share_entry_file(row)
     if not candidate.is_file():
         raise CodedFileNotFoundError("episode project missing for share", code="project_not_found")
     return ProjectWorkspace.open(candidate, share_author=author)
 
 
-def share_episode_name(row: dict[str, Any]) -> str:
+def share_episode_name(row: Mapping[str, Any]) -> str:
     try:
         return str(workspace_from_share_row(row).project.meta.name or "")
     except Exception:

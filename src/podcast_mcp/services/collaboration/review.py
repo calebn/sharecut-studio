@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from podcast_mcp.models import EpisodeProject, load_project
 from podcast_mcp.project.history.rollback import RollbackOutcome
@@ -24,6 +24,11 @@ from podcast_mcp.services.collaboration.review_versions import (
     sweep_stale_quarantines,
     version_audio_path,
 )
+from podcast_mcp.services.collaboration.share_results import (
+    ReviewActiveResult,
+    ReviewVersionResult,
+    ReviewVersionView,
+)
 from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
 from podcast_mcp.util.project_state import project_commit_lock, project_state_lock
 from podcast_mcp.util.workspace_admission import operation, project_ref
@@ -41,13 +46,16 @@ class ReviewService:
             {**v.model_dump(), "active": v.id == active} for v in list_versions(self.ws.project)
         ]
 
-    def get_version(self, version_id: str) -> dict[str, Any]:
+    def get_version(self, version_id: str) -> ReviewVersionView:
         v = get_version(self.ws.project, version_id)
-        return {
-            **v.model_dump(),
-            "active": v.id == self.ws.project.review.active_version_id,
-            "audio_path": str(version_audio_path(self.ws.project, version_id)),
-        }
+        return cast(
+            ReviewVersionView,
+            {
+                **v.model_dump(),
+                "active": v.id == self.ws.project.review.active_version_id,
+                "audio_path": str(version_audio_path(self.ws.project, version_id)),
+            },
+        )
 
     def publish(
         self,
@@ -55,7 +63,7 @@ class ReviewService:
         label: str,
         prefer: str = "premix",
         set_active: bool = True,
-    ) -> dict[str, Any]:
+    ) -> ReviewVersionResult:
         with operation(project_ref(self.ws.project)):
             project = self.ws.project
             created: tuple[Path, DirectoryIdentity] | None = None
@@ -120,9 +128,9 @@ class ReviewService:
                         # attach_version only touches project.review, so the audio fingerprint
                         # is unchanged and run_mutation never auto-reconciles here; the commit
                         # lock hold stays short.
-                        def mutate(p: EpisodeProject) -> dict[str, Any]:
+                        def mutate(p: EpisodeProject) -> ReviewVersionResult:
                             attach_version(p, ver, set_active=set_active)
-                            return ver.model_dump()
+                            return cast(ReviewVersionResult, ver.model_dump())
 
                         return submit_system_mutation(
                             self.ws,
@@ -187,8 +195,8 @@ class ReviewService:
         except BaseException:
             log.warning("Could not clean uncommitted review version %s", created_dir, exc_info=True)
 
-    def set_active(self, version_id: str | None) -> dict[str, Any]:
-        def mutate(p: EpisodeProject) -> dict[str, Any]:
+    def set_active(self, version_id: str | None) -> ReviewActiveResult:
+        def mutate(p: EpisodeProject) -> ReviewActiveResult:
             active = set_active_version(p, version_id)
             return {"active_version_id": active}
 

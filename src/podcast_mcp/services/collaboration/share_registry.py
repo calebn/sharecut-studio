@@ -28,6 +28,7 @@ from typing_extensions import TypedDict
 
 from podcast_mcp import settings
 from podcast_mcp.services.collaboration.share_capabilities import RECORD_ROLE_RECOVERY
+from podcast_mcp.services.collaboration.share_results import ShareRegistryRow
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.registry_backup import _anchor_path, publish_registry_backup
@@ -38,10 +39,7 @@ from podcast_mcp.util.sqlite_open import (
     open_sqlite,
     sqlite_connection_finalizer,
 )
-from podcast_mcp.util.sqlite_tx import (
-    SQLITE_SIDECARS,
-    immediate_transaction,
-)
+from podcast_mcp.util.sqlite_tx import SQLITE_SIDECARS, immediate_transaction
 
 # Invariant for agents / scale: public /r/{token} and /rec/{token} IDs must not
 # collide across hosts once a relay-owned registry exists. This flag documents
@@ -209,17 +207,17 @@ class ShareRegistryProtocol(Protocol):
 
     def is_reserved(self, token: str, *, now: datetime | None = None) -> bool: ...
 
-    def get_active(self, token: str) -> dict[str, Any] | None: ...
+    def get_active(self, token: str) -> ShareRegistryRow | None: ...
 
-    def list_active_for_workspace(self, project_workspace: str) -> list[dict[str, Any]]: ...
+    def list_active_for_workspace(self, project_workspace: str) -> list[ShareRegistryRow]: ...
 
-    def claim_active(self, share: dict[str, Any]) -> None: ...
+    def claim_active(self, share: Mapping[str, Any]) -> None: ...
 
     def rebase_workspace(self, old: str, new: str) -> int: ...
 
     def release_claim(self, token: str) -> bool: ...
 
-    def upsert_active_metadata(self, row: dict[str, Any]) -> None: ...
+    def upsert_active_metadata(self, row: Mapping[str, Any]) -> None: ...
 
     def touch_last_used(
         self,
@@ -429,7 +427,7 @@ class SqliteShareRegistry:
             self._purge_expired_cooldown_unlocked(moment)
             return self._is_reserved_unlocked(token, moment)
 
-    def get_active(self, token: str) -> dict[str, Any] | None:
+    def get_active(self, token: str) -> ShareRegistryRow | None:
         with self._ready_connection():
             row = self._conn.execute(
                 "SELECT * FROM active_shares WHERE token = ?", (token,)
@@ -437,7 +435,7 @@ class SqliteShareRegistry:
             workspace = None if row is None else _decode_workspace(row["project_workspace"])
             return None if workspace is None else self._active_row_to_dict(row, workspace)
 
-    def list_active_for_workspace(self, project_workspace: str) -> list[dict[str, Any]]:
+    def list_active_for_workspace(self, project_workspace: str) -> list[ShareRegistryRow]:
         """Active rows minted for one episode workspace (the host's share list)."""
         with self._ready_connection():
             rows = self._conn.execute(
@@ -450,7 +448,7 @@ class SqliteShareRegistry:
                 if (workspace := _decode_workspace(row["project_workspace"])) is not None
             ]
 
-    def claim_active(self, share: dict[str, Any]) -> None:
+    def claim_active(self, share: Mapping[str, Any]) -> None:
         """Insert an active share with its ``id``. Raises ``ValueError`` if token is reserved."""
         token = str(share["token"])
         now = utc_now()
@@ -533,7 +531,7 @@ class SqliteShareRegistry:
             cur = self._conn.execute("DELETE FROM active_shares WHERE token = ?", (token,))
             return int(cur.rowcount or 0) > 0
 
-    def upsert_active_metadata(self, row: dict[str, Any]) -> None:
+    def upsert_active_metadata(self, row: Mapping[str, Any]) -> None:
         """Overwrite the active row's fields from ``row`` (no-op if the token is not active)."""
         token = str(row.get("token") or "")
         if not token:
@@ -959,13 +957,13 @@ class SqliteShareRegistry:
             cleanup([connection.close])
 
     @staticmethod
-    def _active_row_to_dict(row: sqlite3.Row, workspace: str) -> dict[str, Any]:
+    def _active_row_to_dict(row: sqlite3.Row, workspace: str) -> ShareRegistryRow:
         caps_raw = row["capabilities"]
         try:
             caps = json.loads(caps_raw)
         except (TypeError, json.JSONDecodeError):
             caps = []
-        out = {
+        out: ShareRegistryRow = {
             "token": row["token"],
             "id": row["id"],
             "project_workspace": workspace,
@@ -1028,11 +1026,11 @@ def get_share_registry(db_path: Path | None = None) -> ShareRegistryProtocol:
 
 
 def claim_with_mint_retry(
-    share_template: dict[str, Any],
+    share_template: Mapping[str, Any],
     *,
     max_attempts: int = 32,
     registry: ShareRegistryProtocol | None = None,
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     """Assign a coolname token and claim it, retrying on reservation races."""
     reg = registry or get_share_registry()
     last_err: Exception | None = None
@@ -1063,13 +1061,13 @@ def backup_share_registry(
     return reg.backup_to_new(Path(dest))
 
 
-def share_hard_expired(row: dict[str, Any], *, now: datetime | None = None) -> bool:
+def share_hard_expired(row: Mapping[str, Any], *, now: datetime | None = None) -> bool:
     exp = parse_iso(str(row.get("expires_at") or "") if row.get("expires_at") else None)
     if exp is None:
         return False
     return (now or utc_now()) >= exp
 
 
-def share_is_usable(row: dict[str, Any], *, now: datetime | None = None) -> bool:
+def share_is_usable(row: Mapping[str, Any], *, now: datetime | None = None) -> bool:
     """A link works until the host revokes it or its host-chosen ``expires_at`` passes."""
     return not row.get("revoked") and not share_hard_expired(row, now=now)

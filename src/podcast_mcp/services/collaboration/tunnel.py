@@ -9,7 +9,7 @@ import contextlib
 import json
 import logging
 import signal
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -592,7 +592,7 @@ class TunnelClient:
                 self._send = None
 
     @staticmethod
-    def _expect_ack(ack: dict[str, Any], expected: str) -> dict[str, Any]:
+    def _expect_ack(ack: Mapping[str, Any], expected: str) -> Mapping[str, Any]:
         """Return ``ack`` when it is the ok ``expected`` frame, else raise the classified failure."""
         if ack.get("type") == expected and ack.get("ok"):
             return ack

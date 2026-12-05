@@ -55,6 +55,7 @@ from podcast_mcp.services.collaboration import (
     CAP_MONITOR,
     CAP_RECOVER,
     SHARE_KIND_RECORD,
+    RecordBootstrapPayload,
     has_capability,
     lookup_share,
     open_share_workspace,
@@ -98,7 +99,7 @@ _INVITE_CLOSED_FRAME = {"plane": "record", "type": "Error", "code": "invite_clos
     response_model=RecordBootstrapResponse,
     response_model_exclude_unset=True,
 )
-def get_record_bootstrap(token: str) -> dict[str, Any]:
+def get_record_bootstrap(token: str) -> RecordBootstrapPayload:
     row = check_share_token(token, kind=SHARE_KIND_RECORD)
     rate_limit_share(token, "read")
     with guest_boundary(log, "record bootstrap"):
