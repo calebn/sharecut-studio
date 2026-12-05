@@ -13,6 +13,7 @@ import { StageBar } from "../../system/StageBar";
 import { useUndoCoachTip } from "../../system/useCoachTip";
 import { stageLabel } from "../../system/verbs";
 import type { StageSheet } from "../../types/stage";
+import { roleCan } from "../../utils/can";
 import { ToolsButton } from "../edit/ToolsButton";
 import {
   AVAILABLE_VIEW_ANCHOR,
@@ -96,7 +97,8 @@ function StageFrameAdapter({
   const playerHistory =
     placement === "bar" &&
     shell === "phone" &&
-    headerProps.guest?.role === "editor"
+    headerProps.guest?.role !== undefined &&
+    roleCan(headerProps.guest.role, "edit")
       ? {
           loading: headerProps.loading,
           canUndo: headerProps.canUndo,

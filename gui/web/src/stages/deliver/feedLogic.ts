@@ -15,6 +15,7 @@ import type {
   WriteRequest,
 } from "../../types/feedView";
 import type { StageRole } from "../../types/stage";
+import { canEditStage, isHostRole } from "../../utils/can";
 import { plural, thingsLeft } from "./deliverLogic";
 
 export { plural };
@@ -350,14 +351,20 @@ export type FeedAccess = "host" | "editor" | "viewer";
 
 /** What a stage role may do to the listing: only an Editor link edits; Viewer and Commenter read. */
 export function feedAccessOf(role: StageRole): FeedAccess {
-  switch (role) {
-    case "host":
-      return "host";
-    case "editor":
-      return "editor";
-    default:
-      return "viewer";
-  }
+  if (isHostRole(role)) return "host";
+  return canEditStage(role) ? "editor" : "viewer";
+}
+
+export function isHostFeed(access: FeedAccess): boolean {
+  return access === "host";
+}
+
+export function canEditFeed(access: FeedAccess): boolean {
+  return access === "host" || access === "editor";
+}
+
+export function isFeedReadOnly(access: FeedAccess): boolean {
+  return access === "viewer";
 }
 
 export const HOST_ONLY_WHY = "Only the host can change this.";
@@ -379,8 +386,8 @@ function ownsKey(key: FieldKey): boolean {
 
 /** Why this link cannot send `edit`, or null. The service refuses the same edits, so this only spares a round trip. */
 export function editBlock(access: FeedAccess, edit: FeedEdit): string | null {
-  if (access === "host") return null;
-  if (access === "viewer") return READ_ONLY_WHY;
+  if (isHostFeed(access)) return null;
+  if (isFeedReadOnly(access)) return READ_ONLY_WHY;
   if (HOST_ONLY_KEYS.has(edit.key) || !ownsKey(edit.key)) return HOST_ONLY_WHY;
   if (edit.op === "set" && typeof edit.value === "string") {
     const secure = /^https:\/\//i.test(edit.value.trim());
@@ -393,8 +400,8 @@ export function editBlock(access: FeedAccess, edit: FeedEdit): string | null {
 
 /** Why this link cannot start `fix`, or null. */
 export function fixBlock(access: FeedAccess, fix: Fix): string | null {
-  if (access === "host") return null;
-  if (access === "viewer") return READ_ONLY_WHY;
+  if (isHostFeed(access)) return null;
+  if (isFeedReadOnly(access)) return READ_ONLY_WHY;
   if (fix.kind === "edit") return editBlock(access, fix.edit);
   if (fix.kind === "input")
     return HOST_ONLY_KEYS.has(fix.key) ? HOST_ONLY_WHY : null;

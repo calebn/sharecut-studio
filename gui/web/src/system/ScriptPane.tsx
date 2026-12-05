@@ -24,6 +24,11 @@ import {
 import { presenceAnchorProps } from "../presence/anchors";
 import { presenceColorVar } from "../presence/colors";
 import {
+  GUEST_SCRIPT_LABEL,
+  isScriptReadOnlyGuest,
+  type ScriptGuest,
+} from "../stage/edit/script/scriptGuest";
+import {
   TRANSCRIPT_AUDIBILITY_LOCKED_TIP,
   TRANSCRIPT_SUSPECT_HALLUCINATION_TIP,
 } from "../transcript/transcriptModeCopy";
@@ -517,18 +522,7 @@ export type ScriptPaneReadingPositionBinding = {
   restore: boolean;
 };
 
-export type ScriptGuest =
-  | "viewer"
-  | "commenter"
-  | "suggester"
-  | "publishedCommenter";
-
-const GUEST_SCRIPT_LABEL: Record<ScriptGuest, string> = {
-  viewer: "Read only",
-  commenter: "Read only · you can comment",
-  suggester: "You can comment and suggest edits",
-  publishedCommenter: "Published copy · you can comment",
-};
+export type { ScriptGuest };
 
 /**
  * Every callback is optional. A pane without them reads, and a header control
@@ -2211,7 +2205,7 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
       status.kind === "transcribing" ||
       status.kind === "outOfDate";
     const showHeader = readable && (!phoneGuest || onSelect !== undefined);
-    const captionOnly = readable && phoneGuest && guest === "viewer";
+    const captionOnly = readable && phoneGuest && isScriptReadOnlyGuest(guest);
     const guestLabelId = useId();
     const describedBy =
       guest && ((showHeader && !phoneGuest) || captionOnly)

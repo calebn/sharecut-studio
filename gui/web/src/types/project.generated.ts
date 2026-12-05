@@ -416,6 +416,9 @@ export interface RenderPreviewRequest {
   path: string;
 }
 
+/** Review-link roles, as in Google Docs (communication philosophy § Terminology). */
+export type ReviewRole = "viewer" | "commenter" | "editor";
+
 export interface RoomRestoreResponse {
   session_id: string;
   restored: Array<string>;
@@ -485,7 +488,7 @@ export interface ShareActionDoneRequest {
 
 export interface ShareCreateRequest {
   path: string;
-  role?: "viewer" | "commenter" | "editor";
+  role?: ReviewRole;
   with_mcp?: boolean;
   review_version_id?: string | null;
   freeze?: boolean;

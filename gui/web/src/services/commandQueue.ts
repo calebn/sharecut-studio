@@ -22,7 +22,7 @@ import {
   refreshDocumentDisplay,
   refreshDocumentProject,
 } from "../document/applyDocumentUpdate";
-import { shareTokenFromKey } from "../shareMode";
+import { canApplyPass12, shareTokenFromKey } from "../shareMode";
 import {
   supportsCommandSendOwnership,
   withCommandSendOwnership,
@@ -349,9 +349,9 @@ async function submitQueuedDocumentCommandWithinOwnership(
     const head = parseHistoryEntryId(result.history_head_id);
     if (head && result.queued !== true) {
       noteSaveLanded(projectPath, head, scope);
-      if (active && useDawStore.getState().guestMode === "edit") {
+      const { guestMode, shareCapabilities } = useDawStore.getState();
+      if (active && canApplyPass12(projectPath, guestMode, shareCapabilities))
         raiseEditStakes(shareTokenFromKey(projectPath));
-      }
       const seq = snapshotFromResult(result)?.server_seq ?? result.server_seq;
       if (
         typeof seq === "number" &&

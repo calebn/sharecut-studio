@@ -22,6 +22,7 @@ from podcast_mcp.project.transcript_context import (
     VOCABULARY_MAX_ENTRIES,
     VOCABULARY_MAX_ENTRY_CHARS,
 )
+from podcast_mcp.services.collaboration import ReviewRole
 from podcast_mcp.services.document_sync import (
     COMMENT_BODY_MAX,
     DocumentCommandBody,
@@ -689,7 +690,7 @@ class ShareActionDoneRequest(GuestRequest):
 
 class ShareCreateRequest(BaseModel):
     path: str
-    role: Literal["viewer", "commenter", "editor"] = "commenter"
+    role: ReviewRole = ReviewRole.COMMENTER
     with_mcp: bool = False
     review_version_id: str | None = None
     freeze: bool = False

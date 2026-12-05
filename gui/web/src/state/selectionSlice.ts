@@ -1,5 +1,6 @@
 import type { StateCreator } from "zustand";
 import type { ProjectView, Selection } from "../types/project";
+import { canEditStage, isHostRole } from "../utils/can";
 import {
   chapterSelectionAfter,
   clipClickSelection,
@@ -159,7 +160,7 @@ export function captureSelectionRestore({
       return null;
     if (sameScript(namedProject, next)) return selection;
     const role = stageRoleOf(state.guestMode);
-    if (role !== "host" && role !== "editor") return null;
+    if (!isHostRole(role) && !canEditStage(role)) return null;
 
     const judged = judgeTranscriptSelection(namedProject, selection, next);
     if (judged.kind === "keep") return selection;
@@ -205,7 +206,7 @@ export function transcriptSelectionFollowPatch(
   const sel = state.selection;
   if (sel?.kind !== "transcriptRange" || !next) return {};
   const role = stageRoleOf(state.guestMode);
-  if (role !== "host" && role !== "editor") return {};
+  if (!isHostRole(role) && !canEditStage(role)) return {};
   const from = namedIn.get(sel) ?? state.project;
   if (!from || sameScript(from, next)) return {};
   if (state.rangeBusy || wordsPending(next)) {

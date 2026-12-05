@@ -1,5 +1,5 @@
 import { ApiError } from "../../utils/apiError";
-import { type FeedAccess, fieldOf } from "./feedLogic";
+import { type FeedAccess, fieldOf, isHostFeed } from "./feedLogic";
 
 /** The service's coded refusals that need words of their own; the rest carry a sentence the service already wrote. */
 const WORDS: Readonly<Record<string, string>> = {
@@ -41,7 +41,7 @@ export function feedErrorText(error: unknown, access: FeedAccess): string {
     const own =
       error.code === null
         ? undefined
-        : ((access === "host" ? undefined : EDITOR_WORDS[error.code]) ??
+        : ((isHostFeed(access) ? undefined : EDITOR_WORDS[error.code]) ??
           WORDS[error.code]);
     if (own) return own;
     if (error.code === "feed_value_invalid") {

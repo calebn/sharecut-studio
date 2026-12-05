@@ -27,11 +27,14 @@ import { FeedChecks } from "./FeedChecks";
 import { FeedListing } from "./FeedListing";
 import type { EditControls, OnEdit } from "./FeedValue";
 import {
+  canEditFeed,
   checksSummary,
   type FeedAccess,
   FILE_LINE_STATE,
   fixBlock,
   fixLabel,
+  isFeedReadOnly,
+  isHostFeed,
   KEY,
   needsInput,
   PIN_FIELDS,
@@ -184,7 +187,7 @@ export function FeedSection({
     active: editing,
     begin: setEditing,
     end: () => setEditing(null),
-    locked: access === "viewer",
+    locked: isFeedReadOnly(access),
   };
   const focusIn = (selector: string) =>
     root.current?.querySelector<HTMLElement>(selector)?.focus();
@@ -222,21 +225,20 @@ export function FeedSection({
   const tone = readinessTone(ready);
   const first = ready.kind === "ready" ? null : ready.first;
   const firstFix = first?.fix ?? null;
-  const action =
-    access === "viewer"
-      ? undefined
-      : ready.kind === "check"
-        ? // Only the notes show Keep mine and Use new in place; other values have nowhere to review.
-          ready.first.key === KEY.notes
-          ? { label: "Review", onAction: () => focusIn("[data-drift] button") }
-          : undefined
-        : firstFix && !fixBlock(access, firstFix)
-          ? {
-              label: fixLabel(firstFix),
-              onAction: () => runFix(firstFix),
-              disabledReason: blockOf(firstFix) ?? undefined,
-            }
-          : undefined;
+  const action = isFeedReadOnly(access)
+    ? undefined
+    : ready.kind === "check"
+      ? // Only the notes show Keep mine and Use new in place; other values have nowhere to review.
+        ready.first.key === KEY.notes
+        ? { label: "Review", onAction: () => focusIn("[data-drift] button") }
+        : undefined
+      : firstFix && !fixBlock(access, firstFix)
+        ? {
+            label: fixLabel(firstFix),
+            onAction: () => runFix(firstFix),
+            disabledReason: blockOf(firstFix) ?? undefined,
+          }
+        : undefined;
   return (
     <DeliverSection
       title="Podcast listing"
@@ -268,9 +270,9 @@ export function FeedSection({
             action={action}
           />
         </div>
-        {access === "host" ? null : (
+        {isHostFeed(access) ? null : (
           <p className="fd-access">
-            {access === "editor"
+            {canEditFeed(access)
               ? "You can edit this listing. The show and the hosting template stay with the host."
               : READ_ONLY_WHY}
           </p>
@@ -290,7 +292,7 @@ export function FeedSection({
             />
           </div>
         ) : null}
-        {view.show.kind === "ready" ? null : access === "host" ? (
+        {view.show.kind === "ready" ? null : isHostFeed(access) ? (
           <ShowSetup show={view.show} onAction={onAction} />
         ) : (
           <ShowHostNote show={view.show} />
@@ -342,7 +344,7 @@ export function FeedSection({
           summary={checksSummary(view)}
           onFix={runFix}
           blockOf={blockOf}
-          readOnly={access === "viewer"}
+          readOnly={isFeedReadOnly(access)}
         />
         <div className="fd-foot">
           <p className="fd-file-status">
@@ -363,7 +365,7 @@ export function FeedSection({
             >
               Copy feed item
             </Button>
-            {file.action && access !== "viewer" ? (
+            {file.action && canEditFeed(access) ? (
               <Button
                 disabledReason={file.blockedReason}
                 {...reason.describedBy}
