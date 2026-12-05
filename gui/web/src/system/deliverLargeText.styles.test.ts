@@ -50,6 +50,14 @@ describe("Deliver page at 200 to 300% text (#3787)", () => {
     expect(largeText).not.toMatch(/\.ui-control[^{]*\{[^}]*min-inline-size/);
   });
 
+  it("restores the touch minimum width on segmented field choices under coarse pointer", () => {
+    const coarse = stage.slice(stage.indexOf("@media (pointer: coarse)"));
+    const coarseBlock = blockAt(coarse, 0);
+    expect(coarseBlock).toMatch(
+      /\.dv-field\s+\.ui-segmented\s*>\s*\*\s*\{[^}]*min-inline-size:\s*var\(--touch-min\)/,
+    );
+  });
+
   it("wraps the segmented track and the setup fields at large text", () => {
     expect(largeText).toMatch(/\.ui-segmented\s*\{[^}]*flex-wrap:\s*wrap/);
     expect(largeText).toMatch(

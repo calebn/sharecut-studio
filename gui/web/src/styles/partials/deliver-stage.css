@@ -515,6 +515,12 @@
   text-align: center;
 }
 
+@media (pointer: coarse) {
+  .dv-field .ui-segmented > * {
+    min-inline-size: var(--touch-min);
+  }
+}
+
 .dv-clip-trim {
   display: flex;
   flex-wrap: wrap;
