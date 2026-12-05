@@ -162,6 +162,32 @@ brief for `gui/web/` work. The tests above check only that the skill and hooks
 are wired. Repo rules win over upstream advice, and a detector suppression,
 including a lint override in config, needs explicit owner approval.
 
+### Code size ratchet
+
+`tests/test_code_size_ratchet.py` enforces a shrink-only allowlist in
+`tests/code_size_baseline.json` across four thresholds (#3123 item 8):
+
+- `python_files`: `src/podcast_mcp/**/*.py` line count (threshold `800`).
+- `web_files`: `gui/web/src/**/*.{ts,tsx,css}` line count, excluding `*.test.*`,
+  `*.spec.*`, `*.stories.*`, `*.generated.*`, `generated/**`, and `test/**`
+  (threshold `800`).
+- `python_functions`: AST span `end_lineno - lineno + 1` per
+  `FunctionDef`/`AsyncFunctionDef` under `src/podcast_mcp/**/*.py`, keyed as
+  `<rel>::<qualname>` taking `max(...)` across duplicate qualnames (threshold `120`).
+- `python_params`: parameter count `len(posonlyargs) + len(args) + len(kwonlyargs)`
+  excluding a leading `self`/`cls` on methods directly inside a `ClassDef` and
+  excluding `*args`/`**kwargs` (threshold `10`).
+
+Unlisted entries must stay at or below threshold, and allowlisted entries may
+shrink without failing CI but must never grow above their cap. An entry that
+drops to or below threshold, has a cap at or below threshold, or leaves the source
+tree fails the stale-entry check. Run
+`uv run python tests/test_code_size_ratchet.py --tighten` after shrinking or
+deleting an allowlisted item to lower its cap and drop stale entries (`--tighten`
+refuses any growth or new violation). The baseline sits in `tests/` and the test
+names `src/podcast_mcp`, `gui/web`, and `tests/code_size_baseline.json` so
+`scripts/ci_plan.py` selects it on changes to any of those three paths.
+
 ### Dependency updates (Dependabot)
 
 Dependabot PRs (`.github/dependabot.yml`) are ordinary PRs against the base branch (`target-branch` in every `updates` entry; `tests/test_workflow_triggers.py` pins it to `config/branches.json`). For the `uv` ecosystem, Dependabot updates `pyproject.toml` and

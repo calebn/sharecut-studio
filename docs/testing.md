@@ -165,7 +165,7 @@ comments, `*.test.*`, `*.stories.*` and `*.generated.*` files and `test/` folder
 gain a hit, and a file that lost hits must lower its count with `python scripts/check_terminology.py
 --write`. A phrase in parentheses in the table is an example of what to say and is not read. The baseline sits in `tests/` because a `contracts/*.json` file joins the native CI plan. Single words are not read, because the table bans them only in a stated sense ("clip" for a
 recording pass). A hit that is right in its context stays in the baseline until the table is narrowed
-or the copy changes.
+or the copy changes. See [contributing.md § Code size ratchet](contributing.md#code-size-ratchet) for the file, function, and parameter size ratchet (`tests/test_code_size_ratchet.py`).
 
 ### Relay proxy path invariant
 
