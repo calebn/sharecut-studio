@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { NETWORK_ERROR_CODE } from "../../api/http";
+import { NETWORK_ERROR_CODE } from "../../api";
 import { useMountedRef } from "../../hooks/useMountedRef";
 import { ApiError, errorMessage } from "../../utils/apiError";
 import { IMPORT_FAILED } from "./importCopy";
