@@ -1065,6 +1065,7 @@ async def daw_ws(
     participant = WsQuiesceParticipant(
         participant_id=f"review-ws:{share_id}:{id(websocket)}",
         loop=loop,
+        threadpool_runner=lambda fn, *a, **kw: run_in_threadpool(fn, *a, **kw),
     )
     try:
         participant.register(ws_path)
@@ -1072,6 +1073,17 @@ async def daw_ws(
         conn.release()
         await guest_ws_reject(websocket, WS_CLOSE_BUSY, WS_CLOSE_BUSY_REASON)
         return
+
+    tasks_stopped = False
+
+    async def _stop_tasks_once() -> None:
+        nonlocal tasks_stopped
+        if tasks_stopped:
+            return
+        try:
+            await conn.stop_tasks()
+        finally:
+            tasks_stopped = True
 
     def _unsubscribe_queues() -> None:
         nonlocal q_session, q_doc, q_progress
@@ -1244,7 +1256,7 @@ async def daw_ws(
                     try:
                         _unsubscribe_queues()
                         await participant.close_for_drain(guard)
-                        await conn.stop_tasks()
+                        await _stop_tasks_once()
                         await participant.wait_in_flight()
                     finally:
                         if (
@@ -1272,7 +1284,7 @@ async def daw_ws(
             try:
                 _unsubscribe_queues()
                 await participant.close_for_drain(guard)
-                await conn.stop_tasks()
+                await _stop_tasks_once()
                 await participant.wait_in_flight()
             finally:
                 session_svc = None

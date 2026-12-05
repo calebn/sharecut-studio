@@ -1275,21 +1275,21 @@ def test_quiesced_workspace_with_live_host_ws_allows_direct_rename_and_reopen(
                 assert sync_store._connection_finalizer.alive
                 assert doc_store._connection_finalizer.alive
 
-                with exclusive_relocation(source_ref, target_dir) as ownership:
-                    quiesced = get_quiescence_coordinator().prepare_and_drain(
-                        source_dir, timeout_sec=5.0
-                    )
+                with get_quiescence_coordinator().prepare_and_drain(
+                    source_dir, timeout_sec=5.0
+                ) as quiesced:
                     assert not sync_store._connection_finalizer.alive
                     assert not doc_store._connection_finalizer.alive
                     assert not idle_record_store._connection_finalizer.alive
                     assert not cross_process_bridge().watching(str(source_dir))
 
                     # Direct folder rename while the FastAPI host app stays alive (real NTFS on Win).
-                    os.rename(source_dir, target_dir)
-                    with ownership.episode_at(target_dir):
-                        quiesced.rebind(target_dir)
-                    target_file = target_dir / source_file.name
-                    handoff.set_served_project(app, target_file)
+                    with exclusive_relocation(source_ref, target_dir) as ownership:
+                        os.rename(source_dir, target_dir)
+                        with ownership.episode_at(target_dir):
+                            quiesced.rebind(target_dir)
+                        target_file = target_dir / source_file.name
+                        handoff.set_served_project(app, target_file)
             finally:
                 old_cm.__exit__(None, None, None)
 
@@ -1398,13 +1398,13 @@ def test_quiesced_workspace_external_uncooperative_handle_refuses_rename_and_res
                             "Another program is using this episode's files.", code="move_in_use"
                         ) from exc
 
-                with exclusive_relocation(source_ref, target_dir):
-                    quiesced = get_quiescence_coordinator().prepare_and_drain(
-                        source_dir, timeout_sec=5.0
-                    )
+                with get_quiescence_coordinator().prepare_and_drain(
+                    source_dir, timeout_sec=5.0
+                ) as quiesced:
                     with pytest.raises(MoveRefused) as refused:
                         try:
-                            _attempt_rename()
+                            with exclusive_relocation(source_ref, target_dir):
+                                _attempt_rename()
                         finally:
                             if not target_dir.exists():
                                 quiesced.resume_original()

@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import threading
 import time
 from collections.abc import Callable, Coroutine
 from pathlib import Path
-from typing import Any, ParamSpec, TypeVar
+from typing import Any, ParamSpec, TypeVar, cast
 
 from starlette.concurrency import run_in_threadpool as _starlette_run_in_threadpool
 
@@ -35,6 +36,12 @@ _P = ParamSpec("_P")
 _T = TypeVar("_T")
 
 
+def _resolve_waiters(waiters: list[asyncio.Future[None]]) -> None:
+    for waiter in waiters:
+        if not waiter.done():
+            waiter.set_result(None)
+
+
 class WsQuiesceParticipant:
     """Async WebSocket participant in ``WorkspaceQuiescenceCoordinator``."""
 
@@ -44,14 +51,18 @@ class WsQuiesceParticipant:
         participant_id: str,
         loop: asyncio.AbstractEventLoop,
         pre_drain_check: Callable[[], None] | None = None,
+        threadpool_runner: Callable[..., Coroutine[Any, Any, Any]] | None = None,
     ) -> None:
         self._participant_id = participant_id
         self._loop = loop
         self._pre_drain_check = pre_drain_check
+        self._threadpool_runner = threadpool_runner or _starlette_run_in_threadpool
         self._draining = threading.Event()
         self._drained = threading.Event()
         self._drain_async = asyncio.Event()
-        self._in_flight_futures: set[asyncio.Future[Any]] = set()
+        self._in_flight_lock = threading.Lock()
+        self._in_flight_threads = 0
+        self._in_flight_waiters: list[asyncio.Future[None]] = []
         self._token: WorkspaceGeneration | None = None
         self._registration: ParticipantRegistration | None = None
 
@@ -181,33 +192,44 @@ class WsQuiesceParticipant:
             return self._draining.is_set() or not self.is_admitting()
         return True
 
-    def _consume_abandoned_future(self, done_fut: asyncio.Future[Any]) -> None:
-        self._in_flight_futures.discard(done_fut)
-        if not done_fut.cancelled():
-            done_fut.exception()
-
     async def run_in_threadpool(
         self, func: Callable[_P, _T], *args: _P.args, **kwargs: _P.kwargs
     ) -> _T:
         """Dispatch ``func`` off-loop while fenced by generation and tracked for drain."""
         self.assert_admitted()
-        fut: asyncio.Future[_T] = asyncio.ensure_future(
-            _starlette_run_in_threadpool(func, *args, **kwargs)
-        )
-        self._in_flight_futures.add(fut)
-        try:
-            return await asyncio.shield(fut)
-        finally:
-            if fut.done():
-                self._in_flight_futures.discard(fut)
-            else:
-                fut.add_done_callback(self._consume_abandoned_future)
+
+        @functools.wraps(func, assigned=("__name__", "__qualname__", "__doc__"), updated=())
+        def _tracked(*call_args: _P.args, **call_kwargs: _P.kwargs) -> _T:
+            with self._in_flight_lock:
+                self._in_flight_threads += 1
+            try:
+                self.assert_admitted()
+                return func(*call_args, **call_kwargs)
+            finally:
+                with self._in_flight_lock:
+                    self._in_flight_threads -= 1
+                    waiters = list(self._in_flight_waiters) if self._in_flight_threads == 0 else []
+                    if waiters:
+                        self._in_flight_waiters.clear()
+                if waiters:
+                    with contextlib.suppress(RuntimeError):
+                        self._loop.call_soon_threadsafe(_resolve_waiters, waiters)
+
+        return cast(_T, await self._threadpool_runner(_tracked, *args, **kwargs))
 
     async def wait_in_flight(self) -> None:
         """Wait until every tracked off-loop worker call has returned cleanly."""
-        while self._in_flight_futures:
-            pending = list(self._in_flight_futures)
-            await asyncio.gather(*pending, return_exceptions=True)
+        while True:
+            with self._in_flight_lock:
+                if self._in_flight_threads == 0:
+                    return
+                waiter: asyncio.Future[None] = self._loop.create_future()
+                self._in_flight_waiters.append(waiter)
+            try:
+                await waiter
+            finally:
+                with self._in_flight_lock, contextlib.suppress(ValueError):
+                    self._in_flight_waiters.remove(waiter)
 
     async def close_for_drain(self, guard: GuestWsGuard | None) -> None:
         """Close the socket with ``1001`` if draining, and wait for any pending close frame."""
