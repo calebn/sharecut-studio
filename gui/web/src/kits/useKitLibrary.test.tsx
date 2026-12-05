@@ -127,6 +127,53 @@ describe("useKitLibrary", () => {
     expect(result.current.rows).toEqual(KITS);
   });
 
+  describe("reloading", () => {
+    it("is true while a read is in flight and false once it settles", async () => {
+      const pending = deferred<typeof KITS>();
+      load.mockReturnValueOnce(pending.promise);
+      const { result } = renderHook(() => useKitLibrary(true));
+      expect(result.current.reloading).toBe(true);
+      await act(async () => pending.resolve(KITS));
+      expect(result.current.reloading).toBe(false);
+
+      const failing = deferred<typeof KITS>();
+      load.mockReturnValueOnce(failing.promise);
+      act(() => result.current.reload());
+      expect(result.current.reloading).toBe(true);
+      await act(async () => failing.reject(new Error("offline")));
+      expect(result.current.reloading).toBe(false);
+    });
+
+    it("stays true across a superseded reload until the newer read settles", async () => {
+      const first = deferred<typeof KITS>();
+      const second = deferred<typeof KITS>();
+      load
+        .mockReturnValueOnce(first.promise)
+        .mockReturnValueOnce(second.promise);
+      const { result } = renderHook(() => useKitLibrary(true));
+      expect(result.current.reloading).toBe(true);
+      act(() => result.current.reload());
+      expect(result.current.reloading).toBe(true);
+      await act(async () => first.resolve(KITS));
+      expect(result.current.reloading).toBe(true);
+      await act(async () => second.resolve(KITS.slice(1)));
+      expect(result.current.reloading).toBe(false);
+    });
+
+    it("is false while disabled and clears when disabled mid-read", () => {
+      const pending = deferred<typeof KITS>();
+      load.mockReturnValueOnce(pending.promise);
+      const { result, rerender } = renderHook(({ on }) => useKitLibrary(on), {
+        initialProps: { on: false },
+      });
+      expect(result.current.reloading).toBe(false);
+      rerender({ on: true });
+      expect(result.current.reloading).toBe(true);
+      rerender({ on: false });
+      expect(result.current.reloading).toBe(false);
+    });
+  });
+
   describe("reveal", () => {
     afterEach(() => vi.useRealTimers());
 
