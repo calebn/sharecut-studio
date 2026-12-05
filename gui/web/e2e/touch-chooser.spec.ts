@@ -217,6 +217,80 @@ test("clusters open the chooser at every size and zoom", async ({
   expect(opened.length).toBeGreaterThan(0);
 });
 
+test("the first ambiguous touch teaches the hold once without changing the tap", async ({
+  page,
+}, info) => {
+  const cdp = await page.context().newCDPSession(page);
+  await openProject(page, projectPath);
+  await buildFixture(page);
+  await openTimeline(page, "phone", "dark", { width: 390, height: 844 });
+  await setZoom(page, 0);
+  const hint = page.getByRole("note").filter({
+    hasText: "Hold to choose between overlapping items",
+  });
+  const key = "sharecut.coachTipSeen.holdToChoose";
+  const at = await clusterPoint(page, "edge");
+  const commands = watchCommands(page);
+  const before = JSON.stringify(await editedProject(page));
+  const tap = async (p: Point) => {
+    await touch(cdp, "touchStart", [p]);
+    await touch(cdp, "touchEnd");
+    await page.clock.runFor(250);
+  };
+  await page.mouse.click(at.x, at.y);
+  await expect(hint).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(hint).toHaveCount(0);
+  await tap(at);
+  await expect(hint).toBeVisible();
+  await expect(chooser(page)).toHaveCount(0);
+  expect(await page.evaluate((k) => localStorage.getItem(k), key)).toBeNull();
+  const box = (await hint.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+  expect(box.y + box.height).toBeLessThanOrEqual(844);
+  expect(box.width).toBeLessThanOrEqual(240);
+  expect(at.y < box.y || at.y > box.y + box.height).toBe(true);
+  const lanes = (await page.locator(".timeline-scroll").boundingBox())!;
+  const corner = (await page.locator(".edit-corner").boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(lanes.x);
+  expect(box.y).toBeGreaterThanOrEqual(lanes.y);
+  expect(box.x + box.width).toBeLessThanOrEqual(lanes.x + lanes.width);
+  expect(box.y + box.height).toBeLessThanOrEqual(lanes.y + lanes.height);
+  expect(
+    box.x + box.width <= corner.x ||
+      box.x >= corner.x + corner.width ||
+      box.y + box.height <= corner.y ||
+      box.y >= corner.y + corner.height,
+  ).toBe(true);
+  const a11y = await new AxeBuilder({ page })
+    .include(".sys-coach-tip")
+    .analyze();
+  expect(a11y.violations).toEqual([]);
+  await shot(info, page, "hold-to-choose-coach-tip");
+  await hint.getByRole("button", { name: "Dismiss hint" }).click();
+  await expect(hint).toHaveCount(0);
+  expect(await page.evaluate((k) => localStorage.getItem(k), key)).toBe("1");
+  expect(
+    await page.evaluate(() =>
+      document.activeElement?.matches("[data-hit-kind]"),
+    ),
+  ).toBe(true);
+  await tap(await clusterPoint(page, "edge"));
+  await expect(hint).toHaveCount(0);
+  expect(await openAt(cdp, page, await clusterPoint(page, "edge"))).toBe(true);
+  await closeChooser(page);
+  expect(JSON.stringify(await editedProject(page))).toBe(before);
+  expect(commands).toEqual([]);
+  await page.reload();
+  await openTimeline(page, "phone", "dark", { width: 390, height: 844 });
+  await setZoom(page, 0);
+  await tap(await clusterPoint(page, "edge"));
+  await expect(hint).toHaveCount(0);
+  expect(await page.evaluate((k) => localStorage.getItem(k), key)).toBe("1");
+});
+
 test("unambiguous touches never open the chooser", async ({
   page,
   context,

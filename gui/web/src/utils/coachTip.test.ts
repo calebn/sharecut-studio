@@ -18,12 +18,13 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("coach tips", () => {
-  it("holds the four lines the spec names", () => {
+  it("holds the five lines the spec names", () => {
     expect(COACH_TIPS).toEqual({
       trim: "Drag the edges to trim",
       selectionHandles: "Drag the handles to adjust",
       undo: "Two-finger tap to undo",
       rangeToggle: "Drag across a lane to select",
+      holdToChoose: "Hold to choose between overlapping items",
     });
   });
 

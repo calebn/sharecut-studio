@@ -82,7 +82,7 @@ export function cornerObstacles(clip: Element): Box[] {
 }
 
 /** The screen area the lanes show: not under the track headers, the sticky ruler or the viewport edge. */
-export function visibleLanes(clip: HTMLElement, margin: number): Box {
+export function visibleLanes(clip: Element, margin: number): Box {
   const view = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
   const scroller = clip.closest<HTMLElement>(".timeline-scroll");
   if (scroller) {

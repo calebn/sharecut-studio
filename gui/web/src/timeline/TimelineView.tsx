@@ -13,7 +13,6 @@ import {
   useSyncExternalStore,
 } from "react";
 import { shallow } from "zustand/shallow";
-import { registerCreateMenuOpener } from "../commands/createMenuHost";
 import { runPointerCommand } from "../commands/pointer";
 import { seekTransport } from "../commands/seek";
 import { clipBleedSession } from "../edit/clipBleedSession";
@@ -71,19 +70,10 @@ import { WaveformStatusSync } from "../waveform/WaveformStatusSync";
 import { AuditionOverlay } from "./AuditionOverlay";
 import { CommentPlaybackBubble } from "./CommentPlaybackBubble";
 import { CommentSelectionOverlay } from "./CommentSelectionOverlay";
-import { captureTimelineSelectionRestore } from "./captureTimelineSelectionRestore";
 import { clippingFlags } from "./clippingFlags";
-import { attachDragWatch } from "./dragWatch";
 import { FixedPlayheadNeedle } from "./FixedPlayheadNeedle";
 import { selectFollowColorIndex } from "./followTarget";
 import { HitRouterProvider } from "./hitRouterContext";
-import {
-  attachHitRouting,
-  type ChooserView,
-  type CreateView,
-  type DetentView,
-  type HitRouter,
-} from "./hitRouting";
 import { chapterMarkerId } from "./laneMarkers";
 import {
   appliedRecordTrackIds,
@@ -94,7 +84,6 @@ import { LiveMarkerLane } from "./MarkerLaneHost";
 import { Playhead } from "./Playhead";
 import { ProsodyStatusAnnouncer } from "./ProsodyStatusAnnouncer";
 import { PrecisionLayer } from "./precision/PrecisionLayer";
-import { precisionHandoff } from "./precision/precisionController";
 import { RecordingOverlay, RecordingScrollExtent } from "./RecordingOverlay";
 import { snapActive } from "./snapOverlay";
 import {
@@ -120,14 +109,6 @@ import {
 } from "./timelineMetrics";
 import { attachTimelineZoomGestures } from "./timelineZoomGestures";
 import {
-  announceArmed,
-  armedDetents,
-  type CreateMenuPlace,
-  createPlace,
-  keyboardCreateAnchor,
-  vibrate,
-} from "./touchGrammar";
-import {
   FixedPlayheadRecenter,
   TimelineScrollSync,
   useFixedPlayheadScroll,
@@ -135,6 +116,7 @@ import {
 import { useRangeGesture } from "./useRangeGesture";
 import { useSplitAtPointer } from "./useSplitAtPointer";
 import { revealPlayhead, TimelineFollow } from "./useTimelineFollow";
+import { useTimelineHitRouting } from "./useTimelineHitRouting";
 import { useTouchPress } from "./useTouchPress";
 
 type Props = {
@@ -253,72 +235,8 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
   const areaRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const lanesRef = useRef<HTMLDivElement>(null);
-  // The routed region (marker lane plus lanes) mounts once a project loads.
-  const [hitRouter, setHitRouter] = useState<HitRouter | null>(null);
-  const [chooser, setChooser] = useState<ChooserView | null>(null);
-  const [create, setCreate] = useState<{
-    view: CreateView;
-    place: CreateMenuPlace;
-  } | null>(null);
-  const [detent, setDetent] = useState<DetentView | null>(null);
-  const hitRootRef = useCallback((root: HTMLDivElement | null) => {
-    if (!root) return;
-    const router = attachHitRouting(root, {
-      onCreate: (view) =>
-        setCreate((prev) =>
-          view
-            ? {
-                view,
-                place:
-                  prev?.view.surface === view.surface &&
-                  prev.view.origin === view.origin
-                    ? prev.place
-                    : createPlace(view, root),
-              }
-            : null,
-        ),
-      onArm: announceArmed,
-      detents: armedDetents,
-      pxPerSec: () => useDawStore.getState().zoomPxPerSec,
-      onDetent: (next) => {
-        if (next) vibrate();
-        setDetent(next);
-      },
-      onChooser: setChooser,
-      onTarget: (hit) => useDawStore.getState().setSelectionHit(hit),
-      precision: precisionHandoff,
-      snapshot: () => {
-        const state = useDawStore.getState();
-        const { selectionHit } = state;
-        const restoreSelection = captureTimelineSelectionRestore(state);
-        const bleed = clipBleedSession.getSnapshot();
-        return () => {
-          const s = useDawStore.getState();
-          const selection = restoreSelection(s);
-          if (selection === undefined) return;
-          if (s.selection !== selection) s.setSelection(selection);
-          if (s.selectionHit !== selectionHit) s.setSelectionHit(selectionHit);
-          const current = clipBleedSession.getSnapshot();
-          if (bleed && current?.generation === bleed.generation)
-            clipBleedSession.select(bleed.selectedKey);
-        };
-      },
-    });
-    const detachDragWatch = attachDragWatch(root, (dragging) =>
-      useDawStore.getState().setTimelineDragging(dragging),
-    );
-    const unregisterCreate = registerCreateMenuOpener(() => {
-      const anchor = keyboardCreateAnchor(root);
-      return anchor ? router.openCreate(anchor.origin, anchor.surface) : false;
-    });
-    setHitRouter(router);
-    return () => {
-      unregisterCreate();
-      detachDragWatch();
-      router.dispose();
-      setHitRouter(null);
-    };
-  }, []);
+  const { hitRootRef, hitRouter, chooser, create, detent, choiceHint } =
+    useTimelineHitRouting();
   const touchPress = useTouchPress(hitRouter);
   const applyZoomAtRef = useRef<(nextZoom: number, clientX: number) => void>(
     () => undefined,
@@ -1174,6 +1092,7 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
               router={hitRouter}
               phone={fixedPlayhead}
             />
+            {choiceHint}
             <PrecisionLayer />
             {fixedPlayhead ? null : (
               <TimelineFollowPill

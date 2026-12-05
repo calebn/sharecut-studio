@@ -6,6 +6,7 @@ import {
 } from "../hooks/gestureConstants";
 import { TARGET_ID_ATTR } from "../stages/edit/chooserKinds";
 import { button, press } from "../test/hitDom";
+import type { HitPoint } from "./hitCandidates";
 import {
   attachHitRouting,
   type ChooserView,
@@ -18,6 +19,7 @@ import { HIT_SURFACE_PROPS, hitTargetProps } from "./hitTargets";
 let root: HTMLDivElement;
 let router: HitRouter;
 let log: string[];
+let ambiguous: (element: Element, origin: HitPoint) => void;
 let views: (ChooserView | null)[];
 let targets: (RoutedTarget | null)[];
 /** What the selection was rolled back to, once per pinch. */
@@ -46,6 +48,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   log = [];
   views = [];
+  ambiguous = vi.fn();
   targets = [];
   onlyReplays = false;
   restored = [];
@@ -53,6 +56,7 @@ beforeEach(() => {
   root = document.createElement("div");
   document.body.append(root);
   router = attachHitRouting(root, {
+    onAmbiguousTap: ambiguous,
     onChooser: (view) => views.push(view),
     onTarget: (target) => targets.push(target),
     snapshot: () => {
@@ -138,6 +142,8 @@ describe("attachHitRouting", () => {
       right: [],
       left: ["trim:pointerdown@204,117"],
     });
+    press(fade, "pointerup", 204, 117, 1, "mouse");
+    expect(ambiguous).not.toHaveBeenCalled();
   });
 
   it("leaves a pen press with one target in reach alone", () => {
@@ -338,11 +344,27 @@ describe("touch input grammar", () => {
   });
 
   it("taps the winner on a release within the slop, while the pointer is live", () => {
-    const { fade } = edgeCluster();
+    const { fade, trim } = edgeCluster();
     press(fade, "pointerdown", 204, 117);
+    expect(ambiguous).not.toHaveBeenCalled();
     press(fade, "pointerup", 206, 118);
+    expect(ambiguous).toHaveBeenCalledExactlyOnceWith(trim, { x: 204, y: 117 });
     vi.runAllTimers();
 
+    expect(log).toEqual([
+      "trim:pointerdown@204,117",
+      "trim:pointerup@204,117",
+      "trim:click@204,117",
+    ]);
+  });
+
+  it("does not teach the chooser on an ordinary tap with only one target", () => {
+    const { trim, fade } = edgeCluster();
+    fade.remove();
+    press(trim, "pointerdown", 204, 117);
+    press(trim, "pointerup", 204, 117);
+    vi.runAllTimers();
+    expect(ambiguous).not.toHaveBeenCalled();
     expect(log).toEqual([
       "trim:pointerdown@204,117",
       "trim:pointerup@204,117",
@@ -361,6 +383,7 @@ describe("touch input grammar", () => {
 
     expect(views).toEqual([]);
     expect(log).toEqual([]);
+    expect(ambiguous).not.toHaveBeenCalled();
   });
 
   it("drops a hold once a second finger joins, cancelling the press layer's press", () => {
@@ -416,6 +439,7 @@ describe("touch input grammar", () => {
     router.longPress();
 
     expect(log).toEqual([]);
+    expect(ambiguous).not.toHaveBeenCalled();
     expect(
       views.map((v) => ({
         kinds: v?.hits.map((h) => h.candidate.kind),

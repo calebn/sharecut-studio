@@ -2,7 +2,7 @@ import { act, render } from "@testing-library/react";
 import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeResizeObserver, stubResizeObserver } from "../test/resizeObserver";
-import { TrimHint } from "./TrimHint";
+import { TimelineCoachHint, TrimHint } from "./TrimHint";
 
 const rect = (left: number, top: number, right: number, bottom: number) =>
   ({
@@ -27,28 +27,40 @@ const boxes = {
 function Harness({
   onRelease,
   withCorner,
+  point,
+  marker = false,
 }: {
   onRelease?: () => void;
   withCorner?: boolean;
+  point?: { x: number; y: number };
+  marker?: boolean;
 }) {
   const clip = useRef<HTMLDivElement>(null);
+  const hint = {
+    text: "Drag the edges to trim",
+    shown: true,
+    onDismiss: vi.fn(),
+    onRelease,
+  };
   return (
     <main>
       <div className="phone-edit-lanes">
         {withCorner ? <div className="edit-corner" /> : null}
         <div className="timeline-scroll">
-          <div ref={clip} className="clip-block" />
+          {marker ? (
+            <div className="marker-lane">
+              <div ref={clip} className="clip-block" />
+            </div>
+          ) : (
+            <div ref={clip} className="clip-block" />
+          )}
         </div>
       </div>
-      <TrimHint
-        anchor={clip}
-        hint={{
-          text: "Drag the edges to trim",
-          shown: true,
-          onDismiss: vi.fn(),
-          onRelease,
-        }}
-      />
+      {point ? (
+        <TimelineCoachHint anchor={clip} hint={hint} point={point} />
+      ) : (
+        <TrimHint anchor={clip} hint={hint} />
+      )}
     </main>
   );
 }
@@ -69,6 +81,7 @@ describe("TrimHint", () => {
       function (this: Element) {
         if (this.classList.contains("timeline-scroll")) return boxes.scroller;
         if (this.classList.contains("clip-block")) return boxes.clip;
+        if (this.classList.contains("marker-lane")) return rect(0, 0, 400, 42);
         if (this.classList.contains("edit-corner")) return boxes.corner;
         if (this.classList.contains("sys-coach-tip"))
           return rect(0, 0, 194, 52);
@@ -85,6 +98,20 @@ describe("TrimHint", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it("anchors the shared chooser hint to the tap rather than the clip start", () => {
+    render(<Harness point={{ x: 180, y: 20 }} />);
+    expect(note().style.left).toBe("198px");
+    expect(note().style.top).toBe("264px");
+  });
+
+  it("places a marker-lane chooser hint below the lane rather than hiding it", () => {
+    boxes.clip = rect(100, 0, 120, 42);
+    const onRelease = vi.fn();
+    render(<Harness point={{ x: 10, y: 10 }} marker onRelease={onRelease} />);
+    expect(note().style.top).toBe("54px");
+    expect(onRelease).not.toHaveBeenCalled();
   });
 
   it("is as wide as 15 rem, or as the window when that is narrower", () => {
