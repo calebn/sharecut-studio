@@ -60,10 +60,22 @@ function holdActive(): boolean {
   return openImportBusy() || desktopCloseGuardArmed();
 }
 
+function shouldDropAfterFailure(failure: unknown): boolean {
+  if (!(failure instanceof ApiError) || !failure.status) return false;
+  return (
+    failure.status >= 400 &&
+    failure.status < 500 &&
+    failure.status !== 404 &&
+    failure.status !== 408 &&
+    failure.status !== 429
+  );
+}
+
 /**
- * Reads one received file and drops the inbox copy once the page holds it. The holds are
- * checked again after the read, which can take a while; a file that meets one is kept in
- * `pending` and reported as not done, so the feeder offers it again when the hold clears.
+ * Reads one received file and drops the inbox copy once any hold clears and the file is handed
+ * off. The holds are checked again after the read, which can take a while; a file that meets
+ * one stays in `pending` (keeping its inbox copy) and is reported as not done, so the feeder
+ * offers it again when the hold clears.
  */
 async function receive(
   item: OpenBundleItem,
@@ -88,7 +100,7 @@ async function receive(
       if (signal.aborted) return false;
       const gone = failure instanceof ApiError && failure.status === 404;
       refuse(gone ? OPEN_FILE_GONE : OPEN_FILE_FAILED);
-      if (!gone) dropQuietly(item.id);
+      if (shouldDropAfterFailure(failure)) dropQuietly(item.id);
       return true;
     } finally {
       window.clearTimeout(timer);
@@ -96,10 +108,10 @@ async function receive(
     }
     if (signal.aborted) return false;
     pending.set(item.id, file);
-    dropQuietly(item.id);
   }
   if (holdActive()) return false;
   pending.delete(item.id);
+  dropQuietly(item.id);
   try {
     choose(file);
   } catch {

@@ -198,8 +198,28 @@ describe("OpenBundleHost", () => {
     expect(previewSegment).not.toHaveBeenCalled();
   });
 
-  it("says it couldn't open the file on a network failure and drops the copy", async () => {
+  it("says it couldn't open the file on a network failure and keeps the copy", async () => {
     fetchInbox.mockRejectedValue(new ApiError("offline", "network_error"));
+    push();
+    render(<OpenBundleHost />);
+    await waitFor(() => expect(said()).toBe(OPEN_FILE_FAILED));
+    expect(dropInbox).not.toHaveBeenCalled();
+    expect(previewSegment).not.toHaveBeenCalled();
+  });
+
+  it("says it couldn't open the file on a transient 503 and keeps the copy", async () => {
+    fetchInbox.mockRejectedValue(
+      new ApiError("busy", "service_unavailable", 503),
+    );
+    push();
+    render(<OpenBundleHost />);
+    await waitFor(() => expect(said()).toBe(OPEN_FILE_FAILED));
+    expect(dropInbox).not.toHaveBeenCalled();
+    expect(previewSegment).not.toHaveBeenCalled();
+  });
+
+  it("says it couldn't open the file on a permanent 400 and drops the copy", async () => {
+    fetchInbox.mockRejectedValue(new ApiError("bad", "bad_request", 400));
     push();
     render(<OpenBundleHost />);
     await waitFor(() => expect(said()).toBe(OPEN_FILE_FAILED));
@@ -333,7 +353,7 @@ describe("OpenBundleHost", () => {
     expect(previewSegment).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps a file whose fetch finishes while a take is armed, opening it when the take ends", async () => {
+  it("keeps a file whose fetch finishes while a take is armed, opening and dropping it only when the take ends", async () => {
     let finish: (file: File) => void = () => {};
     fetchInbox.mockReset().mockReturnValue(
       new Promise<File>((resolve) => {
@@ -351,22 +371,48 @@ describe("OpenBundleHost", () => {
     await waitFor(() => expect(said()).toBe(FINISH_THE_TAKE));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(previewSegment).not.toHaveBeenCalled();
+    expect(dropInbox).not.toHaveBeenCalled();
     window.history.replaceState(null, "", "/");
     await sheet(3000);
     expect(fetchInbox).toHaveBeenCalledTimes(1);
+    expect(dropInbox).toHaveBeenCalledExactlyOnceWith(ID);
     expect(previewSegment).toHaveBeenCalledTimes(1);
   });
 
+  it("never drops the inbox copy if unmounted while a hold is active", async () => {
+    let finish: (file: File) => void = () => {};
+    fetchInbox.mockReset().mockReturnValue(
+      new Promise<File>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    push();
+    const view = render(<OpenBundleHost />);
+    await waitFor(() => expect(fetchInbox).toHaveBeenCalledTimes(1));
+    window.history.replaceState(null, "", `/?${CLOSE_GUARD_PARAM}=host`);
+    await act(async () => {
+      finish(SEGMENT_FILE());
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(said()).toBe(FINISH_THE_TAKE));
+    expect(dropInbox).not.toHaveBeenCalled();
+    view.unmount();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(dropInbox).not.toHaveBeenCalled();
+  });
+
   it("moves on to the next file when handing one over throws", async () => {
-    const active = Object.getOwnPropertyDescriptor(
+    const activeDesc = Object.getOwnPropertyDescriptor(
       Document.prototype,
       "activeElement",
-    )?.get as ((this: Document) => Element | null) | undefined;
+    );
     vi.spyOn(document, "activeElement", "get").mockImplementation(function (
       this: Document,
     ) {
       if (fetchInbox.mock.calls.length === 1) throw new Error("boom");
-      return active?.call(this) ?? null;
+      return activeDesc?.get?.call(this) ?? null;
     });
     push(ID);
     push(ID_2, "second.sharecutseg");
@@ -606,7 +652,7 @@ describe("OpenBundleHost gates and timing", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("gives up on a hung read after the timeout, says it couldn't open it, and moves on", async () => {
+  it("gives up on a hung read after the timeout, says it couldn't open it, keeps the copy, and moves on", async () => {
     vi.useFakeTimers();
     fetchInbox.mockReset().mockImplementation((id, _name, signal) =>
       id === ID
@@ -625,9 +671,10 @@ describe("OpenBundleHost gates and timing", () => {
     expect(said()).toBe("");
     await advance(1000);
     expect(said()).toBe(OPEN_FILE_FAILED);
-    expect(dropInbox).toHaveBeenCalledWith(ID);
+    expect(dropInbox).not.toHaveBeenCalledWith(ID);
     await advance(0);
     expect(fetchInbox).toHaveBeenCalledTimes(2);
     expect(previewSegment).toHaveBeenCalledTimes(1);
+    expect(dropInbox).toHaveBeenCalledExactlyOnceWith(ID_2);
   });
 });

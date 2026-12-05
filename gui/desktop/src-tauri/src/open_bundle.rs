@@ -87,11 +87,19 @@ pub fn bundle_from_file_url(url: &Url) -> Option<PathBuf> {
         .map(|_| path)
 }
 
+fn is_bidi_control(c: char) -> bool {
+    matches!(
+        c,
+        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+    )
+}
+
 /// A file name that is safe as one path component and as a download name.
 pub fn sanitize_name(raw: &str) -> String {
     let last = raw.rsplit(['/', '\\']).next().unwrap_or("");
     let cleaned: String = last
         .chars()
+        .filter(|c| !is_bidi_control(*c))
         .map(|c| {
             if c.is_control() || matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|') {
                 '_'
@@ -100,10 +108,16 @@ pub fn sanitize_name(raw: &str) -> String {
             }
         })
         .collect();
-    let trimmed = cleaned.trim_matches(|c: char| c == '.' || c.is_whitespace());
+    let trimmed = cleaned.trim_end_matches(|c: char| c == '.' || c.is_whitespace());
     let (stem, ext) = match trimmed.rsplit_once('.') {
-        Some((stem, ext)) if !stem.is_empty() && ext.len() <= 12 => (stem, format!(".{ext}")),
-        _ => (trimmed, String::new()),
+        Some((stem, ext)) if !ext.is_empty() && ext.len() <= 12 => (
+            stem.trim_matches(|c: char| c == '.' || c.is_whitespace()),
+            format!(".{ext}"),
+        ),
+        _ => (
+            trimmed.trim_matches(|c: char| c == '.' || c.is_whitespace()),
+            String::new(),
+        ),
     };
     let mut stem = stem.to_string();
     while stem.len() + ext.len() > MAX_NAME_BYTES && stem.pop().is_some() {}
@@ -153,7 +167,7 @@ pub fn copy_to_inbox(src: &Path, inbox_dir: &Path, max: u64) -> Result<InboxItem
     let id = new_id()?;
     let folder = inbox_dir.join(&id);
     fs::create_dir(&folder)?;
-    match write_capped(src, &folder.join(&name), max) {
+    match write_capped(src, &meta, &folder.join(&name), max) {
         Ok(size) => Ok(InboxItem { id, name, size }),
         Err(error) => {
             let _ = fs::remove_dir_all(&folder);
@@ -162,8 +176,26 @@ pub fn copy_to_inbox(src: &Path, inbox_dir: &Path, max: u64) -> Result<InboxItem
     }
 }
 
-fn write_capped(src: &Path, dest: &Path, max: u64) -> Result<u64, InboxError> {
+fn write_capped(
+    src: &Path,
+    expected: &fs::Metadata,
+    dest: &Path,
+    max: u64,
+) -> Result<u64, InboxError> {
     let source = fs::File::open(src)?;
+    let opened = source.metadata()?;
+    if !opened.is_file() {
+        return Err(InboxError::NotAFile);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if (opened.dev(), opened.ino()) != (expected.dev(), expected.ino()) {
+            return Err(InboxError::NotAFile);
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = expected;
     let mut target = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -410,6 +442,30 @@ mod tests {
     }
 
     #[test]
+    fn sanitising_strips_bidi_control_characters() {
+        assert_eq!(
+            sanitize_name("clip\u{202e}gnp.sharecutseg"),
+            "clipgnp.sharecutseg"
+        );
+        assert_eq!(
+            sanitize_name("\u{202a}\u{202b}\u{202c}\u{202d}safe.sharecutseg"),
+            "safe.sharecutseg"
+        );
+        assert_eq!(
+            sanitize_name("\u{2066}\u{2067}\u{2068}\u{2069}isolated.sharecutkit"),
+            "isolated.sharecutkit"
+        );
+        assert_eq!(
+            sanitize_name("\u{200e}left\u{200f}right\u{061c}arabic.zip"),
+            "leftrightarabic.zip"
+        );
+        assert_eq!(
+            sanitize_name("\u{202e}\u{202c}.sharecutseg"),
+            "bundle.sharecutseg"
+        );
+    }
+
+    #[test]
     fn sanitising_caps_the_length_and_keeps_the_extension() {
         let long = format!("{}.sharecutseg", "\u{e9}".repeat(300));
         let name = sanitize_name(&long);
@@ -467,15 +523,44 @@ mod tests {
     }
 
     #[test]
+    fn copy_refuses_oversized_file_before_creating_inbox_dir() {
+        let dir = Dir::new("oversized-no-dir");
+        let src = dir.file("in/a.zip", b"12345");
+        assert_eq!(
+            copy_to_inbox(&src, &dir.inbox(), 4),
+            Err(InboxError::TooLarge)
+        );
+        assert!(!dir.inbox().exists());
+    }
+
+    #[test]
     fn the_cap_holds_while_copying_when_the_size_was_read_too_low() {
         let dir = Dir::new("cap-stream");
         let src = dir.file("in/a.zip", b"123456");
+        let meta = fs::symlink_metadata(&src).unwrap();
         let folder = dir.inbox().join("x");
         fs::create_dir_all(&folder).unwrap();
         assert_eq!(
-            write_capped(&src, &folder.join("a.zip"), 5),
+            write_capped(&src, &meta, &folder.join("a.zip"), 5),
             Err(InboxError::TooLarge)
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_capped_refuses_replaced_source_without_creating_dest() {
+        let dir = Dir::new("replaced-source");
+        let src = dir.file("in/a.zip", b"123");
+        let other = dir.file("in/b.zip", b"456");
+        let other_meta = fs::symlink_metadata(&other).unwrap();
+        let folder = dir.inbox().join("x");
+        fs::create_dir_all(&folder).unwrap();
+        let dest = folder.join("a.zip");
+        assert_eq!(
+            write_capped(&src, &other_meta, &dest, 1024),
+            Err(InboxError::NotAFile)
+        );
+        assert!(!dest.exists());
     }
 
     #[test]
