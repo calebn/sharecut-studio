@@ -18,7 +18,16 @@ from podcast_mcp.engines.timeline_render import (
     render_track_from_timeline,
     track_grid,
 )
-from podcast_mcp.models import Clip, EpisodeProject, MediaAsset, SourceRecording, Track, TrackRole
+from podcast_mcp.models import (
+    Clip,
+    ClipMuteRegion,
+    EpisodeProject,
+    MediaAsset,
+    RoomToneFill,
+    SourceRecording,
+    Track,
+    TrackRole,
+)
 
 LENGTHS = [2.0123457 + 0.0371 * index for index in range(16)]
 SKIP = 0.3000013
@@ -246,3 +255,53 @@ def test_grid_resolves_each_recording_once_per_render(
     assert grid is not None
     assert set(grid.seeks) == {tmp_path / "raw" / "host.wav"}
     assert resolved == [None, "alternate"]
+
+
+def test_grid_resolves_each_mute_fill_once_per_render(
+    tmp_path: Path, engine: FFmpegEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(tmp_path, {"host": 48_000, "bed": 48_000})
+    clips = _joined_clips([None])[:4]
+    for clip, source_id in zip(clips, [None, "bed", "bed", "bed"], strict=True):
+        clip.mute_regions = [
+            ClipMuteRegion(
+                start_s=clip.source_start + 0.1,
+                end_s=clip.source_start + 0.2,
+                fill=RoomToneFill(start_s=0.3, end_s=0.45, source_id=source_id),
+            )
+        ]
+    calls = []
+    resolve = timeline_render._source_audio_path
+
+    def observe(project, track, source_id, *, owner):
+        if owner.endswith(" fill"):
+            calls.append(source_id)
+        return resolve(project, track, source_id, owner=owner)
+
+    monkeypatch.setattr(timeline_render, "_source_audio_path", observe)
+    track = project.tracks[0]
+    window = (clips[0].timeline_start + 0.1, clips[0].timeline_end - 0.1)
+    grid = track_grid(project, track, clips, engine, window=window)
+    assert grid is not None and grid.rate == 48_000
+    assert set(grid.seeks) == {tmp_path / "raw" / "host.wav"}
+    assert calls == [None, "bed"]
+
+    # The separate grid pass must not keep a previous rate or missing source result.
+    _write_wav(tmp_path / "raw" / "bed.wav", 1.0, 22_050)
+    calls.clear()
+    assert track_grid(project, track, clips, engine, window=window) is None
+    assert calls == [None, "bed"]
+
+    (tmp_path / "raw" / "bed.wav").unlink()
+    calls.clear()
+    grid = track_grid(project, track, clips, engine, window=window)
+    assert grid is not None and grid.rate == 48_000
+    assert calls == [None, "bed", "bed", "bed"]
+    with pytest.raises(FileNotFoundError, match="clip c2 fill"):
+        track_grid(
+            project,
+            track,
+            clips,
+            engine,
+            window=(clips[2].timeline_start, clips[2].timeline_end),
+        )

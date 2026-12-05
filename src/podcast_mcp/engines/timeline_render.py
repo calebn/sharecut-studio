@@ -643,6 +643,7 @@ def track_grid(
     others: dict[Path, None] = {}
     optional: dict[Path, None] = {}
     source_paths: dict[str | None, Path] = {}
+    fill_paths: dict[str | None, Path] = {}
     for clip in clips:
         inside = window is None or (
             clip.timeline_end > window[0] and clip.timeline_start < window[1]
@@ -657,9 +658,8 @@ def track_grid(
                 found.update(_hole_fill_paths(project, track))
             for region in clip.mute_regions:
                 if region.fill is not None:
-                    owner = f"clip {clip.id} fill"
                     found[
-                        _source_audio_path(project, track, region.fill.source_id, owner=owner)
+                        _fill_source_path(project, track, clip, region.fill.source_id, fill_paths)
                     ] = None
         except (FileNotFoundError, CodedValueError):
             if inside:
