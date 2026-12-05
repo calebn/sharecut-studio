@@ -8,9 +8,9 @@ from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse
 
 from podcast_mcp import settings
+from podcast_mcp.gui.pinned_file_response import PinnedFileResponse
 from podcast_mcp.gui.response_schemas_ops import ImportInboxDropResponse
 from podcast_mcp.gui.routes.deps import NO_STORE, coded_http_error
 
@@ -29,7 +29,11 @@ def _entry(inbox_id: str) -> Path:
     root = settings.text(INBOX_ENV)
     if not root or not _ID.fullmatch(inbox_id):
         raise _gone()
-    entry = Path(root) / inbox_id
+    try:
+        resolved_root = Path(root).resolve(strict=True)
+    except OSError as exc:
+        raise _gone() from exc
+    entry = resolved_root / inbox_id
     if entry.is_symlink() or not entry.is_dir():
         raise _gone()
     return entry
@@ -43,15 +47,15 @@ def _only_file(entry: Path) -> Path:
 
 
 @router.get("/api/import/inbox/{inbox_id}")
-def inbox_file(inbox_id: str) -> FileResponse:
+def inbox_file(inbox_id: str) -> PinnedFileResponse:
     """The file the share sheet handed to the app, streamed under its own name."""
     try:
         path = _only_file(_entry(inbox_id))
-    except OSError as exc:
+        return PinnedFileResponse(
+            path, media_type="application/octet-stream", filename=path.name, headers=NO_STORE
+        )
+    except (OSError, ValueError) as exc:
         raise _gone() from exc
-    return FileResponse(
-        path, media_type="application/octet-stream", filename=path.name, headers=NO_STORE
-    )
 
 
 @router.delete("/api/import/inbox/{inbox_id}", response_model=ImportInboxDropResponse)

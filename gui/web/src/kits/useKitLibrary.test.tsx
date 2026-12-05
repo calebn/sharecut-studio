@@ -35,6 +35,22 @@ describe("useKitLibrary", () => {
     await waitFor(() => expect(result.current.rows).toEqual(KITS));
   });
 
+  it("triggers zero reads on reload or reveal while disabled, and applies queued reveal once enabled", async () => {
+    const { result, rerender } = renderHook(({ on }) => useKitLibrary(on), {
+      initialProps: { on: false },
+    });
+    act(() => {
+      result.current.reload();
+      result.current.reveal("kit-1");
+    });
+    expect(load).not.toHaveBeenCalled();
+    expect(result.current.highlightId).toBeNull();
+    rerender({ on: true });
+    await waitFor(() => expect(result.current.rows).toEqual(KITS));
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(result.current.highlightId).toBe("kit-1");
+  });
+
   it("reports a failed read and recovers on reload", async () => {
     load.mockRejectedValueOnce(new Error("offline"));
     const { result } = renderHook(() => useKitLibrary(true));

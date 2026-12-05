@@ -130,8 +130,26 @@ def test_a_malformed_id_is_refused_as_missing(inbox: Path, client: TestClient, b
         "4de57c6a-98b3-1ee0-a203-5b8829a60452",
         "4de57c6a-98b3-7ee0-a203-5b8829a60452",
         "4DE57C6A-98B3-4EE0-A203-5B8829A60452",
+        "4De57c6a-98b3-4ee0-a203-5b8829a60452",
+        "4de57c6a-98B3-4ee0-a203-5b8829a60452",
+        "4de57c6a-98b3-4Ee0-a203-5b8829a60452",
+        "4de57c6a-98b3-4ee0-A203-5b8829a60452",
+        "4de57c6a-98b3-4ee0-aF03-5b8829a60452",
+        "4de57c6a-98b3-4ee0-a203-5B8829a60452",
     ],
-    ids=["trailing-newline", "newline-and-text", "version-1", "version-7", "uppercase"],
+    ids=[
+        "trailing-newline",
+        "newline-and-text",
+        "version-1",
+        "version-7",
+        "uppercase",
+        "uppercase-group-1",
+        "uppercase-group-2",
+        "uppercase-group-3",
+        "uppercase-group-4-variant",
+        "uppercase-group-4-tail",
+        "uppercase-group-5",
+    ],
 )
 def test_an_id_that_is_not_exactly_a_lowercase_v4_is_never_served(
     inbox: Path, client: TestClient, folder: str
@@ -218,6 +236,31 @@ def test_a_symlinked_file_is_not_served(inbox: Path, client: TestClient, tmp_pat
     (inbox / inbox_id / "a.sharecutseg").symlink_to(secret)
 
     assert client.get(f"/api/import/inbox/{inbox_id}").status_code == 404
+
+
+def test_a_file_swapped_to_a_symlink_after_lookup_is_refused(
+    inbox: Path, client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.gui.routes import import_inbox
+
+    secret = tmp_path / "secret.txt"
+    secret.write_bytes(b"secret")
+    inbox_id = _receive(inbox)
+    real_only_file = import_inbox._only_file
+
+    def swap_after_check(entry: Path) -> Path:
+        path = real_only_file(entry)
+        path.unlink()
+        path.symlink_to(secret)
+        return path
+
+    monkeypatch.setattr(import_inbox, "_only_file", swap_after_check)
+
+    res = client.get(f"/api/import/inbox/{inbox_id}")
+
+    assert res.status_code == 404
+    assert res.headers[CODE] == "import_inbox_unknown"
+    assert b"secret" not in res.content
 
 
 @pytest.mark.parametrize("members", [0, 2])
