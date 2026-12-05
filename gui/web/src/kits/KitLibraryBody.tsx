@@ -50,7 +50,14 @@ export function KitLibraryBody({
   onEditingChange,
   focusTarget,
 }: Props) {
-  const { rows, error, reload, reveal, highlightId } = library;
+  const {
+    rows,
+    error,
+    reloading = false,
+    reload,
+    reveal,
+    highlightId,
+  } = library;
   const exporting = useRef(false);
   const body = useRef<HTMLDivElement>(null);
   // The saved kit that takes focus once the list shows it.
@@ -83,18 +90,23 @@ export function KitLibraryBody({
   };
 
   const exportRow = async (row: KitRow) => {
-    if (exporting.current) return;
+    if (exporting.current || reloading) return;
     exporting.current = true;
     onFailure(null);
     const signal = lifetime.current?.signal;
     const { announceStatus } = useDawStore.getState();
-    announceStatus(`Preparing ${row.name} to export…`);
+    const preparing = `Preparing ${row.name} to export…`;
+    announceStatus(preparing);
     try {
       const outcome = await exportKitFile(row.id, signal);
       if (signal?.aborted) return;
       announceStatus(exportedMessage(row.name, outcome));
     } catch (problem) {
       if (signal?.aborted) return;
+      const { feedbackToast, dismissFeedbackToast } = useDawStore.getState();
+      if (feedbackToast?.message === preparing) {
+        dismissFeedbackToast(feedbackToast.id);
+      }
       // The alert below is the one announcement of a failure.
       onFailure(errorMessage(problem, `Couldn't export ${row.name}.`));
       // The kit is gone (404) or its segments are (409): the list is out of date, and
@@ -149,6 +161,7 @@ export function KitLibraryBody({
             key={row.id}
             row={row}
             highlighted={highlightId === row.id}
+            exportDisabledReason={reloading ? "Updating the kits." : undefined}
             onExport={(target) => void exportRow(target)}
           />
         ))}

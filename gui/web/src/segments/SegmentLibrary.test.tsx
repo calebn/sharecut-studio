@@ -436,7 +436,11 @@ describe("export", () => {
     URL.createObjectURL = vi.fn(() => "blob:segment");
     URL.revokeObjectURL = vi.fn();
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-    useDawStore.setState({ guestMode: null, statusAnnouncement: "" });
+    useDawStore.setState({
+      guestMode: null,
+      statusAnnouncement: "",
+      feedbackToast: null,
+    });
   });
 
   afterEach(() => {
@@ -453,6 +457,38 @@ describe("export", () => {
       await screen.findByRole("menuitem", { name: "Export as file" }),
     );
   }
+
+  it("dismisses the preparing toast and shows one alert when export fails", async () => {
+    const user = userEvent.setup();
+    download.mockRejectedValueOnce(new Error("The disk is full."));
+    await ready();
+    await exportColdOpen(user);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("The disk is full.");
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(useDawStore.getState().feedbackToast).toBeNull();
+    expect(useDawStore.getState().statusAnnouncement).not.toContain(
+      "The disk is full.",
+    );
+  });
+
+  it("keeps an unrelated newer toast when segment export fails", async () => {
+    const user = userEvent.setup();
+    const pending = deferred<typeof FILE>();
+    download.mockReturnValueOnce(pending.promise);
+    await ready();
+    await exportColdOpen(user);
+    expect(useDawStore.getState().feedbackToast?.message).toBe(
+      "Preparing Cold open to export…",
+    );
+    act(() => useDawStore.getState().announceStatus("Saved another change."));
+    pending.reject("nope");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Couldn't export Cold open.");
+    expect(useDawStore.getState().feedbackToast?.message).toBe(
+      "Saved another change.",
+    );
+  });
 
   it("stops an export when the section goes away", async () => {
     const user = userEvent.setup();

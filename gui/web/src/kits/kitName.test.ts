@@ -25,8 +25,8 @@ describe("kitNameProblem", () => {
     ["ｲﾝﾄﾛ", null],
     ["مقدمة", null],
     ["🎵", null],
-    ["x".repeat(KIT_NAME_MAX + 1), KIT_NAME_TOO_LONG],
-    [`${"x".repeat(KIT_NAME_MAX)}  `, null],
+    ["x".repeat(201), KIT_NAME_TOO_LONG],
+    [`${"x".repeat(200)}  `, null],
     ["Show", null],
     ["  Show Kit  ", null],
     ["7", null],
@@ -37,11 +37,13 @@ describe("kitNameProblem", () => {
     expect(kitNameProblem(name)).toBe(problem);
   });
 
+  it("matches the server's 200-character limit", () => {
+    expect(KIT_NAME_MAX).toBe(200);
+  });
+
   it("counts characters the way the server does, not UTF-16 units", () => {
-    expect(kitNameProblem(`a${"😀".repeat(KIT_NAME_MAX - 1)}`)).toBeNull();
-    expect(kitNameProblem(`a${"😀".repeat(KIT_NAME_MAX)}`)).toBe(
-      KIT_NAME_TOO_LONG,
-    );
+    expect(kitNameProblem(`a${"😀".repeat(199)}`)).toBeNull();
+    expect(kitNameProblem(`a${"😀".repeat(200)}`)).toBe(KIT_NAME_TOO_LONG);
   });
 });
 

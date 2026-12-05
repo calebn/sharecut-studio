@@ -132,16 +132,19 @@ export function SegmentLibraryBody({ library, layout }: Props) {
     setFailure(null);
     const signal = lifetime.current?.signal;
     const { announceStatus } = useDawStore.getState();
-    announceStatus(`Preparing ${row.name} to export…`);
+    const preparing = `Preparing ${row.name} to export…`;
+    announceStatus(preparing);
     try {
       const outcome = await exportSegmentFile(row.id, signal);
       if (signal?.aborted) return;
       announceStatus(exportedMessage(row.name, outcome));
     } catch (failure) {
       if (signal?.aborted) return;
-      const message = errorMessage(failure, `Couldn't export ${row.name}.`);
-      announceStatus(message, { tone: "error" });
-      setFailure(message);
+      const { feedbackToast, dismissFeedbackToast } = useDawStore.getState();
+      if (feedbackToast?.message === preparing) {
+        dismissFeedbackToast(feedbackToast.id);
+      }
+      setFailure(errorMessage(failure, `Couldn't export ${row.name}.`));
     } finally {
       exporting.current = false;
     }

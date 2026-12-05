@@ -7,6 +7,8 @@ import { errorMessage } from "../utils/apiError";
 export type KitLibraryState = {
   rows: readonly KitListRow[] | null;
   error: string | null;
+  /** True while a kit list read is in flight. */
+  reloading?: boolean;
   /** The kit a save just added or changed; it clears itself. */
   highlightId: string | null;
   reload: () => void;
@@ -22,19 +24,25 @@ export type KitLibraryState = {
 export function useKitLibrary(enabled: boolean): KitLibraryState {
   const [rows, setRows] = useState<readonly KitListRow[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloading, setReloading] = useState(false);
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const pending = useRef<string | null>(null);
   // Each reload() swaps in a new token, which re-runs the read below.
   const [readToken, setReadToken] = useState<object>({});
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) {
+      setReloading(false);
+      return;
+    }
     const controller = new AbortController();
     setLoadError(null);
+    setReloading(true);
     loadKits(controller.signal)
       .then((list) => {
         if (controller.signal.aborted) return;
         setRows(list);
+        setReloading(false);
         if (pending.current !== null) {
           setHighlightId(pending.current);
           pending.current = null;
@@ -44,6 +52,7 @@ export function useKitLibrary(enabled: boolean): KitLibraryState {
         if (controller.signal.aborted) return;
         setRows(null);
         setLoadError(errorMessage(failure, "Couldn't read the kits."));
+        setReloading(false);
       });
     return () => controller.abort();
   }, [enabled, readToken]);
@@ -67,5 +76,5 @@ export function useKitLibrary(enabled: boolean): KitLibraryState {
     setReadToken({});
   }, []);
 
-  return { rows, error: loadError, highlightId, reload, reveal };
+  return { rows, error: loadError, reloading, highlightId, reload, reveal };
 }

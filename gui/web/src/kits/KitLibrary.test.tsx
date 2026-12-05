@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api/kits";
@@ -53,7 +53,11 @@ beforeEach(() => {
   URL.createObjectURL = vi.fn(() => "blob:kit");
   URL.revokeObjectURL = vi.fn();
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-  useDawStore.setState({ guestMode: null, statusAnnouncement: "" });
+  useDawStore.setState({
+    guestMode: null,
+    statusAnnouncement: "",
+    feedbackToast: null,
+  });
 });
 
 afterEach(() => {
@@ -174,7 +178,62 @@ describe("KitLibrary", () => {
     expect(useDawStore.getState().statusAnnouncement).not.toContain(
       "The disk is full.",
     );
+    expect(useDawStore.getState().feedbackToast).toBeNull();
     expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps an unrelated newer toast when a kit export fails", async () => {
+    const user = userEvent.setup();
+    const pending = deferred<typeof FILE>();
+    download.mockReturnValueOnce(pending.promise);
+    await ready();
+    await exportShowKit(user);
+    expect(useDawStore.getState().feedbackToast?.message).toBe(
+      "Preparing Show Kit to export…",
+    );
+    act(() => useDawStore.getState().announceStatus("Saved another change."));
+    pending.reject(new Error("The disk is full."));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("The disk is full.");
+    expect(useDawStore.getState().feedbackToast?.message).toBe(
+      "Saved another change.",
+    );
+  });
+
+  it("disables Export as file while kits are reloading and re-enables once settled", async () => {
+    const user = userEvent.setup();
+    let reloadKits!: () => void;
+    function ReloadableSection() {
+      const library = useKitLibrary(true);
+      reloadKits = library.reload;
+      return <KitLibrary library={library} />;
+    }
+    render(<ReloadableSection />);
+    await screen.findByText("Show Kit");
+
+    const reloading = deferred<typeof KITS>();
+    load.mockReturnValueOnce(reloading.promise);
+    act(() => reloadKits());
+
+    await user.click(
+      screen.getByRole("button", { name: "More actions for Show Kit" }),
+    );
+    const item = await screen.findByRole("menuitem", {
+      name: "Export as file",
+    });
+    expect(item).toHaveAttribute("aria-disabled", "true");
+    expect(item).toHaveAccessibleDescription("Updating the kits.");
+    await user.click(item);
+    expect(download).not.toHaveBeenCalled();
+
+    await act(async () => reloading.resolve(KITS));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("menuitem", { name: "Export as file" }),
+      ).not.toHaveAttribute("aria-disabled"),
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Export as file" }));
+    await waitFor(() => expect(download).toHaveBeenCalledTimes(1));
   });
 
   it.each([

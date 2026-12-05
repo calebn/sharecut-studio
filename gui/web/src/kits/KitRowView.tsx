@@ -15,14 +15,18 @@ type Props = {
   row: KitListRow;
   /** Marks the row a save just added or changed. */
   highlighted?: boolean;
+  /** Why Export as file cannot run right now. */
+  exportDisabledReason?: string;
   onExport: (row: KitRow) => void;
 };
 
 function RowMenu({
   row,
+  exportDisabledReason,
   onExport,
 }: {
   row: KitRow;
+  exportDisabledReason?: string;
   onExport: Props["onExport"];
 }) {
   const [open, setOpen] = useState(false);
@@ -45,6 +49,7 @@ function RowMenu({
       )}
     >
       <MenuItem
+        disabledReason={exportDisabledReason}
         onSelect={() => {
           setOpen(false);
           onExport(row);
@@ -57,7 +62,12 @@ function RowMenu({
   );
 }
 
-export function KitRowView({ row, highlighted = false, onExport }: Props) {
+export function KitRowView({
+  row,
+  highlighted = false,
+  exportDisabledReason,
+  onExport,
+}: Props) {
   if (isDamagedKit(row)) {
     return (
       <li className="kit-row" data-kit-row={row.id} data-damaged>
@@ -100,7 +110,13 @@ export function KitRowView({ row, highlighted = false, onExport }: Props) {
           </span>
         )}
       </div>
-      {exportable ? <RowMenu row={row} onExport={onExport} /> : null}
+      {exportable ? (
+        <RowMenu
+          row={row}
+          exportDisabledReason={exportDisabledReason}
+          onExport={onExport}
+        />
+      ) : null}
     </li>
   );
 }
