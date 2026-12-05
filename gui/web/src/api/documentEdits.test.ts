@@ -795,7 +795,7 @@ describe("previewDucking", () => {
     const [path, body] = vi.mocked(postHostDocumentCommand).mock.calls[0] ?? [];
     expect(path).toBe("/tmp/ep");
     expect(body).toMatchObject({ type: "ApplyDucking" });
-    expect(body?.payload).toEqual({ dry_run: true });
+    expect(body?.payload).toEqual({ dry_run: true, include_points: false });
     expect(body).not.toHaveProperty("client_seq");
     expect(typeof body?.client_id).toBe("string");
     expect(typeof body?.command_id).toBe("string");

@@ -40,7 +40,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `AddSocialClip` | `end` (number), `start` (number), `track_id` (string) | `title` (string \| null) |
 | `AddTrack` | — | `label` (string \| null), `role` (string \| null), `speaker` (string \| null), `track_id` (string \| null) |
 | `ApplyAutoEdits` | — | — |
-| `ApplyDucking` | — | `attack_sec` (number), `depth_db` (number \| null), `dialogue_track_ids` (array \| null), `dry_run` (boolean), `expected_plan_token` (string \| null), `hold_sec` (number), `min_gap_sec` (number), `min_speech_sec` (number), `release_sec` (number), `track_ids` (array \| null) |
+| `ApplyDucking` | — | `attack_sec` (number), `depth_db` (number \| null), `dialogue_track_ids` (array \| null), `dry_run` (boolean), `expected_plan_token` (string \| null), `hold_sec` (number), `include_points` (boolean), `min_gap_sec` (number), `min_speech_sec` (number), `release_sec` (number), `track_ids` (array \| null) |
 | `ApplyEditPlan` | `edits` (array[object]) | `review_required` (boolean), `use_inaudible_opt` (boolean \| null) |
 | `ApplyFadeRecommendationList` | `recommendations` (array[object]) | — |
 | `ApplyFadeRecommendations` | — | `track_id` (string \| null) |
