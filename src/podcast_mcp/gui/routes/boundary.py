@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
 
@@ -9,6 +9,8 @@ from podcast_mcp.gui.response_schemas import BoundaryAudition, BoundaryContext
 from podcast_mcp.gui.routes.deps import (
     bad_request_error,
     coded_exception_error,
+    host_gate,
+    media_host_gate,
     resolve_project,
 )
 from podcast_mcp.services.app import ProjectWorkspace
@@ -23,6 +25,8 @@ from podcast_mcp.services.document_sync import DocumentConflictError
 from podcast_mcp.util.workspace_admission import operation, project_ref
 
 router = APIRouter()
+_HOST_GATE = [Depends(host_gate)]
+_MEDIA_HOST_GATE = [Depends(media_host_gate)]
 
 
 class BoundaryContextInput(BaseModel):
@@ -42,7 +46,7 @@ class BoundaryAuditionRequest(BaseModel):
     pad_sec: float = 0.75
 
 
-@router.post("/api/boundary/context", response_model=BoundaryContext)
+@router.post("/api/boundary/context", dependencies=_HOST_GATE, response_model=BoundaryContext)
 def post_boundary_context(
     body: BoundaryContextRequest,
     request: Request,
@@ -60,7 +64,7 @@ def post_boundary_context(
         raise bad_request_error(exc) from exc
 
 
-@router.post("/api/boundary/audition", response_model=BoundaryAudition)
+@router.post("/api/boundary/audition", dependencies=_HOST_GATE, response_model=BoundaryAudition)
 def post_boundary_audition(
     body: BoundaryAuditionRequest,
     request: Request,
@@ -79,7 +83,7 @@ def post_boundary_audition(
             raise coded_exception_error(400, exc, code="invalid_request") from exc
 
 
-@router.get("/api/boundary/audition/{opaque_id}/{side}")
+@router.get("/api/boundary/audition/{opaque_id}/{side}", dependencies=_MEDIA_HOST_GATE)
 def get_boundary_audition_audio(
     opaque_id: str,
     side: str,

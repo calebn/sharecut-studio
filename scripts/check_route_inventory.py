@@ -32,9 +32,11 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import types
+import typing
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTRACT = ROOT / "contracts" / "route-inventory.json"
@@ -50,6 +52,7 @@ UNREVIEWED = (
 )
 
 HOST_CALL = "require_host"
+MEDIA_HOST_GATE = "media_host_gate"
 HOST_HELPERS: dict[str, str] = {
     "_host_project": "podcast_mcp.gui.routes.waveform",
     "_session_heard": "podcast_mcp.gui.routes.document",
@@ -321,6 +324,85 @@ def host_direct_count(rows: list[dict[str, Any]]) -> int:
     return len({row["handler"] for row in rows if row.get("host_direct")})
 
 
+def _is_non_json_response_type(tp: Any) -> bool:
+    from starlette.responses import JSONResponse, Response
+
+    while typing.get_origin(tp) is Annotated:
+        args = typing.get_args(tp)
+        if not args:
+            return False
+        tp = args[0]
+    if tp is None or tp is type(None):
+        return False
+    origin = typing.get_origin(tp)
+    if origin in (types.UnionType, typing.Union):
+        arms = typing.get_args(tp)
+        return bool(arms) and all(_is_non_json_response_type(arm) for arm in arms)
+    return isinstance(tp, type) and issubclass(tp, Response) and not issubclass(tp, JSONResponse)
+
+
+def _is_non_json_media_route(route: Any, method: str, handler: Callable[..., Any]) -> bool:
+    from fastapi.datastructures import DefaultPlaceholder
+    from fastapi.routing import APIRoute
+    from starlette.responses import JSONResponse, Response
+
+    if not isinstance(route, APIRoute) or method not in {"GET", "HEAD"}:
+        return False
+    if getattr(route, "response_model", None) is not None:
+        return False
+    response_class = route.response_class
+    if isinstance(response_class, DefaultPlaceholder):
+        response_class = response_class.value
+    if (
+        isinstance(response_class, type)
+        and issubclass(response_class, Response)
+        and not issubclass(response_class, JSONResponse)
+    ):
+        return True
+    try:
+        ret = typing.get_type_hints(inspect.unwrap(handler)).get("return")
+    except Exception:
+        return False
+    return _is_non_json_response_type(ret)
+
+
+def _uses_media_host_gate(dependencies: Iterable[Callable[..., Any]]) -> bool:
+    return any(getattr(dep, "__name__", "") == MEDIA_HOST_GATE for dep in dependencies)
+
+
+def media_gate_routes(apps: Iterable[Any] | None = None) -> set[tuple[str, str]]:
+    """Every ``(method, path)`` gated with ``media_host_gate``."""
+    found: set[tuple[str, str]] = set()
+    for app in variant_apps() if apps is None else apps:
+        for route, path, gates in _walk(list(app.routes)):
+            dependencies = [*dependency_callables(route), *gates]
+            if _uses_media_host_gate(dependencies):
+                for method in _methods(route):
+                    found.add((method, path))
+    return found
+
+
+def media_gate_problems(apps: Iterable[Any] | None = None) -> Iterator[str]:
+    """Fail if ``media_host_gate`` is attached to a JSON API or non-GET/HEAD route."""
+    seen: set[tuple[str, str]] = set()
+    for app in variant_apps() if apps is None else apps:
+        for route, path, gates in _walk(list(app.routes)):
+            handler: Callable[..., Any] = getattr(route, "endpoint", None) or route.app
+            dependencies = [*dependency_callables(route), *gates]
+            if not _uses_media_host_gate(dependencies):
+                continue
+            for method in _methods(route):
+                key = (method, path)
+                if key in seen:
+                    continue
+                seen.add(key)
+                if not _is_non_json_media_route(route, method, handler):
+                    yield (
+                        f"{method} {path} uses {MEDIA_HOST_GATE} but is not a non-JSON GET/HEAD "
+                        "media route; use host_gate instead."
+                    )
+
+
 def load_contract(path: Path = CONTRACT) -> dict[str, Any]:
     if not path.is_file():
         return {"host_direct_baseline": 0, "routes": []}
@@ -413,15 +495,19 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return 1
+        media_errors = list(media_gate_problems())
+        for message in media_errors:
+            print(message, file=sys.stderr)
         unreviewed = [r for r in live if r.get("reason") == UNREVIEWED]
         for row in unreviewed:
             print(
                 f"{row['method']} {row['path']} was written to the inventory, {UNREVIEWED}.",
                 file=sys.stderr,
             )
-        return 1 if unreviewed else 0
+        return 1 if (unreviewed or media_errors) else 0
     found = [
         *problems(live, contract),
+        *media_gate_problems(),
         *growth(base, host_direct_count(live), int(contract["host_direct_baseline"])),
     ]
     if CONTRACT.is_file() and render(live, int(contract["host_direct_baseline"])) != (

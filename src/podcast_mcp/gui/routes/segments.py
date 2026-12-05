@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, NoReturn
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse
 
 from podcast_mcp.gui.response_schemas_media import (
@@ -17,7 +17,12 @@ from podcast_mcp.gui.response_schemas_media import (
     SegmentRemovedResponse,
 )
 from podcast_mcp.gui.routes.bundle_files import clip_audio_response, export_response, export_stem
-from podcast_mcp.gui.routes.deps import coded_exception_error, resolve_project
+from podcast_mcp.gui.routes.deps import (
+    coded_exception_error,
+    host_gate,
+    media_host_gate,
+    resolve_project,
+)
 from podcast_mcp.gui.routes.project import pin_served_if_allowed
 from podcast_mcp.gui.schemas import SegmentSaveRequest
 from podcast_mcp.segments.bundle import export_segments, os_write_code
@@ -35,6 +40,8 @@ from podcast_mcp.services.document import (
 from podcast_mcp.util.coded_error import CodedValueError
 
 router = APIRouter()
+_HOST_GATE = [Depends(host_gate)]
+_MEDIA_HOST_GATE = [Depends(media_host_gate)]
 
 STATUS = {
     "segment_unknown": 404,
@@ -54,13 +61,14 @@ def refuse(exc: CodedValueError, statuses: Mapping[str, int] = STATUS) -> NoRetu
     raise coded_exception_error(statuses.get(exc.code, 400), exc, code="segment_invalid") from exc
 
 
-@router.get("/api/segments", response_model=list[SegmentListRowResponse])
+@router.get("/api/segments", dependencies=_HOST_GATE, response_model=list[SegmentListRowResponse])
 def list_segments() -> list[dict[str, Any]]:
     return library_rows(SegmentStore())
 
 
 @router.get(
     "/api/segments/drift",
+    dependencies=_HOST_GATE,
     response_model=list[SegmentDriftRowResponse],
     response_model_exclude_unset=True,
 )
@@ -73,7 +81,9 @@ def segment_drift_route(path: str, request: Request) -> list[dict[str, Any]]:
         refuse(exc)
 
 
-@router.get("/api/segments/{segment_id}", response_model=SegmentDetailResponse)
+@router.get(
+    "/api/segments/{segment_id}", dependencies=_HOST_GATE, response_model=SegmentDetailResponse
+)
 def get_segment(segment_id: str) -> dict[str, Any]:
     try:
         return show_segment(SegmentStore(), segment_id)
@@ -81,7 +91,7 @@ def get_segment(segment_id: str) -> dict[str, Any]:
         refuse(exc)
 
 
-@router.get("/api/segments/{segment_id}/audio")
+@router.get("/api/segments/{segment_id}/audio", dependencies=_MEDIA_HOST_GATE)
 def get_segment_audio(
     segment_id: str,
     clip: int = Query(0, ge=0, description="Index of the clip in the segment"),
@@ -112,7 +122,7 @@ def get_segment_audio(
         refuse(exc)
 
 
-@router.get("/api/segments/{segment_id}/export")
+@router.get("/api/segments/{segment_id}/export", dependencies=_HOST_GATE)
 def export_segment(segment_id: str) -> FileResponse:
     """The newest version as one ``<stem>.sharecutseg`` file (``export_stem(segment_id, 'segment')``), built in a private folder removed afterwards."""
     try:
@@ -126,6 +136,7 @@ def export_segment(segment_id: str) -> FileResponse:
 
 @router.get(
     "/api/segments/{segment_id}/insert-preview",
+    dependencies=_HOST_GATE,
     response_model=SegmentInsertPreviewResponse,
     response_model_exclude_unset=True,
 )
@@ -162,7 +173,7 @@ def insert_preview(
     return report.model_dump()
 
 
-@router.post("/api/segments", response_model=SegmentAddResultResponse)
+@router.post("/api/segments", dependencies=_HOST_GATE, response_model=SegmentAddResultResponse)
 def save_segment_route(body: SegmentSaveRequest, request: Request) -> dict[str, str | int]:
     project_path = resolve_project(body.path, request)
     pin_served_if_allowed(request, project_path)
@@ -181,7 +192,9 @@ def save_segment_route(body: SegmentSaveRequest, request: Request) -> dict[str, 
     return result.wire()
 
 
-@router.delete("/api/segments/{segment_id}", response_model=SegmentRemovedResponse)
+@router.delete(
+    "/api/segments/{segment_id}", dependencies=_HOST_GATE, response_model=SegmentRemovedResponse
+)
 def remove_segment(segment_id: str) -> dict[str, str]:
     try:
         SegmentStore().remove(segment_id)

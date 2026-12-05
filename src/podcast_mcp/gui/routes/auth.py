@@ -12,7 +12,6 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
 from podcast_mcp import settings
-from podcast_mcp.config.runtime import is_loopback_host
 from podcast_mcp.gui.response_schemas_host import (
     AgentCredentialResponse,
     AuthLoginOptionsResponse,
@@ -25,7 +24,7 @@ from podcast_mcp.gui.response_schemas_host import (
     PasskeyRegisterBeginResponse,
     PasskeyRegisterFinishResponse,
 )
-from podcast_mcp.gui.routes.deps import coded_exception_error, coded_http_error, peer_host
+from podcast_mcp.gui.routes.deps import coded_exception_error, coded_http_error, dev_only, peer_host
 from podcast_mcp.gui.routes.guest_errors import guest_boundary
 from podcast_mcp.services.remote_mcp import get_host_limiters, host_rate_limit_enabled
 from podcast_mcp.services.share_auth import (
@@ -41,7 +40,6 @@ from podcast_mcp.services.share_auth import (
     oauth_providers_available,
 )
 from podcast_mcp.util.hashing import short_digest
-from podcast_mcp.util.proxy_paths import is_relayed_request
 from podcast_mcp.util.rate_limit_http import rate_limited_error
 from podcast_mcp.util.safe_redirect import safe_next_path
 
@@ -289,11 +287,7 @@ def auth_magic_link(body: MagicLinkRequest, request: Request) -> dict[str, Any]:
     with guest_boundary(log, "magic link"):
         store = get_identity_store()
         raw = store.create_magic_link(body.email, share_token=body.share_token)
-    show_link = (
-        settings.value("PODCAST_MAGIC_LINK_PRINT", "0") == "1"
-        and is_loopback_host(peer_host(request))
-        and not is_relayed_request(request.headers)
-    )
+    show_link = dev_only(request, enabled=settings.value("PODCAST_MAGIC_LINK_PRINT", "0") == "1")
     origin = str(request.base_url).rstrip("/")
     q = urlencode({"token": raw, "next": safe_next_path(body.next)})
     link = f"{origin}/auth/magic-link/consume?{q}"

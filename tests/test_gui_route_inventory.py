@@ -17,6 +17,8 @@ from script_loader import load_script
 pytest.importorskip("fastapi")
 
 from fastapi import APIRouter, Depends, FastAPI
+from fastapi.responses import FileResponse, JSONResponse, Response
+from pydantic import BaseModel
 
 ROOT = Path(__file__).resolve().parents[1]
 _SPEC = importlib.util.spec_from_file_location(
@@ -381,3 +383,65 @@ def test_the_export_downloads_keep_their_host_gate_visible(live) -> None:
     assert all(r.get("host_direct") for r in file_rows)
     assert not any(r.get("host_direct") for r in archive_rows)
     assert inventory.host_direct_count(live) == 2
+
+
+def test_media_host_gate_covers_only_expected_non_json_routes() -> None:
+    assert list(inventory.media_gate_problems()) == []
+    assert inventory.media_gate_routes() == {
+        ("GET", "/api/audio"),
+        ("GET", "/api/boundary/audition/{opaque_id}/{side}"),
+        ("GET", "/api/segments/{segment_id}/audio"),
+        ("GET", "/api/segments/import/{staged_id}/audio"),
+    }
+
+
+def test_media_host_gate_rejects_json_and_mutating_routes() -> None:
+    from podcast_mcp.gui.routes.deps import media_host_gate
+
+    class Payload(BaseModel):
+        ok: bool
+
+    ok_app = FastAPI()
+
+    @ok_app.get("/media/file", dependencies=[Depends(media_host_gate)])
+    def media_file() -> FileResponse:
+        return FileResponse(__file__)
+
+    @ok_app.get("/media/stream", dependencies=[Depends(media_host_gate)])
+    def media_stream() -> Response:
+        return Response(b"wav", media_type="audio/wav")
+
+    assert list(inventory.media_gate_problems([ok_app])) == []
+
+    bad_app = FastAPI()
+
+    @bad_app.get("/json-model", response_model=Payload, dependencies=[Depends(media_host_gate)])
+    def json_model() -> dict[str, bool]:
+        return {"ok": True}
+
+    @bad_app.get("/json-dict", dependencies=[Depends(media_host_gate)])
+    def json_dict() -> dict[str, bool]:
+        return {"ok": True}
+
+    @bad_app.get("/json-response", dependencies=[Depends(media_host_gate)])
+    def json_response() -> JSONResponse:
+        return JSONResponse({"ok": True})
+
+    @bad_app.get("/unannotated", dependencies=[Depends(media_host_gate)])
+    def unannotated():
+        return {"ok": True}
+
+    @bad_app.post("/mutate", dependencies=[Depends(media_host_gate)])
+    def mutate() -> FileResponse:
+        return FileResponse(__file__)
+
+    problems = list(inventory.media_gate_problems([bad_app]))
+    assert len(problems) == 5
+    for expected in (
+        "GET /json-model",
+        "GET /json-dict",
+        "GET /json-response",
+        "GET /unannotated",
+        "POST /mutate",
+    ):
+        assert any(expected in msg for msg in problems), problems

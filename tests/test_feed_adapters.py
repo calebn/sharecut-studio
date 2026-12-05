@@ -397,7 +397,7 @@ def test_the_gate_answers_before_the_request_is_validated(
     assert res.headers[CODE] == "authz_denied"
 
 
-def test_strict_authz_honors_the_token_query_and_header(
+def test_strict_authz_honors_the_token_header_and_refuses_query(
     episode: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("PODCAST_SESSION_AUTHZ", "strict")
@@ -407,7 +407,7 @@ def test_strict_authz_honors_the_token_query_and_header(
 
     assert remote.get("/api/feed", params=params).status_code == 403
     assert remote.get("/api/feed", params={**params, "token": "wrong"}).status_code == 403
-    assert remote.get("/api/feed", params={**params, "token": "feed-token"}).status_code == 200
+    assert remote.get("/api/feed", params={**params, "token": "feed-token"}).status_code == 403
     wrong = {"X-Podcast-Token": "wrong"}
     assert remote.get("/api/feed", params=params, headers=wrong).status_code == 403
     right = {"X-Podcast-Token": "feed-token"}

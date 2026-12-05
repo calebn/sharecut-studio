@@ -646,3 +646,76 @@ def test_served_project_pins_comments(minimal_project, monkeypatch):
         },
     )
     assert ok.status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("method", "path_template"),
+    [
+        ("GET", "/api/project?path={project}"),
+        ("GET", "/api/bootstrap/status"),
+        ("GET", "/api/segments"),
+        ("GET", "/api/export/files?path={project}"),
+    ],
+)
+def test_strict_authz_owner_json_routes_reject_query_token_even_when_loopback_trusted(
+    minimal_project: Path, monkeypatch: pytest.MonkeyPatch, method: str, path_template: str
+) -> None:
+    from starlette.requests import Request
+
+    from podcast_mcp.gui.routes.deps import MEDIA_QUERY, OWNER_API, host_credential
+
+    monkeypatch.setenv("PODCAST_SESSION_AUTHZ", "strict")
+    monkeypatch.setenv("PODCAST_SESSION_TOKEN", "sekrit")
+
+    # Even on a trusted loopback request, OWNER_API never reads ?token= from query params.
+    scope = {
+        **_asgi_http_scope(path="/api/project", method="GET"),
+        "query_string": b"token=sekrit",
+    }
+    req = Request(scope, _once_body_receive(b""))
+    assert host_credential(req, OWNER_API).token is None
+    assert host_credential(req, MEDIA_QUERY).token == "sekrit"
+
+    client = TestClient(create_app())
+    url = path_template.format(project=minimal_project)
+    sep = "&" if "?" in url else "?"
+    denied = client.request(method, f"{url}{sep}token=sekrit")
+    assert denied.status_code == 403
+    assert denied.headers["X-Sharecut-Error-Code"] == "authz_denied"
+    allowed = client.request(method, url, headers={"X-Podcast-Token": "sekrit"})
+    assert allowed.status_code == 200
+
+
+def test_strict_authz_media_host_gate_routes_still_accept_query_token(
+    minimal_project: Path, sample_wav: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from podcast_mcp.models import load_project
+
+    monkeypatch.setenv("PODCAST_SESSION_AUTHZ", "strict")
+    monkeypatch.setenv("PODCAST_SESSION_TOKEN", "sekrit")
+    monkeypatch.setenv("PODCAST_CONFIG_DIR", str(tmp_path / "cfg"))
+
+    premix = Path(load_project(minimal_project).workspace_dir) / "artifacts" / "premix.wav"
+    premix.parent.mkdir(parents=True, exist_ok=True)
+    premix.write_bytes(sample_wav.read_bytes())
+
+    client = TestClient(create_app())
+
+    for url in (
+        f"/api/audio?path={minimal_project}&kind=premix",
+        "/api/segments/missing-seg/audio",
+        "/api/segments/import/missing-staged/audio",
+        "/api/boundary/audition/missing-opaque/left?expected_token=tok",
+    ):
+        denied = client.get(url)
+        assert denied.status_code == 403, url
+        assert denied.headers["X-Sharecut-Error-Code"] == "authz_denied", url
+
+        sep = "&" if "?" in url else "?"
+        admitted = client.get(f"{url}{sep}token=sekrit")
+        assert admitted.status_code != 403, (url, admitted.status_code, admitted.text)
+        assert admitted.headers.get("X-Sharecut-Error-Code") != "authz_denied"
+
+    audio_ok = client.get(f"/api/audio?path={minimal_project}&kind=premix&token=sekrit")
+    assert audio_ok.status_code == 200
+    assert audio_ok.content == sample_wav.read_bytes()

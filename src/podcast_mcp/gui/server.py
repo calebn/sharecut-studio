@@ -381,7 +381,7 @@ def create_app(
 
     # Core FOSS routes only - share/auth/remote MCP come from extensions.
     app.include_router(project.router)
-    app.include_router(boundary.router, dependencies=[Depends(host_gate)])
+    app.include_router(boundary.router)
     app.include_router(waveform.router)
     app.include_router(session.router)
     app.include_router(host.router)
@@ -399,8 +399,8 @@ def create_app(
     app.include_router(export_routes.router)
     app.include_router(feed_routes.router, dependencies=[Depends(host_gate)])
     app.include_router(speaker.router, dependencies=[Depends(host_gate)])
-    app.include_router(segments.router, dependencies=[Depends(host_gate)])
-    app.include_router(segment_import.router, dependencies=[Depends(host_gate)])
+    app.include_router(segments.router)
+    app.include_router(segment_import.router)
     app.include_router(kits.router, dependencies=[Depends(host_gate)])
     app.include_router(kit_import.router, dependencies=[Depends(host_gate)])
     app.include_router(import_inbox.router, dependencies=[Depends(host_gate)])
