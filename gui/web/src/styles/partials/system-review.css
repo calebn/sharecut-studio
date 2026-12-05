@@ -237,6 +237,11 @@
   background: var(--color-warning-subtle);
 }
 
+.rv-check > .sys-status[data-state="needs-you"] .sys-status-detail,
+.rv-check > .sys-status[data-state="needs-you"] .modifier-action {
+  color: var(--color-text-primary);
+}
+
 .rv-check[data-selected] {
   border-radius: var(--radius-md);
   background: var(--color-accent-subtle);
