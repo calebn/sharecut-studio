@@ -7,7 +7,7 @@ import json
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from typing import Annotated, Any, Literal, get_args
+from typing import Annotated, Any, Literal, cast, get_args
 from uuid import uuid4
 
 from pydantic import (
@@ -20,14 +20,16 @@ from pydantic import (
     model_validator,
 )
 
+from podcast_mcp.services.session_sync.results import (
+    CommandType,
+    PresenceMetaDict,
+    SyncCommandRow,
+    TransportRole,
+)
 from podcast_mcp.util.timeline_zoom import min_viewport_span_sec
 
 # Share-guest client ids start with this; the GUI mirrors it (presence/followSync.ts).
 GUEST_CLIENT_ID_PREFIX = "guest-"
-
-# ``authz.ClientRole`` minus "guest": share guests submit transport commands as
-# "viewer" (gui/routes/review_share.py).
-TransportRole = Literal["agent", "viewer", "cli"]
 
 
 def retry_command_id(
@@ -47,21 +49,6 @@ def retry_command_id(
     )
     return "derived-" + hashlib.sha256(encoded.encode()).hexdigest()
 
-
-CommandType = Literal[
-    "SetPlayhead",
-    "SetPlaying",
-    "SetMode",
-    "SetRegion",
-    "ClearRegion",
-    "SetSelection",
-    "SetMuteSolo",
-    "PlayOsAudio",
-    "AuditionInViewer",
-    "Ack",
-    "PresenceHeartbeat",
-    "FollowUser",
-]
 
 TRANSPORT_FIELDS = frozenset(
     {
@@ -95,7 +82,7 @@ class SyncCommand:
     command_id: str = field(default_factory=lambda: uuid4().hex)
     causation_id: str | None = None
 
-    def to_row(self) -> dict[str, Any]:
+    def to_row(self) -> SyncCommandRow:
         return {
             "command_id": self.command_id,
             "client_id": self.client_id,
@@ -288,7 +275,7 @@ def guest_display_name(raw: Any) -> str:
     return text or GUEST_FALLBACK_NAME
 
 
-def normalize_presence_meta(raw: Any, *, guest: bool = False) -> dict[str, Any] | None:
+def normalize_presence_meta(raw: Any, *, guest: bool = False) -> PresenceMetaDict | None:
     """Validate presence meta. Returns None on invalid input (never raise)."""
     if raw is None or not isinstance(raw, dict):
         return None
@@ -306,7 +293,7 @@ def normalize_presence_meta(raw: Any, *, guest: bool = False) -> dict[str, Any] 
         model = PresenceMeta.model_validate(payload)
     except ValidationError:
         return None
-    return model.model_dump(exclude_unset=True)
+    return cast(PresenceMetaDict, model.model_dump(exclude_unset=True))
 
 
 def normalize_presence_playhead(raw: Any) -> float | None:

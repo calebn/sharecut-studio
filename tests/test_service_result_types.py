@@ -48,12 +48,8 @@ DICT_RETURNS: dict[str, int] = {
     "document_sync/registry.py": 1,
     "document_sync/service.py": 23,
     "document_sync/snapshot_cache.py": 1,
-    "session_sync/commands.py": 2,
-    "session_sync/hub.py": 2,
     "session_sync/log.py": 14,
-    "session_sync/presence_delta.py": 5,
     "session_sync/service.py": 17,
-    "session_sync/snapshot.py": 6,
     "session_sync/viewer.py": 2,
 }
 

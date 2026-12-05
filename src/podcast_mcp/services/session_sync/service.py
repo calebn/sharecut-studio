@@ -11,7 +11,7 @@ import os
 import sqlite3
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -40,6 +40,10 @@ from podcast_mcp.services.session_sync.presence_delta import (
     presence_roster_event,
 )
 from podcast_mcp.services.session_sync.presence_fanout import schedule as schedule_presence
+from podcast_mcp.services.session_sync.results import (
+    PresenceDeltaEvent,
+    PresenceRosterEvent,
+)
 from podcast_mcp.services.session_sync.snapshot import (
     apply_command,
     attribution_fields,
@@ -319,7 +323,7 @@ def session_meta(project_path: str | Path) -> dict[str, Any]:
 
 
 def _applied_event(
-    row: dict[str, Any], api_snap: dict[str, Any], *, roster_version: int
+    row: Mapping[str, Any], api_snap: Mapping[str, Any], *, roster_version: int
 ) -> dict[str, Any]:
     """The full session ``Applied`` event: ``submit()``'s return value and the HTTP/MCP
     session responses (``author_client_id`` / ``roster_version`` added, full snapshot).
@@ -340,8 +344,8 @@ def _applied_event(
 
 
 def wire_session_event(
-    row: dict[str, Any],
-    api_snap: dict[str, Any],
+    row: Mapping[str, Any],
+    api_snap: Mapping[str, Any],
     *,
     roster_version: int,
     server_seq: int | None = None,
@@ -397,7 +401,7 @@ class SessionSyncService:
             out = flatten_for_api(snap, clients)
         out["server_time_ns"] = time.time_ns()
         out["roster_version"] = self._roster_version()
-        return out
+        return dict(out)
 
     def state_or_none(self) -> dict[str, Any] | None:
         """Flattened snapshot, or ``None`` when sync.db is missing or empty.
@@ -505,7 +509,7 @@ class SessionSyncService:
             )
             if existing is not None:
                 store.require_same_command_id(existing, command.command_id)
-                api_snap = self.snapshot()
+                api_snap: Mapping[str, Any] = self.snapshot()
                 event = _applied_event(
                     existing, api_snap, roster_version=api_snap["roster_version"]
                 )
@@ -543,8 +547,8 @@ class SessionSyncService:
             return {"ok": True, **full_event}
 
     def _presence_events(
-        self, live_rows: list[dict[str, Any]] | None = None
-    ) -> list[dict[str, Any]]:
+        self, live_rows: Sequence[Mapping[str, Any]] | None = None
+    ) -> list[PresenceRosterEvent | PresenceDeltaEvent]:
         """The roster fan-out events for the current live client rows (``presence_delta``'s
         diff against what this project key last fanned out). Reads the store directly,
         never ``snapshot()`` (no need to materialize or flatten the durable snapshot for a
@@ -559,8 +563,8 @@ class SessionSyncService:
             return get_roster_tracker().events(self._project_key, store.list_clients())
 
     def _safe_presence_events(
-        self, live_rows: list[dict[str, Any]] | None = None
-    ) -> list[dict[str, Any]]:
+        self, live_rows: Sequence[Mapping[str, Any]] | None = None
+    ) -> list[PresenceRosterEvent | PresenceDeltaEvent]:
         """``_presence_events`` for the coalesced fan-out, on both the leading edge and
         the trailing timer thread. A failed read (a locked or corrupt sync.db) is logged
         and yields no events, and the key's tracked base is dropped, so the next
@@ -573,7 +577,9 @@ class SessionSyncService:
             get_roster_tracker().clear_key(self._project_key)
             return []
 
-    def _fanout_presence_after_commit(self, live_rows: list[dict[str, Any]] | None = None) -> None:
+    def _fanout_presence_after_commit(
+        self, live_rows: Sequence[Mapping[str, Any]] | None = None
+    ) -> None:
         """Schedule the roster fan-out (coalesced to <=10 Hz per project key) after a
         commit that may have changed a client's roster row: a presence heartbeat/follow,
         a client join/leave, or a durable command's own-client touch.
@@ -611,12 +617,12 @@ class SessionSyncService:
                 return store.list_clients() if store is not None else []
 
             rows, version = get_roster_tracker().roster(self._project_key, _live_rows)
-            return presence_roster_event(rows, roster_version=version)
+            return dict(presence_roster_event(rows, roster_version=version))
 
     def _touch_and_fanout(
         self,
         command: SyncCommand,
-        meta: dict[str, Any] | None,
+        meta: Mapping[str, Any] | None,
     ) -> dict[str, Any]:
         self.store.touch_client(
             command.client_id,

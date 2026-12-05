@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from podcast_mcp.services.app import (
@@ -17,7 +17,7 @@ from podcast_mcp.services.session_sync.hub import get_hub
 _lock = threading.Lock()
 _cond = threading.Condition(_lock)
 _in_cooldown: set[str] = set()
-_pending: dict[str, Callable[[], list[dict[str, Any]]]] = {}
+_pending: dict[str, Callable[[], Sequence[Mapping[str, Any]]]] = {}
 _timers: dict[str, threading.Timer] = {}
 _active_timers: dict[str, int] = {}
 _timer_factory: Callable[[float, Callable[[], None]], threading.Timer] = threading.Timer
@@ -82,10 +82,10 @@ def set_timer_factory(
 
 def schedule(
     project_key: str,
-    build_events: Callable[[], list[dict[str, Any]]],
+    build_events: Callable[[], Sequence[Mapping[str, Any]]],
     *,
     min_interval_s: float = 0.1,
-    leading: Callable[[], list[dict[str, Any]]] | None = None,
+    leading: Callable[[], Sequence[Mapping[str, Any]]] | None = None,
 ) -> None:
     """Publish now, or coalesce into the trailing tick, for ``project_key``.
 
@@ -134,7 +134,7 @@ def _drop_key_state(project_key: str) -> None:
         _pending.pop(project_key, None)
 
 
-def _publish_all(project_key: str, events: list[dict[str, Any]]) -> None:
+def _publish_all(project_key: str, events: Sequence[Mapping[str, Any]]) -> None:
     hub = get_hub()
     for event in events:
         hub.publish(project_key, event)

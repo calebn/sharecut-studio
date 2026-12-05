@@ -22,19 +22,26 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Callable
-from typing import Any
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any, Literal, cast
 
-PRESENCE_DELTA = "PresenceDelta"
+from podcast_mcp.services.session_sync.results import (
+    PresenceDeltaEvent,
+    PresenceResyncEvent,
+    PresenceRosterEvent,
+    PresenceRowChanges,
+)
+
+PRESENCE_DELTA: Literal["PresenceDelta"] = "PresenceDelta"
 ROSTER_REQUEST = "RosterRequest"
-PRESENCE_RESYNC = "PresenceResync"
+PRESENCE_RESYNC: Literal["PresenceResync"] = "PresenceResync"
 
 # Row keys diffed for a PresenceDelta's top-level ``changes``. ``meta`` is diffed
 # separately (``meta_changes``); ``client_id`` identifies the row, not a change.
 _ROW_KEYS = ("role", "label", "acked_server_seq", "playhead_sec", "followers")
 
 
-def row_changes(prev: dict[str, Any] | None, curr: dict[str, Any]) -> dict[str, Any]:
+def row_changes(prev: Mapping[str, Any] | None, curr: Mapping[str, Any]) -> PresenceRowChanges:
     """Top-level ``changes`` for one client row moving from ``prev`` to ``curr``.
 
     ``last_seen_ns`` is always included (liveness depends on it); every other top-level
@@ -48,10 +55,12 @@ def row_changes(prev: dict[str, Any] | None, curr: dict[str, Any]) -> dict[str, 
     meta = meta_changes(prev.get("meta") if prev else None, curr.get("meta"))
     if meta:
         changes["meta"] = meta
-    return changes
+    return cast(PresenceRowChanges, changes)
 
 
-def meta_changes(prev: dict[str, Any] | None, curr: dict[str, Any] | None) -> dict[str, Any]:
+def meta_changes(
+    prev: Mapping[str, Any] | None, curr: Mapping[str, Any] | None
+) -> Mapping[str, Any]:
     """Changed top-level ``meta`` keys. A key present in ``prev`` but not ``curr`` maps to
     ``None`` (removed); a key with a new value maps to that value."""
     prev = prev or {}
@@ -64,11 +73,11 @@ def meta_changes(prev: dict[str, Any] | None, curr: dict[str, Any] | None) -> di
 
 
 def presence_roster_event(
-    clients: list[dict[str, Any]],
+    clients: Sequence[Mapping[str, Any]],
     *,
     roster_version: int,
     server_time_ns: int | None = None,
-) -> dict[str, Any]:
+) -> PresenceRosterEvent:
     """Full-roster ``Presence`` frame: hello, join/leave, and a ``RosterRequest`` reply."""
     return {
         "type": "Presence",
@@ -80,11 +89,11 @@ def presence_roster_event(
 
 def presence_delta_event(
     author_client_id: str,
-    changes: dict[str, Any],
+    changes: PresenceRowChanges,
     *,
     roster_version: int,
     server_time_ns: int | None = None,
-) -> dict[str, Any]:
+) -> PresenceDeltaEvent:
     """One client's changed roster row, for a per-client ``PresenceDelta`` frame."""
     return {
         "type": PRESENCE_DELTA,
@@ -95,7 +104,7 @@ def presence_delta_event(
     }
 
 
-def presence_resync_event() -> dict[str, Any]:
+def presence_resync_event() -> PresenceResyncEvent:
     """Hub-overflow marker (``hub._session_overflow``): this subscriber's queue dropped
     buffered ``Presence`` / ``PresenceDelta`` frames, so the client must send a
     ``RosterRequest`` instead of trusting deltas it never received.
@@ -103,7 +112,7 @@ def presence_resync_event() -> dict[str, Any]:
     return {"type": PRESENCE_RESYNC}
 
 
-def is_own_presence_echo(event: dict[str, Any], client_id: str) -> bool:
+def is_own_presence_echo(event: Mapping[str, Any], client_id: str) -> bool:
     """True when ``event`` is a ``PresenceDelta`` authored by ``client_id`` and carries no
     ``followers`` change (the host/guest pumps skip a plain own-cursor echo, but a change
     in the socket's own follower count is still delivered, since nothing else tells a
@@ -113,7 +122,7 @@ def is_own_presence_echo(event: dict[str, Any], client_id: str) -> bool:
     if event.get("author_client_id") != client_id:
         return False
     changes = event.get("changes")
-    return not (isinstance(changes, dict) and "followers" in changes)
+    return not (isinstance(changes, Mapping) and "followers" in changes)
 
 
 class PresenceRosterTracker:
@@ -183,10 +192,10 @@ class PresenceRosterTracker:
     def events(
         self,
         project_key: str,
-        live_rows: list[dict[str, Any]],
+        live_rows: Sequence[Mapping[str, Any]],
         *,
         server_time_ns: int | None = None,
-    ) -> list[dict[str, Any]]:
+    ) -> list[PresenceRosterEvent | PresenceDeltaEvent]:
         """Diff ``live_rows`` (``SyncStore.list_clients()``) against the base for
         ``project_key`` and return the frames to fan out.
 
@@ -209,7 +218,7 @@ class PresenceRosterTracker:
                     presence_roster_event(live_rows, roster_version=version, server_time_ns=now)
                 ]
             version = self._versions.get(project_key, 0)
-            events: list[dict[str, Any]] = []
+            events: list[PresenceRosterEvent | PresenceDeltaEvent] = []
             for client_id, row in curr_by_id.items():
                 prev_row = base.get(client_id)
                 if prev_row == row:

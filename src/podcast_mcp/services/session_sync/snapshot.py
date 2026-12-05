@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
-from typing import Any
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any, cast
 
 from podcast_mcp.services.session_sync.commands import (
     TRANSPORT_FIELDS,
@@ -12,11 +12,17 @@ from podcast_mcp.services.session_sync.commands import (
     normalize_presence_playhead,
     track_id_from_source,
 )
+from podcast_mcp.services.session_sync.results import (
+    AttributionFields,
+    SessionApiSnapshot,
+    SessionSnapshot,
+    WireSnapshot,
+)
 
 SNAPSHOT_VERSION = 3
 
 
-def empty_snapshot() -> dict[str, Any]:
+def empty_snapshot() -> SessionSnapshot:
     return {
         "version": SNAPSHOT_VERSION,
         "server_seq": 0,
@@ -64,7 +70,7 @@ def _set_field(
     snap[key] = value
 
 
-def _set_playhead(payload: dict[str, Any], set_f: Callable[[str, Any], None]) -> None:
+def _set_playhead(payload: Mapping[str, Any], set_f: Callable[[str, Any], None]) -> None:
     sec = normalize_presence_playhead(payload["playhead_sec"])
     if sec is not None:
         set_f("playhead_sec", sec)
@@ -72,11 +78,11 @@ def _set_playhead(payload: dict[str, Any], set_f: Callable[[str, Any], None]) ->
         set_f("selection", payload.get("selection"))
 
 
-def _set_playing(payload: dict[str, Any], set_f: Callable[[str, Any], None]) -> None:
+def _set_playing(payload: Mapping[str, Any], set_f: Callable[[str, Any], None]) -> None:
     set_f("is_playing", bool(payload["is_playing"]))
 
 
-def _set_mode(payload: dict[str, Any], set_f: Callable[[str, Any], None]) -> None:
+def _set_mode(payload: Mapping[str, Any], set_f: Callable[[str, Any], None]) -> None:
     mode = payload["audition_mode"]
     set_f("audition_mode", mode)
     if "source" in payload:
@@ -88,7 +94,7 @@ def _set_mode(payload: dict[str, Any], set_f: Callable[[str, Any], None]) -> Non
         )
 
 
-def _set_region(payload: dict[str, Any], set_f: Callable[[str, Any], None]) -> None:
+def _set_region(payload: Mapping[str, Any], set_f: Callable[[str, Any], None]) -> None:
     region = {
         "start_sec": float(payload["start_sec"]),
         "end_sec": float(payload["end_sec"]),
@@ -105,30 +111,30 @@ def _set_region(payload: dict[str, Any], set_f: Callable[[str, Any], None]) -> N
         set_f("selection", payload.get("selection"))
 
 
-def _clear_region(payload: dict[str, Any], set_f: Callable[[str, Any], None]) -> None:
+def _clear_region(payload: Mapping[str, Any], set_f: Callable[[str, Any], None]) -> None:
     set_f("region", None)
     if payload.get("stop"):
         set_f("is_playing", False)
 
 
-def _set_selection(payload: dict[str, Any], set_f: Callable[[str, Any], None]) -> None:
+def _set_selection(payload: Mapping[str, Any], set_f: Callable[[str, Any], None]) -> None:
     set_f("selection", payload.get("selection"))
 
 
-def _set_mute_solo(payload: dict[str, Any], set_f: Callable[[str, Any], None]) -> None:
+def _set_mute_solo(payload: Mapping[str, Any], set_f: Callable[[str, Any], None]) -> None:
     if "viewer_mute" in payload:
         set_f("viewer_mute", dict(payload["viewer_mute"] or {}))
     if "solo_tracks" in payload:
         set_f("solo_tracks", dict(payload["solo_tracks"] or {}))
 
 
-def _play_os_audio(payload: dict[str, Any], set_f: Callable[[str, Any], None]) -> None:
+def _play_os_audio(payload: Mapping[str, Any], set_f: Callable[[str, Any], None]) -> None:
     # Speakers play OS audio - DAW seeks/highlights only.
     _materialize_playback(payload, set_f, is_playing=False, dry_run=False)
 
 
 def _materialize_playback(
-    payload: dict[str, Any],
+    payload: Mapping[str, Any],
     set_f: Callable[[str, Any], None],
     *,
     is_playing: bool,
@@ -158,11 +164,11 @@ def _materialize_playback(
         set_f("selection", payload.get("selection"))
 
 
-def _audition_in_viewer(payload: dict[str, Any], set_f: Callable[[str, Any], None]) -> None:
+def _audition_in_viewer(payload: Mapping[str, Any], set_f: Callable[[str, Any], None]) -> None:
     _materialize_playback(payload, set_f, is_playing=True, dry_run=True)
 
 
-_COMMAND_HANDLERS: dict[str, Callable[[dict[str, Any], Callable[[str, Any], None]], None]] = {
+_COMMAND_HANDLERS: dict[str, Callable[[Mapping[str, Any], Callable[[str, Any], None]], None]] = {
     "SetPlayhead": _set_playhead,
     "SetPlaying": _set_playing,
     "SetMode": _set_mode,
@@ -175,7 +181,7 @@ _COMMAND_HANDLERS: dict[str, Callable[[dict[str, Any], Callable[[str, Any], None
 }
 
 
-def attribution_fields(row: dict[str, Any]) -> dict[str, Any]:
+def attribution_fields(row: Mapping[str, Any]) -> AttributionFields:
     """Last-writer fields naming journal/command ``row``: ``last_command_id``,
     ``last_client_id``, ``last_role`` and ``origin`` (``agent``/``viewer``; any other role
     maps to ``agent``). Shared by ``apply_command`` and the cross-process publish (#695).
@@ -189,18 +195,19 @@ def attribution_fields(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def apply_command(snap: dict[str, Any], cmd: dict[str, Any]) -> dict[str, Any]:
+def apply_command(snap: Mapping[str, Any], cmd: Mapping[str, Any]) -> SessionSnapshot:
     """Apply one logged command onto a snapshot (mutates and returns snap)."""
+    target: dict[str, Any] = snap if isinstance(snap, dict) else dict(snap)
     ctype = cmd["type"]
     payload = cmd.get("payload") or {}
     server_seq = int(cmd["server_seq"])
     client_id = cmd["client_id"]
 
     def set_f(key: str, value: Any) -> None:
-        _set_field(snap, key, value, server_seq=server_seq, client_id=client_id)
+        _set_field(target, key, value, server_seq=server_seq, client_id=client_id)
         if key == "selection":
             _set_field(
-                snap,
+                target,
                 "agent_selection_seq",
                 server_seq if cmd["role"] == "agent" else 0,
                 server_seq=server_seq,
@@ -211,24 +218,27 @@ def apply_command(snap: dict[str, Any], cmd: dict[str, Any]) -> dict[str, Any]:
     if handler is not None:
         handler(payload, set_f)
 
-    snap["server_seq"] = server_seq
-    snap["updated_at_ns"] = int(cmd.get("ts_ns") or time.time_ns())
-    snap.update(attribution_fields(cmd))
-    snap["version"] = SNAPSHOT_VERSION
+    target["server_seq"] = server_seq
+    target["updated_at_ns"] = int(cmd.get("ts_ns") or time.time_ns())
+    target.update(attribution_fields(cmd))
+    target["version"] = SNAPSHOT_VERSION
     # Ensure all transport keys exist
+    defaults: Mapping[str, Any] = empty_snapshot()
     for key in TRANSPORT_FIELDS:
-        snap.setdefault(key, empty_snapshot().get(key))
-    return snap
+        target.setdefault(key, defaults.get(key))
+    return cast(SessionSnapshot, target)
 
 
-def flatten_for_api(snap: dict[str, Any], clients: list[dict[str, Any]]) -> dict[str, Any]:
+def flatten_for_api(
+    snap: Mapping[str, Any], clients: Sequence[Mapping[str, Any]]
+) -> SessionApiSnapshot:
     out = dict(snap)
     out["clients"] = clients
     out["available"] = True
-    return out
+    return cast(SessionApiSnapshot, out)
 
 
-def wire_full_snapshot(snap: dict[str, Any]) -> dict[str, Any]:
+def wire_full_snapshot(snap: Mapping[str, Any]) -> WireSnapshot:
     """Full transport state and envelope for idempotent WS acknowledgments.
 
     These carry no ``prev_seq`` and can supersede the client's state, since the
@@ -252,12 +262,12 @@ def wire_full_snapshot(snap: dict[str, Any]) -> dict[str, Any]:
         if key in snap
     }
     out.update({key: snap[key] for key in TRANSPORT_FIELDS if key in snap})
-    return out
+    return cast(WireSnapshot, out)
 
 
 def wire_snapshot(
-    snap: dict[str, Any], *, server_seq: int | None = None, after: int | None = None
-) -> dict[str, Any]:
+    snap: Mapping[str, Any], *, server_seq: int | None = None, after: int | None = None
+) -> WireSnapshot:
     """Wire metadata plus transport fields attributed to ``(after, server_seq]``.
 
     By default only the snapshot head's fields travel. Local commands pass their row
@@ -269,11 +279,11 @@ def wire_snapshot(
         head = snap.get("server_seq")
         server_seq = head if isinstance(head, int) and not isinstance(head, bool) else 0
     after = server_seq - 1 if after is None else after
-    out = wire_full_snapshot(snap)
+    out = cast(dict[str, Any], wire_full_snapshot(snap))
     fields = snap.get("fields")
     for key in TRANSPORT_FIELDS:
-        field = fields.get(key) if isinstance(fields, dict) else None
-        seq = field.get("server_seq") if isinstance(field, dict) else None
+        field = fields.get(key) if isinstance(fields, Mapping) else None
+        seq = field.get("server_seq") if isinstance(field, Mapping) else None
         if not (isinstance(seq, int) and not isinstance(seq, bool) and after < seq <= server_seq):
             out.pop(key, None)
-    return out
+    return cast(WireSnapshot, out)

@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 import threading
 from collections import deque
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -82,7 +82,7 @@ class SessionHub(FanoutHub):
         for key, queue in subscribers:
             self.unsubscribe(key, queue)
 
-    def publish(self, key: str, event: dict[str, Any]) -> None:
+    def publish(self, key: str, event: Mapping[str, Any]) -> None:
         """Remember ``event``'s seq when it is an ``Applied``, then fan it out (#695).
 
         Recorded before the base publish returns early for a key with no subscribers,
@@ -91,7 +91,7 @@ class SessionHub(FanoutHub):
         seq = _applied_server_seq(event)
         if seq is not None:
             self.mark_published(key, (seq,))
-        super().publish(key, event)
+        super().publish(key, event if isinstance(event, dict) else dict(event))
 
     def mark_published(self, key: str, seqs: Iterable[int]) -> None:
         """Record journal ``seqs`` as fanned out for ``key``: ``publish`` does this for an
@@ -131,20 +131,20 @@ class SessionHub(FanoutHub):
         _clear_presence_key(key)
 
 
-def _applied_server_seq(event: dict[str, Any] | None) -> int | None:
-    if not isinstance(event, dict) or event.get("type") != "Applied":
+def _applied_server_seq(event: Mapping[str, Any] | None) -> int | None:
+    if not isinstance(event, Mapping) or event.get("type") != "Applied":
         return None
     seq = event.get("server_seq")
     return seq if isinstance(seq, int) and not isinstance(seq, bool) else None
 
 
-def _record_signal(event: dict[str, Any] | None) -> bool:
-    return isinstance(event, dict) and event.get("type") == "Signal"
+def _record_signal(event: Mapping[str, Any] | None) -> bool:
+    return isinstance(event, Mapping) and event.get("type") == "Signal"
 
 
-def _record_applied(event: dict[str, Any] | None) -> bool:
+def _record_applied(event: Mapping[str, Any] | None) -> bool:
     return (
-        isinstance(event, dict)
+        isinstance(event, Mapping)
         and event.get("plane") == "record"
         and event.get("type") in {"Applied", "Snapshot"}
     )
@@ -153,16 +153,16 @@ def _record_applied(event: dict[str, Any] | None) -> bool:
 _PRESENCE_TYPES = frozenset({"Presence", PRESENCE_DELTA, PRESENCE_RESYNC})
 
 
-def _presence_frame(event: dict[str, Any] | None) -> bool:
+def _presence_frame(event: Mapping[str, Any] | None) -> bool:
     return (
-        isinstance(event, dict)
+        isinstance(event, Mapping)
         and event.get("plane") is None
         and event.get("type") in _PRESENCE_TYPES
     )
 
 
-def _presence_resync(event: dict[str, Any] | None) -> bool:
-    return isinstance(event, dict) and event.get("type") == PRESENCE_RESYNC
+def _presence_resync(event: Mapping[str, Any] | None) -> bool:
+    return isinstance(event, Mapping) and event.get("type") == PRESENCE_RESYNC
 
 
 def _drain_to_list(q: asyncio.Queue[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -211,10 +211,11 @@ def _session_overflow(q: asyncio.Queue[dict[str, Any]], event: dict[str, Any]) -
     """
     if _document_applied(event):
         _drain_to_list(q)
+        resync_event = document_overflow_resync(event)
         with contextlib.suppress(asyncio.QueueFull):  # pragma: no cover
-            q.put_nowait(document_overflow_resync(event))
+            q.put_nowait(resync_event if isinstance(resync_event, dict) else dict(resync_event))
         return
-    pending = [event]
+    pending: list[Mapping[str, Any]] = [event]
     if _drop_buffered_presence(q) or _presence_frame(event):
         # Presence frames are incremental patches (PresenceDelta) or superseded by the next
         # full roster: collapse them into one resync marker so the client sends a
@@ -226,13 +227,13 @@ def _session_overflow(q: asyncio.Queue[dict[str, Any]], event: dict[str, Any]) -
         if to_put is None:
             continue
         with contextlib.suppress(asyncio.QueueFull):  # pragma: no cover
-            q.put_nowait(to_put)
+            q.put_nowait(to_put if isinstance(to_put, dict) else dict(to_put))
 
 
 def _enqueue_prefer_drop_signal(
     q: asyncio.Queue[dict[str, Any]],
-    event: dict[str, Any],
-) -> dict[str, Any] | None:
+    event: Mapping[str, Any],
+) -> Mapping[str, Any] | None:
     buffered = _drain_to_list(q)
     drop_at = next((i for i, row in enumerate(buffered) if _record_signal(row)), None)
     if drop_at is None and _record_signal(event):
@@ -254,16 +255,16 @@ def _enqueue_prefer_drop_signal(
     return event
 
 
-def _document_applied(event: dict[str, Any] | None) -> bool:
-    if not isinstance(event, dict) or event.get("plane") != "document":
+def _document_applied(event: Mapping[str, Any] | None) -> bool:
+    if not isinstance(event, Mapping) or event.get("plane") != "document":
         return False
     return event.get("type") in {"Applied", "Snapshot"}
 
 
-def document_overflow_resync(event: dict[str, Any]) -> dict[str, Any]:
+def document_overflow_resync(event: Mapping[str, Any]) -> Mapping[str, Any]:
     """Tag a document Applied so the peer discards backlog and refetches shell."""
     snap = event.get("snapshot")
-    base: dict[str, Any] = dict(snap) if isinstance(snap, dict) else {}
+    base: dict[str, Any] = dict(snap) if isinstance(snap, Mapping) else {}
     out = dict(event)
     out["snapshot"] = {**base, "resync": True}
     return out
