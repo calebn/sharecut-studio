@@ -272,7 +272,7 @@ describe("useBarFit", () => {
           onRetry={vi.fn()}
         />,
       );
-      const displaced = screen.getByRole("button", { name, exact: true });
+      const displaced = screen.getByRole("button", { name });
       displaced.focus();
       vi.spyOn(displaced, "getClientRects").mockReturnValue(
         [] as unknown as DOMRectList,
