@@ -345,7 +345,7 @@ def test_gate_track_service_apply_mutates(tmp_path, sample_wav) -> None:
     _project(tmp_path, sample_wav)
     ws = ProjectWorkspace.open(tmp_path / "episode.sharecut")
 
-    def _run_mutate(_before: str, _after: str, fn):
+    def _run_mutate(_before: str, _after: str, fn, **_kwargs):
         return fn(ws.project)
 
     with (
@@ -363,7 +363,7 @@ def test_attribute_apply_mutates(tmp_path, sample_wav) -> None:
     _project(tmp_path, sample_wav)
     ws = ProjectWorkspace.open(tmp_path / "episode.sharecut")
 
-    def _run_mutate(_before: str, _after: str, fn):
+    def _run_mutate(_before: str, _after: str, fn, **_kwargs):
         return fn(ws.project)
 
     with (

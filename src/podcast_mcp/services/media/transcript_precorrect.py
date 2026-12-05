@@ -242,10 +242,19 @@ class TranscriptPrecorrectService:
             )
             return result.to_dict()
 
-        return self.ws.mutate(
-            "before transcript precorrect",
-            "after transcript precorrect",
+        from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
+
+        return submit_system_mutation(
+            self.ws,
+            "transcript precorrect",
             mutate,
+            mode="mutate",
+            client_id="system:transcript_precorrect",
+            projection="full",
+            history=SystemHistorySpec(
+                before="before transcript precorrect",
+                after="after transcript precorrect",
+            ),
         )
 
 

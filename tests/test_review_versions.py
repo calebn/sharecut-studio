@@ -2295,8 +2295,8 @@ def test_publish_keeps_the_media_files_when_the_saved_project_no_longer_lists_th
     monkeypatch.setattr(review_versions, "_new_id", lambda: "redo-version")
 
     @contextmanager
-    def fail_after_committed_transaction():
-        with original_transaction() as project:
+    def fail_after_committed_transaction(*, force_reload_if=None):
+        with original_transaction(force_reload_if=force_reload_if) as project:
             yield project
         ws.project.review.versions = []
         ws.save()

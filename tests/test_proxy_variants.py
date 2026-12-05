@@ -1634,7 +1634,7 @@ def test_guest_document_certificate_recovery_after_derived_save(
     generation = pv.ensure_proxy_manifest(ws)
     assert ws.project.history.model_dump() == history
     after = sanitize_guest_document_event({"snapshot": service.document_snapshot()})["snapshot"]
-    assert after["server_seq"] == before["server_seq"]
+    assert after["server_seq"] == before["server_seq"] + 1
     assert after["state_token"] != before["state_token"]
     assert after["history"] == before["history"]
     assert (

@@ -103,9 +103,11 @@ def _project_lock_scope(svc: DocumentSyncService, *, adopt: bool) -> Iterator[Ep
                 svc._certificate = None
         return
 
-    cert_stale = svc._certificate is not None and file_certificate(ws.path) != svc._certificate
-    tx = ws.transaction(force_reload_if=lambda: True) if cert_stale else ws.transaction()
-    with tx:
+    with ws.transaction(
+        force_reload_if=lambda: (
+            svc._certificate is not None and file_certificate(ws.path) != svc._certificate
+        )
+    ):
         svc.project = ws.project
         adopted = file_certificate(ws.path)
         try:

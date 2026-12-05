@@ -163,42 +163,6 @@
       "reason": "Service handler body that runs inside the dispatcher and through legacy callers"
     },
     {
-      "module": "services/media/ingest.py",
-      "primitive": "ws.mutate",
-      "count": 1,
-      "reason": "Media job writes the project without a document command"
-    },
-    {
-      "module": "services/media/proxy_media.py",
-      "primitive": "ws.mutate",
-      "count": 2,
-      "reason": "Media job writes the project without a document command"
-    },
-    {
-      "module": "services/media/proxy_variants.py",
-      "primitive": "ws.save",
-      "count": 1,
-      "reason": "Media job writes the project without a document command"
-    },
-    {
-      "module": "services/media/review_media.py",
-      "primitive": "ws.mutate",
-      "count": 3,
-      "reason": "Media job writes the project without a document command"
-    },
-    {
-      "module": "services/media/speaker.py",
-      "primitive": "ws.mutate",
-      "count": 4,
-      "reason": "Media job writes the project without a document command"
-    },
-    {
-      "module": "services/media/transcript_precorrect.py",
-      "primitive": "ws.mutate",
-      "count": 1,
-      "reason": "Media job writes the project without a document command"
-    },
-    {
       "module": "services/pipeline/service.py",
       "primitive": "ws.mutate",
       "count": 2,

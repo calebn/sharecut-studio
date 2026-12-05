@@ -942,16 +942,40 @@ def test_split_is_one_undoable_step(mixed_ws: ProjectWorkspace) -> None:
 
 
 def test_an_applied_split_tells_open_studio_tabs_and_a_dry_run_does_not(
-    mixed_ws: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch
+    mixed_ws: ProjectWorkspace,
 ) -> None:
-    told: list[ProjectWorkspace] = []
-    monkeypatch.setattr(
-        "podcast_mcp.services.document_sync.after_agent_mutation", lambda ws: told.append(ws)
+    import asyncio
+
+    from podcast_mcp.services.document_sync import (
+        SYSTEM_MUTATION,
+        DocumentSyncService,
+        document_hub_key,
     )
-    SpeakerService(mixed_ws).split_speakers("room", speaker_count=2, dry_run=True)
-    assert told == []
-    SpeakerService(mixed_ws).split_speakers("room", speaker_count=2, dry_run=False)
-    assert told == [mixed_ws]
+    from podcast_mcp.services.session_sync import get_hub
+
+    get_hub().clear_for_tests()
+
+    async def _run() -> list[dict]:
+        loop = asyncio.get_running_loop()
+        key = document_hub_key(mixed_ws.project)
+        queue = get_hub().subscribe(key, loop)
+        try:
+            SpeakerService(mixed_ws).split_speakers("room", speaker_count=2, dry_run=True)
+            assert queue.empty()
+            SpeakerService(mixed_ws).split_speakers("room", speaker_count=2, dry_run=False)
+            return [await asyncio.wait_for(queue.get(), timeout=2.0)]
+        finally:
+            get_hub().unsubscribe(key, queue)
+
+    events = asyncio.run(_run())
+    assert len(events) == 1
+    assert events[0]["type"] == "Applied"
+    assert events[0]["command"]["type"] == SYSTEM_MUTATION
+    assert events[0]["command"]["client_id"] == "system:speaker"
+    assert events[0]["command"]["audit"]["actor_kind"] == "system"
+    rows = DocumentSyncService.open(mixed_ws.path).store.commands_after(0)
+    assert len(rows) == 1
+    assert rows[0]["type"] == SYSTEM_MUTATION
 
 
 def test_the_split_result_names_the_history_entry_an_undo_reverses(
