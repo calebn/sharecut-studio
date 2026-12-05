@@ -100,6 +100,10 @@ class EditService(CutMutatingService):
     def _require_refine_clear(self) -> None:
         REFINE_GATE.assert_clear(self.ws.project, defaults=self.ws.effective_config())
 
+    def _mutate_refined(self, label: str, fn: Any) -> Any:
+        self._require_refine_clear()
+        return self.ws.mutate(f"before {label}", f"after {label}", self._binding(fn))
+
     def build_context(self, max_utterances: int = 200) -> str:
         return build_edit_context_json(
             self.ws.project, max_utterances=max_utterances, defaults=self.ws.effective_config()
@@ -143,21 +147,17 @@ class EditService(CutMutatingService):
         review_required: bool = True,
         use_inaudible_opt: bool | None = None,
     ) -> None:
-        self._require_refine_clear()
-        self.ws.mutate(
-            "before cut time range",
-            "after cut time range",
-            self._binding(
-                lambda p: cut_time_range(
-                    p,
-                    track_id,
-                    start,
-                    end,
-                    reason=reason,
-                    review_required=review_required,
-                    use_inaudible_opt=use_inaudible_opt,
-                    defaults=self.ws.effective_config(),
-                )
+        self._mutate_refined(
+            "cut time range",
+            lambda p: cut_time_range(
+                p,
+                track_id,
+                start,
+                end,
+                reason=reason,
+                review_required=review_required,
+                use_inaudible_opt=use_inaudible_opt,
+                defaults=self.ws.effective_config(),
             ),
         )
 
@@ -172,22 +172,29 @@ class EditService(CutMutatingService):
         use_inaudible_opt: bool | None = None,
     ) -> list[EditDecision]:
         self._require_refine_clear()
-
-        def mutate(p) -> list[EditDecision]:
-            return cut_text_match(
-                p,
-                query,
-                track_id=track_id,
-                speaker=speaker,
-                match_all=match_all,
-                review_required=review_required,
-                use_inaudible_opt=use_inaudible_opt,
-                defaults=self.ws.effective_config(),
+        with self.ws.transaction() as project:
+            saved = project.combined_transcript
+            if not self.search(query, track_id=track_id, speaker=speaker) and (
+                project.combined_transcript == saved
+            ):
+                return []
+            project.combined_transcript = saved
+            return self.ws.mutate(
+                "before cut text match",
+                "after cut text match",
+                self._binding(
+                    lambda p: cut_text_match(
+                        p,
+                        query,
+                        track_id=track_id,
+                        speaker=speaker,
+                        match_all=match_all,
+                        review_required=review_required,
+                        use_inaudible_opt=use_inaudible_opt,
+                        defaults=self.ws.effective_config(),
+                    )
+                ),
             )
-
-        return self.ws.mutate(
-            "before cut text match", "after cut text match", self._binding(mutate)
-        )
 
     def cut_utterance(
         self,
@@ -196,18 +203,14 @@ class EditService(CutMutatingService):
         review_required: bool = True,
         use_inaudible_opt: bool | None = None,
     ) -> None:
-        self._require_refine_clear()
-        self.ws.mutate(
-            "before cut utterance",
-            "after cut utterance",
-            self._binding(
-                lambda p: cut_utterance(
-                    p,
-                    utterance_index,
-                    review_required=review_required,
-                    use_inaudible_opt=use_inaudible_opt,
-                    defaults=self.ws.effective_config(),
-                )
+        self._mutate_refined(
+            "cut utterance",
+            lambda p: cut_utterance(
+                p,
+                utterance_index,
+                review_required=review_required,
+                use_inaudible_opt=use_inaudible_opt,
+                defaults=self.ws.effective_config(),
             ),
         )
 
@@ -221,21 +224,17 @@ class EditService(CutMutatingService):
         review_required: bool = True,
         use_inaudible_opt: bool | None = None,
     ) -> None:
-        self._require_refine_clear()
-        self.ws.mutate(
-            "before cut words",
-            "after cut words",
-            self._binding(
-                lambda p: cut_words(
-                    p,
-                    track_id,
-                    start_word_index,
-                    end_word_index,
-                    source_id=source_id,
-                    review_required=review_required,
-                    use_inaudible_opt=use_inaudible_opt,
-                    defaults=self.ws.effective_config(),
-                )
+        self._mutate_refined(
+            "cut words",
+            lambda p: cut_words(
+                p,
+                track_id,
+                start_word_index,
+                end_word_index,
+                source_id=source_id,
+                review_required=review_required,
+                use_inaudible_opt=use_inaudible_opt,
+                defaults=self.ws.effective_config(),
             ),
         )
 

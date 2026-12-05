@@ -8,6 +8,7 @@ from typer.testing import CliRunner
 from podcast_mcp.cli.main import app
 from podcast_mcp.models import ChapterMarker, EditDecision, EditDecisionType, save_project
 from podcast_mcp.project.merge import project_merge_data
+from podcast_mcp.project.store import WriteGrantKind, reset_write_counts_for_tests, write_counts
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync import DocumentSyncService
 from test_bleed_restore_commands import restore_project as restore_project
@@ -70,48 +71,72 @@ def _rows(path):
 
 
 @pytest.mark.parametrize(
-    "args",
+    ("args", "expected_types"),
     [
-        ["cut-range", "--track", "host", "--start", "2", "--end", "3", "--no-inaudible-opt"],
-        ["cut-text", "--query", "hello", "--no-inaudible-opt"],
-        ["cut-utterance", "--index", "0", "--no-inaudible-opt"],
-        ["approve", "--ids", "pending", "--override-audio-checks"],
-        ["reject", "--ids", "pending"],
-        ["strip-silence", "--track", "guest", "--min-duration", "1"],
-        ["ripple-delete", "--start", "2", "--end", "3", "--override-audio-checks"],
-        ["ripple-delete", "--query", "hello", "--override-audio-checks"],
-        ["move", "--from-start", "2", "--from-end", "3", "--to", "5"],
-        ["move", "--from-query", "hello", "--to-after", "world"],
-        ["move-clips", "--clips-json", '[{"clip_id":"g1","timeline_start":21,"track_id":"guest"}]'],
-        ["insert-gap", "--at", "5", "--duration", "0.2"],
-        ["fade-joins", "--track", "host", "--fade-ms", "10"],
-        ["fade-joins", "--track", "host"],
-        ["crossfade-joins", "--track", "host", "--fade-ms", "10"],
-        ["set-clip-join", "--left", "h1", "--right", "h2", "--mode", "cut"],
-        [
-            "trim-clip",
-            "--clip",
-            "h2",
-            "--edge",
-            "out",
-            "--source-sec",
-            "19",
-            "--override-audio-checks",
-        ],
-        ["remove-chapter", "--title", "Intro"],
-        ["shorten-gaps", "--max-gap", "0.35", "--override-audio-checks"],
-        ["reconcile-transcript"],
-        ["reconcile-transcript", "--apply"],
+        (
+            ["cut-range", "--track", "host", "--start", "2", "--end", "3", "--no-inaudible-opt"],
+            ["StageTimeRangeCut"],
+        ),
+        (["cut-text", "--query", "hello", "--no-inaudible-opt"], ["StageTextMatchCut"]),
+        (["cut-utterance", "--index", "0", "--no-inaudible-opt"], ["StageUtteranceCut"]),
+        (["approve", "--ids", "pending", "--override-audio-checks"], ["ApproveEdits"]),
+        (["reject", "--ids", "pending"], ["RejectEdits"]),
+        (["strip-silence", "--track", "guest", "--min-duration", "1"], ["StripSilence"]),
+        (
+            ["ripple-delete", "--start", "2", "--end", "3", "--override-audio-checks"],
+            ["CutRange"],
+        ),
+        (
+            ["ripple-delete", "--query", "hello", "--override-audio-checks"],
+            ["RippleDeleteText"],
+        ),
+        (["move", "--from-start", "2", "--from-end", "3", "--to", "5"], ["MoveSegment"]),
+        (["move", "--from-query", "hello", "--to-after", "world"], ["MoveByText"]),
+        (
+            [
+                "move-clips",
+                "--clips-json",
+                '[{"clip_id":"g1","timeline_start":21,"track_id":"guest"}]',
+            ],
+            ["MoveClips"],
+        ),
+        (["insert-gap", "--at", "5", "--duration", "0.2"], ["InsertGap"]),
+        (["fade-joins", "--track", "host", "--fade-ms", "10"], ["FadeJoins"]),
+        (["fade-joins", "--track", "host"], ["FadeJoins"]),
+        (["crossfade-joins", "--track", "host", "--fade-ms", "10"], ["CrossfadeJoins"]),
+        (["set-clip-join", "--left", "h1", "--right", "h2", "--mode", "cut"], ["SetClipJoin"]),
+        (
+            [
+                "trim-clip",
+                "--clip",
+                "h2",
+                "--edge",
+                "out",
+                "--source-sec",
+                "19",
+                "--override-audio-checks",
+            ],
+            ["TrimClipEdge"],
+        ),
+        (["remove-chapter", "--title", "Intro"], ["DeleteChapter", "DeleteChapter"]),
+        (["shorten-gaps", "--max-gap", "0.35", "--override-audio-checks"], ["ShortenWordGaps"]),
+        (["reconcile-transcript"], ["ReconcileTranscript"]),
+        (["reconcile-transcript", "--apply"], ["ReconcileTranscript"]),
     ],
-    ids=lambda args: " ".join(args),
+    ids=lambda item: " ".join(item) if isinstance(item, list) else ",".join(item),
 )
-def test_changed_service_cli_publishes_once(edit_project, args):
+def test_changed_service_cli_publishes_once(edit_project, args, expected_types):
     before = project_merge_data(ProjectWorkspace.open(edit_project).project)
+    reset_write_counts_for_tests()
     result = _invoke(edit_project, args)
     assert result.exit_code == 0, result.output
     after = project_merge_data(ProjectWorkspace.open(edit_project).project)
     assert before != after
-    assert [row["type"] for row in _rows(edit_project)] == ["ExternalMutate"]
+    assert [row["type"] for row in _rows(edit_project)] == expected_types
+    counts = write_counts()
+    assert counts.get(WriteGrantKind.DISPATCHER.value, 0) >= 1
+    assert WriteGrantKind.LEGACY_CLI.value not in counts
+    assert "unscoped" not in counts
 
 
 @pytest.mark.parametrize(
@@ -130,28 +155,32 @@ def test_changed_service_cli_publishes_once(edit_project, args):
 )
 def test_explicit_cli_preview_saves_nothing(edit_project, args):
     before = edit_project.read_bytes()
+    reset_write_counts_for_tests()
     result = _invoke(edit_project, args)
     assert result.exit_code == 0, result.output
     assert edit_project.read_bytes() == before
     assert _rows(edit_project) == []
+    assert write_counts() == {}
 
 
 @pytest.mark.parametrize(
-    "args,stdout",
+    ("args", "expected_types"),
     [
-        (["remove-chapter", "--title", "Absent"], None),
-        (["trim-clip", "--clip", "h2", "--edge", "out", "--source-sec", "20"], None),
-        (["shorten-gaps", "--max-gap", "100"], None),
+        (["remove-chapter", "--title", "Absent"], []),
+        (["trim-clip", "--clip", "h2", "--edge", "out", "--source-sec", "20"], ["TrimClipEdge"]),
+        (["shorten-gaps", "--max-gap", "100"], ["ShortenWordGaps"]),
     ],
 )
-def test_unchanged_cli_apply_has_no_external_row(edit_project, args, stdout):
+def test_unchanged_cli_apply_writes_nothing_and_has_no_external_row(
+    edit_project, args, expected_types
+):
     before = project_merge_data(ProjectWorkspace.open(edit_project).project)
+    reset_write_counts_for_tests()
     result = _invoke(edit_project, args)
     assert result.exit_code == 0, result.output
-    if stdout is not None:
-        assert stdout in result.stdout
     assert project_merge_data(ProjectWorkspace.open(edit_project).project) == before
-    assert _rows(edit_project) == []
+    assert [row["type"] for row in _rows(edit_project)] == expected_types
+    assert write_counts() == {}
 
 
 @pytest.fixture(autouse=True)
@@ -198,35 +227,41 @@ def test_zero_accepted_cli_hold_publishes_changed_visible_history(episode, initi
     if initialized:
         ws.record_snapshot("fixture")
     before = {p: build_project_view(ws.path, projection=p).history for p in ("full", "shell")}
-    rows_before = _rows(ws.path)
     result = _invoke(ws.path, [command, "--ids", "held"])
     assert result.exit_code == (1 if command == "approve" else 0), result.output
     assert ("Approved 0 edit(s)." if command == "approve" else "Applied nothing") in result.stdout
     saved = ProjectWorkspace.open(ws.path).project
     assert [d.id for d in saved.edit_decisions] == ["held"]
     after = {p: build_project_view(ws.path, projection=p).history for p in ("full", "shell")}
+    expected_type = "ApproveEdits" if command == "approve" else "ApplySuggestedActions"
+    assert [row["type"] for row in _rows(ws.path)] == [expected_type]
     if initialized and command == "approve":
         assert after == before
-        assert _rows(ws.path) == rows_before
     else:
         assert all(after[p] != before[p] for p in before)
-        assert [row["type"] for row in _rows(ws.path)] == ["ExternalMutate"]
     if command == "apply-suggested":
         assert saved.edit_decisions[0].cut_speech is not None
 
 
-def test_no_text_matches_only_publishes_when_saved_lookup_state_changes(edit_project):
+def test_no_text_matches_only_writes_project_when_saved_lookup_state_changes(edit_project):
     args = ["cut-text", "--query", "absent phrase", "--no-inaudible-opt"]
+    reset_write_counts_for_tests()
     first = _invoke(edit_project, args)
     assert first.exit_code == 0, first.output
     assert first.stdout == "Created 0 cut(s)\n"
     saved = project_merge_data(ProjectWorkspace.open(edit_project).project)
-    assert [row["type"] for row in _rows(edit_project)] == ["ExternalMutate"]
+    assert [row["type"] for row in _rows(edit_project)] == ["StageTextMatchCut"]
+    assert write_counts().get(WriteGrantKind.DISPATCHER.value, 0) >= 1
+    reset_write_counts_for_tests()
     second = _invoke(edit_project, args)
     assert second.exit_code == 0, second.output
     assert second.stdout == first.stdout
     assert project_merge_data(ProjectWorkspace.open(edit_project).project) == saved
-    assert len(_rows(edit_project)) == 1
+    assert [row["type"] for row in _rows(edit_project)] == [
+        "StageTextMatchCut",
+        "StageTextMatchCut",
+    ]
+    assert write_counts() == {}
 
 
 def test_partial_approval_publishes_once_and_preserves_cli_override(episode):
@@ -259,7 +294,7 @@ def test_partial_approval_publishes_once_and_preserves_cli_override(episode):
     assert result.exit_code == 0, result.output
     assert "Approved 1 edit(s)." in result.stdout
     assert "Held held:" in result.stderr
-    assert [row["type"] for row in _rows(ws.path)] == ["ExternalMutate"]
+    assert [row["type"] for row in _rows(ws.path)] == ["ApproveEdits"]
     saved = ProjectWorkspace.open(ws.path).project
     assert [d.id for d in saved.edit_decisions] == ["held"]
     override = _invoke(ws.path, ["approve", "--ids", "held", "--override-audio-checks"])
@@ -273,21 +308,23 @@ def test_partial_approval_publishes_once_and_preserves_cli_override(episode):
 
 
 @pytest.mark.parametrize(
-    "args",
+    ("args", "expected_rows"),
     [
-        ["ripple-delete", "--start", "10", "--end", "11", "--no-inaudible-opt"],
-        ["ripple-delete", "--query", "so the plan", "--no-inaudible-opt"],
-        ["trim-clip", "--clip", "h2", "--edge", "out", "--source-sec", "10.5"],
-        ["shorten-gaps", "--max-gap", "0.35", "--no-inaudible-opt"],
+        (["ripple-delete", "--start", "10", "--end", "11", "--no-inaudible-opt"], ["CutRange"]),
+        (["ripple-delete", "--query", "so the plan", "--no-inaudible-opt"], []),
+        (["trim-clip", "--clip", "h2", "--edge", "out", "--source-sec", "10.5"], ["TrimClipEdge"]),
+        (["shorten-gaps", "--max-gap", "0.35", "--no-inaudible-opt"], ["ShortenWordGaps"]),
     ],
 )
-def test_guarded_cli_hold_preserves_saved_state_and_journal(episode, args):
+def test_guarded_cli_hold_preserves_saved_state_and_records_command(episode, args, expected_rows):
     before = project_merge_data(ProjectWorkspace.open(episode).project)
+    reset_write_counts_for_tests()
     result = _invoke(episode, args)
     assert result.exit_code == 1, result.output
     assert "--override-audio-checks" in result.stderr
     assert project_merge_data(ProjectWorkspace.open(episode).project) == before
-    assert _rows(episode) == []
+    assert [row["type"] for row in _rows(episode)] == expected_rows
+    assert write_counts() == {}
 
 
 @pytest.mark.parametrize(
@@ -303,7 +340,7 @@ def test_guarded_cli_hold_preserves_saved_state_and_journal(episode, args):
         ),
         (
             ["set-clip-join", "--left", "h1", "--right", "h2", "--mode", "bad"],
-            "not a valid ClipJoinMode",
+            "Input should be 'fade', 'crossfade' or 'cut'",
         ),
         (["trim-clip", "--clip", "absent", "--edge", "out", "--source-sec", "1"], "clip_not_found"),
         (
@@ -314,11 +351,13 @@ def test_guarded_cli_hold_preserves_saved_state_and_journal(episode, args):
 )
 def test_invalid_cli_apply_keeps_error_and_has_no_row(edit_project, args, code):
     before = edit_project.read_bytes()
+    reset_write_counts_for_tests()
     result = _invoke(edit_project, args)
     assert result.exit_code == 1, result.output
     assert code in result.stderr
     assert edit_project.read_bytes() == before
     assert _rows(edit_project) == []
+    assert write_counts() == {}
 
 
 READ_COMMANDS = [
@@ -367,22 +406,32 @@ def test_read_and_artifact_cli_commands_do_not_journal(edit_project, args):
     assert _rows(edit_project) == []
 
 
-@pytest.mark.parametrize("command", ["propose-edits", "apply-edits", "edit-context"])
-def test_adjacent_cli_aliases_keep_the_same_notification_contract(edit_project, command):
+@pytest.mark.parametrize(
+    ("command", "expected_types"),
+    [
+        ("propose-edits", ["ProposeTighten"]),
+        ("apply-edits", ["ApplyAutoEdits"]),
+        ("edit-context", []),
+    ],
+)
+def test_adjacent_cli_aliases_keep_the_same_notification_contract(
+    edit_project, command, expected_types
+):
     if command == "apply-edits":
         ws = ProjectWorkspace.open(edit_project)
         ws.project.edit_decisions[0].review_required = False
         ws.project.edit_decisions[0].type = EditDecisionType.MUTE
         ws.save()
     before = project_merge_data(ProjectWorkspace.open(edit_project).project)
+    reset_write_counts_for_tests()
     result = CliRunner().invoke(app, [command, "--project", str(edit_project)])
     assert result.exit_code == 0, result.output
     after = project_merge_data(ProjectWorkspace.open(edit_project).project)
-    assert [row["type"] for row in _rows(edit_project)] == (
-        [] if before == after else ["ExternalMutate"]
-    )
+    assert [row["type"] for row in _rows(edit_project)] == expected_types
+    assert WriteGrantKind.LEGACY_CLI.value not in write_counts()
     if command == "edit-context":
         assert before == after
+        assert write_counts() == {}
 
 
 @pytest.mark.parametrize(
@@ -440,7 +489,7 @@ assert result.exit_code == 0, result.output
 """
     for args, command, seq in [
         (["add-chapter", "--at-time", "1", "--title", "Intro"], "AddChapter", 1),
-        (["remove-chapter", "--title", "Intro"], "ExternalMutate", 2),
+        (["remove-chapter", "--title", "Intro"], "DeleteChapter", 2),
     ]:
         child = subprocess.run(
             [sys.executable, "-c", script, "edit", *args, "--project", str(ws.path)],
@@ -454,7 +503,7 @@ assert result.exit_code == 0, result.output
         assert event["server_seq"] == seq
         assert event["command"]["type"] == command
         assert len(ProjectWorkspace.open(ws.path).project.chapters) == (1 if seq == 1 else 0)
-    assert [row["type"] for row in _rows(ws.path)] == ["AddChapter", "ExternalMutate"]
+    assert [row["type"] for row in _rows(ws.path)] == ["AddChapter", "DeleteChapter"]
 
 
 def test_restore_cli_uses_one_typed_owner(restore_project):
@@ -495,7 +544,7 @@ def test_suggested_leave_and_revise_are_one_row_per_committed_batch(edit_project
     )
     assert result.exit_code == 0, result.output
     assert "1 leave" in result.stdout
-    assert [row["type"] for row in _rows(edit_project)] == ["ExternalMutate"]
+    assert [row["type"] for row in _rows(edit_project)] == ["ApplySuggestedActions"]
     before = project_merge_data(ProjectWorkspace.open(edit_project).project)
     refused = _invoke(edit_project, ["apply-suggested", "--revise", "--ids", "pending"])
     assert refused.exit_code == 1
@@ -546,7 +595,7 @@ print("writer acquired")
         return decode(self, *args, **kwargs)
 
     monkeypatch.setattr(FFmpegEngine, "decode_full_f32", checked_decode)
-    result = _invoke(edit_project, ["strip-silence", "--track", "guest", "--min-duration", "1"])
+    result = _invoke(edit_project, ["apply-bleed-mute", "--track", "guest"])
     assert result.exit_code == 0, result.output
     assert probes == ["writer acquired"]
     assert [row["type"] for row in _rows(edit_project)] == ["ExternalMutate"]
@@ -621,7 +670,23 @@ def test_text_cut_all_reports_every_created_decision(edit_project):
     assert result.stdout == "Created 7 cut(s)\n"
     saved = ProjectWorkspace.open(edit_project).project
     assert len(saved.edit_decisions) == 8
-    assert [row["type"] for row in _rows(edit_project)] == ["ExternalMutate"]
+    assert [row["type"] for row in _rows(edit_project)] == ["StageTextMatchCut"]
+
+
+def test_shorten_gaps_cli_override_preserves_cli_actor(episode):
+    from podcast_mcp.cli.cut_speech import cli_actor
+
+    result = _invoke(
+        episode,
+        ["shorten-gaps", "--max-gap", "0.35", "--no-inaudible-opt", "--override-audio-checks"],
+    )
+    assert result.exit_code == 0, result.output
+    saved = ProjectWorkspace.open(episode).project
+    stamp = saved.editorial.edit_log[-1].params["audio_check_override"]
+    assert stamp["actor"] == cli_actor()
+    assert stamp["surface"] == "cli"
+    assert saved.history.entries[-1].params["audio_check_override"] == stamp
+    assert [row["type"] for row in _rows(episode)] == ["ShortenWordGaps"]
 
 
 def test_external_cli_change_keeps_one_undo_step(edit_project):

@@ -1135,7 +1135,7 @@ def test_edit_ripple_delete_and_move_bad_params(minimal_project):
         (
             "reconcile-transcript",
             ["--dry-run"],
-            "reconcile_transcript",
+            "preview_reconcile_transcript",
             {"applied": 0},
         ),
         (
@@ -1210,23 +1210,21 @@ def test_edit_overlap_duplicates_dumps_the_typed_result(minimal_project):
 
 def test_edit_ripple_delete_by_query(minimal_project):
     project = _setup_edit_project(minimal_project)
-    with (
-        patch("podcast_mcp.cli.edit.EditService") as svc_cls,
-        patch("podcast_mcp.cli.edit.TimelineService", svc_cls),
-        patch("podcast_mcp.cli.edit.AnalysisService", svc_cls),
-    ):
-        svc_cls.return_value.ripple_delete_text.return_value = RippleDeleteTextApplied(
-            operation="ripple_delete_text",
-            affected_tracks=["host"],
-            clip_count=1,
-            timeline_duration_sec=9.5,
-            query="hello",
-            use_inaudible_opt=True,
-            timeline_start=0.0,
-            timeline_end=0.5,
-            span_count=1,
-            per_track_source={"host": [0.0, 0.5]},
-        )
+    payload = RippleDeleteTextApplied(
+        operation="ripple_delete_text",
+        affected_tracks=["host"],
+        clip_count=1,
+        timeline_duration_sec=9.5,
+        query="hello",
+        use_inaudible_opt=True,
+        timeline_start=0.0,
+        timeline_end=0.5,
+        span_count=1,
+        per_track_source={"host": [0.0, 0.5]},
+    ).model_dump()
+    with patch(
+        "podcast_mcp.services.document_sync.submit_host_command_result", return_value=payload
+    ) as submit:
         result = runner.invoke(
             app,
             [
@@ -1241,28 +1239,27 @@ def test_edit_ripple_delete_by_query(minimal_project):
         )
     assert result.exit_code == 0
     assert json.loads(result.stdout)["operation"] == "ripple_delete_text"
+    assert submit.call_args.args[1] == "RippleDeleteText"
 
 
 def test_edit_ripple_delete_default_prints_summary(minimal_project):
     project = _setup_edit_project(minimal_project)
-    with (
-        patch("podcast_mcp.cli.edit.EditService") as svc_cls,
-        patch("podcast_mcp.cli.edit.TimelineService", svc_cls),
-        patch("podcast_mcp.cli.edit.AnalysisService", svc_cls),
-    ):
-        svc_cls.return_value.cut_range.return_value = CutRangeRippleApplied(
-            operation="ripple_delete",
-            affected_tracks=["host", "guest"],
-            clip_count=2,
-            timeline_duration_sec=12.5,
-            timeline_start=0.2,
-            timeline_end=0.4,
-            track_ids=[],
-            use_inaudible_opt=True,
-            span_count=1,
-            per_track_source={"host": [0.2, 0.4]},
-            join_quality={"verdict": "pass", "risk": 0.12},
-        )
+    payload = CutRangeRippleApplied(
+        operation="ripple_delete",
+        affected_tracks=["host", "guest"],
+        clip_count=2,
+        timeline_duration_sec=12.5,
+        timeline_start=0.2,
+        timeline_end=0.4,
+        track_ids=[],
+        use_inaudible_opt=True,
+        span_count=1,
+        per_track_source={"host": [0.2, 0.4]},
+        join_quality={"verdict": "pass", "risk": 0.12},
+    ).model_dump()
+    with patch(
+        "podcast_mcp.services.document_sync.submit_host_command_result", return_value=payload
+    ) as submit:
         result = runner.invoke(
             app,
             [
@@ -1280,24 +1277,23 @@ def test_edit_ripple_delete_default_prints_summary(minimal_project):
     assert result.stdout.strip() == (
         "Ripple-deleted: timeline now 12.50s, 2 track(s), join pass (risk 0.12)."
     )
+    assert submit.call_args.args[1] == "CutRange"
 
 
 def test_edit_move_by_query(minimal_project):
     project = _setup_edit_project(minimal_project)
-    with (
-        patch("podcast_mcp.cli.edit.EditService") as svc_cls,
-        patch("podcast_mcp.cli.edit.TimelineService", svc_cls),
-        patch("podcast_mcp.cli.edit.AnalysisService", svc_cls),
-    ):
-        svc_cls.return_value.move_by_text.return_value = MoveSegmentResult(
-            operation="move_segment",
-            affected_tracks=[],
-            clip_count=0,
-            timeline_duration_sec=1.0,
-            source_start=0.0,
-            source_end=1.0,
-            insert_at=2.0,
-        )
+    payload = MoveSegmentResult(
+        operation="move_segment",
+        affected_tracks=[],
+        clip_count=0,
+        timeline_duration_sec=1.0,
+        source_start=0.0,
+        source_end=1.0,
+        insert_at=2.0,
+    ).model_dump()
+    with patch(
+        "podcast_mcp.services.document_sync.submit_host_command_result", return_value=payload
+    ) as submit:
         result = runner.invoke(
             app,
             [
@@ -1313,6 +1309,7 @@ def test_edit_move_by_query(minimal_project):
         )
     assert result.exit_code == 0
     assert json.loads(result.stdout)["operation"] == "move_segment"
+    assert submit.call_args.args[1] == "MoveByText"
 
 
 def test_edit_suppress_bleed_bad_words_json(minimal_project):

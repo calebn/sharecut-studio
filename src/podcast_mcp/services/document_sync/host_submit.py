@@ -29,6 +29,8 @@ def submit_host_document_command(
     client_id: str = "mcp-agent",
     command_id: str | None = None,
     role: ClientRole = "agent",
+    range_policy: str = "propose",
+    include_snapshot: bool = True,
 ) -> dict[str, Any]:
     """Apply via DocumentSyncService so the GUI sees the same command log."""
     validated = validate_payload(command_type, payload)
@@ -45,7 +47,7 @@ def submit_host_document_command(
         if not command_id:
             raise CodedValueError("command_id must be nonempty", code="command_id_empty")
         cmd.command_id = command_id
-    return svc.submit(cmd)
+    return svc.submit(cmd, range_policy=range_policy, include_snapshot=include_snapshot)
 
 
 def host_command_result(reply: dict[str, Any]) -> dict[str, Any]:
@@ -60,11 +62,18 @@ def submit_host_command_result(
     *,
     client_id: str = "mcp-agent",
     role: ClientRole = "agent",
+    range_policy: str = "propose",
 ) -> dict[str, Any]:
     """Submit one host command and return the handler's own result."""
     return host_command_result(
         submit_host_document_command(
-            project_path, command_type, payload, client_id=client_id, role=role
+            project_path,
+            command_type,
+            payload,
+            client_id=client_id,
+            role=role,
+            range_policy=range_policy,
+            include_snapshot=False,
         )
     )
 

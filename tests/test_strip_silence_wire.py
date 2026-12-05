@@ -255,10 +255,10 @@ def test_the_tool_history_records_the_resolved_params(tmp_path):
     }
 
 
-def test_the_cli_journals_one_external_row_and_history_params(tmp_path):
+def test_the_cli_journals_one_typed_row_and_history_params(tmp_path):
     path = _path(tmp_path)
     assert _cli(path, "--speaker", "Host", "--min-duration", "0.4").exit_code == 0
-    assert _journal(path) == ["ExternalMutate"]
+    assert _journal(path) == ["StripSilence"]
     entries = _entries(path)
     assert [e["label"] for e in entries] == ["before strip silence", "after strip silence"]
     assert entries[1]["operation"] == "strip_silence"

@@ -54,6 +54,12 @@ from podcast_mcp.models.episode import (
 from podcast_mcp.models.feed import FieldValue, PinAuthor
 from podcast_mcp.segments.position import parse_placement, parse_position
 from podcast_mcp.services.document_sync.commands import ClientRole, DocumentCommand
+from podcast_mcp.services.document_sync.errors import (
+    CODED_PAYLOAD_TYPES as _CODED_PAYLOAD_TYPES,
+)
+from podcast_mcp.services.document_sync.errors import (
+    coded_payload_error as coded_payload_error,
+)
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.text import has_meaningful_text
 
@@ -1858,52 +1864,6 @@ PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
     get_args(member.model_fields["type"].annotation)[0]: member.model_fields["payload"].annotation
     for member in get_args(get_args(DocumentCommandBody)[0])
 }
-
-
-_CODED_PAYLOAD_TYPES = frozenset(
-    {
-        "SuppressBleed",
-        "SuppressLowAudibility",
-        "SetBleedAlignmentMode",
-        "FillRoomTone",
-        "ApplyEditPlan",
-        "ShortenWordGaps",
-        "StripSilence",
-        "ProposeTighten",
-        "AddComment",
-        "UpdateComment",
-        "ResolveComment",
-        "DeleteComment",
-        "AddReply",
-        "SetActionDone",
-        "AddAction",
-    }
-)
-
-
-def coded_payload_error(command_type: str, exc: ValidationError) -> CodedValueError:
-    errors = exc.errors(include_input=False, include_url=False, include_context=False)
-    if (
-        command_type == "SetBleedAlignmentMode"
-        and errors
-        and all(err["loc"] == ("mode",) for err in errors)
-    ):
-        return CodedValueError(
-            "alignment mode must be auto, manual, or declined", code="invalid_mode"
-        )
-    if (
-        command_type in ("AddComment", "UpdateComment", "AddReply")
-        and errors
-        and all(err["loc"] == ("body",) and err["type"] == "string_too_long" for err in errors)
-    ):
-        kind = "reply" if command_type == "AddReply" else "comment"
-        return CodedValueError(
-            f"{kind} body exceeds {COMMENT_BODY_MAX} characters", code="text_too_long"
-        )
-    problems = "; ".join(
-        f"{'.'.join(str(part) for part in err['loc']) or 'payload'}: {err['msg']}" for err in errors
-    )
-    return CodedValueError(f"{command_type}: {problems}", code="invalid_payload")
 
 
 def validate_payload(command_type: str, payload: dict[str, Any] | None) -> dict[str, Any]:

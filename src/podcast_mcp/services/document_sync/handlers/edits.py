@@ -8,7 +8,7 @@ from typing import Any
 
 from pydantic import TypeAdapter
 
-from podcast_mcp.edits.audio_check_override import mcp_host_override
+from podcast_mcp.edits.audio_check_override import active_override, mcp_host_override
 from podcast_mcp.edits.bleed_restore_targets import BleedRestoreTarget
 from podcast_mcp.edits.clip_fades import ClipFadeBaseline, ClipFadeEdit
 from podcast_mcp.edits.clip_gain import ClipGainBaseline
@@ -265,7 +265,8 @@ def stage_time_range_cut(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, A
 
 
 def stage_text_match_cut(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
-    EditService(ws).cut_text_match(
+    combined_before = ws.project.combined_transcript
+    cuts = EditService(ws).cut_text_match(
         str(p["query"]),
         track_id=p.get("track_id"),
         speaker=p.get("speaker"),
@@ -273,7 +274,9 @@ def stage_text_match_cut(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, A
         review_required=p.get("review_required") is not False,
         use_inaudible_opt=p.get("use_inaudible_opt"),
     )
-    return {"edits": [e.model_dump(exclude={"bound_pad"}) for e in ws.project.edit_decisions[-5:]]}
+    if not cuts and ws.project.combined_transcript == combined_before:
+        return {"edits": [], "unchanged": True}
+    return {"edits": [e.model_dump(exclude={"bound_pad"}) for e in cuts]}
 
 
 def stage_utterance_cut(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
@@ -515,9 +518,10 @@ def apply_edit_plan(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
 
 
 def shorten_word_gaps(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+    current = active_override()
     override = (
         nullcontext()
-        if p.get("_author") is not None
+        if p.get("_author") is not None or (current is not None and current.surface == "cli")
         else mcp_host_override(enabled=p["override_audio_checks"])
     )
     with override:
