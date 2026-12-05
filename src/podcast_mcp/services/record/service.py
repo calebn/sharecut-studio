@@ -7,7 +7,7 @@ import sqlite3
 import threading
 import time
 import weakref
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -57,7 +57,9 @@ from podcast_mcp.services.record.reducer import (
     apply_record_command,
     prepare_host_rejoin,
 )
+from podcast_mcp.services.record.service_results import RecordSnapshotWire
 from podcast_mcp.services.record.signal import fanout_record_signal
+from podcast_mcp.services.record.signal_results import RecordSignalEcho
 from podcast_mcp.services.record.state import (
     HOST_HEARTBEAT_STALE_MS,
     HOST_OFFLINE_PAUSE_MS,
@@ -411,11 +413,11 @@ def observer_view(event: dict[str, Any]) -> ObserverFrame | None:
 
 
 def filter_record_event_for_guest(
-    event: dict[str, Any],
+    event: Mapping[str, Any],
     *,
     participant_id: str,
     role: str,
-) -> dict[str, Any] | None:
+) -> Mapping[str, Any] | None:
     if event.get("type") == "Signal" and event.get("to") != participant_id:
         return None
     stripped = _strip_lease_keys(event)
@@ -456,7 +458,7 @@ def _filter_live_comments_for_guest(obj: Any, participant_id: str) -> Any:
     return obj
 
 
-def _strip_host_snapshot_keys(event: dict[str, Any]) -> dict[str, Any]:
+def _strip_host_snapshot_keys(event: Mapping[str, Any]) -> Mapping[str, Any]:
     """Drop what only the host needs from a snapshot: where the session lands."""
     snapshot = event.get("snapshot")
     if not isinstance(snapshot, dict):
@@ -506,7 +508,7 @@ def infer_host_offline_since(
 
 
 def _persist_host_offline_since(store: Any, since_wall_ms: int) -> None:
-    def mutator(raw: dict[str, Any]) -> dict[str, Any] | None:
+    def mutator(raw: dict[str, Any]) -> Mapping[str, Any] | None:
         snap = RecordSnapshot.model_validate(raw)
         if snap.state not in ("recording", "paused") or snap.host_offline_since_wall_ms is not None:
             return None
@@ -638,14 +640,14 @@ class RecordSessionService:
         with operation(workspace):
             return open_project(location)[1]
 
-    def _empty(self) -> dict[str, Any]:
+    def _empty(self) -> Mapping[str, Any]:
         return empty_record_snapshot(self.session_id).model_dump()
 
     def _model(self) -> RecordSnapshot:
         raw = self._store.get_snapshot() or self._empty()
         return RecordSnapshot.model_validate(raw)
 
-    def track_choices(self) -> dict[str, str]:
+    def track_choices(self) -> Mapping[str, str]:
         """The host's track choice per participant for this session (host-only)."""
         return dict(self._participants.track_choices(self.session_id))
 
@@ -714,7 +716,7 @@ class RecordSessionService:
         payload: dict[str, Any],
         role: RecordRole,
         capabilities: list[str] | None,
-    ) -> dict[str, Any]:
+    ) -> RecordSignalEcho:
         """Authorize and fan out a Signal against one room membership decision."""
         with operation(self._workspace), self._authority_lock:
             snap = self._model()
@@ -728,21 +730,19 @@ class RecordSessionService:
             roster_ids = {
                 target.participant_id for target in snap.participants if not target.removed
             }
-            return dict(
-                fanout_record_signal(
-                    self._hub_key,
-                    from_id=participant_id,
-                    payload=payload,
-                    role=role,
-                    capabilities=capabilities,
-                    roster_ids=roster_ids,
-                )
+            return fanout_record_signal(
+                self._hub_key,
+                from_id=participant_id,
+                payload=payload,
+                role=role,
+                capabilities=capabilities,
+                roster_ids=roster_ids,
             )
 
     def upload_consented(self, participant_id: str, *, take_index: int | None) -> bool:
         return guest_upload_consented(self._model(), participant_id, take_index=take_index)
 
-    def snapshot(self) -> dict[str, Any]:
+    def snapshot(self) -> RecordSnapshotWire:
         snap = self._model()
         now_ns = time.time_ns()
         now_ms = now_ns // 1_000_000
@@ -858,7 +858,7 @@ class RecordSessionService:
         capabilities: list[str] | None = None,
         client_seq: int | None = None,
         watching_connection_id: str | None = None,
-    ) -> tuple[dict[str, Any], dict[str, Any]]:
+    ) -> tuple[Mapping[str, Any], Mapping[str, Any]]:
         with operation(self._workspace), self._authority_lock:
             return self._join_locked(
                 watching_connection_id=watching_connection_id,
@@ -886,7 +886,7 @@ class RecordSessionService:
         capabilities: list[str] | None,
         client_seq: int | None,
         watching_connection_id: str | None = None,
-    ) -> tuple[dict[str, Any], dict[str, Any]]:
+    ) -> tuple[Mapping[str, Any], Mapping[str, Any]]:
         """Keep lease validation and Join atomic with host removal.
 
         ``watching_connection_id`` is the looking-in socket that is joining: it leaves the
@@ -974,7 +974,7 @@ class RecordSessionService:
         capabilities: list[str] | None = None,
         connection_id: str | None = None,
         host_offline_since: int | None = None,
-    ) -> dict[str, Any]:
+    ) -> RecordSnapshotWire:
         with operation(self._workspace), self._authority_lock:
             return self._submit_locked(
                 cmd,
@@ -992,7 +992,7 @@ class RecordSessionService:
         capabilities: list[str] | None,
         connection_id: str | None,
         host_offline_since: int | None,
-    ) -> dict[str, Any]:
+    ) -> RecordSnapshotWire:
         """Keep authorization, append, side effects, and removal in one room decision."""
         caps = list(capabilities or [])
         if cmd.role == "host" and not caps:
@@ -1023,7 +1023,7 @@ class RecordSessionService:
         stored_payload.pop("lease", None)
         hub = self._hub_key
 
-        def apply_fn(snap_dict: dict[str, Any], row: dict[str, Any]) -> dict[str, Any]:
+        def apply_fn(snap_dict: dict[str, Any], row: dict[str, Any]) -> Mapping[str, Any]:
             if cmd.type == "Leave" and connection_id is not None:
                 with _CONN_LOCK:
                     if cmd.participant_id == HOST_PARTICIPANT_ID:
@@ -1186,7 +1186,7 @@ def route_record_ws_message(
     seq: int,
     capabilities: list[str] | None = None,
     connection_id: str | None = None,
-) -> tuple[dict[str, Any], int]:
+) -> tuple[Mapping[str, Any], int]:
     """Dispatch one inbound ``{type: Record}`` frame (commands persist; Signal does not)."""
     if msg.get("type") != "Record":
         raise CodedValueError("join_first", code="invalid_record_request")
@@ -1232,7 +1232,7 @@ def apply_record_ws_message(
     seq: int,
     capabilities: list[str] | None = None,
     connection_id: str | None = None,
-) -> tuple[dict[str, Any], int]:
+) -> tuple[Mapping[str, Any], int]:
     """Handle one inbound ``{type: Record}`` frame. Returns (echo, next_seq)."""
     if msg.get("type") != "Record":
         raise CodedValueError("join_first", code="invalid_record_request")

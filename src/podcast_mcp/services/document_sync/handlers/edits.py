@@ -53,7 +53,7 @@ def approve_edits(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
         unsure_out=unsure_held if skip_unsure else None,
     )
     if isinstance(outcome, CutSpeechConfirmation):
-        confirmation = outcome.result("approve_edits")
+        confirmation: dict[str, Any] = dict(outcome.result("approve_edits"))
         if report:
             confirmation["unknown_ids"] = unknown_ids
         return confirmation

@@ -653,7 +653,7 @@ class RecordLandingService:
         ):
             yield
 
-    def _snapshot_and_choices(self) -> tuple[RecordSnapshot, dict[str, str]]:
+    def _snapshot_and_choices(self) -> tuple[RecordSnapshot, Mapping[str, str]]:
         from podcast_mcp.services.record.sessions import load_session_recovery_state
 
         recovered = load_session_recovery_state(self.workspace.project, self.session_id)
@@ -1786,7 +1786,7 @@ class RecordLandingService:
 
     def _contest_inputs(
         self, extra_tombstoned: set[int] | None = None
-    ) -> tuple[list[ParticipantState], dict[str, str], set[str]]:
+    ) -> tuple[list[ParticipantState], Mapping[str, str], set[str]]:
         """The people, host choices and recorded people that decide who still wants a track.
 
         Read before the project lock is taken: the room's database is not the project's.
@@ -1812,7 +1812,7 @@ class RecordLandingService:
         self,
         project: EpisodeProject,
         people: list[ParticipantState],
-        choices: dict[str, str],
+        choices: Mapping[str, str],
         recorded: set[str],
         release: Collection[str] = (),
     ) -> set[str]:
