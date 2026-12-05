@@ -298,10 +298,14 @@ def frozen_guest_event(event: Mapping[str, Any]) -> Mapping[str, Any]:
     """A live document event reduced for a frozen guest (WS pump).
 
     The live ``project``, ``patch`` and ``delta`` (and the guest delta beside them) are
-    dropped whole; sequence, comments and head bookkeeping stay.
+    dropped whole; sequence, comments and head bookkeeping stay. When a delta event
+    carried live comment changes in ``_frozen_snapshot``, promote that comments view so
+    pinned/frozen guests still receive live comments without any timeline delta.
     """
-    out = {k: v for k, v in event.items() if k != "_guest_snapshot"}
-    snap = out.get("snapshot")
+    out = {k: v for k, v in event.items() if k not in ("_guest_snapshot", "_frozen_snapshot")}
+    snap = event.get("_frozen_snapshot")
+    if not isinstance(snap, dict):
+        snap = out.get("snapshot")
     if isinstance(snap, dict):
         out["snapshot"] = {k: snap[k] for k in _EVENT_SNAPSHOT_KEYS if k in snap}
     return out

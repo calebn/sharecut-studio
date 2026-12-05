@@ -500,6 +500,55 @@ def test_follow_latest_guest_comment_during_variant_export(prepared, monkeypatch
     assert download.content == b"encoded variant"
 
 
+def test_host_comment_during_variant_export_succeeds(prepared, monkeypatch):
+    ws, engine, _ = prepared
+    _seed_canonical_outputs(ws)
+    ws = ProjectWorkspace.open(ws.path)
+    generation_head = ws.project.history.edit_head_id()
+    export_audio = engine.export_audio
+    encoded = threading.Event()
+    resume = threading.Event()
+
+    def encode(*args, **kwargs):
+        export_audio(*args, **kwargs)
+        encoded.set()
+        assert resume.wait(5)
+
+    monkeypatch.setattr(engine, "export_audio", encode)
+    client = TestClient(create_app(), client=("127.0.0.1", 61234))
+    job_id = start(client, ws.path, target="podcast", formats=[{"ext": "mp3"}])
+    try:
+        assert encoded.wait(5)
+        response = client.post(
+            "/api/document/command",
+            params={"path": str(ws.path)},
+            json={
+                "type": "AddComment",
+                "payload": {
+                    "body": "Host note during export",
+                    "author": "Host",
+                    "timeline_start": 0,
+                },
+                "client_id": "export-host-test",
+                "role": "viewer",
+                "client_seq": 1,
+            },
+        )
+        assert response.status_code == 200, response.text
+        comment_id = response.json()["command"]["payload"]["result"]["id"]
+        edited = ProjectWorkspace.open(ws.path)
+        current_head = edited.project.history.edit_head_id()
+        assert current_head != generation_head
+    finally:
+        resume.set()
+
+    job = done(client, ws.path, job_id)
+    assert job["status"] == "ok", job["error"]
+    assert job["result"]["edit_head_id"] == current_head
+    saved = ProjectWorkspace.open(ws.path)
+    assert any(comment.id == comment_id for comment in saved.project.comments)
+
+
 def test_missing_encoder_output_is_a_coded_refusal(sample_wav, tmp_path, monkeypatch):
     project = EpisodeProject.create("test_episode", str(tmp_path / "isolated audit media folder"))
     project.ensure_dirs()

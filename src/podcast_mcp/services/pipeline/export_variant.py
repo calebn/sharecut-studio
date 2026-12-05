@@ -630,7 +630,7 @@ def _project_state_without_comment_changes(project: EpisodeProject) -> Mapping[s
             exclude={
                 "history": True,
                 "review": {"comments"},
-                "document_sync": {"guest_post_receipts"},
+                "document_sync": {"guest_post_receipts", "last_command"},
             },
         )
     )

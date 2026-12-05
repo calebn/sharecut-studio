@@ -215,9 +215,18 @@ def test_guest_delta_is_diffed_after_sanitization_and_host_variant_is_private(mi
     assert history["edit_head_id"] == host_history["edit_head_id"] == result["history_head_id"]
     assert history["head_id"] == history["edit_head_id"] != old_head
     assert "_guest_snapshot" not in guest
+    assert "_frozen_snapshot" not in guest
     assert "_guest_snapshot" not in host_document_event(event)
+    assert "_frozen_snapshot" not in host_document_event(event)
     assert str(minimal_project.parent) not in json.dumps(guest)
     assert sanitize_guest_document_event(host_document_event(event))["snapshot"]["resync"] is True
+    from podcast_mcp.services.collaboration.frozen_view import frozen_guest_event
+
+    frozen = sanitize_guest_document_event(frozen_guest_event(event))
+    assert "_frozen_snapshot" not in frozen
+    assert "delta" not in frozen["snapshot"] and "patch" not in frozen["snapshot"]
+    assert frozen["snapshot"]["state_token"] == guest["snapshot"]["state_token"]
+    assert [c["body"] for c in frozen["snapshot"]["comments"]] == ["comment 1"]
 
 
 def test_undo_and_external_mutations_remain_replacements(minimal_project):

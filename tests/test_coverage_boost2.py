@@ -20,7 +20,7 @@ from podcast_mcp.services.document import CommentService
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.service import (
     DocumentSyncService,
-    notify_comments_changed,
+    notify_document_changed,
 )
 from podcast_mcp.services.media.speaker import SpeakerService
 
@@ -323,12 +323,12 @@ def test_document_sync_apply_paths(minimal_project):
     last_id = snap["comments"][-1]["id"]
     svc._apply(_cmd("DeleteComment", {"comment_id": last_id}))
 
-    notify_comments_changed(minimal_project)
+    notify_document_changed(minimal_project)
     with patch(
         "podcast_mcp.services.document_sync.service.DocumentSyncService.open",
         side_effect=OSError("nope"),
     ):
-        notify_comments_changed(minimal_project)
+        notify_document_changed(minimal_project)
 
 
 def test_mcp_speaker_tools(minimal_project):

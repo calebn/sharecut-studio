@@ -39,7 +39,7 @@ See [episode-format-v2.md](episode-format-v2.md) § Review comments.
 
 ## Comment MCP tools
 
-Every tool here except `list_comments_tool` and `get_comment_tool` writes the project through the central document dispatcher (`submit_host_command_result` / `dispatcher` write grant), and so does every `podcast comment` command except `list` and `get`, so every CLI and MCP comment mutation is journaled in `DocumentSyncService` for live Studio sync. Host comment routes and guest share comment functions still run under the `legacy_comment` write grant.
+Every comment write surface — MCP tools (except read-only `list_comments_tool` and `get_comment_tool`), `podcast comment` CLI commands (except `list` and `get`), host REST `/api/comments*` routes (`submit_host_command_result`), and guest share REST/MCP comment endpoints (`submit_guest_comment_command`) — writes the project through the central document dispatcher (`dispatcher` write grant), so every comment mutation is journaled as a typed command row in `DocumentSyncService` for live Studio sync.
 
 | Tool | Purpose |
 |------|---------|

@@ -1,4 +1,4 @@
-"""Review share orchestration - coolname tokens + CommentService for guests."""
+"""Review share orchestration - coolname tokens and guest comment/document actions."""
 
 from __future__ import annotations
 
@@ -85,19 +85,15 @@ from podcast_mcp.services.collaboration.share_registry import (
     share_is_usable,
     utc_now,
 )
-from podcast_mcp.services.document import (
-    CommentReplyResult,
-    CommentService,
-    WaveformSnapWindow,
-    run_comment_mutation_with_file_revisions,
-)
+from podcast_mcp.services.document import WaveformSnapWindow
 from podcast_mcp.services.document_sync import (
+    TrustedCommandContext,
     ViewProjection,
     document_command_types_for_caps,
     document_poll_meta,
     edit_commands_allowed,
-    notify_comments_changed,
     parse_view_projection,
+    submit_guest_comment_command,
 )
 from podcast_mcp.services.media import (
     UploadChunkDone,
@@ -1643,6 +1639,7 @@ def sanitize_guest_document_event(
     """
     out = dict(event)
     owners = out.pop("_history_owners", None)
+    out.pop("_frozen_snapshot", None)
     guest_snapshot = out.pop("_guest_snapshot", None)
     if guest_snapshot is not None:
         out["snapshot"] = guest_snapshot
@@ -2692,43 +2689,33 @@ def share_add_comment(
     track_ids: list[str] | None = None,
     comment_id: str | None = None,
 ) -> dict[str, Any]:
-    from podcast_mcp.models.episode import RangeInterval
-
     row, ws = open_share_workspace(token)
     if not has_capability(row.get("capabilities"), "comment"):
         raise CodedPermissionError(
             "share does not allow comments", code="share_capability_required"
         )
     stored_id = guest_post_id(row, comment_id)
-    who = guest_display_name(author)
-    created = True
-
-    def add() -> Any:
-        nonlocal created
-        if stored_id is not None:
-            prior = next((c for c in ws.project.comments if c.id == stored_id), None)
-            if prior is not None and prior.author == who:
-                created = False
-                return prior
-            if f"comment:{stored_id}" in ws.project.document_sync.guest_post_receipts:
-                raise CodedValueError("This comment was already posted", code="comment_exists")
-        return CommentService(ws).add(
-            body=body,
-            author=who,
-            timeline_start=timeline_start,
-            timeline_end=timeline_end,
-            timeline_spans=[RangeInterval.model_validate(r) for r in timeline_spans or []],
-            edit_decision_id=edit_decision_id,
-            track_ids=track_ids,
-            comment_id=stored_id,
-            review_version_id=row["review_version_id"],
-            record_guest_receipt=stored_id is not None,
+    return dict(
+        submit_guest_comment_command(
+            ws,
+            str(row["id"]),
+            "AddComment",
+            {
+                "body": body,
+                "author": guest_display_name(author),
+                "timeline_start": timeline_start,
+                "timeline_end": timeline_end,
+                "timeline_spans": timeline_spans,
+                "edit_decision_id": edit_decision_id,
+                "track_ids": track_ids,
+            },
+            trusted_context=TrustedCommandContext(
+                comment_id=stored_id,
+                review_version_id=row["review_version_id"],
+                record_guest_receipt=stored_id is not None,
+            ),
         )
-
-    comment, file_revisions = run_comment_mutation_with_file_revisions(ws, add)
-    if created:
-        notify_comments_changed(ws.path, role="guest", file_revisions=file_revisions)
-    return comment.model_dump()
+    )
 
 
 def share_add_reply(
@@ -2745,34 +2732,22 @@ def share_add_reply(
     if comment_id.startswith("g-") and _CLIENT_POST_ID_RE.fullmatch(comment_id[2:]):
         comment_id = f"g-{row['id']}-{comment_id[2:]}"
     stored_id = guest_post_id(row, reply_id)
-    who = guest_display_name(author)
-    created = True
-
-    def add() -> Any:
-        nonlocal created
-        if stored_id is not None:
-            for parent in ws.project.comments:
-                prior = next((r for r in parent.replies if r.id == stored_id), None)
-                if prior is None:
-                    continue
-                if prior.author != who or parent.id != comment_id:
-                    raise CodedValueError("reply id already exists", code="comment_exists")
-                created = False
-                return CommentReplyResult(comment_id=comment_id, reply=prior)
-            if f"reply:{stored_id}" in ws.project.document_sync.guest_post_receipts:
-                raise CodedValueError("This reply was already posted", code="comment_exists")
-        return CommentService(ws).add_reply(
-            comment_id,
-            body=body,
-            author=who,
-            reply_id=stored_id,
-            record_guest_receipt=stored_id is not None,
+    return dict(
+        submit_guest_comment_command(
+            ws,
+            str(row["id"]),
+            "AddReply",
+            {
+                "comment_id": comment_id,
+                "body": body,
+                "author": guest_display_name(author),
+            },
+            trusted_context=TrustedCommandContext(
+                reply_id=stored_id,
+                record_guest_receipt=stored_id is not None,
+            ),
         )
-
-    result, file_revisions = run_comment_mutation_with_file_revisions(ws, add)
-    if created:
-        notify_comments_changed(ws.path, role="guest", file_revisions=file_revisions)
-    return result.model_dump()
+    )
 
 
 def share_set_action_done(
@@ -2791,17 +2766,19 @@ def share_set_action_done(
         raise CodedPermissionError(
             "share does not allow action items", code="share_capability_required"
         )
-    result, file_revisions = run_comment_mutation_with_file_revisions(
-        ws,
-        lambda: CommentService(ws).set_action_done(
-            comment_id,
-            action_id,
-            done=done,
-            by=guest_display_name(by),
-        ),
+    return dict(
+        submit_guest_comment_command(
+            ws,
+            str(row["id"]),
+            "SetActionDone",
+            {
+                "comment_id": comment_id,
+                "action_id": action_id,
+                "done": done,
+                "by": guest_display_name(by),
+            },
+        )
     )
-    notify_comments_changed(ws.path, role="guest", file_revisions=file_revisions)
-    return result.model_dump()
 
 
 def share_allows_mcp(token: str) -> bool:

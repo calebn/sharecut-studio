@@ -952,15 +952,19 @@ def bare_uvicorn_loggers() -> Iterator[None]:
 
 @pytest.fixture
 def save_comment() -> Callable[[Path], None]:
-    """Save a comment the way the remote-MCP share path does (``CommentService.add``)."""
-    from podcast_mcp.services.document import CommentService
-    from podcast_mcp.services.document.comment import run_comment_mutation_with_file_revisions
+    """Save a comment the way the guest share path does (``AddComment`` as guest)."""
+    from podcast_mcp.services.document_sync import DocumentCommand, DocumentSyncService
 
     def save(project_path: Path) -> None:
-        external = ProjectWorkspace.open(project_path)
-        run_comment_mutation_with_file_revisions(
-            external,
-            lambda: CommentService(external).add(body="note", author="guest", timeline_start=1.0),
+        DocumentSyncService.open(project_path).submit(
+            DocumentCommand(
+                type="AddComment",
+                payload={"body": "note", "author": "guest", "timeline_start": 1.0},
+                client_id="guest:share",
+                role="guest",
+                client_seq=None,
+            ),
+            include_snapshot=False,
         )
 
     return save
