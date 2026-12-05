@@ -47,6 +47,13 @@ if TYPE_CHECKING:
         is_own_presence_echo,
     )
     from podcast_mcp.services.session_sync.presence_fanout import drain_presence_fanout
+    from podcast_mcp.services.session_sync.schema import (
+        AuditOutcome,
+        CommandAudit,
+        CommandAuditWire,
+        ensure_commands_audit_columns,
+        write_command_audit,
+    )
     from podcast_mcp.services.session_sync.service import (
         SessionSyncService,
         best_effort_meta,
@@ -69,9 +76,12 @@ if TYPE_CHECKING:
 __all__ = [
     "GUEST_CLIENT_ID_PREFIX",
     "ROSTER_REQUEST",
+    "AuditOutcome",
     "AuthzDecision",
     "ClientRole",
     "ClientSequenceConflictError",
+    "CommandAudit",
+    "CommandAuditWire",
     "HostCredential",
     "SessionSyncService",
     "StoreCachePin",
@@ -91,6 +101,7 @@ __all__ = [
     "drain_presence_fanout",
     "drop_cached_stores_for_tests",
     "drop_cached_stores_under",
+    "ensure_commands_audit_columns",
     "ensure_non_loopback_session_auth",
     "get_hub",
     "guest_display_name",
@@ -118,12 +129,16 @@ __all__ = [
     "wire_full_snapshot",
     "wire_session_event",
     "wire_snapshot",
+    "write_command_audit",
 ]
 
 _MODULE_BY_NAME = {
     "AuthzDecision": "authz",
+    "AuditOutcome": "schema",
     "ClientRole": "authz",
     "ClientSequenceConflictError": "log",
+    "CommandAudit": "schema",
+    "CommandAuditWire": "schema",
     "HostCredential": "authz",
     "GUEST_CLIENT_ID_PREFIX": "commands",
     "ROSTER_REQUEST": "presence_delta",
@@ -145,6 +160,7 @@ _MODULE_BY_NAME = {
     "drain_presence_fanout": "presence_fanout",
     "drop_cached_stores_for_tests": "log",
     "drop_cached_stores_under": "log",
+    "ensure_commands_audit_columns": "schema",
     "open_store_operation": "log",
     "pin_cached_stores": "log",
     "register_workspace_store": "log",
@@ -172,6 +188,7 @@ _MODULE_BY_NAME = {
     "wire_snapshot": "snapshot",
     "wire_full_snapshot": "snapshot",
     "wire_session_event": "service",
+    "write_command_audit": "schema",
 }
 
 

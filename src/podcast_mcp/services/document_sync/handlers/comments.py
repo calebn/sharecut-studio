@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
+from podcast_mcp.models import EpisodeProject, TimelineComment
 from podcast_mcp.models.episode import RangeInterval
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import CommentService
+from podcast_mcp.services.document import CommentReplyResult, CommentService
+from podcast_mcp.services.document_sync.commands import DocumentCommand, TrustedCommandContext
+from podcast_mcp.util.coded_error import CodedValueError
 
 
 def add_comment(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
@@ -88,3 +91,58 @@ def set_action_done(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
 
 def add_action(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     return CommentService(ws).add_action(p["comment_id"], p["text"]).model_dump()
+
+
+def attach_guest_comment_context(
+    command_type: str,
+    payload: dict[str, Any],
+    trusted_context: TrustedCommandContext,
+) -> None:
+    if command_type == "AddComment":
+        if trusted_context.comment_id is not None:
+            payload["_comment_id"] = trusted_context.comment_id
+        if trusted_context.review_version_id is not None:
+            payload["_review_version_id"] = trusted_context.review_version_id
+        if trusted_context.record_guest_receipt:
+            payload["_record_guest_receipt"] = True
+    elif command_type == "AddReply":
+        if trusted_context.reply_id is not None:
+            payload["_reply_id"] = trusted_context.reply_id
+        if trusted_context.record_guest_receipt:
+            payload["_record_guest_receipt"] = True
+
+
+def guest_comment_repeat(
+    project: EpisodeProject,
+    command: DocumentCommand,
+    trusted_context: TrustedCommandContext,
+) -> TimelineComment | CommentReplyResult | None:
+    """Resolve an idempotent guest comment/reply retry under the project lock.
+
+    Returns the existing comment/reply when the same author repeats an active retry key,
+    raises ``comment_exists`` when another author/parent collides or when a receipt shows
+    the key was already posted and later deleted/undone, and returns ``None`` for a new post.
+    """
+    if command.type == "AddComment" and trusted_context.comment_id is not None:
+        stored_id = trusted_context.comment_id
+        prior = next((c for c in project.comments if c.id == stored_id), None)
+        if prior is not None:
+            if prior.author != command.payload["author"]:
+                raise CodedValueError("comment id already exists", code="comment_exists")
+            return prior
+        if f"comment:{stored_id}" in project.document_sync.guest_post_receipts:
+            raise CodedValueError("This comment was already posted", code="comment_exists")
+    elif command.type == "AddReply" and trusted_context.reply_id is not None:
+        stored_id = trusted_context.reply_id
+        comment_id = command.payload["comment_id"]
+        who = command.payload["author"]
+        for parent in project.comments:
+            prior_reply = next((r for r in parent.replies if r.id == stored_id), None)
+            if prior_reply is None:
+                continue
+            if prior_reply.author != who or parent.id != comment_id:
+                raise CodedValueError("reply id already exists", code="comment_exists")
+            return CommentReplyResult(comment_id=comment_id, reply=prior_reply)
+        if f"reply:{stored_id}" in project.document_sync.guest_post_receipts:
+            raise CodedValueError("This reply was already posted", code="comment_exists")
+    return None

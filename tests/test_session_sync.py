@@ -11,8 +11,9 @@ import sys
 import weakref
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from pathlib import Path
 from threading import Event, get_ident
-from typing import Literal
+from typing import Any, Literal
 
 import pytest
 
@@ -2934,3 +2935,155 @@ def test_presence_transport_rate_allows_4x_and_rejects_beyond() -> None:
     for rate, expected in ((0.5, True), (2, True), (4.0, True), (4.5, False), (0.25, False)):
         transport = {"playing": True, "playhead_sec": 3, "rate": rate}
         assert (normalize_presence_meta({"transport": transport}) is not None) == expected, rate
+
+
+def _create_legacy_commands_db(db_path: Path, *, prefix: str = "") -> None:
+    with closing(sqlite3.connect(db_path)) as conn:
+        conn.executescript(
+            f"""
+            CREATE TABLE {prefix}commands (
+              server_seq INTEGER PRIMARY KEY AUTOINCREMENT,
+              command_id TEXT NOT NULL UNIQUE,
+              client_id TEXT NOT NULL,
+              client_seq INTEGER NOT NULL,
+              role TEXT NOT NULL,
+              type TEXT NOT NULL,
+              payload TEXT NOT NULL,
+              causation_id TEXT,
+              ts_ns INTEGER NOT NULL,
+              UNIQUE (client_id, client_seq)
+            );
+            CREATE TABLE {prefix}snapshot (
+              id INTEGER PRIMARY KEY CHECK (id = 1),
+              server_seq INTEGER NOT NULL DEFAULT 0,
+              data TEXT NOT NULL,
+              updated_at_ns INTEGER NOT NULL
+            );
+            CREATE TABLE {prefix}clients (
+              client_id TEXT PRIMARY KEY,
+              role TEXT NOT NULL,
+              label TEXT,
+              acked_server_seq INTEGER NOT NULL DEFAULT 0,
+              last_seen_ns INTEGER NOT NULL,
+              playhead_sec REAL,
+              meta TEXT
+            );
+            """
+        )
+        conn.execute(
+            f"INSERT INTO {prefix}commands (command_id, client_id, client_seq, role, type, "
+            "payload, causation_id, ts_ns) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            ("legacy-1", "c1", 1, "agent", "SetPlayhead", '{"sec":1.0}', None, 12345),
+        )
+        conn.commit()
+
+
+@pytest.mark.parametrize("prefix", ["", "record_"])
+@pytest.mark.parametrize("create", [True, False])
+def test_sync_store_migrates_legacy_commands_table_and_preserves_unaudited_row_shape(
+    tmp_path: Path, prefix: str, create: bool
+) -> None:
+    from podcast_mcp.services.session_sync.schema import (
+        AUDIT_COLUMNS,
+        CommandAudit,
+        ensure_commands_audit_columns,
+        write_command_audit,
+    )
+
+    db_path = tmp_path / f"{prefix or 'main'}_{'create' if create else 'existing'}.db"
+    _create_legacy_commands_db(db_path, prefix=prefix)
+
+    store = SyncStore(db_path, table_prefix=prefix, create=create)
+    try:
+        cols = {
+            row[1] for row in store._conn.execute(f"PRAGMA table_info({prefix}commands)").fetchall()
+        }
+        assert set(AUDIT_COLUMNS) <= cols
+
+        legacy_row = store.command_at(1)
+        assert legacy_row is not None
+        assert set(legacy_row.keys()) == {
+            "server_seq",
+            "command_id",
+            "client_id",
+            "client_seq",
+            "role",
+            "type",
+            "payload",
+            "causation_id",
+            "ts_ns",
+        }
+        assert "audit" not in legacy_row
+        assert store.audit_at(1) is None
+
+        # Re-running migration is idempotent and empty-DB migration is a safe no-op.
+        ensure_commands_audit_columns(store._conn, prefix)
+
+        audit = CommandAudit(
+            actor_kind="agent",
+            actor_author="bot",
+            outcome="applied",
+            file_before={"mtime_ns": 100, "size": 50},
+            file_after={"mtime_ns": 200, "size": 75},
+        )
+        row, _snap, idempotent = store.append_and_apply(
+            command_id="audited-2",
+            client_id="c1",
+            client_seq=2,
+            role="agent",
+            type="SetPlayhead",
+            payload={"sec": 2.0},
+            causation_id=None,
+            apply_fn=lambda _s, r: {"server_seq": r["server_seq"]},
+            empty_snap_fn=lambda: {"server_seq": 0},
+            side_effect_fn=lambda conn, r: write_command_audit(
+                conn, store.table_prefix, int(r["server_seq"]), audit
+            ),
+        )
+        assert not idempotent
+        seq = int(row["server_seq"])
+        assert store.audit_at(seq) == audit
+        loaded = store.command_at(seq)
+        assert loaded is not None
+        assert loaded["audit"] == audit.to_wire()
+        assert store.find_by_command_id("audited-2") == loaded
+        assert store.find_by_client_seq("c1", 2) == loaded
+        assert store.commands_after(1) == [loaded]
+    finally:
+        store.close()
+
+
+def test_ensure_commands_audit_columns_noop_on_empty_db(tmp_path: Path) -> None:
+    from podcast_mcp.services.session_sync.schema import ensure_commands_audit_columns
+
+    db_path = tmp_path / "empty.db"
+    with closing(sqlite3.connect(db_path)) as conn:
+        ensure_commands_audit_columns(conn, "")
+        ensure_commands_audit_columns(conn, "record_")
+        assert conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall() == []
+
+
+def test_sync_store_rolls_back_command_when_audit_side_effect_fails(tmp_path: Path) -> None:
+    store = SyncStore(tmp_path / "rollback.db")
+    try:
+
+        def fail_side_effect(_conn: sqlite3.Connection, _row: dict[str, Any]) -> None:
+            raise RuntimeError("audit write boom")
+
+        with pytest.raises(RuntimeError, match="audit write boom"):
+            store.append_and_apply(
+                command_id="rolled-back",
+                client_id="c1",
+                client_seq=1,
+                role="agent",
+                type="SetPlayhead",
+                payload={"sec": 1.0},
+                causation_id=None,
+                apply_fn=lambda _s, r: {"server_seq": r["server_seq"]},
+                empty_snap_fn=lambda: {"server_seq": 0},
+                side_effect_fn=fail_side_effect,
+            )
+        assert store.find_by_command_id("rolled-back") is None
+        assert store.get_snapshot() is None
+    finally:
+        store.close()
