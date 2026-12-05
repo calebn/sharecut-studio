@@ -79,8 +79,16 @@ def test_the_options_are_threads_and_quiet_logging_only_when_asked() -> None:
     OnnxModel("a.onnx", threads=3, quiet=True)
     OnnxModel("b.onnx")
     first, second = (b["opts"] for b in _Session.built)
-    assert first.intra_op_num_threads == 3 and first.log_severity_level == 3
-    assert not hasattr(second, "intra_op_num_threads") and not hasattr(second, "log_severity_level")
+    assert (
+        first.intra_op_num_threads == 3
+        and first.inter_op_num_threads == 1
+        and first.log_severity_level == 3
+    )
+    assert (
+        not hasattr(second, "intra_op_num_threads")
+        and not hasattr(second, "inter_op_num_threads")
+        and not hasattr(second, "log_severity_level")
+    )
 
 
 def test_an_accelerated_model_tries_the_best_provider_with_the_cpu_last() -> None:

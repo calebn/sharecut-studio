@@ -124,6 +124,7 @@ class OnnxModel:
         options = ort.SessionOptions()
         if self._threads is not None:
             options.intra_op_num_threads = self._threads
+            options.inter_op_num_threads = 1
         if self._quiet:
             options.log_severity_level = 3
         return ort.InferenceSession(self.path, sess_options=options, providers=list(order))

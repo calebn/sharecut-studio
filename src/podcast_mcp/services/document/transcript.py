@@ -228,7 +228,8 @@ class TranscriptService(WorkspaceService):
         # that verifies and loads, before any transcript changes.
         self._engine.options.forced_alignment.require()
         if self._engine.options.forced_alignment.requested is True:
-            self._engine.load_word_aligner()
+            job_count = 1 if track_id else len(dialogue_transcribe_jobs(self.ws.project))
+            self._engine.load_word_aligner(job_count=job_count)
 
         def mutate(p) -> list[str]:
             jobs = [track_transcribe_job(p, track_id)] if track_id else dialogue_transcribe_jobs(p)

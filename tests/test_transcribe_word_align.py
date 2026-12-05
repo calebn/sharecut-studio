@@ -613,3 +613,20 @@ def test_alignment_finishing_after_asr_eviction_keeps_result_without_orphan_cach
     assert engine.forced_alignment_jobs[0]["status"] == "aligned"
     assert len(list(project.transcripts_dir().glob("host_*_*.json"))) == 2
     assert not list(project.transcripts_dir().glob("*.word_align_*.json"))
+
+
+def test_load_word_aligner_budgets_threads_by_cpu_budget_and_cpu_threads(monkeypatch):
+    from podcast_mcp.engines import transcribe_pool
+
+    seen: list[int | None] = []
+    monkeypatch.setattr(
+        "podcast_mcp.engines.word_align.WordAligner.load",
+        classmethod(lambda cls, *, threads=None, **k: seen.append(threads) or object()),
+    )
+    monkeypatch.setattr(transcribe_pool, "cpu_budget", lambda: 2)
+    TranscriptionEngine(device="cpu", defaults=load_defaults()).load_word_aligner()
+    assert seen == [2]
+
+    monkeypatch.setattr(transcribe_pool, "cpu_budget", lambda: 16)
+    TranscriptionEngine(device="cpu", defaults=load_defaults(), cpu_threads=2).load_word_aligner()
+    assert seen[-1] == 2

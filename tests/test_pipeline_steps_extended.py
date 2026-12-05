@@ -2414,3 +2414,39 @@ def test_transcribe_tracks_without_looped_words_says_nothing_of_them(
     assert "looped word" not in summary
     data = json.loads((proj.artifacts_dir() / "transcript_timing.json").read_text("utf-8"))
     assert data["asr_loops"] == []
+
+
+def test_transcribe_tracks_preload_passes_planned_job_count_to_word_aligner(
+    minimal_project, sample_wav, tmp_workspace, aligner_installed
+):
+    import copy
+
+    from podcast_mcp.models import MediaAsset, Track, TrackRole, Transcript
+
+    proj = _dialogue_project(minimal_project, sample_wav, tmp_workspace)
+    guest_wav = tmp_workspace / "raw" / "guest.wav"
+    guest_wav.write_bytes(sample_wav.read_bytes())
+    proj.tracks.append(
+        Track(
+            id="guest",
+            label="Guest",
+            role=TrackRole.DIALOGUE,
+            speaker="Guest",
+            media=MediaAsset(path="raw/guest.wav"),
+        )
+    )
+    defaults = copy.deepcopy(load_defaults())
+    defaults["transcribe"]["forced_alignment"]["enabled"] = True
+
+    with patch("podcast_mcp.pipeline.steps.TranscriptionEngine") as eng_cls:
+        eng = eng_cls.return_value
+        eng.transcribe_all_dialogue.return_value = [
+            Transcript(track_id="host", words=[]),
+            Transcript(track_id="guest", words=[]),
+        ]
+        eng.asr_loop_drops = []
+        eng.forced_alignment_jobs = []
+        eng.silence_filter_skipped = []
+        steps.transcribe_tracks(proj, defaults)
+
+    eng.load_word_aligner.assert_called_once_with(job_count=2)

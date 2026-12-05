@@ -14,6 +14,7 @@ from podcast_mcp.engines.transcribe import TRANSCRIBE_CANCELLED, TranscribeJob, 
 from podcast_mcp.engines.transcribe_pool import (
     DEFAULT_WORKER_RAM_BYTES,
     WORKER_CPU_THREADS,
+    aligner_cpu_threads,
     transcribe_worker_count,
 )
 from podcast_mcp.models import EpisodeProject, Transcript
@@ -192,8 +193,10 @@ def test_forked_worker_keeps_a_set_thread_count_and_pins_an_unset_one(configured
 @pytest.mark.parametrize("configured", [None, 6])
 def test_worker_threads_do_not_depend_on_the_worker_count(engine, monkeypatch, configured):
     engine.cpu_threads = configured
+    per_worker = WORKER_CPU_THREADS if configured is None else configured
     seen: dict[int, set[int | None]] = {}
-    for budget, workers in ((8, 2), (12, 3)):
+    for workers in (2, 3):
+        budget = workers * per_worker
         monkeypatch.setattr(transcribe_pool, "cpu_budget", lambda budget=budget: budget)
         threads: set[int | None] = set()
         barrier = threading.Barrier(workers, timeout=WAIT)
@@ -524,3 +527,70 @@ def test_concurrent_alignments_keep_their_own_progress_row(engine, monkeypatch, 
     finally:
         rec.close()
     assert {"forced_alignment:t0", "forced_alignment:t1"} in open_rows
+
+
+@pytest.mark.parametrize(
+    ("budget", "workers", "cpu_threads", "expected"),
+    [
+        (8, 1, None, 4),
+        (8, 2, None, 4),
+        (8, 3, None, 2),
+        (12, 3, None, 4),
+        (2, 1, None, 2),
+        (2, 4, None, 1),
+        (16, 2, 2, 2),
+        (8, 3, 2, 2),
+    ],
+)
+def test_aligner_cpu_threads_budgets_across_workers_and_explicit_threads(
+    monkeypatch, budget, workers, cpu_threads, expected
+):
+    monkeypatch.setattr(transcribe_pool, "cpu_budget", lambda: budget)
+    assert aligner_cpu_threads(workers=workers, cpu_threads=cpu_threads) == expected
+
+
+def test_worker_count_respects_explicit_worker_threads(monkeypatch):
+    monkeypatch.setattr(transcribe_pool, "cpu_budget", lambda: 8)
+    monkeypatch.setattr(transcribe_pool, "available_ram_bytes", lambda: 64 * GB)
+    assert transcribe_worker_count("large-v3-turbo", 4) == 2
+    assert transcribe_worker_count("large-v3-turbo", 4, worker_threads=6) == 1
+    assert transcribe_worker_count("tiny.en", 4, worker_threads=2) == 4
+
+
+def test_concurrent_workers_caps_by_explicit_cpu_threads(engine, monkeypatch):
+    monkeypatch.setattr(transcribe_pool, "cpu_budget", lambda: 8)
+    engine.cpu_threads = 6
+    assert engine._concurrent_workers(4) == 1
+    engine.cpu_threads = 2
+    assert engine._concurrent_workers(4) == 4
+
+
+def test_preload_and_pooled_workers_pass_budgeted_aligner_threads(engine, monkeypatch):
+    seen: list[int | None] = []
+    aligner = object()
+    monkeypatch.setattr(
+        "podcast_mcp.engines.word_align.WordAligner.load",
+        classmethod(lambda cls, *, threads=None, **k: seen.append(threads) or aligner),
+    )
+
+    monkeypatch.setattr(transcribe_pool, "cpu_budget", lambda: 8)
+    engine.load_word_aligner(job_count=3)
+    assert seen == [4]
+
+    fresh = TranscriptionEngine(device="cpu", defaults=load_defaults(), cpu_threads=2)
+    fresh.load_word_aligner(job_count=2)
+    assert seen[-1] == 2
+
+    pooled = TranscriptionEngine(device="cpu", defaults=load_defaults())
+    monkeypatch.setattr(transcribe_pool, "cpu_budget", lambda: 8)
+    _fake(monkeypatch, lambda self, job: self.load_word_aligner())
+    _run(pooled, _jobs(2))
+    assert seen[-1] == 4
+    assert pooled._aligner_threads is None
+
+    pooled_three = TranscriptionEngine(device="cpu", defaults=load_defaults())
+    transcribe_pool.run_jobs_concurrently(
+        pooled_three, _jobs(3), 3, lambda worker, job: worker.load_word_aligner()
+    )
+    assert seen[-1] == 2
+    assert pooled_three._aligner_threads is None
