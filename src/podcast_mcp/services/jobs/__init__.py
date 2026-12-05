@@ -31,7 +31,7 @@ if TYPE_CHECKING:
         job_in_project,
         job_visible_to_share,
     )
-    from podcast_mcp.services.jobs.job_results import JobSnapshot
+    from podcast_mcp.services.jobs.job_results import GuestJob, GuestJobsStatus, JobSnapshot
     from podcast_mcp.services.jobs.manager import (
         JobManager,
         shared_job_manager,
@@ -50,6 +50,8 @@ __all__ = [
     "TERMINAL_JOB_STATUSES",
     "AgentJobFanInReporter",
     "BootstrapSlotBusyError",
+    "GuestJob",
+    "GuestJobsStatus",
     "Job",
     "JobKind",
     "JobManager",
@@ -80,6 +82,8 @@ _MODULE_BY_NAME = {
     "TERMINAL_JOB_STATUSES": "events",
     "AgentJobFanInReporter": "reporter",
     "BootstrapSlotBusyError": "job",
+    "GuestJob": "job_results",
+    "GuestJobsStatus": "job_results",
     "Job": "job",
     "JobKind": "job",
     "JobManager": "manager",

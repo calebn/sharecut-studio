@@ -4,14 +4,16 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, RootModel
+from pydantic import BaseModel, ConfigDict, RootModel
 
 from podcast_mcp.gui.response_schemas import (
     BoundaryContext,
     CommentResponse,
     FeedServedResponse,
+    SpeakerMoveLaneSpanResponse,
 )
 from podcast_mcp.gui.response_schemas_host import MediaUploadResponse
+from podcast_mcp.gui.response_schemas_media import TranscriptPreviewTurnResponse
 from podcast_mcp.gui.response_schemas_ops import FeaturesManifestResponse
 from podcast_mcp.gui.response_schemas_record import (
     DocumentDeltaPayloadResponse,
@@ -24,8 +26,12 @@ from podcast_mcp.models.episode import ProxyProjectBasis, TimelineComment
 from podcast_mcp.services.document import (
     CommentActionItemResult,
     CommentReplyResult,
+    ExportedFileKind,
+    TranscriptReplacementPreview,
     WaveformSnapWindow,
+    WordTimingContext,
 )
+from podcast_mcp.services.jobs import GuestJob, GuestJobsStatus
 from podcast_mcp.services.media import WaveformStatusResult
 
 
@@ -313,6 +319,143 @@ class GuestDocumentCommandResponse(BaseModel):
     guest_step: bool | None = None
 
 
+class GuestJobEnvelopeResponse(BaseModel):
+    """Wire payload for guest DAW job start, status, and cancel routes."""
+
+    job: GuestJob
+
+
+class GuestExportedFileRowResponse(BaseModel):
+    """One listed exported file in ``GET /api/review/{token}/daw/export/files`` (omits ``ticket``)."""
+
+    id: str
+    name: str
+    kind: ExportedFileKind
+    label: str
+    bytes: int
+    current: bool
+    format: str | None = None
+
+
+class GuestExportArchiveInfoResponse(BaseModel):
+    """Downloadable zip summary in ``GET /api/review/{token}/daw/export/files`` (omits ``ticket``)."""
+
+    name: str
+    count: int
+    bytes: int
+
+
+class GuestExportFilesResponse(BaseModel):
+    """Full listing payload for ``GET /api/review/{token}/daw/export/files``."""
+
+    files: list[GuestExportedFileRowResponse]
+    archive: GuestExportArchiveInfoResponse | None
+    exporting: bool
+    guest_render: bool
+    revision: str | None = None
+
+
+class GuestExportFilesRevisionResponse(BaseModel):
+    """Unchanged-revision response for ``GET /api/review/{token}/daw/export/files?after=...``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    revision: str
+
+
+class GuestTranscriptVocabularyResponse(BaseModel):
+    """Wire payload for ``GET``/``PUT /api/review/{token}/daw/transcript/vocabulary``."""
+
+    terms: list[str]
+    guest_names: list[str]
+    prompt_limit: int | None
+    revision: str | None
+    needs_retranscription: bool
+
+
+class GuestTranscriptExportFileResponse(BaseModel):
+    """One written file entry in ``POST /api/review/{token}/daw/transcript/export`` (omits ``path``)."""
+
+    format: str
+    name: str
+    bytes: int
+    language: str
+    written: bool
+    current: bool
+
+
+class GuestTranscriptExportResponse(BaseModel):
+    """Wire payload for ``POST /api/review/{token}/daw/transcript/export``."""
+
+    language: str
+    turns: int
+    duration_sec: float
+    preview: list[TranscriptPreviewTurnResponse]
+    cue_sample: str | None
+    files: list[GuestTranscriptExportFileResponse]
+    text: str | None
+
+
+class GuestEditImpactSegmentResponse(BaseModel):
+    """One segment entry in ``GuestEditImpactResponse`` (path-bearing text becomes ``None``)."""
+
+    id: str | None
+    track_id: str | None
+    start: float
+    end: float
+    duration_sec: float
+    reason: str | None
+    applied: bool
+    review_required: bool
+
+
+class GuestEditImpactResponse(BaseModel):
+    """JSON report payload for ``GET /api/review/{token}/daw/edit-impact``."""
+
+    total_removed_sec: float
+    by_track_sec: dict[str, float]
+    applied_count: int
+    pending_review_count: int
+    clip_count: int
+    gap_count: int
+    timeline_duration_sec: float
+    segments: list[GuestEditImpactSegmentResponse]
+    segments_total: int
+
+
+class GuestEditImpactMarkdownResponse(BaseModel):
+    """Markdown report payload for ``GET /api/review/{token}/daw/edit-impact?markdown=true``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    markdown: str
+
+
+class GuestSocialClipCandidateResponse(BaseModel):
+    """One social clip candidate in ``GET /api/review/{token}/daw/social-clips`` (omits ``exported_path``)."""
+
+    id: str | None
+    track_id: str | None
+    start: float
+    end: float
+    score: float
+    reasons: list[str | None]
+    title_suggestion: str | None
+    caption_suggestion: str | None
+    transcript_excerpt: str | None
+    speaker: str | None
+    review_required: bool
+    approved: bool
+    exported: bool
+
+
+class GuestSocialClipsResponse(BaseModel):
+    """Wire payload for ``GET /api/review/{token}/daw/social-clips``."""
+
+    clips: list[GuestSocialClipCandidateResponse]
+    total: int
+
+
 __all__ = [
     "BoundaryContext",
     "CommentActionItemResult",
@@ -335,7 +478,17 @@ __all__ = [
     "GuestDocumentCommandRecordResponse",
     "GuestDocumentCommandResponse",
     "GuestDocumentStateResponse",
+    "GuestEditImpactMarkdownResponse",
+    "GuestEditImpactResponse",
+    "GuestEditImpactSegmentResponse",
+    "GuestExportArchiveInfoResponse",
+    "GuestExportFilesResponse",
+    "GuestExportFilesRevisionResponse",
+    "GuestExportedFileRowResponse",
     "GuestHistoryStateResponse",
+    "GuestJob",
+    "GuestJobEnvelopeResponse",
+    "GuestJobsStatus",
     "GuestNewerVersionResponse",
     "GuestProjectMetaResponse",
     "GuestProxyCorsBlockedResponse",
@@ -344,11 +497,20 @@ __all__ = [
     "GuestProxyOccurrenceResponse",
     "GuestReviewMetaResponse",
     "GuestReviewVersionResponse",
+    "GuestSocialClipCandidateResponse",
+    "GuestSocialClipsResponse",
+    "GuestTranscriptExportFileResponse",
+    "GuestTranscriptExportResponse",
+    "GuestTranscriptVocabularyResponse",
     "MediaUploadResponse",
     "ProjectProjectionPatchResponse",
     "ProjectView",
     "ReviewPeaksResponse",
     "ReviewProjectViewResponse",
+    "SpeakerMoveLaneSpanResponse",
+    "TranscriptPreviewTurnResponse",
+    "TranscriptReplacementPreview",
     "WaveformSnapWindow",
     "WaveformStatusResult",
+    "WordTimingContext",
 ]

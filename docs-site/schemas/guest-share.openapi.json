@@ -6785,6 +6785,151 @@
         "title": "GuestDocumentStateResponse",
         "type": "object"
       },
+      "GuestEditImpactMarkdownResponse": {
+        "additionalProperties": false,
+        "description": "Markdown report payload for ``GET /api/review/{token}/daw/edit-impact?markdown=true``.",
+        "properties": {
+          "markdown": {
+            "title": "Markdown",
+            "type": "string"
+          }
+        },
+        "required": [
+          "markdown"
+        ],
+        "title": "GuestEditImpactMarkdownResponse",
+        "type": "object"
+      },
+      "GuestEditImpactResponse": {
+        "description": "JSON report payload for ``GET /api/review/{token}/daw/edit-impact``.",
+        "properties": {
+          "applied_count": {
+            "title": "Applied Count",
+            "type": "integer"
+          },
+          "by_track_sec": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "By Track Sec",
+            "type": "object"
+          },
+          "clip_count": {
+            "title": "Clip Count",
+            "type": "integer"
+          },
+          "gap_count": {
+            "title": "Gap Count",
+            "type": "integer"
+          },
+          "pending_review_count": {
+            "title": "Pending Review Count",
+            "type": "integer"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/GuestEditImpactSegmentResponse"
+            },
+            "title": "Segments",
+            "type": "array"
+          },
+          "segments_total": {
+            "title": "Segments Total",
+            "type": "integer"
+          },
+          "timeline_duration_sec": {
+            "title": "Timeline Duration Sec",
+            "type": "number"
+          },
+          "total_removed_sec": {
+            "title": "Total Removed Sec",
+            "type": "number"
+          }
+        },
+        "required": [
+          "total_removed_sec",
+          "by_track_sec",
+          "applied_count",
+          "pending_review_count",
+          "clip_count",
+          "gap_count",
+          "timeline_duration_sec",
+          "segments",
+          "segments_total"
+        ],
+        "title": "GuestEditImpactResponse",
+        "type": "object"
+      },
+      "GuestEditImpactSegmentResponse": {
+        "description": "One segment entry in ``GuestEditImpactResponse`` (path-bearing text becomes ``None``).",
+        "properties": {
+          "applied": {
+            "title": "Applied",
+            "type": "boolean"
+          },
+          "duration_sec": {
+            "title": "Duration Sec",
+            "type": "number"
+          },
+          "end": {
+            "title": "End",
+            "type": "number"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "review_required": {
+            "title": "Review Required",
+            "type": "boolean"
+          },
+          "start": {
+            "title": "Start",
+            "type": "number"
+          },
+          "track_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Track Id"
+          }
+        },
+        "required": [
+          "id",
+          "track_id",
+          "start",
+          "end",
+          "duration_sec",
+          "reason",
+          "applied",
+          "review_required"
+        ],
+        "title": "GuestEditImpactSegmentResponse",
+        "type": "object"
+      },
       "GuestExpectedTimingWord": {
         "additionalProperties": false,
         "properties": {
@@ -6808,6 +6953,94 @@
           "end"
         ],
         "title": "GuestExpectedTimingWord",
+        "type": "object"
+      },
+      "GuestExportArchiveInfoResponse": {
+        "description": "Downloadable zip summary in ``GET /api/review/{token}/daw/export/files`` (omits ``ticket``).",
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "count",
+          "bytes"
+        ],
+        "title": "GuestExportArchiveInfoResponse",
+        "type": "object"
+      },
+      "GuestExportFilesResponse": {
+        "description": "Full listing payload for ``GET /api/review/{token}/daw/export/files``.",
+        "properties": {
+          "archive": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GuestExportArchiveInfoResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "exporting": {
+            "title": "Exporting",
+            "type": "boolean"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/GuestExportedFileRowResponse"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "guest_render": {
+            "title": "Guest Render",
+            "type": "boolean"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          }
+        },
+        "required": [
+          "files",
+          "archive",
+          "exporting",
+          "guest_render"
+        ],
+        "title": "GuestExportFilesResponse",
+        "type": "object"
+      },
+      "GuestExportFilesRevisionResponse": {
+        "additionalProperties": false,
+        "description": "Unchanged-revision response for ``GET /api/review/{token}/daw/export/files?after=...``.",
+        "properties": {
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision"
+        ],
+        "title": "GuestExportFilesRevisionResponse",
         "type": "object"
       },
       "GuestExportRequest": {
@@ -6837,6 +7070,65 @@
           }
         },
         "title": "GuestExportRequest",
+        "type": "object"
+      },
+      "GuestExportedFileRowResponse": {
+        "description": "One listed exported file in ``GET /api/review/{token}/daw/export/files`` (omits ``ticket``).",
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "current": {
+            "title": "Current",
+            "type": "boolean"
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "audio",
+              "transcript",
+              "chapters",
+              "feed",
+              "bounce",
+              "part",
+              "daw"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "label",
+          "bytes",
+          "current"
+        ],
+        "title": "GuestExportedFileRowResponse",
         "type": "object"
       },
       "GuestHistoryStateResponse": {
@@ -6919,6 +7211,117 @@
           "can_redo"
         ],
         "title": "GuestHistoryStateResponse",
+        "type": "object"
+      },
+      "GuestJob": {
+        "properties": {
+          "current": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "current",
+          "total",
+          "message",
+          "error"
+        ],
+        "title": "GuestJob",
+        "type": "object"
+      },
+      "GuestJobEnvelopeResponse": {
+        "description": "Wire payload for guest DAW job start, status, and cancel routes.",
+        "properties": {
+          "job": {
+            "$ref": "#/components/schemas/GuestJob"
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "title": "GuestJobEnvelopeResponse",
+        "type": "object"
+      },
+      "GuestJobsStatus": {
+        "properties": {
+          "job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GuestJob"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/GuestJob"
+            },
+            "title": "Jobs",
+            "type": "array"
+          },
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "running",
+          "job",
+          "jobs"
+        ],
+        "title": "GuestJobsStatus",
         "type": "object"
       },
       "GuestNewerVersionResponse": {
@@ -7410,6 +7813,154 @@
         "title": "GuestReviewVersionResponse",
         "type": "object"
       },
+      "GuestSocialClipCandidateResponse": {
+        "description": "One social clip candidate in ``GET /api/review/{token}/daw/social-clips`` (omits ``exported_path``).",
+        "properties": {
+          "approved": {
+            "title": "Approved",
+            "type": "boolean"
+          },
+          "caption_suggestion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption Suggestion"
+          },
+          "end": {
+            "title": "End",
+            "type": "number"
+          },
+          "exported": {
+            "title": "Exported",
+            "type": "boolean"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "reasons": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "review_required": {
+            "title": "Review Required",
+            "type": "boolean"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "speaker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speaker"
+          },
+          "start": {
+            "title": "Start",
+            "type": "number"
+          },
+          "title_suggestion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title Suggestion"
+          },
+          "track_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Track Id"
+          },
+          "transcript_excerpt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transcript Excerpt"
+          }
+        },
+        "required": [
+          "id",
+          "track_id",
+          "start",
+          "end",
+          "score",
+          "reasons",
+          "title_suggestion",
+          "caption_suggestion",
+          "transcript_excerpt",
+          "speaker",
+          "review_required",
+          "approved",
+          "exported"
+        ],
+        "title": "GuestSocialClipCandidateResponse",
+        "type": "object"
+      },
+      "GuestSocialClipsResponse": {
+        "description": "Wire payload for ``GET /api/review/{token}/daw/social-clips``.",
+        "properties": {
+          "clips": {
+            "items": {
+              "$ref": "#/components/schemas/GuestSocialClipCandidateResponse"
+            },
+            "title": "Clips",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "clips",
+          "total"
+        ],
+        "title": "GuestSocialClipsResponse",
+        "type": "object"
+      },
       "GuestSpeakerMoveLaneSpanRequest": {
         "additionalProperties": false,
         "description": "Move a timeline range between two lanes of one speaker split.",
@@ -7519,6 +8070,45 @@
         "title": "GuestSpeakerSplitRequest",
         "type": "object"
       },
+      "GuestTranscriptExportFileResponse": {
+        "description": "One written file entry in ``POST /api/review/{token}/daw/transcript/export`` (omits ``path``).",
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "current": {
+            "title": "Current",
+            "type": "boolean"
+          },
+          "format": {
+            "title": "Format",
+            "type": "string"
+          },
+          "language": {
+            "title": "Language",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "written": {
+            "title": "Written",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "format",
+          "name",
+          "bytes",
+          "language",
+          "written",
+          "current"
+        ],
+        "title": "GuestTranscriptExportFileResponse",
+        "type": "object"
+      },
       "GuestTranscriptExportRequest": {
         "additionalProperties": false,
         "description": "Write or preview the share's transcript files; each name is a format the host fixes.",
@@ -7555,6 +8145,124 @@
           }
         },
         "title": "GuestTranscriptExportRequest",
+        "type": "object"
+      },
+      "GuestTranscriptExportResponse": {
+        "description": "Wire payload for ``POST /api/review/{token}/daw/transcript/export``.",
+        "properties": {
+          "cue_sample": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cue Sample"
+          },
+          "duration_sec": {
+            "title": "Duration Sec",
+            "type": "number"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/GuestTranscriptExportFileResponse"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "language": {
+            "title": "Language",
+            "type": "string"
+          },
+          "preview": {
+            "items": {
+              "$ref": "#/components/schemas/TranscriptPreviewTurnResponse"
+            },
+            "title": "Preview",
+            "type": "array"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "turns": {
+            "title": "Turns",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "language",
+          "turns",
+          "duration_sec",
+          "preview",
+          "cue_sample",
+          "files",
+          "text"
+        ],
+        "title": "GuestTranscriptExportResponse",
+        "type": "object"
+      },
+      "GuestTranscriptVocabularyResponse": {
+        "description": "Wire payload for ``GET``/``PUT /api/review/{token}/daw/transcript/vocabulary``.",
+        "properties": {
+          "guest_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Guest Names",
+            "type": "array"
+          },
+          "needs_retranscription": {
+            "title": "Needs Retranscription",
+            "type": "boolean"
+          },
+          "prompt_limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Limit"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "terms": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Terms",
+            "type": "array"
+          }
+        },
+        "required": [
+          "terms",
+          "guest_names",
+          "prompt_limit",
+          "revision",
+          "needs_retranscription"
+        ],
+        "title": "GuestTranscriptVocabularyResponse",
         "type": "object"
       },
       "GuestVocabularyPutRequest": {
@@ -15279,6 +15987,84 @@
         "title": "SourceSpan",
         "type": "object"
       },
+      "SpeakerLaneMuteRegionResponse": {
+        "description": "Mute region created or updated by a speaker-split lane move.",
+        "properties": {
+          "end_s": {
+            "title": "End S",
+            "type": "number"
+          },
+          "fade_in_ms": {
+            "title": "Fade In Ms",
+            "type": "integer"
+          },
+          "fade_out_ms": {
+            "title": "Fade Out Ms",
+            "type": "integer"
+          },
+          "start_s": {
+            "title": "Start S",
+            "type": "number"
+          }
+        },
+        "required": [
+          "start_s",
+          "end_s",
+          "fade_out_ms",
+          "fade_in_ms"
+        ],
+        "title": "SpeakerLaneMuteRegionResponse",
+        "type": "object"
+      },
+      "SpeakerMoveLaneSpanResponse": {
+        "description": "Wire payload for ``POST /api/speaker/move-lane-span``.",
+        "properties": {
+          "from_lane": {
+            "title": "From Lane",
+            "type": "string"
+          },
+          "history_head_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "History Head Id"
+          },
+          "mute_region": {
+            "$ref": "#/components/schemas/SpeakerLaneMuteRegionResponse"
+          },
+          "source_end": {
+            "title": "Source End",
+            "type": "number"
+          },
+          "source_start": {
+            "title": "Source Start",
+            "type": "number"
+          },
+          "to_lane": {
+            "title": "To Lane",
+            "type": "string"
+          },
+          "words_moved": {
+            "title": "Words Moved",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "from_lane",
+          "to_lane",
+          "source_start",
+          "source_end",
+          "mute_region",
+          "words_moved"
+        ],
+        "title": "SpeakerMoveLaneSpanResponse",
+        "type": "object"
+      },
       "SplitAtTimeCommand": {
         "properties": {
           "causation_id": {
@@ -16903,6 +17689,30 @@
         "title": "Transcript",
         "type": "object"
       },
+      "TranscriptPreviewTurnResponse": {
+        "description": "One preview turn in ``POST /api/transcript/export``.",
+        "properties": {
+          "speaker": {
+            "title": "Speaker",
+            "type": "string"
+          },
+          "start_sec": {
+            "title": "Start Sec",
+            "type": "number"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "speaker",
+          "start_sec",
+          "text"
+        ],
+        "title": "TranscriptPreviewTurnResponse",
+        "type": "object"
+      },
       "TranscriptRefineStatusView": {
         "description": "The transcript check as the Review stage reads it.",
         "properties": {
@@ -16993,6 +17803,101 @@
           "low_confidence_threshold"
         ],
         "title": "TranscriptRefineStatusView",
+        "type": "object"
+      },
+      "TranscriptReplacementMatch": {
+        "additionalProperties": false,
+        "description": "One replacement row; field order is the wire key order.",
+        "properties": {
+          "after": {
+            "title": "After",
+            "type": "string"
+          },
+          "before": {
+            "title": "Before",
+            "type": "string"
+          },
+          "end": {
+            "title": "End",
+            "type": "number"
+          },
+          "end_word_index": {
+            "title": "End Word Index",
+            "type": "integer"
+          },
+          "retimes_words": {
+            "title": "Retimes Words",
+            "type": "boolean"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id"
+          },
+          "start": {
+            "title": "Start",
+            "type": "number"
+          },
+          "start_word_index": {
+            "title": "Start Word Index",
+            "type": "integer"
+          },
+          "track_id": {
+            "title": "Track Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "track_id",
+          "source_id",
+          "start_word_index",
+          "end_word_index",
+          "before",
+          "after",
+          "start",
+          "end",
+          "retimes_words"
+        ],
+        "title": "TranscriptReplacementMatch",
+        "type": "object"
+      },
+      "TranscriptReplacementPreview": {
+        "additionalProperties": false,
+        "description": "The replacement preview; field order is the wire key order.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "matches": {
+            "items": {
+              "$ref": "#/components/schemas/TranscriptReplacementMatch"
+            },
+            "title": "Matches",
+            "type": "array"
+          },
+          "preview_token": {
+            "title": "Preview Token",
+            "type": "string"
+          },
+          "skipped_words": {
+            "title": "Skipped Words",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "matches",
+          "count",
+          "skipped_words",
+          "preview_token"
+        ],
+        "title": "TranscriptReplacementPreview",
         "type": "object"
       },
       "TrimBoundaryTarget": {
@@ -18373,6 +19278,139 @@
           "word_index"
         ],
         "title": "WordKeyItem",
+        "type": "object"
+      },
+      "WordTimingContext": {
+        "additionalProperties": false,
+        "description": "Field order is the wire key order.",
+        "properties": {
+          "expected_token": {
+            "title": "Expected Token",
+            "type": "string"
+          },
+          "media": {
+            "additionalProperties": true,
+            "title": "Media",
+            "type": "object"
+          },
+          "neighbors": {
+            "items": {
+              "$ref": "#/components/schemas/WordTimingNeighbor"
+            },
+            "title": "Neighbors",
+            "type": "array"
+          },
+          "target": {
+            "$ref": "#/components/schemas/WordTimingTarget"
+          },
+          "transcript_gate": {
+            "title": "Transcript Gate",
+            "type": "boolean"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "window": {
+            "additionalProperties": true,
+            "title": "Window",
+            "type": "object"
+          },
+          "word": {
+            "additionalProperties": true,
+            "title": "Word",
+            "type": "object"
+          }
+        },
+        "required": [
+          "target",
+          "expected_token",
+          "word",
+          "neighbors",
+          "media",
+          "window",
+          "warnings",
+          "transcript_gate"
+        ],
+        "title": "WordTimingContext",
+        "type": "object"
+      },
+      "WordTimingNeighbor": {
+        "additionalProperties": false,
+        "description": "Field order is the wire key order.",
+        "properties": {
+          "end": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "End"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "Start"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "word_index": {
+            "title": "Word Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "word_index",
+          "text",
+          "start",
+          "end"
+        ],
+        "title": "WordTimingNeighbor",
+        "type": "object"
+      },
+      "WordTimingTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "source_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id"
+          },
+          "track_id": {
+            "title": "Track Id",
+            "type": "string"
+          },
+          "word_index": {
+            "title": "Word Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "track_id",
+          "source_id",
+          "word_index"
+        ],
+        "title": "WordTimingTarget",
         "type": "object"
       },
       "WordTimingTargetPayload": {
@@ -19844,8 +20882,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/GuestEditImpactResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/GuestEditImpactMarkdownResponse"
+                    }
+                  ]
                 }
               }
             },
@@ -19893,8 +20937,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/GuestJobEnvelopeResponse"
                 }
               }
             },
@@ -20017,8 +21060,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/GuestExportFilesResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/GuestExportFilesRevisionResponse"
+                    }
+                  ]
                 }
               }
             },
@@ -20152,8 +21201,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/GuestJobEnvelopeResponse"
                 }
               }
             },
@@ -20199,8 +21247,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/GuestJobEnvelopeResponse"
                 }
               }
             },
@@ -20281,8 +21328,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/GuestJobsStatus"
                 }
               }
             },
@@ -20603,8 +21649,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/GuestJobEnvelopeResponse"
                 }
               }
             },
@@ -20651,8 +21696,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/GuestJobEnvelopeResponse"
                 }
               }
             },
@@ -20744,8 +21788,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/GuestJobEnvelopeResponse"
                 }
               }
             },
@@ -20782,8 +21825,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/GuestJobsStatus"
                 }
               }
             },
@@ -21027,8 +22069,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/GuestJobEnvelopeResponse"
                 }
               }
             },
@@ -21074,8 +22115,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/GuestJobEnvelopeResponse"
                 }
               }
             },
@@ -21145,8 +22185,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/GuestSocialClipsResponse"
                 }
               }
             },
@@ -21192,8 +22231,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/GuestJobEnvelopeResponse"
                 }
               }
             },
@@ -21239,8 +22277,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/GuestJobEnvelopeResponse"
                 }
               }
             },
@@ -21331,8 +22368,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/SpeakerMoveLaneSpanResponse"
                 }
               }
             },
@@ -21380,8 +22416,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/GuestJobEnvelopeResponse"
                 }
               }
             },
@@ -21418,8 +22453,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/GuestJobsStatus"
                 }
               }
             },
@@ -21467,8 +22501,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/GuestTranscriptExportResponse"
                 }
               }
             },
@@ -21646,8 +22679,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/TranscriptReplacementPreview"
                 }
               }
             },
@@ -21684,8 +22716,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/GuestTranscriptVocabularyResponse"
                 }
               }
             },
@@ -21730,8 +22761,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/GuestTranscriptVocabularyResponse"
                 }
               }
             },
@@ -21778,8 +22808,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/WordTimingContext"
                 }
               }
             },

@@ -993,6 +993,75 @@ export interface GuestDocumentStateResponse {
   delta?: DocumentDeltaPayloadResponse | null;
 }
 
+/** Markdown report payload for ``GET /api/review/{token}/daw/edit-impact?markdown=true``. */
+export interface GuestEditImpactMarkdownResponse {
+  markdown: string;
+}
+
+/** JSON report payload for ``GET /api/review/{token}/daw/edit-impact``. */
+export interface GuestEditImpactResponse {
+  total_removed_sec: number;
+  by_track_sec: Record<string, number>;
+  applied_count: number;
+  pending_review_count: number;
+  clip_count: number;
+  gap_count: number;
+  timeline_duration_sec: number;
+  segments: Array<GuestEditImpactSegmentResponse>;
+  segments_total: number;
+}
+
+/** One segment entry in ``GuestEditImpactResponse`` (path-bearing text becomes ``None``). */
+export interface GuestEditImpactSegmentResponse {
+  id: string | null;
+  track_id: string | null;
+  start: number;
+  end: number;
+  duration_sec: number;
+  reason: string | null;
+  applied: boolean;
+  review_required: boolean;
+}
+
+/** Downloadable zip summary in ``GET /api/review/{token}/daw/export/files`` (omits ``ticket``). */
+export interface GuestExportArchiveInfoResponse {
+  name: string;
+  count: number;
+  bytes: number;
+}
+
+/** Full listing payload for ``GET /api/review/{token}/daw/export/files``. */
+export interface GuestExportFilesResponse {
+  files: Array<GuestExportedFileRowResponse>;
+  archive: GuestExportArchiveInfoResponse | null;
+  exporting: boolean;
+  guest_render: boolean;
+  revision?: string | null;
+}
+
+/** Unchanged-revision response for ``GET /api/review/{token}/daw/export/files?after=...``. */
+export interface GuestExportFilesRevisionResponse {
+  revision: string;
+}
+
+/** One listed exported file in ``GET /api/review/{token}/daw/export/files`` (omits ``ticket``). */
+export interface GuestExportedFileRowResponse {
+  id: string;
+  name: string;
+  kind:
+    | "audio"
+    | "transcript"
+    | "chapters"
+    | "feed"
+    | "bounce"
+    | "part"
+    | "daw";
+  label: string;
+  bytes: number;
+  current: boolean;
+  format?: string | null;
+}
+
 /** Sanitized document history state for a guest viewer. */
 export interface GuestHistoryStateResponse {
   cursor?: number | null;
@@ -1002,6 +1071,26 @@ export interface GuestHistoryStateResponse {
   can_redo: boolean;
   entries?: Array<Record<string, unknown>> | null;
   groups?: Array<Record<string, unknown>> | null;
+}
+
+export interface GuestJob {
+  id: string;
+  status: string;
+  current: number | null;
+  total: number | null;
+  message: string | null;
+  error: string | null;
+}
+
+/** Wire payload for guest DAW job start, status, and cancel routes. */
+export interface GuestJobEnvelopeResponse {
+  job: GuestJob;
+}
+
+export interface GuestJobsStatus {
+  running: boolean;
+  job: GuestJob | null;
+  jobs: Array<GuestJob>;
 }
 
 /** Summary of the latest published review version when a pinned link is behind. */
@@ -1065,6 +1154,59 @@ export interface GuestReviewVersionResponse {
   sha256?: string | null;
   source?: string | null;
   mp3_relpath?: string | null;
+}
+
+/** One social clip candidate in ``GET /api/review/{token}/daw/social-clips`` (omits ``exported_path``). */
+export interface GuestSocialClipCandidateResponse {
+  id: string | null;
+  track_id: string | null;
+  start: number;
+  end: number;
+  score: number;
+  reasons: Array<string | null>;
+  title_suggestion: string | null;
+  caption_suggestion: string | null;
+  transcript_excerpt: string | null;
+  speaker: string | null;
+  review_required: boolean;
+  approved: boolean;
+  exported: boolean;
+}
+
+/** Wire payload for ``GET /api/review/{token}/daw/social-clips``. */
+export interface GuestSocialClipsResponse {
+  clips: Array<GuestSocialClipCandidateResponse>;
+  total: number;
+}
+
+/** One written file entry in ``POST /api/review/{token}/daw/transcript/export`` (omits ``path``). */
+export interface GuestTranscriptExportFileResponse {
+  format: string;
+  name: string;
+  bytes: number;
+  language: string;
+  written: boolean;
+  current: boolean;
+}
+
+/** Wire payload for ``POST /api/review/{token}/daw/transcript/export``. */
+export interface GuestTranscriptExportResponse {
+  language: string;
+  turns: number;
+  duration_sec: number;
+  preview: Array<TranscriptPreviewTurnResponse>;
+  cue_sample: string | null;
+  files: Array<GuestTranscriptExportFileResponse>;
+  text: string | null;
+}
+
+/** Wire payload for ``GET``/``PUT /api/review/{token}/daw/transcript/vocabulary``. */
+export interface GuestTranscriptVocabularyResponse {
+  terms: Array<string>;
+  guest_names: Array<string>;
+  prompt_limit: number | null;
+  revision: string | null;
+  needs_retranscription: boolean;
 }
 
 /** Wire payload for ``POST /api/handoff/cancel``. */
@@ -3129,12 +3271,27 @@ export interface ApiRouteResponses {
   readonly "GET /api/record/upload": RecordUploadStatusResponse;
   readonly "GET /api/review/{token}/daw/audition-context": GuestAuditionContextResponse;
   readonly "GET /api/review/{token}/daw/document/state": GuestDocumentStateResponse;
+  readonly "GET /api/review/{token}/daw/edit-impact":
+    | GuestEditImpactResponse
+    | GuestEditImpactMarkdownResponse;
+  readonly "GET /api/review/{token}/daw/export/files":
+    | GuestExportFilesResponse
+    | GuestExportFilesRevisionResponse;
+  readonly "GET /api/review/{token}/daw/export/jobs/{job_id}": GuestJobEnvelopeResponse;
+  readonly "GET /api/review/{token}/daw/export/status": GuestJobsStatus;
   readonly "GET /api/review/{token}/daw/meta": GuestProjectMetaResponse;
+  readonly "GET /api/review/{token}/daw/pipeline/jobs/{job_id}": GuestJobEnvelopeResponse;
+  readonly "GET /api/review/{token}/daw/pipeline/status": GuestJobsStatus;
   readonly "GET /api/review/{token}/daw/project":
     | ProjectView
     | ProjectProjectionPatchResponse;
   readonly "GET /api/review/{token}/daw/proxy/manifest": GuestProxyManifestResponse;
+  readonly "GET /api/review/{token}/daw/render-preview/{job_id}": GuestJobEnvelopeResponse;
+  readonly "GET /api/review/{token}/daw/social-clips": GuestSocialClipsResponse;
+  readonly "GET /api/review/{token}/daw/speaker/jobs/{job_id}": GuestJobEnvelopeResponse;
+  readonly "GET /api/review/{token}/daw/speaker/status": GuestJobsStatus;
   readonly "GET /api/review/{token}/daw/transcript/refine/status": TranscriptRefineStatusView;
+  readonly "GET /api/review/{token}/daw/transcript/vocabulary": GuestTranscriptVocabularyResponse;
   readonly "GET /api/review/{token}/daw/waveform-snap": WaveformSnapWindow;
   readonly "GET /api/review/{token}/daw/waveform/status": WaveformStatusResult;
   readonly "GET /api/review/{token}/features": FeaturesManifestResponse;
@@ -3228,11 +3385,22 @@ export interface ApiRouteResponses {
   readonly "POST /api/review/{token}/comments/{comment_id}/replies": CommentReplyResult;
   readonly "POST /api/review/{token}/daw/boundary/context": BoundaryContext;
   readonly "POST /api/review/{token}/daw/document/command": GuestDocumentCommandResponse;
+  readonly "POST /api/review/{token}/daw/export": GuestJobEnvelopeResponse;
+  readonly "POST /api/review/{token}/daw/export/jobs/{job_id}/cancel": GuestJobEnvelopeResponse;
   readonly "POST /api/review/{token}/daw/media/upload":
     | UploadChunkDone
     | UploadChunkPending;
+  readonly "POST /api/review/{token}/daw/pipeline/jobs/{job_id}/cancel": GuestJobEnvelopeResponse;
+  readonly "POST /api/review/{token}/daw/pipeline/run": GuestJobEnvelopeResponse;
+  readonly "POST /api/review/{token}/daw/render-preview": GuestJobEnvelopeResponse;
+  readonly "POST /api/review/{token}/daw/speaker/jobs/{job_id}/cancel": GuestJobEnvelopeResponse;
+  readonly "POST /api/review/{token}/daw/speaker/move-lane-span": SpeakerMoveLaneSpanResponse;
+  readonly "POST /api/review/{token}/daw/speaker/split": GuestJobEnvelopeResponse;
+  readonly "POST /api/review/{token}/daw/transcript/export": GuestTranscriptExportResponse;
   readonly "POST /api/review/{token}/daw/transcript/refine/done": TranscriptRefineStatusView;
   readonly "POST /api/review/{token}/daw/transcript/refine/waive": TranscriptRefineStatusView;
+  readonly "POST /api/review/{token}/daw/transcript/replacement-preview": TranscriptReplacementPreview;
+  readonly "POST /api/review/{token}/daw/transcript/word-timing-context": WordTimingContext;
   readonly "POST /api/review/{token}/feed/edit": FeedServedResponse;
   readonly "POST /api/review/{token}/feed/write": FeedServedResponse;
   readonly "POST /api/segments": SegmentAddResultResponse;
@@ -3270,5 +3438,6 @@ export interface ApiRouteResponses {
   readonly "POST /auth/password/login": AuthSessionResponse;
   readonly "POST /auth/password/register": AuthSessionResponse;
   readonly "PUT /api/pipeline/config": PipelineConfigResponse;
+  readonly "PUT /api/review/{token}/daw/transcript/vocabulary": GuestTranscriptVocabularyResponse;
   readonly "PUT /api/transcript/vocabulary": TranscriptVocabularyResponse;
 }
