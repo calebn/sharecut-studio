@@ -43,7 +43,7 @@ const meta: Meta<typeof KitLibrary> = {
       ...viewportStoryParameters.docs,
       description: {
         component:
-          "The Kits section on Home, below the Segment library, and in the Segment library sheet. Each kit shows its name, version and how many segments it holds; More offers Export as file, which saves a .sharecutkit file, named by the studio (<name>.sharecutkit, or <id>.sharecutkit when it names none), or opens the share sheet on a phone. Export is offered only for a kit the studio says is usable. A kit that is not usable, because a segment is missing or cannot be read, stays listed with a warning chip, the studio's own words and a line that it cannot be exported yet, and has no More menu. A kit that cannot be read is listed with its id and problem, with no actions. Host only: guests never see it. Controls are 44 px.",
+          "The Kits section on Home, below the Segment library, and in the Segment library sheet. Each kit shows its name, version and how many segments it holds; More offers Export as file, which saves a .sharecutkit file, named by the studio from the kit id (<stem>.sharecutkit via export_stem(kit_id, 'kit'), or <id>.sharecutkit when it names none), or opens the share sheet on a phone. Export is offered only for a kit the studio says is usable. A kit that is not usable, because a segment is missing or cannot be read, stays listed with a warning chip, the studio's own words and a line that it cannot be exported yet, and has no More menu. A kit that cannot be read is listed with its id and problem, with no actions. Host only: guests never see it. Controls are 44 px.",
       },
     },
   },

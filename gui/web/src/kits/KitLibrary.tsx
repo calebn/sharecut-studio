@@ -59,6 +59,7 @@ export function KitLibrary({
         segments={segments}
         failure={failure}
         onFailure={setFailure}
+        editing={editing}
         onEditingChange={setEditing}
         focusTarget={heading}
       />

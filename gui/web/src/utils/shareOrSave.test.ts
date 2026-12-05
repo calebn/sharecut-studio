@@ -141,4 +141,52 @@ describe("shareOrSave", () => {
     expect(hrefs).toEqual(["blob:x"]);
     expect(document.querySelector("a[download]")).toBeNull();
   });
+
+  it("cancels without sharing or downloading when already aborted", async () => {
+    const share = vi.fn(async () => {});
+    device({ coarse: true, canShare: true, share });
+    const controller = new AbortController();
+    controller.abort();
+    expect(await shareOrSave(FILE, controller.signal)).toEqual({
+      kind: "cancelled",
+    });
+    expect(share).not.toHaveBeenCalled();
+    expect(clicked).toEqual([]);
+  });
+
+  it("cancels without downloading when aborted while share is pending and fails", async () => {
+    const controller = new AbortController();
+    let rejectShare!: (error: unknown) => void;
+    device({
+      coarse: true,
+      canShare: true,
+      share: () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectShare = reject;
+        }),
+    });
+    const pending = shareOrSave(FILE, controller.signal);
+    controller.abort();
+    rejectShare(new DOMException("no gesture", "NotAllowedError"));
+    expect(await pending).toEqual({ kind: "cancelled" });
+    expect(clicked).toEqual([]);
+  });
+
+  it("returns cancelled when aborted before share resolves", async () => {
+    const controller = new AbortController();
+    let resolveShare!: () => void;
+    device({
+      coarse: true,
+      canShare: true,
+      share: () =>
+        new Promise<void>((resolve) => {
+          resolveShare = resolve;
+        }),
+    });
+    const pending = shareOrSave(FILE, controller.signal);
+    controller.abort();
+    resolveShare();
+    expect(await pending).toEqual({ kind: "cancelled" });
+    expect(clicked).toEqual([]);
+  });
 });

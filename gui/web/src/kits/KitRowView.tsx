@@ -61,15 +61,15 @@ export function KitRowView({ row, highlighted = false, onExport }: Props) {
   if (isDamagedKit(row)) {
     return (
       <li className="kit-row" data-kit-row={row.id} data-damaged>
-        <span className="kit-warn">
-          <SystemIcon name="triangle-alert" size={16} />
-        </span>
         <div className="kit-main">
           <span className="kit-name">{DAMAGED_NAME}</span>
           <span className="kit-tag kit-name--id">{row.id}</span>
           <Pill tone="warning">{DAMAGED_CHIP}</Pill>
           <span className="kit-problem">{row.problem}</span>
         </div>
+        <span className="kit-warn">
+          <SystemIcon name="triangle-alert" size={16} />
+        </span>
       </li>
     );
   }

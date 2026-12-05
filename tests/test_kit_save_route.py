@@ -176,6 +176,7 @@ def test_a_damaged_segment_is_not_checked_so_the_kit_saves(
     [
         ({"name": "!!!"}, 422, "kit_name_invalid"),
         ({"name": "   "}, 422, "kit_name_invalid"),
+        ({"name": "Show\x00Kit"}, 422, "kit_name_invalid"),
         ({"name": "x" * 201}, 422, "kit_invalid"),
         ({"entries": []}, 422, "kit_invalid"),
         ({"entries": [{"segment_id": "seg", "at": "start"}] * 33}, 422, "kit_invalid"),

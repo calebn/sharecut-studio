@@ -6,5 +6,5 @@ export async function exportKitFile(
   id: string,
   signal?: AbortSignal,
 ): Promise<ExportOutcome> {
-  return shareOrSave(await downloadKitFile(id, signal));
+  return shareOrSave(await downloadKitFile(id, signal), signal);
 }
