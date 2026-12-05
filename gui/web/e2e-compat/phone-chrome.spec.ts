@@ -209,15 +209,22 @@ test("Keep decides one queue item at a thumb-sized target, then one Undo brings 
     await openProject(page, projectPath);
     await expect(page.locator(".stage-frame")).toBeVisible();
     await suggestPendingEdits(page, projectPath);
-    let releaseStatus!: () => void;
+    let statusHeld = true;
+    let resolveStatus!: () => void;
     const statusReleased = new Promise<void>((resolve) => {
-      releaseStatus = resolve;
+      resolveStatus = resolve;
     });
+    const releaseStatus = () => {
+      if (!statusHeld) return;
+      statusHeld = false;
+      resolveStatus();
+    };
     const statusResponses: Promise<void>[] = [];
     const statusUrl = (url: URL) =>
       url.pathname === "/api/transcript/refine/status" &&
       url.searchParams.get("path") === projectPath;
     const holdStatus = (route: Route) => {
+      if (!statusHeld) return route.fallback();
       const response = (async () => {
         const fetched = await route.fetch({ timeout: 15_000 });
         await statusReleased;
@@ -329,7 +336,7 @@ test("Keep decides one queue item at a thumb-sized target, then one Undo brings 
     } finally {
       page.off("request", observeDecision);
       releaseStatus();
-      await page.unroute(statusUrl, holdStatus);
+      await page.unrouteAll({ behavior: "wait" });
       await Promise.all(statusResponses);
     }
   });
