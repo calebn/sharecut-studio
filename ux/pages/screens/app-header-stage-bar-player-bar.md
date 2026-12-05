@@ -55,7 +55,7 @@ displaced at level 9. The short-frame layout, such as a phone in landscape,
 still hides skips, Stop following and the host's Comment. It keeps Audio error
 and Retry, and a guest on the phone layout keeps Comment, unless the measured
 fit needs to hide those actions. The expanded Player keeps skips, A and B,
-and labels on status pills at narrow widths, wrapping their text as needed.
+and labels on status pills at narrow widths, wrapping labels and the disabled speed reason as needed.
 
 While a source preview plays, the Player shows **Pause**. Press it to stop the
 preview and leave the episode paused. When a preview ends, **Play** starts the
