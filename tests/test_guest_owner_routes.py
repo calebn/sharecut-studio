@@ -75,7 +75,18 @@ def world(minimal_project, sample_wav, tmp_workspace, monkeypatch, skip_run_pref
     )
     monkeypatch.setattr(
         "podcast_mcp.services.document.TranscriptService.word_timing_context",
-        lambda self, *_args, **_kwargs: SimpleNamespace(model_dump=lambda: {"ok": True}),
+        lambda self, *_args, **_kwargs: SimpleNamespace(
+            model_dump=lambda: {
+                "target": {"track_id": "host", "source_id": None, "word_index": 0},
+                "expected_token": "tok",
+                "word": {},
+                "neighbors": [],
+                "media": {},
+                "window": {},
+                "warnings": [],
+                "transcript_gate": False,
+            }
+        ),
     )
     monkeypatch.setattr(
         "podcast_mcp.services.media.SpeakerService.check_split", lambda self, *_a, **_k: None
@@ -85,17 +96,15 @@ def world(minimal_project, sample_wav, tmp_workspace, monkeypatch, skip_run_pref
     )
     monkeypatch.setattr(
         "podcast_mcp.services.media.SpeakerService.move_lane_span",
-        lambda self, *_a, **_k: dict.fromkeys(
-            (
-                "from_lane",
-                "to_lane",
-                "source_start",
-                "source_end",
-                "mute_region",
-                "words_moved",
-                "history_head_id",
-            )
-        ),
+        lambda self, *_a, **_k: {
+            "from_lane": "a",
+            "to_lane": "b",
+            "source_start": 0.0,
+            "source_end": 1.0,
+            "mute_region": {"start_s": 0.0, "end_s": 1.0, "fade_out_ms": 15, "fade_in_ms": 15},
+            "words_moved": 1,
+            "history_head_id": None,
+        },
     )
     app = create_app()
     return SimpleNamespace(client=TestClient(app), app=app, ws=ws, tokens=tokens)
@@ -561,3 +570,17 @@ def test_a_job_belongs_only_to_its_own_project(tmp_path) -> None:
     assert job_in_project(job, one)
     assert not job_in_project(job, two)
     assert guest_job_view(job, two, GUEST_RENDER_KINDS) is None
+
+
+def test_guest_editor_response_schemas_exclude_host_only_keys() -> None:
+    from podcast_mcp.gui import response_schemas_review as rr
+
+    assert "ticket" not in rr.GuestExportedFileRowResponse.model_fields
+    assert "ticket" not in rr.GuestExportArchiveInfoResponse.model_fields
+    assert "path" not in rr.GuestTranscriptExportFileResponse.model_fields
+    assert "exported_path" not in rr.GuestSocialClipCandidateResponse.model_fields
+    assert {
+        "show_title",
+        "prompt_primer",
+        "edited_tracks",
+    }.isdisjoint(rr.GuestTranscriptVocabularyResponse.model_fields)

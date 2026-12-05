@@ -907,7 +907,17 @@ def test_the_move_is_the_owners_answer(world) -> None:
 
 
 def test_the_move_answers_only_the_allowlist(world, monkeypatch) -> None:
-    planted = dict.fromkeys(MOVE_KEYS, 1) | {"path": PLANTED, "saved_to": PLANTED}
+    planted = {
+        "from_lane": "room_s0",
+        "to_lane": "room_s1",
+        "source_start": 0.0,
+        "source_end": 1.0,
+        "mute_region": {"start_s": 0.0, "end_s": 1.0, "fade_out_ms": 15, "fade_in_ms": 15},
+        "words_moved": 1,
+        "history_head_id": "h1",
+        "path": PLANTED,
+        "saved_to": PLANTED,
+    }
     monkeypatch.setattr(
         "podcast_mcp.services.media.speaker.SpeakerService.move_lane_span",
         lambda self, *a, **k: planted,

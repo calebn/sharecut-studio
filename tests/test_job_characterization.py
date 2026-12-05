@@ -386,16 +386,17 @@ def test_guest_projections_keep_none_fields_for_a_default_queued_job(tmp_path) -
     assert status["running"] is True
 
 
-def test_review_status_routes_keep_the_open_object_schema() -> None:
-    paths = untrusted_app().openapi()["paths"]
+def test_review_status_routes_expose_the_guest_jobs_status_schema() -> None:
+    openapi = untrusted_app().openapi()
+    paths = openapi["paths"]
     for name in ("pipeline", "export", "speaker"):
         schema = paths[f"/api/review/{{token}}/daw/{name}/status"]["get"]["responses"]["200"][
             "content"
         ]["application/json"]["schema"]
-        assert {k: v for k, v in schema.items() if k != "title"} == {
-            "additionalProperties": True,
-            "type": "object",
-        }
+        assert schema == {"$ref": "#/components/schemas/GuestJobsStatus"}
+    schemas = openapi["components"]["schemas"]
+    assert set(schemas["GuestJobsStatus"]["properties"]) == {"running", "job", "jobs"}
+    assert set(schemas["GuestJob"]["properties"]) == set(GUEST_KEYS)
 
 
 class _RenderSvc:
