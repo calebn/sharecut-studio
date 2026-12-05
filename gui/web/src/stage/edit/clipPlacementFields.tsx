@@ -70,9 +70,11 @@ function useClipMove(clip: ClipRow) {
 export function ClipStartField({
   clip,
   disabled,
+  describedBy,
 }: {
   clip: ClipRow;
   disabled: boolean;
+  describedBy?: string;
 }) {
   const allowed = useDawStore(canPlaceClips);
   const move = useClipMove(clip);
@@ -87,6 +89,7 @@ export function ClipStartField({
       min={0}
       skipUnchanged
       readOnly={disabled || !allowed}
+      describedBy={allowed ? describedBy : undefined}
       onPreview={(start) => {
         setDraft(start);
         move.preview(start, clip.track_id);

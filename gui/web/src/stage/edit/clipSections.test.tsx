@@ -21,6 +21,7 @@ import {
 } from "../../test/fixtures";
 import { noRangeLane, overlapLane } from "../../test/timedTrimLane";
 import type { ClipRow } from "../../types/project";
+import { BUSY_REASON } from "../../ui/disabledReason";
 import { CLIP_READ_ONLY_REASON } from "./clipReadOnly";
 import { inspectorHeading } from "./inspectorHeading";
 import { SectionsBody } from "./SectionsBody";
@@ -255,6 +256,77 @@ describe("clip content", () => {
       "2.5",
     );
   });
+
+  it.each([
+    {
+      name: "cut fade",
+      clips: [clip, { ...second, join_in_mode: "cut" } as ClipRow],
+      blocked: ["Fade out"],
+    },
+    {
+      name: "timed end",
+      clips: [
+        {
+          ...clip,
+          timeline_end: 2.5,
+          timing: {
+            steps: [{ at: 1, delta_sec: 0.5 }],
+            method: "silence",
+            micro_fade_ms: 5,
+          },
+        } as ClipRow,
+      ],
+      blocked: ["End", "Length"],
+    },
+    {
+      name: "unavailable trim range",
+      clips: overlapLane(),
+      blocked: ["Source end", "End", "Length"],
+    },
+  ])(
+    "preserves the $name restriction during a gain save",
+    async ({ clips, blocked }) => {
+      let finish!: () => void;
+      vi.mocked(setClipGain).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = () => resolve(null);
+          }),
+      );
+      open(clips);
+      const gain = screen.getByRole("spinbutton", { name: "Gain" });
+      const restricted = blocked.map((name) =>
+        screen.getByRole("spinbutton", { name }),
+      );
+      for (const field of restricted) {
+        expect(field).toHaveAttribute("aria-readonly", "true");
+        expect(field).not.toHaveAccessibleDescription(BUSY_REASON);
+      }
+      await key("Gain", "ArrowUp");
+      const note = screen.getByText(BUSY_REASON, { exact: true });
+      expect(note.closest('[role="status"]')).not.toBeNull();
+      expect(gain).toHaveAccessibleDescription(BUSY_REASON);
+      for (const field of restricted) {
+        expect(field).toHaveAttribute("aria-readonly", "true");
+        expect(field).not.toHaveAccessibleDescription(BUSY_REASON);
+      }
+      if (blocked.includes("Fade out"))
+        expect(
+          screen.getByText(
+            /Fade out ignored: the join after this clip is a cut/,
+          ),
+        ).toBeVisible();
+      await act(async () => {
+        finish();
+      });
+      expect(screen.queryByText(BUSY_REASON, { exact: true })).toBeNull();
+      expect(gain).not.toHaveAttribute("aria-readonly");
+      expect(gain).not.toHaveAccessibleDescription(BUSY_REASON);
+      for (const field of restricted)
+        expect(field).toHaveAttribute("aria-readonly", "true");
+      expect(setClipGain).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("saves nothing when a source edge is opened and left unchanged", async () => {
     open([{ ...clip, source_start: 1.2345 }]);
