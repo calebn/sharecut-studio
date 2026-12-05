@@ -1517,7 +1517,7 @@ The pair window's pad is `pad_sec`, validated like the audition's: 0 to 10 secon
 
 Rebuilds of a non-empty `--out` (or a filled `answers.csv`) require `--force`. For untrusted argument strings, call `uv run python scripts/golden_ear_harness.py …` instead of `make golden-ear ARGS=…`.
 
-`build` copies the project via `copy_relocated_workspace` (rewrite `workspace_dir`; copies `artifacts/premix.wav` when present so the first preview reads its recorded headroom trim instead of measuring the mix peak). It then runs **`EditService.propose_tighten()`** without apply. That call uses the same **transcript refine gate** as other edit mutations (`_require_refine_clear`): Shot of Truth builds fail until refine status is clear or `analysis.transcript_refine.mode=off`. For each pending `filler:`, `pause:`, `repetition:`, or `restart:` REMOVE with a Suggested side (no `suggest_reason`), it writes two short WAVs (±2 s context) via `PlayService.play_pending_preview` (`current` = leave-in, `suggested` = the edit approved on a snapshot, so its ripple, `replace_gap_sec` paced pad and fades are in Suggested). Whichever clip is shorter (Suggested after a plain cut, Current when the paced pad is longer than the cut) gets trailing silence appended until both have the same frame count, so length cannot unblind the pair; the audio itself is never trimmed or stretched. Which of `1.wav` / `2.wav` is the edit is randomized; mapping is only in owner `key.json` next to `listen/` (not inside the listen pack). Listener `manifest.json` is blinded (ids only — no class/verdict/risk). `listen/answers.csv` is the scoring template (`pair_id,prefer,leftover_consonant,notes`). Each key pair stores `join_quality` (`verdict` / `risk`) and an owner-only `audition_context.v2` summary for its timeline play window; failed diagnostics are recorded explicitly as `audition_context_error` and never exposed in the listener manifest. `verdict=pass` is a **gated** cut. Selection shuffles candidates with `--seed` and backfills edits without a Suggested side so pair ids stay contiguous (`pair_000`…). Cached `play_cache` windows are reused when `play_pending_preview(..., rerender=False)` (the default).
+`build` copies the project via `copy_relocated_workspace` (rewrite `workspace_dir`; copies `artifacts/premix.wav` when present so the first preview reads its recorded headroom trim instead of measuring the mix peak). A fresh disposable copy has no source history snapshots, so its embedded history cursor starts empty rather than pointing back to those snapshots. It then runs **`EditService.propose_tighten()`** without apply. That call uses the same **transcript refine gate** as other edit mutations (`_require_refine_clear`): the harness copies the source’s current refine status sidecar into the scratch workspace, including on rebuild, and the ordinary gate validates status and fingerprint. Missing or stale clearance still holds the run (unless the explicitly configured mode is already `off`); the harness never creates or waives review evidence. The source project and its history stay untouched. For each pending `filler:`, `pause:`, `repetition:`, or `restart:` REMOVE with a Suggested side (no `suggest_reason`), it writes two short WAVs (±2 s context) via `PlayService.play_pending_preview` (`current` = leave-in, `suggested` = the edit approved on a snapshot, so its ripple, `replace_gap_sec` paced pad and fades are in Suggested). Whichever clip is shorter (Suggested after a plain cut, Current when the paced pad is longer than the cut) gets trailing silence appended until both have the same frame count, so length cannot unblind the pair; the audio itself is never trimmed or stretched. Which of `1.wav` / `2.wav` is the edit is randomized; mapping is only in owner `key.json` next to `listen/` (not inside the listen pack). Listener `manifest.json` is blinded (ids only — no class/verdict/risk). `listen/answers.csv` is the scoring template (`pair_id,prefer,leftover_consonant,notes`). Each key pair stores `join_quality` (`verdict` / `risk`) and an owner-only `audition_context.v2` summary for its timeline play window; failed diagnostics are recorded explicitly as `audition_context_error` and never exposed in the listener manifest. `verdict=pass` is a **gated** cut. Selection shuffles candidates with `--seed` and backfills edits without a Suggested side so pair ids stay contiguous (`pair_000`…). Cached `play_cache` windows are reused when `play_pending_preview(..., rerender=False)` (the default).
 
 The context is labeled `project_timeline_metadata_only`: it supplies captions, timing, and render status, but its suggested premix listen references do not describe the edited WAV. `pair_diagnostics` in owner `key.json` analyzes the **rendered** Current and Suggested WAVs directly, recording astats, hum, and waveform PNG paths under owner `diagnostics/pair_NNN/`. Each side has an explicit `file` mapping; per-side failures appear as `error`. The diagnostic images and key stay outside `listen/`. Pair analysis is bounded to exactly those two WAVs, rather than repeating DSP across every dialogue track.
 
@@ -1526,3 +1526,71 @@ The context is labeled `project_timeline_metadata_only`: it supplies captions, t
 Log the `score` JSON (and which episode / git SHA / tighten config) next to the Shot of Truth session notes. Do not flip `tighten.enabled` until this bar is green on that episode. Cap `--limit` (default 40, max 500).
 
 The `aligned_dialogue` fixture is the automated smoke (`tests/test_golden_ear_harness.py`); it is not a substitute for the owner listen on Shot of Truth.
+
+### Retake semantic census (opt-in, #4457)
+
+The repetition/restart detector already described above is deliberately narrow:
+exact adjacent repetitions, repeated prefixes and marked partials. This proof
+measures the precision of its *emitted pending proposals*, not recall of every
+abandoned sentence take. It does not change the detector, joins, thresholds or
+`tighten.enabled`. Use the thin opt-in CLI over the existing golden-ear pair renderer, with both
+repetition and restart classes selected automatically:
+
+```bash
+uv run python scripts/retake_census_harness.py build \
+  --project /path/to/owner-reviewed-project --out /tmp/retakes \
+  --limit 500 --seed 4457
+```
+
+`retake_census.json` and `retake_answers.csv` are **owner only**, alongside
+`key.json`, never in `listen/`. The listener manifest and ordinary build/score
+wire shapes are unchanged. The census captures every saved pending
+`repetition:` or `restart:` row *before* filtering by REMOVE, preview
+eligibility, shuffle or render cap: stable edit ID, reason, track/source bounds
+and timebase, applied/review flags, status, and the rendered pair and actual
+Suggested WAV hash when available. A non-remove, unavailable, render-failed or
+not-rendered row stays in the population. `not_rendered` means the cap stopped
+rendering; it is not a negative or a passed preview. A source-specific join is
+unknown when the existing track-clock join probe cannot bind it to that source.
+
+The owner rates the whole census, independently of blind A/B preference:
+
+- `true_retake=yes` means the proposed span is an abandoned attempt that the
+  speaker replaced. A deliberate repeated word, emphasis, or a legitimate
+  kept phrase is `no`. Use `unknown` if the original audio/context is unclear.
+- `kept_word_cut=yes` means the actual **Suggested WAV** loses or clips any
+  word the speaker intended to keep. `no` means the owner checked that side
+  and heard no such loss. Use `unknown` if no Suggested side rendered or the
+  owner cannot decide; do not infer it from `true_retake` or from an A/B vote.
+
+Keep the `census_id` and `edit_id` unchanged. Return the filled owner CSV next
+to the pack (save it elsewhere before any intentional `--force` rebuild).
+
+```bash
+uv run python scripts/retake_census_harness.py score \
+  --dir /tmp/retakes --answers /path/to/returned-retake_answers.csv
+```
+
+The denominator is the entire census, not the sampled pair count. Precision is
+unknown until every nonempty population row has a yes/no semantic label; the
+report also shows the true-over-all lower bound while ratings are missing or
+unresolved. A zero-size population has no measured precision. Unknown/duplicate
+IDs, wrong census IDs and invalid labels are rejected. Kept-word ratings require
+a rendered pair whose Suggested file still has the recorded digest; missing,
+changed or unrendered evidence never certifies zero kept-word loss. Join metrics
+remain the existing candidate QA evidence and are counted pass/nonpass/unknown
+across the full population. A known violation fails its check, while missing
+pairs or metrics cannot certify all joins. The proposed 95% precision, zero
+kept-word cuts and complete passing join evidence are reported separately and
+combined only when the nonempty population is completely rated and review-only.
+The command exits nonzero for incomplete or below-bar proof. If the population
+exceeds the 500-render cap, use a separately designated smaller owner corpus;
+do not claim full evidence from a sampled denominator.
+
+The public synthetic control composes repeated speech slices from LibriSpeech
+(see `tests/fixtures/word_boundary/README.md`). It exercises real proposals,
+unchanged clips/transcripts, one undo, independent proposal editing and real
+Suggested pair rendering. It is not a natural retake-precision corpus and no
+synthetic semantic ratings are recorded as owner truth. For #4457 the
+owner-judged lab and separate holdout remain necessary, along with any broader
+retake definition. Record results in the [quality scorecard](quality-scorecard.md).

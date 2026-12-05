@@ -42,10 +42,13 @@ from podcast_mcp.services.document.golden_ear import (
     _write_answers_template,
     answers_have_preferences,
     bound_limit,
-    copy_relocated_project,
     min_gated_n_for,
     parse_classes,
     resolve_project_file,
+)
+from podcast_mcp.services.document.golden_ear_workspace import (
+    SOURCE_FP_NAME,
+    copy_relocated_project,
     source_fingerprint,
 )
 from podcast_mcp.util.process import CalledProcessError
@@ -164,7 +167,7 @@ def test_module_constants_wire():
         "GATED_N_FLOOR": ge.GATED_N_FLOOR,
         "ANSWERS_FIELDS": list(ge.ANSWERS_FIELDS),
         "LISTEN_DIRNAME": ge.LISTEN_DIRNAME,
-        "SOURCE_FP_NAME": ge.SOURCE_FP_NAME,
+        "SOURCE_FP_NAME": SOURCE_FP_NAME,
     }
     assert dump(constants) == dump(
         {

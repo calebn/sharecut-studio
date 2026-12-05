@@ -147,6 +147,11 @@ if TYPE_CHECKING:
         RetainedBleedAlignmentModeResult,
         RetainedBleedAlignmentPreview,
     )
+    from podcast_mcp.services.document.retake_census import (
+        RETAKE_ANSWERS_FILENAME,
+        RETAKE_CLASSES,
+        score_retake_census,
+    )
     from podcast_mcp.services.document.roll_join_results import (
         RollAppliedResult,
         RollUnchangedResult,
@@ -249,6 +254,8 @@ __all__ = [
     "PENDING_PREVIEW_PAD_MIN_SEC",
     "POOL_WAIT_SEC",
     "PREVIEW_POOL_WAIT_SEC",
+    "RETAKE_ANSWERS_FILENAME",
+    "RETAKE_CLASSES",
     "SESSION_HEAR_PUBLIC_EXCLUDE",
     "SHOW_KEY",
     "AcceptHeldWire",
@@ -404,6 +411,7 @@ __all__ = [
     "require_room_tone_pools",
     "save_segment",
     "score_golden_ear",
+    "score_retake_census",
     "submit_kit_apply",
     "warm_in_background",
     "with_audio_check",
@@ -480,6 +488,9 @@ _MODULE_BY_NAME = {
     "LISTEN_DIRNAME": "golden_ear",
     "build_golden_ear": "golden_ear",
     "score_golden_ear": "golden_ear",
+    "score_retake_census": "retake_census",
+    "RETAKE_ANSWERS_FILENAME": "retake_census",
+    "RETAKE_CLASSES": "retake_census",
     "HISTORY_RERENDER_ERRORS": "history",
     "HistoryService": "history",
     "EmptyHistoryDiffResult": "history_results",

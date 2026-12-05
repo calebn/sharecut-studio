@@ -24,20 +24,15 @@ from podcast_mcp.edits.pending_preview import resolve_pending_preview, validate_
 from podcast_mcp.edits.tighten_intensity import normalize_tighten_intensity
 from podcast_mcp.engines.audio_audit import detect_mains_hum
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
-from podcast_mcp.engines.play_audit import PREMIX_HASH_NAME, PREMIX_NAME
 from podcast_mcp.models import EditDecision, EditDecisionType
-from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME, workspace_artifacts_dir
 from podcast_mcp.project.io import (
-    copy_relocated_workspace,
     require_episode_project_file,
-    rewrite_workspace_dir,
 )
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.analysis_report_results import FfmpegAstats, MainsHum
 from podcast_mcp.util.atomic_file import atomic_write
 from podcast_mcp.util.atomic_json import copy_file_atomic, load_json_object, write_json_atomic
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.process import CalledProcessError
 from podcast_mcp.util.progress import progress_task
 from podcast_mcp.util.wav import open_wav
@@ -53,11 +48,16 @@ from .golden_ear_results import (
     PairRow,
     PerClassRollups,
     ScoreReport,
-    SourceFingerprint,
     WavPair,
+)
+from .golden_ear_workspace import (
+    _prepare_workspace,
+    _publish_build_workspace,
+    source_fingerprint,
 )
 from .play import PlayService
 from .play_compose_results import AuditionContextReport
+from .retake_census import RETAKE_CLASSES, RetakeCensus
 from .timeline import TimelineService
 
 DEFAULT_LIMIT = 40
@@ -70,7 +70,6 @@ PREFER_EDIT_GATED_MIN = 0.90
 GATED_N_FLOOR = 2
 ANSWERS_FIELDS = ("pair_id", "prefer", "leftover_consonant", "notes")
 LISTEN_DIRNAME = "listen"
-SOURCE_FP_NAME = ".golden_ear_source.json"
 JOIN_ERRORS = (OSError, ValueError, CalledProcessError)
 _PREFER_TIE = frozenset({"tie", "same", "either"})
 _LEFTOVER_YES = frozenset({"yes", "y", "true", "1"})
@@ -113,62 +112,6 @@ def bound_limit(limit: int) -> int:
 
 def min_gated_n_for(limit: int) -> int:
     return 1 if int(limit) < GATED_N_FLOOR else GATED_N_FLOOR
-
-
-def source_fingerprint(src_file: Path) -> SourceFingerprint:
-    path = src_file.resolve()
-    size, mtime_ns = file_stamp(path).content
-    return {"path": str(path), "mtime_ns": mtime_ns, "size": size}
-
-
-def _copy_premix(src_ws: Path, dest_ws: Path) -> None:
-    """Copy ``premix.wav`` and the hash of the mix it was made from."""
-    premix = workspace_artifacts_dir(src_ws) / PREMIX_NAME
-    if not premix.is_file():
-        return
-    dest_dir = workspace_artifacts_dir(dest_ws)
-    copy_file_atomic(premix, dest_dir / PREMIX_NAME)
-    mix_hash = workspace_artifacts_dir(src_ws) / PREMIX_HASH_NAME
-    if mix_hash.is_file():
-        copy_file_atomic(mix_hash, dest_dir / PREMIX_HASH_NAME)
-
-
-def copy_relocated_project(src_project: Path, dest_workspace: Path) -> Path:
-    """Copy an episode tree with partial-dir publish, fingerprint, and samefile guard."""
-    src_file = require_episode_project_file(src_project)
-    src_ws = src_file.parent.resolve()
-    dest_ws = dest_workspace.expanduser().resolve()
-    dest_file = dest_ws / EPISODE_PROJECT_FILENAME
-    if dest_ws.exists() and dest_ws.samefile(src_ws):
-        raise CodedValueError(
-            "output workspace must not be the source project", code="golden_ear_output_is_source"
-        )
-    if dest_file.is_file() and dest_file.samefile(src_file):
-        raise CodedValueError(
-            "output workspace must not be the source project", code="golden_ear_output_is_source"
-        )
-    if dest_ws == src_ws or src_ws in dest_ws.parents:
-        raise CodedValueError(
-            "output workspace must not be inside the source project",
-            code="golden_ear_output_inside_source",
-        )
-    fp = source_fingerprint(src_file)
-    marker = dest_ws / SOURCE_FP_NAME
-    if dest_file.is_file():
-        stored = load_json_object(marker) or {}
-        if stored == fp:
-            return dest_file
-        raise FileExistsError(f"workspace exists with a different source fingerprint: {dest_ws}")
-    if dest_ws.exists():
-        raise FileExistsError(f"workspace exists without project file: {dest_ws}")
-    partial = dest_ws.with_name(dest_ws.name + ".partial")
-    if partial.exists():
-        shutil.rmtree(partial)
-    copy_relocated_workspace(src_file, partial)
-    _copy_premix(src_ws, partial)
-    write_json_atomic(partial / SOURCE_FP_NAME, dict(fp))
-    os.replace(partial, dest_ws)
-    return rewrite_workspace_dir(dest_file)
 
 
 def _reason_class(reason: str | None, classes: tuple[str, ...]) -> str | None:
@@ -300,12 +243,19 @@ def _render_pair_wavs(
     edit_is_two = bool(rng.randrange(2))
     leave_name = "2.wav" if not edit_is_two else "1.wav"
     edit_name = "2.wav" if edit_is_two else "1.wav"
-    copy_file_atomic(leave.wav_path, staging / leave_name)
-    copy_file_atomic(edited.wav_path, staging / edit_name)
-    if not _equalize_clip_lengths(staging / leave_name, staging / edit_name):
-        shutil.rmtree(staging, ignore_errors=True)
-        return None
-    _publish_pair_dir(staging, pair_dir)
+    try:
+        copy_file_atomic(leave.wav_path, staging / leave_name)
+        copy_file_atomic(edited.wav_path, staging / edit_name)
+        if not _equalize_clip_lengths(staging / leave_name, staging / edit_name):
+            return None
+        _publish_pair_dir(staging, pair_dir)
+    finally:
+        if staging.exists():
+            try:
+                shutil.rmtree(staging)
+            except OSError as exc:
+                # Fail the build rather than publish an incomplete listener pair.
+                raise RuntimeError("Could not discard incomplete listener pair") from exc
     return {
         "leave_file": leave_name,
         "edit_file": edit_name,
@@ -417,31 +367,66 @@ def answers_have_preferences(path: Path) -> bool:
     return False
 
 
-def _reuse_workspace(src_file: Path, prev_ws: Path, dest_ws: Path) -> Path | None:
-    dest_file = dest_ws / EPISODE_PROJECT_FILENAME
-    prev_file = prev_ws / EPISODE_PROJECT_FILENAME
-    if not prev_file.is_file():
+def _render_candidate_pair(
+    play: PlayService,
+    edit_svc: EditService,
+    edit: EditDecision,
+    pair_dir: Path,
+    *,
+    diagnostics_dir: Path,
+    pad_sec: float,
+    rng: random.Random,
+    census: RetakeCensus | None,
+    audio_caches: dict[str, TrackAudioCache],
+    class_names: tuple[str, ...],
+) -> PairRow | None:
+    """Render one candidate with its private QA row, or retain a census failure."""
+    if census is not None and not census.renderable(edit.id):
         return None
-    src_ws = src_file.parent.resolve()
-    if prev_ws.exists() and prev_ws.samefile(src_ws):
+    try:
+        wavs = _render_pair_wavs(play, edit, pair_dir, pad_sec=pad_sec, rng=rng)
+    except ValidationError:
+        raise
+    except (OSError, ValueError, KeyError, CalledProcessError) as exc:
+        if census is None:
+            raise
+        census.render_failed(edit.id, f"{type(exc).__name__}: {exc}")
         return None
-    if prev_file.samefile(src_file):
+    if wavs is None:
+        if census is not None:
+            census.render_failed(edit.id, "Suggested pair not rendered")
         return None
-    stored = load_json_object(prev_ws / SOURCE_FP_NAME) or {}
-    if stored != source_fingerprint(src_file):
-        return None
-    if dest_ws.exists():
-        shutil.rmtree(dest_ws)
-    shutil.copytree(prev_ws, dest_ws)
-    return rewrite_workspace_dir(dest_file)
-
-
-def _prepare_workspace(src_file: Path, out: Path, staging: Path) -> Path:
-    dest_ws = staging / "workspace"
-    reused = _reuse_workspace(src_file, out / "workspace", dest_ws)
-    if reused is not None:
-        return reused
-    return copy_relocated_project(src_file, dest_ws)
+    join_quality = _join_metrics(edit_svc, edit, audio_caches)
+    reason_class = _reason_class(edit.reason, class_names) or "filler"
+    audition_context, audition_context_error = _pair_audition_context(play, wavs)
+    pair_id = pair_dir.name
+    pair_diagnostics = _pair_audio_diagnostics(pair_dir, wavs, diagnostics_dir, pair_id)
+    row = cast(
+        PairRow,
+        {
+            "id": pair_id,
+            "edit_id": edit.id,
+            "reason": edit.reason,
+            "class": reason_class,
+            "track_id": edit.track_id,
+            "start": edit.start,
+            "end": edit.end,
+            "gated": _gated(join_quality),
+            "join_quality": join_quality,
+            "audition_context": audition_context,
+            "audition_context_source": "project_timeline_metadata_only",
+            "pair_diagnostics": pair_diagnostics,
+            **(
+                {"audition_context_error": audition_context_error}
+                if audition_context_error is not None
+                else {}
+            ),
+            **wavs,
+        },
+    )
+    if census is not None:
+        census.rendered(row, pair_dir)
+    return row
 
 
 def build_golden_ear(
@@ -454,6 +439,7 @@ def build_golden_ear(
     pad_sec: float = DEFAULT_PAD_SEC,
     force: bool = False,
     intensity: str | None = None,
+    retake_census: bool = False,
 ) -> BuildResult:
     """Propose (no apply) on a relocated copy and write blinded A/B pairs.
 
@@ -463,6 +449,13 @@ def build_golden_ear(
     src_file = require_episode_project_file(project)
     out = Path(out_dir).expanduser().resolve()
     class_names = parse_classes(classes)
+    if retake_census and (
+        len(class_names) != len(RETAKE_CLASSES) or set(class_names) != set(RETAKE_CLASSES)
+    ):
+        raise CodedValueError(
+            "retake census requires both repetition and restart classes only",
+            code="retake_census_classes_required",
+        )
     cap = bound_limit(limit)
     tier = normalize_tighten_intensity(intensity)
     pad = validate_pad_sec(pad_sec)
@@ -484,12 +477,15 @@ def build_golden_ear(
     edit_svc = EditService(ws)
     play = PlayService(ws)
     edit_svc.propose_tighten(intensity=tier)
+    census = RetakeCensus(ws.project, pad_sec=pad) if retake_census else None
     candidates = _candidate_decisions(list(ws.project.edit_decisions), class_names)
     rng = random.Random(seed)
     rng.shuffle(candidates)
     listen_root = staging / LISTEN_DIRNAME
     listen_root.mkdir(parents=True, exist_ok=True)
-    track_ids = {edit.track_id for edit in candidates}
+    track_ids = {
+        edit.track_id for edit in candidates if census is None or census.renderable(edit.id)
+    }
     audio_caches = build_track_audio_caches(ws.project, track_ids) if track_ids else {}
     pairs: list[PairRow] = []
     skipped = 0
@@ -500,41 +496,22 @@ def build_golden_ear(
                 break
             pair_id = _pair_id(len(pairs))
             pair_dir = listen_root / pair_id
-            wavs = _render_pair_wavs(play, edit, pair_dir, pad_sec=pad, rng=rng)
-            if wavs is None:
+            row = _render_candidate_pair(
+                play,
+                edit_svc,
+                edit,
+                pair_dir,
+                diagnostics_dir=staging / "diagnostics" / pair_id,
+                pad_sec=pad,
+                rng=rng,
+                census=census,
+                audio_caches=audio_caches,
+                class_names=class_names,
+            )
+            if row is None:
                 skipped += 1
                 continue
-            join_quality = _join_metrics(edit_svc, edit, audio_caches)
-            reason_class = _reason_class(edit.reason, class_names) or "filler"
-            audition_context, audition_context_error = _pair_audition_context(play, wavs)
-            pair_diagnostics = _pair_audio_diagnostics(
-                pair_dir, wavs, staging / "diagnostics" / pair_id, pair_id
-            )
-            pairs.append(
-                cast(
-                    PairRow,
-                    {
-                        "id": pair_id,
-                        "edit_id": edit.id,
-                        "reason": edit.reason,
-                        "class": reason_class,
-                        "track_id": edit.track_id,
-                        "start": edit.start,
-                        "end": edit.end,
-                        "gated": _gated(join_quality),
-                        "join_quality": join_quality,
-                        "audition_context": audition_context,
-                        "audition_context_source": "project_timeline_metadata_only",
-                        "pair_diagnostics": pair_diagnostics,
-                        **(
-                            {"audition_context_error": audition_context_error}
-                            if audition_context_error is not None
-                            else {}
-                        ),
-                        **wavs,
-                    },
-                )
-            )
+            pairs.append(row)
             task.advance(1, message=pair_id)
     key = {
         "intensity": tier,
@@ -560,18 +537,24 @@ def build_golden_ear(
         "instructions": "Listen to 1.wav vs 2.wav. Fill prefer=1|2|tie and leftover_consonant=yes|no.",
     }
     write_json_atomic(staging / "key.json", key)
+    if census is not None:
+        census.write(
+            staging,
+            run={
+                name: key[name]
+                for name in (
+                    "source_fingerprint",
+                    "intensity",
+                    "classes",
+                    "limit",
+                    "seed",
+                    "pad_sec",
+                )
+            },
+        )
     write_json_atomic(listen_root / "manifest.json", manifest)
     _write_answers_template(listen_root / "answers.csv", [row["id"] for row in pairs])
-    old: Path | None = None
-    if out.exists():
-        old = out.parent / f".{out.name}.old"
-        if old.exists():
-            shutil.rmtree(old)
-        os.replace(out, old)
-    os.replace(staging, out)
-    if old is not None:
-        shutil.rmtree(old, ignore_errors=True)
-    rewrite_workspace_dir(out / "workspace" / EPISODE_PROJECT_FILENAME)
+    _publish_build_workspace(staging, out)
     return {
         "out_dir": str(out),
         "listen_dir": str(out / LISTEN_DIRNAME),

@@ -11,6 +11,7 @@ from podcast_mcp.models.episode import (
     EpisodeProject,
     project_not_found,
 )
+from podcast_mcp.models.history import ProjectHistory
 from podcast_mcp.project.store import ProjectStore, TranscriptVocabularyState
 from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedValueError
@@ -140,8 +141,14 @@ def read_transcript_vocabulary_state(path: Path | str) -> TranscriptVocabularySt
     return ProjectStore(resolve_project_path(path)).transcript_vocabulary_state()
 
 
-def rewrite_workspace_dir(project_file: Path, *, name: str | None = None) -> Path:
-    """Point ``meta.workspace_dir`` at the directory that contains *project_file*; *name* renames the episode."""
+def rewrite_workspace_dir(
+    project_file: Path, *, name: str | None = None, reset_excluded_history: bool = False
+) -> Path:
+    """Repoint the entry path; optionally reset a scratch copy whose history was excluded.
+
+    Reset only the copied project's embedded cursor when the history directory
+    is absent. Never discard snapshots from a source or reused workspace.
+    """
     path = Path(project_file)
     with operation(path.parent):
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -151,6 +158,10 @@ def rewrite_workspace_dir(project_file: Path, *, name: str | None = None) -> Pat
         meta["workspace_dir"] = str(path.parent.resolve())
         if name is not None:
             meta["name"] = name
+        if reset_excluded_history and not (path.parent / "history").exists():
+            history = ProjectHistory.model_validate(data.get("history") or {})
+            if not history.is_empty():
+                data["history"] = ProjectHistory().model_dump(mode="json")
         write_json_atomic(path, data)
         return path
 
