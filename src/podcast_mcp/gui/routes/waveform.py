@@ -14,10 +14,10 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
-from fastapi.responses import JSONResponse
 from filelock import Timeout
 from starlette.background import BackgroundTask
 
+from podcast_mcp.gui.response_schemas_media import WaveformStatusResult
 from podcast_mcp.gui.routes.deps import (
     ERROR_CODE_HEADER,
     NO_STORE,
@@ -120,19 +120,21 @@ def waveform_call(fn: Callable[[], T]) -> T:
         ) from exc
 
 
-@router.get("/api/waveform/status")
+@router.get("/api/waveform/status", response_model=WaveformStatusResult)
 def get_waveform_status(
     request: Request,
+    response: Response,
     path: str = Query(..., description="Path to episode.sharecut"),
     kind: str = Query("raw", description="raw (track/source media) or stem"),
-) -> JSONResponse:
+) -> WaveformStatusResult:
     project_path = _host_project(request, path)
     if kind not in ("raw", "stem"):
         raise coded_http_error(
             400, "kind must be raw or stem", code="waveform_kind_invalid", headers=NO_STORE
         )
     body = waveform_call(lambda: waveform_status(project_path, "stem" if kind == "stem" else "raw"))
-    return JSONResponse(body.model_dump(mode="json"), headers=NO_STORE)
+    response.headers.update(NO_STORE)
+    return body
 
 
 @router.get("/api/waveform/tiles/{key}", response_class=Response, responses=OCTET_STREAM_RESPONSES)

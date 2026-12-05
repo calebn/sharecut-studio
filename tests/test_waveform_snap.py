@@ -207,7 +207,17 @@ def test_api_waveform_snap_route(minimal_project, sample_wav):
     client = TestClient(create_app())
     with patch(
         "podcast_mcp.services.document.analysis.AnalysisService.preview_inaudible_cut",
-        return_value={"start": 0.1, "end": 0.2, "mode": "x"},
+        return_value={
+            "track_id": "host",
+            "timeline_mode": False,
+            "start": 0.1,
+            "end": 0.2,
+            "mode": "waveform_only",
+            "shifted_start_ms": 0.0,
+            "shifted_end_ms": 0.0,
+            "confidence": 0.5,
+            "details": {"strategy": "waveform"},
+        },
     ):
         res = client.get(
             "/api/waveform-snap",

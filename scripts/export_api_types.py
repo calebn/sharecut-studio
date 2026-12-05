@@ -228,6 +228,16 @@ def _format_property(prefix: str, expr: str, indent: str = "  ") -> str:
             wrapped_inner = "\n".join(f"{inner_indent}  | {p}" for p in inner_parts)
             return f"{indent}{prefix}: Array<\n{wrapped_inner}\n{indent}>;"
         return f"{indent}{prefix}: Array<\n{inner_indent}{inner}\n{indent}>;"
+    if expr.startswith("Record<string, ") and expr.endswith(">"):
+        value = expr[len("Record<string, ") : -1]
+        inner_indent = f"{indent}  "
+        value_parts = _split_top_level_union(value)
+        if len(value_parts) > 1 and len(f"{inner_indent}{value}") > LINE_WIDTH:
+            wrapped_value = "\n".join(f"{inner_indent}  | {p}" for p in value_parts)
+            return f"{indent}{prefix}: Record<\n{inner_indent}string,\n{wrapped_value}\n{indent}>;"
+        return (
+            f"{indent}{prefix}: Record<\n{inner_indent}string,\n{inner_indent}{value}\n{indent}>;"
+        )
     return single
 
 

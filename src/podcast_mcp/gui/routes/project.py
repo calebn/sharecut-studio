@@ -17,6 +17,7 @@ from podcast_mcp.gui.audio import (
 from podcast_mcp.gui.host_file_dialog import pick_episode_project_path, pick_folder
 from podcast_mcp.gui.host_reveal import REVEAL_UNAVAILABLE, reveal_in_file_manager
 from podcast_mcp.gui.poll_meta import project_meta
+from podcast_mcp.gui.response_schemas_media import WaveformSnapWindow
 from podcast_mcp.gui.routes.deps import (
     bad_request_error,
     coded_exception_error,
@@ -406,7 +407,7 @@ def get_project_meta(
     return project_meta(project_path)
 
 
-@router.get("/api/waveform-snap", dependencies=_HOST_GATE)
+@router.get("/api/waveform-snap", dependencies=_HOST_GATE, response_model=WaveformSnapWindow)
 def get_waveform_snap(
     request: Request,
     path: str = Query(..., description="Path to episode.sharecut"),

@@ -8,6 +8,14 @@ from typing import Any, NoReturn
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import FileResponse
 
+from podcast_mcp.gui.response_schemas_media import (
+    SegmentAddResultResponse,
+    SegmentDetailResponse,
+    SegmentDriftRowResponse,
+    SegmentInsertPreviewResponse,
+    SegmentListRowResponse,
+    SegmentRemovedResponse,
+)
 from podcast_mcp.gui.routes.bundle_files import export_response, export_stem
 from podcast_mcp.gui.routes.deps import NO_STORE, coded_exception_error, resolve_project
 from podcast_mcp.gui.routes.project import pin_served_if_allowed
@@ -45,12 +53,16 @@ def refuse(exc: CodedValueError, statuses: Mapping[str, int] = STATUS) -> NoRetu
     raise coded_exception_error(statuses.get(exc.code, 400), exc, code="segment_invalid") from exc
 
 
-@router.get("/api/segments")
+@router.get("/api/segments", response_model=list[SegmentListRowResponse])
 def list_segments() -> list[dict[str, Any]]:
     return library_rows(SegmentStore())
 
 
-@router.get("/api/segments/drift")
+@router.get(
+    "/api/segments/drift",
+    response_model=list[SegmentDriftRowResponse],
+    response_model_exclude_unset=True,
+)
 def segment_drift_route(path: str, request: Request) -> list[dict[str, Any]]:
     project_path = resolve_project(path, request)
     pin_served_if_allowed(request, project_path)
@@ -60,7 +72,7 @@ def segment_drift_route(path: str, request: Request) -> list[dict[str, Any]]:
         refuse(exc)
 
 
-@router.get("/api/segments/{segment_id}")
+@router.get("/api/segments/{segment_id}", response_model=SegmentDetailResponse)
 def get_segment(segment_id: str) -> dict[str, Any]:
     try:
         return show_segment(SegmentStore(), segment_id)
@@ -100,7 +112,11 @@ def export_segment(segment_id: str) -> FileResponse:
         refuse(exc)
 
 
-@router.get("/api/segments/{segment_id}/insert-preview")
+@router.get(
+    "/api/segments/{segment_id}/insert-preview",
+    response_model=SegmentInsertPreviewResponse,
+    response_model_exclude_unset=True,
+)
 def insert_preview(
     segment_id: str,
     request: Request,
@@ -134,7 +150,7 @@ def insert_preview(
     return report.model_dump()
 
 
-@router.post("/api/segments")
+@router.post("/api/segments", response_model=SegmentAddResultResponse)
 def save_segment_route(body: SegmentSaveRequest, request: Request) -> dict[str, str | int]:
     project_path = resolve_project(body.path, request)
     pin_served_if_allowed(request, project_path)
@@ -153,7 +169,7 @@ def save_segment_route(body: SegmentSaveRequest, request: Request) -> dict[str, 
     return result.wire()
 
 
-@router.delete("/api/segments/{segment_id}")
+@router.delete("/api/segments/{segment_id}", response_model=SegmentRemovedResponse)
 def remove_segment(segment_id: str) -> dict[str, str]:
     try:
         SegmentStore().remove(segment_id)

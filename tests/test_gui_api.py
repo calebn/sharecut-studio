@@ -3420,7 +3420,13 @@ def test_api_transcript_refine_waive_records_user_source(minimal_project, monkey
 
     def waive(self, *, reason: str, source: str = "cli") -> dict[str, str]:
         calls.append((reason, source))
-        return {"status": "waived", "reason": reason, "source": source}
+        return {
+            "status": "waived",
+            "updated_at": "2026-01-01T00:00:00+00:00",
+            "source": source,
+            "notes": reason,
+            "transcript_fingerprint": "0" * 16,
+        }
 
     monkeypatch.setattr(
         "podcast_mcp.services.media.transcript_refine.TranscriptRefineService.waive",

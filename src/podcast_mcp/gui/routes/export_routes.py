@@ -12,6 +12,13 @@ from starlette.responses import Response
 
 from podcast_mcp.export.daw_format import DawFormat
 from podcast_mcp.export.part import PartRequest
+from podcast_mcp.gui.response_schemas_media import (
+    DawExportFormatsResponse,
+    ExportFileRevealResponse,
+    ExportFilesListResponse,
+    ExportJobStartedResponse,
+    TranscriptExportResponse,
+)
 from podcast_mcp.gui.routes import export_ticket
 from podcast_mcp.gui.routes.deps import (
     coded_exception_error,
@@ -57,7 +64,11 @@ def _jobs(request: Request) -> JobManager:
 # docs/host-online-relay.md § Security notes.
 
 
-@router.post("/api/export/bounce", dependencies=_HOST_GATE)
+@router.post(
+    "/api/export/bounce",
+    dependencies=_HOST_GATE,
+    response_model=ExportJobStartedResponse,
+)
 def export_bounce(
     body: BounceRequestBody,
     request: Request,
@@ -80,7 +91,11 @@ def export_bounce(
     return {"job_id": job.id, "job": snap}
 
 
-@router.get("/api/export/daw/formats", dependencies=_HOST_GATE)
+@router.get(
+    "/api/export/daw/formats",
+    dependencies=_HOST_GATE,
+    response_model=DawExportFormatsResponse,
+)
 def daw_export_formats() -> dict[DawFormat, str | None]:
     return {format: daw_format_blocker(format) for format in DawFormat}
 
@@ -116,7 +131,11 @@ def _validated_range(body: ExportDeliverablesRequest, project_path: Path) -> Par
     return PartRequest(rng.start_s, rng.end_s, name, rng.overwrite)
 
 
-@router.post("/api/export/deliverables", dependencies=_HOST_GATE)
+@router.post(
+    "/api/export/deliverables",
+    dependencies=_HOST_GATE,
+    response_model=ExportJobStartedResponse,
+)
 def export_deliverables(
     body: ExportDeliverablesRequest,
     request: Request,
@@ -150,7 +169,11 @@ def export_settings(
     return read_export_settings(project_path, body.formats, body.target)
 
 
-@router.post("/api/transcript/export", dependencies=_HOST_GATE)
+@router.post(
+    "/api/transcript/export",
+    dependencies=_HOST_GATE,
+    response_model=TranscriptExportResponse,
+)
 def export_transcript(
     body: TranscriptExportRequest,
     request: Request,
@@ -170,7 +193,12 @@ def export_transcript(
     return asdict(result)
 
 
-@router.get("/api/export/files", dependencies=_HOST_GATE)
+@router.get(
+    "/api/export/files",
+    dependencies=_HOST_GATE,
+    response_model=ExportFilesListResponse,
+    response_model_exclude_unset=True,
+)
 def list_export_files(
     request: Request,
     path: str = Query(...),
@@ -232,7 +260,11 @@ def download_export_file(
     )
 
 
-@router.post("/api/export/files/reveal", dependencies=_HOST_GATE)
+@router.post(
+    "/api/export/files/reveal",
+    dependencies=_HOST_GATE,
+    response_model=ExportFileRevealResponse,
+)
 def reveal_export_file(
     body: ExportRevealRequest,
     request: Request,
