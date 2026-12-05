@@ -199,6 +199,35 @@ def test_save_names_every_missing_segment_and_writes_nothing(library: tuple[str,
     assert err.value.code == "kit_invalid"
 
 
+def test_failed_v1_and_v2_kit_installs_clean_empty_folder_and_preserve_v1(
+    library: tuple[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import errno
+
+    intro, outro = library
+    kits = KitStore()
+    first = _kit("First Kit", (intro, "start"))
+    second_v1 = _kit("Second Kit", (intro, "start"))
+    assert kits.add(second_v1).status == "added"
+
+    def full(*_args: object, **_kwargs: object) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(kit_module, "write_text_atomic", full)
+    with pytest.raises(CodedValueError) as err1:
+        kits.add(first)
+    assert err1.value.code == "kit_write_failed"
+    assert not (kits.directory / first.id).exists()
+    assert not list(kits.directory.rglob(".staging-*"))
+
+    with pytest.raises(CodedValueError) as err2:
+        kits.add(_kit("Second Kit", (outro, "end")))
+    assert err2.value.code == "kit_write_failed"
+    assert kits.versions(second_v1.id) == [1]
+    assert kits.get(second_v1.id).entries == second_v1.entries
+    assert not list(kits.directory.rglob(".staging-*"))
+
+
 # ---- the bundle -------------------------------------------------------------------------
 
 
@@ -471,6 +500,22 @@ def test_export_refuses_a_kit_with_missing_segments(
         export_kit(KitStore(), SegmentStore(), kit.id, tmp_path / "x.sharecutkit")
     assert err.value.code == "kit_segment_missing"
     assert not (tmp_path / "x.sharecutkit").exists()
+
+
+def test_export_kit_succeeds_for_a_long_filename_without_enametoolong(
+    tmp_path: Path, library: tuple[str, str]
+) -> None:
+    kit = _show_kit(library)
+    name = "k" * (230 - len(".sharecutkit")) + ".sharecutkit"
+    out = tmp_path / name
+    assert len(out.name.encode("utf-8")) == 230
+
+    written = export_kit(KitStore(), SegmentStore(), kit.id, out)
+
+    assert written == out
+    assert out.is_file()
+    assert list(tmp_path.glob(".*.part")) == []
+    assert list(tmp_path.glob("*.part")) == []
 
 
 # ---- apply ------------------------------------------------------------------------------
@@ -1608,6 +1653,24 @@ def test_two_spellings_of_one_kit_name_are_one_kit_and_the_newest_spelling_wins(
     assert (saved.status, saved.version) == ("new_version", 2)
     assert store.get(full.id).name == "\uff76\uff9e\uff72\uff84\uff9e"
     assert store.get(full.id, 1).name == "\u30ac\u30a4\u30c9"
+
+
+def test_two_spellings_of_a_fallback_kit_with_identical_entries_are_unchanged(
+    library: tuple[str, str],
+) -> None:
+    intro, _outro = library
+    store = KitStore()
+    full = _kit("\u30ac\u30a4\u30c9", (intro, "start"))
+    half = _kit("\uff76\uff9e\uff72\uff84\uff9e", (intro, "start"))
+    assert full.id == half.id
+    first = store.add(full)
+    assert (first.status, first.version) == ("added", 1)
+
+    again = store.add(half)
+
+    assert (again.status, again.id, again.version) == ("unchanged", full.id, 1)
+    assert store.versions(full.id) == [1]
+    assert store.get(full.id).name == "\u30ac\u30a4\u30c9"
 
 
 def test_a_name_that_folds_to_a_leading_space_is_the_same_kit_either_way(

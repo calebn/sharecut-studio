@@ -589,10 +589,23 @@ def test_every_import_route_refuses_a_foreign_origin_and_a_relayed_request(
 
 
 def test_a_declared_length_the_disk_cannot_take_is_refused_before_the_body(
-    client: TestClient, tmp_path: Path, staging_dir: Path, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, staging_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(bundle, "free_bytes", lambda _path: 1)
-    res = client.post(PREVIEW, content=_file(tmp_path), headers=STREAM)
+
+    def never_open(self: import_staging.ImportStaging, upload: object) -> object:
+        raise AssertionError("partial file opened before room check")
+
+    def unread_body() -> Iterator[bytes]:
+        raise AssertionError("body was read before room check")
+        yield b"x"
+
+    monkeypatch.setattr(import_staging.ImportStaging, "open_partial", never_open)
+    res = client.post(
+        PREVIEW,
+        content=unread_body(),
+        headers={**STREAM, "Content-Length": "100"},
+    )
     assert (res.status_code, res.headers[CODE]) == (507, "segment_no_room")
     assert _staged(staging_dir) == []
 
@@ -601,8 +614,11 @@ def test_a_cancel_with_a_wildcard_token_removes_nothing(
     client: TestClient, tmp_path: Path, staging_dir: Path
 ) -> None:
     token = _preview(client, _file(tmp_path))["token"]
-    client.delete("/api/segments/import/*")
+    wildcard = client.delete("/api/segments/import/*")
+    assert (wildcard.status_code, wildcard.json()) == (200, {"cancelled": "*"})
     client.delete("/api/segments/import/..")
+    prefix = client.delete(f"/api/segments/import/{token[:8]}*")
+    assert (prefix.status_code, prefix.json()) == (200, {"cancelled": f"{token[:8]}*"})
     assert _staged(staging_dir) == [f"{token}.sharecutseg"]
 
 

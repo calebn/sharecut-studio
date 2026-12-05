@@ -15,7 +15,7 @@ import shutil
 import tempfile
 import unicodedata
 from collections.abc import Iterator, Sequence
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -344,6 +344,8 @@ class KitStore:
         except BaseException as exc:
             if staging is not None:
                 shutil.rmtree(staging, ignore_errors=True)
+            with suppress(OSError):
+                folder.rmdir()
             if isinstance(exc, OSError):
                 raise CodedValueError(
                     f"The kit could not be written to {self.directory}: {exc.strerror or exc}.",

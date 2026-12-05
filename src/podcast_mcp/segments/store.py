@@ -13,7 +13,7 @@ import re
 import shutil
 import tempfile
 from collections.abc import Iterator, Sequence
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -325,6 +325,8 @@ class SegmentStore:
         except BaseException as exc:
             if staging is not None:
                 shutil.rmtree(staging, ignore_errors=True)
+            with suppress(OSError):
+                folder.rmdir()
             if isinstance(exc, OSError):
                 raise CodedValueError(
                     f"The segment could not be written to {self.directory}: {exc.strerror or exc}.",

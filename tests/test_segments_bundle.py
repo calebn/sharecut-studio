@@ -15,6 +15,7 @@ import pytest
 from podcast_mcp.segments import bundle
 from podcast_mcp.segments.bundle import (
     MANIFEST,
+    export_part_path,
     export_segments,
     import_bundle,
     preview_segment_bundle,
@@ -451,7 +452,23 @@ def test_a_refused_export_leaves_a_file_already_at_the_target(
     with pytest.raises(CodedValueError):
         export_segments(source_store, [source_store.list()[0].id], out)
     assert out.read_bytes() == b"earlier export"
-    assert [path.name for path in tmp_path.iterdir() if path.name.startswith(".keep")] == []
+    assert list(tmp_path.glob(".*.part")) == []
+
+
+def test_export_succeeds_for_a_long_filename_without_enametoolong(
+    source_store: SegmentStore, tmp_path: Path
+) -> None:
+    name = "a" * (230 - len(".sharecutseg")) + ".sharecutseg"
+    out = tmp_path / name
+    assert len(out.name.encode("utf-8")) == 230
+    assert len(export_part_path(out).name.encode("utf-8")) == 38
+
+    written = export_segments(source_store, [source_store.list()[0].id], out)
+
+    assert written == out
+    assert out.is_file()
+    assert list(tmp_path.glob(".*.part")) == []
+    assert list(tmp_path.glob("*.part")) == []
 
 
 def test_a_staged_clip_is_copied_out_by_index(bundle_path: Path, tmp_path: Path) -> None:
