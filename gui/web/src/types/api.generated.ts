@@ -264,6 +264,87 @@ export interface Derived {
   rule: string;
 }
 
+/** Wire payload for ``POST /api/diagnostics/bundle``. */
+export interface DiagnosticsBundleResponse {
+  files: Array<string>;
+  app_version: string;
+  created_at: string;
+  path: string;
+  filename: string;
+  support_url: string;
+  size_bytes: number;
+}
+
+/** Wire payload for ``GET /api/diagnostics``. */
+export interface DiagnosticsMetaResponse {
+  report_available: boolean;
+  pending_reports_count: number;
+  support_url: string;
+  privacy_url: string;
+  repository_url: string;
+  release_manifest_url: string | null;
+}
+
+/** Wire payload for ``DELETE /api/diagnostics/outbox/{entry_id}``. */
+export interface DiagnosticsOutboxDeleteResponse {
+  deleted: true;
+  id: string;
+}
+
+/** Sanitized diagnostics outbox entry payload. */
+export interface DiagnosticsOutboxEntryResponse {
+  id: string;
+  state:
+    | "saved"
+    | "sending"
+    | "received"
+    | "published"
+    | "uncertain"
+    | "needs_attention"
+    | "expired"
+    | "cancelled";
+  queued_at: string;
+  expires_at: string;
+  updated_at: string;
+  app_version: string;
+  bundle_size_bytes: number;
+  attempts: number;
+  has_local_payload: boolean;
+  cancelled_in_flight: boolean;
+  can_retry: boolean;
+  can_cancel: boolean;
+  can_discard_local: boolean;
+  can_delete: boolean;
+  last_error_code: string | null;
+  support_reference: string | null;
+  status_url: string | null;
+  report_status: string | null;
+  issue_url: string | null;
+  accepted_at: string | null;
+  receipt_expires_at: string | null;
+}
+
+/** Wire payload for ``GET /api/diagnostics/outbox``. */
+export interface DiagnosticsOutboxListResponse {
+  entries: Array<DiagnosticsOutboxEntryResponse>;
+  pending_count: number;
+}
+
+/** Wire payload for ``GET /api/diagnostics/report-status``. */
+export interface DiagnosticsReportStatusResponse {
+  status: string;
+  issue_url: string | null;
+  support_reference: string | null;
+}
+
+/** Wire payload for ``POST /api/diagnostics/submit``. */
+export interface DiagnosticsSubmitResponse {
+  status: string;
+  status_url: string;
+  support_reference: string | null;
+  issue_url: string | null;
+}
+
 export interface EditFix {
   kind?: "edit";
   edit: SetEdit | UnsetEdit;
@@ -271,6 +352,13 @@ export interface EditFix {
 
 /** What a trim, delete, cut or paste does to the time after it. ``ripple`` closes or opens time on every dialogue track (and the edited track), so speakers stay in sync. ``gap`` leaves silence or overwrites in place and moves nothing else. */
 export type EditMode = "ripple" | "gap";
+
+export interface EmptyHistoryDiffResult {
+  diff: Record<string, unknown>;
+  summary: Array<string>;
+  from_index: null;
+  to_index: null;
+}
 
 /** Downloadable zip summary in ``GET /api/export/files``. */
 export interface ExportArchiveInfoResponse {
@@ -396,6 +484,12 @@ export type FailureKind =
   | "config"
   | "error";
 
+/** Wire payload for ``GET /api/features``. */
+export interface FeaturesManifestResponse {
+  api_version: number;
+  features: Array<string>;
+}
+
 export interface FeedChapter {
   at: number;
   title: string;
@@ -442,6 +536,11 @@ export interface HandoffPingResponse {
   serves: boolean;
   mcp: boolean;
   version: string;
+}
+
+/** Wire payload for ``GET /api/health``. */
+export interface HealthResponse {
+  ok: true;
 }
 
 export interface HostMcpActivityResponse {
@@ -517,6 +616,11 @@ export interface HostShareWarningResponse {
 export interface HostSharesListResponse {
   shares: Array<HostShareRowResponse>;
   public_origin: string;
+}
+
+/** Wire payload for ``DELETE /api/import/inbox/{inbox_id}``. */
+export interface ImportInboxDropResponse {
+  dropped: string;
 }
 
 export interface InaudibleCutDetails {
@@ -703,6 +807,126 @@ export interface Pinned {
   kind?: "pinned";
   by: "person" | "agent" | "guest";
   drifted?: boolean;
+}
+
+/** Host component readiness map inside ``PipelineConfigResponse``. */
+export interface PipelineComponentsResponse {
+  ffmpeg: PipelineFfmpegComponentResponse;
+  whisper: PipelineModelComponentResponse;
+  rnnoise: PipelineModelComponentResponse;
+  "word-aligner": PipelineModelComponentResponse;
+}
+
+/** Wire payload for ``GET /api/pipeline/config`` and ``PUT /api/pipeline/config``. */
+export interface PipelineConfigResponse {
+  defaults: Record<string, unknown>;
+  config: Record<string, unknown>;
+  enabled_steps: Array<string>;
+  unattended: boolean;
+  steps: Array<PipelineStepMetaResponse>;
+  params: Array<PipelineParamFieldResponse>;
+  components: PipelineComponentsResponse;
+  forced_alignment: PipelineForcedAlignmentResponse;
+  whisper_models: Array<BootstrapWhisperModelChoiceResponse>;
+  step_names: Array<string>;
+}
+
+/** FFmpeg readiness block inside ``PipelineConfigResponse.components``. */
+export interface PipelineFfmpegComponentResponse {
+  state: "installed" | "missing";
+  path?: string | null;
+  source?: string | null;
+  hint?: string | null;
+}
+
+/** Resolved forced-alignment availability inside ``PipelineConfigResponse``. */
+export interface PipelineForcedAlignmentResponse {
+  enabled: boolean;
+  model: string | null;
+  requested: boolean | null;
+  installed: boolean;
+  blocked: boolean;
+  reason: string;
+}
+
+/** Wire payload for pipeline job start/retry/cancel endpoints. */
+export interface PipelineJobResponse {
+  job: SlotJobSnapshot | BootstrapJobSnapshot;
+}
+
+/** Model readiness block inside ``PipelineConfigResponse.components``. */
+export interface PipelineModelComponentResponse {
+  id?: string | null;
+  state: string;
+  model?: string | null;
+  label?: string | null;
+  purpose?: string | null;
+  tier?: "required" | "recommended" | null;
+  size?: string | null;
+  size_bytes?: number | null;
+  path?: string | null;
+  hint?: string | null;
+  bootstrap?: string | null;
+}
+
+/** One curated pipeline parameter field in ``PipelineConfigResponse.params``. */
+export interface PipelineParamFieldResponse {
+  path: string;
+  label: string;
+  description: string;
+  type: "number" | "integer" | "boolean" | "string" | "enum" | "object";
+  default: unknown;
+  group: "common" | "advanced";
+  section: string;
+  affects: Array<string>;
+  minimum?: number | null;
+  maximum?: number | null;
+  unit?: string | null;
+  enum?: Array<string> | null;
+}
+
+/** Wire payload for ``POST /api/pipeline/setup-run``. */
+export interface PipelineSetupRunResponse {
+  queued: boolean;
+}
+
+/** Wire payload for ``GET /api/pipeline/status``. */
+export interface PipelineStatusResponse {
+  running: boolean;
+  job: SlotJobSnapshot | BootstrapJobSnapshot | null;
+  jobs: Array<SlotJobSnapshot | BootstrapJobSnapshot>;
+  running_count: number;
+  waiting_for_setup?: boolean | null;
+}
+
+/** One pipeline step definition in ``PipelineConfigResponse.steps``. */
+export interface PipelineStepMetaResponse {
+  id: string;
+  index: number;
+  group: string;
+  title: string;
+  summary: string;
+  kind: "tooling" | "gate" | "heuristic";
+  depends_on: Array<string>;
+  requires_components: Array<string>;
+  param_sections: Array<string>;
+  enabled_by_default: boolean;
+}
+
+/** Wire payload for ``GET /api/pipeline/steps``. */
+export interface PipelineStepsResponse {
+  steps: Array<string>;
+}
+
+export interface PopulatedHistoryDiffResult {
+  from_index: number;
+  to_index: number;
+  from_label: string;
+  to_label: string;
+  operation: string | null;
+  params: Record<string, unknown> | null;
+  diff: Record<string, unknown>;
+  summary: Array<string>;
 }
 
 export interface RangeInterval {
@@ -1271,20 +1495,33 @@ export interface WordTimingTarget {
 export interface ApiRouteResponses {
   readonly "DELETE /api/bootstrap/models/{model_id}": BootstrapUninstallModelResponse;
   readonly "DELETE /api/comments/{comment_id}": CommentDeletedResult;
+  readonly "DELETE /api/diagnostics/outbox/{entry_id}": DiagnosticsOutboxDeleteResponse;
+  readonly "DELETE /api/import/inbox/{inbox_id}": ImportInboxDropResponse;
   readonly "DELETE /api/kits/import/{staged_id}": KitImportCancelResponse;
   readonly "DELETE /api/segments/import/{staged_id}": SegmentImportCancelResponse;
   readonly "DELETE /api/segments/{segment_id}": SegmentRemovedResponse;
   readonly "GET /api/bootstrap/status": BootstrapStatusResponse;
   readonly "GET /api/bootstrap/status-job": BootstrapJobStatusResponse;
+  readonly "GET /api/diagnostics": DiagnosticsMetaResponse;
+  readonly "GET /api/diagnostics/outbox": DiagnosticsOutboxListResponse;
+  readonly "GET /api/diagnostics/report-status": DiagnosticsReportStatusResponse;
   readonly "GET /api/export/daw/formats": DawExportFormatsResponse;
   readonly "GET /api/export/files": ExportFilesListResponse;
+  readonly "GET /api/features": FeaturesManifestResponse;
   readonly "GET /api/feed": FeedServedResponse;
   readonly "GET /api/handoff/ping": HandoffPingResponse;
+  readonly "GET /api/health": HealthResponse;
+  readonly "GET /api/history/diff":
+    | EmptyHistoryDiffResult
+    | PopulatedHistoryDiffResult;
   readonly "GET /api/host-mcp/activity": HostMcpActivityResponse;
   readonly "GET /api/kits": Array<
     KitSummaryRowResponse | DamagedKitRowResponse
   >;
   readonly "GET /api/kits/offer": KitOffer;
+  readonly "GET /api/pipeline/config": PipelineConfigResponse;
+  readonly "GET /api/pipeline/status": PipelineStatusResponse;
+  readonly "GET /api/pipeline/steps": PipelineStepsResponse;
   readonly "GET /api/review/{token}/daw/transcript/refine/status": TranscriptRefineStatusView;
   readonly "GET /api/segments": Array<
     SegmentDetailResponse | DamagedSegmentRowResponse
@@ -1308,6 +1545,12 @@ export interface ApiRouteResponses {
   readonly "POST /api/comments": CommentResponse;
   readonly "POST /api/comments/{comment_id}/actions/{action_id}/done": CommentActionItemResult;
   readonly "POST /api/comments/{comment_id}/replies": CommentReplyResult;
+  readonly "POST /api/diagnostics/bundle": DiagnosticsBundleResponse;
+  readonly "POST /api/diagnostics/outbox": DiagnosticsOutboxEntryResponse;
+  readonly "POST /api/diagnostics/outbox/{entry_id}/cancel": DiagnosticsOutboxEntryResponse;
+  readonly "POST /api/diagnostics/outbox/{entry_id}/discard-local": DiagnosticsOutboxEntryResponse;
+  readonly "POST /api/diagnostics/outbox/{entry_id}/retry": DiagnosticsOutboxEntryResponse;
+  readonly "POST /api/diagnostics/submit": DiagnosticsSubmitResponse;
   readonly "POST /api/export/bounce": ExportJobStartedResponse;
   readonly "POST /api/export/daw": DawExportStarted;
   readonly "POST /api/export/deliverables": ExportJobStartedResponse;
@@ -1322,6 +1565,12 @@ export interface ApiRouteResponses {
   readonly "POST /api/kits/apply": KitApplyResponse;
   readonly "POST /api/kits/import": KitImportCommitResponse;
   readonly "POST /api/kits/import/preview": KitImportPreviewResponse;
+  readonly "POST /api/pipeline/analyze": PipelineJobResponse;
+  readonly "POST /api/pipeline/cancel": PipelineJobResponse;
+  readonly "POST /api/pipeline/render-preview": PipelineJobResponse;
+  readonly "POST /api/pipeline/retry": PipelineJobResponse;
+  readonly "POST /api/pipeline/run": PipelineJobResponse;
+  readonly "POST /api/pipeline/setup-run": PipelineSetupRunResponse;
   readonly "POST /api/review/{token}/daw/transcript/refine/done": TranscriptRefineStatusView;
   readonly "POST /api/review/{token}/daw/transcript/refine/waive": TranscriptRefineStatusView;
   readonly "POST /api/segments": SegmentAddResultResponse;
@@ -1342,5 +1591,6 @@ export interface ApiRouteResponses {
   readonly "POST /api/transcript/refine/waive": TranscriptRefineWaiveResponse;
   readonly "POST /api/transcript/replacement-preview": TranscriptReplacementPreview;
   readonly "POST /api/transcript/word-timing-context": WordTimingContext;
+  readonly "PUT /api/pipeline/config": PipelineConfigResponse;
   readonly "PUT /api/transcript/vocabulary": TranscriptVocabularyResponse;
 }

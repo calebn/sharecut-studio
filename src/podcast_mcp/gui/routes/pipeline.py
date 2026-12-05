@@ -6,6 +6,13 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
+from podcast_mcp.gui.response_schemas_ops import (
+    PipelineConfigResponse,
+    PipelineJobResponse,
+    PipelineSetupRunResponse,
+    PipelineStatusResponse,
+    PipelineStepsResponse,
+)
 from podcast_mcp.gui.routes.deps import (
     bad_request_error,
     coded_exception_error,
@@ -49,12 +56,17 @@ def _jobs(request: Request) -> JobManager:
     return request.app.state.jobs
 
 
-@router.get("/api/pipeline/steps")
+@router.get("/api/pipeline/steps", response_model=PipelineStepsResponse)
 def pipeline_steps() -> dict[str, Any]:
     return {"steps": list(STEP_NAMES)}
 
 
-@router.get("/api/pipeline/config", dependencies=_HOST_GATE)
+@router.get(
+    "/api/pipeline/config",
+    dependencies=_HOST_GATE,
+    response_model=PipelineConfigResponse,
+    response_model_exclude_unset=True,
+)
 def pipeline_get_config(
     request: Request,
     path: str = Query(...),
@@ -63,7 +75,12 @@ def pipeline_get_config(
     return dict(build_config_payload(project_path))
 
 
-@router.put("/api/pipeline/config", dependencies=_HOST_GATE)
+@router.put(
+    "/api/pipeline/config",
+    dependencies=_HOST_GATE,
+    response_model=PipelineConfigResponse,
+    response_model_exclude_unset=True,
+)
 def pipeline_put_config(
     req: PipelineConfigPutRequest,
     request: Request,
@@ -82,7 +99,7 @@ def pipeline_put_config(
     return dict(build_config_payload(project_path))
 
 
-@router.post("/api/pipeline/analyze", dependencies=_HOST_GATE)
+@router.post("/api/pipeline/analyze", dependencies=_HOST_GATE, response_model=PipelineJobResponse)
 def pipeline_analyze(
     req: PipelineAnalyzeRequest,
     request: Request,
@@ -96,7 +113,12 @@ def pipeline_analyze(
     return {"job": job.snapshot()}
 
 
-@router.get("/api/pipeline/status", dependencies=_HOST_GATE)
+@router.get(
+    "/api/pipeline/status",
+    dependencies=_HOST_GATE,
+    response_model=PipelineStatusResponse,
+    response_model_exclude_unset=True,
+)
 def pipeline_status(
     request: Request,
 ) -> dict[str, Any]:
@@ -117,7 +139,12 @@ class SetupRunRequest(BaseModel):
     path: str
 
 
-@router.post("/api/pipeline/setup-run", dependencies=_HOST_GATE, status_code=202)
+@router.post(
+    "/api/pipeline/setup-run",
+    dependencies=_HOST_GATE,
+    status_code=202,
+    response_model=PipelineSetupRunResponse,
+)
 def pipeline_setup_run(req: SetupRunRequest, request: Request) -> dict[str, bool]:
     require_loopback_peer(request)
     if not request.app.state.setup_runs_enabled:
@@ -129,7 +156,7 @@ def pipeline_setup_run(req: SetupRunRequest, request: Request) -> dict[str, bool
         raise coded_http_error(409, str(exc), code=exc.code) from exc
 
 
-@router.post("/api/pipeline/retry", dependencies=_HOST_GATE)
+@router.post("/api/pipeline/retry", dependencies=_HOST_GATE, response_model=PipelineJobResponse)
 def pipeline_retry(
     req: PipelineRetryRequest,
     request: Request,
@@ -145,7 +172,7 @@ def pipeline_retry(
     return {"job": job.snapshot()}
 
 
-@router.post("/api/pipeline/run", dependencies=_HOST_GATE)
+@router.post("/api/pipeline/run", dependencies=_HOST_GATE, response_model=PipelineJobResponse)
 def pipeline_run(
     req: PipelineRunRequest,
     request: Request,
@@ -201,7 +228,7 @@ def pipeline_run(
     return {"job": job.snapshot()}
 
 
-@router.post("/api/pipeline/cancel", dependencies=_HOST_GATE)
+@router.post("/api/pipeline/cancel", dependencies=_HOST_GATE, response_model=PipelineJobResponse)
 def pipeline_cancel(
     req: PipelineCancelRequest,
     request: Request,
@@ -209,7 +236,11 @@ def pipeline_cancel(
     return {"job": cancel_job(_jobs(request), req.job_id).snapshot()}
 
 
-@router.post("/api/pipeline/render-preview", dependencies=_HOST_GATE)
+@router.post(
+    "/api/pipeline/render-preview",
+    dependencies=_HOST_GATE,
+    response_model=PipelineJobResponse,
+)
 def pipeline_render_preview(
     req: RenderPreviewRequest,
     request: Request,

@@ -18,6 +18,7 @@ from podcast_mcp.gui.host_file_dialog import pick_episode_project_path, pick_fol
 from podcast_mcp.gui.host_reveal import REVEAL_UNAVAILABLE, reveal_in_file_manager
 from podcast_mcp.gui.poll_meta import project_meta
 from podcast_mcp.gui.response_schemas_media import WaveformSnapWindow
+from podcast_mcp.gui.response_schemas_ops import HealthResponse
 from podcast_mcp.gui.routes.deps import (
     bad_request_error,
     coded_exception_error,
@@ -45,7 +46,7 @@ from podcast_mcp.services.app import (
     record_recent,
     resolve_workspace_dir,
 )
-from podcast_mcp.services.document import HistoryService, PlayService
+from podcast_mcp.services.document import HistoryDiffResult, HistoryService, PlayService
 from podcast_mcp.services.document_sync import (
     VIEW_PROJECTION_QUERY_DESCRIPTION,
     parse_view_projection,
@@ -370,7 +371,7 @@ def duplicate_recent_project(
     return {"project_path": str(copied), "name": name}
 
 
-@router.get("/api/health")
+@router.get("/api/health", response_model=HealthResponse)
 def health(request: Request) -> dict[str, bool]:
     from podcast_mcp.gui.bind import BOOT_TOKEN_HEADER, boot_token_accepted
 
@@ -499,7 +500,7 @@ def get_audio(
     return response
 
 
-@router.get("/api/history/diff", dependencies=_HOST_GATE)
+@router.get("/api/history/diff", dependencies=_HOST_GATE, response_model=HistoryDiffResult)
 def history_diff(
     request: Request,
     path: str = Query(...),

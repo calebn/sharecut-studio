@@ -15,6 +15,15 @@ from filelock import Timeout
 from pydantic import BaseModel, Field
 
 from podcast_mcp.config.distribution import runtime_distribution_metadata
+from podcast_mcp.gui.response_schemas_ops import (
+    DiagnosticsBundleResponse,
+    DiagnosticsMetaResponse,
+    DiagnosticsOutboxDeleteResponse,
+    DiagnosticsOutboxEntryResponse,
+    DiagnosticsOutboxListResponse,
+    DiagnosticsReportStatusResponse,
+    DiagnosticsSubmitResponse,
+)
 from podcast_mcp.gui.routes.deps import (
     ERROR_CODE_HEADER,
     PROJECT_NOT_FOUND_CODE,
@@ -181,7 +190,7 @@ def _unopened(
     return UnopenedEpisode(code=code, workspace=project_file.parent)
 
 
-@router.get("/api/diagnostics")
+@router.get("/api/diagnostics", response_model=DiagnosticsMetaResponse)
 def diagnostics_meta(request: Request) -> dict[str, Any]:
     metadata = runtime_distribution_metadata()
     try:
@@ -203,7 +212,7 @@ def diagnostics_meta(request: Request) -> dict[str, Any]:
     }
 
 
-@router.post("/api/diagnostics/bundle")
+@router.post("/api/diagnostics/bundle", response_model=DiagnosticsBundleResponse)
 def create_diagnostics_bundle(
     body: DiagnosticsBundleRequest,
     request: Request,
@@ -290,7 +299,7 @@ def _submission_http_error(exc: ReportSubmissionError) -> HTTPException:
     return coded_http_error(status_code, str(exc), code=exc.code, headers=headers)
 
 
-@router.post("/api/diagnostics/submit")
+@router.post("/api/diagnostics/submit", response_model=DiagnosticsSubmitResponse)
 def submit_diagnostics_report(
     body: DiagnosticsSubmitRequest,
     request: Request,
@@ -328,7 +337,7 @@ def submit_diagnostics_report(
         ) from None
 
 
-@router.get("/api/diagnostics/report-status")
+@router.get("/api/diagnostics/report-status", response_model=DiagnosticsReportStatusResponse)
 def diagnostics_report_status(
     request: Request,
     url: str,
@@ -348,7 +357,7 @@ def diagnostics_report_status(
         ) from None
 
 
-@router.get("/api/diagnostics/outbox")
+@router.get("/api/diagnostics/outbox", response_model=DiagnosticsOutboxListResponse)
 def list_diagnostics_outbox(request: Request) -> dict[str, Any]:
     try:
         snapshot = _outbox_service(request).list_entries()
@@ -360,7 +369,7 @@ def list_diagnostics_outbox(request: Request) -> dict[str, Any]:
     }
 
 
-@router.post("/api/diagnostics/outbox")
+@router.post("/api/diagnostics/outbox", response_model=DiagnosticsOutboxEntryResponse)
 def enqueue_diagnostics_outbox(
     body: DiagnosticsOutboxEnqueueRequest,
     request: Request,
@@ -391,7 +400,9 @@ def enqueue_diagnostics_outbox(
     return _summary_payload(summary)
 
 
-@router.post("/api/diagnostics/outbox/{entry_id}/retry")
+@router.post(
+    "/api/diagnostics/outbox/{entry_id}/retry", response_model=DiagnosticsOutboxEntryResponse
+)
 def retry_diagnostics_outbox_entry(entry_id: str, request: Request) -> dict[str, Any]:
     try:
         summary = _outbox_service(request).retry_now(entry_id)
@@ -400,7 +411,9 @@ def retry_diagnostics_outbox_entry(entry_id: str, request: Request) -> dict[str,
     return _summary_payload(summary)
 
 
-@router.post("/api/diagnostics/outbox/{entry_id}/cancel")
+@router.post(
+    "/api/diagnostics/outbox/{entry_id}/cancel", response_model=DiagnosticsOutboxEntryResponse
+)
 def cancel_diagnostics_outbox_entry(entry_id: str, request: Request) -> dict[str, Any]:
     try:
         summary = _outbox_service(request).cancel(entry_id)
@@ -409,7 +422,10 @@ def cancel_diagnostics_outbox_entry(entry_id: str, request: Request) -> dict[str
     return _summary_payload(summary)
 
 
-@router.post("/api/diagnostics/outbox/{entry_id}/discard-local")
+@router.post(
+    "/api/diagnostics/outbox/{entry_id}/discard-local",
+    response_model=DiagnosticsOutboxEntryResponse,
+)
 def discard_diagnostics_outbox_local(entry_id: str, request: Request) -> dict[str, Any]:
     try:
         summary = _outbox_service(request).discard_local_payload(entry_id)
@@ -418,7 +434,7 @@ def discard_diagnostics_outbox_local(entry_id: str, request: Request) -> dict[st
     return _summary_payload(summary)
 
 
-@router.delete("/api/diagnostics/outbox/{entry_id}")
+@router.delete("/api/diagnostics/outbox/{entry_id}", response_model=DiagnosticsOutboxDeleteResponse)
 def delete_diagnostics_outbox_entry(entry_id: str, request: Request) -> dict[str, Any]:
     try:
         _outbox_service(request).delete_entry(entry_id)

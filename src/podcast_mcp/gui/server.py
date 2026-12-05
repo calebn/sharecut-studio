@@ -28,6 +28,7 @@ from podcast_mcp.gui.host_session import HostSessions
 from podcast_mcp.gui.job_events import gui_agent_job_progress_sink, gui_sse_progress_sink
 from podcast_mcp.gui.middleware_host_binding import HostOriginBindingMiddleware
 from podcast_mcp.gui.middleware_security_headers import SecurityHeadersMiddleware
+from podcast_mcp.gui.response_schemas_ops import FeaturesManifestResponse
 from podcast_mcp.gui.routes import (
     bootstrap,
     boundary,
@@ -418,7 +419,7 @@ def create_app(
             served_project=lambda: getattr(app.state, "served_project", None),
         )
 
-    @app.get("/api/features")
+    @app.get("/api/features", response_model=FeaturesManifestResponse)
     def api_features() -> dict[str, Any]:
         """ShareCut Studio Extensions manifest (absent features = empty list)."""
         return registry.to_manifest()
