@@ -29,7 +29,7 @@ export type ScriptHostModel = {
   hasWords: boolean;
 };
 
-type ScriptModelSource = {
+export type ScriptModelSource = {
   utterances: readonly CombinedUtterance[];
   boundaries: readonly EditBoundaryView[];
   pending: readonly PendingEditView[];
@@ -121,12 +121,10 @@ function getOrCreate<K extends object, V>(
   return created;
 }
 
-export function scriptModelFor(project: ProjectView): ScriptHostModel {
-  const utterances = project.transcript?.utterances ?? NO_UTTERANCES;
-  const boundaries = project.edit_boundaries ?? NO_BOUNDARIES;
-  const pending = project.pending_edits ?? NO_PENDING;
-  const tracks = project.tracks ?? NO_TRACKS;
-
+export function scriptModelForInputs(
+  source: ScriptModelSource,
+): ScriptHostModel {
+  const { utterances, boundaries, pending, tracks } = source;
   const byBoundaries = getOrCreate(
     modelsByInputs,
     utterances,
@@ -135,9 +133,15 @@ export function scriptModelFor(project: ProjectView): ScriptHostModel {
   const byPending = getOrCreate(byBoundaries, boundaries, () => new WeakMap());
   const byTracks = getOrCreate(byPending, pending, () => new WeakMap());
   return getOrCreate(byTracks, tracks, () =>
-    scriptHostModelOf(
-      { utterances, boundaries, pending, tracks },
-      personOf(tracks),
-    ),
+    scriptHostModelOf(source, personOf(tracks)),
   );
+}
+
+export function scriptModelFor(project: ProjectView): ScriptHostModel {
+  return scriptModelForInputs({
+    utterances: project.transcript?.utterances ?? NO_UTTERANCES,
+    boundaries: project.edit_boundaries ?? NO_BOUNDARIES,
+    pending: project.pending_edits ?? NO_PENDING,
+    tracks: project.tracks ?? NO_TRACKS,
+  });
 }

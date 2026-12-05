@@ -762,7 +762,11 @@ async function submitThroughQueue(
       ...(structural_mode ? { structural_mode } : {}),
       role: side.role,
     });
-    opts.onDispatched?.();
+    try {
+      opts.onDispatched?.();
+    } catch {
+      /* display refresh must not fail a sent command */
+    }
     reply = await postPromise;
   } catch (err) {
     // The request never reached the server, or its reply did not arrive in

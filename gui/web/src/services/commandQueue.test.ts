@@ -290,5 +290,37 @@ describe.each(["host", "guest"] as const)(
       expect(unavailableOutcome.reason).not.toContain("/secret/path");
       expect(rows).toEqual([]);
     });
+
+    it("awaits side.post and resolves with the reply when onDispatched throws", async () => {
+      const replyData = { server_seq: 9 };
+      post.mockResolvedValueOnce({ ok: true, data: replyData });
+
+      const { useDawStore } = await import("../state/dawStore");
+      const { minimalProject } = await import("../test/fixtures");
+      useDawStore.setState({ projectPath: path, project: minimalProject() });
+      const { submitQueuedDocumentCommand } = await import("./commandQueue");
+
+      await expect(
+        submitQueuedDocumentCommand(
+          path,
+          "TrimClipEdge",
+          {
+            clip_id: "c1",
+            edge: "out",
+            source_sec: 4,
+            mode: "ripple",
+            expected_token: "tok",
+          },
+          {
+            onDispatched: () => {
+              throw new Error("redisplay failed");
+            },
+          },
+        ),
+      ).resolves.toEqual(replyData);
+
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(settle).toHaveBeenCalledWith(key, expect.any(String), null, true);
+    });
   },
 );

@@ -39,16 +39,25 @@ export function trimEdgeLimits(
   if (!clip) throw new Error(`no clip at lane index ${index}`);
   const prev = lane[index - 1];
   const next = lane[index + 1];
-  const others = lane.filter((_, i) => i !== index);
   if (edge === "out") {
     let hi = clip.source_duration_sec ?? clip.source_end;
     if (next && sameRecording(clip, next)) hi = Math.min(hi, next.source_start);
     if (mode === "gap") {
-      const following = others
-        .filter((c) => c.timeline_start >= clip.timeline_end - EPS)
-        .map((c) => c.timeline_start);
-      if (following.length > 0) {
-        const room = Math.min(...following) - clip.timeline_end;
+      let minFollowing = Number.POSITIVE_INFINITY;
+      let hasFollowing = false;
+      for (let i = 0; i < lane.length; i += 1) {
+        if (i === index) continue;
+        const c = lane[i];
+        if (!c) continue;
+        if (c.timeline_start >= clip.timeline_end - EPS) {
+          if (!hasFollowing || c.timeline_start < minFollowing) {
+            minFollowing = c.timeline_start;
+            hasFollowing = true;
+          }
+        }
+      }
+      if (hasFollowing) {
+        const room = minFollowing - clip.timeline_end;
         hi = Math.min(hi, clip.source_end + Math.max(0, room));
       }
     }
@@ -62,13 +71,19 @@ export function trimEdgeLimits(
   }
   let lo = prev && sameRecording(clip, prev) ? Math.max(0, prev.source_end) : 0;
   if (mode === "gap") {
-    const preceding = Math.max(
-      0,
-      ...others
-        .filter((c) => c.timeline_end <= clip.timeline_start + EPS)
-        .map((c) => c.timeline_end),
-    );
-    const room = clip.timeline_start - preceding;
+    let maxPreceding = 0;
+    for (let i = 0; i < lane.length; i += 1) {
+      if (i === index) continue;
+      const c = lane[i];
+      if (!c) continue;
+      if (
+        c.timeline_end <= clip.timeline_start + EPS &&
+        c.timeline_end > maxPreceding
+      ) {
+        maxPreceding = c.timeline_end;
+      }
+    }
+    const room = clip.timeline_start - maxPreceding;
     lo = Math.max(lo, clip.source_start - Math.max(0, room));
   }
   return {
