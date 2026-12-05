@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -87,6 +88,24 @@ def _flush_usage_while_running(app: FastAPI, ledger: UsageLedger) -> None:
     app.router.on_shutdown.append(stop)
 
 
+def _run_report_worker_while_running(app: FastAPI) -> None:
+    workers: list[tuple[threading.Event, threading.Thread]] = []
+
+    async def start() -> None:
+        stop_event = threading.Event()
+        workers.append((stop_event, start_report_worker(stop=stop_event)))
+
+    async def stop() -> None:
+        for stop_event, _ in workers:
+            stop_event.set()
+        for _, thread in workers:
+            await asyncio.to_thread(thread.join)
+        workers.clear()
+
+    app.router.on_startup.append(start)
+    app.router.on_shutdown.append(stop)
+
+
 def create_relay_app() -> FastAPI:
     shared, by_host = _parse_host_tokens()
     policy = load_policy()
@@ -107,7 +126,7 @@ def create_relay_app() -> FastAPI:
     )
     app.state.relay = state
     app.include_router(reports_router)
-    app.router.on_startup.append(start_report_worker)
+    _run_report_worker_while_running(app)
     app.include_router(build_status_router(state))
     if policy is not None:
         app.include_router(build_enroll_router(policy))

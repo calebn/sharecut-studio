@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -14,6 +15,7 @@ from podcast_mcp.services.session_sync.sqlite import connect_session_db
 from podcast_mcp.services.share_auth.store import ShareIdentityStore
 from podcast_mcp.util.sqlite_open import open_lock_sqlite, open_sqlite
 from podcast_relay import reports
+from sqlite_helpers import sqlite_connect_target
 
 
 def _pragma(connection: sqlite3.Connection, name: str) -> object:
@@ -85,10 +87,12 @@ def test_open_sqlite_defaults_and_closes_the_connection_when_a_check_fails(
         raise Refused
 
     original = sqlite3.connect
+    target = path.resolve()
 
-    def spy(*args: object, **kwargs: object) -> sqlite3.Connection:
-        connection = original(*args, **kwargs)  # type: ignore[call-overload]
-        seen.append(connection)
+    def spy(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+        connection = original(*args, **kwargs)
+        if sqlite_connect_target(args, kwargs) == target:
+            seen.append(connection)
         return connection
 
     with pytest.MonkeyPatch.context() as patch:
@@ -207,3 +211,17 @@ def test_open_sqlite_verifies_the_sidecars_before_the_setup_writes(tmp_path: Pat
     with closing(open_sqlite(path, verify=verify, setup=setup)):
         pass
     assert events == ["verify", "verify", "setup", "verify"]
+
+
+def test_sqlite_connect_target_handles_positional_keyword_and_uri_forms(tmp_path: Path) -> None:
+    db = tmp_path / "sample.db"
+    expected = db.resolve()
+    assert sqlite_connect_target((db,), {}) == expected
+    assert sqlite_connect_target((str(db),), {}) == expected
+    assert sqlite_connect_target((), {"database": db}) == expected
+    assert sqlite_connect_target((), {"database": str(db)}) == expected
+    assert sqlite_connect_target((":memory:",), {}) is None
+    assert sqlite_connect_target(("file:mem?mode=memory",), {"uri": True}) is None
+    assert sqlite_connect_target(("file:plain.db",), {}) is None
+    assert sqlite_connect_target((db,), {"uri": True}) is None
+    assert sqlite_connect_target((), {}) is None

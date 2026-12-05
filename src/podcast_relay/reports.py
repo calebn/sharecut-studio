@@ -395,19 +395,25 @@ def process_queue(root: Path, public: str, token: str) -> None:
         update("published", issue_url=issue_url)
 
 
-def start_report_worker() -> None:
-    """Retry queued reports without another user request; operator controls lifecycle."""
+def start_report_worker(
+    stop: threading.Event | None = None, interval_sec: float = 30.0
+) -> threading.Thread:
+    """Retry queued reports until *stop* is set; returns the running worker thread."""
+    stop_event = stop or threading.Event()
 
     def run() -> None:
-        while True:
+        while not stop_event.is_set():
             try:
                 root, public, token = _settings()
                 process_queue(root, public, token)
             except (HTTPException, OSError, sqlite3.Error):
                 pass
-            time.sleep(30)
+            if stop_event.wait(interval_sec):
+                return
 
-    threading.Thread(target=run, name="report-publisher", daemon=True).start()
+    thread = threading.Thread(target=run, name="report-publisher", daemon=True)
+    thread.start()
+    return thread
 
 
 @router.get("/api/reports/capabilities")

@@ -40,6 +40,7 @@ from podcast_mcp.services.session_sync.viewer import (
     publish_agent_play,
     publish_viewer_snapshot,
 )
+from sqlite_helpers import sqlite_connect_target
 from sync_helpers import (
     _foreign_session_write,
     _hub_delivery_fence,
@@ -2657,18 +2658,30 @@ def test_cached_sync_store_if_exists_does_not_recreate_a_vanished_file(
 
 
 def test_sync_store_closes_its_connection_when_schema_setup_fails(tmp_path, monkeypatch) -> None:
+    db_path = tmp_path / "sync.db"
+    target = db_path.resolve()
     opened = []
     real_connect = sqlite3.connect
 
     def _record(*args, **kwargs):
         conn = real_connect(*args, **kwargs)
-        opened.append(conn)
+        if sqlite_connect_target(args, kwargs) == target:
+            opened.append(conn)
         return conn
 
     monkeypatch.setattr("podcast_mcp.util.sqlite_open.sqlite3.connect", _record)
     monkeypatch.setattr(session_sync_log, "_schema", lambda _prefix: "NOT VALID SQL;")
+    with closing(sqlite3.connect(tmp_path / "unrelated.db")):
+        pass
+    with closing(sqlite3.connect(database=str(tmp_path / "unrelated_kw.db"))):
+        pass
+    with closing(sqlite3.connect(":memory:")):
+        pass
+    with closing(sqlite3.connect("file:sync_spy_probe?mode=memory&cache=shared", uri=True)):
+        pass
+    assert opened == []
     with pytest.raises(sqlite3.OperationalError):
-        SyncStore(tmp_path / "sync.db")
+        SyncStore(db_path)
     assert len(opened) == 1
     with pytest.raises(sqlite3.ProgrammingError):
         opened[0].execute("SELECT 1")
