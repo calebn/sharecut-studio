@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { NETWORK_ERROR_CODE } from "../../api/http";
 import { useMountedRef } from "../../hooks/useMountedRef";
 import { ApiError, errorMessage } from "../../utils/apiError";
 import { IMPORT_FAILED } from "./importCopy";
@@ -45,6 +46,14 @@ export type StagedImportConfig<P extends Staged, R> = {
 };
 
 const IDLE = { phase: "idle" } as const;
+
+export function isDroppedCommitFailure(failure: unknown): boolean {
+  return (
+    !(failure instanceof ApiError) ||
+    failure.code === null ||
+    failure.code === NETWORK_ERROR_CODE
+  );
+}
 
 function defaultFailure(failure: unknown): CommitFailure<never> {
   const message = errorMessage(failure, IMPORT_FAILED);

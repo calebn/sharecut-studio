@@ -5,13 +5,13 @@ import {
   KIT_IMPORT_RETRY_CODES,
   type KitImportPreview,
   type KitImportResult,
-  NETWORK_ERROR_CODE,
   partialImport,
   previewKitImport,
 } from "../api";
 import { IMPORT_FAILED } from "../system/importSheet/importCopy";
 import {
   type CommitFailure,
+  isDroppedCommitFailure,
   type StagedImport,
   type StagedImportState,
   useStagedImport,
@@ -19,6 +19,7 @@ import {
 import { ApiError, errorMessage } from "../utils/apiError";
 import {
   alreadyThere,
+  distinctSegmentCount,
   importedMessage,
   isUnchangedKit,
   KIT_EXPIRED,
@@ -41,6 +42,7 @@ type Options = {
 export function useKitImport({ onChanged, onDone }: Options): KitImport {
   // Segments that landed in earlier tries of the file waiting now; the server counts only a try's own.
   const landed = useRef({ added: 0, total: 0 });
+  const hadDroppedCommit = useRef(false);
   return useStagedImport<KitImportPreview, KitImportResult>({
     stage: previewKitImport,
     commit: (preview) => commitKitImport(preview.token),
@@ -51,10 +53,12 @@ export function useKitImport({ onChanged, onDone }: Options): KitImport {
         : null,
     onChosen: () => {
       landed.current = { added: 0, total: 0 };
+      hadDroppedCommit.current = false;
     },
     onCommitted: (preview, result) => {
       const earlier = landed.current.added;
       landed.current = { added: 0, total: 0 };
+      hadDroppedCommit.current = false;
       const fresh = result.segments.find(
         (segment) =>
           segment.status === "added" || segment.status === "new_version",
@@ -62,7 +66,7 @@ export function useKitImport({ onChanged, onDone }: Options): KitImport {
       onDone(
         importedMessage(preview.name, result, {
           earlier,
-          total: preview.entry_count,
+          total: distinctSegmentCount(preview),
         }),
         fresh?.id ?? null,
       );
@@ -76,7 +80,7 @@ export function useKitImport({ onChanged, onDone }: Options): KitImport {
         };
         onChanged();
       }
-      const preview = markLanded(waiting, partial?.added ?? 0);
+      const preview = markLanded(waiting, partial?.ids ?? []);
       const detail = errorMessage(failure, IMPORT_FAILED);
       const { added: sofar, total } = landed.current;
       const said =
@@ -86,13 +90,19 @@ export function useKitImport({ onChanged, onDone }: Options): KitImport {
         KIT_IMPORT_RETRY_CODES.has(failure.code)
       )
         return { phase: "preview", notice: `${detail}${said}`, preview };
-      const dropped =
-        !(failure instanceof ApiError) ||
-        failure.code === null ||
-        failure.code === NETWORK_ERROR_CODE;
-      if (dropped)
+      const dropped = isDroppedCommitFailure(failure);
+      if (dropped) {
+        hadDroppedCommit.current = true;
         return { phase: "preview", notice: `${detail}${said}`, preview };
-      if (failure.code === "kit_import_unknown")
+      }
+      if (
+        failure instanceof ApiError &&
+        failure.code === "kit_import_unknown"
+      ) {
+        if (hadDroppedCommit.current) {
+          hadDroppedCommit.current = false;
+          onChanged();
+        }
         return {
           phase: "error",
           message:
@@ -100,6 +110,7 @@ export function useKitImport({ onChanged, onDone }: Options): KitImport {
               ? `${KIT_EXPIRED} ${alreadyThere(sofar, total)}`
               : KIT_EXPIRED,
         };
+      }
       const added =
         sofar > 0
           ? ` ${sofar} ${sofar === 1 ? "segment was" : "segments were"} added to your library first.`

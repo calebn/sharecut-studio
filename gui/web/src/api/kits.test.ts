@@ -259,6 +259,7 @@ describe("kit import routes", () => {
     ).toEqual({
       added: 1,
       total: 3,
+      ids: ["a"],
     });
     expect(partialImport(new ApiError("Busy.", "kit_busy", 409))).toBeNull();
     expect(

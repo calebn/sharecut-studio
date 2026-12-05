@@ -25,10 +25,15 @@ function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
+export function distinctSegmentCount(preview: KitImportPreview): number {
+  const { added, new_version, unchanged } = preview.counts;
+  return added + new_version + unchanged;
+}
+
 /** "3 segments: 2 new, 1 already there". */
 export function countsLine(preview: KitImportPreview): string {
   const { added, new_version, unchanged } = preview.counts;
-  const total = plural(preview.entry_count, "segment", "segments");
+  const total = plural(distinctSegmentCount(preview), "segment", "segments");
   const parts = [
     added > 0 ? `${added} new` : "",
     new_version > 0
@@ -93,35 +98,31 @@ export function alreadyThere(added: number, total: number): string {
 }
 
 /**
- * The preview after a try that added `landed` segments before it stopped. The service
- * applies the file's segments in order, so the first `landed` new ones are in the library
- * now: they read "Already there" and leave the new counts, and Add finishes the rest.
+ * The preview after a try that added `landedIds` before it stopped. Every entry whose
+ * `segment_id` is in `landedIds` now reads "Already there", and each distinct `segment_id`
+ * transitions `counts` at most once even when a kit reuses the same segment in multiple entries.
  */
 export function markLanded(
   preview: KitImportPreview,
-  landed: number,
+  landedIds: readonly string[],
 ): KitImportPreview {
-  if (landed <= 0) return preview;
+  if (landedIds.length === 0) return preview;
+  const landedSet = new Set(landedIds);
   const counts = { ...preview.counts };
-  const taken = new Map<string, boolean>();
-  let left = landed;
-  const entries = [...preview.entries]
-    .sort((a, b) => a.position - b.position)
-    .map((entry) => {
-      if (entry.outcome === "unchanged") return entry;
-      // An entry that names a segment an earlier entry already named is that same segment.
-      const key = `${entry.name}\u0000${entry.version}`;
-      let done = taken.get(key);
-      if (done === undefined) {
-        done = left > 0;
-        if (done) left -= 1;
-        taken.set(key, done);
-      }
-      if (!done) return entry;
-      if (entry.outcome === "added") counts.added -= 1;
-      else counts.new_version -= 1;
+  const counted = new Set<string>();
+  let changed = false;
+  const entries = preview.entries.map((entry) => {
+    if (entry.outcome === "unchanged" || !landedSet.has(entry.segment_id))
+      return entry;
+    changed = true;
+    if (!counted.has(entry.segment_id)) {
+      counted.add(entry.segment_id);
+      if (entry.outcome === "added")
+        counts.added = Math.max(0, counts.added - 1);
+      else counts.new_version = Math.max(0, counts.new_version - 1);
       counts.unchanged += 1;
-      return { ...entry, outcome: "unchanged" as const };
-    });
-  return { ...preview, counts, entries };
+    }
+    return { ...entry, outcome: "unchanged" as const };
+  });
+  return changed ? { ...preview, counts, entries } : preview;
 }
