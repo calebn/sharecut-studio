@@ -7,11 +7,11 @@ import json
 import logging
 import sqlite3
 import threading
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, nullcontext, suppress
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, TypeVar
 from uuid import uuid4
 
 from typing_extensions import TypedDict
@@ -102,7 +102,11 @@ from podcast_mcp.util.project_state import (
 from podcast_mcp.util.workspace_admission import WorkspaceRef, operation, project_ref
 from podcast_mcp.util.write_failure import project_write_failed
 
+if TYPE_CHECKING:
+    from podcast_mcp.services.document_sync.system_submit import SystemHistorySpec, SystemWriteMode
+
 log = logging.getLogger(__name__)
+_T = TypeVar("_T")
 
 EXTERNAL_MUTATE = "ExternalMutate"
 """Journal ``type`` for an out-of-band mutate that ``publish_document_changed`` appends (#661)."""
@@ -725,6 +729,33 @@ class DocumentSyncService:
             if (failure := project_write_failed(exc)) is not None:
                 raise failure from exc
             raise
+
+    def submit_system(
+        self,
+        label: str,
+        fn: Callable[[EpisodeProject], _T],
+        *,
+        mode: SystemWriteMode = "mutate",
+        client_id: str = "system",
+        author: str | None = None,
+        projection: str = "shell",
+        history: SystemHistorySpec | None = None,
+        skip_if_unchanged: bool = False,
+    ) -> _T:
+        """Apply a system-job mutation with dispatcher grant, journal row, and audit."""
+        from podcast_mcp.services.document_sync.system_submit import submit_system_for_service
+
+        return submit_system_for_service(
+            self,
+            label,
+            fn,
+            mode=mode,
+            client_id=client_id,
+            author=author,
+            projection=projection,
+            history=history,
+            skip_if_unchanged=skip_if_unchanged,
+        )
 
     def _append_and_publish(
         self,

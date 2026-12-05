@@ -203,20 +203,27 @@ def test_a_repeat_tells_nobody_the_comments_changed(share, minimal_project, monk
         real_publish(key, event)
 
     monkeypatch.setattr(hub, "publish", spy_publish)
+    before_seq = max(
+        (
+            int(r["server_seq"])
+            for r in DocumentSyncService.open(minimal_project).store.commands_after(0)
+        ),
+        default=0,
+    )
     cid = _post(client, row["token"], comment_id=KEY).json()["comment"]["id"]
     assert told == ["AddComment"]
-    assert len(DocumentSyncService.open(minimal_project).store.commands_after(0)) == 1
+    assert len(DocumentSyncService.open(minimal_project).store.commands_after(before_seq)) == 1
     _post(client, row["token"], comment_id=KEY)
     assert told == ["AddComment"]
-    assert len(DocumentSyncService.open(minimal_project).store.commands_after(0)) == 1
+    assert len(DocumentSyncService.open(minimal_project).store.commands_after(before_seq)) == 1
     url = f"/api/review/{row['token']}/comments/{cid}/replies"
     reply = {"body": "Thanks", "author": "Ana", "reply_id": KEY}
     client.post(url, json=reply)
     assert told == ["AddComment", "AddReply"]
-    assert len(DocumentSyncService.open(minimal_project).store.commands_after(0)) == 2
+    assert len(DocumentSyncService.open(minimal_project).store.commands_after(before_seq)) == 2
     client.post(url, json=reply)
     assert told == ["AddComment", "AddReply"]
-    assert len(DocumentSyncService.open(minimal_project).store.commands_after(0)) == 2
+    assert len(DocumentSyncService.open(minimal_project).store.commands_after(before_seq)) == 2
 
 
 def test_concurrent_retries_create_one_comment_one_reply_and_one_journal_row_each(
@@ -242,6 +249,13 @@ def test_concurrent_retries_create_one_comment_one_reply_and_one_journal_row_eac
         real_publish(key, event)
 
     monkeypatch.setattr(hub, "publish", spy_publish)
+    before_seq = max(
+        (
+            int(r["server_seq"])
+            for r in DocumentSyncService.open(minimal_project).store.commands_after(0)
+        ),
+        default=0,
+    )
     barrier = Barrier(2)
 
     def post_comment() -> dict[str, object]:
@@ -257,7 +271,8 @@ def test_concurrent_retries_create_one_comment_one_reply_and_one_journal_row_eac
     assert len(_comments(minimal_project)) == 1
     assert told == ["AddComment"]
     assert [
-        r["type"] for r in DocumentSyncService.open(minimal_project).store.commands_after(0)
+        r["type"]
+        for r in DocumentSyncService.open(minimal_project).store.commands_after(before_seq)
     ] == ["AddComment"]
 
     reply_barrier = Barrier(2)
@@ -275,7 +290,8 @@ def test_concurrent_retries_create_one_comment_one_reply_and_one_journal_row_eac
     assert len(_comments(minimal_project)[0].replies) == 1
     assert told == ["AddComment", "AddReply"]
     assert [
-        r["type"] for r in DocumentSyncService.open(minimal_project).store.commands_after(0)
+        r["type"]
+        for r in DocumentSyncService.open(minimal_project).store.commands_after(before_seq)
     ] == ["AddComment", "AddReply"]
 
 

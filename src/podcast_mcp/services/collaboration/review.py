@@ -1,4 +1,4 @@
-"""ReviewService - freeze review mix versions via ProjectWorkspace.mutate."""
+"""ReviewService - freeze review mix versions through the document dispatcher."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from podcast_mcp.models import load_project
+from podcast_mcp.models import EpisodeProject, load_project
 from podcast_mcp.project.history.rollback import RollbackOutcome
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review_versions import (
@@ -24,6 +24,7 @@ from podcast_mcp.services.collaboration.review_versions import (
     sweep_stale_quarantines,
     version_audio_path,
 )
+from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
 from podcast_mcp.util.project_state import project_commit_lock, project_state_lock
 from podcast_mcp.util.workspace_admission import operation, project_ref
 
@@ -119,15 +120,22 @@ class ReviewService:
                         # attach_version only touches project.review, so the audio fingerprint
                         # is unchanged and run_mutation never auto-reconciles here; the commit
                         # lock hold stays short.
-                        def mutate(p) -> dict[str, Any]:
+                        def mutate(p: EpisodeProject) -> dict[str, Any]:
                             attach_version(p, ver, set_active=set_active)
                             return ver.model_dump()
 
-                        return self.ws.mutate(
-                            "before publish review version",
-                            "after publish review version",
+                        return submit_system_mutation(
+                            self.ws,
+                            "publish review version",
                             mutate,
-                            on_failure=handle_failure,
+                            mode="mutate",
+                            client_id="system:review",
+                            projection="full",
+                            history=SystemHistorySpec(
+                                before="before publish review version",
+                                after="after publish review version",
+                                on_failure=handle_failure,
+                            ),
                         )
                 except BaseException:
                     if not failure_outcome_received and recorded is not None:
@@ -180,12 +188,19 @@ class ReviewService:
             log.warning("Could not clean uncommitted review version %s", created_dir, exc_info=True)
 
     def set_active(self, version_id: str | None) -> dict[str, Any]:
-        def mutate(p) -> dict[str, Any]:
+        def mutate(p: EpisodeProject) -> dict[str, Any]:
             active = set_active_version(p, version_id)
             return {"active_version_id": active}
 
-        return self.ws.mutate(
-            "before set active review version",
-            "after set active review version",
+        return submit_system_mutation(
+            self.ws,
+            "set active review version",
             mutate,
+            mode="mutate",
+            client_id="system:review",
+            projection="full",
+            history=SystemHistorySpec(
+                before="before set active review version",
+                after="after set active review version",
+            ),
         )

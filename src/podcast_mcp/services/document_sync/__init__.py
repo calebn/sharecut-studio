@@ -73,6 +73,13 @@ if TYPE_CHECKING:
         notify_document_changed,
     )
     from podcast_mcp.services.document_sync.snapshot_cache import file_certificate
+    from podcast_mcp.services.document_sync.system_submit import (
+        SYSTEM_MUTATION,
+        SkipSystemMutation,
+        SystemHistorySpec,
+        SystemWriteMode,
+        submit_system_mutation,
+    )
 
 __all__ = [
     "COMMANDS",
@@ -82,6 +89,7 @@ __all__ = [
     "DEFAULT_STRIP_OVER_VOICE_FLOOR_DB",
     "INTERACTIVE_COMMAND",
     "PROGRAMMATIC_COMMAND",
+    "SYSTEM_MUTATION",
     "VIEW_PROJECTION_QUERY_DESCRIPTION",
     "Actor",
     "ActorKind",
@@ -90,6 +98,9 @@ __all__ = [
     "DocumentCommandType",
     "DocumentConflictError",
     "DocumentSyncService",
+    "SkipSystemMutation",
+    "SystemHistorySpec",
+    "SystemWriteMode",
     "TranscriptReplacementOptions",
     "TrustedCommandContext",
     "ViewProjection",
@@ -128,6 +139,7 @@ __all__ = [
     "submit_host_document_command",
     "submit_paste_segment",
     "submit_segment_insert",
+    "submit_system_mutation",
     "validate_payload",
 ]
 
@@ -148,9 +160,13 @@ _MODULE_BY_NAME = {
     "command_context_for_role": "commands",
     "command_context_for_share": "commands",
     "PROGRAMMATIC_COMMAND": "commands",
+    "SYSTEM_MUTATION": "system_submit",
     "TrustedCommandContext": "commands",
     "DocumentConflictError": "errors",
     "DocumentSyncService": "service",
+    "SkipSystemMutation": "system_submit",
+    "SystemHistorySpec": "system_submit",
+    "SystemWriteMode": "system_submit",
     "TranscriptReplacementOptions": "payloads",
     "VIEW_PROJECTION_QUERY_DESCRIPTION": "projection_types",
     "ViewProjection": "projection_types",
@@ -185,6 +201,7 @@ _MODULE_BY_NAME = {
     "submit_host_document_command": "host_submit",
     "submit_paste_segment": "host_submit",
     "submit_segment_insert": "host_submit",
+    "submit_system_mutation": "system_submit",
     "validate_payload": "payloads",
 }
 

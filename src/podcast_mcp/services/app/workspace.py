@@ -9,7 +9,12 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME, EpisodeProject, project_not_found
+from podcast_mcp.models.episode import (
+    EPISODE_PROJECT_FILENAME,
+    EpisodeProject,
+    SavedDocumentCommand,
+    project_not_found,
+)
 from podcast_mcp.project.history import HistoryManager, HistoryStatus, run_mutation
 from podcast_mcp.project.history.author import (
     SYSTEM_AUTHOR,
@@ -277,6 +282,7 @@ class ProjectWorkspace:
         history_label: str | None = None,
         *,
         advice: ConflictAdvice = RERUN_ADVICE,
+        last_command: SavedDocumentCommand | None = None,
     ) -> FileRevision | None:
         """Commit this workspace's changes since ``checkpoint`` on top of the saved file.
 
@@ -324,10 +330,13 @@ class ProjectWorkspace:
                     index_fallback=saved_project.history,
                 )
                 to_save: EpisodeProject | None = None
+                previous_last_command = self.project.document_sync.last_command
 
                 def adopt_if_landed(outcome: RollbackOutcome) -> None:
                     if outcome is RollbackOutcome.LANDED and to_save is not None:
                         self._adopt_saved(to_save)
+                    elif last_command is not None and to_save is self.project:
+                        self.project.document_sync.last_command = previous_last_command
 
                 try:
                     with rolled_back_on_failure(
@@ -336,6 +345,8 @@ class ProjectWorkspace:
                         on_failure=adopt_if_landed,
                     ):
                         to_save = self._merged_with(saved, history_label, advice)
+                        if last_command is not None:
+                            to_save.document_sync.last_command = last_command
                         checkpoint.start_commit(to_save)
                         self._store.commit(to_save)
                 finally:

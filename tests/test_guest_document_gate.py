@@ -843,8 +843,15 @@ def fill_command(payload: dict) -> DocumentCommand:
     return guest_command("FillRoomTone", payload)
 
 
-def journal_types(minimal_project) -> list[str]:
-    return [r["type"] for r in DocumentSyncService.open(minimal_project).store.commands_after(0)]
+def journal_seq(minimal_project) -> int:
+    rows = DocumentSyncService.open(minimal_project).store.commands_after(0)
+    return max((int(r["server_seq"]) for r in rows), default=0)
+
+
+def journal_types(minimal_project, *, after: int = 0) -> list[str]:
+    return [
+        r["type"] for r in DocumentSyncService.open(minimal_project).store.commands_after(after)
+    ]
 
 
 def history_total(minimal_project) -> int:
@@ -919,15 +926,16 @@ def test_room_tone_fill_shape_gate_holds_on_every_guest_surface(
     svc = gap_project(minimal_project, monkeypatch)
     before = deepcopy(svc.ws.project.clips)
     token = _mcp_share(minimal_project, sample_wav, monkeypatch, [*EDITOR, "mcp"])
+    before_seq = journal_seq(minimal_project)
     total = history_total(minimal_project)
     submit = guest_submitter(surface)
     assert not submit(token, "FillRoomTone", NO_RANGE)
     assert load_project(minimal_project).clips == before
     assert history_total(minimal_project) == total
-    assert journal_types(minimal_project) == []
+    assert journal_types(minimal_project, after=before_seq) == []
     assert submit(token, "FillRoomTone", RANGE)
     assert load_project(minimal_project).clips != before
-    assert journal_types(minimal_project) == ["FillRoomTone"]
+    assert journal_types(minimal_project, after=before_seq) == ["FillRoomTone"]
 
 
 PLAN = {"edits": [{"track_id": "host", "start": 2.2, "end": 2.8, "applied": True}]}
@@ -978,11 +986,13 @@ def test_automation_command_follows_the_role_on_every_guest_surface(
 ):
     gap_project(minimal_project, monkeypatch)
     token = _mcp_share(minimal_project, sample_wav, monkeypatch, [*COMMENTER, "mcp"])
+    before_commenter = journal_seq(minimal_project)
     assert not guest_submitter(surface)(token, command_type, AUTOMATION[command_type])
-    assert journal_types(minimal_project) == []
+    assert journal_types(minimal_project, after=before_commenter) == []
     editor = _mcp_share(minimal_project, sample_wav, monkeypatch, [*EDITOR, "mcp"])
+    before_editor = journal_seq(minimal_project)
     assert guest_submitter(surface)(editor, command_type, AUTOMATION[command_type])
-    assert journal_types(minimal_project) == [command_type]
+    assert journal_types(minimal_project, after=before_editor) == [command_type]
 
 
 EDITOR_PARITY_COMMANDS = [
