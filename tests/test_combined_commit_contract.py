@@ -128,10 +128,10 @@ def _set_timing(ws: ProjectWorkspace) -> Any:
     return service.set_word_timing(target, token, 0.55, 0.95).model_dump()
 
 
-def _replace(ws: ProjectWorkspace) -> Any:
+def _replace(ws: ProjectWorkspace, search: str = "welcome", replacement: str = "greetings") -> Any:
     service = TranscriptService(ws)
-    token = service.preview_transcript_replacement("welcome", "greetings").preview_token
-    return service.replace_transcript_matches("welcome", "greetings", token)
+    token = service.preview_transcript_replacement(search, replacement).preview_token
+    return service.replace_transcript_matches(search, replacement, token)
 
 
 def _every_word_suppressed(project: EpisodeProject) -> None:
@@ -191,6 +191,13 @@ WORD_CASES = [
         "replace_matches",
         _replace,
         ("hello there friend", "greetings back", "thanks for having me"),
+        s3_changes=True,
+        s3_untouched=(State.NONE,),
+    ),
+    Case(
+        "replace_phrase_matches",
+        lambda ws: _replace(ws, "welcome back", "greetings"),
+        ("hello there friend", "greetings", "thanks for having me"),
         s3_changes=True,
         s3_untouched=(State.NONE,),
     ),
