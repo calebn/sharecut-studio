@@ -12,12 +12,14 @@ export function TrackToggleRow({
   value,
   onChange,
   disabled = false,
+  describedBy,
 }: {
   label: string;
   tracks: readonly ToggleTrack[];
   value: readonly string[];
   onChange: (next: string[]) => void;
   disabled?: boolean;
+  describedBy?: string;
 }) {
   return (
     <div className="track-toggle-row" role="group" aria-label={label}>
@@ -29,6 +31,7 @@ export function TrackToggleRow({
             quiet
             pressed={on}
             aria-disabled={disabled || undefined}
+            aria-describedby={describedBy}
             onClick={() => {
               if (disabled) return;
               if (on && value.length === 1) return;

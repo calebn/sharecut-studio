@@ -1184,7 +1184,11 @@ describe("PendingEditBody", () => {
     );
     expect(approveEdits).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("button", { name: "Cut anyway" })).toBeNull();
-    expect(screen.getByRole("status")).toHaveTextContent(/Retry approval/);
+    expect(
+      screen
+        .getAllByRole("status")
+        .filter((status) => status.textContent?.includes("Retry approval")),
+    ).toHaveLength(1);
   });
 
   it("shows the Cut anyway recovery when the Action bar's Cut met the gate with the sheet closed", async () => {
@@ -1214,7 +1218,11 @@ describe("PendingEditBody", () => {
     await waitFor(() =>
       expect(screen.queryByText("Checking queued timing…")).toBeNull(),
     );
-    expect(screen.getByRole("status")).toHaveTextContent(/Retry approval/);
+    expect(
+      screen
+        .getAllByRole("status")
+        .filter((status) => status.textContent?.includes("Retry approval")),
+    ).toHaveLength(1);
   });
 
   it("shows no recovery for a gate that belongs to another suggestion", () => {
@@ -1441,7 +1449,7 @@ describe("PendingEditBody", () => {
         await waitFor(() =>
           expect(screen.queryByText("Checking queued timing…")).toBeNull(),
         );
-        expect(screen.queryByRole("status")).toBeNull();
+        expect(screen.getByRole("status")).toBeEmptyDOMElement();
       },
     );
 
@@ -1544,7 +1552,9 @@ describe("PendingEditBody", () => {
       expect(approveEdits).not.toHaveBeenCalled();
       loadHostCommandCount.mockResolvedValue(0);
       await act(() => vi.advanceTimersByTimeAsync(QUEUED_NOTICE_POLL_MS));
-      await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+      await waitFor(() =>
+        expect(screen.getByRole("status")).toBeEmptyDOMElement(),
+      );
       expect(
         screen.getByRole("spinbutton", { name: "Source start" }),
       ).not.toHaveAttribute("aria-readonly");
@@ -1659,6 +1669,60 @@ describe("PendingEditBody", () => {
       expect(args[2]).toBe(10.5);
       expect(args[3]).toBe(10.5);
       expect(args[4]).toBe(false);
+    });
+
+    it("explains a held split timing save on the time and track toggles", async () => {
+      const split = {
+        ...sessionCut,
+        id: "sp1",
+        type: "split" as const,
+        source_start: 10,
+        source_end: 10,
+        timeline_end: 10,
+        timeline_spans: [{ start: 10, end: 10 }],
+      };
+      useDawStore.getState().hydrate(
+        "/tmp/p.json",
+        minimalProject({
+          pending_edits: [split],
+          tracks: [
+            sampleTrack({ id: "host", label: "Host" }),
+            sampleTrack({ id: "guest", label: "Guest" }),
+          ],
+        }),
+      );
+      let finish: (value: { queued: boolean }) => void = () => {};
+      updatePendingEdit.mockImplementationOnce(
+        () =>
+          new Promise<{ queued: boolean }>((resolve) => {
+            finish = resolve;
+          }),
+      );
+      const user = userEvent.setup();
+      render(<PendingEditBody edit={split} />);
+      await commitField(user, "Cut time", "10.5");
+      const time = screen.getByRole("spinbutton", { name: "Cut time" });
+      const tracks = within(
+        screen.getByRole("group", { name: "Tracks" }),
+      ).getAllByRole("button");
+      const reason = "Wait for the current action to finish.";
+      expect(time).toHaveAttribute("aria-readonly", "true");
+      expect(time).toHaveAccessibleDescription(reason);
+      expect(screen.getByRole("status")).toHaveTextContent(reason);
+      for (const track of tracks) {
+        expect(track).toHaveAttribute("aria-disabled", "true");
+        expect(track).toHaveAccessibleDescription(reason);
+        fireEvent.click(track);
+      }
+      expect(updatePendingEdit).toHaveBeenCalledTimes(1);
+      await act(async () => finish({ queued: false }));
+      expect(time).not.toHaveAttribute("aria-readonly");
+      expect(time).not.toHaveAccessibleDescription();
+      for (const track of tracks) {
+        expect(track).not.toHaveAttribute("aria-disabled");
+        expect(track).not.toHaveAccessibleDescription();
+      }
+      expect(screen.getByRole("status")).toBeEmptyDOMElement();
     });
 
     it("accepts m:ss.mmm in the nudge fields", async () => {

@@ -53,6 +53,8 @@ export type DecisionCardProps = {
   verbLabel?: string;
   /** Why the primary cannot be used; it is also off by swipe. */
   verbDisabledReason?: string;
+  /** Id of a reason already rendered by the caller, in place of the card's own note. */
+  verbReasonNoteId?: string;
   /** Seconds the change saves. Derive it from the waveform range so it follows a dragged handle. */
   savedSeconds?: number;
   audition?: {
@@ -265,6 +267,7 @@ export function DecisionCard(props: DecisionCardProps) {
     verb,
     verbLabel,
     verbDisabledReason,
+    verbReasonNoteId,
     savedSeconds,
     audition,
     unsure,
@@ -288,7 +291,8 @@ export function DecisionCard(props: DecisionCardProps) {
     onComment,
   } = props;
   const headingId = useId();
-  const verbNoteId = useId();
+  const localVerbNoteId = useId();
+  const verbNoteId = verbReasonNoteId ?? localVerbNoteId;
   const unsureNoteId = useId();
   const meta = KIND_META[kind];
   const phone = layout === "phone";
@@ -471,7 +475,7 @@ export function DecisionCard(props: DecisionCardProps) {
         )}
         {children}
         {takes && !readOnly ? <TakeSwitcher {...takes} /> : null}
-        {verbReason && !readOnly ? (
+        {verbReason && !readOnly && !verbReasonNoteId ? (
           <p id={verbNoteId} className="sys-decision-why">
             {verbReason}
           </p>

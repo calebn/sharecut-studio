@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { decideOnBar, selectionBar } from "./actionBar";
+import { expectPageAxeClean } from "./axe";
 import { test } from "./isolatedProject";
 import { openSuggestedPendingEdit } from "./pendingEdit";
 import { phone } from "./stageNav";
@@ -222,3 +223,135 @@ test.describe("Pending inspector layout", () => {
     ).toHaveCount(0);
   });
 });
+
+const TIMING_WAIT_REASON =
+  /^(Wait for the current action to finish\.|Still sending\. It will retry automatically; if the host refuses it, it shows under Needs attention\.)$/;
+
+async function expectUncovered(locator: Locator): Promise<void> {
+  await expect(locator).toBeInViewport({ ratio: 1 });
+  expect(
+    await locator.evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      const hit = document.elementFromPoint(
+        bounds.x + bounds.width / 2,
+        bounds.y + bounds.height / 2,
+      );
+      return element.contains(hit);
+    }),
+  ).toBe(true);
+}
+
+for (const viewport of [
+  { width: 1280, height: 720 },
+  { width: 390, height: 844 },
+  { width: 320, height: 568 },
+]) {
+  test.describe(`Timing save at ${viewport.width}px`, () => {
+    const touch = viewport.width < 500;
+    test.use({ hasTouch: touch, isMobile: touch });
+
+    test("explains read-only timing fields until the actual save settles", async ({
+      page,
+      isolatedProject,
+    }, testInfo) => {
+      await page.setViewportSize({ width: 1280, height: 720 });
+      const id = await openSuggestedPendingEdit(page, isolatedProject);
+      await page.setViewportSize(viewport);
+      if (touch) {
+        await phone.showTimeline(page);
+        await page.getByRole("slider", { name: "Sheet height" }).press("End");
+      }
+      if (viewport.width === 320) {
+        await page.locator("html").evaluate((html) => {
+          html.style.fontSize = "32px";
+        });
+      }
+
+      const inspector = page.locator(".modifier-inspector").filter({
+        has: page.getByRole("heading", { name: "Pending edit" }),
+      });
+      const start = inspector.getByRole("spinbutton", { name: "Source start" });
+      const end = inspector.getByRole("spinbutton", { name: "Source end" });
+      await expect(end).toHaveAttribute("aria-valuetext", "2.000000 s");
+      await expect(end).not.toHaveAttribute("aria-readonly", "true");
+
+      let finish!: () => void;
+      const held = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      const commands: unknown[] = [];
+      await page.route("**/api/document/command**", async (route) => {
+        const command = route.request().postDataJSON();
+        if (command?.type === "UpdatePendingEdit") {
+          commands.push(command.payload);
+          await held;
+        }
+        await route.continue();
+      });
+
+      const reply = page.waitForResponse(
+        (response) =>
+          response.url().includes("/api/document/command") &&
+          response.request().postDataJSON()?.type === "UpdatePendingEdit",
+      );
+      try {
+        await end.scrollIntoViewIfNeeded();
+        if (touch) await end.tap();
+        else await end.click();
+        const input = inspector.getByRole("textbox", { name: "Source end" });
+        await input.fill("1.5");
+        await input.press("Alt+Enter");
+        await expect.poll(() => commands.length).toBe(1);
+
+        const status = inspector.getByRole("status").filter({
+          hasText: TIMING_WAIT_REASON,
+        });
+        await expect(status).toHaveCount(1);
+        await Promise.all([
+          expect(start).toHaveAttribute("aria-readonly", "true"),
+          expect(end).toHaveAttribute("aria-readonly", "true"),
+          expect(start).toHaveAccessibleDescription(TIMING_WAIT_REASON),
+          expect(end).toHaveAccessibleDescription(TIMING_WAIT_REASON),
+        ]);
+        await end.scrollIntoViewIfNeeded();
+        await Promise.all([expectUncovered(end), expectUncovered(status)]);
+        await expect(end.locator(".sys-scrub-value")).toBeInViewport({
+          ratio: 1,
+        });
+        expect(commands).toHaveLength(1);
+        await page.screenshot({ path: testInfo.outputPath("held.png") });
+      } finally {
+        finish();
+      }
+
+      expect((await reply).ok()).toBe(true);
+      for (const field of [start, end]) {
+        await expect(field).not.toHaveAttribute("aria-readonly", "true");
+        await expect(field).toHaveAccessibleDescription("");
+      }
+      await expect(end).toHaveAttribute("aria-valuetext", "1.500000 s");
+      await expect(inspector.getByText(TIMING_WAIT_REASON)).toHaveCount(0);
+      await expectPageAxeClean(page, ".modifier-inspector");
+      expect(commands).toEqual([
+        expect.objectContaining({ id, start: 0, end: 1.5, snap: false }),
+      ]);
+      const response = await page.request.get(
+        `/api/project?path=${encodeURIComponent(isolatedProject)}&phase=full`,
+      );
+      expect(response.ok()).toBe(true);
+      const project = (await response.json()) as {
+        pending_edits: {
+          id: string;
+          source_start: number;
+          source_end: number;
+        }[];
+      };
+      expect(
+        project.pending_edits.find((edit) => edit.id === id),
+      ).toMatchObject({
+        source_start: 0,
+        source_end: 1.5,
+      });
+    });
+  });
+}

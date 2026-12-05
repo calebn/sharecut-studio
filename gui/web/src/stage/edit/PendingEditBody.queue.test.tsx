@@ -9,6 +9,7 @@ import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { minimalProject, pendingEditView } from "../../test/fixtures";
 import { decide } from "../../test/pendingDecision";
+import { PENDING_REVIEW_QUEUED_MESSAGE } from "../../utils/pendingEditLabels";
 import { PendingEditBody } from "./PendingEditBody";
 
 const mocks = vi.hoisted(() => ({
@@ -124,7 +125,9 @@ describe("pending timing queue settlement", () => {
     );
     mocks.loadHostCommandQueue.mockResolvedValue([]);
     await pollQueue();
-    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toBeEmptyDOMElement(),
+    );
   });
 
   it.each([{ rejected: false }, { rejected: true }])(
@@ -146,7 +149,7 @@ describe("pending timing queue settlement", () => {
       );
       await pollQueue();
       await waitFor(() => {
-        expect(screen.queryByRole("status")).toBeNull();
+        expect(screen.getByRole("status")).toBeEmptyDOMElement();
         expect(start).not.toHaveAttribute("aria-readonly");
         expect(start).toHaveAttribute(
           "aria-valuetext",
@@ -169,7 +172,9 @@ describe("pending timing queue settlement", () => {
     );
     mocks.loadHostCommandQueue.mockResolvedValue([]);
     await pollQueue();
-    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toBeEmptyDOMElement(),
+    );
     await commitField(user, "Source start", "10.02");
     expect(mocks.updatePendingEdit).toHaveBeenCalledTimes(2);
     expect(mocks.updatePendingEdit).toHaveBeenLastCalledWith(
@@ -209,6 +214,38 @@ describe("pending timing queue settlement", () => {
     );
     await decide("cut");
     expect(mocks.approveEdits).toHaveBeenCalledTimes(1);
+  });
+
+  it("links the specific checking and queued messages to both timing fields", async () => {
+    mocks.loadHostCommandQueue.mockResolvedValue([command]);
+    render(<PendingEditBody edit={edit} />);
+    const fields = [
+      screen.getByRole("spinbutton", { name: "Source start" }),
+      screen.getByRole("spinbutton", { name: "Source end" }),
+    ];
+    for (const field of fields) {
+      expect(field).toHaveAccessibleDescription("Checking queued timing…");
+    }
+    await waitFor(() => {
+      for (const field of fields) {
+        expect(field).toHaveAccessibleDescription(
+          PENDING_REVIEW_QUEUED_MESSAGE,
+        );
+      }
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      PENDING_REVIEW_QUEUED_MESSAGE,
+    );
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+    mocks.loadHostCommandQueue.mockResolvedValue([]);
+    await pollQueue();
+    await waitFor(() => {
+      for (const field of fields) {
+        expect(field).not.toHaveAccessibleDescription();
+        expect(field).not.toHaveAttribute("aria-readonly");
+      }
+    });
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
   });
 
   it("disables Approve and Reject while this edit's timing is queued", async () => {

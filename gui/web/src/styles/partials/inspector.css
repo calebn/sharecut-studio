@@ -115,6 +115,35 @@
   justify-content: flex-start;
 }
 
+.pending-timing-wait {
+  overflow-wrap: anywhere;
+}
+
+.pending-timing-wait:not(:has(p)) {
+  margin-block-start: calc(-1 * var(--space-3));
+}
+
+@container sys-inspector (inline-size <= 13rem) {
+  .pending-edit-inspector:has(.pending-timing-fields) {
+    padding-inline: var(--space-1);
+  }
+
+  .pending-edit-inspector:has(.pending-timing-fields) .sys-decision-body {
+    padding-inline: var(--space-1);
+  }
+
+  .pending-timing-fields .sys-decision-field {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+    overflow-wrap: anywhere;
+  }
+
+  .pending-timing-fields .sys-scrub-box {
+    min-inline-size: 0;
+    padding-inline: var(--space-1);
+  }
+}
+
 .sys-inspector--takeover {
   container: sys-inspector / inline-size;
 }

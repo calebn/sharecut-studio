@@ -54,10 +54,10 @@ describe("useQueuedReviewNotice", () => {
     act(() => result.current.setQueued(true));
     expect(result.current.queued).toBe(true);
     await poll();
-    expect(result.current.notice).not.toBeNull();
+    expect(result.current.noticeText).toBeDefined();
     loadHostCommandCount.mockResolvedValue(0);
     await poll();
-    expect(result.current.notice).toBeNull();
+    expect(result.current.noticeText).toBeUndefined();
     expect(result.current.queued).toBe(false);
     expect(loadHostCommandCount).toHaveBeenCalledWith("/tmp/p.json");
   });
@@ -69,7 +69,7 @@ describe("useQueuedReviewNotice", () => {
     );
     act(() => result.current.setQueued(true));
     await poll();
-    expect(result.current.notice).toBeNull();
+    expect(result.current.noticeText).toBeUndefined();
     expect(loadCommandQueue).toHaveBeenCalledWith("tok");
   });
 
@@ -78,7 +78,7 @@ describe("useQueuedReviewNotice", () => {
     const { result } = renderHook(() => useQueuedReviewNotice("/tmp/p.json"));
     act(() => result.current.setQueued(true));
     await poll();
-    expect(result.current.notice).not.toBeNull();
+    expect(result.current.noticeText).toBeDefined();
   });
 
   it("does not poll when nothing is queued", async () => {
@@ -123,7 +123,7 @@ describe("durable pending timing queue", () => {
     loadHostCommandQueue.mockResolvedValue([]);
     await poll();
     expect(next.result.current.queued).toBe(false);
-    expect(next.result.current.notice).toBeNull();
+    expect(next.result.current.noticeText).toBeUndefined();
   });
 
   it.each(["edit", "project"])(
