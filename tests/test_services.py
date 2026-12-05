@@ -1119,12 +1119,26 @@ def test_standalone_transcribe_trims_stretched_word_spans(tmp_path):
     assert (word.start, word.end, word.trimmed_from) == (7.59, 8.01, (2.0, 8.0))
 
 
+def _canonical_snapshot_without_document_sync(ws: ProjectWorkspace) -> dict[Path, object]:
+    import json
+
+    from test_export_variant import _canonical_snapshot
+
+    snap: dict[Path, object] = dict(_canonical_snapshot(ws))
+    raw = snap.get(ws.path)
+    if isinstance(raw, bytes):
+        parsed = json.loads(raw.decode("utf-8"))
+        parsed.pop("document_sync", None)
+        snap[ws.path] = parsed
+    return snap
+
+
 def test_export_cached_unmeasured_master_keeps_success_with_unusable_evidence(
     minimal_project, sample_wav, monkeypatch
 ):
     from podcast_mcp.services.pipeline import config_store, read_export_settings
     from podcast_mcp.services.pipeline import service as pipeline
-    from test_export_variant import _canonical_snapshot, _current_mix, _FakeEngine
+    from test_export_variant import _current_mix, _FakeEngine
 
     ws = _current_mix(minimal_project, sample_wav)
 
@@ -1139,7 +1153,7 @@ def test_export_cached_unmeasured_master_keeps_success_with_unusable_evidence(
     first = service.export_audio([{"ext": "flac"}])
     assert first.applied_settings.to_record()["audio_formats"] == ["wav", "flac"]
     assert first.master["measured"] is None
-    before = _canonical_snapshot(ws)
+    before = _canonical_snapshot_without_document_sync(ws)
     store = config_store()
     store.apply_patches(minimal_project, {"master": {"qc_lufs_tolerance_lu": "unusable"}})
     cached = service.export_audio([{"ext": "flac"}])
@@ -1148,14 +1162,14 @@ def test_export_cached_unmeasured_master_keeps_success_with_unusable_evidence(
     assert cached.applied_settings is None
     assert "applied_settings" not in cached.job_result()
     assert engine.master_calls == 1
-    assert _canonical_snapshot(ws) == before
+    assert _canonical_snapshot_without_document_sync(ws) == before
     assert read_export_settings(minimal_project, [{"ext": "flac"}]) == {
         "status": "unavailable",
         "code": "export_settings_unavailable",
     }
     store.apply_patches(minimal_project, {"master": {"qc_lufs_tolerance_lu": 0.5}})
     assert service.export_audio([{"ext": "flac"}]).applied_settings is not None
-    assert _canonical_snapshot(ws) == before
+    assert _canonical_snapshot_without_document_sync(ws) == before
 
 
 def test_export_metadata_failure_cannot_fail_publication(minimal_project, sample_wav, monkeypatch):
@@ -1203,7 +1217,6 @@ def test_canonical_evidence_preserves_files_feed_history_and_cached_measured_qc(
     from podcast_mcp.services.pipeline import config_store
     from podcast_mcp.services.pipeline import service as pipeline
     from test_export_variant import (
-        _canonical_snapshot,
         _current_mix,
         _FakeEngine,
         _seed_canonical_outputs,
@@ -1250,17 +1263,17 @@ def test_canonical_evidence_preserves_files_feed_history_and_cached_measured_qc(
     assert load_project(ws.path).feed.guid is not None
     assert b"<rss" in feed_path(ws.project).read_bytes()
     assert {path.suffix for path in baseline.paths} == {".wav", ".mp3", ".md", ".srt", ".json"}
-    before = _canonical_snapshot(ws)
+    before = _canonical_snapshot_without_document_sync(ws)
     output_before = {path: path.read_bytes() for path in baseline.paths}
     monkeypatch.setattr(episode, "export_episode_deliverables", composer)
     enriched = service.export_audio([{"ext": "mp3"}])
     assert enriched.applied_settings.to_record()["audio_formats"] == ["wav", "mp3"]
     assert enriched.edit_head_id == baseline.edit_head_id == "preserve01"
-    assert _canonical_snapshot(ws) == before
+    assert _canonical_snapshot_without_document_sync(ws) == before
     assert {path: path.read_bytes() for path in enriched.paths} == output_before
     config_store().apply_patches(ws.path, {"master": {"qc_lufs_tolerance_lu": 0.1}})
     rejudged = service.export_audio([{"ext": "mp3"}])
     assert rejudged.applied_settings.to_record()["qc_limits"]["lufs_tolerance_lu"] == 0.1
     assert rejudged.applied_settings.basis != enriched.applied_settings.basis
-    assert _canonical_snapshot(ws) == before
+    assert _canonical_snapshot_without_document_sync(ws) == before
     assert engine.master_calls == 1

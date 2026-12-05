@@ -172,7 +172,6 @@
     "services/pipeline/config.py::suggest_pipeline_tuning": 218,
     "services/pipeline/export_variant.py::export_variant_bundle": 145,
     "services/pipeline/export_variant_receipt.py::admit_bundle": 122,
-    "services/pipeline/service.py::PipelineService._run_effective": 124,
     "services/record/landing.py::RecordLandingService._land_planned": 752,
     "services/record/landing.py::RecordLandingService._land_planned.mutate": 304,
     "services/record/reducer.py::apply_record_command": 167,

@@ -161,18 +161,6 @@
       "primitive": "ws.save",
       "count": 2,
       "reason": "Service handler body that runs inside the dispatcher and through legacy callers"
-    },
-    {
-      "module": "services/pipeline/service.py",
-      "primitive": "ws.mutate",
-      "count": 2,
-      "reason": "Pipeline stage lands results without a document command"
-    },
-    {
-      "module": "services/pipeline/service.py",
-      "primitive": "ws.save_merged",
-      "count": 3,
-      "reason": "Pipeline stage lands results without a document command"
     }
   ]
 }

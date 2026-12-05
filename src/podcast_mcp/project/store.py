@@ -340,7 +340,6 @@ class WriteGrantKind(StrEnum):
     LEGACY_CLI = "legacy_cli"
     LEGACY_MCP = "legacy_mcp"
     LEGACY_SESSION_ACCEPT = "legacy_session_accept"
-    LEGACY_PIPELINE_RUN = "legacy_pipeline_run"
 
 
 class UnscopedProjectWriteError(RuntimeError):

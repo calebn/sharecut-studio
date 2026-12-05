@@ -75,6 +75,21 @@ def delete_social_clip(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any
     return {"deleted": n, "id": p["id"]}
 
 
+def _mutate_envelopes(
+    ws: ProjectWorkspace,
+    envelopes: Mapping[str, list[dict[str, Any]]],
+    *,
+    operation: str | None = None,
+    label: str = "set envelope",
+) -> Mapping[str, int]:
+    return ws.mutate(
+        f"before {label}",
+        f"after {label} {', '.join(envelopes)}",
+        lambda p: PipelineService.apply_envelopes(p, envelopes),
+        operation=operation,
+    )
+
+
 def set_envelope(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     """Replace the volume envelope only if ``expected_points`` is still current.
 
@@ -95,7 +110,7 @@ def set_envelope(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
             "was not applied. Redo it against the current envelope."
         )
     points = list(p.get("points") or [])
-    n = PipelineService(ws).set_envelope(track_id, points)
+    n = _mutate_envelopes(ws, {track_id: points})[track_id]
     return {"track_id": p["track_id"], "count": n}
 
 
@@ -117,7 +132,8 @@ def apply_ducking(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     check_plan_token(plans, p.get("expected_plan_token"))
     applied = plans.changed
     if applied:
-        PipelineService(ws).set_envelopes(
+        _mutate_envelopes(
+            ws,
             {t.track_id: [pt._asdict() for pt in t.plan.points] for t in plans.tracks if t.changed},
             operation="apply_ducking",
             label="apply ducking",
