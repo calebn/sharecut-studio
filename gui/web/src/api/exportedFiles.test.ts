@@ -6,6 +6,7 @@ import {
   listExportedFiles,
   readGuestExportedFiles,
   revealExportedFile,
+  saveExportedFileCopy,
 } from "./exportedFiles";
 import { guestExportFailed, startGuestExport } from "./pipeline";
 
@@ -281,5 +282,39 @@ describe("revealExportedFile", () => {
         id: "ep.mp3",
       },
     );
+  });
+});
+
+describe("saveExportedFileCopy", () => {
+  it("posts the project path and the file id and returns whether a copy was saved", async () => {
+    const stubSaved = (saved: boolean) => {
+      const fetchMock = vi.fn(
+        async (_url: RequestInfo | URL, _init?: RequestInit) =>
+          new Response(JSON.stringify({ saved }), {
+            headers: { "Content-Type": "application/json" },
+          }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      return fetchMock;
+    };
+
+    const savedMock = stubSaved(true);
+    expect(
+      await saveExportedFileCopy("/tmp/ep/episode.sharecut", "ep.mp3"),
+    ).toBe(true);
+    expect(urlOf(savedMock)).toContain("/api/export/files/save-copy");
+    const init = savedMock.mock.calls[0]?.[1];
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(typeof init?.body === "string" ? init.body : "")).toEqual(
+      {
+        path: "/tmp/ep/episode.sharecut",
+        id: "ep.mp3",
+      },
+    );
+
+    stubSaved(false);
+    expect(
+      await saveExportedFileCopy("/tmp/ep/episode.sharecut", "ep.mp3"),
+    ).toBe(false);
   });
 });

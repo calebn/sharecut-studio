@@ -242,6 +242,12 @@ class ExportFileRevealResponse(BaseModel):
     revealed: bool
 
 
+class ExportFileSaveCopyResponse(BaseModel):
+    """Wire payload for ``POST /api/export/files/save-copy``."""
+
+    saved: bool
+
+
 class HandoffPingResponse(BaseModel):
     """Wire payload for ``GET /api/handoff/ping``."""
 
@@ -263,6 +269,7 @@ __all__ = [
     "DawExportFormatsResponse",
     "ExportArchiveInfoResponse",
     "ExportFileRevealResponse",
+    "ExportFileSaveCopyResponse",
     "ExportFilesListResponse",
     "ExportJobStartedResponse",
     "ExportedFileRowResponse",

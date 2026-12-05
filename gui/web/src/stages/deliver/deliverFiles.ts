@@ -20,6 +20,7 @@ export type DeliverFiles = {
   exporting?: boolean;
   access: FileAccess;
   onReveal?: (file: ExportedFile) => void;
+  onSaveCopy?: (file: ExportedFile) => Promise<void>;
   onStarted?: () => void;
 };
 
@@ -43,6 +44,7 @@ export function filesOfKinds(
     access: source.access,
     running,
     onReveal: source.onReveal,
+    onSaveCopy: source.onSaveCopy,
     onStarted: source.onStarted,
   };
 }

@@ -27,6 +27,15 @@ export const TOAST_COPY = {
     `Couldn't cancel the export. ${detail}`,
   "deliver.copyFailed": (what: string) =>
     `Could not copy ${what}. Select it and copy by hand.`,
+  "deliver.exportCopyChanged":
+    "That export changed. Refresh the file list and try again.",
+  "deliver.exportCopyExists":
+    "That folder already has a file with this name. Choose another folder.",
+  "deliver.exportCopyFailed":
+    "Studio couldn't save that copy. Choose another folder or try again.",
+  "deliver.exportCopyNoPicker":
+    "This computer couldn't open a folder picker. Use Download in your browser.",
+  "deliver.exportCopySaved": "Export copy saved.",
   "deliver.exportFailed": (detail: string) => `Export failed. ${detail}`,
   "deliver.undoNeedsEditor": "Undo needs Editor access",
   "ducking.lowering": "Lowering music under speech...",

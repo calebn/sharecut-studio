@@ -685,6 +685,11 @@ export interface ExportFileRevealResponse {
   revealed: boolean;
 }
 
+/** Wire payload for ``POST /api/export/files/save-copy``. */
+export interface ExportFileSaveCopyResponse {
+  saved: boolean;
+}
+
 /** Wire payload for ``GET /api/export/files``. */
 export interface ExportFilesListResponse {
   files: Array<ExportedFileRowResponse>;
@@ -3355,6 +3360,7 @@ export interface ApiRouteResponses {
     | ExportSettingsAvailable
     | ExportSettingsUnavailable;
   readonly "POST /api/export/files/reveal": ExportFileRevealResponse;
+  readonly "POST /api/export/files/save-copy": ExportFileSaveCopyResponse;
   readonly "POST /api/feed/edit": FeedServedResponse;
   readonly "POST /api/feed/write": FeedServedResponse;
   readonly "POST /api/handoff/cancel": HandoffCancelResponse;

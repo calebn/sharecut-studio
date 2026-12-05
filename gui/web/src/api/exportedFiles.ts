@@ -177,3 +177,25 @@ export async function revealExportedFile(
     },
   );
 }
+
+export async function saveExportedFileCopy(
+  projectPath: string,
+  id: string,
+): Promise<boolean> {
+  const response = await apiFetch(
+    HOST_KEY,
+    { host: "/api/export/files/save-copy" },
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: projectPath, id }),
+    },
+  );
+  const data: unknown = await response.json();
+  return (
+    typeof data === "object" &&
+    data !== null &&
+    "saved" in data &&
+    data.saved === true
+  );
+}

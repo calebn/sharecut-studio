@@ -143,6 +143,7 @@ export {
   listExportedFiles,
   readGuestExportedFiles,
   revealExportedFile,
+  saveExportedFileCopy,
 } from "./api/exportedFiles";
 export type { ExportFormats } from "./api/exportJobs";
 export {

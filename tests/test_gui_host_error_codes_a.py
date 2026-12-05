@@ -133,6 +133,7 @@ def test_create_project_failure(local, tmp_path):
 
 
 def test_pick_dialog_busy_and_no_path(local, monkeypatch):
+    from podcast_mcp.gui.host_file_dialog import HOST_PICK_LOCK
     from podcast_mcp.gui.routes import project as mod
 
     class _Result:
@@ -143,11 +144,11 @@ def test_pick_dialog_busy_and_no_path(local, monkeypatch):
 
     monkeypatch.setattr(mod, "pick_episode_project_path", lambda: _Result())
     _assert(local.post("/api/project/pick"), 400, "project_path_required")
-    assert mod._PICK_LOCK.acquire(blocking=False)
+    assert HOST_PICK_LOCK.acquire(blocking=False)
     try:
         _assert(local.post("/api/project/pick"), 409, "file_dialog_open")
     finally:
-        mod._PICK_LOCK.release()
+        HOST_PICK_LOCK.release()
 
 
 def test_health_invalid_boot_token(local, monkeypatch):
