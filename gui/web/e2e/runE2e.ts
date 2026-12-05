@@ -164,8 +164,9 @@ export async function runE2e(
   createManifest: () => E2eCleanupManifest = createE2eCleanupManifest,
   acquireLease: () => Promise<E2ePortLease> = () => acquireE2ePortLease(),
   lifecycle: SignalLifecycle = processLifecycle,
+  reapOrphans: () => Promise<readonly string[]> = reapOrphanedE2eManifests,
 ): Promise<number> {
-  await reapOrphanedE2eManifests();
+  await reapOrphans();
   const manifest = createManifest();
   let lease: E2ePortLease | undefined;
   let signalForwarding: SignalForwarding = {

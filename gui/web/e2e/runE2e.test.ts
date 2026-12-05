@@ -1,12 +1,12 @@
 import fs from "node:fs";
 import os from "node:os";
-import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   createE2eCleanupManifest,
   registerE2eCleanupWorkspace,
 } from "./cleanupManifest";
 import { exitCode, runE2e, type SignalLifecycle } from "./runE2e";
+import { noOrphanReap, removeAfterTest, tempWorkspace } from "./testWorkspace";
 
 function lease(port = 43_210) {
   return { port, release: vi.fn() };
@@ -20,11 +20,51 @@ describe("runE2e", () => {
     expect(exitCode(null, "SIGHUP")).toBe(1);
   });
 
+  it("awaits orphan cleanup before creating a manifest, leasing a port, or launching", async () => {
+    // Even if this regression fails and the old implementation calls its
+    // real reaper, it can see only this test's empty owned tmp directory.
+    const root = tempWorkspace("sharecut-e2e-wrapper-root-");
+    const tmp = vi.spyOn(os, "tmpdir").mockReturnValue(root);
+    let finishReap: (paths: string[]) => void = () => undefined;
+    const reap = vi.fn(
+      () =>
+        new Promise<string[]>((resolve) => {
+          finishReap = resolve;
+        }),
+    );
+    const create = vi.fn(createE2eCleanupManifest);
+    const acquire = vi.fn(async () => lease());
+    const launch = vi.fn(() => ({
+      exited: Promise.resolve(23),
+      forceKill: vi.fn(),
+      signal: vi.fn(),
+    }));
+    const result = runE2e([], launch, create, acquire, undefined, reap);
+    try {
+      expect(reap).toHaveBeenCalledOnce();
+      expect(create).not.toHaveBeenCalled();
+      expect(acquire).not.toHaveBeenCalled();
+      expect(launch).not.toHaveBeenCalled();
+      expect(fs.readdirSync(root)).toEqual([]);
+    } finally {
+      finishReap([]);
+      try {
+        await result;
+      } finally {
+        tmp.mockRestore();
+      }
+    }
+    await expect(result).resolves.toBe(23);
+    expect(create).toHaveBeenCalledOnce();
+    expect(acquire).toHaveBeenCalledOnce();
+    expect(launch).toHaveBeenCalledOnce();
+    expect(fs.readdirSync(root)).toEqual([]);
+  });
+
   it("forwards arguments, preserves exit code, and cleans after exit", async () => {
     const manifest = createE2eCleanupManifest();
-    const workspace = fs.mkdtempSync(
-      path.join(os.tmpdir(), "sharecut-e2e-test-"),
-    );
+    removeAfterTest(manifest.manifestDir);
+    const workspace = tempWorkspace("sharecut-e2e-test-");
     const heldLease = lease();
     const code = await runE2e(
       ["--grep", "presence"],
@@ -43,6 +83,8 @@ describe("runE2e", () => {
       },
       () => manifest,
       async () => heldLease,
+      undefined,
+      noOrphanReap,
     );
     expect(code).toBe(23);
     expect(fs.existsSync(workspace)).toBe(false);
@@ -52,6 +94,7 @@ describe("runE2e", () => {
 
   it("cleans the manifest if port leasing fails", async () => {
     const manifest = createE2eCleanupManifest();
+    removeAfterTest(manifest.manifestDir);
     await expect(
       runE2e(
         [],
@@ -62,6 +105,8 @@ describe("runE2e", () => {
         async () => {
           throw new Error("lease failed");
         },
+        undefined,
+        noOrphanReap,
       ),
     ).rejects.toThrow("lease failed");
     expect(fs.existsSync(manifest.manifestDir)).toBe(false);
@@ -69,6 +114,7 @@ describe("runE2e", () => {
 
   it("forwards SIGTERM and force-kills after the grace period", async () => {
     const manifest = createE2eCleanupManifest();
+    removeAfterTest(manifest.manifestDir);
     let resolveExit: (code: number) => void = () => undefined;
     const exited = new Promise<number>((resolve) => {
       resolveExit = resolve;
@@ -93,6 +139,7 @@ describe("runE2e", () => {
       () => manifest,
       async () => lease(),
       lifecycle,
+      noOrphanReap,
     );
     await vi.waitFor(() => expect(handlers).toHaveLength(2));
     handlers.get("SIGTERM")?.();
@@ -105,9 +152,8 @@ describe("runE2e", () => {
 
   it("waits for forced tree termination before cleaning fixtures", async () => {
     const manifest = createE2eCleanupManifest();
-    const workspace = fs.mkdtempSync(
-      path.join(os.tmpdir(), "sharecut-e2e-test-"),
-    );
+    removeAfterTest(manifest.manifestDir);
+    const workspace = tempWorkspace("sharecut-e2e-test-");
     registerE2eCleanupWorkspace(workspace, manifest.manifestPath);
     let resolveExit: (code: number) => void = () => undefined;
     const exited = new Promise<number>((resolve) => {
@@ -138,6 +184,7 @@ describe("runE2e", () => {
       () => manifest,
       async () => lease(),
       lifecycle,
+      noOrphanReap,
     );
     await vi.waitFor(() => expect(handlers).toHaveLength(2));
     handlers.get("SIGTERM")?.();
@@ -153,9 +200,8 @@ describe("runE2e", () => {
 
   it("retains fixtures when forced tree termination cannot be confirmed", async () => {
     const manifest = createE2eCleanupManifest();
-    const workspace = fs.mkdtempSync(
-      path.join(os.tmpdir(), "sharecut-e2e-test-"),
-    );
+    removeAfterTest(manifest.manifestDir);
+    const workspace = tempWorkspace("sharecut-e2e-test-");
     registerE2eCleanupWorkspace(workspace, manifest.manifestPath);
     const heldLease = lease();
     let resolveExit: (code: number) => void = () => undefined;
@@ -186,6 +232,7 @@ describe("runE2e", () => {
       () => manifest,
       async () => heldLease,
       lifecycle,
+      noOrphanReap,
     );
     await vi.waitFor(() => expect(handlers).toHaveLength(2));
     handlers.get("SIGTERM")?.();
@@ -196,7 +243,5 @@ describe("runE2e", () => {
     expect(fs.existsSync(workspace)).toBe(true);
     expect(fs.existsSync(manifest.manifestDir)).toBe(true);
     expect(heldLease.release).not.toHaveBeenCalled();
-    fs.rmSync(manifest.manifestDir, { force: true, recursive: true });
-    fs.rmSync(workspace, { force: true, recursive: true });
   });
 });

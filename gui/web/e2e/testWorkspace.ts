@@ -15,3 +15,8 @@ export function removeAfterTest(dir: string): string {
 export function tempWorkspace(prefix: string): string {
   return removeAfterTest(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 }
+
+/** Wrapper unit tests own only their own fixtures; never launch an ambient orphan scan. */
+export async function noOrphanReap(): Promise<string[]> {
+  return [];
+}
