@@ -621,3 +621,9 @@ def test_the_whisper_licence_notice_keeps_the_conservative_full_native_run() -> 
     assert required == native.select_native(["LICENSES/FFMPEG-SOURCE.txt"]).required
     assert required >= native.PYTHON_NATIVE
     assert cp.scope_of("LICENSES/WHISPER-SOURCE.txt") is cp.Scope.OTHER
+
+
+def test_export_api_types_selects_only_web_native_family() -> None:
+    assert native.select_native(["scripts/export_api_types.py"]).required == frozenset(
+        (native.NativeFamily.WEB,)
+    )

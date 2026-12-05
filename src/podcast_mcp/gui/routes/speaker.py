@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from fastapi import APIRouter, Request
 
+from podcast_mcp.gui.response_schemas import (
+    SpeakerDoctorResponse,
+    SpeakerMoveLaneSpanResponse,
+    SpeakerSplitResponse,
+)
 from podcast_mcp.gui.routes.deps import (
     coded_exception_error,
     coded_http_error,
@@ -21,23 +24,23 @@ from podcast_mcp.util.model_missing import ModelMissing
 router = APIRouter()
 
 
-@router.get("/api/speaker/doctor")
+@router.get("/api/speaker/doctor", response_model=SpeakerDoctorResponse)
 def speaker_doctor(
     request: Request,
-) -> dict[str, Any]:
+) -> SpeakerDoctorResponse:
     """Report whether this host can import a speaker recognition backend."""
-    return dict(SpeakerService.doctor_static())
+    return SpeakerDoctorResponse.model_validate(SpeakerService.doctor_static())
 
 
 def _jobs(request: Request) -> JobManager:
     return request.app.state.jobs
 
 
-@router.post("/api/speaker/split")
+@router.post("/api/speaker/split", response_model=SpeakerSplitResponse)
 def speaker_split(
     body: SpeakerSplitRequest,
     request: Request,
-) -> dict[str, Any]:
+) -> SpeakerSplitResponse:
     """Start a ``kind=split_speakers`` job; its result is ``SpeakerService.split_speakers``'s."""
     project_path = resolve_project(body.path, request)
     try:
@@ -58,19 +61,19 @@ def speaker_split(
         raise coded_exception_error(409, exc, code="speaker_split_unavailable") from exc
     except (ValueError, FileNotFoundError) as exc:
         raise coded_exception_error(400, exc, code="speaker_split_invalid") from exc
-    return {"job": job.snapshot()}
+    return SpeakerSplitResponse(job=job.snapshot())
 
 
-@router.post("/api/speaker/move-lane-span")
+@router.post("/api/speaker/move-lane-span", response_model=SpeakerMoveLaneSpanResponse)
 def speaker_move_lane_span(
     body: SpeakerMoveLaneSpanRequest,
     request: Request,
-) -> dict[str, Any]:
+) -> SpeakerMoveLaneSpanResponse:
     """Move a timeline range from one speaker-split lane to a sibling lane."""
     project_path = resolve_project(body.path, request)
     ws = ProjectWorkspace.open(project_path)
     try:
-        return dict(
+        return SpeakerMoveLaneSpanResponse.model_validate(
             SpeakerService(ws).move_lane_span(
                 body.from_lane,
                 body.to_lane,

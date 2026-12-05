@@ -162,8 +162,12 @@ if TYPE_CHECKING:
         share_is_usable,
     )
     from podcast_mcp.services.collaboration.tunnel import run_tunnel_sync
-    from podcast_mcp.services.collaboration.tunnel_failure import TunnelError
-    from podcast_mcp.services.collaboration.tunnel_status import read_tunnel_status
+    from podcast_mcp.services.collaboration.tunnel_failure import FailureKind, TunnelError
+    from podcast_mcp.services.collaboration.tunnel_status import (
+        TunnelPhase,
+        TunnelState,
+        read_tunnel_status,
+    )
     from podcast_mcp.services.collaboration.tunnel_supervisor import TunnelSupervisor
 
 __all__ = [
@@ -187,6 +191,7 @@ __all__ = [
     "SHARE_ACTOR_PREFIX",
     "SHARE_KIND_RECORD",
     "SHARE_KIND_REVIEW",
+    "FailureKind",
     "GuestRefusal",
     "GuestRoute",
     "GuestWords",
@@ -203,6 +208,8 @@ __all__ = [
     "ShareSource",
     "SqliteShareRegistry",
     "TunnelError",
+    "TunnelPhase",
+    "TunnelState",
     "TunnelSupervisor",
     "admitted_share_workspace",
     "backup_share_registry",
@@ -336,7 +343,10 @@ _MODULE_BY_NAME = {
     "ShareService": "share",
     "admitted_share_workspace": "share",
     "ShareSource": "share_capabilities",
+    "FailureKind": "tunnel_failure",
     "TunnelError": "tunnel_failure",
+    "TunnelPhase": "tunnel_status",
+    "TunnelState": "tunnel_status",
     "TunnelSupervisor": "tunnel_supervisor",
     "build_share_head_tags": "share_page",
     "drop_absolute_path_strings": "share",
