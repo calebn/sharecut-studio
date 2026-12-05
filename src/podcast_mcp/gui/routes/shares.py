@@ -7,6 +7,11 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
+from podcast_mcp.gui.response_schemas import (
+    HostRecordRoomResponse,
+    HostShareResponse,
+    HostSharesListResponse,
+)
 from podcast_mcp.gui.routes.deps import (
     coded_exception_error,
     coded_http_error,
@@ -60,7 +65,11 @@ def _restore_refusal(
     return coded_http_error(status, str(exc), code=exc.code)
 
 
-@router.get("/api/shares")
+@router.get(
+    "/api/shares",
+    response_model=HostSharesListResponse,
+    response_model_exclude_unset=True,
+)
 def list_host_shares(
     path: str,
     request: Request,
@@ -74,7 +83,11 @@ def list_host_shares(
     }
 
 
-@router.post("/api/shares")
+@router.post(
+    "/api/shares",
+    response_model=HostShareResponse,
+    response_model_exclude_unset=True,
+)
 def create_host_share(
     body: ShareCreateRequest,
     request: Request,
@@ -145,7 +158,11 @@ def restore_host_share(
     return ShareRestoreResponse(restored=out["restored"], token=out["token"])
 
 
-@router.post("/api/shares/record")
+@router.post(
+    "/api/shares/record",
+    response_model=HostRecordRoomResponse,
+    response_model_exclude_unset=True,
+)
 def create_host_record_room(
     body: RecordRoomCreateRequest,
     request: Request,
@@ -178,7 +195,11 @@ def create_host_record_room(
     return {"room": room}
 
 
-@router.post("/api/shares/record/{source_token}/replace")
+@router.post(
+    "/api/shares/record/{source_token}/replace",
+    response_model=HostShareResponse,
+    response_model_exclude_unset=True,
+)
 def replace_host_record_invite(
     source_token: str,
     body: RecordInviteReplaceRequest,

@@ -5,6 +5,11 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 
+from podcast_mcp.gui.response_schemas import (
+    KitImportCancelResponse,
+    KitImportCommitResponse,
+    KitImportPreviewResponse,
+)
 from podcast_mcp.gui.routes.bundle_files import stage_upload
 from podcast_mcp.gui.routes.deps import ERROR_CODE_HEADER, host_gate
 from podcast_mcp.gui.routes.kits import KIT_STATUS, refuse_kit
@@ -58,7 +63,11 @@ def _wire(token: str, preview: KitPreview) -> dict[str, object]:
     }
 
 
-@router.post(KIT_IMPORT_PREVIEW_PATH, dependencies=_HOST_GATE)
+@router.post(
+    KIT_IMPORT_PREVIEW_PATH,
+    dependencies=_HOST_GATE,
+    response_model=KitImportPreviewResponse,
+)
 async def preview_import(request: Request) -> dict[str, object]:
     """Check an uploaded kit file (the raw request body) against the libraries without adding it."""
     try:
@@ -73,7 +82,11 @@ async def preview_import(request: Request) -> dict[str, object]:
     return _wire(token, preview)
 
 
-@router.post("/api/kits/import", dependencies=_HOST_GATE, response_model=None)
+@router.post(
+    "/api/kits/import",
+    dependencies=_HOST_GATE,
+    response_model=KitImportCommitResponse,
+)
 def commit_import(body: KitImportCommit) -> dict[str, object] | JSONResponse:
     """Add a waiting kit file to the libraries. Every hash is checked again.
 
@@ -99,7 +112,11 @@ def commit_import(body: KitImportCommit) -> dict[str, object] | JSONResponse:
         refuse_kit(exc)
 
 
-@router.delete("/api/kits/import/{staged_id}", dependencies=_HOST_GATE)
+@router.delete(
+    "/api/kits/import/{staged_id}",
+    dependencies=_HOST_GATE,
+    response_model=KitImportCancelResponse,
+)
 def cancel_import(staged_id: str) -> dict[str, str]:
     staging = _staging()
     staging.sweep()

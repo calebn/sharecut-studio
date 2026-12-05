@@ -43,7 +43,11 @@ if TYPE_CHECKING:
         CommentService,
         run_comment_mutation_with_file_revisions,
     )
-    from podcast_mcp.services.document.comment_results import CommentReplyResult
+    from podcast_mcp.services.document.comment_results import (
+        CommentActionItemResult,
+        CommentDeletedResult,
+        CommentReplyResult,
+    )
     from podcast_mcp.services.document.cross_process_sync import (
         cross_process_bridge,
         cross_process_lease,
@@ -272,6 +276,8 @@ __all__ = [
     "ClipService",
     "ClipboardExtract",
     "ClipboardResult",
+    "CommentActionItemResult",
+    "CommentDeletedResult",
     "CommentReplyResult",
     "CommentService",
     "CrossfadeJoinsResult",
@@ -429,6 +435,8 @@ _MODULE_BY_NAME = {
     "TrimBoundaryTarget": "boundary",
     "ClipService": "clip",
     "CommentService": "comment",
+    "CommentActionItemResult": "comment_results",
+    "CommentDeletedResult": "comment_results",
     "CommentReplyResult": "comment_results",
     "run_comment_mutation_with_file_revisions": "comment",
     "cross_process_bridge": "cross_process_sync",

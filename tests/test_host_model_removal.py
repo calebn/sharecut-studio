@@ -34,11 +34,17 @@ def remove(app: FastAPI):
     return TestClient(app).delete("/api/bootstrap/models/rnnoise")
 
 
+def mock_uninstall() -> Mock:
+    return Mock(
+        return_value={"ok": True, "freed_bytes": 0, "model": {"id": "rnnoise", "state": "missing"}}
+    )
+
+
 @pytest.mark.asyncio
 async def test_host_body_before_first_progress_excludes_removal(monkeypatch, tmp_path):
     manager = JobManager()
     entered, finish = asyncio.Event(), asyncio.Event()
-    uninstall = Mock(return_value={"ok": True})
+    uninstall = mock_uninstall()
     monkeypatch.setattr(bootstrap, "uninstall_model", uninstall)
 
     async def body(_name, _arguments, _context=None):
@@ -71,7 +77,7 @@ async def test_evicted_activity_is_not_completed_host_work(monkeypatch, tmp_path
     manager = JobManager()
     entered = [asyncio.Event() for _ in range(9)]
     finish = [asyncio.Event() for _ in range(9)]
-    uninstall = Mock(return_value={"ok": True})
+    uninstall = mock_uninstall()
     monkeypatch.setattr(bootstrap, "uninstall_model", uninstall)
 
     async def body(_name, arguments, _context=None):
@@ -131,7 +137,7 @@ async def test_removal_refuses_host_body_without_waiting(monkeypatch, tmp_path):
 async def test_host_lifetime_releases_on_actual_exit(monkeypatch, tmp_path, outcome):
     manager = JobManager()
     entered, finish = asyncio.Event(), asyncio.Event()
-    monkeypatch.setattr(bootstrap, "uninstall_model", Mock(return_value={"ok": True}))
+    monkeypatch.setattr(bootstrap, "uninstall_model", mock_uninstall())
 
     async def body(_name, _arguments, _context=None):
         entered.set()
@@ -167,7 +173,7 @@ async def test_host_lifetime_releases_on_actual_exit(monkeypatch, tmp_path, outc
 async def test_nested_host_call_keeps_outer_lifetime(monkeypatch, tmp_path):
     manager = JobManager()
     entered, finish = asyncio.Event(), asyncio.Event()
-    monkeypatch.setattr(bootstrap, "uninstall_model", Mock(return_value={"ok": True}))
+    monkeypatch.setattr(bootstrap, "uninstall_model", mock_uninstall())
 
     async def body(_name, arguments, _context=None):
         if arguments.get("inner"):

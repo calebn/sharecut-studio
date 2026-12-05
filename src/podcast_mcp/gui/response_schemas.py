@@ -2,11 +2,25 @@
 
 from __future__ import annotations
 
+from typing import Any, Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
+from podcast_mcp.feed.model import FeedView
+from podcast_mcp.models.episode import TimelineComment
+from podcast_mcp.segments.kit import KitAddStatus
+from podcast_mcp.segments.store import AddStatus
 from podcast_mcp.services.collaboration import FailureKind, TunnelPhase, TunnelState
-from podcast_mcp.services.document import BoundaryAudition, BoundaryContext
+from podcast_mcp.services.document import (
+    BoundaryAudition,
+    BoundaryContext,
+    CommentActionItemResult,
+    CommentDeletedResult,
+    CommentReplyResult,
+)
 from podcast_mcp.services.jobs import JobSnapshot
+from podcast_mcp.services.record import LandConflictEntry
+from podcast_mcp.util.host_platform import MediaTools, Transcription
 
 
 class TunnelStatusResponse(BaseModel):
@@ -64,9 +78,378 @@ class SpeakerMoveLaneSpanResponse(BaseModel):
     history_head_id: str | None = None
 
 
+class FeedServedResponse(BaseModel):
+    """Wire payload for ``GET /api/feed``, ``POST /api/feed/edit``, and ``POST /api/feed/write``."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    view: FeedView
+    item_xml: str = Field(alias="itemXml")
+
+
+class BootstrapWhisperModelChoiceResponse(BaseModel):
+    """One selectable Whisper model entry in ``GET /api/bootstrap/status``."""
+
+    id: str
+    label: str
+    size: str
+    description: str
+    cached: bool | None = None
+
+
+class BootstrapHostResponse(BaseModel):
+    """Host capability flags reported by ``GET /api/bootstrap/status``."""
+
+    name: str
+    can_spawn_processes: bool
+    loopback_is_trusted: bool
+    media_tools: MediaTools
+    transcription: Transcription
+    folder_picker: bool
+
+
+class BootstrapVersionProblemFoundResponse(BaseModel):
+    """Parsed FFmpeg/FFprobe versions when mismatched or unsupported."""
+
+    ffmpeg: str | None = None
+    ffprobe: str | None = None
+
+
+class BootstrapVersionProblemResponse(BaseModel):
+    """FFmpeg version mismatch or unsupported release details."""
+
+    kind: Literal["unsupported", "mismatch"]
+    found: BootstrapVersionProblemFoundResponse
+    needed: str
+
+
+class BootstrapFfmpegToolResponse(BaseModel):
+    """FFmpeg tool readiness in ``GET /api/bootstrap/status``."""
+
+    state: str
+    source: str
+    hint: str | None = None
+    version_problem: BootstrapVersionProblemResponse | None = None
+
+
+class BootstrapToolsResponse(BaseModel):
+    """Tool readiness map in ``GET /api/bootstrap/status``."""
+
+    ffmpeg: BootstrapFfmpegToolResponse | None = None
+
+
+class BootstrapModelStatusResponse(BaseModel):
+    """One model readiness record in bootstrap status and uninstall responses."""
+
+    id: str
+    state: str
+    model: str | None = None
+    label: str | None = None
+    purpose: str | None = None
+    tier: Literal["required", "recommended"] | None = None
+    size: str | None = None
+    size_bytes: int | None = None
+    path: str | None = None
+    hint: str | None = None
+    bootstrap: str | None = None
+
+
+class BootstrapStatusResponse(BaseModel):
+    """Wire payload for ``GET /api/bootstrap/status``."""
+
+    ready: bool
+    cdn_base: bool | None = None
+    whisper_model: str | None = None
+    whisper_models: list[BootstrapWhisperModelChoiceResponse] | None = None
+    host: BootstrapHostResponse | None = None
+    tools: BootstrapToolsResponse
+    models: list[BootstrapModelStatusResponse]
+
+
+class BootstrapRunResponse(BaseModel):
+    """Wire payload for ``POST /api/bootstrap/run``."""
+
+    job: JobSnapshot
+    adopted: bool
+
+
+class BootstrapJobResponse(BaseModel):
+    """Wire payload for ``POST /api/bootstrap/cancel``."""
+
+    job: JobSnapshot
+
+
+class BootstrapJobStatusResponse(BaseModel):
+    """Wire payload for ``GET /api/bootstrap/status-job``."""
+
+    job: JobSnapshot | None = None
+
+
+class BootstrapUninstallModelResponse(BaseModel):
+    """Wire payload for ``DELETE /api/bootstrap/models/{model_id}``."""
+
+    ok: Literal[True]
+    freed_bytes: int
+    model: BootstrapModelStatusResponse
+
+
+class CommentResponse(BaseModel):
+    """Wire payload for ``POST /api/comments`` and ``PATCH /api/comments/{comment_id}``."""
+
+    comment: TimelineComment
+
+
+class HostShareWarningResponse(BaseModel):
+    """Non-blocking warning attached to a minted share link."""
+
+    code: str
+    message: str
+    origin: str | None = None
+    rule: list[dict[str, Any]] | None = None
+
+
+class HostShareRowResponse(BaseModel):
+    """One host-presented share link row (review or record)."""
+
+    id: str
+    token: str
+    url: str | None = None
+    kind: str
+    role: str | None = None
+    record_role: str | None = None
+    session_id: str | None = None
+    guest_mode: str | None = None
+    docs_role: str | None = None
+    mcp_url: str | None = None
+    usable: bool
+    invite_closed: bool | None = None
+    revoked: bool = False
+    revoked_at: str | None = None
+    restorable_until: str | None = None
+    capabilities: list[str] = Field(default_factory=list)
+    review_version_id: str | None = None
+    review_version_label: str | None = None
+    general_access: str | None = None
+    require_sign_in: bool | None = None
+    follow_latest: bool | None = None
+    created_at: str | None = None
+    last_used_at: str | None = None
+    expires_at: str | None = None
+    warnings: list[HostShareWarningResponse] | None = None
+
+
+class HostSharesListResponse(BaseModel):
+    """Wire payload for ``GET /api/shares``."""
+
+    shares: list[HostShareRowResponse]
+    public_origin: str
+
+
+class HostShareResponse(BaseModel):
+    """Wire payload for ``POST /api/shares`` and ``POST /api/shares/record/{source_token}/replace``."""
+
+    share: HostShareRowResponse
+
+
+class RecordLandResultSummary(BaseModel):
+    """Landing report included when ``land_first`` lands recordings before minting."""
+
+    session_id: str
+    clips: list[dict[str, Any]]
+    comments: list[dict[str, Any]]
+    staged: list[dict[str, Any]]
+    align_fallback: bool
+    ingest_suggest: bool
+    drift_ms: float | None = None
+    drift: list[dict[str, Any]]
+    deferred_rollbacks_pending: int | None = None
+    conflicts: list[LandConflictEntry] | None = None
+
+
+class HostRecordRoomPayload(BaseModel):
+    """Minted live recording room payload."""
+
+    session_id: str
+    guest: HostShareRowResponse
+    producer: HostShareRowResponse
+    unlanded_take: bool
+    unlanded_takes: int
+    unlanded_saving: int
+    unlanded_stalled: int
+    land_first_possible: bool
+    landed_first: RecordLandResultSummary | None = None
+    left_behind: int | None = None
+    left_behind_message: str | None = None
+    warning: str | None = None
+
+
+class HostRecordRoomResponse(BaseModel):
+    """Wire payload for ``POST /api/shares/record``."""
+
+    room: HostRecordRoomPayload
+
+
+class KitSummaryRowResponse(BaseModel):
+    """Healthy or unusable kit row in ``GET /api/kits``."""
+
+    id: str
+    name: str
+    version: int
+    versions: list[int]
+    entries: int
+    missing: int
+    usable: bool
+    problem: str | None = None
+
+
+class DamagedKitRowResponse(BaseModel):
+    """Unreadable kit row in ``GET /api/kits``."""
+
+    id: str
+    damaged: Literal[True]
+    version: int
+    usable: Literal[False]
+    problem: str
+    code: str
+
+
+KitListRowResponse = KitSummaryRowResponse | DamagedKitRowResponse
+
+
+class KitAddResultResponse(BaseModel):
+    """Outcome of saving or importing a show kit."""
+
+    status: KitAddStatus
+    id: str
+    version: int
+
+
+class KitApplyEntryResponse(BaseModel):
+    """One applied segment entry in ``POST /api/kits/apply``."""
+
+    position: int
+    note: str | None = None
+    dry_run: bool
+    segment_id: str
+    segment_version: int
+    at: float
+    duration_sec: float
+    placement: Literal["ripple", "own_lane"] | None = None
+    operation: Literal["insert_segment"]
+    affected_tracks: list[str]
+    clip_count: int
+    timeline_duration_sec: float | None = None
+    tracks: dict[str, str]
+    history_head_id: str | None = None
+
+
+class KitApplyResponse(BaseModel):
+    """Wire payload for ``POST /api/kits/apply``."""
+
+    kit_id: str
+    kit_version: int
+    timeline_duration_before_sec: float
+    timeline_duration_after_sec: float
+    dry_run: bool
+    entries: list[KitApplyEntryResponse]
+    undo_steps: int | None = None
+    plan_token: str | None = None
+
+
+class KitImportCountsResponse(BaseModel):
+    """Per-outcome segment counts in ``POST /api/kits/import/preview``."""
+
+    added: int
+    new_version: int
+    unchanged: int
+
+
+class KitImportPreviewEntryResponse(BaseModel):
+    """One entry preview in ``POST /api/kits/import/preview``."""
+
+    position: int
+    name: str
+    kind: str
+    duration_sec: float
+    at: float | Literal["start", "end"]
+    note: str | None = None
+    outcome: AddStatus
+    version: int
+
+
+class KitImportPreviewResponse(BaseModel):
+    """Wire payload for ``POST /api/kits/import/preview``."""
+
+    token: str
+    name: str
+    kit_id: str
+    outcome: KitAddStatus
+    version: int
+    entry_count: int
+    counts: KitImportCountsResponse
+    entries: list[KitImportPreviewEntryResponse]
+
+
+class SegmentAddResultResponse(BaseModel):
+    """Outcome of adding a segment during kit import."""
+
+    status: AddStatus
+    id: str
+    version: int
+
+
+class KitImportCommitResponse(BaseModel):
+    """Wire payload for ``POST /api/kits/import``."""
+
+    kit: KitAddResultResponse
+    segments: list[SegmentAddResultResponse]
+
+
+class KitImportCancelResponse(BaseModel):
+    """Wire payload for ``DELETE /api/kits/import/{staged_id}``."""
+
+    cancelled: str
+
+
 __all__ = [
+    "BootstrapFfmpegToolResponse",
+    "BootstrapHostResponse",
+    "BootstrapJobResponse",
+    "BootstrapJobStatusResponse",
+    "BootstrapModelStatusResponse",
+    "BootstrapRunResponse",
+    "BootstrapStatusResponse",
+    "BootstrapToolsResponse",
+    "BootstrapUninstallModelResponse",
+    "BootstrapVersionProblemFoundResponse",
+    "BootstrapVersionProblemResponse",
+    "BootstrapWhisperModelChoiceResponse",
     "BoundaryAudition",
     "BoundaryContext",
+    "CommentActionItemResult",
+    "CommentDeletedResult",
+    "CommentReplyResult",
+    "CommentResponse",
+    "DamagedKitRowResponse",
+    "FeedServedResponse",
+    "HostRecordRoomPayload",
+    "HostRecordRoomResponse",
+    "HostShareResponse",
+    "HostShareRowResponse",
+    "HostShareWarningResponse",
+    "HostSharesListResponse",
+    "KitAddResultResponse",
+    "KitApplyEntryResponse",
+    "KitApplyResponse",
+    "KitImportCancelResponse",
+    "KitImportCommitResponse",
+    "KitImportCountsResponse",
+    "KitImportPreviewEntryResponse",
+    "KitImportPreviewResponse",
+    "KitListRowResponse",
+    "KitSummaryRowResponse",
+    "RecordLandResultSummary",
+    "SegmentAddResultResponse",
     "SpeakerDoctorResponse",
     "SpeakerLaneMuteRegionResponse",
     "SpeakerMoveLaneSpanResponse",
