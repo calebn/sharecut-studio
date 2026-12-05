@@ -416,6 +416,7 @@ progress, and deterministic progress replay (ordinary and reduced motion):
 npm --prefix gui/web run build
 npm --prefix gui/web run profile:remaining -- --preset small --repeat 5 --out /tmp/editor-small-baseline
 npm --prefix gui/web run profile:remaining -- --preset large --repeat 5 --out /tmp/editor-large-baseline
+npm --prefix gui/web run profile:remaining -- --preset three-hour --repeat 5 --scene seek --out /tmp/editor-three-hour-baseline
 npm --prefix gui/web run profile:remaining -- --preset small --out /tmp/editor-small-holdout
 npm --prefix gui/web run profile:compare -- --baseline /tmp/editor-small-baseline --holdout /tmp/editor-small-holdout --out /tmp/editor-small-budget.json
 npm --prefix gui/web run profile:remaining -- --preset small --out /tmp/editor-small-candidate
@@ -439,10 +440,18 @@ The original `large-project.spec.ts` remains the wheel/zoom/ruler-seek and
 extended editor/memory protocol. The ruler uses click/keyboard seeking; these measurements do not claim
 continuous held-pointer scrubbing.
 
-Both presets keep their full 120 s or 7200 s source clock and original counts.
+The small and large presets keep their full 120 s and 7200 s source clocks
+and original counts. The `three-hour` preset is a reproducible 10800 s,
+four-track data shape for the provisional long-editor scorecard (#4461). It
+keeps the large preset's per-track clip density (3600 clips total) and timeline
+utterance density (15000 utterances and words, two transcript speakers), with
+400 history entries. The two additional tracks have full-clock media and clips
+without generated transcript words, as in the extra-track fixture builder.
+This exercises a larger editor workload; it does not calibrate the proposed
+hardware floor or establish input-to-visual p95 seek or edit latency.
 `--tone-seconds 20` adds deterministic nonzero PCM only at the start of each
 source; the remaining full-length payload is sparse silence. This establishes
-actual graph sampling during bounded playback without generating dense two-hour
+actual graph sampling during bounded playback without generating dense long
 tone files. The report hashes full actual media bytes and validates WAV duration.
 Prebuilt pyramids remain synthetic UI resources. The cold scene removes only
 its owned pyramids before opening the project, then uses real status/tile
@@ -536,6 +545,7 @@ sampling, `profile:remaining`). It adds no runner and no budget.
 
 ```sh
 make profile-seek-trim OUT=/tmp/seek-trim            # REPEAT=2 PRESET=small by default
+make profile-seek-trim OUT=/tmp/seek-trim-three-hour PRESET=three-hour
 ```
 
 The target builds the GUI, runs the `seek` and `trim` scenes `REPEAT` times
