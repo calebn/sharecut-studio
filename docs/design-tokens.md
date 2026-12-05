@@ -185,6 +185,17 @@ directly; the old `--bg-app`, `--bg-panel`, `--bg-elevated`, `--bg-lane`, and
 `--color-bg-elevated`) stay in `brand-tokens.css` because marketing, relay, and
 splash pages use them without the Studio ladder.
 
+The Action dock's Inspect grip, Inspector sheet grip and BottomSheet drawer
+grabber share the Studio paint recipe `--color-sheet-grip` in `tokens.css`:
+75% of secondary text ink over the actual adjacent base or overlay surface,
+with at least 3:1 non-text contrast in each theme (WCAG 1.4.11). The Inspector's
+hover and drag use `--color-sheet-grip-active` (full secondary ink). In forced
+colors the grip bars preserve system `ButtonText` at rest and the Inspector
+uses `Highlight` while active; the BottomSheet focus ring preserves that
+system highlight too. The measured surface pairs and shared rules are
+enforced by `inspectorGripContrast.test.ts` and the built-app phone regression
+`e2e/phone-grip-contrast.spec.ts`.
+
 Four roles sit beside the ladder:
 
 - `--color-field` — form fields. White with a strong border in light mode;
