@@ -120,7 +120,7 @@ def _retyped(point: EnvPoint) -> bool:
     return lowered is not None and abs(point.value - lowered[2]) > _FLAT_EPS
 
 
-def _dip_gain_at(points: list[EnvPoint], time: float) -> float:
+def _dip_gain_at(points: list[EnvPoint], time: float, *, dur: float | None = None) -> float:
     dips = sorted(
         (p for p in points if p.id.startswith(_DUCK_PREFIXES) and _fade_view(p) is None),
         key=lambda p: p.time,
@@ -128,6 +128,8 @@ def _dip_gain_at(points: list[EnvPoint], time: float) -> float:
     before = [p for p in dips if p.time <= time]
     after = [p for p in dips if p.time > time]
     if not before:
+        if len(after) >= 2 and (dur is None or after[0].time <= dur):
+            return after[0].value
         return 1.0
     left = before[-1]
     if not after:
@@ -136,15 +138,51 @@ def _dip_gain_at(points: list[EnvPoint], time: float) -> float:
     return left.value + (right.value - left.value) * (time - left.time) / (right.time - left.time)
 
 
-def _near_dip(points: list[EnvPoint], start: float, end: float) -> bool:
+def _near_dip(
+    points: list[EnvPoint], start: float, end: float, *, dur: float | None = None
+) -> bool:
     """True when a dip point other than a fade point lies in [start, end] or encloses it."""
     return (
         any(
-            p.id.startswith(_DUCK_PREFIXES) and _fade_view(p) is None and start <= p.time <= end
+            p.id.startswith(_DUCK_PREFIXES)
+            and _fade_view(p) is None
+            and start <= p.time <= end
+            and p.value < 1.0 - _FLAT_EPS
             for p in points
         )
-        or _dip_gain_at(points, start) < 1.0 - _FLAT_EPS
+        or _dip_gain_at(points, start, dur=dur) < 1.0 - _FLAT_EPS
+        or _dip_gain_at(points, end, dur=dur) < 1.0 - _FLAT_EPS
     )
+
+
+def shift_fade_point_id(point_id: str, old_time: float, new_time: float, value: float) -> str:
+    """Re-hash a pristine ``mix:fade:`` id (plain or lowered) after a timeline shift."""
+    if abs(new_time - old_time) <= _FLAT_EPS:
+        return point_id
+    slot = _fade_slot(point_id)
+    if slot is not None:
+        return (
+            fade_point_id(slot, new_time, value)
+            if point_id == fade_point_id(slot, old_time, value)
+            else point_id
+        )
+    if point_id.startswith(BASE_PREFIX):
+        rest, sep_low, raw_low = point_id[len(BASE_PREFIX) :].rpartition(":")
+        orig_id, sep_orig, raw_orig = rest.rpartition(":")
+        if sep_low and sep_orig and orig_id:
+            try:
+                orig_val, low_val = float(raw_orig), float(raw_low)
+            except ValueError:
+                return point_id
+            if (
+                math.isfinite(orig_val + low_val)
+                and abs(value - low_val) <= _FLAT_EPS
+                and (lowered_slot := _fade_slot(orig_id)) is not None
+                and orig_id == fade_point_id(lowered_slot, old_time, orig_val)
+            ):
+                new_orig_id = fade_point_id(lowered_slot, new_time, orig_val)
+                return f"{BASE_PREFIX}{new_orig_id}:{raw_orig}:{raw_low}"
+    return point_id
 
 
 def merge_fades(
@@ -181,7 +219,7 @@ def merge_fades(
         if legacy and ramp_times and not removed_lowered:
             in_span = span("in1", min(ramp_times))
             out_span = span("out0", max(ramp_times))
-            if _near_dip(current, *in_span) or _near_dip(current, *out_span):
+            if _near_dip(current, *in_span, dur=dur) or _near_dip(current, *out_span, dur=dur):
                 removed_lowered += 1
 
     def pristine(point: EnvPoint, view: tuple[str, str, float]) -> bool:
@@ -219,12 +257,14 @@ def merge_fades(
         elif is_owner and original_id == fade_point_id(slot, *wanted[slot]):
             satisfied.add(slot)
             kept.append(point)
-        elif point.id.startswith(BASE_PREFIX) or _near_dip(current, *span(slot, point.time)):
+        elif point.id.startswith(BASE_PREFIX) or _near_dip(
+            current, *span(slot, point.time), dur=dur
+        ):
             replaced_under_duck += 1
 
     if not legacy:
         for slot in wanted:
-            if slot not in owner and _near_dip(current, *span(slot)):
+            if slot not in owner and _near_dip(current, *span(slot), dur=dur):
                 replaced_under_duck += 1
 
     fresh = [

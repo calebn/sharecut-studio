@@ -33,6 +33,7 @@ from podcast_mcp.services.document_sync import ViewProjection, parse_view_projec
 from podcast_mcp.services.jobs import shared_job_manager
 from podcast_mcp.services.media import project_basis
 from podcast_mcp.util.batch_scope import batch_scope, frozen_state
+from podcast_mcp.util.tracks import track_has_audio
 
 __all__ = ["build_project_view", "dump_project_projection"]
 
@@ -149,7 +150,7 @@ def build_track_views(
                 duration_sec=track.media.duration_sec if track.media else None,
                 fx_count=len(fx_map.get(track.id, [])),
                 stem_is_fresh=stem.get("stem_is_fresh"),
-                has_source_audio=track.media is not None,
+                has_source_audio=track_has_audio(project, track),
                 transcribed=transcripts.is_track_transcribed(track.id),
                 media_path=track.media.path if track.media else None,
                 speaker_split_id=split.id if split else None,

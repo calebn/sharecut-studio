@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from podcast_mcp.engines.timemap import TimelineMapError
 from podcast_mcp.models import TrackRole
 from podcast_mcp.util.atomic_json import copy_file_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.hashing import short_digest
 from podcast_mcp.util.process import run
+from podcast_mcp.util.tracks import track_has_audio
 
 from .play_boundary import _PlayBoundary
 from .play_cache import _with_workspace
@@ -86,7 +88,7 @@ class PlayService(_PlaySession, _PlayFollow, _PlayBoundary):
         dialogue = [
             t
             for t in self.project.tracks
-            if t.role == TrackRole.DIALOGUE and t.media and not t.muted
+            if t.role == TrackRole.DIALOGUE and track_has_audio(self.project, t) and not t.muted
         ]
         if not dialogue:
             raise CodedValueError("compare requires dialogue tracks", code="compare_needs_dialogue")
@@ -94,29 +96,54 @@ class PlayService(_PlaySession, _PlayFollow, _PlayBoundary):
         segments: list[dict] = []
         last_wav: Path | None = None
         last_cmd: list[str] | None = None
-        order: list[tuple[str, str]] = [
-            *(("track", t.id) for t in dialogue),
-            ("premix", "premix"),
-        ]
         busy = False
-        for kind, label in order:
+        first_map_error: TimelineMapError | None = None
+        for track in dialogue:
             sub = PlayRequest(
-                source=f"track:{label}" if kind == "track" else "premix",
+                source=f"track:{track.id}",
                 start_sec=req.start_sec,
                 end_sec=req.end_sec,
                 rerender=req.rerender,
             )
-            result = self.play(sub, dry_run=dry_run, player=player, publish_audition=False)
+            try:
+                sub_result = self.play(sub, dry_run=dry_run, player=player, publish_audition=False)
+            except TimelineMapError as exc:
+                if first_map_error is None:
+                    first_map_error = exc
+                continue
             segments.append(
                 {
-                    "source": result.source_label,
-                    "wav": str(result.wav_path),
-                    "tier": result.tier,
+                    "source": sub_result.source_label,
+                    "wav": str(sub_result.wav_path),
+                    "tier": sub_result.tier,
                 }
             )
-            last_wav = result.wav_path
-            last_cmd = result.player_cmd
-            busy = busy or result.render_busy
+            last_wav = sub_result.wav_path
+            last_cmd = sub_result.player_cmd
+            busy = busy or sub_result.render_busy
+        if not segments and first_map_error is not None:
+            raise first_map_error
+        premix_result = self.play(
+            PlayRequest(
+                source="premix",
+                start_sec=req.start_sec,
+                end_sec=req.end_sec,
+                rerender=req.rerender,
+            ),
+            dry_run=dry_run,
+            player=player,
+            publish_audition=False,
+        )
+        segments.append(
+            {
+                "source": premix_result.source_label,
+                "wav": str(premix_result.wav_path),
+                "tier": premix_result.tier,
+            }
+        )
+        last_wav = premix_result.wav_path
+        last_cmd = premix_result.player_cmd
+        busy = busy or premix_result.render_busy
 
         result = PlayResult(
             wav_path=last_wav or Path("."),

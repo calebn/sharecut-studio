@@ -513,6 +513,43 @@ def test_opening_a_gap_leaves_the_suggestion_being_accepted_alone() -> None:
     assert project.editorial.session_suggestions[0].at_sec == 1.0
 
 
+def test_opening_a_gap_keeps_pristine_mix_fades_pristine_and_edited_fades_owned() -> None:
+    from podcast_mcp.engines.ducking import BASE_PREFIX, EnvPoint
+    from podcast_mcp.engines.envelope_fades import fade_point_id, merge_fades
+
+    project = _gap_project()
+    pristine_in1 = AutomationPoint(id=fade_point_id("in1", 2.0, 1.0), time=2.0, value=1.0)
+    pristine_out0_id = fade_point_id("out0", 4.0, 1.0)
+    pristine_lowered = AutomationPoint(
+        id=f"{BASE_PREFIX}{pristine_out0_id}:1.0:0.2",
+        time=4.0,
+        value=0.2,
+    )
+    edited_out1 = AutomationPoint(id=fade_point_id("out1", 5.0, 0.0), time=5.5, value=0.0)
+    project.mix.automation_envelopes = [
+        AutomationEnvelope(
+            track_id="music",
+            parameter="volume",
+            points=[pristine_in1, pristine_lowered, edited_out1],
+        )
+    ]
+
+    open_session_gap(project, 1.0, 2.0, ["music"], defaults=load_defaults())
+    shifted = project.volume_envelope_for("music")
+    assert shifted is not None
+    assert [(p.time, p.value) for p in shifted.points] == [(4.0, 1.0), (6.0, 0.2), (7.5, 0.0)]
+    assert shifted.points[0].id == fade_point_id("in1", 4.0, 1.0)
+    assert shifted.points[1].id == f"{BASE_PREFIX}{fade_point_id('out0', 6.0, 1.0)}:1.0:0.2"
+    assert shifted.points[2].id == edited_out1.id
+
+    env_points = [EnvPoint(p.id, p.time, p.value) for p in shifted.points]
+    remerged = merge_fades(env_points, dur=9.0, fade_in=1.0, fade_out=2.0).points
+    assert all(p.id != shifted.points[0].id for p in remerged)
+    assert any(p.id == fade_point_id("in1", 1.0, 1.0) for p in remerged)
+    assert any(p.id == edited_out1.id and p.time == 7.5 for p in remerged)
+    assert not any(p.id.startswith("mix:fade:out1:") and p.id != edited_out1.id for p in remerged)
+
+
 def test_a_comment_at_the_end_of_the_session_stays_with_its_take(
     minimal_project, sample_wav, tmp_workspace
 ):

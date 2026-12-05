@@ -89,6 +89,54 @@ describe("readApiFailure for a dead review link", () => {
   });
 });
 
+describe("readApiFailure for missing guest audio", () => {
+  const answered = (
+    url: string,
+    detail: string,
+    code: string,
+    status = 409,
+  ) => {
+    const response = new Response(JSON.stringify({ detail }), {
+      status,
+      headers: { "X-Sharecut-Error-Code": code },
+    });
+    Object.defineProperty(response, "url", { value: url });
+    return response;
+  };
+  const GUEST_AUDIO_MESSAGE =
+    "Shared audio unavailable. Ask the host to check the link.";
+
+  it.each([
+    [
+      "segment_source_missing",
+      "Track t1 clip c1 missing source s1. Run assemble_timeline first.",
+    ],
+    ["stem_missing", "Missing stem for track t1. Run assemble_timeline first."],
+  ])(
+    "rewrites %s on a guest review route without leaking host internals",
+    async (code, detail) => {
+      const error = await readApiFailure(
+        answered("http://host/api/review/tok/audio/proxy", detail, code),
+      );
+      expect(error.message).toBe(GUEST_AUDIO_MESSAGE);
+      expect(error.code).toBe(code);
+    },
+  );
+
+  it.each([
+    [
+      "segment_source_missing",
+      "Track t1 clip c1 missing source s1. Run assemble_timeline first.",
+    ],
+    ["stem_missing", "Missing stem for track t1. Run assemble_timeline first."],
+  ])("keeps %s detail on host routes", async (code, detail) => {
+    const error = await readApiFailure(
+      answered("http://host/api/audio/proxy", detail, code),
+    );
+    expect(error.message).toBe(detail);
+  });
+});
+
 describe("readApiFailure", () => {
   it("retains the stable code and human-readable message", async () => {
     const response = new Response(

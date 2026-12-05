@@ -352,6 +352,9 @@ def test_apply_track_transcript_gate_branches(tmp_path: Path, monkeypatch) -> No
 
 
 def test_dialogue_tracks_for_play(tmp_path: Path) -> None:
+    from podcast_mcp.models import Clip
+    from podcast_mcp.models.episode import SegmentRef
+
     project = EpisodeProject.create("ep", str(tmp_path))
     project.tracks = [
         Track(
@@ -367,10 +370,24 @@ def test_dialogue_tracks_for_play(tmp_path: Path) -> None:
             muted=True,
             media=MediaAsset(path="guest.wav"),
         ),
+        Track(id="seg_host", label="Segment Host", role=TrackRole.DIALOGUE),
+        Track(id="empty_dlg", label="Empty", role=TrackRole.DIALOGUE),
         Track(id="bed", label="Bed", role=TrackRole.MUSIC),
     ]
-    assert dialogue_tracks_for_play(project) == ["host"]
+    project.clips = [
+        Clip(
+            id="c_seg",
+            track_id="seg_host",
+            source_id="s_seg",
+            source_start=0.0,
+            source_end=1.0,
+            timeline_start=0.0,
+            segment_ref=SegmentRef(segment_id="intro", version=1, content_sha256="d" * 64),
+        )
+    ]
+    assert dialogue_tracks_for_play(project) == ["host", "seg_host"]
     project.tracks = []
+    project.clips = []
     assert dialogue_tracks_for_play(project) == []
 
 
