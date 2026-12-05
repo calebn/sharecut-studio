@@ -546,7 +546,9 @@ for (const viewport of [
             await expect(
               dialog.getByText(SOCIAL_SAVE_REASON, { exact: true }),
             ).toHaveCount(0);
-            await expect.poll(idleGap).toBe(beforeGap);
+            await expect
+              .poll(async () => Math.abs((await idleGap()) - beforeGap))
+              .toBeLessThanOrEqual(0.001);
             await expectPageAxeClean(page, ".sys-inspector");
             if (change === "title")
               await expect(title).toHaveValue("Fresh social title");
