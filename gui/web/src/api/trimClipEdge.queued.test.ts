@@ -101,8 +101,7 @@ describe("a clip-edge trim shows its result before the server answers", () => {
       vi.fn(() => gate.promise),
     );
     const saving = trimClipEdge(path, "h1", "out", 8, "ripple", "token");
-    await Promise.resolve();
-    expect(shown()).toEqual(trimmed);
+    await vi.waitFor(() => expect(shown()).toEqual(trimmed));
     gate.resolve(
       new Response(JSON.stringify({ detail: "refused" }), { status: 409 }),
     );

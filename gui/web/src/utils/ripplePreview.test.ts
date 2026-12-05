@@ -13,7 +13,9 @@ import { SRC_ROOT } from "../test/sourceFiles";
 import type { ClipRow, ProjectView } from "../types/project";
 import type { EditMode, TrimEdge } from "./clipEdgePreview";
 import {
+  assertTrimWithinTimeline,
   laneRipple,
+  patchClipTrim,
   rippleMoves,
   rippleTrackIds,
   rippleTrimOf,
@@ -469,3 +471,120 @@ it.each([
     );
   },
 );
+
+describe("assertTrimWithinTimeline", () => {
+  const host = sampleTrack({ id: "host" });
+  const guest = sampleTrack({ id: "guest" });
+  const row = (id: string, trackId: string, start: number, end: number) =>
+    clipRow({
+      id,
+      track_id: trackId,
+      timeline_start: start,
+      timeline_end: end,
+      source_start: start,
+      source_end: end,
+    });
+
+  it("throws the same error as trimDraft when a following clip would move before timeline zero", () => {
+    const project = minimalProject({
+      tracks: [host, guest],
+      clips: {
+        tracks: {
+          host: [row("h1", "host", 0, 10), row("h2", "host", 1, 12)],
+          guest: [row("g1", "guest", 2, 15)],
+        },
+        clip_count: 3,
+      },
+    });
+    let expectedError = "";
+    try {
+      trimDraft(project, "host", "h1", "out", 6, "ripple");
+    } catch (error) {
+      expectedError = error instanceof Error ? error.message : String(error);
+    }
+    expect(expectedError).toMatch(/before the timeline starts/);
+    expect(() =>
+      assertTrimWithinTimeline(project, "host", "h1", "out", 6, "ripple"),
+    ).toThrowError(expectedError);
+  });
+
+  it("throws when a peer lane has a moving peer whose following clip would move before zero", () => {
+    const project = minimalProject({
+      tracks: [host, guest],
+      clips: {
+        tracks: {
+          host: [row("h1", "host", 0, 10)],
+          guest: [
+            { ...row("g1", "guest", 0, 10), source_id: "rec-g1" },
+            { ...row("g2", "guest", 1, 12), source_id: "rec-g2" },
+          ],
+        },
+        clip_count: 3,
+      },
+    });
+    let expectedError = "";
+    try {
+      trimDraft(project, "host", "h1", "out", 6, "ripple");
+    } catch (error) {
+      expectedError = error instanceof Error ? error.message : String(error);
+    }
+    expect(expectedError).toMatch(/before the timeline starts/);
+    expect(() =>
+      assertTrimWithinTimeline(project, "host", "h1", "out", 6, "ripple"),
+    ).toThrowError(expectedError);
+  });
+
+  it("passes on valid ripple trims, gap trims, and positive-delta trims", () => {
+    const project = minimalProject({
+      tracks: [host, guest],
+      clips: {
+        tracks: {
+          host: [row("h1", "host", 0, 10), row("h2", "host", 12, 20)],
+          guest: [row("g1", "guest", 10, 20)],
+        },
+        clip_count: 3,
+      },
+    });
+    expect(() =>
+      assertTrimWithinTimeline(project, "host", "h1", "out", 6, "ripple"),
+    ).not.toThrow();
+    expect(() =>
+      assertTrimWithinTimeline(project, "host", "h1", "out", 12, "ripple"),
+    ).not.toThrow();
+    expect(() =>
+      assertTrimWithinTimeline(project, "host", "h1", "out", 6, "gap"),
+    ).not.toThrow();
+  });
+});
+
+describe("patchClipTrim on large timelines", () => {
+  const host = sampleTrack({ id: "host" });
+  const guest = sampleTrack({ id: "guest" });
+  it("updates timeline_duration_sec across 15,000 clips without stack overflow", () => {
+    const makeLane = (trackId: string, count: number) =>
+      Array.from({ length: count }, (_, i) =>
+        clipRow({
+          id: `${trackId}-${i}`,
+          track_id: trackId,
+          source_start: i * 10,
+          source_end: i * 10 + 8,
+          timeline_start: i * 10,
+          timeline_end: i * 10 + 8,
+          source_duration_sec: 100_000,
+        }),
+      );
+    const project = minimalProject({
+      tracks: [host, guest],
+      clips: {
+        tracks: {
+          host: makeLane("host", 7500),
+          guest: makeLane("guest", 7500),
+        },
+        clip_count: 15000,
+      },
+      timeline_duration_sec: 74998,
+    });
+    const patched = patchClipTrim(project, "host-0", "out", 6, "ripple");
+    expect(patched.timeline_duration_sec).toBeCloseTo(74996, 6);
+  });
+});

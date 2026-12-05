@@ -27,7 +27,10 @@ import { RIPPLE_EDGE_EPS_SEC, TIME_EPS_SEC } from "../types/limits.generated";
 import type { ClipRow } from "../types/project";
 import { errorMessage } from "../utils/apiError";
 import { clampTrimSourceSec, type TrimEdge } from "../utils/clipEdgePreview";
-import { rippleTrackIds, trimDraft } from "../utils/ripplePreview";
+import {
+  assertTrimWithinTimeline,
+  rippleTrackIds,
+} from "../utils/ripplePreview";
 import { toastCopy } from "../utils/toastCatalog";
 import {
   clampToTrimLimits,
@@ -402,7 +405,7 @@ export function useClipEdgeHandles(context: Context) {
     const project = useDawStore.getState().projectEditBasis();
     try {
       if (next.kind === "trim" && project) {
-        trimDraft(
+        assertTrimWithinTimeline(
           project,
           next.capture.trackId,
           next.capture.clip.id,

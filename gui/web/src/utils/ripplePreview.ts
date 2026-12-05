@@ -255,6 +255,9 @@ function piece(
   };
 }
 
+const TRIM_BEFORE_TIMELINE_ERROR =
+  "This trim would move a following clip before the timeline starts. Try a smaller trim.";
+
 /** `lane` as `ripple` leaves it (`remove_timeline_range_from_clips`, `ripple_insert_clips`). */
 function rippledLane(lane: readonly ClipRow[], ripple: LaneRipple): ClipRow[] {
   if (ripple.kind === "edge") {
@@ -278,9 +281,7 @@ function rippledLane(lane: readonly ClipRow[], ripple: LaneRipple): ClipRow[] {
         if (!followsEdge(anchor, clip)) return clip;
         const start = clip.timeline_start + ripple.deltaSec;
         if (clip.timeline_start >= -EPS && start < -EPS) {
-          throw new Error(
-            "This trim would move a following clip before the timeline starts. Try a smaller trim.",
-          );
+          throw new Error(TRIM_BEFORE_TIMELINE_ERROR);
         }
         return {
           ...clip,
@@ -317,6 +318,43 @@ function rippledLane(lane: readonly ClipRow[], ripple: LaneRipple): ClipRow[] {
     }
   }
   return out;
+}
+
+/**
+ * Rejects a trim whose ripple would pull any following clip before timeline
+ * zero, without cloning or sorting lanes. Parity with `trimDraft`'s error path.
+ */
+export function assertTrimWithinTimeline(
+  project: ProjectView,
+  trackId: string,
+  clipId: string,
+  edge: TrimEdge,
+  sourceSec: number,
+  mode: EditMode,
+): void {
+  const clip = project.clips.tracks[trackId]?.find((c) => c.id === clipId);
+  if (!clip) return;
+  const sourceStart = edge === "in" ? sourceSec : clip.source_start;
+  const sourceEnd = edge === "out" ? sourceSec : clip.source_end;
+  const trim = rippleTrimOf(clip, { edge, sourceStart, sourceEnd }, mode);
+  if (!trim || trim.deltaSec >= 0) return;
+  const scope = rippleTrackIds(project.tracks, [trackId]);
+  for (const track of project.tracks) {
+    const lane = project.clips.tracks[track.id] ?? [];
+    const ripple = laneRipple(trim, track, lane, scope);
+    if (!ripple || ripple.kind !== "edge" || ripple.deltaSec >= 0) continue;
+    const anchor = lane.find((c) => c.id === ripple.anchor.clipId);
+    if (!anchor) continue;
+    for (const c of lane) {
+      if (c.id === anchor.id || !followsEdge(anchor, c)) continue;
+      if (
+        c.timeline_start >= -EPS &&
+        c.timeline_start + ripple.deltaSec < -EPS
+      ) {
+        throw new Error(TRIM_BEFORE_TIMELINE_ERROR);
+      }
+    }
+  }
 }
 
 /**
@@ -395,12 +433,12 @@ export function patchClipTrim(
     try {
       const trimmed = trimDraft(project, trackId, clipId, edge, target, mode);
       // `update_timeline_duration`: the saved trim ends the timeline at its last clip.
-      const end = Math.max(
-        0,
-        ...Object.values(trimmed.clips.tracks).flatMap((clips) =>
-          clips.map((c) => c.timeline_end),
-        ),
-      );
+      let end = 0;
+      for (const clips of Object.values(trimmed.clips.tracks)) {
+        for (const c of clips) {
+          if (c.timeline_end > end) end = c.timeline_end;
+        }
+      }
       return end > 0 ? { ...trimmed, timeline_duration_sec: end } : trimmed;
     } catch {
       return project;

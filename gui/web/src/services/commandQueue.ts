@@ -36,7 +36,7 @@ import {
   trackEditSave,
 } from "../state/documentSendOrder";
 import { DocumentCommand } from "../types/documentCommands.generated";
-import { parseHistoryEntryId } from "../types/project";
+import { type HistoryEntryId, parseHistoryEntryId } from "../types/project";
 import {
   ApiError,
   CUT_SCOPE_CHANGED_CODE,
@@ -88,6 +88,8 @@ type CommandSettings = {
   refineRecoveryInline?: boolean;
   /** Live refusals the caller handles inline: all with true, or one by code. */
   refusalInline?: boolean | string;
+  /** Runs right after HTTP POST starts (or queues behind a predecessor) so draft display never blocks dispatch. */
+  onDispatched?: () => void;
 };
 export type DocumentCommandOptions = CommandSettings &
   (
@@ -313,6 +315,23 @@ function resolveCommandOptions(
   return resolved;
 }
 
+function noteOwnHeadIfSeq(
+  scope: DocumentScope,
+  projectPath: string,
+  head: HistoryEntryId,
+  result: Record<string, unknown>,
+): void {
+  const seq = snapshotFromResult(result)?.server_seq ?? result.server_seq;
+  if (typeof seq !== "number" || !Number.isSafeInteger(seq) || seq <= 0) return;
+  const { projectPath: openPath, project } = useDawStore.getState();
+  if (openPath !== projectPath) return;
+  noteOwnCommandHead(scope, {
+    seq,
+    head,
+    displayedFrom: project?.history.head_id ?? null,
+  });
+}
+
 export function submitQueuedDocumentCommand(
   projectPath: string,
   type: string,
@@ -352,20 +371,7 @@ async function submitQueuedDocumentCommandWithinOwnership(
       const { guestMode, shareCapabilities } = useDawStore.getState();
       if (active && canApplyPass12(projectPath, guestMode, shareCapabilities))
         raiseEditStakes(shareTokenFromKey(projectPath));
-      const seq = snapshotFromResult(result)?.server_seq ?? result.server_seq;
-      if (
-        typeof seq === "number" &&
-        Number.isSafeInteger(seq) &&
-        seq > 0 &&
-        active &&
-        useDawStore.getState().projectPath === projectPath
-      )
-        noteOwnCommandHead(scope, {
-          seq,
-          head,
-          displayedFrom:
-            useDawStore.getState().project?.history.head_id ?? null,
-        });
+      if (active) noteOwnHeadIfSeq(scope, projectPath, head, result);
     }
     if (active && isCurrentDocumentScope(scope) && result.queued !== true) {
       finishDocumentDraft(commandId);
@@ -423,20 +429,7 @@ export async function submitLiveHistoryCommand(
     const head = parseHistoryEntryId(data.history_head_id);
     if (head) {
       noteSaveLanded(projectPath, head, scope);
-      const seq = snapshotFromResult(data)?.server_seq ?? data.server_seq;
-      if (
-        typeof seq === "number" &&
-        Number.isSafeInteger(seq) &&
-        seq > 0 &&
-        active &&
-        useDawStore.getState().projectPath === projectPath
-      )
-        noteOwnCommandHead(scope, {
-          seq,
-          head,
-          displayedFrom:
-            useDawStore.getState().project?.history.head_id ?? null,
-        });
+      if (active) noteOwnHeadIfSeq(scope, projectPath, head, data);
     }
     if (active && isCurrentDocumentScope(scope)) {
       finishDocumentDraft(command_id);
@@ -750,6 +743,7 @@ async function submitThroughQueue(
     if (!head) {
       // Nothing in this call will send it, so make sure a drain does.
       side.requestDrain();
+      opts.onDispatched?.();
       return queuedResult(command_id, client_seq);
     }
     if (side.adoptQueuedPayload) {
@@ -763,11 +757,13 @@ async function submitThroughQueue(
     admitted.persisted && !(opts.replaying && side.rethrowUnlandedReplay);
   let reply: DocumentCommandReply;
   try {
-    reply = await side.post({
+    const postPromise = side.post({
       ...bodyBase,
       ...(structural_mode ? { structural_mode } : {}),
       role: side.role,
     });
+    opts.onDispatched?.();
+    reply = await postPromise;
   } catch (err) {
     // The request never reached the server, or its reply did not arrive in
     // time.

@@ -457,7 +457,10 @@ export async function trimClipEdge(
   mode: EditMode,
   expectedToken: string,
 ): Promise<{ queued: boolean; undo: HistoryEntryId | null }> {
-  const sent = submitDocumentCommand(
+  const onDispatched = () => {
+    if (useDawStore.getState().projectPath === projectPath) redisplayDrafts();
+  };
+  const result = await submitDocumentCommand(
     projectPath,
     DocumentCommand.TrimClipEdge,
     {
@@ -467,11 +470,8 @@ export async function trimClipEdge(
       mode,
       expected_token: expectedToken,
     },
+    { onDispatched },
   );
-  // The command begins its `trim` draft before it first awaits, so showing the
-  // drafts now keeps the trim on screen while it waits for the server or the queue.
-  if (useDawStore.getState().projectPath === projectPath) redisplayDrafts();
-  const result = await sent;
   return { queued: result.queued === true, undo: replyHistoryHead(result) };
 }
 
