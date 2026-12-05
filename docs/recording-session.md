@@ -1179,6 +1179,11 @@ region, once per round and not for a round already open when the page arrived). 
 numerals are `aria-hidden`; reduced motion swaps the numeral with no scale and keeps the
 Record ring still. **More** has the toggle "Quiet please countdown" (disabled once a take
 exists: "Only the first take counts down."), palette command `record.setPreRoll`.
+While a host command is in flight, the countdown and **Record my mic** help lines
+show "Wait for the current action to finish." beside their held toggles, linked
+as accessible descriptions. One status announces the temporary wait. A
+take-specific reason takes priority, and normal help returns when the hold ends.
+The help keeps its existing space during the wait so the focused toggle stays in view.
 
 **CLI and MCP.** `RecordControlService.start(quiet_please=False)` is immediate by
 default; `podcast record start --quiet-please` and `record_start_tool(quiet_please=true)`
