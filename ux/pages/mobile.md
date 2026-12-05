@@ -18,7 +18,7 @@ At the bottom of the screen you'll see five tabs, one for each stage of making a
 
 You won't see everything at once, and that's intentional. Each screen shows what you need for the task at hand. Timeline clip labels lead with the speaker name when one is set, then show a readable duration such as "Avery · 17m 26s"; narrow labels clip visually while their accessible names keep the full identity.
 
-On a touch screen with no pointer, the Start tiles do not show keyboard shortcuts. On a laptop, or a tablet with a pointer, they do.
+On a touch screen with no pointer, the Start tiles do not show keyboard shortcuts. On a laptop, or a tablet with a pointer, they do. On Home with recent episodes, Import audio and Record stay side by side in the bottom bar. When the bar is narrow at large text, the icon moves above the label inside each tile so both labels stay readable.
 
 Select a clip to open its inspector sheet. The phone Action dock’s Inspect grip, Inspector grip and drawer grabber share the same grip ink, with at least 3:1 against the surface behind them. The two fade sliders preview while you move and save together on release, key release, or leaving the control. Escape during a fade preview cancels it and leaves the inspector open. Idle Escape on a fade slider still dismisses the sheet. The opposite edge stays fixed, and the controls clamp to the clip length the opposite fade leaves; no join fade limit applies to a fade you set. The selected track's Action bar **More** menu holds **Smooth all joins**. Pending timing snaps to silence on every Start or End commit. Holding Alt while committing flips the Edit corner's Snap toggle for that commit; touch turns snapping off with the toggle.
 
