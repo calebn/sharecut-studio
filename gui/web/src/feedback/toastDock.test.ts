@@ -1,7 +1,12 @@
 import { renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { rememberPressedControl } from "../ui/pressedControl";
-import { restTopWithDock, toastDockBottomPx, useToastDock } from "./toastDock";
+import {
+  restTopWithDock,
+  sheetToastClearancePx,
+  toastDockBottomPx,
+  useToastDock,
+} from "./toastDock";
 
 /** 390×844 phone: transport 0–52, mode nav 792–844, toast 62 tall, 12px gap. */
 const phone = {
@@ -192,6 +197,25 @@ describe("restTopWithDock", () => {
   });
 });
 
+describe("sheetToastClearancePx", () => {
+  const scroll = { top: 122, bottom: 479, left: 0, right: 320 };
+  const toast = { top: 268, bottom: 552, left: 32, right: 288 };
+
+  it("makes room for the last sheet row above a bottom-overlapping toast", () => {
+    expect(sheetToastClearancePx(scroll, toast, 88, 16)).toBe(227);
+  });
+
+  it.each([
+    ["below the body", { ...toast, top: 479, bottom: 552 }],
+    ["above the tail", { ...toast, bottom: 400 }],
+    ["beside the body", { ...toast, left: 320, right: 480 }],
+    ["no room for a complete touch row", { ...toast, top: 210 }],
+    ["covering the entire body", { ...toast, top: 100 }],
+  ] as const)("does not add scroll space when %s", (_name, box) => {
+    expect(sheetToastClearancePx(scroll, box, 88, 16)).toBe(0);
+  });
+});
+
 describe("useToastDock", () => {
   const boxes: Element[] = [];
   afterEach(() => {
@@ -223,6 +247,72 @@ describe("useToastDock", () => {
     boxes.push(el);
     return el;
   }
+
+  it("reserves the covered sheet scroll tail only while an app toast overlaps it", () => {
+    vi.spyOn(window, "innerHeight", "get").mockReturnValue(568);
+    document.documentElement.dataset.shell = "phone";
+    document.documentElement.style.fontSize = "32px";
+    const { region, card } = mountRegion();
+    card.getBoundingClientRect = () => new DOMRect(32, 0, 256, 284);
+    box("stage-frame-tabs", 568, 568);
+    const sheet = box("bottom-sheet bottom-sheet--full", 0, 479, 0, 320);
+    const scroll = box("sys-sheet-scroll", 122, 479, 0, 320);
+    const footer = box("sys-sheet-footer", 479, 568, 0, 320);
+    sheet.append(scroll, footer);
+    const { unmount } = renderHook(() =>
+      useToastDock({ current: region }, true),
+    );
+    try {
+      // At 200%, the toast rests at 268–552. To scroll a final row clear
+      // of that bottom overlay requires the covered tail plus the gap.
+      expect(scroll.style.getPropertyValue("--toast-sheet-clearance")).toBe(
+        "7.09375rem",
+      );
+      expect(region.style.getPropertyValue("--toast-dock-bottom")).toBe(
+        "0.5rem",
+      );
+      expect(footer.style.getPropertyValue("--toast-sheet-clearance")).toBe("");
+      expect(sheet.style.getPropertyValue("--toast-sheet-clearance")).toBe("");
+    } finally {
+      unmount();
+      document.documentElement.style.removeProperty("font-size");
+    }
+    expect(scroll.style.getPropertyValue("--toast-sheet-clearance")).toBe("");
+  });
+
+  it.each([
+    ["tablet", "bottom-sheet--full", false],
+    ["desktop", "bottom-sheet--full", false],
+    ["phone", "bottom-sheet--column", false],
+    ["phone", "bottom-sheet--panel-scroll", false],
+    ["phone", "bottom-sheet--full", true],
+  ] as const)(
+    "does not add clearance on %s %s (covered: %s)",
+    (shell, kind, covered) => {
+      vi.spyOn(window, "innerHeight", "get").mockReturnValue(568);
+      document.documentElement.dataset.shell = shell;
+      document.documentElement.style.fontSize = "32px";
+      const { region, card } = mountRegion();
+      if (covered) region.setAttribute("inert", "");
+      card.getBoundingClientRect = () => new DOMRect(32, 0, 256, 284);
+      box("stage-frame-tabs", 568, 568);
+      box("stage-frame-player", 568, 568);
+      const sheet = box(`bottom-sheet ${kind}`, 0, 479, 0, 320);
+      const scroll = box("sys-sheet-scroll", 122, 479, 0, 320);
+      sheet.append(scroll);
+      const { unmount } = renderHook(() =>
+        useToastDock({ current: region }, true),
+      );
+      try {
+        expect(scroll.style.getPropertyValue("--toast-sheet-clearance")).toBe(
+          "",
+        );
+      } finally {
+        unmount();
+        document.documentElement.style.removeProperty("font-size");
+      }
+    },
+  );
 
   it("docks above the phone Inspector sheet's grip, whose hit area rises above its edge", () => {
     document.documentElement.dataset.shell = "phone";

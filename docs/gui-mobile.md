@@ -541,8 +541,14 @@ the Listen dock on a phone Viewer or Commenter link), the host Record room's doc
 the latest pressed control and the comment composer. When a clear position fits, the card moves above the
 pressed control (Play, say), or below when there is no room above, on a short phone such as 320x460 where the
 dock spot would land on Play (#1960). Its full-sheet fallback can cover scrolling
-content in those other workflows. Desktop and ordinary tablet feedback rests
-above the status bar.
+content in those other workflows. If the floating card covers the lower edge
+of a phone Sheet's body and there is a whole touch row plus the gap above it,
+the body gains temporary bottom scroll clearance so the last action can scroll
+above the card. Dismiss or expiry removes that clearance: an in-range scroll
+offset stays, and at the extended tail the browser clamps to the natural end.
+This does not move the card, change the sheet detent, or move its pinned header
+or footer (#3787, `e2e/share-undo.spec.ts`). Desktop and ordinary tablet feedback
+rests above the status bar.
 
 On every shell, visible parts of the comment composer, the
 guest name field take protection priority when

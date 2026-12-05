@@ -1,3 +1,4 @@
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   type Browser,
@@ -8,6 +9,7 @@ import {
 } from "@playwright/test";
 import { expectFeedback } from "./feedback";
 import { hostList } from "./guestLink";
+import { setRootFontSize } from "./rootFontSize";
 import { withShareableProject } from "./shareableProject";
 import { createReviewShare, openGuestShare } from "./shareNavigation";
 import { goToStage, openProject, openProjectDialog } from "./stageNav";
@@ -107,6 +109,15 @@ function describeUndo(
         expect(box!.x).toBeGreaterThanOrEqual(0);
         expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width + 0.5);
         if (touch) {
+          expect(
+            await sheet
+              .locator(".sys-sheet-scroll")
+              .evaluate((el) =>
+                (el as HTMLElement).style.getPropertyValue(
+                  "--toast-sheet-clearance",
+                ),
+              ),
+          ).toBe("");
           const height = await undo.evaluate((el) =>
             el instanceof HTMLElement ? el.offsetHeight : 0,
           );
@@ -342,6 +353,181 @@ test.describe("desktop 1280x900 beyond the happy path", () => {
         sheet.getByRole("heading", { name: "Review links" }),
       ).toBeFocused();
       expect(await guestStatus(page, stopped)).toBe(200);
+    });
+  });
+});
+
+test.describe("large-text phone Invite toast", () => {
+  test.use({
+    viewport: { width: 320, height: 568 },
+    hasTouch: true,
+    isMobile: true,
+    reducedMotion: "reduce",
+    deviceScaleFactor: 1,
+  });
+
+  const hit = (control: Locator) =>
+    control.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const target = document.elementFromPoint(
+        r.x + r.width / 2,
+        r.y + r.height / 2,
+      );
+      return target === el || el.contains(target);
+    });
+
+  async function openStoppedInvite(page: Page, projectPath: string) {
+    await openProject(page, projectPath);
+    const token = await createReviewShare(page, projectPath, "viewer");
+    await createReviewShare(page, projectPath, "commenter");
+    await setRootFontSize(page, 32);
+    await goToStage(page, "edit");
+    await openProjectDialog(page, "share");
+    const sheet = page.getByRole("dialog", { name: "Invite" });
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByText("Looking for your links…")).toBeHidden();
+    await sheet.getByRole("button", { name: "More for Viewer link" }).tap();
+    await page.getByRole("menuitem", { name: "Stop sharing" }).tap();
+    await expectFeedback(page, "Link stopped.");
+    const scroll = sheet.locator(".sys-sheet-scroll");
+    await expect
+      .poll(() =>
+        scroll.evaluate((el) =>
+          Number.parseFloat(getComputedStyle(el).paddingBlockEnd),
+        ),
+      )
+      .toBeGreaterThan(0);
+    return { sheet, scroll, token };
+  }
+
+  async function measure(scroll: Locator) {
+    return scroll.evaluate((el) => ({
+      top: el.scrollTop,
+      height: el.scrollHeight,
+      client: el.clientHeight,
+      inset: Number.parseFloat(getComputedStyle(el).paddingBlockEnd),
+    }));
+  }
+
+  async function record(
+    page: Page,
+    name: string,
+    scroll: Locator,
+    target: Locator,
+  ) {
+    await proof(page, `${name}.png`);
+    if (PROOF_DIR) {
+      const details = {
+        sheetScroll: await scroll.boundingBox(),
+        target: await target.boundingBox(),
+        toast:
+          (await toast(page).count()) > 0
+            ? await toast(page).boundingBox()
+            : null,
+        scroll: await measure(scroll),
+        hit: await hit(target),
+      };
+      await writeFile(
+        path.join(PROOF_DIR, `${name}.json`),
+        JSON.stringify(details),
+      );
+    }
+  }
+
+  test("the last sheet action scrolls clear of the Undo toast and keyboard Undo stays reachable", async ({
+    page,
+  }) => {
+    await withShareableProject(async (projectPath) => {
+      const { sheet, scroll, token } = await openStoppedInvite(
+        page,
+        projectPath,
+      );
+      const last = sheet.getByRole("button", { name: "Copy listen link" });
+      await scroll.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      await expect.poll(() => hit(last)).toBe(true);
+      const lastBox = (await last.boundingBox())!;
+      const toastBox = (await toast(page).boundingBox())!;
+      expect(lastBox.y + lastBox.height).toBeLessThanOrEqual(toastBox.y);
+      for (const name of ["Undo", "Dismiss"]) {
+        const control = toast(page).getByRole("button", { name });
+        expect(await hit(control)).toBe(true);
+      }
+      await record(page, "large-text-toast-clear-tail", scroll, last);
+      // A real touch reaches the last control. Copy is a local fixture action
+      // and this sheet reports the copy without replacing the share Undo.
+      await expect(last).toBeEnabled();
+      await last.tap();
+      await expect(toast(page)).toContainText("Link stopped.");
+      const undo = toast(page).getByRole("button", { name: "Undo" });
+      let reached = false;
+      for (let presses = 0; presses < 40 && !reached; presses += 1) {
+        await page.keyboard.press("Tab");
+        reached = await undo.evaluate((el) => el === document.activeElement);
+      }
+      expect(reached).toBe(true);
+      await page.keyboard.press("Enter");
+      await expectFeedback(page, "Link restored.");
+      expect(await guestStatus(page, token)).toBe(200);
+    });
+  });
+
+  test("dismissal restores ordinary scrolling without moving an in-range offset", async ({
+    page,
+  }) => {
+    await withShareableProject(async (projectPath) => {
+      const { scroll } = await openStoppedInvite(page, projectPath);
+      await scroll.evaluate((el) => {
+        el.scrollTop = 600;
+      });
+      const before = await measure(scroll);
+      expect(before.top).toBe(600);
+      await toast(page).getByRole("button", { name: "Dismiss" }).tap();
+      await expect(toast(page)).toHaveCount(0);
+      await expect
+        .poll(() =>
+          scroll.evaluate((el) =>
+            (el as HTMLElement).style.getPropertyValue(
+              "--toast-sheet-clearance",
+            ),
+          ),
+        )
+        .toBe("");
+      const after = await measure(scroll);
+      expect(after.top).toBe(before.top);
+      expect(after.inset).toBe(0);
+    });
+  });
+
+  test("dismissal at the padded tail clamps only to the natural end and leaves the action reachable", async ({
+    page,
+  }) => {
+    await withShareableProject(async (projectPath) => {
+      const { sheet, scroll } = await openStoppedInvite(page, projectPath);
+      const last = sheet.getByRole("button", { name: "Copy listen link" });
+      await scroll.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      await expect.poll(() => hit(last)).toBe(true);
+      const before = await measure(scroll);
+      const naturalEnd = before.height - before.client - before.inset;
+      await toast(page).getByRole("button", { name: "Dismiss" }).tap();
+      await expect(toast(page)).toHaveCount(0);
+      await expect
+        .poll(() =>
+          scroll.evaluate((el) =>
+            (el as HTMLElement).style.getPropertyValue(
+              "--toast-sheet-clearance",
+            ),
+          ),
+        )
+        .toBe("");
+      const after = await measure(scroll);
+      expect(Math.abs(after.top - naturalEnd)).toBeLessThanOrEqual(1);
+      expect(after.inset).toBe(0);
+      expect(await hit(last)).toBe(true);
+      await record(page, "large-text-toast-dismissed-tail", scroll, last);
     });
   });
 });

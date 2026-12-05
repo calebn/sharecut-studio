@@ -2551,6 +2551,11 @@ html[data-frame-short] .sys-header-project .sys-header-title {
   flex: 1;
   min-block-size: 0;
   overflow-y: auto;
+  /* Temporary inset measured by the floating toast dock. */
+  --toast-sheet-clearance: 0;
+
+  padding-block-end: var(--toast-sheet-clearance);
+  scroll-padding-block-end: var(--toast-sheet-clearance);
 }
 
 .sys-sheet-rows {

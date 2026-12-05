@@ -2,6 +2,9 @@ import { type RefObject, useLayoutEffect } from "react";
 import { lastPressedRect } from "../ui/pressedControl";
 
 const ROOM_DOCK = ".sys-room-view-dock";
+const SHEET_SCROLL =
+  ".bottom-sheet:not(.bottom-sheet--column, .bottom-sheet--panel-scroll) .sys-sheet-scroll";
+const SHEET_CLEARANCE = "--toast-sheet-clearance";
 
 /**
  * Phone chrome docked to the bottom edge. The toast sits above the highest of
@@ -27,6 +30,57 @@ const CEILING_SELECTORS = [".stage-frame--phone .stage-frame-header"] as const;
 type VerticalSpan = Readonly<{ top: number; bottom: number }>;
 type HorizontalSpan = Readonly<{ left: number; right: number }>;
 type MeasuredRect = VerticalSpan & HorizontalSpan;
+
+/** When the floating toast covers the scrollport's lower edge, allow the
+ * last row to scroll entirely above it. Where no touch row fits in that band,
+ * adding scroll space cannot resolve the overlap. */
+export function sheetToastClearancePx(
+  scroll: MeasuredRect,
+  toast: MeasuredRect,
+  touchRowPx: number,
+  gapPx: number,
+): number {
+  const clearBand = toast.top - scroll.top;
+  const coversTail =
+    scroll.left < toast.right &&
+    scroll.right > toast.left &&
+    toast.top < scroll.bottom &&
+    toast.bottom >= scroll.bottom;
+  return coversTail && clearBand >= touchRowPx + gapPx
+    ? scroll.bottom - toast.top + gapPx
+    : 0;
+}
+
+function shownSheetScroll(): HTMLElement | null {
+  return (
+    [...document.querySelectorAll<HTMLElement>(SHEET_SCROLL)]
+      .reverse()
+      .find((el) => {
+        const rect = el.getBoundingClientRect();
+        return (
+          rect.width > 0 &&
+          rect.height > 0 &&
+          getComputedStyle(el).visibility === "visible"
+        );
+      }) ?? null
+  );
+}
+
+/** Own only the temporary inset, not a scroll offset or the sheet's layout. */
+function sheetClearanceWriter() {
+  let current: HTMLElement | null = null;
+  return (target: HTMLElement | null, rem = 0) => {
+    if (target !== current) {
+      current?.style.removeProperty(SHEET_CLEARANCE);
+      current = target;
+    }
+    if (!current) return;
+    const value = rem > 0 ? `${rem}rem` : "";
+    if (current.style.getPropertyValue(SHEET_CLEARANCE) === value) return;
+    if (value) current.style.setProperty(SHEET_CLEARANCE, value);
+    else current.style.removeProperty(SHEET_CLEARANCE);
+  };
+}
 
 /** Movable-control spans already intersect the card horizontally. */
 export type ToastDockInput = {
@@ -190,6 +244,7 @@ export function useToastDock(
     const region = regionRef.current;
     if (!active || !region) return;
     let frame = 0;
+    const writeSheetClearance = sheetClearanceWriter();
     const layout = () => {
       frame = window.requestAnimationFrame(layout);
       const phone = document.documentElement.dataset.shell === "phone";
@@ -200,6 +255,7 @@ export function useToastDock(
       const card = region.firstElementChild;
       if (!(rest instanceof HTMLElement) || !card) {
         region.style.removeProperty("--toast-dock-bottom");
+        writeSheetClearance(null);
         return;
       }
       const rootStyle = getComputedStyle(document.documentElement);
@@ -235,11 +291,30 @@ export function useToastDock(
       if (region.style.getPropertyValue("--toast-dock-bottom") !== value) {
         region.style.setProperty("--toast-dock-bottom", value);
       }
+      const scroll =
+        phone && !region.closest("[inert]") ? shownSheetScroll() : null;
+      const toastBottom = window.innerHeight - bottomPx;
+      const clearance = scroll
+        ? sheetToastClearancePx(
+            scroll.getBoundingClientRect(),
+            {
+              left: cardRect.left,
+              right: cardRect.right,
+              top: toastBottom - cardRect.height,
+              bottom: toastBottom,
+            },
+            (Number.parseFloat(rootStyle.getPropertyValue("--touch-min")) ||
+              2.75) * rootPx,
+            gapRem * rootPx,
+          )
+        : 0;
+      writeSheetClearance(scroll, clearance / rootPx);
     };
     layout();
     return () => {
       window.cancelAnimationFrame(frame);
       region.style.removeProperty("--toast-dock-bottom");
+      writeSheetClearance(null);
     };
   }, [regionRef, active]);
 }
