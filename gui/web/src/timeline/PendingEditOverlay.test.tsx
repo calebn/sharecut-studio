@@ -1218,6 +1218,16 @@ describe("single pending review feedback", () => {
         );
         expect(outbox.commands[0]?.payload.ids).toEqual([edit.id]);
         expect(screen.getByRole("status")).toHaveTextContent("Still sending.");
+        const timingFields = [
+          screen.getByRole("spinbutton", { name: "Source start" }),
+          screen.getByRole("spinbutton", { name: "Source end" }),
+        ];
+        for (const field of timingFields) {
+          expect(field).toHaveAttribute("aria-readonly", "true");
+          expect(field).toHaveAccessibleDescription(
+            PENDING_REVIEW_QUEUED_MESSAGE,
+          );
+        }
         await act(() => vi.advanceTimersByTimeAsync(QUEUED_NOTICE_POLL_MS));
         expect(screen.getByRole("status")).toHaveTextContent("Still sending.");
         expect(useDawStore.getState().feedbackToast?.message).toBe(
@@ -1227,7 +1237,11 @@ describe("single pending review feedback", () => {
         expect(useDawStore.getState().project?.pending_edits).toEqual([edit]);
         outbox.commands.splice(0);
         await act(() => vi.advanceTimersByTimeAsync(QUEUED_NOTICE_POLL_MS));
-        expect(screen.queryByRole("status")).toBeNull();
+        expect(screen.getByRole("status")).toBeEmptyDOMElement();
+        for (const field of timingFields) {
+          expect(field).not.toHaveAttribute("aria-readonly");
+          expect(field).not.toHaveAccessibleDescription();
+        }
         expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
         expect(useDawStore.getState().project?.pending_edits).toEqual([edit]);
       } finally {
