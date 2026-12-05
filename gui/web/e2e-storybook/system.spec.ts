@@ -1672,6 +1672,32 @@ test("System/Player Following stays identifiable as the bar narrows (#4569)", as
   });
   await expect(host.locator(".sys-player-follow-mark")).toBeVisible();
   expect(await host.ariaSnapshot()).toContain("Following Rosa");
+
+  await open(page, "system-player--expanded", 360);
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = "32px";
+  });
+  const following = { ...FOLLOWING, name: "Rosalind-Margaret" };
+  await emit(page, "updateStoryArgs", {
+    storyId: "system-player--expanded",
+    updatedArgs: storyArgs({ following, speedReason: true }),
+  });
+  const expanded = page.locator(".sys-player--expanded");
+  const reason = expanded.locator(".sys-player-speed-reason");
+  await expect(reason).toHaveText(
+    "Following Rosalind-Margaret. Speed follows them.",
+  );
+  await expect(
+    expanded.locator(".sys-player-following .sys-player-pill-text"),
+  ).toBeVisible();
+  expect(await reason.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  await expect(
+    expanded.getByRole("button", { name: /^Playback speed/ }),
+  ).toHaveAccessibleDescription(
+    "Following Rosalind-Margaret. Speed follows them.",
+  );
 });
 
 test("System/Player a folded frame draws the hear chevron at level 6 above 22 rem, where an open one hides it (#2576)", async ({

@@ -2306,6 +2306,11 @@ html[data-frame-short] .sys-header-project .sys-header-title {
   text-overflow: clip;
 }
 
+.sys-player--expanded .sys-player-speed-reason {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .sys-player--expanded .sys-player-status,
 .sys-player--expanded .sys-player-hear {
   min-inline-size: 0;
