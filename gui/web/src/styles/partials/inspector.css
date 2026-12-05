@@ -104,6 +104,7 @@
   [data-row="effect-wait"],
   [data-row="social-wait"],
   [data-row="clip-wait"],
+  [data-row="seam-wait"],
   [data-row="multi-clip-wait"]
 ) {
   min-block-size: 0;
@@ -112,7 +113,11 @@
   background: var(--color-bg-overlay);
 }
 
-.sys-inspector-row:is([data-row="clip-wait"], [data-row="multi-clip-wait"]) {
+.sys-inspector-row:is(
+  [data-row="clip-wait"],
+  [data-row="seam-wait"],
+  [data-row="multi-clip-wait"]
+) {
   z-index: var(--z-local-chrome);
 }
 
@@ -125,6 +130,7 @@
   [data-row="effect-wait"],
   [data-row="social-wait"],
   [data-row="clip-wait"],
+  [data-row="seam-wait"],
   [data-row="multi-clip-wait"],
   [data-row="point-wait"]
 ):not(
@@ -132,6 +138,7 @@
     .track-effect-wait,
     .social-save-wait,
     .clip-save-wait,
+    .seam-save-wait,
     .envelope-point-wait
   )
 ) {
@@ -142,6 +149,7 @@
     [data-row="effect-wait"],
     [data-row="social-wait"],
     [data-row="clip-wait"],
+    [data-row="seam-wait"],
     [data-row="multi-clip-wait"],
     [data-row="point-wait"]
   )
@@ -216,7 +224,11 @@
 
   .sys-inspector--takeover
     .sys-inspector-row:has(
-      ~ :is([data-row="clip-wait"], [data-row="multi-clip-wait"])
+      ~ :is(
+          [data-row="clip-wait"],
+          [data-row="seam-wait"],
+          [data-row="multi-clip-wait"]
+        )
     ):has(> .sys-inspector-slot > .sys-scrub) {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-1);
@@ -225,7 +237,11 @@
 
   .sys-inspector--takeover
     .sys-inspector-row:has(
-      ~ :is([data-row="clip-wait"], [data-row="multi-clip-wait"])
+      ~ :is(
+          [data-row="clip-wait"],
+          [data-row="seam-wait"],
+          [data-row="multi-clip-wait"]
+        )
     )
     > .sys-inspector-slot:has(> .sys-scrub) {
     justify-content: flex-start;
@@ -234,13 +250,49 @@
 
   .sys-inspector--takeover
     .sys-inspector-row:has(
-      ~ :is([data-row="clip-wait"], [data-row="multi-clip-wait"])
+      ~ :is(
+          [data-row="clip-wait"],
+          [data-row="seam-wait"],
+          [data-row="multi-clip-wait"]
+        )
     )
     > .sys-inspector-slot
     > .sys-scrub
     .sys-scrub-box {
     min-inline-size: 0;
     padding-inline: var(--space-1);
+  }
+
+  .sys-inspector--takeover
+    .sys-inspector-rows:has(> [data-row="clip-wait"])
+    > :is([data-row="start-type"], [data-row="end-type"]) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+    overflow-wrap: anywhere;
+  }
+
+  .sys-inspector--takeover
+    .sys-inspector-rows:has(> [data-row="clip-wait"])
+    > :is([data-row="start-type"], [data-row="end-type"])
+    .sys-inspector-slot {
+    justify-content: flex-start;
+  }
+
+  .sys-inspector--takeover
+    .sys-inspector-rows:has(> [data-row="clip-wait"])
+    > :is([data-row="start-type"], [data-row="end-type"])
+    .ui-segmented {
+    flex-wrap: wrap;
+    block-size: auto;
+  }
+
+  .sys-inspector--takeover
+    .sys-inspector-rows:has(> [data-row="clip-wait"])
+    > :is([data-row="start-type"], [data-row="end-type"])
+    .ui-segmented
+    > .ui-control {
+    flex: 1 1 max-content;
+    min-block-size: max(var(--control-height), var(--touch-min));
   }
 
   .sys-inspector--takeover

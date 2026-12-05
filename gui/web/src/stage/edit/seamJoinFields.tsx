@@ -275,7 +275,10 @@ export function useSeamJoinFields(
   };
 }
 
-export function joinTypeRows(f: SeamJoinFields): Rows {
+export function joinTypeRows(
+  f: SeamJoinFields,
+  waitDescription: string | undefined,
+): Rows {
   if (!f.scope) return [];
   const label = SCOPE_NAME[f.scope];
   const id = rowId(f, "type");
@@ -294,6 +297,7 @@ export function joinTypeRows(f: SeamJoinFields): Rows {
               title={option.label}
               aria-label={option.label}
               disabledReason={f.busy ? BUSY_REASON : undefined}
+              aria-describedby={waitDescription}
               onClick={() => void f.setType(option.value)}
             >
               <SystemIcon name={option.icon} size={16} />
@@ -305,7 +309,10 @@ export function joinTypeRows(f: SeamJoinFields): Rows {
   ];
 }
 
-export function joinLengthRows(f: SeamJoinFields): Rows {
+export function joinLengthRows(
+  f: SeamJoinFields,
+  waitDescription: string | undefined,
+): Rows {
   const { range, max, crossfade, draft, reducedOut, blocked } = f.length;
   const { left, right } = f.seam;
   const notes = [
@@ -333,6 +340,7 @@ export function joinLengthRows(f: SeamJoinFields): Rows {
                 min={range.min}
                 max={max}
                 readOnly={!f.editable || f.busy}
+                describedBy={waitDescription}
                 onPreview={f.length.preview}
                 onCommit={(value) => void f.length.commit(value)}
                 onCancel={f.length.cancel}
@@ -362,7 +370,10 @@ export function joinLengthRows(f: SeamJoinFields): Rows {
   ];
 }
 
-export function joinOffsetRows(f: SeamJoinFields): Rows {
+export function joinOffsetRows(
+  f: SeamJoinFields,
+  waitDescription: string | undefined,
+): Rows {
   const { interval } = f;
   if (!interval) return [];
   const { valueMs, draftMs, roomToRoll } = f.offset;
@@ -382,6 +393,7 @@ export function joinOffsetRows(f: SeamJoinFields): Rows {
           max={valueMs + interval.hi * 1000}
           defaultValue={0}
           readOnly={!f.editable || f.busy || !roomToRoll}
+          describedBy={roomToRoll ? waitDescription : undefined}
           onPreview={f.offset.preview}
           onCommit={(value) => void f.offset.commit(value)}
           onCancel={f.offset.cancel}

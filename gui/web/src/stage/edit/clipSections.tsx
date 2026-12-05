@@ -54,12 +54,15 @@ import {
 } from "./seamJoinFields";
 import { note } from "./sheetNote";
 
-function joinRows(fields: SeamJoinFields | null) {
+function joinRows(
+  fields: SeamJoinFields | null,
+  waitDescription: string | undefined,
+) {
   if (!fields?.seam.abuts) return [];
   return [
-    ...joinTypeRows(fields),
-    ...joinLengthRows(fields),
-    ...joinOffsetRows(fields),
+    ...joinTypeRows(fields, waitDescription),
+    ...joinLengthRows(fields, waitDescription),
+    ...joinOffsetRows(fields, waitDescription),
   ];
 }
 
@@ -101,8 +104,11 @@ export function useClipSections(
   const { busy, error, setError, run } = useProjectMutation();
   const readOnlyId = useId();
   const editable = canApplyPass12(projectPath, guestMode, shareCapabilities);
+  const selectedIds = selectedClipIdsOf(selection);
   const wait = useDisabledReasonNote(
-    editable && busy ? BUSY_REASON : undefined,
+    editable && (busy || (selectedIds.length <= 1 && joinBusy))
+      ? BUSY_REASON
+      : undefined,
     "sys-inspector-note clip-save-wait",
     true,
   );
@@ -112,7 +118,6 @@ export function useClipSections(
     db: number;
   } | null>(null);
   const id = selection?.kind === "clip" ? selection.id : null;
-  const selectedIds = selectedClipIdsOf(selection);
   const clip =
     id === null
       ? undefined
@@ -424,6 +429,11 @@ export function useClipSections(
 
   const fadeHint = cutFadeHint(cutIn, cutOut);
   const joinSec = clip.timeline_start;
+  const joins = [
+    ...joinRows(leading, waitDescription),
+    ...joinRows(trailing, waitDescription),
+  ];
+  const waitRows = editable ? [{ id: "clip-wait", control: wait.note }] : [];
   return [
     {
       id: "clip",
@@ -448,7 +458,7 @@ export function useClipSections(
         ...curveRows("in"),
         ...curveRows("out"),
         { id: "gain", label: "Gain", control: gainField },
-        ...(editable ? [{ id: "clip-wait", control: wait.note }] : []),
+        ...(joins.length === 0 ? waitRows : []),
         {
           id: "track",
           label: "Track",
@@ -486,8 +496,8 @@ export function useClipSections(
                 control: note(CLIP_READ_ONLY_REASON, "status", readOnlyId),
               },
             ]),
-        ...joinRows(leading),
-        ...joinRows(trailing),
+        ...joins,
+        ...(joins.length > 0 ? waitRows : []),
         ...(played.length === 0
           ? []
           : [

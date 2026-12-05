@@ -5,7 +5,7 @@ import type { InspectorSection } from "../../system/InspectorSheet";
 import { appliedEditTitle } from "../../timeline/appliedEditTicks";
 import type { Selection } from "../../types/project";
 import { InlineError } from "../../ui";
-import { BUSY_REASON } from "../../ui/disabledReason";
+import { BUSY_REASON, useDisabledReasonNote } from "../../ui/disabledReason";
 import { relativeTime } from "../../utils/relativeTime";
 import { SeamAbRow } from "./SeamAbRow";
 import {
@@ -38,6 +38,12 @@ export function useSeamSections(
   const fields = useSeamJoinFields(seamId);
   const seam = fields?.seam ?? null;
   const audition = useSeamAudition(seam, fields?.originEnd ?? null);
+  const wait = useDisabledReasonNote(
+    fields?.editable && fields.busy ? BUSY_REASON : undefined,
+    "sys-inspector-note seam-save-wait",
+    true,
+  );
+  const waitDescription = wait.describedBy["aria-describedby"];
 
   if (selection?.kind !== "seam") return null;
   if (!seam || !fields) {
@@ -66,11 +72,12 @@ export function useSeamSections(
       rows: [
         { id: "title", control: note(seamTitle(seam), "status") },
         ...(appliedBy ? [{ id: "appliedBy", control: note(appliedBy) }] : []),
-        ...joinLengthRows(fields),
-        ...joinOffsetRows(fields),
+        ...joinLengthRows(fields, waitDescription),
+        ...joinOffsetRows(fields, waitDescription),
         ...(interval
           ? []
           : [{ id: "offsetNote", control: note(NOT_TOUCHING_NOTE) }]),
+        ...(editable ? [{ id: "seam-wait", control: wait.note }] : []),
         ...(interval
           ? [
               {
@@ -90,9 +97,6 @@ export function useSeamSections(
                 ),
               },
             ]
-          : []),
-        ...(editable && busy
-          ? [{ id: "busy", control: note(BUSY_REASON, "status") }]
           : []),
         ...((error ?? auditionFailure)
           ? [

@@ -928,6 +928,47 @@ describe("clip join rows", () => {
     ).toBeDisabled();
   });
 
+  it("describes both joins with the same wait note during a join save", () => {
+    const third: ClipRow = {
+      ...second,
+      id: "c3",
+      source_start: 5,
+      source_end: 7,
+      timeline_start: 4,
+      timeline_end: 6,
+      join_left_clip_id: "c2",
+    };
+    open([clip, second, third], {}, second);
+    const fields = [
+      "Start",
+      "Gain",
+      "Start join length",
+      "End join length",
+    ].map((name) => screen.getByRole("spinbutton", { name }));
+    for (const field of fields)
+      expect(field).not.toHaveAttribute("aria-readonly");
+    act(() => useDawStore.setState({ joinMutationInFlight: true }));
+    const status = screen.getByText(BUSY_REASON, { exact: true });
+    expect(status.closest('[role="status"]')).not.toBeNull();
+    for (const field of fields) {
+      expect(field).toHaveAttribute("aria-readonly", "true");
+      expect(field).toHaveAccessibleDescription(BUSY_REASON);
+      expect(field.getAttribute("aria-describedby")).toBe(status.id);
+    }
+    for (const name of ["Start join", "End join"])
+      for (const option of group(name).getAllByRole("button")) {
+        expect(option).toBeDisabled();
+        expect(option).toHaveAccessibleDescription(BUSY_REASON);
+        expect(option.getAttribute("aria-describedby")).toBe(status.id);
+      }
+    act(() => useDawStore.setState({ joinMutationInFlight: false }));
+    expect(screen.queryByText(BUSY_REASON, { exact: true })).toBeNull();
+    for (const field of fields) {
+      expect(field).not.toHaveAttribute("aria-readonly");
+      expect(field).not.toHaveAccessibleDescription(BUSY_REASON);
+    }
+  });
+
   it("disables the join controls while a clip save is running", async () => {
     let finish: (value: { undo: null }) => void = () => {};
     vi.mocked(saveClipEdge).mockReturnValueOnce(
@@ -943,7 +984,15 @@ describe("clip join rows", () => {
     expect(
       screen.getByRole("spinbutton", { name: "Start join length" }),
     ).toHaveAttribute("aria-readonly", "true");
+    expect(
+      screen.getByRole("spinbutton", { name: "Start join length" }),
+    ).toHaveAccessibleDescription(BUSY_REASON);
+    expect(
+      group("Start join").getByRole("button", { name: "Hard edge" }),
+    ).toHaveAccessibleDescription(BUSY_REASON);
+    expect(screen.getByText(BUSY_REASON, { exact: true })).toBeVisible();
     await act(async () => finish({ undo: null }));
+    expect(screen.queryByText(BUSY_REASON, { exact: true })).toBeNull();
   });
 
   it("disables Ripple delete and the auto reduction button while a join saves", () => {

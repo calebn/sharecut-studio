@@ -12,6 +12,7 @@ import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { minimalProject, sampleTrack } from "../../test/fixtures";
 import type { ClipRow } from "../../types/project";
+import { BUSY_REASON } from "../../ui/disabledReason";
 import { inspectorHeading } from "./inspectorHeading";
 import { SectionsBody } from "./SectionsBody";
 
@@ -105,6 +106,16 @@ describe("several clips", () => {
       "Fade out",
       "Gain",
     ]);
+  });
+
+  it("does not announce a wait for a join-only hold", () => {
+    open();
+    act(() => useDawStore.setState({ joinMutationInFlight: true }));
+    const gain = screen.getByRole("spinbutton", { name: "Gain" });
+    expect(gain).not.toHaveAttribute("aria-readonly");
+    expect(gain).not.toHaveAccessibleDescription(BUSY_REASON);
+    expect(screen.queryByText(BUSY_REASON, { exact: true })).toBeNull();
+    act(() => useDawStore.setState({ joinMutationInFlight: false }));
   });
 
   it("shows the common value, or Mixed when the clips differ", () => {
