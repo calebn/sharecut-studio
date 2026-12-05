@@ -21,6 +21,7 @@ let router: HitRouter;
 let log: string[];
 let ambiguous: (element: Element, origin: HitPoint) => void;
 let views: (ChooserView | null)[];
+let preHolds: (HitPoint | null)[];
 let targets: (RoutedTarget | null)[];
 /** What the selection was rolled back to, once per pinch. */
 let restored: string[];
@@ -48,6 +49,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   log = [];
   views = [];
+  preHolds = [];
   ambiguous = vi.fn();
   targets = [];
   onlyReplays = false;
@@ -58,6 +60,7 @@ beforeEach(() => {
   router = attachHitRouting(root, {
     onAmbiguousTap: ambiguous,
     onChooser: (view) => views.push(view),
+    onPreHold: (point) => preHolds.push(point),
     onTarget: (target) => targets.push(target),
     snapshot: () => {
       const before = selection;
@@ -836,4 +839,147 @@ describe("touch input grammar", () => {
       whileOpen: true,
     });
   });
+});
+
+describe("ambiguous touch pre-hold feedback", () => {
+  const origin = { x: 204, y: 117 };
+
+  function targetsAtOrigin(crowded = true) {
+    const fade = button(hitTargetProps("fade-in", "clip-b", 2.3), {
+      left: 200,
+      top: 106,
+      right: 212,
+      bottom: 118,
+    });
+    const trim = button(hitTargetProps("trim-in", "clip-b", 2), {
+      left: 200,
+      top: 106,
+      right: 208,
+      bottom: 174,
+    });
+    root.append(fade);
+    if (crowded) root.append(trim);
+    return fade;
+  }
+
+  it("shows one neutral contact after 120ms and clears before the chooser opens at the ordinary hold", () => {
+    const fade = targetsAtOrigin();
+    press(fade, "pointerdown", origin.x, origin.y);
+    vi.advanceTimersByTime(119);
+    expect(preHolds).toEqual([]);
+    expect(views).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(preHolds).toEqual([origin]);
+    expect(views).toEqual([]);
+    expect(targets).toEqual([]);
+    vi.advanceTimersByTime(LONG_PRESS_MS - 120);
+    router.longPress();
+    expect(preHolds).toEqual([origin, null]);
+    expect(views[0]?.hits).toHaveLength(2);
+    expect(targets).toEqual([]);
+    press(fade, "pointercancel", origin.x, origin.y);
+    vi.advanceTimersByTime(LONG_PRESS_MS);
+    expect(preHolds).toEqual([origin, null]);
+  });
+
+  it.each([
+    "release",
+    "move",
+    "scroll",
+    "cancel",
+    "interrupt",
+    "pinch",
+    "off-timeline pinch",
+    "dispose",
+  ] as const)("drops a pending cue on %s and never shows it late", (action) => {
+    const fade = targetsAtOrigin();
+    const down = press(fade, "pointerdown", origin.x, origin.y);
+    vi.advanceTimersByTime(119);
+    cancel(action, fade, down);
+    vi.advanceTimersByTime(LONG_PRESS_MS);
+    expect(preHolds).toEqual([]);
+  });
+
+  it.each([
+    "release",
+    "move",
+    "scroll",
+    "cancel",
+    "interrupt",
+    "pinch",
+    "off-timeline pinch",
+    "dispose",
+  ] as const)(
+    "clears a visible cue on %s and never restores it for that press",
+    (action) => {
+      const fade = targetsAtOrigin();
+      const down = press(fade, "pointerdown", origin.x, origin.y);
+      vi.advanceTimersByTime(120);
+      expect(preHolds).toEqual([origin]);
+      cancel(action, fade, down);
+      vi.advanceTimersByTime(LONG_PRESS_MS);
+      expect(preHolds).toEqual([origin, null]);
+    },
+  );
+
+  function cancel(action: string, fade: Element, down: PointerEvent) {
+    switch (action) {
+      case "release":
+        press(fade, "pointerup", origin.x, origin.y);
+        break;
+      case "move":
+        press(fade, "pointermove", origin.x + TOUCH_SLOP_PX + 1, origin.y);
+        press(fade, "pointermove", origin.x, origin.y);
+        break;
+      case "scroll":
+        root.dispatchEvent(new Event("scroll"));
+        break;
+      case "cancel":
+        press(fade, "pointercancel", origin.x, origin.y);
+        break;
+      case "interrupt":
+        router.cancelPress(down);
+        break;
+      case "pinch":
+        press(fade, "pointerdown", origin.x + 60, origin.y + 60, 8);
+        break;
+      case "off-timeline pinch":
+        press(document.body, "pointerdown", origin.x + 60, origin.y + 60, 8);
+        break;
+      case "dispose":
+        router.dispose();
+        break;
+      default:
+        throw new Error(action);
+    }
+  }
+
+  it("ignores another pointer's move and drift within slop", () => {
+    const fade = targetsAtOrigin();
+    press(fade, "pointerdown", origin.x, origin.y);
+    press(fade, "pointermove", origin.x + 80, origin.y, 8, "mouse");
+    press(fade, "pointermove", origin.x + TOUCH_SLOP_PX, origin.y);
+    vi.advanceTimersByTime(120);
+    expect(preHolds).toEqual([origin]);
+  });
+
+  it.each(["mouse", "pen", "armed range", "single", "empty"] as const)(
+    "shows no pre-hold cue for %s",
+    (kind) => {
+      const fade = targetsAtOrigin(kind !== "single");
+      const type = kind === "mouse" || kind === "pen" ? kind : "touch";
+      if (kind === "armed range") root.setAttribute("data-range-armed", "");
+      const surface = button(HIT_SURFACE_PROPS, {
+        left: 500,
+        top: 100,
+        right: 800,
+        bottom: 200,
+      });
+      root.append(surface);
+      if (kind === "empty") press(surface, "pointerdown", 650, 150);
+      else press(fade, "pointerdown", origin.x, origin.y, 7, type);
+      vi.advanceTimersByTime(LONG_PRESS_MS);
+      expect(preHolds).toEqual([]);
+    },
+  );
 });

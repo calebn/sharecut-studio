@@ -20,15 +20,15 @@ All paths are relative to `gui/web/src/` unless they start with `/` or a repo fo
 | Kind | Count |
 |---|---|
 | Screens (SCR-) | 38 |
-| Dialogs, sheets and popovers (DLG- 16, SHEET- 3, POP- 4) | 23 |
+| Dialogs, sheets and popovers (DLG- 15, SHEET- 3, POP- 4) | 22 |
 | Panels and inspector variants (PNL- 6, INS- 14) | 20 |
 | Menus (MENU-) | 4 |
 | Components, overlays, banners, toasts, status items, empty states (CMP- 48, OVL- 11, BAN- 6, TOAST/STAT/EMPTY/CHIP 4) | 69 |
 | Interactions (INT-) | 47 |
-| Total catalogued items | 201 |
+| Total catalogued items | 200 |
 | Story files / exported stories | 89 files / 447 stories |
 
-Of the 154 non-interaction items: 75 have a story (yes), 29 partial, 50 none (counted from the Story column of the tables). Of the 47 interactions: 18 have a frozen-state story, 16 partial, 13 none. The per-surface table is section 14.
+Of the 153 non-interaction items: 74 have a story (yes), 29 partial, 50 none (counted from the Story column of the tables). Of the 47 interactions: 18 have a frozen-state story, 16 partial, 13 none. The per-surface table is section 14.
 
 ---
 
@@ -178,12 +178,13 @@ All use `ui/Dialog.tsx` (phone renders as a bottom sheet) unless noted. Stories 
 | DLG-WHISPER | "Download Whisper model?" | Pipeline panel: pick a Whisper model not yet installed | `panels/WhisperModelPicker.tsx` | NONE | Hook | Confirm a large download |
 | DLG-SPLIT | "Split speakers": speaker model, Number of speakers, progress, per-speaker review, result, Cancel split | Track inspector > Split speakers…; command `track.splitSpeakers` | `layout/SplitSpeakersDialog.tsx`, `layout/SplitSpeakersDialogView.tsx`, `utils/speakerSplit.ts` | `layout/SplitSpeakersDialogView.stories.tsx` (Settings, CountOutOfRange, Splitting, Split, SplitNoLongerLatest, NeedsModel, Failed, Cancelled, Phone) | View | Turn one recording into per-speaker tracks |
 | DLG-PALETTE | "Commands and shortcuts": search, category groups, shortcuts, remaps, Gestures handoff | `?` key, Menu > Help > Commands and shortcuts, phone More > search row | `layout/CommandPalette.tsx`, `layout/CommandPaletteView.tsx`, `layout/commandPaletteRows.ts`, `layout/paletteSearch.ts` | `layout/CommandPaletteView.stories.tsx` (Browse, Search, NoMatch, ShowRemaps, GesturesHandoff, Phone) | View | Discover and run commands |
-| DLG-GESTURES | "Gestures" cheatsheet (two-finger tap, long-press, pinch, swipe left on comment, hold-drag word, double-tap word) | Phone More > Gestures; palette link | `ui/GesturesSheet.tsx`, `commands/gestures.ts`, `layout/CheatsheetDialogs.tsx` | `ui/GesturesSheet.stories.tsx` (Open, KeyboardShortcutsHandoff, Phone) | Props | Teach touch gestures |
 | DLG-PRECISION | "Precision boundary": exact offset, fine adjustment, Listen current/proposed, Apply, Cancel; queued-for-sync state | Edit boundary mark > precision edit (host only) | `transcript/PrecisionBoundaryDialog.tsx` (768 lines) | NONE (`transcript/EditBoundaryMark.stories.tsx` shows the mark only) | Store | Exact boundary edits with audition |
 | DLG-RECORD | "Record room" (host): create room, Start/Pause/Resume/Stop, Land on timeline, mute, markers, roster, upload status, live comments, room tone, mic notices | Menu > Project > Record room…; record chip | `record/RecordPanel.tsx`, `record/StopTakeControl.tsx`, `record/RecordTransportChip.tsx` | Parts only (see section 10). Panel itself NONE | Store + Hook | Host recording control |
 | DLG-ASK-CONFIRM | Confirm dialogs via `askConfirm`: "Remove the X track?" (Keep track / Remove track), "Cut at 0:12?" (phone and tablet blade; Don't cut / Cut), "Replace audio on X?", hand-edited transcript replace (Keep my edits / Replace transcript), bulk Approve/Reject all, Apply suggested tighten | Remove track; blade on touch; import onto a track with audio; pipeline steps that replace transcripts; Impact bulk buttons; Tighten apply suggested | `feedback/AskDialog.tsx`, `feedback/AskDialogView.tsx`, `feedback/ask.ts`, `panels/confirmReplaceEdited.ts`, `utils/pendingReviewPass.ts` | `feedback/AskDialogView.stories.tsx` (Confirm, TextPrompt) | View | Safety check before a risky action |
 | DLG-ASK-TEXT | "Open project": Path to episode.sharecut (when there is no OS file picker) | Menu > Project > Open project… | `feedback/AskDialogView.tsx`, `commands/projectMedia.ts` | `feedback/AskDialogView.stories.tsx` TextPrompt | View | Text answer prompt |
 | CMP-INLINE-CONFIRM | Inline confirm (Keep first and focused, then action) inside Share and Record stop | Stop sharing; Stop take | `ui/InlineConfirm.tsx` | `ui/InlineConfirm.stories.tsx` (Default, Busy) | Props | Cheap confirm inside a dialog |
+
+DLG-GESTURES retired as a dialog (see [spec-edit](spec-edit.md#dlg-gestures--gestures-cheatsheet)). First-use coach tips and the touch-only Gestures group at the bottom of DLG-PALETTE replace it. See `system/CoachTip.stories.tsx`, `commands/gestures.ts` and `stage/dialogs/CommandPaletteView.tsx`.
 
 Modal primitives: `ui/Dialog.tsx` (`ui/Dialog.stories.tsx` Default, Danger), `ui/BottomSheet.tsx`, `ui/Field.tsx`, `ui/Menu.tsx`.
 
@@ -380,7 +381,6 @@ Run the app: `uv run --extra gui podcast gui --host 127.0.0.1 --port <p> --no-op
 | DLG-WHISPER | Pipeline panel > pick an uninstalled Whisper model; dialog "Download Whisper model?". |
 | DLG-SPLIT | Select a single long track, Track inspector > `Split speakers…`; dialog "Split speakers". |
 | DLG-PALETTE | Press `?` with focus on the page, or Menu > Help > Commands and shortcuts; dialog "Commands and shortcuts", search field "Search commands". |
-| DLG-GESTURES | Phone: More > `Gestures`; or palette > link. |
 | DLG-ASK-CONFIRM | Remove track: select a track, press Delete, or Track inspector > Remove; dialog title "Remove the <label> track?". Touch blade: phone, Blade tool, tap lane. Bulk review: Impact > `Approve all (n)`. |
 | DLG-ASK-TEXT | Menu > `Open project…` when the OS file picker is unavailable (mock `pickEpisodeProject` to `{unavailable:true}`). |
 | DLG-RECORD | R-HOST; Menu > `Record room…`; dialog "Record room". |
@@ -424,7 +424,7 @@ Run the app: `uv run --extra gui podcast gui --host 127.0.0.1 --port <p> --no-op
 | INS-ENVELOPE, INS-BLEED | yes | |
 | INS-EMPTY, INS-PENDING, INS-APPLIED, INS-TRACK, INS-CHAPTER, INS-SOCIAL, INS-COMMENT, INS-WORD, INS-RANGE, INS-PEEK | no | |
 | SHEET-INSPECTOR, CMP-SEEK-FOOTER | yes | |
-| DLG-EXPORT, DLG-BOUNCE, DLG-SHARE, DLG-MCP, DLG-SPLIT, DLG-PALETTE, DLG-GESTURES, DLG-ASK-CONFIRM, DLG-ASK-TEXT | yes | |
+| DLG-EXPORT, DLG-BOUNCE, DLG-SHARE, DLG-MCP, DLG-SPLIT, DLG-PALETTE, DLG-ASK-CONFIRM, DLG-ASK-TEXT | yes | |
 | DLG-HELP, DLG-WHISPER, DLG-RECORD | no | |
 | DLG-MODELS | yes | `Stages/Settings/ModelsSheet` |
 | DLG-MODEL-GATE | partial | Embedded in Export/Split stories only |

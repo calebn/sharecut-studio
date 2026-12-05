@@ -236,8 +236,15 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
   const areaRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const lanesRef = useRef<HTMLDivElement>(null);
-  const { hitRootRef, hitRouter, chooser, create, detent, choiceHint } =
-    useTimelineHitRouting();
+  const {
+    hitRootRef,
+    hitRouter,
+    chooser,
+    create,
+    detent,
+    choiceHint,
+    preHoldRing,
+  } = useTimelineHitRouting();
   const touchPress = useTouchPress(hitRouter);
   const applyZoomAtRef = useRef<(nextZoom: number, clientX: number) => void>(
     () => undefined,
@@ -1118,6 +1125,7 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
               router={hitRouter}
               phone={fixedPlayhead}
             />
+            {preHoldRing}
             {choiceHint}
             <PrecisionLayer />
             {fixedPlayhead ? null : (
