@@ -449,6 +449,12 @@ utterance density (15000 utterances and words, two transcript speakers), with
 without generated transcript words, as in the extra-track fixture builder.
 This exercises a larger editor workload; it does not calibrate the proposed
 hardware floor or establish input-to-visual p95 seek or edit latency.
+The prepared three-hour scenes allow up to 60 s for the Save indicator to
+become ready during setup, before collecting workload samples. They retain
+`project-open-before-workload.json` with the actual setup duration and outcome.
+This is a separate startup observation; it does not change the seek or edit
+timing window, the cold-waveform measured open, or the usual E2E readiness
+timeout. An incomplete setup still fails the report.
 `--tone-seconds 20` adds deterministic nonzero PCM only at the start of each
 source; the remaining full-length payload is sparse silence. This establishes
 actual graph sampling during bounded playback without generating dense long
