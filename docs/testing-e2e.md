@@ -458,7 +458,10 @@ timeout. An incomplete setup still fails the report.
 Start with the explicit `--scene seek` example above. Omitting `--scene` uses
 the existing broader default suite, including cold-waveform; its measured-open
 readiness assertion can still leave a three-hour run incomplete. A passing
-seek report covers only that scene.
+seek report covers only that scene. In the current disposable cloud check, the
+combined three-hour seek and trim run completed seek but failed while waiting
+for the Edit stage before any trim sample. Its summary reported one incomplete
+scene and the command exited non-zero. Trim remains unqualified on this shape.
 `--tone-seconds 20` adds deterministic nonzero PCM only at the start of each
 source; the remaining full-length payload is sparse silence. This establishes
 actual graph sampling during bounded playback without generating dense long
@@ -555,7 +558,6 @@ sampling, `profile:remaining`). It adds no runner and no budget.
 
 ```sh
 make profile-seek-trim OUT=/tmp/seek-trim            # REPEAT=2 PRESET=small by default
-make profile-seek-trim OUT=/tmp/seek-trim-three-hour PRESET=three-hour
 ```
 
 The target builds the GUI, runs the `seek` and `trim` scenes `REPEAT` times
