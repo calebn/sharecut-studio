@@ -9,10 +9,12 @@ const NAME_REQUIRED = "Enter a person's name.";
 export function TrackPerson({
   track,
   people,
+  describedBy,
   onPick,
 }: {
   track: TrackView;
   people: readonly PickerPerson[];
+  describedBy?: string;
   onPick: (speaker: string) => void;
 }) {
   const current = personId(track.speaker);
@@ -21,6 +23,7 @@ export function TrackPerson({
       apply="activate"
       label="Person"
       people={people}
+      describedBy={describedBy}
       currentId={current === "" ? undefined : current}
       onPick={(id) => {
         const person = people.find((p) => p.id === id);

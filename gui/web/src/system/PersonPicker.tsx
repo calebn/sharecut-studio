@@ -25,6 +25,7 @@ const DEFAULT_LABEL = "Who is this voice?";
 export type PersonPickerProps = {
   people: readonly PickerPerson[];
   currentId?: string;
+  describedBy?: string;
   onPick: (id: string) => void;
   onRename?: (id: string) => void;
   /**
@@ -67,6 +68,7 @@ const MOVES: Record<string, -1 | 1 | "first" | "last"> = {
 export function PersonPicker({
   people,
   currentId,
+  describedBy,
   onPick,
   onRename,
   renamingId,
@@ -123,6 +125,7 @@ export function PersonPicker({
                 type="button"
                 role="radio"
                 aria-checked={person.id === currentId}
+                aria-describedby={person.unavailable ? undefined : describedBy}
                 ref={(el) => {
                   if (el) choices.current.set(person.id, el);
                   else choices.current.delete(person.id);

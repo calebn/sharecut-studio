@@ -103,10 +103,17 @@ export function useTrackSections(
   const { busy, error, setError, run, saveMetaFields, saveSpeaker } =
     useTrackMetaMutation(trackId ?? "");
   const busyReason = busy ? BUSY_REASON : undefined;
+  const mayIngest = canIngestMedia(projectPath, guestMode, shareCapabilities);
+  const trackWait = useDisabledReasonNote(
+    mayIngest ? busyReason : undefined,
+    "sys-inspector-note track-meta-wait",
+    true,
+  );
+  const waitDescription = trackWait.describedBy["aria-describedby"];
   const effectWait = useDisabledReasonNote(
     busyReason,
     "sys-inspector-note track-effect-wait",
-    true,
+    !mayIngest,
   );
   useEffect(() => {
     setError(null);
@@ -133,7 +140,6 @@ export function useTrackSections(
   const effects = project?.effects_by_track[track.id] ?? [];
   const editable = canApplyPass12(projectPath, guestMode, shareCapabilities);
   const mixEditable = canEditMix(projectPath, guestMode, shareCapabilities);
-  const mayIngest = canIngestMedia(projectPath, guestMode, shareCapabilities);
   const hostCanSplit = canManageProjects(projectPath);
   const splitBlocker = splitSpeakersBlocker(track, hostCanSplit);
   const bedBlocker = roomToneBedBlocker(
@@ -170,6 +176,7 @@ export function useTrackSections(
                     <TrackPerson
                       track={track}
                       people={people}
+                      describedBy={waitDescription}
                       onPick={pickPerson}
                     />
                   ),
@@ -195,14 +202,18 @@ export function useTrackSections(
     id: "kind",
     label: "Kind",
     control: mayIngest ? (
-      <TrackKindControl
-        role={track.role}
-        disabledReason={busyReason}
-        onPick={(kind) => {
-          const role = roleForKind(track.role, kind);
-          if (role) void saveMetaFields({ role });
-        }}
-      />
+      <div className="track-meta-kind">
+        {trackWait.note}
+        <TrackKindControl
+          role={track.role}
+          disabledReason={busyReason}
+          describedBy={waitDescription}
+          onPick={(kind) => {
+            const role = roleForKind(track.role, kind);
+            if (role) void saveMetaFields({ role });
+          }}
+        />
+      </div>
     ) : (
       TRACK_KINDS.find((k) => k.kind === kindOf(track.role))?.label
     ),
