@@ -17,6 +17,11 @@ from podcast_mcp.gui.response_schemas_host import (
     SessionTakesWire,
     WarmPreviewResult,
 )
+from podcast_mcp.gui.response_schemas_record import (
+    DocumentCommandResponse,
+    DocumentCommentsResponse,
+    DocumentStateResponse,
+)
 from podcast_mcp.gui.routes.deps import (
     NO_STORE,
     bad_request_error,
@@ -36,6 +41,7 @@ from podcast_mcp.services.document import (
     PENDING_PREVIEW_PAD_MAX_SEC,
     PENDING_PREVIEW_PAD_MIN_SEC,
     SESSION_HEAR_PUBLIC_EXCLUDE,
+    ClipBleedInspection,
     RoomToneMeasuringError,
     SessionHearResult,
 )
@@ -58,7 +64,9 @@ router = APIRouter()
 _HOST_GATE = [Depends(host_gate)]
 
 
-@router.get("/api/clips/{clip_id}/bleed", dependencies=_HOST_GATE)
+@router.get(
+    "/api/clips/{clip_id}/bleed", dependencies=_HOST_GATE, response_model=ClipBleedInspection
+)
 def get_clip_bleed(
     clip_id: str,
     request: Request,
@@ -80,7 +88,11 @@ def get_clip_bleed(
         raise coded_http_error(409, str(exc), code=exc.code) from exc
 
 
-@router.get("/api/document/comments")
+@router.get(
+    "/api/document/comments",
+    response_model=DocumentCommentsResponse,
+    response_model_exclude_unset=True,
+)
 def get_document_comments(
     request: Request,
     path: str = Query(...),
@@ -93,7 +105,11 @@ def get_document_comments(
     return svc.comments_snapshot()
 
 
-@router.get("/api/document/state")
+@router.get(
+    "/api/document/state",
+    response_model=DocumentStateResponse,
+    response_model_exclude_unset=True,
+)
 def get_document_state(
     request: Request,
     path: str = Query(...),
@@ -105,7 +121,11 @@ def get_document_state(
     return DocumentSyncService.open(project_path).document_snapshot(projection=phase)
 
 
-@router.post("/api/document/command")
+@router.post(
+    "/api/document/command",
+    response_model=DocumentCommandResponse,
+    response_model_exclude_unset=True,
+)
 def post_document_command(
     body: DocumentCommandRequest,
     request: Request,

@@ -4532,6 +4532,28 @@
         "title": "FadeJoinsPayload",
         "type": "object"
       },
+      "FeaturesManifestResponse": {
+        "description": "Wire payload for ``GET /api/features``.",
+        "properties": {
+          "api_version": {
+            "title": "Api Version",
+            "type": "integer"
+          },
+          "features": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Features",
+            "type": "array"
+          }
+        },
+        "required": [
+          "api_version",
+          "features"
+        ],
+        "title": "FeaturesManifestResponse",
+        "type": "object"
+      },
       "FeedGuestEditRequest": {
         "additionalProperties": false,
         "description": "One show-level edit from an Editor share; the share link names the episode.",
@@ -5604,6 +5626,47 @@
         "title": "LabelSpeakerWindowPayload",
         "type": "object"
       },
+      "McpEndpointDiscoveryResponse": {
+        "description": "Wire payload for ``GET /mcp/{token}``.",
+        "properties": {
+          "mcp_alias_path": {
+            "title": "Mcp Alias Path",
+            "type": "string"
+          },
+          "mcp_path": {
+            "title": "Mcp Path",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "ok": {
+            "const": true,
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          },
+          "transport": {
+            "const": "streamable-http-json",
+            "title": "Transport",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "token",
+          "mcp_path",
+          "mcp_alias_path",
+          "transport",
+          "note"
+        ],
+        "title": "McpEndpointDiscoveryResponse",
+        "type": "object"
+      },
       "MoveByTextCommand": {
         "properties": {
           "causation_id": {
@@ -6619,6 +6682,668 @@
           }
         },
         "title": "ReconcileTranscriptPayload",
+        "type": "object"
+      },
+      "RecordBootstrapBuildResponse": {
+        "description": "Client capability flags exposed in record bootstrap.",
+        "properties": {
+          "capture": {
+            "title": "Capture",
+            "type": "boolean"
+          },
+          "monitor": {
+            "title": "Monitor",
+            "type": "boolean"
+          },
+          "upload": {
+            "title": "Upload",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "capture",
+          "monitor",
+          "upload"
+        ],
+        "title": "RecordBootstrapBuildResponse",
+        "type": "object"
+      },
+      "RecordBootstrapEpisodeResponse": {
+        "description": "Minimal episode metadata exposed in record bootstrap.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "RecordBootstrapEpisodeResponse",
+        "type": "object"
+      },
+      "RecordBootstrapLiveResponse": {
+        "description": "Live recording bootstrap payload for ``GET /api/rec/{token}/bootstrap``.",
+        "properties": {
+          "build": {
+            "$ref": "#/components/schemas/RecordBootstrapBuildResponse"
+          },
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Capabilities",
+            "type": "array"
+          },
+          "episode": {
+            "$ref": "#/components/schemas/RecordBootstrapEpisodeResponse"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "mode": {
+            "const": "record",
+            "title": "Mode",
+            "type": "string"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "room": {
+            "$ref": "#/components/schemas/RecordBootstrapRoomCapsResponse"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          }
+        },
+        "required": [
+          "mode",
+          "kind",
+          "token",
+          "role",
+          "session_id",
+          "capabilities",
+          "episode",
+          "room",
+          "build",
+          "expires_at"
+        ],
+        "title": "RecordBootstrapLiveResponse",
+        "type": "object"
+      },
+      "RecordBootstrapRecoveryResponse": {
+        "description": "Recovery-only bootstrap payload for ``GET /api/rec/{token}/bootstrap``.",
+        "properties": {
+          "build": {
+            "$ref": "#/components/schemas/RecordBootstrapBuildResponse"
+          },
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Capabilities",
+            "type": "array"
+          },
+          "episode": {
+            "$ref": "#/components/schemas/RecordBootstrapEpisodeResponse"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "mode": {
+            "const": "record_recovery",
+            "title": "Mode",
+            "type": "string"
+          },
+          "participant_id": {
+            "title": "Participant Id",
+            "type": "string"
+          },
+          "participant_name": {
+            "title": "Participant Name",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "takes": {
+            "items": {
+              "$ref": "#/components/schemas/RecordRecoveryBootstrapTakeResponse"
+            },
+            "title": "Takes",
+            "type": "array"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "uploads": {
+            "$ref": "#/components/schemas/RecordUploadStatusResponse"
+          }
+        },
+        "required": [
+          "mode",
+          "kind",
+          "token",
+          "role",
+          "session_id",
+          "participant_id",
+          "participant_name",
+          "capabilities",
+          "episode",
+          "build",
+          "takes",
+          "uploads",
+          "expires_at"
+        ],
+        "title": "RecordBootstrapRecoveryResponse",
+        "type": "object"
+      },
+      "RecordBootstrapRoomCapsResponse": {
+        "description": "Room participant capacity limits.",
+        "properties": {
+          "producer_cap": {
+            "title": "Producer Cap",
+            "type": "integer"
+          },
+          "recorded_cap": {
+            "title": "Recorded Cap",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "recorded_cap",
+          "producer_cap"
+        ],
+        "title": "RecordBootstrapRoomCapsResponse",
+        "type": "object"
+      },
+      "RecordRecoveryBootstrapTakeResponse": {
+        "description": "Take metadata exposed to recovery guests on bootstrap.",
+        "properties": {
+          "owed_segments": {
+            "title": "Owed Segments",
+            "type": "integer"
+          },
+          "recording_ms": {
+            "title": "Recording Ms",
+            "type": "integer"
+          },
+          "stopped_wall_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stopped Wall Ms"
+          },
+          "take_index": {
+            "title": "Take Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "take_index",
+          "recording_ms",
+          "stopped_wall_ms",
+          "owed_segments"
+        ],
+        "title": "RecordRecoveryBootstrapTakeResponse",
+        "type": "object"
+      },
+      "RecordRoomToneStatusResponse": {
+        "description": "Upload status for a participant's room-tone recording.",
+        "properties": {
+          "acked_parts": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Acked Parts",
+            "type": "array"
+          },
+          "byte_length": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Byte Length"
+          },
+          "clipping_regions": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clipping Regions"
+          },
+          "clipping_truncated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clipping Truncated"
+          },
+          "expected_parts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Parts"
+          },
+          "file_ack": {
+            "title": "File Ack",
+            "type": "boolean"
+          },
+          "file_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Sha256"
+          },
+          "join_offset_ms": {
+            "title": "Join Offset Ms",
+            "type": "integer"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "land_conflict_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Land Conflict Reason"
+          },
+          "land_failed": {
+            "title": "Land Failed",
+            "type": "boolean"
+          },
+          "landed": {
+            "title": "Landed",
+            "type": "boolean"
+          },
+          "participant_id": {
+            "title": "Participant Id",
+            "type": "string"
+          },
+          "segment_index": {
+            "title": "Segment Index",
+            "type": "integer"
+          },
+          "take_index": {
+            "title": "Take Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "take_index",
+          "participant_id",
+          "segment_index",
+          "acked_parts",
+          "file_ack",
+          "join_offset_ms",
+          "landed",
+          "land_failed",
+          "kind"
+        ],
+        "title": "RecordRoomToneStatusResponse",
+        "type": "object"
+      },
+      "RecordUploadPartResponse": {
+        "description": "Wire payload for ``POST /api/record/upload`` and ``POST /api/rec/{token}/upload``.",
+        "properties": {
+          "acked": {
+            "title": "Acked",
+            "type": "boolean"
+          },
+          "clips": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clips"
+          },
+          "file_ack": {
+            "title": "File Ack",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "land_conflict_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Land Conflict Reason"
+          },
+          "land_failed": {
+            "title": "Land Failed",
+            "type": "boolean"
+          },
+          "landed": {
+            "title": "Landed",
+            "type": "boolean"
+          },
+          "newly_acked": {
+            "title": "Newly Acked",
+            "type": "boolean"
+          },
+          "part_seq": {
+            "title": "Part Seq",
+            "type": "integer"
+          },
+          "participant_id": {
+            "title": "Participant Id",
+            "type": "string"
+          },
+          "segment_index": {
+            "title": "Segment Index",
+            "type": "integer"
+          },
+          "take_index": {
+            "title": "Take Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "acked",
+          "take_index",
+          "participant_id",
+          "segment_index",
+          "part_seq",
+          "file_ack",
+          "landed",
+          "land_failed",
+          "newly_acked",
+          "kind"
+        ],
+        "title": "RecordUploadPartResponse",
+        "type": "object"
+      },
+      "RecordUploadRevokedResponse": {
+        "description": "Wire payload for ``DELETE /api/record/upload`` and ``DELETE /api/rec/{token}/upload``.",
+        "properties": {
+          "kind": {
+            "const": "room_tone",
+            "title": "Kind",
+            "type": "string"
+          },
+          "revoked": {
+            "const": true,
+            "title": "Revoked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "revoked",
+          "kind"
+        ],
+        "title": "RecordUploadRevokedResponse",
+        "type": "object"
+      },
+      "RecordUploadSegmentStatusResponse": {
+        "description": "Upload status for one keeper segment.",
+        "properties": {
+          "acked_parts": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Acked Parts",
+            "type": "array"
+          },
+          "byte_length": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Byte Length"
+          },
+          "clipping_regions": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clipping Regions"
+          },
+          "clipping_truncated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clipping Truncated"
+          },
+          "expected_parts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Parts"
+          },
+          "file_ack": {
+            "title": "File Ack",
+            "type": "boolean"
+          },
+          "file_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Sha256"
+          },
+          "join_offset_ms": {
+            "title": "Join Offset Ms",
+            "type": "integer"
+          },
+          "land_conflict_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Land Conflict Reason"
+          },
+          "land_failed": {
+            "title": "Land Failed",
+            "type": "boolean"
+          },
+          "landed": {
+            "title": "Landed",
+            "type": "boolean"
+          },
+          "participant_id": {
+            "title": "Participant Id",
+            "type": "string"
+          },
+          "segment_index": {
+            "title": "Segment Index",
+            "type": "integer"
+          },
+          "take_index": {
+            "title": "Take Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "take_index",
+          "participant_id",
+          "segment_index",
+          "acked_parts",
+          "file_ack",
+          "join_offset_ms",
+          "landed",
+          "land_failed"
+        ],
+        "title": "RecordUploadSegmentStatusResponse",
+        "type": "object"
+      },
+      "RecordUploadStatusResponse": {
+        "description": "Wire payload for ``GET /api/record/upload`` and ``GET /api/rec/{token}/upload``.",
+        "properties": {
+          "room_tone_status": {
+            "items": {
+              "$ref": "#/components/schemas/RecordRoomToneStatusResponse"
+            },
+            "title": "Room Tone Status",
+            "type": "array"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/RecordUploadSegmentStatusResponse"
+            },
+            "title": "Segments",
+            "type": "array"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "segments",
+          "room_tone_status"
+        ],
+        "title": "RecordUploadStatusResponse",
         "type": "object"
       },
       "RedoHistoryCommand": {
@@ -13803,8 +14528,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "discriminator": {
+                    "mapping": {
+                      "record": "#/components/schemas/RecordBootstrapLiveResponse",
+                      "record_recovery": "#/components/schemas/RecordBootstrapRecoveryResponse"
+                    },
+                    "propertyName": "mode"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RecordBootstrapLiveResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RecordBootstrapRecoveryResponse"
+                    }
+                  ]
                 }
               }
             },
@@ -13841,8 +14579,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/FeaturesManifestResponse"
                 }
               }
             },
@@ -13919,8 +14656,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/RecordUploadRevokedResponse"
                 }
               }
             },
@@ -13980,8 +14716,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/RecordUploadStatusResponse"
                 }
               }
             },
@@ -14189,7 +14924,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/RecordUploadPartResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -17659,8 +18396,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object"
+                  "$ref": "#/components/schemas/McpEndpointDiscoveryResponse"
                 }
               }
             },
