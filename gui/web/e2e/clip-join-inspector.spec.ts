@@ -1,7 +1,13 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { expectPageAxeClean } from "./axe";
 import { e2eProjectPath } from "./env";
-import { inspectSelection, openProject } from "./stageNav";
+import { openPhoneTimeline, rememberInspectorDetent } from "./phoneTimeline";
+import { withShareableProject } from "./shareableProject";
+import {
+  inspectSelection,
+  inspectSelectionByKey,
+  openProject,
+} from "./stageNav";
 
 test.describe("Clip inspector join rows", () => {
   test("is axe-clean with a left neighbour and keeps focus order", async ({
@@ -153,3 +159,314 @@ test.describe("Clip inspector fade controls", () => {
     });
   });
 });
+
+const JOIN_WAIT_REASON = "Wait for the current action to finish.";
+
+type JoinSnapshot = {
+  id: string;
+  fade_in_ms: number;
+  fade_out_ms: number;
+  join_in_mode: string;
+  source_start: number;
+  source_end: number;
+  timeline_start: number;
+  timeline_end: number;
+};
+async function savedJoinClips(page: Page, projectPath: string) {
+  const response = await page.request.get(
+    `/api/project?path=${encodeURIComponent(projectPath)}&phase=full`,
+  );
+  expect(response.ok()).toBe(true);
+  const snapshot = (await response.json()) as {
+    clips: { tracks: Record<string, JoinSnapshot[]> };
+  };
+  return Object.values(snapshot.clips.tracks).flat();
+}
+
+for (const { width, touch, short } of [
+  { width: 1440, touch: false, short: false },
+  { width: 390, touch: true, short: false },
+  { width: 320, touch: true, short: true },
+]) {
+  test.describe(`Join save wait at ${width}`, () => {
+    test.use({
+      viewport: { width: 1440, height: 900 },
+      hasTouch: touch,
+      isMobile: touch,
+      reducedMotion: "reduce",
+    });
+    for (const change of ["clip length", "clip type", "seam length"] as const) {
+      test(`explains a held ${change} save`, async ({ page }, testInfo) => {
+        await withShareableProject(async (projectPath) => {
+          if (touch) await rememberInspectorDetent(page, "full");
+          await openProject(page, projectPath);
+          const lane = page.locator(".lane-row").first();
+          await expect(lane.locator(".clip-block")).toHaveCount(1);
+          await page.keyboard.press("Shift+ArrowRight");
+          await page.keyboard.press("Shift+ArrowRight");
+          await page.keyboard.press("ControlOrMeta+K");
+          await expect(lane.locator(".clip-block")).toHaveCount(2);
+          const setupToast = page
+            .getByRole("region", { name: "Status messages" })
+            .locator(".ui-toast")
+            .filter({ hasText: "Split at" });
+          await expect(setupToast).toBeVisible();
+          await setupToast
+            .getByRole("button", { name: "Dismiss", exact: true })
+            .click();
+          await expect(setupToast).toBeHidden();
+          await page.keyboard.press("Escape");
+          if (touch) {
+            await page.setViewportSize({ width: 390, height: 844 });
+            await openPhoneTimeline(page);
+          }
+          const leftId = await lane
+            .locator(".clip-block")
+            .first()
+            .getAttribute("data-clip-id");
+          const rightId = await lane
+            .locator(".clip-block")
+            .nth(1)
+            .getAttribute("data-clip-id");
+          if (!leftId || !rightId)
+            throw new Error("split clips lack identities");
+          const beforeClips = await savedJoinClips(page, projectPath);
+          const left = beforeClips.find((clip) => clip.id === leftId)!;
+          const right = beforeClips.find((clip) => clip.id === rightId)!;
+          const seam = change === "seam length";
+          await (seam
+            ? lane.locator(".seam-mark .sys-seam-hit")
+            : lane.locator(".clip-block").nth(1)
+          ).click();
+          await inspectSelectionByKey(page);
+          const dialog = page.locator(".sys-inspector");
+          const rows = dialog.locator(".sys-inspector-rows");
+          const length = dialog.getByRole("spinbutton", {
+            name: seam ? "Length" : "Start join length",
+            exact: true,
+          });
+          const offset = dialog.getByRole("spinbutton", {
+            name: seam ? "Offset" : "Start join offset",
+            exact: true,
+          });
+          const type = dialog.getByRole("group", {
+            name: "Start join",
+            exact: true,
+          });
+          await expect(length).not.toHaveAttribute("aria-readonly", "true");
+          await expect(offset).not.toHaveAttribute("aria-readonly", "true");
+          if (short) {
+            await page.setViewportSize({ width: 320, height: 568 });
+            await page.locator("html").evaluate((html) => {
+              html.style.fontSize = "32px";
+            });
+            await expect(
+              page.locator(".sys-inspector--takeover"),
+            ).toBeVisible();
+          }
+          const button = type.getByRole("button", { name: "Hard edge" });
+          const active = change === "clip type" ? button : length;
+          await active.scrollIntoViewIfNeeded();
+          const before = Number(await length.getAttribute("aria-valuenow"));
+          const max = Number(await length.getAttribute("aria-valuemax"));
+          const next = before < max ? before + 1 : before - 1;
+          const idleGap = () =>
+            dialog.evaluate((node, isSeam) => {
+              const last = node
+                .querySelector(
+                  isSeam ? '[data-row="offset"]' : '[data-row="start-offset"]',
+                )!
+                .getBoundingClientRect();
+              const following = node
+                .querySelector(
+                  isSeam ? '[data-row="ab"]' : '[data-row="bleed"]',
+                )!
+                .getBoundingClientRect();
+              return following.top - last.bottom;
+            }, seam);
+          const beforeGap = await idleGap();
+          let finish!: () => void;
+          const held = new Promise<void>((resolve) => {
+            finish = resolve;
+          });
+          const commands: { type: string; payload: Record<string, unknown> }[] =
+            [];
+          await page.route("**/api/document/command**", async (route) => {
+            const command = route.request().postDataJSON();
+            if (command.type === "SetClipJoin") {
+              commands.push(command);
+              await held;
+            }
+            await route.continue();
+          });
+          const reply = page.waitForResponse(
+            (response) =>
+              response.url().includes("/api/document/command") &&
+              response.request().postDataJSON()?.type === "SetClipJoin",
+          );
+          try {
+            if (change === "clip type") {
+              if (touch) await button.tap();
+              else await button.click();
+            } else if (touch) {
+              await length.tap();
+              const input = dialog.getByRole("textbox", {
+                name: seam ? "Length" : "Start join length",
+                exact: true,
+              });
+              await input.fill(String(next));
+              await input.press("Enter");
+            } else {
+              await length.press(next > before ? "ArrowUp" : "ArrowDown");
+            }
+            await expect.poll(() => commands.length).toBe(1);
+            const status = rows
+              .getByRole("status")
+              .filter({ hasText: JOIN_WAIT_REASON });
+            await expect(status).toHaveCount(1);
+            const noteId = await status
+              .getByText(JOIN_WAIT_REASON, { exact: true })
+              .getAttribute("id");
+            if (!noteId) throw new Error("wait status lacks a description id");
+            for (const field of [length, offset]) {
+              await expect(field).toHaveAttribute("aria-readonly", "true");
+              await expect(field).toHaveAccessibleDescription(JOIN_WAIT_REASON);
+              await expect(field).toHaveAttribute("aria-describedby", noteId);
+            }
+            if (!seam) {
+              for (const option of await type.getByRole("button").all()) {
+                await expect(option).toBeDisabled();
+                await expect(option).toHaveAccessibleDescription(
+                  JOIN_WAIT_REASON,
+                );
+                await expect(option).toHaveAttribute(
+                  "aria-describedby",
+                  noteId,
+                );
+              }
+              for (const name of ["Start", "Gain"]) {
+                const field = dialog.getByRole("spinbutton", {
+                  name,
+                  exact: true,
+                });
+                await expect(field).toHaveAttribute("aria-readonly", "true");
+                await expect(field).toHaveAccessibleDescription(
+                  JOIN_WAIT_REASON,
+                );
+              }
+            }
+            await active.scrollIntoViewIfNeeded();
+            if (change !== "clip type") await expect(active).toBeFocused();
+            const labelGap = await active.evaluate((field) => {
+              const label = field
+                .closest(".sys-inspector-row")!
+                .querySelector(".sys-inspector-label")!;
+              const range = document.createRange();
+              range.selectNodeContents(label);
+              const labelBox = range.getBoundingClientRect();
+              const fieldBox = field.getBoundingClientRect();
+              return Math.max(
+                fieldBox.left - labelBox.right,
+                fieldBox.top - labelBox.bottom,
+              );
+            });
+            expect(labelGap).toBeGreaterThan(0);
+            await expect(status).toBeInViewport({ ratio: 1 });
+            await expect(active).toBeInViewport({ ratio: 1 });
+            for (const target of [status, active]) {
+              expect(
+                await target.evaluate((element) => {
+                  const rect = element.getBoundingClientRect();
+                  return element.contains(
+                    document.elementFromPoint(
+                      rect.x + rect.width / 2,
+                      rect.y + rect.height / 2,
+                    ),
+                  );
+                }),
+              ).toBe(true);
+            }
+            if (change !== "clip type")
+              await expect(active.locator(".sys-scrub-value")).toBeInViewport({
+                ratio: 1,
+              });
+            await expectPageAxeClean(page, ".sys-inspector");
+            await page.screenshot({ path: testInfo.outputPath("held.png") });
+          } finally {
+            finish();
+          }
+          expect((await reply).ok()).toBe(true);
+          if (change === "clip type") {
+            await expect(button).not.toBeDisabled();
+            await expect(button).toHaveAttribute("aria-pressed", "true");
+            await expect(length).toHaveCount(0);
+          } else {
+            await expect(length).not.toHaveAttribute("aria-readonly", "true");
+            await expect(length).toHaveAttribute("aria-valuenow", String(next));
+            await expect(length).toHaveAccessibleDescription("");
+            await expect
+              .poll(async () => Math.abs((await idleGap()) - beforeGap))
+              .toBeLessThanOrEqual(0.001);
+          }
+          await expect(offset).not.toHaveAttribute("aria-readonly", "true");
+          await expect(offset).toHaveAccessibleDescription("");
+          if (!seam) {
+            for (const option of await type.getByRole("button").all()) {
+              await expect(option).not.toBeDisabled();
+              await expect(option).not.toHaveAccessibleDescription(
+                JOIN_WAIT_REASON,
+              );
+              await expect(option).not.toHaveAttribute("aria-describedby");
+            }
+            for (const name of ["Start", "Gain"]) {
+              const field = dialog.getByRole("spinbutton", {
+                name,
+                exact: true,
+              });
+              await expect(field).not.toHaveAttribute("aria-readonly", "true");
+              await expect(field).toHaveAccessibleDescription("");
+            }
+          }
+          await expect(
+            rows.getByText(JOIN_WAIT_REASON, { exact: true }),
+          ).toHaveCount(0);
+          expect(commands).toHaveLength(1);
+          expect(commands[0].payload).toEqual(
+            change === "clip type"
+              ? { left_clip_id: leftId, right_clip_id: rightId, mode: "cut" }
+              : {
+                  left_clip_id: leftId,
+                  right_clip_id: rightId,
+                  mode: "fade",
+                  length_ms: next,
+                },
+          );
+          const after = await savedJoinClips(page, projectPath);
+          const placement = ({
+            source_start,
+            source_end,
+            timeline_start,
+            timeline_end,
+          }: JoinSnapshot) => ({
+            source_start,
+            source_end,
+            timeline_start,
+            timeline_end,
+          });
+          const leftAfter = after.find((clip) => clip.id === leftId)!;
+          const rightAfter = after.find((clip) => clip.id === rightId)!;
+          expect(placement(leftAfter)).toEqual(placement(left));
+          expect(placement(rightAfter)).toEqual(placement(right));
+          expect(rightAfter.join_in_mode).toBe(
+            change === "clip type" ? "cut" : "fade",
+          );
+          if (change !== "clip type") {
+            expect(leftAfter.fade_out_ms).toBe(next);
+            expect(rightAfter.fade_in_ms).toBe(next);
+          }
+          await expectPageAxeClean(page, ".sys-inspector");
+        });
+      });
+    }
+  });
+}

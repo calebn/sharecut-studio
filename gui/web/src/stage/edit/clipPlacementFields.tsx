@@ -89,7 +89,7 @@ export function ClipStartField({
       min={0}
       skipUnchanged
       readOnly={disabled || !allowed}
-      describedBy={allowed ? describedBy : undefined}
+      describedBy={disabled ? describedBy : undefined}
       onPreview={(start) => {
         setDraft(start);
         move.preview(start, clip.track_id);

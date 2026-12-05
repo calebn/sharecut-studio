@@ -23,6 +23,7 @@ import {
   sampleTrack,
 } from "../../test/fixtures";
 import type { ClipRow, Selection } from "../../types/project";
+import { BUSY_REASON } from "../../ui/disabledReason";
 import { SectionsBody } from "./SectionsBody";
 
 vi.mock("../../api", async (importOriginal) => ({
@@ -435,6 +436,28 @@ describe("seam sheet Offset", () => {
     expect(screen.getByText("The clips do not touch")).toBeTruthy();
   });
 
+  it("shares one wait description for Length and Offset while the seam saves", () => {
+    open();
+    const length = screen.getByRole("spinbutton", { name: "Length" });
+    const roll = screen.getByRole("spinbutton", { name: "Offset" });
+    expect(length).not.toHaveAttribute("aria-readonly");
+    expect(roll).not.toHaveAttribute("aria-readonly");
+    act(() => useDawStore.setState({ joinMutationInFlight: true }));
+    const status = screen.getByText(BUSY_REASON, { exact: true });
+    expect(status.closest('[role="status"]')).not.toBeNull();
+    for (const control of [length, roll]) {
+      expect(control).toHaveAttribute("aria-readonly", "true");
+      expect(control).toHaveAccessibleDescription(BUSY_REASON);
+      expect(control.getAttribute("aria-describedby")).toBe(status.id);
+    }
+    act(() => useDawStore.setState({ joinMutationInFlight: false }));
+    expect(screen.queryByText(BUSY_REASON, { exact: true })).toBeNull();
+    for (const control of [length, roll]) {
+      expect(control).not.toHaveAttribute("aria-readonly");
+      expect(control).not.toHaveAccessibleDescription(BUSY_REASON);
+    }
+  });
+
   it("is read-only with a reason when the clips leave no room", () => {
     const l = clipRow({
       id: "c1",
@@ -461,6 +484,12 @@ describe("seam sheet Offset", () => {
     render(<SectionsBody withRange={false} />);
     expect(offset()).toHaveAttribute("aria-readonly", "true");
     expect(screen.getByText("The clips leave no room to roll")).toBeTruthy();
+    act(() => useDawStore.setState({ joinMutationInFlight: true }));
+    expect(offset()).toHaveAttribute("aria-readonly", "true");
+    expect(offset()).not.toHaveAccessibleDescription(BUSY_REASON);
+    expect(screen.getByText("The clips leave no room to roll")).toBeTruthy();
+    act(() => useDawStore.setState({ joinMutationInFlight: false }));
+    expect(offset()).toHaveAttribute("aria-readonly", "true");
   });
 
   it("is read-only for a guest without edit", () => {
