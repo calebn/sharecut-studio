@@ -2544,12 +2544,13 @@ describe("Record stage Guests see comments", () => {
     expect(within(dialog).queryByText("Start failed")).toBeNull();
   });
 
-  it("keeps an always-mounted status container, empty without an error", async () => {
+  it("keeps the error and wait status containers mounted and empty while idle", async () => {
     setRoom();
     mount();
     const dialog = await openMore();
-    const status = within(dialog).getByRole("status");
-    expect(status).toBeEmptyDOMElement();
+    const statuses = within(dialog).getAllByRole("status");
+    expect(statuses).toHaveLength(2);
+    for (const status of statuses) expect(status).toBeEmptyDOMElement();
   });
 
   it("marks the toggle aria-disabled while busy and ignores its click", async () => {

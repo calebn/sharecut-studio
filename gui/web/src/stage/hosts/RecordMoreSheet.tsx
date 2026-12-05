@@ -60,6 +60,14 @@ export function RecordMoreSheet({
   const micHelpId = useId();
   const toneHelpId = useId();
   const preRollHelpId = useId();
+  const waitReason = busy ? BUSY_REASON : undefined;
+  const preRollUnavailable = preRollReason ?? waitReason;
+  const micUnavailable = micReason ?? waitReason;
+  const preRollHelp =
+    "Counts down 3 seconds in everyone’s room before the first take. Tap Record again to start sooner.";
+  const micHelp = micOn
+    ? "On: your mic is recorded with everyone else."
+    : "Off: you run the session without recording your own mic. Start needs a guest to have accepted.";
   return (
     <Sheet form="centered" title="More" open={open} onClose={onClose}>
       <div className="stack">
@@ -100,41 +108,51 @@ export function RecordMoreSheet({
             <p className="inline-error pipeline-error">{guestsSeeNotesError}</p>
           ) : null}
         </div>
+        <div role="status" className="sr-only">
+          {preRollReason === undefined || micReason === undefined
+            ? waitReason
+            : null}
+        </div>
         <ToggleButton
           pressed={preRollEnabled}
           aria-describedby={preRollHelpId}
-          aria-disabled={busy || preRollReason !== undefined || undefined}
-          title={preRollReason ?? (busy ? BUSY_REASON : undefined)}
+          aria-disabled={preRollUnavailable !== undefined || undefined}
+          title={preRollUnavailable}
           onClick={() => {
-            if (!busy && preRollReason === undefined) {
+            if (preRollUnavailable === undefined) {
               onPreRollChange(!preRollEnabled);
             }
           }}
         >
           Quiet please countdown
         </ToggleButton>
-        <p id={preRollHelpId} className="stage-host-note">
-          {preRollReason ??
-            "Counts down 3 seconds in everyone’s room before the first take. Tap Record again to start sooner."}
+        <p
+          id={preRollHelpId}
+          className="stage-host-note stage-host-setting-note"
+        >
+          <span>{preRollUnavailable ?? preRollHelp}</span>
+          {busy && preRollReason === undefined ? (
+            <span aria-hidden="true">{preRollHelp}</span>
+          ) : null}
         </p>
         <ToggleButton
           pressed={micOn}
           aria-describedby={micHelpId}
-          aria-disabled={busy || micReason !== undefined || undefined}
-          title={micReason ?? (busy ? BUSY_REASON : undefined)}
+          aria-disabled={micUnavailable !== undefined || undefined}
+          title={micUnavailable}
           onClick={() => {
-            if (!busy && micReason === undefined) {
+            if (micUnavailable === undefined) {
               onMicChange(!micOn);
             }
           }}
         >
           Record my mic
         </ToggleButton>
-        <p id={micHelpId} className="stage-host-note">
-          {micReason ??
-            (micOn
-              ? "On: your mic is recorded with everyone else."
-              : "Off: you run the session without recording your own mic. Start needs a guest to have accepted.")}
+        <p id={micHelpId} className="stage-host-note stage-host-setting-note">
+          <span>{micUnavailable ?? micHelp}</span>
+          {busy && micReason === undefined ? (
+            <span aria-hidden="true">{micHelp}</span>
+          ) : null}
         </p>
         <Button onClick={onDevices}>Devices…</Button>
         <Button

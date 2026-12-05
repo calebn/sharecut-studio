@@ -55,6 +55,19 @@
   color: var(--color-text-secondary);
 }
 
+.stage-host-setting-note {
+  display: grid;
+}
+
+.stage-host-setting-note > span {
+  grid-area: 1 / 1;
+  align-self: start;
+}
+
+.stage-host-setting-note > [aria-hidden="true"] {
+  visibility: hidden;
+}
+
 .stage-host-actions {
   display: flex;
   flex-wrap: wrap;
