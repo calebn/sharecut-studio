@@ -765,15 +765,9 @@ def test_recovery_security_and_isolation_negative_cases(
     )
     svc.submit(_cmd("Start"), now_wall_ms=10_000)
     svc.submit(_cmd("Stop"), now_wall_ms=12_000)
-    svc.submit(
-        RecordCommand.parse(
-            command_type="RemoveParticipant",
-            payload={"participant_id": removed_pid},
-            client_id="cli",
-            role="host",
-            participant_id=HOST_PARTICIPANT_ID,
-            client_seq=99,
-        )
+    after_remove = svc.submit(_cmd("RemoveParticipant", payload={"participant_id": removed_pid}))
+    assert any(
+        p["participant_id"] == removed_pid and p["removed"] for p in after_remove["participants"]
     )
 
     link_res = client.post(
