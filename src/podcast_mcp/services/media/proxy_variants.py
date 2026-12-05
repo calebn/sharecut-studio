@@ -166,7 +166,9 @@ def select_manifest(
 
 
 def _select(project: EpisodeProject, origin: Callable[[Clip], str]) -> ManifestSelection:
-    legacy = dict.fromkeys(dialogue_track_ids(project))
+    legacy = {
+        k: None for k in dialogue_track_ids(project) if (t := project.track_by_id(k)) and t.media
+    }
     restored: list[str] = []
     recordings: dict[str, tuple[str, str]] = {}
     reads = dict.fromkeys(legacy)
@@ -186,12 +188,7 @@ def _select(project: EpisodeProject, origin: Callable[[Clip], str]) -> ManifestS
                 recordings[clip.id] = key
                 continue
         legacy[context] = None
-    return ManifestSelection(
-        legacy=tuple(legacy),
-        restored=tuple(restored),
-        recordings=recordings,
-        track_ids=tuple(reads),
-    )
+    return ManifestSelection(tuple(legacy), tuple(restored), recordings, tuple(reads))
 
 
 @dataclass(frozen=True)

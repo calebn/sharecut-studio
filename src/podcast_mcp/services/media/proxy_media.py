@@ -240,6 +240,9 @@ def ensure_and_upload_all_proxies(ws: ProjectWorkspace) -> None:
     from podcast_mcp.services.media.proxy_variants import ensure_proxy_manifest
 
     for tid in dialogue_track_ids(ws.project):
+        track = ws.project.track_by_id(tid)
+        if track is None or track.media is None:
+            continue
         try:
             ensure_track_proxy(ws, tid)
             upload_track_proxy_to_object_store(ws, tid)
@@ -253,6 +256,9 @@ def ensure_and_upload_all_proxies(ws: ProjectWorkspace) -> None:
 
 def delete_all_proxies_if_unused(ws: ProjectWorkspace) -> None:
     for tid in dialogue_track_ids(ws.project):
+        track = ws.project.track_by_id(tid)
+        if track is None or (track.media is None and track.proxy is None):
+            continue
         try:
             delete_proxy_objects_if_unused(ws, tid)
         except Exception:

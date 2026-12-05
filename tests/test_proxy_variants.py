@@ -25,7 +25,7 @@ from podcast_mcp.models import (
     Track,
     TrackRole,
 )
-from podcast_mcp.models.episode import SourceRecording, SourceSpan
+from podcast_mcp.models.episode import SegmentRef, SourceRecording, SourceSpan
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import proxy_media as pm
 from podcast_mcp.services.media import proxy_variants as pv
@@ -1984,3 +1984,129 @@ def test_audible_edit_while_building_still_fails_the_manifest(
         pv.ensure_proxy_manifest(ws)
 
     assert raised.value.code == code
+
+
+def _add_segment_lane(
+    ws: ProjectWorkspace,
+    *,
+    track_id: str = "sponsor",
+    clip_id: str = "c_seg",
+    source_id: str | None = "s_seg",
+    wav_source: bytes | None = None,
+) -> str | None:
+    raw_dir = ws.project.workspace_path() / "raw"
+    seg_sha: str | None = None
+    if source_id is not None and wav_source is not None:
+        seg_path = raw_dir / f"{source_id}.wav"
+        seg_path.write_bytes(wav_source)
+        seg_sha = sha256_file(seg_path)
+        ws.project.sources.append(SourceRecording(id=source_id, path=f"raw/{source_id}.wav"))
+    ws.project.tracks.append(
+        Track(id=track_id, label=track_id.title(), role=TrackRole.DIALOGUE, media=None)
+    )
+    ws.project.clips.append(
+        Clip(
+            id=clip_id,
+            track_id=track_id,
+            source_id=source_id,
+            source_start=0.0,
+            source_end=1.0,
+            timeline_start=2.0,
+            segment_ref=SegmentRef(
+                segment_id="sponsor-read",
+                version=1,
+                content_sha256=seg_sha or ("a" * 64),
+            ),
+        )
+    )
+    ws.save()
+    return seg_sha
+
+
+def test_select_manifest_excludes_media_none_dialogue_lanes_from_legacy(workspace):
+    ws = workspace
+    _add_segment_lane(ws, wav_source=(ws.project.workspace_path() / "raw/host.wav").read_bytes())
+    ws.project.tracks.append(
+        Track(id="empty_seg", label="Empty Seg", role=TrackRole.DIALOGUE, media=None)
+    )
+    ws.save()
+
+    selection = pv.select_manifest(ws.project)
+
+    assert selection.legacy == ("host",)
+    assert selection.recordings == {"c_seg": ("sponsor", "s_seg")}
+    assert selection.track_ids == ("host", "sponsor")
+
+
+def test_ensure_proxy_manifest_builds_recording_for_dialogue_segment_lane(workspace, gentle_wav):
+    ws = workspace
+    ws.project.clips.append(
+        Clip(
+            id="c_host",
+            track_id="host",
+            source_start=0.0,
+            source_end=1.0,
+            timeline_start=0.0,
+        )
+    )
+    _add_segment_lane(ws, wav_source=gentle_wav.read_bytes())
+
+    generation = pv.ensure_proxy_manifest(ws)
+
+    assert set(generation.tracks) == {"host"}
+    assert set(generation.occurrences) == {"c_seg"}
+    occurrence = generation.occurrences["c_seg"]
+    assert occurrence.output_track_id == "sponsor"
+    assert occurrence.bakes_mutes is False
+    artifact = generation.artifacts[occurrence.artifact_id]
+    assert artifact.context_track_id == "sponsor"
+
+    chunk = pv.accepted_proxy_chunk_path(ws, "sponsor", 0, expected_hash=artifact.hash)
+    assert chunk.is_file()
+    assert FFmpegEngine().probe(chunk).require_duration_sec() > 0
+
+    payload = pv.proxy_manifest_payload(generation, "share-tok")
+    assert set(payload["tracks"]) == {"host"}
+    assert payload["artifacts"][occurrence.artifact_id]["urls"] == [
+        f"/api/review/share-tok/daw/proxy/sponsor/{artifact.hash}/{i}"
+        for i in range(artifact.chunk_count)
+    ]
+    assert payload["occurrences"] == {
+        "c_seg": {
+            "artifactId": occurrence.artifact_id,
+            "outputTrackId": "sponsor",
+            "bakesMutes": False,
+        }
+    }
+
+
+def test_ensure_proxy_manifest_only_dialogue_segment_lane(minimal_project, gentle_wav):
+    ws = ProjectWorkspace.open(minimal_project)
+    ws.project.tracks = []
+    _add_segment_lane(ws, wav_source=gentle_wav.read_bytes())
+
+    generation = pv.ensure_proxy_manifest(ws)
+
+    assert generation.tracks == {}
+    assert set(generation.occurrences) == {"c_seg"}
+    occurrence = generation.occurrences["c_seg"]
+    assert occurrence.output_track_id == "sponsor"
+    assert occurrence.bakes_mutes is False
+    artifact = generation.artifacts[occurrence.artifact_id]
+    assert artifact.context_track_id == "sponsor"
+    assert pv.accepted_proxy_chunk_path(ws, "sponsor", 0, expected_hash=artifact.hash).is_file()
+
+
+def test_dialogue_segment_lane_preserves_legacy_and_missing_source_errors(workspace, gentle_wav):
+    ws = workspace
+    _add_segment_lane(ws, wav_source=gentle_wav.read_bytes())
+
+    with pytest.raises(CodedValueError) as no_media:
+        pv.ensure_legacy_proxy(ws, "sponsor")
+    assert no_media.value.code == "track_has_no_media"
+
+    ws.project.sources = []
+    ws.save()
+    with pytest.raises(CodedValueError) as missing_source:
+        pv.ensure_proxy_manifest(ws)
+    assert missing_source.value.code == "clip_source_missing"
