@@ -32,8 +32,10 @@ turns status labels into icons. Tighter levels hide the skip controls and
 other secondary actions. If the bar hides a focused skip button or Stop
 following, keyboard focus moves to Play. At larger text sizes, the visible
 **Stop following** button still responds to a tap on its enlarged target just
-inside the frame. At the tightest level, open the expanded Player for Comment
-or Retry when those actions are available.
+inside the frame. At the final measured level, a non-color audio-error badge on the
+existing expand control and its accessible name indicate that Retry is in the
+expanded Player. Retry and Comment are labeled there. Following has a
+recognizable locate icon on Play and a named status pill when there is room.
 When the bar hides the Hear options chevron but still shows A and B, Tab to
 Hear options to reveal it and press Enter to open the menu.
 On a touch screen the chevron is not revealed this way; use Expand player.
@@ -47,13 +49,13 @@ Chromium and WebKit both move from fit level 5 to 6 at 376 to 377 CSS px with
 Player container widths. The measured controls stay inside the bar and clear
 of one another.
 
-Fixed layout rules also apply. At 22 rem or narrower, the A and B buttons give
-way to the Hear menu button. The same swap happens in a short frame, such as a
-phone in landscape. The short-frame bar hides skips, Stop following and the
-host's Comment. It keeps the Audio error and Retry, and a guest on the phone
-layout keeps Comment, unless the measured fit needs to hide those actions.
-The expanded Player keeps skips in a short frame. The host's A and B buttons
-remain above 14 rem. At 14 rem or narrower, the Hear menu replaces them.
+A and B give way to the Hear menu at measured fit level 8, allowing the
+bar to keep them below 22 rem when space permits. Comment and Retry are
+displaced at level 9. The short-frame layout, such as a phone in landscape,
+still hides skips, Stop following and the host's Comment. It keeps Audio error
+and Retry, and a guest on the phone layout keeps Comment, unless the measured
+fit needs to hide those actions. The expanded Player keeps skips, A and B,
+and labels on status pills at narrow widths, wrapping their text as needed.
 
 While a source preview plays, the Player shows **Pause**. Press it to stop the
 preview and leave the episode paused. When a preview ends, **Play** starts the

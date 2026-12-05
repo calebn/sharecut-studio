@@ -679,6 +679,45 @@ describe("Player", () => {
     expect(onRetry).toHaveBeenCalledTimes(2);
   });
 
+  it.each([false, true])(
+    "identifies an audio error on the existing expansion target (chevron: %s)",
+    (expandChevron) => {
+      const { container } = render(
+        <Player
+          {...base}
+          state="error"
+          onExpand={vi.fn()}
+          expandChevron={expandChevron}
+          onSeekTo={vi.fn()}
+        />,
+      );
+      const expand = screen.getByRole("button", {
+        name: /Audio error.*Expand player/,
+      });
+      expect(expand).toContainElement(
+        container.querySelector(".sys-player-error-mark"),
+      );
+    },
+  );
+
+  it("labels Comment and Retry in the expanded Player", () => {
+    render(
+      <Player
+        {...base}
+        form="expanded"
+        state="error"
+        onComment={vi.fn()}
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Comment" })).toHaveTextContent(
+      "Comment",
+    );
+    expect(screen.getByRole("button", { name: "Retry" })).toHaveTextContent(
+      "Retry",
+    );
+  });
+
   it("gives each Status pill a tooltip, since a narrow bar shows only its glyph", () => {
     const { rerender } = render(
       <Player
@@ -749,14 +788,19 @@ describe("Player", () => {
     },
   );
 
-  it("rings Play in the followed person's colour and leaves the naming to the header pill", () => {
+  it("marks Play with a shape and names the followed person in the Player", () => {
     const { container } = render(
       <Player {...base} following={{ name: "Rosa", colorIndex: 1 }} />,
     );
     expect(container.querySelector(".sys-play")).toHaveAttribute(
       "data-following",
     );
-    expect(screen.queryByText("Following Rosa")).toBeNull();
+    expect(
+      container.querySelector(".sys-player-follow-mark"),
+    ).toBeInTheDocument();
+    expect(container.querySelector(".sys-player-following")).toHaveTextContent(
+      "Following Rosa",
+    );
   });
 
   it("explains a partial follow in the pill tooltip and a status for screen readers", () => {
@@ -789,7 +833,7 @@ describe("Player", () => {
     );
     const region = document.querySelector("[data-follow-detail]");
     expect(region).toHaveAttribute("aria-live", "polite");
-    expect(region).toHaveTextContent("");
+    expect(region).toHaveTextContent("Following Rosa");
     rerender(
       <Player
         {...base}
@@ -805,11 +849,19 @@ describe("Player", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 
-  it("shows no pill when the follow is complete", () => {
+  it("shows a named pill when the follow is complete without adding another Stop following button", () => {
     const { container } = render(
-      <Player {...base} following={{ name: "Rosa", colorIndex: 1 }} />,
+      <Player
+        {...base}
+        following={{ name: "Rosa", colorIndex: 1 }}
+        onUnfollow={vi.fn()}
+      />,
     );
-    expect(container.querySelector(".sys-player-pill")).toBeNull();
+    expect(container.querySelector(".sys-player-following")).toHaveAttribute(
+      "title",
+      "Following Rosa",
+    );
+    expect(screen.queryByRole("button", { name: /Stop following/ })).toBeNull();
   });
 
   describe("hear original", () => {

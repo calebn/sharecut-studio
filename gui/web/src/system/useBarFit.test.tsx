@@ -259,6 +259,31 @@ describe("useBarFit", () => {
     );
   });
 
+  it.each(["A", "B", "Comment", "Retry"])(
+    "moves focus to the phone expander when fit removes %s",
+    (name) => {
+      vi.spyOn(document, "hasFocus").mockReturnValue(true);
+      render(
+        <Player
+          {...base}
+          state="error"
+          onExpand={vi.fn()}
+          onComment={vi.fn()}
+          onRetry={vi.fn()}
+        />,
+      );
+      const displaced = screen.getByRole("button", { name, exact: true });
+      displaced.focus();
+      vi.spyOn(displaced, "getClientRects").mockReturnValue(
+        [] as unknown as DOMRectList,
+      );
+      displaced.blur();
+      expect(
+        screen.getByRole("button", { name: /Expand player/ }),
+      ).toHaveFocus();
+    },
+  );
+
   it("fits once more when a pill appears or a name changes", () => {
     const { rerender } = render(<Player {...base} />);
     const before = passes;

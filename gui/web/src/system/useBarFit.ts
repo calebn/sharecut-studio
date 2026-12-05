@@ -5,7 +5,7 @@ import { useResizeObserver } from "../ui/useResizeObserver";
  * How many things the bar can give up, in order. system.css applies the
  * matching rules at each threshold.
  */
-export const MAX_FIT_LEVEL = 8;
+export const MAX_FIT_LEVEL = 9;
 
 /** The lowest level at which `fits` is true; the last level when none is. */
 export function findFitLevel(
@@ -49,7 +49,7 @@ function extent(column: Element): Box | null {
 
 /**
  * True when what the bar draws at its current level is whole: no column's
- * content runs into the column before it or past the bar's left edge, and the
+ * content runs into the column before it or past the bar's edges, and the
  * status text is not cut short. Geometry only, so it does not depend on the font.
  */
 function barFits(host: HTMLElement): boolean {
@@ -63,6 +63,7 @@ function barFits(host: HTMLElement): boolean {
     if (box.left < previous - 0.5) return false;
     previous = box.right;
   }
+  if (previous > outer.right + 0.5) return false;
   const holder = statusPill(bar);
   const pill = holder?.firstElementChild;
   if (holder && pill) {
@@ -234,13 +235,22 @@ export function useBarFit(
         event.relatedTarget === null &&
         control instanceof HTMLButtonElement &&
         control.matches(
-          ".sys-player-skip, .sys-pill-x, .sys-player-hear-more",
+          ".sys-player-skip, .sys-pill-x, .sys-player-hear-more, .sys-player-ab button, .sys-player-comment, .sys-player-retry",
         ) &&
         control.getClientRects().length === 0 &&
         host.ownerDocument.hasFocus()
       ) {
-        const home = control.matches(".sys-player-hear-more")
-          ? host.querySelector<HTMLButtonElement>(".sys-player-expand")
+        const home = control.matches(
+          ".sys-player-hear-more, .sys-player-ab button, .sys-player-comment, .sys-player-retry",
+        )
+          ? [".sys-player-expand", "[data-player-expand]"]
+              .map((selector) =>
+                host.querySelector<HTMLButtonElement>(selector),
+              )
+              .find(
+                (button) =>
+                  button && getComputedStyle(button).display !== "none",
+              )
           : null;
         (home ?? host.querySelector<HTMLButtonElement>(".sys-play-btn"))?.focus(
           {
