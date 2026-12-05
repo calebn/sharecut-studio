@@ -8,6 +8,7 @@ import io
 import json
 import sqlite3
 import threading
+import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -41,7 +42,11 @@ def bundle(files: dict[str, str] | None = None) -> bytes:
     output = io.BytesIO()
     with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for name, content in entries.items():
-            archive.writestr(name, content)
+            archive.writestr(
+                zipfile.ZipInfo(name, date_time=(2026, 9, 26, 0, 0, 0)),
+                content,
+                compress_type=zipfile.ZIP_DEFLATED,
+            )
     return output.getvalue()
 
 
@@ -68,6 +73,26 @@ def test_contract_rejects_expansion() -> None:
     )
     with pytest.raises(ValueError, match="expanded"):
         validate_diagnostics_bundle(data)
+
+
+def test_bundle_helper_is_deterministic_across_clock_ticks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tick_a = time.struct_time((2026, 9, 26, 0, 0, 0, 5, 269, 0))
+    tick_b = time.struct_time((2026, 9, 26, 0, 0, 4, 5, 269, 0))
+
+    monkeypatch.setattr(time, "localtime", lambda *_args: tick_a)
+    first = bundle()
+    monkeypatch.setattr(time, "localtime", lambda *_args: tick_b)
+    second = bundle()
+
+    assert first == second
+    with zipfile.ZipFile(io.BytesIO(first), "r") as archive:
+        infos = archive.infolist()
+        assert infos
+        for info in infos:
+            assert info.date_time == (2026, 9, 26, 0, 0, 0)
+            assert info.compress_type == zipfile.ZIP_DEFLATED
 
 
 def test_relay_intake_queue_publish_and_public_link(
@@ -714,12 +739,13 @@ def test_idempotency_replay_conflict_restart_and_invalid_key(
     app.include_router(reports.router)
     client = TestClient(app)
 
+    encoded_bundle = base64.b64encode(bundle()).decode()
     bad_key = "too-short!"
     rejected = client.post(
         "/api/reports",
         json={
             "description": "Opening episode fails",
-            "bundle": base64.b64encode(bundle()).decode(),
+            "bundle": encoded_bundle,
             "consent": True,
             "idempotency_key": bad_key,
         },
@@ -732,7 +758,7 @@ def test_idempotency_replay_conflict_restart_and_invalid_key(
         "/api/reports",
         json={
             "description": "Original problem description",
-            "bundle": base64.b64encode(bundle()).decode(),
+            "bundle": encoded_bundle,
             "consent": True,
             "idempotency_key": key,
         },
@@ -744,7 +770,7 @@ def test_idempotency_replay_conflict_restart_and_invalid_key(
         "/api/reports",
         json={
             "description": "Completely different problem description",
-            "bundle": base64.b64encode(bundle()).decode(),
+            "bundle": encoded_bundle,
             "consent": True,
             "idempotency_key": key,
         },
@@ -766,7 +792,7 @@ def test_idempotency_replay_conflict_restart_and_invalid_key(
         "/api/reports",
         json={
             "description": "  Original problem description  ",
-            "bundle": base64.b64encode(bundle()).decode(),
+            "bundle": encoded_bundle,
             "consent": True,
             "idempotency_key": key,
         },
