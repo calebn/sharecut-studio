@@ -10,12 +10,14 @@ export function fadeCurveRows({
   curve,
   editable,
   disabledReason,
+  waitDescription,
   onPick,
 }: {
   edge: FadeEdge;
   curve: FadeCurve | null;
   editable: boolean;
   disabledReason: string | undefined;
+  waitDescription?: string;
   onPick: (curve: FadeCurve) => void;
 }): Rows {
   const label = edge === "in" ? "Fade in shape" : "Fade out shape";
@@ -38,6 +40,7 @@ export function fadeCurveRows({
           name={name}
           curve={curve}
           disabledReason={disabledReason}
+          waitDescription={waitDescription}
           onPick={onPick}
         />
       ),

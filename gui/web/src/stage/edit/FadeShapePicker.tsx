@@ -12,11 +12,13 @@ export function FadeShapePicker({
   name,
   curve,
   disabledReason,
+  waitDescription,
   onPick,
 }: {
   name: string;
   curve: FadeCurve | null;
   disabledReason: string | undefined;
+  waitDescription?: string;
   onPick: (curve: FadeCurve) => void;
 }) {
   const reasonId = useId();
@@ -24,6 +26,12 @@ export function FadeShapePicker({
     disabledReason !== undefined && disabledReason !== BUSY_REASON
       ? disabledReason
       : undefined;
+  const description =
+    visibleReason !== undefined
+      ? reasonId
+      : disabledReason === BUSY_REASON
+        ? waitDescription
+        : undefined;
   return (
     <div className="fade-shape">
       <SegmentedControl label={name}>
@@ -34,9 +42,7 @@ export function FadeShapePicker({
             pressed={option === curve}
             title={fadeCurveTitle(option)}
             aria-label={fadeCurveLabel(option)}
-            aria-describedby={
-              visibleReason === undefined ? undefined : reasonId
-            }
+            aria-describedby={description}
             disabledReason={disabledReason}
             onClick={() => onPick(option)}
           >

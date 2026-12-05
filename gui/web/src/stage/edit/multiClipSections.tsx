@@ -11,7 +11,10 @@ import {
 import type { InspectorSection } from "../../system/InspectorSheet";
 import { ScrubField } from "../../system/ScrubField";
 import type { ClipRow, FadeCurve, ProjectView } from "../../types/project";
-import { BUSY_REASON } from "../../ui/disabledReason";
+import {
+  BUSY_REASON,
+  type useDisabledReasonNote,
+} from "../../ui/disabledReason";
 import {
   CLIP_GAIN_MAX_DB,
   CLIP_GAIN_MIN_DB,
@@ -35,6 +38,7 @@ export function multiClipSections({
   projectPath,
   locked,
   readOnly,
+  wait,
   error,
   run,
 }: {
@@ -43,9 +47,11 @@ export function multiClipSections({
   projectPath: string;
   locked: boolean;
   readOnly: boolean;
+  wait: ReturnType<typeof useDisabledReasonNote>;
   error: string | null;
   run: (fn: () => Promise<unknown>) => Promise<unknown>;
 }): readonly InspectorSection[] {
+  const waitDescription = wait.describedBy["aria-describedby"];
   const wanted = new Set(clipIds);
   const clips = Object.values(project?.clips.tracks ?? {})
     .flat()
@@ -109,6 +115,7 @@ export function multiClipSections({
         min={common === null ? -ceiling : 0}
         max={ceiling}
         readOnly={locked || reach.length === 0}
+        describedBy={reach.length > 0 ? waitDescription : undefined}
         onCommit={apply}
       />
     );
@@ -155,6 +162,7 @@ export function multiClipSections({
           : locked
             ? BUSY_REASON
             : undefined,
+      waitDescription,
       onPick: apply,
     });
   };
@@ -190,6 +198,7 @@ export function multiClipSections({
       step={CLIP_GAIN_STEP_DB}
       defaultValue={0}
       readOnly={locked}
+      describedBy={waitDescription}
       onCommit={applyGain}
     />
   );
@@ -211,6 +220,7 @@ export function multiClipSections({
         ...curveRows("in"),
         ...curveRows("out"),
         { id: "gain", label: "Gain", control: gainField },
+        ...(!readOnly ? [{ id: "multi-clip-wait", control: wait.note }] : []),
         ...(locked
           ? []
           : [

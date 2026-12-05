@@ -177,6 +177,7 @@ export function useClipSections(
       projectPath,
       locked: !editable || busy,
       readOnly: !editable,
+      wait,
       error,
       run,
     });
