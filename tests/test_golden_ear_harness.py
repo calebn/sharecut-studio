@@ -5,27 +5,47 @@ import shutil
 import wave
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 import join_quality_fixtures
 from podcast_mcp.edits.pending_preview import PendingPreviewWindow
+from podcast_mcp.edits.transcript_refine_status import REFINE_GATE, TranscriptRefineRequiredError
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
-from podcast_mcp.models import EditDecision, EditDecisionType
+from podcast_mcp.models import (
+    Clip,
+    EditDecision,
+    EditDecisionType,
+    MediaAsset,
+    Track,
+    Transcript,
+    TranscriptWord,
+)
 from podcast_mcp.project.store import ProjectStore
-from podcast_mcp.services.document import EditService, TimelineService
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document import (
+    EditService,
+    HistoryService,
+    TimelineService,
+    score_retake_census,
+)
 from podcast_mcp.services.document.golden_ear import (
     LISTEN_DIRNAME,
     _equalize_clip_lengths,
     _pair_audio_diagnostics,
     bound_limit,
     build_golden_ear,
-    copy_relocated_project,
     parse_classes,
     resolve_project_file,
     score_golden_ear,
+)
+from podcast_mcp.services.document.golden_ear_workspace import (
+    _reuse_workspace,
+    copy_relocated_project,
     source_fingerprint,
 )
 from podcast_mcp.services.document.play import PlayResult, PlayService
+from podcast_mcp.util.hashing import sha256_file
 from script_loader import load_script
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -795,7 +815,6 @@ def test_pad_and_workspace_helpers(tmp_path, sample_wav, monkeypatch):
         _normalize_prefer,
         _out_has_content,
         _publish_pair_dir,
-        _reuse_workspace,
         _wav_frames_and_rate,
         answers_have_preferences,
         min_gated_n_for,
@@ -973,3 +992,292 @@ def test_render_clears_partial_and_skips_pad_failure(tmp_path, sample_wav, monke
     )
     assert skipped is None
     assert not skipped_dir.exists()
+
+
+def _public_retake_control(root: Path) -> ProjectWorkspace:
+    """Construct repeated speech slices from the public LibriSpeech fixture.
+
+    This is an engineering control, not owner-judged natural language truth.
+    """
+    fixture = ROOT / "tests" / "fixtures" / "word_boundary"
+    tag = "1988-147956-0023"
+    gold = json.loads((fixture / f"{tag}.gold.json").read_text())["words"]
+    with wave.open(str(fixture / f"{tag}.wav"), "rb") as handle:
+        rate = handle.getframerate()
+        pcm = np.frombuffer(handle.readframes(handle.getnframes()), dtype="<i2").astype(float)
+    by_text = {word["text"]: word for word in gold}
+    sequence = (
+        "antonia",
+        "pointed",
+        "antonia",
+        "pointed",
+        "up",
+        "to",
+        "the",
+        "sky",
+        "sky",
+        "and",
+        "questioned",
+        "me",
+    )
+    chunks = [np.zeros(round(rate * 0.5))]
+    cursor = len(chunks[0])
+    words = []
+    for text in sequence:
+        source = by_text[text]
+        fragment = pcm[round(source["start"] * rate) : round(source["end"] * rate)].copy()
+        fade = min(round(0.015 * rate), len(fragment) // 2)
+        fragment[:fade] *= np.linspace(0, 1, fade)
+        fragment[-fade:] *= np.linspace(1, 0, fade)
+        words.append(
+            TranscriptWord(
+                text=text, start=cursor / rate, end=(cursor + len(fragment)) / rate, confidence=0.99
+            )
+        )
+        gap = np.zeros(round(0.2 * rate))
+        chunks.extend((fragment, gap))
+        cursor += len(fragment) + len(gap)
+    chunks.append(np.zeros(round(rate * 0.5)))
+    samples = np.round(np.concatenate(chunks)).astype("<i2")
+    duration = len(samples) / rate
+    workspace = ProjectWorkspace.create(root, "Public synthetic retake control")
+    raw = workspace.project.raw_dir() / "host.wav"
+    with wave.open(str(raw), "wb") as handle:
+        handle.setparams((1, 2, rate, 0, "NONE", "not compressed"))
+        handle.writeframes(samples.tobytes())
+
+    def setup(project):
+        project.tracks = [
+            Track(
+                id="host",
+                label="Host",
+                media=MediaAsset(
+                    path="raw/host.wav", duration_sec=duration, sample_rate=rate, channels=1
+                ),
+            )
+        ]
+        project.clips = [
+            Clip(
+                id="host-full",
+                track_id="host",
+                source_start=0,
+                source_end=duration,
+                timeline_start=0,
+            )
+        ]
+        project.transcripts = [Transcript(track_id="host", words=words)]
+
+    workspace.mutate("before fixture", "after fixture", setup)
+    return workspace
+
+
+def test_real_history_bearing_source_and_full_retake_census(tmp_path):
+    if not FFmpegEngine().check_available()[0]:
+        pytest.skip("ffmpeg not available")
+    workspace = _public_retake_control(tmp_path / "source")
+    clips = [clip.model_dump() for clip in workspace.project.clips]
+    transcript = [item.model_dump() for item in workspace.project.transcripts]
+    cursor = HistoryService(workspace).status().cursor
+    proposal = EditService(workspace).propose_tighten(intensity="medium")
+    assert len(proposal.decisions) == 2
+    first, second = proposal.decisions
+    assert [edit.reason for edit in proposal.decisions] == [
+        "restart:phrase:antonia pointed",
+        "repetition:word:sky",
+    ]
+    assert all(edit.review_required and not edit.applied for edit in proposal.decisions)
+    assert [clip.model_dump() for clip in workspace.project.clips] == clips
+    assert [item.model_dump() for item in workspace.project.transcripts] == transcript
+    assert HistoryService(workspace).status().cursor == cursor + 1
+    updated = EditService(workspace).update_pending(
+        first.id, start=first.start + 0.02, end=first.end, snap=False
+    )
+    assert updated.start == pytest.approx(first.start + 0.02)
+    assert (
+        next(edit for edit in workspace.project.edit_decisions if edit.id == second.id).model_dump()
+        == second.model_dump()
+    )
+    HistoryService(workspace).undo(rerender=False)
+    assert (
+        next(edit for edit in workspace.project.edit_decisions if edit.id == first.id).model_dump()
+        == first.model_dump()
+    )
+    HistoryService(workspace).undo(rerender=False)
+    assert not workspace.project.edit_decisions
+    assert HistoryService(workspace).status().cursor == cursor
+    source_files = {
+        file.relative_to(workspace.path.parent): sha256_file(file)
+        for file in workspace.path.parent.rglob("*")
+        if file.is_file()
+        and (
+            file == workspace.path
+            or "history" in file.parts
+            or file == workspace.project.raw_dir() / "host.wav"
+        )
+    }
+    # The default builder used to fail here because relocation excluded history
+    # snapshots but kept the source's embedded cursor.
+    default = tmp_path / "legacy"
+    result = build_golden_ear(
+        workspace.path, default, limit=1, classes="repetition,restart", seed=0
+    )
+    assert result["pair_count"] == 1
+    assert not (default / "retake_census.json").exists()
+    for limit in (1, 2):
+        out = tmp_path / f"census-{limit}"
+        result = build_golden_ear(
+            workspace.path,
+            out,
+            limit=limit,
+            classes="repetition,restart",
+            seed=0,
+            retake_census=True,
+        )
+        assert result["pair_count"] == limit
+        census = json.loads((out / "retake_census.json").read_text())
+        assert [row["edit_id"] for row in census["rows"]] == [first.id, second.id]
+        assert sum(row["preview_status"] == "rendered" for row in census["rows"]) == limit
+        assert not (out / LISTEN_DIRNAME / "retake_census.json").exists()
+        assert not (out / LISTEN_DIRNAME / "retake_answers.csv").exists()
+        listener_manifest = json.loads((out / LISTEN_DIRNAME / "manifest.json").read_text())
+        assert listener_manifest["pairs"] == [{"id": f"pair_{index:03d}"} for index in range(limit)]
+        report = score_retake_census(out, Path("retake_answers.csv"))
+        assert report["candidate_count"] == 2
+        assert report["suggested_available_n"] == limit
+        assert report["precision"] is None
+        assert report["zero_kept_word_cuts"] is None
+        assert report["meets_proposed_counts"] is None
+    assert source_files == {
+        file: sha256_file(workspace.path.parent / file) for file in source_files
+    }
+
+
+def test_retake_census_argument_requires_both_classes(tmp_path):
+    for classes in (None, "repetition", "filler,repetition,restart"):
+        with pytest.raises(ValueError, match="both repetition and restart"):
+            build_golden_ear(FIXTURE, tmp_path / "out", classes=classes, retake_census=True)
+    assert not (tmp_path / "out").exists()
+
+
+def test_census_includes_non_remove_and_unavailable_before_limit(tmp_path, monkeypatch, sample_wav):
+    edits = [
+        _decision(edit_id="good", reason="repetition:word:very"),
+        _decision(edit_id="mute", reason="restart:partial:we", dtype=EditDecisionType.MUTE),
+        _decision(edit_id="unmapped", reason="restart:partial:out").model_copy(
+            update={"start": 10000.0, "end": 10001.0}
+        ),
+        _decision(edit_id="good2", reason="restart:phrase:we should"),
+    ]
+    _patch_harness(monkeypatch, sample_wav, edits)
+    out = tmp_path / "census"
+    result = build_golden_ear(
+        FIXTURE, out, limit=1, classes="repetition,restart", seed=0, retake_census=True
+    )
+    assert result["pair_count"] == 1
+    rows = {
+        row["edit_id"]: row for row in json.loads((out / "retake_census.json").read_text())["rows"]
+    }
+    assert set(rows) == {"good", "mute", "unmapped", "good2"}
+    assert rows["mute"]["preview_status"] == "non_remove"
+    assert rows["unmapped"]["preview_status"] == "unavailable"
+    assert {rows["good"]["preview_status"], rows["good2"]["preview_status"]} == {
+        "not_rendered",
+        "rendered",
+    }
+
+
+@pytest.mark.parametrize(
+    ("census_enabled", "cleanup_fails"), [(True, False), (False, False), (True, True)]
+)
+def test_census_discards_partial_listener_pair_on_second_copy_failure(
+    tmp_path, monkeypatch, sample_wav, census_enabled, cleanup_fails
+):
+    from podcast_mcp.services.document import golden_ear
+
+    _patch_harness(monkeypatch, sample_wav, [_decision(reason="repetition:word:very")])
+    copy_file = golden_ear.copy_file_atomic
+    copied = []
+
+    def fail_second_copy(source, destination):
+        if copied:
+            assert copied[0].is_file()
+            raise OSError("second audio copy failed")
+        copy_file(source, destination)
+        copied.append(destination)
+
+    monkeypatch.setattr(golden_ear, "copy_file_atomic", fail_second_copy)
+    out = tmp_path / "census"
+    if cleanup_fails:
+        rmtree = shutil.rmtree
+
+        def fail_partial_cleanup(path, *args, **kwargs):
+            if Path(path).name == "pair_000.partial":
+                raise OSError("listener cleanup failed")
+            rmtree(path, *args, **kwargs)
+
+        monkeypatch.setattr(shutil, "rmtree", fail_partial_cleanup)
+    if not census_enabled or cleanup_fails:
+        error = RuntimeError if cleanup_fails else OSError
+        message = (
+            "Could not discard incomplete listener pair"
+            if cleanup_fails
+            else "second audio copy failed"
+        )
+        with pytest.raises(error, match=message):
+            build_golden_ear(
+                FIXTURE,
+                out,
+                limit=1,
+                classes="repetition,restart",
+                seed=0,
+                retake_census=census_enabled,
+            )
+        assert not out.exists()
+        if not cleanup_fails:
+            assert not copied[0].exists()
+        return
+    result = build_golden_ear(
+        FIXTURE, out, limit=1, classes="repetition,restart", seed=0, retake_census=True
+    )
+    assert result["pair_count"] == 0
+    (row,) = json.loads((out / "retake_census.json").read_text())["rows"]
+    assert row["preview_status"] == "render_failed"
+    assert row["preview_reason"] == "OSError: second audio copy failed"
+    listen = out / LISTEN_DIRNAME
+    assert {path.name for path in listen.iterdir()} == {"manifest.json", "answers.csv"}
+    assert json.loads((listen / "manifest.json").read_text())["pairs"] == []
+
+
+@pytest.mark.refine_gate
+def test_golden_ear_copy_preserves_valid_refine_evidence_and_blocks_stale_or_missing(tmp_path):
+    if not FFmpegEngine().check_available()[0]:
+        pytest.skip("ffmpeg not available")
+    source = _public_retake_control(tmp_path / "source")
+    sidecar = REFINE_GATE.path(source.project)
+    assert not sidecar.exists()
+    with pytest.raises(TranscriptRefineRequiredError):
+        build_golden_ear(source.path, tmp_path / "missing", limit=1)
+    # Simulate an already-reviewed source with a valid gate fingerprint using
+    # the real gate writer; the harness itself never creates a review decision.
+    REFINE_GATE.mark_done(source.project, source="agent", notes="Synthetic fixture review control")
+    receipt = sidecar.read_bytes()
+    out = tmp_path / "valid"
+    assert build_golden_ear(source.path, out, limit=1)["pair_count"] == 1
+    relocated = ProjectWorkspace.open(out / "workspace" / source.path.name)
+    assert REFINE_GATE.is_clear(relocated.project)
+    assert REFINE_GATE.path(relocated.project).read_bytes() == receipt
+    assert sidecar.read_bytes() == receipt
+    # A missing source sidecar must not inherit the previous scratch clearance
+    # when a deliberate force rebuild reuses its workspace.
+    sidecar.unlink()
+    with pytest.raises(TranscriptRefineRequiredError):
+        build_golden_ear(source.path, out, limit=1, force=True)
+    REFINE_GATE.mark_done(source.project, source="agent", notes="Synthetic fixture review control")
+    source.mutate(
+        "before transcript change",
+        "after transcript change",
+        lambda project: setattr(project.transcripts[0].words[0], "text", "changed"),
+    )
+    assert not REFINE_GATE.is_clear(source.project)
+    with pytest.raises(TranscriptRefineRequiredError):
+        build_golden_ear(source.path, tmp_path / "stale", limit=1)

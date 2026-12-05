@@ -14,7 +14,6 @@ from podcast_mcp.services.document.analysis_report_results import FfmpegAstats, 
 from podcast_mcp.services.document.golden_ear import (
     ALLOWED_CLASSES,
     _pair_audio_diagnostics,
-    source_fingerprint,
 )
 from podcast_mcp.services.document.golden_ear_results import (
     AcceptanceRollup,
@@ -31,6 +30,9 @@ from podcast_mcp.services.document.golden_ear_results import (
     ScoreReport,
     SourceFingerprint,
     WavPair,
+)
+from podcast_mcp.services.document.golden_ear_workspace import (
+    source_fingerprint,
 )
 from podcast_mcp.services.document.join_quality_results import (
     JoinDetectorRow,

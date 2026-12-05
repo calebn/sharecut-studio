@@ -10,6 +10,8 @@ from podcast_mcp.services.document import EditService
 from podcast_mcp.services.document.golden_ear import (
     _equalize_clip_lengths,
     build_golden_ear,
+)
+from podcast_mcp.services.document.golden_ear_workspace import (
     copy_relocated_project,
 )
 from test_golden_ear_harness import FIXTURE, _wav_pcm
