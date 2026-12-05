@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { minimalProject } from "../../test/fixtures";
+import { BUSY_REASON } from "../../ui/disabledReason";
 import { wordSelection } from "../../utils/rangeSelect";
 import { focusFirstControl } from "./inspectorFocus";
 import { useSelectionSections } from "./selectionSections";
@@ -353,6 +354,50 @@ describe("word sections", () => {
     });
   });
 
+  it.each([true, false])(
+    "explains the held word suppression save (suppress=%s)",
+    async (suppress) => {
+      if (!suppress) useDawStore.setState({ project: projectWithLockedWord() });
+      let finish!: () => void;
+      vi.mocked(setTranscriptWordSuppressed).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = () => resolve(null);
+          }),
+      );
+      const { container } = render(<Word trackId="host" wordIndex={1} />);
+      const status = container.querySelector(
+        '.modifier-actions [role="status"]',
+      )!;
+      expect(status).toHaveTextContent(/^$/);
+      const action = screen.getByRole("button", {
+        name: suppress ? "Suppress" : "Unsuppress",
+      });
+      const buttons = suppress
+        ? [action]
+        : [action, screen.getByRole("button", { name: "Return to automatic" })];
+      fireEvent.click(action);
+      const note = screen.getByText(BUSY_REASON, { exact: true });
+      expect(note.closest('[role="status"]')).toBe(status);
+      for (const button of buttons) {
+        expect(button).toBeDisabled();
+        expect(button).toHaveAccessibleDescription(BUSY_REASON);
+        expect(button).toHaveAttribute("aria-describedby", note.id);
+      }
+      expect(setTranscriptWordSuppressed).toHaveBeenCalledTimes(1);
+      expect(setTranscriptWordAutomatic).not.toHaveBeenCalled();
+      await act(async () => {
+        finish();
+      });
+      expect(status).toHaveTextContent(/^$/);
+      for (const button of buttons) {
+        expect(button).toBeEnabled();
+        expect(button).not.toHaveAttribute("aria-describedby");
+        expect(button).not.toHaveAccessibleDescription(BUSY_REASON);
+      }
+    },
+  );
+
   it("marks which action changes audio", () => {
     render(<Word trackId="host" wordIndex={0} />);
     const suppress = screen.getByRole("button", { name: "Suppress" });
@@ -393,15 +438,31 @@ describe("word sections", () => {
   });
 
   it("shows a failure under the same word while it is still open", async () => {
-    vi.mocked(setTranscriptWordSuppressed).mockRejectedValueOnce(
-      new Error("boom"),
+    let reject!: (error: Error) => void;
+    vi.mocked(setTranscriptWordSuppressed).mockImplementationOnce(
+      () =>
+        new Promise((_, fail) => {
+          reject = fail;
+        }),
     );
-    render(<Word trackId="host" wordIndex={0} />);
+    const { container } = render(<Word trackId="host" wordIndex={0} />);
+    const action = screen.getByRole("button", { name: "Suppress" });
+    const status = container.querySelector(
+      '.modifier-actions [role="status"]',
+    )!;
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Suppress" }));
+      fireEvent.click(action);
+    });
+    expect(action).toBeDisabled();
+    expect(status).toHaveTextContent(BUSY_REASON);
+    await act(async () => {
+      reject(new Error("boom"));
     });
     expect(await screen.findByRole("alert")).toHaveTextContent("boom");
     expect(useDawStore.getState().transcriptInlineEditFailure).toBeNull();
+    expect(action).toBeEnabled();
+    expect(status).toHaveTextContent(/^$/);
+    expect(action).not.toHaveAttribute("aria-describedby");
   });
 });
 
