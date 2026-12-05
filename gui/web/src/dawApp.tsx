@@ -19,9 +19,13 @@ import { usePointerType } from "./hooks/usePointerType";
 import { useProjectBootstrap } from "./hooks/useProjectBootstrap";
 import { useDawKeymapListener } from "./keymap/listener";
 import { ModelsSheet } from "./models";
-import { useHostRecordRecovery } from "./record";
+import {
+  isHostRecordBusy,
+  isHostRecordBusyNow,
+  useHostRecordRecovery,
+  useRecordHostStore,
+} from "./record";
 import { HostRoomProvider } from "./record/hostRoomContext";
-import { useRecordHostStore } from "./record/hostStore";
 import { sendRecordHostCommand } from "./record/hostWire";
 import { useRecordMonitor } from "./record/monitor/useRecordMonitor";
 import { useHostKeeperCapture } from "./record/useHostKeeperCapture";
@@ -213,9 +217,11 @@ export function DawApp({ guestShare = false }: { guestShare?: boolean }) {
   const hostKeeper = useHostKeeperCapture(
     !guestShare && !isShareProjectKey(projectPath),
   );
+  const hostRecordBusy = useRecordHostStore(isHostRecordBusy);
   useLevelProfileWarm(
     syncEnabled && hasProject,
-    hostKeeper.recordingLocally || hostKeeper.finalizing,
+    hostRecordBusy || hostKeeper.recordingLocally || hostKeeper.finalizing,
+    isHostRecordBusyNow,
   );
   useHostRecordRecovery(projectPath, syncEnabled && hasProject);
   const hostStartPending = useRecordHostStore((s) => s.startPending);

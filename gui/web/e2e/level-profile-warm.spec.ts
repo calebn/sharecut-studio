@@ -50,17 +50,21 @@ test("prepares exact profiles on idle open and resumes after real playback", asy
       });
       const firstFetched = page.waitForRequest(
         (request) =>
-          new URL(request.url()).pathname === "/api/level-profile/warm",
+          new URL(request.url()).pathname ===
+          "/api/document/level-profile/warm",
       );
       // Let the real request finish on the host, but delay its reply to the client
       // until Play starts. This makes the boundary between profiles deterministic.
-      await page.route("**/api/level-profile/warm?*", async (route) => {
-        const input = route.request().postDataJSON();
-        units.push(input.sample_rate);
-        const response = await route.fetch();
-        if (units.length === 1) await firstHeld;
-        await route.fulfill({ response });
-      });
+      await page.route(
+        "**/api/document/level-profile/warm?*",
+        async (route) => {
+          const input = route.request().postDataJSON();
+          units.push(input.sample_rate);
+          const response = await route.fetch();
+          if (units.length === 1) await firstHeld;
+          await route.fulfill({ response });
+        },
+      );
       try {
         await openProject(page, projectPath);
         await setAudition(page, "raw");
@@ -74,7 +78,8 @@ test("prepares exact profiles on idle open and resumes after real playback", asy
         ).toBeVisible();
         const first = page.waitForResponse(
           (response) =>
-            new URL(response.url()).pathname === "/api/level-profile/warm",
+            new URL(response.url()).pathname ===
+            "/api/document/level-profile/warm",
         );
         releaseFirst();
         expect(await (await first).json()).toEqual({ status: "ready" });
@@ -83,7 +88,8 @@ test("prepares exact profiles on idle open and resumes after real playback", asy
         await page.getByRole("button", { name: "Pause", exact: true }).click();
         const second = await page.waitForResponse(
           (response) =>
-            new URL(response.url()).pathname === "/api/level-profile/warm",
+            new URL(response.url()).pathname ===
+            "/api/document/level-profile/warm",
         );
         expect(await second.json()).toEqual({ status: "ready" });
         expect(units).toEqual([16000, 8000]);

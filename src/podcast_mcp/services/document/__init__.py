@@ -143,6 +143,11 @@ if TYPE_CHECKING:
         PENDING_PREVIEW_PAD_MIN_SEC,
         PendingPreviewSpan,
     )
+    from podcast_mcp.services.document.profile_warm import (
+        ProfileRate,
+        ProfileWarmResult,
+        warm_level_profile,
+    )
     from podcast_mcp.services.document.retained_bleed_results import (
         RetainedBleedAlignmentApplied,
         RetainedBleedAlignmentModeResult,
@@ -332,6 +337,8 @@ __all__ = [
     "PlayRequest",
     "PlayService",
     "PopulatedHistoryDiffResult",
+    "ProfileRate",
+    "ProfileWarmResult",
     "ProposeSplitResult",
     "ProsodyOverlayReport",
     "PublishedFeedService",
@@ -416,6 +423,7 @@ __all__ = [
     "score_retake_census",
     "submit_kit_apply",
     "warm_in_background",
+    "warm_level_profile",
     "with_audio_check",
 ]
 
@@ -451,6 +459,9 @@ _MODULE_BY_NAME = {
     "cross_process_lease": "cross_process_sync",
     "drain_approval_warm": "approval_warm",
     "warm_in_background": "approval_warm",
+    "warm_level_profile": "profile_warm",
+    "ProfileRate": "profile_warm",
+    "ProfileWarmResult": "profile_warm",
     "queue_room_tone_pools": "approval_warm",
     "APPROVE_POOL_WAIT_SEC": "room_tone_wait",
     "MEASURING_RETRY_AFTER_SEC": "room_tone_wait",

@@ -1,7 +1,11 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hostFetch } from "../api/documentTransport";
-import { useRecordHostStore } from "../record/hostStore";
+import {
+  isHostRecordBusy,
+  isHostRecordBusyNow,
+  useRecordHostStore,
+} from "../record";
 import { useDawStore } from "../state/dawStore";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import {
@@ -10,9 +14,19 @@ import {
   useLevelProfileWarm,
 } from "./useLevelProfileWarm";
 
-vi.mock("../api/documentTransport", () => ({
+vi.mock("../api/documentTransport", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api/documentTransport")>()),
   hostFetch: vi.fn(),
 }));
+
+function useWarm(enabled: boolean, keeperBusy: boolean) {
+  const recordingBusy = useRecordHostStore(isHostRecordBusy);
+  useLevelProfileWarm(
+    enabled,
+    keeperBusy || recordingBusy,
+    isHostRecordBusyNow,
+  );
+}
 
 const fetchWarm = vi.mocked(hostFetch);
 const path = "/tmp/ep.sharecut";
@@ -59,7 +73,7 @@ describe("useLevelProfileWarm", () => {
   afterEach(() => vi.useRealTimers());
 
   it("prepares only the exact dialogue rates with no pending edits", async () => {
-    renderHook(() => useLevelProfileWarm(true, false));
+    renderHook(() => useWarm(true, false));
     expect(fetchWarm).not.toHaveBeenCalled();
     await idle();
     await idle();
@@ -71,7 +85,7 @@ describe("useLevelProfileWarm", () => {
   });
 
   it("does not restart a completed unit when mix changes; prepares changed media", async () => {
-    renderHook(() => useLevelProfileWarm(true, false));
+    renderHook(() => useWarm(true, false));
     await idle();
     await idle();
     act(() => {
@@ -99,12 +113,9 @@ describe("useLevelProfileWarm", () => {
           complete = resolve;
         }),
     );
-    const hook = renderHook(
-      ({ keeperBusy }) => useLevelProfileWarm(true, keeperBusy),
-      {
-        initialProps: { keeperBusy: false },
-      },
-    );
+    const hook = renderHook(({ keeperBusy }) => useWarm(true, keeperBusy), {
+      initialProps: { keeperBusy: false },
+    });
     await idle();
     expect(fetchWarm).toHaveBeenCalledTimes(1);
     act(() => useDawStore.setState({ isPlaying: true }));
@@ -135,7 +146,7 @@ describe("useLevelProfileWarm", () => {
           complete = resolve;
         }),
     );
-    renderHook(() => useLevelProfileWarm(true, false));
+    renderHook(() => useWarm(true, false));
     await idle();
     act(() => open("/tmp/other.sharecut"));
     await idle();
@@ -150,7 +161,7 @@ describe("useLevelProfileWarm", () => {
 
   it("retries a deferred unit without launching the next rate", async () => {
     fetchWarm.mockResolvedValueOnce(reply("deferred"));
-    renderHook(() => useLevelProfileWarm(true, false));
+    renderHook(() => useWarm(true, false));
     await idle();
     await idle();
     expect(fetchWarm).toHaveBeenCalledTimes(1);
@@ -162,7 +173,7 @@ describe("useLevelProfileWarm", () => {
   });
 
   it("does not work for a guest or disabled host", async () => {
-    renderHook(() => useLevelProfileWarm(false, false));
+    renderHook(() => useWarm(false, false));
     await idle();
     expect(fetchWarm).not.toHaveBeenCalled();
   });

@@ -3340,6 +3340,7 @@ export interface ApiRouteResponses {
   readonly "POST /api/diagnostics/outbox/{entry_id}/retry": DiagnosticsOutboxEntryResponse;
   readonly "POST /api/diagnostics/submit": DiagnosticsSubmitResponse;
   readonly "POST /api/document/command": DocumentCommandResponse;
+  readonly "POST /api/document/level-profile/warm": ProfileWarmResult;
   readonly "POST /api/export/bounce": ExportJobStartedResponse;
   readonly "POST /api/export/daw": DawExportStarted;
   readonly "POST /api/export/deliverables": ExportJobStartedResponse;
@@ -3354,7 +3355,6 @@ export interface ApiRouteResponses {
   readonly "POST /api/kits/apply": KitApplyResponse;
   readonly "POST /api/kits/import": KitImportCommitResponse;
   readonly "POST /api/kits/import/preview": KitImportPreviewResponse;
-  readonly "POST /api/level-profile/warm": ProfileWarmResult;
   readonly "POST /api/media/upload": UploadChunkDone | UploadChunkPending;
   readonly "POST /api/pending-preview/warm": WarmPreviewResult;
   readonly "POST /api/pipeline/analyze": PipelineJobResponse;

@@ -196,6 +196,8 @@ export {
   previewKitImport,
   saveKit,
 } from "./api/kits";
+export type { ProfileRate, ProfileWarmStatus } from "./api/levelProfile";
+export { warmLevelProfile } from "./api/levelProfile";
 export {
   isDeadLinkAnswer,
   isLinkEnded,

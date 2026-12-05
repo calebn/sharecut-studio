@@ -267,7 +267,7 @@ def test_host_prepares_exact_profiles_before_pending_edits(
     client = TestClient(create_app())
     for index, rate in enumerate(RATES, 1):
         response = client.post(
-            "/api/level-profile/warm",
+            "/api/document/level-profile/warm",
             params={"path": str(path)},
             json={"track_id": "host", "sample_rate": rate},
         )
@@ -294,7 +294,7 @@ def test_host_prepares_exact_profiles_before_pending_edits(
         handle.writeframes(quieter.astype("<i2").tobytes())
     level_profile._FILE_PROFILES.clear()
     response = client.post(
-        "/api/level-profile/warm",
+        "/api/document/level-profile/warm",
         params={"path": str(path)},
         json={"track_id": "host", "sample_rate": RATES[0]},
     )
@@ -336,7 +336,7 @@ def test_profile_warm_slot_drops_other_work_and_leaves_foreground_readable(
 
     def prepare(rate):
         return client.post(
-            "/api/level-profile/warm",
+            "/api/document/level-profile/warm",
             params={"path": str(path)},
             json={"track_id": "host", "sample_rate": rate},
         )
@@ -377,7 +377,7 @@ def test_profile_warm_defers_suspended_workspace_and_skips_non_dialogue(
 
     def prepare(track_id):
         return client.post(
-            "/api/level-profile/warm",
+            "/api/document/level-profile/warm",
             params={"path": str(path)},
             json={"track_id": track_id, "sample_rate": 16000},
         ).json()

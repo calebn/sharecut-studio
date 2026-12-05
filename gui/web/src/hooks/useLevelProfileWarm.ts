@@ -1,18 +1,18 @@
 import { useRef } from "react";
-import { hostFetch } from "../api/documentTransport";
-import { useRecordHostStore } from "../record/hostStore";
+import {
+  type ProfileRate,
+  type ProfileWarmStatus,
+  warmLevelProfile,
+} from "../api";
 import { useDawStore } from "../state/dawStore";
-import type { ProfileWarmResult } from "../types/api.generated";
 import { isPipelineSlotBusy } from "../utils/pipeline";
 import { useTriggerEffect } from "./useTriggerEffect";
 
 export const PROFILE_WARM_IDLE_MS = 3000;
 export const PROFILE_WARM_RETRY_MS = 30_000;
 const RATES = [16000, 8000] as const;
-type Rate = (typeof RATES)[number];
-type WarmStatus = ProfileWarmResult["status"];
 type Source = [trackId: string, path: string, mediaSeal: string];
-type Unit = { key: string; trackId: string; sampleRate: Rate };
+type Unit = { key: string; trackId: string; sampleRate: ProfileRate };
 
 function sourcesKey(state: ReturnType<typeof useDawStore.getState>): string {
   const sources: Source[] = [];
@@ -35,49 +35,18 @@ function playbackOrJobBusy(state: ReturnType<typeof useDawStore.getState>) {
   );
 }
 
-function recordBusy(state: ReturnType<typeof useRecordHostStore.getState>) {
-  return (
-    state.startPending ||
-    state.preRoll !== null ||
-    state.endingRoom ||
-    state.snapshot?.state === "recording" ||
-    state.snapshot?.state === "paused"
-  );
-}
-
 // A request can still be decoding after the effect unmounts or switches projects.
-let inFlight: Promise<WarmStatus> | null = null;
-
-async function warm(path: string, unit: Unit): Promise<WarmStatus> {
-  try {
-    const query = new URLSearchParams({ path });
-    const response = await hostFetch(`/api/level-profile/warm?${query}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        track_id: unit.trackId,
-        sample_rate: unit.sampleRate,
-      }),
-    });
-    if (!response.ok) return "deferred";
-    const result: { status?: unknown } = await response.json();
-    return result.status === "ready" || result.status === "unavailable"
-      ? result.status
-      : "deferred";
-  } catch {
-    return "deferred";
-  }
-}
+let inFlight: Promise<ProfileWarmStatus> | null = null;
 
 /** Prepare one exact raw profile at a time, between foreground activity. */
 export function useLevelProfileWarm(
   enabled: boolean,
-  keeperBusy: boolean,
+  recordingBusy: boolean,
+  recordBusyNow: () => boolean,
 ): void {
   const projectPath = useDawStore((state) => state.projectPath);
   const sources = useDawStore(sourcesKey);
   const foregroundBusy = useDawStore(playbackOrJobBusy);
-  const recording = useRecordHostStore(recordBusy);
   const completed = useRef(new Set<string>());
 
   useTriggerEffect(() => {
@@ -93,8 +62,7 @@ export function useLevelProfileWarm(
     for (const key of done) {
       if (!keys.has(key)) done.delete(key);
     }
-    if (!enabled || keeperBusy || foregroundBusy || recording || !projectPath)
-      return;
+    if (!enabled || recordingBusy || foregroundBusy || !projectPath) return;
     const path = projectPath;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -109,7 +77,7 @@ export function useLevelProfileWarm(
         state.projectPath !== path ||
         sourcesKey(state) !== sources ||
         playbackOrJobBusy(state) ||
-        recordBusy(useRecordHostStore.getState())
+        recordBusyNow()
       )
         return;
       const unit = units.find((item) => !done.has(item.key));
@@ -119,7 +87,7 @@ export function useLevelProfileWarm(
         schedule(PROFILE_WARM_IDLE_MS);
         return;
       }
-      const pending = warm(path, unit);
+      const pending = warmLevelProfile(path, unit.trackId, unit.sampleRate);
       inFlight = pending;
       const status = await pending;
       inFlight = null;
@@ -140,5 +108,12 @@ export function useLevelProfileWarm(
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [enabled, keeperBusy, foregroundBusy, recording, projectPath, sources]);
+  }, [
+    enabled,
+    recordingBusy,
+    foregroundBusy,
+    projectPath,
+    sources,
+    recordBusyNow,
+  ]);
 }
