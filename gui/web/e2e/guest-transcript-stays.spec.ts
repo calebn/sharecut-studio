@@ -171,10 +171,20 @@ test("a slow word detail leaves the same busy Script, whose held words do not se
       ).toBe(true);
       expect(await view.locator(WORD).count()).toBeGreaterThan(0);
 
+      const anchored = await seconds(view);
+      expect(
+        anchored,
+        "playhead anchored across the upstream ripple cut",
+      ).toBeLessThan(before);
+      expect(
+        anchored,
+        "anchored playhead stays past the first word",
+      ).toBeGreaterThan(10);
+
       await view.locator(WORD).first().click();
       await painted(view);
       expect(await seconds(view), "a tap on a held word does not seek").toBe(
-        before,
+        anchored,
       );
       const bar = view.getByRole("group", { name: "Selection actions" });
       await expect(bar).toBeVisible();
