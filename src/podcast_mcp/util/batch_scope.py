@@ -5,16 +5,21 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable, Hashable, Iterator
 from contextlib import contextmanager
-from contextvars import ContextVar
+from contextvars import ContextVar, Token
 from pathlib import Path
 from typing import Any, TypeVar
 
 from podcast_mcp.util.fingerprint import file_stamp
 
 T = TypeVar("T")
-# A batch scope and a frozen block, either of which may be absent.
-BatchState = tuple[dict[Hashable, Any] | None, dict[Hashable, Any] | None]
+# A batch scope, a frozen block, and registered extra context var values.
+BatchState = tuple[
+    dict[Hashable, Any] | None,
+    dict[Hashable, Any] | None,
+    tuple[tuple[ContextVar[Any], Any], ...],
+]
 _scope: ContextVar[dict[Hashable, Any] | None] = ContextVar("batch_scope", default=None)
+_extra_vars: list[ContextVar[Any]] = []
 # Values that batches running at the same time share; the last batch to end frees them.
 _shared: dict[Hashable, Any] = {}
 _shared_lock = threading.Lock()
@@ -147,25 +152,38 @@ def frozen(key: Hashable, make: Callable[[], T], *, keep: object = None) -> T:
     return block[key][1]
 
 
+def carry_context_var(var: ContextVar[Any]) -> None:
+    """Register an extra ``ContextVar`` whose non-``None`` value is carried into workers."""
+    with _shared_lock:
+        if var not in _extra_vars:
+            _extra_vars.append(var)
+
+
 @contextmanager
 def carried(state: BatchState) -> Iterator[None]:
-    """Run a worker thread inside the caller's batch scope and frozen block.
+    """Run a worker thread inside the caller's batch scope, frozen block, and extra context vars.
 
     A thread pool starts its threads in an empty context, so without this the pool's work
     would pay for every decode and path resolution the caller's scope already shares.
     """
-    scope, block = state
-    scope_token = _scope.set(scope) if scope is not None else None
-    frozen_token = _frozen.set(block) if block is not None else None
+    scope, block, extras = state
+    tokens: list[tuple[ContextVar[Any], Token[Any]]] = []
     try:
+        if scope is not None:
+            tokens.append((_scope, _scope.set(scope)))
+        if block is not None:
+            tokens.append((_frozen, _frozen.set(block)))
+        for var, val in extras:
+            tokens.append((var, var.set(val)))
         yield
     finally:
-        if frozen_token is not None:
-            _frozen.reset(frozen_token)
-        if scope_token is not None:
-            _scope.reset(scope_token)
+        for var, token in reversed(tokens):
+            var.reset(token)
 
 
 def snapshot() -> BatchState:
-    """The caller's current batch scope and frozen block, for :func:`carried`."""
-    return _scope.get(), _frozen.get()
+    """The caller's current batch scope, frozen block, and extra context vars, for :func:`carried`."""
+    with _shared_lock:
+        extra_vars = tuple(_extra_vars)
+    extras = tuple((var, val) for var in extra_vars if (val := var.get()) is not None)
+    return _scope.get(), _frozen.get(), extras

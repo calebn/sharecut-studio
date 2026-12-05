@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+from contextvars import ContextVar
 from pathlib import Path
 
 import numpy as np
@@ -10,12 +11,16 @@ import pytest
 
 from podcast_mcp.engines import ffmpeg
 from podcast_mcp.engines.ungated_audio import load_mono_full
+from podcast_mcp.util import batch_scope as batch_scope_mod
 from podcast_mcp.util.batch_scope import (
     batch_scope,
+    carried,
+    carry_context_var,
     frozen,
     frozen_state,
     scoped_by_file,
     shared_while_batching,
+    snapshot,
 )
 from podcast_mcp.util.binaries import FFmpegPair
 
@@ -187,3 +192,27 @@ def test_two_batches_at_once_share_a_value_and_the_last_to_end_frees_it() -> Non
         assert seen == [first]
     with batch_scope():
         assert shared_while_batching("k", make) != first
+
+
+def test_carry_context_var_snapshots_and_resets_extra_vars(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(batch_scope_mod, "_extra_vars", [])
+    extra: ContextVar[str | None] = ContextVar("extra_test_var", default=None)
+    carry_context_var(extra)
+    carry_context_var(extra)  # deduplicated
+    assert batch_scope_mod._extra_vars == [extra]
+
+    # None is omitted from snapshot extras.
+    assert snapshot()[2] == ()
+
+    tok = extra.set("outer")
+    try:
+        state = snapshot()
+    finally:
+        extra.reset(tok)
+
+    assert extra.get() is None
+    with carried(state):
+        assert extra.get() == "outer"
+    assert extra.get() is None
