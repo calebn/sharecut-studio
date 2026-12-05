@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from unittest.mock import MagicMock
 
 import pytest
@@ -9,16 +10,19 @@ import pytest
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.engines.play_audit import proxy_render_hash
 from podcast_mcp.models import (
+    Clip,
     EditDecision,
     EditDecisionType,
     MediaAsset,
     ProcessingChain,
     ProcessingEffect,
     Track,
+    TrackProxy,
     TrackRole,
     load_project,
     save_project,
 )
+from podcast_mcp.models.episode import SegmentRef, SourceRecording
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.proxy_media import (
     chunk_count_for,
@@ -596,3 +600,99 @@ def test_delete_skips_while_a_revoked_share_is_still_restorable(
     ShareService(ws).revoke(share["token"], restorable_for=10.0, now=datetime.now(UTC))
     assert delete_proxy_objects_if_unused(ws, "host", object_store=cfg) is False
     assert not fake.delete_object.called
+
+
+def test_ensure_and_delete_all_proxies_skip_media_none_dialogue_segment_lanes(
+    minimal_project, monkeypatch, caplog
+):
+    import podcast_mcp.services.media.proxy_media as pm
+
+    ws = _seed_track(minimal_project)
+    raw = ws.project.workspace_path() / "raw"
+    (raw / "s_seg.wav").write_bytes((raw / "host.wav").read_bytes())
+    ws.project.sources.append(SourceRecording(id="s_seg", path="raw/s_seg.wav"))
+    ws.project.tracks.append(
+        Track(id="sponsor", label="Sponsor", role=TrackRole.DIALOGUE, media=None)
+    )
+    ws.project.clips.append(
+        Clip(
+            id="c_seg",
+            track_id="sponsor",
+            source_id="s_seg",
+            source_start=0.0,
+            source_end=1.0,
+            timeline_start=2.0,
+            segment_ref=SegmentRef(segment_id="sponsor-read", version=1, content_sha256="a" * 64),
+        )
+    )
+    ws.save()
+
+    monkeypatch.setattr(pm, "CHUNK_SEC", 0.5)
+    fake = MagicMock()
+    fake.upload_fileobj = MagicMock()
+    fake.delete_object = MagicMock()
+    cfg = ObjectStoreConfig(
+        endpoint_url="https://s3.example.test",
+        region="us-test-1",
+        bucket="b",
+        access_key_id="k",
+        secret_access_key="s",
+    )
+    monkeypatch.setattr(pm, "ObjectStoreClient", lambda _cfg: fake)
+    monkeypatch.setattr(pm, "load_object_store_config", lambda config_path=None: cfg)
+
+    ensured_tracks: list[str] = []
+    uploaded_tracks: list[str] = []
+    deleted_tracks: list[str] = []
+    real_ensure = pm.ensure_track_proxy
+    real_upload = pm.upload_track_proxy_to_object_store
+    real_delete = pm.delete_proxy_objects_if_unused
+
+    def spy_ensure(workspace, track_id):
+        ensured_tracks.append(track_id)
+        return real_ensure(workspace, track_id)
+
+    def spy_upload(workspace, track_id, **kwargs):
+        uploaded_tracks.append(track_id)
+        return real_upload(workspace, track_id, **kwargs)
+
+    def spy_delete(workspace, track_id, **kwargs):
+        deleted_tracks.append(track_id)
+        return real_delete(workspace, track_id, **kwargs)
+
+    monkeypatch.setattr(pm, "ensure_track_proxy", spy_ensure)
+    monkeypatch.setattr(pm, "upload_track_proxy_to_object_store", spy_upload)
+    monkeypatch.setattr(pm, "delete_proxy_objects_if_unused", spy_delete)
+
+    with caplog.at_level(logging.WARNING, logger="podcast_mcp.services.media.proxy_media"):
+        ensure_and_upload_all_proxies(ws)
+        delete_all_proxies_if_unused(ws)
+
+    assert ensured_tracks == ["host", "host"]
+    assert uploaded_tracks == ["host"]
+    assert deleted_tracks == ["host"]
+    assert [r for r in caplog.records if r.name == "podcast_mcp.services.media.proxy_media"] == []
+    assert len(ws.project.render.proxy_manifests) == 1
+    manifest = ws.project.render.proxy_manifests[0]
+    assert set(manifest.tracks) == {"host"}
+    assert manifest.occurrences["c_seg"].output_track_id == "sponsor"
+
+    def attach_stale_proxy(p):
+        t = p.track_by_id("sponsor")
+        assert t is not None
+        t.proxy = TrackProxy(
+            hash="f" * 64,
+            chunk_sec=60.0,
+            overlap_ms=200,
+            chunk_count=1,
+            duration_sec=1.0,
+            object_store_prefix=f"proxy/sponsor/{'f' * 64}/",
+            object_store_uploaded_at="2020-01-01T00:00:00+00:00",
+        )
+        return {}
+
+    ws.mutate("before stale proxy", "after stale proxy", attach_stale_proxy)
+    deleted_tracks.clear()
+    delete_all_proxies_if_unused(ws)
+    assert deleted_tracks == ["host", "sponsor"]
+    assert ws.project.track_by_id("sponsor").proxy.object_store_prefix is None
