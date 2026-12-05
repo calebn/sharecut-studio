@@ -16,6 +16,9 @@ from pathlib import Path
 _REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_REPO / "src"))
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from benchmark_transcription_scorecard import run_scorecard
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.engines.transcribe import TranscriptionEngine
 from podcast_mcp.engines.whisper_cpp import (
@@ -49,6 +52,14 @@ class TrackResult:
     hypothesis_text_full: str | None = None
 
 
+def _raw_wav_tracks(fixture: Path) -> list[tuple[str, Path]]:
+    return [
+        (path.stem, path)
+        for path in sorted((fixture / "raw").glob("*.wav"))
+        if not path.stem.endswith("_stereo_backup")
+    ]
+
+
 def _fixture_audio(fixture: Path) -> list[tuple[str, Path]]:
     raw = fixture / "raw"
     if (raw / "reference.wav").is_file():
@@ -56,12 +67,7 @@ def _fixture_audio(fixture: Path) -> list[tuple[str, Path]]:
             ("reference", raw / "reference.wav"),
             ("guest", raw / "guest.wav"),
         ]
-    pairs: list[tuple[str, Path]] = []
-    for path in sorted(raw.glob("*.wav")):
-        if path.stem.endswith("_stereo_backup"):
-            continue
-        pairs.append((path.stem, path))
-    return pairs
+    return _raw_wav_tracks(fixture)
 
 
 def _audio_for_run(
@@ -188,6 +194,53 @@ def benchmark_whisper_cpp(
         )
 
 
+def _scorecard(args: argparse.Namespace, parser: argparse.ArgumentParser, fixture: Path) -> int:
+    if not args.output:
+        parser.error("--scorecard requires --output outside the fixture")
+    output = args.output.resolve()
+    if output.is_relative_to(fixture):
+        parser.error("--scorecard output must be outside the fixture")
+    if not args.reference_label or not args.reference_label.strip():
+        parser.error("--scorecard requires a nonempty --reference-label")
+    if bool(args.ground_truth) == args.ground_truth_from_fixture:
+        parser.error("--scorecard requires exactly one explicit reference source")
+    if any(
+        (
+            args.warmup,
+            args.skip_whisper_cpp,
+            args.skip_faster_whisper,
+            args.max_duration is not None,
+            args.skip_accuracy,
+            args.faster_whisper_model is not None,
+            args.whisper_cpp_model is not None,
+            args.language is not None,
+        )
+    ):
+        parser.error(
+            "--scorecard uses whole tracks and bundled defaults, without backend comparison flags"
+        )
+    try:
+        if args.ground_truth_from_fixture:
+            reference = load_fixture_transcripts(fixture)
+            source = fixture / "transcripts"
+        else:
+            source = args.ground_truth.resolve()
+            if output == source:
+                parser.error("--scorecard output must not overwrite the reference")
+            reference = load_ground_truth_words(source)
+        tracks = _raw_wav_tracks(fixture)
+        return run_scorecard(
+            fixture,
+            tracks,
+            reference,
+            reference_source=str(source),
+            reference_label=args.reference_label.strip(),
+            output=output,
+        )
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        parser.error(str(exc))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -204,17 +257,17 @@ def main() -> int:
     )
     parser.add_argument(
         "--faster-whisper-model",
-        default="base",
+        default=None,
         help="faster-whisper model size (default: base)",
     )
     parser.add_argument(
         "--whisper-cpp-model",
-        default="ggml-base.en.bin",
+        default=None,
         help="whisper.cpp ggml model filename in cache",
     )
     parser.add_argument(
         "--language",
-        default="en",
+        default=None,
     )
     parser.add_argument(
         "--warmup",
@@ -251,9 +304,25 @@ def main() -> int:
         action="store_true",
         help="Skip WER against ground-truth transcript",
     )
+    parser.add_argument(
+        "--scorecard",
+        action="store_true",
+        help="Score shipped transcription defaults, with forced alignment explicitly off and on",
+    )
+    parser.add_argument("--reference-label", help="Reference provenance for --scorecard")
     args = parser.parse_args()
 
     fixture = args.fixture.resolve()
+    if args.scorecard:
+        return _scorecard(args, parser, fixture)
+    if args.reference_label is not None:
+        parser.error("--reference-label is only used by --scorecard")
+    if args.faster_whisper_model is None:
+        args.faster_whisper_model = "base"
+    if args.whisper_cpp_model is None:
+        args.whisper_cpp_model = "ggml-base.en.bin"
+    if args.language is None:
+        args.language = "en"
     out = args.output or (fixture / "artifacts" / "transcribe_benchmark.json")
     out.parent.mkdir(parents=True, exist_ok=True)
 
