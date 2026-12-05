@@ -1567,3 +1567,365 @@ def test_fill_gate_holes_restore_parity_conflicts_and_consecutive(tmp_path):
     loaded2 = load_project(ws2.path)
     assert loaded2.editorial.edit_log == []
     assert loaded2.track_by_id("host").gate_fill is None
+
+
+def _split_workspace(
+    root: Path,
+    name: str = "split",
+    *,
+    multitrack: bool = False,
+    clips: list[Clip] | None = None,
+):
+    from podcast_mcp.config.defaults import load_defaults
+    from podcast_mcp.engines.clips_ops import update_timeline_duration
+    from podcast_mcp.engines.transcript_sync import rebuild_combined
+
+    base = _project(root / f"{name}_seed")
+    tracks = []
+    default_clips = [
+        Clip(
+            id="orig_host",
+            track_id="host",
+            source_id=base.clips[0].source_id,
+            source_start=0.0,
+            source_end=6.0,
+            timeline_start=0.0,
+            fade_in_ms=20,
+            fade_out_ms=30,
+        )
+    ]
+    if multitrack:
+        tracks.append(
+            Track(id="guest", label="Guest", role=TrackRole.DIALOGUE, media=base.tracks[0].media)
+        )
+        default_clips.append(
+            Clip(
+                id="orig_guest",
+                track_id="guest",
+                source_id=base.clips[0].source_id,
+                source_start=0.0,
+                source_end=6.0,
+                timeline_start=0.0,
+                fade_in_ms=15,
+                fade_out_ms=25,
+            )
+        )
+    ws = _workspace(root / name, clips=clips or default_clips, tracks=tracks)
+    ws.mutate(
+        "before normalize",
+        "after normalize",
+        lambda p: rebuild_combined(p, defaults=load_defaults()) or update_timeline_duration(p),
+    )
+    return ws
+
+
+@pytest.mark.parametrize("multitrack", [False, True])
+def test_split_clips_at_restore_parity_and_exact_clip(tmp_path, multitrack):
+    from podcast_mcp.models import ClipJoinMode, FadeCurve
+
+    for surface in [*SURFACES, "service"]:
+        ws = _split_workspace(tmp_path, f"{surface}_{multitrack}", multitrack=multitrack)
+        ws.mutate(
+            "before style",
+            "after style",
+            lambda p: (
+                setattr(p.clips[0], "join_in_mode", ClipJoinMode.CROSSFADE)
+                or setattr(p.clips[0], "fade_in_curve", FadeCurve.EQUAL_POWER)
+                or setattr(p.clips[0], "fade_out_curve", FadeCurve.S)
+            ),
+        )
+        before = _post_state(ws)
+        TimelineService(ws).split_clip(2.5)
+        assert len(ws.project.editorial.edit_log) == 1
+        rec = ws.project.editorial.edit_log[0]
+        assert rec.operation == "split_clips_at"
+        assert rec.inverse is not None and rec.inverse.kind == "rejoin_split"
+        assert len(rec.inverse.pairs) == (2 if multitrack else 1)
+        assert _states(ws) == ["ready"]
+        _assert_guest_strips_inverse(ws)
+
+        result = (
+            EditService(ws).revert_applied([rec.id])
+            if surface == "service"
+            else _restore(surface, ws, [rec.id])
+        )
+        assert result["status"] == "restored"
+        assert _post_state(ws) == before
+
+
+def test_approve_split_decision_records_rejoin_split_and_restores_cleanly(tmp_path):
+    ws = _split_workspace(tmp_path, "approve_split")
+    before = _post_state(ws)
+    proposed = TimelineService(ws).split_at_time(2.5, ["host"], propose=True)
+    decision_id = proposed.edit["id"]
+    assert EditService(ws).approve([decision_id]) == 1
+    assert len(ws.project.editorial.edit_log) == 1
+    rec = ws.project.editorial.edit_log[0]
+    assert rec.operation == "approve_split"
+    assert rec.inverse is not None and rec.inverse.kind == "rejoin_split"
+    assert _states(ws) == ["ready"]
+
+    result = EditService(ws).revert_applied([rec.id])
+    assert result["status"] == "restored"
+    assert _post_state(ws) == before
+
+
+def test_chained_splits_and_extra_at_times_block_earlier_and_restore_in_reverse_order(tmp_path):
+    ws = _split_workspace(tmp_path, "extra_times")
+    before = _post_state(ws)
+    TimelineService(ws).split_at_time(2.0, ["host"], extra_at_times=[4.0])
+    first_id, second_id = _ids(ws)
+    records = {r["id"]: r["restore"] for r in EditService(ws).list_applied_edits()["records"]}
+    assert records[first_id]["state"] == "blocked"
+    assert records[first_id]["code"] == "split_clip_missing"
+    assert records[first_id]["blocked_by"] == [second_id]
+    assert records[second_id]["state"] == "ready"
+
+    before_conflict = (_disk_and_history(ws), _post_state(ws))
+    conflict = EditService(ws).revert_applied([first_id])
+    assert conflict["status"] == "conflict"
+    assert conflict["conflicts"][0]["blocked_by"] == [second_id]
+    assert (_disk_and_history(ws), _post_state(ws)) == before_conflict
+
+    restored = EditService(ws).revert_applied([first_id, second_id])
+    assert restored["status"] == "restored"
+    assert restored["summary"]["ids"] == [second_id, first_id]
+    assert _post_state(ws) == before
+
+
+def test_later_ripple_cut_blocks_split_and_batch_restore_rejoins_both(tmp_path):
+    # Removing an entire half via ripple cut -> split is blocked_by=[cut_id], batch restores both.
+    ws = _split_workspace(tmp_path, "cut_half")
+    before = _post_state(ws)
+    TimelineService(ws).split_clip(2.0, track_id="host")
+    split_id = _ids(ws)[0]
+
+    def add_cut(p):
+        p.edit_decisions = [_cut("cut_right", 2.0, 6.0, reason="filler:um")]
+
+    ws.mutate("before cut", "after cut", add_cut)
+    assert EditService(ws).approve(["cut_right"]) == 1
+    _, cut_id = _ids(ws)
+    listed = {r["id"]: r["restore"] for r in EditService(ws).list_applied_edits()["records"]}
+    assert listed[split_id]["state"] == "blocked"
+    assert listed[split_id]["code"] == "split_clip_missing"
+    assert listed[split_id]["blocked_by"] == [cut_id]
+
+    res = EditService(ws).revert_applied([split_id, cut_id])
+    assert res["status"] == "restored"
+    assert res["summary"]["ids"] == [cut_id, split_id]
+    assert _post_state(ws) == before
+
+    # Removing across split_source_sec also puts cut_id in blocked_by.
+    ws2 = _split_workspace(tmp_path, "cut_seam")
+    TimelineService(ws2).split_clip(2.0, track_id="host")
+    split2_id = _ids(ws2)[0]
+    ws2.mutate(
+        "before seam cut",
+        "after seam cut",
+        lambda p: setattr(p, "edit_decisions", [_cut("c2", 1.5, 2.5, reason="filler:um")]),
+    )
+    assert EditService(ws2).approve(["c2"]) == 1
+    _, cut2_id = _ids(ws2)
+    listed2 = {r["id"]: r["restore"] for r in EditService(ws2).list_applied_edits()["records"]}
+    assert listed2[split2_id]["code"] == "split_clip_missing"
+    assert listed2[split2_id]["blocked_by"] == [cut2_id]
+
+
+def test_split_rejoin_preserves_and_deduplicates_mutes_outer_fades_and_trims(tmp_path):
+    from podcast_mcp.models import ClipJoinMode, ClipOffSpeakerMuteRegion
+
+    clip = Clip(
+        id="orig_host",
+        track_id="host",
+        source_start=0.0,
+        source_end=6.0,
+        timeline_start=0.0,
+        fade_in_ms=25,
+        fade_out_ms=35,
+        join_in_mode=ClipJoinMode.CROSSFADE,
+        mute_regions=[ClipMuteRegion(start_s=1.5, end_s=2.5)],
+        off_speaker_mute_regions=[ClipOffSpeakerMuteRegion(start_s=1.2, end_s=2.8)],
+    )
+    ws = _split_workspace(tmp_path, "mutes_trims", clips=[clip])
+    TimelineService(ws).split_clip(2.0, track_id="host")
+    split_id = _ids(ws)[0]
+
+    def post_split_edits(p):
+        left, right = sorted(p.clips, key=lambda c: c.timeline_start)
+        left.mute_regions.append(ClipMuteRegion(start_s=0.6, end_s=0.9))
+        right.off_speaker_mute_regions.append(ClipOffSpeakerMuteRegion(start_s=3.5, end_s=4.0))
+        right.fade_out_ms = 50
+        # Outer-edge trim on left half should stay allowed and preserve trimmed start.
+        left.source_start = 0.4
+        left.timeline_start = 0.4
+
+    ws.mutate("before post edits", "after post edits", post_split_edits)
+    assert _states(ws) == ["ready"]
+    assert EditService(ws).revert_applied([split_id])["status"] == "restored"
+    loaded = load_project(ws.path)
+    assert len(loaded.clips) == 1
+    merged = loaded.clips[0]
+    assert merged.id == "orig_host"
+    assert (merged.source_start, merged.source_end, merged.timeline_start) == (0.4, 6.0, 0.4)
+    assert (merged.fade_in_ms, merged.fade_out_ms) == (25, 50)
+    assert merged.join_in_mode == ClipJoinMode.CROSSFADE
+    assert [(r.start_s, r.end_s) for r in merged.mute_regions] == [(0.6, 0.9), (1.5, 2.5)]
+    assert [(r.start_s, r.end_s) for r in merged.off_speaker_mute_regions] == [
+        (1.2, 2.8),
+        (3.5, 4.0),
+    ]
+
+
+def test_timed_clip_split_including_hole_and_outer_trim_restores_timing(tmp_path):
+    from podcast_mcp.models.clip_timing import ClipTiming, TimingStep
+
+    timing = ClipTiming(
+        steps=[
+            TimingStep(at=1.0, delta_sec=0.5),
+            TimingStep(at=4.0, delta_sec=0.8),
+            TimingStep(at=8.0, delta_sec=0.5),
+        ]
+    )
+    clip = Clip(
+        id="timed_orig",
+        track_id="host",
+        source_start=0.0,
+        source_end=10.0,
+        timeline_start=0.0,
+        timing=timing,
+    )
+    ws = _split_workspace(tmp_path, "timed_hole", clips=[clip])
+    before = _post_state(ws)
+    # Piece 0: src [0,1] tl [0,1]; Piece 1: src [1,4] tl [1.5,4.5]; hole [4.5, 5.3) -> split at 4.8!
+    TimelineService(ws).split_clip(4.8, track_id="host")
+    rec = ws.project.editorial.edit_log[0]
+    assert rec.inverse is not None and rec.inverse.kind == "rejoin_split"
+    assert rec.inverse.pairs[0].expected_gap_sec == pytest.approx(0.8)
+    assert rec.params["split_source_by_track"]["host"] == pytest.approx(4.0)
+    assert _states(ws) == ["ready"]
+
+    # Outer-edge trim before rejoin preserves sliced timing on rejoin.
+    ws.mutate(
+        "before trim",
+        "after trim",
+        lambda p: (
+            setattr(p.clips[0], "source_start", 2.0)
+            or setattr(p.clips[0], "timeline_start", 2.5)
+            or setattr(p.clips[0], "timing", timing.sliced(2.0, 4.0))
+        ),
+    )
+    assert EditService(ws).revert_applied([rec.id])["status"] == "restored"
+    trimmed_merged = load_project(ws.path).clips[0]
+    assert trimmed_merged.timing == timing.sliced(2.0, 10.0)
+
+    # Fresh split inside hole without outer trim restores exact pre-split project state.
+    ws2 = _split_workspace(tmp_path, "timed_exact", clips=[clip])
+    assert _post_state(ws2) == before
+    TimelineService(ws2).split_clip(4.8, track_id="host")
+    assert EditService(ws2).revert_applied(_ids(ws2))["status"] == "restored"
+    assert _post_state(ws2) == before
+
+
+def test_rejoin_split_conflicts_and_no_partial_restore_atomicity(tmp_path):
+    from podcast_mcp.models import ClipBleedRestore
+    from podcast_mcp.models.clip_timing import ClipTiming, TimingStep
+    from podcast_mcp.models.episode import SegmentRef
+    from podcast_mcp.project.store import WriteGrantKind, write_grant
+
+    # 1. track_missing on multi-track split -> no partial restore on surviving host track
+    ws_track = _split_workspace(tmp_path, "track_missing", multitrack=True)
+    TimelineService(ws_track).split_clip(2.5)
+    split_id = _ids(ws_track)[0]
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws_track.project.tracks = [t for t in ws_track.project.tracks if t.id == "host"]
+        ws_track.save()
+    before_track = _post_state(ws_track)
+    res_track = EditService(ws_track).revert_applied([split_id])
+    assert res_track["status"] == "conflict"
+    assert res_track["conflicts"][0]["code"] == "track_missing"
+    assert _post_state(ws_track) == before_track
+
+    # 2. split_clip_missing
+    ws_miss = _split_workspace(tmp_path, "clip_missing", multitrack=True)
+    TimelineService(ws_miss).split_clip(2.5)
+    miss_id = _ids(ws_miss)[0]
+    with write_grant(WriteGrantKind.DISPATCHER):
+        guest_right = next(
+            c for c in ws_miss.project.clips if c.track_id == "guest" and c.timeline_start >= 2.5
+        )
+        ws_miss.project.clips = [c for c in ws_miss.project.clips if c.id != guest_right.id]
+        ws_miss.save()
+    before_miss = _post_state(ws_miss)
+    res_miss = EditService(ws_miss).revert_applied([miss_id])
+    assert res_miss["conflicts"][0]["code"] == "split_clip_missing"
+    assert _post_state(ws_miss) == before_miss
+
+    # 3. split_not_adjacent
+    ws_adj = _split_workspace(tmp_path, "not_adj")
+    TimelineService(ws_adj).split_clip(2.5, track_id="host")
+    adj_id = _ids(ws_adj)[0]
+    with write_grant(WriteGrantKind.DISPATCHER):
+        _left, right = sorted(ws_adj.project.clips, key=lambda c: c.timeline_start)
+        right.timeline_start = 3.5
+        ws_adj.project.clips.append(
+            Clip(id="intruder", track_id="host", source_start=0, source_end=1, timeline_start=2.5)
+        )
+        ws_adj.save()
+    assert (
+        EditService(ws_adj).revert_applied([adj_id])["conflicts"][0]["code"] == "split_not_adjacent"
+    )
+
+    # 4. split_changed variants
+    def _assert_changed(tag: str, mutator, *, timing: ClipTiming | None = None) -> None:
+        clip = Clip(
+            id="orig_host",
+            track_id="host",
+            source_start=0.0,
+            source_end=6.0,
+            timeline_start=0.0,
+            timing=timing,
+        )
+        ws_c = _split_workspace(tmp_path, f"chg_{tag}", clips=[clip])
+        TimelineService(ws_c).split_clip(2.5, track_id="host")
+        rec_id = _ids(ws_c)[0]
+        with write_grant(WriteGrantKind.DISPATCHER):
+            left, right = sorted(ws_c.project.clips, key=lambda c: c.timeline_start)
+            mutator(ws_c.project, left, right)
+            ws_c.save()
+        before_c = _post_state(ws_c)
+        conflict = EditService(ws_c).revert_applied([rec_id])
+        assert conflict["status"] == "conflict", tag
+        assert conflict["conflicts"][0]["code"] == "split_changed", tag
+        assert _post_state(ws_c) == before_c
+
+    _assert_changed("inner_edge", lambda _p, left, _r: setattr(left, "source_end", 2.4))
+    _assert_changed("moved_right", lambda _p, _l, right: setattr(right, "timeline_start", 3.0))
+    _assert_changed("gain_db", lambda _p, _l, right: setattr(right, "gain_db", 3.0))
+    _assert_changed(
+        "bleed_restore",
+        lambda _p, _l, right: setattr(
+            right, "bleed_restore", ClipBleedRestore(source_sha256="0" * 64, regions=[])
+        ),
+    )
+    _assert_changed(
+        "segment_ref",
+        lambda _p, _l, right: setattr(
+            right,
+            "segment_ref",
+            SegmentRef(segment_id="seg", version=1, content_sha256="a" * 64),
+        ),
+    )
+    _assert_changed(
+        "duplicate_orig_id",
+        lambda p, _l, _r: p.clips.append(
+            Clip(id="orig_host", track_id="host", source_start=0, source_end=1, timeline_start=10)
+        ),
+    )
+    _assert_changed(
+        "timing_edited",
+        lambda _p, _l, right: setattr(
+            right, "timing", ClipTiming(steps=[TimingStep(at=4.0, delta_sec=0.3)])
+        ),
+        timing=ClipTiming(steps=[TimingStep(at=4.0, delta_sec=0.2)]),
+    )

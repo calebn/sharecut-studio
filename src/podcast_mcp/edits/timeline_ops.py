@@ -17,9 +17,7 @@ from podcast_mcp.edits.comment_remap import (
 )
 from podcast_mcp.edits.cut_speech import cut_speech_params
 from podcast_mcp.edits.edit_log import archive_timeline_op, seam_source_by_track
-from podcast_mcp.edits.inaudible_cuts import (
-    optimize_timeline_cut_range,
-)
+from podcast_mcp.edits.inaudible_cuts import optimize_timeline_cut_range
 from podcast_mcp.edits.join_modes import (
     auto_join_fade_cap_ms,
     clamp_clip_fades,
@@ -37,6 +35,7 @@ from podcast_mcp.edits.ripple import (
     ripple_track_ids,
 )
 from podcast_mcp.edits.session_air import GeometricPause, MeasuredPause
+from podcast_mcp.edits.split_restorer import build_rejoin_split, make_split_pair, split_piece
 from podcast_mcp.edits.transcript_search import (
     TranscriptMatch,
     search_transcript,
@@ -116,6 +115,7 @@ from podcast_mcp.models import (
     FadeCurve,
     ReinsertClips,
     RoomToneFill,
+    SplitClipPair,
     TrackRole,
 )
 from podcast_mcp.util.change_summary import change_summary
@@ -564,6 +564,7 @@ def split_clip(
     at_time: float,
     *,
     defaults: EffectiveConfig,
+    pairs_out: list[SplitClipPair] | None = None,
 ) -> dict:
     clips = clips_for_track(project, track_id)
     new_clips: list[Clip] = []
@@ -573,14 +574,10 @@ def split_clip(
         tl_end = clip.timeline_end
         if not split and clip.timeline_start < at_time < tl_end:
             before, after = split_clip_at(clip, at_time, defaults=defaults)
-            pieces.append(
-                {
-                    "track_id": track_id,
-                    "original_clip_id": clip.id,
-                    "left_clip_id": before.id,
-                    "right_clip_id": after.id,
-                }
-            )
+            pair = make_split_pair(clip, before, after)
+            if pairs_out is not None:
+                pairs_out.append(pair)
+            pieces.append(split_piece(pair))
             new_clips.extend([before, after])
             split = True
         else:
@@ -604,6 +601,7 @@ def split_clips_at(
     *,
     record_log: bool = True,
     defaults: EffectiveConfig,
+    pairs_out: list[SplitClipPair] | None = None,
 ) -> dict:
     """Split clips on one or more tracks at a shared timeline timecode.
 
@@ -618,9 +616,10 @@ def split_clips_at(
     affected: list[str] = []
     skipped: list[str] = []
     pieces: list[dict[str, str]] = []
+    pairs: list[SplitClipPair] = []
     for tid in tracks:
         try:
-            result = split_clip(project, tid, at_time, defaults=defaults)
+            result = split_clip(project, tid, at_time, defaults=defaults, pairs_out=pairs)
             pieces.extend(result["split_pieces"])
             affected.append(tid)
         except ValueError:
@@ -629,14 +628,9 @@ def split_clips_at(
         raise CodedValueError(
             f"no clip at timeline {at_time} on tracks {tracks}", code="no_clip_at_time"
         )
-    split_source_by_track: dict[str, float] = {}
-    for tid in affected:
-        left = next(
-            (c for c in clips_for_track(project, tid) if abs(c.timeline_end - at_time) <= 1e-6),
-            None,
-        )
-        if left is not None:
-            split_source_by_track[tid] = float(left.source_end)
+    split_source_by_track = {p.track_id: p.split_source_sec for p in pairs}
+    if pairs_out is not None:
+        pairs_out.extend(pairs)
     if record_log:
         archive_timeline_op(
             project,
@@ -650,6 +644,7 @@ def split_clips_at(
                 "skipped_track_ids": skipped,
                 "split_source_by_track": split_source_by_track,
             },
+            inverse=build_rejoin_split(pairs),
         )
     return change_summary(
         project,

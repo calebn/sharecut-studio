@@ -1,5 +1,5 @@
 {
-  "project_version": "2.6",
+  "project_version": "2.7",
   "schemas": {
     "serialization": {
       "$defs": {
@@ -147,6 +147,7 @@
                     "mapping": {
                       "clear_extracted_bed": "#/$defs/ClearExtractedBed",
                       "reinsert_clips": "#/$defs/ReinsertClips",
+                      "rejoin_split": "#/$defs/RejoinSplit",
                       "restore_gate_fill": "#/$defs/RestoreGateFill",
                       "restore_track_levels": "#/$defs/RestoreTrackLevels",
                       "unmute": "#/$defs/UnmuteSource"
@@ -168,6 +169,9 @@
                     },
                     {
                       "$ref": "#/$defs/RestoreGateFill"
+                    },
+                    {
+                      "$ref": "#/$defs/RejoinSplit"
                     }
                   ]
                 },
@@ -1372,7 +1376,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.6",
+              "default": "2.7",
               "type": "string"
             }
           },
@@ -2424,6 +2428,26 @@
           "required": [
             "kind",
             "sec"
+          ],
+          "type": "object"
+        },
+        "RejoinSplit": {
+          "properties": {
+            "kind": {
+              "const": "rejoin_split",
+              "default": "rejoin_split",
+              "type": "string"
+            },
+            "pairs": {
+              "items": {
+                "$ref": "#/$defs/SplitClipPair"
+              },
+              "minItems": 1,
+              "type": "array"
+            }
+          },
+          "required": [
+            "pairs"
           ],
           "type": "object"
         },
@@ -3531,6 +3555,60 @@
             "end_s",
             "speakers",
             "confidence"
+          ],
+          "type": "object"
+        },
+        "SplitClipPair": {
+          "properties": {
+            "expected_gap_sec": {
+              "default": 0.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            "left_clip_id": {
+              "type": "string"
+            },
+            "original_clip_id": {
+              "type": "string"
+            },
+            "original_timing": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ClipTiming"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "right_clip_id": {
+              "type": "string"
+            },
+            "source_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "split_source_sec": {
+              "type": "number"
+            },
+            "track_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "track_id",
+            "original_clip_id",
+            "left_clip_id",
+            "right_clip_id",
+            "split_source_sec"
           ],
           "type": "object"
         },
@@ -4656,6 +4734,7 @@
                     "mapping": {
                       "clear_extracted_bed": "#/$defs/ClearExtractedBed",
                       "reinsert_clips": "#/$defs/ReinsertClips",
+                      "rejoin_split": "#/$defs/RejoinSplit",
                       "restore_gate_fill": "#/$defs/RestoreGateFill",
                       "restore_track_levels": "#/$defs/RestoreTrackLevels",
                       "unmute": "#/$defs/UnmuteSource"
@@ -4677,6 +4756,9 @@
                     },
                     {
                       "$ref": "#/$defs/RestoreGateFill"
+                    },
+                    {
+                      "$ref": "#/$defs/RejoinSplit"
                     }
                   ]
                 },
@@ -5881,7 +5963,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.6",
+              "default": "2.7",
               "type": "string"
             }
           },
@@ -6933,6 +7015,26 @@
           "required": [
             "kind",
             "sec"
+          ],
+          "type": "object"
+        },
+        "RejoinSplit": {
+          "properties": {
+            "kind": {
+              "const": "rejoin_split",
+              "default": "rejoin_split",
+              "type": "string"
+            },
+            "pairs": {
+              "items": {
+                "$ref": "#/$defs/SplitClipPair"
+              },
+              "minItems": 1,
+              "type": "array"
+            }
+          },
+          "required": [
+            "pairs"
           ],
           "type": "object"
         },
@@ -8043,6 +8145,60 @@
           ],
           "type": "object"
         },
+        "SplitClipPair": {
+          "properties": {
+            "expected_gap_sec": {
+              "default": 0.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            "left_clip_id": {
+              "type": "string"
+            },
+            "original_clip_id": {
+              "type": "string"
+            },
+            "original_timing": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ClipTiming"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "right_clip_id": {
+              "type": "string"
+            },
+            "source_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "split_source_sec": {
+              "type": "number"
+            },
+            "track_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "track_id",
+            "original_clip_id",
+            "left_clip_id",
+            "right_clip_id",
+            "split_source_sec"
+          ],
+          "type": "object"
+        },
         "StagedComment": {
           "properties": {
             "author": {
@@ -9076,6 +9232,7 @@
     "RecordSessionRecord": "ignore",
     "ReinsertClips": "ignore",
     "ReinsertPad": "ignore",
+    "RejoinSplit": "ignore",
     "RenderArtifacts": "ignore",
     "RenderInvalidation": "ignore",
     "RenderSection": "ignore",
@@ -9100,6 +9257,7 @@
     "SpeakerIngestAlignment": "ignore",
     "SpeakerSplit": "ignore",
     "SpeakerTurnRecord": "ignore",
+    "SplitClipPair": "ignore",
     "StagedComment": "ignore",
     "StagedRoomTone": "ignore",
     "StagedTake": "ignore",

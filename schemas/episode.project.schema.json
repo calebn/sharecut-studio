@@ -5,7 +5,7 @@
   "type": "object",
   "required": ["version", "meta", "timeline", "editorial", "transcripts", "mix", "render"],
   "properties": {
-    "version": { "const": "2.6" },
+    "version": { "const": "2.7" },
     "meta": { "$ref": "#/$defs/ProjectMeta" },
     "sources": { "type": "array", "items": { "$ref": "#/$defs/SourceRecording" } },
     "timeline": { "$ref": "#/$defs/TimelineSection" },
@@ -816,6 +816,7 @@
             { "$ref": "#/$defs/RestoreTrackLevels" },
             { "$ref": "#/$defs/ClearExtractedBed" },
             { "$ref": "#/$defs/RestoreGateFill" },
+            { "$ref": "#/$defs/RejoinSplit" },
             { "type": "null" }
           ],
           "default": null
@@ -976,6 +977,67 @@
       "properties": {
         "kind": { "const": "restore_gate_fill", "default": "restore_gate_fill" },
         "tracks": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/GateFillBefore" } }
+      }
+    },
+    "QuietSpan": {
+      "type": "object",
+      "required": ["start_s", "end_s"],
+      "properties": {
+        "start_s": { "type": "number" },
+        "end_s": { "type": "number" }
+      }
+    },
+    "TimingStep": {
+      "type": "object",
+      "required": ["at", "delta_sec"],
+      "properties": {
+        "at": { "type": "number" },
+        "delta_sec": { "type": "number" },
+        "quiet": {
+          "oneOf": [{ "$ref": "#/$defs/QuietSpan" }, { "type": "null" }],
+          "default": null
+        }
+      }
+    },
+    "ClipTiming": {
+      "type": "object",
+      "required": ["steps"],
+      "properties": {
+        "kind": { "const": "step", "default": "step" },
+        "steps": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/TimingStep" } },
+        "method": { "type": "string", "default": "bleed_lag" },
+        "evidence": { "type": ["string", "null"], "default": null }
+      }
+    },
+    "SplitClipPair": {
+      "type": "object",
+      "required": [
+        "track_id",
+        "original_clip_id",
+        "left_clip_id",
+        "right_clip_id",
+        "split_source_sec"
+      ],
+      "properties": {
+        "track_id": { "type": "string" },
+        "original_clip_id": { "type": "string" },
+        "left_clip_id": { "type": "string" },
+        "right_clip_id": { "type": "string" },
+        "source_id": { "type": ["string", "null"], "default": null },
+        "split_source_sec": { "type": "number" },
+        "expected_gap_sec": { "type": "number", "minimum": 0, "default": 0.0 },
+        "original_timing": {
+          "oneOf": [{ "$ref": "#/$defs/ClipTiming" }, { "type": "null" }],
+          "default": null
+        }
+      }
+    },
+    "RejoinSplit": {
+      "type": "object",
+      "required": ["pairs"],
+      "properties": {
+        "kind": { "const": "rejoin_split", "default": "rejoin_split" },
+        "pairs": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/SplitClipPair" } }
       }
     },
     "TranscriptsSection": {

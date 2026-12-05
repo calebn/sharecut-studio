@@ -64,6 +64,7 @@ from podcast_mcp.edits.source_removals import (
     long_fades,
     speakers_by_track,
 )
+from podcast_mcp.edits.split_restorer import archive_split_decision
 from podcast_mcp.edits.suggested_actions import SuggestedActionsResult, record_sound_action
 from podcast_mcp.edits.tighten_reasons import (
     FILLER_REASON_PREFIX,
@@ -122,6 +123,7 @@ from podcast_mcp.models import (
     EditMode,
     EpisodeProject,
     SourceRecording,
+    SplitClipPair,
     UnmuteSource,
     UnmuteSpan,
 )
@@ -1583,22 +1585,17 @@ def approve_edits(
             for h in held
         )
     for edit in sorted(splits, key=lambda e: e.start, reverse=True):
-        at_time = float(edit.start)
         tids = list(edit.track_ids) if edit.track_ids else [edit.track_id]
-        split_report = split_clips_at(project, at_time, tids, record_log=False, defaults=defaults)
-        archive_decision(
+        split_pairs: list[SplitClipPair] = []
+        split_report = split_clips_at(
             project,
-            edit,
-            operation="approve_split",
-            timeline_start=at_time,
-            timeline_end=at_time,
-            track_ids=list(split_report.get("affected_tracks") or tids),
-            params={
-                "at_time": at_time,
-                "track_ids": tids,
-                "split_source_by_track": split_report.get("split_source_by_track") or {},
-            },
+            float(edit.start),
+            tids,
+            record_log=False,
+            defaults=defaults,
+            pairs_out=split_pairs,
         )
+        archive_split_decision(project, edit, split_report, split_pairs)
         applied_ids.add(edit.id)
 
     before = len(project.edit_decisions)
