@@ -628,15 +628,21 @@ def test_a_ticket_is_refused_on_a_relayed_request(ws, folder, remote) -> None:
     assert res.status_code == 403
 
 
-def test_the_session_token_in_the_query_still_downloads_without_a_ticket(
+def test_the_session_token_header_downloads_without_a_ticket_and_query_is_refused(
     ws, folder, remote
 ) -> None:
     stem = sanitize_export_stem(ws.project.name)
     url = f"/api/export/files/{stem}.mp3"
 
-    res = remote.get(url, params={"path": str(ws.path), "token": "s3cret"})
+    query_res = remote.get(url, params={"path": str(ws.path), "token": "s3cret"})
+    assert query_res.status_code == 403
 
-    assert (res.status_code, res.content) == (200, MP3)
+    header_res = remote.get(
+        url,
+        params={"path": str(ws.path)},
+        headers={"X-Podcast-Token": "s3cret"},
+    )
+    assert (header_res.status_code, header_res.content) == (200, MP3)
 
 
 def test_a_ticket_lives_thirty_minutes(ws, folder, remote, monkeypatch) -> None:

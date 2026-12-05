@@ -368,6 +368,51 @@ def test_magic_link_flag_on_loopback_shows_and_prints_link(
     assert any(link in r.getMessage() for r in caplog.records)
 
 
+@pytest.mark.parametrize(
+    ("enabled", "client", "headers", "expected"),
+    [
+        (False, ("127.0.0.1", 50000), [], False),
+        (True, ("127.0.0.1", 50000), [], True),
+        (True, ("::1", 50000), [], True),
+        (True, ("localhost", 50000), [], True),
+        (True, ("203.0.113.9", 50000), [], False),
+        (True, ("testclient", 50000), [], False),
+        (True, None, [], False),
+        (True, ("", 0), [], False),
+        (True, ("127.0.0.1", 50000), [(b"x-sharecut-relayed", b"1")], False),
+    ],
+)
+def test_dev_only_guard(
+    enabled: bool,
+    client: tuple[str, int] | None,
+    headers: list[tuple[bytes, bytes]],
+    expected: bool,
+) -> None:
+    from starlette.requests import Request
+
+    from podcast_mcp.gui.routes.deps import dev_only
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/auth/magic-link",
+        "raw_path": b"/auth/magic-link",
+        "query_string": b"",
+        "headers": headers,
+        "client": client,
+        "server": ("127.0.0.1", 80),
+    }
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    req = Request(scope, receive)
+    assert dev_only(req, enabled=enabled) is expected
+
+
 def test_body_share_token_auth_faults_use_the_generic_guest_error(
     identity_store, monkeypatch: pytest.MonkeyPatch
 ) -> None:

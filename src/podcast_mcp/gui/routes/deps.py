@@ -190,8 +190,8 @@ class CredentialSources:
     query: tuple[str, ...] = ("token",)
 
 
-OWNER_API = CredentialSources()
-HEADER_ONLY = CredentialSources(query=())
+OWNER_API = CredentialSources(query=())
+MEDIA_QUERY = CredentialSources()
 SOCKET_QUERY = CredentialSources(header=False)
 PAGE_TOKEN_PARAM = "session_token"
 PAGE_QUERY = CredentialSources(header=False, query=(PAGE_TOKEN_PARAM,))
@@ -330,9 +330,22 @@ def host_gate(request: Request) -> None:
     require_host(request)
 
 
+def media_host_gate(request: Request) -> None:
+    """``require_host`` as a route dependency for browser ``<audio>``/media URLs: header or ``token`` query."""
+    require_host(request, sources=MEDIA_QUERY)
+
+
 def host_gate_for_client(request: Request, client_id: str = Query("viewer")) -> None:
     """``require_host`` as a route dependency for the comment routes: ``client_id`` query, header token only."""
-    require_host(request, client_id=client_id, sources=HEADER_ONLY)
+    require_host(request, client_id=client_id, sources=OWNER_API)
+
+
+def dev_only(request: Request, *, enabled: bool) -> bool:
+    """Return True only when an opt-in dev flag is enabled on a direct loopback request."""
+    host = peer_host(request)
+    return bool(
+        enabled and host and is_loopback_host(host) and not is_relayed_request(request.headers)
+    )
 
 
 def require_loopback_peer(request: Request) -> None:

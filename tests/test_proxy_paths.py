@@ -16,7 +16,7 @@ from podcast_mcp.util.proxy_paths import (
     proxy_path_is_safe,
 )
 
-_HOST_ONLY_APIS = ("/api/export", "/api/pipeline", "/api/diagnostics")
+_HOST_ONLY_APIS = ("/api/export", "/api/pipeline", "/api/diagnostics", "/auth")
 
 
 def _is_guest_route(path: str, token: str) -> bool:
@@ -98,6 +98,10 @@ def test_relay_mapping_preserves_guest_path_allowlist(suffix: str):
         "api/review/%252e%252e/api/export",
         "api/rec/.%2e/api/diagnostics",
         "mcp/%2E./api/export",
+        "r/../auth",
+        "r/../auth/magic-link",
+        "api/review/%2e%2e/auth/magic-link",
+        "rec/%252e%252e/auth",
     ],
 )
 def test_relay_mapping_rejects_named_traversal_forms(suffix: str):
@@ -127,6 +131,12 @@ def test_allowed_local_paths():
     # #219: host export jobs are never proxied to guests.
     assert not is_allowed_local_gui_path("/api/export/bounce", "tok")
     assert not is_allowed_local_gui_path("/api/export/deliverables", "tok")
+    # #3123: /auth routes are never proxied to relayed guests.
+    assert not is_allowed_local_gui_path("/auth", "tok")
+    assert not is_allowed_local_gui_path("/auth/magic-link", "tok")
+    assert not is_allowed_local_gui_path("/auth/magic-link/consume", "tok")
+    assert not is_allowed_local_gui_path("/auth/me", "tok")
+    assert not is_allowed_local_gui_path("/auth/password/login", "tok")
     assert not is_allowed_local_gui_path("/api/review/other/project", "tok")
     assert not is_allowed_local_gui_path("/assets/../../api/x", "tok")
     assert not is_allowed_local_gui_path("/r/tok", "")

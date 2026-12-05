@@ -299,25 +299,39 @@ def test_host_routes_stream_issued_range_and_reject_stale_geometry(
             "expected_geometry": geometry,
         }
         assert client.post("/api/boundary/context", json=body).status_code == 403
+        assert (
+            client.post("/api/boundary/context?token=boundary-host-token", json=body).status_code
+            == 403
+        )
+        headers = {"X-Podcast-Token": "boundary-host-token"}
         stale = client.post(
-            "/api/boundary/context?token=boundary-host-token",
+            "/api/boundary/context",
             json={**body, "expected_geometry": []},
+            headers=headers,
         )
         assert stale.status_code == 409
-        context = client.post("/api/boundary/context?token=boundary-host-token", json=body)
+        context = client.post("/api/boundary/context", json=body, headers=headers)
         assert context.status_code == 200
         revision = context.json()["token"]
+        audition_body = {
+            "path": str(minimal_project),
+            "target": target.model_dump(),
+            "edit": RollBoundaryEdit(
+                left_clip_id="left", right_clip_id="right", delta_sec=0.1
+            ).model_dump(),
+            "expected_token": revision,
+            "pad_sec": 0.75,
+        }
+        assert (
+            client.post(
+                "/api/boundary/audition?token=boundary-host-token", json=audition_body
+            ).status_code
+            == 403
+        )
         audition = client.post(
-            "/api/boundary/audition?token=boundary-host-token",
-            json={
-                "path": str(minimal_project),
-                "target": target.model_dump(),
-                "edit": RollBoundaryEdit(
-                    left_clip_id="left", right_clip_id="right", delta_sec=0.1
-                ).model_dump(),
-                "expected_token": revision,
-                "pad_sec": 0.75,
-            },
+            "/api/boundary/audition",
+            json=audition_body,
+            headers=headers,
         )
         assert audition.status_code == 200
         url = audition.json()["proposed"]["url"]

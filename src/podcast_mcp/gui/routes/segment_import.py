@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse
 
 from podcast_mcp.gui.response_schemas_media import (
@@ -11,6 +11,7 @@ from podcast_mcp.gui.response_schemas_media import (
     SegmentImportPreviewResponse,
 )
 from podcast_mcp.gui.routes.bundle_files import clip_audio_response, stage_upload
+from podcast_mcp.gui.routes.deps import host_gate, media_host_gate
 from podcast_mcp.gui.routes.segments import STATUS, refuse
 from podcast_mcp.gui.schemas import SegmentImportCommit
 from podcast_mcp.segments.bundle import (
@@ -25,6 +26,8 @@ from podcast_mcp.util.body_limits import SEGMENT_IMPORT_PREVIEW_PATH
 from podcast_mcp.util.coded_error import CodedValueError
 
 router = APIRouter()
+_HOST_GATE = [Depends(host_gate)]
+_MEDIA_HOST_GATE = [Depends(media_host_gate)]
 
 _REFUSED = {
     **STATUS,
@@ -49,7 +52,11 @@ def _wire(token: str, preview: BundlePreview) -> dict[str, object]:
     }
 
 
-@router.post(SEGMENT_IMPORT_PREVIEW_PATH, response_model=SegmentImportPreviewResponse)
+@router.post(
+    SEGMENT_IMPORT_PREVIEW_PATH,
+    dependencies=_HOST_GATE,
+    response_model=SegmentImportPreviewResponse,
+)
 async def preview_import(request: Request) -> dict[str, object]:
     """Check an uploaded file (the raw request body) against the library without adding it."""
     try:
@@ -64,7 +71,7 @@ async def preview_import(request: Request) -> dict[str, object]:
     return _wire(token, preview)
 
 
-@router.get("/api/segments/import/{staged_id}/audio")
+@router.get("/api/segments/import/{staged_id}/audio", dependencies=_MEDIA_HOST_GATE)
 def staged_audio(staged_id: str, clip: int = Query(0, ge=0)) -> FileResponse:
     """One clip of a waiting file, for the preview's play button."""
     try:
@@ -74,7 +81,9 @@ def staged_audio(staged_id: str, clip: int = Query(0, ge=0)) -> FileResponse:
         refuse(exc, _REFUSED)
 
 
-@router.post("/api/segments/import", response_model=SegmentAddResultResponse)
+@router.post(
+    "/api/segments/import", dependencies=_HOST_GATE, response_model=SegmentAddResultResponse
+)
 def commit_import(body: SegmentImportCommit) -> dict[str, str | int]:
     """Add a waiting file to the library. The library re-checks every hash."""
     store = SegmentStore()
@@ -87,7 +96,11 @@ def commit_import(body: SegmentImportCommit) -> dict[str, str | int]:
         refuse(exc, _REFUSED)
 
 
-@router.delete("/api/segments/import/{staged_id}", response_model=SegmentImportCancelResponse)
+@router.delete(
+    "/api/segments/import/{staged_id}",
+    dependencies=_HOST_GATE,
+    response_model=SegmentImportCancelResponse,
+)
 def cancel_import(staged_id: str) -> dict[str, str]:
     staging = ImportStaging(SegmentStore())
     staging.sweep()

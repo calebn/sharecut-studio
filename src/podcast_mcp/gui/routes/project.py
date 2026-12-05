@@ -36,6 +36,7 @@ from podcast_mcp.gui.routes.deps import (
     coded_exception_error,
     coded_http_error,
     host_gate,
+    media_host_gate,
     peer_host,
     require_loopback_peer,
     resolve_project,
@@ -70,6 +71,7 @@ log = logging.getLogger(__name__)
 
 router = APIRouter()
 _HOST_GATE = [Depends(host_gate)]
+_MEDIA_HOST_GATE = [Depends(media_host_gate)]
 
 _PICK_LOCK = threading.Lock()
 
@@ -491,7 +493,7 @@ def get_project_prosody(
     return PlayService(ProjectWorkspace.open(project_path)).prosody_overlay()
 
 
-@router.get("/api/audio", dependencies=_HOST_GATE)
+@router.get("/api/audio", dependencies=_MEDIA_HOST_GATE)
 def get_audio(
     request: Request,
     path: str = Query(..., description="Path to episode.sharecut"),
@@ -512,7 +514,7 @@ def get_audio(
         False,
         description="Rebuild premix/stem before serving (same as podcast play --rerender)",
     ),
-):
+) -> Response:
     """Stream a WAV for browser transport via PlayService (supports HTTP Range)."""
     project_path = resolve_project(path, request)
     ws = ProjectWorkspace.open(project_path)

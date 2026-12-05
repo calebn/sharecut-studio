@@ -120,22 +120,24 @@ def _probes(project: Path) -> dict[str, Callable[[TestClient, str], bool]]:
         "suggestion helper": _http("GET", f"/api/session-suggestion/takes?{path}&suggestion_id=s"),
         "waveform helper": _http("GET", f"/api/waveform/status?{path}"),
         "export download": _http("GET", f"/api/export/files/x.mp3?{path}"),
+        "media gate": _http("GET", f"/api/audio?{path}&kind=premix"),
         "pinned root": _root,
         "host socket": _socket(project),
     }
 
 
 # The strict-remote decision of each probe, one flag per presentation, in PRESENTATIONS order.
-# Recorded from the code before the one resolver (none, header, header_wrong, query_token,
+# Recorded per route credential source (none, header, header_wrong, query_token,
 # query_token_wrong, query_session_token, body_token).
 ADMITTED: dict[str, tuple[bool, ...]] = {
-    "router gate": (False, True, False, True, False, False, False),
+    "router gate": (False, True, False, False, False, False, False),
     "client gate": (False, True, False, False, False, False, False),
-    "session route": (False, True, False, True, False, False, False),
-    "document command": (False, True, False, True, False, False, True),
-    "suggestion helper": (False, True, False, True, False, False, False),
-    "waveform helper": (False, True, False, True, False, False, False),
-    "export download": (False, True, False, True, False, False, False),
+    "session route": (False, True, False, False, False, False, False),
+    "document command": (False, True, False, False, False, False, True),
+    "suggestion helper": (False, True, False, False, False, False, False),
+    "waveform helper": (False, True, False, False, False, False, False),
+    "export download": (False, True, False, False, False, False, False),
+    "media gate": (False, True, False, True, False, False, False),
     "pinned root": (False, False, False, False, False, True, False),
     "host socket": (False, False, False, True, False, False, False),
 }
