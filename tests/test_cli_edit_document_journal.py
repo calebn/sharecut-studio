@@ -135,7 +135,7 @@ def test_changed_service_cli_publishes_once(edit_project, args, expected_types):
     assert [row["type"] for row in _rows(edit_project)] == expected_types
     counts = write_counts()
     assert counts.get(WriteGrantKind.DISPATCHER.value, 0) >= 1
-    assert WriteGrantKind.LEGACY_CLI.value not in counts
+    assert "legacy_cli" not in counts
     assert "unscoped" not in counts
 
 
@@ -191,19 +191,6 @@ def _recording_secret(monkeypatch):
     monkeypatch.setattr(
         "podcast_mcp.services.document.timeline.get_share_registry", lambda: registry
     )
-
-
-@pytest.fixture(autouse=True)
-def _external_samples_match_saved_project(monkeypatch):
-    from podcast_mcp.services.document_sync import external_apply
-
-    def sample(project):
-        saved = ProjectWorkspace.open(project.workspace_path()).project
-        result = project_merge_data(project)
-        assert result == project_merge_data(saved)
-        return result
-
-    monkeypatch.setattr(external_apply, "project_merge_data", sample)
 
 
 @pytest.mark.parametrize("initialized", [False, True])
@@ -428,7 +415,7 @@ def test_adjacent_cli_aliases_keep_the_same_notification_contract(
     assert result.exit_code == 0, result.output
     after = project_merge_data(ProjectWorkspace.open(edit_project).project)
     assert [row["type"] for row in _rows(edit_project)] == expected_types
-    assert WriteGrantKind.LEGACY_CLI.value not in write_counts()
+    assert "legacy_cli" not in write_counts()
     if command == "edit-context":
         assert before == after
         assert write_counts() == {}

@@ -279,3 +279,172 @@ def test_take_index_true_is_taken_as_it_is_today(ws) -> None:
     )
     assert body.payload.take_index == 1
     assert type(body.payload.take_index) is int
+
+
+def test_cli_accept_session_suggestion_uses_dispatcher_audit_and_preserves_errors(
+    ws, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    from typer.testing import CliRunner
+
+    from podcast_mcp.cli.main import app as cli_app
+    from podcast_mcp.project import store as project_store
+    from podcast_mcp.services.document_sync import DocumentSyncService
+
+    sid = _stage_replace(ws, 2.0, 4.0, TAKE)
+    project_store.reset_write_counts_for_tests()
+    runner = CliRunner()
+    with monkeypatch.context() as strict:
+        strict.setattr(project_store, "_guard_mode", "strict")
+        ok = runner.invoke(
+            cli_app,
+            ["review", "accept-session-suggestion", "--project", str(ws.path), "--id", sid],
+        )
+        assert ok.exit_code == 0, ok.output
+        assert json.loads(ok.stdout)["suggestion"]["status"] == "accepted"
+        assert project_store.write_counts() == {project_store.WriteGrantKind.DISPATCHER.value: 1}
+
+        missing = runner.invoke(
+            cli_app,
+            ["review", "accept-session-suggestion", "--project", str(ws.path), "--id", "ss-nope"],
+        )
+        assert missing.exit_code == 1
+        assert "session_suggestion_not_found" in missing.stderr
+
+        again = runner.invoke(
+            cli_app,
+            ["review", "accept-session-suggestion", "--project", str(ws.path), "--id", sid],
+        )
+        assert again.exit_code == 1
+        assert "session_suggestion_not_pending" in again.stderr
+
+    rows = DocumentSyncService.open(ws.path).store.commands_after(0)
+    assert [row["type"] for row in rows] == ["AcceptSessionSuggestion"]
+    assert rows[0]["role"] == "cli"
+    assert rows[0]["audit"]["actor_kind"] == "cli"
+    assert rows[0]["audit"]["outcome"] == "applied"
+    saved = ws.reload()
+    assert "audio_check_override" not in saved.history.entries[-1].params
+    assert all("audio_check_override" not in rec.params for rec in saved.editorial.edit_log)
+
+
+def test_mcp_accept_session_suggestion_uses_dispatcher_and_agent_audit(
+    ws, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    from podcast_mcp.mcp.tools.review import accept_session_suggestion_tool
+    from podcast_mcp.project import store as project_store
+    from podcast_mcp.services.document_sync import DocumentSyncService
+
+    sid = _stage_replace(ws, 2.0, 4.0, TAKE)
+    project_store.reset_write_counts_for_tests()
+    with monkeypatch.context() as strict:
+        strict.setattr(project_store, "_guard_mode", "strict")
+        raw = accept_session_suggestion_tool(str(ws.path), sid)
+    assert json.loads(raw)["suggestion"]["status"] == "accepted"
+    assert project_store.write_counts() == {project_store.WriteGrantKind.DISPATCHER.value: 1}
+    rows = DocumentSyncService.open(ws.path).store.commands_after(0)
+    assert [row["type"] for row in rows] == ["AcceptSessionSuggestion"]
+    assert rows[0]["role"] == "agent"
+    assert rows[0]["audit"]["actor_kind"] == "agent"
+    saved = ws.reload()
+    assert "audio_check_override" not in saved.history.entries[-1].params
+    assert all("audio_check_override" not in rec.params for rec in saved.editorial.edit_log)
+
+
+def test_cli_accept_session_suggestion_override_stamps_cli_surface(ws) -> None:
+    import json
+
+    from typer.testing import CliRunner
+
+    from podcast_mcp.cli.cut_speech import cli_actor
+    from podcast_mcp.cli.main import app as cli_app
+    from podcast_mcp.edits.audio_check_override import OVERRIDE_PARAM
+
+    _words(ws, "guest", ("so", 2.5, 2.8))
+    sid = _stage_replace(ws, 2.0, 4.0, TAKE)
+    runner = CliRunner()
+
+    held = runner.invoke(
+        cli_app,
+        ["review", "accept-session-suggestion", "--project", str(ws.path), "--id", sid],
+    )
+    assert held.exit_code == 1
+    assert "--override-audio-checks" in held.stderr
+
+    applied = runner.invoke(
+        cli_app,
+        [
+            "review",
+            "accept-session-suggestion",
+            "--project",
+            str(ws.path),
+            "--id",
+            sid,
+            "--override-audio-checks",
+        ],
+    )
+    assert applied.exit_code == 0, applied.output
+    assert json.loads(applied.stdout)["suggestion"]["status"] == "accepted"
+
+    saved = ws.reload()
+    expected = {"kind": "owner_override", "actor": cli_actor(), "surface": "cli"}
+    assert saved.editorial.edit_log[-1].params[OVERRIDE_PARAM] == expected
+    assert saved.history.entries[-1].params[OVERRIDE_PARAM] == expected
+
+
+def test_mcp_accept_session_suggestion_override_stamps_host_mcp_surface(ws) -> None:
+    import json
+
+    from podcast_mcp.edits.audio_check_override import (
+        MCP_HOST_ACTOR,
+        MCP_HOST_SURFACE,
+        OVERRIDE_PARAM,
+    )
+    from podcast_mcp.mcp.tools.review import accept_session_suggestion_tool
+
+    _words(ws, "guest", ("so", 2.5, 2.8))
+    sid = _stage_replace(ws, 2.0, 4.0, TAKE)
+
+    held = json.loads(accept_session_suggestion_tool(str(ws.path), sid))
+    assert held["unchanged"] is True
+    assert "override_audio_checks=true" in held["needs_confirmation"]["message"]
+
+    applied = json.loads(
+        accept_session_suggestion_tool(str(ws.path), sid, override_audio_checks=True)
+    )
+    assert applied["suggestion"]["status"] == "accepted"
+
+    saved = ws.reload()
+    expected = {
+        "kind": "owner_override",
+        "actor": MCP_HOST_ACTOR,
+        "surface": MCP_HOST_SURFACE,
+    }
+    assert saved.editorial.edit_log[-1].params[OVERRIDE_PARAM] == expected
+    assert saved.history.entries[-1].params[OVERRIDE_PARAM] == expected
+
+
+def test_viewer_accept_session_suggestion_override_keeps_viewer_surface(ws) -> None:
+    from podcast_mcp.edits.audio_check_override import OVERRIDE_PARAM
+    from podcast_mcp.services.document_sync import DocumentCommand, DocumentSyncService
+
+    _words(ws, "guest", ("so", 2.5, 2.8))
+    sid = _stage_replace(ws, 2.0, 4.0, TAKE)
+    reply = DocumentSyncService.open(ws.path).submit(
+        DocumentCommand(
+            type="AcceptSessionSuggestion",
+            payload={"suggestion_id": sid, "override_audio_checks": True},
+            client_id="viewer-1",
+            client_seq=1,
+            role="viewer",
+        )
+    )
+    assert reply["ok"] is True
+
+    saved = ws.reload()
+    expected = {"kind": "owner_override", "actor": "viewer-1", "surface": "viewer"}
+    assert saved.editorial.edit_log[-1].params[OVERRIDE_PARAM] == expected
+    assert saved.history.entries[-1].params[OVERRIDE_PARAM] == expected

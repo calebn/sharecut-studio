@@ -65,9 +65,6 @@ cut-boundary previews) on top of `AnalysisReportService` in
 `analysis_reports.py` (the read-only cleanup, fade, audibility, bleed and
 reconcile reports). They share `WorkspaceService` and `CutMutatingService`
 from `service_base.py`; `tests/test_module_size_budget.py` holds the budgets.
-Document sync owns `apply_external_document_edit`: it compares committed project
-state under project ownership, then publishes changed CLI applies outside the
-SQLite journal transaction. See [CLI edit journal ownership](session-sync.md#cli-edit-journal-ownership).
 All twelve service contexts expose explicit typed names through lazy package
 facades using `util/lazy_exports.py`. Importing a facade does not load its
 implementation modules or optional integrations.

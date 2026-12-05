@@ -6288,7 +6288,7 @@ EXPECTED_SHAPES: dict[tuple[str, str], Any] = {
     ("accept-unknown-take", "mcp"): {
         "code": "take_not_found",
         "message": "Session 1 has no take 9. Pick one of: 0, 1, 2.",
-        "raised": "CodedValueError",
+        "raised": "DocumentConflictError",
     },
     ("accept-unknown-take", "service"): {
         "code": "take_not_found",

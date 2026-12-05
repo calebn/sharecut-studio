@@ -61,7 +61,6 @@ test_cut_scope_publication_contract.py
 test_cut_speech_property.py
 test_decisions.py
 test_document_command_boundary.py
-test_document_external_apply.py
 test_document_offline.py
 test_document_sync.py
 test_edit_modes.py

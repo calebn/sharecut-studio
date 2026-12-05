@@ -21,7 +21,6 @@ if TYPE_CHECKING:
         command_context_for_share,
     )
     from podcast_mcp.services.document_sync.errors import DocumentConflictError
-    from podcast_mcp.services.document_sync.external_apply import apply_external_document_edit
     from podcast_mcp.services.document_sync.generic import (
         describe_document_commands,
         document_command_schema,
@@ -108,7 +107,6 @@ __all__ = [
     "actor_for_host_role",
     "actor_from_command",
     "after_agent_mutation",
-    "apply_external_document_edit",
     "command_context_for_role",
     "command_context_for_share",
     "describe_document_commands",
@@ -172,7 +170,6 @@ _MODULE_BY_NAME = {
     "ViewProjection": "projection_types",
     "WordTimingTargetPayload": "payloads",
     "after_agent_mutation": "service",
-    "apply_external_document_edit": "external_apply",
     "describe_document_commands": "generic",
     "document_command_from_body": "payloads",
     "document_command_schema": "generic",

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import math
-from contextlib import nullcontext
 from typing import cast
 
 from podcast_mcp.edits.audio_check_override import mcp_host_override
@@ -23,7 +22,6 @@ from podcast_mcp.edits.transcript_refine_status import (
     TranscriptRefineRequiredError,
 )
 from podcast_mcp.models import SessionSuggestion
-from podcast_mcp.project.store import WriteGrantKind, active_write_grant, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.service_base import mutate_unless_cut_speech_held
 from podcast_mcp.services.document.session_hear_results import SessionHearResult
@@ -150,32 +148,26 @@ class SessionSuggestionService:
         row = find_session_suggestion(self.ws.project, suggestion_id)
         self._require_refine_clear(row)
         title = f"Added Session {row.session_number}"
-        grant = (
-            nullcontext()
-            if active_write_grant() is not None
-            else write_grant(WriteGrantKind.LEGACY_SESSION_ACCEPT)
-        )
-        with grant:
-            return cast(
-                AcceptResult,
-                mutate_unless_cut_speech_held(
-                    self.ws,
-                    title,
-                    "accept_session_suggestion",
-                    lambda p: accept_session_suggestion(
-                        p,
-                        suggestion_id,
-                        take_index=take_index,
-                        override_audio_checks=override_audio_checks,
-                        defaults=self.ws.effective_config(),
-                    ),
-                    {
-                        "suggestion_id": suggestion_id,
-                        "session_id": row.session_id,
-                        "session_number": row.session_number,
-                    },
+        return cast(
+            AcceptResult,
+            mutate_unless_cut_speech_held(
+                self.ws,
+                title,
+                "accept_session_suggestion",
+                lambda p: accept_session_suggestion(
+                    p,
+                    suggestion_id,
+                    take_index=take_index,
+                    override_audio_checks=override_audio_checks,
+                    defaults=self.ws.effective_config(),
                 ),
-            )
+                {
+                    "suggestion_id": suggestion_id,
+                    "session_id": row.session_id,
+                    "session_number": row.session_number,
+                },
+            ),
+        )
 
     def _require_refine_clear(self, row: SessionSuggestion) -> None:
         if row.kind == "replace":
@@ -304,6 +296,14 @@ class SessionSuggestionService:
                 sides[mode] = "failed"
         return warm_preview_result(warmed.trim_db, sides)
 
+    @staticmethod
+    def with_apply_anyway_hint(result: AcceptResult) -> AcceptResult:
+        """Append the host-MCP override hint to a held ``accept`` result's message."""
+        if "needs_confirmation" in result:
+            held = cast(AcceptHeldWire, result)["needs_confirmation"]
+            held["message"] = f"{held['message']} {APPLY_ANYWAY}"
+        return result
+
     def accept_naming_override(
         self,
         suggestion_id: str,
@@ -320,7 +320,4 @@ class SessionSuggestionService:
             result = self.accept(
                 suggestion_id, take_index=take_index, override_audio_checks=override_audio_checks
             )
-        if "needs_confirmation" in result:
-            held = cast(AcceptHeldWire, result)["needs_confirmation"]
-            held["message"] = f"{held['message']} {APPLY_ANYWAY}"
-        return result
+        return self.with_apply_anyway_hint(result)

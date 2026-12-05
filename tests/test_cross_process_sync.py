@@ -805,7 +805,7 @@ def test_watcher_refuses_reused_workspace_generation(minimal_project):
 
     original = ProjectWorkspace.open(minimal_project)
     watcher = CrossProcessWatcher(original, interval=10.0)
-    with write_grant(WriteGrantKind.LEGACY_CLI):
+    with write_grant(WriteGrantKind.DISPATCHER):
         replacement = ProjectWorkspace.create(original.project.workspace_path(), "Replacement")
     SessionSyncService(replacement.project).submit_control("SetPlayhead", {"playhead_sec": 1.0})
     fresh = CrossProcessWatcher(replacement, interval=10.0)

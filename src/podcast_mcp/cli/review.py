@@ -6,6 +6,7 @@ from pathlib import Path
 import typer
 
 from podcast_mcp.cli.cut_speech import (
+    cli_actor,
     cli_override,
     override_audio_checks_option,
     require_cut_applied,
@@ -163,14 +164,21 @@ def review_accept_session_suggestion_cmd(
     If that also removes speech of a track the take did not record, nothing changes until you
     repeat with --override-audio-checks.
     """
-    from podcast_mcp.services.document import SessionSuggestionService
+    from podcast_mcp.services.document_sync import submit_host_command_result
 
-    ws = ProjectWorkspace.open(project)
     try:
         with cli_override(override_checks):
             result = require_cut_applied(
-                lambda: SessionSuggestionService(ws).accept(
-                    suggestion_id, take_index=take, override_audio_checks=override_checks
+                lambda: submit_host_command_result(
+                    project,
+                    "AcceptSessionSuggestion",
+                    {
+                        "suggestion_id": suggestion_id,
+                        "take_index": take,
+                        "override_audio_checks": override_checks,
+                    },
+                    client_id=cli_actor(),
+                    role="cli",
                 ),
                 what="this replace",
             )
