@@ -3,6 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { isHandleDrag } from "../edit/dragThreshold";
 import { listenForDragInterrupt } from "../hooks/useInterruptCancel";
+import { useTriggerEffect } from "../hooks/useTriggerEffect";
 import { useWaveformSnapTicks } from "../hooks/useWaveformSnapTicks";
 import { canRetimePendingEdit } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
@@ -478,8 +479,7 @@ function PendingEditRegion({
     selected || labelInPortal,
   );
   const inspectorKey = useDawStore((s) => s.inspectorKey);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the Inspector column opening moves the label's right clamp
-  useEffect(() => {
+  useTriggerEffect(() => {
     scheduleResizeUpdateRef.current?.();
   }, [inspectorKey]);
   useEffect(() => {

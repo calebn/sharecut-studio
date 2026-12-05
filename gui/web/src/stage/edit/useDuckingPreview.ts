@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { type DuckingPlan, previewDucking } from "../../api";
 import {
   type DuckingKind,
@@ -11,6 +11,7 @@ import {
   duckingReplanCount,
   subscribeDuckingReplan,
 } from "../../commands/duckingReplan";
+import { useTriggerEffect } from "../../hooks/useTriggerEffect";
 import { useDaw } from "../../state/useDaw";
 
 /** What the dry run says about the music tracks right now. */
@@ -40,8 +41,7 @@ export function useDuckingPreview(enabled: boolean): DuckingPreview {
   );
   const [preview, setPreview] = useState<DuckingPreview>({ kind: "checking" });
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: headId only signals that the episode moved on
-  useEffect(() => {
+  useTriggerEffect(() => {
     if (!enabled) return;
     let live = true;
     const controller = new AbortController();

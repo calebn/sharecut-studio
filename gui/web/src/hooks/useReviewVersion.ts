@@ -4,6 +4,7 @@ import { shareTokenFromKey } from "../shareMode";
 import { SANITY_POLL_MS } from "../state/syncCadence";
 import { useDaw } from "../state/useDaw";
 import { useIntervalTick } from "./useIntervalTick";
+import { useTriggerEffect } from "./useTriggerEffect";
 
 export type ReviewVersion = {
   /** Id of the version this link plays. */
@@ -41,8 +42,7 @@ export function useReviewVersion(): ReviewVersion | null {
     };
   }, []);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: tick and wake only re-run the read
-  useEffect(() => {
+  useTriggerEffect(() => {
     if (!token) return;
     const controller = new AbortController();
     loadReviewVersionStatus(token, controller.signal).then(

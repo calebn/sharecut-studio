@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   applyClipPlacement,
   beginClipPlacement,
@@ -20,13 +20,12 @@ import { ToggleButton } from "../../ui";
  */
 function useClipMove(clip: ClipRow) {
   const token = useRef<number | null>(null);
-  const drop = () => {
+  const drop = useCallback(() => {
     if (token.current !== null) cancelClipPlacement(token.current);
     token.current = null;
-  };
+  }, []);
   // A different clip, the sheet closing, a lost window or a hidden tab ends any
   // preview left open. Each ends only the placement this clip's fields began.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `drop` only reads a ref.
   useEffect(() => {
     const hidden = () => {
       if (document.hidden) drop();
@@ -38,7 +37,7 @@ function useClipMove(clip: ClipRow) {
       window.removeEventListener("blur", drop);
       document.removeEventListener("visibilitychange", hidden);
     };
-  }, [clip.id]);
+  }, [clip.id, drop]);
   const open = () => {
     token.current ??= beginClipPlacement(clip.id);
     return token.current;

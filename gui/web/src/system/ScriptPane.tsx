@@ -15,6 +15,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useTriggerLayoutEffect } from "../hooks/useTriggerEffect";
 import {
   isScrollKey,
   USER_SCROLL_INTENT_MS,
@@ -2087,8 +2088,7 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
     });
 
     // Places are measured once per layout, not once per key or pointer move.
-    // biome-ignore lint/correctness/useExhaustiveDependencies: these change what the body lays out
-    useLayoutEffect(() => {
+    useTriggerLayoutEffect(() => {
       layoutCache.current = null;
     }, [piecesByTurn, layout, carets, bodyShown]);
     const stale = useCallback(() => {

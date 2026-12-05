@@ -15,6 +15,7 @@ import {
 } from "react";
 import { revealAnchor } from "../../commands/timelineReveal";
 import { clipBleedSession } from "../../edit/clipBleedSession";
+import { useTriggerLayoutEffect } from "../../hooks/useTriggerEffect";
 import { SelectionSheetBody } from "../../inspector/SelectionSheetBody";
 import { useDaw } from "../../state/useDaw";
 import type { BarId } from "../../system/editActionSets";
@@ -388,8 +389,7 @@ function Card({
     };
     setPlacement((was) => (samePlacement(was, next) ? was : next));
   }, [root, anchor.ref, getCorner, getPicks]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a zoom, a new anchor node or a new selection moves the anchor
-  useLayoutEffect(() => {
+  useTriggerLayoutEffect(() => {
     measure();
     const onScroll = (event: Event) => {
       if (event.target instanceof Node && box.current?.contains(event.target))

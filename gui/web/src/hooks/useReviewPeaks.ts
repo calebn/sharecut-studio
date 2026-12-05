@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect } from "react";
+import { useLayoutEffect } from "react";
 import {
   cachedReviewPeaks,
   loadReviewPeaks,
@@ -8,6 +8,7 @@ import { shareTokenFromKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
 import type { ReviewVersion } from "./useReviewVersion";
+import { useTriggerEffect } from "./useTriggerEffect";
 
 /**
  * Keeps `reviewPeaks` in the store for the version a review link plays: loaded
@@ -26,7 +27,6 @@ export function useReviewPeaks(version: ReviewVersion | null): void {
   // The strip never shows another version's or another share's columns. A
   // version already held goes straight to its own columns, before paint, so the
   // strip does not flash a flat line first.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the key is the trigger
   useLayoutEffect(() => {
     useDawStore
       .getState()
@@ -37,8 +37,7 @@ export function useReviewPeaks(version: ReviewVersion | null): void {
 
   // Re-runs with each version poll (`version` is a fresh object per read), so an
   // empty answer is asked again on the next poll, not in a loop.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `version` only re-triggers the retry
-  useEffect(() => {
+  useTriggerEffect(() => {
     const { setReviewPeaks } = useDawStore.getState();
     if (!token || !versionId || !canPlay) {
       setReviewPeaks([]);

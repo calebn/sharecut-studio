@@ -1,7 +1,7 @@
-import { useEffect } from "react";
 import { warmPendingPreview } from "../audio/pendingPreview";
 import { useDawStore } from "../state/dawStore";
 import { isPipelineSlotBusy } from "../utils/pipeline";
+import { useTriggerEffect } from "./useTriggerEffect";
 
 /** Quiet time after the last mix change before the host measures it. */
 export const PENDING_MIX_WARM_DEBOUNCE_MS = 3000;
@@ -32,8 +32,7 @@ export function usePendingMixWarm(enabled: boolean): void {
       isPipelineSlotBusy(s.activityJob),
   );
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the mix inputs are the triggers
-  useEffect(() => {
+  useTriggerEffect(() => {
     if (!enabled || !hasPending || busy || !projectPath) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;

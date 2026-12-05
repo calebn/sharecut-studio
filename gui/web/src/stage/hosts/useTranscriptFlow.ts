@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { exportTranscript, type TranscriptFormat } from "../../api";
+import { useTriggerEffect } from "../../hooks/useTriggerEffect";
 import {
   TRANSCRIPT_DEFAULTS,
   type TranscriptCopyState,
@@ -85,8 +86,7 @@ export function useTranscriptFlow(args: {
     [],
   );
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `revision` and `reloads` only restart the fetch.
-  useEffect(() => {
+  useTriggerEffect(() => {
     if (!enabled || !projectPath) return;
     if (!hasTranscript) {
       setPreview({ kind: "none" });
