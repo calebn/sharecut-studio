@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   type Box,
-  cornerObstacles,
-  floatingCorner,
+  coachObstacleElements,
+  coachObstacles,
   placeTrimHint,
   visibleLanes,
 } from "./trimHintPlace";
@@ -293,7 +293,7 @@ describe("visibleLanes", () => {
   });
 });
 
-describe("floatingCorner and cornerObstacles", () => {
+describe("coach tip obstacles", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     document.body.innerHTML = "";
@@ -308,28 +308,32 @@ describe("floatingCorner and cornerObstacles", () => {
 
   it("finds the phone lanes' corner", () => {
     document.body.innerHTML = `<div class="phone-edit-lanes"><div class="edit-corner" id="c"></div><div><div id="clip"></div></div></div>`;
-    expect(floatingCorner(document.getElementById("clip")!)?.id).toBe("c");
+    expect(coachObstacleElements(document.getElementById("clip")!)[0]?.id).toBe(
+      "c",
+    );
   });
 
   it("finds the desktop timeline column's corner", () => {
     document.body.innerHTML = `<div class="edit-timeline-col"><div class="edit-corner" id="c"></div><div id="clip"></div></div>`;
-    expect(floatingCorner(document.getElementById("clip")!)?.id).toBe("c");
+    expect(coachObstacleElements(document.getElementById("clip")!)[0]?.id).toBe(
+      "c",
+    );
   });
 
   it("ignores a corner inside a tools sheet", () => {
     document.body.innerHTML = `<div class="phone-edit-lanes"><div class="tools-sheet"><div class="edit-corner"></div></div><div id="clip"></div></div>`;
-    expect(floatingCorner(document.getElementById("clip")!)).toBeNull();
+    expect(coachObstacleElements(document.getElementById("clip")!)).toEqual([]);
   });
 
   it("is null for a clip outside any lanes surface", () => {
     document.body.innerHTML = `<div class="edit-corner"></div><div id="clip"></div>`;
-    expect(floatingCorner(document.getElementById("clip")!)).toBeNull();
+    expect(coachObstacleElements(document.getElementById("clip")!)).toEqual([]);
   });
 
   it("gives the corner's whole rect as one obstacle", () => {
     document.body.innerHTML = `<div class="phone-edit-lanes"><div class="edit-corner"></div><div id="clip"></div></div>`;
     mockRects(rectOf(10, 20, 110, 70));
-    expect(cornerObstacles(document.getElementById("clip")!)).toEqual([
+    expect(coachObstacles(document.getElementById("clip")!)).toEqual([
       { left: 10, top: 20, right: 110, bottom: 70 },
     ]);
   });
@@ -337,11 +341,41 @@ describe("floatingCorner and cornerObstacles", () => {
   it("drops a corner with no area, as a folded frame hides it", () => {
     document.body.innerHTML = `<div class="phone-edit-lanes"><div class="edit-corner"></div><div id="clip"></div></div>`;
     mockRects(rectOf(0, 0, 0, 0));
-    expect(cornerObstacles(document.getElementById("clip")!)).toEqual([]);
+    expect(coachObstacles(document.getElementById("clip")!)).toEqual([]);
+  });
+
+  it("finds the same workspace's floating bar and both selected trim handles, not a different clip's hidden handles", () => {
+    document.body.innerHTML = `
+      <div class="edit-workspace">
+        <div class="edit-timeline-col">
+          <div class="timeline-scroll">
+            <div class="clip-block selected" id="clip">
+              <button class="trim-handle in" id="start"></button>
+              <button class="trim-handle out" id="end"></button>
+            </div>
+            <div class="clip-block"><button class="trim-handle"></button></div>
+          </div>
+          <div class="edit-corner" id="corner"></div>
+        </div>
+        <div class="sys-actions--floating" id="bar"></div>
+      </div>
+      <div class="edit-workspace"><div class="sys-actions--floating"></div></div>
+    `;
+    expect(
+      coachObstacleElements(document.getElementById("clip")!).map(
+        (el) => el.id,
+      ),
+    ).toEqual(["corner", "bar", "start", "end"]);
+  });
+
+  it("ignores positioned chrome that is not shown", () => {
+    document.body.innerHTML = `<div class="phone-edit-lanes"><div class="edit-corner" style="visibility:hidden"></div><div id="clip"></div></div>`;
+    mockRects(rectOf(10, 20, 110, 70));
+    expect(coachObstacles(document.getElementById("clip")!)).toEqual([]);
   });
 
   it("is empty when there is no corner", () => {
     document.body.innerHTML = `<div id="clip"></div>`;
-    expect(cornerObstacles(document.getElementById("clip")!)).toEqual([]);
+    expect(coachObstacles(document.getElementById("clip")!)).toEqual([]);
   });
 });

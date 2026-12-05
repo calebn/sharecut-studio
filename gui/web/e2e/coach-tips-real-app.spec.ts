@@ -1,3 +1,4 @@
+import { writeFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
 import { withShareableProject } from "./shareableProject";
 import { armRange, openProject, phone, reloadProject } from "./stageNav";
@@ -27,6 +28,31 @@ async function shot(page: Page, name: string) {
   if (!shotDir) return;
   await settled(page);
   await page.screenshot({ path: `${shotDir}/${name}.png` });
+  if (name.startsWith("trim-tip")) {
+    const rects = await page.evaluate(() => {
+      const shown = (selector: string) =>
+        [...document.querySelectorAll(selector)]
+          .filter((el) => getComputedStyle(el).visibility !== "hidden")
+          .map((el) => {
+            const r = el.getBoundingClientRect();
+            return {
+              element: el.className,
+              x: r.x,
+              y: r.y,
+              width: r.width,
+              height: r.height,
+            };
+          })
+          .filter((r) => r.width > 0 && r.height > 0);
+      return {
+        tip: shown(".sys-coach-tip"),
+        controls: shown(
+          ".clip-block.selected .trim-handle, .edit-corner, .sys-actions--floating",
+        ),
+      };
+    });
+    await writeFile(`${shotDir}/${name}.json`, JSON.stringify(rects));
+  }
 }
 
 const tip = (page: Page, text: string) =>
@@ -379,19 +405,18 @@ async function expectTipUsable(
     [tb, close] as const,
   );
   expect(onTop).toBe(true);
-  const handle = await page
-    .locator(".clip-block.selected .trim-handle.in")
-    .first()
-    .boundingBox();
-  if (handle) expect(overlaps(tb, handle)).toBe(false);
-  for (const corner of await page
+  for (const control of await page
     .locator(
-      ".phone-edit-lanes > .edit-corner, .edit-timeline-col > .edit-corner",
+      ".clip-block.selected .trim-handle, .phone-edit-lanes > .edit-corner, .edit-timeline-col > .edit-corner, .sys-actions--floating",
     )
     .all()) {
-    const cb = await corner.boundingBox();
+    if (!(await control.isVisible())) continue;
+    const cb = await control.boundingBox();
     if (cb && cb.width > 0 && cb.height > 0)
-      expect(overlaps(tb, cb), "tip over the Edit corner").toBe(false);
+      expect(
+        overlaps(tb, cb),
+        `tip over ${await control.getAttribute("class")}`,
+      ).toBe(false);
   }
   expect(
     await page.evaluate(
@@ -431,6 +456,7 @@ async function trimTipRoundTrip(
     await phone.showTimeline(page);
     if (root !== 16) await setRoot(page, root);
     const clip = await tapClip(page, which);
+    await settled(page);
     const t = await expectTipUsable(page, { width, height }, root);
     await shot(page, `trim-tip-${width}x${height}-r${root}-${which}`);
     await page.touchscreen.tap(width / 2, height - 8);
@@ -451,6 +477,7 @@ test.describe("trim tip", () => {
     [390, 844, 16],
     [360, 780, 16],
     [820, 1180, 16],
+    [1180, 820, 16],
     [844, 390, 16],
     [390, 844, 32],
     [360, 780, 32],
@@ -541,6 +568,124 @@ test.describe("trim tip on a narrow clip", () => {
         });
       });
     });
+  }
+});
+
+test.describe("trim tip near controls at 200% text", () => {
+  test.use({ hasTouch: true, isMobile: true, reducedMotion: "reduce" });
+
+  test("the tip does not spend its cue on a narrow clip whose end handle fills the only spot", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await withShareableProject(async (projectPath) => {
+      await openProject(page, projectPath);
+      await buildFixture(page, projectPath, "e2e-trim-tip");
+      await reloadProject(page);
+      await phone.showTimeline(page);
+      await setRoot(page, 32);
+      await setZoom(page, 0);
+      const narrow = page
+        .locator(
+          `.lane-row[data-track-id="${TRACK}"] [data-testid="timeline-clip"]`,
+        )
+        .first();
+      const id = (await narrow.getAttribute("data-clip-id"))!;
+      await tapClipById(page, id);
+      await settled(page);
+      const handle = narrow.locator(".trim-handle.out");
+      await expect(handle).toBeVisible();
+      await expect(tip(page, TRIM_TIP)).toHaveCount(0);
+      expect(await seen(page, "trim")).toBeNull();
+      expect(
+        await handle.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          return (
+            document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) ===
+            el
+          );
+        }),
+      ).toBe(true);
+      await shot(page, "trim-tip-narrow-320x640-r32-clear-handle");
+      // A wider viewport has room, so the next distinct clip still teaches Trim.
+      await page.setViewportSize({ width: 390, height: 844 });
+      await settled(page);
+      await tapClip(page, "last");
+      await expectTipUsable(page, { width: 390, height: 844 }, 32);
+      await shot(page, "trim-tip-narrow-later-safe-spot");
+    });
+  });
+
+  test("a tablet's floating Selection actions remain reachable at 200% text", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 820, height: 1180 });
+    await withShareableProject(async (projectPath) => {
+      await openProject(page, projectPath);
+      await phone.showTimeline(page);
+      await setRoot(page, 32);
+      await settled(page);
+      await tapClip(page, "last");
+      await settled(page);
+      const bar = page.locator(".sys-actions--floating");
+      await expect(bar).toBeVisible();
+      const t = tip(page, TRIM_TIP);
+      if (await t.isVisible()) {
+        await expectTipUsable(page, { width: 820, height: 1180 }, 32);
+      } else {
+        expect(await seen(page, "trim")).toBeNull();
+      }
+      for (const button of await bar.getByRole("button").all()) {
+        if (!(await button.isVisible())) continue;
+        const box = (await button.boundingBox())!;
+        expect(
+          await page.evaluate(
+            ([x, y]) =>
+              !document.elementFromPoint(x, y)?.closest(".sys-coach-tip"),
+            [box.x + box.width / 2, box.y + box.height / 2],
+          ),
+        ).toBe(true);
+      }
+      await shot(page, "trim-tip-tablet-r32-clear-actions");
+    });
+  });
+});
+
+test("trim tip clears the moved floating controls on a tablet height change", async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    viewport: { width: 820, height: 1180 },
+    hasTouch: true,
+    isMobile: true,
+    reducedMotion: "reduce",
+  });
+  try {
+    const page = await context.newPage();
+    await withShareableProject(async (projectPath) => {
+      await openProject(page, projectPath);
+      await phone.showTimeline(page);
+      await tapClip(page, "first");
+      await settled(page);
+      const t = await expectTipUsable(page, { width: 820, height: 1180 });
+      const corner = page.locator(".edit-timeline-col > .edit-corner");
+      const before = (await corner.boundingBox())!;
+      await shot(page, "trim-tip-tablet-corner-before");
+      await page.setViewportSize({ width: 820, height: 1000 });
+      await settled(page);
+      const after = (await corner.boundingBox())!;
+      expect(after.width).toBe(before.width);
+      expect(after.height).toBe(before.height);
+      expect(after.y).not.toBe(before.y);
+      if (await t.isVisible()) {
+        await expectTipUsable(page, { width: 820, height: 1000 });
+      } else {
+        expect(await seen(page, "trim")).toBeNull();
+      }
+      await shot(page, "trim-tip-tablet-corner-moved");
+    });
+  } finally {
+    await context.close();
   }
 });
 

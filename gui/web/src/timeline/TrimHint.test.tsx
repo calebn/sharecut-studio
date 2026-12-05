@@ -22,16 +22,23 @@ const boxes = {
   scrollerWidth: 400,
   scrollerHeight: 700,
   corner: rect(0, 0, 0, 0),
+  bar: rect(0, 0, 0, 0),
+  inHandle: rect(0, 0, 0, 0),
+  outHandle: rect(0, 0, 0, 0),
 };
 
 function Harness({
   onRelease,
   withCorner,
+  withBar,
+  withTrimHandles,
   point,
   marker = false,
 }: {
   onRelease?: () => void;
   withCorner?: boolean;
+  withBar?: boolean;
+  withTrimHandles?: boolean;
   point?: { x: number; y: number };
   marker?: boolean;
 }) {
@@ -44,15 +51,31 @@ function Harness({
   };
   return (
     <main>
-      <div className="phone-edit-lanes">
+      <div className="phone-edit-lanes edit-workspace">
         {withCorner ? <div className="edit-corner" /> : null}
+        {withBar ? <div className="sys-actions--floating" /> : null}
         <div className="timeline-scroll">
           {marker ? (
             <div className="marker-lane">
               <div ref={clip} className="clip-block" />
             </div>
           ) : (
-            <div ref={clip} className="clip-block" />
+            <div ref={clip} className="clip-block selected">
+              {withTrimHandles ? (
+                <>
+                  <button
+                    type="button"
+                    className="trim-handle in"
+                    aria-label="Trim start"
+                  />
+                  <button
+                    type="button"
+                    className="trim-handle out"
+                    aria-label="Trim end"
+                  />
+                </>
+              ) : null}
+            </div>
           )}
         </div>
       </div>
@@ -76,6 +99,9 @@ describe("TrimHint", () => {
       scrollerWidth: 400,
       scrollerHeight: 700,
       corner: rect(0, 0, 0, 0),
+      bar: rect(0, 0, 0, 0),
+      inHandle: rect(0, 0, 0, 0),
+      outHandle: rect(0, 0, 0, 0),
     });
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
       function (this: Element) {
@@ -83,8 +109,17 @@ describe("TrimHint", () => {
         if (this.classList.contains("clip-block")) return boxes.clip;
         if (this.classList.contains("marker-lane")) return rect(0, 0, 400, 42);
         if (this.classList.contains("edit-corner")) return boxes.corner;
-        if (this.classList.contains("sys-coach-tip"))
-          return rect(0, 0, 194, 52);
+        if (this.classList.contains("sys-actions--floating")) return boxes.bar;
+        if (this.classList.contains("trim-handle"))
+          return this.classList.contains("in")
+            ? boxes.inHandle
+            : boxes.outHandle;
+        if (this.classList.contains("sys-coach-tip")) {
+          const maxWidth = Number.parseFloat(
+            (this as HTMLElement).style.maxInlineSize,
+          );
+          return rect(0, 0, Math.max(82, Math.min(194, maxWidth || 194)), 52);
+        }
         return rect(0, 0, 0, 0);
       },
     );
@@ -167,6 +202,63 @@ describe("TrimHint", () => {
     expect(note().style.visibility).toBe("hidden");
     expect(onRelease).toHaveBeenCalled();
   });
+
+  it("goes below when the floating Selection actions would be covered", () => {
+    boxes.bar = rect(110, 240, 300, 296);
+    render(<Harness withBar />);
+    expect([note().style.left, note().style.top]).toEqual(["100px", "356px"]);
+  });
+
+  it("re-fits the wide tip between the real trim strips when the clip border narrows the available width", () => {
+    boxes.clip = rect(0, 20, 210, 80);
+    boxes.scrollerWidth = 210;
+    boxes.scrollerHeight = 100;
+    boxes.inHandle = rect(1, 21, 9, 80);
+    boxes.outHandle = rect(201, 21, 209, 80);
+    render(<Harness withTrimHandles />);
+    expect(note().style.visibility).not.toBe("hidden");
+    expect(note().style.left).toBe("9px");
+    expect(note().style.maxInlineSize).toBe("192px");
+  });
+
+  it("releases unseen if a re-fit would clip the note or dismiss control", () => {
+    boxes.clip = rect(0, 20, 210, 80);
+    boxes.scrollerWidth = 210;
+    boxes.scrollerHeight = 100;
+    boxes.inHandle = rect(1, 21, 9, 80);
+    boxes.outHandle = rect(201, 21, 209, 80);
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(300);
+    const onRelease = vi.fn();
+    render(<Harness withTrimHandles onRelease={onRelease} />);
+    expect(note().style.visibility).toBe("hidden");
+    expect(onRelease).toHaveBeenCalled();
+  });
+
+  it("releases unseen rather than covering the entire end trim handle", () => {
+    boxes.clip = rect(100, 20, 136, 80);
+    boxes.scrollerHeight = 100;
+    boxes.inHandle = rect(100, 21, 108, 80);
+    boxes.outHandle = rect(127, 21, 135, 80);
+    const onRelease = vi.fn();
+    render(<Harness withTrimHandles onRelease={onRelease} />);
+    expect(note().style.visibility).toBe("hidden");
+    expect(onRelease).toHaveBeenCalled();
+  });
+
+  it.each([".edit-corner", ".sys-actions--floating"])(
+    "places again when %s moves without resizing",
+    async (selector) => {
+      const key = selector === ".edit-corner" ? "corner" : "bar";
+      boxes[key] = rect(110, 44, 300, 100);
+      render(<Harness withCorner withBar />);
+      expect(note().style.top).toBe("244px");
+      await act(async () => {
+        boxes[key] = rect(110, 240, 300, 296);
+        document.querySelector<HTMLElement>(selector)!.style.top = "240px";
+      });
+      expect(note().style.top).toBe("356px");
+    },
+  );
 
   it("is placed again when the corner is resized", () => {
     stubResizeObserver();

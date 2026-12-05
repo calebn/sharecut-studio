@@ -376,6 +376,9 @@ the Script body, the Script is not scrolled further for it, and lowering the
 sheet reveals the word. Undo and Redo stay in the App
 header, which the sheet never covers; the sheet carries no history controls.
 The saved-edit toast docks above the sheet's grip.
+Timeline coach tips stay clear of the actual selected trim handles, floating
+Selection actions, and Edit corner, even at large text. If no whole tip fits,
+it waits for another qualifying touch.
 The Inspector, Action dock's Inspect grip and BottomSheet drawer grabber share
 the same grip paint, with at least 3:1 contrast against their actual base or
 overlay surface in each theme. Forced colors keep the system ink visible;

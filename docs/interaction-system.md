@@ -339,6 +339,7 @@ evidence:
 - Undo tip trigger broadened from the first Cut to the first undoable edit (D-late-12, a default the owner can override)
 - #3554 trim tip: a fixed overlay at the clip's start, not a CoachTip around the anchor and with no arrow, because inside the clip it spilled under neighbours, was spent unseen when the start was scrolled off and overflowed at 200% text (D-late-18)
 - #4947 F1, owner approval cmsg_01JPrLKppEDPeYGwF77MLf6JLF25SYVP4zxPZmoM7TG2Pj: hold-to-choose tip on the first ambiguous tap
+- #4947 F8 follow-up to #5176: tablet action-bar overlap and large-text narrow-clip end-handle occlusion reproduced in real Chromium
 enforced-by:
 - gui/web/src/utils/coachTip.test.ts::holds the five lines the spec names
 - gui/web/src/timeline/hitRouting.test.ts::taps the winner on a release within the slop, while the pointer is live
@@ -356,6 +357,9 @@ enforced-by:
 - gui/web/src/timeline/trimHintPlace.test.ts::fits exactly against each edge of the view
 - gui/web/src/timeline/TrimHint.test.tsx::is placed again when the lanes scroll or the window resizes
 - gui/web/src/timeline/TrimHint.test.tsx::places a marker-lane chooser hint below the lane rather than hiding it
+- gui/web/src/timeline/TrimHint.test.tsx::releases unseen rather than covering the entire end trim handle
+- gui/web/e2e/coach-tips-real-app.spec.ts::a tablet's floating Selection actions remain reachable at 200% text
+- gui/web/e2e/coach-tips-real-app.spec.ts::trim tip clears the moved floating controls on a tablet height change
 - gui/web/e2e/coach-tips-real-app.spec.ts::selecting a clip shows the tip clear of its handle, a press clears it, it never returns
 -->
 
@@ -367,8 +371,8 @@ region's transient UI without adding a gesture listener.
 
 | Tip | Raised by | Shown at |
 | --- | --- | --- |
-| Drag the edges to trim | the first touch that selects an editable clip | drawn on the screen and portaled to `main`, not inside the clip: at the selected clip's start, above it, else below it, else over it past the handle, held inside the lanes' visible window and never over the floating Edit corner (no clear spot: unshown for that tap, shown on the next) |
-| Hold to choose between overlapping items | the first settled touch tap where the same resolver would open the chooser on a hold | beside the tap inside the visible lanes, clear of the tap point and Edit corner; the tap still selects or opens its ordinary target (no clear spot: unshown, not spent) |
+| Drag the edges to trim | the first touch that selects an editable clip | drawn on the screen and portaled to `main`, not inside the clip: at the selected clip's start, above it, else below it, else over it past the handle, held inside the lanes' visible window, clear of selected trim handles, the Edit corner and floating Selection actions (no clear spot: unshown for that tap, shown on the next) |
+| Hold to choose between overlapping items | the first settled touch tap where the same resolver would open the chooser on a hold | beside the tap inside the visible lanes, clear of the tap point, selected trim handles, Edit corner and floating Selection actions; the tap still selects or opens its ordinary target (no clear spot: unshown, not spent) |
 | Drag the handles to adjust | the first touch selection in the Script | beside the end grip, in the pane's text |
 | Two-finger tap to undo | the first toast that offers history Undo, on the phone shell only | at the header's inline end, below the stage's control bar, so no header control or the surface switch is covered |
 | Drag across a lane to select | the first press that arms the Select range toggle, on the tablet and desktop shells | over the toggle |
@@ -399,11 +403,15 @@ region's transient UI without adding a gesture listener.
    docked Range sheet over the corner, so the range tip is not raised there and
    is not spent. The Undo tip covers no control (`e2e-storybook/coach-tip.spec.ts`).
    The trim tip is drawn on the screen, outside the clip, so no lane or the
-   ruler hides it. It never lies over the start handle or the floating Edit corner
-   (on every shell, phone, tablet and desktop; it is placed again when the corner resizes, but not when the corner only moves, until the next scroll, resize or render) and wraps inside the
-   lanes' window at large text, but it can cover part of a neighbouring lane's
-   clip, and the window ignores the floating action bar and bottom sheets. It is
-   not raised, nor spent, when no spot shows all of it. Its close button hands
+   ruler hides it. Both timeline tips avoid the actual selected trim strips,
+   the floating Edit corner and the Selection actions bar, not just the clip's
+   nominal start edge. They are re-placed on lane or obstacle resize, scrolling,
+   window resize and placement-style changes of those controls. At large text
+   the trim tip can re-fit between its two handles if the first whole-tip
+   placement would cover one. It can cover part of a neighbouring lane's clip,
+   but never its selected trim handles. With no whole, clear spot the tip
+   releases without spending its cue. The window still does not account for
+   unrelated bottom sheets. Its close button hands
    focus back to the clip. The hold-to-choose tip shares the fixed timeline bubble
    and hands focus back to the tapped control on close. A press on the bubble
    stops there and never reaches the timeline.
