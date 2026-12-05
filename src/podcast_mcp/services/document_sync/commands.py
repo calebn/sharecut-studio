@@ -136,6 +136,10 @@ class TrustedCommandContext:
     """Origin facts that only a server-side command adapter may establish."""
 
     boundary_intent: CutIntent = CutIntent.PROGRAMMATIC
+    comment_id: str | None = None
+    reply_id: str | None = None
+    review_version_id: str | None = None
+    record_guest_receipt: bool = False
 
 
 PROGRAMMATIC_COMMAND = TrustedCommandContext()

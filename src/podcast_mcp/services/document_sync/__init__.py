@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.document_sync.host_submit import (
         host_command_result,
+        submit_guest_comment_command,
         submit_host_command_result,
         submit_host_document_command,
         submit_paste_segment,
@@ -65,7 +66,6 @@ if TYPE_CHECKING:
         dump_projection_in_place,
         dump_projection_locked,
         host_document_event,
-        notify_comments_changed,
         notify_document_changed,
     )
     from podcast_mcp.services.document_sync.snapshot_cache import file_certificate
@@ -111,11 +111,11 @@ __all__ = [
     "host_command_result",
     "host_document_event",
     "list_delta",
-    "notify_comments_changed",
     "notify_document_changed",
     "parse_document_command",
     "parse_view_projection",
     "submit_generic_document_command",
+    "submit_guest_comment_command",
     "submit_host_command_result",
     "submit_host_document_command",
     "submit_paste_segment",
@@ -164,11 +164,11 @@ _MODULE_BY_NAME = {
     "host_command_result": "host_submit",
     "host_document_event": "service",
     "list_delta": "projection_delta",
-    "notify_comments_changed": "service",
     "notify_document_changed": "service",
     "parse_document_command": "payloads",
     "parse_view_projection": "projection_types",
     "submit_generic_document_command": "generic",
+    "submit_guest_comment_command": "host_submit",
     "submit_host_command_result": "host_submit",
     "submit_host_document_command": "host_submit",
     "submit_paste_segment": "host_submit",

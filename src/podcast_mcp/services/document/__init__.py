@@ -39,10 +39,7 @@ if TYPE_CHECKING:
         ClipboardExtract,
         ClipboardResult,
     )
-    from podcast_mcp.services.document.comment import (
-        CommentService,
-        run_comment_mutation_with_file_revisions,
-    )
+    from podcast_mcp.services.document.comment import CommentService
     from podcast_mcp.services.document.comment_results import (
         CommentActionItemResult,
         CommentDeletedResult,
@@ -403,7 +400,6 @@ __all__ = [
     "report_segment_drift",
     "require_approval_room_tone",
     "require_room_tone_pools",
-    "run_comment_mutation_with_file_revisions",
     "save_segment",
     "score_golden_ear",
     "submit_kit_apply",
@@ -438,7 +434,6 @@ _MODULE_BY_NAME = {
     "CommentActionItemResult": "comment_results",
     "CommentDeletedResult": "comment_results",
     "CommentReplyResult": "comment_results",
-    "run_comment_mutation_with_file_revisions": "comment",
     "cross_process_bridge": "cross_process_sync",
     "cross_process_lease": "cross_process_sync",
     "drain_approval_warm": "approval_warm",

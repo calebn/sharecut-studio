@@ -9,13 +9,16 @@ from typing import TYPE_CHECKING, Any
 from podcast_mcp.models import EditMode
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync.commands import (
+    PROGRAMMATIC_COMMAND,
     ClientRole,
     DocumentCommand,
     DocumentCommandType,
+    TrustedCommandContext,
 )
+from podcast_mcp.services.document_sync.errors import DocumentConflictError
 from podcast_mcp.services.document_sync.payloads import validate_payload
 from podcast_mcp.services.document_sync.service import DocumentSyncService
-from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
 
 if TYPE_CHECKING:
     from podcast_mcp.services.document import SegmentInsertApplied, SegmentInsertPreview
@@ -76,6 +79,38 @@ def submit_host_command_result(
             include_snapshot=False,
         )
     )
+
+
+def submit_guest_comment_command(
+    ws: ProjectWorkspace,
+    share_id: str,
+    command_type: DocumentCommandType,
+    payload: dict[str, Any],
+    *,
+    trusted_context: TrustedCommandContext = PROGRAMMATIC_COMMAND,
+) -> Mapping[str, Any]:
+    """Submit a capability-checked guest comment command through the document dispatcher."""
+    validated = validate_payload(command_type, payload)
+    cmd = DocumentCommand(
+        type=command_type,
+        payload=validated,
+        client_id=f"guest:{share_id}",
+        role="guest",
+        client_seq=None,
+    )
+    try:
+        reply = DocumentSyncService(ws).submit(
+            cmd,
+            trusted_context=trusted_context,
+            include_snapshot=False,
+        )
+    except DocumentConflictError as exc:
+        if exc.code in ("comment_not_found", "action_item_not_found"):
+            raise CodedKeyError(str(exc), code=exc.code) from exc
+        if exc.code in ("track_not_found", "edit_not_found"):
+            raise CodedValueError(str(exc), code=exc.code) from exc
+        raise
+    return host_command_result(reply)
 
 
 def submit_paste_segment(

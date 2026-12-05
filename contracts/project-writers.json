@@ -37,12 +37,6 @@
       "reason": "Review flow writes the project without a document command"
     },
     {
-      "module": "services/collaboration/share.py",
-      "primitive": "CommentService.write",
-      "count": 3,
-      "reason": "Guest comment writes are gated by has_capability, a second permission check beside the dispatcher"
-    },
-    {
       "module": "services/document/analysis.py",
       "primitive": "ws.mutate",
       "count": 9,

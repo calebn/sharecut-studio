@@ -187,24 +187,96 @@ def test_a_reply_id_repeated_under_another_comment_makes_no_second_reply(share, 
     assert by_id[second].replies == []
 
 
-def test_a_repeat_tells_nobody_the_comments_changed(share, monkeypatch):
-    from podcast_mcp.services.collaboration import share as share_module
+def test_a_repeat_tells_nobody_the_comments_changed(share, minimal_project, monkeypatch):
+    from podcast_mcp.services.document_sync import DocumentSyncService
+    from podcast_mcp.services.session_sync import get_hub
 
     _, row, client = share
+    hub = get_hub()
+    real_publish = hub.publish
     told: list[str] = []
-    monkeypatch.setattr(
-        share_module, "notify_comments_changed", lambda *a, **k: told.append("changed")
-    )
+
+    def spy_publish(key: str, event: dict[str, object]) -> None:
+        cmd = event.get("command")
+        if isinstance(cmd, dict):
+            told.append(str(cmd.get("type")))
+        real_publish(key, event)
+
+    monkeypatch.setattr(hub, "publish", spy_publish)
     cid = _post(client, row["token"], comment_id=KEY).json()["comment"]["id"]
-    assert told == ["changed"]
+    assert told == ["AddComment"]
+    assert len(DocumentSyncService.open(minimal_project).store.commands_after(0)) == 1
     _post(client, row["token"], comment_id=KEY)
-    assert told == ["changed"]
+    assert told == ["AddComment"]
+    assert len(DocumentSyncService.open(minimal_project).store.commands_after(0)) == 1
     url = f"/api/review/{row['token']}/comments/{cid}/replies"
     reply = {"body": "Thanks", "author": "Ana", "reply_id": KEY}
     client.post(url, json=reply)
-    assert told == ["changed", "changed"]
+    assert told == ["AddComment", "AddReply"]
+    assert len(DocumentSyncService.open(minimal_project).store.commands_after(0)) == 2
     client.post(url, json=reply)
-    assert told == ["changed", "changed"]
+    assert told == ["AddComment", "AddReply"]
+    assert len(DocumentSyncService.open(minimal_project).store.commands_after(0)) == 2
+
+
+def test_concurrent_retries_create_one_comment_one_reply_and_one_journal_row_each(
+    share, minimal_project, monkeypatch
+):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from podcast_mcp.services.collaboration.share import share_add_comment, share_add_reply
+    from podcast_mcp.services.document_sync import DocumentSyncService
+    from podcast_mcp.services.session_sync import get_hub
+
+    _, row, _ = share
+    token = row["token"]
+    hub = get_hub()
+    real_publish = hub.publish
+    told: list[str] = []
+
+    def spy_publish(key: str, event: dict[str, object]) -> None:
+        cmd = event.get("command")
+        if isinstance(cmd, dict):
+            told.append(str(cmd.get("type")))
+        real_publish(key, event)
+
+    monkeypatch.setattr(hub, "publish", spy_publish)
+    barrier = Barrier(2)
+
+    def post_comment() -> dict[str, object]:
+        barrier.wait()
+        return share_add_comment(
+            token, body="Race note", author="Ana", timeline_start=2.0, comment_id=KEY
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        c1, c2 = list(pool.map(lambda _: post_comment(), range(2)))
+
+    assert c1["id"] == c2["id"] == f"g-{row['id']}-{KEY}"
+    assert len(_comments(minimal_project)) == 1
+    assert told == ["AddComment"]
+    assert [
+        r["type"] for r in DocumentSyncService.open(minimal_project).store.commands_after(0)
+    ] == ["AddComment"]
+
+    reply_barrier = Barrier(2)
+
+    def post_reply() -> dict[str, object]:
+        reply_barrier.wait()
+        return share_add_reply(
+            token, str(c1["id"]), body="Race reply", author="Ana", reply_id=OTHER_KEY
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        r1, r2 = list(pool.map(lambda _: post_reply(), range(2)))
+
+    assert r1["reply"]["id"] == r2["reply"]["id"] == f"g-{row['id']}-{OTHER_KEY}"
+    assert len(_comments(minimal_project)[0].replies) == 1
+    assert told == ["AddComment", "AddReply"]
+    assert [
+        r["type"] for r in DocumentSyncService.open(minimal_project).store.commands_after(0)
+    ] == ["AddComment", "AddReply"]
 
 
 def test_a_bad_reply_id_is_refused(share):

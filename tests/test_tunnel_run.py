@@ -327,14 +327,10 @@ def test_notify_after_mutation_decorator(tmp_path: Path):
 
 
 def test_notify_document_changed_oserror(tmp_path: Path):
-    from podcast_mcp.services.document_sync.service import (
-        notify_comments_changed,
-        notify_document_changed,
-    )
+    from podcast_mcp.services.document_sync.service import notify_document_changed
 
     missing = tmp_path / "nope.project.json"
     notify_document_changed(missing)  # best-effort; must not raise
-    notify_comments_changed(missing)
 
 
 def test_run_tunnel_sync_wires_config(tmp_path: Path):

@@ -25,7 +25,6 @@ from podcast_mcp.services.collaboration.share import (
     share_set_action_done,
 )
 from podcast_mcp.services.document import CommentService
-from podcast_mcp.services.document.comment import run_comment_mutation_with_file_revisions
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.util.coded_error import CodedPermissionError
 from podcast_mcp.util.proxy_paths import RELAYED_REQUEST_HEADER
@@ -48,7 +47,9 @@ def seeded(minimal_project: Path) -> tuple[Path, str, str]:
     return minimal_project, comment.id, comment.action_items[0].id
 
 
-def _shared(project: Path, sample_wav: Path, capabilities: list[str] | None = None) -> str:
+def _shared_row(
+    project: Path, sample_wav: Path, capabilities: list[str] | None = None
+) -> dict[str, object]:
     proj = load_project(project)
     art = Path(proj.workspace_dir) / "artifacts"
     art.mkdir(parents=True, exist_ok=True)
@@ -57,11 +58,13 @@ def _shared(project: Path, sample_wav: Path, capabilities: list[str] | None = No
     ws = ProjectWorkspace.open(project)
     with write_grant(WriteGrantKind.DISPATCHER):
         version = ReviewService(ws).publish(label="v1")
-        token = ShareService(ws).create(review_version_id=version["id"], capabilities=capabilities)[
-            "token"
-        ]
+        row = ShareService(ws).create(review_version_id=version["id"], capabilities=capabilities)
     reset_write_counts_for_tests()
-    return token
+    return row
+
+
+def _shared(project: Path, sample_wav: Path, capabilities: list[str] | None = None) -> str:
+    return str(_shared_row(project, sample_wav, capabilities=capabilities)["token"])
 
 
 def _seed_on_share(token: str) -> tuple[str, str]:
@@ -206,42 +209,96 @@ def test_host_deletes(client: TestClient, seeded) -> None:
 
 
 def test_guest_adds_a_comment(minimal_project: Path, sample_wav: Path) -> None:
-    token = _shared(minimal_project, sample_wav)
+    row = _shared_row(minimal_project, sample_wav)
 
-    result = share_add_comment(token, body="b", author="g", timeline_start=1.0)
+    result = share_add_comment(str(row["token"]), body="b", author="g", timeline_start=1.0)
 
     assert result["body"] == "b"
-    assert write_counts() == {"legacy_comment": 1}
+    _only_dispatcher_and_journaled(
+        minimal_project, "AddComment", client_id=f"guest:{row['id']}", role="guest"
+    )
 
 
 def test_guest_replies(minimal_project: Path, sample_wav: Path) -> None:
-    token = _shared(minimal_project, sample_wav)
-    cid, _ = _seed_on_share(token)
+    row = _shared_row(minimal_project, sample_wav)
+    cid, _ = _seed_on_share(str(row["token"]))
 
-    share_add_reply(token, cid, body="r", author="g")
+    share_add_reply(str(row["token"]), cid, body="r", author="g")
 
-    assert write_counts() == {"legacy_comment": 1}
+    _only_dispatcher_and_journaled(
+        minimal_project, "AddReply", client_id=f"guest:{row['id']}", role="guest"
+    )
 
 
 def test_guest_marks_an_action_done(minimal_project: Path, sample_wav: Path) -> None:
-    token = _shared(minimal_project, sample_wav)
-    cid, aid = _seed_on_share(token)
+    row = _shared_row(minimal_project, sample_wav)
+    cid, aid = _seed_on_share(str(row["token"]))
 
-    share_set_action_done(token, cid, aid, done=True)
+    share_set_action_done(str(row["token"]), cid, aid, done=True)
 
-    assert write_counts() == {"legacy_comment": 1}
-
-
-def test_the_helper_takes_the_grant_and_returns_file_revisions(minimal_project: Path) -> None:
-    ws = ProjectWorkspace.open(minimal_project)
-
-    comment, revisions = run_comment_mutation_with_file_revisions(
-        ws, lambda: CommentService(ws).add(body="b", author="a", timeline_start=1.0)
+    _only_dispatcher_and_journaled(
+        minimal_project, "SetActionDone", client_id=f"guest:{row['id']}", role="guest"
     )
 
-    assert comment.body == "b"
-    assert len(revisions) == 3
-    assert write_counts() == {"legacy_comment": 1}
+
+def test_legacy_comment_grant_is_removed() -> None:
+    assert not hasattr(WriteGrantKind, "LEGACY_COMMENT")
+
+
+def test_partial_capability_guest_share_comments_through_dispatcher(
+    minimal_project: Path, sample_wav: Path
+) -> None:
+    row = _shared_row(minimal_project, sample_wav, capabilities=["play", "comment"])
+
+    result = share_add_comment(str(row["token"]), body="partial", author="g", timeline_start=1.0)
+
+    assert result["body"] == "partial"
+    _only_dispatcher_and_journaled(
+        minimal_project, "AddComment", client_id=f"guest:{row['id']}", role="guest"
+    )
+
+
+def test_guest_comment_http_errors_keep_400_and_404_status_codes(
+    client: TestClient, minimal_project: Path, sample_wav: Path
+) -> None:
+    token = _shared(minimal_project, sample_wav)
+    cid, _ = _seed_on_share(token)
+
+    bad_track = client.post(
+        f"/api/review/{token}/comments",
+        json={"body": "b", "author": "g", "timeline_start": 1.0, "track_ids": ["missing-track"]},
+    )
+    assert bad_track.status_code == 400
+    assert bad_track.headers["X-Sharecut-Error-Code"] == "track_not_found"
+
+    bad_edit = client.post(
+        f"/api/review/{token}/comments",
+        json={
+            "body": "b",
+            "author": "g",
+            "timeline_start": 1.0,
+            "edit_decision_id": "missing-edit",
+        },
+    )
+    assert bad_edit.status_code == 400
+    assert bad_edit.headers["X-Sharecut-Error-Code"] == "edit_not_found"
+
+    missing_comment = client.post(
+        f"/api/review/{token}/comments/missing-comment/replies",
+        json={"body": "r", "author": "g"},
+    )
+    assert missing_comment.status_code == 404
+    assert missing_comment.headers["X-Sharecut-Error-Code"] == "comment_not_found"
+
+    missing_action = client.post(
+        f"/api/review/{token}/comments/{cid}/actions/missing-action/done",
+        json={"done": True, "by": "g"},
+    )
+    assert missing_action.status_code == 404
+    assert missing_action.headers["X-Sharecut-Error-Code"] == "action_item_not_found"
+
+    assert write_counts() == {}
+    assert DocumentSyncService(ProjectWorkspace.open(minimal_project)).store.commands_after(0) == []
 
 
 def test_a_direct_service_mutation_without_a_grant_still_raises(minimal_project: Path) -> None:

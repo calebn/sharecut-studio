@@ -2147,8 +2147,21 @@ def test_comments_http_authz_loopback_ok(minimal_project):
     assert event["snapshot"]["project"]["history"]["groups"] == []
 
 
+def _run_with_file_revisions(ws: ProjectWorkspace, mutate):
+    from podcast_mcp.project.store import WriteGrantKind, write_grant
+
+    with write_grant(WriteGrantKind.DISPATCHER), ws.transaction():
+        before = ws.loaded_file_revision
+        result = mutate()
+        after = ws.loaded_file_revision
+        try:
+            after_ctime_ns = ws.path.stat().st_ctime_ns
+        except OSError:
+            after_ctime_ns = None
+    return result, (before, after, after_ctime_ns)
+
+
 def test_external_mutate_rows_advance_server_seq_in_order(minimal_project):
-    from podcast_mcp.services.document_sync.service import notify_comments_changed
     from podcast_mcp.services.document_sync.service import (
         notify_document_changed as notify_shell_changed,
     )
@@ -2157,7 +2170,9 @@ def test_external_mutate_rows_advance_server_seq_in_order(minimal_project):
     first = svc.submit(_comment("first"))
     assert first["server_seq"] == 1
 
-    notify_comments_changed(minimal_project)
+    DocumentSyncService.open(minimal_project).publish_document_changed(
+        projection="comments", role="viewer"
+    )
     notify_shell_changed(minimal_project)
 
     svc2 = DocumentSyncService.open(minimal_project)
@@ -2183,23 +2198,21 @@ def test_external_mutate_comments_event_carries_comments_at_the_new_seq(
     import asyncio
 
     from podcast_mcp.services.document import CommentService
-    from podcast_mcp.services.document.comment import run_comment_mutation_with_file_revisions
-    from podcast_mcp.services.document_sync.service import (
-        document_hub_key,
-        notify_comments_changed,
-    )
+    from podcast_mcp.services.document_sync.service import document_hub_key
 
     ws = ProjectWorkspace.open(minimal_project)
     key = document_hub_key(ws.project)
     loop = asyncio.new_event_loop()
     queue = get_hub().subscribe(key, loop)
     try:
-        _, file_revisions = run_comment_mutation_with_file_revisions(
+        _, file_revisions = _run_with_file_revisions(
             ws,
             lambda: CommentService(ws).add(body="hi", author="viewer", timeline_start=1.0),
         )
         with _hub_delivery_fence(loop, monkeypatch) as delivered:
-            notify_comments_changed(minimal_project, file_revisions=file_revisions)
+            DocumentSyncService.open(minimal_project).publish_document_changed(
+                projection="comments", role="viewer", file_revisions=file_revisions
+            )
             delivered()
         event = queue.get_nowait()
         assert event["server_seq"] == 1
@@ -2224,10 +2237,9 @@ def test_comment_external_mutate_omits_file_before_after_intervening_project_wri
     minimal_project,
 ):
     from podcast_mcp.services.document import CommentService
-    from podcast_mcp.services.document.comment import run_comment_mutation_with_file_revisions
 
     ws = ProjectWorkspace.open(minimal_project)
-    _, file_revisions = run_comment_mutation_with_file_revisions(
+    _, file_revisions = _run_with_file_revisions(
         ws,
         lambda: CommentService(ws).add(body="first", author="viewer", timeline_start=1.0),
     )
@@ -2252,10 +2264,9 @@ def test_comment_external_mutate_omits_file_before_after_preserved_mtime_write(m
     import os
 
     from podcast_mcp.services.document import CommentService
-    from podcast_mcp.services.document.comment import run_comment_mutation_with_file_revisions
 
     ws = ProjectWorkspace.open(minimal_project)
-    _, file_revisions = run_comment_mutation_with_file_revisions(
+    _, file_revisions = _run_with_file_revisions(
         ws,
         lambda: CommentService(ws).add(body="first", author="viewer", timeline_start=1.0),
     )
@@ -2309,7 +2320,6 @@ def test_notify_swallows_a_busy_journal_and_a_lock_timeout(minimal_project, capl
         DocumentSyncService as _Svc,
     )
     from podcast_mcp.services.document_sync.service import (
-        notify_comments_changed,
         notify_document_changed,
     )
 
@@ -2326,20 +2336,17 @@ def test_notify_swallows_a_busy_journal_and_a_lock_timeout(minimal_project, capl
     assert _journal(svc) == []
 
     with patch.object(_Svc, "publish_document_changed", side_effect=Timeout("lock")):
-        notify_comments_changed(minimal_project)
+        notify_document_changed(minimal_project)
 
 
 @pytest.mark.parametrize("exc", [ValueError("bad project"), RuntimeError("journal invariant")])
 def test_notify_swallows_any_journal_failure(minimal_project, caplog, exc):
-    from podcast_mcp.services.document_sync.service import (
-        notify_comments_changed,
-        notify_document_changed,
-    )
+    from podcast_mcp.services.document_sync.service import notify_document_changed
 
     with patch.object(DocumentSyncService, "publish_document_changed", side_effect=exc):
         with caplog.at_level(logging.WARNING):
             notify_document_changed(minimal_project)
-            notify_comments_changed(minimal_project, role="guest")
+            notify_document_changed(minimal_project, role="guest")
     assert caplog.text.count("Could not journal ExternalMutate") == 2
 
 

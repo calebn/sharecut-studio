@@ -359,7 +359,7 @@ def test_share_object_store_warning_and_daw_meta(
     assert share_hard_expired({"expires_at": naive}) is True
 
 
-def test_share_comment_journals_a_guest_external_mutate(
+def test_share_comment_journals_a_guest_add_comment(
     minimal_project, sample_wav, tmp_workspace, monkeypatch
 ):
     from podcast_mcp.services.document_sync.service import document_db_path
@@ -382,6 +382,8 @@ def test_share_comment_journals_a_guest_external_mutate(
         store.close()
     assert rows
     last = rows[-1]
-    assert last["type"] == "ExternalMutate"
+    assert last["type"] == "AddComment"
     assert last["role"] == "guest"
-    assert last["payload"] == {"projection": "comments"}
+    assert last["client_id"] == f"guest:{share['id']}"
+    assert last["payload"]["body"] == "hello"
+    assert last["payload"]["author"] == "guest"

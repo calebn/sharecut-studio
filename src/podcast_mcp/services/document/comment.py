@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import builtins
-from collections.abc import Callable
-from typing import TypeVar
 
 from podcast_mcp.edits.comments import (
     add_action_item,
@@ -18,7 +16,6 @@ from podcast_mcp.edits.comments import (
     update_comment,
 )
 from podcast_mcp.models.episode import RangeInterval, TimelineComment
-from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.comment_results import (
     CommentActionItemResult,
@@ -26,24 +23,6 @@ from podcast_mcp.services.document.comment_results import (
     CommentReplyResult,
 )
 from podcast_mcp.util.coded_error import CodedKeyError
-from podcast_mcp.util.project_state import FileRevision
-
-T = TypeVar("T")
-
-
-def run_comment_mutation_with_file_revisions(
-    ws: ProjectWorkspace,
-    mutate: Callable[[], T],
-) -> tuple[T, tuple[FileRevision | None, FileRevision | None, int | None]]:
-    with write_grant(WriteGrantKind.LEGACY_COMMENT), ws.transaction():
-        before = ws.loaded_file_revision
-        result = mutate()
-        after = ws.loaded_file_revision
-        try:
-            after_ctime_ns = ws.path.stat().st_ctime_ns
-        except OSError:
-            after_ctime_ns = None
-    return result, (before, after, after_ctime_ns)
 
 
 class CommentService:

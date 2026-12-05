@@ -26,12 +26,17 @@ from podcast_mcp.edits.edit_log import RestoreResult
 from podcast_mcp.edits.range_target import RangeChangedError
 from podcast_mcp.edits.transcript_correct import TranscriptTextChangedError
 from podcast_mcp.edits.transcript_timing import TranscriptTimingChangedError
-from podcast_mcp.models import EpisodeProject, SavedDocumentCommand
+from podcast_mcp.models import EpisodeProject, SavedDocumentCommand, TimelineComment
 from podcast_mcp.models.history import StepOwners
 from podcast_mcp.project.history import StaleHistoryError
 from podcast_mcp.project.store import WriteGrantKind, commit_landed, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import HISTORY_RERENDER_ERRORS, HistoryListResult, HistoryService
+from podcast_mcp.services.document import (
+    HISTORY_RERENDER_ERRORS,
+    CommentReplyResult,
+    HistoryListResult,
+    HistoryService,
+)
 from podcast_mcp.services.document_sync.commands import (
     PROGRAMMATIC_COMMAND,
     ClientRole,
@@ -78,7 +83,7 @@ from podcast_mcp.services.session_sync import (
     session_dir_for_workspace,
     store_workspace,
 )
-from podcast_mcp.util.coded_error import CodedError, CodedPermissionError
+from podcast_mcp.util.coded_error import CodedError, CodedPermissionError, CodedValueError
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.project_state import (
     REQUEST_RENDER_LOCK_TIMEOUT_SEC,
@@ -257,6 +262,61 @@ def existing_document_command(store: SyncStore, command: DocumentCommand) -> dic
     return row
 
 
+def _attach_guest_comment_context(
+    command_type: str,
+    payload: dict[str, Any],
+    trusted_context: TrustedCommandContext,
+) -> None:
+    if command_type == "AddComment":
+        if trusted_context.comment_id is not None:
+            payload["_comment_id"] = trusted_context.comment_id
+        if trusted_context.review_version_id is not None:
+            payload["_review_version_id"] = trusted_context.review_version_id
+        if trusted_context.record_guest_receipt:
+            payload["_record_guest_receipt"] = True
+    elif command_type == "AddReply":
+        if trusted_context.reply_id is not None:
+            payload["_reply_id"] = trusted_context.reply_id
+        if trusted_context.record_guest_receipt:
+            payload["_record_guest_receipt"] = True
+
+
+def _guest_comment_repeat(
+    project: EpisodeProject,
+    command: DocumentCommand,
+    trusted_context: TrustedCommandContext,
+) -> TimelineComment | CommentReplyResult | None:
+    """Resolve an idempotent guest comment/reply retry under the project lock.
+
+    Returns the existing comment/reply when the same author repeats an active retry key,
+    raises ``comment_exists`` when another author/parent collides or when a receipt shows
+    the key was already posted and later deleted/undone, and returns ``None`` for a new post.
+    """
+    if command.type == "AddComment" and trusted_context.comment_id is not None:
+        stored_id = trusted_context.comment_id
+        prior = next((c for c in project.comments if c.id == stored_id), None)
+        if prior is not None:
+            if prior.author != command.payload["author"]:
+                raise CodedValueError("comment id already exists", code="comment_exists")
+            return prior
+        if f"comment:{stored_id}" in project.document_sync.guest_post_receipts:
+            raise CodedValueError("This comment was already posted", code="comment_exists")
+    elif command.type == "AddReply" and trusted_context.reply_id is not None:
+        stored_id = trusted_context.reply_id
+        comment_id = command.payload["comment_id"]
+        who = command.payload["author"]
+        for parent in project.comments:
+            prior_reply = next((r for r in parent.replies if r.id == stored_id), None)
+            if prior_reply is None:
+                continue
+            if prior_reply.author != who or parent.id != comment_id:
+                raise CodedValueError("reply id already exists", code="comment_exists")
+            return CommentReplyResult(comment_id=comment_id, reply=prior_reply)
+        if f"reply:{stored_id}" in project.document_sync.guest_post_receipts:
+            raise CodedValueError("This reply was already posted", code="comment_exists")
+    return None
+
+
 def _stored_asks(row: dict[str, Any]) -> dict[str, Any]:
     """The confirmation a journaled command asked for, so a retry shows it again.
 
@@ -411,7 +471,7 @@ def _delta_snapshot(
     }
 
 
-_GUEST_ONLY_KEYS = frozenset({"_guest_snapshot", "_history_owners"})
+_GUEST_ONLY_KEYS = frozenset({"_guest_snapshot", "_frozen_snapshot", "_history_owners"})
 
 
 def host_document_event(event: dict[str, Any]) -> dict[str, Any]:
@@ -579,6 +639,7 @@ class DocumentSyncService:
         *,
         server_seq: int | None = None,
         guest_snapshot: dict[str, Any] | None = None,
+        frozen_snapshot: dict[str, Any] | None = None,
         history_owners: StepOwners | None = None,
     ) -> dict[str, Any]:
         """Fan out ``Applied`` for journal ``row``. Call under the project lock (and, for a
@@ -595,6 +656,8 @@ class DocumentSyncService:
         published = {**event, "_history_owners": history_owners or self._history_owners()}
         if guest_snapshot is not None:
             published["_guest_snapshot"] = guest_snapshot
+        if frozen_snapshot is not None:
+            published["_frozen_snapshot"] = frozen_snapshot
         get_hub().publish(self._project_key, published)
         return event
 
@@ -734,6 +797,7 @@ class DocumentSyncService:
         if claimed:
             raise RuntimeError("document journal row was claimed outside the project transaction")
         guest_snapshot = None
+        frozen_snapshot = None
         if not need_snapshot:
             api_snap: dict[str, Any] = {"server_seq": row["server_seq"], "resync": True}
         else:
@@ -761,9 +825,22 @@ class DocumentSyncService:
                     )
                     api_snap = {"server_seq": row["server_seq"], "resync": True}
                     guest_snapshot = api_snap
+                else:
+                    if snap_proj == ViewProjection.COMMENTS.value or guest_before.get(
+                        "comments"
+                    ) != guest_after.get("comments"):
+                        frozen_snapshot = {
+                            k: v
+                            for k, v in guest_after.items()
+                            if k not in ("project", "patch", "delta")
+                        }
         history_owners = self._history_owners()
         event = self._publish_applied(
-            row, api_snap, guest_snapshot=guest_snapshot, history_owners=history_owners
+            row,
+            api_snap,
+            guest_snapshot=guest_snapshot,
+            frozen_snapshot=frozen_snapshot,
+            history_owners=history_owners,
         )
         return event, guest_snapshot, history_owners
 
@@ -873,6 +950,24 @@ class DocumentSyncService:
                         "_history_owners": self._history_owners(),
                     }
                 return retry_reply
+            guest_repeat = _guest_comment_repeat(self.ws.project, command, trusted_context)
+            if guest_repeat is not None:
+                seq = _journal_server_seq(store)
+                return {
+                    "ok": True,
+                    "type": "Applied",
+                    "command": {
+                        "command_id": command.command_id,
+                        "client_id": command.client_id,
+                        "client_seq": command.client_seq,
+                        "role": command.role,
+                        "type": command.type,
+                        "payload": {**command.payload, "result": guest_repeat.model_dump()},
+                        "server_seq": seq,
+                    },
+                    "server_seq": seq,
+                    "idempotent": True,
+                }
             before: dict[str, Any] | None = None
             if need_snapshot and command.type not in {"UndoHistory", "RedoHistory", "GotoHistory"}:
                 try:
@@ -1091,6 +1186,7 @@ class DocumentSyncService:
             payload["_structural_mode"] = mode.value
         if command.type in AUTHORED_COMMANDS:
             payload["_author"] = author
+        _attach_guest_comment_context(command.type, payload, trusted_context)
         if payload.get(OVERRIDE_FLAG) is True and capabilities is not None:
             from podcast_mcp.services.document_sync.capabilities import edit_commands_allowed
 
@@ -1200,14 +1296,10 @@ class DocumentSyncService:
         return result
 
 
-def _notify_changed(
-    project_path: str | Path,
-    *,
-    projection: str,
-    role: ClientRole,
-    file_revisions: tuple[FileRevision | None, FileRevision | None, int | None] | None = None,
-) -> None:
-    """Best effort: the mutation is already saved, so any failure to journal it (a lock
+def notify_document_changed(project_path: str | Path, *, role: ClientRole = "agent") -> None:
+    """Best-effort document fanout after MCP tool and record-landing project mutations.
+
+    The mutation is already saved, so any failure to journal it (a lock
     timeout — ``filelock.Timeout`` is an ``OSError`` — a busy/corrupt ``document.db``, a
     project that fails to reload, a journal invariant) only logs a warning instead of
     failing the caller.
@@ -1220,18 +1312,14 @@ def _notify_changed(
     must offload it (``run_in_threadpool`` / ``asyncio.to_thread``).
 
     The warning logs only ``project_path``: never add payloads, share tokens or guest
-    data to it."""
+    data to it.
+    """
     try:
         DocumentSyncService.open(project_path).publish_document_changed(
-            projection=projection, role=role, file_revisions=file_revisions
+            projection="shell", role=role
         )
     except Exception:
         log.warning("Could not journal ExternalMutate for %s", project_path, exc_info=True)
-
-
-def notify_document_changed(project_path: str | Path, *, role: ClientRole = "agent") -> None:
-    """Best-effort document fanout after MCP tool and record-landing project mutations."""
-    _notify_changed(project_path, projection="shell", role=role)
 
 
 def document_server_seq_at(
@@ -1280,21 +1368,6 @@ def document_poll_meta(project_path: Path) -> dict[str, Any]:
     if seq is not None:
         meta["server_seq"] = seq
     return meta
-
-
-def notify_comments_changed(
-    project_path: str | Path,
-    *,
-    role: ClientRole = "viewer",
-    file_revisions: tuple[FileRevision | None, FileRevision | None, int | None] | None = None,
-) -> None:
-    """Best-effort document fanout after REST CommentService mutations."""
-    _notify_changed(
-        project_path,
-        projection="comments",
-        role=role,
-        file_revisions=file_revisions,
-    )
 
 
 def after_agent_mutation(project_path: str | Path | ProjectWorkspace) -> None:

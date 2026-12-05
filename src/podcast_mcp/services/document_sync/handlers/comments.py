@@ -21,6 +21,9 @@ def add_comment(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
             track_ids=p.get("track_ids"),
             action_texts=p.get("action_texts"),
             edit_decision_id=p.get("edit_decision_id"),
+            comment_id=p.get("_comment_id"),
+            review_version_id=p.get("_review_version_id"),
+            record_guest_receipt=bool(p.get("_record_guest_receipt")),
         )
         .model_dump()
     )
@@ -59,7 +62,13 @@ def delete_comment(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
 def add_reply(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     return (
         CommentService(ws)
-        .add_reply(p["comment_id"], body=p["body"], author=p["author"])
+        .add_reply(
+            p["comment_id"],
+            body=p["body"],
+            author=p["author"],
+            reply_id=p.get("_reply_id"),
+            record_guest_receipt=bool(p.get("_record_guest_receipt")),
+        )
         .model_dump()
     )
 

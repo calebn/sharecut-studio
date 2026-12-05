@@ -388,12 +388,71 @@ def test_frozen_guest_socket_gets_comments_but_no_live_timeline(world):
     for frame in [*hello[-1:], *frames]:
         if not _is_document(frame):
             continue
+        assert "_frozen_snapshot" not in frame
         for snapshot in (frame.get("snapshot") or {}, frame.get("_guest_snapshot") or {}):
             assert "patch" not in snapshot and "delta" not in snapshot, snapshot.keys()
             if "comments" in snapshot:
                 assert "state_token" in snapshot, snapshot.keys()
             if "project" in snapshot:
                 assert _clip_count(snapshot["project"]) == published
+
+
+def test_frozen_guest_socket_gets_host_comment_reply_and_action_updates(world):
+    with world.client.websocket_connect(_api(world, "viewer", "daw/ws")) as socket:
+        _frames_until(socket, lambda f: _is_document(f) and "snapshot" in f)
+        added = world.host(
+            "AddComment",
+            {
+                "body": "host note",
+                "author": "Host",
+                "timeline_start": 1.0,
+                "action_texts": ["Trim intro"],
+            },
+        )
+        assert added.status_code == 200, added.text
+        comment = added.json()["command"]["payload"]["result"]
+        comment_id = comment["id"]
+        action_id = comment["action_items"][0]["id"]
+        host_frames = _frames_until(socket, lambda f: _carries_comment(f, "host note"))
+
+        replied = world.client.post(
+            _api(world, "commenter", f"comments/{comment_id}/replies"),
+            json={"body": "guest reply", "author": "Guest"},
+        )
+        assert replied.status_code == 200, replied.text
+        reply_frames = _frames_until(
+            socket,
+            lambda f: (
+                _is_document(f)
+                and any(
+                    any(r.get("body") == "guest reply" for r in c.get("replies", []))
+                    for c in (f.get("snapshot") or {}).get("comments", [])
+                )
+            ),
+        )
+
+        checked = world.client.post(
+            _api(world, "commenter", f"comments/{comment_id}/actions/{action_id}/done"),
+            json={"done": True},
+        )
+        assert checked.status_code == 200, checked.text
+        action_frames = _frames_until(
+            socket,
+            lambda f: (
+                _is_document(f)
+                and any(
+                    any(a.get("done") is True for a in c.get("action_items", []))
+                    for c in (f.get("snapshot") or {}).get("comments", [])
+                )
+            ),
+        )
+    for frame in [*host_frames, *reply_frames, *action_frames]:
+        if not _is_document(frame):
+            continue
+        assert "_frozen_snapshot" not in frame and "_guest_snapshot" not in frame
+        snap = frame.get("snapshot") or {}
+        assert "patch" not in snap and "delta" not in snap, snap.keys()
+        assert "state_token" in snap and "comments" in snap, snap.keys()
 
 
 def test_frozen_hello_snapshot_is_the_published_timeline(world):
