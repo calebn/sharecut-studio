@@ -196,13 +196,27 @@ describe("SpeakerPopover rename", () => {
   it("applies on Enter, once, and puts focus back on Fix text", async () => {
     const user = userEvent.setup();
     const { onRename } = setup();
+    let accept!: () => void;
+    onRename.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          accept = resolve;
+        }),
+    );
     await opened();
     await user.click(fixButton("Joss"));
     expect(
       screen.getByRole("textbox", { name: "Name for Joss" }),
     ).toHaveFocus();
     await user.keyboard("Joss Hart{Enter}");
+    expect(nameField("Joss")).toHaveAccessibleDescription(
+      "Saving this change…",
+    );
+    expect(nameField("Joss")).toHaveAttribute("readonly");
+    expect(nameField("Joss")).toHaveFocus();
+    await user.keyboard("{Enter}{Escape}");
     expect(onRename.mock.calls).toEqual([["joss", "Joss Hart"]]);
+    await act(async () => accept());
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(fixButton("Joss")).toHaveFocus();
   });
