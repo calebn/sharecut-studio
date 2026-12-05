@@ -29,6 +29,7 @@ from podcast_mcp.services.session_sync.log import (
 )
 from podcast_mcp.services.share_auth.store import ShareIdentityStore
 from podcast_mcp.util import sqlite_open
+from sqlite_helpers import sqlite_connect_target
 
 Store = (
     SyncStore
@@ -236,11 +237,17 @@ class _FailingConnection(sqlite3.Connection):
 
 
 @pytest.fixture
-def opened_connections(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[_FailingConnection]]:
+def opened_connections(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[list[_FailingConnection]]:
     opened: list[_FailingConnection] = []
     connect = sqlite3.connect
+    root = tmp_path.resolve()
 
-    def tracked_connect(*args: Any, **kwargs: Any) -> _FailingConnection:
+    def tracked_connect(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+        target = sqlite_connect_target(args, kwargs)
+        if target is None or not target.is_relative_to(root):
+            return connect(*args, **kwargs)
         connection = connect(*args, **kwargs, factory=_FailingConnection)
         opened.append(connection)
         return connection

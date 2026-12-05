@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
+from pathlib import Path
 from typing import Any
 
 
@@ -21,3 +23,23 @@ class FailingConnection:
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._conn, name)
+
+
+def sqlite_connect_target(args: tuple[Any, ...], kwargs: dict[str, Any]) -> Path | None:
+    """Return the resolved filesystem path for a ``sqlite3.connect`` call, or ``None`` for URIs/memory."""
+    raw = args[0] if args else kwargs.get("database")
+    if raw is None or kwargs.get("uri"):
+        return None
+    if isinstance(raw, bytes):
+        raw = os.fsdecode(raw)
+    if isinstance(raw, Path):
+        return raw.resolve()
+    if isinstance(raw, os.PathLike):
+        raw = os.fspath(raw)
+        if isinstance(raw, bytes):
+            raw = os.fsdecode(raw)
+    if isinstance(raw, str):
+        if raw == ":memory:" or raw.startswith("file:"):
+            return None
+        return Path(raw).resolve()
+    return None

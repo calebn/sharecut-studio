@@ -21,12 +21,14 @@ from podcast_mcp.services.record.upload import RecordUploadStore
 from podcast_mcp.services.session_sync import sqlite as session_sqlite
 from podcast_mcp.services.session_sync.log import SyncStore
 from podcast_mcp.util.sqlite_tx import DEFAULT_BUSY_TIMEOUT_PRAGMA
+from sqlite_helpers import sqlite_connect_target
 
 
 def test_concurrent_store_construction_initializes_wal_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = tmp_path / "sync.db"
+    target = path.resolve()
     start = Barrier(4)
     connect = sqlite3.connect
     wal_writes: list[str] = []
@@ -38,7 +40,8 @@ def test_concurrent_store_construction_initializes_wal_once(
             if sql.lower() == "pragma journal_mode=wal":
                 wal_writes.append(sql)
 
-        connection.set_trace_callback(observe)
+        if sqlite_connect_target(args, kwargs) == target:
+            connection.set_trace_callback(observe)
         return connection
 
     monkeypatch.setattr(sqlite3, "connect", observed_connect)

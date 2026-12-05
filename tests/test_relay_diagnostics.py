@@ -1033,3 +1033,85 @@ def test_operator_lookup_states_lock_safety_and_cli(
         ).exit_code
         == 1
     )
+
+
+def test_relay_app_stops_and_joins_report_worker_on_shutdown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_relay.app import create_relay_app
+
+    monkeypatch.setenv("PODCAST_REPORT_STORE", str(tmp_path))
+    monkeypatch.setenv("PODCAST_REPORT_PUBLIC_BASE_URL", "https://relay.example.test")
+    monkeypatch.setenv("PODCAST_REPORT_GITHUB_TOKEN", "secret")
+    first_cycle = threading.Event()
+
+    def fake_process_queue(root: Path, public: str, token: str) -> None:
+        first_cycle.set()
+
+    monkeypatch.setattr(reports, "process_queue", fake_process_queue)
+
+    with TestClient(create_relay_app()):
+        assert first_cycle.wait(5)
+        assert any(t.name == "report-publisher" and t.is_alive() for t in threading.enumerate())
+
+    assert not any(t.name == "report-publisher" for t in threading.enumerate())
+
+
+def test_relay_app_waits_for_inflight_report_cycle_before_shutdown_returns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_relay import app as relay_app_module
+
+    monkeypatch.setenv("PODCAST_REPORT_STORE", str(tmp_path))
+    monkeypatch.setenv("PODCAST_REPORT_PUBLIC_BASE_URL", "https://relay.example.test")
+    monkeypatch.setenv("PODCAST_REPORT_GITHUB_TOKEN", "secret")
+
+    entered = threading.Event()
+    release = threading.Event()
+    finished = threading.Event()
+    shutdown_done = threading.Event()
+    captured: list[tuple[threading.Event, threading.Thread]] = []
+    real_start = relay_app_module.start_report_worker
+
+    def capture_worker(
+        stop: threading.Event | None = None, interval_sec: float = 30.0
+    ) -> threading.Thread:
+        assert stop is not None
+        thread = real_start(stop=stop, interval_sec=interval_sec)
+        captured.append((stop, thread))
+        return thread
+
+    def blocking_process_queue(root: Path, public: str, token: str) -> None:
+        entered.set()
+        assert release.wait(5)
+        finished.set()
+
+    monkeypatch.setattr(relay_app_module, "start_report_worker", capture_worker)
+    monkeypatch.setattr(reports, "process_queue", blocking_process_queue)
+
+    client = TestClient(relay_app_module.create_relay_app())
+    client.__enter__()
+    try:
+        assert entered.wait(5)
+        assert len(captured) == 1
+        stop_event, worker = captured[0]
+        assert worker.is_alive()
+
+        def close_client() -> None:
+            client.__exit__(None, None, None)
+            shutdown_done.set()
+
+        shutdown_thread = threading.Thread(target=close_client)
+        shutdown_thread.start()
+        assert stop_event.wait(5)
+        assert not shutdown_done.is_set()
+        assert worker.is_alive()
+    finally:
+        release.set()
+
+    shutdown_thread.join(timeout=5)
+    assert not shutdown_thread.is_alive()
+    assert shutdown_done.is_set()
+    assert finished.is_set()
+    assert not worker.is_alive()
+    assert not any(t.name == "report-publisher" for t in threading.enumerate())
