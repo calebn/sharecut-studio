@@ -1,5 +1,7 @@
 ## Shared: Selection → Inspector / Bottom sheet
 
+Ordinary half/full modifier sheets retain one scroll area. When the software keyboard is up, the header and Close stay pinned and focusing a field reveals it within that sheet, without scrolling the Timeline.
+
 | | |
 |--|--|
 | **Purpose** | Modifier for whatever is selected (pending cut, clip fade, track FX, word, …) |

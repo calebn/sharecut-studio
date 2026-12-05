@@ -462,6 +462,17 @@ seek report covers only that scene. In the current disposable cloud check, the
 combined three-hour seek and trim run completed seek but failed while waiting
 for the Edit stage before any trim sample. Its summary reported one incomplete
 scene and the command exited non-zero. Trim remains unqualified on this shape.
+Two independent three-hour seek runs also reached setup, then failed the existing
+15 s ruler-click timeout. A focused Chromium trace of an ordinary ruler action
+found two bottom-sheet `:has()`/`:not()` selectors invalidating the document
+subtree even with no sheet mounted. In a disposable absent-sheet diagnostic,
+replacing only those selectors reduced style-resolution events in the marked
+mouse-up window from 40666 to 755. That observation is attribution, not a
+passing workload. After the actual explicit panel-scroll mode correction, the
+unchanged seek workload completed on the same canonical fixture: setup 31.453 s,
+driver window 1.785 s, CDP style recalculation 38.71 ms, two long tasks totaling
+862 ms and 33 raw frame intervals (maximum 816.7 ms). These are one Linux cloud
+Chromium sample, not floor-hardware calibration or input-to-visual latency.
 `--tone-seconds 20` adds deterministic nonzero PCM only at the start of each
 source; the remaining full-length payload is sparse silence. This establishes
 actual graph sampling during bounded playback without generating dense long

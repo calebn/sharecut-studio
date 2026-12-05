@@ -106,7 +106,8 @@ type Props = {
   stowed?: boolean;
   /** A pushed step: Back leads the header, before the title. */
   back?: { label: string; icon: ReactNode; onBack: () => void };
-  /** Extra class on the panel. */
+  /** Extra class on the panel. Use `bottom-sheet--panel-scroll` for modifier or
+   * range content that needs a single scroll area including the panel chrome. */
   className?: string;
   placement?: SheetPlacement;
   animateDetent?: boolean;

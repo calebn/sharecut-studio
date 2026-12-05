@@ -83,7 +83,11 @@ async function openSheet(
         form="bottom"
         title="Comments and takes"
         open
-        panelClassName="sys-room-comments"
+        panelClassName={
+          pinned
+            ? "sys-room-comments bottom-sheet--panel-scroll"
+            : "sys-room-comments"
+        }
         onClose={() => {}}
         detent={current}
         onDetentChange={setCurrent}
