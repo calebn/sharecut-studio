@@ -60,6 +60,10 @@ if TYPE_CHECKING:
         record_hub_key,
         route_record_ws_message,
     )
+    from podcast_mcp.services.record.service_results import (
+        RecordSnapshotComment,
+        RecordSnapshotWire,
+    )
     from podcast_mcp.services.record.sessions import (
         list_record_sessions,
         load_session_recovery_state,
@@ -124,6 +128,8 @@ __all__ = [
     "RecordRoomChangedError",
     "RecordSessionService",
     "RecordSnapshot",
+    "RecordSnapshotComment",
+    "RecordSnapshotWire",
     "RecordStateError",
     "RecordTakeOpenError",
     "RecordUploadError",
