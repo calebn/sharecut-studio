@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any, TypeVar
 
 from podcast_mcp.edits.cut_speech import (
+    CutSpeechConfirmationResult,
     UnconfirmedCutSpeech,
 )
 from podcast_mcp.edits.pad_binder import bind_pending_pad_picks
@@ -66,10 +67,10 @@ class CutMutatingService(WorkspaceService):
         params: dict[str, Any] | None = None,
         ripple: bool = True,
         clip_ids: tuple[str, ...] = (),
-    ) -> dict:
+    ) -> Mapping[str, Any]:
         from podcast_mcp.edits.cut_application import TimelineCut, apply_timeline_cut
 
-        def mutate(project: EpisodeProject) -> dict:
+        def mutate(project: EpisodeProject) -> Mapping[str, Any]:
             report = apply_timeline_cut(
                 project,
                 TimelineCut(removal, EditMode.RIPPLE if ripple else EditMode.GAP, clip_ids),
@@ -88,7 +89,7 @@ class CutMutatingService(WorkspaceService):
         operation: str,
         mutate: Callable[[EpisodeProject], T],
         params: dict[str, Any],
-    ) -> T | dict[str, Any]:
+    ) -> T | CutSpeechConfirmationResult:
         return mutate_unless_cut_speech_held(self.ws, label, operation, mutate, params)
 
 
@@ -98,7 +99,7 @@ def mutate_unless_cut_speech_held(
     operation: str,
     mutate: Callable[[EpisodeProject], T],
     params: dict[str, Any],
-) -> T | dict[str, Any]:
+) -> T | CutSpeechConfirmationResult:
     """Run ``mutate`` as one history step; a held cut returns its confirmation and changes nothing."""
     restored = False
 

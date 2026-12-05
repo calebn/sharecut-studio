@@ -197,6 +197,8 @@ _MODULE_BY_NAME = {
     "InviteClosure": "service",
     "RecordRoomChangedError": "service",
     "RecordSessionService": "service",
+    "RecordSnapshotComment": "service_results",
+    "RecordSnapshotWire": "service_results",
     "RecordStateError": "reducer",
     "RecordUploadError": "upload",
     "RecordUploadService": "upload",

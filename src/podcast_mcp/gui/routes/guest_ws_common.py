@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -74,7 +74,7 @@ class GuestWsGuard:
     def closed(self) -> bool:
         return self._writer.closed
 
-    async def _send_json(self, payload: dict[str, Any]) -> None:
+    async def _send_json(self, payload: Mapping[str, Any]) -> None:
         if isinstance(self._validation, GuestWsClose):
             return
         if self._send_gate is not None and not self._send_gate():
@@ -82,7 +82,7 @@ class GuestWsGuard:
             return
         await self.websocket.send_json(payload)
 
-    async def send_json(self, payload: dict[str, Any]) -> None:
+    async def send_json(self, payload: Mapping[str, Any]) -> None:
         await self._writer.send(payload)
 
     async def close(self, code: int, reason: str) -> None:

@@ -128,7 +128,7 @@ log = logging.getLogger(__name__)
 T = TypeVar("T")
 
 
-def _delete_clips_result(out: dict[str, Any]) -> DeleteClipsApplied | DeleteClipsHeld:
+def _delete_clips_result(out: Mapping[str, Any]) -> DeleteClipsApplied | DeleteClipsHeld:
     if "needs_confirmation" in out:
         return DeleteClipsHeld(**out)
     return DeleteClipsApplied(**out)
@@ -143,7 +143,7 @@ def _fill_room_tone_result(
 
 
 def _shorten_word_gaps_result(
-    out: dict[str, Any],
+    out: Mapping[str, Any],
 ) -> ShortenWordGapsApplied | ShortenWordGapsUnchanged | ShortenWordGapsHeld:
     if "needs_confirmation" in out:
         return ShortenWordGapsHeld(**out)
@@ -420,7 +420,7 @@ class TimelineService(CutMutatingService, _JoinAnalysis):
                 {"clip_id": clip_id, "edge": edge, "source_sec": source_sec, "mode": mode.value},
             )
             if isinstance(out, dict):
-                return TrimHeldResult(**out)
+                return TrimHeldResult.model_validate(out)
             return out
 
     def roll_clip_join(

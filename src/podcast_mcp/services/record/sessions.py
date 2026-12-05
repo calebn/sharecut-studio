@@ -73,7 +73,9 @@ def _landed_ids(project: EpisodeProject) -> set[str]:
     return ids
 
 
-def _snapshot(project: EpisodeProject, session_id: str) -> tuple[dict[str, Any], dict[str, str]]:
+def _snapshot(
+    project: EpisodeProject, session_id: str
+) -> tuple[Mapping[str, Any], Mapping[str, str]]:
     """The session's snapshot and track choices; empty when the store holds another session."""
     try:
         service = RecordSessionService(project, session_id=session_id)
@@ -161,7 +163,7 @@ def _paused_ms_at(take: TakeState, *, wall_ms: int) -> int:
     return paused
 
 
-def _persisted_takes(snap: dict[str, Any]) -> list[dict[str, Any]]:
+def _persisted_takes(snap: Mapping[str, Any]) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for raw in snap.get("takes") or []:
         take = TakeState.model_validate(raw)
@@ -188,7 +190,7 @@ def _persisted_takes(snap: dict[str, Any]) -> list[dict[str, Any]]:
 def _persisted_participants(
     project: EpisodeProject,
     session_id: str,
-    snap: dict[str, Any],
+    snap: Mapping[str, Any],
     choices: Mapping[str, str],
     persisted_takes: Sequence[Mapping[str, Any]],
 ) -> list[dict[str, Any]]:
@@ -443,7 +445,7 @@ def validate_recovery_eligibility(
     return snap, person, consented_takes
 
 
-def _takes(snap: dict[str, Any]) -> list[dict[str, int]]:
+def _takes(snap: Mapping[str, Any]) -> list[dict[str, int]]:
     out = []
     for raw in snap.get("takes") or []:
         take = TakeState.model_validate(raw)
@@ -466,7 +468,7 @@ def _read_model_takes(saved: Mapping[str, Any]) -> list[dict[str, int]]:
 
 
 def _participants(
-    project: EpisodeProject, session_id: str, snap: dict[str, Any], choices: dict[str, str]
+    project: EpisodeProject, session_id: str, snap: Mapping[str, Any], choices: Mapping[str, str]
 ) -> list[dict[str, Any]]:
     return [
         {

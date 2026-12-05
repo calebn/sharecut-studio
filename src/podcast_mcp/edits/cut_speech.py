@@ -13,6 +13,7 @@ from itertools import pairwise
 from typing import Any, Final, Literal
 
 from pydantic import BaseModel
+from typing_extensions import TypedDict
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.ripple import RippleRemoval, ripple_track_ids
@@ -50,6 +51,15 @@ APPLY_ANYWAY = (
 )
 
 
+class CutSpeechConfirmationResult(TypedDict):
+    """Wire shape returned when a cut is held for speech confirmation."""
+
+    operation: str
+    unchanged: Literal[True]
+    needs_confirmation: dict[str, Any]
+    apply_anyway: str
+
+
 class CutSpeechConfirmation(BaseModel):
     """A programmatic cut held for interactive review; nothing changed."""
 
@@ -58,7 +68,7 @@ class CutSpeechConfirmation(BaseModel):
     message: str
     speech: CutSpeech
 
-    def result(self, operation: str) -> dict[str, Any]:
+    def result(self, operation: str) -> CutSpeechConfirmationResult:
         """The command result: unchanged, with this confirmation to show the person."""
         return {
             "operation": operation,

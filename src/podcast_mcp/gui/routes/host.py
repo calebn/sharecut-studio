@@ -6,6 +6,7 @@ import json
 import logging
 import secrets
 import time
+from collections.abc import Mapping
 from typing import Any, Literal, cast
 
 from anyio import CancelScope
@@ -67,7 +68,7 @@ HOST_RECORD_ATTACH_POLL_S = 1.0
 Plane = Literal["session", "document", "record"]
 
 
-def _wire_event(event: dict[str, Any], plane: Plane) -> dict[str, Any]:
+def _wire_event(event: Mapping[str, Any], plane: Plane) -> dict[str, Any]:
     frame = {**event, "plane": plane}
     command = event.get("command")
     author = event.get("author_client_id")
@@ -179,7 +180,7 @@ async def host_ws(
         seq = 1
         presence_generation: int | None = None
 
-        async def send(event: dict[str, Any], plane: Plane) -> None:
+        async def send(event: Mapping[str, Any], plane: Plane) -> None:
             assert guard is not None
             await guard.send_json(_wire_event(event, plane))
 
@@ -196,9 +197,9 @@ async def host_ws(
                         filtered = filter_record_event_for_guest(
                             event, participant_id=HOST_PARTICIPANT_ID, role="host"
                         )
-                        if filtered is None:
-                            continue
-                        event = filtered
+                        if filtered is not None:
+                            await send(filtered, plane)
+                        continue
                     await send(event, plane)
             except asyncio.CancelledError:
                 raise
