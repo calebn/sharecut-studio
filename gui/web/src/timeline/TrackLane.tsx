@@ -171,7 +171,9 @@ export function TrackLaneView({
   const [wasRippling, setWasRippling] = useState(false);
   if (wasRippling !== hasLaneRipple) {
     setWasRippling(hasLaneRipple);
-    if (!hasLaneRipple) setSettling(true);
+    if (!hasLaneRipple && useDawStore.getState().rippleSettle) {
+      setSettling(true);
+    }
   }
   useEffect(() => {
     if (!settling) return;

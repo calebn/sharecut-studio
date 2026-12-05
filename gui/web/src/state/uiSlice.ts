@@ -423,6 +423,7 @@ type UiSlice = Pick<
   | "joinDraft"
   | "setJoinDraft"
   | "rippleTrim"
+  | "rippleSettle"
   | "setRippleTrim"
   | "fitToWindow"
   | "measureTimelineViewport"
@@ -454,6 +455,7 @@ export function uiProjectInitial() {
     pendingRefineGate: null as string | null,
     joinDraft: null,
     rippleTrim: null,
+    rippleSettle: true,
     rangeArmed: false,
     rangeDraft: null as RangeDraft | null,
     agentRangeScope: null as readonly string[] | null,
@@ -490,6 +492,8 @@ export const createUiSlice: StateCreator<DawStore, [], [], UiSlice> = (
   get,
 ) => {
   const lanePref = readLaneHeightPref();
+  const setChrome = (patch: Partial<ChromeFlags>) =>
+    set((s) => ({ chrome: { ...s.chrome, ...patch } }));
   return {
     ...uiAlwaysInitial(),
     ...uiProjectInitial(),
@@ -981,14 +985,8 @@ export const createUiSlice: StateCreator<DawStore, [], [], UiSlice> = (
     },
     chrome: chromeInitial(),
     setTranscriptFindReplaceOpen: (on) =>
-      set((s) => ({ chrome: { ...s.chrome, transcriptFindReplaceOpen: on } })),
-    setCommandPaletteOpen: (on) =>
-      set((s) => ({
-        chrome: {
-          ...s.chrome,
-          commandPaletteOpen: on,
-        },
-      })),
+      setChrome({ transcriptFindReplaceOpen: on }),
+    setCommandPaletteOpen: (on) => setChrome({ commandPaletteOpen: on }),
     toggleCommandPalette: () =>
       set((s) => ({
         chrome: {
@@ -996,28 +994,18 @@ export const createUiSlice: StateCreator<DawStore, [], [], UiSlice> = (
           commandPaletteOpen: !s.chrome.commandPaletteOpen,
         },
       })),
-    setExportRequested: (on) =>
-      set((s) => ({ chrome: { ...s.chrome, exportRequested: on } })),
+    setExportRequested: (on) => setChrome({ exportRequested: on }),
     setPrepareFocusTrackId: (prepareFocusTrackId) =>
       set({ prepareFocusTrackId }),
-    setTranscriptRequested: (on) =>
-      set((s) => ({ chrome: { ...s.chrome, transcriptRequested: on } })),
-    setHostMcpDialogOpen: (on) =>
-      set((s) => ({ chrome: { ...s.chrome, hostMcpDialogOpen: on } })),
+    setTranscriptRequested: (on) => setChrome({ transcriptRequested: on }),
+    setHostMcpDialogOpen: (on) => setChrome({ hostMcpDialogOpen: on }),
     setHelpDialogOpen: (on, step = "menu") =>
-      set((s) => ({
-        chrome: { ...s.chrome, helpDialogOpen: on, helpDialogStep: step },
-      })),
-    setModelsSheetOpen: (on) =>
-      set((s) => ({ chrome: { ...s.chrome, modelsSheetOpen: on } })),
-    setSegmentLibraryOpen: (on) =>
-      set((s) => ({ chrome: { ...s.chrome, segmentLibraryOpen: on } })),
-    setSaveSegmentOpen: (on) =>
-      set((s) => ({ chrome: { ...s.chrome, saveSegmentOpen: on } })),
-    setInsertSegmentOpen: (on) =>
-      set((s) => ({ chrome: { ...s.chrome, insertSegmentOpen: on } })),
-    setSettingsSheetOpen: (on) =>
-      set((s) => ({ chrome: { ...s.chrome, settingsSheetOpen: on } })),
+      setChrome({ helpDialogOpen: on, helpDialogStep: step }),
+    setModelsSheetOpen: (on) => setChrome({ modelsSheetOpen: on }),
+    setSegmentLibraryOpen: (on) => setChrome({ segmentLibraryOpen: on }),
+    setSaveSegmentOpen: (on) => setChrome({ saveSegmentOpen: on }),
+    setInsertSegmentOpen: (on) => setChrome({ insertSegmentOpen: on }),
+    setSettingsSheetOpen: (on) => setChrome({ settingsSheetOpen: on }),
     setJoinMutationInFlight: (joinMutationInFlight) =>
       set({ joinMutationInFlight }),
     setPendingDecisionInFlight: (pendingDecisionInFlight) =>
@@ -1026,7 +1014,8 @@ export const createUiSlice: StateCreator<DawStore, [], [], UiSlice> = (
       set({ pendingRetimeInFlight }),
     setPendingRefineGate: (pendingRefineGate) => set({ pendingRefineGate }),
     setJoinDraft: (joinDraft) => set({ joinDraft }),
-    setRippleTrim: (rippleTrim) => set({ rippleTrim }),
+    setRippleTrim: (rippleTrim, settle = true) =>
+      set({ rippleTrim, rippleSettle: settle }),
     fitToWindow: (viewportWidth) => {
       const duration = sessionSecOf(get());
       if (duration > 0 && viewportWidth > 0) {

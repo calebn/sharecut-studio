@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { memo, useCallback } from "react";
 import { updatePendingEdit } from "../api";
 import { canRetimePendingEdit, canSuggestStructural } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
@@ -14,7 +14,9 @@ type PendingEditOverlayProps = Omit<
   "clipsByTrack" | "projectPath" | "canAdjust" | "onCommitSpan"
 >;
 
-export function PendingEditOverlay(props: PendingEditOverlayProps) {
+export const PendingEditOverlay = memo(function PendingEditOverlay(
+  props: PendingEditOverlayProps,
+) {
   const { projectPath, guestMode, shareCapabilities, frozenReview } = useDaw(
     (state) => ({
       projectPath: state.projectPath,
@@ -83,4 +85,4 @@ export function PendingEditOverlay(props: PendingEditOverlayProps) {
       onCommitSpan={onCommitSpan}
     />
   );
-}
+});

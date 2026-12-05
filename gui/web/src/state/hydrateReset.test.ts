@@ -48,6 +48,7 @@ const RESET_ON_SWITCH: Reset = {
   pendingRefineGate: null,
   joinDraft: null,
   rippleTrim: null,
+  rippleSettle: true,
   rangeArmed: false,
   rangeDraft: null,
   agentRangeScope: null,

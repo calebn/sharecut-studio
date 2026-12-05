@@ -429,6 +429,8 @@ export interface DawState {
    * (utils/ripplePreview.ts); a project switch clears it.
    */
   rippleTrim: RippleTrim | null;
+  /** Whether ending `rippleTrim` should animate `.is-settling` on rippled lanes. */
+  rippleSettle: boolean;
   /** Hover/focus Stale pill → highlight stale lanes on the timeline. */
   highlightStaleRender: boolean;
   /** Refresh-mix / render_preview in flight. */
@@ -620,7 +622,7 @@ export interface DawState {
   setPendingRetimeInFlight: (editId: string | null) => void;
   setPendingRefineGate: (editId: string | null) => void;
   setJoinDraft: (draft: ClipRow | null) => void;
-  setRippleTrim: (trim: RippleTrim | null) => void;
+  setRippleTrim: (trim: RippleTrim | null, settle?: boolean) => void;
   setHighlightStaleRender: (on: boolean) => void;
   setRenderPreviewBusy: (on: boolean, manual?: boolean) => void;
   setRenderPreviewOwnJobId: (id: string | null) => void;

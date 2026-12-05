@@ -22,7 +22,8 @@ import {
   type ClipMovePointerInfo,
   type ClipSelectMods,
   computeClipMoves,
-  laneMovePreview,
+  IDLE_LANE_PREVIEW,
+  laneMovePreviewsByTrack,
   moveSnapTicks,
   movesDifferFromClips,
   snapMoveDeltaSec,
@@ -45,7 +46,7 @@ import type { ProsodyOverlayTrack } from "../types/prosody";
 import { useResizeObserver } from "../ui/useResizeObserver";
 import { bladeTrackIds, dialogueTrackIds } from "../utils/bladeTracks";
 import { pendingEditTrackIds } from "../utils/edits";
-import { EMPTY_ARR, EMPTY_CLIPS } from "../utils/empty";
+import { EMPTY_ARR, EMPTY_CLIPS, EMPTY_OBJ } from "../utils/empty";
 import {
   COMPACT_LANE_HEIGHT,
   FIT_GUTTER,
@@ -274,13 +275,43 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
     guestMode,
     shareCapabilities,
   );
-  const allClips = project ? allClipsFromTracks(project.clips.tracks) : [];
+  const projectClipTracks = project?.clips.tracks;
+  const allClips = useMemo(
+    () =>
+      projectClipTracks ? allClipsFromTracks(projectClipTracks) : EMPTY_CLIPS,
+    [projectClipTracks],
+  );
+  const hasMovePlacements = Boolean(movePlacements?.length);
+  const projectTracks = project?.tracks;
+  const movePreviewIndex = useMemo(
+    () =>
+      hasMovePlacements && projectTracks
+        ? {
+            clipById: new Map(allClips.map((c) => [c.id, c])),
+            trackIndex: new Map(projectTracks.map((t, i) => [t.id, i])),
+          }
+        : null,
+    [hasMovePlacements, allClips, projectTracks],
+  );
+  const lanePreviewsByTrack = useMemo(
+    () =>
+      projectTracks
+        ? laneMovePreviewsByTrack({
+            allClips,
+            tracks: projectTracks,
+            placements: movePlacements,
+            clipById: movePreviewIndex?.clipById,
+            trackIndex: movePreviewIndex?.trackIndex,
+          })
+        : EMPTY_OBJ,
+    [projectTracks, allClips, movePlacements, movePreviewIndex],
+  );
   const trackIds = project?.tracks.map((t) => t.id) ?? [];
   const bodyOwnerRef = useRef<string | null>(null);
   const moveGestureRef = useRef<{
     anchorId: string;
     movingIds: string[];
-    clips: ClipRow[];
+    clips: readonly ClipRow[];
     trackIds: string[];
     /** Lane the last preview showed; the drop commits there. */
     destTrackId?: string;
@@ -1012,13 +1043,8 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
                       {project.tracks.map((track, idx) => {
                         const laneClips =
                           project.clips.tracks[track.id] ?? EMPTY_CLIPS;
-                        const lanePreview = laneMovePreview({
-                          trackId: track.id,
-                          laneClips,
-                          allClips,
-                          tracks: project.tracks,
-                          placements: movePlacements,
-                        });
+                        const lanePreview =
+                          lanePreviewsByTrack[track.id] ?? IDLE_LANE_PREVIEW;
                         return (
                           <TrackLane
                             key={track.id}

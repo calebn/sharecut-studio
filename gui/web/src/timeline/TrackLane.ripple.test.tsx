@@ -400,4 +400,38 @@ describe("ripple trims on the lane (#1135)", () => {
       width: "100px",
     });
   });
+
+  it("does not add .is-settling when setRippleTrim(null, false) or Escape cancels a trim", () => {
+    const { container } = renderLane();
+    const host = laneOf(container, "host");
+    const guestLane = laneOf(container, "guest");
+
+    act(() =>
+      useDawStore.getState().setRippleTrim({
+        clipId: "c1",
+        trackId: "host",
+        edge: "out",
+        startSec: 0,
+        endSec: 5,
+        deltaSec: -0.2,
+      }),
+    );
+    expect(host.querySelectorAll(":scope > .ripple-arrow")).toHaveLength(1);
+    act(() => useDawStore.getState().setRippleTrim(null, false));
+    expect(host).not.toHaveClass("is-settling");
+    expect(guestLane).not.toHaveClass("is-settling");
+
+    const handle = container.querySelector(
+      '[data-clip-id="c1"] button.trim-handle.out',
+    ) as HTMLElement;
+    HTMLElement.prototype.setPointerCapture = vi.fn();
+    fireEvent.pointerDown(handle, { pointerId: 9, clientX: 500, button: 0 });
+    fireEvent.pointerMove(handle, { pointerId: 9, clientX: 460 });
+    expect(host.querySelectorAll(":scope > .ripple-arrow")).toHaveLength(1);
+
+    fireEvent.keyDown(handle, { key: "Escape" });
+    expect(trimClipEdge).not.toHaveBeenCalled();
+    expect(host).not.toHaveClass("is-settling");
+    expect(guestLane).not.toHaveClass("is-settling");
+  });
 });
