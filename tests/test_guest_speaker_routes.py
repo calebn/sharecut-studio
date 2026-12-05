@@ -17,7 +17,10 @@ from podcast_mcp.engines.speaker_id import MockSpeakerBackend, _speaker_model_mi
 from podcast_mcp.engines.speaker_split import RATE, SpeakerAttribution, SpeakerTurn
 from podcast_mcp.models import Clip, MediaAsset, Track, TrackRole
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.collaboration.guest_project_ops import GUEST_MOVE_LANE_SPAN_KEYS
+from podcast_mcp.services.collaboration.guest_project_ops import (
+    GUEST_MOVE_LANE_SPAN_KEYS,
+    guest_move_lane_span,
+)
 from podcast_mcp.services.collaboration.guest_requests import (
     GuestRequest,
     GuestSpeakerMoveLaneSpanRequest,
@@ -30,12 +33,14 @@ from podcast_mcp.services.collaboration.share_capabilities import (
     capabilities_for_role,
     share_review_source,
 )
+from podcast_mcp.services.collaboration.share_registry import get_share_registry
 from podcast_mcp.services.document import HistoryService
 from podcast_mcp.services.jobs import (
     GUEST_EXPORT_KINDS,
     GUEST_PIPELINE_KINDS,
     GUEST_SPEAKER_KINDS,
     Job,
+    guest_job_projection,
     shared_job_manager,
 )
 from podcast_mcp.services.jobs.job import GUEST_JOB_VIEW
@@ -986,3 +991,125 @@ def test_the_tunnel_allowlist_admits_the_speaker_twins_and_not_the_owner_routes(
     for row in GUEST_OWNER_ROUTES.values():
         if row.name.startswith("speaker_"):
             assert is_allowed_local_gui_path(row.path.format(token="tok", job_id="j"), "tok")
+
+
+def test_guest_speaker_split_records_share_author_and_speaker_count_in_history(world) -> None:
+    names = ["Private Host Name", "Private Guest Name"]
+    res = _split(world, names=names)
+    assert res.status_code == 202
+    _settle(world, res.json()["job"]["id"])
+
+    expected_author = str(share_review_source(lookup_share(world.tokens["editor"])))
+    entries = ProjectWorkspace.open(world.ws.path).project.history.entries
+    split_entries = [entry for entry in entries if entry.operation == "split_speakers"]
+    assert len(split_entries) == 1
+    entry = split_entries[0]
+    assert entry.author == expected_author
+    assert entry.params["speaker_count"] == 2
+    assert "speakers" not in entry.params
+    assert "Private Host Name" not in json.dumps(entry.params)
+    assert "Private Guest Name" not in json.dumps(entry.params)
+
+
+def test_guest_move_lane_span_records_share_author_in_history(world) -> None:
+    _finished_split(world)
+    expected_author = str(share_review_source(lookup_share(world.tokens["editor"])))
+
+    res = _move(world)
+    assert res.status_code == 200
+    entries = ProjectWorkspace.open(world.ws.path).project.history.entries
+    assert entries[-1].operation == "move_lane_span"
+    assert entries[-1].author == expected_author
+
+    # Direct call with ws.share_author=None still attributes History to the explicit actor.
+    HistoryService(ProjectWorkspace.open(world.ws.path)).undo()
+    plain_ws = ProjectWorkspace.open(world.ws.path)
+    assert plain_ws.share_author is None
+    guest_move_lane_span(
+        plain_ws,
+        "share:direct-actor",
+        from_lane=MOVE["from_lane"],
+        to_lane=MOVE["to_lane"],
+        timeline_start=MOVE["timeline_start"],
+        timeline_end=MOVE["timeline_end"],
+    )
+    direct_entries = ProjectWorkspace.open(world.ws.path).project.history.entries
+    assert direct_entries[-1].operation == "move_lane_span"
+    assert direct_entries[-1].author == "share:direct-actor"
+
+
+@pytest.mark.parametrize("invalidation", ["revoke", "downgrade"])
+def test_revoked_or_downgraded_link_running_speaker_split_does_not_land(
+    world, invalidation
+) -> None:
+    token = world.tokens["editor"]
+    history_index = world.ws.path.parent / "history" / "index.json"
+    before_project = world.ws.path.read_bytes()
+    before_history = history_index.read_bytes()
+
+    world.gate.clear()
+    res = _split(world)
+    assert res.status_code == 202
+    job_id = res.json()["job"]["id"]
+    assert world.started.wait(5)
+
+    if invalidation == "revoke":
+        world.share.revoke(token)
+        expected_code = "share_not_found"
+    else:
+        row = lookup_share(token)
+        get_share_registry().upsert_active_metadata(
+            {**row, "capabilities": capabilities_for_role("commenter")}
+        )
+        expected_code = "share_capability_required"
+
+    world.gate.set()
+    _settle(world, job_id)
+
+    job = world.app.state.jobs.get_job(job_id)
+    assert job is not None
+    assert job.status == "error"
+    assert job.error_code == expected_code
+    assert guest_job_projection(job)["error"] == "Speaker split failed"
+    assert _lanes(world) == ["room"]
+    assert world.ws.path.read_bytes() == before_project
+    assert history_index.read_bytes() == before_history
+
+
+def test_second_editor_link_cannot_see_or_cancel_first_editors_speaker_job(world) -> None:
+    version = lookup_share(world.tokens["editor"])["review_version_id"]
+    editor_b = world.share.create(
+        review_version_id=version, capabilities=capabilities_for_role("editor")
+    )["token"]
+    world.gate.clear()
+
+    start = _split(world)
+    assert start.status_code == 202
+    job_id = start.json()["job"]["id"]
+    assert world.started.wait(5)
+
+    base_a = PREFIX.format(token=world.tokens["editor"])
+    base_b = PREFIX.format(token=editor_b)
+
+    assert world.client.get(f"{base_a}/jobs/{job_id}").status_code == 200
+    assert [j["id"] for j in world.client.get(f"{base_a}/status").json()["jobs"]] == [job_id]
+
+    assert world.client.get(f"{base_b}/status").json() == {
+        "running": False,
+        "job": None,
+        "jobs": [],
+    }
+    for method, suffix in (
+        ("GET", f"/jobs/{job_id}"),
+        ("GET", f"/jobs/{job_id}/events"),
+        ("POST", f"/jobs/{job_id}/cancel"),
+    ):
+        denied = world.client.request(method, f"{base_b}{suffix}")
+        assert (denied.status_code, denied.headers[CODE]) == (404, "job_not_found")
+    assert not world.app.state.jobs.get_job(job_id).cancel_requested
+
+    cancelled = world.client.post(f"{base_a}/jobs/{job_id}/cancel")
+    assert cancelled.status_code == 200
+    assert world.app.state.jobs.get_job(job_id).cancel_requested
+    world.gate.set()
+    _settle(world, job_id)

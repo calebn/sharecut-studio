@@ -1081,3 +1081,37 @@ def test_a_relayed_owner_run_is_refused(world) -> None:
 
     assert res.status_code == 403
     assert res.headers[CODE] == "authz_denied"
+
+
+def test_second_editor_link_cannot_see_or_cancel_first_editors_pipeline_job(runner) -> None:
+    from podcast_mcp.services.collaboration.share import lookup_share
+
+    version = lookup_share(runner.tokens["editor"])["review_version_id"]
+    editor_b = runner.share.create(
+        review_version_id=version, capabilities=capabilities_for_role("editor")
+    )["token"]
+
+    job_id = _run(runner).json()["job"]["id"]
+    base_a = PREFIX.format(token=runner.tokens["editor"])
+    base_b = PREFIX.format(token=editor_b)
+
+    assert runner.client.get(f"{base_a}/jobs/{job_id}").status_code == 200
+    assert [j["id"] for j in runner.client.get(f"{base_a}/status").json()["jobs"]] == [job_id]
+
+    assert runner.client.get(f"{base_b}/status").json() == {
+        "running": False,
+        "job": None,
+        "jobs": [],
+    }
+    for method, suffix in (
+        ("GET", f"/jobs/{job_id}"),
+        ("GET", f"/jobs/{job_id}/events"),
+        ("POST", f"/jobs/{job_id}/cancel"),
+    ):
+        denied = runner.client.request(method, f"{base_b}{suffix}")
+        assert (denied.status_code, denied.headers[CODE]) == (404, "job_not_found")
+    assert not runner.app.state.jobs.get_job(job_id).cancel_requested
+
+    cancel = runner.client.post(f"{base_a}/jobs/{job_id}/cancel")
+    assert cancel.status_code == 200
+    assert runner.app.state.jobs.get_job(job_id).cancel_requested

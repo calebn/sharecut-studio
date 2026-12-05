@@ -121,6 +121,7 @@ async def stream_guest_job_events(
     *,
     lease: GuestStreamLease,
     still_shared: Callable[[], bool],
+    share_id: str | None = None,
     keepalive_sec: float = JOB_EVENT_KEEPALIVE_SEC,
     max_sec: float = GUEST_STREAM_MAX_SEC,
     recheck_sec: float = GUEST_SHARE_RECHECK_SEC,
@@ -136,7 +137,7 @@ async def stream_guest_job_events(
         queue = hub.subscribe(job.id, asyncio.get_running_loop())
         started = last_check = time.monotonic()
         while True:
-            view = guest_job_view(job, project_path, kinds)
+            view = guest_job_view(job, project_path, kinds, share_id=share_id)
             if view is None:
                 return
             done = guest_job_done(job)

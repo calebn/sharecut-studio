@@ -37,11 +37,18 @@ class ReviewGateService:
             label=f"mark {self.gate.name} done",
         )
 
-    def waive(self, *, reason: str, source: ReviewSource = "cli") -> Mapping[str, Any]:
+    def waive(
+        self,
+        *,
+        reason: str,
+        source: ReviewSource = "cli",
+        before_write: Callable[[], bool] | None = None,
+    ) -> Mapping[str, Any]:
         check_gate_text_length(reason, subject="The reason is")
         return self._stamp(
             lambda: self.gate.mark_waived(self.ws.project, reason=reason, source=source),
             label=f"waive {self.gate.name}",
+            before_write=before_write,
         )
 
     @staticmethod

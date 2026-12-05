@@ -13,7 +13,12 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from podcast_mcp.export.audio import GUEST_EXPORT_FORMATS
+from podcast_mcp.project.history.author import history_author
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration.share import lookup_share
+from podcast_mcp.services.collaboration.share_capabilities import share_author
+from podcast_mcp.services.collaboration.share_registry import SHARE_KIND_REVIEW
+from podcast_mcp.services.document_sync import edit_commands_allowed
 from podcast_mcp.services.jobs import (
     GUEST_PIPELINE_KINDS,
     Job,
@@ -22,6 +27,7 @@ from podcast_mcp.services.jobs import (
     guest_job_view,
     guest_status_view,
     guest_visible_job,
+    job_visible_to_share,
 )
 from podcast_mcp.services.media import SpeakerService
 from podcast_mcp.services.pipeline import (
@@ -33,7 +39,13 @@ from podcast_mcp.services.pipeline import (
     resolve_skip_steps,
     transcribe_run_config,
 )
-from podcast_mcp.util.coded_error import CodedError, CodedValueError, guest_message_for_code
+from podcast_mcp.util.coded_error import (
+    CodedError,
+    CodedKeyError,
+    CodedPermissionError,
+    CodedValueError,
+    guest_message_for_code,
+)
 from podcast_mcp.util.model_missing import ModelMissing
 from podcast_mcp.util.progress import resolve_progress_task
 
@@ -68,18 +80,30 @@ def guest_only_keys(row: Mapping[str, Any], keys: Sequence[str]) -> dict[str, An
     return {key: row[key] for key in keys}
 
 
+def _ws_share_id(ws: ProjectWorkspace) -> str | None:
+    return getattr(ws, "share_author", None)
+
+
+def _require_editable_share(token: str, *, expected_author: str | None = None) -> None:
+    row = lookup_share(token, kind=SHARE_KIND_REVIEW)
+    if expected_author is not None and share_author(row) != expected_author:
+        raise CodedKeyError("invalid or revoked share token", code="share_not_found")
+    if not edit_commands_allowed(row.get("capabilities")):
+        raise CodedPermissionError("share does not allow edit", code="share_capability_required")
+
+
 def lookup_guest_job(
     jobs: JobManager, ws: ProjectWorkspace, job_id: str, kinds: frozenset[str]
 ) -> Job:
     """The share's job of one of *kinds*, else the shared 404."""
-    job = guest_visible_job(jobs.get_job(job_id), ws.path, kinds)
+    job = guest_visible_job(jobs.get_job(job_id), ws.path, kinds, share_id=_ws_share_id(ws))
     if job is None:
         raise guest_refusal(404, "job_not_found")
     return job
 
 
 def guest_projected_job(job: Job, ws: ProjectWorkspace, kinds: frozenset[str]) -> dict[str, Any]:
-    projected = guest_job_view(job, ws.path, kinds)
+    projected = guest_job_view(job, ws.path, kinds, share_id=_ws_share_id(ws))
     if projected is None:
         raise guest_refusal(404, "job_not_found")
     return {"job": projected}
@@ -88,16 +112,27 @@ def guest_projected_job(job: Job, ws: ProjectWorkspace, kinds: frozenset[str]) -
 def guest_cancel_job(
     jobs: JobManager, ws: ProjectWorkspace, job: Job, kinds: frozenset[str]
 ) -> dict[str, Any]:
+    if guest_visible_job(job, ws.path, kinds, share_id=_ws_share_id(ws)) is None:
+        raise guest_refusal(404, "job_not_found")
     cancelled = jobs.cancel(job.id)
     if cancelled is None:
         raise guest_refusal(404, "job_not_found")
     return guest_projected_job(cancelled, ws, kinds)
 
 
+def _snap_visible_to_share(jobs: JobManager, snap: Mapping[str, Any], share_id: str | None) -> bool:
+    job = jobs.get_job(str(snap.get("id") or ""))
+    return job is not None and job_visible_to_share(getattr(job, "share_id", None), share_id)
+
+
 def guest_job_status_view(
     jobs: JobManager, ws: ProjectWorkspace, kinds: frozenset[str]
 ) -> dict[str, Any]:
-    return dict(guest_status_view(jobs.status(), ws.path, kinds))
+    share_id = _ws_share_id(ws)
+    visible = [
+        snap for snap in jobs.status()["jobs"] if _snap_visible_to_share(jobs, snap, share_id)
+    ]
+    return dict(guest_status_view({"jobs": visible}, ws.path, kinds))
 
 
 def guest_start_pipeline_run(
@@ -151,6 +186,7 @@ def guest_start_pipeline_run(
             log.info("guest pipeline run refused: word aligner unusable", exc_info=exc)
             raise guest_refusal(409, "model_needed") from exc
         task.set_phase("queue", "Starting pipeline job…")
+        share_id = _ws_share_id(ws)
         job = jobs.start(
             ws.path,
             from_step=from_step,
@@ -158,8 +194,9 @@ def guest_start_pipeline_run(
             skip_steps=skip_steps,
             unattended=True,
             config=run_config,
+            share_id=share_id,
         )
-    projected = guest_job_view(job, ws.path, GUEST_PIPELINE_KINDS)
+    projected = guest_job_view(job, ws.path, GUEST_PIPELINE_KINDS, share_id=share_id)
     if projected is None:
         raise GuestRefusal(500, "Pipeline job unavailable", code="pipeline_job_unavailable")
     return {"job": projected}
@@ -171,7 +208,9 @@ def guest_start_export(
     specs = None if formats is None else [dict(GUEST_EXPORT_FORMATS[f]) for f in formats]
     with resolve_progress_task("guest_export_start", "Starting export", prefer_parent=True) as task:
         task.set_phase("queue", "Starting export job…")
-        job = jobs.start_export(ws.path, formats=specs, wait_for_rebuild=False)
+        job = jobs.start_export(
+            ws.path, formats=specs, wait_for_rebuild=False, share_id=_ws_share_id(ws)
+        )
     log.info("guest export started by=%s job=%s", who, job.id)
     return {"job": guest_job_projection(job)}
 
@@ -194,6 +233,7 @@ def guest_start_speaker_split(
     speaker_count: int,
     names: list[str] | None,
     enrollment: dict[str, list[tuple[float, float]]] | None,
+    token: str | None = None,
 ) -> dict[str, Any]:
     with resolve_progress_task(
         "guest_speaker_split", "Starting speaker split", prefer_parent=True
@@ -202,6 +242,12 @@ def guest_start_speaker_split(
         if _past_the_end(ws, track_id, enrollment):
             raise guest_refusal(400, "enrollment_past_end")
         task.set_phase("queue", "Starting speaker split job…")
+        author = str(who)
+        guard = (
+            (lambda: _require_editable_share(token, expected_author=author))
+            if token is not None
+            else None
+        )
         try:
             job = jobs.start_split_speakers(
                 ws.path,
@@ -209,6 +255,9 @@ def guest_start_speaker_split(
                 speaker_count=speaker_count,
                 names=names,
                 enrollment=enrollment,
+                share_id=_ws_share_id(ws),
+                author=author,
+                before_commit=guard,
             )
         except ModelMissing:
             raise
@@ -228,9 +277,10 @@ def guest_move_lane_span(
     timeline_end: float,
 ) -> dict[str, Any]:
     try:
-        moved = SpeakerService(ws).move_lane_span(
-            from_lane, to_lane, timeline_start=timeline_start, timeline_end=timeline_end
-        )
+        with history_author(str(who)):
+            moved = SpeakerService(ws).move_lane_span(
+                from_lane, to_lane, timeline_start=timeline_start, timeline_end=timeline_end
+            )
     except CodedValueError as exc:
         raise guest_refusal(400, exc.code) from exc
     view = guest_only_keys(moved, GUEST_MOVE_LANE_SPAN_KEYS)

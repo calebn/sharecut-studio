@@ -20,6 +20,7 @@ if TYPE_CHECKING:
         BootstrapSlotBusyError,
         Job,
         JobKind,
+        JobOrigin,
         JobSlotBusyError,
         StepTiming,
         guest_job_done,
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
         guest_status_view,
         guest_visible_job,
         job_in_project,
+        job_visible_to_share,
     )
     from podcast_mcp.services.jobs.job_results import JobSnapshot
     from podcast_mcp.services.jobs.manager import (
@@ -51,6 +53,7 @@ __all__ = [
     "Job",
     "JobKind",
     "JobManager",
+    "JobOrigin",
     "JobSlotBusyError",
     "JobSnapshot",
     "SetupRunQueue",
@@ -64,6 +67,7 @@ __all__ = [
     "job_events_hub",
     "job_in_project",
     "job_listener_count",
+    "job_visible_to_share",
     "publish_job_event",
     "run_audio_edit",
     "shared_job_manager",
@@ -79,6 +83,7 @@ _MODULE_BY_NAME = {
     "Job": "job",
     "JobKind": "job",
     "JobManager": "manager",
+    "JobOrigin": "job",
     "JobSlotBusyError": "job",
     "JobSnapshot": "job_results",
     "SetupRunQueue": "setup_runs",
@@ -96,6 +101,7 @@ _MODULE_BY_NAME = {
     "job_events_hub": "events",
     "job_in_project": "job",
     "job_listener_count": "events",
+    "job_visible_to_share": "job",
     "publish_job_event": "events",
     "run_audio_edit": "audio_edits",
     "shared_job_manager": "manager",

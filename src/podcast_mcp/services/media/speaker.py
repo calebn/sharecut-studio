@@ -31,7 +31,7 @@ from podcast_mcp.engines.speaker_id import (
 from podcast_mcp.engines.speaker_split import RATE, SpeakerAttribution, attribute_speakers
 from podcast_mcp.engines.ungated_audio import load_mono_full
 from podcast_mcp.engines.waveform_media import schedule_track_waveforms
-from podcast_mcp.models import SpeakerSplitCrosstalk
+from podcast_mcp.models import EpisodeProject, SpeakerSplitCrosstalk
 from podcast_mcp.project.transcript_context import context_lock, load_transcript_context
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.speaker_results import (
@@ -350,6 +350,7 @@ class SpeakerService:
         dry_run: bool = True,
         progress: ProgressReporter | None = None,
         cancel_check: Callable[[], bool] | None = None,
+        before_commit: Callable[[], None] | None = None,
     ) -> Mapping[str, Any]:
         """Attribute ``track_id``'s recording to its speakers, then split it into lanes.
 
@@ -390,10 +391,11 @@ class SpeakerService:
         if dry_run:
             return _attribution_summary(attribution, speakers)
         raise_if_cancel_requested(cancel_check)
-        result = self.ws.mutate(
-            "before split speakers",
-            "after split speakers",
-            lambda p: split_track_by_speaker(
+
+        def apply_split(p: EpisodeProject) -> Mapping[str, Any]:
+            if before_commit is not None:
+                before_commit()
+            return split_track_by_speaker(
                 p,
                 track_id,
                 attribution,
@@ -401,11 +403,16 @@ class SpeakerService:
                 names=speakers,
                 crosstalk_mode=crosstalk_mode,
                 room_tone_fill=room_tone_fill,
-            ),
+            )
+
+        result = self.ws.mutate(
+            "before split speakers",
+            "after split speakers",
+            apply_split,
             operation="split_speakers",
             params={
                 "track_id": track_id,
-                "speakers": speakers,
+                "speaker_count": count,
                 "crosstalk_mode": crosstalk_mode,
                 "room_tone_fill": room_tone_fill,
             },

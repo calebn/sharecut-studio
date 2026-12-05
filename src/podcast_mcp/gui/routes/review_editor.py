@@ -252,10 +252,11 @@ def _projected(job: Job, scope: GuestJobScope) -> dict[str, Any]:
 @router.post("/api/review/{token}/daw/render-preview", status_code=202)
 def post_daw_render_preview(request: Request, ws: RenderPreviewWorkspace) -> dict[str, Any]:
     """Uses the same ``JobManager`` lock as the host GUI so concurrent host and guest renders cannot race."""
+    share_id = getattr(ws, "share_author", None)
     with guest_boundary(log, "review render"):
-        job = request.app.state.jobs.start_render_preview(ws.path)
+        job = request.app.state.jobs.start_render_preview(ws.path, share_id=share_id)
 
-    projected = guest_job_view(job, ws.path, GUEST_RENDER_KINDS)
+    projected = guest_job_view(job, ws.path, GUEST_RENDER_KINDS, share_id=share_id)
     if projected is None:
         raise coded_http_error(
             500, "Render preview job unavailable", code="render_preview_job_unavailable"
@@ -311,7 +312,12 @@ def _job_events(token: str, scope: GuestJobScope) -> StreamingResponse:
 
     try:
         return guest_job_events_response(
-            scope.job, scope.ws.path, scope.kinds, lease=lease, still_shared=still_shared
+            scope.job,
+            scope.ws.path,
+            scope.kinds,
+            lease=lease,
+            still_shared=still_shared,
+            share_id=getattr(scope.ws, "share_author", None),
         )
     except BaseException:
         lease.release()
@@ -513,7 +519,7 @@ def post_daw_transcript_export(
 
 @router.post("/api/review/{token}/daw/speaker/split", status_code=202)
 def post_daw_speaker_split(
-    request: Request, req: GuestSpeakerSplitRequest, who: SpeakerSplitActor
+    request: Request, token: str, req: GuestSpeakerSplitRequest, who: SpeakerSplitActor
 ) -> dict[str, Any]:
     """Splits one of the project's tracks; a missing model is the fixed 409, never a download."""
     with _guest_call("review speaker split"):
@@ -525,6 +531,7 @@ def post_daw_speaker_split(
             speaker_count=req.speaker_count,
             names=req.names,
             enrollment=req.enrollment,
+            token=token,
         )
 
 

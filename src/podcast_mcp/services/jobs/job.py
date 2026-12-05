@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 import threading
 import time
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
@@ -289,6 +289,15 @@ class StepTiming:
         return view
 
 
+@dataclass(frozen=True)
+class JobOrigin:
+    """Share attribution and commit guard for a guest-started job; never in ``snapshot()``."""
+
+    share_id: str | None = None
+    author: str | None = None
+    before_commit: Callable[[], None] | None = None
+
+
 @dataclass
 class Job:
     """One background job; ``kind`` selects the snapshot shape and the fields that apply."""
@@ -323,6 +332,9 @@ class Job:
     failed_components: list[str] = field(default_factory=list)
     steps: list[StepTiming] = field(default_factory=list)
     result_step: str | None = None
+    share_id: str | None = None
+    author: str | None = None
+    before_commit: Callable[[], None] | None = field(default=None, repr=False)
     _step_own: tuple[int, int] | None = field(default=None, repr=False)
     _step_live: dict[str, tuple[int, int]] = field(default_factory=dict, repr=False)
     _step_settled: tuple[int, int] = field(default=(0, 0), repr=False)
@@ -563,13 +575,29 @@ def job_in_project(job: Job, project_path: Path) -> bool:
     return _path_in_project(job.project_path, project_path)
 
 
-def guest_visible_job(job: Job | None, project_path: Path, kinds: Collection[str]) -> Job | None:
-    """*job* if it is of one of *kinds* (all guest-visible) and the project's, else None."""
+def job_visible_to_share(job_share_id: str | None, share_id: str | None) -> bool:
+    """Whether a share with *share_id* may see a job stamped with *job_share_id*.
+
+    Host-started jobs (``job_share_id is None``) stay visible to any editor share on the
+    project; a job started by one share is visible only to that share.
+    """
+    return job_share_id is None or (share_id is not None and job_share_id == share_id)
+
+
+def guest_visible_job(
+    job: Job | None,
+    project_path: Path,
+    kinds: Collection[str],
+    *,
+    share_id: str | None = None,
+) -> Job | None:
+    """*job* if it is of one of *kinds* (all guest-visible), the project's and the share's, else None."""
     if (
         job is None
         or job.kind not in kinds
         or job.kind not in GUEST_JOB_VIEW
         or not job_in_project(job, project_path)
+        or not job_visible_to_share(getattr(job, "share_id", None), share_id)
     ):
         return None
     return job
@@ -597,9 +625,15 @@ def guest_job_projection(job: Job) -> GuestJob:
     return _guest_projection(job.snapshot())
 
 
-def guest_job_view(job: Job | None, project_path: Path, kinds: Collection[str]) -> GuestJob | None:
+def guest_job_view(
+    job: Job | None,
+    project_path: Path,
+    kinds: Collection[str],
+    *,
+    share_id: str | None = None,
+) -> GuestJob | None:
     """Expose only safe status for a job of one of *kinds* belonging to this guest project."""
-    visible = guest_visible_job(job, project_path, kinds)
+    visible = guest_visible_job(job, project_path, kinds, share_id=share_id)
     return None if visible is None else _guest_projection(visible.snapshot())
 
 

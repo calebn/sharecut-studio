@@ -701,3 +701,101 @@ def test_http_and_remote_mcp_give_the_same_copy_for_a_guest_refusal_code(
 
     assert http.headers["x-sharecut-error-code"] == mcp_code == code
     assert http.json()["detail"] == mcp_text == guest_message_for_code(code)
+
+
+def test_mcp_revoked_link_running_speaker_split_does_not_land(world) -> None:
+    history_index = world.ws.path.parent / "history" / "index.json"
+    before_project = world.ws.path.read_bytes()
+    before_history = history_index.read_bytes()
+
+    world.gate.clear()
+    started = mcp_ok(call_tool(world, "guest_speaker_split", SPLIT))
+    job_id = started["job"]["id"]
+    assert world.started.wait(5)
+
+    world.share.revoke(world.tokens["editor"])
+    world.gate.set()
+    job = world.app.state.jobs.get_job(job_id)
+    assert job is not None
+    world.app.state.jobs.wait(job, timeout=5)
+
+    assert job.status == "error"
+    assert job.error_code == "share_not_found"
+    assert [t.id for t in ProjectWorkspace.open(world.ws.path).project.tracks] == ["room"]
+    assert world.ws.path.read_bytes() == before_project
+    assert history_index.read_bytes() == before_history
+
+
+@pytest.mark.parametrize(
+    ("family", "start_tool", "args"),
+    [
+        ("pipeline", "guest_pipeline_run", {}),
+        ("export", "guest_export_start", {"formats": ["mp3"]}),
+        ("speaker", "guest_speaker_split", SPLIT),
+    ],
+)
+def test_second_editor_mcp_link_cannot_see_or_cancel_first_editors_job(
+    world, family, start_tool, args
+) -> None:
+    version = lookup_share(world.tokens["editor"])["review_version_id"]
+    world.tokens["editor_b"] = world.share.create(
+        review_version_id=version, capabilities=capabilities_for_role("editor", with_mcp=True)
+    )["token"]
+    world.gate.clear()
+
+    job_id = mcp_ok(call_tool(world, start_tool, args))["job"]["id"]
+    assert world.started.wait(5)
+
+    assert (
+        mcp_ok(call_tool(world, f"guest_{family}_job", {"job_id": job_id}))["job"]["id"] == job_id
+    )
+    assert [j["id"] for j in mcp_ok(call_tool(world, f"guest_{family}_status"))["jobs"]] == [job_id]
+
+    assert mcp_ok(call_tool(world, f"guest_{family}_status", link="editor_b")) == {
+        "running": False,
+        "job": None,
+        "jobs": [],
+    }
+    for op in ("job", "job_cancel"):
+        code, _text = mcp_refusal(
+            call_tool(world, f"guest_{family}_{op}", {"job_id": job_id}, link="editor_b")
+        )
+        assert code == "job_not_found"
+    assert not world.app.state.jobs.get_job(job_id).cancel_requested
+
+    mcp_ok(call_tool(world, f"guest_{family}_job_cancel", {"job_id": job_id}))
+    assert world.app.state.jobs.get_job(job_id).cancel_requested
+    world.gate.set()
+    world.app.state.jobs.wait(world.app.state.jobs.get_job(job_id), timeout=5)
+
+
+def test_second_editor_mcp_link_cannot_see_first_editors_render_preview_job(
+    world, monkeypatch
+) -> None:
+    release = threading.Event()
+    monkeypatch.setattr(
+        "podcast_mcp.services.pipeline.PipelineService.render_preview",
+        lambda self, **_k: (release.wait(5), {"ok": True})[1],
+    )
+    version = lookup_share(world.tokens["editor"])["review_version_id"]
+    world.tokens["editor_b"] = world.share.create(
+        review_version_id=version, capabilities=capabilities_for_role("editor", with_mcp=True)
+    )["token"]
+
+    job_id: str | None = None
+    try:
+        job_id = mcp_ok(call_tool(world, "guest_render_preview"))["job"]["id"]
+        assert (
+            mcp_ok(call_tool(world, "guest_render_preview_job", {"job_id": job_id}))["job"]["id"]
+            == job_id
+        )
+        code, _text = mcp_refusal(
+            call_tool(world, "guest_render_preview_job", {"job_id": job_id}, link="editor_b")
+        )
+        assert code == "job_not_found"
+    finally:
+        release.set()
+        if job_id is not None:
+            job = world.app.state.jobs.get_job(job_id)
+            if job is not None:
+                world.app.state.jobs.wait(job, timeout=5)

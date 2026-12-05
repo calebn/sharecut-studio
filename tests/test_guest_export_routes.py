@@ -615,3 +615,39 @@ def test_the_export_start_is_rate_limited_before_anything_else(world, monkeypatc
 
     assert first.status_code == 202
     assert (second.status_code, second.headers[CODE]) == (429, "rate_limited")
+
+
+def test_second_editor_link_cannot_see_or_cancel_first_editors_export_job(world) -> None:
+    from podcast_mcp.services.collaboration.share import lookup_share
+
+    version = lookup_share(world.tokens["editor"])["review_version_id"]
+    editor_b = world.share.create(
+        review_version_id=version, capabilities=capabilities_for_role("editor")
+    )["token"]
+
+    start = _start(world)
+    assert start.status_code == 202
+    job_id = start.json()["job"]["id"]
+    base_a = PREFIX.format(token=world.tokens["editor"])
+    base_b = PREFIX.format(token=editor_b)
+
+    assert world.client.get(f"{base_a}/jobs/{job_id}").status_code == 200
+    assert [j["id"] for j in world.client.get(f"{base_a}/status").json()["jobs"]] == [job_id]
+
+    assert world.client.get(f"{base_b}/status").json() == {
+        "running": False,
+        "job": None,
+        "jobs": [],
+    }
+    for method, suffix in (
+        ("GET", f"/jobs/{job_id}"),
+        ("GET", f"/jobs/{job_id}/events"),
+        ("POST", f"/jobs/{job_id}/cancel"),
+    ):
+        denied = world.client.request(method, f"{base_b}{suffix}")
+        assert (denied.status_code, denied.headers[CODE]) == (404, "job_not_found")
+    assert not world.app.state.jobs.get_job(job_id).cancel_requested
+
+    cancelled = world.client.post(f"{base_a}/jobs/{job_id}/cancel")
+    assert cancelled.status_code == 200
+    assert world.app.state.jobs.get_job(job_id).cancel_requested
