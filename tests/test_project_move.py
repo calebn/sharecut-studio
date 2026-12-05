@@ -13,7 +13,7 @@ from urllib.parse import urlencode
 import pytest
 from fastapi.testclient import TestClient
 
-from podcast_mcp.gui.host_file_dialog import HostPickResult
+from podcast_mcp.gui.host_file_dialog import HOST_PICK_LOCK, HostPickResult
 from podcast_mcp.gui.routes import project as project_routes
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import EpisodeProject, save_project
@@ -474,11 +474,11 @@ def test_pick_folder_answers_unavailable_with_its_detail(episode, monkeypatch) -
 
 def test_pick_folder_refuses_a_second_dialog(episode, monkeypatch) -> None:
     monkeypatch.setattr(project_routes, "pick_folder", lambda: HostPickResult(cancelled=True))
-    assert project_routes._PICK_LOCK.acquire(blocking=False)
+    assert HOST_PICK_LOCK.acquire(blocking=False)
     try:
         _refused(_pick(_app(episode)), 409, "file_dialog_open")
     finally:
-        project_routes._PICK_LOCK.release()
+        HOST_PICK_LOCK.release()
 
 
 def test_pick_folder_is_loopback_and_host_only(episode, monkeypatch) -> None:

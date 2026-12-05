@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import threading
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +13,7 @@ from podcast_mcp.gui.audio import (
     audio_file_response,
     resolve_viewer_transport,
 )
-from podcast_mcp.gui.host_file_dialog import pick_episode_project_path, pick_folder
+from podcast_mcp.gui.host_file_dialog import HOST_PICK_LOCK, pick_episode_project_path, pick_folder
 from podcast_mcp.gui.host_reveal import REVEAL_UNAVAILABLE, reveal_in_file_manager
 from podcast_mcp.gui.poll_meta import project_meta
 from podcast_mcp.gui.routes.deps import (
@@ -56,8 +55,6 @@ log = logging.getLogger(__name__)
 
 router = APIRouter()
 _HOST_GATE = [Depends(host_gate)]
-
-_PICK_LOCK = threading.Lock()
 
 
 class CreateProjectBody(BaseModel):
@@ -157,7 +154,7 @@ def pick_project_path(
         raise coded_http_error(
             403, "project pick not allowed from this client", code="project_pick_not_allowed"
         )
-    if not _PICK_LOCK.acquire(blocking=False):
+    if not HOST_PICK_LOCK.acquire(blocking=False):
         raise coded_http_error(409, "A file dialog is already open", code="file_dialog_open")
     try:
         try:
@@ -181,7 +178,7 @@ def pick_project_path(
         path = _require_episode_path(result.path)
         return {"project_path": str(path)}
     finally:
-        _PICK_LOCK.release()
+        HOST_PICK_LOCK.release()
 
 
 @router.post("/api/project/pick-folder", dependencies=_HOST_GATE)
@@ -190,12 +187,12 @@ def pick_project_folder(
 ):
     """Show a host OS choose-folder dialog; return the folder without touching any project."""
     require_loopback_peer(request)
-    if not _PICK_LOCK.acquire(blocking=False):
+    if not HOST_PICK_LOCK.acquire(blocking=False):
         raise coded_http_error(409, "A file dialog is already open", code="file_dialog_open")
     try:
         result = pick_folder()
     finally:
-        _PICK_LOCK.release()
+        HOST_PICK_LOCK.release()
     if result.unavailable:
         return {"unavailable": True, "detail": result.detail}
     if result.cancelled or not result.path:

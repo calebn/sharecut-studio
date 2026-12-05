@@ -25,7 +25,7 @@ from fastapi.testclient import TestClient
 from tests.polling import wait_for
 
 from podcast_mcp.export.chapters import render_chapters_json
-from podcast_mcp.export.names import sanitize_export_stem
+from podcast_mcp.export.names import MAX_EXPORT_STEM_BYTES, sanitize_export_stem
 from podcast_mcp.gui.host_reveal import reveal_in_file_manager
 from podcast_mcp.gui.routes import export_files as export_files_routes
 from podcast_mcp.gui.routes import export_ticket, review_editor
@@ -2087,3 +2087,71 @@ def test_a_listing_that_recovers_also_removes_a_crashed_parts_temp(ws, folder) -
 
     assert not crashed.exists()
     assert episode_temp.exists()
+
+
+def test_desktop_save_copy_keeps_the_export_and_refuses_overwrite(
+    ws, folder, local, client, tmp_path, monkeypatch
+) -> None:
+    from podcast_mcp.gui.host_file_dialog import HOST_PICK_LOCK, HostPickResult
+
+    destination = tmp_path / "chosen"
+    destination.mkdir()
+    chosen = []
+
+    def picker(*, for_export_copy: bool) -> HostPickResult:
+        assert for_export_copy
+        chosen.append(destination)
+        return HostPickResult(path=str(destination))
+
+    monkeypatch.setattr("podcast_mcp.gui.routes.export_files.pick_folder", picker)
+    name = f"{sanitize_export_stem(ws.project.name)}.mp3"
+    payload = {"path": str(ws.path), "id": name}
+    route = "/api/export/files/save-copy"
+    original = (folder / name).read_bytes()
+
+    assert client.post(route, json=payload).status_code == 403
+    with HOST_PICK_LOCK:
+        busy = local.post(route, json=payload)
+    assert (busy.status_code, busy.headers[CODE]) == (409, "file_dialog_open")
+    assert chosen == []
+    saved = local.post(route, json=payload)
+    assert (saved.status_code, saved.json()) == (200, {"saved": True})
+    assert (destination / name).read_bytes() == original
+    (destination / name).write_bytes(b"existing bytes")
+    refused = local.post(route, json=payload)
+    assert (refused.status_code, refused.headers[CODE]) == (409, "export_copy_exists")
+    assert (destination / name).read_bytes() == b"existing bytes"
+    assert (folder / name).read_bytes() == original
+    assert list(destination.iterdir()) == [destination / name]
+
+
+def test_desktop_save_copy_cancel_does_not_write(ws, folder, local, monkeypatch) -> None:
+    from podcast_mcp.gui.host_file_dialog import HostPickResult
+
+    monkeypatch.setattr(
+        "podcast_mcp.gui.routes.export_files.pick_folder",
+        lambda **_kwargs: HostPickResult(cancelled=True),
+    )
+    name = f"{sanitize_export_stem(ws.project.name)}.mp3"
+    contents = list(folder.iterdir())
+    response = local.post("/api/export/files/save-copy", json={"path": str(ws.path), "id": name})
+    assert (response.status_code, response.json()) == (200, {"saved": False})
+    assert list(folder.iterdir()) == contents
+
+
+@pytest.mark.parametrize("suffix", [".mp3", ".chapters.json"])
+def test_save_copy_accepts_maximum_export_stem(ws, tmp_path, suffix: str) -> None:
+    name = "a" * MAX_EXPORT_STEM_BYTES + suffix
+    source = tmp_path / name
+    source.write_bytes(b"synthetic export")
+    stamp = source.stat()
+    listed = ServedFile(
+        name, "audio", source, "application/octet-stream", stamp.st_mtime_ns, stamp.st_size
+    )
+    destination = tmp_path / "chosen"
+    destination.mkdir()
+
+    ExportFilesService(ws, host_files=True).save_copy(listed, destination)
+
+    assert (destination / name).read_bytes() == source.read_bytes()
+    assert list(destination.iterdir()) == [destination / name]

@@ -1,6 +1,6 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { useMemo } from "react";
-import { revealExportedFile } from "../../api";
+import { revealExportedFile, saveExportedFileCopy } from "../../api";
 import type {
   DeliverFiles,
   NamedExportFiles,
@@ -72,6 +72,39 @@ export function useDeliverFiles(
       access,
       onStarted: () =>
         useDawStore.getState().announceStatus(STARTED, { toast: false }),
+      onSaveCopy:
+        access === "reveal" && projectPath
+          ? async (file: ExportedFile) => {
+              const { projectEpoch } = useDawStore.getState();
+              const announce = (message: string, error = false) => {
+                const state = useDawStore.getState();
+                if (
+                  state.stage === "deliver" &&
+                  state.projectPath === projectPath &&
+                  state.projectEpoch === projectEpoch
+                ) {
+                  state.announceStatus(message, error ? { tone: "error" } : {});
+                }
+              };
+              try {
+                if (await saveExportedFileCopy(projectPath, file.id)) {
+                  announce("Export copy saved.");
+                }
+              } catch (error) {
+                const code = error instanceof ApiError ? error.code : null;
+                const message =
+                  code === "export_copy_exists"
+                    ? "That folder already has a file with this name. Choose another folder."
+                    : code === "export_copy_no_picker"
+                      ? "This computer couldn't open a folder picker. Use Download in your browser."
+                      : code === "export_copy_changed" ||
+                          code === "export_file_gone"
+                        ? "That export changed. Refresh the file list and try again."
+                        : "Studio couldn't save that copy. Choose another folder or try again.";
+                announce(message, true);
+              }
+            }
+          : undefined,
       onReveal: (file: ExportedFile) => {
         if (projectPath === null) return;
         const {
