@@ -61,6 +61,7 @@ from podcast_mcp.services.collaboration import (
 )
 from podcast_mcp.services.document_sync import (
     COMMENT_BODY_MAX,
+    Actor,
     DocumentSyncService,
     document_command_json_schema,
     parse_document_command,
@@ -377,12 +378,10 @@ def guest_submit_document_command(**kwargs: Any) -> dict[str, Any]:
     cmd.role = "guest"
     row, ws = open_share_workspace(ctx.token)
     refuse_frozen_command(row, ws, cmd.type, ctx.capabilities)
-    svc = DocumentSyncService(ctx.workspace)
-    result = svc.submit(
+    result = DocumentSyncService(ctx.workspace).submit(
         cmd,
-        capabilities=list(ctx.capabilities),
+        actor=Actor.guest(cmd.client_id, capabilities=ctx.capabilities, author=ctx.author),
         structural_mode=data.get("structural_mode"),
-        author=ctx.author,
         audience="guest",
     )
     if isinstance(result, dict):

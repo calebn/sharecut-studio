@@ -36,6 +36,7 @@ from podcast_mcp.services.document import (
 from podcast_mcp.services.document_sync import (
     DocumentConflictError,
     DocumentSyncService,
+    actor_for_host_role,
     command_context_for_role,
     document_command_from_body,
 )
@@ -116,6 +117,7 @@ def post_document_command(
     try:
         return svc.submit(
             cmd,
+            actor=actor_for_host_role(cmd.role, cmd.client_id),
             structural_mode=body.structural_mode,
             range_policy="apply",
             trusted_context=command_context_for_role(cmd.role),

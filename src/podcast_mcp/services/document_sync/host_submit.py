@@ -10,10 +10,12 @@ from podcast_mcp.models import EditMode
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync.commands import (
     PROGRAMMATIC_COMMAND,
+    Actor,
     ClientRole,
     DocumentCommand,
     DocumentCommandType,
     TrustedCommandContext,
+    actor_for_host_role,
 )
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
 from podcast_mcp.services.document_sync.payloads import validate_payload
@@ -34,6 +36,7 @@ def submit_host_document_command(
     role: ClientRole = "agent",
     range_policy: str = "propose",
     include_snapshot: bool = True,
+    actor: Actor | None = None,
 ) -> dict[str, Any]:
     """Apply via DocumentSyncService so the GUI sees the same command log."""
     validated = validate_payload(command_type, payload)
@@ -50,7 +53,12 @@ def submit_host_document_command(
         if not command_id:
             raise CodedValueError("command_id must be nonempty", code="command_id_empty")
         cmd.command_id = command_id
-    return svc.submit(cmd, range_policy=range_policy, include_snapshot=include_snapshot)
+    return svc.submit(
+        cmd,
+        actor=actor if actor is not None else actor_for_host_role(role, client_id),
+        range_policy=range_policy,
+        include_snapshot=include_snapshot,
+    )
 
 
 def host_command_result(reply: dict[str, Any]) -> dict[str, Any]:
@@ -88,6 +96,7 @@ def submit_guest_comment_command(
     payload: dict[str, Any],
     *,
     trusted_context: TrustedCommandContext = PROGRAMMATIC_COMMAND,
+    author: str | None = None,
 ) -> Mapping[str, Any]:
     """Submit a capability-checked guest comment command through the document dispatcher."""
     validated = validate_payload(command_type, payload)
@@ -101,6 +110,7 @@ def submit_guest_comment_command(
     try:
         reply = DocumentSyncService(ws).submit(
             cmd,
+            actor=Actor.guest(cmd.client_id, author=author),
             trusted_context=trusted_context,
             include_snapshot=False,
         )

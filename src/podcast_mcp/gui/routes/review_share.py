@@ -134,6 +134,7 @@ from podcast_mcp.services.document import (
 from podcast_mcp.services.document_sync import (
     COMMENT_BODY_MAX,
     VIEW_PROJECTION_QUERY_DESCRIPTION,
+    Actor,
     DocumentSyncService,
     ViewProjection,
     command_context_for_share,
@@ -727,23 +728,20 @@ def post_daw_document_command(token: str, body: DocumentCommandRequest) -> dict[
     _rate_limit(token, "mutate")
     with guest_boundary(log, "review request"):
         row, ws = require_share_cap(token, CAP_VIEW)
-        svc = DocumentSyncService(ws)
         cmd = document_command_from_body(body)
-        # Guests always use role=guest regardless of client-supplied role.
-        cmd.role = "guest"
-        refuse_frozen_command(row, ws, cmd.type, row.get("capabilities"))
-        return sanitize_guest_document_event(
-            svc.submit(
-                cmd,
-                audience="guest",
-                capabilities=list(row.get("capabilities") or []),
-                range_policy="apply",
-                structural_mode=body.structural_mode,
-                author=share_author(row),
-                trusted_context=command_context_for_share(row.get("capabilities")),
-            ),
-            viewer=share_author(row),
+        cmd.role = "guest"  # Guests always use role=guest regardless of client-supplied role.
+        caps = list(row.get("capabilities") or [])
+        viewer = share_author(row)
+        refuse_frozen_command(row, ws, cmd.type, caps)
+        event = DocumentSyncService(ws).submit(
+            cmd,
+            actor=Actor.guest(cmd.client_id, capabilities=caps, author=viewer),
+            audience="guest",
+            range_policy="apply",
+            structural_mode=body.structural_mode,
+            trusted_context=command_context_for_share(caps),
         )
+        return sanitize_guest_document_event(event, viewer=viewer)
 
 
 @router.post("/api/review/{token}/daw/media/upload")
