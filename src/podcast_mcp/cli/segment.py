@@ -227,9 +227,9 @@ def segment_insert_cmd(
             typer.echo(
                 "It is on its own track and plays at the level the segment was saved with; "
                 "nothing ducks it until you run `podcast edit duck`. "
-                "`podcast edit duck` lowers a music lane under dialogue; for another "
+                "`podcast edit duck` lowers a music lane under speech; for another "
                 "role it does so only when the segment was saved to duck under "
-                "dialogue, otherwise name its track with --track."
+                "speech, otherwise name its track with --track."
             )
 
 

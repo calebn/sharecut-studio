@@ -32,7 +32,7 @@ def _saved_text(result: KitAddResult) -> str:
     verb = {
         "added": "Saved kit",
         "new_version": "Saved a new version of kit",
-        "unchanged": "Already in the library: kit",
+        "unchanged": "Already in the library kit",
         "skipped": "Kept your existing kit",
     }[result.status]
     return f"{verb} {result.id} (v{result.version})"

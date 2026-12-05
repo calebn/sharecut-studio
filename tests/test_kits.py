@@ -751,7 +751,8 @@ def test_cli_save_list_show_remove(library: tuple[str, str]) -> None:
     assert saved.exit_code == 0, saved.output
     kit_id = json.loads(saved.output)["id"]
     again = runner.invoke(app, ["kit", "save", "Show Kit", "-s", intro, "-s", f"{outro}@1:end"])
-    assert "Already in the library" in again.output
+    assert "Already in the library kit" in again.output
+    assert ":" not in again.output
 
     listed = runner.invoke(app, ["kit", "list"])
     assert kit_id in listed.output and "2 segments" in listed.output
