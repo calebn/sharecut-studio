@@ -100,18 +100,21 @@
   align-items: center;
 }
 
-.sys-inspector-row[data-row="effect-wait"] {
+.sys-inspector-row:is([data-row="effect-wait"], [data-row="social-wait"]) {
   min-block-size: 0;
   position: sticky;
   inset-block-end: 0;
   background: var(--color-bg-overlay);
 }
 
-.sys-inspector-row[data-row="effect-wait"]:not(:has(.track-effect-wait)) {
+.sys-inspector-row:is([data-row="effect-wait"], [data-row="social-wait"]):not(
+  :has(.track-effect-wait, .social-save-wait)
+) {
   margin-block-start: calc(-1 * var(--space-3));
 }
 
-.sys-inspector-row[data-row="effect-wait"] .sys-inspector-slot {
+.sys-inspector-row:is([data-row="effect-wait"], [data-row="social-wait"])
+  .sys-inspector-slot {
   justify-content: flex-start;
 }
 

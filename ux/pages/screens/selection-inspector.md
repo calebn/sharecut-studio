@@ -46,6 +46,8 @@ If another editor changes a social clip's saved **Title** while you have a draft
 
 While a chapter saves, **Title** and **Time** are read-only and marked busy. A note below them asks you to try again when the save finishes. If the **Time** textbox is open, it keeps focus.
 
+While a social clip saves, **Title**, **Start** and **End** stay read-only. One wait note beside the fields says to wait for the current action to finish and clears when the save settles. A title draft conflict keeps its own explanation.
+
 On the phone layout, Inspector Scrub fields keep a 44 px target with a mouse
 or touch. With focus in **Title** or a Scrub field, the keyboard Undo shortcut
 does not undo a saved project change. Move focus out of the field before using
