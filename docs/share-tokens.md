@@ -818,9 +818,8 @@ The Files section offers an Export button for an Editor, also with an empty list
 host's formats apply, is disabled with a reason while `guest_render` is false or an export runs, and reads the
 export status once when an export ends to say a failure in fixed copy. While it is true the rows and Download all are disabled with
 “Exporting now. Download when it finishes.” and the page polls every 5 seconds instead of 30.
-Both are Editor twins in `GUEST_OWNER_ROUTES` on the `read` rate bucket and need no
-`PODCAST_GUEST_RENDER`, since they only read files the host already made (the listing re-renders
-transcript, chapter and feed text in memory to judge `current`, and starts no render job); a Viewer or
+Both are Editor twins in `GUEST_OWNER_ROUTES` (`GET …/daw/export/files` spends the `mutate` rate bucket because re-rendering transcript, chapter and feed text in memory to judge `current` is host-heavy work; `GET …/daw/export/files/{id}` and `…/archive` spend the `read` bucket plus an audio stream slot) and need no
+`PODCAST_GUEST_RENDER`, since they only read files the host already made; a Viewer or
 Commenter link is refused with `share_capability_required` by the registry's one capability
 check. The listing carries names, kinds, labels, sizes and a `current` flag, never a host
 path. A download looks its id up in a fresh listing (a client never supplies a path), serves
@@ -931,8 +930,7 @@ route answers 400.
 - Read-only: `POST …/replacement-preview` (`search`, at most 200 characters and 20 words,
   `replacement`, at most 500, `match_case`) and `POST …/word-timing-context` (`target`,
   `expected_word`, strings capped at 200; 409 `transcript_timing_changed`, 404 `word_not_found`).
-  Both answer what the host's routes do and write nothing; they count as reads for the rate
-  limit. The preview holds the project's commit lock while it scans, which is why its search is
+  Both answer what the host's routes do and write nothing; they spend the `mutate` rate bucket for the rate limit. The preview holds the project's commit lock while it scans, which is why its search is
   shorter than the host's.
 - Transcript files: `POST …/export` (`formats`, one to five distinct of `txt`, `md`, `readable.txt`, `srt` and
   `vtt`, default `md` and `srt`; `dry_run`; `with_text`); the Files listing (`GET …/daw/export/files`)
@@ -962,7 +960,7 @@ an `isError` result with the row's code and the fixed guest copy (`vocabulary_co
 `transcript_changed`, `transcript_timing_changed`, `word_not_found`, `transcript_empty`,
 `export_busy`). Only the done mark and the waiver store the share (`share:<id>`, as the HTTP rows do); the
 vocabulary save and the transcript export only log it (`by=share:<id>`). Writes (`_vocabulary_put`, `_refine_done`, `_refine_waive`,
-`_export`, a dry run included) spend the mutate bucket, the rest the read bucket; none needs `PODCAST_GUEST_RENDER`.
+`_export`, a dry run included) and host-heavy reads (`_replacement_preview`, `_word_timing_context`) spend the mutate bucket, `_vocabulary_get` and `_refine_status` the read bucket; none needs `PODCAST_GUEST_RENDER`.
 The two-slot limit on transcript writes is shared with the HTTP row.
 
 An Editor also splits a one-track recording into speaker lanes and moves a range between sibling

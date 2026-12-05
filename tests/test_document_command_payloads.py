@@ -139,3 +139,28 @@ def test_split_at_time_rejects_invalid_primary_time(at):
 
 def test_split_at_time_accepts_zero_primary_time():
     assert validate_payload("SplitAtTime", {"at_time": 0.0})["at_time"] == 0.0
+
+
+@pytest.mark.parametrize("bad", ["a\u200eb", "a\ufeffb", "a\u2060b", "a\U000e0001b", "a\x00b"])
+def test_text_payloads_reject_control_and_invisible_format_chars(bad: str):
+    from podcast_mcp.util.coded_error import CodedValueError
+
+    for cmd_type, payload in (
+        ("AddComment", {"body": bad, "author": "Ana", "timeline_start": 0.0}),
+        ("AddReply", {"comment_id": "c1", "body": bad, "author": "Ana"}),
+        (
+            "ReplaceTranscriptMatches",
+            {"search": bad, "replacement": "ok", "preview_token": "a" * 64},
+        ),
+        (
+            "ReplaceTranscriptMatches",
+            {"search": "ok", "replacement": bad, "preview_token": "a" * 64},
+        ),
+        ("CorrectTranscriptWord", {"track_id": "host", "word_index": 0, "text": bad}),
+        (
+            "CorrectTranscriptWord",
+            {"track_id": "host", "word_index": 0, "text": "ok", "expected_text": bad},
+        ),
+    ):
+        with pytest.raises((ValidationError, CodedValueError)):
+            validate_payload(cmd_type, payload)

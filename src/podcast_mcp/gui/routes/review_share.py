@@ -17,7 +17,6 @@ from urllib.parse import urlparse
 from anyio import CancelScope
 from fastapi import APIRouter, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, RedirectResponse, Response
-from pydantic import Field
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 from starlette.websockets import WebSocketState
@@ -70,12 +69,12 @@ from podcast_mcp.services.app import (
 )
 from podcast_mcp.services.collaboration import (
     CAP_VIEW,
-    GUEST_ID_MAX_CHARS,
     SHARE_KIND_REVIEW,
     FeedGuestEditRequest,
-    GuestRequest,
     ShareActionDoneRequest,
+    ShareCommentRequest,
     ShareFrozenState,
+    ShareReplyRequest,
     admitted_share_workspace,
     episode_peaks,
     frozen_guest_document_state,
@@ -132,7 +131,6 @@ from podcast_mcp.services.document import (
     cross_process_lease,
 )
 from podcast_mcp.services.document_sync import (
-    COMMENT_BODY_MAX,
     VIEW_PROJECTION_QUERY_DESCRIPTION,
     Actor,
     DocumentSyncService,
@@ -174,33 +172,7 @@ router = APIRouter()
 
 log = logging.getLogger(__name__)
 
-_CLIENT_POST_ID_PATTERN = r"^[0-9a-f]{32}$"
 _GUEST_CLIENT_SUFFIX_RE = re.compile(r"[^A-Za-z0-9_-]")
-
-
-class ShareCommentRequest(GuestRequest):
-    timeline_spans: list[dict[str, float]] | None = Field(default=None, max_length=1000)
-    body: str = Field(max_length=COMMENT_BODY_MAX)
-    author: str = Field(max_length=GUEST_ID_MAX_CHARS)
-    timeline_start: float
-    timeline_end: float | None = None
-    edit_decision_id: str | None = None
-    track_ids: list[str] | None = None
-    comment_id: str | None = Field(
-        default=None,
-        pattern=_CLIENT_POST_ID_PATTERN,
-        description="A repeat of this key returns the comment it already made.",
-    )
-
-
-class ShareReplyRequest(GuestRequest):
-    body: str = Field(max_length=COMMENT_BODY_MAX)
-    author: str = Field(max_length=GUEST_ID_MAX_CHARS)
-    reply_id: str | None = Field(
-        default=None,
-        pattern=_CLIENT_POST_ID_PATTERN,
-        description="A repeat of this key returns the reply it already made.",
-    )
 
 
 def _check_token(token: str, *, kind: str = SHARE_KIND_REVIEW) -> dict[str, Any]:

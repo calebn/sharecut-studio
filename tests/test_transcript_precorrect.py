@@ -4,6 +4,8 @@ from dataclasses import dataclass, field
 from typing import Any
 from unittest.mock import patch
 
+import pytest
+
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.transcript_precorrect import (
     PrecorrectResult,
@@ -1499,3 +1501,34 @@ def test_cross_track_sync_fixes_first_take_of_a_lane_with_only_explicit_takes() 
     assert report["count"] == 1
     assert guest.words[0].text == "truth"
     assert p.transcripts[2].words[0].text == "other"
+
+
+@pytest.mark.parametrize(
+    "bad", ["a\x00b", "a\nb", "a\u200eb", "a\ufeffb", "a\u2060b", "a\U000e0001b"]
+)
+def test_set_vocabulary_rejects_control_newline_and_invisible_chars(
+    minimal_project, bad: str
+) -> None:
+    from podcast_mcp.services.app import ProjectWorkspace
+    from podcast_mcp.services.media.transcript_precorrect import TranscriptPrecorrectService
+    from podcast_mcp.util.coded_error import CodedValueError
+
+    svc = TranscriptPrecorrectService(ProjectWorkspace.open(minimal_project))
+    with pytest.raises(CodedValueError):
+        svc.set_vocabulary(terms=[bad], guest_names=[], base_revision=None)
+    with pytest.raises(CodedValueError):
+        svc.set_vocabulary(terms=[], guest_names=[bad], base_revision=None)
+
+
+def test_set_vocabulary_preserves_zwj_and_zwnj(minimal_project) -> None:
+    from podcast_mcp.services.app import ProjectWorkspace
+    from podcast_mcp.services.media.transcript_precorrect import TranscriptPrecorrectService
+
+    svc = TranscriptPrecorrectService(ProjectWorkspace.open(minimal_project))
+    saved = svc.set_vocabulary(
+        terms=["\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645"],
+        guest_names=["\U0001f469\u200d\U0001f4bb"],
+        base_revision=None,
+    )
+    assert saved["terms"] == ["\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645"]
+    assert saved["guest_names"] == ["\U0001f469\u200d\U0001f4bb"]

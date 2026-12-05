@@ -212,11 +212,16 @@ def test_the_registry_rows_are_editor_twins_under_the_daw_prefix() -> None:
     assert GUEST_OWNER_ROUTES["render_preview"].rate_kind == "mutate"
     assert GUEST_OWNER_ROUTES["export_start"].rate_kind == "mutate"
     assert GUEST_OWNER_ROUTES["render_preview_status"].rate_kind == "read"
+    assert GUEST_OWNER_ROUTES["export_files"].rate_kind == "mutate"
+    assert GUEST_OWNER_ROUTES["export_file"].rate_kind == "read"
+    assert GUEST_OWNER_ROUTES["export_archive"].rate_kind == "read"
     transcript = {n: r for n, r in GUEST_OWNER_ROUTES.items() if n.startswith("transcript_")}
     assert {n for n, r in transcript.items() if r.rate_kind == "mutate"} == {
         "transcript_vocabulary_put",
         "transcript_refine_done",
         "transcript_refine_waive",
+        "transcript_replacement_preview",
+        "transcript_word_timing_context",
         "transcript_export",
     }
 

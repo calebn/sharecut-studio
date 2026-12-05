@@ -24,6 +24,7 @@ from podcast_mcp.services.document_sync import (
     WordTimingTargetPayload,
 )
 from podcast_mcp.services.pipeline import ExportTarget
+from podcast_mcp.util.plain_text import PlainTerm
 
 # Discriminated union — source of truth in document_sync.payloads.
 DocumentCommandRequest = DocumentCommandBody
@@ -112,8 +113,8 @@ class TranscriptRefineStatusView(BaseModel):
 
 class TranscriptVocabularyPutRequest(BaseModel):
     path: str
-    terms: list[str] = Field(max_length=VOCABULARY_MAX_ENTRIES)
-    guest_names: list[str] = Field(max_length=VOCABULARY_MAX_ENTRIES)
+    terms: list[PlainTerm] = Field(max_length=VOCABULARY_MAX_ENTRIES)
+    guest_names: list[PlainTerm] = Field(max_length=VOCABULARY_MAX_ENTRIES)
     base_revision: str | None
 
 

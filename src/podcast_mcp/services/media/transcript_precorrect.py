@@ -31,6 +31,7 @@ from podcast_mcp.project.transcript_context import (
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.transcript_precorrect_results import TranscriptVocabularyView
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.plain_text import require_plain_term
 from podcast_mcp.util.progress import ProgressReporter, resolve_progress
 from podcast_mcp.util.project_state import TRANSCRIPT_CONTEXT_BUSY_MESSAGE
 
@@ -249,7 +250,7 @@ class TranscriptPrecorrectService:
 
 
 def _clean_vocabulary(values: list[str]) -> list[str]:
-    cleaned = [value.strip() for value in values]
+    cleaned = [require_plain_term(value) for value in values]
     if len(cleaned) > VOCABULARY_MAX_ENTRIES or any(
         not value or len(value) > VOCABULARY_MAX_ENTRY_CHARS for value in cleaned
     ):
