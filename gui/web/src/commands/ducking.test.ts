@@ -2,11 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api";
 import { shareProjectKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
+import { duckingReplanCount } from "../state/duckingReplan";
 import { minimalProject } from "../test/fixtures";
 import type { HistoryEntryId } from "../types/project";
 import { ApiError } from "../utils/apiError";
 import { duckingBlocker } from "./ducking";
-import { duckingReplanCount } from "./duckingReplan";
 import { clearRegisteredCommands, execute } from "./execute";
 import { registerDawCommands } from "./register";
 

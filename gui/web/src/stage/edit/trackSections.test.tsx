@@ -666,20 +666,22 @@ describe("track content", () => {
     });
     const wait = { timeout: 3000 };
 
-    it("checks, then offers to lower the music by the depth the host would use", async () => {
+    it("checks without role=status, then offers to lower the music with role=status", async () => {
       vi.mocked(previewDucking).mockResolvedValue(plan(true));
       open(music);
-      expect(screen.getByText("Checking your music tracks...")).toBeVisible();
+      const checking = screen.getByText("Checking your music tracks...");
+      expect(checking).toBeVisible();
+      expect(checking).not.toHaveAttribute("role");
       expect(
         screen.getByRole("button", { name: "Duck music under speech" }),
       ).toBeDisabled();
-      expect(
-        await screen.findByText(
-          "Lowers 1 music track by 18 dB while people speak. Your own volume points above the dip are lowered during speech, never raised, and restored when you duck again.",
-          {},
-          wait,
-        ),
-      ).toBeVisible();
+      const ready = await screen.findByText(
+        "Lowers 1 music track by 18 dB while people speak. Your own volume points above the dip are lowered during speech, never raised, and restored when you duck again.",
+        {},
+        wait,
+      );
+      expect(ready).toBeVisible();
+      expect(ready).toHaveAttribute("role", "status");
       expect(previewDucking).toHaveBeenCalledExactlyOnceWith(
         "/tmp/ep.json",
         expect.any(AbortSignal),
@@ -775,13 +777,47 @@ describe("track content", () => {
         new ApiError("Too many dips to save.", "ducking_too_many_points", 400),
       );
       open(music);
-      expect(
-        await screen.findByText("Too many dips to save.", {}, wait),
-      ).toBeVisible();
+      const note = await screen.findByText("Too many dips to save.", {}, wait);
+      expect(note).toBeVisible();
+      expect(note).toHaveAttribute("role", "status");
       expect(screen.queryByText(/You can still duck/)).toBeNull();
       expect(
         screen.getByRole("button", { name: "Duck music under speech" }),
       ).toBeDisabled();
+    });
+
+    it("keeps Duck enabled to retry with empty args when dry-run returns 409 (changed)", async () => {
+      const user = userEvent.setup();
+      vi.mocked(previewDucking)
+        .mockRejectedValueOnce(
+          new ApiError("The project changed", "document_conflict", 409),
+        )
+        .mockResolvedValueOnce(plan(true));
+      vi.mocked(applyDuckingCommand).mockResolvedValue({
+        ...plan(true),
+        applied: true,
+        historyHead: null,
+        queued: false,
+      });
+      open(music);
+      const note = await screen.findByText(
+        "The episode changed. Check again.",
+        {},
+        wait,
+      );
+      expect(note).toBeVisible();
+      expect(note).toHaveAttribute("role", "status");
+      const button = screen.getByRole("button", {
+        name: "Duck music under speech",
+      });
+      expect(button).toBeEnabled();
+
+      await user.click(button);
+      expect(previewDucking).toHaveBeenCalledTimes(2);
+      expect(applyDuckingCommand).toHaveBeenCalledExactlyOnceWith(
+        "/tmp/ep.json",
+        "plan-1",
+      );
     });
 
     it.each([

@@ -1,6 +1,7 @@
 import { applyDuckingCommand, previewDucking } from "../api";
 import { canEditMix, canManageProjects } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
+import { requestDuckingReplan } from "../state/duckingReplan";
 import { ApiError, errorMessage } from "../utils/apiError";
 import {
   DUCKING_CURRENT,
@@ -9,7 +10,6 @@ import {
   duckingRefusal,
   duckingRefusalLine,
 } from "./duckingCopy";
-import { requestDuckingReplan } from "./duckingReplan";
 import { registerCommand } from "./execute";
 import { createSingleFlight } from "./singleFlight";
 import type { ExecuteResult } from "./types";

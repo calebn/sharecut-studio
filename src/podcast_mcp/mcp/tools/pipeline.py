@@ -227,7 +227,7 @@ def apply_ducking_tool(
     dry_run: bool = False,
     expected_plan_token: str | None = None,
 ) -> str:
-    """Duck music under dialogue: write volume keyframes that dip the bed while people speak.
+    """Duck music under speech: write volume keyframes that dip the bed while people speak.
 
     The dip follows the transcript's word times on the timeline, so cuts and moves are
     already counted; words marked ignored or suppressed and muted spans do not duck. Points are

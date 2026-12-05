@@ -476,7 +476,7 @@ def edit_duck_cmd(
         None, "--plan-token", help="Apply only if the plan still matches this dry run's token."
     ),
 ) -> None:
-    """Duck music under dialogue: one undo step writes the dip as volume keyframes.
+    """Duck music under speech: one undo step writes the dip as volume keyframes.
 
     Prints the result as JSON. A dry run also prints each track's points and speech regions.
     """
