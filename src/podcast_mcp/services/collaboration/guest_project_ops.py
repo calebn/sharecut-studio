@@ -15,12 +15,17 @@ from typing import Any
 from podcast_mcp.export.audio import GUEST_EXPORT_FORMATS
 from podcast_mcp.project.history.author import history_author
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration.guest_results import (
+    GuestJobEnvelope,
+    GuestMoveLaneSpanResult,
+)
 from podcast_mcp.services.collaboration.share import lookup_share
 from podcast_mcp.services.collaboration.share_capabilities import share_author
 from podcast_mcp.services.collaboration.share_registry import SHARE_KIND_REVIEW
 from podcast_mcp.services.document_sync import edit_commands_allowed
 from podcast_mcp.services.jobs import (
     GUEST_PIPELINE_KINDS,
+    GuestJobsStatus,
     Job,
     JobManager,
     guest_job_projection,
@@ -76,7 +81,7 @@ def guest_refusal(status: int, code: str) -> GuestRefusal:
     return GuestRefusal(status, guest_message_for_code(code), code=code)
 
 
-def guest_only_keys(row: Mapping[str, Any], keys: Sequence[str]) -> dict[str, Any]:
+def guest_only_keys(row: Mapping[str, Any], keys: Sequence[str]) -> Mapping[str, Any]:
     return {key: row[key] for key in keys}
 
 
@@ -102,7 +107,7 @@ def lookup_guest_job(
     return job
 
 
-def guest_projected_job(job: Job, ws: ProjectWorkspace, kinds: frozenset[str]) -> dict[str, Any]:
+def guest_projected_job(job: Job, ws: ProjectWorkspace, kinds: frozenset[str]) -> GuestJobEnvelope:
     projected = guest_job_view(job, ws.path, kinds, share_id=_ws_share_id(ws))
     if projected is None:
         raise guest_refusal(404, "job_not_found")
@@ -111,7 +116,7 @@ def guest_projected_job(job: Job, ws: ProjectWorkspace, kinds: frozenset[str]) -
 
 def guest_cancel_job(
     jobs: JobManager, ws: ProjectWorkspace, job: Job, kinds: frozenset[str]
-) -> dict[str, Any]:
+) -> GuestJobEnvelope:
     if guest_visible_job(job, ws.path, kinds, share_id=_ws_share_id(ws)) is None:
         raise guest_refusal(404, "job_not_found")
     cancelled = jobs.cancel(job.id)
@@ -127,12 +132,12 @@ def _snap_visible_to_share(jobs: JobManager, snap: Mapping[str, Any], share_id: 
 
 def guest_job_status_view(
     jobs: JobManager, ws: ProjectWorkspace, kinds: frozenset[str]
-) -> dict[str, Any]:
+) -> GuestJobsStatus:
     share_id = _ws_share_id(ws)
     visible = [
         snap for snap in jobs.status()["jobs"] if _snap_visible_to_share(jobs, snap, share_id)
     ]
-    return dict(guest_status_view({"jobs": visible}, ws.path, kinds))
+    return guest_status_view({"jobs": visible}, ws.path, kinds)
 
 
 def guest_start_pipeline_run(
@@ -144,7 +149,7 @@ def guest_start_pipeline_run(
     skip_steps: list[str] | None,
     force_transcribe: bool,
     retime_words: bool,
-) -> dict[str, Any]:
+) -> GuestJobEnvelope:
     with resolve_progress_task(
         "guest_pipeline_run", "Starting pipeline", prefer_parent=True
     ) as task:
@@ -204,7 +209,7 @@ def guest_start_pipeline_run(
 
 def guest_start_export(
     jobs: JobManager, ws: ProjectWorkspace, who: str, formats: Sequence[str] | None
-) -> dict[str, Any]:
+) -> GuestJobEnvelope:
     specs = None if formats is None else [dict(GUEST_EXPORT_FORMATS[f]) for f in formats]
     with resolve_progress_task("guest_export_start", "Starting export", prefer_parent=True) as task:
         task.set_phase("queue", "Starting export job…")
@@ -234,7 +239,7 @@ def guest_start_speaker_split(
     names: list[str] | None,
     enrollment: dict[str, list[tuple[float, float]]] | None,
     token: str | None = None,
-) -> dict[str, Any]:
+) -> GuestJobEnvelope:
     with resolve_progress_task(
         "guest_speaker_split", "Starting speaker split", prefer_parent=True
     ) as task:
@@ -275,7 +280,7 @@ def guest_move_lane_span(
     to_lane: str,
     timeline_start: float,
     timeline_end: float,
-) -> dict[str, Any]:
+) -> GuestMoveLaneSpanResult:
     try:
         with history_author(str(who)):
             moved = SpeakerService(ws).move_lane_span(
@@ -285,4 +290,12 @@ def guest_move_lane_span(
         raise guest_refusal(400, exc.code) from exc
     view = guest_only_keys(moved, GUEST_MOVE_LANE_SPAN_KEYS)
     log.info("guest speaker move by=%s", who)
-    return view
+    return {
+        "from_lane": view["from_lane"],
+        "to_lane": view["to_lane"],
+        "source_start": view["source_start"],
+        "source_end": view["source_end"],
+        "mute_region": view["mute_region"],
+        "words_moved": view["words_moved"],
+        "history_head_id": view["history_head_id"],
+    }

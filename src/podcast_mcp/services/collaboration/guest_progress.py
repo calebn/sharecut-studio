@@ -9,6 +9,7 @@ import asyncio
 import contextlib
 import threading
 import time
+from collections.abc import Mapping
 from typing import Any
 
 from podcast_mcp.services.app import FanoutHub
@@ -46,7 +47,7 @@ def scrub_guest_progress_text(text: str | None) -> str | None:
     return stripped
 
 
-def guest_progress_payload(event: ProgressEvent) -> dict[str, Any]:
+def guest_progress_payload(event: ProgressEvent) -> Mapping[str, Any]:
     """Whitelist guest-safe progress fields (no host paths)."""
     kind = event.kind
     if kind == "end":
@@ -185,7 +186,7 @@ class GuestWsProgressReporter(ElapsedProgressMixin):
         self._token = token
         self._visible = False
         self._last_flush = 0.0
-        self._pending: dict[str, Any] | None = None
+        self._pending: Mapping[str, Any] | None = None
         self._timer: threading.Timer | None = None
         self._started_at = time.monotonic()
         self._current: int | None = None
@@ -236,18 +237,18 @@ class GuestWsProgressReporter(ElapsedProgressMixin):
     def _elapsed(self) -> float:
         return max(0.0, time.monotonic() - self._started_at)
 
-    def _flush(self, payload: dict[str, Any]) -> None:
+    def _flush(self, payload: Mapping[str, Any]) -> None:
         with self._lock:
             if self._closed:
                 return
             self._last_flush = time.monotonic()
             self._pending = None
-        self._hub.publish(self._token, payload)
+        self._hub.publish(self._token, dict(payload))
 
     def _emit(self, event: ProgressEvent) -> None:
         payload = guest_progress_payload(event)
         kind = event.kind
-        pending: dict[str, Any] | None = None
+        pending: Mapping[str, Any] | None = None
         with self._lock:
             if self._closed and kind not in _TERMINAL:
                 return
@@ -291,7 +292,7 @@ class GuestWsProgressReporter(ElapsedProgressMixin):
             if payload is None:
                 return
             self._last_flush = time.monotonic()
-        self._hub.publish(self._token, payload)
+        self._hub.publish(self._token, dict(payload))
 
     def _close_if_wrap(self, task_id: str) -> None:
         with self._lock:

@@ -32,18 +32,25 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import (
     GUEST_OWNER_ROUTES,
     GuestEditImpactRequest,
+    GuestEditImpactResult,
     GuestExportRequest,
+    GuestExportTranscriptView,
+    GuestJobEnvelope,
+    GuestMoveLaneSpanResult,
     GuestPipelineRunRequest,
     GuestRefineDoneRequest,
+    GuestRefineView,
     GuestRefineWaiveRequest,
     GuestRefusal,
     GuestReplacementPreviewRequest,
     GuestRoute,
     GuestSocialClipsRequest,
+    GuestSocialClipsView,
     GuestSpeakerMoveLaneSpanRequest,
     GuestSpeakerSplitRequest,
     GuestTranscriptExportRequest,
     GuestVocabularyPutRequest,
+    GuestVocabularyView,
     GuestWordTimingContextRequest,
     ShareSource,
     guest_cancel_job,
@@ -74,6 +81,7 @@ from podcast_mcp.services.jobs import (
     GUEST_PIPELINE_KINDS,
     GUEST_RENDER_KINDS,
     GUEST_SPEAKER_KINDS,
+    GuestJobsStatus,
     Job,
     guest_job_view,
 )
@@ -245,7 +253,7 @@ SpeakerMoveLaneSpanActor = Annotated[
 ]
 
 
-def _projected(job: Job, scope: GuestJobScope) -> dict[str, Any]:
+def _projected(job: Job, scope: GuestJobScope) -> GuestJobEnvelope:
     with _http_refusals():
         return guest_projected_job(job, scope.ws, scope.kinds)
 
@@ -255,7 +263,7 @@ def _projected(job: Job, scope: GuestJobScope) -> dict[str, Any]:
     status_code=202,
     response_model=rr.GuestJobEnvelopeResponse,
 )
-def post_daw_render_preview(request: Request, ws: RenderPreviewWorkspace) -> dict[str, Any]:
+def post_daw_render_preview(request: Request, ws: RenderPreviewWorkspace) -> GuestJobEnvelope:
     """Uses the same ``JobManager`` lock as the host GUI so concurrent host and guest renders cannot race."""
     share_id = getattr(ws, "share_author", None)
     with guest_boundary(log, "review render"):
@@ -273,7 +281,7 @@ def post_daw_render_preview(request: Request, ws: RenderPreviewWorkspace) -> dic
     "/api/review/{token}/daw/render-preview/{job_id}",
     response_model=rr.GuestJobEnvelopeResponse,
 )
-def get_daw_render_preview(scope: RenderPreviewStatusScope) -> dict[str, Any]:
+def get_daw_render_preview(scope: RenderPreviewStatusScope) -> GuestJobEnvelope:
     return _projected(scope.job, scope)
 
 
@@ -284,7 +292,7 @@ def get_daw_render_preview(scope: RenderPreviewStatusScope) -> dict[str, Any]:
 )
 def post_daw_pipeline_run(
     request: Request, req: GuestPipelineRunRequest, ws: PipelineRunWorkspace
-) -> dict[str, Any]:
+) -> GuestJobEnvelope:
     """Runs the host's working-set config for this project and never writes it."""
     with _guest_call("review pipeline run"):
         return guest_start_pipeline_run(
@@ -299,7 +307,7 @@ def post_daw_pipeline_run(
 
 
 @router.get("/api/review/{token}/daw/pipeline/status", response_model=rr.GuestJobsStatus)
-def get_daw_pipeline_status(request: Request, ws: PipelineStatusWorkspace) -> dict[str, Any]:
+def get_daw_pipeline_status(request: Request, ws: PipelineStatusWorkspace) -> GuestJobsStatus:
     with guest_boundary(log, "review pipeline status"):
         return guest_job_status_view(request.app.state.jobs, ws, GUEST_PIPELINE_KINDS)
 
@@ -308,7 +316,7 @@ def get_daw_pipeline_status(request: Request, ws: PipelineStatusWorkspace) -> di
     "/api/review/{token}/daw/pipeline/jobs/{job_id}",
     response_model=rr.GuestJobEnvelopeResponse,
 )
-def get_daw_pipeline_job(scope: PipelineJobScope) -> dict[str, Any]:
+def get_daw_pipeline_job(scope: PipelineJobScope) -> GuestJobEnvelope:
     return _projected(scope.job, scope)
 
 
@@ -339,7 +347,7 @@ def _job_events(token: str, scope: GuestJobScope) -> StreamingResponse:
         raise
 
 
-def _cancelled(request: Request, scope: GuestJobScope, operation: str) -> dict[str, Any]:
+def _cancelled(request: Request, scope: GuestJobScope, operation: str) -> GuestJobEnvelope:
     with _guest_call(operation):
         return guest_cancel_job(request.app.state.jobs, scope.ws, scope.job, scope.kinds)
 
@@ -353,7 +361,7 @@ def get_daw_pipeline_job_events(token: str, scope: PipelineEventsScope) -> Strea
     "/api/review/{token}/daw/pipeline/jobs/{job_id}/cancel",
     response_model=rr.GuestJobEnvelopeResponse,
 )
-def post_daw_pipeline_job_cancel(request: Request, scope: PipelineCancelScope) -> dict[str, Any]:
+def post_daw_pipeline_job_cancel(request: Request, scope: PipelineCancelScope) -> GuestJobEnvelope:
     """Runs with ``PODCAST_GUEST_RENDER`` off, so the host can stop a job after turning it off."""
     return _cancelled(request, scope, "review pipeline cancel")
 
@@ -365,14 +373,14 @@ def post_daw_pipeline_job_cancel(request: Request, scope: PipelineCancelScope) -
 )
 def post_daw_export(
     request: Request, req: GuestExportRequest, who: ExportStartActor
-) -> dict[str, Any]:
+) -> GuestJobEnvelope:
     """Exports into the project's own export folder; the client names formats, never a path."""
     with _guest_call("review export"):
         return guest_start_export(request.app.state.jobs, who.ws, who.source, req.formats)
 
 
 @router.get("/api/review/{token}/daw/export/status", response_model=rr.GuestJobsStatus)
-def get_daw_export_status(request: Request, ws: ExportStatusWorkspace) -> dict[str, Any]:
+def get_daw_export_status(request: Request, ws: ExportStatusWorkspace) -> GuestJobsStatus:
     with guest_boundary(log, "review export status"):
         return guest_job_status_view(request.app.state.jobs, ws, GUEST_EXPORT_KINDS)
 
@@ -440,7 +448,7 @@ def head_daw_export_archive(
     "/api/review/{token}/daw/export/jobs/{job_id}",
     response_model=rr.GuestJobEnvelopeResponse,
 )
-def get_daw_export_job(scope: ExportJobScope) -> dict[str, Any]:
+def get_daw_export_job(scope: ExportJobScope) -> GuestJobEnvelope:
     return _projected(scope.job, scope)
 
 
@@ -453,7 +461,7 @@ def get_daw_export_job_events(token: str, scope: ExportEventsScope) -> Streaming
     "/api/review/{token}/daw/export/jobs/{job_id}/cancel",
     response_model=rr.GuestJobEnvelopeResponse,
 )
-def post_daw_export_job_cancel(request: Request, scope: ExportCancelScope) -> dict[str, Any]:
+def post_daw_export_job_cancel(request: Request, scope: ExportCancelScope) -> GuestJobEnvelope:
     return _cancelled(request, scope, "review export cancel")
 
 
@@ -461,7 +469,7 @@ def post_daw_export_job_cancel(request: Request, scope: ExportCancelScope) -> di
     "/api/review/{token}/daw/transcript/vocabulary",
     response_model=rr.GuestTranscriptVocabularyResponse,
 )
-def get_daw_transcript_vocabulary(ws: VocabularyGetWorkspace) -> dict[str, Any]:
+def get_daw_transcript_vocabulary(ws: VocabularyGetWorkspace) -> GuestVocabularyView:
     with _guest_call("review vocabulary"):
         return guest_vocabulary(ws)
 
@@ -472,7 +480,7 @@ def get_daw_transcript_vocabulary(ws: VocabularyGetWorkspace) -> dict[str, Any]:
 )
 def put_daw_transcript_vocabulary(
     req: GuestVocabularyPutRequest, who: VocabularyPutActor
-) -> dict[str, Any]:
+) -> GuestVocabularyView:
     with _guest_call("review vocabulary save"):
         return guest_save_vocabulary(
             who.ws,
@@ -486,7 +494,7 @@ def put_daw_transcript_vocabulary(
 @router.get(
     "/api/review/{token}/daw/transcript/refine/status", response_model=TranscriptRefineStatusView
 )
-def get_daw_transcript_refine_status(ws: RefineStatusWorkspace) -> dict[str, Any]:
+def get_daw_transcript_refine_status(ws: RefineStatusWorkspace) -> GuestRefineView:
     with _guest_call("review transcript check"):
         return guest_refine_status(ws)
 
@@ -496,7 +504,7 @@ def get_daw_transcript_refine_status(ws: RefineStatusWorkspace) -> dict[str, Any
 )
 def post_daw_transcript_refine_done(
     req: GuestRefineDoneRequest, who: RefineDoneActor
-) -> dict[str, Any]:
+) -> GuestRefineView:
     with _guest_call("review transcript check"):
         return guest_refine_done(
             who.ws,
@@ -511,7 +519,7 @@ def post_daw_transcript_refine_done(
 )
 def post_daw_transcript_refine_waive(
     req: GuestRefineWaiveRequest, who: RefineWaiveActor
-) -> dict[str, Any]:
+) -> GuestRefineView:
     with _guest_call("review transcript waiver"):
         return guest_refine_waive(who.ws, who.source, reason=req.reason)
 
@@ -522,7 +530,7 @@ def post_daw_transcript_refine_waive(
 )
 def post_daw_transcript_replacement_preview(
     req: GuestReplacementPreviewRequest, ws: ReplacementPreviewWorkspace
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     with _guest_call("review replacement preview"):
         return guest_replacement_preview(
             ws, search=req.search, replacement=req.replacement, match_case=req.match_case
@@ -535,7 +543,7 @@ def post_daw_transcript_replacement_preview(
 )
 def post_daw_transcript_word_timing_context(
     req: GuestWordTimingContextRequest, ws: WordTimingContextWorkspace
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     with _guest_call("review word timing"):
         return guest_word_timing_context(
             ws,
@@ -552,7 +560,7 @@ def post_daw_transcript_word_timing_context(
 )
 def post_daw_transcript_export(
     req: GuestTranscriptExportRequest, who: TranscriptExportActor
-) -> dict[str, Any]:
+) -> GuestExportTranscriptView:
     """Writes into the project's export folder; a write waits for no more than two at once."""
     with _guest_call("review transcript export"):
         return guest_export_transcript(
@@ -571,7 +579,7 @@ def post_daw_transcript_export(
 )
 def post_daw_speaker_split(
     request: Request, token: str, req: GuestSpeakerSplitRequest, who: SpeakerSplitActor
-) -> dict[str, Any]:
+) -> GuestJobEnvelope:
     """Splits one of the project's tracks; a missing model is the fixed 409, never a download."""
     with _guest_call("review speaker split"):
         return guest_start_speaker_split(
@@ -587,7 +595,7 @@ def post_daw_speaker_split(
 
 
 @router.get("/api/review/{token}/daw/speaker/status", response_model=rr.GuestJobsStatus)
-def get_daw_speaker_status(request: Request, ws: SpeakerStatusWorkspace) -> dict[str, Any]:
+def get_daw_speaker_status(request: Request, ws: SpeakerStatusWorkspace) -> GuestJobsStatus:
     with guest_boundary(log, "review speaker status"):
         return guest_job_status_view(request.app.state.jobs, ws, GUEST_SPEAKER_KINDS)
 
@@ -596,7 +604,7 @@ def get_daw_speaker_status(request: Request, ws: SpeakerStatusWorkspace) -> dict
     "/api/review/{token}/daw/speaker/jobs/{job_id}",
     response_model=rr.GuestJobEnvelopeResponse,
 )
-def get_daw_speaker_job(scope: SpeakerJobScope) -> dict[str, Any]:
+def get_daw_speaker_job(scope: SpeakerJobScope) -> GuestJobEnvelope:
     return _projected(scope.job, scope)
 
 
@@ -609,7 +617,7 @@ def get_daw_speaker_job_events(token: str, scope: SpeakerEventsScope) -> Streami
     "/api/review/{token}/daw/speaker/jobs/{job_id}/cancel",
     response_model=rr.GuestJobEnvelopeResponse,
 )
-def post_daw_speaker_job_cancel(request: Request, scope: SpeakerCancelScope) -> dict[str, Any]:
+def post_daw_speaker_job_cancel(request: Request, scope: SpeakerCancelScope) -> GuestJobEnvelope:
     return _cancelled(request, scope, "review speaker cancel")
 
 
@@ -620,7 +628,7 @@ def post_daw_speaker_job_cancel(request: Request, scope: SpeakerCancelScope) -> 
 )
 def post_daw_speaker_move_lane_span(
     req: GuestSpeakerMoveLaneSpanRequest, who: SpeakerMoveLaneSpanActor
-) -> dict[str, Any]:
+) -> GuestMoveLaneSpanResult:
     with _guest_call("review speaker move"):
         return guest_move_lane_span(
             who.ws,
@@ -639,7 +647,7 @@ def post_daw_speaker_move_lane_span(
 )
 def get_daw_edit_impact(
     req: Annotated[GuestEditImpactRequest, Query()], ws: EditImpactWorkspace
-) -> dict[str, Any]:
+) -> GuestEditImpactResult:
     """The host's edit impact report, without a field that can name a host path."""
     with guest_boundary(log, "review edit impact"):
         return guest_edit_impact_view(ws, markdown=req.markdown)
@@ -651,7 +659,7 @@ def get_daw_edit_impact(
 )
 def get_daw_social_clips(
     req: Annotated[GuestSocialClipsRequest, Query()], ws: SocialClipsWorkspace
-) -> dict[str, Any]:
+) -> GuestSocialClipsView:
     """The project's social clip candidates; an exported clip says so and never where."""
     with guest_boundary(log, "review social clips"):
         return guest_social_clip_view(
