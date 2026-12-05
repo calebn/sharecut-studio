@@ -13,7 +13,7 @@ import shutil
 import stat
 import tempfile
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -41,6 +41,12 @@ from podcast_mcp.services.support.doctor import (
     ffmpeg_probe_info,
     python_runtime_info,
     run_doctor_checks,
+)
+from podcast_mcp.services.support.results import (
+    DiagnosticsReportPayload,
+    GpuFlags,
+    ProjectCounts,
+    RedactKwargs,
 )
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.atomic_file import publish_completed_file
@@ -253,7 +259,7 @@ def _env_value(raw: str) -> str:
     return "<redacted>"
 
 
-def collect_env_flags() -> dict[str, str]:
+def collect_env_flags() -> Mapping[str, str]:
     out: dict[str, str] = {}
     for name in ENV_ALLOWLIST:
         if settings.is_set(name):
@@ -261,7 +267,7 @@ def collect_env_flags() -> dict[str, str]:
     return out
 
 
-def _gpu_flags() -> dict[str, bool]:
+def _gpu_flags() -> GpuFlags:
     """Accelerators ONNX Runtime can use here: ``cuda`` (CUDA provider), ``coreml`` (Core ML)."""
     try:
         import onnxruntime
@@ -274,7 +280,7 @@ def _gpu_flags() -> dict[str, bool]:
     }
 
 
-def _project_counts(project: EpisodeProject | None) -> dict[str, Any] | None:
+def _project_counts(project: EpisodeProject | None) -> ProjectCounts | None:
     if project is None:
         return None
     return {
@@ -324,7 +330,7 @@ def _model_field_names() -> frozenset[str]:
     return _NAMES_CACHE[1]
 
 
-def _redact_kwargs(*, home: Path, workspace: Path | None) -> dict[str, Any]:
+def _redact_kwargs(*, home: Path, workspace: Path | None) -> RedactKwargs:
     extra: list[tuple[Path, str]] = []
     for path, token in (
         (cache_dir(), "<cache>"),
@@ -402,7 +408,7 @@ def _read_log_tail(
     return "\n".join(parts[-lines:])
 
 
-def _collect_logs(*, include_logs: bool, home: Path, workspace: Path | None) -> dict[str, str]:
+def _collect_logs(*, include_logs: bool, home: Path, workspace: Path | None) -> Mapping[str, str]:
     if not include_logs:
         return {}
     collected: dict[str, str] = {}
@@ -459,7 +465,7 @@ def _collect_logs(*, include_logs: bool, home: Path, workspace: Path | None) -> 
     return collected
 
 
-def _truncate_logs(logs: dict[str, str], *, budget: int) -> dict[str, str]:
+def _truncate_logs(logs: Mapping[str, str], *, budget: int) -> Mapping[str, str]:
     """Keep logs under ``budget`` bytes, dropping oldest lines first."""
     encoded = {name: body.encode("utf-8") for name, body in logs.items()}
     total = sum(len(b) for b in encoded.values())
@@ -499,7 +505,7 @@ def _build_report_json(
     workspace: Path | None,
     job_snapshots: list[dict[str, Any]] | None,
     unopened: UnopenedEpisode | None = None,
-) -> dict[str, Any]:
+) -> DiagnosticsReportPayload:
     doctor = run_doctor_checks(project)
     model = resolve_whisper_model()
     disk_target = workspace if workspace is not None else Path.home()
@@ -588,7 +594,9 @@ class DiagnosticsService:
             def redact_report_text(text: str) -> str:
                 return redact_collected_text(sanitize(text, **redaction))
 
-            safe_payload = _redact_report_value(payload, redact_report_text)
+            safe_payload: DiagnosticsReportPayload = _redact_report_value(
+                payload, redact_report_text
+            )
             if unopened is not None:
                 safe_payload["episode_not_opened"] = {
                     "code": unopened.code.value,

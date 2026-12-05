@@ -52,6 +52,15 @@ if TYPE_CHECKING:
         send_diagnostics_report_attempt,
         submit_bundle,
     )
+    from podcast_mcp.services.support.results import (
+        DoctorCheckJson,
+        DoctorReportJson,
+        FFmpegProbeInfo,
+        FFmpegToolInfo,
+        PythonRuntimeInfo,
+        ReportStatusResult,
+        SubmitBundleResult,
+    )
 
 __all__ = [
     "MAX_BUNDLE_BYTES",
@@ -67,17 +76,24 @@ __all__ = [
     "DiagnosticsOutboxWorker",
     "DiagnosticsService",
     "DoctorCheck",
+    "DoctorCheckJson",
     "DoctorReport",
+    "DoctorReportJson",
     "EpisodeOpenCode",
+    "FFmpegProbeInfo",
+    "FFmpegToolInfo",
     "OutboxBundleDownload",
     "OutboxEntrySummary",
     "OutboxError",
     "OutboxListSnapshot",
     "OutboxState",
+    "PythonRuntimeInfo",
     "RelayCapabilities",
     "ReportReceipt",
+    "ReportStatusResult",
     "ReportStatusUpdate",
     "ReportSubmissionError",
+    "SubmitBundleResult",
     "UnopenedEpisode",
     "bundle_filename",
     "default_bundle_dir",
@@ -139,6 +155,13 @@ _MODULE_BY_NAME = {
     "report_relay_url": "report_submission",
     "send_diagnostics_report_attempt": "report_submission",
     "submit_bundle": "report_submission",
+    "DoctorCheckJson": "results",
+    "DoctorReportJson": "results",
+    "FFmpegProbeInfo": "results",
+    "FFmpegToolInfo": "results",
+    "PythonRuntimeInfo": "results",
+    "ReportStatusResult": "results",
+    "SubmitBundleResult": "results",
 }
 
 
