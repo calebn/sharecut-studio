@@ -213,6 +213,37 @@ describe("envelope point content", () => {
     expect(status).toBeEmptyDOMElement();
   });
 
+  it("keeps the hidden-envelope reason when a save is still waiting", async () => {
+    let release: (undo: null) => void = () => {};
+    vi.mocked(api.setEnvelope).mockReturnValueOnce(
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+    );
+    open();
+    await press("Level", "ArrowUp");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Wait for the current action to finish.",
+    );
+    act(() => useDawStore.getState().setLayerVisible("showLevels", false));
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "The volume envelope is hidden. Show it before changing points.",
+    );
+    expect(
+      screen.queryByText("Wait for the current action to finish."),
+    ).toBeNull();
+    for (const name of ["Time", "Level"]) {
+      const field = screen.getByRole("spinbutton", { name });
+      expect(field).toHaveAttribute("aria-readonly", "true");
+      expect(field).not.toHaveAttribute("aria-describedby");
+    }
+    await act(async () => release(null));
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "The volume envelope is hidden.",
+    );
+    expect(api.setEnvelope).toHaveBeenCalledTimes(1);
+  });
+
   it("edits for an editor link", async () => {
     open();
     useDawStore.setState({

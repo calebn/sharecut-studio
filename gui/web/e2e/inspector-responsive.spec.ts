@@ -1,9 +1,11 @@
 import fs from "node:fs";
 import { expect, type Page } from "@playwright/test";
+import { expectPageAxeClean } from "./axe";
 import {
   acceptedEnvelopeCommand,
   addEnvelopePoint,
   dismissToast,
+  type EnvelopeCommand,
   emptyEnvelopeProject,
   envelopeSnapshot,
   envelopeTrack,
@@ -674,3 +676,201 @@ test.describe("root32 phone many points and request recovery", () => {
     );
   });
 });
+
+const POINT_WAIT = "Wait for the current action to finish.";
+for (const viewport of [
+  { width: 1280, height: 720 },
+  { width: 390, height: 844 },
+  { width: 320, height: 568 },
+]) {
+  test.describe(`Envelope wait ${viewport.width}`, () => {
+    test.use({
+      viewport,
+      hasTouch: viewport.width < 500,
+      isMobile: viewport.width < 500,
+      reducedMotion: "reduce",
+    });
+    for (const setting of [
+      { name: "Time", value: "18.5", change: { time: 18.5 } },
+      { name: "Level", value: "0.8", change: { value: 0.8 } },
+    ] as const) {
+      test(`explains the held ${setting.name} save and recovers`, async ({
+        page,
+        receipts,
+      }, info) => {
+        await withShareableProject(
+          async (projectPath) => {
+            const track = envelopeTrack(projectPath);
+            const before = envelopeSnapshot(projectPath, track.id);
+            if (viewport.width === 320)
+              await page.setViewportSize({ width: 390, height: 844 });
+            await setup(page, projectPath, "dark", 16, receipts);
+            await pointInspectTrack(page, track.label, receipts);
+            await pointerControl(
+              page,
+              page.getByRole("button", {
+                name: "Show volume envelope",
+                exact: true,
+              }),
+              receipts,
+            );
+            await expect(page.locator(".sys-env-point")).toHaveCount(3);
+            await openEnvelopePoint(page, 3);
+            if (viewport.width === 320) {
+              await page.setViewportSize(viewport);
+              await page.locator("html").evaluate((node) => {
+                node.style.fontSize = "32px";
+              });
+            }
+            const dialog = pointSheet(page);
+            const time = dialog.getByRole("spinbutton", {
+              name: "Time",
+              exact: true,
+            });
+            const level = dialog.getByRole("spinbutton", {
+              name: "Level",
+              exact: true,
+            });
+            const active = setting.name === "Time" ? time : level;
+            const note = dialog.getByText(POINT_WAIT, { exact: true });
+            await expect(note).toHaveCount(0);
+            let release!: () => void;
+            const gate = new Promise<void>((resolve) => {
+              release = resolve;
+            });
+            const requests: EnvelopeCommand[] = [];
+            await page.route(
+              (url) => url.pathname === "/api/document/command",
+              async (route) => {
+                const command = route
+                  .request()
+                  .postDataJSON() as EnvelopeCommand;
+                if (command.type === "SetEnvelope") {
+                  requests.push(command);
+                  await gate;
+                }
+                await route.continue();
+              },
+            );
+            try {
+              await exposeControl(page, active, receipts);
+              const beforeGeometry = await controlGeometry(active);
+              await setPointField(page, setting.name, setting.value);
+              await expect.poll(() => requests.length).toBe(1);
+              for (const field of [time, level]) {
+                await expect(field).toHaveAttribute("aria-readonly", "true");
+                await expect(field).toHaveAccessibleDescription(POINT_WAIT);
+                await expect(field).toHaveAttribute(
+                  "aria-describedby",
+                  (await note.getAttribute("id")) ?? "missing",
+                );
+              }
+              await expect(
+                dialog.getByRole("status").filter({ hasText: POINT_WAIT }),
+              ).toHaveCount(1);
+              await expect(active).toBeFocused();
+              const initialActive = await controlGeometry(active);
+              const initialNote = await controlGeometry(note);
+              expect(
+                initialActive.fullyVisible,
+                JSON.stringify(initialActive),
+              ).toBe(true);
+              expect(
+                initialActive.hitsControl,
+                JSON.stringify(initialActive),
+              ).toBe(true);
+              if (viewport.width === 320 && !initialNote.fullyVisible) {
+                const measured = initialNote.measured[0];
+                await wheelInspector(
+                  page,
+                  receipts,
+                  Math.ceil(measured.rect.bottom - measured.clip.bottom),
+                );
+              }
+              await expect(active).toBeFocused();
+              expect(
+                await note.evaluate(
+                  (element) => (element as HTMLElement).tabIndex,
+                ),
+              ).toBe(-1);
+              const activeGeometry = await controlGeometry(active);
+              const noteGeometry = await controlGeometry(note);
+              receipts.push({
+                checkpoint: "held-point-wait",
+                observation: {
+                  beforeGeometry,
+                  initialActive,
+                  initialNote,
+                  activeGeometry,
+                  noteGeometry,
+                },
+              });
+              await page.screenshot({ path: info.outputPath("waiting.png") });
+              expect(
+                activeGeometry.fullyVisible,
+                JSON.stringify(activeGeometry),
+              ).toBe(true);
+              expect(
+                activeGeometry.hitsControl,
+                JSON.stringify(activeGeometry),
+              ).toBe(true);
+              expect(
+                noteGeometry.fullyVisible,
+                JSON.stringify(noteGeometry),
+              ).toBe(true);
+              expect(
+                noteGeometry.hitsControl,
+                JSON.stringify(noteGeometry),
+              ).toBe(true);
+              const valueGeometry = await controlGeometry(
+                active.locator(".sys-scrub-value"),
+              );
+              expect(
+                valueGeometry.fullyVisible,
+                JSON.stringify(valueGeometry),
+              ).toBe(true);
+              if (viewport.width === 320) {
+                const label = active
+                  .locator("xpath=ancestor::*[@data-row][1]")
+                  .locator(".sys-inspector-label");
+                const labelBox = await label.boundingBox();
+                const activeBox = await active.boundingBox();
+                expect(
+                  labelBox &&
+                    activeBox &&
+                    labelBox.y + labelBox.height <= activeBox.y + 1,
+                ).toBeTruthy();
+              }
+              await expectPageAxeClean(page, ".sys-inspector");
+              await active.press("ArrowUp");
+            } finally {
+              release();
+            }
+            for (const field of [time, level]) {
+              await expect(field).not.toHaveAttribute("aria-readonly", "true");
+              await expect(field).not.toHaveAttribute("aria-describedby");
+            }
+            await expect(note).toHaveCount(0);
+            await expect(active).toBeFocused();
+            const expected = before.points.map((p) =>
+              p.id === "responsive-last" ? { ...p, ...setting.change } : p,
+            );
+            await expect
+              .poll(() => envelopeSnapshot(projectPath, track.id).points)
+              .toEqual(expected);
+            expect(requests).toHaveLength(1);
+            expect(requests[0]!.payload.points).toEqual(expected);
+            expect(requests[0]!.payload.expected_points).toEqual(before.points);
+            expectEnvelopeMutation(
+              before,
+              envelopeSnapshot(projectPath, track.id),
+              track.id,
+            );
+          },
+          undefined,
+          manyPointLongNameProject,
+        );
+      });
+    }
+  });
+}

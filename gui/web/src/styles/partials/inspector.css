@@ -107,13 +107,24 @@
   background: var(--color-bg-overlay);
 }
 
-.sys-inspector-row:is([data-row="effect-wait"], [data-row="social-wait"]):not(
-  :has(.track-effect-wait, .social-save-wait)
-) {
+.sys-inspector-row[data-row="point-wait"] {
+  min-block-size: 0;
+  margin-block-start: calc(-1 * var(--space-1));
+}
+
+.sys-inspector-row:is(
+  [data-row="effect-wait"],
+  [data-row="social-wait"],
+  [data-row="point-wait"]
+):not(:has(.track-effect-wait, .social-save-wait, .envelope-point-wait)) {
   margin-block-start: calc(-1 * var(--space-3));
 }
 
-.sys-inspector-row:is([data-row="effect-wait"], [data-row="social-wait"])
+.sys-inspector-row:is(
+    [data-row="effect-wait"],
+    [data-row="social-wait"],
+    [data-row="point-wait"]
+  )
   .sys-inspector-slot {
   justify-content: flex-start;
 }
@@ -152,6 +163,37 @@
 }
 
 @container sys-inspector (inline-size <= 13rem) {
+  .sys-inspector--takeover
+    .sys-inspector-rows:has(> [data-row="point-wait"])
+    > :is([data-row="time"], [data-row="level"]) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+    overflow-wrap: anywhere;
+  }
+
+  .sys-inspector--takeover
+    .sys-inspector-rows:has(> [data-row="point-wait"])
+    > :is([data-row="time"], [data-row="level"])
+    .sys-inspector-slot {
+    justify-content: flex-start;
+    min-inline-size: 0;
+  }
+
+  .sys-inspector--takeover
+    .sys-inspector-rows:has(.envelope-point-wait):has(
+      > [data-row="time"]:focus-within
+    )
+    > [data-row="level"] {
+    order: 1;
+  }
+
+  .sys-inspector--takeover
+    .sys-inspector-rows:has(> [data-row="point-wait"])
+    .sys-scrub-box {
+    min-inline-size: 0;
+    padding-inline: var(--space-1);
+  }
+
   .sys-inspector--takeover .sys-inspector-row[data-row^="fx-"] {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-1);

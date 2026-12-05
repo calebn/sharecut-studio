@@ -11,6 +11,7 @@ export function EnvelopePointBody() {
           <div
             key={row.id}
             className="sys-inspector-row"
+            data-row={row.id}
             data-unlabelled={row.label ? undefined : ""}
           >
             {row.label ? (
