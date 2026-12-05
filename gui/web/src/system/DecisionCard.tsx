@@ -8,6 +8,7 @@ import {
 } from "react";
 import { presenceColorVar } from "../presence/colors";
 import { Button, EmptyState } from "../ui";
+import { unavailableReason } from "../ui/disabledReason";
 import { AbAudition } from "./AbAudition";
 import {
   ActionBarInline,
@@ -136,6 +137,8 @@ function UnsureWord({
   canSkip: boolean;
 }) {
   const fieldId = useId();
+  const reason = unavailableReason(unsure.disabledReason);
+  const openInEditReason = unavailableReason(openInEditDisabledReason);
   const [fixing, setFixing] = useState(false);
   const [text, setText] = useState(unsure.word);
   const [empty, setEmpty] = useState(false);
@@ -165,7 +168,7 @@ function UnsureWord({
       <div className="sys-decision-unsure-row">
         <Button
           variant="link"
-          disabledReason={unsure.disabledReason}
+          disabledReason={reason}
           aria-expanded={fixing}
           aria-controls={fieldId}
           onClick={() => setFixing(!fixing)}
@@ -177,7 +180,7 @@ function UnsureWord({
           <Button
             variant="link"
             onClick={unsure.onHear}
-            disabledReason={unsure.disabledReason}
+            disabledReason={reason}
           >
             <SystemIcon name="play" size={16} />
             Hear
@@ -187,8 +190,10 @@ function UnsureWord({
           <Button
             variant="link"
             onClick={onOpenInEdit}
-            disabledReason={openInEditDisabledReason}
-            aria-describedby={openInEditDisabledReason ? noteId : undefined}
+            disabledReason={openInEditReason}
+            aria-describedby={
+              openInEditReason !== undefined ? noteId : undefined
+            }
           >
             <SystemIcon name="stage-edit" size={16} />
             Open in Edit
@@ -198,23 +203,21 @@ function UnsureWord({
           <Button
             variant="link"
             onClick={unsure.onLooksRight}
-            disabledReason={unsure.disabledReason}
+            disabledReason={reason}
           >
             <SystemIcon name={iconOf("approve")} size={16} />
             Looks right
           </Button>
         ) : null}
       </div>
-      {unsure.disabledReason ? (
-        <p id={noteId}>{unsure.disabledReason}</p>
-      ) : null}
+      {reason !== undefined ? <p id={noteId}>{reason}</p> : null}
       {fixing ? (
         <form
           id={fieldId}
           className="sys-decision-fix"
           onSubmit={(event) => {
             event.preventDefault();
-            if (unsure.disabledReason) return;
+            if (reason !== undefined) return;
             if (!text.trim()) {
               setEmpty(true);
               field.current?.focus();
@@ -234,7 +237,7 @@ function UnsureWord({
               setEmpty(false);
             }}
           />
-          <Button type="submit" disabledReason={unsure.disabledReason}>
+          <Button type="submit" disabledReason={reason}>
             Save
           </Button>
           {empty ? <p role="alert">Type the corrected word.</p> : null}
@@ -299,14 +302,16 @@ export function DecisionCard(props: DecisionCardProps) {
   const shownVerbLabel =
     verbLabel ?? (verb && verb !== meta.verb ? undefined : meta.verbLabel);
   const compact = layout === "compact";
+  const verbDisabled = unavailableReason(verbDisabledReason);
+  const keepDisabled = unavailableReason(keepDisabledReason);
   const holdVerb =
     unsure !== undefined && kind !== "unsure-word" && !unsure.resolved;
-  const verbReason = holdVerb
-    ? "Check the unsure word first."
-    : verbDisabledReason;
-  const verbHeld = holdVerb || verbDisabledReason !== undefined;
+  const verbReason = holdVerb ? "Check the unsure word first." : verbDisabled;
+  const verbHeld = holdVerb || verbDisabled !== undefined;
   const openInEditDisabledReason =
-    !readOnly && kind === "unsure-word" ? unsure?.disabledReason : undefined;
+    !readOnly && kind === "unsure-word"
+      ? unavailableReason(unsure?.disabledReason)
+      : undefined;
   const [keysIntro] = useState(() => !keysIntroSeen);
   useEffect(() => {
     keysIntroSeen = true;
@@ -314,7 +319,7 @@ export function DecisionCard(props: DecisionCardProps) {
   const swipe = useSwipeDecision(
     {
       verb: verbHeld ? undefined : onVerb,
-      keep: keepDisabledReason === undefined ? onKeep : undefined,
+      keep: keepDisabled === undefined ? onKeep : undefined,
       next: onLater,
     },
     { disabled: !phone || readOnly || state !== "ready" },
@@ -503,7 +508,7 @@ export function DecisionCard(props: DecisionCardProps) {
         kind !== "pickup" &&
         canEdit !== false &&
         onOpenInEdit &&
-        verbDisabledReason !== undefined ? (
+        verbDisabled !== undefined ? (
           <div className="sys-decision-unsure-row">
             <Button variant="link" onClick={onOpenInEdit}>
               <SystemIcon name="stage-edit" size={16} />
@@ -526,14 +531,16 @@ export function DecisionCard(props: DecisionCardProps) {
           showOpenInEdit={!compact}
           promptOpen={prompt !== undefined}
           keepLabel={keepLabel ?? meta.keepLabel}
-          keepDisabledReason={keepDisabledReason}
+          keepDisabledReason={keepDisabled}
           center={abInBar ? ab : undefined}
           onKeep={onKeep}
           onVerb={onVerb}
           onLater={onLater}
           onOpenInEdit={onOpenInEdit}
           openInEditDisabledReason={openInEditDisabledReason}
-          openInEditNoteId={openInEditDisabledReason ? unsureNoteId : undefined}
+          openInEditNoteId={
+            openInEditDisabledReason !== undefined ? unsureNoteId : undefined
+          }
           onComment={onComment}
         />
       ) : null}

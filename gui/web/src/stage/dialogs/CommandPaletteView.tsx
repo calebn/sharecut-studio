@@ -9,6 +9,7 @@ import {
 } from "react";
 import { SystemIcon } from "../../system/SystemIcon";
 import { Button, Dialog } from "../../ui";
+import { isUnavailable, unavailableReason } from "../../ui/disabledReason";
 import { claimEscape } from "../../ui/modalGate";
 import {
   groupPaletteCommands,
@@ -141,7 +142,7 @@ export function CommandPaletteView({
     for (const id of recent) {
       const command = commands.find((c) => c.id === id);
       const entry = entries.find((e) => e.id === id);
-      if (command && command.disabledReason == null) {
+      if (command && !isUnavailable(command.disabledReason)) {
         recentRows.push(commandRow(command, `recent:${id}`));
       } else if (entry) {
         recentRows.push(entryRow(entry, `recent:${id}`));
@@ -191,7 +192,7 @@ export function CommandPaletteView({
   const remapping = remapRow != null;
   const listed = !remapping && rows.length > 0;
   const rowDisabled = (row: Row) =>
-    row.kind === "command" && row.command.disabledReason != null;
+    row.kind === "command" && isUnavailable(row.command.disabledReason);
   const active = !remapping
     ? (rows.find((r) => r.key === picked) ??
       (searching || leadGroup
@@ -211,7 +212,7 @@ export function CommandPaletteView({
 
   function runRow(row: Row) {
     if (row.kind === "command") {
-      if (row.command.disabledReason == null) {
+      if (!isUnavailable(row.command.disabledReason)) {
         onRun(row.command.id);
       }
     } else if (row.kind === "entry") {
@@ -248,7 +249,7 @@ export function CommandPaletteView({
       e.key === "Tab" &&
       !e.shiftKey &&
       active?.kind === "command" &&
-      active.command.disabledReason == null &&
+      !isUnavailable(active.command.disabledReason) &&
       active.command.defaultKey != null
     ) {
       e.preventDefault();
@@ -258,13 +259,17 @@ export function CommandPaletteView({
     }
   }
 
+  const activeReason =
+    active?.kind === "command"
+      ? unavailableReason(active.command.disabledReason)
+      : undefined;
   const activeStatus = !active
     ? ""
     : active.kind === "entry"
       ? `Enter: ${active.entry.verb} ${active.entry.label}`
-      : active.command.disabledReason == null
+      : activeReason === undefined
         ? `Enter runs ${active.command.label}${active.command.defaultKey != null ? ". Tab remaps" : ""}`
-        : `${active.command.label} is unavailable: ${active.command.disabledReason}`;
+        : `${active.command.label} is unavailable: ${activeReason}`;
   const status = [
     searching
       ? `${total} ${extra > 0 ? (total === 1 ? "result" : "results") : total === 1 ? "command" : "commands"}`
@@ -417,13 +422,15 @@ function PaletteOption({
   onRun: () => void;
   children?: ReactNode;
 }) {
-  const disabled = row.kind === "command" && row.command.disabledReason != null;
+  const reason =
+    row.kind === "command"
+      ? unavailableReason(row.command.disabledReason)
+      : undefined;
+  const disabled = reason !== undefined;
   const command = row.kind === "command" ? row.command : undefined;
   const label = row.kind === "command" ? row.command.label : row.entry.label;
   const note =
-    row.kind === "command"
-      ? (row.command.disabledReason ?? row.command.note)
-      : row.entry.context;
+    row.kind === "command" ? (reason ?? row.command.note) : row.entry.context;
   const keys = row.kind === "command" ? row.command.shortcut : null;
   const keysId = `${id}-keys`;
   const noteId = `${id}-note`;

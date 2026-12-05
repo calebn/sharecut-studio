@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
+import { UNAVAILABLE_REASON } from "../utils/disabledReason";
 import {
   ActionBarInline,
   type ActionBarInlineProps,
@@ -172,4 +173,25 @@ describe("ActionPrompt held keys", () => {
     await userEvent.keyboard("{Enter}");
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
+
+  it.each(["", "   "])(
+    "blocks submit and sets UNAVAILABLE_REASON for blank confirmDisabledReason %j",
+    async (blank) => {
+      const onConfirm = vi.fn();
+      render(
+        <ActionPrompt
+          verb="cut"
+          confirmDisabledReason={blank}
+          onConfirm={onConfirm}
+        />,
+      );
+      const cut = screen.getByRole("button", { name: "Cut anyway" });
+      expect(cut).toBeDisabled();
+      expect(cut).toHaveAccessibleDescription(UNAVAILABLE_REASON);
+      expect(screen.getByText(UNAVAILABLE_REASON)).toBeVisible();
+      fireEvent.submit(screen.getByRole("form", { name: "Cut anyway" }));
+      await userEvent.click(cut);
+      expect(onConfirm).not.toHaveBeenCalled();
+    },
+  );
 });

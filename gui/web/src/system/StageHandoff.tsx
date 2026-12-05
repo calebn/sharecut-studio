@@ -1,6 +1,7 @@
 import { useId } from "react";
 import type { StageId } from "../types/stage";
 import { Button } from "../ui";
+import { unavailableReason } from "../ui/disabledReason";
 import { KeyCaps } from "./KeyCaps";
 import { SystemIcon } from "./SystemIcon";
 import { type KeySpec, STAGES } from "./verbs";
@@ -33,7 +34,8 @@ export function StageHandoff({
   onActivate,
 }: StageHandoffProps) {
   const reasonId = useId();
-  const disabled = disabledReason !== undefined && disabledReason !== "";
+  const reason = unavailableReason(disabledReason);
+  const disabled = reason !== undefined;
   const icon = STAGES.find((entry) => entry.id === stage)?.icon ?? "send";
   return (
     <span className={`sys-handoff-wrap sys-handoff-wrap--${size}`}>
@@ -51,7 +53,7 @@ export function StageHandoff({
       </Button>
       {disabled ? (
         <span id={reasonId} className="sys-handoff-reason">
-          {disabledReason}
+          {reason}
         </span>
       ) : null}
     </span>

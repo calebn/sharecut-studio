@@ -1,8 +1,14 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
+import { UNAVAILABLE_REASON } from "../utils/disabledReason";
 import { Button } from "./Button";
-import { UNAVAILABLE_REASON, useDisabledReasonNote } from "./disabledReason";
+import {
+  disabledAttrs,
+  isUnavailable,
+  unavailableReason,
+  useDisabledReasonNote,
+} from "./disabledReason";
 
 function Gated({ reason }: { reason: string | null | undefined }) {
   const { note, describedBy } = useDisabledReasonNote(reason);
@@ -49,5 +55,21 @@ describe("useDisabledReasonNote", () => {
       </>,
     );
     expect(screen.getByText("One.").id).not.toBe(screen.getByText("Two.").id);
+  });
+});
+
+describe("unavailableReason and isUnavailable", () => {
+  it.each([
+    [null, undefined, false],
+    [undefined, undefined, false],
+    ["", UNAVAILABLE_REASON, true],
+    ["   ", UNAVAILABLE_REASON, true],
+    ["Wait for the job.", "Wait for the job.", true],
+  ])("normalizes %j to %j (unavailable=%s)", (input, expected, unavailable) => {
+    expect(unavailableReason(input)).toBe(expected);
+    expect(isUnavailable(input)).toBe(unavailable);
+    expect(disabledAttrs(input)).toEqual(
+      expected === undefined ? {} : { disabled: true, title: expected },
+    );
   });
 });

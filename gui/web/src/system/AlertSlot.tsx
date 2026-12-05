@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from "react";
 import { Button } from "../ui";
+import { isUnavailable } from "../ui/disabledReason";
 import { StatusList } from "./StatusList";
 import { StatusRow, type StatusRowProps } from "./StatusRow";
 import { useFocusOffDisabled } from "./useFocusOffDisabled";
@@ -41,7 +42,7 @@ export function AlertSlot({ alerts }: AlertSlotProps) {
   // still there, else the empty region itself.
   useFocusRescue(slot, () => () => chip.current ?? region.current);
   const [top, ...rest] = alerts;
-  useFocusOffDisabled(slot, top?.action?.disabledReason !== undefined);
+  useFocusOffDisabled(slot, isUnavailable(top?.action?.disabledReason));
   // The list closes by itself once nothing is left behind the chip.
   if (rest.length === 0 && expanded) setExpanded(false);
   const open = expanded && rest.length > 0;

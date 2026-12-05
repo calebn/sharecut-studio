@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { Avatar, Button } from "../ui";
+import { unavailableReason } from "../ui/disabledReason";
 import { Menu, MenuItem } from "../ui/Menu";
 import type { LinkRole } from "./linkRoles";
 import { middleTruncate } from "./linkText";
@@ -111,6 +112,7 @@ export function LinkRow({
           : share
             ? "Share"
             : "Copy";
+  const pinReason = unavailableReason(pin?.disabledReason);
   return (
     <div
       className="sys-link"
@@ -178,8 +180,8 @@ export function LinkRow({
             className="sys-icon-btn"
             aria-pressed={pin.pressed}
             aria-label="Pin to this version"
-            title={pin.disabledReason ?? "Pin to this version"}
-            disabled={pin.disabledReason !== undefined || !pin.onChange}
+            title={pinReason ?? "Pin to this version"}
+            disabled={pinReason !== undefined || !pin.onChange}
             onClick={() => pin.onChange?.(!pin.pressed)}
           >
             <SystemIcon name="pin" size={14} />

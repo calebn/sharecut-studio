@@ -1,6 +1,6 @@
 import { type ReactNode, useId, useState } from "react";
 import { Button } from "../ui";
-import { useDisabledReasonNote } from "../ui/disabledReason";
+import { isUnavailable, useDisabledReasonNote } from "../ui/disabledReason";
 import { ActionBar, type ActionBarProps } from "./ActionBar";
 import type { BarItem } from "./actionBarSlots";
 import type { BarId } from "./editActionSets";
@@ -86,7 +86,9 @@ export function ActionBarInline({
           id: verb,
           label: verbLabel,
           disabledReason: verbDisabledReason,
-          describedBy: verbDisabledReason ? verbNoteId : undefined,
+          describedBy: isUnavailable(verbDisabledReason)
+            ? verbNoteId
+            : undefined,
         }
       : undefined;
   const openInEdit =
@@ -97,7 +99,7 @@ export function ActionBarInline({
         title={editTitle}
         disabledReason={openInEditDisabledReason}
         aria-describedby={
-          openInEditDisabledReason ? openInEditNoteId : undefined
+          isUnavailable(openInEditDisabledReason) ? openInEditNoteId : undefined
         }
       >
         <SystemIcon name={edit?.icon ?? "stage-edit"} size={16} />
@@ -183,7 +185,7 @@ export function ActionPrompt({
     "sys-prompt-line",
   );
   const confirm = () => {
-    if (confirmDisabledReason !== undefined) return;
+    if (isUnavailable(confirmDisabledReason)) return;
     onConfirm(note.trim() || undefined);
   };
   return (

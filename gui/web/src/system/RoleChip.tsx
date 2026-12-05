@@ -1,3 +1,4 @@
+import { unavailableReason } from "../ui/disabledReason";
 import { type LinkRole, ROLES } from "./linkRoles";
 import { SystemIcon } from "./SystemIcon";
 
@@ -17,6 +18,7 @@ export function RoleChip({
   disabledReason,
 }: RoleChipProps) {
   const entry = ROLES.find((r) => r.id === access) ?? ROLES[0];
+  const reason = unavailableReason(disabledReason);
   if (onChange) {
     return (
       <div className="sys-role-set" role="group" aria-label="Who can open it">
@@ -28,8 +30,8 @@ export function RoleChip({
             data-role={role.id}
             aria-pressed={role.id === entry.id}
             aria-label={`${role.label}: ${DESCRIPTION[role.id]}`}
-            title={disabledReason ?? role.label}
-            disabled={disabledReason !== undefined}
+            title={reason ?? role.label}
+            disabled={reason !== undefined}
             onClick={() => onChange(role.id)}
           >
             <SystemIcon name={role.icon} size={14} />

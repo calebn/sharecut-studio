@@ -13,6 +13,7 @@ import {
 } from "react";
 import { pointerKindFromPointerType } from "../hooks/usePointerType";
 import { Button } from "./Button";
+import { isUnavailable } from "./disabledReason";
 import { isValidFocusTarget } from "./focusTarget";
 
 /** How long a toast stays up while not hovered or focused. */
@@ -164,9 +165,9 @@ function ToastCard({
   const paused =
     hovered ||
     focused ||
-    (onAction != null && actionDisabledReason !== undefined) ||
+    (onAction != null && isUnavailable(actionDisabledReason)) ||
     (onUndo != null &&
-      (undoDisabledReason !== undefined || undoNote !== undefined)) ||
+      (isUnavailable(undoDisabledReason) || undoNote !== undefined)) ||
     (visibility === "clipped" && clippedSpentFor !== toast.id);
   const toastId = toast.id;
   const dismiss = useEffectEvent(onDismiss);

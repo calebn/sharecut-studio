@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef } from "react";
 import { useStableCallback } from "../utils/useStableCallback";
 import { Button } from "./Button";
+import { unavailableReason } from "./disabledReason";
 import { registerInlineConfirm } from "./inlineConfirmGate";
 
 type Props = {
@@ -32,7 +33,8 @@ export function InlineConfirm({
   disabledReason,
   describedBy,
 }: Props) {
-  const disabled = disabledReason !== undefined;
+  const reason = unavailableReason(disabledReason);
+  const disabled = reason !== undefined;
   const promptId = useId();
   const keepRef = useRef<HTMLButtonElement>(null);
 
@@ -57,7 +59,7 @@ export function InlineConfirm({
       <div className="ui-inline-confirm-actions">
         <Button
           ref={keepRef}
-          disabledReason={disabledReason}
+          disabledReason={reason}
           {...describedBy}
           onClick={onKeep}
         >
@@ -65,7 +67,7 @@ export function InlineConfirm({
         </Button>
         <Button
           variant="danger"
-          disabledReason={disabledReason}
+          disabledReason={reason}
           {...describedBy}
           onClick={onConfirm}
         >

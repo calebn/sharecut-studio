@@ -20,7 +20,11 @@ import { StatusRow } from "../system/StatusRow";
 import { SystemIcon } from "../system/SystemIcon";
 import { hasCutsSaved, type TimeRange } from "../system/seconds";
 import { Button } from "../ui";
-import { BUSY_REASON } from "../ui/disabledReason";
+import {
+  BUSY_REASON,
+  isUnavailable,
+  unavailableReason,
+} from "../ui/disabledReason";
 import { overlayOpen } from "../ui/modalGate";
 import { useResizeObserver } from "../ui/useResizeObserver";
 import { stepUndecided } from "./advance";
@@ -248,7 +252,8 @@ export function ReviewStage({
       !item.result &&
       !item.blocked &&
       !(
-        item.kind === "unsure-word" && content(item).card.unsure?.disabledReason
+        item.kind === "unsure-word" &&
+        isUnavailable(content(item).card.unsure?.disabledReason)
       ) &&
       !(item.kind === "pickup" && takeRefusal(item)) &&
       !(item.unsure && !looksRight.has(id))
@@ -472,8 +477,9 @@ export function ReviewStage({
             (base.end - base.start),
         )
       : 0;
+  const unsureReason = unavailableReason(card.unsure?.disabledReason);
   const context =
-    completeness.wordsKnown && !card.unsure?.disabledReason
+    completeness.wordsKnown && unsureReason === undefined
       ? card.unsure?.context
       : undefined;
   const excerpt = context ? (
@@ -495,7 +501,11 @@ export function ReviewStage({
             ? { onHear: () => onHear(selected.id, "A") }
             : {}),
           onFix: (text: string) => {
-            if (selected.result || body.card.unsure?.disabledReason) return;
+            if (
+              selected.result ||
+              isUnavailable(body.card.unsure?.disabledReason)
+            )
+              return;
             if (selected.kind === "unsure-word")
               return void onDecide({
                 ids: [selected.id],
@@ -507,7 +517,8 @@ export function ReviewStage({
             onSelect(selected.id);
           },
           onLooksRight: () => {
-            if (!body.card.unsure?.disabledReason) onLooksRight(selected.id);
+            if (!isUnavailable(body.card.unsure?.disabledReason))
+              onLooksRight(selected.id);
           },
         }
       : undefined;
@@ -668,8 +679,8 @@ export function ReviewStage({
               verb={selected ? itemVerb(selected) : undefined}
               verbLabel={selected ? itemVerbLabel(selected) : undefined}
               verbDisabledReason={
-                selected?.kind === "unsure-word" && card.unsure?.disabledReason
-                  ? card.unsure.disabledReason
+                selected?.kind === "unsure-word" && unsureReason !== undefined
+                  ? unsureReason
                   : guest && selected?.kind === "comment"
                     ? "The host resolves comments."
                     : selected?.blocked

@@ -1,3 +1,4 @@
+import { unavailableReason } from "../utils/disabledReason";
 import { registerCommand } from "./execute";
 
 export type StageHandoffAction = {
@@ -19,8 +20,9 @@ export function offerStageHandoff(action: StageHandoffAction): () => void {
 export function registerStageHandoffCommand(): void {
   registerCommand("stage.handoff", () => {
     if (!current) return { status: "ok" };
-    if (current.disabledReason) {
-      return { status: "disabled", reason: current.disabledReason };
+    const reason = unavailableReason(current.disabledReason);
+    if (reason !== undefined) {
+      return { status: "disabled", reason };
     }
     current.run();
     return { status: "ok" };

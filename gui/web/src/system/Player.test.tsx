@@ -10,6 +10,7 @@ import {
 } from "../test/pageInterrupts";
 import { FakeResizeObserver, stubResizeObserver } from "../test/resizeObserver";
 import { systemCss } from "../test/systemCss";
+import { UNAVAILABLE_REASON } from "../utils/disabledReason";
 import { Player, type PlayerProps } from "./Player";
 import { TimeGoTo } from "./TimeGoTo";
 
@@ -564,6 +565,22 @@ describe("Player", () => {
       );
       expect(document.querySelector(".sys-player-rate")).toBeNull();
     });
+
+    it.each(["", "   "])(
+      "normalizes blank speed disabledReason %j across title, note, and aria-describedby",
+      (blank) => {
+        const props = speed({ rate: 1, disabledReason: blank });
+        render(<Player {...base} form="bar" speed={props} />);
+        const button = screen.getByRole("button", {
+          name: "Playback speed, 1×",
+        });
+        expect(button).toHaveAttribute("aria-disabled", "true");
+        expect(button).toHaveAttribute("title", UNAVAILABLE_REASON);
+        const note = screen.getByText(UNAVAILABLE_REASON);
+        expect(note).toBeVisible();
+        expect(button).toHaveAttribute("aria-describedby", note.id);
+      },
+    );
   });
 
   it.each(["bar", "expanded", "dock"] as const)(

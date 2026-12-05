@@ -35,7 +35,7 @@ import {
   SegmentedControl,
   ToggleButton,
 } from "../ui";
-import { unavailableReason, useDisabledReasonNote } from "../ui/disabledReason";
+import { isUnavailable, useDisabledReasonNote } from "../ui/disabledReason";
 import type { ModelNeeded } from "../utils/apiError";
 import { formatTimeShort } from "../utils/time";
 import type { ConflictSuggestion } from "./conflictRows";
@@ -775,7 +775,7 @@ export function ReviewQueue({
       disabledReason={findMoreDisabled}
       onClick={onFindMore}
       title={
-        unavailableReason(findMoreDisabled)
+        isUnavailable(findMoreDisabled)
           ? undefined
           : `Find more${hintOf(verbOf("propose"))}`
       }
@@ -917,7 +917,7 @@ export function ReviewQueue({
     const { row, check, card } = content(item);
     const selected = item.id === selectedId;
     const unavailableWord =
-      item.kind === "unsure-word" && !!card.unsure?.disabledReason;
+      item.kind === "unsure-word" && isUnavailable(card.unsure?.disabledReason);
     if (check) {
       return (
         <div
@@ -986,7 +986,7 @@ export function ReviewQueue({
                   onAction: () =>
                     onOpenCheck ? onOpenCheck() : onSelect(CHECK_ID),
                 }
-              : onFindMore && !findMoreDisabled
+              : onFindMore && !isUnavailable(findMoreDisabled)
                 ? { label: "Try again", onAction: onFindMore }
                 : undefined
           }

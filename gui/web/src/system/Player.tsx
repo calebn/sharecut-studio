@@ -12,6 +12,7 @@ import { useDragInterruptWatch } from "../hooks/useDragInterruptWatch";
 import { useLongPress } from "../hooks/useLongPress";
 import { presenceColorVar } from "../presence/colors";
 import { Menu, MenuSection, Pill, SegmentedControl, ToggleButton } from "../ui";
+import { unavailableReason } from "../ui/disabledReason";
 import { useResizeObserver } from "../ui/useResizeObserver";
 import { formatPlaybackSpeed } from "../utils/playbackSpeedPref";
 import { SKIP_SEC } from "../utils/time";
@@ -235,7 +236,8 @@ function SpeedButton({
 }) {
   if (!speed) return null;
   const now = formatPlaybackSpeed(speed.rate);
-  const blocked = speed.disabledReason !== undefined;
+  const reason = unavailableReason(speed.disabledReason);
+  const blocked = reason !== undefined;
   return (
     <button
       type="button"
@@ -244,9 +246,8 @@ function SpeedButton({
       aria-disabled={blocked || undefined}
       aria-describedby={blocked ? reasonId : undefined}
       title={
-        blocked
-          ? speed.disabledReason
-          : `Playback speed ${now}. Next: ${formatPlaybackSpeed(speed.next)}`
+        reason ??
+        `Playback speed ${now}. Next: ${formatPlaybackSpeed(speed.next)}`
       }
       data-scan={speed.scan ? "" : undefined}
       onClick={speed.onCycle}
@@ -264,9 +265,10 @@ function SpeedReason({
   speed: PlayerProps["speed"];
   id: string;
 }) {
-  return speed?.disabledReason ? (
+  const reason = unavailableReason(speed?.disabledReason);
+  return reason !== undefined ? (
     <span id={id} className="sys-player-speed-reason">
-      {speed.disabledReason}
+      {reason}
     </span>
   ) : null;
 }
