@@ -24,6 +24,8 @@ if TYPE_CHECKING:
         warm_in_background,
     )
     from podcast_mcp.services.document.boundary import (
+        BoundaryAudition,
+        BoundaryContext,
         BoundaryEdit,
         BoundaryTarget,
         ClipGeometry,
@@ -261,6 +263,8 @@ __all__ = [
     "AuditionContextReport",
     "BleedMuteApplied",
     "BleedMuteDryRun",
+    "BoundaryAudition",
+    "BoundaryContext",
     "BoundaryEdit",
     "BoundaryTarget",
     "CleanupAnalysisReport",
@@ -416,6 +420,8 @@ _MODULE_BY_NAME = {
     "ReconciliationStatus": "analysis_report_results",
     "AppliedFadeUpdates": "fade_recommendation_results",
     "AppliedFadeRecommendations": "fade_recommendation_results",
+    "BoundaryAudition": "boundary",
+    "BoundaryContext": "boundary",
     "BoundaryEdit": "boundary",
     "BoundaryTarget": "boundary",
     "ClipGeometry": "boundary",

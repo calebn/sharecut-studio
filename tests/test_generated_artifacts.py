@@ -26,6 +26,7 @@ PYTEST_JOB_CHECKS: tuple[tuple[str, ...], ...] = (
     ("export_pipeline_params.py", "--check"),
     ("export_bootstrap_unsupported.py", "--check"),
     ("export_roles.py", "--check"),
+    ("export_api_types.py", "--check"),
 )
 # These exporters format their output with Biome from gui/web/node_modules, which the
 # pytest job does not install. The frontend job runs them after `npm ci`.

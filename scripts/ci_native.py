@@ -186,7 +186,7 @@ NATIVE_RULES = tuple(
             ),
             ALL_NATIVE,
         ),
-        (("gui/web/**",), frozenset((NativeFamily.WEB,))),
+        (("gui/web/**", "scripts/export_api_types.py"), frozenset((NativeFamily.WEB,))),
         (
             (
                 "gui/desktop/**",
