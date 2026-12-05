@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import hashlib
 import re
-import secrets
 import zipfile
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -147,7 +146,7 @@ def export_kit(kits: KitStore, segments: SegmentStore, kit_id: str, out_path: Pa
                 archive.writestr(name, source)
         archive.writestr(MANIFEST, manifest)
 
-    part = out_path.with_name(f".{out_path.name}.{secrets.token_hex(8)}.part")
+    part = bundle.export_part_path(out_path)
     try:
         written = write_zip_atomic(
             part, fill, compression=zipfile.ZIP_DEFLATED, creation_mode=0o644

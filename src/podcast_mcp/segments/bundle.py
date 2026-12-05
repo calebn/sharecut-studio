@@ -88,6 +88,11 @@ def os_write_code(exc: OSError, prefix: str = "segment") -> str:
     return f"{prefix}_{stem}"
 
 
+def export_part_path(out_path: Path) -> Path:
+    """Bounded sibling ``.part`` path for atomic export (fixed 38 bytes regardless of ``out_path.name``)."""
+    return out_path.with_name(f".sharecut-export-{secrets.token_hex(8)}.part")
+
+
 def export_segments(store: SegmentStore, ids: Sequence[str], out_path: Path) -> Path:
     """Write the newest version of the one segment in ``ids`` to ``out_path``."""
     if len(ids) != 1:
@@ -105,7 +110,7 @@ def export_segments(store: SegmentStore, ids: Sequence[str], out_path: Path) -> 
             archive.write(folder / name, name)
         archive.writestr(MANIFEST, manifest)
 
-    part = out_path.with_name(f".{out_path.name}.{secrets.token_hex(8)}.part")
+    part = export_part_path(out_path)
     try:
         written = write_zip_atomic(
             part, fill, compression=zipfile.ZIP_DEFLATED, creation_mode=0o644

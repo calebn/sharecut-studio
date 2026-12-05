@@ -25,7 +25,7 @@ def _title_key(title: str) -> str:
 
 
 def has_chapter_at(project: EpisodeProject, title: str, at: float) -> bool:
-    """True when a chapter with this title (ignoring case and edge spaces) is within 1 ms of ``at``."""
+    """True when a chapter with this title (NFC-normalized, stripped, and compared with ``casefold``) is within 1 ms of ``at``."""
     key = _title_key(title)
     return any(
         _title_key(chapter.title) == key and abs(chapter.time - at) <= _SAME_CHAPTER_SEC

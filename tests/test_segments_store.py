@@ -212,12 +212,32 @@ def test_a_write_failure_is_a_coded_error_and_leaves_no_staging(
     def full(*_args: object, **_kwargs: object) -> None:
         raise OSError(28, "No space left on device")
 
+    source = make_segment_dir(tmp_path)
     monkeypatch.setattr("podcast_mcp.segments.store.copy_file_atomic", full)
     with pytest.raises(CodedValueError) as raised:
-        store.add(make_segment_dir(tmp_path))
+        store.add(source)
     assert raised.value.code == "segment_write_failed"
     assert not list(store.directory.rglob(".staging-*"))
     assert not list(store.directory.rglob("*.tmp"))
+    assert [p.name for p in store.directory.iterdir() if p.is_dir()] == []
+
+
+def test_a_failed_v2_install_preserves_v1_intact(
+    store: SegmentStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = store.add(make_segment_dir(tmp_path / "v1"))
+
+    def full(*_args: object, **_kwargs: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr("podcast_mcp.segments.store.copy_file_atomic", full)
+    with pytest.raises(CodedValueError) as raised:
+        store.add(make_segment_dir(tmp_path / "v2", audio=b"fLaC-two"))
+    assert raised.value.code == "segment_write_failed"
+    assert store.versions(first.id) == [1]
+    assert store.get(first.id).version == 1
+    assert (store.directory / first.id / "v1" / "clip-01.flac").read_bytes() == b"fLaC-one"
+    assert not list(store.directory.rglob(".staging-*"))
 
 
 def test_media_names_that_differ_only_in_case_are_refused() -> None:
