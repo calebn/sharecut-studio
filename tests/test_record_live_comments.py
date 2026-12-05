@@ -16,6 +16,7 @@ from podcast_mcp.project.history import HistoryManager
 from podcast_mcp.project.store import ProjectStore
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.document_sync import SYSTEM_MUTATION, DocumentSyncService
 from podcast_mcp.services.record import service as record_service
 from podcast_mcp.services.record.commands import COMMAND_TYPES, RecordAuthzError, RecordCommand
 from podcast_mcp.services.record.landing import RecordLandingService
@@ -128,11 +129,16 @@ def test_host_rewrites_recording_ms_and_lands_comment(
     assert live[0]["author"] == guest
     assert live[0]["body"] == "Marker"
     svc.submit(_cmd("Stop"), now_wall_ms=200_000)
-    before = project_store.write_counts().get("legacy_record_landing", 0)
+    before = project_store.write_counts().get("dispatcher", 0)
     with monkeypatch.context() as strict:
         strict.setattr(project_store, "_guard_mode", "strict")
         result = RecordLandingService(ws).land(align=lambda _p: None)
-    assert project_store.write_counts()["legacy_record_landing"] == before + 1
+    assert project_store.write_counts()["dispatcher"] == before + 1
+    rows = DocumentSyncService.open(minimal_project).store.commands_after(0)
+    assert len(rows) == 1
+    assert rows[0]["type"] == SYSTEM_MUTATION
+    assert rows[0]["client_id"] == "system:record"
+    assert rows[0]["audit"]["actor_kind"] == "system"
     assert result["clips"] == []
     assert len(result["comments"]) == 1
     assert result["comments"][0]["timeline_start"] == pytest.approx(123.4)
@@ -278,11 +284,17 @@ def test_discard_take_deletes_live_and_landed_comments(
     svc.submit(_cmd("Stop"), now_wall_ms=3_000)
     RecordLandingService(ws).land(align=lambda _p: None)
     assert len(ws.project.comments) == 1
-    before = project_store.write_counts().get("legacy_record_landing", 0)
+    before = project_store.write_counts().get("dispatcher", 0)
     with monkeypatch.context() as strict:
         strict.setattr(project_store, "_guard_mode", "strict")
         RecordLandingService(ws).delete_take(0)
-    assert project_store.write_counts()["legacy_record_landing"] == before + 1
+    assert project_store.write_counts()["dispatcher"] == before + 1
+    rows = DocumentSyncService.open(minimal_project).store.commands_after(0)
+    assert len(rows) == 2
+    assert rows[-1]["type"] == SYSTEM_MUTATION
+    assert rows[-1]["client_id"] == "system:record"
+    assert rows[-1]["payload"]["label"] == "discard take 0"
+    assert rows[-1]["audit"]["actor_kind"] == "system"
     ws.reload()
     assert ws.project.comments == []
     assert (

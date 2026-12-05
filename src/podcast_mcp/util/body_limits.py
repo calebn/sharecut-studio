@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from starlette.requests import ClientDisconnect, Request
-from starlette.responses import JSONResponse
-from starlette.types import ASGIApp, Message, Receive, Scope, Send
+from typing import TYPE_CHECKING
 
 from podcast_mcp import settings
+
+if TYPE_CHECKING:
+    from starlette.requests import Request
+    from starlette.responses import JSONResponse
+    from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 _DEFAULT_RELAY_MAX_BODY = 4 * 1024 * 1024
 _DEFAULT_GUI_MAX_BODY = 4 * 1024 * 1024
@@ -106,6 +109,8 @@ async def _receive_body_capped(receive: Receive, limit: int) -> bytes:
     while True:
         message = await receive()
         if message["type"] == "http.disconnect":
+            from starlette.requests import ClientDisconnect
+
             raise ClientDisconnect()
         if message["type"] != "http.request":
             continue
@@ -133,6 +138,8 @@ def _replay_receive(body: bytes) -> Receive:
 
 
 def payload_too_large_response(limit: int) -> JSONResponse:
+    from starlette.responses import JSONResponse
+
     return JSONResponse(
         {"detail": "request body too large", "limit_bytes": limit},
         status_code=413,

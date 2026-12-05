@@ -17,6 +17,7 @@ from podcast_mcp.services.record.landing import (
     room_tone_raw_rel,
 )
 from podcast_mcp.services.record.landing_math import record_source_prefix
+from podcast_mcp.services.record.mutation import submit_record_mutation
 from podcast_mcp.services.record.service import RecordSessionService
 from podcast_mcp.services.record.state import RecordSnapshot, find_participant
 from podcast_mcp.services.record.track_match import (
@@ -111,9 +112,9 @@ class RecordTrackService:
                 )
             if suggestion is not None and has_staged_recording:
                 title = f"Moved {match.display_name} to {label}"
-                self.workspace.mutate(
-                    f"before {title}",
-                    f"after {title}",
+                submit_record_mutation(
+                    self.workspace,
+                    title,
                     lambda p: remap_staged_participant(
                         p,
                         suggestion.id,

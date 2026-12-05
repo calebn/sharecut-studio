@@ -56,9 +56,7 @@ from podcast_mcp.models import (
     StagedTake,
 )
 from podcast_mcp.project.history.summary import record_land_title
-from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document_sync import after_agent_mutation
 from podcast_mcp.services.media import schedule_track_waveforms, unique_raw_path
 from podcast_mcp.services.record.landing_math import (
     clip_timeline_s,
@@ -102,6 +100,7 @@ from podcast_mcp.services.record.live_comments import (
     RecordLiveCommentStore,
     live_comment_store_for,
 )
+from podcast_mcp.services.record.mutation import submit_record_mutation
 from podcast_mcp.services.record.recovery_results import (
     CONFLICT_PARTIAL_ALREADY_PLACED,
     CONFLICT_SUGGESTION_CLOSED,
@@ -1464,14 +1463,13 @@ class RecordLandingService:
 
         with self.workspace.transaction():
             try:
-                with write_grant(WriteGrantKind.LEGACY_RECORD_LANDING):
-                    landed = self.workspace.mutate(
-                        f"before {label}",
-                        f"after {label}",
-                        mutate,
-                        operation="record_land",
-                        params=session_params,
-                    )
+                landed = submit_record_mutation(
+                    self.workspace,
+                    label,
+                    mutate,
+                    operation="record_land",
+                    params=session_params,
+                )
             except (SessionSuggestionClosedError, InsertAnchorTakenError):
                 for item in copied + room_tone_copied:
                     self._discard_copy(item)
@@ -1552,7 +1550,6 @@ class RecordLandingService:
                     self.workspace.project, track, defaults=self.workspace.effective_config()
                 )
 
-        after_agent_mutation(self.workspace)
         return {
             "session_id": self.session_id,
             "clips": clips,
@@ -1631,14 +1628,13 @@ class RecordLandingService:
             refresh_timeline_duration(project)
             self._close_start_tail(project, extent_before)
 
-        with write_grant(WriteGrantKind.LEGACY_RECORD_LANDING):
-            self.workspace.mutate(
-                f"before discard take {take}",
-                f"after discard take {take}",
-                mutate,
-                operation="record_discard_take",
-                params={"take_index": take},
-            )
+        submit_record_mutation(
+            self.workspace,
+            f"discard take {take}",
+            mutate,
+            operation="record_discard_take",
+            params={"take_index": take},
+        )
         self._upload.tombstone_take(self.session_id, take)
         self._comments.delete_take(self.session_id, take)
         # Tell the room now: a host that holds a frame from before the tombstone would
@@ -1648,7 +1644,6 @@ class RecordLandingService:
         landed = self._land_locked(
             align=None, drift_ms=None, reload=False, session_closed=was_closed[0]
         )
-        after_agent_mutation(self.workspace)
         return {**landed, "discarded_take": take}
 
     def _close_start_tail(self, project: EpisodeProject, extent_before: float) -> bool:
@@ -2037,14 +2032,13 @@ class RecordLandingService:
                     touched = {track.id for track in project.tracks}
                 record_invalidation(project, track_ids=sorted(touched), reason="other")
 
-        with write_grant(WriteGrantKind.LEGACY_RECORD_LANDING):
-            self.workspace.mutate(
-                "before record land stale ACK rollback",
-                "after record land stale ACK rollback",
-                mutate,
-                operation="record_land_rollback",
-                params={"session_id": self.session_id, "superseded": superseded},
-            )
+        submit_record_mutation(
+            self.workspace,
+            "record land stale ACK rollback",
+            mutate,
+            operation="record_land_rollback",
+            params={"session_id": self.session_id, "superseded": superseded},
+        )
 
     def _rollback_applies(self, project: EpisodeProject, item: Mapping[str, Any]) -> bool:
         """Whether *item*'s stale registration is still in the project to undo.
@@ -2256,14 +2250,13 @@ class RecordLandingService:
                 if ids:
                     record_invalidation(project, track_ids=ids, reason="other")
 
-            with write_grant(WriteGrantKind.LEGACY_RECORD_LANDING):
-                self.workspace.mutate(
-                    "before record land media repair",
-                    "after record land media repair",
-                    mutate,
-                    operation="record_land_media_repair",
-                    params={"session_id": self.session_id},
-                )
+            submit_record_mutation(
+                self.workspace,
+                "record land media repair",
+                mutate,
+                operation="record_land_media_repair",
+                params={"session_id": self.session_id},
+            )
         except Exception:
             log.exception("record land media repair failed session=%s", self.session_id)
             self._drop_failed_write()

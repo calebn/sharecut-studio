@@ -28,6 +28,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.frozen_view import frozen_guest_event
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.share import sanitize_guest_document_event
+from podcast_mcp.services.document import HistoryService
 from podcast_mcp.services.document.align_accept import AlignAcceptService
 from podcast_mcp.services.document_sync import (
     SYSTEM_MUTATION,
@@ -315,6 +316,73 @@ def test_submit_system_crash_after_commit_reconciles_on_next_submit(
     assert recovered["command_id"] == recovered_id
     assert recovered["type"] == SYSTEM_MUTATION
     assert recovered["client_id"] == "system:crash"
+
+
+def test_submit_system_mutate_undo_restores_editable_state_and_keeps_last_command(
+    minimal_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = ProjectWorkspace.open(minimal_project)
+    before_editable = ws.project.model_dump(mode="json", exclude={"history", "document_sync"})
+
+    submit_system_mutation(
+        ws,
+        "rename episode",
+        lambda p: setattr(p.meta, "name", "Mutated Title"),
+        mode="mutate",
+        client_id="system:undo-check",
+    )
+    saved_after_mutate = load_project(minimal_project).document_sync.last_command
+    assert saved_after_mutate is not None
+    assert saved_after_mutate.type == SYSTEM_MUTATION
+
+    with write_grant(WriteGrantKind.DISPATCHER):
+        HistoryService(ws).undo()
+    ws.reload()
+    assert (
+        ws.project.model_dump(mode="json", exclude={"history", "document_sync"}) == before_editable
+    )
+    # document_sync is crash-recovery journal state outside ProjectStateSnapshot (#575).
+    assert ws.project.document_sync.last_command == saved_after_mutate
+
+    # A crash right after commit in mode="mutate" still leaves last_command on disk for recovery.
+    original_commit = ProjectStore.commit
+
+    def fail_after_commit(self: ProjectStore, project: EpisodeProject) -> Path:
+        original_commit(self, project)
+        raise RuntimeError("mutate post-commit fault")
+
+    monkeypatch.setattr(ProjectStore, "commit", fail_after_commit)
+    with pytest.raises(RuntimeError, match="mutate post-commit fault"):
+        submit_system_mutation(
+            ws,
+            "mutate crash after commit",
+            lambda p: setattr(p.meta, "name", "Mutate Committed"),
+            mode="mutate",
+            client_id="system:mutate-crash",
+        )
+
+    monkeypatch.setattr(ProjectStore, "commit", original_commit)
+    crashed = load_project(minimal_project)
+    assert crashed.meta.name == "Mutate Committed"
+    assert crashed.document_sync.last_command is not None
+    recovered_id = crashed.document_sync.last_command.command_id
+
+    svc = DocumentSyncService.open(minimal_project)
+    reply = svc.submit(
+        DocumentCommand(
+            type="AddComment",
+            payload={"body": "after mutate crash", "author": "Host", "timeline_start": 0.5},
+            client_id="tab-1",
+            role="viewer",
+            client_seq=1,
+        )
+    )
+    assert reply["server_seq"] == 3
+    recovered = svc.store.command_at(2)
+    assert recovered is not None
+    assert recovered["command_id"] == recovered_id
+    assert recovered["type"] == SYSTEM_MUTATION
+    assert recovered["client_id"] == "system:mutate-crash"
 
 
 def test_submit_system_skips_snapshot_without_listeners_and_publishes_to_subscriber(

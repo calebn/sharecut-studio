@@ -459,7 +459,7 @@ def test_missing_guest_lands_cleanly_while_host_edits_other_tracks(
         clip.source_start = 0.001
         clip.timeline_start = 5.5
 
-    with write_grant(WriteGrantKind.LEGACY_RECORD_LANDING):
+    with write_grant(WriteGrantKind.DISPATCHER):
         ws.mutate("before host edit", "after host edit", edit_host_track)
 
     link = ShareService(ws).create_record_recovery_link(session_id=sid, participant_id=guest_pid)
@@ -526,7 +526,7 @@ def test_partial_conflict_skip_then_explicit_add_and_replace_are_undoable(
         clip = next(c for c in project.clips if c.id == partial_clip_id)
         clip.source_start = 0.02
 
-    with write_grant(WriteGrantKind.LEGACY_RECORD_LANDING):
+    with write_grant(WriteGrantKind.DISPATCHER):
         ws.mutate("before trim partial", "after trim partial", trim_partial)
     ShareService(ws).revoke_room(sid)
 
@@ -605,7 +605,7 @@ def test_partial_conflict_skip_then_explicit_add_and_replace_are_undoable(
     added_clip = next(c for c in ws.project.clips if c.id == add_clips[0]["clip_id"])
     assert added_clip.track_id != still_partial.track_id
 
-    with write_grant(WriteGrantKind.LEGACY_RECORD_LANDING):
+    with write_grant(WriteGrantKind.DISPATCHER):
         HistoryService(ws).undo()
     ws.reload()
     assert not any(c.id == add_clips[0]["clip_id"] for c in ws.project.clips)
@@ -634,7 +634,7 @@ def test_partial_conflict_skip_then_explicit_add_and_replace_are_undoable(
     assert not any(c.id == partial_clip_id for c in ws.project.clips)
     assert any(c.id == rep_clips[0]["clip_id"] for c in ws.project.clips)
 
-    with write_grant(WriteGrantKind.LEGACY_RECORD_LANDING):
+    with write_grant(WriteGrantKind.DISPATCHER):
         HistoryService(ws).undo()
     ws.reload()
     restored_partial = next(c for c in ws.project.clips if c.id == partial_clip_id)
@@ -939,7 +939,7 @@ def test_non_overlapping_late_segment_lands_without_conflict_and_preserves_trimm
     def trim_seg0(project):
         next(c for c in project.clips if c.source_id == seg0_src).source_start = 0.1
 
-    with write_grant(WriteGrantKind.LEGACY_RECORD_LANDING):
+    with write_grant(WriteGrantKind.DISPATCHER):
         ws.mutate("before trim seg0", "after trim seg0", trim_seg0)
 
     minted = ShareService(ws).create_record_recovery_link(session_id=sid, participant_id=guest_pid)
@@ -1024,7 +1024,7 @@ def test_multi_segment_replace_lands_all_pending_segments_and_preserves_non_over
         next(c for c in project.clips if c.source_id == seg0_src).source_start = 0.1
         next(c for c in project.clips if c.source_id == seg3_src).source_start = 0.15
 
-    with write_grant(WriteGrantKind.LEGACY_RECORD_LANDING):
+    with write_grant(WriteGrantKind.DISPATCHER):
         ws.mutate("before trim seg0 and seg3", "after trim seg0 and seg3", trim_both)
 
     seg1_pcm = _pcm_samples(KEEPER_SAMPLE_RATE // 2, value=900)
@@ -1213,7 +1213,7 @@ def _add_outro_clip(ws, *, start_s: float = 9.0, duration_s: float = 3.0) -> Non
             )
         )
 
-    with write_grant(WriteGrantKind.LEGACY_RECORD_LANDING):
+    with write_grant(WriteGrantKind.DISPATCHER):
         ws.mutate("before add outro", "after add outro", add_clip)
 
 
@@ -1327,7 +1327,7 @@ def test_partial_conflict_guard_still_triggers_after_session_2_lands(
     def trim_seg0(project):
         next(c for c in project.clips if c.source_id == seg0_src).source_start = 0.1
 
-    with write_grant(WriteGrantKind.LEGACY_RECORD_LANDING):
+    with write_grant(WriteGrantKind.DISPATCHER):
         ws.mutate("before trim seg0", "after trim seg0", trim_seg0)
     ShareService(ws).revoke_room(sid1)
 
@@ -1448,7 +1448,7 @@ def test_undo_first_land_recomputes_end_origin_after_session_2(
     _land_host_wav(ws, sid1, 3.0)
     ShareService(ws).revoke_room(sid1)
 
-    with write_grant(WriteGrantKind.LEGACY_RECORD_LANDING):
+    with write_grant(WriteGrantKind.DISPATCHER):
         HistoryService(ws).undo()
     ws.reload()
     assert session_landed_before(ws.project, sid1) is False

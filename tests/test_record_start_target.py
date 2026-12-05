@@ -81,10 +81,11 @@ def _land(ws):
 
 
 def _dump(ws) -> dict:
-    """The saved project without its history and the render cause journal, which undo extends."""
+    """The saved project without non-undoable journals: history, document_sync, invalidations."""
     ws.reload()
     return ws.project.model_dump(
-        mode="json", exclude={"history": True, "render": {"invalidations"}}
+        mode="json",
+        exclude={"history": True, "document_sync": True, "render": {"invalidations"}},
     )
 
 
