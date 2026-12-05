@@ -992,6 +992,83 @@ at every gain: Caleb 0.11, Audra 0.73, Lana 0.73 (24-bit copies; the 16-bit orig
 0.15, 0.78 and 0.77). The stricter definition moves a gated track below the old 0.8 line, so
 the VAD fraction is half.
 
+## Cleanup quality scorecard (opt-in)
+
+For the proposed cleanup quality bar ([#4456](https://github.com/calebn/sharecut-studio/issues/4456)),
+`benchmark_cleanup_scorecard.py` measures a clean-track null and prepares blinded
+raw/processed pairs. It is an evidence runner, not a DSP change or an automatic
+preset recommendation. The bundled `clean_audio` step inserts the 80 Hz highpass,
+`compress_tracks` owns the dynamic compressor, and `balance_tracks` records a
+separate scalar gain. Noise reduction and gating are explicit existing presets,
+not part of the shipped default clean chain.
+
+Supply a manifest of short mono 16-bit PCM WAVs with distinct paths and contents.
+The manifest names the provenance and the ordered optional cleanup presets for
+each noisy clip; clean inputs use `[]` and the shipped defaults. Paths are relative
+to the manifest or absolute. For example:
+
+```json
+{
+  "provenance": "Owner-selected lab and separate holdout clips, recording/version details",
+  "clean": [{"id": "clean-1", "path": "clean.wav", "presets": []}],
+  "noisy": [{"id": "noisy-1", "path": "noisy.wav", "presets": ["noise_reduction", "gate"]}]
+}
+```
+
+```bash
+uv run python scripts/benchmark_cleanup_scorecard.py build \
+  --manifest /path/to/fixture/manifest.json --output /tmp/cleanup-proof --seed 4456
+```
+
+The output must be a new directory outside every input audio directory. Each clip
+is copied into a temporary single-dialogue project and rendered with the
+production dialogue stem renderer, first with an empty FX chain and then after
+applying the selected presets and the three pipeline steps. Explicit presets are
+`noise_reduction`, `noise_reduction_heavy`, `noise_reduction_rnnoise`, and `gate`;
+RNNoise requires its already-installed model and 48 kHz input to preserve the
+native sample grid. The runner never downloads models. It refuses silent or
+full-scale material, failed measurements, changed empty-chain samples, unequal
+rendered sample rates/frame counts or invalid inputs, rather than trimming,
+resampling or shifting audio to fit the test. The test does not exercise a
+multitrack bleed gate, gate-hole fill, mastering or transcript-guided edits.
+
+`key.json` (owner only) records the input hashes, exact format, FFmpeg version,
+resolved effects, saved `gain_db`, measured LUFS, and whether the balance
+measurement was speech-gated (these transcript-free clips use its ungated
+fallback). The null subtracts the same-clock pre-staging WAVs and reports RMS
+and peak in dBFS and RMS relative to the reference. A digital zero is marked
+`exact_zero: true` with null numeric dB values. It also simulates applying the
+saved scalar gain in float to the processed signal, comparing against the
+original raw signal and the raw signal multiplied by the same known scalar. This
+last comparison removes only the intended staging gain, not filter, compression,
+phase or timing changes. The simulation is not a render of the final mix and its
+peak is reported separately. The proposed −60 dB relative-RMS null is shown as
+an explicitly proposed bar; a valid measurement can miss it without the runner
+failing. No target has been adopted and no gain is fitted to minimize the residual.
+
+Give the listener **only** `listen/`. The noisy pairs have anonymous IDs and
+randomized order and sides under the recorded seed. Both sides use the same
+native sample rate and length, with PCM rendered before scalar staging; there
+is no additional loudness matching, so level differences may influence preference.
+The listener fills `answers.csv`: `prefer` is `1`, `2` or `tie`; each side's four
+artifact columns (warble, pumping, metallic tone, swallowed onset) must contain
+`yes` or `no`. The listener should not see the owner key or build output before
+rating. Score the returned answers with:
+
+```bash
+uv run python scripts/benchmark_cleanup_scorecard.py score \
+  --key /tmp/cleanup-proof/key.json --answers /path/to/returned-answers.csv
+```
+
+The score reports preferences, ties, artifact counts for each role, and missing
+ratings. Unknown or duplicate IDs, invalid or partially filled rows, missing
+ratings, and a listening set other than ten pairs cannot satisfy the proposed
+8-of-10 preference and zero processed-artifact counts. The scorer exits nonzero
+for invalid/incomplete ratings or the wrong set size; a fully rated ten-pair set
+can truthfully miss the proposed counts. Neither automated metric nor the runner
+certifies owner acceptance or source provenance. Public development smoke is not
+a lab/holdout result. Track the release evidence in the [quality scorecard](quality-scorecard.md).
+
 ## RNNoise noise reduction (`noise_reduction_rnnoise`)
 
 An alternate to `afftdn` using FFmpeg's `arnndn` filter (a small recurrent-network
