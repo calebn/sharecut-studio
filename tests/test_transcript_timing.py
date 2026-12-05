@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import wave
 
 import pytest
@@ -8,7 +9,17 @@ import pytest
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.transcript_timing import TranscriptTimingChangedError, WordTimingTarget
 from podcast_mcp.engines.play_audit import track_render_hash
-from podcast_mcp.models import Clip, MediaAsset, SourceRecording, Track, Transcript, TranscriptWord
+from podcast_mcp.models import (
+    Clip,
+    CombinedTranscript,
+    CombinedUtterance,
+    MediaAsset,
+    SourceRecording,
+    Track,
+    Transcript,
+    TranscriptWord,
+    load_project,
+)
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import HistoryService, TranscriptService
 
@@ -221,22 +232,64 @@ def test_retiming_invalidates_automatic_verdict_but_preserves_choices(
     rebuild_combined(ws.project, defaults=load_defaults())
     ws.save()
     before = copy.deepcopy(ws.project.transcripts)
+    before_combined = CombinedTranscript(
+        utterances=[
+            CombinedUtterance(
+                track_id="host",
+                source_id="extra",
+                speaker="host",
+                start=0,
+                end=3,
+                text="before same after",
+            )
+        ]
+    )
+
+    def assert_saved_combined(expected: CombinedTranscript) -> None:
+        assert ws.project.combined_transcript == expected
+        saved = load_project(ws.path)
+        assert saved.combined_transcript == expected
+        assert saved.transcripts == ws.project.transcripts
+        assert json.loads(
+            (ws.project.transcripts_dir() / "combined.json").read_text(encoding="utf-8")
+        ) == expected.model_dump(by_alias=True, mode="json")
+
+    assert_saved_combined(before_combined)
     target = WordTimingTarget("host", None, 0)
     svc = TranscriptService(ws)
-    svc.set_word_timing(target, context(svc, target)["expected_token"], 1.2, 2.2).model_dump()
+    assert svc.set_word_timing(target, context(svc, target)["expected_token"], 1.2, 2.2).changed
     changed = ws.project.transcripts[0]
+    assert changed.key == ("host", None)
+    assert (changed.words[0].start, changed.words[0].end) == (1.2, 2.2)
     assert changed.silence_filter_fingerprint is None
     assert changed.words[0].suppressed is (locked or ignored)
     assert changed.words[0].audibility_status == ("foreign_only" if locked or ignored else None)
     assert changed.words[0].dominant_track == ("guest" if locked or ignored else None)
+    assert changed.words[0].speaker_match_track == ("guest" if locked or ignored else None)
     assert changed.words[0].speaker_match_score == (0.8 if locked or ignored else None)
+    assert changed.words[0].audibility_locked is locked
+    assert changed.words[0].ignored is ignored
+    assert ws.project.transcripts[1] == before[1]
+    after = copy.deepcopy(ws.project.transcripts)
+    after_combined = before_combined.model_copy(deep=True)
     if not locked and not ignored:
-        assert any(
-            u.track_id == "host" and "same" in u.text
-            for u in ws.project.combined_transcript.utterances
+        after_combined.utterances.append(
+            CombinedUtterance(
+                track_id="host",
+                source_id=None,
+                speaker="host",
+                start=1.2,
+                end=2.2,
+                text="same",
+            )
         )
+    assert_saved_combined(after_combined)
     HistoryService(ws).undo(rerender=False)
     assert ws.project.transcripts == before
+    assert_saved_combined(before_combined)
+    HistoryService(ws).redo(rerender=False)
+    assert ws.project.transcripts == after
+    assert_saved_combined(after_combined)
 
 
 def test_duration_uses_current_recording_waveform_metadata(minimal_project):
