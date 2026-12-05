@@ -231,7 +231,7 @@ html .bottom-sheet-root:has(> .bottom-sheet[data-over-header]) {
   block-size: 0.25rem;
   margin: var(--space-1) auto 0;
   border-radius: var(--radius-xs);
-  background: var(--color-border-strong);
+  background: var(--color-sheet-grip);
 }
 
 /* The detent control is a visually hidden range; its focus rings the pill.
@@ -244,6 +244,16 @@ html .bottom-sheet-root:has(> .bottom-sheet[data-over-header]) {
 .bottom-sheet-grabber:has(.bottom-sheet-detent:focus-visible) {
   outline: var(--focus-ring-width) solid var(--color-accent);
   outline-offset: var(--focus-ring-offset);
+}
+
+@media (forced-colors: active) {
+  .bottom-sheet-grabber {
+    forced-color-adjust: none;
+  }
+
+  .bottom-sheet-grabber:has(.bottom-sheet-detent:focus-visible) {
+    outline-color: var(--color-sheet-grip-active);
+  }
 }
 
 /* Moving with the finger or settling (useDrawerSwipe): the sheet fills its

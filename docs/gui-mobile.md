@@ -376,6 +376,11 @@ the Script body, the Script is not scrolled further for it, and lowering the
 sheet reveals the word. Undo and Redo stay in the App
 header, which the sheet never covers; the sheet carries no history controls.
 The saved-edit toast docks above the sheet's grip.
+The Inspector, Action dock's Inspect grip and BottomSheet drawer grabber share
+the same grip paint, with at least 3:1 contrast against their actual base or
+overlay surface in each theme. Forced colors keep the system ink visible;
+the Inspector's hover and drag use the system highlight. Size and hit areas
+are unchanged.
 
 An envelope point chosen from the keyboard or added from the create menu while
 the track's sheet is open shows its **Level** and **Time** fields in the sheet,

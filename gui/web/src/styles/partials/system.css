@@ -5649,7 +5649,7 @@ button.sys-picker-option:focus-visible {
   inline-size: 2.25rem;
   block-size: 0.3125rem;
   border-radius: var(--radius-xl);
-  background: var(--color-border-strong);
+  background: var(--color-sheet-grip);
 }
 
 .sys-actions--dock .sys-actions-dock-btn {
@@ -8579,11 +8579,6 @@ button.sys-presence-hit:focus-visible > .sys-presence-flag {
 /* Inspector sheet (element 9a) */
 
 .sys-inspector {
-  --sys-inspector-bar: color-mix(
-    in srgb,
-    var(--color-text-secondary) 75%,
-    transparent
-  );
   --sys-inspector-focus: var(--color-accent);
   --sys-inspector-grip-hit: var(--touch-min);
   --sys-inspector-strip: var(--space-3);
@@ -8924,12 +8919,12 @@ html[data-shell="phone"] .fade-shape > .ui-segmented > .ui-control {
   inline-size: 2.25rem;
   block-size: 0.3125rem;
   border-radius: var(--radius-xl);
-  background: var(--sys-inspector-bar);
+  background: var(--color-sheet-grip);
 }
 
 .sys-inspector-grip:hover .sys-inspector-grip-bar,
 .sys-inspector[data-dragging] .sys-inspector-grip-bar {
-  background: var(--color-text-secondary);
+  background: var(--color-sheet-grip-active);
 }
 
 .edit-inspector-slot
@@ -8975,10 +8970,10 @@ html[data-shell="phone"] .fade-shape > .ui-segmented > .ui-control {
 
 @media (forced-colors: active) {
   .sys-inspector {
-    --sys-inspector-bar: ButtonText;
     --sys-inspector-focus: Highlight;
   }
 
+  .sys-actions-grip::before,
   .sys-inspector-grip-bar {
     forced-color-adjust: none;
   }

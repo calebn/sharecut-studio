@@ -498,6 +498,11 @@ Root switching (same CSS contract as marketing):
 - Preference persisted in `localStorage` key `daw_theme` via `hooks/useTheme.ts`
 - The Project menu's Appearance row picks System, Light or Dark
 
+The drawer grabber and phone dock / Inspector grip use the shared
+`--color-sheet-grip` composite recipe in `tokens.css` (≥3:1 against the adjacent
+base and overlay); `--color-sheet-grip-active` keeps the Inspector's active ink
+distinct, including forced colors.
+
 ### Adding a token
 
 1. **Shared brand / scale:** edit `deploy/brand/brand-tokens.css`, copy to `gui/desktop/splash/`, `src/podcast_relay/static/` and `src/styles/theme/brand-tokens.css`.

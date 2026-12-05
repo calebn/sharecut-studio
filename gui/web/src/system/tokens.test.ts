@@ -95,6 +95,8 @@ const STAGE_LAYOUT: Readonly<Record<string, string>> = {
   ...SELECTION_FROM_SPEC,
 };
 
+const SHEET_GRIP_TOKENS = ["--color-sheet-grip", "--color-sheet-grip-active"];
+
 const SHEET_CLEARANCE_TOKENS = [
   "--sheet-header-clearance",
   "--lane-height-touch",
@@ -149,11 +151,12 @@ describe("theme tokens.css", () => {
     }
   });
 
-  it("only adds the stage layout tokens", () => {
+  it("only adds the declared stage layout and paint tokens", () => {
     const known = new Set([
       ...FROZEN.map(([name]) => name),
       ...Object.keys(STAGE_LAYOUT),
       ...SHEET_CLEARANCE_TOKENS,
+      ...SHEET_GRIP_TOKENS,
       ...STACKED_EDIT_TOKENS,
       ...RECORD_ROOM_TOKENS,
       ...PHONE_EDIT_TOKENS,

@@ -99,6 +99,11 @@ const AXIS_LOOPS: Record<string, { loops: number; reason: string }> = {
     reason:
       "the models acceptance asks for screenshots and contrast-enabled axe at three viewports in both themes (#2046)",
   },
+  "phone-grip-contrast.spec.ts": {
+    loops: 1,
+    reason:
+      "the three phone grip bars must retain 3:1 non-text contrast against their actual dock and sheet surfaces in dark, light and automatic light; forced dark and light also check system ink and focus (#4947)",
+  },
   "review-surface.spec.ts": {
     loops: 1,
     reason: "axe contrast for two different screens, each in both themes",

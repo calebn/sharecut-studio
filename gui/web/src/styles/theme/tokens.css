@@ -330,6 +330,14 @@
   --sheet-detent-full: 92%;
   --sheet-grip-width: 2.25rem;
   --sheet-grip-height: 0.3125rem;
+  /* Resize affordances on base dock and overlay sheets: at least 3:1.
+     The Inspector strengthens the same ink on hover and drag. */
+  --color-sheet-grip: color-mix(
+    in srgb,
+    var(--color-text-secondary) 75%,
+    transparent
+  );
+  --color-sheet-grip-active: var(--color-text-secondary);
   --menu-width: 17.5rem;
   --anchored-card-width: 20rem;
   --side-panel-width: 25rem;
@@ -370,10 +378,13 @@
   --color-brand-mark-accent: var(--color-accent);
 }
 
-/* Chromium leaves SVG fill authored under forced colors, so the cream ink would vanish on a white Canvas. */
+/* System ink for explicitly painted marks under forced colors. Chromium leaves
+   SVG fill authored, so the cream mark would vanish on a white Canvas. */
 @media (forced-colors: active) {
   :root {
     --color-brand-mark-ink: CanvasText;
     --color-brand-mark-accent: CanvasText;
+    --color-sheet-grip: ButtonText;
+    --color-sheet-grip-active: Highlight;
   }
 }
