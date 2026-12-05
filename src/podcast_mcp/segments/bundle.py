@@ -281,7 +281,7 @@ def _staging_dir(prefix: str = "segment") -> Iterator[str]:
         yield name
 
 
-def _verify_bundle(path: Path, root: Path) -> SegmentFile:
+def _verify_bundle(path: Path, root: Path, *, action: str = "check this file") -> SegmentFile:
     """Unpack ``path`` into ``root`` and check every entry, name and hash; return its segment.
 
     Both the import and the Studio preview run this, so a file the preview accepts is a file
@@ -300,7 +300,7 @@ def _verify_bundle(path: Path, root: Path) -> SegmentFile:
                 raise _invalid(f"The bundle needs {SEGMENT_JSON} and {MANIFEST}.")
             budget = MAX_TOTAL_BYTES
             if free_bytes(root) < sum(info.file_size for info in entries.values()):
-                raise _no_room("check this file")
+                raise _no_room(action)
             for name, info in entries.items():
                 budget -= _unpack(archive, info, root / name, budget)
         except CodedValueError:
@@ -327,7 +327,7 @@ def _verify_bundle(path: Path, root: Path) -> SegmentFile:
 def import_bundle(store: SegmentStore, path: Path) -> AddResult:
     """Check a ``.sharecutseg`` file and add its segment to the library."""
     with _staging_dir() as staging:
-        _verify_bundle(path, Path(staging))
+        _verify_bundle(path, Path(staging), action="add this file")
         return store.add(Path(staging))
 
 

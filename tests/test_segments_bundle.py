@@ -494,9 +494,15 @@ def test_the_unpack_is_refused_when_the_temp_disk_cannot_hold_it(
     bundle_path: Path, target: SegmentStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(bundle, "free_bytes", lambda _path: 1)
-    with pytest.raises(CodedValueError) as raised:
+    with pytest.raises(CodedValueError) as preview_err:
         preview_segment_bundle(target, bundle_path)
-    assert raised.value.code == "segment_no_room"
+    assert preview_err.value.code == "segment_no_room"
+    assert "to check this file" in str(preview_err.value)
+
+    with pytest.raises(CodedValueError) as commit_err:
+        import_bundle(target, bundle_path)
+    assert commit_err.value.code == "segment_no_room"
+    assert "to add this file" in str(commit_err.value)
 
 
 @pytest.mark.parametrize("kind", ["bzip2", "lzma", "unsupported", "encrypted"])
