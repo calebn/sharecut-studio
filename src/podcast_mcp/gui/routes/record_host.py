@@ -7,6 +7,20 @@ from typing import Any
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 
+from podcast_mcp.gui.response_schemas import RecordLandResultSummary
+from podcast_mcp.gui.response_schemas_record import (
+    RecordAssignTrackResponse,
+    RecordDiscardTakeResponse,
+    RecordRecoveryLinkResponse,
+    RecordRevokedRecoveryLinksResponse,
+    RecordSessionsListResponse,
+    RecordSnapshotResponse,
+    RecordStateResponse,
+    RecordTracksResponse,
+    RecordUploadPartResponse,
+    RecordUploadRevokedResponse,
+    RecordUploadStatusResponse,
+)
 from podcast_mcp.gui.routes.deps import (
     coded_exception_error,
     coded_http_error,
@@ -34,6 +48,7 @@ from podcast_mcp.services.record import (
     RecordUploadError,
     RecordUploadService,
     RoomFullError,
+    SessionLandResult,
     list_record_sessions,
     parse_upload_kind,
     with_unsaved_takes,
@@ -49,7 +64,11 @@ class RecordCommandBody(BaseModel):
     payload: dict[str, Any] = Field(default_factory=dict)
 
 
-@router.get("/api/record/state")
+@router.get(
+    "/api/record/state",
+    response_model=RecordStateResponse,
+    response_model_exclude_unset=True,
+)
 def get_record_state(
     request: Request,
     path: str = Query(..., description="Path to episode.sharecut"),
@@ -66,7 +85,7 @@ def get_record_state(
     )
 
 
-@router.get("/api/record/sessions")
+@router.get("/api/record/sessions", response_model=RecordSessionsListResponse)
 def get_record_sessions(
     request: Request,
     path: str = Query(..., description="Path to episode.sharecut"),
@@ -89,7 +108,11 @@ class RecordSessionLandBody(BaseModel):
     take_index: int | None = None
 
 
-@router.post("/api/record/sessions/{session_id}/recovery-link")
+@router.post(
+    "/api/record/sessions/{session_id}/recovery-link",
+    response_model=RecordRecoveryLinkResponse,
+    response_model_exclude_unset=True,
+)
 def post_record_session_recovery_link(
     session_id: str,
     body: RecordRecoveryLinkBody,
@@ -113,7 +136,10 @@ def post_record_session_recovery_link(
     return {"recovery_link": dict(link)}
 
 
-@router.delete("/api/record/sessions/{session_id}/recovery-link/{participant_id}")
+@router.delete(
+    "/api/record/sessions/{session_id}/recovery-link/{participant_id}",
+    response_model=RecordRevokedRecoveryLinksResponse,
+)
 def delete_record_session_recovery_link(
     session_id: str,
     participant_id: str,
@@ -131,7 +157,7 @@ def delete_record_session_recovery_link(
     return dict(out)
 
 
-@router.post("/api/record/sessions/{session_id}/land")
+@router.post("/api/record/sessions/{session_id}/land", response_model=SessionLandResult)
 def post_record_session_land(
     session_id: str,
     body: RecordSessionLandBody,
@@ -153,7 +179,11 @@ def post_record_session_land(
     return dict(out)
 
 
-@router.post("/api/record/command")
+@router.post(
+    "/api/record/command",
+    response_model=RecordSnapshotResponse,
+    response_model_exclude_unset=True,
+)
 def post_record_command(
     body: RecordCommandBody,
     request: Request,
@@ -180,7 +210,11 @@ def _host_upload(request: Request, path: str) -> tuple[RecordUploadService, str,
     return RecordUploadService(ws.project), session_id, ws
 
 
-@router.get("/api/record/upload")
+@router.get(
+    "/api/record/upload",
+    response_model=RecordUploadStatusResponse,
+    response_model_exclude_unset=True,
+)
 def get_host_record_upload(
     request: Request,
     path: str = Query(..., description="Path to episode.sharecut"),
@@ -189,7 +223,11 @@ def get_host_record_upload(
     return dict(uploader.status(session_id=session_id))
 
 
-@router.post("/api/record/upload")
+@router.post(
+    "/api/record/upload",
+    response_model=RecordUploadPartResponse,
+    response_model_exclude_unset=True,
+)
 async def post_host_record_upload(
     request: Request,
     path: str = Query(..., description="Path to episode.sharecut"),
@@ -229,7 +267,7 @@ async def post_host_record_upload(
         raise coded_exception_error(400, exc, code="record_upload_refused") from exc
 
 
-@router.delete("/api/record/upload")
+@router.delete("/api/record/upload", response_model=RecordUploadRevokedResponse)
 def delete_host_record_upload(
     request: Request,
     path: str = Query(..., description="Path to episode.sharecut"),
@@ -253,7 +291,11 @@ class RecordDiscardTakeBody(BaseModel):
     take_index: int
 
 
-@router.post("/api/record/land")
+@router.post(
+    "/api/record/land",
+    response_model=RecordLandResultSummary,
+    response_model_exclude_unset=True,
+)
 def post_host_record_land(
     request: Request,
     path: str = Query(..., description="Path to episode.sharecut"),
@@ -269,7 +311,11 @@ def post_host_record_land(
         raise coded_exception_error(400, exc, code="record_landing_refused") from exc
 
 
-@router.post("/api/record/discard-take")
+@router.post(
+    "/api/record/discard-take",
+    response_model=RecordDiscardTakeResponse,
+    response_model_exclude_unset=True,
+)
 def post_host_record_discard_take(
     body: RecordDiscardTakeBody,
     request: Request,
@@ -289,7 +335,7 @@ class RecordAssignTrackBody(BaseModel):
     track: str
 
 
-@router.get("/api/record/tracks")
+@router.get("/api/record/tracks", response_model=RecordTracksResponse)
 def get_host_record_tracks(
     request: Request,
     path: str = Query(..., description="Path to episode.sharecut"),
@@ -302,7 +348,11 @@ def get_host_record_tracks(
         raise coded_http_error(404, "no active record room", code="record_room_not_found") from exc
 
 
-@router.post("/api/record/assign-track")
+@router.post(
+    "/api/record/assign-track",
+    response_model=RecordAssignTrackResponse,
+    response_model_exclude_unset=True,
+)
 def post_host_record_assign_track(
     body: RecordAssignTrackBody,
     request: Request,

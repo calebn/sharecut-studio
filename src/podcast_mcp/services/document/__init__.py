@@ -23,6 +23,7 @@ if TYPE_CHECKING:
         queue_room_tone_pools,
         warm_in_background,
     )
+    from podcast_mcp.services.document.bleed_inspection import ClipBleedInspection
     from podcast_mcp.services.document.boundary import (
         BoundaryAudition,
         BoundaryContext,
@@ -277,6 +278,7 @@ __all__ = [
     "BoundaryEdit",
     "BoundaryTarget",
     "CleanupAnalysisReport",
+    "ClipBleedInspection",
     "ClipGeometry",
     "ClipService",
     "ClipboardExtract",
@@ -439,6 +441,7 @@ _MODULE_BY_NAME = {
     "ClipGeometry": "boundary",
     "RollBoundaryTarget": "boundary",
     "TrimBoundaryTarget": "boundary",
+    "ClipBleedInspection": "bleed_inspection",
     "ClipService": "clip",
     "CommentService": "comment",
     "CommentActionItemResult": "comment_results",

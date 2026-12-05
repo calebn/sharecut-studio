@@ -14,6 +14,13 @@ from fastapi import APIRouter, Header, Query, Request, WebSocket, WebSocketDisco
 from starlette.concurrency import run_in_threadpool
 from starlette.websockets import WebSocketState
 
+from podcast_mcp.gui.response_schemas_ops import FeaturesManifestResponse
+from podcast_mcp.gui.response_schemas_record import (
+    RecordBootstrapResponse,
+    RecordUploadPartResponse,
+    RecordUploadRevokedResponse,
+    RecordUploadStatusResponse,
+)
 from podcast_mcp.gui.routes.guest_errors import guest_boundary, guest_ws_error
 from podcast_mcp.gui.routes.guest_ws_common import (
     admit_guest_ws,
@@ -86,7 +93,11 @@ log = logging.getLogger(__name__)
 _INVITE_CLOSED_FRAME = {"plane": "record", "type": "Error", "code": "invite_closed"}
 
 
-@router.get("/api/rec/{token}/bootstrap")
+@router.get(
+    "/api/rec/{token}/bootstrap",
+    response_model=RecordBootstrapResponse,
+    response_model_exclude_unset=True,
+)
 def get_record_bootstrap(token: str) -> dict[str, Any]:
     row = check_share_token(token, kind=SHARE_KIND_RECORD)
     rate_limit_share(token, "read")
@@ -94,7 +105,7 @@ def get_record_bootstrap(token: str) -> dict[str, Any]:
         return record_bootstrap(row)
 
 
-@router.get("/api/rec/{token}/features")
+@router.get("/api/rec/{token}/features", response_model=FeaturesManifestResponse)
 def get_record_features(token: str, request: Request) -> dict[str, Any]:
     check_share_token(token, kind=SHARE_KIND_RECORD)
     rate_limit_share(token, "read")
@@ -616,7 +627,11 @@ def _require_guest_upload_consent(
         raise CodedPermissionError("consent required", code="record_consent_required")
 
 
-@router.get("/api/rec/{token}/upload")
+@router.get(
+    "/api/rec/{token}/upload",
+    response_model=RecordUploadStatusResponse,
+    response_model_exclude_unset=True,
+)
 def get_record_upload_status(
     token: str,
     x_record_participant: str = Header(..., alias="X-Record-Participant"),
@@ -642,7 +657,11 @@ def get_record_upload_status(
         return dict(uploader.status(session_id=session_id, participant_id=pid))
 
 
-@router.post("/api/rec/{token}/upload")
+@router.post(
+    "/api/rec/{token}/upload",
+    response_model=RecordUploadPartResponse,
+    response_model_exclude_unset=True,
+)
 async def post_record_upload(
     request: Request,
     token: str,
@@ -708,7 +727,7 @@ async def post_record_upload(
         )
 
 
-@router.delete("/api/rec/{token}/upload")
+@router.delete("/api/rec/{token}/upload", response_model=RecordUploadRevokedResponse)
 def delete_record_upload(
     token: str,
     kind: UploadKindParam = None,

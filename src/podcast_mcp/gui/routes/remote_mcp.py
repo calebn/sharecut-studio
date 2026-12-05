@@ -16,6 +16,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
+from podcast_mcp.gui.response_schemas_record import McpEndpointDiscoveryResponse
 from podcast_mcp.gui.routes.deps import coded_http_error
 from podcast_mcp.gui.routes.guest_errors import guest_boundary, guest_http_error
 from podcast_mcp.gui.routes.share_common import rate_limit_share
@@ -64,7 +65,7 @@ def accept_allows_json_rpc(accept: str) -> bool:
     return _MCP_ACCEPT in lower or "text/event-stream" in lower or "*/*" in lower or "json" in lower
 
 
-@router.get("/mcp/{token}")
+@router.get("/mcp/{token}", response_model=McpEndpointDiscoveryResponse)
 def mcp_info(token: str) -> dict[str, Any]:
     """Return capability info for the token; 403 if mcp is not granted."""
     _require_mcp_capability(token)

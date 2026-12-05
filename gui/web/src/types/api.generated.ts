@@ -84,6 +84,29 @@ export interface AuthUserResponse {
   created_at: string;
 }
 
+export interface BleedRegion {
+  kind: "late_gate" | "bleed_mute:off_speaker";
+  actual_source: SourceSpan;
+  source: SourceSpan;
+  timeline: RangeInterval;
+  restore_state: "available" | "saved" | "unavailable";
+  target?: BleedRestoreTarget | null;
+}
+
+export interface BleedRestoreTarget {
+  track_id: string;
+  occurrence_kind: "explicit" | "implicit";
+  clip: Clip;
+  kind: "late_gate" | "bleed_mute:off_speaker";
+  region: SourceSpan;
+  mapping_revision?: "editorial-source-v1";
+  media_seal: string;
+  source_sha256: string;
+  dependencies_digest: string;
+  plan_digest: string;
+  expected_head_id: string;
+}
+
 /** FFmpeg tool readiness in ``GET /api/bootstrap/status``. */
 export interface BootstrapFfmpegToolResponse {
   state: string;
@@ -236,6 +259,46 @@ export interface ChooseShow {
   shows: Array<ShowChoice>;
 }
 
+export interface Clip {
+  id: string;
+  track_id: string;
+  source_start: number;
+  source_end: number;
+  timeline_start: number;
+  source_id?: string | null;
+  fade_in_ms?: number;
+  fade_out_ms?: number;
+  fade_in_curve?: FadeCurve;
+  fade_out_curve?: FadeCurve;
+  gain_db?: number;
+  join_in_mode?: ClipJoinMode;
+  mute_regions?: Array<ClipMuteRegion>;
+  off_speaker_mute_regions?: Array<ClipOffSpeakerMuteRegion>;
+  bleed_restore?: ClipBleedRestore | null;
+  timing?: ClipTiming | null;
+  segment_ref?: SegmentRef | null;
+}
+
+export interface ClipBleedInspection {
+  clip_id: string;
+  track_id: string;
+  plan_state: "disabled" | "ready" | "unavailable_evidence";
+  artifact_state: "missing" | "stale" | "current";
+  restore_state: "none" | "current" | "changed_content" | "unverified";
+  reasons: Array<string>;
+  fade_sec: number | null;
+  reduction: "mute" | "attenuate" | null;
+  attenuation_db: number | null;
+  saved_source_regions: Array<SourceSpan>;
+  regions: Array<BleedRegion>;
+}
+
+/** Occurrence-owned automatic attenuation choices bound to exact recording bytes. */
+export interface ClipBleedRestore {
+  source_sha256: string;
+  regions: Array<SourceSpan>;
+}
+
 export interface ClipGeometry {
   id: string;
   source_start: number;
@@ -246,6 +309,40 @@ export interface ClipGeometry {
 
 /** How an incoming clip meets the previous clip at render time. */
 export type ClipJoinMode = "fade" | "crossfade" | "cut";
+
+/** Source-media span muted inside a clip (mute-in-place). Render fades the clip out over the span's first ``fade_out_ms`` and back in over its last ``fade_in_ms`` (an approved tighten mute widens the span by the padded cut's fades, so the cut itself is silent). ``fill`` is the room tone laid under it (``tighten.filler_pad_mode: room_tone``), digital silence when None. A clip cut through the region keeps it whole, so the span may run past the clip's source edges and the clip stays silent up to its cut edge. */
+export interface ClipMuteRegion {
+  start_s: number;
+  end_s: number;
+  fill?: RoomToneFill | null;
+  fade_out_ms?: number;
+  fade_in_ms?: number;
+  gain_db?: number | null;
+}
+
+/** An automatic SOURCE envelope, independent of ordinary mute and fill ownership. */
+export interface ClipOffSpeakerMuteRegion {
+  start_s: number;
+  end_s: number;
+  fade_out_ms?: number;
+  fade_in_ms?: number;
+}
+
+export interface ClipTiming {
+  kind?: "step";
+  steps: Array<TimingStep>;
+  method?: string;
+  evidence?: string | null;
+}
+
+/** JSON-serializable representation of a persisted ``CommandAudit`` stamp. */
+export interface CommandAuditWire {
+  actor_kind: string | null;
+  actor_author: string | null;
+  outcome: "applied" | "unchanged" | null;
+  file_before: Record<string, number> | null;
+  file_after: Record<string, number> | null;
+}
 
 export interface CommandFix {
   kind?: "command";
@@ -419,6 +516,147 @@ export interface DiagnosticsSubmitResponse {
   issue_url: string | null;
 }
 
+/** Journaled or dry-run command record in ``POST /api/document/command``. */
+export interface DocumentCommandRecordResponse {
+  server_seq: number;
+  command_id: string;
+  client_id: string;
+  client_seq?: number | null;
+  role: string;
+  type: string;
+  payload: Record<string, unknown>;
+  causation_id?: string | null;
+  ts_ns?: number | null;
+  audit?: CommandAuditWire | null;
+}
+
+/** Wire payload for ``POST /api/document/command``. */
+export interface DocumentCommandResponse {
+  ok: true;
+  type: "Applied";
+  plane?: "document" | null;
+  command: DocumentCommandRecordResponse;
+  snapshot?:
+    | DocumentResyncSnapshotResponse
+    | DocumentDeltaSnapshotBodyResponse
+    | DocumentFullSnapshotBodyResponse
+    | DocumentPatchSnapshotBodyResponse
+    | DocumentCommentsSnapshotBodyResponse
+    | null;
+  server_seq: number;
+  idempotent?: boolean | null;
+  dry_run?: boolean | null;
+  history_head_id?: string | null;
+  needs_confirmation?: Record<string, unknown> | null;
+  restore_conflicts?: Array<Record<string, unknown>> | null;
+  review_result?: DocumentReviewResultResponse | null;
+  split_outcome?: DocumentSplitOutcomeResponse | null;
+  guest_step?: boolean | null;
+}
+
+/** Wire payload for ``GET /api/document/comments`` when materialized. */
+export interface DocumentCommentsSnapshotBodyResponse {
+  server_seq: number;
+  comments: Array<Record<string, unknown>>;
+  active_version_id: string | null;
+  history: DocumentHistoryWireResponse;
+  file?: DocumentFileRevisionResponse | null;
+  file_before?: DocumentFileRevisionResponse | null;
+  state_token: string;
+}
+
+/** Projection delta operations between two document sequence numbers. */
+export interface DocumentDeltaPayloadResponse {
+  base_seq: number;
+  base_token: string;
+  audience: string;
+  projection: string;
+  operations: Array<Record<string, unknown>>;
+}
+
+/** Delta document snapshot returned in ``POST /api/document/command``. */
+export interface DocumentDeltaSnapshotBodyResponse {
+  server_seq: number;
+  file?: DocumentFileRevisionResponse | null;
+  file_before?: DocumentFileRevisionResponse | null;
+  active_version_id?: string | null;
+  state_token?: string | null;
+  delta: DocumentDeltaPayloadResponse;
+}
+
+/** Project file stamp inside document sync snapshots. */
+export interface DocumentFileRevisionResponse {
+  mtime_ns: number;
+  size: number;
+}
+
+/** Full/shell document state snapshot. */
+export interface DocumentFullSnapshotBodyResponse {
+  server_seq: number;
+  comments: Array<Record<string, unknown>>;
+  active_version_id: string | null;
+  history: DocumentHistoryWireResponse;
+  file?: DocumentFileRevisionResponse | null;
+  file_before?: DocumentFileRevisionResponse | null;
+  project: ProjectView;
+  state_token: string;
+}
+
+/** History summary inside document sync snapshots. */
+export interface DocumentHistoryWireResponse {
+  cursor: number;
+  head_id: string;
+  edit_head_id: string;
+  can_undo: boolean;
+  can_redo: boolean;
+  groups: Array<Record<string, unknown>>;
+}
+
+/** Projected patch document state snapshot (e.g., ``detail``). */
+export interface DocumentPatchSnapshotBodyResponse {
+  server_seq: number;
+  comments: Array<Record<string, unknown>>;
+  active_version_id: string | null;
+  history: DocumentHistoryWireResponse;
+  file?: DocumentFileRevisionResponse | null;
+  file_before?: DocumentFileRevisionResponse | null;
+  patch: Record<string, unknown>;
+  state_token: string;
+}
+
+/** Resync marker when a snapshot could not be materialized atomically. */
+export interface DocumentResyncSnapshotResponse {
+  server_seq: number;
+  resync: true;
+}
+
+/** One held edit reported in ``ApproveEdits`` / ``RejectEdits`` replies. */
+export interface DocumentReviewHeldResponse {
+  id: string;
+  label: string;
+  reason: string;
+}
+
+/** Summary of edits approved or rejected by a document command. */
+export interface DocumentReviewResultResponse {
+  count: number;
+  held: Array<DocumentReviewHeldResponse>;
+  approved_ids?: Array<string> | null;
+}
+
+/** Outcome summary attached to ``SplitAtTime`` replies. */
+export interface DocumentSplitOutcomeResponse {
+  kind: "split" | "suggested";
+  times: Array<number>;
+  pieces?: Array<DocumentSplitPieceResponse> | null;
+}
+
+/** One new right-hand clip created by ``SplitAtTime``. */
+export interface DocumentSplitPieceResponse {
+  track_id: string;
+  clip_id: string;
+}
+
 export interface EditFix {
   kind?: "edit";
   edit: SetEdit | UnsetEdit;
@@ -547,6 +785,9 @@ export interface Fact_list_Transcript__ {
   value: Array<Transcript> | null;
   source: Derived | Inherited | Measured | Minted | Pinned | Pending;
 }
+
+/** The shape of a clip edge's fade. Linear is the default and is left out of the file. */
+export type FadeCurve = "linear" | "equal_power" | "s";
 
 export type FailureKind =
   | "network"
@@ -852,6 +1093,16 @@ export interface LandConflictEntry {
   reason: string;
 }
 
+/** Wire payload for ``GET /mcp/{token}``. */
+export interface McpEndpointDiscoveryResponse {
+  ok: true;
+  token: string;
+  mcp_path: string;
+  mcp_alias_path: string;
+  transport: "streamable-http-json";
+  note: string;
+}
+
 export interface Measured {
   kind?: "measured";
   file: string;
@@ -1132,6 +1383,27 @@ export interface ProjectRevealResponse {
   revealed: boolean;
 }
 
+export interface ProjectView {
+  project_path: string;
+  meta: Record<string, unknown>;
+  timeline_duration_sec: number;
+  tracks: Array<TrackView>;
+  clips: Record<string, unknown>;
+  chapters: Array<Record<string, unknown>>;
+  pending_edits: Array<Record<string, unknown>>;
+  session_suggestions?: Array<Record<string, unknown>>;
+  edit_boundaries?: Array<Record<string, unknown>>;
+  applied_edits: Record<string, unknown>;
+  effects_by_track: Record<string, Array<Record<string, unknown>>>;
+  envelopes: Array<Record<string, unknown>>;
+  social_clips?: Array<Record<string, unknown>>;
+  comments?: Array<Record<string, unknown>>;
+  render_status: Record<string, unknown>;
+  edit_impact: Record<string, unknown>;
+  history: Record<string, unknown>;
+  transcript?: Record<string, unknown> | null;
+}
+
 export interface ProsodyEnergyRangeWire {
   min: number;
   max: number;
@@ -1190,6 +1462,12 @@ export interface ProsodyOverlayWordWire {
   timeline_sec: number | null;
 }
 
+/** ``[start_s, end_s)`` in source seconds that the solver certified quiet. */
+export interface QuietSpan {
+  start_s: number;
+  end_s: number;
+}
+
 export interface RangeInterval {
   start: number;
   end: number;
@@ -1239,6 +1517,96 @@ export interface RecentProjectsResponse {
   projects: Array<RecentCard>;
 }
 
+/** Wire payload for ``POST /api/record/assign-track``. */
+export interface RecordAssignTrackResponse {
+  participant_id: string;
+  display_name: string;
+  role: string;
+  status: "matched" | "new" | "ambiguous";
+  track_id: string;
+  track_label: string;
+  reason: string;
+  message: string;
+  candidates: Array<RecordTrackCandidateResponse>;
+  changed: boolean;
+  note?: string | null;
+}
+
+/** Client capability flags exposed in record bootstrap. */
+export interface RecordBootstrapBuildResponse {
+  capture: boolean;
+  monitor: boolean;
+  upload: boolean;
+}
+
+/** Minimal episode metadata exposed in record bootstrap. */
+export interface RecordBootstrapEpisodeResponse {
+  name: string;
+}
+
+/** Live recording bootstrap payload for ``GET /api/rec/{token}/bootstrap``. */
+export interface RecordBootstrapLiveResponse {
+  mode: "record";
+  kind: string;
+  token: string | null;
+  role: string | null;
+  session_id: string | null;
+  capabilities: Array<string>;
+  episode: RecordBootstrapEpisodeResponse;
+  room: RecordBootstrapRoomCapsResponse;
+  build: RecordBootstrapBuildResponse;
+  expires_at: string | null;
+}
+
+/** Recovery-only bootstrap payload for ``GET /api/rec/{token}/bootstrap``. */
+export interface RecordBootstrapRecoveryResponse {
+  mode: "record_recovery";
+  kind: string;
+  token: string | null;
+  role: string;
+  session_id: string;
+  participant_id: string;
+  participant_name: string;
+  capabilities: Array<string>;
+  episode: RecordBootstrapEpisodeResponse;
+  build: RecordBootstrapBuildResponse;
+  takes: Array<RecordRecoveryBootstrapTakeResponse>;
+  uploads: RecordUploadStatusResponse;
+  expires_at: string | null;
+}
+
+/** Room participant capacity limits. */
+export interface RecordBootstrapRoomCapsResponse {
+  recorded_cap: number;
+  producer_cap: number;
+}
+
+/** Wire payload for ``POST /api/record/discard-take``. */
+export interface RecordDiscardTakeResponse {
+  session_id: string;
+  clips: Array<Record<string, unknown>>;
+  comments: Array<Record<string, unknown>>;
+  staged: Array<Record<string, unknown>>;
+  align_fallback: boolean;
+  ingest_suggest: boolean;
+  drift_ms?: number | null;
+  drift: Array<Record<string, unknown>>;
+  deferred_rollbacks_pending?: number | null;
+  conflicts?: Array<LandConflictEntry> | null;
+  discarded_take: number;
+}
+
+/** Append-at-end landing target. */
+export interface RecordEndTargetResponse {
+  kind: "end";
+}
+
+/** Insert-at-time landing target. */
+export interface RecordInsertTargetResponse {
+  kind: "insert";
+  at_sec: number;
+}
+
 /** Landing report included when ``land_first`` lands recordings before minting. */
 export interface RecordLandResultSummary {
   session_id: string;
@@ -1251,6 +1619,336 @@ export interface RecordLandResultSummary {
   drift: Array<Record<string, unknown>>;
   deferred_rollbacks_pending?: number | null;
   conflicts?: Array<LandConflictEntry> | null;
+}
+
+/** Unlanded live marker/comment dropped during a take. */
+export interface RecordLiveCommentResponse {
+  id: string;
+  take_index: number;
+  recording_ms: number;
+  pressed_wall_ms: number;
+  author: string;
+  body: string;
+}
+
+/** Participant state inside a host record room snapshot. */
+export interface RecordParticipantStateResponse {
+  participant_id: string;
+  role: "host" | "guest" | "producer";
+  display_name: string;
+  connected?: boolean;
+  consented?: boolean | null;
+  consented_wall_ms?: number | null;
+  muted?: boolean;
+  headphones_ack?: boolean;
+  joined_wall_ms: number;
+  connected_wall_ms?: number | null;
+  removed?: boolean;
+}
+
+/** Pause/resume interval inside a recording take. */
+export interface RecordPauseEntryResponse {
+  seq: number;
+  pause_wall_ms: number;
+  resume_wall_ms?: number | null;
+  pause_reason?: "host_reconnect" | null;
+}
+
+/** Announced Quiet-please pre-roll countdown. */
+export interface RecordPreRollRoundResponse {
+  round: number;
+  requested_wall_ms: number;
+  duration_ms: number;
+}
+
+/** Take metadata exposed to recovery guests on bootstrap. */
+export interface RecordRecoveryBootstrapTakeResponse {
+  take_index: number;
+  recording_ms: number;
+  stopped_wall_ms: number | null;
+  owed_segments: number;
+}
+
+/** Minted or existing recovery link descriptor. */
+export interface RecordRecoveryLinkPayloadResponse {
+  id: string;
+  token: string;
+  url: string;
+  kind: string;
+  role: string;
+  record_role: string;
+  session_id: string;
+  participant_id: string;
+  capabilities: Array<string>;
+  created_at: string;
+  last_used_at: string;
+  expires_at: string | null;
+  revoked: boolean;
+  usable: boolean;
+  warnings?: Array<RecordRecoveryWarningResponse> | null;
+}
+
+/** Wire payload for ``POST /api/record/sessions/{session_id}/recovery-link``. */
+export interface RecordRecoveryLinkResponse {
+  recovery_link: RecordRecoveryLinkPayloadResponse;
+}
+
+/** Non-blocking warning attached to a minted recovery link. */
+export interface RecordRecoveryWarningResponse {
+  code: string;
+  message: string;
+}
+
+/** Replace-range landing target. */
+export interface RecordReplaceTargetResponse {
+  kind: "replace";
+  from_sec: number;
+  to_sec: number;
+  track_ids: Array<string>;
+}
+
+/** Wire payload for ``DELETE /api/record/sessions/{session_id}/recovery-link/{participant_id}``. */
+export interface RecordRevokedRecoveryLinksResponse {
+  session_id: string;
+  participant_id: string;
+  revoked: Array<string>;
+}
+
+/** Active or completed room-tone countdown round. */
+export interface RecordRoomToneRoundResponse {
+  round: number;
+  requested_wall_ms: number;
+  duration_ms: number;
+  participant_ids?: Array<string>;
+}
+
+/** Upload status for a participant's room-tone recording. */
+export interface RecordRoomToneStatusResponse {
+  take_index: number;
+  participant_id: string;
+  segment_index: number;
+  acked_parts: Array<number>;
+  file_ack: boolean;
+  join_offset_ms: number;
+  landed: boolean;
+  land_failed: boolean;
+  expected_parts?: number | null;
+  file_sha256?: string | null;
+  byte_length?: number | null;
+  clipping_regions?: Array<Array<number>> | null;
+  clipping_truncated?: boolean | null;
+  land_conflict_reason?: string | null;
+  kind: string;
+}
+
+/** Participant recovery and track summary in ``GET /api/record/sessions``. */
+export interface RecordSessionParticipantResponse {
+  participant_id: string;
+  display_name: string;
+  role: string;
+  track_id: string | null;
+  recovery_status: "incomplete" | "sending" | "received" | "needs_attention";
+  missing_takes: Array<number>;
+  landed_takes: Array<number>;
+  land_failed_takes: Array<number>;
+  conflict_reason: string | null;
+  recovery_link: RecoveryLinkSummary | null;
+}
+
+/** One record session card in ``GET /api/record/sessions``. */
+export interface RecordSessionSummaryResponse {
+  session_id: string;
+  number: number | null;
+  planned_number: number;
+  name: string | null;
+  state: "open" | "ended";
+  target_kind: string | null;
+  takes: Array<RecordSessionTakeSummaryResponse>;
+  participants: Array<RecordSessionParticipantResponse>;
+  landed: boolean;
+  ended_at: string | null;
+}
+
+/** Take duration summary in ``GET /api/record/sessions``. */
+export interface RecordSessionTakeSummaryResponse {
+  take_index: number;
+  recording_ms: number;
+}
+
+/** Wire payload for ``GET /api/record/sessions``. */
+export interface RecordSessionsListResponse {
+  sessions: Array<RecordSessionSummaryResponse>;
+}
+
+/** Wire payload for ``POST /api/record/command``. */
+export interface RecordSnapshotResponse {
+  version: number;
+  session_id: string;
+  state: "lobby" | "recording" | "paused" | "stopped";
+  take_index: number;
+  takes: Array<RecordTakeStateResponse>;
+  participants: Array<RecordParticipantStateResponse>;
+  caps: Record<string, number>;
+  host_offline_since_wall_ms?: number | null;
+  host_last_beat_wall_ms?: number | null;
+  pause_reason?: "host_reconnect" | null;
+  host_offline_gap_ms?: number | null;
+  room_tone?: RecordRoomToneRoundResponse | null;
+  target:
+    | RecordEndTargetResponse
+    | RecordStartTargetResponse
+    | RecordInsertTargetResponse
+    | RecordReplaceTargetResponse;
+  guests_see_notes: boolean;
+  pre_roll?: RecordPreRollRoundResponse | null;
+  pre_roll_enabled: boolean;
+  recording_ms: number;
+  countdown_left_ms: number;
+  pre_roll_left_ms: number;
+  start_blockers: Array<RecordStartBlockerResponse>;
+  server_time_ns: number;
+  watchers: number;
+  timeline_start_sec?: number | null;
+  comments: Array<RecordLiveCommentResponse>;
+}
+
+/** Reason host Start is currently blocked. */
+export interface RecordStartBlockerResponse {
+  code: "no_recorder" | "consent_pending";
+  participant_id?: string | null;
+  display_name?: string | null;
+}
+
+/** Insert-at-start landing target. */
+export interface RecordStartTargetResponse {
+  kind: "start";
+}
+
+/** Wire payload for ``GET /api/record/state``. */
+export interface RecordStateResponse {
+  version: number;
+  session_id: string;
+  state: "lobby" | "recording" | "paused" | "stopped";
+  take_index: number;
+  takes: Array<RecordTakeStateResponse>;
+  participants: Array<RecordParticipantStateResponse>;
+  caps: Record<string, number>;
+  host_offline_since_wall_ms?: number | null;
+  host_last_beat_wall_ms?: number | null;
+  pause_reason?: "host_reconnect" | null;
+  host_offline_gap_ms?: number | null;
+  room_tone?: RecordRoomToneRoundResponse | null;
+  target:
+    | RecordEndTargetResponse
+    | RecordStartTargetResponse
+    | RecordInsertTargetResponse
+    | RecordReplaceTargetResponse;
+  guests_see_notes: boolean;
+  pre_roll?: RecordPreRollRoundResponse | null;
+  pre_roll_enabled: boolean;
+  recording_ms: number;
+  countdown_left_ms: number;
+  pre_roll_left_ms: number;
+  start_blockers: Array<RecordStartBlockerResponse>;
+  server_time_ns: number;
+  watchers: number;
+  timeline_start_sec?: number | null;
+  comments: Array<RecordLiveCommentResponse>;
+  unlanded_take: boolean;
+  unlanded_takes: number;
+  unlanded_saving: number;
+  unlanded_stalled: number;
+  land_first_possible: boolean;
+}
+
+/** Take state inside a host record room snapshot. */
+export interface RecordTakeStateResponse {
+  take_index: number;
+  session_start_wall_ms: number;
+  session_start_iso: string;
+  stopped_wall_ms?: number | null;
+  pauses?: Array<RecordPauseEntryResponse>;
+  consented_participant_ids: Array<string>;
+  segment_reports?: Record<string, number>;
+  discarded?: boolean;
+}
+
+/** Candidate dialogue track for an ambiguous match. */
+export interface RecordTrackCandidateResponse {
+  track_id: string;
+  label: string;
+}
+
+/** Track-matching status for one recorded participant. */
+export interface RecordTrackMatchResponse {
+  participant_id: string;
+  display_name: string;
+  role: string;
+  status: "matched" | "new" | "ambiguous";
+  track_id: string;
+  track_label: string;
+  reason: string;
+  message: string;
+  candidates: Array<RecordTrackCandidateResponse>;
+}
+
+/** Wire payload for ``GET /api/record/tracks``. */
+export interface RecordTracksResponse {
+  participants: Array<RecordTrackMatchResponse>;
+}
+
+/** Wire payload for ``POST /api/record/upload`` and ``POST /api/rec/{token}/upload``. */
+export interface RecordUploadPartResponse {
+  acked: boolean;
+  take_index: number;
+  participant_id: string;
+  segment_index: number;
+  part_seq: number;
+  file_ack: boolean;
+  landed: boolean;
+  land_failed: boolean;
+  newly_acked: boolean;
+  kind: string;
+  land_conflict_reason?: string | null;
+  clips?: Array<Record<string, unknown>> | null;
+}
+
+/** Wire payload for ``DELETE /api/record/upload`` and ``DELETE /api/rec/{token}/upload``. */
+export interface RecordUploadRevokedResponse {
+  revoked: true;
+  kind: "room_tone";
+}
+
+/** Upload status for one keeper segment. */
+export interface RecordUploadSegmentStatusResponse {
+  take_index: number;
+  participant_id: string;
+  segment_index: number;
+  acked_parts: Array<number>;
+  file_ack: boolean;
+  join_offset_ms: number;
+  landed: boolean;
+  land_failed: boolean;
+  expected_parts?: number | null;
+  file_sha256?: string | null;
+  byte_length?: number | null;
+  clipping_regions?: Array<Array<number>> | null;
+  clipping_truncated?: boolean | null;
+  land_conflict_reason?: string | null;
+}
+
+/** Wire payload for ``GET /api/record/upload`` and ``GET /api/rec/{token}/upload``. */
+export interface RecordUploadStatusResponse {
+  session_id: string;
+  segments: Array<RecordUploadSegmentStatusResponse>;
+  room_tone_status: Array<RecordRoomToneStatusResponse>;
+}
+
+export interface RecoveryLinkSummary {
+  id: string;
+  token: string;
+  url: string;
+  expires_at: string | null;
 }
 
 export interface RollBoundaryEdit {
@@ -1277,6 +1975,13 @@ export interface RoomRevokeResponse {
   restorable_until?: string | null;
   restore_ms?: number | null;
   not_restorable?: number;
+}
+
+/** Room tone tiled under a muted span: this stretch of ``source_id``'s audio. ``source_id`` names a ``sources[]`` entry (a recorded room-tone bed); ``None`` is air sampled from the track's own media. */
+export interface RoomToneFill {
+  start_s: number;
+  end_s: number;
+  source_id?: string | null;
 }
 
 export interface Sections {
@@ -1514,6 +2219,19 @@ export interface SessionHearPublicSuggestedSideResponse {
   delta_s: number;
 }
 
+export interface SessionLandResult {
+  session_id: string;
+  clips: Array<Record<string, unknown>>;
+  comments: Array<Record<string, unknown>>;
+  staged: Array<Record<string, unknown>>;
+  align_fallback: boolean;
+  ingest_suggest: boolean;
+  drift_ms: number | null;
+  drift: Array<Record<string, unknown>>;
+  deferred_rollbacks_pending: number | null;
+  conflicts: Array<LandConflictEntry>;
+}
+
 /** Wire payload for ``GET /api/session/meta``. */
 export interface SessionMetaResponse {
   path: string;
@@ -1676,6 +2394,12 @@ export interface Soundbite {
   end: number;
 }
 
+/** ``[start_s, end_s)`` in source-media seconds. */
+export interface SourceSpan {
+  start_s: number;
+  end_s: number;
+}
+
 /** Wire payload for ``GET /api/speaker/doctor``. */
 export interface SpeakerDoctorResponse {
   available_backends: Array<string>;
@@ -1795,7 +2519,37 @@ export interface TimelineSpanWire {
   end: number;
 }
 
+export interface TimingStep {
+  at: number;
+  delta_sec: number;
+  quiet?: QuietSpan | null;
+}
+
 export type TrackRole = "dialogue" | "music" | "sfx" | "intro" | "outro";
+
+export interface TrackView {
+  range_media_seal?: string;
+  timeline_empty?: boolean;
+  id: string;
+  label: string;
+  role: string;
+  speaker?: string | null;
+  gain_db?: number;
+  balance_stale?: boolean | null;
+  balance_ungated?: boolean | null;
+  balance_measured_lufs?: number | null;
+  fader_db?: number;
+  muted?: boolean;
+  duration_sec?: number | null;
+  fx_count?: number;
+  stem_is_fresh?: boolean | null;
+  has_source_audio?: boolean;
+  transcribed?: boolean;
+  media_path?: string | null;
+  speaker_split_id?: string | null;
+  speaker_audio_sec?: number | null;
+  room_tone_kind?: "none" | "recorded" | "extracted";
+}
 
 export interface Transcript {
   format: "VTT" | "SRT" | "TXT";
@@ -2052,13 +2806,24 @@ export interface ApiRouteResponses {
   readonly "DELETE /api/import/inbox/{inbox_id}": ImportInboxDropResponse;
   readonly "DELETE /api/kits/import/{staged_id}": KitImportCancelResponse;
   readonly "DELETE /api/projects/recent": RecentProjectForgetResponse;
+  readonly "DELETE /api/rec/{token}/upload": RecordUploadRevokedResponse;
+  readonly "DELETE /api/record/sessions/{session_id}/recovery-link/{participant_id}": RecordRevokedRecoveryLinksResponse;
+  readonly "DELETE /api/record/upload": RecordUploadRevokedResponse;
   readonly "DELETE /api/segments/import/{staged_id}": SegmentImportCancelResponse;
   readonly "DELETE /api/segments/{segment_id}": SegmentRemovedResponse;
   readonly "GET /api/bootstrap/status": BootstrapStatusResponse;
   readonly "GET /api/bootstrap/status-job": BootstrapJobStatusResponse;
+  readonly "GET /api/clips/{clip_id}/bleed": ClipBleedInspection;
   readonly "GET /api/diagnostics": DiagnosticsMetaResponse;
   readonly "GET /api/diagnostics/outbox": DiagnosticsOutboxListResponse;
   readonly "GET /api/diagnostics/report-status": DiagnosticsReportStatusResponse;
+  readonly "GET /api/document/comments":
+    | DocumentCommentsSnapshotBodyResponse
+    | DocumentResyncSnapshotResponse;
+  readonly "GET /api/document/state":
+    | DocumentFullSnapshotBodyResponse
+    | DocumentPatchSnapshotBodyResponse
+    | DocumentResyncSnapshotResponse;
   readonly "GET /api/export/daw/formats": DawExportFormatsResponse;
   readonly "GET /api/export/files": ExportFilesListResponse;
   readonly "GET /api/features": FeaturesManifestResponse;
@@ -2079,6 +2844,15 @@ export interface ApiRouteResponses {
   readonly "GET /api/project/meta": ProjectMetaResponse;
   readonly "GET /api/project/prosody": ProsodyOverlayReport;
   readonly "GET /api/projects/recent": RecentProjectsResponse;
+  readonly "GET /api/rec/{token}/bootstrap":
+    | RecordBootstrapLiveResponse
+    | RecordBootstrapRecoveryResponse;
+  readonly "GET /api/rec/{token}/features": FeaturesManifestResponse;
+  readonly "GET /api/rec/{token}/upload": RecordUploadStatusResponse;
+  readonly "GET /api/record/sessions": RecordSessionsListResponse;
+  readonly "GET /api/record/state": RecordStateResponse;
+  readonly "GET /api/record/tracks": RecordTracksResponse;
+  readonly "GET /api/record/upload": RecordUploadStatusResponse;
   readonly "GET /api/review/{token}/daw/transcript/refine/status": TranscriptRefineStatusView;
   readonly "GET /api/segments": Array<
     SegmentDetailResponse | DamagedSegmentRowResponse
@@ -2101,6 +2875,7 @@ export interface ApiRouteResponses {
   readonly "GET /auth/login": AuthLoginOptionsResponse;
   readonly "GET /auth/me": AuthMeResponse;
   readonly "GET /auth/providers": AuthProvidersResponse;
+  readonly "GET /mcp/{token}": McpEndpointDiscoveryResponse;
   readonly "PATCH /api/comments/{comment_id}": CommentResponse;
   readonly "POST /api/bootstrap/cancel": BootstrapJobResponse;
   readonly "POST /api/bootstrap/run": BootstrapRunResponse;
@@ -2115,6 +2890,7 @@ export interface ApiRouteResponses {
   readonly "POST /api/diagnostics/outbox/{entry_id}/discard-local": DiagnosticsOutboxEntryResponse;
   readonly "POST /api/diagnostics/outbox/{entry_id}/retry": DiagnosticsOutboxEntryResponse;
   readonly "POST /api/diagnostics/submit": DiagnosticsSubmitResponse;
+  readonly "POST /api/document/command": DocumentCommandResponse;
   readonly "POST /api/export/bounce": ExportJobStartedResponse;
   readonly "POST /api/export/daw": DawExportStarted;
   readonly "POST /api/export/deliverables": ExportJobStartedResponse;
@@ -2152,6 +2928,14 @@ export interface ApiRouteResponses {
   readonly "POST /api/project/reveal": ProjectRevealResponse;
   readonly "POST /api/projects/recent/duplicate": ProjectPathNameResponse;
   readonly "POST /api/projects/recent/reveal": ProjectRevealResponse;
+  readonly "POST /api/rec/{token}/upload": RecordUploadPartResponse;
+  readonly "POST /api/record/assign-track": RecordAssignTrackResponse;
+  readonly "POST /api/record/command": RecordSnapshotResponse;
+  readonly "POST /api/record/discard-take": RecordDiscardTakeResponse;
+  readonly "POST /api/record/land": RecordLandResultSummary;
+  readonly "POST /api/record/sessions/{session_id}/land": SessionLandResult;
+  readonly "POST /api/record/sessions/{session_id}/recovery-link": RecordRecoveryLinkResponse;
+  readonly "POST /api/record/upload": RecordUploadPartResponse;
   readonly "POST /api/review/{token}/daw/transcript/refine/done": TranscriptRefineStatusView;
   readonly "POST /api/review/{token}/daw/transcript/refine/waive": TranscriptRefineStatusView;
   readonly "POST /api/segments": SegmentAddResultResponse;
