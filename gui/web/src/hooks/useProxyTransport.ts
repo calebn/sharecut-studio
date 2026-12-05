@@ -53,6 +53,7 @@ import {
 } from "../utils/audioErrorLabel";
 import { sortedVolumePoints } from "../utils/envelopes";
 import { isSavedCopyFresh } from "../utils/savedCopyAge";
+import { toastCopy } from "../utils/toastCatalog";
 
 /** An audition stops where it was asked to, or at the episode end if that comes first. */
 function finishAudition(atSec: number): void {
@@ -255,7 +256,7 @@ export function useProxyTransport(): boolean {
       const wasPlaying = state.isPlaying && state.sourcePreview === null;
       block(new Error("Audio is waiting for a matching project snapshot."));
       if (wasPlaying)
-        state.announceStatus("Playback paused because the episode changed.");
+        state.announceStatus(toastCopy("playback.pausedEpisodeChanged"));
     }
   }, [accepted, projectPath, projectEpoch, basisKey]);
 

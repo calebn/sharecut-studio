@@ -2,6 +2,7 @@ import { useCallback } from "react";
 import type { PipelineWorkingSet } from "../../hooks/usePipelineWorkingSet";
 import { useDawStore } from "../../state/dawStore";
 import { errorMessage } from "../../utils/apiError";
+import { toastCopy } from "../../utils/toastCatalog";
 import type { CleanupSettings } from "./PrepareView";
 import { applyCleanup, cleanupFromConfig } from "./prepareMappers";
 
@@ -20,9 +21,12 @@ export function useCleanup(workingSet: PipelineWorkingSet) {
       })).catch((error: unknown) =>
         useDawStore
           .getState()
-          .announceStatus(`Could not save Cleanup: ${errorMessage(error)}`, {
-            tone: "error",
-          }),
+          .announceStatus(
+            toastCopy("prepare.saveCleanupFailed", errorMessage(error)),
+            {
+              tone: "error",
+            },
+          ),
       );
     },
     [update],

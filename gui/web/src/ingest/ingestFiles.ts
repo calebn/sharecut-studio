@@ -13,8 +13,8 @@ import {
 import { refreshDocumentProject } from "../document/applyDocumentUpdate";
 import { useDawStore } from "../state/dawStore";
 import type { HistoryEntryId } from "../types/project";
-import { plural } from "../utils/format";
 import { formatIngestDuration } from "../utils/time";
+import { toastCopy } from "../utils/toastCatalog";
 import { isAudioIngestFile, trackHasMedia } from "./dropLabels";
 
 /** Imports under way: busy ends when the last one settles, not the first. */
@@ -136,26 +136,22 @@ function announceImportResult(
   const s = useDawStore.getState();
   const track = s.project?.tracks.find((t) => t.id === trackId);
   const label = track?.label || trackId;
-  const verb = opts.replaced ? "Replaced" : "Added";
   const dur = track?.duration_sec;
-  if (dur != null && dur > 0) {
-    s.announceStatus(
-      `${verb} ${label} · ${formatIngestDuration(dur)}${opts.skipped ?? ""}`,
-      { undo: opts.undo ?? null },
-    );
-  } else {
-    s.announceStatus(`${verb} ${label}${opts.skipped ?? ""}`, {
-      undo: opts.undo ?? null,
-    });
-  }
+  const duration = dur != null && dur > 0 ? formatIngestDuration(dur) : null;
+  s.announceStatus(
+    toastCopy(
+      "ingest.importedTrack",
+      opts.replaced,
+      label,
+      duration,
+      opts.skipped ?? "",
+    ),
+    { undo: opts.undo ?? null },
+  );
 }
 
 function refusalLine(refused: readonly File[]): string {
-  const subject =
-    refused.length === 1
-      ? `${refused[0]!.name} is not an audio file.`
-      : `${refused.length} of those files are not audio.`;
-  return `${subject} WAV, MP3, M4A, FLAC, AIFF and OGG work.`;
+  return toastCopy("ingest.notAudio", refused.length, refused[0]?.name);
 }
 
 export async function ingestFiles(
@@ -203,7 +199,7 @@ export async function ingestFiles(
               current.project?.clips?.tracks?.[ingestTarget.id]?.length ?? 0,
           }));
       current.announceStatus(
-        `Importing ${list.length} ${plural(list.length, "file")}…${skipped}`,
+        toastCopy("ingest.importing", list.length, skipped),
       );
       if (ingestTarget.kind === "track") {
         const first = list[0]!;
@@ -243,14 +239,16 @@ export async function ingestFiles(
           });
         }
       } else {
-        useDawStore.getState().announceStatus(`Import complete${skipped}`);
+        useDawStore
+          .getState()
+          .announceStatus(toastCopy("ingest.complete", skipped));
       }
     } catch (err) {
       if (useDawStore.getState().projectPath !== projectPath) return hasMedia;
       const reason = errorMessage(err);
       useDawStore
         .getState()
-        .announceStatus(`Import failed: ${reason}${skipped}`, {
+        .announceStatus(toastCopy("ingest.failed", reason, skipped), {
           tone: "error",
         });
       try {

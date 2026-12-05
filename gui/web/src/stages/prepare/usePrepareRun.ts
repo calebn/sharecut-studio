@@ -31,6 +31,7 @@ import {
 } from "../../utils/apiError";
 import { takeAutoRun } from "../../utils/openIntent";
 import { isPipelineSlotBusy } from "../../utils/pipeline";
+import { toastCopy } from "../../utils/toastCatalog";
 import { OVERWRITE_REFUSED, oneRunSkipSteps } from "./prepareMappers";
 import type { ReadyRowId } from "./ReadyList";
 import type { LanguageStatus } from "./useLanguageStatus";
@@ -185,9 +186,9 @@ export function usePrepareRun(input: PrepareRunInput) {
     useDawStore
       .getState()
       .announceStatus(
-        mode === "run"
-          ? "Another job is running. Processing starts when it finishes."
-          : "Another job is running. Try again when it finishes.",
+        toastCopy(
+          mode === "run" ? "prepare.jobBusyRun" : "prepare.jobBusyOther",
+        ),
         { tone: "error" },
       );
   }, []);
@@ -325,9 +326,12 @@ export function usePrepareRun(input: PrepareRunInput) {
           setStartError(errorMessage(error));
           useDawStore
             .getState()
-            .announceStatus(`Could not start: ${errorMessage(error)}`, {
-              tone: "error",
-            });
+            .announceStatus(
+              toastCopy("prepare.startRunFailed", errorMessage(error)),
+              {
+                tone: "error",
+              },
+            );
         }
       } finally {
         if (activeStart.current === operation) {
@@ -424,7 +428,7 @@ export function usePrepareRun(input: PrepareRunInput) {
           if (request.mode === "update") {
             useDawStore
               .getState()
-              .announceStatus("Could not tell which tracks have hand fixes.", {
+              .announceStatus(toastCopy("prepare.editedTracksUnknown"), {
                 tone: "error",
               });
             return;

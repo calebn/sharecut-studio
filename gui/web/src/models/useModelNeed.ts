@@ -3,6 +3,7 @@ import { runPointerCommand } from "../commands/pointer";
 import { askConfirm } from "../feedback/ask";
 import { canManageProjects } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
+import { toastCopy } from "../utils/toastCatalog";
 import { type ModelActivity, modelActivity } from "./activity";
 import {
   capabilityOf,
@@ -37,13 +38,13 @@ async function removeWithConfirm(
   const outcome = await remove(model.id, model.variant);
   const { announceStatus } = useDawStore.getState();
   if (outcome.kind === "ok") {
-    announceStatus(`${name} removed.`);
+    announceStatus(toastCopy("models.removed", name));
   } else if (outcome.kind === "busy") {
-    announceStatus(`${name} stays: a download or job is running.`, {
+    announceStatus(toastCopy("models.removeBusy", name), {
       tone: "error",
     });
   } else {
-    announceStatus(`Couldn't remove ${name}. ${outcome.plain}`, {
+    announceStatus(toastCopy("models.removeFailed", name, outcome.plain), {
       tone: "error",
     });
   }

@@ -19,6 +19,7 @@ import {
   ToggleButton,
 } from "../../ui";
 import { useDisabledReasonNote } from "../../ui/disabledReason";
+import { toastCopy } from "../../utils/toastCatalog";
 import { DeliverSection } from "./DeliverSection";
 import type { FileListProps } from "./deliverFiles";
 import { ExportedFiles } from "./ExportedFiles";
@@ -216,7 +217,7 @@ export function FeedSection({
     } catch {
       useDawStore
         .getState()
-        .announceStatus(`Could not copy ${what}. Select it and copy by hand.`, {
+        .announceStatus(toastCopy("deliver.copyFailed", what), {
           tone: "error",
         });
     }

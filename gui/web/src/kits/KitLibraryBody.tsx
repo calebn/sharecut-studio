@@ -6,6 +6,7 @@ import { Skeleton } from "../system/Skeleton";
 import { SystemIcon } from "../system/SystemIcon";
 import { Button, InlineError } from "../ui";
 import { ApiError, errorMessage } from "../utils/apiError";
+import { toastCopy } from "../utils/toastCatalog";
 import { exportKitFile } from "./exportKit";
 import { KitEditorSheet, NEW_KIT_LABEL } from "./KitEditorSheet";
 import { KitRowView } from "./KitRowView";
@@ -95,7 +96,7 @@ export function KitLibraryBody({
     onFailure(null);
     const signal = lifetime.current?.signal;
     const { announceStatus } = useDawStore.getState();
-    const preparing = `Preparing ${row.name} to export…`;
+    const preparing = toastCopy("library.preparingExport", row.name);
     announceStatus(preparing);
     try {
       const outcome = await exportKitFile(row.id, signal);

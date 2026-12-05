@@ -6,6 +6,7 @@ import {
 } from "../../api";
 import { useDawStore } from "../../state/dawStore";
 import { ApiError, errorMessage } from "../../utils/apiError";
+import { toastCopy } from "../../utils/toastCatalog";
 import { useStableCallback } from "../../utils/useStableCallback";
 import {
   type VocabularyLists,
@@ -49,7 +50,7 @@ export function useVocabulary(projectPath: string, refreshKey: string) {
           useDawStore
             .getState()
             .announceStatus(
-              `Could not load names and terms: ${errorMessage(error)}`,
+              toastCopy("prepare.loadVocabularyFailed", errorMessage(error)),
               { tone: "error" },
             );
         }
