@@ -1,5 +1,6 @@
 import { type Browser, expect, type Locator, test } from "@playwright/test";
 import { expectSurfaceAxeClean } from "./axe";
+import { controlGeometry } from "./inspectorResponsiveEvidence";
 import { CHROMIUM_FAKE_MEDIA_ARGS } from "./launchOptions";
 import {
   createRecordRoom,
@@ -253,4 +254,153 @@ for (const { name, options, large } of [
       );
     });
   }
+}
+
+for (const { name, options, large } of [
+  { name: "desktop", options: LAPTOP, large: false },
+  { name: "phone", options: phoneAt(390), large: false },
+  { name: "short phone 200%", options: phoneAt(320, 568), large: true },
+]) {
+  test(`Target save wait ${name}: ordinary host target change`, async ({
+    browser,
+  }, info) => {
+    await withShareableProject(async (projectPath) => {
+      await withBrowserPages(browser, [options], async ([host]) => {
+        await markSharecutE2e(host);
+        await openProject(host, projectPath, { query: "&e2e=1" });
+        await expect(host.getByRole("heading", { level: 1 })).toBeVisible();
+        await createRecordRoom(host, projectPath, { kind: "end" });
+        const room = await openHostRecordRoom(host);
+        if (large) {
+          await host.locator("html").evaluate((node) => {
+            node.style.fontSize = "32px";
+          });
+          const comments = host.getByRole("dialog", {
+            name: "Comments and takes",
+          });
+          if (await comments.isVisible())
+            await comments
+              .getByRole("button", { name: "Close", exact: true })
+              .click();
+          await expect(comments).toHaveCount(0);
+        }
+        const chip = room.getByRole("button", {
+          name: /Where this session goes/,
+        });
+        const local = room.locator(".sys-record-target-wait");
+        const dock = room.locator(".sys-dock-reason");
+        const live = room.getByRole("status").filter({ hasText: WAIT });
+        await expect(chip).toBeEnabled();
+        await expect(chip).toHaveAccessibleName(/Lands at the end/);
+        await expect(local).toHaveCount(0);
+        await chip.scrollIntoViewIfNeeded();
+        const before = await controlGeometry(chip);
+        let release!: () => void;
+        const held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        const commands: unknown[] = [];
+        const reply = host.waitForResponse(
+          (r) =>
+            r.url().includes("/api/record/command") &&
+            r.request().postDataJSON()?.command_type === "SetTarget",
+        );
+        await host.route("**/api/record/command", async (route) => {
+          const body = route.request().postDataJSON();
+          if (body?.command_type === "SetTarget") {
+            commands.push(body.payload);
+            await held;
+          }
+          await route.continue();
+        });
+        try {
+          if (options.hasTouch) await chip.tap();
+          else await chip.press("Enter");
+          const choice = host.getByRole("menuitemradio", {
+            name: "At the start",
+            exact: true,
+          });
+          if (options.hasTouch) await choice.tap();
+          else await choice.press("Enter");
+          await expect.poll(() => commands.length).toBe(1);
+          await expect(chip).toBeDisabled();
+          await expect(chip).toHaveAttribute("title", WAIT);
+          await expect(chip).toHaveAccessibleDescription(WAIT);
+          await expect(local).toHaveText(WAIT);
+          const localId = await local.getAttribute("id");
+          expect(localId).toBeTruthy();
+          await expect(chip).toHaveAttribute("aria-describedby", localId!);
+          await expect(local).not.toHaveAttribute("role", "status");
+          await expect(dock).toHaveText(WAIT);
+          await expect(live).toHaveCount(1);
+          const initialChip = await controlGeometry(chip);
+          const initialLocal = await controlGeometry(local);
+          if (large) {
+            await expect(local).toBeVisible();
+            const bottom = initialLocal.rect.bottom;
+            const clip = initialLocal.measured[0].clip;
+            if (bottom > clip.bottom) {
+              const point = initialChip.point;
+              await host.mouse.move(point.x, point.y);
+              await host.mouse.wheel(0, Math.ceil(bottom - clip.bottom));
+              await expect
+                .poll(async () => (await controlGeometry(local)).fullyVisible)
+                .toBe(true);
+            }
+            await expectUncovered(local);
+            await expectUncovered(chip);
+            const chipBox = await chip.boundingBox();
+            const noteBox = await local.boundingBox();
+            expect(chipBox!.y + chipBox!.height).toBeLessThanOrEqual(
+              noteBox!.y,
+            );
+          } else {
+            await expect(local).toBeHidden();
+            await expectUncovered(dock);
+            await expectUncovered(chip);
+          }
+          await info.attach("target-wait-geometry", {
+            body: JSON.stringify(
+              {
+                before,
+                initialChip,
+                initialLocal,
+                heldChip: await controlGeometry(chip),
+                local: await controlGeometry(local),
+                dock: await controlGeometry(dock),
+              },
+              null,
+              2,
+            ),
+            contentType: "application/json",
+          });
+          await host.screenshot({ path: info.outputPath("held.png") });
+          await expectSurfaceAxeClean(host, ".sys-room-view");
+        } finally {
+          release();
+        }
+        expect((await reply).ok()).toBe(true);
+        await expect(chip).toBeEnabled();
+        await expect(chip).toHaveAccessibleName(
+          "Where this session goes: Starts the episode",
+        );
+        await expect(chip).not.toHaveAttribute("aria-describedby");
+        await expect(local).toHaveCount(0);
+        await expect(dock).toHaveCount(0);
+        await expect(live).toHaveCount(0);
+        const snap = await hostRecordSnapshot(host, projectPath);
+        expect(snap).toMatchObject({ target: { kind: "start" } });
+        await chip.press("Enter");
+        await expect(
+          host.getByRole("menuitemradio", { name: "At the end", exact: true }),
+        ).toBeVisible();
+        await host.keyboard.press("Escape");
+        await expect(
+          host.getByRole("menuitemradio", { name: "At the end", exact: true }),
+        ).toHaveCount(0);
+        await expect(chip).toBeFocused();
+        expect(commands).toEqual([{ target: { kind: "start" } }]);
+      });
+    });
+  });
 }

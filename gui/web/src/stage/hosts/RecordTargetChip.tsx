@@ -3,7 +3,7 @@ import { replaceableSpan } from "../../edit/pickupTarget";
 import type { RecordSnapshot, SessionTarget } from "../../record";
 import { useDawStore } from "../../state/dawStore";
 import { SessionTargetChip } from "../../system/SessionTargetChip";
-import { BUSY_REASON } from "../../ui/disabledReason";
+import { BUSY_REASON, useDisabledReasonNote } from "../../ui/disabledReason";
 import {
   lastClipEndSec,
   targetLocked,
@@ -42,6 +42,11 @@ export function RecordTargetChip({
     project && editSelection ? selectionSpan(editSelection, project) : null;
   const replaceable = replaceableSpan(selected, project);
   const target = snapshot.target;
+  const locked = targetLocked(snapshot);
+  const wait = useDisabledReasonNote(
+    busy && !locked ? BUSY_REASON : undefined,
+    "sys-record-target-wait",
+  );
   // Only while the room's target is still the Replace the words were parked with.
   const script =
     recordScript &&
@@ -58,9 +63,10 @@ export function RecordTargetChip({
         endSec,
         !!project && endSec === undefined,
       )}
-      locked={targetLocked(snapshot)}
+      locked={locked}
       endAfterSec={endSec}
       disabledReason={busy ? BUSY_REASON : undefined}
+      describedBy={wait.describedBy["aria-describedby"]}
       playheadSec={endSec === undefined ? undefined : playheadSec}
       selection={
         replaceable
@@ -80,11 +86,11 @@ export function RecordTargetChip({
       }}
     />
   );
-  if (!script) return chip;
   return (
     <>
       {chip}
-      <p className="sys-target-script">{script}</p>
+      {wait.note}
+      {script ? <p className="sys-target-script">{script}</p> : null}
     </>
   );
 }

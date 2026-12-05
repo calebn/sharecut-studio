@@ -93,6 +93,7 @@ type ChipBase = {
   locked?: boolean;
   /** Why the menu cannot be opened now, e.g. while a command is in flight. */
   disabledReason?: string;
+  describedBy?: string;
   /** The session it belongs to, added to the control name. */
   session?: string;
 };
@@ -131,7 +132,7 @@ function isPrepare(props: SessionTargetChipProps): props is PrepareChipProps {
  * Before the first take it is a menu; after, it is a lock and the reason in words, not a control.
  */
 export function SessionTargetChip(props: SessionTargetChipProps) {
-  const { locked = false, disabledReason, session } = props;
+  const { locked = false, disabledReason, describedBy, session } = props;
   const [open, setOpen] = useState(false);
   const reasonId = useId();
   const prepare = isPrepare(props);
@@ -177,6 +178,7 @@ export function SessionTargetChip(props: SessionTargetChipProps) {
           {...props}
           className="sys-target-trigger"
           disabledReason={disabledReason}
+          aria-describedby={describedBy}
           aria-label={`${SUBJECT}: ${text}${session ? `, ${session}` : ""}`}
         >
           <SystemIcon name={glyph} size={14} />
