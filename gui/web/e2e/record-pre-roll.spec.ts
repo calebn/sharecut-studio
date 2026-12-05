@@ -160,10 +160,15 @@ for (const { name, options, large } of [
         browser,
         { host: options },
         async ({ host, projectPath }) => {
-          if (large)
+          if (large) {
             await host.locator("html").evaluate((node) => {
               node.style.fontSize = "32px";
             });
+            await expect(host.locator("html")).toHaveAttribute(
+              "data-frame-short",
+              "",
+            );
+          }
           const more = await openHostMore(host);
           const countdown = more.getByRole("button", {
             name: "Quiet please countdown",
@@ -275,6 +280,10 @@ for (const { name, options, large } of [
           await host.locator("html").evaluate((node) => {
             node.style.fontSize = "32px";
           });
+          await expect(host.locator("html")).toHaveAttribute(
+            "data-frame-short",
+            "",
+          );
           const comments = host.getByRole("dialog", {
             name: "Comments and takes",
           });
