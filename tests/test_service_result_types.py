@@ -24,7 +24,6 @@ DICT_RETURNS: dict[str, int] = {
     "collaboration/record_share.py": 2,
     "collaboration/review.py": 5,
     "collaboration/review_shares.py": 3,
-    "collaboration/session_control.py": 7,
     "collaboration/share.py": 26,
     "collaboration/share_registry.py": 4,
     "collaboration/tunnel.py": 1,
@@ -44,9 +43,6 @@ DICT_RETURNS: dict[str, int] = {
     "document_sync/registry.py": 1,
     "document_sync/service.py": 23,
     "document_sync/snapshot_cache.py": 1,
-    "session_sync/log.py": 14,
-    "session_sync/service.py": 17,
-    "session_sync/viewer.py": 2,
 }
 
 

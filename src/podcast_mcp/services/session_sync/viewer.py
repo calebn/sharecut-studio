@@ -13,6 +13,7 @@ from typing import Any
 
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.session_sync.commands import SyncCommand, normalize_presence_playhead
+from podcast_mcp.services.session_sync.results import SessionApiSnapshot
 from podcast_mcp.services.session_sync.service import SessionSyncService, next_client_seq
 
 
@@ -29,7 +30,7 @@ def publish_agent_play(
     wav: str | Path | None = None,
     compare_segments: list[dict[str, Any]] | None = None,
     selection: dict[str, Any] | None = None,
-) -> dict[str, Any]:
+) -> SessionApiSnapshot:
     """Submit a play command and return the resulting snapshot."""
     result = SessionSyncService(project).submit_play(
         timeline_start_sec=timeline_start_sec,
@@ -51,7 +52,7 @@ def publish_viewer_snapshot(
     snapshot: dict[str, Any],
     *,
     heartbeat: bool = True,
-) -> dict[str, Any]:
+) -> SessionApiSnapshot:
     """Viewer publish → Ack + presence playhead + durable deltas only.
 
     Continuous playhead heartbeats must not emit ``SetPlayhead`` (that fans out

@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from podcast_mcp.services.session_sync import SessionMeta
 
 
 def project_meta(project_path: Path) -> dict[str, Any]:
@@ -19,7 +22,7 @@ def project_meta(project_path: Path) -> dict[str, Any]:
     return {"path": str(project_path.resolve()), **document_poll_meta(project_path)}
 
 
-def session_file_meta(project_path: Path) -> dict[str, Any]:
+def session_file_meta(project_path: Path) -> SessionMeta:
     """Session poll meta for artifacts/session/sync.db (zeros if missing).
 
     ``mtime_ns`` is the snapshot's ``updated_at_ns`` and ``size`` the serialized

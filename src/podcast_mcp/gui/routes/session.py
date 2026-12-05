@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Mapping
 from typing import Any
 
 from fastapi import APIRouter, Query, Request
@@ -21,6 +22,7 @@ from podcast_mcp.services.remote_mcp import ws_roster_request_allowed
 from podcast_mcp.services.session_sync import (
     ROSTER_REQUEST,
     ClientSequenceConflictError,
+    SessionApiSnapshot,
     SessionSyncService,
     SyncCommand,
     publish_viewer_snapshot,
@@ -35,7 +37,7 @@ router = APIRouter()
 
 def _publish_viewer_blob(
     project: EpisodeProject, body: ViewerSessionSnapshot, *, heartbeat: bool = True
-) -> dict[str, Any]:
+) -> SessionApiSnapshot:
     """Shared by ``POST /api/session/state`` and the WS ``ViewerState`` frame."""
     return publish_viewer_snapshot(project, body.model_dump(exclude_none=True), heartbeat=heartbeat)
 
@@ -89,7 +91,7 @@ def apply_ws_client_message(
     role: str,
     label: str | None,
     seq: int,
-) -> tuple[dict[str, Any] | None, int]:
+) -> tuple[Mapping[str, Any] | None, int]:
     """Handle one inbound WS client message. Returns (echo_or_none, next_seq).
 
     Shared with the guest share socket. ``ViewerState`` is host-only and handled
