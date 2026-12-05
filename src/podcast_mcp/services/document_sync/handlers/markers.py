@@ -10,14 +10,21 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import ClipService, EditService, TimelineService
 from podcast_mcp.services.document_sync.ducking import check_plan_token, plan_ducking
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
+from podcast_mcp.services.document_sync.results import (
+    ApproveSocialClipsResult,
+    DeleteSocialClipResult,
+    ProposeSocialClipsResult,
+    RejectSocialClipsResult,
+    SetEnvelopeResult,
+)
 from podcast_mcp.services.pipeline import PipelineService
 
 
-def add_chapter(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def add_chapter(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return TimelineService(ws).add_chapter(float(p["time"]), str(p["title"])).model_dump()
 
 
-def update_chapter(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def update_chapter(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return (
         TimelineService(ws)
         .update_chapter(
@@ -30,11 +37,11 @@ def update_chapter(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def delete_chapter(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def delete_chapter(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return TimelineService(ws).delete_chapter(float(p["time"]), str(p["title"])).model_dump()
 
 
-def add_social_clip(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def add_social_clip(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     clip = ClipService(ws).add_manual(
         track_id=str(p["track_id"]),
         start=float(p["start"]),
@@ -44,7 +51,7 @@ def add_social_clip(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     return clip.model_dump()
 
 
-def propose_social_clips(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def propose_social_clips(ws: ProjectWorkspace, p: dict[str, Any]) -> ProposeSocialClipsResult:
     clips = ClipService(ws).propose(
         platform=str(p["platform"]) if p.get("platform") is not None else None,
         max_clips=int(p["max_clips"]) if p.get("max_clips") is not None else None,
@@ -52,19 +59,19 @@ def propose_social_clips(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, A
     return {"proposed": len(clips), "ids": [c.id for c in clips]}
 
 
-def approve_social_clips(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
+def approve_social_clips(ws: ProjectWorkspace, p: dict[str, Any]) -> ApproveSocialClipsResult:
     ids = [str(clip_id) for clip_id in p["ids"]]
     approved = ClipService(ws).approve(ids)
     return {"approved": approved, "ids": ids}
 
 
-def reject_social_clips(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
+def reject_social_clips(ws: ProjectWorkspace, p: dict[str, Any]) -> RejectSocialClipsResult:
     ids = [str(clip_id) for clip_id in p["ids"]]
     rejected = ClipService(ws).reject(ids)
     return {"rejected": rejected, "ids": ids}
 
 
-def update_social_clip(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def update_social_clip(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     clip = ClipService(ws).update_times(
         str(p["id"]),
         start=float(p["start"]),
@@ -73,7 +80,7 @@ def update_social_clip(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any
     return clip.model_dump()
 
 
-def update_social_clip_details(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def update_social_clip_details(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     clip = ClipService(ws).update_details(
         str(p["id"]),
         title=str(p["title"]) if p.get("title") is not None else None,
@@ -82,9 +89,10 @@ def update_social_clip_details(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[
     return clip.model_dump()
 
 
-def delete_social_clip(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
-    n = ClipService(ws).reject([str(p["id"])])
-    return {"deleted": n, "id": p["id"]}
+def delete_social_clip(ws: ProjectWorkspace, p: dict[str, Any]) -> DeleteSocialClipResult:
+    clip_id = str(p["id"])
+    n = ClipService(ws).reject([clip_id])
+    return {"deleted": n, "id": clip_id}
 
 
 def _mutate_envelopes(
@@ -102,7 +110,7 @@ def _mutate_envelopes(
     )
 
 
-def set_envelope(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def set_envelope(ws: ProjectWorkspace, p: dict[str, Any]) -> SetEnvelopeResult:
     """Replace the volume envelope only if ``expected_points`` is still current.
 
     Runs inside ``ProjectWorkspace.transaction()`` (from ``DocumentSyncService.submit``),
@@ -123,10 +131,10 @@ def set_envelope(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
         )
     points = list(p.get("points") or [])
     n = _mutate_envelopes(ws, {track_id: points})[track_id]
-    return {"track_id": p["track_id"], "count": n}
+    return {"track_id": track_id, "count": n}
 
 
-def plan_ducking_dry_run(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def plan_ducking_dry_run(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     ws.reload()
     plans = plan_ducking(ws.project, p, ws.effective_config())
     return {
@@ -136,7 +144,7 @@ def plan_ducking_dry_run(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, A
     }
 
 
-def apply_ducking(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def apply_ducking(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     if p.get("dry_run"):
         return plan_ducking_dry_run(ws, p)
     ws.reload()

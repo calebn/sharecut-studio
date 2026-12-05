@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 def submit_host_document_command(
     project_path: str | Path,
     command_type: DocumentCommandType,
-    payload: dict[str, Any] | None = None,
+    payload: Mapping[str, Any] | None = None,
     *,
     client_id: str = "mcp-agent",
     command_id: str | None = None,
@@ -42,19 +42,19 @@ def submit_host_document_command(
     include_snapshot: bool = True,
     actor: Actor | None = None,
     trusted_context: TrustedCommandContext = PROGRAMMATIC_COMMAND,
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     """Apply via DocumentSyncService so the GUI sees the same command log."""
     if (
         trusted_context.allow_unguarded_history_move
         and command_type in {"UndoHistory", "RedoHistory"}
         and (payload is None or payload.get("expected_head_id") is None)
     ):
-        validated = validate_payload(
+        validated_map = validate_payload(
             command_type, {**(payload or {}), "expected_head_id": HISTORY_ROOT_ID}
         )
-        validated.pop("expected_head_id")
+        validated = {k: v for k, v in validated_map.items() if k != "expected_head_id"}
     else:
-        validated = validate_payload(command_type, payload)
+        validated = dict(validate_payload(command_type, payload))
     ws = ProjectWorkspace.open(project_path)
     svc = DocumentSyncService(ws)
     resolved_actor = actor if actor is not None else actor_for_host_role(role, client_id)
@@ -78,7 +78,7 @@ def submit_host_document_command(
     )
 
 
-def host_command_result(reply: dict[str, Any]) -> dict[str, Any]:
+def host_command_result(reply: Mapping[str, Any]) -> Mapping[str, Any]:
     """The handler result inside a submit reply (``command.payload.result``)."""
     return ((reply.get("command") or {}).get("payload") or {}).get("result") or {}
 
@@ -86,13 +86,13 @@ def host_command_result(reply: dict[str, Any]) -> dict[str, Any]:
 def submit_host_command_result(
     project_path: str | Path,
     command_type: DocumentCommandType,
-    payload: dict[str, Any] | None = None,
+    payload: Mapping[str, Any] | None = None,
     *,
     client_id: str = "mcp-agent",
     role: ClientRole = "agent",
     range_policy: str = "propose",
     trusted_context: TrustedCommandContext = PROGRAMMATIC_COMMAND,
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     """Submit one host command and return the handler's own result."""
     return host_command_result(
         submit_host_document_command(
@@ -147,7 +147,7 @@ def submit_guest_comment_command(
     author: str | None = None,
 ) -> Mapping[str, Any]:
     """Submit a capability-checked guest comment command through the document dispatcher."""
-    validated = validate_payload(command_type, payload)
+    validated = dict(validate_payload(command_type, payload))
     cmd = DocumentCommand(
         type=command_type,
         payload=validated,
@@ -178,7 +178,7 @@ def submit_paste_segment(
     *,
     mode: EditMode,
     client_id: str = "mcp-agent",
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     """Paste a ``copy_segment`` clipboard at ``insert_at`` in ``mode``, as Studio Paste does.
 
     The only place host agents build ``PasteSegment``, so a payload change lands here once.

@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from podcast_mcp.edits.transcript_timing import WordTimingTarget
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import TranscriptService
+from podcast_mcp.services.document_sync.results import (
+    CorrectTranscriptPhraseResult,
+    CorrectTranscriptWordResult,
+    TranscriptCleanupResult,
+    TranscriptReplacedResult,
+    TranscriptVerifiedResult,
+)
 
 
 def _expected_text(p: dict[str, Any]) -> str | None:
@@ -19,7 +27,7 @@ def _source_id(p: dict[str, Any]) -> str | None:
     return None if value is None else str(value)
 
 
-def replace_transcript_matches(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def replace_transcript_matches(ws: ProjectWorkspace, p: dict[str, Any]) -> TranscriptReplacedResult:
     count = TranscriptService(ws).replace_transcript_matches(
         str(p["search"]),
         str(p["replacement"]),
@@ -30,7 +38,7 @@ def replace_transcript_matches(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[
     return {"replaced": count}
 
 
-def correct_transcript_word(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def correct_transcript_word(ws: ProjectWorkspace, p: dict[str, Any]) -> CorrectTranscriptWordResult:
     track_id = str(p["track_id"])
     word_index = int(p["word_index"])
     text = str(p["text"])
@@ -45,7 +53,9 @@ def correct_transcript_word(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str
     }
 
 
-def correct_transcript_phrase(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def correct_transcript_phrase(
+    ws: ProjectWorkspace, p: dict[str, Any]
+) -> CorrectTranscriptPhraseResult:
     track_id = str(p["track_id"])
     start_word_index = int(p["start_word_index"])
     end_word_index = int(p["end_word_index"])
@@ -67,7 +77,7 @@ def correct_transcript_phrase(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[s
     }
 
 
-def set_transcript_word_suppressed(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def set_transcript_word_suppressed(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return (
         TranscriptService(ws)
         .set_word_suppressed(
@@ -81,7 +91,7 @@ def set_transcript_word_suppressed(ws: ProjectWorkspace, p: dict[str, Any]) -> d
     )
 
 
-def set_transcript_word_automatic(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def set_transcript_word_automatic(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return (
         TranscriptService(ws)
         .set_word_automatic(
@@ -94,7 +104,7 @@ def set_transcript_word_automatic(ws: ProjectWorkspace, p: dict[str, Any]) -> di
     )
 
 
-def set_transcript_words_ignored(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def set_transcript_words_ignored(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return (
         TranscriptService(ws)
         .set_words_ignored(
@@ -109,7 +119,7 @@ def set_transcript_words_ignored(ws: ProjectWorkspace, p: dict[str, Any]) -> dic
     )
 
 
-def set_transcript_word_timing(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def set_transcript_word_timing(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return (
         TranscriptService(ws)
         .set_word_timing(WordTimingTarget(**p["target"]), p["expected_token"], p["start"], p["end"])
@@ -117,7 +127,7 @@ def set_transcript_word_timing(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[
     )
 
 
-def apply_transcript_cleanup(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def apply_transcript_cleanup(ws: ProjectWorkspace, p: dict[str, Any]) -> TranscriptCleanupResult:
     track_id = str(p["track_id"])
     applied = TranscriptService(ws).apply_transcript_cleanup(
         track_id, words=p.get("words"), phrases=p.get("phrases")
@@ -125,6 +135,6 @@ def apply_transcript_cleanup(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[st
     return {"track_id": track_id, "applied": applied}
 
 
-def verify_transcript(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def verify_transcript(ws: ProjectWorkspace, p: dict[str, Any]) -> TranscriptVerifiedResult:
     verified = TranscriptService(ws).verify_transcript(str(p["track_id"]), list(p["corrections"]))
     return {"verified": verified}

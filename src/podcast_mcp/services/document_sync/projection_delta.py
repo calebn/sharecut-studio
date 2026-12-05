@@ -2,9 +2,17 @@ from __future__ import annotations
 
 import json
 from collections import Counter
+from collections.abc import Mapping, Sequence
 from difflib import SequenceMatcher
 from typing import Any
 
+from podcast_mcp.services.document_sync.results import (
+    InsertedUtterance,
+    ListDelta,
+    SpliceOp,
+    UtteranceTextLiteral,
+    UtteranceTextSpan,
+)
 from podcast_mcp.util.coded_error import CodedValueError
 
 ROOTS = frozenset(
@@ -84,7 +92,7 @@ MEMBERS = {
 }
 
 
-def split(view: dict[str, Any]) -> dict[tuple[str, str | None], Any]:
+def split(view: Mapping[str, Any]) -> Mapping[tuple[str, str | None], Any]:
     if set(view) - ROOTS:
         raise CodedValueError(
             f"Unknown projection fields: {set(view) - ROOTS}", code="projection_fields_unknown"
@@ -152,7 +160,7 @@ def match_key(section: str, row: dict[str, Any]) -> Any:
     return fingerprint(row)
 
 
-def splice(before: Any, after: Any) -> dict[str, Any]:
+def splice(before: Any, after: Any) -> SpliceOp:
     left = 0
     while left < min(len(before), len(after)) and before[left] == after[left]:
         left += 1
@@ -169,7 +177,9 @@ def splice(before: Any, after: Any) -> dict[str, Any]:
     }
 
 
-def row_update(section: str, before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
+def row_update(
+    section: str, before: Mapping[str, Any], after: Mapping[str, Any]
+) -> Mapping[str, Any]:
     if section == "envelopes":
         return {
             "set": {k: v for k, v in after.items() if k != "points" and before.get(k) != v},
@@ -192,16 +202,13 @@ def row_update(section: str, before: dict[str, Any], after: dict[str, Any]) -> d
 
 
 def inserted_utterance(
-    row: dict[str, Any],
-    previous: list[dict[str, Any]],
-    positions: dict[str, tuple[int, int]],
+    row: Mapping[str, Any],
+    previous: Sequence[Mapping[str, Any]],
+    positions: Mapping[str, tuple[int, int]],
     text_budget: list[int],
-) -> dict[str, Any]:
-    encoded: dict[str, Any] = {
-        "header": {k: v for k, v in row.items() if k not in ("words", "text")}
-    }
+) -> InsertedUtterance:
     text = row.get("text", "")
-    encoded["text"] = {"literal": text}
+    text_ref: UtteranceTextLiteral | UtteranceTextSpan = {"literal": text}
     for index, prior in enumerate(previous):
         prior_text = prior.get("text", "")
         text_budget[0] -= len(prior_text)
@@ -209,8 +216,12 @@ def inserted_utterance(
             break
         offset = prior_text.find(text)
         if text and offset >= 0:
-            encoded["text"] = {"row": index, "index": offset, "count": len(text)}
+            text_ref = {"row": index, "index": offset, "count": len(text)}
             break
+    encoded: InsertedUtterance = {
+        "header": {k: v for k, v in row.items() if k not in ("words", "text")},
+        "text": text_ref,
+    }
     if "words" in row:
         parts: list[dict[str, Any]] = []
         for word in row["words"]:
@@ -235,7 +246,7 @@ def inserted_utterance(
 
 def list_delta(
     section: str, before: list[dict[str, Any]], after: list[dict[str, Any]]
-) -> dict[str, Any]:
+) -> ListDelta:
     keys_before = [match_key(section, row) for row in before]
     keys_after = [match_key(section, row) for row in after]
     left = 0
@@ -278,32 +289,34 @@ def list_delta(
                     if all_tracks or _timing_track_id(word) in inserted_tracks:
                         positions.setdefault(fingerprint(word), (ri, wi))
     text_budget = [2_000_000]
-    splices = []
-    updates = []
+    splices: list[SpliceOp] = []
+    updates: list[dict[str, Any]] = []
     for tag, i, j, x, y in codes:
         if tag == "equal":
             for a, b in zip(range(i, j), range(x, y), strict=True):
                 if before[a] != after[b]:
                     updates.append({"index": b, **row_update(section, before[a], after[b])})
         else:
+            inserted: list[Any] = (
+                [inserted_utterance(row, before, positions, text_budget) for row in after[x:y]]
+                if section == "utterances"
+                else after[x:y]
+            )
             splices.append(
                 {
                     "index": i,
                     "delete": j - i,
-                    "insert": [
-                        inserted_utterance(row, before, positions, text_budget)
-                        for row in after[x:y]
-                    ]
-                    if section == "utterances"
-                    else after[x:y],
+                    "insert": inserted,
                 }
             )
-    return {
+    delta: ListDelta = {
         "before_count": len(before),
         "splices": splices,
         "updates": updates,
-        **({"row_encoding": "predecessor-spans"} if section == "utterances" else {}),
     }
+    if section == "utterances":
+        delta["row_encoding"] = "predecessor-spans"
+    return delta
 
 
 def diff_projection(before: dict[str, Any], after: dict[str, Any]) -> list[dict[str, Any]]:

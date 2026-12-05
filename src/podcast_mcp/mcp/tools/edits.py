@@ -578,7 +578,7 @@ def propose_edits(
         project_path, "ProposeTighten", {"edit_mode": edit_mode, "intensity": intensity}
     )
     held, checked = _audit(project_path, [e["id"] for e in result["edits"]])
-    return to_json(with_audio_check(result, held, checked))
+    return to_json(with_audio_check(dict(result), held, checked))
 
 
 def apply_edits(project_path: str) -> str:

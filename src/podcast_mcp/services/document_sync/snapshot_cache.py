@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import OrderedDict
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from threading import RLock
@@ -42,13 +43,13 @@ class SnapshotCache:
         self._bytes = 0
         self._lock = RLock()
 
-    def get(self, key: SnapshotKey) -> dict[str, Any] | None:
+    def get(self, key: SnapshotKey) -> Mapping[str, Any] | None:
         with self._lock:
             encoded = self._data.get(key)
             if encoded is None:
                 return None
             self._data.move_to_end(key)
-        value: dict[str, Any] = json.loads(encoded)
+        value: Mapping[str, Any] = json.loads(encoded)
         return value
 
     def put(self, key: SnapshotKey, snapshot: dict[str, Any]) -> bool:

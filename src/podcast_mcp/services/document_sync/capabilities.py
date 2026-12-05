@@ -82,7 +82,7 @@ def authorize_document_command(
     )
 
 
-def stamp_guest_payload(command_type: str, payload: dict[str, Any]) -> dict[str, Any]:
+def stamp_guest_payload(command_type: str, payload: Mapping[str, Any]) -> Mapping[str, Any]:
     """The payload a share's command runs with: a listing value it sets is marked as the guest's."""
     if command_type == "SetFeedField":
         return {**payload, "by": "guest"}

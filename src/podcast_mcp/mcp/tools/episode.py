@@ -39,10 +39,12 @@ def track_add_empty_tool(
     label: str | None = None,
 ) -> dict:
     """Add an empty (silent placeholder) track to the project."""
-    return submit_host_command_result(
-        project_path,
-        "AddTrack",
-        {"track_id": track_id, "role": role, "speaker": speaker, "label": label},
+    return dict(
+        submit_host_command_result(
+            project_path,
+            "AddTrack",
+            {"track_id": track_id, "role": role, "speaker": speaker, "label": label},
+        )
     )
 
 
@@ -60,10 +62,12 @@ def track_set_meta_tool(
     speaker: str | None = None,
 ) -> dict:
     """Update a track's label, role, or speaker metadata."""
-    return submit_host_command_result(
-        project_path,
-        "SetTrackMeta",
-        {"track_id": track_id, "label": label, "role": role, "speaker": speaker},
+    return dict(
+        submit_host_command_result(
+            project_path,
+            "SetTrackMeta",
+            {"track_id": track_id, "label": label, "role": role, "speaker": speaker},
+        )
     )
 
 
@@ -73,10 +77,12 @@ def track_set_volume_tool(project_path: str, track_id: str, fader_db: float) -> 
     The mix plays the track at ``gain_db + fader_db``; the pipeline's balance
     step never changes the fader. Undoable; stales the premix until re-mixed.
     """
-    return submit_host_command_result(
-        project_path,
-        "SetTrackFader",
-        {"track_id": track_id, "fader_db": fader_db},
+    return dict(
+        submit_host_command_result(
+            project_path,
+            "SetTrackFader",
+            {"track_id": track_id, "fader_db": fader_db},
+        )
     )
 
 
@@ -87,28 +93,34 @@ def track_set_mute_tool(project_path: str, track_id: str, muted: bool) -> dict:
     next re-mix (Refresh). The track stays on the timeline: edits and analysis
     still cover it. Undoable. Solo is a per-listener GUI control, not saved.
     """
-    return submit_host_command_result(
-        project_path,
-        "SetTrackMute",
-        {"track_id": track_id, "muted": muted},
+    return dict(
+        submit_host_command_result(
+            project_path,
+            "SetTrackMute",
+            {"track_id": track_id, "muted": muted},
+        )
     )
 
 
 def track_remove_tool(project_path: str, track_id: str) -> dict:
     """Remove a track from the project."""
-    return submit_host_command_result(
-        project_path,
-        "RemoveTrack",
-        {"track_id": track_id},
+    return dict(
+        submit_host_command_result(
+            project_path,
+            "RemoveTrack",
+            {"track_id": track_id},
+        )
     )
 
 
 def track_reorder_tool(project_path: str, track_id: str, index: int) -> dict:
     """Move a track to a new position in the track order."""
-    return submit_host_command_result(
-        project_path,
-        "ReorderTrack",
-        {"track_id": track_id, "index": index},
+    return dict(
+        submit_host_command_result(
+            project_path,
+            "ReorderTrack",
+            {"track_id": track_id, "index": index},
+        )
     )
 
 

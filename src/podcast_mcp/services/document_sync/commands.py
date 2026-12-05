@@ -8,6 +8,12 @@ from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
 
 from podcast_mcp.models import CutIntent
+from podcast_mcp.services.document_sync.results import (
+    DocumentCommandRow,
+)
+from podcast_mcp.services.document_sync.results import (
+    DocumentCommandType as DocumentCommandType,
+)
 from podcast_mcp.services.session_sync import ClientRole
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -85,108 +91,6 @@ class Actor:
         return cls(kind="system", client_id=client_id, role="agent", author=author)
 
 
-DocumentCommandType = Literal[
-    "AddComment",
-    "UpdateComment",
-    "ResolveComment",
-    "DeleteComment",
-    "AddReply",
-    "SetActionDone",
-    "AddAction",
-    "UndoHistory",
-    "RedoHistory",
-    "GotoHistory",
-    "RecordHistory",
-    "ApproveEdits",
-    "RejectEdits",
-    "ApplySuggestedActions",
-    "UpdatePendingEdit",
-    "RestoreAppliedEdit",
-    "RestoreClipBleed",
-    "SetClipFade",
-    "SetClipsFade",
-    "SetClipGain",
-    "SetClipsGain",
-    "SetJoinFadeLimit",
-    "TrimClipEdge",
-    "RollClipJoin",
-    "SetJoinMode",
-    "SetClipJoin",
-    "ApplyFadeRecommendations",
-    "ApplyFadeRecommendationList",
-    "SetEffectBypass",
-    "AddEffect",
-    "ReconcileTranscript",
-    "SuppressBleed",
-    "SuppressLowAudibility",
-    "SetBleedAlignmentMode",
-    "RemoveEffect",
-    "ReplaceTranscriptMatches",
-    "CorrectTranscriptWord",
-    "ApplyTranscriptCleanup",
-    "VerifyTranscript",
-    "CorrectTranscriptPhrase",
-    "SetTranscriptWordSuppressed",
-    "SetTranscriptWordAutomatic",
-    "SetTranscriptWordsIgnored",
-    "SetTranscriptWordTiming",
-    "LabelSpeakerWindow",
-    "AddChapter",
-    "UpdateChapter",
-    "DeleteChapter",
-    "SetFeedField",
-    "ClearFeedField",
-    "AddSocialClip",
-    "ProposeSocialClips",
-    "ApproveSocialClips",
-    "RejectSocialClips",
-    "UpdateSocialClip",
-    "UpdateSocialClipDetails",
-    "DeleteSocialClip",
-    "SetEnvelope",
-    "ApplyDucking",
-    "EditSelectedRange",
-    "SuggestPendingEdit",
-    "StageTimeRangeCut",
-    "StageTextMatchCut",
-    "StageUtteranceCut",
-    "StageWordsCut",
-    "SplitAtTime",
-    "DeleteClip",
-    "DuplicateSegment",
-    "MoveSegment",
-    "InsertGap",
-    "InsertSegment",
-    "FillRoomTone",
-    "ExtractRoomToneBed",
-    "ClearExtractedRoomToneBed",
-    "ApplyAutoEdits",
-    "ProposeTighten",
-    "ApplyEditPlan",
-    "ShortenWordGaps",
-    "StripSilence",
-    "FadeJoins",
-    "CrossfadeJoins",
-    "MoveByText",
-    "MoveClips",
-    "PasteSegment",
-    "CutRange",
-    "RippleDeleteText",
-    "RenameProject",
-    "SetRecordSessionName",
-    "AcceptSessionSuggestion",
-    "SkipSessionSuggestion",
-    "SelectSessionTake",
-    "AddTrack",
-    "SetTrackMedia",
-    "SetTrackMeta",
-    "SetTrackFader",
-    "SetTrackMute",
-    "RemoveTrack",
-    "ReorderTrack",
-]
-
-
 @dataclass
 class DocumentCommand:
     type: DocumentCommandType
@@ -200,7 +104,7 @@ class DocumentCommand:
     causation_id: str | None = None
     expected_file: FileStampWire | Mapping[str, int] | None = None
 
-    def to_row(self) -> dict[str, Any]:
+    def to_row(self) -> DocumentCommandRow:
         return {
             "command_id": self.command_id,
             "client_id": self.client_id,

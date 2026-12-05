@@ -463,7 +463,7 @@ class WordKeyItem(BaseModel):
     word_index: int = Field(ge=0)
 
     @model_serializer(mode="wrap")
-    def _keep_source_id_absent(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+    def _keep_source_id_absent(self, handler: SerializerFunctionWrapHandler) -> Mapping[str, Any]:
         out = handler(self)
         if "source_id" not in self.model_fields_set:
             out.pop("source_id", None)
@@ -1081,7 +1081,7 @@ class EditPlanEntry(BaseModel):
     applied: bool = False
 
     @model_serializer(mode="wrap")
-    def _keep_only_set_keys(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+    def _keep_only_set_keys(self, handler: SerializerFunctionWrapHandler) -> Mapping[str, Any]:
         out = handler(self)
         return {key: value for key, value in out.items() if key in self.model_fields_set}
 
@@ -1848,7 +1848,7 @@ DocumentCommandBody = Annotated[
 DOCUMENT_COMMAND_ADAPTER: TypeAdapter[Any] = TypeAdapter(DocumentCommandBody)
 
 
-def document_command_json_schema() -> dict[str, Any]:
+def document_command_json_schema() -> Mapping[str, Any]:
     """JSON Schema for the discriminated document command body (MCP + check-in)."""
     return DOCUMENT_COMMAND_ADAPTER.json_schema()
 
@@ -1906,7 +1906,7 @@ PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
 }
 
 
-def validate_payload(command_type: str, payload: dict[str, Any] | None) -> dict[str, Any]:
+def validate_payload(command_type: str, payload: Mapping[str, Any] | None) -> Mapping[str, Any]:
     """Validate a payload dict for a known command type; return dumped dict."""
     model = PAYLOAD_MODELS.get(command_type)
     if model is None:
