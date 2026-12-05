@@ -17,9 +17,16 @@ from podcast_mcp.project.transcript_context import (
     VOCABULARY_MAX_ENTRIES,
     VOCABULARY_MAX_ENTRY_CHARS,
 )
-from podcast_mcp.services.document_sync import TranscriptReplacementOptions
+from podcast_mcp.services.document_sync import COMMENT_BODY_MAX, TranscriptReplacementOptions
 from podcast_mcp.services.pipeline import STEP_NAMES
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.plain_text import (
+    PlainText,
+    is_disallowed_plain_text_char,
+    require_plain_term,
+    require_plain_text,
+)
+from podcast_mcp.util.text import has_meaningful_text
 
 
 class GuestRequest(BaseModel):
@@ -53,29 +60,15 @@ GuestStepName = Annotated[
     Field(max_length=GUEST_STEP_NAME_MAX_CHARS, json_schema_extra={"enum": _ALL_GUEST_STEPS}),
 ]
 
-_BIDI_OVERRIDES = frozenset("\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
-
 
 def _plain_text(text: str) -> str:
-    """Refuse control characters and bidi overrides in guest free text.
-
-    A newline, return or tab is fine, and so are joiners (Persian, Indic, emoji text).
-    """
-    if any(
-        (unicodedata.category(c) == "Cc" and c not in "\n\r\t") or c in _BIDI_OVERRIDES
-        for c in text
-    ):
-        raise CodedValueError("text must not contain control characters", code="invalid_request")
-    return text
+    """Refuse control characters, bidi overrides, and invisible format characters."""
+    return require_plain_text(text)
 
 
 def _plain_term(term: str) -> str:
     """A vocabulary term or guest name is one line; the ends are trimmed, as the service does."""
-    term = term.strip()
-    _plain_text(term)
-    if any(c in "\n\r\u2028\u2029" for c in term):
-        raise CodedValueError("a term must be a single line", code="invalid_request")
-    return term
+    return require_plain_term(term)
 
 
 VocabularyEntry = Annotated[
@@ -167,7 +160,7 @@ class GuestRefineWaiveRequest(GuestRequest):
 class GuestReplacementPreviewRequest(GuestRequest, TranscriptReplacementOptions):
     """Preview a find-and-replace on the share's transcript; the search is shorter than the host's."""
 
-    search: str = Field(min_length=1, max_length=GUEST_SEARCH_MAX_CHARS)
+    search: PlainText = Field(min_length=1, max_length=GUEST_SEARCH_MAX_CHARS)
 
     @field_validator("search")
     @classmethod
@@ -184,7 +177,7 @@ class GuestWordTimingTarget(GuestRequest):
 
 
 class GuestExpectedTimingWord(GuestRequest):
-    text: str = Field(max_length=200)
+    text: PlainText = Field(max_length=200)
     start: float = Field(allow_inf_nan=False)
     end: float = Field(allow_inf_nan=False)
 
@@ -212,7 +205,11 @@ class GuestTranscriptExportRequest(GuestRequest):
 
 
 def _visible_speaker_name(name: str) -> str:
-    if not name.strip() or any(unicodedata.category(c).startswith("C") for c in name):
+    if (
+        not has_meaningful_text(name)
+        or any(is_disallowed_plain_text_char(c, allow_newlines=False) for c in name)
+        or any(unicodedata.category(c).startswith("C") and c not in "\u200c\u200d" for c in name)
+    ):
         raise CodedValueError(
             "a name needs visible text and no control characters", code="invalid_request"
         )
@@ -289,3 +286,31 @@ class ShareActionDoneRequest(GuestRequest):
 
     done: bool = True
     by: str = Field(default="guest", max_length=GUEST_ID_MAX_CHARS)
+
+
+_CLIENT_POST_ID_PATTERN = r"^[0-9a-f]{32}$"
+
+
+class ShareCommentRequest(GuestRequest):
+    timeline_spans: list[dict[str, float]] | None = Field(default=None, max_length=1000)
+    body: PlainText = Field(max_length=COMMENT_BODY_MAX)
+    author: str = Field(max_length=GUEST_ID_MAX_CHARS)
+    timeline_start: float
+    timeline_end: float | None = None
+    edit_decision_id: str | None = None
+    track_ids: list[str] | None = None
+    comment_id: str | None = Field(
+        default=None,
+        pattern=_CLIENT_POST_ID_PATTERN,
+        description="A repeat of this key returns the comment it already made.",
+    )
+
+
+class ShareReplyRequest(GuestRequest):
+    body: PlainText = Field(max_length=COMMENT_BODY_MAX)
+    author: str = Field(max_length=GUEST_ID_MAX_CHARS)
+    reply_id: str | None = Field(
+        default=None,
+        pattern=_CLIENT_POST_ID_PATTERN,
+        description="A repeat of this key returns the reply it already made.",
+    )

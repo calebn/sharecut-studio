@@ -6,8 +6,9 @@ route that has no row. The HTTP twins are the registry; the guest MCP tools are 
 ``scripts/export_docs_site_contract.py`` and ``tests/test_guest_project_mcp_tools.py`` joins them.
 Only starting work spends host CPU, so only starts need ``needs_guest_render``; status, events and
 cancel work with the flag off. The transcript routes start no job and need no flag; neither does
-moving a speaker lane span. The edit impact and social clip rows only read, and so do reading the exported
-files and downloading one.
+moving a speaker lane span. The edit impact and social clip rows and file/archive downloads only
+read; export listing, replacement preview, and word-timing context do host-heavy work in the
+``mutate`` bucket.
 """
 
 from __future__ import annotations
@@ -76,7 +77,7 @@ _ROUTES = (
         needs_guest_render=True,
     ),
     GuestRoute("export_status", "GET", "/api/review/{token}/daw/export/status", "read"),
-    GuestRoute("export_files", "GET", "/api/review/{token}/daw/export/files", "read"),
+    GuestRoute("export_files", "GET", "/api/review/{token}/daw/export/files", "mutate"),
     GuestRoute("export_file", "GET", "/api/review/{token}/daw/export/files/{file_id:path}", "read"),
     GuestRoute("export_archive", "GET", "/api/review/{token}/daw/export/archive", "read"),
     GuestRoute(
@@ -121,13 +122,13 @@ _ROUTES = (
         "transcript_replacement_preview",
         "POST",
         "/api/review/{token}/daw/transcript/replacement-preview",
-        "read",
+        "mutate",
     ),
     GuestRoute(
         "transcript_word_timing_context",
         "POST",
         "/api/review/{token}/daw/transcript/word-timing-context",
-        "read",
+        "mutate",
     ),
     GuestRoute("transcript_export", "POST", "/api/review/{token}/daw/transcript/export", "mutate"),
     GuestRoute(

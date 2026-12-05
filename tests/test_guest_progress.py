@@ -936,3 +936,109 @@ def test_progress_task_outside_a_guest_call_keeps_the_exception_text():
 
     fails = [e for e in rec.events if e.kind == "fail"]
     assert fails[-1].message == "Work failed: disk is full"
+
+
+def test_every_guest_mcp_tool_is_progress_classified():
+    import subprocess
+    import sys
+
+    from podcast_mcp.services.remote_mcp import TOOL_HANDLERS
+
+    root = Path(__file__).resolve().parents[1]
+    exemptions = {
+        row["id"]
+        for row in json.loads(
+            (root / "contracts" / "progress-exemptions.json").read_text(encoding="utf-8")
+        )["exemptions"]
+    }
+    rich = set(
+        json.loads((root / "contracts" / "progress-richness.json").read_text(encoding="utf-8"))[
+            "rich"
+        ]
+    )
+    assert set(TOOL_HANDLERS) - (exemptions | rich) == set()
+    proc = subprocess.run(
+        [sys.executable, str(root / "scripts" / "check_progress.py")],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0
+    assert "WARN: guest:" not in proc.stderr
+
+
+def test_guest_start_tools_and_transcript_export_emit_progress_phases(
+    minimal_project, sample_wav, monkeypatch
+):
+    from types import SimpleNamespace
+
+    from podcast_mcp.services.collaboration.guest_project_ops import (
+        guest_start_export,
+        guest_start_pipeline_run,
+        guest_start_speaker_split,
+    )
+    from podcast_mcp.services.collaboration.guest_transcript_ops import guest_export_transcript
+    from podcast_mcp.services.document.transcript import TranscriptExport
+    from podcast_mcp.services.jobs import Job
+    from podcast_mcp.util.progress import bind_progress
+
+    ws = _seed_premix(minimal_project, sample_wav)
+    fake_jobs = SimpleNamespace(
+        start=lambda *_a, **_k: Job(
+            id="j1", kind="pipeline", status="running", project_path=str(ws.path)
+        ),
+        start_export=lambda *_a, **_k: Job(
+            id="j1", kind="export", status="running", project_path=str(ws.path)
+        ),
+        start_split_speakers=lambda *_a, **_k: Job(
+            id="j1", kind="split_speakers", status="running", project_path=str(ws.path)
+        ),
+    )
+    monkeypatch.setattr(
+        "podcast_mcp.services.collaboration.guest_project_ops.ensure_whisper_cached_for_run",
+        lambda **_k: None,
+    )
+    monkeypatch.setattr(
+        "podcast_mcp.services.collaboration.guest_project_ops.ensure_word_aligner_for_run",
+        lambda *_a, **_k: None,
+    )
+    monkeypatch.setattr(
+        "podcast_mcp.services.document.TranscriptService.export",
+        lambda *_a, **_k: TranscriptExport("en", 1, 1.0, [], None, [], None),
+    )
+
+    def _phases_for(tool_id: str, fn) -> list[str | None]:
+        rec = progress_mod.RecordingProgress()
+        with bind_progress(rec), progress_task(tool_id, tool_id, reporter=rec):
+            fn()
+        return [e.phase for e in rec.events if e.kind == "message"]
+
+    assert _phases_for(
+        "guest_pipeline_run",
+        lambda: guest_start_pipeline_run(
+            fake_jobs,
+            ws,
+            from_step=None,
+            only_step=None,
+            skip_steps=None,
+            force_transcribe=False,
+            retime_words=False,
+        ),
+    ) == ["preflight", "queue"]
+    assert _phases_for(
+        "guest_export_start",
+        lambda: guest_start_export(fake_jobs, ws, "share:s1", None),
+    ) == ["queue"]
+    assert _phases_for(
+        "guest_speaker_split",
+        lambda: guest_start_speaker_split(
+            fake_jobs, ws, "share:s1", track_id="host", speaker_count=2, names=None, enrollment=None
+        ),
+    ) == ["preflight", "queue"]
+    assert _phases_for(
+        "guest_transcript_export",
+        lambda: guest_export_transcript(
+            ws, "share:s1", formats=("md",), dry_run=True, with_text=False
+        ),
+    ) == ["preview"]

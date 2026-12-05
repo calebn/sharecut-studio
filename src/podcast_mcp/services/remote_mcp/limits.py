@@ -38,6 +38,8 @@ _MUTATE_TOOLS: frozenset[str] = frozenset(
         "guest_transcript_vocabulary_put",
         "guest_transcript_refine_done",
         "guest_transcript_refine_waive",
+        "guest_transcript_replacement_preview",
+        "guest_transcript_word_timing_context",
         "guest_transcript_export",
     }
 )

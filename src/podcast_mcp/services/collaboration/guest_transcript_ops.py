@@ -32,6 +32,7 @@ from podcast_mcp.services.media import (
     VocabularyConflictError,
 )
 from podcast_mcp.util.coded_error import CodedError
+from podcast_mcp.util.progress import resolve_progress_task
 
 log = logging.getLogger(__name__)
 
@@ -185,7 +186,14 @@ def guest_export_transcript(
     if writes and not EXPORT_SLOTS.acquire(blocking=False):
         raise guest_refusal(503, "export_busy")
     try:
-        result = TranscriptService(ws).export(formats, dry_run=dry_run, with_text=with_text)
+        with resolve_progress_task(
+            "guest_transcript_export", "Exporting transcript", prefer_parent=True
+        ) as task:
+            task.set_phase(
+                "write" if writes else "preview",
+                "Writing transcript files…" if writes else "Previewing transcript export…",
+            )
+            result = TranscriptService(ws).export(formats, dry_run=dry_run, with_text=with_text)
     except ExportBusyError as exc:
         raise guest_refusal(503, "export_busy") from exc
     except TranscriptEmptyError as exc:

@@ -75,6 +75,7 @@ from podcast_mcp.util.coded_error import (
     CodedPermissionError,
 )
 from podcast_mcp.util.guest_render import require_guest_render
+from podcast_mcp.util.plain_text import PlainText, require_plain_text
 from podcast_mcp.util.progress import install_guest_tool_progress
 from podcast_mcp.util.text import normalize_text
 from podcast_mcp.util.tool_refusal import guest_failure_detail
@@ -183,7 +184,7 @@ def search_guest_transcript(
     and keep only guest fields, so a struck word neither matches nor comes back (#3798).
     ``utterance_index`` is the row's place in that view.
     """
-    q = normalize_text(query)
+    q = normalize_text(require_plain_text(query))
     rows = transcript.get("utterances") if isinstance(transcript, Mapping) else None
     if not q or not isinstance(rows, list):
         return []
@@ -199,7 +200,7 @@ def search_guest_transcript(
     return hits
 
 
-def guest_search_transcript(query: str, limit: int = 20) -> list[dict[str, Any]]:
+def guest_search_transcript(query: PlainText, limit: int = 20) -> list[dict[str, Any]]:
     """Search the guest's transcript text (struck words left out; no host fields)."""
     _require_tool("guest_search_transcript")
     ctx = get_remote_mcp_context()
@@ -310,7 +311,7 @@ def guest_upload_media(
 
 
 def guest_add_comment(
-    body: str,
+    body: PlainText,
     author: str,
     timeline_start: float,
     timeline_end: float | None = None,
@@ -333,7 +334,7 @@ def guest_add_comment(
 
 
 def guest_add_reply(
-    comment_id: str, body: str, author: str, reply_id: str | None = None
+    comment_id: str, body: PlainText, author: str, reply_id: str | None = None
 ) -> dict[str, Any]:
     _require_tool("guest_add_reply")
     ctx = get_remote_mcp_context()
@@ -910,7 +911,7 @@ def _arguments_model(handler: Callable[..., Any]) -> type[BaseModel] | None:
     if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params):
         return None
     models = {model.__name__: model for model in _request_models().values()}
-    hints = typing.get_type_hints(handler, localns=models)
+    hints = typing.get_type_hints(handler, localns=models, include_extras=True)
     fields: dict[str, Any] = {
         p.name: (hints.get(p.name, Any), ... if p.default is inspect.Parameter.empty else p.default)
         for p in params

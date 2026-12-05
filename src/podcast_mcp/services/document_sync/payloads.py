@@ -61,6 +61,7 @@ from podcast_mcp.services.document_sync.errors import (
     coded_payload_error as coded_payload_error,
 )
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.plain_text import PlainText, require_plain_text
 from podcast_mcp.util.text import has_meaningful_text
 
 JoinInMode = Literal["fade", "crossfade", "cut"]
@@ -108,7 +109,7 @@ class PasteExtract(BaseModel):
 
 class AddCommentPayload(BaseModel):
     timeline_spans: list[RangeInterval] | None = Field(default=None, max_length=1000)
-    body: str = Field(max_length=COMMENT_BODY_MAX)
+    body: PlainText = Field(max_length=COMMENT_BODY_MAX)
     author: str
     timeline_start: float
     timeline_end: float | None = None
@@ -137,7 +138,7 @@ class DeleteCommentPayload(BaseModel):
 
 class AddReplyPayload(BaseModel):
     comment_id: str
-    body: str = Field(max_length=COMMENT_BODY_MAX)
+    body: PlainText = Field(max_length=COMMENT_BODY_MAX)
     author: str
 
 
@@ -510,8 +511,8 @@ _EXPECTED_TEXT_DESCRIPTION = (
 
 
 class TranscriptReplacementOptions(BaseModel):
-    search: str = Field(min_length=1, max_length=500)
-    replacement: str = Field(min_length=1, max_length=500)
+    search: PlainText = Field(min_length=1, max_length=500)
+    replacement: PlainText = Field(min_length=1, max_length=500)
     match_case: bool = False
 
 
@@ -567,7 +568,7 @@ class CorrectTranscriptWordPayload(BaseModel):
         min_length=1,
         description="Correction text containing at least one visible character.",
     )
-    expected_text: str | None = Field(
+    expected_text: PlainText | None = Field(
         default=None,
         description=_EXPECTED_TEXT_DESCRIPTION,
     )
@@ -577,7 +578,7 @@ class CorrectTranscriptWordPayload(BaseModel):
     def _text_contains_visible_content(cls, value: str) -> str:
         if not has_meaningful_text(value):
             raise ValueError("correction text must not be empty")
-        return value
+        return require_plain_text(value)
 
 
 class CorrectTranscriptPhrasePayload(BaseModel):

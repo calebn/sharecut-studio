@@ -94,6 +94,8 @@ def test_classify_mcp_and_review():
     assert classify_mcp_rpc("tools/call", "guest_pending_preview") == "mutate"
     assert classify_mcp_rpc("tools/call", "guest_audition_context") == "mutate"
     assert classify_mcp_rpc("tools/call", "guest_upload_media") == "mutate"
+    assert classify_mcp_rpc("tools/call", "guest_transcript_replacement_preview") == "mutate"
+    assert classify_mcp_rpc("tools/call", "guest_transcript_word_timing_context") == "mutate"
     assert classify_review_request("GET", "/api/review/t/daw/meta") == "read"
     assert classify_review_request("POST", "/api/review/t/comments") == "mutate"
     assert classify_review_request("GET", "/api/review/t/audio") == "audio"
@@ -564,3 +566,88 @@ async def test_the_mcp_bridge_answers_a_throttled_rpc_with_429_json_rpc_and_retr
             "data": _DENIED_BODY,
         },
     }
+
+
+def test_host_heavy_transcript_and_export_listing_share_mutate_bucket(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    from pathlib import Path
+
+    from fastapi.testclient import TestClient
+
+    from podcast_mcp.gui.server import create_app
+    from podcast_mcp.models import load_project, save_project
+    from podcast_mcp.services.app import ProjectWorkspace
+    from podcast_mcp.services.collaboration.guest_routes import GUEST_OWNER_ROUTES
+    from podcast_mcp.services.collaboration.review import ReviewService
+    from podcast_mcp.services.collaboration.share import ShareService
+    from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
+
+    assert GUEST_OWNER_ROUTES["export_files"].rate_kind == "mutate"
+    assert GUEST_OWNER_ROUTES["transcript_replacement_preview"].rate_kind == "mutate"
+    assert GUEST_OWNER_ROUTES["transcript_word_timing_context"].rate_kind == "mutate"
+    assert classify_mcp_rpc("tools/call", "guest_transcript_replacement_preview") == "mutate"
+    assert classify_mcp_rpc("tools/call", "guest_transcript_word_timing_context") == "mutate"
+
+    monkeypatch.setenv("PODCAST_RATE_LIMIT", "1")
+    monkeypatch.setenv("PODCAST_RATE_LIMIT_MUTATE_RPM", "60")
+    monkeypatch.setenv("PODCAST_RATE_LIMIT_MUTATE_BURST", "1")
+    monkeypatch.setenv("PODCAST_RATE_LIMIT_READ_RPM", "10000")
+    monkeypatch.setenv("PODCAST_RATE_LIMIT_READ_BURST", "100")
+
+    proj = load_project(minimal_project)
+    art = Path(proj.workspace_dir) / "artifacts"
+    art.mkdir(parents=True, exist_ok=True)
+    (art / "premix.wav").write_bytes(sample_wav.read_bytes())
+    save_project(proj, minimal_project)
+    ws = ProjectWorkspace.open(minimal_project)
+    ver = ReviewService(ws).publish(label="rl-parity")
+    token = ShareService(ws).create(
+        review_version_id=ver["id"],
+        capabilities=capabilities_for_role("editor", with_mcp=True),
+    )["token"]
+    client = TestClient(create_app())
+
+    for method, suffix, body in (
+        ("GET", "/daw/export/files", None),
+        ("POST", "/daw/transcript/replacement-preview", {"search": "a", "replacement": "b"}),
+        (
+            "POST",
+            "/daw/transcript/word-timing-context",
+            {
+                "target": {"track_id": "host", "source_id": None, "word_index": 0},
+                "expected_word": {"text": "a", "start": 0.0, "end": 1.0},
+            },
+        ),
+    ):
+        reset_host_limiters_for_tests(clock=lambda: 0.0)
+        first = client.request(method, f"/api/review/{token}{suffix}", json=body)
+        assert first.status_code != 429
+        second = client.request(method, f"/api/review/{token}{suffix}", json=body)
+        assert second.status_code == 429
+        assert second.json()["detail"]["bucket"] == "mutate"
+
+    for tool, args in (
+        ("guest_transcript_replacement_preview", {"search": "a", "replacement": "b"}),
+        (
+            "guest_transcript_word_timing_context",
+            {
+                "target": {"track_id": "host", "source_id": None, "word_index": 0},
+                "expected_word": {"text": "a", "start": 0.0, "end": 1.0},
+            },
+        ),
+    ):
+        reset_host_limiters_for_tests(clock=lambda: 0.0)
+        rpc = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": tool, "arguments": args},
+        }
+        first = client.post(f"/mcp/{token}/mcp", json=rpc)
+        assert first.status_code == 200
+        rpc["id"] = 2
+        second = client.post(f"/mcp/{token}/mcp", json=rpc)
+        assert second.status_code == 429
+        assert second.json()["error"]["data"]["bucket"] == "mutate"
+    reset_host_limiters_for_tests()

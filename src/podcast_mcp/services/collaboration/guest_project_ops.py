@@ -35,6 +35,7 @@ from podcast_mcp.services.pipeline import (
 )
 from podcast_mcp.util.coded_error import CodedError, CodedValueError, guest_message_for_code
 from podcast_mcp.util.model_missing import ModelMissing
+from podcast_mcp.util.progress import resolve_progress_task
 
 log = logging.getLogger(__name__)
 
@@ -109,50 +110,55 @@ def guest_start_pipeline_run(
     force_transcribe: bool,
     retime_words: bool,
 ) -> dict[str, Any]:
-    try:
-        check_steps(from_step, only_step, skip_steps)
-    except CodedValueError as exc:
-        raise guest_refusal(400, exc.code) from exc
-    if {from_step, only_step} & GUEST_BLOCKED_STEPS:
-        raise guest_refusal(400, "pipeline_step_not_shared")
-    working = config_store().get(ws.path, stage=False)
-    if not working.unattended:
-        raise guest_refusal(409, "pipeline_attended")
-    skip_steps = resolve_skip_steps(skip_steps, working.enabled_steps)
-    skip_steps = [*(skip_steps or []), *sorted(GUEST_BLOCKED_STEPS - set(skip_steps or []))]
-    try:
-        run_config = transcribe_run_config(
-            working.config,
-            force=force_transcribe,
-            overwrite_edited=False,
-            retime_words=retime_words,
-        )
-    except ValueError as exc:
-        log.info("guest pipeline run refused: invalid pipeline config", exc_info=exc)
-        code = exc.code if isinstance(exc, CodedError) else "pipeline_config_invalid"
-        raise guest_refusal(400, code) from exc
-    try:
-        ensure_whisper_cached_for_run(
-            config=run_config,
+    with resolve_progress_task(
+        "guest_pipeline_run", "Starting pipeline", prefer_parent=True
+    ) as task:
+        task.set_phase("preflight", "Checking pipeline steps and models…")
+        try:
+            check_steps(from_step, only_step, skip_steps)
+        except CodedValueError as exc:
+            raise guest_refusal(400, exc.code) from exc
+        if {from_step, only_step} & GUEST_BLOCKED_STEPS:
+            raise guest_refusal(400, "pipeline_step_not_shared")
+        working = config_store().get(ws.path, stage=False)
+        if not working.unattended:
+            raise guest_refusal(409, "pipeline_attended")
+        skip_steps = resolve_skip_steps(skip_steps, working.enabled_steps)
+        skip_steps = [*(skip_steps or []), *sorted(GUEST_BLOCKED_STEPS - set(skip_steps or []))]
+        try:
+            run_config = transcribe_run_config(
+                working.config,
+                force=force_transcribe,
+                overwrite_edited=False,
+                retime_words=retime_words,
+            )
+        except ValueError as exc:
+            log.info("guest pipeline run refused: invalid pipeline config", exc_info=exc)
+            code = exc.code if isinstance(exc, CodedError) else "pipeline_config_invalid"
+            raise guest_refusal(400, code) from exc
+        try:
+            ensure_whisper_cached_for_run(
+                config=run_config,
+                from_step=from_step,
+                only_step=only_step,
+                skip_steps=skip_steps,
+                memoize=True,  # early 409 only; PipelineService.run re-hashes before its checkpoint
+            )
+            ensure_word_aligner_for_run(
+                run_config, from_step=from_step, only_step=only_step, skip_steps=skip_steps
+            )
+        except WordAlignerMissingError as exc:
+            log.info("guest pipeline run refused: word aligner unusable", exc_info=exc)
+            raise guest_refusal(409, "model_needed") from exc
+        task.set_phase("queue", "Starting pipeline job…")
+        job = jobs.start(
+            ws.path,
             from_step=from_step,
             only_step=only_step,
             skip_steps=skip_steps,
-            memoize=True,  # early 409 only; PipelineService.run re-hashes before its checkpoint
+            unattended=True,
+            config=run_config,
         )
-        ensure_word_aligner_for_run(
-            run_config, from_step=from_step, only_step=only_step, skip_steps=skip_steps
-        )
-    except WordAlignerMissingError as exc:
-        log.info("guest pipeline run refused: word aligner unusable", exc_info=exc)
-        raise guest_refusal(409, "model_needed") from exc
-    job = jobs.start(
-        ws.path,
-        from_step=from_step,
-        only_step=only_step,
-        skip_steps=skip_steps,
-        unattended=True,
-        config=run_config,
-    )
     projected = guest_job_view(job, ws.path, GUEST_PIPELINE_KINDS)
     if projected is None:
         raise GuestRefusal(500, "Pipeline job unavailable", code="pipeline_job_unavailable")
@@ -163,7 +169,9 @@ def guest_start_export(
     jobs: JobManager, ws: ProjectWorkspace, who: str, formats: Sequence[str] | None
 ) -> dict[str, Any]:
     specs = None if formats is None else [dict(GUEST_EXPORT_FORMATS[f]) for f in formats]
-    job = jobs.start_export(ws.path, formats=specs, wait_for_rebuild=False)
+    with resolve_progress_task("guest_export_start", "Starting export", prefer_parent=True) as task:
+        task.set_phase("queue", "Starting export job…")
+        job = jobs.start_export(ws.path, formats=specs, wait_for_rebuild=False)
     log.info("guest export started by=%s job=%s", who, job.id)
     return {"job": guest_job_projection(job)}
 
@@ -187,20 +195,25 @@ def guest_start_speaker_split(
     names: list[str] | None,
     enrollment: dict[str, list[tuple[float, float]]] | None,
 ) -> dict[str, Any]:
-    if _past_the_end(ws, track_id, enrollment):
-        raise guest_refusal(400, "enrollment_past_end")
-    try:
-        job = jobs.start_split_speakers(
-            ws.path,
-            track_id=track_id,
-            speaker_count=speaker_count,
-            names=names,
-            enrollment=enrollment,
-        )
-    except ModelMissing:
-        raise
-    except CodedValueError as exc:
-        raise guest_refusal(SPLIT_REFUSAL_STATUS.get(exc.code, 400), exc.code) from exc
+    with resolve_progress_task(
+        "guest_speaker_split", "Starting speaker split", prefer_parent=True
+    ) as task:
+        task.set_phase("preflight", "Checking speaker split track and samples…")
+        if _past_the_end(ws, track_id, enrollment):
+            raise guest_refusal(400, "enrollment_past_end")
+        task.set_phase("queue", "Starting speaker split job…")
+        try:
+            job = jobs.start_split_speakers(
+                ws.path,
+                track_id=track_id,
+                speaker_count=speaker_count,
+                names=names,
+                enrollment=enrollment,
+            )
+        except ModelMissing:
+            raise
+        except CodedValueError as exc:
+            raise guest_refusal(SPLIT_REFUSAL_STATUS.get(exc.code, 400), exc.code) from exc
     log.info("guest speaker split started by=%s job=%s", who, job.id)
     return {"job": guest_job_projection(job)}
 
