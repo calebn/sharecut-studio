@@ -1137,3 +1137,69 @@ describe("PrepareView: audio added after a run", () => {
     ).toHaveClass("primary");
   });
 });
+
+describe("advisory recording checks", () => {
+  it.each([360, 1440])(
+    "keeps progress and pause reachable at %i px without gating handoff",
+    async (width) => {
+      atWidth(width);
+      const onPause = vi.fn();
+      const view = props({
+        ...DONE,
+        profilePreparation: {
+          phase: "running",
+          checked: 1,
+          total: 4,
+          unavailable: 0,
+          onPause,
+          onResume: vi.fn(),
+          onRetry: vi.fn(),
+        },
+      });
+      render(<PrepareView {...view} />);
+      const bar = screen.getByRole("progressbar", {
+        name: "Checking recordings for edits",
+      });
+      expect(bar).toHaveAttribute("aria-valuenow", "25");
+      await userEvent.click(
+        screen.getByRole("button", { name: "Pause recording checks" }),
+      );
+      expect(onPause).toHaveBeenCalledOnce();
+      expect(
+        screen.getByRole("button", { name: view.handoff.label }),
+      ).not.toBeDisabled();
+    },
+  );
+
+  it("shows incomplete checks with a retry rather than a successful progress bar", async () => {
+    const onRetry = vi.fn();
+    render(
+      <PrepareView
+        {...props({
+          ...DONE,
+          profilePreparation: {
+            phase: "retry",
+            checked: 1,
+            total: 2,
+            unavailable: 1,
+            onPause: vi.fn(),
+            onResume: vi.fn(),
+            onRetry,
+          },
+        })}
+      />,
+    );
+    expect(
+      screen.getByText(/1 of 2 checks complete.*1 could not finish/),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("progressbar", {
+        name: "Checking recordings for edits",
+      }),
+    ).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Retry recording checks" }),
+    );
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
+});

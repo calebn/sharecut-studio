@@ -29,7 +29,7 @@ flowchart TB
   SEL[Selection] --> BS[Bottom sheet: inspector]
 ```
 
-A new project's Prepare offers one filled Prepare audio button, with the Edit hand-off secondary until the work is done. Add a recording beside existing transcripts and Prepare previews the work under **Getting ready** before you choose **Process new audio**. When the run keeps a stored recording transcript, Getting ready shows how many it kept, for example “Reused 3 of 4 transcripts.”
+A new project's Prepare offers one filled Prepare audio button, with the Edit hand-off secondary until the work is done. Add a recording beside existing transcripts and Prepare previews the work under **Getting ready** before you choose **Process new audio**. When the run keeps a stored recording transcript, Getting ready shows how many it kept, for example “Reused 3 of 4 transcripts.” The separate **Checking recordings for edits** row reports optional background checks, allows Pause after the current check, Resume when idle, and Retry for checks that could not finish. It never blocks the next stage.
 
 At Deliver widths of 18 rem and under, each chapter keeps its time and title on separate full-width lines, with Play from and Remove below, side by side when there is room. The time, title, and action controls keep at least a 44 px touch target.
 

@@ -21,7 +21,7 @@ vi.mock("../api/documentTransport", async (importOriginal) => ({
 
 function useWarm(enabled: boolean, keeperBusy: boolean) {
   const recordingBusy = useRecordHostStore(isHostRecordBusy);
-  useLevelProfileWarm(
+  return useLevelProfileWarm(
     enabled,
     keeperBusy || recordingBusy,
     isHostRecordBusyNow,
@@ -170,6 +170,104 @@ describe("useLevelProfileWarm", () => {
     expect(units().map((unit) => unit.sample_rate)).toEqual([
       16000, 16000, 8000,
     ]);
+  });
+
+  it("pauses after an active check and resumes only at an idle boundary", async () => {
+    let complete!: (response: Response) => void;
+    fetchWarm.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          complete = resolve;
+        }),
+    );
+    const { result } = renderHook(() => useWarm(true, false));
+    expect(result.current).toMatchObject({
+      phase: "waiting",
+      checked: 0,
+      total: 2,
+    });
+    await idle();
+    expect(result.current).toMatchObject({ phase: "running", checked: 0 });
+    act(() => result.current?.onPause());
+    expect(result.current?.phase).toBe("pausing");
+    await act(async () => complete(reply()));
+    expect(result.current).toMatchObject({ phase: "paused", checked: 1 });
+    await idle();
+    expect(fetchWarm).toHaveBeenCalledTimes(1);
+    act(() => useDawStore.setState({ isPlaying: true }));
+    act(() => result.current?.onResume());
+    expect(result.current?.phase).toBe("activity");
+    await idle();
+    expect(fetchWarm).toHaveBeenCalledTimes(1);
+    act(() => useDawStore.setState({ isPlaying: false }));
+    await idle();
+    expect(fetchWarm).toHaveBeenCalledTimes(2);
+    expect(result.current).toBeNull();
+  });
+
+  it("keeps pause for media changes and resets it for another project", async () => {
+    const { result } = renderHook(() => useWarm(true, false));
+    act(() => result.current?.onPause());
+    act(() => open(path, "changed"));
+    await idle();
+    expect(result.current).toMatchObject({ phase: "paused", checked: 0 });
+    expect(fetchWarm).not.toHaveBeenCalled();
+    act(() => open("/tmp/other.sharecut"));
+    expect(result.current?.phase).toBe("waiting");
+    await idle();
+    expect(result.current?.checked).toBe(1);
+  });
+
+  it("does not count unavailable or exhausted deferred work as prepared; retries only incomplete work", async () => {
+    fetchWarm
+      .mockResolvedValueOnce(reply("ready"))
+      .mockResolvedValueOnce(reply("unavailable"));
+    const { result } = renderHook(() => useWarm(true, false));
+    await idle();
+    await idle();
+    expect(result.current).toMatchObject({
+      phase: "retry",
+      checked: 1,
+      total: 2,
+      unavailable: 1,
+    });
+    fetchWarm
+      .mockResolvedValueOnce(reply("deferred"))
+      .mockResolvedValueOnce(reply("deferred"))
+      .mockResolvedValueOnce(reply("deferred"));
+    act(() => result.current?.onRetry());
+    await idle();
+    await act(() => vi.advanceTimersByTimeAsync(PROFILE_WARM_RETRY_MS));
+    await act(() => vi.advanceTimersByTimeAsync(PROFILE_WARM_RETRY_MS));
+    expect(result.current).toMatchObject({
+      phase: "retry",
+      checked: 1,
+      unavailable: 1,
+    });
+    act(() => result.current?.onRetry());
+    await idle();
+    expect(result.current).toBeNull();
+    expect(units().map((unit) => unit.sample_rate)).toEqual([
+      16000, 8000, 8000, 8000, 8000, 8000,
+    ]);
+  });
+
+  it("does not credit an old request when the project changed", async () => {
+    let complete!: (response: Response) => void;
+    fetchWarm.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          complete = resolve;
+        }),
+    );
+    const { result } = renderHook(() => useWarm(true, false));
+    await idle();
+    act(() => open("/tmp/other.sharecut"));
+    act(() => result.current?.onPause());
+    await act(async () => complete(reply()));
+    expect(result.current).toMatchObject({ phase: "paused", checked: 0 });
+    await idle();
+    expect(fetchWarm).toHaveBeenCalledTimes(1);
   });
 
   it("does not work for a guest or disabled host", async () => {

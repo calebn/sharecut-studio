@@ -12,7 +12,7 @@ import { useDocumentTitle } from "./hooks/useDocumentTitle";
 import { useFrozenReviewSync } from "./hooks/useFrozenReviewSync";
 import { useGuestSyncAndProjectPoll } from "./hooks/useGuestSyncAndProjectPoll";
 import { useHostSync } from "./hooks/useHostSync";
-import { useLevelProfileWarm } from "./hooks/useLevelProfileWarm";
+import { ProfilePreparationProvider } from "./hooks/useLevelProfileWarm";
 import { usePendingMixWarm } from "./hooks/usePendingMixWarm";
 import { usePipelineJob } from "./hooks/usePipelineJob";
 import { usePointerType } from "./hooks/usePointerType";
@@ -218,11 +218,6 @@ export function DawApp({ guestShare = false }: { guestShare?: boolean }) {
     !guestShare && !isShareProjectKey(projectPath),
   );
   const hostRecordBusy = useRecordHostStore(isHostRecordBusy);
-  useLevelProfileWarm(
-    syncEnabled && hasProject,
-    hostRecordBusy || hostKeeper.recordingLocally || hostKeeper.finalizing,
-    isHostRecordBusyNow,
-  );
   useHostRecordRecovery(projectPath, syncEnabled && hasProject);
   const hostStartPending = useRecordHostStore((s) => s.startPending);
   useDesktopCloseGuard(
@@ -300,21 +295,31 @@ export function DawApp({ guestShare = false }: { guestShare?: boolean }) {
               {engines}
               <div data-daw-app-chrome>
                 <EditorCutTotalProvider>
-                  <StageFrame guestShare={guestShare} sheets={EDIT_SHEETS}>
-                    {(viewAnchor) => (
-                      <>
-                        <StageHost
-                          viewAnchor={viewAnchor}
-                          guestShare={guestShare}
-                          loadFailure={loadFailure}
-                          onRetryLoad={() => {
-                            retryBootstrap();
-                            requestSavedCopyReopen();
-                          }}
-                        />
-                      </>
-                    )}
-                  </StageFrame>
+                  <ProfilePreparationProvider
+                    enabled={syncEnabled && hasProject}
+                    recordingBusy={
+                      hostRecordBusy ||
+                      hostKeeper.recordingLocally ||
+                      hostKeeper.finalizing
+                    }
+                    recordBusyNow={isHostRecordBusyNow}
+                  >
+                    <StageFrame guestShare={guestShare} sheets={EDIT_SHEETS}>
+                      {(viewAnchor) => (
+                        <>
+                          <StageHost
+                            viewAnchor={viewAnchor}
+                            guestShare={guestShare}
+                            loadFailure={loadFailure}
+                            onRetryLoad={() => {
+                              retryBootstrap();
+                              requestSavedCopyReopen();
+                            }}
+                          />
+                        </>
+                      )}
+                    </StageFrame>
+                  </ProfilePreparationProvider>
                 </EditorCutTotalProvider>
               </div>
               <CommandPalette />
