@@ -49,6 +49,7 @@ Each thing is declared once. A second map from the same key is a bug.
 | --- | --- | --- |
 | Command (`id`, `label`, `shortLabel`, `variants`, `category`, `when`, `paletteRunnable`, `breaksFollow`) | `gui/web/src/commands/catalog.ts` (`COMMANDS`), types in `commands/types.ts`, predicates in `commands/context.ts`, names read through `commands/labels.ts` | `commands/governance.test.ts`, `commands/labelParity.test.ts` |
 | Shortcut | `gui/web/src/keymap/registry.ts` (`KEYMAP_COMMANDS`, and `SHARED_KEY_ORDER` for a key more than one row binds); the only window `keydown` listener is `keymap/listener.ts` | `commands/governance.test.ts` (second listener fails), `keymap/sharedKeys.test.ts`, `make cheatsheet-check` |
+| Touch target chooser lift feedback | `timeline/TimelineChooser.tsx` owns the remaining open and focus state, `stages/edit/TargetChooser.tsx` owns the caption, and `announceStatus` speaks the hint once per open | `timeline/TimelineChooser.test.tsx`, `stages/edit/TargetChooser.test.tsx`, `e2e/touch-chooser.spec.ts` |
 | Touch hit kind and gesture | `gui/web/src/timeline/inputContract.ts` (`HIT_KINDS`, `TOUCH_GESTURES`), routing in `timeline/hitRouting*.ts`, thresholds in `hooks/gestureConstants.ts` | `timeline/gestureGovernance.test.ts`, `inputContract.conformance.test.ts`, `inputContract.manifest.test.ts` |
 | Edit marker kind (join, pending and applied: type, label, mode options and the join label with its length). A new type adds its `EDIT_MARKERS` row (the `satisfies Record<EditMarkerKind, ...>` makes a missing row a type error) and a `--color-mark-<type>` token in each theme block, plus the CSS rule of each surface that draws it (`.sys-seam-diamond`; `.pending-overlay.<variant>`; `.applied-tick--<variant>`). These are hand-wired, so a missed one is caught by review: a new `EditType` member; for a pending type, its `PENDING_KIND_OF_TYPE` entry (without it the type draws as a cut); for a join type, `joinKind`; for an applied tick, `appliedKind` | `gui/web/src/utils/editMarkerRegistry.ts` (`EDIT_MARKERS`) | `utils/editMarkerRegistry.test.ts`, `edit/joinRender.test.ts` |
 | Selection kind and its surface | `gui/web/src/inspector/selectionSurface.tsx` (`SelectionKind`, `SELECTION_SURFACES` with `body`, `screens`, `related` and `more`) | `selectionSurface` tests, `stage/edit/useInspectorOpen.test.tsx` |
@@ -143,7 +144,11 @@ queue still decides it through `rejectEdits`, which keeps the audio).
    say why it is off does not ship.
 3. A target picked by touch is **armed** first (the long press), then acted on.
    The armed state is announced (`timeline/touchGrammar.ts` `announceArmed`)
-   and cleared when the gesture ends or the surface changes.
+   and cleared when the gesture ends or the surface changes. When overlapping
+   targets open the chooser, a lift without a pick leaves it open with the
+   caption "Tap an item, or tap away", announced once. An active chip takes
+   the caption; keyboard focus movement retires the hint for that open. Tap
+   away or Escape cancels without a selection change.
 4. Mouse acts on press. That is the current desktop grammar and a decision in
    `docs/touch-editor-decisions.md` must say so before any change to it.
 
@@ -543,6 +548,9 @@ not apply is answered "n/a" with the reason in the PR.
       and on the keyboard.
 - [ ] If it mutates, it goes through the document command path and
       `announceStatus` with `undo`.
+- [ ] A touch chooser that remains open after a lift names its next action
+      without implying a picked item, speaks it once, and retains tap-away
+      and keyboard cancellation.
 - [ ] Its feedback clears with its surface. Its error copy names the next
       step and contains no internals.
 - [ ] A caller-owned job result reserves ownership before start, binds only the
@@ -629,7 +637,7 @@ consistency epic tracks them.
 | --- | --- |
 | Opening after Settings Move | After a confirmed move, the old page shows the destination and Open episode instead of a busy state. It keeps edits on that page blocked until the episode opens. |
 | Result ownership and coincident feedback | Export, in Deliver and in place, retains original start blockers, bind the returned ID, and keep bound unverified outcomes through abort or follower failure until reset. One shell transaction joins fresh chip copy and ready outcomes. Receipt failure is live-only; verified fragments alone enter the toast. Unclaimed outcomes keep their observed copy. |
-| Menus: one primitive, context menus from one descriptor | `stages/edit/CreateMenu.tsx` (hosted by `timeline/TimelineCreateMenu.tsx`) and `stages/edit/TargetChooser.tsx` (hosted by `timeline/TimelineChooser.tsx`) hand-roll `role="menu"` (in the top layer). The create menu now opens on right click and on the Menu key or Shift+F10 over a focused target (`hitRouting.ts` `openCreate`, #1793); marker buttons are focusable, while a keyboard user without a focused target reaches the create actions through the palette and keys. |
+| Menus: one primitive, context menus from one descriptor | `stages/edit/CreateMenu.tsx` (hosted by `timeline/TimelineCreateMenu.tsx`) and `stages/edit/TargetChooser.tsx` (hosted by `timeline/TimelineChooser.tsx`) hand-roll `role="menu"` (in the top layer). The create menu now opens on right click and on the Menu key or Shift+F10 over a focused target (`hitRouting.ts` `openCreate`, #1793); marker buttons are focusable, while a keyboard user without a focused target reaches the create actions through the palette and keys. The touch chooser retains its open state on a lift with no pick and gives the next-action caption through the shared feedback channel (#4947 F10); the menu primitive gap remains. |
 | A selection that scrolls away keeps its bar | A multi-selected clip answers to the first of its clips that is drawn. The floating bar's Show control has no key (the command is `view.revealSelection`, palette only, by the `view.followPlayhead` precedent), and MCP and CLI have no twin because the command only moves the local view and, on the phone, seeks the local playhead. |
 | Confirms: one primitive | The model download is a Model need row (`stages/prepare/ReadyList.tsx`, the Deliver Episode file section, the Review Queue's job slot, `JobModelBanner`), not an `askConfirm`; hand fixes are asked on the Re-transcribe row. |
 | Confirms: model not downloaded | No modal. `ModelNeedRow` (`models/ModelNeedRow.tsx`) shows in place inside the job that needs the model: "Needs {what} · {size}" with **Get**, a progress bar with **Cancel**, a plain failure with **Try again**, and **Manage** for the Models sheet. It appears in the Review Queue's job slot (Find more), the Deliver Episode file section, and under the header for a job that failed for a model (`JobModelBanner`). `useModelResume` runs the stopped step again once, by itself, when the model lands; a model refused again after it landed fails the step instead of looping. In the Models sheet the same row is the 64 px list row. Focus moves to the row's Get when it appears on Deliver and stays on the row's control as Get gives way to Cancel. |
