@@ -454,8 +454,8 @@ test("phone shells keep every control a finger can use at 360, 390 and 767 wide"
  * Phones where the Audio error pill and Retry are drawn beside Play, the clock
  * and the hear menu's chevron: 100% text on each phone, 150% text on the two
  * narrow ones, and 200% text on the widest only. A 360 or 390 px phone at 200%
- * text folds to Play, the clock and the chevron, and Retry is in the expanded
- * Player (tap the time).
+ * text folds to Play, the clock and the chevron. The expand control signals
+ * the audio error, and Retry and Comment are labeled in the expanded Player.
  */
 const RETRY_CELLS: readonly Cell[] = [
   ...PHONES.filter((phone) => phone.rootPx === 16),
@@ -487,6 +487,33 @@ test("phone shells keep the Audio error pill and Retry a finger can use at 360, 
       if (failures.length > 0) {
         reports.push(`${cell.name}\n${describeReach(failures)}`);
       }
+    }
+    for (const cell of PHONES.filter((phone) => phone.rootPx === 32)) {
+      await arrive(page, cell, (p) => openHostShare(p, projectPath));
+      const player = page.locator(".stage-frame-player");
+      await expect(player.locator(".sys-player-retry")).toBeHidden();
+      const expand = player.getByRole("button", { name: /Expand player/ });
+      await expect(expand.locator(".sys-player-error-mark")).toBeVisible();
+      const errorLabel = await player.locator(".sys-pill--danger").innerText();
+      expect(await expand.getAttribute("aria-label")).toContain(errorLabel);
+      await expand.tap();
+      const expanded = player.locator(".sys-player--expanded");
+      await expect(expanded).toBeVisible();
+      await expect(
+        expanded.locator(".sys-pill--danger .sys-player-pill-text"),
+      ).toHaveText(errorLabel);
+      const retry = expanded.getByRole("button", { name: "Retry" });
+      const comment = expanded.getByRole("button", { name: "Comment" });
+      await expect(retry).toHaveText("Retry");
+      await expect(comment).toHaveText("Comment");
+      await expect(retry).toBeVisible();
+      await expect(comment).toBeVisible();
+      await retry.scrollIntoViewIfNeeded();
+      expect((await retry.boundingBox())?.height).toBeGreaterThanOrEqual(88);
+      await comment.scrollIntoViewIfNeeded();
+      expect((await comment.boundingBox())?.height).toBeGreaterThanOrEqual(88);
+      await expanded.getByRole("button", { name: "Collapse player" }).tap();
+      await expect(expand).toBeFocused();
     }
     expect(reports.join("\n\n"), "controls a finger cannot use").toBe("");
   });

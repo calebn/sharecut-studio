@@ -191,6 +191,13 @@ function Play({
         aria-disabled={playUnavailable || undefined}
         aria-describedby={describedBy}
       />
+      {following ? (
+        <SystemIcon
+          name="locate-fixed"
+          size={12}
+          className="sys-player-follow-mark"
+        />
+      ) : null}
       {state === "loading" ? (
         <SystemIcon
           name="progress-ring"
@@ -309,24 +316,29 @@ function StatePills({
       ?.querySelector<HTMLElement>(".sys-play-btn")
       ?.focus({ preventScroll: true });
   };
+  const followingLabel = following ? `Following ${following.name}` : "";
   return (
     <>
       <span className="sr-only" aria-live="polite" data-follow-detail>
-        {following?.detail}
+        {following?.detail ?? followingLabel}
       </span>
-      {following?.detail ? (
+      {following ? (
         <Pill
           className="sys-player-pill sys-player-following"
-          title={`Following ${following.name} · ${following.detail}`}
+          title={
+            following.detail
+              ? `${followingLabel} · ${following.detail}`
+              : followingLabel
+          }
         >
           <SystemIcon name="locate-fixed" size={12} />
-          <span className="sys-player-pill-text">
-            Following {following.name}
-          </span>
-          <span className="sys-player-pill-detail" aria-hidden>
-            · {following.detail}
-          </span>
-          {onUnfollow ? (
+          <span className="sys-player-pill-text">{followingLabel}</span>
+          {following.detail ? (
+            <span className="sys-player-pill-detail" aria-hidden>
+              · {following.detail}
+            </span>
+          ) : null}
+          {following.detail && onUnfollow ? (
             <button
               type="button"
               className="sys-pill-x"
@@ -730,6 +742,18 @@ export function Player(props: PlayerProps) {
       ? (duration ?? 0) > 0
       : duration === undefined || duration > 0;
     const clock = hasTotal ? `${time} / ${total}` : time;
+    const errorLabel =
+      state === "error" ? (props.errorLabel ?? "Audio error") : undefined;
+    const expandLabel = errorLabel
+      ? `${errorLabel}. Expand player`
+      : "Expand player";
+    const errorMark = errorLabel ? (
+      <SystemIcon
+        name="octagon-alert"
+        size={16}
+        className="sys-player-error-mark"
+      />
+    ) : null;
     const sideStatus = (
       <>
         <StatusLine status={props.status} id={statusId} />
@@ -763,13 +787,15 @@ export function Player(props: PlayerProps) {
                 ref={barToggleRef}
                 type="button"
                 className="sys-player-time"
-                aria-label={`${clock}. Expand player`}
+                data-player-expand={onExpand ? "" : undefined}
+                aria-label={`${clock}. ${expandLabel}`}
                 onClick={onExpand}
               >
                 <span className="sys-player-now">{time}</span>
                 {hasTotal ? (
                   <span className="sys-player-total">{` / ${total}`}</span>
                 ) : null}
+                {errorMark}
               </button>
             )}
             {expandChevron && onExpand ? (
@@ -777,11 +803,12 @@ export function Player(props: PlayerProps) {
                 ref={expandRef}
                 type="button"
                 className="sys-icon-btn sys-player-expand"
-                aria-label="Expand player"
-                title="Expand player"
+                aria-label={expandLabel}
+                title={expandLabel}
                 onClick={onExpand}
               >
                 <SystemIcon name="chevron-up" size={16} />
+                {errorMark}
               </button>
             ) : null}
             <CutsPill cuts={props.cuts} />
@@ -891,7 +918,14 @@ export function Player(props: PlayerProps) {
         {props.history ? (
           <HistoryButtons {...props.history} placement="player" />
         ) : null}
-        {onComment ? <VerbButton verb="comment" onClick={onComment} /> : null}
+        {onComment ? (
+          <VerbButton
+            verb="comment"
+            className="sys-player-expanded-comment"
+            showLabel
+            onClick={onComment}
+          />
+        ) : null}
       </div>
       <PlayerChapters
         chapters={chapters}

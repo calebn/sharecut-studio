@@ -16,6 +16,8 @@ type Props = Omit<
   size?: number;
   /** A visible word under the icon. The accessible name stays the verb's label. */
   caption?: string;
+  /** Show the verb's own name beside the icon. */
+  showLabel?: boolean;
 };
 
 /** The word under a dock disc. Decorative: the button's accessible name says it. */
@@ -34,6 +36,7 @@ export function VerbButton({
   label,
   size = 16,
   caption,
+  showLabel,
   className,
   ...rest
 }: Props) {
@@ -49,6 +52,7 @@ export function VerbButton({
       {...rest}
     >
       {icon ? <SystemIcon name={icon} size={size} /> : null}
+      {showLabel ? <span aria-hidden="true">{name}</span> : null}
       {caption ? <DockLabel>{caption}</DockLabel> : null}
     </button>
   );

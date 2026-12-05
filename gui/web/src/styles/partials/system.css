@@ -1052,6 +1052,7 @@ button.sys-version-line {
 }
 
 .sys-player-expand {
+  position: relative;
   display: none;
   min-inline-size: var(--touch-min);
   min-block-size: var(--touch-min);
@@ -1060,6 +1061,22 @@ button.sys-version-line {
 .sys-player-host[data-fit-at-least~="4"] .sys-player-expand,
 html[data-frame-short] .sys-player-expand {
   display: inline-flex;
+}
+
+.sys-player-error-mark {
+  display: none;
+  flex: none;
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
+  color: var(--color-danger);
+}
+
+.sys-player-host[data-fit="9"] .sys-player-error-mark {
+  display: block;
+  position: absolute;
+  inset-block-start: var(--space-0);
+  inset-inline-end: 0;
+  pointer-events: none;
 }
 
 @container sys-player (max-width: 40rem) {
@@ -1075,6 +1092,7 @@ html[data-frame-short] .sys-player-expand {
 }
 
 .sys-player-time {
+  position: relative;
   display: inline-flex;
   align-items: center;
   min-block-size: var(--control-height);
@@ -1240,6 +1258,18 @@ html[data-frame-short] .sys-player-expand {
   box-shadow: 0 0 0 var(--selection-outline-width) var(--sys-follow);
 }
 
+.sys-player-follow-mark {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  inline-size: 0.875rem;
+  block-size: 0.875rem;
+  border-radius: 50%;
+  background: var(--color-bg-elevated);
+  color: var(--color-text-primary);
+  pointer-events: none;
+}
+
 .sys-play-ring {
   position: absolute;
   inset: 50% auto auto 50%;
@@ -1271,7 +1301,7 @@ html[data-frame-short] .sys-player-expand {
     display: none;
   }
 
-  .sys-player-pill-text {
+  .sys-player-host > .sys-player .sys-player-pill-text {
     position: absolute;
     inline-size: 1px;
     block-size: 1px;
@@ -1359,11 +1389,11 @@ html[data-frame-short] .sys-player-expand {
    detail, 3 the Status pills' text, 4 the skip buttons, 5 the cuts. From there
    the order depends on whether the bar draws a speed button. With one (a
    tablet's or a desktop's): 6 the speed button and its reason, 7 the hear
-   chevron (above 22 rem outside a short frame, where A and B open the same
-   menu) with the other pills and the status, 8 Comment (a phone Editor guest's,
+   chevron (outside a short frame, where A and B open the same menu) with
+   the other pills and the status, 8 A/B (the Hear chevron returns), 9 Comment (a phone Editor guest's,
    which has the history pair, keeps it), Retry and the Audio error pill.
    Without one (a phone's): 6 the hear chevron, 7 the other pills and the
-   status, 8 as above. Pills and the speed reason are hidden visually and keep
+   status, 8 and 9 as above. Pills and the speed reason are hidden visually and keep
    their names; the skip buttons, the speed button, Stop following, Comment and
    Retry are `display: none`, so they take no focus. The hear chevron is the
    exception: where it goes it is a 1 px clipped box, not `display: none`, so
@@ -1515,64 +1545,60 @@ html[data-frame-short] .sys-player-expand {
   display: none;
 }
 
-/* Levels 7 and 8, and level 6 in a bar that draws no speed button (a phone's):
-   the chevron is clipped (removed under touch). A bar with a speed button gives that up at level 6
-   instead, so the chevron is clipped one level later. A and B are not drawn at
-   22 rem and under or in a short frame, so there the chevron is the only hear
-   menu and stays. */
-@container sys-player (width > 22rem) {
-  html:not([data-frame-short])
-    .sys-player-host:is(
-      [data-fit-at-least~="7"],
-      [data-fit="6"]:not(:has(.sys-player-speed))
-    )
-    .sys-player-hear {
-    position: relative;
-  }
+/* Level 7, and level 6 in a bar without speed: A and B stay and the
+   chevron is clipped (removed under touch). At level 8 and in a short frame
+   A and B are gone, so the chevron is the only Hear menu and stays. */
+html:not([data-frame-short])
+  .sys-player-host:is(
+    [data-fit-at-least~="7"],
+    [data-fit="6"]:not(:has(.sys-player-speed))
+  ):not([data-fit-at-least~="8"])
+  .sys-player-hear {
+  position: relative;
+}
 
+html:not([data-frame-short])
+  .sys-player-host:is(
+    [data-fit-at-least~="7"],
+    [data-fit="6"]:not(:has(.sys-player-speed))
+  ):not([data-fit-at-least~="8"])
+  .sys-player-hear-more {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  min-inline-size: 0;
+  min-block-size: 0;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Reveal keyboard focus without increasing the bar's measured width. */
+html:not([data-frame-short])
+  .sys-player-host:is(
+    [data-fit-at-least~="7"],
+    [data-fit="6"]:not(:has(.sys-player-speed))
+  ):not([data-fit-at-least~="8"])
+  .sys-player-hear-more:focus-visible {
+  inset: 0;
+  inline-size: auto;
+  block-size: auto;
+  margin: 0;
+  overflow: visible;
+  clip-path: none;
+  background: var(--color-bg-elevated);
+}
+
+@media (pointer: coarse) {
   html:not([data-frame-short])
     .sys-player-host:is(
       [data-fit-at-least~="7"],
       [data-fit="6"]:not(:has(.sys-player-speed))
-    )
+    ):not([data-fit-at-least~="8"])
     .sys-player-hear-more {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
-    min-inline-size: 0;
-    min-block-size: 0;
-    margin: -1px;
-    padding: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
-  /* Reveal keyboard focus without increasing the bar's measured width. */
-  html:not([data-frame-short])
-    .sys-player-host:is(
-      [data-fit-at-least~="7"],
-      [data-fit="6"]:not(:has(.sys-player-speed))
-    )
-    .sys-player-hear-more:focus-visible {
-    inset: 0;
-    inline-size: auto;
-    block-size: auto;
-    margin: 0;
-    overflow: visible;
-    clip-path: none;
-    background: var(--color-bg-elevated);
-  }
-
-  @media (pointer: coarse) {
-    html:not([data-frame-short])
-      .sys-player-host:is(
-        [data-fit-at-least~="7"],
-        [data-fit="6"]:not(:has(.sys-player-speed))
-      )
-      .sys-player-hear-more {
-      display: none;
-    }
+    display: none;
   }
 }
 
@@ -1581,15 +1607,19 @@ html[data-frame-short] .sys-player-expand {
   display: none;
 }
 
-/* Level 8: Play, the clock and the hear chevron are the one row. The expanded
-   Player holds Comment and Retry. */
-.sys-player-host[data-fit="8"]
+/* Level 8 replaces A/B with the Hear menu. Level 9 leaves the remaining
+   transport and expansion target, with Comment and Retry in the expanded Player. */
+.sys-player-host[data-fit-at-least~="8"] .sys-player-ab {
+  display: none;
+}
+
+.sys-player-host[data-fit="9"]
   .sys-player-right
   > :is(.sys-player-comment, .sys-player-retry) {
   display: none;
 }
 
-.sys-player-host[data-fit="8"] .sys-player-right > .sys-pill--danger {
+.sys-player-host[data-fit="9"] .sys-player-right > .sys-pill--danger {
   position: absolute;
   inline-size: 1px;
   block-size: 1px;
@@ -1619,13 +1649,8 @@ html[data-frame-short] .sys-player-expand {
   }
 }
 
-/* At 22 rem and under the pills, the cuts and the rate are hidden visually; A
-   and B, a host's Comment and Stop following are removed. */
+/* At 22 rem and under the pills, cuts and rate stay in the compact layout. */
 @container sys-player (max-width: 22rem) {
-  .sys-player-host > .sys-player .sys-player-ab,
-  .sys-player-host
-    > .sys-player
-    .sys-player-comment:not(.sys-player-comment--guest),
   .sys-player-host > .sys-player .sys-pill-x,
   .sys-player-host > .sys-player .sys-player-speed {
     display: none;
@@ -1679,8 +1704,7 @@ html[data-frame-short] .sys-player-expand {
   }
 }
 
-/* Not scoped to the bar, so the expanded Player gets them too: at 14 rem and
-   under its A and B are in the Hear menu. */
+/* At 14 rem the clock is smaller. */
 @container sys-player (max-width: 14rem) {
   .sys-player-now {
     font-size: var(--font-size-ui);
@@ -1694,10 +1718,6 @@ html[data-frame-short] .sys-player-expand {
   .sys-player-host > .sys-player .sys-player-now {
     font-size: var(--font-size-micro);
   }
-
-  .sys-player-ab {
-    display: none;
-  }
 }
 
 /* A folded frame (useShortFrame: it cannot hold the full header, the Player,
@@ -1707,7 +1727,7 @@ html[data-frame-short] .sys-player-expand {
    Comment. The skip buttons, A and B, Stop following and Comment for a host or
    off the phone are removed; the pills, the cuts, the rate and the status are
    hidden visually and keep their names. The Audio error pill and Retry stay
-   until level 8. */
+   until level 9. */
 html[data-frame-short] .sys-player {
   min-block-size: var(--touch-min);
 }
@@ -1808,7 +1828,7 @@ html[data-frame-short][data-shell="phone"] .sys-player-comment--guest {
   block-size: calc(var(--player-history-target) + var(--space-1));
 }
 
-.sys-player-host[data-history][data-fit="8"]
+.sys-player-host[data-history][data-fit="9"]
   > .sys-player
   .sys-player-comment--guest {
   display: inline-flex;
@@ -2270,6 +2290,50 @@ html[data-frame-short] .sys-header-project .sys-header-title {
   flex-wrap: wrap;
   gap: var(--space-3);
   margin: 0;
+}
+
+.sys-player--expanded .sys-player-pill {
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  flex-wrap: wrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.sys-player--expanded .sys-player-pill-detail {
+  max-inline-size: none;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.sys-player--expanded .sys-player-status,
+.sys-player--expanded .sys-player-hear {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.sys-player--expanded .sys-player-hear {
+  flex-wrap: wrap;
+}
+
+.sys-player--expanded .sys-pill-x,
+.sys-player--expanded .sys-player-retry,
+.sys-player-expanded-comment {
+  min-inline-size: var(--touch-min);
+  min-block-size: var(--touch-min);
+}
+
+.sys-player-expanded-comment {
+  gap: var(--space-2);
+}
+
+.sys-player--expanded .sys-pill-x {
+  align-items: center;
+  justify-content: center;
+}
+
+.sys-player--expanded .sys-pill-x::after {
+  content: none;
 }
 
 .sys-player-center--large {

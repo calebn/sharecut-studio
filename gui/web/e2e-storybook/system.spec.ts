@@ -5,6 +5,7 @@ import {
   ENVELOPE_TOP_DB,
   gainToDb,
 } from "../src/system/envelopeMath";
+import { MAX_FIT_LEVEL } from "../src/system/useBarFit";
 import { storybookUrl } from "./server";
 import { emit } from "./storyChannel";
 import { storyUrl } from "./storyUrl";
@@ -14,8 +15,10 @@ import { storyUrl } from "./storyUrl";
  * so the sizes the design system names are measured here.
  */
 
-const FIT_AT_LEAST_BY_LEVEL = Array.from({ length: 9 }, (_, level) =>
-  Array.from({ length: level }, (_, index) => index + 1).join(" "),
+const FIT_AT_LEAST_BY_LEVEL = Array.from(
+  { length: MAX_FIT_LEVEL + 1 },
+  (_, level) =>
+    Array.from({ length: level }, (_, index) => index + 1).join(" "),
 );
 
 async function open(
@@ -1128,7 +1131,7 @@ const measureLevels = async ({
       while (document.fonts.status !== "loaded") await frame();
       const fitted = host.dataset.fit ?? "0";
       const fittedAtLeast = host.dataset.fitAtLeast ?? "";
-      for (let level = 0; level <= 8; level += 1) {
+      for (let level = 0; level < atLeast.length; level += 1) {
         host.dataset.fit = String(level);
         host.dataset.fitAtLeast = atLeast[level] ?? "";
         rows.push({ root, width, level, found: measure() });
@@ -1199,7 +1202,7 @@ for (const pointer of ["fine", "coarse"] as const) {
             .map((row) => row.level),
         ),
         name,
-      ).toEqual(new Set([0, 1, 2, 3, 4, 5, 6, 7, 8]));
+      ).toEqual(new Set([8, MAX_FIT_LEVEL]));
   });
 }
 
@@ -1348,8 +1351,10 @@ for (const withSpeed of [true, false]) {
       ["speed button and reason", withSpeed ? 6 : Number.POSITIVE_INFINITY],
       ["hear chevron", withSpeed ? 7 : 6],
       ["other pills and the status", 7],
+      ["A/B", 8],
+      ["Comment", MAX_FIT_LEVEL],
     ];
-    for (let level = 0; level <= 8; level++) {
+    for (let level = 0; level <= MAX_FIT_LEVEL; level++) {
       const hidden = await page.evaluate(
         ({ fit, atLeast }) => {
           const host = document.querySelector<HTMLElement>(".sys-player-host");
@@ -1377,6 +1382,8 @@ for (const withSpeed of [true, false]) {
             gone(
               ".sys-player-following, .sys-player-solo, .sys-player-mix, .sys-player-status, .sys-pill-x",
             ),
+            gone(".sys-player-ab"),
+            gone(".sys-player-comment"),
           ];
         },
         { fit: level, atLeast: FIT_AT_LEAST_BY_LEVEL },
@@ -1386,7 +1393,14 @@ for (const withSpeed of [true, false]) {
           .map((gone, index) => (gone ? gives[index][0] : null))
           .filter(Boolean),
         `at level ${level}`,
-      ).toEqual(gives.filter(([, at]) => at <= level).map(([name]) => name));
+      ).toEqual(
+        gives
+          .filter(
+            ([name, at]) =>
+              at <= level && (name !== "hear chevron" || level < 8),
+          )
+          .map(([name]) => name),
+      );
     }
   });
 }
@@ -1496,7 +1510,7 @@ async function tallBar(
   return host;
 }
 
-test("System/Player under 22 rem at 150% text the pills, the cuts and the speed reason stay in the accessibility tree, and the controls whose home is the expanded Player do not (#2576)", async ({
+test("System/Player at 150% text the displaced pills, the cuts and the speed reason stay in the accessibility tree (#2576)", async ({
   page,
 }) => {
   const host = await tallBar(
@@ -1516,7 +1530,7 @@ test("System/Player under 22 rem at 150% text the pills, the cuts and the speed 
     "−4 min 10 s",
   ])
     expect(tree, name).toContain(name);
-  // Under 22 rem the speed button goes with A and B, Comment and Stop following.
+  // Displaced actions remain in the expanded Player.
   expect(tree).not.toContain("Playback speed");
   const gone = await host.evaluate((el) =>
     [
@@ -1529,7 +1543,33 @@ test("System/Player under 22 rem at 150% text the pills, the cuts and the speed 
       return found ? getComputedStyle(found).display : "absent";
     }),
   );
-  expect(gone).toEqual(["none", "none", "none", "none"]);
+  expect(gone[2]).toBe("none");
+  expect(gone[3]).toBe("none");
+  await open(page, "system-player--expanded", 360);
+  await expect(page.getByRole("button", { name: "Comment" })).toBeVisible();
+});
+
+test("System/Player under 22 rem keeps A/B and Comment whenever measured space allows (#4569)", async ({
+  page,
+}) => {
+  const host = await tallBar(page, hostBar({}), 32, 640);
+  await expect(
+    host.getByRole("button", { name: "A", exact: true }),
+  ).toBeVisible();
+  await expect(
+    host.getByRole("button", { name: "B", exact: true }),
+  ).toBeVisible();
+  await expect(host.getByRole("button", { name: "Comment" })).toBeVisible();
+  await host.evaluate((el) => {
+    el.style.width = "360px";
+  });
+  await expect(
+    host.getByRole("button", { name: "A", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    host.getByRole("button", { name: "Hear options" }),
+  ).toBeVisible();
+  await expect(host.getByRole("button", { name: "Comment" })).toHaveCount(0);
   await open(page, "system-player--expanded", 360);
   await expect(page.getByRole("button", { name: "Comment" })).toBeVisible();
 });
@@ -1538,18 +1578,94 @@ test("System/Player at the fold the pills and the Audio error pill keep their na
   page,
 }) => {
   const host = await tallBar(page, BAR_STATES.followerrstale, 32, 360);
-  await expect(host).toHaveAttribute("data-fit", "8");
+  await expect(host).toHaveAttribute("data-fit", String(MAX_FIT_LEVEL));
   const tree = await host.ariaSnapshot();
   for (const name of ["Following Rosa", "Mix out of date", "Audio error"])
     expect(tree, name).toContain(name);
   await expect(host.getByRole("button", { name: "Retry" })).toHaveCount(0);
   await expect(host.locator(".sys-player-retry")).toBeHidden();
   await expect(host.locator(".sys-player-comment")).toBeHidden();
+  await expect(
+    host
+      .getByRole("button", { name: /Audio error.*Expand player/ })
+      .locator(".sys-player-error-mark"),
+  ).toBeVisible();
   const guest = await tallBar(page, BAR_STATES.guesterr, 32, 360);
-  await expect(guest).toHaveAttribute("data-fit", "8");
+  await expect(guest).toHaveAttribute("data-fit", String(MAX_FIT_LEVEL));
   expect(await guest.ariaSnapshot()).toContain("Audio error");
   await expect(guest.locator(".sys-player-retry")).toBeHidden();
   await expect(guest.locator(".sys-player-comment")).toBeHidden();
+  await expect(
+    guest
+      .getByRole("button", { name: /Audio error.*Expand player/ })
+      .locator(".sys-player-error-mark"),
+  ).toBeVisible();
+});
+
+for (const width of [360, 390]) {
+  test(
+    "System/Player audio-error badge opens labeled actions at " +
+      width +
+      "px and 200% text (#4569)",
+    async ({ browser }) => {
+      const context = await browser.newContext({
+        viewport: { width, height: 900 },
+        hasTouch: true,
+      });
+      const page = await context.newPage();
+      await page.goto(storyUrl("system-player--phone", { theme: "light" }));
+      await expect(page.locator(".sys-player-host")).toBeVisible();
+      await emit(page, "updateStoryArgs", {
+        storyId: "system-player--phone",
+        updatedArgs: {
+          state: "error",
+          speed: null,
+          hearMenu: { mode: "mix" },
+          time: "12:04.250",
+          total: "52:10.000",
+        },
+      });
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = "32px";
+      });
+      const expand = page.getByRole("button", {
+        name: /Audio error.*Expand player/,
+      });
+      await expect(expand.locator(".sys-player-error-mark")).toBeVisible();
+      await expand.tap();
+      const collapse = page.getByRole("button", { name: "Collapse player" });
+      await expect(collapse).toBeFocused();
+      const retry = page.getByRole("button", { name: "Retry" });
+      const comment = page.getByRole("button", { name: "Comment" });
+      await expect(retry).toHaveText("Retry");
+      await expect(comment).toHaveText("Comment");
+      await expect(
+        page.getByText("Audio error", { exact: true }),
+      ).toBeVisible();
+      expect((await retry.boundingBox())?.height).toBeGreaterThanOrEqual(88);
+      expect((await comment.boundingBox())?.height).toBeGreaterThanOrEqual(88);
+      await collapse.press("Enter");
+      await expect(expand).toBeFocused();
+      await context.close();
+    },
+  );
+}
+
+test("System/Player Following stays identifiable as the bar narrows (#4569)", async ({
+  page,
+}) => {
+  await open(page, "system-player--following", 1280);
+  const host = page.locator(".sys-player-host");
+  await expect(
+    host.locator(".sys-player-following .sys-player-pill-text"),
+  ).toHaveText("Following Rosa");
+  await expect(host.locator(".sys-player-follow-mark")).toBeVisible();
+  await page.setViewportSize({ width: 360, height: 900 });
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = "32px";
+  });
+  await expect(host.locator(".sys-player-follow-mark")).toBeVisible();
+  expect(await host.ariaSnapshot()).toContain("Following Rosa");
 });
 
 test("System/Player a folded frame draws the hear chevron at level 6 above 22 rem, where an open one hides it (#2576)", async ({
@@ -1577,7 +1693,7 @@ test("System/Player levels 4 and 5 keep a home for what they hide: the cuts keep
   page,
 }) => {
   const host = await phoneBar(page, BAR_STATES.followcuts);
-  await expect(host).toHaveAttribute("data-fit", /^[5678]$/);
+  await expect(host).toHaveAttribute("data-fit", /^[56789]$/);
   expect(await host.ariaSnapshot()).toContain("−4 min 10 s");
   // In one step, so the bar's own observers cannot refit between the levels.
   const seen = await host.evaluate((el, atLeast) => {
@@ -1765,7 +1881,7 @@ test("System/Player shows the compact Hear trigger on keyboard focus (#3998)", a
   page,
 }) => {
   const host = await phoneBar(page, BAR_STATES.followcuts, false);
-  await expect(host).toHaveAttribute("data-fit", /^[678]$/);
+  await expect(host).toHaveAttribute("data-fit", /^[67]$/);
   const trigger = host.getByRole("button", { name: "Hear options" });
   const hearEdit = host.getByRole("button", { name: "B", exact: true });
   await expect(trigger).toHaveCSS("clip-path", "inset(50%)");
@@ -1792,7 +1908,7 @@ for (const triggerShape of ["visually hidden", "narrow and tall"] as const) {
     page,
   }) => {
     const host = await phoneBar(page, BAR_STATES.followcuts, false);
-    await expect(host).toHaveAttribute("data-fit", /^[678]$/);
+    await expect(host).toHaveAttribute("data-fit", /^[67]$/);
     const chevron = host.locator(".sys-player-hear-more");
     const hearGroup = host.locator(".sys-player-hear");
     if (triggerShape === "narrow and tall") {

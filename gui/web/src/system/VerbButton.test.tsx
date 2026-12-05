@@ -12,6 +12,17 @@ describe("VerbButton", () => {
     expect(labels[0]).toHaveAttribute("aria-hidden", "true");
   });
 
+  it("shows the canonical verb label without changing the shortcut tooltip or accessible name", () => {
+    const { rerender } = render(<VerbButton verb="comment" />);
+    const button = screen.getByRole("button", { name: "Comment" });
+    const title = button.title;
+    expect(title).not.toBe("");
+    rerender(<VerbButton verb="comment" showLabel />);
+    expect(button).toHaveTextContent("Comment");
+    expect(button).toHaveAccessibleName("Comment");
+    expect(button).toHaveAttribute("title", title);
+  });
+
   it("without a caption renders no label", () => {
     render(<VerbButton verb="comment" />);
     expect(
