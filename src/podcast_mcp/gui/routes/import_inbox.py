@@ -11,6 +11,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 
 from podcast_mcp import settings
+from podcast_mcp.gui.response_schemas_ops import ImportInboxDropResponse
 from podcast_mcp.gui.routes.deps import NO_STORE, coded_http_error
 
 router = APIRouter()
@@ -53,7 +54,7 @@ def inbox_file(inbox_id: str) -> FileResponse:
     )
 
 
-@router.delete("/api/import/inbox/{inbox_id}")
+@router.delete("/api/import/inbox/{inbox_id}", response_model=ImportInboxDropResponse)
 async def drop_inbox_file(inbox_id: str) -> dict[str, str]:
     """Remove the received copy once the page holds it; a second call finds nothing."""
     entry = _entry(inbox_id)
