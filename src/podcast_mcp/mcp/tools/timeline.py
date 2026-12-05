@@ -6,7 +6,6 @@ from mcp.server import MCPServer
 
 from podcast_mcp.mcp.args import JsonObject, JsonObjectList
 from podcast_mcp.mcp.serialize import to_json
-from podcast_mcp.mcp.tools.agent_notify import notify_after_mutation
 from podcast_mcp.models import Clip, EditMode, FadeCurve
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import (
@@ -1008,46 +1007,6 @@ def set_retained_bleed_alignment_mode_tool(
 
 def register(mcp: MCPServer) -> None:
     """Register timeline tools on the MCP server."""
-    mutating = {
-        strip_silence_tool,
-        ripple_delete_tool,
-        ripple_delete_text_tool,
-        move_segment_tool,
-        move_by_text_tool,
-        insert_gap_tool,
-        fade_joins_tool,
-        crossfade_joins_tool,
-        set_clip_fade_tool,
-        set_clips_fade_tool,
-        set_join_mode_tool,
-        set_clip_join_tool,
-        trim_clip_edge_tool,
-        shorten_gaps_tool,
-        split_clip_tool,
-        duplicate_segment_tool,
-        fill_with_room_tone_tool,
-        extract_room_tone_bed_tool,
-        clear_extracted_room_tone_bed_tool,
-        add_chapter_tool,
-        remove_chapter_tool,
-        add_effect_tool,
-        remove_effect_tool,
-        set_effect_bypass_tool,
-        apply_fade_recommendations_tool,
-        set_retained_bleed_alignment_mode_tool,
-    }
-    mutating.discard(split_clip_tool)  # uses DocumentSyncService.submit
-    mutating.discard(shorten_gaps_tool)
-    mutating.discard(strip_silence_tool)
-    mutating.discard(move_clips_tool)
-    mutating.discard(set_clips_fade_tool)
-    mutating.discard(fade_joins_tool)
-    mutating.discard(crossfade_joins_tool)
-    mutating.discard(fill_with_room_tone_tool)
-    mutating.discard(extract_room_tone_bed_tool)
-    mutating.discard(clear_extracted_room_tone_bed_tool)
-    mutating.discard(apply_fade_recommendations_tool)
-    mutating.discard(ripple_delete_text_tool)
     for fn in (
         inspect_clip_bleed_tool,
         restore_clip_bleed_tool,
@@ -1095,4 +1054,4 @@ def register(mcp: MCPServer) -> None:
         apply_fade_recommendations_tool,
         set_retained_bleed_alignment_mode_tool,
     ):
-        mcp.tool()(notify_after_mutation(fn) if fn in mutating else fn)
+        mcp.tool()(fn)

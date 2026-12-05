@@ -8,7 +8,6 @@ from mcp.server import MCPServer
 from podcast_mcp.edits.transcript_timing import WordTimingTarget
 from podcast_mcp.mcp.args import JsonObject, JsonObjectList
 from podcast_mcp.mcp.serialize import to_json
-from podcast_mcp.mcp.tools.agent_notify import notify_after_mutation
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import AnalysisService, TranscriptService
 from podcast_mcp.services.document_sync import (
@@ -699,30 +698,18 @@ def align_retained_bleed_tool(
 
 def register(mcp: MCPServer) -> None:
     """Register transcript tools on the MCP server."""
-    mutating = {
-        correct_transcript_tool,
-        correct_transcript_phrase_tool,
-        set_word_suppressed_tool,
-        set_word_automatic_tool,
-        set_words_ignored_tool,
-        apply_transcript_cleanup_tool,
-        verify_transcript_tool,
-        apply_low_audibility_suppression_tool,
-        reconcile_transcript_tool,
-        apply_bleed_suppression_tool,
-    }
-    mcp.tool()(transcribe_track)
-    mcp.tool()(get_transcript)
-    mcp.tool()(get_transcript_vocabulary_tool)
-    mcp.tool()(set_transcript_vocabulary_tool)
-    mcp.tool()(export_transcript)
-    mcp.tool()(list_exported_transcripts)
-    mcp.tool()(precorrect_transcript_tool)
-    mcp.tool()(transcript_refine_status_tool)
-    mcp.tool()(transcript_refine_brief_tool)
-    mcp.tool()(transcript_refine_done_tool)
-    mcp.tool()(transcript_refine_waive_tool)
     for fn in (
+        transcribe_track,
+        get_transcript,
+        get_transcript_vocabulary_tool,
+        set_transcript_vocabulary_tool,
+        export_transcript,
+        list_exported_transcripts,
+        precorrect_transcript_tool,
+        transcript_refine_status_tool,
+        transcript_refine_brief_tool,
+        transcript_refine_done_tool,
+        transcript_refine_waive_tool,
         correct_transcript_tool,
         correct_transcript_phrase_tool,
         set_word_suppressed_tool,
@@ -747,4 +734,4 @@ def register(mcp: MCPServer) -> None:
         mute_off_speaker_tool,
         align_retained_bleed_tool,
     ):
-        mcp.tool()(notify_after_mutation(fn) if fn in mutating else fn)
+        mcp.tool()(fn)
