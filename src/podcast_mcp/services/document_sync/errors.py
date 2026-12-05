@@ -7,6 +7,7 @@ from typing import TypeGuard
 from pydantic import ValidationError
 
 from podcast_mcp.edits.comments import COMMENT_BODY_MAX
+from podcast_mcp.models import FADER_MAX_DB, FADER_MIN_DB
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
 
 
@@ -65,12 +66,31 @@ CODED_PAYLOAD_TYPES = frozenset(
         "AddReply",
         "SetActionDone",
         "AddAction",
+        "AddTrack",
+        "SetTrackMeta",
+        "SetTrackFader",
+        "SetTrackMute",
+        "RemoveTrack",
+        "ReorderTrack",
     }
 )
 
 
 def coded_payload_error(command_type: str, exc: ValidationError) -> CodedValueError:
     errors = exc.errors(include_input=False, include_url=False, include_context=False)
+    if (
+        command_type == "SetTrackFader"
+        and errors
+        and all(
+            err["loc"] == ("fader_db",)
+            and err["type"] in ("greater_than_equal", "less_than_equal", "finite_number")
+            for err in errors
+        )
+    ):
+        return CodedValueError(
+            f"fader_db must be between {FADER_MIN_DB:g} and {FADER_MAX_DB:g} dB",
+            code="out_of_range",
+        )
     if (
         command_type == "SetBleedAlignmentMode"
         and errors
