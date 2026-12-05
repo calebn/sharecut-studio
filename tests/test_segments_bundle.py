@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import stat
+import struct
 import zipfile
 from pathlib import Path
 
@@ -20,7 +21,12 @@ from podcast_mcp.segments.bundle import (
 )
 from podcast_mcp.segments.store import SegmentStore
 from podcast_mcp.util.coded_error import CodedValueError
-from segment_helpers import make_segment_dir, rewrite_zip
+from segment_helpers import (
+    corrupt_zip_entry,
+    enospc_atomic_write,
+    make_segment_dir,
+    rewrite_zip,
+)
 
 
 @pytest.fixture
@@ -282,10 +288,7 @@ def test_a_highly_compressed_entry_is_refused(
 def test_a_full_disk_while_unpacking_is_a_coded_error(
     bundle_path: Path, target: SegmentStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def full(*_args: object, **_kwargs: object) -> None:
-        raise OSError(28, "No space left on device")
-
-    monkeypatch.setattr(zipfile.ZipFile, "open", full)
+    monkeypatch.setattr(bundle, "atomic_write", enospc_atomic_write)
     _expect("segment_write_failed", target, bundle_path)
 
 
@@ -463,3 +466,53 @@ def test_the_unpack_is_refused_when_the_temp_disk_cannot_hold_it(
     with pytest.raises(CodedValueError) as raised:
         preview_segment_bundle(target, bundle_path)
     assert raised.value.code == "segment_no_room"
+
+
+@pytest.mark.parametrize("kind", ["bzip2", "lzma", "unsupported", "encrypted"])
+def test_corrupt_zip_streams_are_refused_as_invalid_bundles(
+    bundle_path: Path, target: SegmentStore, tmp_path: Path, kind: str
+) -> None:
+    bad = corrupt_zip_entry(bundle_path, tmp_path / f"bad-{kind}.sharecutseg", "clip-01.flac", kind)
+    _expect("segment_bundle_invalid", target, bad)
+    with pytest.raises(CodedValueError) as preview_err:
+        preview_segment_bundle(target, bad)
+    assert preview_err.value.code == "segment_bundle_invalid"
+    with pytest.raises(CodedValueError) as clip_err:
+        staged_clip(bad, 0, tmp_path / f"out-{kind}.flac")
+    assert clip_err.value.code == "segment_bundle_invalid"
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        struct.error("bad extra"),
+        ValueError("invalid date"),
+        OverflowError("size overflow"),
+        zipfile.LargeZipFile("too large"),
+    ],
+)
+def test_zipfile_header_errors_are_refused_as_invalid_bundles(
+    bundle_path: Path,
+    target: SegmentStore,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    exc: Exception,
+) -> None:
+    def broken(*_args: object, **_kwargs: object) -> object:
+        raise exc
+
+    monkeypatch.setattr(zipfile, "ZipFile", broken)
+    _expect("segment_bundle_invalid", target, bundle_path)
+    with pytest.raises(CodedValueError) as clip_err:
+        staged_clip(bundle_path, 0, tmp_path / "out.flac")
+    assert clip_err.value.code == "segment_bundle_invalid"
+
+
+def test_coded_value_error_is_not_masked_by_zip_corrupt_catch(
+    bundle_path: Path, target: SegmentStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def busy(*_args: object, **_kwargs: object) -> list[zipfile.ZipInfo]:
+        raise CodedValueError("busy", code="segment_busy")
+
+    monkeypatch.setattr(zipfile.ZipFile, "infolist", busy)
+    _expect("segment_busy", target, bundle_path)

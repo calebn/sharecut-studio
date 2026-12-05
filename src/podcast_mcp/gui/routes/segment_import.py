@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import shutil
+import tempfile
+from pathlib import Path
+
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 
 from podcast_mcp.gui.routes.bundle_files import stage_upload
 from podcast_mcp.gui.routes.deps import NO_STORE
@@ -64,10 +69,27 @@ async def preview_import(request: Request) -> dict[str, object]:
 def staged_audio(staged_id: str, clip: int = Query(0, ge=0)) -> FileResponse:
     """One clip of a waiting file, for the preview's play button."""
     try:
-        path = ImportStaging(SegmentStore()).clip(staged_id, clip)
+        source = ImportStaging(SegmentStore()).open_clip(staged_id, clip)
     except CodedValueError as exc:
         refuse(exc, _REFUSED)
-    return FileResponse(path, media_type="audio/flac", headers=NO_STORE)
+    folder: Path | None = None
+    try:
+        with source:
+            tmp = tempfile.mkdtemp(prefix="sharecut-clip-")
+            folder = Path(tmp)
+            served = folder / f"clip-{clip}.flac"
+            with served.open("wb") as target:
+                shutil.copyfileobj(source, target)
+    except BaseException:
+        if folder is not None:
+            shutil.rmtree(folder, ignore_errors=True)
+        raise
+    return FileResponse(
+        served,
+        media_type="audio/flac",
+        headers=NO_STORE,
+        background=BackgroundTask(shutil.rmtree, folder, ignore_errors=True),
+    )
 
 
 @router.post("/api/segments/import")

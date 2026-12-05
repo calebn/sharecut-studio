@@ -324,7 +324,7 @@ for (const { cell, theme, reducedMotion } of withAppearance(CELLS)) {
       await expectReachable(sheet, ["Add to library", "Cancel"]);
       await sheet.getByRole("button", { name: "Cancel" }).click();
       await expect(sheet).toHaveCount(0);
-      expect(mock.cancels).toEqual([`segment:${TOKEN}`]);
+      await expect.poll(() => mock.cancels).toEqual([`segment:${TOKEN}`]);
       expect(mock.commits).toEqual([]);
     });
 
@@ -349,7 +349,7 @@ for (const { cell, theme, reducedMotion } of withAppearance(CELLS)) {
 
       await page.keyboard.press("Escape");
       await expect(sheet).toHaveCount(0);
-      expect(mock.cancels).toEqual([`kit:${TOKEN}`]);
+      await expect.poll(() => mock.cancels).toEqual([`kit:${TOKEN}`]);
       expect(page.url()).toBe(before);
       await expect(page.getByRole("main")).toBeVisible();
     });

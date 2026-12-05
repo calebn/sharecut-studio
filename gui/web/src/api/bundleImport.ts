@@ -28,7 +28,7 @@ function namedAfter(failure: unknown, file: File): unknown {
   if (!(failure instanceof ApiError) || !STAGING_NAME.test(failure.message))
     return failure;
   return new ApiError(
-    failure.message.replace(STAGING_NAME, file.name),
+    failure.message.replace(STAGING_NAME, () => file.name),
     failure.code,
     failure.status,
     failure.model,

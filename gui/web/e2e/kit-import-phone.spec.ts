@@ -385,7 +385,7 @@ for (const { cell, theme, reducedMotion } of withAppearance(CELLS)) {
       await actions.getByRole("button", { name: "Close" }).click();
       await expect(sheet).toHaveCount(0);
       expect(mock.commits).toEqual([]);
-      expect(mock.cancels).toEqual([`kit:${TOKEN}`]);
+      await expect.poll(() => mock.cancels).toEqual([`kit:${TOKEN}`]);
     });
 
     test("a busy library keeps the file, says how many landed, and Add again finishes with the same token", async ({
@@ -467,7 +467,7 @@ for (const { cell, theme, reducedMotion } of withAppearance(CELLS)) {
       );
       await kitSheet(page).getByRole("button", { name: "Cancel" }).click();
       await expect(kitSheet(page)).toHaveCount(0);
-      expect(mock.cancels).toEqual([`kit:${TOKEN}`]);
+      await expect.poll(() => mock.cancels).toEqual([`kit:${TOKEN}`]);
       expect(mock.commits).toEqual([]);
     });
 

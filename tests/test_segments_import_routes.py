@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import stat
+import struct
 import tempfile
 import time
 import zipfile
@@ -26,7 +27,12 @@ from podcast_mcp.segments.store import SegmentStore
 from podcast_mcp.util.body_limits import SEGMENT_IMPORT_PREVIEW_PATH
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.proxy_paths import RELAYED_REQUEST_HEADER
-from segment_helpers import make_segment_dir, rewrite_zip
+from segment_helpers import (
+    corrupt_zip_entry,
+    enospc_atomic_write,
+    make_segment_dir,
+    rewrite_zip,
+)
 
 CODE = "X-Sharecut-Error-Code"
 PREVIEW = SEGMENT_IMPORT_PREVIEW_PATH
@@ -629,3 +635,121 @@ def test_a_fallback_id_keeps_its_hash_in_the_download_name(
     item_id: str, fallback: str, stem: str
 ) -> None:
     assert export_stem(item_id, fallback) == stem
+
+
+@pytest.mark.parametrize("kind", ["bzip2", "lzma", "unsupported", "encrypted"])
+def test_corrupt_zip_uploads_return_422_and_leave_nothing_staged(
+    client: TestClient, tmp_path: Path, staging_dir: Path, kind: str
+) -> None:
+    good = tmp_path / "good.sharecutseg"
+    good.write_bytes(_file(tmp_path))
+    bad = corrupt_zip_entry(good, tmp_path / f"bad-{kind}.sharecutseg", "clip-01.flac", kind)
+    _expect(client, bad.read_bytes(), 422, "segment_bundle_invalid", staging_dir)
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        struct.error("bad extra"),
+        ValueError("invalid extra"),
+        OverflowError("overflow"),
+    ],
+)
+def test_zipfile_parse_errors_return_422_on_preview(
+    client: TestClient,
+    tmp_path: Path,
+    staging_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    exc: Exception,
+) -> None:
+    data = _file(tmp_path)
+
+    def broken(*_args: object, **_kwargs: object) -> object:
+        raise exc
+
+    monkeypatch.setattr(zipfile, "ZipFile", broken)
+    _expect(client, data, 422, "segment_bundle_invalid", staging_dir)
+
+
+def test_enospc_during_unpack_write_still_returns_500_segment_write_failed(
+    client: TestClient, tmp_path: Path, staging_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = _file(tmp_path)
+    monkeypatch.setattr(bundle, "atomic_write", enospc_atomic_write)
+    _expect(client, data, 500, "segment_write_failed", staging_dir)
+
+
+@pytest.mark.parametrize("cause", ["cancel", "evict", "commit"])
+def test_staged_audio_racing_removal_during_extract_returns_404_and_no_stray_files(
+    client: TestClient,
+    tmp_path: Path,
+    staging_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    cause: str,
+) -> None:
+    token = str(_preview(client, _file(tmp_path))["token"])
+    past = time.time() - 500
+    os.utime(staging_dir / f"{token}.sharecutseg", (past, past))
+    eviction_payloads = [_file(tmp_path, audio=b"fLaC-e%d" % idx) for idx in range(MAX_STAGED)]
+    real_staged_clip = import_staging.staged_clip
+
+    def racing_clip(source: Path, index: int, dest: Path) -> Path:
+        out = real_staged_clip(source, index, dest)
+        if cause == "cancel":
+            assert client.delete(f"/api/segments/import/{token}").status_code == 200
+        elif cause == "commit":
+            assert client.post("/api/segments/import", json={"token": token}).status_code == 200
+        else:
+            for idx, payload in enumerate(eviction_payloads):
+                other = str(_preview(client, payload)["token"])
+                ts = time.time() - 100 + idx
+                os.utime(staging_dir / f"{other}.sharecutseg", (ts, ts))
+        return out
+
+    monkeypatch.setattr(import_staging, "staged_clip", racing_clip)
+    res = client.get(f"/api/segments/import/{token}/audio?clip=0")
+
+    assert (res.status_code, res.headers[CODE]) == (404, "segment_import_unknown")
+    leftover = _staged(staging_dir)
+    assert not any(
+        name.startswith(f"{token}.clip-") or name.startswith(".clip-") for name in leftover
+    )
+
+
+@pytest.mark.parametrize("cause", ["cancel", "commit"])
+def test_staged_audio_survives_removal_after_open_supports_range_and_cleans_temp(
+    client: TestClient,
+    tmp_path: Path,
+    staging_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    cause: str,
+) -> None:
+    scratch = tmp_path / "clip-tmp"
+    scratch.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+
+    def request_with_removal(headers: dict[str, str] | None = None) -> tuple[int, bytes]:
+        token = str(_preview(client, _file(tmp_path))["token"])
+        real_open = import_staging.ImportStaging.open_clip
+
+        def open_then_remove(self: import_staging.ImportStaging, tok: str, index: int) -> Any:
+            stream = real_open(self, tok, index)
+            if cause == "cancel":
+                self.cancel(tok)
+            else:
+                with self.claim(tok):
+                    pass
+            return stream
+
+        monkeypatch.setattr(import_staging.ImportStaging, "open_clip", open_then_remove)
+        res = client.get(f"/api/segments/import/{token}/audio?clip=0", headers=headers or {})
+        monkeypatch.setattr(import_staging.ImportStaging, "open_clip", real_open)
+        return res.status_code, res.content
+
+    assert request_with_removal() == (200, b"fLaC-one")
+    assert list(scratch.iterdir()) == []
+    assert _staged(staging_dir) == []
+
+    assert request_with_removal({"Range": "bytes=0-3"}) == (206, b"fLaC")
+    assert list(scratch.iterdir()) == []
+    assert _staged(staging_dir) == []

@@ -6,6 +6,7 @@ import errno
 import hashlib
 import os
 import stat
+import struct
 import tempfile
 import time
 import zipfile
@@ -38,7 +39,7 @@ from podcast_mcp.segments.store import AddResult, SegmentStore
 from podcast_mcp.util.body_limits import KIT_IMPORT_PREVIEW_PATH
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.proxy_paths import RELAYED_REQUEST_HEADER
-from segment_helpers import make_segment_dir
+from segment_helpers import corrupt_zip_entry, enospc_atomic_write, make_segment_dir
 
 CODE = "X-Sharecut-Error-Code"
 PREVIEW = KIT_IMPORT_PREVIEW_PATH
@@ -1080,3 +1081,70 @@ def test_every_kit_file_route_refuses_a_foreign_host(tmp_path: Path, staging_dir
         assert res.status_code == 400, (method, path, res.status_code)
     assert _staged(staging_dir) == []
     assert len(KitStore().list()) == 1
+
+
+@pytest.mark.parametrize("entry_name", ["MANIFEST.sha256", "seg01__clip-01.flac"])
+@pytest.mark.parametrize("kind", ["bzip2", "lzma", "unsupported", "encrypted"])
+def test_corrupt_kit_zip_streams_return_422_and_leave_nothing_staged(
+    client: TestClient,
+    tmp_path: Path,
+    staging_dir: Path,
+    entry_name: str,
+    kind: str,
+) -> None:
+    good = hand_made_kit(tmp_path)
+    bad = corrupt_zip_entry(
+        good, tmp_path / f"bad-{entry_name}-{kind}.sharecutkit", entry_name, kind
+    )
+    _expect(client, bad.read_bytes(), 422, "kit_bundle_invalid", staging_dir)
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        struct.error("bad extra"),
+        ValueError("invalid extra"),
+        OverflowError("overflow"),
+        zipfile.LargeZipFile("too large"),
+    ],
+)
+def test_kit_zipfile_parse_errors_return_422_on_preview(
+    client: TestClient,
+    tmp_path: Path,
+    staging_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    exc: Exception,
+) -> None:
+    data = _file(tmp_path)
+
+    def broken(*_args: object, **_kwargs: object) -> object:
+        raise exc
+
+    monkeypatch.setattr(zipfile, "ZipFile", broken)
+    _expect(client, data, 422, "kit_bundle_invalid", staging_dir)
+
+
+def test_kit_infolist_corrupt_error_returns_422_and_preserves_coded_errors(
+    client: TestClient, tmp_path: Path, staging_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = _file(tmp_path)
+
+    def bad_infolist(*_args: object, **_kwargs: object) -> list[zipfile.ZipInfo]:
+        raise struct.error("corrupt cdir")
+
+    monkeypatch.setattr(zipfile.ZipFile, "infolist", bad_infolist)
+    _expect(client, data, 422, "kit_bundle_invalid", staging_dir)
+
+    def busy_infolist(*_args: object, **_kwargs: object) -> list[zipfile.ZipInfo]:
+        raise CodedValueError("busy", code="kit_busy")
+
+    monkeypatch.setattr(zipfile.ZipFile, "infolist", busy_infolist)
+    _expect(client, data, 409, "kit_busy", staging_dir)
+
+
+def test_enospc_during_kit_unpack_write_still_returns_500_kit_write_failed(
+    client: TestClient, tmp_path: Path, staging_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = _file(tmp_path)
+    monkeypatch.setattr(bundle, "atomic_write", enospc_atomic_write)
+    _expect(client, data, 500, "kit_write_failed", staging_dir)
