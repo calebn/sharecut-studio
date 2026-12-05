@@ -119,15 +119,17 @@ def test_named_variant_export_uses_read_only_workspace_and_typed_result(
 
 
 def test_host_export_request_forwards_target_and_explicit_wav(minimal_project, monkeypatch) -> None:
-    from types import SimpleNamespace
-
     calls: list[tuple[list[dict] | None, ExportTarget | None]] = []
 
     def start_export(self, project_path, *, formats=None, target=None, **_kwargs):
         calls.append((formats, target))
-        return SimpleNamespace(
+        return Job(
             id="job-variant",
-            snapshot=lambda: {"id": "job-variant", "status": "queued"},
+            project_path=str(project_path),
+            from_step=None,
+            only_step=None,
+            status="queued",
+            kind="export",
         )
 
     monkeypatch.setattr(JobManager, "start_export", start_export)

@@ -66,6 +66,7 @@ if TYPE_CHECKING:
     from podcast_mcp.services.document.export_files import (
         ArchivePlan,
         ExportedFile,
+        ExportedFileKind,
         ExportFilesService,
         ListedFiles,
         ServedFile,
@@ -290,6 +291,7 @@ __all__ = [
     "ExportBusyError",
     "ExportFilesService",
     "ExportedFile",
+    "ExportedFileKind",
     "FadeJoinsResult",
     "FeedFieldPinResult",
     "FeedService",
@@ -464,6 +466,7 @@ _MODULE_BY_NAME = {
     "EpisodeService": "episode",
     "ExportFilesService": "export_files",
     "ExportedFile": "export_files",
+    "ExportedFileKind": "export_files",
     "ArchivePlan": "export_files",
     "ListedFiles": "export_files",
     "plan_archive": "export_files",

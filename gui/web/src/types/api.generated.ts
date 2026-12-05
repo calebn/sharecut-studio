@@ -170,6 +170,9 @@ export interface ClipGeometry {
   source_id: string | null;
 }
 
+/** How an incoming clip meets the previous clip at render time. */
+export type ClipJoinMode = "fade" | "crossfade" | "cut";
+
 export interface CommandFix {
   kind?: "command";
   command:
@@ -235,6 +238,22 @@ export interface DamagedKitRowResponse {
   code: string;
 }
 
+/** Unreadable segment row in ``GET /api/segments``. */
+export interface DamagedSegmentRowResponse {
+  id: string;
+  damaged: true;
+  version: number;
+  problem: string;
+  code: string;
+}
+
+/** Wire payload for ``GET /api/export/daw/formats``. */
+export interface DawExportFormatsResponse {
+  rpp: string | null;
+  aaf: string | null;
+  sesx: string | null;
+}
+
 export interface DawExportStarted {
   job_id: string;
   job: Record<string, unknown>;
@@ -252,6 +271,32 @@ export interface EditFix {
 
 /** What a trim, delete, cut or paste does to the time after it. ``ripple`` closes or opens time on every dialogue track (and the edited track), so speakers stay in sync. ``gap`` leaves silence or overwrites in place and moves nothing else. */
 export type EditMode = "ripple" | "gap";
+
+/** Downloadable zip summary in ``GET /api/export/files``. */
+export interface ExportArchiveInfoResponse {
+  name: string;
+  count: number;
+  bytes: number;
+  ticket: string;
+}
+
+/** Wire payload for ``POST /api/export/files/reveal``. */
+export interface ExportFileRevealResponse {
+  revealed: boolean;
+}
+
+/** Wire payload for ``GET /api/export/files``. */
+export interface ExportFilesListResponse {
+  files: Array<ExportedFileRowResponse>;
+  archive: ExportArchiveInfoResponse | null;
+  folder?: string | null;
+}
+
+/** Wire payload for ``POST /api/export/bounce`` and ``POST /api/export/deliverables``. */
+export interface ExportJobStartedResponse {
+  job_id: string;
+  job: SlotJobSnapshot | BootstrapJobSnapshot;
+}
 
 export interface ExportMasterTarget {
   integrated_lufs: number;
@@ -286,6 +331,25 @@ export interface ExportSettingsUnavailable {
 }
 
 export type ExportTarget = "broadcast" | "podcast" | "streaming";
+
+/** One listed exported file in ``GET /api/export/files``. */
+export interface ExportedFileRowResponse {
+  id: string;
+  name: string;
+  kind:
+    | "audio"
+    | "transcript"
+    | "chapters"
+    | "feed"
+    | "bounce"
+    | "part"
+    | "daw";
+  label: string;
+  bytes: number;
+  current: boolean;
+  format?: string | null;
+  ticket: string;
+}
 
 export interface Fact_Art_ {
   value: Art | null;
@@ -362,6 +426,24 @@ export interface Finding {
   fix: EditFix | InputFix | CommandFix | null;
 }
 
+export interface GeneratingWaveformEntry {
+  status?: "generating";
+}
+
+/** Wire payload for ``POST /api/handoff/cancel``. */
+export interface HandoffCancelResponse {
+  ok: true;
+}
+
+/** Wire payload for ``GET /api/handoff/ping``. */
+export interface HandoffPingResponse {
+  instance: string;
+  protocol: number;
+  serves: boolean;
+  mcp: boolean;
+  version: string;
+}
+
 export interface HostMcpActivityResponse {
   mounted: boolean;
   last_request_at: string | null;
@@ -435,6 +517,30 @@ export interface HostShareWarningResponse {
 export interface HostSharesListResponse {
   shares: Array<HostShareRowResponse>;
   public_origin: string;
+}
+
+export interface InaudibleCutDetails {
+  strategy: string;
+  search_window_ms: number;
+  max_shift_ms: number;
+  trailing_energy_extended: boolean;
+  absorb_trailing_silence: boolean;
+}
+
+export interface InaudibleCutPassthroughDetails {
+  strategy: string;
+}
+
+export interface InaudibleCutPreview {
+  track_id: string;
+  timeline_mode: boolean;
+  start: number;
+  end: number;
+  mode: "vocal_transcript_guided" | "waveform_only";
+  shifted_start_ms: number;
+  shifted_end_ms: number;
+  confidence: number;
+  details: InaudibleCutDetails | InaudibleCutPassthroughDetails;
 }
 
 export interface Inherited {
@@ -558,6 +664,11 @@ export interface Measured {
   file: string;
 }
 
+export interface MediaEntry {
+  sha256: string;
+  bytes: number;
+}
+
 export interface Minted {
   kind?: "minted";
   at: string;
@@ -602,6 +713,18 @@ export interface RangeInterval {
 export interface ReadyShow {
   kind?: "ready";
   id: string;
+}
+
+export interface ReadyWaveformEntry {
+  status?: "ready";
+  key: string;
+  sample_rate: number;
+  channels: number;
+  total_frames: number;
+  base_spp: number;
+  level_factor: number;
+  bins_per_tile: number;
+  levels: Array<WaveformLevel>;
 }
 
 /** Landing report included when ``land_first`` lands recordings before minting. */
@@ -660,6 +783,116 @@ export interface SegmentAddResultResponse {
   version: number;
 }
 
+/** One piece of audio, placed relative to the start of the segment. */
+export interface SegmentClip {
+  audio: string;
+  offset_sec: number;
+  duration_sec: number;
+  fade_in_ms?: number;
+  fade_out_ms?: number;
+  join_in_mode?: ClipJoinMode;
+  lane?: number;
+}
+
+/** Healthy segment row in ``GET /api/segments`` and payload for ``GET /api/segments/{segment_id}``. */
+export interface SegmentDetailResponse {
+  schema_version?: 1;
+  id: string;
+  name: string;
+  kind: "intro" | "outro" | "sponsor" | "sting" | "other";
+  version?: number;
+  role: TrackRole;
+  fader_db?: number;
+  duck_under_dialogue?: boolean;
+  chapter_title?: string | null;
+  clips: Array<SegmentClip>;
+  transcript_words?: Array<SegmentWord> | null;
+  media: Record<string, MediaEntry>;
+  versions: Array<number>;
+}
+
+/** One ref row in ``GET /api/segments/drift``. */
+export interface SegmentDriftRowResponse {
+  ref: SegmentRef;
+  state: "current" | "newer" | "changed" | "missing" | "damaged";
+  library_version: number | null;
+  clips: Array<string>;
+  code?: string | null;
+  problem?: string | null;
+}
+
+/** Wire payload for ``DELETE /api/segments/import/{staged_id}``. */
+export interface SegmentImportCancelResponse {
+  cancelled: string;
+}
+
+/** Wire payload for ``POST /api/segments/import/preview``. */
+export interface SegmentImportPreviewResponse {
+  token: string;
+  name: string;
+  kind: "intro" | "outro" | "sponsor" | "sting" | "other";
+  duration_sec: number;
+  clip_count: number;
+  outcome: "added" | "unchanged" | "new_version";
+  version: number;
+  existing_id: string | null;
+}
+
+/** One shifted chapter in ``GET /api/segments/{segment_id}/insert-preview``. */
+export interface SegmentInsertChapterMoveResponse {
+  title: string;
+  from: number;
+  to: number;
+}
+
+/** One shifted comment in ``GET /api/segments/{segment_id}/insert-preview``. */
+export interface SegmentInsertCommentMoveResponse {
+  id: string;
+  from: number;
+  to: number;
+}
+
+/** Wire payload for ``GET /api/segments/{segment_id}/insert-preview``. */
+export interface SegmentInsertPreviewResponse {
+  dry_run: true;
+  segment_id: string;
+  segment_version: number;
+  at: number;
+  duration_sec: number;
+  placement?: "ripple" | "own_lane" | null;
+  timeline_duration_before_sec: number;
+  timeline_duration_after_sec: number;
+  clips_moved: number;
+  clips_added: number;
+  clips_from_segment: number;
+  chapters_moved: Array<SegmentInsertChapterMoveResponse>;
+  chapter_added: string | null;
+  comments_moved: Array<SegmentInsertCommentMoveResponse>;
+  pending_edits_moved: number;
+  tracks_added: Array<string>;
+  tracks: Record<string, string>;
+  timeline_revision?: string | null;
+}
+
+/** Where a clip came from in the segment library, kept so a later slice can see drift. ``content_sha256`` is the stored version's ``SegmentFile.content_sha256`` at insert time. */
+export interface SegmentRef {
+  segment_id: string;
+  version: number;
+  content_sha256: string;
+}
+
+/** Wire payload for ``DELETE /api/segments/{segment_id}``. */
+export interface SegmentRemovedResponse {
+  removed: string;
+}
+
+/** A transcript word, in seconds from the start of the segment. */
+export interface SegmentWord {
+  text: string;
+  start: number;
+  end: number;
+}
+
 export interface SetEdit {
   op?: "set";
   key: string;
@@ -687,6 +920,13 @@ export interface ShowChoice {
 export interface ShowSuggestion {
   language: string;
   hosts: Array<Credit>;
+}
+
+export interface SilenceIslandWire {
+  start: number;
+  end: number;
+  duration: number;
+  midpoint: number;
 }
 
 export interface SlotJobSnapshot {
@@ -801,9 +1041,47 @@ export interface TimelineComment {
   edit_decision_id?: string | null;
 }
 
+export type TrackRole = "dialogue" | "music" | "sfx" | "intro" | "outro";
+
 export interface Transcript {
   format: "VTT" | "SRT" | "TXT";
   language: string;
+}
+
+/** One written file entry in ``POST /api/transcript/export``. */
+export interface TranscriptExportFileResponse {
+  format: string;
+  path: string;
+  name: string;
+  bytes: number;
+  language: string;
+  written: boolean;
+  current: boolean;
+}
+
+/** Wire payload for ``POST /api/transcript/export``. */
+export interface TranscriptExportResponse {
+  language: string;
+  turns: number;
+  duration_sec: number;
+  preview: Array<TranscriptPreviewTurnResponse>;
+  cue_sample: string | null;
+  files: Array<TranscriptExportFileResponse>;
+  text: string | null;
+}
+
+/** Wire payload for ``GET /api/transcript/language-status``. */
+export interface TranscriptLanguageStatusResponse {
+  language: string | null;
+  stale_tracks: Array<TranscriptStaleTrackResponse>;
+  edited_stale_tracks: Array<TranscriptStaleTrackResponse>;
+}
+
+/** One preview turn in ``POST /api/transcript/export``. */
+export interface TranscriptPreviewTurnResponse {
+  speaker: string;
+  start_sec: number;
+  text: string;
 }
 
 /** The transcript check as the Review stage reads it. */
@@ -819,6 +1097,55 @@ export interface TranscriptRefineStatusView {
   hint?: string | null;
   low_confidence_words: number;
   low_confidence_threshold: number;
+}
+
+/** Wire payload for ``POST /api/transcript/refine/waive``. */
+export interface TranscriptRefineWaiveResponse {
+  status: "waived";
+  updated_at: string;
+  source: string;
+  notes: string;
+  transcript_fingerprint: string;
+}
+
+/** One replacement row; field order is the wire key order. */
+export interface TranscriptReplacementMatch {
+  track_id: string;
+  source_id: string | null;
+  start_word_index: number;
+  end_word_index: number;
+  before: string;
+  after: string;
+  start: number;
+  end: number;
+  retimes_words: boolean;
+}
+
+/** The replacement preview; field order is the wire key order. */
+export interface TranscriptReplacementPreview {
+  matches: Array<TranscriptReplacementMatch>;
+  count: number;
+  skipped_words: number;
+  preview_token: string;
+}
+
+/** One track whose recorded language differs from the requested language. */
+export interface TranscriptStaleTrackResponse {
+  track_id: string;
+  name: string;
+  recorded: string;
+}
+
+/** Wire payload for ``GET /api/transcript/vocabulary`` and ``PUT /api/transcript/vocabulary``. */
+export interface TranscriptVocabularyResponse {
+  terms: Array<string>;
+  guest_names: Array<string>;
+  show_title: string | null;
+  prompt_limit: number | null;
+  prompt_primer: string;
+  revision: string | null;
+  needs_retranscription: boolean;
+  edited_tracks: Array<string>;
 }
 
 export interface TrimBoundaryEdit {
@@ -873,6 +1200,11 @@ export interface TunnelStatusResponse {
   support_url?: string | null;
 }
 
+export interface UnavailableWaveformEntry {
+  status?: "unavailable";
+  reason: string;
+}
+
 export interface UnsetEdit {
   op?: "unset";
   key: string;
@@ -886,24 +1218,88 @@ export interface UnusableKit {
   problem: string;
 }
 
+export interface WaveformLevel {
+  spp: number;
+  bins: number;
+}
+
+export interface WaveformSnapWindow {
+  track_id: string;
+  start: number;
+  end: number;
+  timeline_mode: boolean;
+  preview: InaudibleCutPreview | null;
+  islands: Array<SilenceIslandWire>;
+  ticks: Array<number>;
+}
+
+export interface WaveformStatusResult {
+  format_version: number;
+  media: Record<
+    string,
+    ReadyWaveformEntry | GeneratingWaveformEntry | UnavailableWaveformEntry
+  >;
+}
+
+/** Field order is the wire key order. */
+export interface WordTimingContext {
+  target: WordTimingTarget;
+  expected_token: string;
+  word: Record<string, unknown>;
+  neighbors: Array<WordTimingNeighbor>;
+  media: Record<string, unknown>;
+  window: Record<string, unknown>;
+  warnings: Array<string>;
+  transcript_gate: boolean;
+}
+
+/** Field order is the wire key order. */
+export interface WordTimingNeighbor {
+  word_index: number;
+  text: string;
+  start: number;
+  end: number;
+}
+
+export interface WordTimingTarget {
+  track_id: string;
+  source_id: string | null;
+  word_index: number;
+}
+
 /** Typed 2xx JSON responses keyed by FastAPI ``METHOD /path``. */
 export interface ApiRouteResponses {
   readonly "DELETE /api/bootstrap/models/{model_id}": BootstrapUninstallModelResponse;
   readonly "DELETE /api/comments/{comment_id}": CommentDeletedResult;
   readonly "DELETE /api/kits/import/{staged_id}": KitImportCancelResponse;
+  readonly "DELETE /api/segments/import/{staged_id}": SegmentImportCancelResponse;
+  readonly "DELETE /api/segments/{segment_id}": SegmentRemovedResponse;
   readonly "GET /api/bootstrap/status": BootstrapStatusResponse;
   readonly "GET /api/bootstrap/status-job": BootstrapJobStatusResponse;
+  readonly "GET /api/export/daw/formats": DawExportFormatsResponse;
+  readonly "GET /api/export/files": ExportFilesListResponse;
   readonly "GET /api/feed": FeedServedResponse;
+  readonly "GET /api/handoff/ping": HandoffPingResponse;
   readonly "GET /api/host-mcp/activity": HostMcpActivityResponse;
   readonly "GET /api/kits": Array<
     KitSummaryRowResponse | DamagedKitRowResponse
   >;
   readonly "GET /api/kits/offer": KitOffer;
   readonly "GET /api/review/{token}/daw/transcript/refine/status": TranscriptRefineStatusView;
+  readonly "GET /api/segments": Array<
+    SegmentDetailResponse | DamagedSegmentRowResponse
+  >;
+  readonly "GET /api/segments/drift": Array<SegmentDriftRowResponse>;
+  readonly "GET /api/segments/{segment_id}": SegmentDetailResponse;
+  readonly "GET /api/segments/{segment_id}/insert-preview": SegmentInsertPreviewResponse;
   readonly "GET /api/shares": HostSharesListResponse;
   readonly "GET /api/speaker/doctor": SpeakerDoctorResponse;
+  readonly "GET /api/transcript/language-status": TranscriptLanguageStatusResponse;
   readonly "GET /api/transcript/refine/status": TranscriptRefineStatusView;
+  readonly "GET /api/transcript/vocabulary": TranscriptVocabularyResponse;
   readonly "GET /api/tunnel/status": TunnelStatusResponse;
+  readonly "GET /api/waveform-snap": WaveformSnapWindow;
+  readonly "GET /api/waveform/status": WaveformStatusResult;
   readonly "PATCH /api/comments/{comment_id}": CommentResponse;
   readonly "POST /api/bootstrap/cancel": BootstrapJobResponse;
   readonly "POST /api/bootstrap/run": BootstrapRunResponse;
@@ -912,18 +1308,25 @@ export interface ApiRouteResponses {
   readonly "POST /api/comments": CommentResponse;
   readonly "POST /api/comments/{comment_id}/actions/{action_id}/done": CommentActionItemResult;
   readonly "POST /api/comments/{comment_id}/replies": CommentReplyResult;
+  readonly "POST /api/export/bounce": ExportJobStartedResponse;
   readonly "POST /api/export/daw": DawExportStarted;
+  readonly "POST /api/export/deliverables": ExportJobStartedResponse;
   readonly "POST /api/export/deliverables/settings":
     | ExportSettingsAvailable
     | ExportSettingsUnavailable;
+  readonly "POST /api/export/files/reveal": ExportFileRevealResponse;
   readonly "POST /api/feed/edit": FeedServedResponse;
   readonly "POST /api/feed/write": FeedServedResponse;
+  readonly "POST /api/handoff/cancel": HandoffCancelResponse;
   readonly "POST /api/kits": KitAddResultResponse;
   readonly "POST /api/kits/apply": KitApplyResponse;
   readonly "POST /api/kits/import": KitImportCommitResponse;
   readonly "POST /api/kits/import/preview": KitImportPreviewResponse;
   readonly "POST /api/review/{token}/daw/transcript/refine/done": TranscriptRefineStatusView;
   readonly "POST /api/review/{token}/daw/transcript/refine/waive": TranscriptRefineStatusView;
+  readonly "POST /api/segments": SegmentAddResultResponse;
+  readonly "POST /api/segments/import": SegmentAddResultResponse;
+  readonly "POST /api/segments/import/preview": SegmentImportPreviewResponse;
   readonly "POST /api/shares": HostShareResponse;
   readonly "POST /api/shares/record": HostRecordRoomResponse;
   readonly "POST /api/shares/record/{source_token}/replace": HostShareResponse;
@@ -933,6 +1336,11 @@ export interface ApiRouteResponses {
   readonly "POST /api/shares/{share_token}/revoke": ShareRevokeResponse;
   readonly "POST /api/speaker/move-lane-span": SpeakerMoveLaneSpanResponse;
   readonly "POST /api/speaker/split": SpeakerSplitResponse;
+  readonly "POST /api/transcript/export": TranscriptExportResponse;
   readonly "POST /api/transcript/refine/done": TranscriptRefineStatusView;
   readonly "POST /api/transcript/refine/reopen": TranscriptRefineStatusView;
+  readonly "POST /api/transcript/refine/waive": TranscriptRefineWaiveResponse;
+  readonly "POST /api/transcript/replacement-preview": TranscriptReplacementPreview;
+  readonly "POST /api/transcript/word-timing-context": WordTimingContext;
+  readonly "PUT /api/transcript/vocabulary": TranscriptVocabularyResponse;
 }

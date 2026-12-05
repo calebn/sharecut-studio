@@ -6,6 +6,13 @@ from typing import Any
 from fastapi import APIRouter, Query, Request
 
 from podcast_mcp.edits.transcript_timing import TranscriptTimingChangedError, WordTimingTarget
+from podcast_mcp.gui.response_schemas_media import (
+    TranscriptLanguageStatusResponse,
+    TranscriptRefineWaiveResponse,
+    TranscriptReplacementPreview,
+    TranscriptVocabularyResponse,
+    WordTimingContext,
+)
 from podcast_mcp.gui.routes.deps import (
     bad_request_error,
     coded_exception_error,
@@ -33,7 +40,7 @@ from podcast_mcp.services.media import (
 router = APIRouter()
 
 
-@router.get("/api/transcript/vocabulary")
+@router.get("/api/transcript/vocabulary", response_model=TranscriptVocabularyResponse)
 def transcript_vocabulary_get(
     request: Request,
     path: str = Query(...),
@@ -42,7 +49,7 @@ def transcript_vocabulary_get(
     return dict(TranscriptPrecorrectService.vocabulary_status(project_path))
 
 
-@router.get("/api/transcript/language-status")
+@router.get("/api/transcript/language-status", response_model=TranscriptLanguageStatusResponse)
 def transcript_language_status(
     request: Request,
     path: str = Query(...),
@@ -52,7 +59,7 @@ def transcript_language_status(
     return dict(TranscriptPrecorrectService.language_status(project_path, language))
 
 
-@router.put("/api/transcript/vocabulary")
+@router.put("/api/transcript/vocabulary", response_model=TranscriptVocabularyResponse)
 def transcript_vocabulary_put(
     req: TranscriptVocabularyPutRequest,
     request: Request,
@@ -101,7 +108,7 @@ def transcript_refine_done(
         raise bad_request_error(exc) from exc
 
 
-@router.post("/api/transcript/refine/waive")
+@router.post("/api/transcript/refine/waive", response_model=TranscriptRefineWaiveResponse)
 def transcript_refine_waive(
     req: TranscriptRefineWaiveRequest,
     request: Request,
@@ -136,7 +143,7 @@ def transcript_refine_reopen(
         raise bad_request_error(exc) from exc
 
 
-@router.post("/api/transcript/replacement-preview")
+@router.post("/api/transcript/replacement-preview", response_model=TranscriptReplacementPreview)
 def transcript_replacement_preview(
     req: TranscriptReplacementPreviewRequest,
     request: Request,
@@ -152,7 +159,7 @@ def transcript_replacement_preview(
         raise bad_request_error(exc) from exc
 
 
-@router.post("/api/transcript/word-timing-context")
+@router.post("/api/transcript/word-timing-context", response_model=WordTimingContext)
 def transcript_word_timing_context(
     req: TranscriptWordTimingContextRequest,
     request: Request,

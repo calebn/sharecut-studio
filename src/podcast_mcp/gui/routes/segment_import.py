@@ -10,6 +10,11 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
+from podcast_mcp.gui.response_schemas_media import (
+    SegmentAddResultResponse,
+    SegmentImportCancelResponse,
+    SegmentImportPreviewResponse,
+)
 from podcast_mcp.gui.routes.bundle_files import stage_upload
 from podcast_mcp.gui.routes.deps import NO_STORE
 from podcast_mcp.gui.routes.segments import STATUS, refuse
@@ -50,7 +55,7 @@ def _wire(token: str, preview: BundlePreview) -> dict[str, object]:
     }
 
 
-@router.post(SEGMENT_IMPORT_PREVIEW_PATH)
+@router.post(SEGMENT_IMPORT_PREVIEW_PATH, response_model=SegmentImportPreviewResponse)
 async def preview_import(request: Request) -> dict[str, object]:
     """Check an uploaded file (the raw request body) against the library without adding it."""
     try:
@@ -92,7 +97,7 @@ def staged_audio(staged_id: str, clip: int = Query(0, ge=0)) -> FileResponse:
     )
 
 
-@router.post("/api/segments/import")
+@router.post("/api/segments/import", response_model=SegmentAddResultResponse)
 def commit_import(body: SegmentImportCommit) -> dict[str, str | int]:
     """Add a waiting file to the library. The library re-checks every hash."""
     store = SegmentStore()
@@ -105,7 +110,7 @@ def commit_import(body: SegmentImportCommit) -> dict[str, str | int]:
         refuse(exc, _REFUSED)
 
 
-@router.delete("/api/segments/import/{staged_id}")
+@router.delete("/api/segments/import/{staged_id}", response_model=SegmentImportCancelResponse)
 def cancel_import(staged_id: str) -> dict[str, str]:
     staging = ImportStaging(SegmentStore())
     staging.sweep()

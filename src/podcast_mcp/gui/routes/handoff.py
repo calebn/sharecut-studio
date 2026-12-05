@@ -39,6 +39,7 @@ from pydantic import BaseModel, Field
 
 from podcast_mcp import __version__, settings
 from podcast_mcp.cli.handoff import execute_command, plan_handoff
+from podcast_mcp.gui.response_schemas_media import HandoffCancelResponse, HandoffPingResponse
 from podcast_mcp.gui.routes.deps import peer_host
 from podcast_mcp.project.io import resolve_project_path
 from podcast_mcp.services.app import (
@@ -498,20 +499,18 @@ def _alias_refusal(match: _ProjectMatch) -> JSONResponse | None:
     return None
 
 
-@router.get("/api/handoff/ping")
-def ping(request: Request, project: str) -> JSONResponse:
+@router.get("/api/handoff/ping", response_model=HandoffPingResponse)
+def ping(request: Request, project: str) -> dict[str, Any] | JSONResponse:
     denied = _unauthorized(request)
     if denied is not None:
         return denied
-    return JSONResponse(
-        {
-            "instance": _state(request.app).instance,
-            "protocol": HANDOFF_PROTOCOL,
-            "serves": _match_project(request.app.state.served_project, project) is not None,
-            "mcp": getattr(request.app.state, "host_mcp_session_manager", None) is not None,
-            "version": __version__,
-        }
-    )
+    return {
+        "instance": _state(request.app).instance,
+        "protocol": HANDOFF_PROTOCOL,
+        "serves": _match_project(request.app.state.served_project, project) is not None,
+        "mcp": getattr(request.app.state, "host_mcp_session_manager", None) is not None,
+        "version": __version__,
+    }
 
 
 class RunBody(BaseModel):
@@ -601,8 +600,8 @@ async def _stream(state: StudioHostState, handed: _Run) -> Any:
         handed.cancel.set()
 
 
-@router.post("/api/handoff/cancel")
-def cancel(request: Request, run: str) -> JSONResponse:
+@router.post("/api/handoff/cancel", response_model=HandoffCancelResponse)
+def cancel(request: Request, run: str) -> dict[str, bool] | JSONResponse:
     denied = _unauthorized(request)
     if denied is not None:
         return denied
@@ -612,7 +611,7 @@ def cancel(request: Request, run: str) -> JSONResponse:
     if handed is None:
         return _refuse(404, "unknown_run", "That command is not running.")
     handed.cancel.set()
-    return JSONResponse({"ok": True})
+    return {"ok": True}
 
 
 def _busy_notice(app: Any, project: str) -> str | None:

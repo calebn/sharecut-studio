@@ -1,0 +1,291 @@
+"""Pydantic response schemas for Studio segment, transcript, export, handoff, and waveform routes (#3123)."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from podcast_mcp.gui.response_schemas import SegmentAddResultResponse
+from podcast_mcp.models.episode import SegmentRef
+from podcast_mcp.segments.drift import DriftState
+from podcast_mcp.segments.model import SegmentFile, SegmentKind
+from podcast_mcp.segments.store import AddStatus
+from podcast_mcp.services.document import (
+    ExportedFileKind,
+    TranscriptReplacementPreview,
+    WaveformSnapWindow,
+    WordTimingContext,
+)
+from podcast_mcp.services.jobs import JobSnapshot
+from podcast_mcp.services.media import WaveformStatusResult
+
+
+class SegmentDetailResponse(SegmentFile):
+    """Healthy segment row in ``GET /api/segments`` and payload for ``GET /api/segments/{segment_id}``."""
+
+    versions: list[int]
+
+
+class DamagedSegmentRowResponse(BaseModel):
+    """Unreadable segment row in ``GET /api/segments``."""
+
+    id: str
+    damaged: Literal[True]
+    version: int
+    problem: str
+    code: str
+
+
+SegmentListRowResponse = SegmentDetailResponse | DamagedSegmentRowResponse
+
+
+class SegmentDriftRowResponse(BaseModel):
+    """One ref row in ``GET /api/segments/drift``."""
+
+    ref: SegmentRef
+    state: DriftState
+    library_version: int | None
+    clips: list[str]
+    code: str | None = None
+    problem: str | None = None
+
+
+class SegmentInsertChapterMoveResponse(BaseModel):
+    """One shifted chapter in ``GET /api/segments/{segment_id}/insert-preview``."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    title: str
+    from_sec: float = Field(alias="from")
+    to: float
+
+
+class SegmentInsertCommentMoveResponse(BaseModel):
+    """One shifted comment in ``GET /api/segments/{segment_id}/insert-preview``."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    id: str
+    from_sec: float = Field(alias="from")
+    to: float
+
+
+class SegmentInsertPreviewResponse(BaseModel):
+    """Wire payload for ``GET /api/segments/{segment_id}/insert-preview``."""
+
+    dry_run: Literal[True]
+    segment_id: str
+    segment_version: int
+    at: float
+    duration_sec: float
+    placement: Literal["ripple", "own_lane"] | None = None
+    timeline_duration_before_sec: float
+    timeline_duration_after_sec: float
+    clips_moved: int
+    clips_added: int
+    clips_from_segment: int
+    chapters_moved: list[SegmentInsertChapterMoveResponse]
+    chapter_added: str | None
+    comments_moved: list[SegmentInsertCommentMoveResponse]
+    pending_edits_moved: int
+    tracks_added: list[str]
+    tracks: dict[str, str]
+    timeline_revision: str | None = None
+
+
+class SegmentRemovedResponse(BaseModel):
+    """Wire payload for ``DELETE /api/segments/{segment_id}``."""
+
+    removed: str
+
+
+class SegmentImportPreviewResponse(BaseModel):
+    """Wire payload for ``POST /api/segments/import/preview``."""
+
+    token: str
+    name: str
+    kind: SegmentKind
+    duration_sec: float
+    clip_count: int
+    outcome: AddStatus
+    version: int
+    existing_id: str | None
+
+
+class SegmentImportCancelResponse(BaseModel):
+    """Wire payload for ``DELETE /api/segments/import/{staged_id}``."""
+
+    cancelled: str
+
+
+class TranscriptStaleTrackResponse(BaseModel):
+    """One track whose recorded language differs from the requested language."""
+
+    track_id: str
+    name: str
+    recorded: str
+
+
+class TranscriptLanguageStatusResponse(BaseModel):
+    """Wire payload for ``GET /api/transcript/language-status``."""
+
+    language: str | None
+    stale_tracks: list[TranscriptStaleTrackResponse]
+    edited_stale_tracks: list[TranscriptStaleTrackResponse]
+
+
+class TranscriptVocabularyResponse(BaseModel):
+    """Wire payload for ``GET /api/transcript/vocabulary`` and ``PUT /api/transcript/vocabulary``."""
+
+    terms: list[str]
+    guest_names: list[str]
+    show_title: str | None
+    prompt_limit: int | None
+    prompt_primer: str
+    revision: str | None
+    needs_retranscription: bool
+    edited_tracks: list[str]
+
+
+class TranscriptRefineWaiveResponse(BaseModel):
+    """Wire payload for ``POST /api/transcript/refine/waive``."""
+
+    status: Literal["waived"]
+    updated_at: str
+    source: str
+    notes: str
+    transcript_fingerprint: str
+
+
+class TranscriptPreviewTurnResponse(BaseModel):
+    """One preview turn in ``POST /api/transcript/export``."""
+
+    speaker: str
+    start_sec: float
+    text: str
+
+
+class TranscriptExportFileResponse(BaseModel):
+    """One written file entry in ``POST /api/transcript/export``."""
+
+    format: str
+    path: str
+    name: str
+    bytes: int
+    language: str
+    written: bool
+    current: bool
+
+
+class TranscriptExportResponse(BaseModel):
+    """Wire payload for ``POST /api/transcript/export``."""
+
+    language: str
+    turns: int
+    duration_sec: float
+    preview: list[TranscriptPreviewTurnResponse]
+    cue_sample: str | None
+    files: list[TranscriptExportFileResponse]
+    text: str | None
+
+
+class DawExportFormatsResponse(BaseModel):
+    """Wire payload for ``GET /api/export/daw/formats``."""
+
+    rpp: str | None
+    aaf: str | None
+    sesx: str | None
+
+
+class ExportedFileRowResponse(BaseModel):
+    """One listed exported file in ``GET /api/export/files``."""
+
+    id: str
+    name: str
+    kind: ExportedFileKind
+    label: str
+    bytes: int
+    current: bool
+    format: str | None = None
+    ticket: str
+
+
+class ExportArchiveInfoResponse(BaseModel):
+    """Downloadable zip summary in ``GET /api/export/files``."""
+
+    name: str
+    count: int
+    bytes: int
+    ticket: str
+
+
+class ExportFilesListResponse(BaseModel):
+    """Wire payload for ``GET /api/export/files``."""
+
+    files: list[ExportedFileRowResponse]
+    archive: ExportArchiveInfoResponse | None
+    folder: str | None = None
+
+
+class ExportJobStartedResponse(BaseModel):
+    """Wire payload for ``POST /api/export/bounce`` and ``POST /api/export/deliverables``."""
+
+    job_id: str
+    job: JobSnapshot
+
+
+class ExportFileRevealResponse(BaseModel):
+    """Wire payload for ``POST /api/export/files/reveal``."""
+
+    revealed: bool
+
+
+class HandoffPingResponse(BaseModel):
+    """Wire payload for ``GET /api/handoff/ping``."""
+
+    instance: str
+    protocol: int
+    serves: bool
+    mcp: bool
+    version: str
+
+
+class HandoffCancelResponse(BaseModel):
+    """Wire payload for ``POST /api/handoff/cancel``."""
+
+    ok: Literal[True]
+
+
+__all__ = [
+    "DamagedSegmentRowResponse",
+    "DawExportFormatsResponse",
+    "ExportArchiveInfoResponse",
+    "ExportFileRevealResponse",
+    "ExportFilesListResponse",
+    "ExportJobStartedResponse",
+    "ExportedFileRowResponse",
+    "HandoffCancelResponse",
+    "HandoffPingResponse",
+    "SegmentAddResultResponse",
+    "SegmentDetailResponse",
+    "SegmentDriftRowResponse",
+    "SegmentImportCancelResponse",
+    "SegmentImportPreviewResponse",
+    "SegmentInsertChapterMoveResponse",
+    "SegmentInsertCommentMoveResponse",
+    "SegmentInsertPreviewResponse",
+    "SegmentListRowResponse",
+    "SegmentRemovedResponse",
+    "TranscriptExportFileResponse",
+    "TranscriptExportResponse",
+    "TranscriptLanguageStatusResponse",
+    "TranscriptPreviewTurnResponse",
+    "TranscriptRefineWaiveResponse",
+    "TranscriptReplacementPreview",
+    "TranscriptStaleTrackResponse",
+    "TranscriptVocabularyResponse",
+    "WaveformSnapWindow",
+    "WaveformStatusResult",
+    "WordTimingContext",
+]
