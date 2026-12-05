@@ -1,4 +1,5 @@
 import type { PipelineJobSnapshot } from "../types/pipeline";
+import { SHARED_AUDIO_UNAVAILABLE } from "./audioErrorLabel";
 import { EPISODE_PROJECT_FILENAME } from "./projectFile";
 
 export const PROJECT_WRITE_FAILED_CODE = "project_write_failed";
@@ -341,9 +342,14 @@ export function isDeadLinkAnswer(
 export const LINK_DOUBT_MESSAGE =
   "That didn't go through. Try again in a moment.";
 
-/** True for a dead-link answer from a guest route, never from the host's share management. */
-function isGuestDeadLinkAnswer(res: Response, code: string | null): boolean {
-  if (!isDeadLinkAnswer(res.status, code) || !res.url) return false;
+const GUEST_AUDIO_MISSING_CODES: ReadonlySet<string | null> = new Set([
+  "segment_source_missing",
+  "stem_missing",
+]);
+
+/** True for a guest review route, never the host's own API routes. */
+function isGuestReviewRoute(res: Response): boolean {
+  if (!res.url) return false;
   return new URL(res.url, "http://localhost").pathname.startsWith(
     "/api/review/",
   );
@@ -354,7 +360,10 @@ function guestSafeMessage(
   code: string | null,
   message: string,
 ): string {
-  return isGuestDeadLinkAnswer(res, code) ? LINK_DOUBT_MESSAGE : message;
+  if (!isGuestReviewRoute(res)) return message;
+  if (isDeadLinkAnswer(res.status, code)) return LINK_DOUBT_MESSAGE;
+  if (GUEST_AUDIO_MISSING_CODES.has(code)) return SHARED_AUDIO_UNAVAILABLE;
+  return message;
 }
 
 /** Preserve a stable server error code and HTTP status alongside its message. */

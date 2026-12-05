@@ -591,6 +591,35 @@ def test_ensure_project_waveforms_track_refs_only_then_all(tmp_path):
     assert list(peaks.glob("source-s_host.*.wfpk"))
 
 
+def test_ensure_project_waveforms_includes_segment_lane_without_track_media(tmp_path):
+    from podcast_mcp.models import Clip, EpisodeProject, SourceRecording, TrackRole
+    from podcast_mcp.models.episode import SegmentRef
+
+    ws = tmp_path / "seg_ws"
+    write_wav(ws / "raw" / "seg.wav", 64 * 300)
+    project = EpisodeProject.create("seg", str(ws))
+    project.timeline.tracks = [
+        Track(id="seg_lane", label="Segment", role=TrackRole.MUSIC),
+        Track(id="empty", label="Empty", role=TrackRole.MUSIC),
+    ]
+    project.sources = [SourceRecording(id="s_seg", path="raw/seg.wav")]
+    project.timeline.clips = [
+        Clip(
+            id="c_seg",
+            track_id="seg_lane",
+            source_id="s_seg",
+            source_start=0.0,
+            source_end=1.0,
+            timeline_start=0.0,
+            segment_ref=SegmentRef(segment_id="bed", version=1, content_sha256="b" * 64),
+        )
+    ]
+    save_project(project)
+
+    assert ensure_project_waveforms(project, defaults=load_defaults()) == 1
+    assert list((project.artifacts_dir() / "peaks").glob("source-s_seg.*.wfpk"))
+
+
 # --- GC -------------------------------------------------------------------------------
 
 

@@ -24,7 +24,7 @@ from podcast_mcp.util.atomic_json import copy_file_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.hashing import short_digest
 from podcast_mcp.util.timebase import TimelineSec
-from podcast_mcp.util.tracks import mixed_dialogue_track_ids
+from podcast_mcp.util.tracks import mixed_dialogue_track_ids, track_has_audio
 from podcast_mcp.util.wav import PCM_SUBFORMAT_GUID
 
 GATE_FADE_SEC = 0.012
@@ -486,5 +486,7 @@ def apply_restored_bleed_gate_plan(
 
 def dialogue_tracks_for_play(project: EpisodeProject) -> list[str]:
     return [
-        t.id for t in project.tracks if t.role == TrackRole.DIALOGUE and t.media and not t.muted
+        t.id
+        for t in project.tracks
+        if t.role == TrackRole.DIALOGUE and track_has_audio(project, t) and not t.muted
     ] or mixed_dialogue_track_ids(project)

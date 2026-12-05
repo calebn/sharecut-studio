@@ -41,7 +41,7 @@ from podcast_mcp.engines.waveform_pyramid import (
 )
 from podcast_mcp.models import EpisodeProject, Track, load_project, project_file_path
 from podcast_mcp.util.fingerprint import FileStamp, file_stamp
-from podcast_mcp.util.tracks import stem_path, tracks_with_audio
+from podcast_mcp.util.tracks import stem_path, track_has_audio, tracks_with_audio
 from podcast_mcp.util.workspace_admission import WorkspaceRef, operation
 from podcast_mcp.util.workspace_paths import (
     resolve_under_workspace,
@@ -347,11 +347,11 @@ def ensure_track_waveforms(
 def ensure_project_waveforms(
     project: EpisodeProject, *, sources: bool = True, defaults: EffectiveConfig
 ) -> int:
-    """``ensure_track_waveforms`` for every track with media; returns the total on disk."""
+    """``ensure_track_waveforms`` for every track with audio; returns the total on disk."""
     return sum(
         ensure_track_waveforms(project, t, sources=sources, defaults=defaults)
         for t in project.tracks
-        if t.media
+        if track_has_audio(project, t)
     )
 
 

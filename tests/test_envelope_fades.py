@@ -600,3 +600,20 @@ def test_a_held_duck_tail_encloses_the_fade_span() -> None:
     lone = [EnvPoint(generated_point_id(3.0, 0.126), 3.0, 0.126)]
     assert merge_fades(lone, 8.0, 2.0, 3.0).replaced_under_duck >= 1
     assert merge_fades(lone, 2.0, 0.5, 0.5).replaced_under_duck == 0
+
+
+def test_a_held_duck_head_asks_for_a_rerun_when_a_fade_moves_in_front() -> None:
+    held_head = [
+        EnvPoint(generated_point_id(5.0, 0.126), 5.0, 0.126),
+        EnvPoint(generated_point_id(6.0, 1.0), 6.0, 1.0),
+    ]
+    old_fade = merged([], dur=10.0, fade_in=1.0, fade_out=3.0)
+    assert merge_fades([*old_fade, *held_head], 10.0, 2.0, 3.0).replaced_under_duck >= 1
+
+
+def test_a_user_boost_point_near_a_moved_fade_does_not_ask_for_a_rerun() -> None:
+    boost = EnvPoint("duck:u:boost", 1.5, 1.2)
+    old_fade = merged([], dur=10.0, fade_in=1.0, fade_out=3.0)
+    result = merge_fades([*old_fade, boost], 10.0, 2.0, 3.0)
+    assert result.replaced_under_duck == 0
+    assert boost in result.points

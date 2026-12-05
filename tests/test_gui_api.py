@@ -4182,7 +4182,16 @@ def test_build_project_view_with_track_and_transcript(minimal_project) -> None:
 
 def test_track_view_reports_source_presence_without_duration(minimal_project) -> None:
     from podcast_mcp.gui.assembler import build_project_view
-    from podcast_mcp.models import MediaAsset, Track, TrackRole, load_project, save_project
+    from podcast_mcp.models import (
+        Clip,
+        MediaAsset,
+        SourceRecording,
+        Track,
+        TrackRole,
+        load_project,
+        save_project,
+    )
+    from podcast_mcp.models.episode import SegmentRef
 
     project = load_project(minimal_project)
     project.timeline.tracks = [
@@ -4192,7 +4201,20 @@ def test_track_view_reports_source_presence_without_duration(minimal_project) ->
             role=TrackRole.DIALOGUE,
             media=MediaAsset(path="raw/host.wav"),
         ),
+        Track(id="seg", label="Segment lane", role=TrackRole.MUSIC),
         Track(id="empty", label="Empty", role=TrackRole.DIALOGUE),
+    ]
+    project.sources = [SourceRecording(id="seg_src", path="raw/seg.wav")]
+    project.timeline.clips = [
+        Clip(
+            id="c_seg",
+            track_id="seg",
+            source_id="seg_src",
+            source_start=0.0,
+            source_end=1.0,
+            timeline_start=0.0,
+            segment_ref=SegmentRef(segment_id="intro", version=1, content_sha256="a" * 64),
+        )
     ]
     save_project(project, minimal_project)
 
@@ -4200,7 +4222,9 @@ def test_track_view_reports_source_presence_without_duration(minimal_project) ->
     assert tracks[0].duration_sec is None
     assert tracks[0].has_source_audio is True
     assert tracks[1].duration_sec is None
-    assert tracks[1].has_source_audio is False
+    assert tracks[1].has_source_audio is True
+    assert tracks[2].duration_sec is None
+    assert tracks[2].has_source_audio is False
 
 
 def test_build_project_view_transcripts_without_combined(minimal_project) -> None:

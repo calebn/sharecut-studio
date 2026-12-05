@@ -274,6 +274,69 @@ def test_play_compare_dry_run(minimal_project, sample_wav) -> None:
     assert "premix" in sources
 
 
+def test_play_compare_includes_dialogue_segment_lane(minimal_project, sample_wav) -> None:
+    from podcast_mcp.engines.timemap import TimelineMapError
+    from podcast_mcp.models import MediaAsset, SourceRecording
+    from podcast_mcp.models.episode import SegmentRef
+
+    ws = ProjectWorkspace.open(minimal_project)
+    proj = ws.project
+    raw = proj.workspace_path() / "raw"
+    raw.mkdir(exist_ok=True)
+    (raw / "host.wav").write_bytes(sample_wav.read_bytes())
+    (raw / "seg.wav").write_bytes(sample_wav.read_bytes())
+    proj.tracks = [
+        Track(
+            id="host",
+            label="Host",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/host.wav", duration_sec=10.0),
+        ),
+        Track(id="sponsor", label="Sponsor", role=TrackRole.DIALOGUE),
+    ]
+    proj.sources = [SourceRecording(id="s_seg", path="raw/seg.wav")]
+    proj.clips = [
+        Clip(id="c_pre", track_id="host", source_start=0.0, source_end=4.0, timeline_start=1.0),
+        Clip(
+            id="c_seg",
+            track_id="sponsor",
+            source_id="s_seg",
+            source_start=0.0,
+            source_end=2.0,
+            timeline_start=5.0,
+            segment_ref=SegmentRef(segment_id="sponsor", version=1, content_sha256="c" * 64),
+        ),
+        Clip(id="c_post", track_id="host", source_start=4.0, source_end=9.0, timeline_start=7.0),
+    ]
+    save_project(proj, minimal_project)
+    premix = proj.artifacts_dir() / "premix.wav"
+    premix.parent.mkdir(parents=True, exist_ok=True)
+    premix.write_bytes(sample_wav.read_bytes())
+    mock_extract = MagicMock(side_effect=lambda _src, out, *_a: out.touch() or out)
+    with patch_play("FFmpegEngine") as eng_cls:
+        eng_cls.return_value.extract_segment = mock_extract
+        svc = PlayService(ws)
+        for start, end, expected_track in (
+            (1.5, 2.5, "track:host"),
+            (5.5, 6.5, "track:sponsor"),
+            (8.0, 9.0, "track:host"),
+        ):
+            result = svc.play(
+                PlayRequest(source="premix", start_sec=start, end_sec=end, compare=True),
+                dry_run=True,
+            )
+            assert result.tier == "compare"
+            assert [s["source"] for s in result.compare_segments or []] == [
+                expected_track,
+                "premix",
+            ]
+        with pytest.raises(TimelineMapError):
+            svc.play(
+                PlayRequest(source="premix", start_sec=0.0, end_sec=0.5, compare=True),
+                dry_run=True,
+            )
+
+
 def test_play_compare_requires_dialogue(minimal_project) -> None:
     ws = ProjectWorkspace.open(minimal_project)
     with pytest.raises(ValueError, match="compare requires dialogue"):
