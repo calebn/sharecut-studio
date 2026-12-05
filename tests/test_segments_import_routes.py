@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import stat
 import struct
@@ -671,12 +672,33 @@ def test_zipfile_parse_errors_return_422_on_preview(
     _expect(client, data, 422, "segment_bundle_invalid", staging_dir)
 
 
-def test_enospc_during_unpack_write_still_returns_500_segment_write_failed(
+def test_enospc_during_unpack_write_returns_507_segment_no_room(
     client: TestClient, tmp_path: Path, staging_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     data = _file(tmp_path)
     monkeypatch.setattr(bundle, "atomic_write", enospc_atomic_write)
-    _expect(client, data, 500, "segment_write_failed", staging_dir)
+    _expect(client, data, 507, "segment_no_room", staging_dir)
+
+
+def test_enospc_while_staging_segment_returns_507_segment_no_room(
+    client: TestClient, tmp_path: Path, staging_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full(self: import_staging.ImportStaging, upload: object) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(import_staging.ImportStaging, "finish", full)
+    _expect(client, _file(tmp_path), 507, "segment_no_room", staging_dir)
+
+
+def test_corrupt_staged_segment_audio_does_not_leak_temp_filename(
+    client: TestClient, tmp_path: Path, staging_dir: Path
+) -> None:
+    token = str(_preview(client, _file(tmp_path))["token"])
+    (staging_dir / f"{token}.sharecutseg").write_text("not a zip")
+    res = client.get(f"/api/segments/import/{token}/audio?clip=0")
+    assert (res.status_code, res.headers[CODE]) == (422, "segment_bundle_invalid")
+    assert res.json()["detail"] == "This segment bundle cannot be read."
+    assert token not in res.json()["detail"]
 
 
 @pytest.mark.parametrize("cause", ["cancel", "evict", "commit"])

@@ -7,6 +7,7 @@ sizes and hashes are checked, and nothing is read outside a private staging fold
 
 from __future__ import annotations
 
+import errno
 import lzma
 import re
 import secrets
@@ -82,6 +83,11 @@ def _bundle_code(code: str, prefix: str) -> str:
     return code if prefix == "segment" else code.replace("segment_", f"{prefix}_", 1)
 
 
+def os_write_code(exc: OSError, prefix: str = "segment") -> str:
+    stem = "no_room" if exc.errno == errno.ENOSPC else "write_failed"
+    return f"{prefix}_{stem}"
+
+
 def export_segments(store: SegmentStore, ids: Sequence[str], out_path: Path) -> Path:
     """Write the newest version of the one segment in ``ids`` to ``out_path``."""
     if len(ids) != 1:
@@ -107,7 +113,8 @@ def export_segments(store: SegmentStore, ids: Sequence[str], out_path: Path) -> 
         size = written.stat().st_size
     except OSError as exc:
         raise _invalid(
-            f"{out_path} could not be written: {exc.strerror or exc}.", "segment_write_failed"
+            f"{out_path} could not be written: {exc.strerror or exc}.",
+            os_write_code(exc),
         ) from exc
     try:
         with zipfile.ZipFile(written) as made:
@@ -130,7 +137,8 @@ def export_segments(store: SegmentStore, ids: Sequence[str], out_path: Path) -> 
         return publish_completed_file(written, out_path)
     except OSError as exc:
         raise _invalid(
-            f"{out_path} could not be written: {exc.strerror or exc}.", "segment_write_failed"
+            f"{out_path} could not be written: {exc.strerror or exc}.",
+            os_write_code(exc),
         ) from exc
 
 
@@ -247,7 +255,7 @@ def _unpack(
     except OSError as exc:
         raise _invalid(
             f"{info.filename} could not be unpacked: {exc.strerror or exc}.",
-            _bundle_code("segment_write_failed", prefix),
+            os_write_code(exc, prefix),
         ) from exc
     return written
 
@@ -267,7 +275,7 @@ def _staging_dir(prefix: str = "segment") -> Iterator[str]:
     except OSError as exc:
         raise _invalid(
             f"There is no room to unpack the bundle: {exc.strerror or exc}.",
-            _bundle_code("segment_write_failed", prefix),
+            os_write_code(exc, prefix),
         ) from exc
     with directory as name:
         yield name
@@ -344,7 +352,7 @@ def staged_clip(path: Path, index: int, dest: Path) -> Path:
     except CodedValueError:
         raise
     except _STAGED_CLIP_ERRORS as exc:
-        raise _invalid(f"{path.name} cannot be read.") from exc
+        raise _invalid("This segment bundle cannot be read.") from exc
     return dest
 
 

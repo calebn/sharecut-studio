@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import stat
@@ -289,7 +290,7 @@ def test_a_full_disk_while_unpacking_is_a_coded_error(
     bundle_path: Path, target: SegmentStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(bundle, "atomic_write", enospc_atomic_write)
-    _expect("segment_write_failed", target, bundle_path)
+    _expect("segment_no_room", target, bundle_path)
 
 
 def test_an_unwritable_temp_dir_is_a_coded_error(
@@ -302,16 +303,46 @@ def test_an_unwritable_temp_dir_is_a_coded_error(
     _expect("segment_write_failed", target, bundle_path)
 
 
+def test_enospc_in_staging_dir_is_segment_no_room(
+    bundle_path: Path, target: SegmentStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full(*_args: object, **_kwargs: object) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(bundle.tempfile, "TemporaryDirectory", full)
+    _expect("segment_no_room", target, bundle_path)
+
+
+@pytest.mark.parametrize(
+    ("errno_", "code"),
+    [(errno.ENOSPC, "segment_no_room"), (errno.EIO, "segment_write_failed")],
+)
+@pytest.mark.parametrize("hook", ["write_zip_atomic", "publish_completed_file"])
 def test_a_write_error_while_exporting_is_a_coded_error(
-    source_store: SegmentStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    source_store: SegmentStore,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    errno_: int,
+    code: str,
+    hook: str,
 ) -> None:
     def broken(*_args: object, **_kwargs: object) -> Path:
-        raise OSError(28, "No space left on device")
+        raise OSError(errno_, "disk error")
 
-    monkeypatch.setattr(bundle, "write_zip_atomic", broken)
+    monkeypatch.setattr(bundle, hook, broken)
     with pytest.raises(CodedValueError) as raised:
         export_segments(source_store, [source_store.list()[0].id], tmp_path / "x.sharecutseg")
-    assert raised.value.code == "segment_write_failed"
+    assert raised.value.code == code
+
+
+def test_staged_clip_corrupt_error_does_not_leak_temp_filename(tmp_path: Path) -> None:
+    bad = tmp_path / "deadbeefdeadbeef.sharecutseg"
+    bad.write_text("not a zip")
+    with pytest.raises(CodedValueError) as raised:
+        staged_clip(bad, 0, tmp_path / "clip.flac")
+    assert raised.value.code == "segment_bundle_invalid"
+    assert str(raised.value) == "This segment bundle cannot be read."
+    assert "deadbeefdeadbeef" not in str(raised.value)
 
 
 def test_unpack_failure_preserves_existing_dest_and_cleans_temp(

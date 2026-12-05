@@ -440,3 +440,42 @@ def test_open_clip_refuses_kit_kind(tmp_path: Path) -> None:
     staging = _make_staging(tmp_path, KIT_KIND)
     with pytest.raises(AssertionError):
         staging.open_clip("a" * 32, 0)
+
+
+@pytest.mark.parametrize("kind", KINDS, ids=lambda k: k.name)
+def test_begin_enforces_caller_supplied_max_bytes_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: StagedKind
+) -> None:
+    staging = _make_staging(tmp_path, kind)
+
+    # Non-positive cap is a programmer error, never silently accepted.
+    for bad_cap in (0, -1):
+        with pytest.raises(ValueError, match="max_bytes must be positive"):
+            staging.begin(None, max_bytes=bad_cap)
+
+    # Smaller than kind.max_bytes: rejects declared_bytes > max_bytes with upload_too_large
+    # and formats sub-MiB limits in bytes rather than "0 MiB".
+    with pytest.raises(CodedValueError) as too_big:
+        staging.begin(1001, max_bytes=1000)
+    assert too_big.value.code == kind.code("upload_too_large")
+    assert "1000 bytes" in str(too_big.value)
+    assert "0 MiB" not in str(too_big.value)
+    assert not staging.directory.exists()
+
+    # Smaller cap permits declared_bytes <= max_bytes and checks room against declared_bytes.
+    monkeypatch.setattr(import_staging.bundle, "free_bytes", lambda _p: 3000)
+    upload = staging.begin(1000, max_bytes=1000)
+    staging.drop_partial(upload)
+
+    # Larger than kind.max_bytes: allows declared_bytes up to caller's max_bytes and
+    # checks room against 3 * min(declared_bytes, max_bytes) instead of clamping to kind.max_bytes.
+    higher_cap = kind.max_bytes + 4096
+    declared = kind.max_bytes + 2048
+    monkeypatch.setattr(import_staging.bundle, "free_bytes", lambda _p: 3 * kind.max_bytes + 100)
+    with pytest.raises(CodedValueError) as no_room:
+        staging.begin(declared, max_bytes=higher_cap)
+    assert no_room.value.code == kind.code("no_room")
+
+    monkeypatch.setattr(import_staging.bundle, "free_bytes", lambda _p: 3 * declared)
+    large_upload = staging.begin(declared, max_bytes=higher_cap)
+    staging.drop_partial(large_upload)

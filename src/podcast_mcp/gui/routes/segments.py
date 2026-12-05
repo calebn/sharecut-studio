@@ -42,6 +42,7 @@ STATUS = {
     "segment_busy": 409,
     "segment_upload_too_large": 413,
     "segment_bundle_too_large": 422,
+    "segment_name_invalid": 422,
     "segment_staging_full": 429,
     "segment_import_committing": 409,
     "segment_no_room": 507,
@@ -102,7 +103,7 @@ def get_segment_audio(
 
 @router.get("/api/segments/{segment_id}/export")
 def export_segment(segment_id: str) -> FileResponse:
-    """The newest version as one ``<name>.sharecutseg`` file, built in a private folder removed afterwards."""
+    """The newest version as one ``<stem>.sharecutseg`` file (``export_stem(segment_id, 'segment')``), built in a private folder removed afterwards."""
     try:
         return export_response(
             f"{export_stem(segment_id, 'segment')}.sharecutseg",

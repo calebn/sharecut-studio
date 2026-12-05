@@ -160,22 +160,22 @@ def test_save_by_range_with_kind(client: TestClient, project: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("extra", "code"),
+    ("extra", "code", "status"),
     [
-        ({}, "segment_selection_invalid"),
-        ({"clip_ids": ["c1"], "kind": "jingle"}, "segment_kind_invalid"),
-        ({"time_range": "banana"}, "segment_range_invalid"),
-        ({"clip_ids": ["nope"]}, "segment_clip_unknown"),
-        ({"clip_ids": ["c1"], "name": "   "}, "segment_name_invalid"),
-        ({"clip_ids": ["c1"], "name": "Warm\x00Intro"}, "segment_name_invalid"),
+        ({}, "segment_selection_invalid", 400),
+        ({"clip_ids": ["c1"], "kind": "jingle"}, "segment_kind_invalid", 400),
+        ({"time_range": "banana"}, "segment_range_invalid", 400),
+        ({"clip_ids": ["nope"]}, "segment_clip_unknown", 400),
+        ({"clip_ids": ["c1"], "name": "   "}, "segment_name_invalid", 422),
+        ({"clip_ids": ["c1"], "name": "Warm\x00Intro"}, "segment_name_invalid", 422),
     ],
 )
 def test_save_errors_carry_the_service_code(
-    client: TestClient, project: Path, extra: dict[str, object], code: str
+    client: TestClient, project: Path, extra: dict[str, object], code: str, status: int
 ) -> None:
     body: dict[str, object] = {"path": str(project), "name": "Warm Intro", **extra}
     res = client.post("/api/segments", json=body)
-    assert res.status_code == 400, res.text
+    assert res.status_code == status, res.text
     assert res.headers[CODE] == code
     assert client.get("/api/segments").json() == []
 
@@ -197,7 +197,10 @@ def test_remove_then_remove_again(client: TestClient, tmp_path: Path) -> None:
     assert again.status_code == 404 and again.headers[CODE] == "segment_unknown"
 
 
-@pytest.mark.parametrize(("code", "status"), [("segment_busy", 409), ("segment_write_failed", 500)])
+@pytest.mark.parametrize(
+    ("code", "status"),
+    [("segment_busy", 409), ("segment_no_room", 507), ("segment_write_failed", 500)],
+)
 def test_library_failures_map_to_their_status(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: str, status: int
 ) -> None:
