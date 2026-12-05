@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Query, Request
 from filelock import Timeout
 
+from podcast_mcp.gui.response_schemas_host import MediaUploadResponse
 from podcast_mcp.gui.routes.deps import (
     coded_exception_error,
     coded_http_error,
@@ -23,7 +24,7 @@ from podcast_mcp.util.workspace_admission import operation, project_ref
 router = APIRouter()
 
 
-@router.post("/api/media/upload")
+@router.post("/api/media/upload", response_model=MediaUploadResponse)
 async def upload_media(
     request: Request,
     path: str = Query(..., description="Path to episode.sharecut"),

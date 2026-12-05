@@ -20,6 +20,7 @@ if TYPE_CHECKING:
         move_episode_folder,
         reconcile_pending_relocations,
     )
+    from podcast_mcp.services.app.recent_cards_results import RecentCard, RecentChip
     from podcast_mcp.services.app.recent_projects import (
         default_workspace_dir,
         default_workspace_reservation,
@@ -97,6 +98,8 @@ __all__ = [
     "QuiesceRefused",
     "QuiesceState",
     "QuiescedWorkspace",
+    "RecentCard",
+    "RecentChip",
     "ReviewGateService",
     "StudioBadReply",
     "StudioHost",
@@ -158,6 +161,8 @@ _MODULE_BY_NAME = {
     "duplicate_project": "recent_projects",
     "forget_recent": "recent_projects",
     "recent_project_cards": "recent_projects",
+    "RecentCard": "recent_cards_results",
+    "RecentChip": "recent_cards_results",
     "record_recent": "recent_projects",
     "ReviewGateService": "review_gate",
     "DIRECT_ENV_VAR": "studio_host",

@@ -11,6 +11,12 @@ from pydantic import BaseModel
 
 from podcast_mcp.edits.range_target import RangeChangedError
 from podcast_mcp.edits.transcript_refine_status import TranscriptRefineRequiredError
+from podcast_mcp.gui.response_schemas_host import (
+    SelectTakeWire,
+    SessionHearPublicResponse,
+    SessionTakesWire,
+    WarmPreviewResult,
+)
 from podcast_mcp.gui.routes.deps import (
     NO_STORE,
     bad_request_error,
@@ -170,7 +176,7 @@ def range_audio(
             raise coded_exception_error(409, exc, code="range_changed") from exc
 
 
-@router.post("/api/pending-preview/warm", dependencies=_HOST_GATE)
+@router.post("/api/pending-preview/warm", dependencies=_HOST_GATE, response_model=WarmPreviewResult)
 def pending_preview_warm(
     request: Request,
     path: str = Query(...),
@@ -300,7 +306,7 @@ def _session_heard(request: Request, path: str) -> tuple[Any, Any]:
     return ws, SessionSuggestionService(ws)
 
 
-@router.post("/api/session-suggestion/warm")
+@router.post("/api/session-suggestion/warm", response_model=WarmPreviewResult)
 def session_suggestion_warm(
     request: Request,
     path: str = Query(...),
@@ -324,7 +330,7 @@ def session_suggestion_warm(
         raise bad_request_error(exc) from exc
 
 
-@router.get("/api/session-suggestion/takes")
+@router.get("/api/session-suggestion/takes", response_model=SessionTakesWire)
 def session_suggestion_takes(
     request: Request,
     path: str = Query(...),
@@ -340,7 +346,7 @@ def session_suggestion_takes(
         raise bad_request_error(exc) from exc
 
 
-@router.post("/api/session-suggestion/select-take")
+@router.post("/api/session-suggestion/select-take", response_model=SelectTakeWire)
 def session_suggestion_select_take(
     request: Request,
     path: str = Query(...),
@@ -357,7 +363,7 @@ def session_suggestion_select_take(
         raise bad_request_error(exc) from exc
 
 
-@router.get("/api/session-suggestion/hear")
+@router.get("/api/session-suggestion/hear", response_model=SessionHearPublicResponse)
 def session_suggestion_hear(
     request: Request,
     path: str = Query(...),
