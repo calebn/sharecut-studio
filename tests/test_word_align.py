@@ -83,6 +83,7 @@ def test_onnx_backend_normalizes_input_and_returns_log_probs(monkeypatch, tmp_pa
     assert feed_value.dtype == np.float32
     assert feed_value.mean() == pytest.approx(0.0, abs=1e-4)
     assert session.opts.intra_op_num_threads == 2
+    assert session.opts.inter_op_num_threads == 1
     assert np.exp(out).sum(axis=1) == pytest.approx(np.ones(5))
 
 
@@ -96,10 +97,13 @@ def _snapshot(root, onnx_bytes: bytes = b""):
 def test_word_aligner_load_uses_env_dir_and_vocab(tmp_path, monkeypatch) -> None:
     model_dir = _snapshot(tmp_path / "snapshot")
     monkeypatch.setenv("PODCAST_MCP_WORD_ALIGNER_MODEL", str(model_dir))
-    fake, _sessions = _fake_onnxruntime()
+    fake, sessions = _fake_onnxruntime()
     monkeypatch.setitem(sys.modules, "onnxruntime", fake)
 
-    aligner = WordAligner.load()
+    aligner = WordAligner.load(threads=2)
+
+    assert sessions[0].opts.intra_op_num_threads == 2
+    assert sessions[0].opts.inter_op_num_threads == 1
 
     assert aligner.model.id == "onnx-base"
     assert aligner.supports_language("en")
@@ -605,8 +609,11 @@ def test_override_load_does_not_hash_the_onnx_file(tmp_path, monkeypatch) -> Non
         raise AssertionError("override dirs are not hashed")
 
     monkeypatch.setattr("podcast_mcp.util.model_manifest.sha256_file", _boom)
-    fake, _sessions = _fake_onnxruntime()
+    fake, sessions = _fake_onnxruntime()
     monkeypatch.setitem(sys.modules, "onnxruntime", fake)
 
-    aligner = WordAligner.load()
+    aligner = WordAligner.load(threads=2)
+
+    assert sessions[0].opts.intra_op_num_threads == 2
+    assert sessions[0].opts.inter_op_num_threads == 1
     assert aligner.cache_identity()["local_source"]["dir"] == str(model_dir.resolve())

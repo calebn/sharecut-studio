@@ -560,6 +560,7 @@ class TranscriptionEngine:
         self._loop_drop: LoopReport | None = None
         self._word_aligner: WordAligner | None = None
         self._word_aligner_error: Exception | None = None
+        self._aligner_threads: int | None = None
         # Forked workers build the aligner and speech levels through this engine, under its lock.
         self._owner = self
         self._build_lock = threading.Lock()
@@ -710,22 +711,21 @@ class TranscriptionEngine:
             self._loop_drop = guard_transcript(transcript)
         return cache, transcript
 
-    def load_word_aligner(self) -> WordAligner:
+    def load_word_aligner(self, *, job_count: int = 1) -> WordAligner:
         """Load (once per engine) the forced aligner; raises the cached load error on every later call."""
-        # The load, or its failure, is kept for this engine's lifetime (one pipeline run or
-        # one TranscriptService request): a corrupt snapshot is hashed once per run, not
-        # once per track, and a bootstrap in a long-lived process (Studio) still takes
-        # effect on the next run. Workers forked from this engine share one aligner,
-        # loaded under the owner's lock on first use.
+        # Cached per engine lifetime (not across runs); forked workers share one aligner.
         owner = self._owner
         with owner._build_lock:
             if owner._word_aligner_error is not None:
                 raise owner._word_aligner_error
             if owner._word_aligner is None:
+                from podcast_mcp.engines.transcribe_pool import aligner_cpu_threads
                 from podcast_mcp.engines.word_align import WordAligner
 
+                workers = 1 if job_count <= 1 else self._concurrent_workers(job_count)
+                threads = owner._aligner_threads or aligner_cpu_threads(workers, owner.cpu_threads)
                 try:
-                    owner._word_aligner = WordAligner.load()
+                    owner._word_aligner = WordAligner.load(threads=threads)
                 except Exception as exc:
                     owner._word_aligner_error = exc
                     raise
@@ -1276,10 +1276,8 @@ class TranscriptionEngine:
             return [run(self, job) for job in job_list]
 
     def _concurrent_workers(self, job_count: int) -> int:
-        workers = transcribe_worker_count(self.model_size, job_count)
-        if workers > 1 and self._choose_placement().device != "cpu":
-            return 1
-        return workers
+        workers = transcribe_worker_count(self.model_size, job_count, self.cpu_threads)
+        return 1 if workers > 1 and self._choose_placement().device != "cpu" else workers
 
     def merge_transcripts(self, project: EpisodeProject) -> CombinedTranscript:
         utterances = [

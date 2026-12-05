@@ -232,7 +232,7 @@ def transcribe_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> Step
         # one) fails the run before any transcript changes instead of keeping Whisper's times
         # per job; a re-time would otherwise only replace stored transcripts with Whisper's
         # cached words. Nothing to run skips the load and its ~360 MB pin hash.
-        make_engine().load_word_aligner()
+        make_engine().load_word_aligner(job_count=len(plan.run))
 
     transcripts = run_transcribe_plan(
         project,

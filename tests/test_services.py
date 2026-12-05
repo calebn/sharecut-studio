@@ -354,6 +354,45 @@ def test_transcript_service_transcribe_fails_when_the_forced_model_cannot_load(
         store.put(ws.path, reset=True)
 
 
+def test_transcript_service_transcribe_preload_passes_job_count(
+    minimal_project, monkeypatch, tmp_path
+):
+    from model_pin_helpers import plant_pinned_word_aligner
+    from podcast_mcp.models import TrackRole
+    from podcast_mcp.services.pipeline.config import config_store
+
+    plant_pinned_word_aligner(monkeypatch, tmp_path)
+    ws = ProjectWorkspace.open(minimal_project)
+    _host_dialogue(ws)
+    ws.project.tracks.append(
+        Track(
+            id="guest",
+            label="Guest",
+            role=TrackRole.DIALOGUE,
+            media=ws.project.tracks[0].media,
+        )
+    )
+    ws.save()
+    store = config_store()
+    store.put(ws.path, config={"transcribe": {"forced_alignment": {"enabled": True}}})
+    try:
+        svc = TranscriptService(ws)
+        with (
+            patch.object(svc._engine, "load_word_aligner") as preload,
+            patch(
+                "podcast_mcp.services.document.transcript.run_transcribe_plan",
+                return_value=[],
+            ),
+        ):
+            svc.transcribe()
+            preload.assert_called_once_with(job_count=2)
+            preload.reset_mock()
+            svc.transcribe("host")
+            preload.assert_called_once_with(job_count=1)
+    finally:
+        store.put(ws.path, reset=True)
+
+
 def test_transcript_service_transcribe_uses_working_set_asr_options(minimal_project):
     from podcast_mcp.services.pipeline.config import config_store
 
