@@ -1,5 +1,21 @@
 import { isShareProjectKey, type rangeEditMode } from "../../../shareMode";
-import type { ScriptGuest } from "../../../system/ScriptPane";
+
+export type ScriptGuest =
+  | "viewer"
+  | "commenter"
+  | "suggester"
+  | "publishedCommenter";
+
+export const GUEST_SCRIPT_LABEL: Record<ScriptGuest, string> = {
+  viewer: "Read only",
+  commenter: "Read only · you can comment",
+  suggester: "You can comment and suggest edits",
+  publishedCommenter: "Published copy · you can comment",
+};
+
+export function isScriptReadOnlyGuest(guest: ScriptGuest | undefined): boolean {
+  return guest === "viewer";
+}
 
 /**
  * The header label for a guest's Script, from what the link may do. One

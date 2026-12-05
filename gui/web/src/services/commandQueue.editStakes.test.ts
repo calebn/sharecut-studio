@@ -44,16 +44,30 @@ vi.mock("./offlineQueue/requestDrainLazy", () => ({
 
 const PATH = "share:alpha";
 
-async function load(guestMode: "edit" | "comment" | "view" | null) {
+async function load(
+  guestMode: "edit" | "comment" | "view" | null,
+  shareCapabilities?: string[] | null,
+) {
   const { useDawStore } = await import("../state/dawStore");
+  const { REVIEW_ROLE_CAPABILITIES } = await import("../types/roles.generated");
   const { minimalProject } = await import("../test/fixtures");
   const authority = await import("../document/authorityState");
   const stakes = await import("../utils/editStakes");
   const path = guestMode === null ? "/tmp/p.json" : PATH;
+  const defaultCaps =
+    guestMode === "edit"
+      ? [...REVIEW_ROLE_CAPABILITIES.editor]
+      : guestMode === "comment"
+        ? [...REVIEW_ROLE_CAPABILITIES.commenter]
+        : guestMode === "view"
+          ? [...REVIEW_ROLE_CAPABILITIES.viewer]
+          : null;
   useDawStore.setState({
     projectPath: path,
     project: minimalProject(),
     guestMode,
+    shareCapabilities:
+      shareCapabilities === undefined ? defaultCaps : shareCapabilities,
   });
   authority.resetDocumentAuthority(path);
   const api = await import("./commandQueue");
@@ -149,4 +163,11 @@ describe("the Editor's reminder, raised by an applied edit", () => {
       expect(stakes.editStakesUp()).toBe(false);
     },
   );
+
+  it("does not rise when a share lacks edit capability", async () => {
+    const { api, stakes, path } = await load("edit", null);
+    reply({ history_head_id: "h1" });
+    await api.submitQueuedDocumentCommand(path, "SetTrackMeta", { name: "a" });
+    expect(stakes.editStakesUp()).toBe(false);
+  });
 });

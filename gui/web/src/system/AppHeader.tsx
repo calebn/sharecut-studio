@@ -19,6 +19,7 @@ import {
   useResizeObserver,
 } from "../ui";
 import { useMenuClose } from "../ui/menuClose";
+import { roleCan } from "../utils/can";
 import { AppearanceControl } from "./AppearanceControl";
 import { AppMenuItems } from "./AppMenuItems";
 import { CoachTip } from "./CoachTip";
@@ -439,13 +440,14 @@ export function AppHeader({
 }: AppHeaderProps) {
   const shown = people.slice(0, MAX_AVATARS);
   const extra = people.length - shown.length;
-  const canEdit = !guest || guest.role === "editor";
+  const guestCanEdit = guest?.role !== undefined && roleCan(guest.role, "edit");
+  const canEdit = !guest || guestCanEdit;
   // Inviting is the host's: a link of any role cannot share the project.
   const canInvite = !guest;
   const host = useRef<HTMLElement>(null);
   const narrow = useNarrowHeader(host);
   useStageLabelFit(host);
-  const editorOnPhone = guest?.role === "editor" && guest.compact === true;
+  const editorOnPhone = guestCanEdit && guest.compact === true;
   const rightGivesWay = narrow || compact || editorOnPhone;
   // What the right side holds moves into the Stage menu while it gives way, so
   // a link with no Project menu (a Viewer or Commenter) keeps Follow and search.

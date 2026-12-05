@@ -7,6 +7,7 @@ import {
 } from "../../types/shares";
 import type { TunnelStatus } from "../../types/tunnel";
 import { ApiError } from "../../utils/apiError";
+import { roleCan } from "../../utils/can";
 import {
   CLOUD_STORAGE_GUIDE_URL,
   ONLINE_SHARING_GUIDE_URL,
@@ -231,7 +232,7 @@ const WARNING_ORDER: readonly ShareLinkWarningCode[] = [
 /** The one note to show for a link just made: not set up before slow audio. Slow audio is only for Editor links (Viewer and Commenter guests play the published mix from this computer); unknown codes are ignored. */
 export function shareWarning(share: HostShareRow): ShareLinkWarning | null {
   const codes = new Set((share.warnings ?? []).map((w) => w.code));
-  if (roleOf(share) !== "editor") codes.delete("object_store_cors");
+  if (!roleCan(roleOf(share), "edit")) codes.delete("object_store_cors");
   const code = WARNING_ORDER.find((c) => codes.has(c));
   return code
     ? { code, token: share.token, ...SHARE_WARNING_COPY[code] }
