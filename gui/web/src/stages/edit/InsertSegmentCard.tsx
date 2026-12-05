@@ -36,6 +36,7 @@ import {
 import { Button, Field } from "../../ui";
 import { InlineError } from "../../ui/InlineError";
 import { SEGMENT_TIMELINE_CHANGED_CODE } from "../../utils/apiError";
+import { newCommandId } from "../../utils/documentClient";
 import { formatTimeShort } from "../../utils/time";
 import { SegmentCardFrame } from "./SegmentCardFrame";
 import { useCrampedSheet } from "./useCrampedSheet";
@@ -66,6 +67,7 @@ type Common = {
   onInsert: (input: {
     name: string;
     request: SegmentInsertRequest;
+    commandId: string;
   }) => Promise<void>;
   onClose: () => void;
 };
@@ -132,6 +134,7 @@ function useInsertForm(
   const [failure, setFailure] = useState<string | null>(null);
   const [inserting, setInserting] = useState(false);
   const insertInFlight = useRef(false);
+  const commandIdRef = useRef<{ key: string; id: string } | null>(null);
 
   const selected =
     rows?.find(
@@ -204,6 +207,12 @@ function useInsertForm(
     if (insertInFlight.current || !selected || at === null) return;
     const ready = current?.data;
     if (!ready) return;
+    const attemptKey = `${selected.id}|${String(at)}|${placement}|${ready.segment_version}|${ready.timeline_revision}`;
+    const commandId =
+      commandIdRef.current?.key === attemptKey
+        ? commandIdRef.current.id
+        : newCommandId();
+    commandIdRef.current = { key: attemptKey, id: commandId };
     insertInFlight.current = true;
     busy.current = true;
     setInserting(true);
@@ -218,11 +227,16 @@ function useInsertForm(
           expected_revision: ready.timeline_revision,
           ...(placement === "own_lane" ? { placement } : {}),
         },
+        commandId,
       });
+      commandIdRef.current = null;
       busy.current = false;
       onClose();
     } catch (error) {
       const refusal = segmentInsertRefusal(error);
+      if (refusal !== null) {
+        commandIdRef.current = null;
+      }
       const message = segmentInsertMessage(error);
       if (refusal === SEGMENT_TIMELINE_CHANGED_CODE) {
         const revision = ready.timeline_revision;

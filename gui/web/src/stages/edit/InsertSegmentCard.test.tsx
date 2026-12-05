@@ -281,6 +281,7 @@ describe("InsertSegmentCard anchored", () => {
         version: 1,
         expected_revision: "tl-current",
       },
+      commandId: expect.any(String),
     });
   });
 
@@ -318,6 +319,7 @@ describe("InsertSegmentCard anchored", () => {
         version: 1,
         expected_revision: "tl-old",
       },
+      commandId: expect.any(String),
     });
 
     await userEvent.click(
@@ -336,6 +338,7 @@ describe("InsertSegmentCard anchored", () => {
         version: 1,
         expected_revision: "tl-new",
       },
+      commandId: expect.any(String),
     });
     await waitFor(() => expect(handlers.onClose).toHaveBeenCalledTimes(1));
   });
@@ -450,6 +453,7 @@ describe("InsertSegmentCard anchored", () => {
           version: 1,
           expected_revision: "tl-same",
         },
+        commandId: expect.any(String),
       });
     },
   );
@@ -487,8 +491,67 @@ describe("InsertSegmentCard anchored", () => {
         version: 3,
         expected_revision: "tl-0123456789abcdef",
       },
+      commandId: expect.any(String),
     });
     await waitFor(() => expect(handlers.onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it("reuses commandId across non-refusal retries and mints a fresh one after refusals or parameter changes", async () => {
+    const loadPreview = vi
+      .fn()
+      .mockResolvedValueOnce(insertPreview({ timeline_revision: "tl-1" }))
+      .mockResolvedValueOnce(insertPreview({ timeline_revision: "tl-2" }))
+      .mockResolvedValue(insertPreview({ timeline_revision: "tl-3" }));
+    const onInsert = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("network drop"))
+      .mockRejectedValueOnce(new ApiError("busy", "segment_busy", 409))
+      .mockRejectedValueOnce(new Error("500"))
+      .mockRejectedValueOnce(
+        new ApiError("stale", "segment_timeline_changed", 409),
+      )
+      .mockResolvedValue(undefined);
+    render(<Anchored handlers={handlersOf({ loadPreview, onInsert })} />);
+    await pick(/Cold open/);
+    await screen.findByText(/Preview, from the saved episode/);
+
+    // 1. Non-refusal error keeps commandId for retry
+    await userEvent.click(insertButton());
+    await screen.findByText("That did not insert. Try again.");
+    const firstId = onInsert.mock.calls[0]![0].commandId;
+    expect(firstId).toEqual(expect.any(String));
+
+    // 2. Retry hits the same attempt key -> reuses firstId, then gets segment_busy refusal -> clears
+    await userEvent.click(insertButton());
+    await screen.findByText(/busy with another action/);
+    const secondId = onInsert.mock.calls[1]![0].commandId;
+    expect(secondId).toBe(firstId);
+
+    // 3. After refusal, retrying even with same attempt key mints a fresh id
+    await userEvent.click(insertButton());
+    await screen.findByText("That did not insert. Try again.");
+    const thirdId = onInsert.mock.calls[2]![0].commandId;
+    expect(thirdId).not.toBe(firstId);
+
+    // 4. Changing position after a non-refusal error mints a fresh id
+    await userEvent.selectOptions(
+      screen.getByRole("combobox", { name: "Position" }),
+      "end",
+    );
+    await screen.findByText(/Preview, from the saved episode/);
+    await userEvent.click(insertButton());
+    await screen.findByRole("alert");
+    const fourthId = onInsert.mock.calls[3]![0].commandId;
+    expect(fourthId).not.toBe(thirdId);
+
+    // 5. After segment_timeline_changed refusal + Refresh preview, mints a fresh id and succeeds
+    await userEvent.click(
+      screen.getByRole("button", { name: "Refresh preview" }),
+    );
+    await screen.findByText(/Preview, from the saved episode/);
+    await userEvent.click(insertButton());
+    const fifthId = onInsert.mock.calls[4]![0].commandId;
+    expect(fifthId).not.toBe(fourthId);
   });
 
   it("ignores a second press while inserting", async () => {
@@ -655,7 +718,9 @@ describe("InsertSegmentCard placement", () => {
     expect(own()).toBeChecked();
     expect(ripple()).not.toBeChecked();
     expect(ripple()).toBeEnabled();
-    expect(ripple()).toHaveAccessibleName(/Later clips, chapters and comments/);
+    expect(ripple()).toHaveAccessibleName(
+      /Later clips, chapters, comments and pending edits/,
+    );
     expect(own()).toHaveAccessibleName(
       /The segment is added on new tracks of its own/,
     );
@@ -677,6 +742,7 @@ describe("InsertSegmentCard placement", () => {
         expected_revision: "tl-0123456789abcdef",
         placement: "own_lane",
       },
+      commandId: expect.any(String),
     });
   });
 
@@ -726,6 +792,7 @@ describe("InsertSegmentCard placement", () => {
         version: 1,
         expected_revision: "tl-0123456789abcdef",
       },
+      commandId: expect.any(String),
     });
   });
 
@@ -774,6 +841,7 @@ describe("InsertSegmentCard placement", () => {
         expected_revision: "tl-0123456789abcdef",
         placement: "own_lane",
       },
+      commandId: expect.any(String),
     });
   });
 

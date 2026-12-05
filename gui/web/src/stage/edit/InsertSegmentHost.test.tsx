@@ -96,7 +96,10 @@ describe("InsertSegmentHost", () => {
         version: 1,
         expected_revision: "tl-0123456789abcdef",
       },
-      { refusalInline: "segment_timeline_changed" },
+      {
+        command_id: expect.any(String),
+        refusalInline: "segment_timeline_changed",
+      },
     );
     const toast = useDawStore.getState().feedbackToast;
     expect(toast?.message).toBe("Inserted Cold open: 0:22 at 0:00");
@@ -129,7 +132,10 @@ describe("InsertSegmentHost", () => {
         expected_revision: "tl-0123456789abcdef",
         placement: "own_lane",
       },
-      { refusalInline: "segment_timeline_changed" },
+      {
+        command_id: expect.any(String),
+        refusalInline: "segment_timeline_changed",
+      },
     );
     const toast = useDawStore.getState().feedbackToast;
     expect(toast?.message).toBe(
@@ -191,6 +197,32 @@ describe("InsertSegmentHost", () => {
     expect(useDawStore.getState().feedbackToast).toBeNull();
   });
 
+  it("forwards the same command_id when retrying a non-refusal insert failure", async () => {
+    vi.mocked(api.insertSegment)
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockResolvedValueOnce({
+        queued: false,
+        applied: APPLIED,
+        historyHead: "h-11" as never,
+      });
+    render(<InsertSegmentHost />);
+    open();
+    await pickIntro();
+    await userEvent.click(screen.getByRole("button", { name: "Insert" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "That did not insert. Try again.",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Insert" }));
+    await waitFor(() =>
+      expect(useDawStore.getState().chrome.insertSegmentOpen).toBe(false),
+    );
+    const firstId = vi.mocked(api.insertSegment).mock.calls[0]?.[2]?.command_id;
+    const secondId = vi.mocked(api.insertSegment).mock.calls[1]?.[2]
+      ?.command_id;
+    expect(firstId).toEqual(expect.any(String));
+    expect(secondId).toBe(firstId);
+  });
+
   describe("a result that arrives after the card was abandoned", () => {
     const REFUSAL = new ApiError("x", "segment_hash_mismatch", 409);
     const startInsert = async (strict = false) => {
@@ -242,7 +274,7 @@ describe("InsertSegmentHost", () => {
       expect(isOpen()).toBe(true);
       expect(screen.queryByRole("alert")).toBeNull();
       expect(toast()?.message).toBe(
-        "Cold open was not inserted into the episode you left.",
+        "Cold open was not inserted into Test Episode.",
       );
       expect(toast()?.tone).toBe("error");
     });
@@ -255,7 +287,7 @@ describe("InsertSegmentHost", () => {
       await act(async () => resolve(resolved));
       expect(isOpen()).toBe(true);
       expect(toast()?.message).toBe(
-        "Cold open was inserted into the episode you left.",
+        "Cold open was inserted into Test Episode.",
       );
       expect(toast()?.undo).toBeFalsy();
     });
@@ -266,7 +298,7 @@ describe("InsertSegmentHost", () => {
       expect(toast()).toBeNull();
       await act(async () => reject(REFUSAL));
       expect(toast()?.message).toBe(
-        "Cold open was not inserted into the episode you left.",
+        "Cold open was not inserted into Test Episode.",
       );
       expect(toast()?.tone).toBe("error");
     });
@@ -276,7 +308,7 @@ describe("InsertSegmentHost", () => {
       await switchTo("/tmp/other");
       await act(async () => reject(new Error("boom")));
       expect(toast()?.message).toBe(
-        "Cold open may not have been inserted into the episode you left; check that episode.",
+        "Cold open may not have been inserted into Test Episode; check that episode.",
       );
       expect(toast()?.tone).toBe("error");
     });
@@ -286,20 +318,64 @@ describe("InsertSegmentHost", () => {
       await switchTo("/tmp/other");
       await act(async () => resolve(resolved));
       expect(toast()?.message).toBe(
-        "Cold open was inserted into the episode you left.",
+        "Cold open was inserted into Test Episode.",
       );
       expect(toast()?.undo).toBeFalsy();
     });
 
-    it("treats going away and coming back to the same episode as abandoned", async () => {
+    it("falls back to the episode you left when the episode has no title", async () => {
+      const unnamed = editFixtureProject();
+      unnamed.meta.name = "   ";
+      useDawStore.setState({ project: unnamed });
       const { resolve } = await startInsert();
       await switchTo("/tmp/other");
-      act(() => useDawStore.setState({ projectPath: "/tmp/episode" }));
       await act(async () => resolve(resolved));
       expect(toast()?.message).toBe(
         "Cold open was inserted into the episode you left.",
       );
       expect(toast()?.undo).toBeFalsy();
+    });
+
+    it("toasts a queued insert for the episode you left after a switch", async () => {
+      const { resolve } = await startInsert();
+      await switchTo("/tmp/other");
+      await act(async () => resolve({ queued: true, historyHead: null }));
+      expect(toast()?.message).toBe(
+        "Insert of Cold open queued for Test Episode. Reconnect to send it.",
+      );
+      expect(toast()?.undo).toBeFalsy();
+      expect(toast()?.tone).not.toBe("error");
+    });
+
+    it("shows the normal episode toast with Undo when returning to the same episode before success", async () => {
+      const { resolve } = await startInsert();
+      await switchTo("/tmp/other");
+      act(() => useDawStore.setState({ projectPath: "/tmp/episode" }));
+      await act(async () => resolve(resolved));
+      expect(toast()?.message).toBe("Inserted Cold open: 0:22 at 0:00");
+      expect(toast()?.undo).toBe("h-old");
+    });
+
+    it("shows the normal queued toast when returning to the same episode before queued settles", async () => {
+      const { resolve } = await startInsert();
+      await switchTo("/tmp/other");
+      act(() => useDawStore.setState({ projectPath: "/tmp/episode" }));
+      await act(async () => resolve({ queued: true, historyHead: null }));
+      expect(toast()?.message).toBe(
+        "Insert of Cold open queued. Reconnect to send it.",
+      );
+      expect(toast()?.undo).toBeFalsy();
+    });
+
+    it("toasts the error when returning to the same episode after the card closed", async () => {
+      const { reject } = await startInsert();
+      await switchTo("/tmp/other");
+      act(() => useDawStore.setState({ projectPath: "/tmp/episode" }));
+      await act(async () => reject(REFUSAL));
+      expect(toast()?.message).toBe(
+        "The audio of that segment has changed since it was saved. Save it again, then insert.",
+      );
+      expect(toast()?.tone).toBe("error");
     });
 
     it("keeps the failure inline with no toast while the card is still open", async () => {
@@ -327,7 +403,7 @@ describe("InsertSegmentHost", () => {
       await switchTo("/tmp/other");
       await act(async () => reject(REFUSAL));
       expect(toast()?.message).toBe(
-        "Cold open was not inserted into the episode you left.",
+        "Cold open was not inserted into Test Episode.",
       );
     });
 
@@ -365,7 +441,10 @@ describe("InsertSegmentHost", () => {
         version: 1,
         expected_revision: "tl-0123456789abcdef",
       },
-      { refusalInline: "segment_timeline_changed" },
+      {
+        command_id: expect.any(String),
+        refusalInline: "segment_timeline_changed",
+      },
     );
   });
 

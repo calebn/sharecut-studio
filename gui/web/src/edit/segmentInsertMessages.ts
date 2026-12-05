@@ -54,7 +54,7 @@ export const PLACEMENT_OPTIONS: readonly {
   {
     value: "ripple",
     label: "Move the rest later",
-    hint: "Later clips, chapters and comments shift by the segment's length.",
+    hint: "Later clips, chapters, comments and pending edits shift by the segment's length.",
   },
   {
     value: "own_lane",
@@ -74,17 +74,34 @@ export function segmentInsertMessage(error: unknown): string {
   return refusal ? REFUSALS[refusal] : INSERT_FAILED;
 }
 
+const targetEpisode = (episodeLabel?: string | null) => {
+  const trimmed = episodeLabel?.trim();
+  return trimmed ? trimmed : "the episode you left";
+};
+
 export function segmentInsertAbandonedMessage(
   name: string,
   error: unknown,
+  episodeLabel?: string | null,
 ): string {
+  const episode = targetEpisode(episodeLabel);
   return segmentInsertRefusal(error)
-    ? `${name} was not inserted into the episode you left.`
-    : `${name} may not have been inserted into the episode you left; check that episode.`;
+    ? `${name} was not inserted into ${episode}.`
+    : `${name} may not have been inserted into ${episode}; check that episode.`;
 }
 
-export function segmentInsertedAbandonedMessage(name: string): string {
-  return `${name} was inserted into the episode you left.`;
+export function segmentInsertedAbandonedMessage(
+  name: string,
+  episodeLabel?: string | null,
+): string {
+  return `${name} was inserted into ${targetEpisode(episodeLabel)}.`;
+}
+
+export function segmentInsertQueuedAbandonedMessage(
+  name: string,
+  episodeLabel?: string | null,
+): string {
+  return `Insert of ${name} queued for ${targetEpisode(episodeLabel)}. Reconnect to send it.`;
 }
 
 export function segmentPreviewMessage(error: unknown): string {
