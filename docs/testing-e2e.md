@@ -455,6 +455,10 @@ become ready during setup, before collecting workload samples. They retain
 This is a separate startup observation; it does not change the seek or edit
 timing window, the cold-waveform measured open, or the usual E2E readiness
 timeout. An incomplete setup still fails the report.
+Start with the explicit `--scene seek` example above. Omitting `--scene` uses
+the existing broader default suite, including cold-waveform; its measured-open
+readiness assertion can still leave a three-hour run incomplete. A passing
+seek report covers only that scene.
 `--tone-seconds 20` adds deterministic nonzero PCM only at the start of each
 source; the remaining full-length payload is sparse silence. This establishes
 actual graph sampling during bounded playback without generating dense long
