@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
+import { useTriggerEffect } from "../../hooks/useTriggerEffect";
 import { Button } from "../../ui";
 import { MAX_ACTION_ITEMS, MAX_ACTION_LENGTH } from "./actionItems";
 
@@ -18,8 +19,7 @@ export function ActionItemsField({
   const root = useRef<HTMLDivElement>(null);
   // Where focus goes once the row or link it was on is gone: a row index, or the Add link.
   const next = useRef<number | "add" | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs after each change of the lines
-  useEffect(() => {
+  useTriggerEffect(() => {
     const to = next.current;
     next.current = null;
     if (to === null || !root.current) return;

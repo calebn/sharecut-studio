@@ -37,7 +37,6 @@ export function DeclinedScrim({
   const reasonId = useId();
   const panelRef = useRef<HTMLElement>(null);
   // Only on entry: a phase change while declined must not pull focus back.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: mount only.
   useEffect(() => {
     const panel = panelRef.current;
     if (!panel) return;

@@ -31,7 +31,6 @@ export function VersionLine({
 }: VersionLineProps) {
   const [folded, setFolded] = useState<string | null>(null);
   const updateId = update?.id ?? null;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a different new version (by id) opens the pill again
   useEffect(() => {
     if (updateId === null) return;
     const id = window.setTimeout(

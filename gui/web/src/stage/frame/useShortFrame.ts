@@ -1,4 +1,5 @@
-import { type RefObject, useEffect, useLayoutEffect, useState } from "react";
+import { type RefObject, useEffect, useState } from "react";
+import { useTriggerLayoutEffect } from "../../hooks/useTriggerEffect";
 import { useDawStore } from "../../state/dawStore";
 import { tokenHeightPx } from "../../ui/tokenHeight";
 import { useResizeObserver } from "../../ui/useResizeObserver";
@@ -182,8 +183,7 @@ export function useShortFrame(frame: RefObject<HTMLElement | null>): boolean {
     else delete root.dataset[FOLD_ATTRIBUTE];
   };
   useResizeObserver([frame, header, player, dock], update);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `shown` is the trigger.
-  useLayoutEffect(update, [frame, shown]);
+  useTriggerLayoutEffect(update, [frame, shown]);
   useEffect(
     () => () => {
       delete document.documentElement.dataset[FOLD_ATTRIBUTE];

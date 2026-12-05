@@ -4,6 +4,7 @@ import {
   releasePendingPreview,
   warmPendingPreview,
 } from "../../audio/pendingPreview";
+import { useTriggerEffect } from "../../hooks/useTriggerEffect";
 import { useDawStore } from "../../state/dawStore";
 import { useDaw } from "../../state/useDaw";
 
@@ -35,8 +36,7 @@ export function usePendingEditWarm(
     if (!enabled) return;
     return () => releasePendingPreview(editId);
   }, [enabled, editId]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the mix inputs are the triggers
-  useEffect(() => {
+  useTriggerEffect(() => {
     if (!enabled || !canPlay) return;
     const timer = setTimeout(
       () => void warmPendingPreview(projectPath, editId),

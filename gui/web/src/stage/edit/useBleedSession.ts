@@ -5,6 +5,7 @@ import {
 } from "../../edit/clipBleedSession";
 import { useClipPlacement } from "../../edit/clipPlacement";
 import { rangeClips } from "../../edit/rangeSelection";
+import { useTriggerEffect } from "../../hooks/useTriggerEffect";
 import { isGuestSession } from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
 import { useDaw } from "../../state/useDaw";
@@ -79,8 +80,7 @@ export function useBleedSession(bleed: BleedTarget | null) {
     return () => window.clearInterval(timer);
   }, [action]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new project or epoch reopens the same occurrence
-  useEffect(() => {
+  useTriggerEffect(() => {
     if (!found) return;
     if (host) void clipBleedSession.open({ trackId, clipId, clipLabel });
     else clipBleedSession.retire();

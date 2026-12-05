@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import { useTriggerEffect } from "../../hooks/useTriggerEffect";
 import type { ByteSink } from "../keeper/store";
 import { scanLocalKeeper } from "./recovery";
 
@@ -71,8 +72,7 @@ export function useLocalKeeper(args: {
     takeIndex: number;
   } | null>(null);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: recheck re-runs the probe on purpose
-  useEffect(() => {
+  useTriggerEffect(() => {
     if (!sink || !sessionId || !participantId || takeIndex === null) {
       return;
     }

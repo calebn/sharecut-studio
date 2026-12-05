@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import {
   applyKit,
   isDamagedSegment,
@@ -12,6 +12,7 @@ import {
   documentScope,
   isCurrentDocumentScope,
 } from "../../document/authorityState";
+import { useTriggerEffect } from "../../hooks/useTriggerEffect";
 import { useDawStore } from "../../state/dawStore";
 import { useDaw } from "../../state/useDaw";
 import { parseHistoryEntryId } from "../../types/project";
@@ -95,8 +96,7 @@ export function KitOfferNotice({ guestShare }: { guestShare: boolean }) {
   const busy = useRef<Scope | null>(null);
   const enabled = !guestShare && guestMode === null && path !== "";
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: these only signal that the offer may have changed
-  useEffect(() => {
+  useTriggerEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
     const { signal } = controller;

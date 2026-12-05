@@ -10,6 +10,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useKeyboardInset } from "../hooks/useKeyboardInset";
+import { useTriggerLayoutEffect } from "../hooks/useTriggerEffect";
 import { useStableCallback } from "../utils/useStableCallback";
 import { Button } from "./Button";
 import { CloseButton } from "./CloseButton";
@@ -349,8 +350,7 @@ export function BottomSheet({
     measureSlot,
     watchSlot,
   );
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `measures` and the slot's inputs ask for a decision; the body reads the rest
-  useLayoutEffect(() => {
+  useTriggerLayoutEffect(() => {
     const panel = panelRef.current;
     const live = requestedRef.current;
     if (!open || !panel || !live) {

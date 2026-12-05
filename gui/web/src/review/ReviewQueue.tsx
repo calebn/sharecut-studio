@@ -8,6 +8,7 @@ import {
 } from "react";
 import { focusComposerFromKey } from "../commands/composerFocus";
 import { useNowSec } from "../hooks/useNowSec";
+import { useTriggerEffect } from "../hooks/useTriggerEffect";
 import { ModelNeedRow } from "../models";
 import {
   DISMISS_FAILED_NOTE,
@@ -406,8 +407,7 @@ function AttentionGroup({
     [],
   );
   const focusOrderKey = focusOrder.join("\n");
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the key stands for the order it was joined from
-  useEffect(() => {
+  useTriggerEffect(() => {
     const mark = leaving.current;
     if (!mark || focusOrder.includes(mark.id)) return;
     leaving.current = null;
@@ -423,7 +423,6 @@ function AttentionGroup({
             `[data-attention-row="${CSS.escape(nextId)}"] button`,
           );
     (target ?? group).focus();
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- the key stands for the order it was joined from
   }, [focusOrderKey]);
   const leaveAfter =
     (act: (row: AttentionRow) => void | Promise<void>) =>
