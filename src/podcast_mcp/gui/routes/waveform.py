@@ -34,6 +34,7 @@ from podcast_mcp.services.media import (
     waveform_status,
 )
 from podcast_mcp.util.coded_error import CodedError, GuardRefusal
+from podcast_mcp.util.proxy_paths import is_relayed_request
 
 log = logging.getLogger(__name__)
 
@@ -47,10 +48,10 @@ OCTET_STREAM_RESPONSES: dict[int | str, dict[str, Any]] = {
 T = TypeVar("T")
 
 
-def no_store_error(exc: HTTPException | GuardRefusal) -> HTTPException:
+def no_store_error(exc: HTTPException | GuardRefusal, *, for_guest: bool = True) -> HTTPException:
     """Copy *exc* (an auth guard's refusal included) with ``Cache-Control: no-store``."""
     if isinstance(exc, GuardRefusal):
-        exc = guard_http_error(exc)
+        exc = guard_http_error(exc, for_guest=for_guest)
     headers = exc.headers or {}
     return coded_http_error(
         exc.status_code,
@@ -101,7 +102,7 @@ def _host_project(request: Request, path: str) -> Path:
         require_host(request)
         return resolve_project(path, request)
     except (HTTPException, GuardRefusal) as exc:
-        raise no_store_error(exc) from exc
+        raise no_store_error(exc, for_guest=is_relayed_request(request.headers)) from exc
 
 
 def waveform_call(fn: Callable[[], T]) -> T:

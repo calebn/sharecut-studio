@@ -3396,7 +3396,7 @@ def test_api_transcript_vocabulary_rejects_relayed_request(minimal_project, monk
     from fastapi.testclient import TestClient
 
     from podcast_mcp.gui.server import create_app
-    from podcast_mcp.services.session_sync.authz import HOST_ROLE_RELAYED_REASON
+    from podcast_mcp.util.coded_error import guest_message_for_code
 
     monkeypatch.delenv("PODCAST_SESSION_AUTHZ", raising=False)
     client = TestClient(create_app())
@@ -3411,7 +3411,7 @@ def test_api_transcript_vocabulary_rejects_relayed_request(minimal_project, monk
         headers={"X-Sharecut-Relayed": "1"},
     )
     assert response.status_code == 403
-    assert response.json() == {"detail": HOST_ROLE_RELAYED_REASON}
+    assert response.json() == {"detail": guest_message_for_code("authz_denied")}
     context_path = minimal_project.parent / "artifacts" / "transcript_context.yaml"
     assert not context_path.exists()
 
@@ -4436,7 +4436,7 @@ def test_index_project_mismatch_refuses_relayed_request(
     from fastapi.testclient import TestClient
 
     from podcast_mcp.gui.server import create_app
-    from podcast_mcp.services.session_sync.authz import HOST_ROLE_RELAYED_REASON
+    from podcast_mcp.util.coded_error import guest_message_for_code
 
     monkeypatch.delenv("PODCAST_SESSION_AUTHZ", raising=False)
     other = minimal_project.parent / "other" / "episode.sharecut"
@@ -4449,7 +4449,7 @@ def test_index_project_mismatch_refuses_relayed_request(
         headers={"Accept": "text/html", "X-Sharecut-Relayed": "1"},
     )
     assert res.status_code == 403
-    assert res.json() == {"detail": HOST_ROLE_RELAYED_REASON}
+    assert res.json() == {"detail": guest_message_for_code("authz_denied")}
     assert str(minimal_project) not in res.text
     assert str(minimal_project.parent) not in res.text
 

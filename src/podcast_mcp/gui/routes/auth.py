@@ -24,7 +24,7 @@ from podcast_mcp.gui.response_schemas_host import (
     PasskeyRegisterBeginResponse,
     PasskeyRegisterFinishResponse,
 )
-from podcast_mcp.gui.routes.deps import coded_exception_error, coded_http_error, dev_only, peer_host
+from podcast_mcp.gui.routes.deps import coded_http_error, dev_only, peer_host
 from podcast_mcp.gui.routes.guest_errors import guest_boundary
 from podcast_mcp.services.remote_mcp import get_host_limiters, host_rate_limit_enabled
 from podcast_mcp.services.share_auth import (
@@ -42,6 +42,7 @@ from podcast_mcp.services.share_auth import (
     make_pkce_pair,
     oauth_providers_available,
 )
+from podcast_mcp.util.coded_error import CodedError, guest_message_for_code
 from podcast_mcp.util.hashing import short_digest
 from podcast_mcp.util.rate_limit_http import rate_limited_error
 from podcast_mcp.util.safe_redirect import safe_next_path
@@ -171,7 +172,9 @@ def auth_me(request: Request) -> dict[str, Any]:
         if bearer.lower().startswith("bearer "):
             user = store.resolve_session(bearer.split(None, 1)[1].strip())
     if not user:
-        raise coded_http_error(401, "not signed in", code="sign_in_required")
+        raise coded_http_error(
+            401, guest_message_for_code("sign_in_required"), code="sign_in_required"
+        )
     return {"user": user}
 
 
@@ -188,13 +191,20 @@ def auth_logout(request: Request, response: Response) -> dict[str, Any]:
 @router.get("/auth/login/{provider}")
 def auth_login_start(provider: str, next: str | None = None) -> RedirectResponse:
     if provider not in {"google", "github"}:
-        raise coded_http_error(404, "unknown provider", code="auth_provider_unknown")
+        raise coded_http_error(
+            404, guest_message_for_code("auth_provider_unknown"), code="auth_provider_unknown"
+        )
     state = secrets.token_urlsafe(24)
     verifier, challenge = make_pkce_pair()
     try:
         url, _cfg = authorization_url(provider, state=state, code_challenge=challenge)
     except RuntimeError as exc:
-        raise coded_exception_error(503, exc, code="oauth_provider_unavailable") from exc
+        log.warning("oauth provider unavailable (%s): %s", provider, exc)
+        raise coded_http_error(
+            503,
+            guest_message_for_code("oauth_provider_unavailable"),
+            code="oauth_provider_unavailable",
+        ) from exc
     response = RedirectResponse(url, status_code=302)
     _set_oauth_flow_cookie(response, _OAUTH_STATE_COOKIE, state)
     _set_oauth_flow_cookie(response, _OAUTH_VERIFIER_COOKIE, verifier)
@@ -213,24 +223,39 @@ def auth_callback(
     error: str | None = None,
 ) -> Response:
     if error:
-        raise coded_http_error(400, error, code="oauth_provider_error")
+        log.warning("oauth callback error for %s: %r", provider, error)
+        raise coded_http_error(
+            400, guest_message_for_code("oauth_provider_error"), code="oauth_provider_error"
+        )
     if not code or not state:
-        raise coded_http_error(400, "missing code or state", code="oauth_callback_incomplete")
+        raise coded_http_error(
+            400,
+            guest_message_for_code("oauth_callback_incomplete"),
+            code="oauth_callback_incomplete",
+        )
     if provider not in {"google", "github"}:
-        raise coded_http_error(404, "unknown provider", code="auth_provider_unknown")
+        raise coded_http_error(
+            404, guest_message_for_code("auth_provider_unknown"), code="auth_provider_unknown"
+        )
     expect_state = request.cookies.get(_OAUTH_STATE_COOKIE)
     verifier = request.cookies.get(_OAUTH_VERIFIER_COOKIE)
     cookie_provider = request.cookies.get(_OAUTH_PROVIDER_COOKIE)
     nxt = safe_next_path(request.cookies.get(_OAUTH_NEXT_COOKIE))
     if not expect_state or not verifier or state != expect_state or cookie_provider != provider:
-        raise coded_http_error(400, "invalid oauth state", code="oauth_state_invalid")
+        raise coded_http_error(
+            400, guest_message_for_code("oauth_state_invalid"), code="oauth_state_invalid"
+        )
     try:
         profile = exchange_code(provider, code=code, code_verifier=verifier)
     except Exception as exc:
         log.warning("oauth exchange failed: %s", exc, exc_info=True)
-        raise coded_http_error(400, "oauth exchange failed", code="oauth_exchange_failed") from exc
+        raise coded_http_error(
+            400, guest_message_for_code("oauth_exchange_failed"), code="oauth_exchange_failed"
+        ) from exc
     if not profile.get("sub") or not profile.get("email"):
-        raise coded_http_error(400, "provider did not return email", code="oauth_email_missing")
+        raise coded_http_error(
+            400, guest_message_for_code("oauth_email_missing"), code="oauth_email_missing"
+        )
     store = get_identity_store()
     user = store.upsert_user_from_oidc(
         provider=provider,
@@ -251,7 +276,7 @@ def auth_password_register(body: PasswordRegisterRequest, response: Response) ->
     store = get_identity_store()
     if len(body.password) < 8:
         raise coded_http_error(
-            400, "password must be at least 8 characters", code="password_too_short"
+            400, guest_message_for_code("password_too_short"), code="password_too_short"
         )
     user, ok = store.register_email_password(
         body.email,
@@ -260,9 +285,7 @@ def auth_password_register(body: PasswordRegisterRequest, response: Response) ->
     )
     session = store.create_registration_session(user["id"]) if ok else None
     if session is None:
-        raise coded_http_error(
-            409, "an account with this email already exists", code="account_exists"
-        )
+        raise coded_http_error(409, guest_message_for_code("account_exists"), code="account_exists")
     _set_session_cookie(response, session)
     return {"user": store.get_user(user["id"]), "session": session}
 
@@ -277,7 +300,9 @@ def auth_password_login(
     store = get_identity_store()
     user = store.verify_email_password(email, body.password)
     if not user:
-        raise coded_http_error(401, "invalid email or password", code="invalid_credentials")
+        raise coded_http_error(
+            401, guest_message_for_code("invalid_credentials"), code="invalid_credentials"
+        )
     session = store.create_session(user["id"])
     _set_session_cookie(response, session)
     return {"user": user, "session": session}
@@ -313,7 +338,9 @@ def auth_magic_consume(
     result = store.consume_magic_link(token)
     user = result.get("user") if result else None
     if user is None:
-        raise coded_http_error(400, "invalid or expired magic link", code="magic_link_invalid")
+        raise coded_http_error(
+            400, guest_message_for_code("magic_link_invalid"), code="magic_link_invalid"
+        )
     session = store.create_session(user["id"])
     dest = safe_next_path(next)
     share_token = result.get("share_token") if result else None
@@ -330,7 +357,9 @@ def passkey_register_begin(request: Request) -> PasskeyRegisterBeginOptions:
     raw = request.cookies.get(SESSION_COOKIE)
     user = store.resolve_session(raw)
     if not user:
-        raise coded_http_error(401, "sign in before registering a passkey", code="sign_in_required")
+        raise coded_http_error(
+            401, guest_message_for_code("sign_in_required"), code="sign_in_required"
+        )
     return begin_registration(store, user)
 
 
@@ -341,7 +370,9 @@ def passkey_register_finish(
     store = get_identity_store()
     user = store.resolve_session(request.cookies.get(SESSION_COOKIE))
     if not user:
-        raise coded_http_error(401, "sign in required", code="sign_in_required")
+        raise coded_http_error(
+            401, guest_message_for_code("sign_in_required"), code="sign_in_required"
+        )
     try:
         return finish_registration(
             store,
@@ -353,7 +384,9 @@ def passkey_register_finish(
             client_data_json=body.client_data_json,
         )
     except ValueError as exc:
-        raise coded_exception_error(400, exc, code="passkey_invalid") from exc
+        code = exc.code if isinstance(exc, CodedError) else "passkey_invalid"
+        log.warning("passkey registration failed (%s): %s", code, exc)
+        raise coded_http_error(400, guest_message_for_code(code), code=code) from exc
 
 
 @router.post("/auth/passkey/login/begin", response_model=PasskeyLoginBeginResponse)
@@ -379,7 +412,9 @@ def passkey_login_finish(
             sign_count=body.sign_count,
         )
     except ValueError as exc:
-        raise coded_exception_error(400, exc, code="passkey_invalid") from exc
+        code = exc.code if isinstance(exc, CodedError) else "passkey_invalid"
+        log.warning("passkey login failed (%s): %s", code, exc)
+        raise coded_http_error(400, guest_message_for_code(code), code=code) from exc
     session = store.create_session(user["id"])
     _set_session_cookie(response, session)
     return {"user": user, "session": session}
@@ -393,10 +428,14 @@ def mint_agent_credential(body: AgentCredentialRequest, request: Request) -> dic
         store = get_identity_store()
         user = store.resolve_session(request.cookies.get(SESSION_COOKIE))
         if not user:
-            raise coded_http_error(401, "sign in required", code="sign_in_required")
+            raise coded_http_error(
+                401, guest_message_for_code("sign_in_required"), code="sign_in_required"
+            )
         acl = store.acl_allows(body.share_token, user["id"])
         if acl is None:
-            raise coded_http_error(403, "not on share ACL", code="share_acl_denied")
+            raise coded_http_error(
+                403, guest_message_for_code("share_acl_denied"), code="share_acl_denied"
+            )
         raw = store.mint_agent_credential(body.share_token, user["id"], ttl_hours=body.ttl_hours)
     return {
         "token": raw,

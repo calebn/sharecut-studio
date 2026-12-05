@@ -774,15 +774,17 @@ def test_a_refusal_names_the_problem_without_echoing_input_examples_or_placehold
 ) -> None:
     from podcast_mcp.feed.model import SetEdit
     from podcast_mcp.feed.resolve import FeedValueInvalidError, checked_value
+    from podcast_mcp.util.coded_error import guest_message_for_code
 
     with pytest.raises(FeedValueInvalidError) as raised:
         checked_value(SetEdit(key=key, value=value))
 
-    sentence = raised.value.guest_message()
+    sentence = str(raised.value)
     assert expected in sentence
     assert str(value) not in sentence
     for leaked in ("example.test", "{", "}", "2026-"):
         assert leaked not in sentence
+    assert raised.value.guest_message() == guest_message_for_code("feed_value_invalid")
 
 
 @pytest.mark.parametrize(
@@ -805,16 +807,18 @@ def test_the_two_hosting_addresses_have_distinct_labels() -> None:
     assert lookup("item.enclosure.url").label == "episode hosting address"  # type: ignore[union-attr]
 
 
-def test_the_guest_sentence_of_a_refusal_never_carries_a_host_path() -> None:
+def test_the_guest_sentence_of_a_refusal_uses_the_code_copy_and_never_carries_a_host_path() -> None:
     from podcast_mcp.feed.resolve import FeedValueInvalidError
-    from podcast_mcp.util.coded_error import GENERIC_GUEST_MESSAGE
+    from podcast_mcp.util.coded_error import guest_message_for_code
 
     leaky = FeedValueInvalidError("Artwork /Users/host/Podcasts/private/cover.png is not valid.")
     plain = FeedValueInvalidError("Show title is too long.")
 
+    expected_guest = guest_message_for_code("feed_value_invalid")
     assert "/Users/host" not in leaky.guest_message()
-    assert leaky.guest_message() == GENERIC_GUEST_MESSAGE
-    assert plain.guest_message() == "Show title is too long."
+    assert leaky.guest_message() == expected_guest
+    assert plain.guest_message() == expected_guest
+    assert str(plain) == "Show title is too long."
 
 
 HTTP_URL = "http://cdn.example.test/private/ep.mp3?token=SECRET"
