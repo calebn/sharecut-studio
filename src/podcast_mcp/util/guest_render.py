@@ -17,4 +17,4 @@ def guest_render_enabled() -> bool:
 
 def require_guest_render() -> None:
     if not guest_render_enabled():
-        raise CodedPermissionError(_HINT, code="share_capability_required")
+        raise CodedPermissionError(_HINT, code="guest_render_disabled")

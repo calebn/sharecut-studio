@@ -197,112 +197,9 @@ export interface FeedEditRequest {
   by?: "person" | "agent" | "guest";
 }
 
-/** One show-level edit from an Editor share; the share link names the episode. */
-export interface FeedGuestEditRequest {
-  edit: SetEdit | UnsetEdit;
-}
-
 /** Write the episode's feed file. */
 export interface FeedWriteRequest {
   path: string;
-}
-
-/** Whether an Editor share's edit impact read answers as Markdown text instead of fields. */
-export interface GuestEditImpactRequest {
-  markdown?: boolean;
-}
-
-export interface GuestExpectedTimingWord {
-  text: string;
-  start: number;
-  end: number;
-}
-
-/** Which deliverables an Editor share exports; each name is a format the host fixes. */
-export interface GuestExportRequest {
-  formats?: Array<"mp3" | "flac" | "m4a"> | null;
-}
-
-/** Which of the share's jobs a guest MCP job tool reads or cancels. */
-export interface GuestJobRequest {
-  job_id: string;
-}
-
-/** Which steps an Editor share starts; the host's working-set config decides the rest. */
-export interface GuestPipelineRunRequest {
-  from_step?: string | null;
-  only_step?: string | null;
-  skip_steps?: Array<string> | null;
-  force_transcribe?: boolean;
-  retime_words?: boolean;
-}
-
-/** Mark the transcript checked; the share, not the body, says who did it. */
-export interface GuestRefineDoneRequest {
-  notes?: string | null;
-  expected_fingerprint?: string | null;
-}
-
-/** Waive the transcript check; the share, not the body, says who did it. */
-export interface GuestRefineWaiveRequest {
-  reason: string;
-}
-
-/** Preview a find-and-replace on the share's transcript; the search is shorter than the host's. */
-export interface GuestReplacementPreviewRequest {
-  search: string;
-  replacement: string;
-  match_case?: boolean;
-}
-
-/** Base for the guest request bodies that carry fields of their own: unknown fields are refused. Document commands use their typed payloads instead. */
-export type GuestRequest = Record<string, unknown>;
-
-/** Which of the project's social clip candidates an Editor share lists. */
-export interface GuestSocialClipsRequest {
-  approved?: boolean | null;
-  review_required?: boolean | null;
-}
-
-/** Move a timeline range between two lanes of one speaker split. */
-export interface GuestSpeakerMoveLaneSpanRequest {
-  from_lane: string;
-  to_lane: string;
-  timeline_start: number;
-  timeline_end: number;
-}
-
-/** Split one of the share's tracks into a lane per speaker; spans are source seconds. */
-export interface GuestSpeakerSplitRequest {
-  track_id: string;
-  speaker_count: number;
-  names?: Array<string> | null;
-  enrollment?: Record<string, Array<[number, number]>> | null;
-}
-
-/** Write or preview the share's transcript files; each name is a format the host fixes. */
-export interface GuestTranscriptExportRequest {
-  formats?: Array<"txt" | "md" | "readable.txt" | "srt" | "vtt">;
-  dry_run?: boolean;
-  with_text?: boolean;
-}
-
-/** Save the project's vocabulary from an Editor share; the share names the project. */
-export interface GuestVocabularyPutRequest {
-  terms: Array<string>;
-  guest_names: Array<string>;
-  base_revision: string | null;
-}
-
-export interface GuestWordTimingContextRequest {
-  target: GuestWordTimingTarget;
-  expected_word: GuestExpectedTimingWord;
-}
-
-export interface GuestWordTimingTarget {
-  track_id: string;
-  source_id: string | null;
-  word_index: number;
 }
 
 /** Add a checked, waiting ``.sharecutkit`` upload to the library (a newer kit becomes the next version). */
@@ -478,12 +375,6 @@ export interface SetEdit {
   key: string;
   value: string | number | boolean | Array<string>;
   link?: boolean;
-}
-
-/** Guest HTTP twin for MCP guest_set_action_done (no project path). */
-export interface ShareActionDoneRequest {
-  done?: boolean;
-  by?: string;
 }
 
 export interface ShareCreateRequest {

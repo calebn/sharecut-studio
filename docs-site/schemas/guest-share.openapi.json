@@ -4769,6 +4769,32 @@
           "from_step": {
             "anyOf": [
               {
+                "enum": [
+                  "ingest_tracks",
+                  "transcribe_tracks",
+                  "align_tracks",
+                  "require_align_accept",
+                  "extract_room_tone_beds",
+                  "merge_transcript",
+                  "render_dialogue_stems",
+                  "reconcile_transcript",
+                  "precorrect_transcript",
+                  "require_transcript_refine",
+                  "analyze_prosody",
+                  "analyze_focus_cuts",
+                  "focus_from_transcript",
+                  "analyze_fillers_pauses",
+                  "tighten_from_transcript",
+                  "apply_sound_actions",
+                  "fill_gate_holes",
+                  "clean_audio",
+                  "compress_tracks",
+                  "balance_tracks",
+                  "assemble_timeline",
+                  "mix_with_music",
+                  "master_loudness"
+                ],
+                "maxLength": 64,
                 "type": "string"
               },
               {
@@ -4780,6 +4806,32 @@
           "only_step": {
             "anyOf": [
               {
+                "enum": [
+                  "ingest_tracks",
+                  "transcribe_tracks",
+                  "align_tracks",
+                  "require_align_accept",
+                  "extract_room_tone_beds",
+                  "merge_transcript",
+                  "render_dialogue_stems",
+                  "reconcile_transcript",
+                  "precorrect_transcript",
+                  "require_transcript_refine",
+                  "analyze_prosody",
+                  "analyze_focus_cuts",
+                  "focus_from_transcript",
+                  "analyze_fillers_pauses",
+                  "tighten_from_transcript",
+                  "apply_sound_actions",
+                  "fill_gate_holes",
+                  "clean_audio",
+                  "compress_tracks",
+                  "balance_tracks",
+                  "assemble_timeline",
+                  "mix_with_music",
+                  "master_loudness"
+                ],
+                "maxLength": 64,
                 "type": "string"
               },
               {
@@ -4797,6 +4849,33 @@
             "anyOf": [
               {
                 "items": {
+                  "enum": [
+                    "ingest_tracks",
+                    "transcribe_tracks",
+                    "align_tracks",
+                    "require_align_accept",
+                    "extract_room_tone_beds",
+                    "merge_transcript",
+                    "render_dialogue_stems",
+                    "reconcile_transcript",
+                    "precorrect_transcript",
+                    "require_transcript_refine",
+                    "analyze_prosody",
+                    "analyze_focus_cuts",
+                    "focus_from_transcript",
+                    "analyze_fillers_pauses",
+                    "tighten_from_transcript",
+                    "apply_sound_actions",
+                    "fill_gate_holes",
+                    "clean_audio",
+                    "compress_tracks",
+                    "balance_tracks",
+                    "assemble_timeline",
+                    "mix_with_music",
+                    "master_loudness",
+                    "export_deliverables"
+                  ],
+                  "maxLength": 64,
                   "type": "string"
                 },
                 "maxItems": 25,

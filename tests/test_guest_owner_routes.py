@@ -10,12 +10,12 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from podcast_mcp.gui import schemas
 from podcast_mcp.gui.routes import pipeline, review_editor, review_share
 from podcast_mcp.gui.routes.deps import host_gate
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration import guest_requests
 from podcast_mcp.services.collaboration.guest_routes import (
     GUEST_OWNER_ROUTES,
     GuestRoute,
@@ -332,7 +332,7 @@ BODY_MODEL_EXCEPTIONS = {
 
 
 def test_every_guest_request_body_refuses_extras_or_is_a_named_exception(world) -> None:
-    from podcast_mcp.gui.schemas import GuestRequest
+    from podcast_mcp.services.collaboration.guest_requests import GuestRequest
 
     seen = set()
     for route in _leaf_routes(world.app.routes):
@@ -368,7 +368,7 @@ def test_job_in_project_fails_closed(tmp_path) -> None:
     assert not belongs(str(tmp_path / "two" / "episode.sharecut"))
 
 
-def test_the_gates_run_in_order_token_rate_opt_in_editor(world, monkeypatch) -> None:
+def test_the_gates_run_in_order_token_rate_editor_opt_in(world, monkeypatch) -> None:
     order: list[str] = []
 
     def step(name: str, result=None):
@@ -380,12 +380,32 @@ def test_the_gates_run_in_order_token_rate_opt_in_editor(world, monkeypatch) -> 
 
     monkeypatch.setattr(review_editor, "check_share_token", step("token"))
     monkeypatch.setattr(review_editor, "rate_limit_share", step("rate"))
-    monkeypatch.setattr(review_editor, "require_guest_render", step("opt-in"))
     monkeypatch.setattr(review_editor, "require_share_edit", step("editor", (None, world.ws)))
+    monkeypatch.setattr(review_editor, "require_guest_render", step("opt-in"))
 
     world.client.post(f"/api/review/{world.tokens['commenter']}/daw/render-preview")
 
-    assert order == ["token", "rate", "opt-in", "editor"]
+    assert order == ["token", "rate", "editor", "opt-in"]
+
+
+@pytest.mark.parametrize("role", ["viewer", "commenter"])
+def test_non_editor_gets_capability_denial_even_with_guest_render_off(
+    world, monkeypatch, role
+) -> None:
+    monkeypatch.delenv("PODCAST_GUEST_RENDER", raising=False)
+
+    res = world.client.post(f"/api/review/{world.tokens[role]}/daw/render-preview")
+
+    assert (res.status_code, res.headers[CODE]) == (403, "share_capability_required")
+
+
+def test_revoked_editor_gets_404_even_with_guest_render_off(world, monkeypatch) -> None:
+    monkeypatch.delenv("PODCAST_GUEST_RENDER", raising=False)
+    ShareService(world.ws).revoke(world.tokens["editor"])
+
+    res = world.client.post(f"/api/review/{world.tokens['editor']}/daw/render-preview")
+
+    assert (res.status_code, res.headers[CODE]) == (404, "share_not_found")
 
 
 def test_the_get_gates_run_in_order_token_rate_editor(world, monkeypatch) -> None:
@@ -481,12 +501,12 @@ def test_the_tunnel_allowlist_admits_the_twins_and_still_rejects_owner_routes() 
 
 def test_guest_request_models_refuse_unknown_fields() -> None:
     for model, body in (
-        (schemas.GuestRequest, {"path": "/x"}),
+        (guest_requests.GuestRequest, {"path": "/x"}),
         (
-            schemas.FeedGuestEditRequest,
+            guest_requests.FeedGuestEditRequest,
             {"edit": {"op": "set", "key": "a", "value": "b"}, "path": "/x"},
         ),
-        (schemas.ShareActionDoneRequest, {"done": True, "path": "/x"}),
+        (guest_requests.ShareActionDoneRequest, {"done": True, "path": "/x"}),
         (review_share.ShareReplyRequest, {"body": "b", "author": "a", "path": "/x"}),
         (
             review_share.ShareCommentRequest,
@@ -495,7 +515,7 @@ def test_guest_request_models_refuse_unknown_fields() -> None:
     ):
         with pytest.raises(ValidationError):
             model(**body)
-    assert schemas.ShareActionDoneRequest(done=False).done is False
+    assert guest_requests.ShareActionDoneRequest(done=False).done is False
 
 
 def test_a_guest_comment_with_an_extra_field_is_422(world) -> None:

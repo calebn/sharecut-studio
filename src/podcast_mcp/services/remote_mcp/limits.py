@@ -14,6 +14,7 @@ from podcast_mcp.util.rate_limit import (
     RateSpec,
     env_flag,
     is_review_audio_path,
+    public_bucket_name,
     rate_limit_detail,
 )
 
@@ -206,14 +207,14 @@ def check_host_bucket(token: str, kind: str) -> RateLimitDecision:
 
 
 def mcp_rate_limit_error(req_id: Any, decision: RateLimitDecision) -> dict[str, Any]:
+    bucket = public_bucket_name(decision.bucket)
     return {
         "jsonrpc": "2.0",
         "id": req_id,
         "error": {
             "code": -32029,
             "message": (
-                f"rate limit exceeded ({decision.bucket}); "
-                f"retry after {decision.retry_after_header}s"
+                f"rate limit exceeded ({bucket}); retry after {decision.retry_after_header}s"
             ),
             "data": rate_limit_detail(decision),
         },

@@ -62,13 +62,7 @@ from podcast_mcp.gui.routes.ws_quiescence import (
     WS_CLOSE_RELOCATING_REASON,
     WsQuiesceParticipant,
 )
-from podcast_mcp.gui.schemas import (
-    GUEST_ID_MAX_CHARS,
-    DocumentCommandRequest,
-    FeedGuestEditRequest,
-    GuestRequest,
-    ShareActionDoneRequest,
-)
+from podcast_mcp.gui.schemas import DocumentCommandRequest
 from podcast_mcp.services.app import (
     ProjectWorkspace,
     WorkspaceQuiescingError,
@@ -76,7 +70,11 @@ from podcast_mcp.services.app import (
 )
 from podcast_mcp.services.collaboration import (
     CAP_VIEW,
+    GUEST_ID_MAX_CHARS,
     SHARE_KIND_REVIEW,
+    FeedGuestEditRequest,
+    GuestRequest,
+    ShareActionDoneRequest,
     ShareFrozenState,
     admitted_share_workspace,
     episode_peaks,

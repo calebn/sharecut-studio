@@ -100,7 +100,8 @@ def test_the_start_needs_the_host_opt_in_but_the_status_does_not(world, monkeypa
     start = world.client.post(f"/api/review/{token}/daw/render-preview")
     status = world.client.get(f"/api/review/{token}/daw/render-preview/{job_id}")
 
-    assert (start.status_code, start.headers[CODE]) == (403, "share_capability_required")
+    assert (start.status_code, start.headers[CODE]) == (403, "guest_render_disabled")
+    assert start.json() == {"detail": guest_message_for_code("guest_render_disabled")}
     assert status.status_code == 200
 
 

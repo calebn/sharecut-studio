@@ -174,10 +174,15 @@ class ConcurrencyGate:
             self._counts.clear()
 
 
+def public_bucket_name(bucket: str) -> str:
+    """Strip internal ``host_`` scope prefixes before exposing a bucket label to guests."""
+    return bucket.removeprefix("host_")
+
+
 def rate_limit_detail(decision: RateLimitDecision) -> dict[str, Any]:
     return {
         "detail": "rate limit exceeded",
-        "bucket": decision.bucket,
+        "bucket": public_bucket_name(decision.bucket),
         "retry_after_sec": round(decision.retry_after_sec, 3),
     }
 

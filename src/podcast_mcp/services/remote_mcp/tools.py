@@ -16,6 +16,19 @@ from podcast_mcp.edits.review_gate import ShareSource
 from podcast_mcp.services.collaboration import (
     CAP_PLAY,
     CAP_VIEW,
+    GuestEditImpactRequest,
+    GuestExportRequest,
+    GuestJobRequest,
+    GuestPipelineRunRequest,
+    GuestRefineDoneRequest,
+    GuestRefineWaiveRequest,
+    GuestReplacementPreviewRequest,
+    GuestSocialClipsRequest,
+    GuestSpeakerMoveLaneSpanRequest,
+    GuestSpeakerSplitRequest,
+    GuestTranscriptExportRequest,
+    GuestVocabularyPutRequest,
+    GuestWordTimingContextRequest,
     guest_cancel_job,
     guest_edit_impact_view,
     guest_export_transcript,
@@ -66,21 +79,6 @@ from podcast_mcp.util.text import normalize_text
 from podcast_mcp.util.tool_refusal import guest_failure_detail
 
 if typing.TYPE_CHECKING:
-    from podcast_mcp.gui.schemas import (
-        GuestEditImpactRequest,
-        GuestExportRequest,
-        GuestJobRequest,
-        GuestPipelineRunRequest,
-        GuestRefineDoneRequest,
-        GuestRefineWaiveRequest,
-        GuestReplacementPreviewRequest,
-        GuestSocialClipsRequest,
-        GuestSpeakerMoveLaneSpanRequest,
-        GuestSpeakerSplitRequest,
-        GuestTranscriptExportRequest,
-        GuestVocabularyPutRequest,
-        GuestWordTimingContextRequest,
-    )
     from podcast_mcp.services.jobs import JobManager
 
 
@@ -880,22 +878,6 @@ def list_tool_defs(caps: list[str] | None) -> list[dict[str, Any]]:
 @functools.cache
 def _request_models() -> dict[str, type[BaseModel]]:
     """The HTTP twins' request model of each tool whose one argument, ``req``, is that model."""
-    from podcast_mcp.gui.schemas import (
-        GuestEditImpactRequest,
-        GuestExportRequest,
-        GuestJobRequest,
-        GuestPipelineRunRequest,
-        GuestRefineDoneRequest,
-        GuestRefineWaiveRequest,
-        GuestReplacementPreviewRequest,
-        GuestSocialClipsRequest,
-        GuestSpeakerMoveLaneSpanRequest,
-        GuestSpeakerSplitRequest,
-        GuestTranscriptExportRequest,
-        GuestVocabularyPutRequest,
-        GuestWordTimingContextRequest,
-    )
-
     return {
         "guest_edit_impact": GuestEditImpactRequest,
         "guest_social_clips": GuestSocialClipsRequest,

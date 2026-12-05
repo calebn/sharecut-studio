@@ -28,12 +28,12 @@ from podcast_mcp.edits.transcript_timing import (
     WordTimingMedia,
     WordTimingTarget,
 )
-from podcast_mcp.gui.schemas import GuestWordTimingContextRequest
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp.tools.transcript import set_word_timing_tool
 from podcast_mcp.models import Transcript, TranscriptWord
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import guest_word_timing_context
+from podcast_mcp.services.collaboration.guest_requests import GuestWordTimingContextRequest
 from podcast_mcp.services.document import TranscriptService
 from podcast_mcp.services.document_sync import DocumentSyncService, submit_host_document_command
 from podcast_mcp.services.document_sync.handlers.transcript import set_transcript_word_timing

@@ -15,14 +15,14 @@ from fastapi.testclient import TestClient
 from guest_job_helpers import create_guest_job_app
 from podcast_mcp.engines.speaker_id import MockSpeakerBackend, _speaker_model_missing
 from podcast_mcp.engines.speaker_split import RATE, SpeakerAttribution, SpeakerTurn
-from podcast_mcp.gui.schemas import (
+from podcast_mcp.models import Clip, MediaAsset, Track, TrackRole
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration.guest_project_ops import GUEST_MOVE_LANE_SPAN_KEYS
+from podcast_mcp.services.collaboration.guest_requests import (
     GuestRequest,
     GuestSpeakerMoveLaneSpanRequest,
     GuestSpeakerSplitRequest,
 )
-from podcast_mcp.models import Clip, MediaAsset, Track, TrackRole
-from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.collaboration.guest_project_ops import GUEST_MOVE_LANE_SPAN_KEYS
 from podcast_mcp.services.collaboration.guest_routes import GUEST_OWNER_ROUTES
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.share import ShareService, lookup_share
@@ -294,7 +294,8 @@ def test_the_split_needs_the_host_opt_in_and_the_move_does_not(world, monkeypatc
 
     refused = _split(world, track_id="room")
 
-    assert (refused.status_code, refused.headers[CODE]) == (403, "share_capability_required")
+    assert (refused.status_code, refused.headers[CODE]) == (403, "guest_render_disabled")
+    assert refused.json() == {"detail": guest_message_for_code("guest_render_disabled")}
     assert len(world.attributed) == attempts
     assert _move(world).status_code == 200
 

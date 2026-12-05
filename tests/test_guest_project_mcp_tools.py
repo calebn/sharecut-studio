@@ -224,7 +224,11 @@ def test_a_start_needs_the_host_opt_in(world, monkeypatch, tool) -> None:
 
     res = call_tool(world, tool, STARTS[tool])
 
-    assert res["error"]["code"] == -32003
+    assert mcp_refusal(res) == (
+        "guest_render_disabled",
+        guest_message_for_code("guest_render_disabled"),
+    )
+    assert "update its access" not in json.dumps(res)
     assert not world.app.state.jobs.status()["running"]
 
 
@@ -307,6 +311,9 @@ def test_a_job_of_another_kind_or_project_is_not_found(world, family) -> None:
         ("guest_pipeline_run", {"path": "/x"}),
         ("guest_pipeline_run", {"config": {}}),
         ("guest_pipeline_run", {"skip_steps": ["a"] * 99}),
+        ("guest_pipeline_run", {"from_step": "a" * 65}),
+        ("guest_pipeline_run", {"only_step": "a" * 65}),
+        ("guest_pipeline_run", {"skip_steps": ["a" * 65]}),
         ("guest_export_start", {"formats": ["wav"]}),
         ("guest_export_start", {"formats": ["mp3", "mp3"]}),
         ("guest_export_start", {"formats": ["mp3"], "output_dir": "/x"}),
@@ -342,6 +349,11 @@ def test_the_input_schemas_are_the_http_request_models() -> None:
     assert editor["guest_speaker_split"]["additionalProperties"] is False
     assert editor["guest_pipeline_job"]["required"] == ["job_id"]
     assert editor["guest_export_start"]["additionalProperties"] is False
+    run_props = editor["guest_pipeline_run"]["properties"]
+    assert "ingest_tracks" in run_props["from_step"]["anyOf"][0]["enum"]
+    assert run_props["from_step"]["anyOf"][0]["maxLength"] == 64
+    assert "export_deliverables" not in run_props["from_step"]["anyOf"][0]["enum"]
+    assert "export_deliverables" in run_props["skip_steps"]["anyOf"][0]["items"]["enum"]
     assert EDITOR_PROJECT_TOOLS.isdisjoint(defs)
 
 
@@ -352,7 +364,7 @@ def test_a_second_start_while_a_job_runs_is_job_running(world) -> None:
 
     for tool in STARTS:
         code, text = mcp_refusal(call_tool(world, tool, STARTS[tool]))
-        assert (code, text) == ("job_running", GENERIC_GUEST_MESSAGE)
+        assert (code, text) == ("job_running", guest_message_for_code("job_running"))
     world.gate.set()
 
 
@@ -361,7 +373,7 @@ def test_a_host_job_holding_the_slot_is_job_running(world) -> None:
 
     code, text = mcp_refusal(call_tool(world, "guest_speaker_split", SPLIT))
 
-    assert (code, text) == ("job_running", GENERIC_GUEST_MESSAGE)
+    assert (code, text) == ("job_running", guest_message_for_code("job_running"))
     assert job.id not in text
 
 
@@ -546,10 +558,16 @@ def test_every_registry_row_joins_its_tool_on_rate_kind_and_flag() -> None:
     assert flagged == set(STARTS) | {"guest_render_preview"}
 
 
-def test_the_new_copy_is_fixed_and_job_running_stays_generic() -> None:
-    for code in ("pipeline_retime_with_force", "pipeline_job_unavailable", "job_not_found"):
+def test_the_new_copy_is_fixed_and_job_running_is_distinct() -> None:
+    for code in (
+        "pipeline_retime_with_force",
+        "pipeline_job_unavailable",
+        "job_not_found",
+        "job_running",
+        "guest_render_disabled",
+    ):
         assert guest_message_for_code(code) != GENERIC_GUEST_MESSAGE
-    assert guest_message_for_code("job_running") == GENERIC_GUEST_MESSAGE
+    assert guest_message_for_code("job_running") != guest_message_for_code("job_not_found")
 
 
 def test_force_with_retime_words_is_the_owner_code_with_fixed_copy(world) -> None:
