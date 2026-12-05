@@ -1001,6 +1001,7 @@ def _mute_fill(
     try:
         made = measure_bleed_fill(project, track, quiet_runs)
     except Exception as exc:  # a fill that cannot be measured never fails the plan
+        logger.debug("Bleed fill measurement failed for %s", track_id, exc_info=True)
         return None, f"room tone unreadable: {exc}"
     return (None, made) if isinstance(made, str) else (made, None)
 

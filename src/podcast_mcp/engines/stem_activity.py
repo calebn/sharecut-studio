@@ -1,5 +1,6 @@
 """Measure mono levels and speech-detector decisions on a rendered timeline stem."""
 
+import logging
 import wave
 from math import ceil, floor
 from pathlib import Path
@@ -12,6 +13,8 @@ from podcast_mcp.engines.align import read_open_wav_mono_window
 from podcast_mcp.engines.vad_silero import SPEECH_THRESHOLD, SileroVAD, get_shared_vad
 from podcast_mcp.util.dsp import bool_runs, frame_rms_db
 from podcast_mcp.util.wav import open_wav
+
+log = logging.getLogger(__name__)
 
 
 class MeasuredSpeechActivity(TypedDict):
@@ -64,6 +67,7 @@ def _voiced_frames(samples: np.ndarray, frame_count: int) -> list[bool] | None:
         probs = vad.speech_probs(samples)
     except Exception:
         # The bundled detector must not turn a numeric level report into a tool failure.
+        log.debug("Silero VAD speech_probs failed", exc_info=True)
         return None
     if probs.size != frame_count or not np.isfinite(probs).all():
         return None

@@ -8,6 +8,7 @@ downloads every model that is not installed, so a ``recommended`` row is in that
 
 from __future__ import annotations
 
+import logging
 import shutil
 import stat
 from collections.abc import Callable
@@ -251,6 +252,9 @@ def _rnnoise_sizes(variant: str | None) -> tuple[str | None, int | None]:
     try:
         pinned = asset_entry("rnnoise").get("size_bytes")
     except Exception:  # a bad manifest must not break a status read: show the generic size
+        logging.getLogger(__name__).debug(
+            "Could not read pinned rnnoise size from manifest", exc_info=True
+        )
         return None, None
     return None, pinned if isinstance(pinned, int) else None
 

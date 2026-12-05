@@ -177,18 +177,21 @@ class DecodeMemo:
         try:
             cap = cap_bytes()
         except Exception:
+            _LOG.debug("Decode memo cap_bytes() failed; using default", exc_info=True)
             cap = DEFAULT_CAP_MB << 20
         if cap == 0:
             return build(path)
         try:
             spill_cap = spill_cap_bytes()
         except Exception:
+            _LOG.debug("Decode memo spill_cap_bytes() failed; disabling spill", exc_info=True)
             spill_cap = 0
         try:
             resolved = path.resolve()
             stamp = file_stamp(resolved)
             key: _Key = (str(resolved), stamp, sample_rate, ffmpeg_build_id())
         except Exception:
+            _LOG.debug("Decode memo key lookup failed for %s; bypassing memo", path, exc_info=True)
             return _frozen(build(path))
         if _now_ns() - max(stamp.mtime_ns, stamp.ctime_ns) < RACY_SECONDS * 1e9:
             self._forget(key, keep=None)

@@ -223,6 +223,7 @@ def _validate_written(dest: Path) -> tuple[float, int, int] | SampleAbsent:
         with open_wav(dest) as wf:
             rate, channels, frames = wf.getframerate(), wf.getnchannels(), wf.getnframes()
     except Exception:
+        log.debug("Extracted room tone WAV unreadable at %s", dest, exc_info=True)
         return SampleAbsent("unreadable_file")
     duration = frames / rate if rate else 0.0
     audio = load_mono_window(dest, start_sec=0.0, duration_sec=duration, sample_rate=SAMPLE_RATE)

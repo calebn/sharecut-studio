@@ -82,6 +82,7 @@ def speaker_ecapa_pinned_size() -> int | None:
     try:
         size = asset_entry(SPEAKER_ECAPA_ASSET).get("size_bytes")
     except Exception:  # a bad manifest must not break a status read
+        logger.debug("Could not read pinned speaker-ecapa size from manifest", exc_info=True)
         return None
     return size if isinstance(size, int) and not isinstance(size, bool) else None
 

@@ -520,6 +520,7 @@ def timeline_window_samples(
     try:
         return _played_window(project, track_id, t_start, t_end, defaults=defaults), RMS_SAMPLE_RATE
     except Exception:
+        _LOG.debug("Played window decode failed for %s", track_id, exc_info=True)
         return None
 
 
@@ -1206,6 +1207,7 @@ def list_low_audibility_words(
                                 path, sample_rate=RMS_SAMPLE_RATE
                             ).audibility_floor_db
                     except Exception:
+                        _LOG.debug("Word RMS probe failed for %s", tid, exc_info=True)
                         done += 1
                         _tick()
                         continue
@@ -1344,6 +1346,7 @@ def _noise_gate_overreach(
     try:
         raw_path = track_audio_path(project, track_id)
     except Exception:
+        _LOG.debug("Raw audio path unavailable for %s", track_id, exc_info=True)
         raw_path = None
     raw_cache: TrackRmsCache | None = None
     if raw_path is not None:
@@ -1649,6 +1652,12 @@ def recommend_boundary_fades(
                     try:
                         raw_path, src_join = timeline_to_source(project, tid, t_join)
                     except Exception:
+                        _LOG.debug(
+                            "Timeline-to-source mapping failed for %s at %.3f",
+                            tid,
+                            t_join,
+                            exc_info=True,
+                        )
                         raw_path = None
                     if raw_path:
                         own = (

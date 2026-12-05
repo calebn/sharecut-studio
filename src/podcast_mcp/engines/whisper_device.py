@@ -7,12 +7,15 @@ and the engine falls back to the CPU when a GPU load fails or a run fails with a
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from podcast_mcp.util.hardware import HardwareProfile, accelerator_preference, hardware_profile
 
 CPU_COMPUTE_TYPE = "int8"
+
+log = logging.getLogger(__name__)
 _CUDA_COMPUTE_TYPES = ("float16", "int8_float16", "int8")
 
 # Rough GPU memory a model needs at float16, in MiB, with room for the audio being decoded.
@@ -79,6 +82,7 @@ def choose_placement(
     try:
         supported = set((compute_types or _cuda_compute_types)())
     except Exception as exc:
+        log.debug("CUDA compute type probe failed", exc_info=True)
         return WhisperPlacement("cpu", CPU_COMPUTE_TYPE, f"the GPU could not be queried ({exc})")
     for compute_type in _CUDA_COMPUTE_TYPES:
         if compute_type in supported:

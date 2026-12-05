@@ -16,12 +16,15 @@ input/state contract of the bundled model.
 
 from __future__ import annotations
 
+import logging
 from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
 
 SPEECH_THRESHOLD = 0.5
+
+log = logging.getLogger(__name__)
 
 
 def model_path() -> Path:
@@ -43,6 +46,7 @@ def is_available() -> bool:
     try:
         model_path()
     except Exception:
+        log.debug("Bundled Silero VAD model unavailable", exc_info=True)
         return False
     return True
 
@@ -86,6 +90,7 @@ def _cached_vad() -> SileroVAD | None:
     try:
         return SileroVAD()
     except Exception:
+        log.debug("Could not initialize Silero VAD", exc_info=True)
         return None
 
 
