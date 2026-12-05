@@ -10,6 +10,7 @@ import { createPortal } from "react-dom";
 import type { CoachHint } from "../system/CoachTip";
 import { CoachTipBubble } from "../system/CoachTipBubble";
 import { useResizeObserver } from "../ui/useResizeObserver";
+import type { HitPoint } from "./hitCandidates";
 import {
   cornerObstacles,
   floatingCorner,
@@ -33,27 +34,51 @@ export function TrimHint({
   anchor: RefObject<HTMLElement | null>;
   hint: CoachHint;
 }) {
+  return <TimelineCoachHint anchor={anchor} hint={hint} />;
+}
+
+/** A timeline coach tip shares the same screen bounds and corner avoidance.
+ * A point is relative to the hit element, so scrolling keeps the tip with it. */
+export function TimelineCoachHint({
+  anchor,
+  hint,
+  point,
+}: {
+  anchor: RefObject<Element | null>;
+  hint: CoachHint;
+  point?: HitPoint;
+}) {
   const bubble = useRef<HTMLSpanElement>(null);
   const [spot, setSpot] = useState<Spot | null>(null);
   const { onRelease } = hint;
   const place = useCallback(() => {
-    const clip = anchor.current;
+    const target = anchor.current;
     const tip = bubble.current;
-    if (!clip || !tip) return;
+    if (!target || !tip) return;
+    if (!target.isConnected) {
+      onRelease?.();
+      return;
+    }
     const rem = Number.parseFloat(
       getComputedStyle(document.documentElement).fontSize,
     );
-    const view = visibleLanes(clip, MARGIN_REM * rem);
+    const view = visibleLanes(target, MARGIN_REM * rem);
     const maxWidth = Math.min(15 * rem, view.right - view.left);
     tip.style.maxInlineSize = `${maxWidth}px`;
     const size = tip.getBoundingClientRect();
+    const rect = target.getBoundingClientRect();
+    const x = rect.left + (point?.x ?? 0);
+    const y = rect.top + (point?.y ?? 0);
+    // Markers are in the routed region too, just above the visible tracks.
+    // Keep their cue beneath the marker lane rather than covering its buttons.
+    const tapY = target.closest(".marker-lane") ? Math.max(y, view.top) : y;
     const at = placeTrimHint({
-      clip: clip.getBoundingClientRect(),
+      clip: point ? { left: x, right: x, top: tapY, bottom: tapY } : rect,
       view,
       tip: { width: size.width, height: size.height },
-      handle: HANDLE_REM * rem,
+      handle: point ? 0 : HANDLE_REM * rem,
       gap: GAP_REM * rem,
-      obstacles: cornerObstacles(clip),
+      obstacles: cornerObstacles(target),
     });
     if (at === null) {
       setSpot(null);
@@ -68,15 +93,16 @@ export function TrimHint({
         ? prev
         : { ...at, maxWidth },
     );
-  }, [anchor, onRelease]);
+  }, [anchor, onRelease, point]);
   useResizeObserver(
     () => (anchor.current ? floatingCorner(anchor.current) : null),
     place,
   );
   const close = () => {
-    anchor.current
-      ?.querySelector<HTMLElement>(".clip-hit")
-      ?.focus({ preventScroll: true });
+    const target = point
+      ? anchor.current?.closest<HTMLElement>("button, [tabindex]")
+      : anchor.current?.querySelector<HTMLElement>(".clip-hit");
+    target?.focus({ preventScroll: true });
     hint.onDismiss();
   };
   useLayoutEffect(place);

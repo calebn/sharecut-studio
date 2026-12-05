@@ -801,7 +801,11 @@ and a 10 px slop, after the iOS and Android long-press defaults it cites.
   no room left to scroll.
 - **Tap.** Lifting within the slop before the long press taps the resolver's
   winner, or the surface itself when the finger is on no target. A quick tap on
-  a crowded spot picks the obvious target and never opens the chooser.
+  a crowded spot picks the obvious target and never opens the chooser. The first
+  ambiguous touch tap teaches "Hold to choose between overlapping items" using
+  the shared one-time [coach tip](interaction-system.md#proposed-decision-coach-tips)
+  (#4947 F1, Caleb’s approved hold-to-choose tip). The tap itself is unchanged;
+  mouse, keyboard, scroll, and hold do not raise this hint.
 - **No drag on contact.** A selected target takes no touch at once either:
   a finger moving on it starts no drag, and only a long press arms it
   (round 4b). Unselected targets let the finger scroll

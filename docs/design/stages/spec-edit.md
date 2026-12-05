@@ -724,7 +724,7 @@ Rules. Cut always removes audio and is drawn as struck text plus a hatched wavef
 
 - **Today:** DLG-GESTURES--phone-light.png. Language: a paragraph about Move clip that reads as documentation. Purpose: teaches gestures after the fact.
 - **Fate:** remove as a dialog. Replaced by NEW: Coach tips at first use (one per gesture, once) and the palette's Gestures group.
-- **Spec (coach tips):** after the first tap on a clip on touch: "Drag the edges to trim" pointing at the handle; first text selection on touch: "Drag the handles to adjust"; first undo need (after the first Cut): "Two-finger tap to undo". 1 line, 240 px max, dismiss on any action, never repeats.
+- **Spec (coach tips):** after the first tap on a clip on touch: "Drag the edges to trim" pointing at the handle; first ambiguous tap on touch: "Hold to choose between overlapping items"; first text selection on touch: "Drag the handles to adjust"; first undo need (after the first Cut): "Two-finger tap to undo". 1 line, 240 px max, dismiss on any action, never repeats.
 - **Story to build:** `Shell/CoachTip` stories `TrimHint`, `UndoHint`.
 
 ### TOAST-MAIN · Feedback toast

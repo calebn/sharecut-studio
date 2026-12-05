@@ -60,7 +60,7 @@ import {
   detentMove,
   startDetents,
 } from "./dragDetent";
-import type { HitPoint } from "./hitCandidates";
+import { type HitPoint, pointOf, travel } from "./hitCandidates";
 import {
   closestHitSurface,
   closestHitTarget,
@@ -100,17 +100,9 @@ export function dragMayStart(event: {
   return event.pointerType !== "touch" || replayed.has(event.nativeEvent);
 }
 
-function pointOf(event: PointerEvent): HitPoint {
-  return { x: event.clientX, y: event.clientY };
-}
-
 function isBody(element: Element): boolean {
   const kind = element.getAttribute("data-hit-kind");
   return isHitKind(kind) && HIT_KINDS[kind].body;
-}
-
-function travel(a: HitPoint, b: HitPoint): number {
-  return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
 type ReplayType = "pointerdown" | "pointermove" | "pointerup" | "pointercancel";
@@ -211,6 +203,8 @@ export interface DetentView {
 }
 
 export interface HitRoutingOptions {
+  /** A settled touch tap where holding would have opened the chooser. */
+  onAmbiguousTap?: (element: Element, origin: HitPoint) => void;
   onChooser?: (view: ChooserView | null) => void;
   onCreate?: (view: CreateView | null) => void;
   /** A target was armed (`null`: the armed drag ended or was cancelled). */
@@ -815,6 +809,9 @@ export function attachHitRouting(
         if (!press) return;
         const { tap, winner, down, origin } = press;
         report(tap);
+        // Reserve the cue before replaying the tap, which may raise another
+        // first-use tip (for example, Trim). The ordinary tap remains intact.
+        if (press.hits.length >= 2) options.onAmbiguousTap?.(tap, origin);
         if (tap !== winner) {
           const timer = setTimeout(() => {
             pendingClicks.delete(timer);

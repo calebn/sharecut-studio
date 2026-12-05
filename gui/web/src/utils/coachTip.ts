@@ -1,12 +1,18 @@
 import { readLocal, writeLocal } from "./storage";
 
-export type CoachTipId = "trim" | "selectionHandles" | "undo" | "rangeToggle";
+export type CoachTipId =
+  | "trim"
+  | "selectionHandles"
+  | "undo"
+  | "rangeToggle"
+  | "holdToChoose";
 
 export const COACH_TIPS: Record<CoachTipId, string> = {
   trim: "Drag the edges to trim",
   selectionHandles: "Drag the handles to adjust",
   undo: "Two-finger tap to undo",
   rangeToggle: "Drag across a lane to select",
+  holdToChoose: "Hold to choose between overlapping items",
 };
 
 export type CoachTipOwner = symbol;

@@ -70,7 +70,8 @@ const POINTER_ALLOWLIST: { file: string; marker: string; reason: string }[] = [
   {
     file: "timeline/TrimHint.tsx",
     marker: 'role="presentation"',
-    reason: "the portaled trim tip only stops presses reaching the lanes",
+    reason:
+      "the shared portaled timeline coach tip only stops presses reaching the lanes",
   },
   {
     file: "timeline/TimelineView.tsx",

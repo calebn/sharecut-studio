@@ -47,6 +47,14 @@ export interface HitPoint {
   y: number;
 }
 
+export function pointOf(event: PointerEvent): HitPoint {
+  return { x: event.clientX, y: event.clientY };
+}
+
+export function travel(a: HitPoint, b: HitPoint): number {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
 /** A finger reaches targets this far from its reported point. */
 export const TOUCH_HIT_RADIUS_PX = 22;
 

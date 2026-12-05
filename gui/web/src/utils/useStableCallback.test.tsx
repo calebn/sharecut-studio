@@ -473,6 +473,7 @@ describe("stable callback source governance", () => {
       "timeline/usePresenceGroup.tsx:close",
       "timeline/usePresenceGroup.tsx:onGroup",
       "timeline/useSplitAtPointer.ts:showCurrent",
+      "timeline/useTimelineHitRouting.tsx:onAmbiguousTap",
       "timeline/useTouchPress.ts:longPress",
       "timeline/useTouchPress.ts:unmount",
       "ui/BottomSheet.tsx:measureSlot",

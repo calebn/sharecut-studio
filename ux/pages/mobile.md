@@ -49,7 +49,7 @@ meter bar stays still while clip detection continues.
 
 Every seam shows as a small diamond on the top edge of the lane: filled for a cut, hollow for a split. Tap one to select its seam; touch and hold it, then drag, to roll the seam. The action bar offers Hear, Join type (Hard edge, Fade, Crossfade) and, on a cut, Keep; Inspect opens the seam sheet with a Length field. Applied mutes stay thin, untappable ticks.
 
-Where targets overlap, such as a seam, a fade and a volume point at one spot, touch and hold to open a fan of round items over the timeline, then slide to one and lift to pick it. Lift on nothing and the fan stays open with "Tap an item, or tap away": tap an item to pick it, or tap the dimmed timeline to close it with no change.
+Where targets overlap, the first ambiguous tap shows the one-time tip "Hold to choose between overlapping items." The tap still picks its usual item. Where a seam, a fade and a volume point overlap, for example, touch and hold to open a fan of round items over the timeline, then slide to one and lift to pick it. Lift on nothing and the fan stays open with "Tap an item, or tap away": tap an item to pick it, or tap the dimmed timeline to close it with no change.
 
 Pending edit regions fill their lane. Select one to reveal its label and review
 actions above or below the lane; they stay clear of the edge controls, and a
