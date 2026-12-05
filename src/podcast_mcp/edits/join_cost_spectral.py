@@ -12,6 +12,7 @@ These scores are 0..1 “badness” proxies for fusion into join_continuity.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import lru_cache
@@ -20,6 +21,8 @@ import numpy as np
 
 from podcast_mcp.edits.join_detectors import DetectorHit
 from podcast_mcp.util.dsp import clamp01
+
+log = logging.getLogger(__name__)
 
 _clamp01 = clamp01
 _DEFAULT_LPC_ORDER = 16
@@ -262,6 +265,7 @@ def measure_spectral_side(
     try:
         lsf = lpc_to_lsf(lpc_burg(frame, lpc_order))
     except Exception:
+        log.debug("LSF estimation failed; falling back to MFCC/MCA", exc_info=True)
         lsf = None
 
     hop = max(16, n // 2)

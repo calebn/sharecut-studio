@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from mcp.server import MCPServer
@@ -21,6 +22,8 @@ from podcast_mcp.services.document_sync import (
     submit_host_document_command,
 )
 from podcast_mcp.util.coded_error import CodedValueError
+
+log = logging.getLogger(__name__)
 
 
 def propose_range_mute_tool(project_path: str, target: dict[str, Any], command_id: str) -> str:
@@ -533,6 +536,7 @@ def _audit(project_path: str, ids: list[str]) -> tuple[dict[str, str], bool]:
     try:
         return EditService(ProjectWorkspace.open(project_path)).check_proposed(ids)
     except Exception:  # advisory: the proposal is committed, the check must not fail the call
+        log.debug("Advisory edit audit failed", exc_info=True)
         return {}, False
 
 

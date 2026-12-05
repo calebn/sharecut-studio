@@ -18,6 +18,7 @@ listens, and explicit clocks. Existing keys (``summary``, ``warnings``,
 from __future__ import annotations
 
 import contextlib
+import logging
 import tempfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -57,6 +58,8 @@ from podcast_mcp.util.intervals import HalfOpenIntervalIndex
 from podcast_mcp.util.text import count_noun
 from podcast_mcp.util.timebase import SourceSec, TimelineSec
 from podcast_mcp.util.tracks import dialogue_track_ids
+
+log = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from podcast_mcp.engines.prosody import ProsodyParams
@@ -1522,6 +1525,7 @@ def _diagnostics_for_tracks(
         except DiagnosticsWindowError as exc:
             visuals.append({"track_id": tid, "dsp_unavailable": True, "reason": str(exc)[:300]})
         except Exception as exc:
+            log.debug("Visual DSP audit failed for %s", tid, exc_info=True)
             visuals.append(
                 {
                     "track_id": tid,
@@ -1629,6 +1633,7 @@ def _publish_visuals(
                     window_end=end,
                 )
             except Exception as exc:
+                log.debug("Time-mark annotation failed for %s", path, exc_info=True)
                 vis["annotate_error"] = type(exc).__name__
             try:
                 if "window_render" in vis:

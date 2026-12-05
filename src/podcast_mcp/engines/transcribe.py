@@ -832,6 +832,7 @@ class TranscriptionEngine:
         try:
             aligner = self.load_word_aligner()
         except Exception as exc:  # missing model / onnxruntime / corrupt snapshot
+            log.debug("Word aligner load failed for %s", job.label, exc_info=True)
             keep_whisper("failed", str(exc))
             return entry
         if not aligner.supports_language(transcript.language):
@@ -855,6 +856,7 @@ class TranscriptionEngine:
                 ):
                     result = aligner.align(job.audio, transcript.words)
             except Exception as exc:  # decode / inference failure
+                log.debug("Word alignment failed for %s", job.label, exc_info=True)
                 keep_whisper("failed", str(exc))
                 return entry
             spans = result.spans

@@ -696,6 +696,7 @@ def _score_single_highrate_window(
             path, start_sec=max(0.0, points[1]), duration_sec=side_sec, sample_rate=_CLICK_RATE
         )
     except Exception:  # pragma: no cover - decode failures
+        _LOG.debug("High-rate click window decode failed for %s", path, exc_info=True)
         return None
     return _click_spike_from_window(_splice_window(left, right, side_sec=side_sec))
 
@@ -825,6 +826,7 @@ def _maybe_ranker(
             return report
         return apply_ranker_to_report(report, model_path=_Path(path))
     except Exception:  # pragma: no cover
+        _LOG.debug("Join ranker failed; keeping heuristic score", exc_info=True)
         return report
 
 

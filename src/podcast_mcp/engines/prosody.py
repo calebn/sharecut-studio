@@ -43,6 +43,7 @@ callers and tests, backed by a single-chunk reader.
 from __future__ import annotations
 
 import contextlib
+import logging
 import math
 import re
 from bisect import bisect_left
@@ -85,6 +86,8 @@ SAMPLE_RATE = 16_000
 # Context each side of a segment for Praat's analysis windows (pitch AC needs
 # 3 periods of pitch_floor, ~40 ms at 75 Hz); generous so edge frames match whole-file.
 _WINDOW_PAD_SEC = 0.5
+
+log = logging.getLogger(__name__)
 
 
 class ProsodyUnavailable(RuntimeError):
@@ -441,10 +444,12 @@ def _prominent_words(
         try:
             f0 = praat_call(pitch, "Get maximum", w.start, w.end, "Hertz", "Parabolic")
         except Exception:
+            log.debug("Praat F0 peak failed for word %r", w.text, exc_info=True)
             f0 = 0.0
         try:
             en = praat_call(intensity, "Get maximum", w.start, w.end, "dB", "Parabolic")
         except Exception:
+            log.debug("Praat intensity peak failed for word %r", w.text, exc_info=True)
             en = 0.0
         f0_peaks.append(_finite(f0 if f0 is not None else 0.0))
         energy_peaks.append(_finite(en if en is not None else 0.0))
@@ -506,6 +511,7 @@ def _boundaries(
                 f0_end = praat_call(pitch, "Get value at time", cur.end, "Hertz", "Linear")
                 f0_start = praat_call(pitch, "Get value at time", nxt.start, "Hertz", "Linear")
             except Exception:
+                log.debug("Praat pitch reset lookup failed at %.3f", cur.end, exc_info=True)
                 f0_end = f0_start = None
             if f0_end and f0_start and f0_end > 0 and f0_start > 0:
                 semitones = abs(12.0 * math.log2(f0_start / f0_end))
@@ -555,6 +561,12 @@ def _f0_stats(
         min_hz = praat_call(pitch, "Get minimum", start, end, "Hertz", "Parabolic") or 0.0
         max_hz = praat_call(pitch, "Get maximum", start, end, "Hertz", "Parabolic") or 0.0
     except Exception:
+        log.debug(
+            "Praat F0 stats failed for [%.3f, %.3f]; using array fallback",
+            start,
+            end,
+            exc_info=True,
+        )
         mean_hz = float(np.mean(voiced))
         sd_st = 0.0
         min_hz = float(np.min(voiced))
@@ -621,16 +633,19 @@ def _segment_profile(
     try:
         jitter = praat_call(point_process, "Get jitter (local)", start, end, *_JITTER_ARGS)
     except Exception:
+        log.debug("Praat jitter failed for [%.3f, %.3f]", start, end, exc_info=True)
         jitter = None
     try:
         shimmer = praat_call(
             [snd, point_process], "Get shimmer (local)", start, end, *_SHIMMER_ARGS
         )
     except Exception:
+        log.debug("Praat shimmer failed for [%.3f, %.3f]", start, end, exc_info=True)
         shimmer = None
     try:
         hnr = praat_call(harmonicity, "Get mean", start, end)
     except Exception:
+        log.debug("Praat HNR failed for [%.3f, %.3f]", start, end, exc_info=True)
         hnr = None
     return {
         "start": round(start, 3),

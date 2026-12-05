@@ -347,6 +347,7 @@ def _ctranslate2_cuda_devices() -> int:
 
         return int(ctranslate2.get_cuda_device_count())
     except Exception:
+        log.debug("CTranslate2 CUDA device probe failed", exc_info=True)
         return 0
 
 

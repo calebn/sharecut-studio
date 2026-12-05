@@ -14,6 +14,7 @@ difference.
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Callable, Mapping
 from typing import Any
@@ -38,6 +39,8 @@ from podcast_mcp.util.progress import (
     resolve_progress_task,
 )
 from podcast_mcp.util.project_state import current_cancel_check
+
+log = logging.getLogger(__name__)
 
 WHISPER_SAMPLE_RATE = 16_000
 # Silence either side of the span: a model given a bare burst hears its edges as clicks.
@@ -131,6 +134,7 @@ def flag_possible_words(
                     key = "word_probe:failed"
                 counts[key] = counts.get(key, 0) + 1
             except Exception:
+                log.debug("Word probe failed for %s", decision.track_id, exc_info=True)
                 counts["word_probe:failed"] = counts.get("word_probe:failed", 0) + 1
             else:
                 if heard:

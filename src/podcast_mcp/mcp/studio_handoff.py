@@ -155,6 +155,7 @@ async def _studio_stopped_answering(
             misses = 0
         except Exception:
             misses += 1
+            log.debug("Studio heartbeat ping failed (misses=%d)", misses, exc_info=True)
             if misses >= HEARTBEAT_MISSES:
                 stalled.set()
                 scope.cancel()
